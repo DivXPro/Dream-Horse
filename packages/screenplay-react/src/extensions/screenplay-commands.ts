@@ -155,16 +155,16 @@ export const ScreenplayCommandsExtension = (options: {
 export function createScreenplayExtensions(options: {
   session: WorkspaceSession
   episodeId: EpisodeId
-  format: ScreenplayFormat
+  format?: ScreenplayFormat
 }): Extension[] {
   return [
-    ScreenplayFormatExtension(options.format),
+    ScreenplayFormatExtension(options.format ?? 'hollywood'),
     ScreenplayCommandsExtension(options),
     LoroBridgeExtension(options.session, options.episodeId),
   ]
 }
 
-function findCurrentScene(editor: Editor): { sceneId: string } | undefined {
+export function findCurrentScene(editor: Editor): { sceneId: string } | undefined {
   const pos = editor.state.selection.from
   let current: { sceneId: string } | undefined
   editor.state.doc.descendants((node, nodePos) => {

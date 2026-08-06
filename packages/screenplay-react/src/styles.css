@@ -1,0 +1,88 @@
+/* Format-specific presentation. These classes change layout only; they never
+   invent screenplay values or mutate the shared semantic DOM. */
+
+.dl-script-editor {
+  display: flex;
+  gap: 1rem;
+}
+
+.dl-editor-pane {
+  flex: 1;
+  min-width: 0;
+}
+
+.dl-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.dl-location-form {
+  display: inline-flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.dl-outline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  min-width: 12rem;
+}
+
+.dl-outline li + li {
+  margin-top: 0.25rem;
+}
+
+.dl-format-hollywood .dl-editor-pane .ProseMirror {
+  font-family: 'Courier New', Courier, monospace;
+  font-size: 12pt;
+  line-height: 1.5;
+}
+
+.dl-format-hollywood [data-block-type='scene-heading'] {
+  text-transform: uppercase;
+  margin: 1.5em 0 0.5em;
+}
+
+.dl-format-hollywood [data-block-type='action'] {
+  margin: 0 0 0.5em;
+}
+
+.dl-format-hollywood [data-block-type='character-cue'] {
+  margin: 1em 0 0;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.dl-format-hollywood [data-block-type='parenthetical'] {
+  margin: 0.25em auto;
+  text-align: center;
+}
+
+.dl-format-hollywood [data-block-type='dialogue'] {
+  margin: 0 auto 0.5em;
+  text-align: center;
+  max-width: 30rem;
+}
+
+.dl-format-asian .dl-editor-pane .ProseMirror {
+  font-family: 'Songti SC', 'SimSun', serif;
+  font-size: 12pt;
+  line-height: 2;
+}
+
+.dl-format-asian [data-block-type='scene-heading'] {
+  margin: 1.5em 0 0.5em;
+}
+
+.dl-format-asian [data-block-type='character-cue'] {
+  margin: 1em 0 0;
+  text-align: center;
+}
+
+.dl-format-asian [data-block-type='dialogue'] {
+  margin: 0 0 0.5em;
+  text-indent: 2em;
+}
