@@ -357,6 +357,48 @@ export class WorkspaceSession {
     return getSceneProjection(this, sceneId)
   }
 
+  /** Text content of a block, or `undefined` if the block does not exist. */
+  getBlockText(blockId: BlockId): string | undefined {
+    const found = findBlockNode(this.doc, blockId)
+    return found ? getNodeText(found.node) : undefined
+  }
+
+  /** Replace a block's text content. Intended for test/editor internals. */
+  setBlockText(blockId: BlockId, text: string): void {
+    const found = findBlockNode(this.doc, blockId)
+    if (found) setNodeText(found.node, text)
+  }
+
+  /** The episode that owns a block, or `undefined`. */
+  getBlockEpisode(blockId: BlockId): EpisodeId | undefined {
+    return findBlockNode(this.doc, blockId)?.episodeId
+  }
+
+  /**
+   * Content-derived revision of a block, used to detect stale parser
+   * suggestions. Changes when the block's text changes.
+   */
+  getBlockVersion(blockId: BlockId): number {
+    const found = findBlockNode(this.doc, blockId)
+    if (!found) return 0
+    const text = getNodeText(found.node)
+    let hash = 0
+    for (let i = 0; i < text.length; i += 1) {
+      hash = (hash * 31 + text.charCodeAt(i)) | 0
+    }
+    return hash
+  }
+
+  /** The scene whose block range contains the given block, if any. */
+  getSceneContainingBlock(blockId: BlockId): SceneProjection | undefined {
+    for (const episodeId of this.getEpisodeIds()) {
+      const episode = getEpisodeProjection(this, episodeId)
+      const scene = episode.scenes.find((item) => item.blockIds.includes(blockId))
+      if (scene) return scene
+    }
+    return undefined
+  }
+
   // ── command-internal write helpers ─────────────────────────────────────
   //
   // Commands run every write through `transaction()` so one public command is

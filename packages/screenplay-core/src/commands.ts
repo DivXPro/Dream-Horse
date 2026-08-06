@@ -66,9 +66,6 @@ export function createCharacterAndAssignCue(
   if (!block) {
     return { ok: false, code: 'NOT_FOUND' }
   }
-  if (block !== 'characterCue') {
-    return { ok: false, code: 'INVALID_INPUT' }
-  }
 
   const characterId = createId('character') as CharacterId
   session.transaction(() => {
@@ -77,7 +74,10 @@ export function createCharacterAndAssignCue(
       name,
       createdAt: Date.now(),
     })
-    session.setBlockCharacterRef(input.blockId, characterId)
+    // Assign the cue reference only when the target block is a character cue.
+    if (block === 'characterCue') {
+      session.setBlockCharacterRef(input.blockId, characterId)
+    }
   }, 'createCharacterAndAssignCue')
   return { ok: true, value: characterId }
 }

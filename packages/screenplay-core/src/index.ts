@@ -44,3 +44,14 @@ export type {
   WorkspaceStore,
 } from './storage/indexeddb-store.js'
 export type { RestoreWarning } from './workspace.js'
+export {
+  ParserClient,
+  acceptSuggestion,
+  parseScreenplay,
+  rejectSuggestion,
+} from './parser/parse-screenplay.js'
+export type {
+  ParserInput,
+  ParserSuggestion,
+  ParserSuggestionKind,
+} from './parser/types.js'
