@@ -1,0 +1,142 @@
+import type {
+  BlockId,
+  CharacterId,
+  EpisodeId,
+  IntExt,
+  LocationId,
+  SceneId,
+} from './schema.js'
+import { createId } from './schema.js'
+import type { WorkspaceSession } from './workspace.js'
+
+export type CommandResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: 'NOT_FOUND' | 'INVALID_INPUT' }
+
+export class CommandError extends Error {
+  constructor(
+    readonly code: 'NOT_FOUND' | 'INVALID_INPUT',
+    message: string,
+  ) {
+    super(message)
+    this.name = 'CommandError'
+  }
+}
+
+/**
+ * Create a location and associate it with the scene's `sceneHeading` block in
+ * one observable Loro change. Validation happens before any Loro write; a
+ * failed validation throws `CommandError` without committing an update.
+ */
+export function createLocationAndAssignToScene(
+  session: WorkspaceSession,
+  input: { sceneId: SceneId; name: string },
+): LocationId {
+  const name = input.name.trim()
+  if (!name) throw new CommandError('INVALID_INPUT', 'location name is required')
+  if (!session.getScene(input.sceneId)) {
+    throw new CommandError('NOT_FOUND', `scene ${input.sceneId} not found`)
+  }
+
+  const locationId = createId('location') as LocationId
+  session.transaction(() => {
+    session.setEntity('locations', locationId, {
+      id: locationId,
+      name,
+      createdAt: Date.now(),
+    })
+    session.setSceneLocationRef(input.sceneId, locationId)
+  }, 'createLocationAndAssignToScene')
+  return locationId
+}
+
+/**
+ * Create a character and assign it to an existing `characterCue` block in one
+ * observable Loro change.
+ */
+export function createCharacterAndAssignCue(
+  session: WorkspaceSession,
+  input: { blockId: BlockId; name: string },
+): CommandResult<CharacterId> {
+  const name = input.name.trim()
+  if (!name) {
+    return { ok: false, code: 'INVALID_INPUT' }
+  }
+  const block = session.getBlockNodeName(input.blockId)
+  if (!block) {
+    return { ok: false, code: 'NOT_FOUND' }
+  }
+  if (block !== 'characterCue') {
+    return { ok: false, code: 'INVALID_INPUT' }
+  }
+
+  const characterId = createId('character') as CharacterId
+  session.transaction(() => {
+    session.setEntity('characters', characterId, {
+      id: characterId,
+      name,
+      createdAt: Date.now(),
+    })
+    session.setBlockCharacterRef(input.blockId, characterId)
+  }, 'createCharacterAndAssignCue')
+  return { ok: true, value: characterId }
+}
+
+/**
+ * Insert a new scene after an existing scene in an episode and register its
+ * stable `sceneId` in one observable Loro change.
+ */
+export function createScene(
+  session: WorkspaceSession,
+  input: {
+    episodeId: EpisodeId
+    afterSceneId?: SceneId
+    heading: { intExt: IntExt; timeOfDay: string; text?: string }
+  },
+): CommandResult<SceneId> {
+  if (!session.getEpisodeIds().includes(input.episodeId)) {
+    return { ok: false, code: 'NOT_FOUND' }
+  }
+  if (input.afterSceneId && !session.getScene(input.afterSceneId)) {
+    return { ok: false, code: 'NOT_FOUND' }
+  }
+
+  let result: SceneId = '' as SceneId
+  session.transaction(() => {
+    result = session.insertSceneHeading({
+      episodeId: input.episodeId,
+      afterSceneId: input.afterSceneId,
+      heading: input.heading,
+    }).sceneId
+  }, 'createScene')
+  return { ok: true, value: result }
+}
+
+/**
+ * Move a non-heading block into another scene. Requires the block to exist and
+ * the destination scene to exist; the block keeps its stable `blockId`.
+ */
+export function moveBlock(
+  session: WorkspaceSession,
+  input: { blockId: BlockId; fromSceneId: SceneId; toSceneId: SceneId; afterBlockId?: BlockId },
+): CommandResult<void> {
+  const fromScene = session.getScene(input.fromSceneId)
+  if (!fromScene) return { ok: false, code: 'NOT_FOUND' }
+  if (!session.getScene(input.toSceneId)) return { ok: false, code: 'NOT_FOUND' }
+  const blockType = session.getBlockNodeName(input.blockId)
+  if (!blockType) return { ok: false, code: 'NOT_FOUND' }
+  if (blockType === 'sceneHeading') return { ok: false, code: 'INVALID_INPUT' }
+
+  session.transaction(() => {
+    session.moveBlockNode(input.blockId, input.toSceneId, input.afterBlockId)
+  }, 'moveBlock')
+  return { ok: true, value: undefined }
+}
+
+export function undo(session: WorkspaceSession): boolean {
+  return session.undo()
+}
+
+export function redo(session: WorkspaceSession): boolean {
+  return session.redo()
+}
