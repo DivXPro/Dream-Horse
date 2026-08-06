@@ -9,6 +9,16 @@ export default defineConfig({
   use: {
     baseURL: 'http://127.0.0.1:4173',
     trace: 'on-first-retry',
+    // Headed mode uses the full Chromium binary (the v1234 headless shell is
+    // unavailable on this network); CI installs it via `playwright install`.
+    headless: false,
     ...devices['Desktop Chrome'],
+  },
+  webServer: {
+    command:
+      'pnpm --filter @dreamloom/screenplay-react playground --host 127.0.0.1 --port 4173',
+    url: 'http://127.0.0.1:4173',
+    reuseExistingServer: !process.env.CI,
+    timeout: 120_000,
   },
 })

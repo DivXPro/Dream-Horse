@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "echo \"web app lands in Task 11\"",
     "test": "vitest run --passWithNoTests",
     "lint": "tsc --noEmit"
   },

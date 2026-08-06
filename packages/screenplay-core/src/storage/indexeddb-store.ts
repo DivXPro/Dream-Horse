@@ -43,6 +43,7 @@ export type PreferenceRow = {
  */
 export type WorkspaceStore = {
   readonly dbName: string
+  deleteDatabase(): Promise<void>
   writeSnapshot(row: SnapshotRow): Promise<void>
   readSnapshot(workspaceId: string): Promise<SnapshotRow | undefined>
   appendUpdates(workspaceId: string, updates: UpdateRow[]): Promise<void>
@@ -75,6 +76,10 @@ export async function openWorkspaceStore(dbName: string): Promise<WorkspaceStore
 
   return {
     dbName,
+
+    async deleteDatabase(): Promise<void> {
+      await db.delete()
+    },
 
     async writeSnapshot(row: SnapshotRow): Promise<void> {
       await snapshot().put(row)

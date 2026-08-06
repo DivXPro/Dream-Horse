@@ -24,6 +24,7 @@ export type SceneProjection = {
   order: number
   intExt: IntExt
   locationId: LocationId | null
+  locationName: string | null
   timeOfDay: string
   blockIds: BlockId[]
   status: SceneStatus
@@ -34,6 +35,7 @@ export type EpisodeProjection = {
   episodeId: EpisodeId
   title: string
   scenes: SceneProjection[]
+  locations: { id: LocationId; name: string }[]
   warnings: ProjectionWarning[]
   stats: WorkspaceStats
 }
@@ -69,6 +71,7 @@ export function getEpisodeProjection(
   episodeId: EpisodeId,
 ): EpisodeProjection {
   const blocks = session.getEpisodeBlocks(episodeId)
+  const locations = new Map(session.getLocations().map((item) => [item.id, item.name]))
   const locationIds = new Set(session.getLocations().map((item) => item.id))
 
   const scenes: SceneProjection[] = []
@@ -85,6 +88,7 @@ export function getEpisodeProjection(
         order,
         intExt: block.intExt,
         locationId: block.locationId,
+        locationName: block.locationId ? (locations.get(block.locationId) ?? null) : null,
         timeOfDay: block.timeOfDay,
         blockIds: [],
         status: 'draft',
@@ -111,6 +115,7 @@ export function getEpisodeProjection(
     episodeId,
     title: session.getEpisodeTitle(episodeId) ?? '',
     scenes,
+    locations: session.getLocations().map((item) => ({ id: item.id, name: item.name })),
     warnings,
     stats: getWorkspaceStats(session),
   }
