@@ -55,3 +55,16 @@ export type {
   ParserSuggestion,
   ParserSuggestionKind,
 } from './parser/types.js'
+export { InMemoryUpdateBus, LocalOnlyTransport } from './sync/transport.js'
+export type { ScriptSyncTransport } from './sync/transport.js'
+export {
+  LeaseManager,
+  assertCanMoveBlock,
+  createRecoveryDraft,
+} from './sync/lease.js'
+export type {
+  AcquireResult,
+  LockScope,
+  UserId,
+  WriteLease,
+} from './sync/lease.js'

@@ -124,8 +124,8 @@ export class WorkspaceSession {
   private readonly undoManager: UndoManager
   private readonly listeners = new Set<() => void>()
 
-  constructor(snapshot?: WorkspaceSnapshot) {
-    this.workspaceId = (snapshot?.workspaceId ?? 'workspace_local') as WorkspaceId
+  constructor(snapshot?: WorkspaceSnapshot, workspaceId?: WorkspaceId) {
+    this.workspaceId = (workspaceId ?? snapshot?.workspaceId ?? 'workspace_local') as WorkspaceId
     this.doc = new LoroDoc()
     if (snapshot) {
       this.doc.setPeerId(SEED_PEER)
