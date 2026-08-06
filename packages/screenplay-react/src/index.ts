@@ -3,7 +3,14 @@ export {
   destroyScriptEditor,
 } from './editor/create-script-editor.js'
 export type { CreateScriptEditorOptions } from './editor/create-script-editor.js'
-export { formatClassName, renderSceneHeading } from './editor/format.js'
+export { DEFAULT_FORMAT_CONFIG } from '@dreamloom/screenplay-core'
+export {
+  deriveSceneNumber,
+  formatClassName,
+  renderEpisodeText,
+  renderSceneHeading,
+} from './editor/format.js'
+export type { SceneRef } from './editor/format.js'
 export { ScreenplayNodes } from './extensions/screenplay-nodes.js'
 export {
   createScreenplayExtensions,
@@ -14,6 +21,7 @@ export type { ScriptEditorProps } from './components/ScriptEditor.js'
 export { ScriptOutline } from './components/ScriptOutline.js'
 export { ScriptToolbar } from './components/ScriptToolbar.js'
 export { useScriptEditor } from './hooks/useScriptEditor.js'
+export { useScriptFormatConfig } from './hooks/useScriptFormatConfig.js'
 export type { UseScriptEditorOptions } from './hooks/useScriptEditor.js'
 export { useScriptProjection } from './hooks/useScriptProjection.js'
 export { useWriteLease } from './hooks/useWriteLease.js'

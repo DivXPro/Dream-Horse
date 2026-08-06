@@ -1,6 +1,8 @@
 import type { Editor } from '@tiptap/core'
 import type { EpisodeId, SceneId, ScreenplayFormat, WorkspaceSession } from '@dreamloom/screenplay-core'
-import { renderSceneHeading } from '../editor/format.js'
+import { deriveSceneNumber, renderSceneHeading } from '../editor/format.js'
+import type { SceneRef } from '../editor/format.js'
+import { useScriptFormatConfig } from '../hooks/useScriptFormatConfig.js'
 import { useScriptProjection } from '../hooks/useScriptProjection.js'
 
 /**
@@ -19,6 +21,14 @@ export function ScriptOutline({
   format: ScreenplayFormat
 }) {
   const projection = useScriptProjection(session, episodeId)
+  const config = useScriptFormatConfig(session)
+  let previous: SceneRef | null = null
+  const numbers = new Map<string, number | null>()
+  projection.scenes.forEach((scene, index) => {
+    const ref: SceneRef = { intExt: scene.intExt, locationId: scene.locationId }
+    numbers.set(scene.sceneId, deriveSceneNumber(previous, ref, index, config))
+    previous = ref
+  })
 
   const scrollToScene = (sceneId: SceneId) => {
     let from: number | undefined
@@ -46,8 +56,11 @@ export function ScriptOutline({
                 intExt: scene.intExt,
                 locationId: scene.locationId,
                 timeOfDay: scene.timeOfDay,
+                status: scene.status,
               },
               format,
+              config,
+              numbers.get(scene.sceneId) ?? null,
             )}
           </button>
         </li>
