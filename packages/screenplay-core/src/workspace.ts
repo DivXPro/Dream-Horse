@@ -14,10 +14,21 @@ import type {
   Scene,
   SceneId,
   ScreenplayBlockType,
+  ScreenplayFormat,
   ScreenplayNode,
   WorkspaceId,
   WorkspaceSnapshot,
 } from './schema.js'
+import {
+  getEpisodeProjection,
+  getSceneProjection,
+  getWorkspaceStats,
+} from './projection.js'
+import type {
+  EpisodeProjection,
+  SceneProjection,
+  WorkspaceStats,
+} from './projection.js'
 
 /**
  * The editor-specific bridge handed to the React package. Application React
@@ -275,6 +286,45 @@ export class WorkspaceSession {
   getBlockNodeName(blockId: BlockId): ScreenplayBlockType | undefined {
     const found = findBlockNode(this.doc, blockId)
     return found ? (found.node.get('nodeName') as ScreenplayBlockType) : undefined
+  }
+
+  /** Decodes an episode's script tree into semantic block nodes. */
+  getEpisodeBlocks(episodeId: EpisodeId): ScreenplayNode[] {
+    return decodeScriptTree(getScriptMap(this.doc, episodeId))
+  }
+
+  getEpisodeTitle(episodeId: EpisodeId): string | undefined {
+    const workspace = this.doc.getMap(WORKSPACE_KEY)
+    const episodes = workspace.get('episodes') as LoroMap | undefined
+    const meta = episodes?.get(episodeId) as { episodeId: string; title: string } | undefined
+    return meta?.title
+  }
+
+  getPreferredFormat(): ScreenplayFormat {
+    const workspace = this.doc.getMap(WORKSPACE_KEY)
+    const settings = workspace.get('settings') as LoroMap | undefined
+    const value = settings?.get('preferredFormat')
+    return value === 'asian' ? 'asian' : 'hollywood'
+  }
+
+  setPreferredFormat(format: ScreenplayFormat): void {
+    const workspace = this.doc.getMap(WORKSPACE_KEY)
+    const settings = workspace.ensureMergeableMap('settings')
+    this.transaction(() => {
+      settings.set('preferredFormat', format)
+    }, 'setPreferredFormat')
+  }
+
+  getWorkspaceStats(): WorkspaceStats {
+    return getWorkspaceStats(this)
+  }
+
+  getEpisodeProjection(episodeId: EpisodeId): EpisodeProjection {
+    return getEpisodeProjection(this, episodeId)
+  }
+
+  getSceneProjection(sceneId: SceneId): SceneProjection | undefined {
+    return getSceneProjection(this, sceneId)
   }
 
   // ── command-internal write helpers ─────────────────────────────────────
