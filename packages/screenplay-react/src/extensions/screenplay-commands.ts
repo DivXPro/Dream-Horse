@@ -65,6 +65,16 @@ export const ScreenplayFormatExtension = (initial: ScreenplayFormat) =>
     },
   })
 
+// ─── Session bridge ──────────────────────────────────────────────────────────
+
+export const SessionBridgeExtension = (session: WorkspaceSession) =>
+  Extension.create({
+    name: 'screenplaySessionBridge',
+    addStorage() {
+      return { session }
+    },
+  })
+
 // ─── Loro bridge ─────────────────────────────────────────────────────────────
 
 export const LoroBridgeExtension = (session: WorkspaceSession, episodeId: EpisodeId) => {
@@ -159,6 +169,7 @@ export function createScreenplayExtensions(options: {
 }): Extension[] {
   return [
     ScreenplayFormatExtension(options.format ?? 'hollywood'),
+    SessionBridgeExtension(options.session),
     ScreenplayCommandsExtension(options),
     LoroBridgeExtension(options.session, options.episodeId),
   ]

@@ -86,3 +86,31 @@
   margin: 0 0 0.5em;
   text-indent: 2em;
 }
+
+/* Scene number NodeView. The number span is code-written DOM, not CSS
+   `content`, so it updates live as the format config changes. */
+
+.dl-scene-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.dl-scene-heading .dl-scene-no {
+  flex: none;
+  min-width: 2.5rem;
+  user-select: none;
+}
+
+.dl-scene-heading .dl-scene-heading-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.dl-format-hollywood .dl-scene-heading[data-block-type='scene-heading'] {
+  text-transform: uppercase;
+}
+
+.dl-format-asian .dl-scene-heading[data-block-type='scene-heading'] {
+  font-weight: 600;
+}

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { createWorkspaceSession, seedFeatureFilm } from '@dreamloom/screenplay-core'
+import {
+  DEFAULT_FORMAT_CONFIG,
+  createWorkspaceSession,
+  seedFeatureFilm,
+  setSceneStatus,
+} from '@dreamloom/screenplay-core'
 import { createScriptEditor } from '../index.js'
 
 const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -91,6 +96,56 @@ describe('screenplay editor core', () => {
     editor.commands.setContent(html)
 
     expect(editor.getJSON()).toEqual(jsonBefore)
+    editor.destroy()
+  })
+
+  it('renders scene numbers in the editor without touching getJSON', async () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    const editor = createScriptEditor({
+      session,
+      episodeId: 'episode_001',
+      format: 'hollywood',
+      element: document.createElement('div'),
+    })
+    await nextTick()
+    const jsonBefore = editor.getJSON()
+
+    const numbers = await Promise.resolve(
+      Array.from(editor.view.dom.querySelectorAll('.dl-scene-no')).map((el) => el.textContent),
+    )
+    expect(numbers).toEqual(['1.', '2.', '3.'])
+
+    session.setFormatConfig({ ...DEFAULT_FORMAT_CONFIG, minimal: true })
+    await nextTick()
+    const hidden = editor.view.dom.querySelector('.dl-scene-no') as HTMLElement | null
+    expect(hidden?.hidden).toBe(true)
+
+    session.setFormatConfig({ ...DEFAULT_FORMAT_CONFIG, numberingStyle: 'asian' })
+    await nextTick()
+    const asianNumbers = Array.from(editor.view.dom.querySelectorAll('.dl-scene-no')).map(
+      (el) => el.textContent,
+    )
+    expect(asianNumbers).toEqual(['第1场', '第2场', '第3场'])
+
+    expect(editor.getJSON()).toEqual(jsonBefore)
+    editor.destroy()
+  })
+
+  it('shows the omitted text for an omitted scene', async () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    const editor = createScriptEditor({
+      session,
+      episodeId: 'episode_001',
+      format: 'hollywood',
+      element: document.createElement('div'),
+    })
+    await nextTick()
+
+    setSceneStatus(session, { sceneId: 'scene_002', status: 'omitted' })
+    await nextTick()
+
+    const numbers = Array.from(editor.view.dom.querySelectorAll('.dl-scene-no'))
+    expect(numbers[1]?.textContent).toBe('OMITTED')
     editor.destroy()
   })
 })

@@ -1,4 +1,15 @@
 import { mergeAttributes, Node } from '@tiptap/core'
+import type { Editor, NodeViewRendererProps } from '@tiptap/core'
+import type { Node as PMNode } from '@tiptap/pm/model'
+import type {
+  IntExt,
+  LocationId,
+  SceneId,
+  SceneStatus,
+  WorkspaceSession,
+} from '@dreamloom/screenplay-core'
+import { deriveSceneNumber } from '../editor/format.js'
+import type { SceneRef } from '../editor/format.js'
 
 // The `text` node is required by ProseMirror for inline content.
 export const ScreenplayText = Node.create({
@@ -60,6 +71,7 @@ export const SceneHeading = Node.create({
       intExt: { default: 'INT', rendered: false },
       locationId: { default: null, rendered: false },
       timeOfDay: { default: '', rendered: false },
+      status: { default: 'draft', rendered: false },
     }
   },
   parseHTML() {
@@ -72,6 +84,7 @@ export const SceneHeading = Node.create({
           intExt: (el as HTMLElement).getAttribute('data-int-ext'),
           locationId: (el as HTMLElement).getAttribute('data-location-id'),
           timeOfDay: (el as HTMLElement).getAttribute('data-time-of-day'),
+          status: (el as HTMLElement).getAttribute('data-status'),
         }),
       },
     ]
@@ -86,9 +99,16 @@ export const SceneHeading = Node.create({
         'data-int-ext': node.attrs.intExt ?? '',
         'data-location-id': node.attrs.locationId ?? '',
         'data-time-of-day': node.attrs.timeOfDay ?? '',
+        'data-status': node.attrs.status ?? 'draft',
       }),
       0,
     ]
+  },
+  addNodeView() {
+    const storage = this.editor.extensionStorage as Record<string, { session?: WorkspaceSession }>
+    const session = storage.screenplaySessionBridge?.session
+    if (!session) return null
+    return (props: NodeViewRendererProps) => new SceneHeadingNodeView(props, session)
   },
 })
 
@@ -177,3 +197,85 @@ export const ScreenplayNodes = [
   Transition,
   Note,
 ]
+
+export class SceneHeadingNodeView {
+  dom: HTMLDivElement
+  contentDOM: HTMLSpanElement
+  private numberSpan: HTMLSpanElement
+  private readonly session: WorkspaceSession
+  private readonly editor: Editor
+  private readonly getPos: () => number | undefined
+  private node: PMNode
+  private unsubscribe: (() => void) | null = null
+
+  constructor(props: NodeViewRendererProps, session: WorkspaceSession) {
+    this.editor = props.editor
+    this.getPos = props.getPos
+    this.session = session
+    this.node = props.node
+    this.dom = document.createElement('div')
+    this.dom.className = 'dl-scene-heading'
+    this.dom.setAttribute('data-block-type', 'scene-heading')
+    this.numberSpan = document.createElement('span')
+    this.numberSpan.className = 'dl-scene-no'
+    this.numberSpan.contentEditable = 'false'
+    this.contentDOM = document.createElement('span')
+    this.contentDOM.className = 'dl-scene-heading-content'
+    this.dom.append(this.numberSpan, this.contentDOM)
+    this.unsubscribe = session.subscribe(() => this.render(this.node))
+    this.render(props.node)
+  }
+
+  update(node: PMNode): boolean {
+    this.node = node
+    this.render(node)
+    return true
+  }
+
+  destroy(): void {
+    this.unsubscribe?.()
+  }
+
+  private render(node: PMNode): void {
+    const config = this.session.getFormatConfig()
+    const hidden = config.minimal || !config.showSceneNumbers
+    this.numberSpan.hidden = hidden
+    if (hidden) return
+    // The scene status lives in the session's Loro container; programmatic
+    // local mutations (setSceneStatus) never round-trip back into the PM doc
+    // (loro-prosemirror ignores local events), so read it live from the
+    // session and fall back to the serialized attr.
+    const sceneId = node.attrs.sceneId as SceneId | null
+    const live = sceneId ? this.session.getScene(sceneId) : undefined
+    const status = live?.status ?? (node.attrs.status as SceneStatus)
+    if (status === 'omitted') {
+      this.numberSpan.textContent = config.omittedText
+      return
+    }
+    const number = this.computeSceneNumber()
+    this.numberSpan.textContent =
+      number === null ? '' : config.numberingStyle === 'asian' ? `第${number}场` : `${number}.`
+  }
+
+  private computeSceneNumber(): number | null {
+    const config = this.session.getFormatConfig()
+    const pos = this.getPos()
+    if (pos === undefined) return null
+    const refs: SceneRef[] = []
+    let current: SceneRef | null = null
+    this.editor.state.doc.descendants((node, nodePos) => {
+      if (node.type.name === 'sceneHeading') {
+        const ref: SceneRef = {
+          intExt: node.attrs.intExt as IntExt,
+          locationId: (node.attrs.locationId as LocationId | null) ?? null,
+        }
+        if (nodePos < pos) refs.push(ref)
+        else if (nodePos === pos) current = ref
+      }
+      return true
+    })
+    if (!current) return null
+    const previous = refs.length > 0 ? refs[refs.length - 1]! : null
+    return deriveSceneNumber(previous, current, refs.length, config)
+  }
+}
