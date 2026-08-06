@@ -1,8 +1,12 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "rootDir": ".",
+    "baseUrl": ".",
+    "paths": {
+      "@dreamloom/screenplay-core": ["../../packages/screenplay-core/src/index.ts"],
+      "@dreamloom/screenplay-react": ["../../packages/screenplay-react/src/index.ts"]
+    },
     "types": []
   },
-  "include": ["src"]
+  "include": ["src", "vite.config.ts", "vitest.config.ts"]
 }

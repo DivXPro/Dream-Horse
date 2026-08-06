@@ -7,6 +7,10 @@ import { fileURLToPath } from 'node:url'
 export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),
   plugins: [react(), wasm(), topLevelAwait()],
+  build: {
+    // vite-plugin-top-level-await cannot down-level the wasm glue below esnext.
+    target: 'esnext',
+  },
   resolve: {
     // Exact-match aliases only: subpaths like `@dreamloom/screenplay-react/styles.css`
     // must keep resolving through the package export map, not the source entry.
