@@ -1,4 +1,4 @@
-import { LoroDoc, LoroList, LoroMap, LoroText, UndoManager } from 'loro-crdt'
+import { LoroDoc, LoroList, LoroMap, LoroText, UndoManager, VersionVector } from 'loro-crdt'
 import type { ContainerID } from 'loro-crdt'
 import type {
   BlockId,
@@ -43,6 +43,16 @@ export type EditorBinding = {
 const WORKSPACE_KEY = 'workspace'
 const ROOT_NODE_NAME = 'screenplay'
 const SEED_ORIGIN = 'sys:seed'
+
+/**
+ * Recorded by `restoreWorkspace` when a stored update cannot be applied.
+ * The last valid snapshot still opens; only the malformed update is skipped.
+ */
+export type RestoreWarning = {
+  code: 'INVALID_UPDATE'
+  sequence: number
+  message: string
+}
 // Fixed peer used while seeding so two replicas built from the same snapshot
 // produce the identical Loro container graph. Subsequent session ops switch to
 // a unique peer, so concurrent edits still merge cleanly.
@@ -107,6 +117,8 @@ function setNodeText(node: LoroMap, text: string): void {
  */
 export class WorkspaceSession {
   readonly workspaceId: WorkspaceId
+  /** Warnings raised by `restoreWorkspace` when stored updates were skipped. */
+  restoreWarnings: RestoreWarning[] = []
 
   private readonly doc: LoroDoc
   private readonly undoManager: UndoManager
@@ -143,6 +155,24 @@ export class WorkspaceSession {
 
   exportUpdate(): Uint8Array {
     return this.doc.export({ mode: 'update' })
+  }
+
+  /** Current Loro frontier, used as the snapshot checkpoint marker. */
+  getFrontier(): { peer: string; counter: number }[] {
+    return this.doc.frontiers().map((item) => ({
+      peer: String(item.peer),
+      counter: item.counter,
+    }))
+  }
+
+  /** Encoded version vector of the current document state. */
+  getVersionBytes(): Uint8Array {
+    return this.doc.version().encode()
+  }
+
+  /** Export only the updates that happened since the given encoded version. */
+  exportUpdateFrom(versionBytes: Uint8Array): Uint8Array {
+    return this.doc.export({ mode: 'update', from: VersionVector.decode(versionBytes) })
   }
 
   importUpdate(update: Uint8Array): void {

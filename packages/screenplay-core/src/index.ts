@@ -28,3 +28,19 @@ export type {
   SceneProjection,
   WorkspaceStats,
 } from './projection.js'
+export { COMPACTION_UPDATE_BYTES, COMPACTION_UPDATE_COUNT, shouldCompact } from './storage/compactor.js'
+export {
+  attachPersistence,
+  openWorkspaceStore,
+  restoreWorkspace,
+} from './storage/indexeddb-store.js'
+export type {
+  PersistenceHandle,
+  PersistenceStatus,
+  PreferenceRow,
+  SnapshotRow,
+  SuggestionRow,
+  UpdateRow,
+  WorkspaceStore,
+} from './storage/indexeddb-store.js'
+export type { RestoreWarning } from './workspace.js'
