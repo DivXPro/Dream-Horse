@@ -11,6 +11,9 @@ coverage/
 playwright-report/
 test-results/
 
+# Turbo cache
+.turbo/
+
 # Vite
 .vite/
 
