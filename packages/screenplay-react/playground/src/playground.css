@@ -39,3 +39,21 @@ section {
   background: #f5f5f5;
   padding: 0 0.25rem;
 }
+
+.format-config-panel {
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.format-config-panel pre {
+  background: #f5f5f5;
+  padding: 0.5rem;
+  max-height: 16rem;
+  overflow: auto;
+  white-space: pre-wrap;
+}

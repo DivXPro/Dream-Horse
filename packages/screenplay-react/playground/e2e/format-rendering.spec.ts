@@ -1,0 +1,25 @@
+import { expect, test } from '@playwright/test'
+
+test('renders scene numbers and keeps the semantic snapshot stable', async ({ page }) => {
+  await page.goto('/?scenario=feature-film')
+
+  await expect(page.locator('.dl-scene-no')).toHaveText(['1.', '2.', '3.'])
+  const before = await page.getByTestId('projection-json').textContent()
+
+  await page.getByLabel('极简呈现').check()
+  await expect(page.locator('.dl-scene-no').first()).toBeHidden()
+  expect(await page.getByTestId('projection-json').textContent()).toBe(before)
+
+  await page.getByLabel('编号模式').selectOption('asian')
+  await page.getByLabel('极简呈现').uncheck()
+  await expect(page.locator('.dl-scene-no')).toHaveText(['第1场', '第2场', '第3场'])
+})
+
+test('shows OMITTED for an omitted scene and exports the formatted text', async ({ page }) => {
+  await page.goto('/?scenario=feature-film')
+
+  await page.getByRole('button', { name: '标记本场 OMITTED' }).click()
+  await expect(page.locator('.dl-scene-no').nth(1)).toHaveText('OMITTED')
+
+  await expect(page.getByTestId('export-preview')).toContainText('1. INT. location_001 - 夜')
+})

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ScriptEditor } from '@dreamloom/screenplay-react'
+import { renderEpisodeText, ScriptEditor, useScriptFormatConfig } from '@dreamloom/screenplay-react'
 import type { ScreenplayFormat } from '@dreamloom/screenplay-core'
 import {
+  DEFAULT_FORMAT_CONFIG,
   InMemoryUpdateBus,
   LeaseManager,
   attachPersistence,
@@ -9,10 +10,12 @@ import {
   createWorkspaceSession,
   openWorkspaceStore,
   restoreWorkspace,
+  setSceneStatus,
 } from '@dreamloom/screenplay-core'
 import type {
   PersistenceHandle,
   ParserSuggestion,
+  ScriptFormatConfig,
   WorkspaceSession,
   WorkspaceStore,
   WriteLease,
@@ -88,6 +91,63 @@ function BlankScenario() {
   )
 }
 
+function FormatConfigPanel({ session }: { session: WorkspaceSession }) {
+  const config = useScriptFormatConfig(session)
+  const set = (patch: Partial<ScriptFormatConfig>) =>
+    session.setFormatConfig({ ...config, ...patch })
+  const episode = session.exportSnapshot().episodes.episode_001
+
+  return (
+    <div className="format-config-panel">
+      <h3>格式配置</h3>
+      <label>
+        <input type="checkbox" checked={config.showSceneNumbers} onChange={(e) => set({ showSceneNumbers: e.target.checked })} />
+        显示场号
+      </label>
+      <label>
+        <input type="checkbox" checked={config.skipIO} onChange={(e) => set({ skipIO: e.target.checked })} />
+        跳过 I/O
+      </label>
+      <label>
+        <input type="checkbox" checked={config.minimal} onChange={(e) => set({ minimal: e.target.checked })} />
+        极简呈现
+      </label>
+      <label>
+        编号模式
+        <select value={config.numberingStyle} onChange={(e) => set({ numberingStyle: e.target.value as 'decimal' | 'asian' })}>
+          <option value="decimal">decimal</option>
+          <option value="asian">asian</option>
+        </select>
+      </label>
+      <label>
+        起始场号
+        <input
+          type="number"
+          value={config.startSceneNumber}
+          onChange={(e) => set({ startSceneNumber: Number(e.target.value) })}
+        />
+      </label>
+      <label>
+        场号位置
+        <select value={config.sceneNumberPosition} onChange={(e) => set({ sceneNumberPosition: e.target.value as 'left' | 'right' })}>
+          <option value="left">left</option>
+          <option value="right">right</option>
+        </select>
+      </label>
+      <label>
+        OMITTED 文案
+        <input value={config.omittedText} onChange={(e) => set({ omittedText: e.target.value })} />
+      </label>
+      <button type="button" onClick={() => setSceneStatus(session, { sceneId: 'scene_002', status: 'omitted' })}>
+        标记本场 OMITTED
+      </button>
+      {episode && (
+        <pre data-testid="export-preview">{renderEpisodeText(episode, 'hollywood', config)}</pre>
+      )}
+    </div>
+  )
+}
+
 function FeatureFilmScenario() {
   const [session] = useState(createFixtureSession)
   const [format, setFormat] = useState<ScreenplayFormat>('hollywood')
@@ -99,6 +159,7 @@ function FeatureFilmScenario() {
       </button>
       <div className="dl-playground-grid">
         <ScriptEditor session={session} episodeId="episode_001" format={format} />
+        <FormatConfigPanel session={session} />
         {import.meta.env.DEV && <DebugPanel session={session} episodeId="episode_001" />}
       </div>
     </section>
