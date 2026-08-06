@@ -23,6 +23,7 @@ export default defineWorkspace([
     test: {
       name: 'screenplay-react',
       environment: 'jsdom',
+      globals: true,
       setupFiles: ['@testing-library/jest-dom/vitest'],
     },
   },
