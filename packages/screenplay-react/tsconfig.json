@@ -2,6 +2,10 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "rootDir": ".",
+    "baseUrl": ".",
+    "paths": {
+      "@dreamloom/screenplay-core": ["../../screenplay-core/src/index.ts"]
+    },
     "types": []
   },
   "include": ["src"]

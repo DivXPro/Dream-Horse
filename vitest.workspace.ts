@@ -1,4 +1,9 @@
+import { fileURLToPath } from 'node:url'
 import { defineWorkspace } from 'vitest/config'
+
+const coreSource = fileURLToPath(
+  new URL('./packages/screenplay-core/src/index.ts', import.meta.url),
+)
 
 export default defineWorkspace([
   {
@@ -10,6 +15,11 @@ export default defineWorkspace([
   },
   {
     root: 'packages/screenplay-react',
+    resolve: {
+      alias: {
+        '@dreamloom/screenplay-core': coreSource,
+      },
+    },
     test: {
       name: 'screenplay-react',
       environment: 'jsdom',
