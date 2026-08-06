@@ -1,0 +1,191 @@
+import { z } from 'zod'
+
+// ─── Branded identifiers ────────────────────────────────────────────────────
+//
+// Lightweight nominal branding: a plain string literal is assignable to any of
+// these (handy for fixtures), but two distinct brands are not interchangeable
+// (handy for preventing scene/block/entity ID mix-ups). The brand is optional
+// at runtime; it exists only in the type system.
+
+declare const __brand: unique symbol
+type Brand<T extends string> = string & { readonly [__brand]?: T }
+
+export type WorkspaceId = Brand<'WorkspaceId'>
+export type EpisodeId = Brand<'EpisodeId'>
+export type SceneId = Brand<'SceneId'>
+export type BlockId = Brand<'BlockId'>
+export type EntityId = Brand<'EntityId'>
+export type CharacterId = Brand<'CharacterId'>
+export type LocationId = Brand<'LocationId'>
+export type PropId = Brand<'PropId'>
+
+export const WorkspaceIdSchema: z.ZodType<WorkspaceId> = z.string()
+export const EpisodeIdSchema: z.ZodType<EpisodeId> = z.string()
+export const SceneIdSchema: z.ZodType<SceneId> = z.string()
+export const BlockIdSchema: z.ZodType<BlockId> = z.string()
+export const EntityIdSchema: z.ZodType<EntityId> = z.string()
+export const CharacterIdSchema: z.ZodType<CharacterId> = z.string()
+export const LocationIdSchema: z.ZodType<LocationId> = z.string()
+export const PropIdSchema: z.ZodType<PropId> = z.string()
+
+const ID_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789'
+const ID_SUFFIX_LENGTH = 12
+
+/**
+ * Create a stable, prefix-scoped ID such as `scene_0a1b2c3d4e5f`.
+ * IDs never depend on position, scene numbering, display format or lease policy.
+ */
+export function createId(prefix: string): string {
+  let out = ''
+  for (let i = 0; i < ID_SUFFIX_LENGTH; i++) {
+    out += ID_ALPHABET.charAt(Math.floor(Math.random() * ID_ALPHABET.length))
+  }
+  return `${prefix}_${out}`
+}
+
+// ─── Presentation formats ────────────────────────────────────────────────────
+
+export const ScreenplayFormatSchema = z.enum(['hollywood', 'asian'])
+export type ScreenplayFormat = z.infer<typeof ScreenplayFormatSchema>
+
+export const IntExtSchema = z.enum(['INT', 'EXT', 'INT_EXT'])
+export type IntExt = z.infer<typeof IntExtSchema>
+
+// ─── Script block nodes ──────────────────────────────────────────────────────
+
+export const SCREENPLAY_BLOCK_TYPES = [
+  'sceneHeading',
+  'action',
+  'characterCue',
+  'parenthetical',
+  'dialogue',
+  'transition',
+  'note',
+] as const
+export type ScreenplayBlockType = (typeof SCREENPLAY_BLOCK_TYPES)[number]
+
+export type SceneHeadingAttrs = {
+  blockId: BlockId
+  sceneId: SceneId
+  intExt: IntExt
+  locationId: LocationId | null
+  timeOfDay: string
+}
+
+export const SceneHeadingNodeSchema = z.object({
+  type: z.literal('sceneHeading'),
+  blockId: BlockIdSchema,
+  sceneId: SceneIdSchema,
+  intExt: IntExtSchema,
+  locationId: LocationIdSchema.nullable(),
+  timeOfDay: z.string(),
+  text: z.string(),
+})
+export const ActionNodeSchema = z.object({
+  type: z.literal('action'),
+  blockId: BlockIdSchema,
+  text: z.string(),
+})
+export const CharacterCueNodeSchema = z.object({
+  type: z.literal('characterCue'),
+  blockId: BlockIdSchema,
+  characterId: CharacterIdSchema.nullable(),
+  text: z.string(),
+})
+export const ParentheticalNodeSchema = z.object({
+  type: z.literal('parenthetical'),
+  blockId: BlockIdSchema,
+  text: z.string(),
+})
+export const DialogueNodeSchema = z.object({
+  type: z.literal('dialogue'),
+  blockId: BlockIdSchema,
+  text: z.string(),
+})
+export const TransitionNodeSchema = z.object({
+  type: z.literal('transition'),
+  blockId: BlockIdSchema,
+  text: z.string(),
+})
+export const NoteNodeSchema = z.object({
+  type: z.literal('note'),
+  blockId: BlockIdSchema,
+  visibility: z.enum(['normal', 'inline']),
+  text: z.string(),
+})
+
+export const ScreenplayNodeSchema = z.discriminatedUnion('type', [
+  SceneHeadingNodeSchema,
+  ActionNodeSchema,
+  CharacterCueNodeSchema,
+  ParentheticalNodeSchema,
+  DialogueNodeSchema,
+  TransitionNodeSchema,
+  NoteNodeSchema,
+])
+export type ScreenplayNode = z.infer<typeof ScreenplayNodeSchema>
+
+// ─── Entities ────────────────────────────────────────────────────────────────
+
+export const CharacterSchema = z.object({
+  id: CharacterIdSchema,
+  name: z.string(),
+  bio: z.string().optional(),
+  attributes: z.record(z.string(), z.string()).optional(),
+  createdAt: z.number(),
+})
+export type Character = z.infer<typeof CharacterSchema>
+
+export const LocationSchema = z.object({
+  id: LocationIdSchema,
+  name: z.string(),
+  description: z.string().optional(),
+  groupId: z.string().optional(),
+  createdAt: z.number(),
+})
+export type Location = z.infer<typeof LocationSchema>
+
+export const PropSchema = z.object({
+  id: PropIdSchema,
+  name: z.string(),
+  description: z.string().optional(),
+  category: z.string().optional(),
+  createdAt: z.number(),
+})
+export type Prop = z.infer<typeof PropSchema>
+
+export const SceneStatusSchema = z.enum(['outline', 'draft', 'final'])
+export type SceneStatus = z.infer<typeof SceneStatusSchema>
+
+/**
+ * A scene is a derived projection over `sceneHeading` block nodes; it is never
+ * stored as an independently authoritative table.
+ */
+export type Scene = {
+  id: SceneId
+  episodeId: EpisodeId
+  headingBlockId: BlockId
+  locationId: LocationId | null
+  order: number
+  status: SceneStatus
+}
+
+// ─── Workspace snapshot ──────────────────────────────────────────────────────
+
+export const EpisodeSnapshotSchema = z.object({
+  episodeId: EpisodeIdSchema,
+  title: z.string(),
+  blocks: z.array(ScreenplayNodeSchema),
+})
+export type EpisodeSnapshot = z.infer<typeof EpisodeSnapshotSchema>
+
+export const WorkspaceSnapshotSchema = z.object({
+  workspaceId: WorkspaceIdSchema,
+  episodes: z.record(EpisodeIdSchema, EpisodeSnapshotSchema),
+  entities: z.object({
+    characters: z.record(CharacterIdSchema, CharacterSchema),
+    locations: z.record(LocationIdSchema, LocationSchema),
+    props: z.record(PropIdSchema, PropSchema),
+  }),
+})
+export type WorkspaceSnapshot = z.infer<typeof WorkspaceSnapshotSchema>
