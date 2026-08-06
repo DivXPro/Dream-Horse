@@ -45,7 +45,7 @@ export function renderSceneHeading(
   const intExt = format === 'hollywood' ? hollywoodIntExt(attrs.intExt) : asianIntExt(attrs.intExt)
   const location = attrs.locationId ?? ''
   const heading = `${intExt}. ${location} - ${attrs.timeOfDay}`
-  if (sceneNumber === null) return heading
+  if (sceneNumber === null || config.minimal || !config.showSceneNumbers) return heading
   const label = config.numberingStyle === 'asian' ? `第${sceneNumber}场` : `${sceneNumber}.`
   return config.sceneNumberPosition === 'right' ? `${heading} ${label}` : `${label} ${heading}`
 }

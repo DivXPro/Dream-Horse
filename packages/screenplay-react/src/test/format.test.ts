@@ -74,6 +74,16 @@ describe('renderSceneHeading', () => {
       renderSceneHeading(heading({ status: 'omitted' }), 'hollywood', DEFAULT_FORMAT_CONFIG, 1),
     ).toBe('OMITTED')
   })
+
+  it('hides the number when showSceneNumbers is false', () => {
+    const config = { ...DEFAULT_FORMAT_CONFIG, showSceneNumbers: false }
+    expect(renderSceneHeading(heading(), 'hollywood', config, 1)).toBe('INT. location_001 - 夜')
+  })
+
+  it('hides the number in minimal mode', () => {
+    const config = { ...DEFAULT_FORMAT_CONFIG, minimal: true }
+    expect(renderSceneHeading(heading(), 'hollywood', config, 1)).toBe('INT. location_001 - 夜')
+  })
 })
 
 describe('renderEpisodeText', () => {
