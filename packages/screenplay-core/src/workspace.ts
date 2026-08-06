@@ -1,5 +1,6 @@
 import { LoroDoc, LoroList, LoroMap, LoroText, UndoManager, VersionVector } from 'loro-crdt'
 import type { ContainerID } from 'loro-crdt'
+import { DEFAULT_FORMAT_CONFIG, ScriptFormatConfigSchema } from './schema.js'
 import type {
   BlockId,
   Character,
@@ -16,6 +17,7 @@ import type {
   ScreenplayBlockType,
   ScreenplayFormat,
   ScreenplayNode,
+  ScriptFormatConfig,
   WorkspaceId,
   WorkspaceSnapshot,
 } from './schema.js'
@@ -343,6 +345,22 @@ export class WorkspaceSession {
     this.transaction(() => {
       settings.set('preferredFormat', format)
     }, 'setPreferredFormat')
+  }
+
+  getFormatConfig(): ScriptFormatConfig {
+    const workspace = this.doc.getMap(WORKSPACE_KEY)
+    const settings = workspace.get('settings') as LoroMap | undefined
+    const stored = settings?.get('formatConfig') as Record<string, unknown> | undefined
+    const parsed = ScriptFormatConfigSchema.safeParse(stored)
+    return parsed.success ? parsed.data : { ...DEFAULT_FORMAT_CONFIG }
+  }
+
+  setFormatConfig(config: ScriptFormatConfig): void {
+    const workspace = this.doc.getMap(WORKSPACE_KEY)
+    const settings = workspace.ensureMergeableMap('settings')
+    this.transaction(() => {
+      settings.set('formatConfig', { ...config })
+    }, 'setFormatConfig')
   }
 
   getWorkspaceStats(): WorkspaceStats {

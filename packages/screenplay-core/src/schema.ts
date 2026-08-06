@@ -51,6 +51,32 @@ export type ScreenplayFormat = z.infer<typeof ScreenplayFormatSchema>
 export const IntExtSchema = z.enum(['INT', 'EXT', 'INT_EXT'])
 export type IntExt = z.infer<typeof IntExtSchema>
 
+// ─── Presentation format config ──────────────────────────────────────────────
+
+export const SceneNumberingStyleSchema = z.enum(['decimal', 'asian'])
+export type SceneNumberingStyle = z.infer<typeof SceneNumberingStyleSchema>
+
+export const ScriptFormatConfigSchema = z.object({
+  showSceneNumbers: z.boolean(),
+  numberingStyle: SceneNumberingStyleSchema,
+  startSceneNumber: z.number().int().min(0),
+  skipIO: z.boolean(),
+  sceneNumberPosition: z.enum(['left', 'right']),
+  omittedText: z.string(),
+  minimal: z.boolean(),
+})
+export type ScriptFormatConfig = z.infer<typeof ScriptFormatConfigSchema>
+
+export const DEFAULT_FORMAT_CONFIG: ScriptFormatConfig = {
+  showSceneNumbers: true,
+  numberingStyle: 'decimal',
+  startSceneNumber: 1,
+  skipIO: false,
+  sceneNumberPosition: 'left',
+  omittedText: 'OMITTED',
+  minimal: false,
+}
+
 // ─── Script block nodes ──────────────────────────────────────────────────────
 
 export const SCREENPLAY_BLOCK_TYPES = [
