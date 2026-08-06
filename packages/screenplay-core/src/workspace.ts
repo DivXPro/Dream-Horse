@@ -14,6 +14,7 @@ import type {
   PropId,
   Scene,
   SceneId,
+  SceneStatus,
   ScreenplayBlockType,
   ScreenplayFormat,
   ScreenplayNode,
@@ -299,7 +300,7 @@ export class WorkspaceSession {
             headingBlockId: attrs.get('blockId') as BlockId,
             locationId: (attrs.get('locationId') as LocationId | undefined) ?? null,
             order,
-            status: 'draft',
+            status: (attrs.get('status') as SceneStatus | undefined) ?? 'draft',
           }
         }
         order += 1
@@ -452,6 +453,19 @@ export class WorkspaceSession {
           } else {
             attrs.set('locationId', locationId)
           }
+        }
+        return
+      }
+    }
+  }
+
+  setSceneStatusRef(sceneId: SceneId, status: SceneStatus): void {
+    for (const episodeId of this.getEpisodeIds()) {
+      const index = findSceneHeadingIndex(this.doc, episodeId, sceneId)
+      if (index !== undefined) {
+        const node = getScriptChildren(getScriptMap(this.doc, episodeId)).get(index)
+        if (node instanceof LoroMap) {
+          getNodeAttrs(node).set('status', status)
         }
         return
       }
@@ -621,6 +635,7 @@ function writeNode(node: LoroMap, block: ScreenplayNode): void {
       attrs.set('intExt', block.intExt)
       if (block.locationId) attrs.set('locationId', block.locationId)
       attrs.set('timeOfDay', block.timeOfDay)
+      attrs.set('status', block.status)
       break
     case 'action':
       attrs.set('blockId', block.blockId)
@@ -673,6 +688,7 @@ function decodeNode(node: LoroMap): ScreenplayNode {
         intExt: (attrs?.get('intExt') as IntExt) ?? 'INT',
         locationId: (attrs?.get('locationId') as LocationId | undefined) ?? null,
         timeOfDay: (attrs?.get('timeOfDay') as string | undefined) ?? '',
+        status: (attrs?.get('status') as SceneStatus | undefined) ?? 'draft',
         text,
       }
     case 'action':

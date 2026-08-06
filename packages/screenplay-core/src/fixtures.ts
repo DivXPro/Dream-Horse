@@ -22,6 +22,7 @@ export function seedFeatureFilm(): WorkspaceSnapshot {
             intExt: 'INT',
             locationId: 'location_001',
             timeOfDay: '夜',
+            status: 'draft',
             text: '内景. 旧货码头仓库 - 夜',
           },
           {
@@ -47,6 +48,7 @@ export function seedFeatureFilm(): WorkspaceSnapshot {
             intExt: 'EXT',
             locationId: 'location_002',
             timeOfDay: '日',
+            status: 'draft',
             text: '外景. 茶馆后门 - 日',
           },
           {
@@ -61,6 +63,7 @@ export function seedFeatureFilm(): WorkspaceSnapshot {
             intExt: 'INT',
             locationId: 'location_001',
             timeOfDay: '黄昏',
+            status: 'draft',
             text: '内景. 旧货码头仓库 - 黄昏',
           },
           {

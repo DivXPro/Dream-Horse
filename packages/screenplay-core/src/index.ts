@@ -13,6 +13,7 @@ export {
   createScene,
   moveBlock,
   redo,
+  setSceneStatus,
   undo,
 } from './commands.js'
 export type { CommandResult } from './commands.js'

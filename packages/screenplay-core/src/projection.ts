@@ -91,7 +91,7 @@ export function getEpisodeProjection(
         locationName: block.locationId ? (locations.get(block.locationId) ?? null) : null,
         timeOfDay: block.timeOfDay,
         blockIds: [],
-        status: 'draft',
+        status: block.status,
         warnings: [],
       }
       order += 1

@@ -5,6 +5,7 @@ import type {
   IntExt,
   LocationId,
   SceneId,
+  SceneStatus,
 } from './schema.js'
 import { createId } from './schema.js'
 import type { WorkspaceSession } from './workspace.js'
@@ -130,6 +131,19 @@ export function moveBlock(
   session.transaction(() => {
     session.moveBlockNode(input.blockId, input.toSceneId, input.afterBlockId)
   }, 'moveBlock')
+  return { ok: true, value: undefined }
+}
+
+export function setSceneStatus(
+  session: WorkspaceSession,
+  input: { sceneId: SceneId; status: SceneStatus },
+): CommandResult<void> {
+  if (!session.getScene(input.sceneId)) {
+    return { ok: false, code: 'NOT_FOUND' }
+  }
+  session.transaction(() => {
+    session.setSceneStatusRef(input.sceneId, input.status)
+  }, 'setSceneStatus')
   return { ok: true, value: undefined }
 }
 

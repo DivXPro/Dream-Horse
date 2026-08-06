@@ -90,12 +90,16 @@ export const SCREENPLAY_BLOCK_TYPES = [
 ] as const
 export type ScreenplayBlockType = (typeof SCREENPLAY_BLOCK_TYPES)[number]
 
+export const SceneStatusSchema = z.enum(['outline', 'draft', 'final', 'omitted'])
+export type SceneStatus = z.infer<typeof SceneStatusSchema>
+
 export type SceneHeadingAttrs = {
   blockId: BlockId
   sceneId: SceneId
   intExt: IntExt
   locationId: LocationId | null
   timeOfDay: string
+  status: SceneStatus
 }
 
 export const SceneHeadingNodeSchema = z.object({
@@ -105,6 +109,7 @@ export const SceneHeadingNodeSchema = z.object({
   intExt: IntExtSchema,
   locationId: LocationIdSchema.nullable(),
   timeOfDay: z.string(),
+  status: SceneStatusSchema.default('draft'),
   text: z.string(),
 })
 export const ActionNodeSchema = z.object({
@@ -179,9 +184,6 @@ export const PropSchema = z.object({
   createdAt: z.number(),
 })
 export type Prop = z.infer<typeof PropSchema>
-
-export const SceneStatusSchema = z.enum(['outline', 'draft', 'final'])
-export type SceneStatus = z.infer<typeof SceneStatusSchema>
 
 /**
  * A scene is a derived projection over `sceneHeading` block nodes; it is never
