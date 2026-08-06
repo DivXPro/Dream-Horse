@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build output
+dist/
+*.tsbuildinfo
+
+# Test artifacts
+coverage/
+playwright-report/
+test-results/
+
+# Vite
+.vite/
+
+# Editors and OS
+.DS_Store
+*.log
+
+# Local env
+.env
+.env.local
