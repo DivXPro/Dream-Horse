@@ -82,7 +82,7 @@ export function renderSceneHeading(
 ): string {
   if (attrs.status === 'omitted') return config.omittedText
   const heading = renderSceneHeadingText(rawText, format)
-  if (sceneNumber === null) return heading
+  if (sceneNumber === null || config.minimal || !config.showSceneNumbers) return heading
   const label = config.numberingStyle === 'asian' ? `第${sceneNumber}场` : `${sceneNumber}.`
   return config.sceneNumberPosition === 'right' ? `${heading} ${label}` : `${label} ${heading}`
 }

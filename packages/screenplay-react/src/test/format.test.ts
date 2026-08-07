@@ -81,6 +81,20 @@ describe('renderSceneHeading', () => {
       renderSceneHeading('内景. 旧货码头仓库 - 夜', heading({ status: 'omitted' }), 'hollywood', DEFAULT_FORMAT_CONFIG, 1),
     ).toBe('OMITTED')
   })
+
+  it('hides the number when showSceneNumbers is false', () => {
+    const config = { ...DEFAULT_FORMAT_CONFIG, showSceneNumbers: false }
+    expect(
+      renderSceneHeading('内景. 旧货码头仓库 - 夜', heading(), 'hollywood', config, 1),
+    ).toBe('INT. 旧货码头仓库 - 夜')
+  })
+
+  it('hides the number in minimal mode', () => {
+    const config = { ...DEFAULT_FORMAT_CONFIG, minimal: true }
+    expect(
+      renderSceneHeading('内景. 旧货码头仓库 - 夜', heading(), 'hollywood', config, 1),
+    ).toBe('INT. 旧货码头仓库 - 夜')
+  })
 })
 
 describe('renderEpisodeText', () => {
