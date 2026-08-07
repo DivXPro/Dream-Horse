@@ -230,6 +230,7 @@ export class SceneHeadingNodeView {
     this.numberSpan.contentEditable = 'false'
     this.formattedSpan = document.createElement('span')
     this.formattedSpan.className = 'dl-scene-heading-formatted'
+    this.formattedSpan.contentEditable = 'false'
     this.contentDOM = document.createElement('span')
     this.contentDOM.className = 'dl-scene-heading-content'
     this.dom.append(this.numberSpan, this.formattedSpan, this.contentDOM)
@@ -354,6 +355,7 @@ export class CharacterCueNodeView {
     this.contentDOM.className = 'dl-character-cue-content'
     this.colonSpan = document.createElement('span')
     this.colonSpan.className = 'dl-cue-colon'
+    this.colonSpan.contentEditable = 'false'
     this.colonSpan.textContent = '：'
     this.dom.append(this.contentDOM, this.colonSpan)
     this.unsubscribe = session.subscribe(() => this.render())
