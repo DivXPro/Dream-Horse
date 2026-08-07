@@ -92,7 +92,23 @@
   font-size: 13px;
 }
 
+.dl-scene-heading .dl-scene-heading-area {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+/* The raw content stays in the layout (caret/input must work inside a blurred
+   heading); the formatted text overlays it while not editing. */
 .dl-scene-heading .dl-scene-heading-content {
   flex: 1;
   min-width: 0;
+}
+
+.dl-scene-heading .dl-scene-heading-formatted {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  white-space: pre-wrap;
 }

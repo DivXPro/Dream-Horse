@@ -161,20 +161,20 @@ describe('screenplay editor core', () => {
     await nextTick()
     const jsonBefore = editor.getJSON()
 
-    // No selection inside the first heading → formatted display, raw hidden.
+    // No selection inside the first heading → formatted display visible, raw text transparent.
     editor.commands.setTextSelection(editor.state.doc.content.size - 1)
     await nextTick()
     const formatted = editor.view.dom.querySelector('.dl-scene-heading-formatted') as HTMLElement | null
     expect(formatted?.textContent).toBe('INT. 旧货码头仓库 - 夜')
-    expect(formatted?.hidden).toBe(false)
+    expect(formatted?.style.visibility).toBe('visible')
 
-    // Selection inside the first heading → raw content visible.
+    // Selection inside the first heading → raw content visible (color normal).
     editor.commands.setTextSelection(2)
     await nextTick()
     const content = editor.view.dom.querySelector('.dl-scene-heading-content') as HTMLElement | null
-    expect(content?.hidden).toBe(false)
+    expect(content?.style.color).toBe('')
     const formattedNow = editor.view.dom.querySelector('.dl-scene-heading-formatted') as HTMLElement | null
-    expect(formattedNow?.hidden).toBe(true)
+    expect(formattedNow?.style.visibility).toBe('hidden')
 
     expect(editor.getJSON()).toEqual(jsonBefore)
     editor.destroy()

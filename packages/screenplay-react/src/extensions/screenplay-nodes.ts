@@ -228,12 +228,18 @@ export class SceneHeadingNodeView {
     this.numberSpan = document.createElement('span')
     this.numberSpan.className = 'dl-scene-no'
     this.numberSpan.contentEditable = 'false'
+    // The raw content must stay in the layout (never `display: none`) so the
+    // browser can place a caret and accept input inside a blurred heading.
+    // The formatted text is an overlay that covers it while not editing.
+    this.contentDOM = document.createElement('span')
+    this.contentDOM.className = 'dl-scene-heading-content'
     this.formattedSpan = document.createElement('span')
     this.formattedSpan.className = 'dl-scene-heading-formatted'
     this.formattedSpan.contentEditable = 'false'
-    this.contentDOM = document.createElement('span')
-    this.contentDOM.className = 'dl-scene-heading-content'
-    this.dom.append(this.numberSpan, this.formattedSpan, this.contentDOM)
+    const area = document.createElement('span')
+    area.className = 'dl-scene-heading-area'
+    area.append(this.contentDOM, this.formattedSpan)
+    this.dom.append(this.numberSpan, area)
     this.unsubscribe = session.subscribe(() => this.render(this.node))
     // Tiptap v3's `on` returns the editor itself, so keep the handler around
     // to remove it in destroy().
@@ -294,8 +300,11 @@ export class SceneHeadingNodeView {
       node.textContent,
       this.session.getPreferredFormat(),
     )
-    this.formattedSpan.hidden = this.editing
-    this.contentDOM.hidden = !this.editing
+    // The raw content is always editable and caret-placeable (Chromium ignores
+    // input in `display:none`/`visibility:hidden` contenteditable children);
+    // while blurred its text is transparent and the formatted overlay shows.
+    this.formattedSpan.style.visibility = this.editing ? 'hidden' : 'visible'
+    this.contentDOM.style.color = this.editing ? '' : 'transparent'
     const config = this.session.getFormatConfig()
     const hidden = config.minimal || !config.showSceneNumbers
     this.numberSpan.hidden = hidden
