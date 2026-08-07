@@ -13,6 +13,12 @@ test('renders scene numbers and keeps the semantic snapshot stable', async ({ pa
   await page.getByLabel('编号模式').selectOption('asian')
   await page.getByLabel('极简呈现').uncheck()
   await expect(page.locator('.dl-scene-no')).toHaveText(['第1场', '第2场', '第3场'])
+
+  await page.getByLabel('编号模式').selectOption('decimal')
+  // The editor shows the reordered heading in the current format.
+  await expect(page.locator('.dl-scene-heading-formatted').first()).toHaveText('INT. 旧货码头仓库 - 夜')
+  await page.getByRole('button', { name: '切换为亚洲格式' }).click()
+  await expect(page.locator('.dl-scene-heading-formatted').first()).toHaveText('旧货码头仓库 夜 内')
 })
 
 test('shows OMITTED for an omitted scene and exports the formatted text', async ({ page }) => {
@@ -21,5 +27,5 @@ test('shows OMITTED for an omitted scene and exports the formatted text', async 
   await page.getByRole('button', { name: '标记本场 OMITTED' }).click()
   await expect(page.locator('.dl-scene-no').nth(1)).toHaveText('OMITTED')
 
-  await expect(page.getByTestId('export-preview')).toContainText('1. INT. location_001 - 夜')
+  await expect(page.getByTestId('export-preview')).toContainText('1. INT. 旧货码头仓库 - 夜')
 })
