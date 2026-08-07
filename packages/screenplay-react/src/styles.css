@@ -35,56 +35,44 @@
   margin-top: 0.25rem;
 }
 
-.dl-format-hollywood .dl-editor-pane .ProseMirror {
-  font-family: 'Courier New', Courier, monospace;
-  font-size: 12pt;
-  line-height: 1.5;
+.dl-editor-pane .ProseMirror {
+  font-family: 'Courier New', Courier, 'Noto Serif SC', 'Songti SC', serif;
+  font-size: 16px;
+  line-height: 1.8;
 }
 
+/* Hollywood */
 .dl-format-hollywood [data-block-type='scene-heading'] {
-  text-transform: uppercase;
-  margin: 1.5em 0 0.5em;
+  margin: 1.5em 0 0.67em;
+  font-weight: 400;
 }
-
-.dl-format-hollywood [data-block-type='action'] {
-  margin: 0 0 0.5em;
-}
-
-.dl-format-hollywood [data-block-type='character-cue'] {
-  margin: 1em 0 0;
-  text-align: center;
-  text-transform: uppercase;
-}
-
-.dl-format-hollywood [data-block-type='parenthetical'] {
-  margin: 0.25em auto;
-  text-align: center;
-}
-
+.dl-format-hollywood [data-block-type='character-cue'],
+.dl-format-hollywood [data-block-type='parenthetical'],
 .dl-format-hollywood [data-block-type='dialogue'] {
-  margin: 0 auto 0.5em;
   text-align: center;
-  max-width: 30rem;
+}
+.dl-format-hollywood [data-block-type='transition'] {
+  text-align: right;
 }
 
-.dl-format-asian .dl-editor-pane .ProseMirror {
-  font-family: 'Songti SC', 'SimSun', serif;
-  font-size: 12pt;
-  line-height: 2;
-}
-
+/* Asian */
 .dl-format-asian [data-block-type='scene-heading'] {
-  margin: 1.5em 0 0.5em;
+  margin: 1.5em 0 0.67em;
+  font-weight: 700;
 }
-
-.dl-format-asian [data-block-type='character-cue'] {
-  margin: 1em 0 0;
-  text-align: center;
-}
-
+.dl-format-asian [data-block-type='action'],
 .dl-format-asian [data-block-type='dialogue'] {
-  margin: 0 0 0.5em;
-  text-indent: 2em;
+  padding-left: 2em;
+}
+.dl-format-asian [data-block-type='character-cue'] {
+  font-weight: 700;
+  text-align: left;
+}
+.dl-format-asian [data-block-type='parenthetical'] {
+  text-align: left;
+}
+.dl-format-asian [data-block-type='transition'] {
+  text-align: right;
 }
 
 /* Scene number NodeView. The number span is code-written DOM, not CSS
@@ -100,17 +88,11 @@
   flex: none;
   min-width: 2.5rem;
   user-select: none;
+  color: #6b7370;
+  font-size: 13px;
 }
 
 .dl-scene-heading .dl-scene-heading-content {
   flex: 1;
   min-width: 0;
-}
-
-.dl-format-hollywood .dl-scene-heading[data-block-type='scene-heading'] {
-  text-transform: uppercase;
-}
-
-.dl-format-asian .dl-scene-heading[data-block-type='scene-heading'] {
-  font-weight: 600;
 }
