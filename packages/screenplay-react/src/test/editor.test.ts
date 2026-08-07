@@ -173,6 +173,7 @@ describe('screenplay editor core', () => {
     expect(blurredContent?.hidden).toBe(false)
 
     // Selection inside the first heading → raw content visible (color normal).
+    editor.view.dom.dispatchEvent(new FocusEvent('focus'))
     editor.commands.setTextSelection(2)
     await nextTick()
     const content = editor.view.dom.querySelector('.dl-scene-heading-content') as HTMLElement | null
@@ -181,6 +182,43 @@ describe('screenplay editor core', () => {
     expect(formattedNow?.style.visibility).toBe('hidden')
 
     expect(editor.getJSON()).toEqual(jsonBefore)
+    editor.destroy()
+  })
+
+  it('exits heading editing mode when the editor loses focus', async () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    const editor = createScriptEditor({
+      session,
+      episodeId: 'episode_001',
+      format: 'hollywood',
+      element: document.createElement('div'),
+    })
+    await nextTick()
+
+    // Focused editor with the caret inside the first heading → editing view.
+    editor.view.dom.dispatchEvent(new FocusEvent('focus'))
+    editor.commands.setTextSelection(2)
+    await nextTick()
+    const content = editor.view.dom.querySelector('.dl-scene-heading-content') as HTMLElement | null
+    const formatted = editor.view.dom.querySelector('.dl-scene-heading-formatted') as HTMLElement | null
+    expect(content?.style.color).toBe('')
+    expect(formatted?.style.visibility).toBe('hidden')
+
+    // A click outside the editor blurs it: the PM selection is still parked
+    // inside the heading, but editing must drop back to the formatted display
+    // so the heading is not stuck in the raw/editing view.
+    editor.view.dom.dispatchEvent(new FocusEvent('blur'))
+    await nextTick()
+    expect(formatted?.style.visibility).toBe('visible')
+    expect(content?.style.color).toBe('transparent')
+
+    // Even a full-doc rebuild (Loro can recreate NodeViews) must keep the
+    // heading blurred while the editor has no focus.
+    editor.commands.setContent(editor.getHTML())
+    await nextTick()
+    const rebuilt = editor.view.dom.querySelector('.dl-scene-heading-formatted') as HTMLElement | null
+    expect(rebuilt?.style.visibility).toBe('visible')
+
     editor.destroy()
   })
 

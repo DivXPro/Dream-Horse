@@ -216,6 +216,15 @@ export class SceneHeadingNodeView {
   private editing = false
   private unsubscribe: (() => void) | null = null
   private readonly handleSelectionUpdate = () => this.updateEditing()
+  private readonly handleBlur = (): void => {
+    // Editing mode is driven by the caret being inside the heading, but a
+    // click outside the editor never moves the PM selection, so selectionUpdate
+    // alone would leave the heading stuck in the raw/editing view. Drop out of
+    // editing when the editor as a whole loses focus.
+    if (!this.editing) return
+    this.editing = false
+    this.render(this.node)
+  }
 
   constructor(props: NodeViewRendererProps, session: WorkspaceSession) {
     this.editor = props.editor
@@ -249,6 +258,7 @@ export class SceneHeadingNodeView {
     // mode from the live selection instead of assuming `blurred`.
     this.editing = this.computeEditing()
     this.dom.addEventListener('focusin', this.handleFocusIn)
+    props.editor.on('blur', this.handleBlur)
     this.render(props.node)
   }
 
@@ -263,6 +273,7 @@ export class SceneHeadingNodeView {
     this.unsubscribe?.()
     this.dom.removeEventListener('focusin', this.handleFocusIn)
     this.editor.off('selectionUpdate', this.handleSelectionUpdate)
+    this.editor.off('blur', this.handleBlur)
   }
 
   // Clicking the formatted (blurred) display in a real browser may land the
@@ -284,6 +295,11 @@ export class SceneHeadingNodeView {
   private computeEditing(): boolean {
     const pos = this.getPos()
     if (pos === undefined) return false
+    // A click outside the editor leaves the PM selection parked inside the
+    // heading, so the selection alone would keep the heading in editing view
+    // even while blurred (and any NodeView rebuild would recompute it as
+    // editing). Editing is only meaningful while the editor has focus.
+    if (!this.editor.isFocused) return false
     const { from, to } = this.editor.state.selection
     return from >= pos && to <= pos + this.node.nodeSize
   }

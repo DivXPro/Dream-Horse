@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { EditorContent, useEditor } from '@tiptap/react'
+import { StarterKit } from '@tiptap/starter-kit'
 import { renderEpisodeText, ScriptEditor, useScriptFormatConfig } from '@dreamloom/screenplay-react'
 import type { ScreenplayFormat } from '@dreamloom/screenplay-core'
 import {
@@ -174,6 +176,7 @@ function OfflineReloadScenario() {
     seed,
   )
   if (!session) return <div>加载中…</div>
+  ;(window as unknown as { __session?: unknown }).__session = session
   return (
     <section data-testid="scenario">
       <h1>离线重载</h1>
@@ -361,7 +364,23 @@ export function ScenarioApp({ scenario }: { scenario: string }) {
       return <SyncSimulatorScenario />
     case 'lock-simulator':
       return <LockSimulatorScenario />
+    case 'plain-tiptap':
+      return <PlainTiptapScenario />
     default:
       return <BlankScenario />
   }
+}
+
+function PlainTiptapScenario() {
+  const editor = useEditor({
+    extensions: [StarterKit],
+    content: '<p>纯编辑器文本。</p><p>第二段。</p>',
+  })
+  if (!editor) return null
+  return (
+    <section data-testid="scenario">
+      <h1>纯 Tiptap（无 Loro）</h1>
+      <EditorContent editor={editor} />
+    </section>
+  )
 }
