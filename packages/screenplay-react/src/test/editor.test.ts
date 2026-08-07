@@ -167,6 +167,10 @@ describe('screenplay editor core', () => {
     const formatted = editor.view.dom.querySelector('.dl-scene-heading-formatted') as HTMLElement | null
     expect(formatted?.textContent).toBe('INT. 旧货码头仓库 - 夜')
     expect(formatted?.style.visibility).toBe('visible')
+    // Regression lock: the raw content must never be display:none while blurred
+    // (Chromium drops caret input in hidden contenteditable children).
+    const blurredContent = editor.view.dom.querySelector('.dl-scene-heading-content') as HTMLElement | null
+    expect(blurredContent?.hidden).toBe(false)
 
     // Selection inside the first heading → raw content visible (color normal).
     editor.commands.setTextSelection(2)
