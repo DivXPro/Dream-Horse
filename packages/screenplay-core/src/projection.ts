@@ -21,6 +21,7 @@ export type SceneProjection = {
   sceneId: SceneId
   episodeId: EpisodeId
   headingBlockId: BlockId
+  headingText: string
   order: number
   intExt: IntExt
   locationId: LocationId | null
@@ -85,6 +86,7 @@ export function getEpisodeProjection(
         sceneId: block.sceneId,
         episodeId,
         headingBlockId: block.blockId,
+        headingText: block.text,
         order,
         intExt: block.intExt,
         locationId: block.locationId,
