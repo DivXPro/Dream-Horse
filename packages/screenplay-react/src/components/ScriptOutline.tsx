@@ -50,6 +50,7 @@ export function ScriptOutline({
         <li key={scene.sceneId}>
           <button type="button" onClick={() => scrollToScene(scene.sceneId)}>
             {renderSceneHeading(
+              scene.headingText,
               {
                 blockId: scene.headingBlockId,
                 sceneId: scene.sceneId,

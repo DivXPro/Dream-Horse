@@ -7,9 +7,13 @@ export { DEFAULT_FORMAT_CONFIG } from '@dreamloom/screenplay-core'
 export {
   deriveSceneNumber,
   formatClassName,
+  parseHeadingFields,
+  renderCharacterCueText,
   renderEpisodeText,
   renderSceneHeading,
+  renderSceneHeadingText,
 } from './editor/format.js'
+export type { HeadingFields } from './editor/format.js'
 export type { SceneRef } from './editor/format.js'
 export { ScreenplayNodes } from './extensions/screenplay-nodes.js'
 export {
