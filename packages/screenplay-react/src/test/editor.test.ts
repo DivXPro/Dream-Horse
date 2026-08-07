@@ -3,6 +3,7 @@ import {
   DEFAULT_FORMAT_CONFIG,
   createWorkspaceSession,
   seedFeatureFilm,
+  setPreferredFormat,
   setSceneStatus,
 } from '@dreamloom/screenplay-core'
 import { createScriptEditor } from '../index.js'
@@ -146,6 +147,78 @@ describe('screenplay editor core', () => {
 
     const numbers = Array.from(editor.view.dom.querySelectorAll('.dl-scene-no'))
     expect(numbers[1]?.textContent).toBe('OMITTED')
+    editor.destroy()
+  })
+
+  it('shows the reordered heading when blurred and the raw text when focused', async () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    const editor = createScriptEditor({
+      session,
+      episodeId: 'episode_001',
+      format: 'hollywood',
+      element: document.createElement('div'),
+    })
+    await nextTick()
+    const jsonBefore = editor.getJSON()
+
+    // No selection inside the first heading → formatted display, raw hidden.
+    editor.commands.setTextSelection(editor.state.doc.content.size - 1)
+    await nextTick()
+    const formatted = editor.view.dom.querySelector('.dl-scene-heading-formatted') as HTMLElement | null
+    expect(formatted?.textContent).toBe('INT. 旧货码头仓库 - 夜')
+    expect(formatted?.hidden).toBe(false)
+
+    // Selection inside the first heading → raw content visible.
+    editor.commands.setTextSelection(2)
+    await nextTick()
+    const content = editor.view.dom.querySelector('.dl-scene-heading-content') as HTMLElement | null
+    expect(content?.hidden).toBe(false)
+    const formattedNow = editor.view.dom.querySelector('.dl-scene-heading-formatted') as HTMLElement | null
+    expect(formattedNow?.hidden).toBe(true)
+
+    expect(editor.getJSON()).toEqual(jsonBefore)
+    editor.destroy()
+  })
+
+  it('switches the formatted heading when the format changes', async () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    const editor = createScriptEditor({
+      session,
+      episodeId: 'episode_001',
+      format: 'hollywood',
+      element: document.createElement('div'),
+    })
+    await nextTick()
+    editor.commands.setTextSelection(editor.state.doc.content.size - 1)
+    await nextTick()
+
+    session.setPreferredFormat('asian')
+    await nextTick()
+    const formatted = editor.view.dom.querySelector('.dl-scene-heading-formatted') as HTMLElement | null
+    expect(formatted?.textContent).toBe('旧货码头仓库 夜 内')
+
+    session.setPreferredFormat('hollywood')
+    await nextTick()
+    expect(formatted?.textContent).toBe('INT. 旧货码头仓库 - 夜')
+    editor.destroy()
+  })
+
+  it('appends the asian colon to character cues', async () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    const editor = createScriptEditor({
+      session,
+      episodeId: 'episode_001',
+      format: 'hollywood',
+      element: document.createElement('div'),
+    })
+    await nextTick()
+
+    const colon = editor.view.dom.querySelector('.dl-cue-colon') as HTMLElement | null
+    expect(colon?.hidden).toBe(true)
+
+    session.setPreferredFormat('asian')
+    await nextTick()
+    expect(colon?.hidden).toBe(false)
     editor.destroy()
   })
 })

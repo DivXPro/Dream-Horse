@@ -36,6 +36,15 @@ export function ScriptEditor(props: ScriptEditorProps) {
   const editable = useWriteLease(lease)
   const editor = useScriptEditor({ session, episodeId, format, editable })
 
+  // The format is a presentation preference: keep the session's
+  // `preferredFormat` (read by the NodeViews and outline) in step with the
+  // React format prop.
+  useEffect(() => {
+    if (session.getPreferredFormat() !== format) {
+      session.setPreferredFormat(format)
+    }
+  }, [session, format])
+
   useEffect(() => {
     if (editorRef) editorRef.current = editor
   }, [editorRef, editor])

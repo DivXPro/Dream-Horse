@@ -8,7 +8,7 @@ import type {
   SceneStatus,
   WorkspaceSession,
 } from '@dreamloom/screenplay-core'
-import { deriveSceneNumber } from '../editor/format.js'
+import { deriveSceneNumber, renderSceneHeadingText } from '../editor/format.js'
 import type { SceneRef } from '../editor/format.js'
 
 // The `text` node is required by ProseMirror for inline content.
@@ -146,6 +146,12 @@ export const CharacterCue = Node.create({
       0,
     ]
   },
+  addNodeView() {
+    const storage = this.editor.extensionStorage as Record<string, { session?: WorkspaceSession }>
+    const session = storage.screenplaySessionBridge?.session
+    if (!session) return null
+    return (props: NodeViewRendererProps) => new CharacterCueNodeView(props, session)
+  },
 })
 
 export const Parenthetical = defineSimpleBlock('parenthetical', 'parenthetical', 'p')
@@ -202,11 +208,14 @@ export class SceneHeadingNodeView {
   dom: HTMLDivElement
   contentDOM: HTMLSpanElement
   private numberSpan: HTMLSpanElement
+  private formattedSpan: HTMLSpanElement
   private readonly session: WorkspaceSession
   private readonly editor: Editor
   private readonly getPos: () => number | undefined
   private node: PMNode
+  private editing = false
   private unsubscribe: (() => void) | null = null
+  private readonly handleSelectionUpdate = () => this.updateEditing()
 
   constructor(props: NodeViewRendererProps, session: WorkspaceSession) {
     this.editor = props.editor
@@ -219,24 +228,73 @@ export class SceneHeadingNodeView {
     this.numberSpan = document.createElement('span')
     this.numberSpan.className = 'dl-scene-no'
     this.numberSpan.contentEditable = 'false'
+    this.formattedSpan = document.createElement('span')
+    this.formattedSpan.className = 'dl-scene-heading-formatted'
     this.contentDOM = document.createElement('span')
     this.contentDOM.className = 'dl-scene-heading-content'
-    this.dom.append(this.numberSpan, this.contentDOM)
+    this.dom.append(this.numberSpan, this.formattedSpan, this.contentDOM)
     this.unsubscribe = session.subscribe(() => this.render(this.node))
+    // Tiptap v3's `on` returns the editor itself, so keep the handler around
+    // to remove it in destroy().
+    props.editor.on('selectionUpdate', this.handleSelectionUpdate)
+    // The Loro binding may rebuild NodeViews asynchronously (full-doc
+    // replace transactions), so a fresh instance must re-derive its display
+    // mode from the live selection instead of assuming `blurred`.
+    this.editing = this.computeEditing()
+    this.dom.addEventListener('focusin', this.handleFocusIn)
     this.render(props.node)
   }
 
   update(node: PMNode): boolean {
     this.node = node
+    this.editing = this.computeEditing()
     this.render(node)
     return true
   }
 
   destroy(): void {
     this.unsubscribe?.()
+    this.dom.removeEventListener('focusin', this.handleFocusIn)
+    this.editor.off('selectionUpdate', this.handleSelectionUpdate)
+  }
+
+  // Clicking the formatted (blurred) display in a real browser may land the
+  // caret outside the heading; force editing mode and move the caret inside
+  // the raw content so typing lands in the heading.
+  private readonly handleFocusIn = (): void => {
+    const pos = this.getPos()
+    if (pos === undefined) return
+    if (pos >= this.editor.state.selection.from) {
+      this.editor.commands.setTextSelection(pos + 1)
+    }
+    if (!this.editing) {
+      this.editing = true
+      this.render(this.node)
+    }
+    this.contentDOM.focus()
+  }
+
+  private computeEditing(): boolean {
+    const pos = this.getPos()
+    if (pos === undefined) return false
+    const { from, to } = this.editor.state.selection
+    return from >= pos && to <= pos + this.node.nodeSize
+  }
+
+  private updateEditing(): void {
+    const editing = this.computeEditing()
+    if (editing === this.editing) return
+    this.editing = editing
+    this.render(this.node)
   }
 
   private render(node: PMNode): void {
+    this.formattedSpan.textContent = renderSceneHeadingText(
+      node.textContent,
+      this.session.getPreferredFormat(),
+    )
+    this.formattedSpan.hidden = this.editing
+    this.contentDOM.hidden = !this.editing
     const config = this.session.getFormatConfig()
     const hidden = config.minimal || !config.showSceneNumbers
     this.numberSpan.hidden = hidden
@@ -277,5 +335,41 @@ export class SceneHeadingNodeView {
     if (!current) return null
     const previous = refs.length > 0 ? refs[refs.length - 1]! : null
     return deriveSceneNumber(previous, current, refs.length, config)
+  }
+}
+
+export class CharacterCueNodeView {
+  dom: HTMLDivElement
+  contentDOM: HTMLSpanElement
+  private colonSpan: HTMLSpanElement
+  private readonly session: WorkspaceSession
+  private unsubscribe: (() => void) | null = null
+
+  constructor(props: NodeViewRendererProps, session: WorkspaceSession) {
+    this.session = session
+    this.dom = document.createElement('div')
+    this.dom.className = 'dl-character-cue'
+    this.dom.setAttribute('data-block-type', 'character-cue')
+    this.contentDOM = document.createElement('span')
+    this.contentDOM.className = 'dl-character-cue-content'
+    this.colonSpan = document.createElement('span')
+    this.colonSpan.className = 'dl-cue-colon'
+    this.colonSpan.textContent = '：'
+    this.dom.append(this.contentDOM, this.colonSpan)
+    this.unsubscribe = session.subscribe(() => this.render())
+    this.render()
+  }
+
+  update(): boolean {
+    this.render()
+    return true
+  }
+
+  destroy(): void {
+    this.unsubscribe?.()
+  }
+
+  private render(): void {
+    this.colonSpan.hidden = this.session.getPreferredFormat() !== 'asian'
   }
 }
