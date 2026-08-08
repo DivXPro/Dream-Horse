@@ -11,6 +11,7 @@ import {
   createWorkspaceSession,
   openWorkspaceStore,
   seedFeatureFilm,
+  seedFeatureFilmEntities,
 } from '@dreamloom/screenplay-core'
 import type { ParserSuggestion } from '@dreamloom/screenplay-core'
 import { useEditorState } from '@tiptap/react'
@@ -22,13 +23,13 @@ describe('ScriptEditor', () => {
   it('creates a location immediately from a scene heading command', async () => {
     const user = userEvent.setup()
     const session = createWorkspaceSession(seedFeatureFilm())
-    const dictionary = createMemoryEntityDictionary()
+    const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
     render(
       <ScriptEditor
         session={session}
         episodeId="episode_001"
         format="hollywood"
-        dictionary={dictionary}
+        entityDictionary={dictionary}
       />,
     )
 
@@ -112,7 +113,7 @@ describe('ScriptEditor', () => {
     expect(heading).toBeDefined()
     if (!heading) throw new Error('expected a createSceneHeading suggestion')
 
-    const dictionary = createMemoryEntityDictionary()
+    const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
     const before = session.getEpisodeProjection(dictionary, 'episode_001').scenes.length
     await acceptSuggestion(session, dictionary, heading, store)
     expect(session.getEpisodeProjection(dictionary, 'episode_001').scenes.length).toBe(before + 1)

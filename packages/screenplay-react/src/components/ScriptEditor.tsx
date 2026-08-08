@@ -1,8 +1,8 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect } from 'react'
 import { EditorContent } from '@tiptap/react'
 import type { Editor } from '@tiptap/core'
 import type { Transaction } from '@tiptap/pm/state'
-import { createMemoryEntityDictionary, parseScreenplay } from '@dreamloom/screenplay-core'
+import { parseScreenplay } from '@dreamloom/screenplay-core'
 import type {
   BlockId,
   EntityDictionary,
@@ -31,7 +31,7 @@ export type ScriptEditorProps = {
    * editor stays fully editable but the entity-creating toolbar buttons are
    * disabled (no dictionary row would be reachable by the caller).
    */
-  dictionary?: EntityDictionary
+  entityDictionary?: EntityDictionary
 }
 
 /**
@@ -39,15 +39,28 @@ export type ScriptEditorProps = {
  * `WorkspaceSession`; it never exposes Loro containers to the UI.
  */
 export function ScriptEditor(props: ScriptEditorProps) {
-  const { session, episodeId, format, lease, onSuggestionsChange, editorRef, dictionary } = props
+  const {
+    session,
+    episodeId,
+    format,
+    lease,
+    onSuggestionsChange,
+    editorRef,
+    entityDictionary,
+  } = props
   const editable = useWriteLease(lease)
-  const editor = useScriptEditor({ session, episodeId, format, editable })
+  const { editor, projection } = useScriptEditor({
+    session,
+    episodeId,
+    format,
+    editable,
+    entityDictionary,
+  })
 
-  // The projection reads entity rows through the dictionary. When no external
-  // dictionary is wired the editor stays fully editable against an empty
-  // in-memory dictionary; the entity-creating toolbar buttons stay disabled
-  // because they still receive the raw (undefined) `dictionary` prop.
-  const dict = useMemo(() => dictionary ?? createMemoryEntityDictionary(), [dictionary])
+  // The projection reads entity rows through the dictionary; the editor stays
+  // fully editable against an empty in-memory dictionary when none is wired.
+  // The toolbar keeps receiving the RAW (possibly undefined) `entityDictionary`
+  // so the entity-creating buttons stay disabled without a real dictionary.
 
   // The format is a presentation preference: keep the session's
   // `preferredFormat` (read by the NodeViews and outline) in step with the
@@ -86,9 +99,9 @@ export function ScriptEditor(props: ScriptEditorProps) {
 
   return (
     <div className={`dl-script-editor ${formatClassName(format)}`} data-testid="dl-script-editor">
-      <ScriptOutline session={session} dictionary={dict} episodeId={episodeId} editor={editor} format={format} />
+      <ScriptOutline session={session} projection={projection} editor={editor} format={format} />
       <div className="dl-editor-pane">
-        <ScriptToolbar session={session} dictionary={dictionary} editor={editor} />
+        <ScriptToolbar session={session} dictionary={entityDictionary} editor={editor} />
         <EditorContent editor={editor} />
       </div>
     </div>

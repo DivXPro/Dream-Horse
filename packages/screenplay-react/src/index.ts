@@ -5,6 +5,13 @@ export {
 export type { CreateScriptEditorOptions } from './editor/create-script-editor.js'
 export { DEFAULT_FORMAT_CONFIG } from '@dreamloom/screenplay-core'
 export {
+  acceptSuggestion,
+  createCharacterAndAssignCue,
+  createLocationAndAssignToScene,
+  createMemoryEntityDictionary,
+} from '@dreamloom/screenplay-core'
+export type { EntityDictionary, EntitySeed } from '@dreamloom/screenplay-core'
+export {
   deriveSceneNumber,
   formatClassName,
   parseHeadingFields,
@@ -26,7 +33,8 @@ export { ScriptOutline } from './components/ScriptOutline.js'
 export { ScriptToolbar } from './components/ScriptToolbar.js'
 export { useScriptEditor } from './hooks/useScriptEditor.js'
 export { useScriptFormatConfig } from './hooks/useScriptFormatConfig.js'
-export type { UseScriptEditorOptions } from './hooks/useScriptEditor.js'
+export type { UseScriptEditorOptions, UseScriptEditorResult } from './hooks/useScriptEditor.js'
 export { useScriptProjection } from './hooks/useScriptProjection.js'
+export { useEntityDictionary } from './hooks/useEntityDictionary.js'
 export { useWriteLease } from './hooks/useWriteLease.js'
 export type { LockScope, WriteLease } from './types.js'

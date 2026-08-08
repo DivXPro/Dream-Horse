@@ -1,7 +1,6 @@
 import type { Editor } from '@tiptap/core'
 import type {
-  EntityDictionary,
-  EpisodeId,
+  EpisodeProjection,
   SceneId,
   ScreenplayFormat,
   WorkspaceSession,
@@ -9,26 +8,23 @@ import type {
 import { deriveSceneNumber, renderSceneHeading } from '../editor/format.js'
 import type { SceneRef } from '../editor/format.js'
 import { useScriptFormatConfig } from '../hooks/useScriptFormatConfig.js'
-import { useScriptProjection } from '../hooks/useScriptProjection.js'
 
 /**
- * Renders scene headings from `getEpisodeProjection`; clicking a heading
- * scrolls the editor to the corresponding `sceneId` node.
+ * Renders scene headings from the episode projection; clicking a heading
+ * scrolls the editor to the corresponding `sceneId` node. The projection is
+ * derived by `useScriptEditor` so the outline shares the editor's dictionary.
  */
 export function ScriptOutline({
   session,
-  dictionary,
-  episodeId,
+  projection,
   editor,
   format,
 }: {
   session: WorkspaceSession
-  dictionary: EntityDictionary
-  episodeId: EpisodeId
+  projection: EpisodeProjection
   editor: Editor
   format: ScreenplayFormat
 }) {
-  const projection = useScriptProjection(session, dictionary, episodeId)
   const config = useScriptFormatConfig(session)
   let previous: SceneRef | null = null
   const numbers = new Map<string, number | null>()
