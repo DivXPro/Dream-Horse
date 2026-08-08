@@ -2,6 +2,7 @@ import { mergeAttributes, Node } from '@tiptap/core'
 import type { Editor, NodeViewRendererProps } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import type {
+  EntityDictionary,
   IntExt,
   LocationId,
   SceneId,
@@ -105,7 +106,10 @@ export const SceneHeading = Node.create({
     ]
   },
   addNodeView() {
-    const storage = this.editor.extensionStorage as Record<string, { session?: WorkspaceSession }>
+    const storage = this.editor.extensionStorage as Record<
+      string,
+      { session?: WorkspaceSession; dictionary?: EntityDictionary }
+    >
     const session = storage.screenplaySessionBridge?.session
     if (!session) return null
     return (props: NodeViewRendererProps) => new SceneHeadingNodeView(props, session)
@@ -147,7 +151,10 @@ export const CharacterCue = Node.create({
     ]
   },
   addNodeView() {
-    const storage = this.editor.extensionStorage as Record<string, { session?: WorkspaceSession }>
+    const storage = this.editor.extensionStorage as Record<
+      string,
+      { session?: WorkspaceSession; dictionary?: EntityDictionary }
+    >
     const session = storage.screenplaySessionBridge?.session
     if (!session) return null
     return (props: NodeViewRendererProps) => new CharacterCueNodeView(props, session)

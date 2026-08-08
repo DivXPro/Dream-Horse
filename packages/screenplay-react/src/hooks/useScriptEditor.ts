@@ -47,8 +47,11 @@ export function useScriptEditor(options: UseScriptEditorOptions): UseScriptEdito
   const { session, episodeId, format, editable, entityDictionary } = options
 
   const extensions = useMemo(
-    () => [...ScreenplayNodes, ...createScreenplayExtensions({ session, episodeId })],
-    [session, episodeId],
+    () => [
+      ...ScreenplayNodes,
+      ...createScreenplayExtensions({ session, episodeId, dictionary: entityDictionary }),
+    ],
+    [session, episodeId, entityDictionary],
   )
 
   const editor = useEditor(

@@ -1,7 +1,13 @@
 import { Extension } from '@tiptap/core'
 import type { CommandProps, Editor } from '@tiptap/core'
 import { createId, createScene } from '@dreamloom/screenplay-core'
-import type { EpisodeId, IntExt, ScreenplayFormat, WorkspaceSession } from '@dreamloom/screenplay-core'
+import type {
+  EntityDictionary,
+  EpisodeId,
+  IntExt,
+  ScreenplayFormat,
+  WorkspaceSession,
+} from '@dreamloom/screenplay-core'
 import {
   LoroSyncPlugin,
   LoroUndoPlugin,
@@ -67,11 +73,14 @@ export const ScreenplayFormatExtension = (initial: ScreenplayFormat) =>
 
 // ─── Session bridge ──────────────────────────────────────────────────────────
 
-export const SessionBridgeExtension = (session: WorkspaceSession) =>
+export const SessionBridgeExtension = (
+  session: WorkspaceSession,
+  dictionary?: EntityDictionary | undefined,
+) =>
   Extension.create({
     name: 'screenplaySessionBridge',
     addStorage() {
-      return { session }
+      return { session, dictionary }
     },
   })
 
@@ -166,10 +175,11 @@ export function createScreenplayExtensions(options: {
   session: WorkspaceSession
   episodeId: EpisodeId
   format?: ScreenplayFormat
+  dictionary?: EntityDictionary | undefined
 }): Extension[] {
   return [
     ScreenplayFormatExtension(options.format ?? 'hollywood'),
-    SessionBridgeExtension(options.session),
+    SessionBridgeExtension(options.session, options.dictionary),
     ScreenplayCommandsExtension(options),
     LoroBridgeExtension(options.session, options.episodeId),
   ]
