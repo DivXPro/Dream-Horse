@@ -173,6 +173,16 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
             dictionary={dictionary}
           />
         ) : null}
+        {/* The raw content must come first inside the area: a contentEditable
+            child ahead of it would make Chromium park the caret on the block
+            boundary (before the heading) when the editor is focused at the
+            document start, silently dropping keystrokes. The formatted overlay
+            is absolutely positioned, so this order does not affect rendering. */}
+        <NodeViewContent<'span'>
+          as="span"
+          className="dl-scene-heading-content"
+          style={{ color: editing ? '' : 'transparent' }}
+        />
         <span
           className="dl-scene-heading-formatted"
           contentEditable={false}
@@ -180,11 +190,6 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
         >
           {renderSceneHeadingText(node.textContent, session?.getPreferredFormat() ?? 'hollywood')}
         </span>
-        <NodeViewContent<'span'>
-          as="span"
-          className="dl-scene-heading-content"
-          style={{ color: editing ? '' : 'transparent' }}
-        />
       </span>
     </NodeViewWrapper>
   )
