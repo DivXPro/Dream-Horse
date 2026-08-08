@@ -180,13 +180,11 @@ export async function acceptSuggestion(
       break
     case 'createProp': {
       const id = createId('prop') as PropId
-      session.transaction(() => {
-        session.setEntity('props', id, {
-          id,
-          name: suggestion.payload.name,
-          createdAt: Date.now(),
-        })
-      }, 'acceptSuggestion:createProp')
+      dictionary.upsertProp({
+        id,
+        name: suggestion.payload.name,
+        createdAt: Date.now(),
+      })
       result = { ok: true, value: id }
       break
     }

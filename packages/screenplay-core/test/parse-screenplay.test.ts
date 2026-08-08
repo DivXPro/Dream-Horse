@@ -90,6 +90,25 @@ describe('parser suggestions', () => {
     expect(again).toHaveLength(0)
   })
 
+  it('accepts a prop suggestion via the atomic command and removes it from the store', async () => {
+    const store = await openWorkspaceStore('parser-accept-prop-db')
+    const session = createWorkspaceSession(seedFeatureFilm())
+    const dictionary = createMemoryEntityDictionary()
+    const client = new ParserClient(session, dictionary, store)
+    const suggestions = await client.parseBlock('block_002', '[新道具]')
+    expect(suggestions).toHaveLength(1)
+
+    const result = await acceptSuggestion(session, dictionary, suggestions[0]!, store)
+    expect(result.ok).toBe(true)
+    expect(dictionary.getProps().map((item) => item.name)).toContain('新道具')
+    expect(await store.getSuggestions('workspace_fixture')).toHaveLength(0)
+
+    // The accepted prop now lives in the dictionary, so the same text no longer
+    // re-suggests a duplicate.
+    const again = await client.parseBlock('block_002', '[新道具]')
+    expect(again).toHaveLength(0)
+  })
+
   it('does not suggest a character or prop that already exists in the dictionary', async () => {
     const store = await openWorkspaceStore('parser-dedup-db')
     const session = createWorkspaceSession(seedFeatureFilm())

@@ -1,8 +1,8 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect } from 'react'
 import { EditorContent } from '@tiptap/react'
 import type { Editor } from '@tiptap/core'
 import type { Transaction } from '@tiptap/pm/state'
-import { createMemoryEntityDictionary, parseScreenplay } from '@dreamloom/screenplay-core'
+import { parseScreenplay } from '@dreamloom/screenplay-core'
 import type {
   BlockId,
   EntityDictionary,
@@ -42,11 +42,6 @@ export function ScriptEditor(props: ScriptEditorProps) {
   const { session, episodeId, format, lease, onSuggestionsChange, editorRef, dictionary } = props
   const editable = useWriteLease(lease)
   const editor = useScriptEditor({ session, episodeId, format, editable })
-  // Stable throwaway dictionary for callers that never wire a real one. It is
-  // deliberately NOT passed to the toolbar (whose entity buttons must stay
-  // disabled without a real dictionary); it only exists so any future entity
-  // consumer gets a stable instance instead of a fresh allocation per render.
-  const fallbackDictionary = useMemo(() => createMemoryEntityDictionary(), [])
 
   // The format is a presentation preference: keep the session's
   // `preferredFormat` (read by the NodeViews and outline) in step with the
