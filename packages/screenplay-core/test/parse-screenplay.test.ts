@@ -75,7 +75,7 @@ describe('parser suggestions', () => {
     const store = await openWorkspaceStore('parser-accept-db')
     const session = createWorkspaceSession(seedFeatureFilm())
     const dictionary = createMemoryEntityDictionary()
-    const client = new ParserClient(session, store)
+    const client = new ParserClient(session, dictionary, store)
     const suggestions = await client.parseBlock('block_002', '陈默：（低声）\n我被跟踪了。')
     expect(suggestions).toHaveLength(1)
 
@@ -83,6 +83,24 @@ describe('parser suggestions', () => {
     expect(result.ok).toBe(true)
     expect(dictionary.getCharacters().map((item) => item.name)).toContain('陈默')
     expect(await store.getSuggestions('workspace_fixture')).toHaveLength(0)
+
+    // The accepted character now lives in the dictionary, so the same text no
+    // longer re-suggests a duplicate.
+    const again = await client.parseBlock('block_002', '陈默：（低声）\n我被跟踪了。')
+    expect(again).toHaveLength(0)
+  })
+
+  it('does not suggest a character or prop that already exists in the dictionary', async () => {
+    const store = await openWorkspaceStore('parser-dedup-db')
+    const session = createWorkspaceSession(seedFeatureFilm())
+    const dictionary = createMemoryEntityDictionary({
+      characters: { character_001: { id: 'character_001', name: '陈默', createdAt: 0 } },
+      props: { prop_001: { id: 'prop_001', name: '怀表', createdAt: 0 } },
+    })
+    const client = new ParserClient(session, dictionary, store)
+
+    expect(await client.parseBlock('block_002', '陈默：（低声）\n我被跟踪了。')).toHaveLength(0)
+    expect(await client.parseBlock('block_002', '[怀表]')).toHaveLength(0)
   })
 
   it('does not delete a suggestion when the acceptance command fails', async () => {
@@ -112,7 +130,7 @@ describe('parser suggestions', () => {
   it('hides a suggestion once the source block text changes', async () => {
     const store = await openWorkspaceStore('parser-stale-db')
     const session = createWorkspaceSession(seedFeatureFilm())
-    const client = new ParserClient(session, store)
+    const client = new ParserClient(session, createMemoryEntityDictionary(), store)
     await client.parseBlock('block_002', '陈默：（低声）\n我被跟踪了。')
     expect((await client.listSuggestions()).length).toBe(1)
 

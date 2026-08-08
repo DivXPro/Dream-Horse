@@ -39,6 +39,17 @@ describe('ScriptEditor', () => {
     expect(dictionary.getLocations().map((item) => item.name)).toContain('旧货码头巷道')
   })
 
+  it('disables entity creation when no dictionary is wired', () => {
+    render(
+      <ScriptEditor
+        session={createWorkspaceSession(seedFeatureFilm())}
+        episodeId="episode_001"
+        format="hollywood"
+      />,
+    )
+    expect(screen.getByRole('button', { name: '新建地点' })).toBeDisabled()
+  })
+
   it('makes an unleased scene read-only', () => {
     render(
       <ScriptEditor

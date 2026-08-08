@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import { EditorContent } from '@tiptap/react'
 import type { Editor } from '@tiptap/core'
 import type { Transaction } from '@tiptap/pm/state'
@@ -28,8 +28,8 @@ export type ScriptEditorProps = {
   editorRef?: { current: Editor | null }
   /**
    * External entity store for character/location/prop rows. When omitted the
-   * editor falls back to a throwaway in-memory dictionary (entities created in
-   * that mode are not reachable by the caller). TODO: wire a real dictionary.
+   * editor stays fully editable but the entity-creating toolbar buttons are
+   * disabled (no dictionary row would be reachable by the caller).
    */
   dictionary?: EntityDictionary
 }
@@ -42,7 +42,11 @@ export function ScriptEditor(props: ScriptEditorProps) {
   const { session, episodeId, format, lease, onSuggestionsChange, editorRef, dictionary } = props
   const editable = useWriteLease(lease)
   const editor = useScriptEditor({ session, episodeId, format, editable })
-  const entityDictionary = dictionary ?? createMemoryEntityDictionary()
+  // Stable throwaway dictionary for callers that never wire a real one. It is
+  // deliberately NOT passed to the toolbar (whose entity buttons must stay
+  // disabled without a real dictionary); it only exists so any future entity
+  // consumer gets a stable instance instead of a fresh allocation per render.
+  const fallbackDictionary = useMemo(() => createMemoryEntityDictionary(), [])
 
   // The format is a presentation preference: keep the session's
   // `preferredFormat` (read by the NodeViews and outline) in step with the
@@ -83,7 +87,7 @@ export function ScriptEditor(props: ScriptEditorProps) {
     <div className={`dl-script-editor ${formatClassName(format)}`} data-testid="dl-script-editor">
       <ScriptOutline session={session} episodeId={episodeId} editor={editor} format={format} />
       <div className="dl-editor-pane">
-        <ScriptToolbar session={session} dictionary={entityDictionary} editor={editor} />
+        <ScriptToolbar session={session} dictionary={dictionary} editor={editor} />
         <EditorContent editor={editor} />
       </div>
     </div>

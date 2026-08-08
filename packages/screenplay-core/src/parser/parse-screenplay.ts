@@ -104,6 +104,7 @@ function detectProp(text: string): string | null {
 export class ParserClient {
   constructor(
     private readonly session: WorkspaceSession,
+    private readonly dictionary: EntityDictionary,
     private readonly store: WorkspaceStore,
   ) {}
 
@@ -144,10 +145,10 @@ export class ParserClient {
 
   private isDuplicate(suggestion: ParserSuggestion): boolean {
     if (suggestion.kind === 'createCharacter') {
-      return this.session.getCharacters().some((item) => item.name === suggestion.payload.name)
+      return this.dictionary.getCharacters().some((item) => item.name === suggestion.payload.name)
     }
     if (suggestion.kind === 'createProp') {
-      return this.session.getProps().some((item) => item.name === suggestion.payload.name)
+      return this.dictionary.getProps().some((item) => item.name === suggestion.payload.name)
     }
     if (suggestion.kind === 'createSceneHeading') {
       return this.session.getBlockNodeName(suggestion.blockId) === 'sceneHeading'

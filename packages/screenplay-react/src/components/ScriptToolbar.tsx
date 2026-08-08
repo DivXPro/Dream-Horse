@@ -15,7 +15,8 @@ export function ScriptToolbar({
   editor,
 }: {
   session: WorkspaceSession
-  dictionary: EntityDictionary
+  /** External entity store. When absent the entity-creating buttons are disabled. */
+  dictionary?: EntityDictionary | undefined
   editor: Editor
 }) {
   const [showLocationForm, setShowLocationForm] = useState(false)
@@ -27,7 +28,7 @@ export function ScriptToolbar({
   })
 
   const handleCreateLocation = () => {
-    if (!currentSceneId || !locationName.trim()) return
+    if (!dictionary || !currentSceneId || !locationName.trim()) return
     createLocationAndAssignToScene(session, dictionary, {
       sceneId: currentSceneId as SceneId,
       name: locationName,
@@ -38,7 +39,11 @@ export function ScriptToolbar({
 
   return (
     <div className="dl-toolbar" data-testid="dl-toolbar">
-      <button type="button" onClick={() => setShowLocationForm((value) => !value)}>
+      <button
+        type="button"
+        disabled={!dictionary}
+        onClick={() => setShowLocationForm((value) => !value)}
+      >
         新建地点
       </button>
       {showLocationForm && (
