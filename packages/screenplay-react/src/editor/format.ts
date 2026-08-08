@@ -49,7 +49,7 @@ export function renderSceneHeadingText(rawText: string, format: ScreenplayFormat
 }
 
 /** The Chinese short I/O marker used by both formats. */
-function shortIntExt(value: IntExt): string {
+export function shortIntExt(value: IntExt): string {
   return value === 'EXT' ? '外' : value === 'INT_EXT' ? '内外' : '内'
 }
 
