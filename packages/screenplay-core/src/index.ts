@@ -69,3 +69,7 @@ export type {
   UserId,
   WriteLease,
 } from './sync/lease.js'
+export {
+  createMemoryEntityDictionary,
+} from './entity-dictionary.js'
+export type { EntityDictionary, EntitySeed } from './entity-dictionary.js'
