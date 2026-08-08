@@ -140,6 +140,16 @@ describe('parseHeadingFields', () => {
     expect(parseHeadingFields('雨下了一整夜')).toBeNull()
     expect(parseHeadingFields('')).toBeNull()
   })
+
+  it('parses the rendered short marker form', () => {
+    expect(parseHeadingFields('内. 旧货码头仓库 - 夜')).toEqual({
+      intExt: 'INT',
+      location: '旧货码头仓库',
+      timeOfDay: '夜',
+    })
+    expect(parseHeadingFields('外. 茶馆后门 - 日')?.intExt).toBe('EXT')
+    expect(parseHeadingFields('内外. 码头 - 夜')?.intExt).toBe('INT_EXT')
+  })
 })
 
 describe('renderSceneHeadingText', () => {
@@ -154,6 +164,13 @@ describe('renderSceneHeadingText', () => {
     expect(renderSceneHeadingText('INT. 旧货码头仓库 - 夜', 'hollywood')).toBe(
       '内. 旧货码头仓库 - 夜',
     )
+  })
+
+  it('renders the already-rendered short marker form idempotently', () => {
+    expect(renderSceneHeadingText('内. 旧货码头仓库 - 夜', 'hollywood')).toBe(
+      '内. 旧货码头仓库 - 夜',
+    )
+    expect(renderSceneHeadingText('外. 茶馆后门 - 日', 'hollywood')).toBe('外. 茶馆后门 - 日')
   })
 
   it('renders asian order with the short I/O marker at the end', () => {

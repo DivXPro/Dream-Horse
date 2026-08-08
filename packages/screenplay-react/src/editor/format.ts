@@ -11,19 +11,22 @@ export type SceneRef = { intExt: IntExt; locationId: LocationId | null }
 
 export type HeadingFields = { intExt: IntExt; location: string; timeOfDay: string }
 
-const HEADING_FIELDS = /^(内景|外景|内外景|INT\.|EXT\.|INT\/EXT\.)[.．。\s]*(.+?)[\s]*[-－—/／][\s]*(.+)$/
+const HEADING_FIELDS =
+  /^(内景|外景|内外景|内\.|外\.|内外\.|INT\.|EXT\.|INT\/EXT\.)[.．。\s]*(.+?)[\s]*[-－—/／][\s]*(.+)$/
 
 /**
  * Parse a standard scene heading's raw text into structured fields. Accepts
- * either the Chinese markers (内景|外景|内外景) or the English markers
- * (INT.|EXT.|INT/EXT.) so a heading typed in either style renders the same.
+ * the Chinese markers (内景|外景|内外景), their rendered short form
+ * (内.|外.|内外.), or the English markers (INT.|EXT.|INT/EXT.) so a heading
+ * typed in any style — including one already rendered by
+ * renderSceneHeadingText — parses idempotently to the same fields.
  */
 export function parseHeadingFields(rawText: string): HeadingFields | null {
   const match = HEADING_FIELDS.exec(rawText.trim())
   if (!match) return null
   const intExt =
-    match[1] === '外景' || match[1] === 'EXT.' ? 'EXT'
-    : match[1] === '内外景' || match[1] === 'INT/EXT.' ? 'INT_EXT'
+    match[1] === '外景' || match[1] === '外.' || match[1] === 'EXT.' ? 'EXT'
+    : match[1] === '内外景' || match[1] === '内外.' || match[1] === 'INT/EXT.' ? 'INT_EXT'
     : 'INT'
   const location = match[2]?.trim() ?? ''
   const timeOfDay = match[3]?.trim() ?? ''
