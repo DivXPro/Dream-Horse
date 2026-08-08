@@ -26,4 +26,10 @@ describe('web app', () => {
     expect(session!.exportSnapshot()).toEqual(before)
     expect(screen.getByRole('textbox').closest('.dl-script-editor')).toHaveClass('dl-format-asian')
   })
+
+  it('enables entity commands backed by the app entity dictionary', async () => {
+    render(<App />)
+    await screen.findByRole('textbox')
+    expect(screen.getByRole('button', { name: '新建地点' })).toBeEnabled()
+  })
 })

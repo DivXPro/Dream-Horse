@@ -3,10 +3,12 @@ import { ScriptEditor } from '@dreamloom/screenplay-react'
 import type { ScreenplayFormat, WorkspaceSession } from '@dreamloom/screenplay-core'
 import {
   attachPersistence,
+  createMemoryEntityDictionary,
   createWorkspaceSession,
   openWorkspaceStore,
   restoreWorkspace,
   seedFeatureFilm,
+  seedFeatureFilmEntities,
 } from '@dreamloom/screenplay-core'
 import type { PersistenceHandle, PersistenceStatus, WorkspaceStore } from '@dreamloom/screenplay-core'
 
@@ -25,6 +27,10 @@ export type AppProps = {
  */
 export function App(props: AppProps) {
   const [session, setSession] = useState<WorkspaceSession | null>(null)
+  // App-managed (not persisted) in-memory entity dictionary backing entity refs;
+  // migrating pre-refactor IndexedDB entity data into it is a follow-up (the
+  // refactor's schema change strips the old `entities` field on restore).
+  const [dictionary] = useState(() => createMemoryEntityDictionary(seedFeatureFilmEntities()))
   const [format, setFormat] = useState<ScreenplayFormat>('hollywood')
   const [persistenceStatus, setPersistenceStatus] = useState<PersistenceStatus>({ state: 'idle' })
   const [bootKey, setBootKey] = useState(0)
@@ -87,7 +93,12 @@ export function App(props: AppProps) {
       </header>
       <main className="app-main">
         {session ? (
-          <ScriptEditor session={session} episodeId="episode_001" format={format} />
+          <ScriptEditor
+            session={session}
+            episodeId="episode_001"
+            format={format}
+            entityDictionary={dictionary}
+          />
         ) : (
           <div>加载中…</div>
         )}
