@@ -5,24 +5,11 @@ import {
   getEpisodeProjection,
   moveBlock,
   seedFeatureFilm,
+  seedFeatureFilmEntities,
 } from '../src/index.js'
-import type { EntityDictionary } from '../src/index.js'
 
-// Task 5 defines `seedFeatureFilmEntities`; until then the entity values mirror
-// the fixture's `entities` block inline.
-function featureFilmDictionary(): EntityDictionary {
-  return createMemoryEntityDictionary({
-    locations: {
-      location_001: { id: 'location_001', name: '旧货码头', createdAt: 0 },
-      location_002: { id: 'location_002', name: '茶馆后门', createdAt: 0 },
-    },
-    characters: {
-      character_001: { id: 'character_001', name: '林萧', createdAt: 0 },
-    },
-    props: {
-      prop_001: { id: 'prop_001', name: '怀表', createdAt: 0 },
-    },
-  })
+function featureFilmDictionary() {
+  return createMemoryEntityDictionary(seedFeatureFilmEntities())
 }
 
 describe('screenplay projections', () => {
@@ -62,17 +49,9 @@ describe('screenplay projections', () => {
   it('warns about a missing location reference while keeping the scene editable', () => {
     const session = createWorkspaceSession(seedFeatureFilm())
     // The dictionary omits location_001, so scene_001's reference dangles.
-    const dictionary = createMemoryEntityDictionary({
-      locations: {
-        location_002: { id: 'location_002', name: '茶馆后门', createdAt: 0 },
-      },
-      characters: {
-        character_001: { id: 'character_001', name: '林萧', createdAt: 0 },
-      },
-      props: {
-        prop_001: { id: 'prop_001', name: '怀表', createdAt: 0 },
-      },
-    })
+    const seed = seedFeatureFilmEntities()
+    delete seed.locations.location_001
+    const dictionary = createMemoryEntityDictionary(seed)
 
     const episode = getEpisodeProjection(session, dictionary, 'episode_001')
     expect(episode.warnings).toContainEqual({

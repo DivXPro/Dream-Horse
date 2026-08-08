@@ -6,11 +6,12 @@ describe('screenplay schema', () => {
     expect(createId('scene')).toMatch(/^scene_[a-z0-9]{12}$/)
   })
 
-  it('accepts a seeded screenplay with referenced entities', () => {
-    expect(WorkspaceSnapshotSchema.parse(seedFeatureFilm())).toMatchObject({
+  it('accepts a seeded screenplay without entity storage', () => {
+    const snapshot = seedFeatureFilm()
+    expect(WorkspaceSnapshotSchema.parse(snapshot)).toMatchObject({
       episodes: expect.any(Object),
-      entities: { characters: expect.any(Object), locations: expect.any(Object), props: expect.any(Object) },
     })
+    expect('entities' in snapshot).toBe(false)
   })
 
   it('rejects a scene heading without a block ID and scene ID', () => {

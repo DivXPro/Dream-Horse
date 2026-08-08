@@ -1,11 +1,13 @@
 import type { WorkspaceSnapshot } from './schema.js'
+import type { EntitySeed } from './entity-dictionary.js'
 
 /**
  * Immutable, deterministic feature-film fixture shared by unit tests, the
  * Playground scenarios, and the Web product app. All IDs are fixed so tests can
  * assert against `scene_001`, `block_003`, `character_001`, and friends.
  *
- * Layout: 3 scenes, 10 blocks, 2 locations, 1 character, 1 prop.
+ * Layout: 3 scenes, 10 blocks. Entity records live in the external dictionary
+ * (see `seedFeatureFilmEntities`), not in the Loro document.
  */
 export function seedFeatureFilm(): WorkspaceSnapshot {
   return {
@@ -85,17 +87,25 @@ export function seedFeatureFilm(): WorkspaceSnapshot {
         ],
       },
     },
-    entities: {
-      characters: {
-        character_001: { id: 'character_001', name: '林萧', createdAt: 0 },
-      },
-      locations: {
-        location_001: { id: 'location_001', name: '旧货码头', createdAt: 0 },
-        location_002: { id: 'location_002', name: '茶馆后门', createdAt: 0 },
-      },
-      props: {
-        prop_001: { id: 'prop_001', name: '怀表', createdAt: 0 },
-      },
+  }
+}
+
+/**
+ * Entity records that accompany `seedFeatureFilm()`. The external dictionary is
+ * the sole home for entity data; seed it with these so projections resolve the
+ * scene/character references carried by the document blocks.
+ */
+export function seedFeatureFilmEntities(): EntitySeed {
+  return {
+    characters: {
+      character_001: { id: 'character_001', name: '林萧', createdAt: 0 },
+    },
+    locations: {
+      location_001: { id: 'location_001', name: '旧货码头', createdAt: 0 },
+      location_002: { id: 'location_002', name: '茶馆后门', createdAt: 0 },
+    },
+    props: {
+      prop_001: { id: 'prop_001', name: '怀表', createdAt: 0 },
     },
   }
 }

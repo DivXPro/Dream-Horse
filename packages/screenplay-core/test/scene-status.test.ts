@@ -3,24 +3,14 @@ import {
   createMemoryEntityDictionary,
   createWorkspaceSession,
   seedFeatureFilm,
+  seedFeatureFilmEntities,
   setSceneStatus,
 } from '../src/index.js'
 
 describe('scene status', () => {
   it('marks a scene omitted and reflects it in the projection', () => {
     const session = createWorkspaceSession(seedFeatureFilm())
-    const dictionary = createMemoryEntityDictionary({
-      locations: {
-        location_001: { id: 'location_001', name: '旧货码头', createdAt: 0 },
-        location_002: { id: 'location_002', name: '茶馆后门', createdAt: 0 },
-      },
-      characters: {
-        character_001: { id: 'character_001', name: '林萧', createdAt: 0 },
-      },
-      props: {
-        prop_001: { id: 'prop_001', name: '怀表', createdAt: 0 },
-      },
-    })
+    const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
     const result = setSceneStatus(session, { sceneId: 'scene_002', status: 'omitted' })
 
     expect(result.ok).toBe(true)

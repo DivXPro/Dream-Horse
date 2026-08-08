@@ -210,10 +210,5 @@ export type EpisodeSnapshot = z.infer<typeof EpisodeSnapshotSchema>
 export const WorkspaceSnapshotSchema = z.object({
   workspaceId: WorkspaceIdSchema,
   episodes: z.record(EpisodeIdSchema, EpisodeSnapshotSchema),
-  entities: z.object({
-    characters: z.record(CharacterIdSchema, CharacterSchema),
-    locations: z.record(LocationIdSchema, LocationSchema),
-    props: z.record(PropIdSchema, PropSchema),
-  }),
 })
 export type WorkspaceSnapshot = z.infer<typeof WorkspaceSnapshotSchema>

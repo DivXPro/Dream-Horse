@@ -3,15 +3,11 @@ import type { ContainerID } from 'loro-crdt'
 import { DEFAULT_FORMAT_CONFIG, ScriptFormatConfigSchema } from './schema.js'
 import type {
   BlockId,
-  Character,
   CharacterId,
   EpisodeId,
   EpisodeSnapshot,
   IntExt,
-  Location,
   LocationId,
-  Prop,
-  PropId,
   Scene,
   SceneId,
   SceneStatus,
@@ -204,23 +200,9 @@ export class WorkspaceSession {
       }
     }
 
-    const entities = workspace.get('entities') as LoroMap | undefined
-    const characters: Record<string, Character> = {}
-    const locations: Record<string, Location> = {}
-    const props: Record<string, Prop> = {}
-    if (entities) {
-      const charMap = entities.get('characters') as LoroMap | undefined
-      const locMap = entities.get('locations') as LoroMap | undefined
-      const propMap = entities.get('props') as LoroMap | undefined
-      if (charMap) Object.assign(characters, charMap.toJSON())
-      if (locMap) Object.assign(locations, locMap.toJSON())
-      if (propMap) Object.assign(props, propMap.toJSON())
-    }
-
     return {
       workspaceId: workspaceId as WorkspaceId,
       episodes: episodesRecord,
-      entities: { characters, locations, props },
     }
   }
 
@@ -246,37 +228,6 @@ export class WorkspaceSession {
   }
 
   // ── selectors ──────────────────────────────────────────────────────────
-
-  getLocation(id: LocationId): Location | undefined {
-    const locations = this.entitiesStore('locations')
-    const value = locations.get(id)
-    return value as Location | undefined
-  }
-
-  getLocations(): Location[] {
-    const locations = this.entitiesStore('locations')
-    return Object.values(locations.toJSON()) as Location[]
-  }
-
-  getCharacter(id: CharacterId): Character | undefined {
-    const characters = this.entitiesStore('characters')
-    return characters.get(id) as Character | undefined
-  }
-
-  getCharacters(): Character[] {
-    const characters = this.entitiesStore('characters')
-    return Object.values(characters.toJSON()) as Character[]
-  }
-
-  getProp(id: PropId): Prop | undefined {
-    const props = this.entitiesStore('props')
-    return props.get(id) as Prop | undefined
-  }
-
-  getProps(): Prop[] {
-    const props = this.entitiesStore('props')
-    return Object.values(props.toJSON()) as Prop[]
-  }
 
   /**
    * Derived scene projection: finds the `sceneHeading` block with the given
@@ -430,18 +381,6 @@ export class WorkspaceSession {
     this.doc.commit({ message })
   }
 
-  setEntity(
-    kind: 'characters' | 'locations' | 'props',
-    id: string,
-    value: Record<string, unknown>,
-  ): void {
-    this.entitiesStore(kind).set(id, value)
-  }
-
-  removeEntity(kind: 'characters' | 'locations' | 'props', id: string): void {
-    this.entitiesStore(kind).delete(id)
-  }
-
   setSceneLocationRef(sceneId: SceneId, locationId: LocationId | null): void {
     for (const episodeId of this.getEpisodeIds()) {
       const index = findSceneHeadingIndex(this.doc, episodeId, sceneId)
@@ -560,25 +499,11 @@ export class WorkspaceSession {
     const workspace = this.doc.getMap(WORKSPACE_KEY)
     workspace.set('workspaceId', snapshot.workspaceId)
 
-    // Shared cross-peer containers: entity maps and episode/settings metadata
-    // use `ensureMergeable*` so two independently-seeded replicas converge.
-    const entities = workspace.ensureMergeableMap('entities')
-    const characters = entities.ensureMergeableMap('characters')
-    const locations = entities.ensureMergeableMap('locations')
-    const props = entities.ensureMergeableMap('props')
+    // Shared cross-peer containers: episode/settings metadata use
+    // `ensureMergeable*` so two independently-seeded replicas converge.
     const episodes = workspace.ensureMergeableMap('episodes')
     const settings = workspace.ensureMergeableMap('settings')
     settings.set('preferredFormat', 'hollywood')
-
-    for (const [id, value] of Object.entries(snapshot.entities.characters)) {
-      characters.set(id, { ...value })
-    }
-    for (const [id, value] of Object.entries(snapshot.entities.locations)) {
-      locations.set(id, { ...value })
-    }
-    for (const [id, value] of Object.entries(snapshot.entities.props)) {
-      props.set(id, { ...value })
-    }
 
     for (const [episodeId, episode] of Object.entries(snapshot.episodes)) {
       episodes.set(episodeId, { episodeId, title: episode.title })
@@ -587,12 +512,6 @@ export class WorkspaceSession {
     }
 
     this.doc.commit({ message: 'seed-workspace', origin: SEED_ORIGIN })
-  }
-
-  private entitiesStore(kind: 'characters' | 'locations' | 'props'): LoroMap {
-    const workspace = this.doc.getMap(WORKSPACE_KEY)
-    const entities = workspace.ensureMergeableMap('entities')
-    return entities.ensureMergeableMap(kind)
   }
 }
 

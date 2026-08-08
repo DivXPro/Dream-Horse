@@ -1,5 +1,5 @@
 export * from './schema.js'
-export { seedFeatureFilm } from './fixtures.js'
+export { seedFeatureFilm, seedFeatureFilmEntities } from './fixtures.js'
 export {
   WorkspaceSession,
   createWorkspaceSession,
