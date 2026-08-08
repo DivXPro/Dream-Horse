@@ -32,6 +32,7 @@ import type {
   SceneProjection,
   WorkspaceStats,
 } from './projection.js'
+import type { EntityDictionary } from './entity-dictionary.js'
 
 /**
  * The editor-specific bridge handed to the React package. Application React
@@ -364,16 +365,16 @@ export class WorkspaceSession {
     }, 'setFormatConfig')
   }
 
-  getWorkspaceStats(): WorkspaceStats {
-    return getWorkspaceStats(this)
+  getWorkspaceStats(dictionary: EntityDictionary): WorkspaceStats {
+    return getWorkspaceStats(this, dictionary)
   }
 
-  getEpisodeProjection(episodeId: EpisodeId): EpisodeProjection {
-    return getEpisodeProjection(this, episodeId)
+  getEpisodeProjection(dictionary: EntityDictionary, episodeId: EpisodeId): EpisodeProjection {
+    return getEpisodeProjection(this, dictionary, episodeId)
   }
 
-  getSceneProjection(sceneId: SceneId): SceneProjection | undefined {
-    return getSceneProjection(this, sceneId)
+  getSceneProjection(dictionary: EntityDictionary, sceneId: SceneId): SceneProjection | undefined {
+    return getSceneProjection(this, dictionary, sceneId)
   }
 
   /** Text content of a block, or `undefined` if the block does not exist. */
@@ -409,9 +410,9 @@ export class WorkspaceSession {
   }
 
   /** The scene whose block range contains the given block, if any. */
-  getSceneContainingBlock(blockId: BlockId): SceneProjection | undefined {
+  getSceneContainingBlock(dictionary: EntityDictionary, blockId: BlockId): SceneProjection | undefined {
     for (const episodeId of this.getEpisodeIds()) {
-      const episode = getEpisodeProjection(this, episodeId)
+      const episode = getEpisodeProjection(this, dictionary, episodeId)
       const scene = episode.scenes.find((item) => item.blockIds.includes(blockId))
       if (scene) return scene
     }

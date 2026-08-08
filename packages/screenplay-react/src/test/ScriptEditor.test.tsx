@@ -112,9 +112,10 @@ describe('ScriptEditor', () => {
     expect(heading).toBeDefined()
     if (!heading) throw new Error('expected a createSceneHeading suggestion')
 
-    const before = session.getEpisodeProjection('episode_001').scenes.length
-    await acceptSuggestion(session, createMemoryEntityDictionary(), heading, store)
-    expect(session.getEpisodeProjection('episode_001').scenes.length).toBe(before + 1)
+    const dictionary = createMemoryEntityDictionary()
+    const before = session.getEpisodeProjection(dictionary, 'episode_001').scenes.length
+    await acceptSuggestion(session, dictionary, heading, store)
+    expect(session.getEpisodeProjection(dictionary, 'episode_001').scenes.length).toBe(before + 1)
   })
 
   it('does not re-render a selection subscriber when an unrelated scene text block changes', async () => {

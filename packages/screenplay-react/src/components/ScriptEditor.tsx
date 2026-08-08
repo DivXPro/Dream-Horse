@@ -1,8 +1,8 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import { EditorContent } from '@tiptap/react'
 import type { Editor } from '@tiptap/core'
 import type { Transaction } from '@tiptap/pm/state'
-import { parseScreenplay } from '@dreamloom/screenplay-core'
+import { createMemoryEntityDictionary, parseScreenplay } from '@dreamloom/screenplay-core'
 import type {
   BlockId,
   EntityDictionary,
@@ -43,6 +43,12 @@ export function ScriptEditor(props: ScriptEditorProps) {
   const editable = useWriteLease(lease)
   const editor = useScriptEditor({ session, episodeId, format, editable })
 
+  // The projection reads entity rows through the dictionary. When no external
+  // dictionary is wired the editor stays fully editable against an empty
+  // in-memory dictionary; the entity-creating toolbar buttons stay disabled
+  // because they still receive the raw (undefined) `dictionary` prop.
+  const dict = useMemo(() => dictionary ?? createMemoryEntityDictionary(), [dictionary])
+
   // The format is a presentation preference: keep the session's
   // `preferredFormat` (read by the NodeViews and outline) in step with the
   // React format prop.
@@ -80,7 +86,7 @@ export function ScriptEditor(props: ScriptEditorProps) {
 
   return (
     <div className={`dl-script-editor ${formatClassName(format)}`} data-testid="dl-script-editor">
-      <ScriptOutline session={session} episodeId={episodeId} editor={editor} format={format} />
+      <ScriptOutline session={session} dictionary={dict} episodeId={episodeId} editor={editor} format={format} />
       <div className="dl-editor-pane">
         <ScriptToolbar session={session} dictionary={dictionary} editor={editor} />
         <EditorContent editor={editor} />

@@ -1,5 +1,11 @@
 import type { Editor } from '@tiptap/core'
-import type { EpisodeId, SceneId, ScreenplayFormat, WorkspaceSession } from '@dreamloom/screenplay-core'
+import type {
+  EntityDictionary,
+  EpisodeId,
+  SceneId,
+  ScreenplayFormat,
+  WorkspaceSession,
+} from '@dreamloom/screenplay-core'
 import { deriveSceneNumber, renderSceneHeading } from '../editor/format.js'
 import type { SceneRef } from '../editor/format.js'
 import { useScriptFormatConfig } from '../hooks/useScriptFormatConfig.js'
@@ -11,16 +17,18 @@ import { useScriptProjection } from '../hooks/useScriptProjection.js'
  */
 export function ScriptOutline({
   session,
+  dictionary,
   episodeId,
   editor,
   format,
 }: {
   session: WorkspaceSession
+  dictionary: EntityDictionary
   episodeId: EpisodeId
   editor: Editor
   format: ScreenplayFormat
 }) {
-  const projection = useScriptProjection(session, episodeId)
+  const projection = useScriptProjection(session, dictionary, episodeId)
   const config = useScriptFormatConfig(session)
   let previous: SceneRef | null = null
   const numbers = new Map<string, number | null>()

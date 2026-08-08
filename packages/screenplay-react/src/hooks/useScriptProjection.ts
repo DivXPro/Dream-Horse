@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { EpisodeId, EpisodeProjection, WorkspaceSession } from '@dreamloom/screenplay-core'
+import type {
+  EntityDictionary,
+  EpisodeId,
+  EpisodeProjection,
+  WorkspaceSession,
+} from '@dreamloom/screenplay-core'
 
 /**
  * Subscribe to core projection events and return a memoized episode projection.
@@ -11,6 +16,7 @@ import type { EpisodeId, EpisodeProjection, WorkspaceSession } from '@dreamloom/
  */
 export function useScriptProjection(
   session: WorkspaceSession,
+  dictionary: EntityDictionary,
   episodeId: EpisodeId,
 ): EpisodeProjection {
   const [version, setVersion] = useState(0)
@@ -20,7 +26,7 @@ export function useScriptProjection(
   }, [session])
 
   return useMemo(
-    () => session.getEpisodeProjection(episodeId),
-    [session, episodeId, version],
+    () => session.getEpisodeProjection(dictionary, episodeId),
+    [session, dictionary, episodeId, version],
   )
 }

@@ -1,4 +1,5 @@
 import type { WorkspaceSession } from './workspace.js'
+import type { EntityDictionary } from './entity-dictionary.js'
 import type {
   BlockId,
   EpisodeId,
@@ -49,7 +50,10 @@ export type WorkspaceStats = {
   blocks: number
 }
 
-export function getWorkspaceStats(session: WorkspaceSession): WorkspaceStats {
+export function getWorkspaceStats(
+  session: WorkspaceSession,
+  dictionary: EntityDictionary,
+): WorkspaceStats {
   let scenes = 0
   let blocks = 0
   for (const episodeId of session.getEpisodeIds()) {
@@ -60,20 +64,21 @@ export function getWorkspaceStats(session: WorkspaceSession): WorkspaceStats {
   }
   return {
     scenes,
-    characters: session.getCharacters().length,
-    locations: session.getLocations().length,
-    props: session.getProps().length,
+    characters: dictionary.getCharacters().length,
+    locations: dictionary.getLocations().length,
+    props: dictionary.getProps().length,
     blocks,
   }
 }
 
 export function getEpisodeProjection(
   session: WorkspaceSession,
+  dictionary: EntityDictionary,
   episodeId: EpisodeId,
 ): EpisodeProjection {
   const blocks = session.getEpisodeBlocks(episodeId)
-  const locations = new Map(session.getLocations().map((item) => [item.id, item.name]))
-  const locationIds = new Set(session.getLocations().map((item) => item.id))
+  const locations = new Map(dictionary.getLocations().map((item) => [item.id, item.name]))
+  const locationIds = new Set(dictionary.getLocations().map((item) => item.id))
 
   const scenes: SceneProjection[] = []
   const warnings: ProjectionWarning[] = []
@@ -117,18 +122,19 @@ export function getEpisodeProjection(
     episodeId,
     title: session.getEpisodeTitle(episodeId) ?? '',
     scenes,
-    locations: session.getLocations().map((item) => ({ id: item.id, name: item.name })),
+    locations: dictionary.getLocations().map((item) => ({ id: item.id, name: item.name })),
     warnings,
-    stats: getWorkspaceStats(session),
+    stats: getWorkspaceStats(session, dictionary),
   }
 }
 
 export function getSceneProjection(
   session: WorkspaceSession,
+  dictionary: EntityDictionary,
   sceneId: SceneId,
 ): SceneProjection | undefined {
   for (const episodeId of session.getEpisodeIds()) {
-    const episode = getEpisodeProjection(session, episodeId)
+    const episode = getEpisodeProjection(session, dictionary, episodeId)
     const scene = episode.scenes.find((item) => item.sceneId === sceneId)
     if (scene) return scene
   }

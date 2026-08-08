@@ -194,7 +194,7 @@ export async function acceptSuggestion(
         result = { ok: false, code: 'NOT_FOUND' }
         break
       }
-      const currentScene = session.getSceneContainingBlock(suggestion.blockId)
+      const currentScene = session.getSceneContainingBlock(dictionary, suggestion.blockId)
       const heading = {
         intExt: suggestion.payload.intExt,
         timeOfDay: suggestion.payload.timeOfDay,
