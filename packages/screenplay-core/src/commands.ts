@@ -8,6 +8,7 @@ import type {
   SceneStatus,
 } from './schema.js'
 import { createId } from './schema.js'
+import type { EntityDictionary } from './entity-dictionary.js'
 import type { WorkspaceSession } from './workspace.js'
 
 export type CommandResult<T> =
@@ -26,11 +27,13 @@ export class CommandError extends Error {
 
 /**
  * Create a location and associate it with the scene's `sceneHeading` block in
- * one observable Loro change. Validation happens before any Loro write; a
- * failed validation throws `CommandError` without committing an update.
+ * one observable Loro change. The dictionary write happens FIRST — if it throws,
+ * the command aborts without writing a document reference. Validation happens
+ * before any write; a failed validation throws `CommandError` without committing.
  */
 export function createLocationAndAssignToScene(
   session: WorkspaceSession,
+  dictionary: EntityDictionary,
   input: { sceneId: SceneId; name: string },
 ): LocationId {
   const name = input.name.trim()
@@ -40,12 +43,8 @@ export function createLocationAndAssignToScene(
   }
 
   const locationId = createId('location') as LocationId
+  dictionary.upsertLocation({ id: locationId, name, createdAt: Date.now() })
   session.transaction(() => {
-    session.setEntity('locations', locationId, {
-      id: locationId,
-      name,
-      createdAt: Date.now(),
-    })
     session.setSceneLocationRef(input.sceneId, locationId)
   }, 'createLocationAndAssignToScene')
   return locationId
@@ -53,10 +52,12 @@ export function createLocationAndAssignToScene(
 
 /**
  * Create a character and assign it to an existing `characterCue` block in one
- * observable Loro change.
+ * observable Loro change. The dictionary write happens FIRST — if it throws,
+ * the command aborts without writing a document reference.
  */
 export function createCharacterAndAssignCue(
   session: WorkspaceSession,
+  dictionary: EntityDictionary,
   input: { blockId: BlockId; name: string },
 ): CommandResult<CharacterId> {
   const name = input.name.trim()
@@ -69,12 +70,8 @@ export function createCharacterAndAssignCue(
   }
 
   const characterId = createId('character') as CharacterId
+  dictionary.upsertCharacter({ id: characterId, name, createdAt: Date.now() })
   session.transaction(() => {
-    session.setEntity('characters', characterId, {
-      id: characterId,
-      name,
-      createdAt: Date.now(),
-    })
     // Assign the cue reference only when the target block is a character cue.
     if (block === 'characterCue') {
       session.setBlockCharacterRef(input.blockId, characterId)

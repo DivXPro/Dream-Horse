@@ -2,9 +2,10 @@ import { useEffect } from 'react'
 import { EditorContent } from '@tiptap/react'
 import type { Editor } from '@tiptap/core'
 import type { Transaction } from '@tiptap/pm/state'
-import { parseScreenplay } from '@dreamloom/screenplay-core'
+import { createMemoryEntityDictionary, parseScreenplay } from '@dreamloom/screenplay-core'
 import type {
   BlockId,
+  EntityDictionary,
   EpisodeId,
   ParserSuggestion,
   ScreenplayFormat,
@@ -25,6 +26,12 @@ export type ScriptEditorProps = {
   onSuggestionsChange?: (items: readonly ParserSuggestion[]) => void
   /** Imperative access to the underlying Tiptap editor. */
   editorRef?: { current: Editor | null }
+  /**
+   * External entity store for character/location/prop rows. When omitted the
+   * editor falls back to a throwaway in-memory dictionary (entities created in
+   * that mode are not reachable by the caller). TODO: wire a real dictionary.
+   */
+  dictionary?: EntityDictionary
 }
 
 /**
@@ -32,9 +39,10 @@ export type ScriptEditorProps = {
  * `WorkspaceSession`; it never exposes Loro containers to the UI.
  */
 export function ScriptEditor(props: ScriptEditorProps) {
-  const { session, episodeId, format, lease, onSuggestionsChange, editorRef } = props
+  const { session, episodeId, format, lease, onSuggestionsChange, editorRef, dictionary } = props
   const editable = useWriteLease(lease)
   const editor = useScriptEditor({ session, episodeId, format, editable })
+  const entityDictionary = dictionary ?? createMemoryEntityDictionary()
 
   // The format is a presentation preference: keep the session's
   // `preferredFormat` (read by the NodeViews and outline) in step with the
@@ -75,7 +83,7 @@ export function ScriptEditor(props: ScriptEditorProps) {
     <div className={`dl-script-editor ${formatClassName(format)}`} data-testid="dl-script-editor">
       <ScriptOutline session={session} episodeId={episodeId} editor={editor} format={format} />
       <div className="dl-editor-pane">
-        <ScriptToolbar session={session} editor={editor} />
+        <ScriptToolbar session={session} dictionary={entityDictionary} editor={editor} />
         <EditorContent editor={editor} />
       </div>
     </div>

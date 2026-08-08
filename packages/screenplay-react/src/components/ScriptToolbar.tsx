@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { Editor } from '@tiptap/core'
 import { useEditorState } from '@tiptap/react'
 import { createLocationAndAssignToScene } from '@dreamloom/screenplay-core'
-import type { SceneId, WorkspaceSession } from '@dreamloom/screenplay-core'
+import type { EntityDictionary, SceneId, WorkspaceSession } from '@dreamloom/screenplay-core'
 import { findCurrentScene } from '../extensions/screenplay-commands.js'
 
 /**
@@ -11,9 +11,11 @@ import { findCurrentScene } from '../extensions/screenplay-commands.js'
  */
 export function ScriptToolbar({
   session,
+  dictionary,
   editor,
 }: {
   session: WorkspaceSession
+  dictionary: EntityDictionary
   editor: Editor
 }) {
   const [showLocationForm, setShowLocationForm] = useState(false)
@@ -26,7 +28,7 @@ export function ScriptToolbar({
 
   const handleCreateLocation = () => {
     if (!currentSceneId || !locationName.trim()) return
-    createLocationAndAssignToScene(session, {
+    createLocationAndAssignToScene(session, dictionary, {
       sceneId: currentSceneId as SceneId,
       name: locationName,
     })

@@ -1,5 +1,6 @@
 import { createCharacterAndAssignCue, createScene } from '../commands.js'
 import type { CommandResult } from '../commands.js'
+import type { EntityDictionary } from '../entity-dictionary.js'
 import { createId } from '../schema.js'
 import type { IntExt, PropId } from '../schema.js'
 import type { WorkspaceSession } from '../workspace.js'
@@ -163,6 +164,7 @@ export class ParserClient {
  */
 export async function acceptSuggestion(
   session: WorkspaceSession,
+  dictionary: EntityDictionary,
   suggestion: ParserSuggestion,
   store: WorkspaceStore,
 ): Promise<CommandResult<string | undefined>> {
@@ -170,7 +172,7 @@ export async function acceptSuggestion(
 
   switch (suggestion.kind) {
     case 'createCharacter':
-      result = createCharacterAndAssignCue(session, {
+      result = createCharacterAndAssignCue(session, dictionary, {
         blockId: suggestion.blockId,
         name: suggestion.payload.name,
       })

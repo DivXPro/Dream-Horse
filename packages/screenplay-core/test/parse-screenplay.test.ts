@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   ParserClient,
   acceptSuggestion,
+  createMemoryEntityDictionary,
   createWorkspaceSession,
   openWorkspaceStore,
   parseScreenplay,
@@ -73,13 +74,14 @@ describe('parser suggestions', () => {
   it('accepts a character suggestion via the atomic command and removes it from the store', async () => {
     const store = await openWorkspaceStore('parser-accept-db')
     const session = createWorkspaceSession(seedFeatureFilm())
+    const dictionary = createMemoryEntityDictionary()
     const client = new ParserClient(session, store)
     const suggestions = await client.parseBlock('block_002', '陈默：（低声）\n我被跟踪了。')
     expect(suggestions).toHaveLength(1)
 
-    const result = await acceptSuggestion(session, suggestions[0]!, store)
+    const result = await acceptSuggestion(session, dictionary, suggestions[0]!, store)
     expect(result.ok).toBe(true)
-    expect(session.getCharacters().map((item) => item.name)).toContain('陈默')
+    expect(dictionary.getCharacters().map((item) => item.name)).toContain('陈默')
     expect(await store.getSuggestions('workspace_fixture')).toHaveLength(0)
   })
 
@@ -102,7 +104,7 @@ describe('parser suggestions', () => {
       sourceVersion: 1,
     })
 
-    const result = await acceptSuggestion(session, ghost, store)
+    const result = await acceptSuggestion(session, createMemoryEntityDictionary(), ghost, store)
     expect(result.ok).toBe(false)
     expect(await store.getSuggestions('workspace_fixture')).toHaveLength(1)
   })

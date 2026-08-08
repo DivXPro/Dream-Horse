@@ -5,6 +5,7 @@ import {
   LocalOnlyTransport,
   assertCanMoveBlock,
   createLocationAndAssignToScene,
+  createMemoryEntityDictionary,
   createRecoveryDraft,
   createWorkspaceSession,
   seedFeatureFilm,
@@ -15,16 +16,22 @@ describe('sync boundary', () => {
     const bus = new InMemoryUpdateBus()
     const a = createWorkspaceSession(seedFeatureFilm())
     const b = createWorkspaceSession(seedFeatureFilm())
+    const dictionaryA = createMemoryEntityDictionary()
+    const dictionaryB = createMemoryEntityDictionary()
     bus.attach(a)
     bus.attach(b)
 
-    createLocationAndAssignToScene(a, { sceneId: 'scene_001', name: '港口' })
-    createLocationAndAssignToScene(b, { sceneId: 'scene_002', name: '茶馆后门' })
+    createLocationAndAssignToScene(a, dictionaryA, { sceneId: 'scene_001', name: '港口' })
+    createLocationAndAssignToScene(b, dictionaryB, { sceneId: 'scene_002', name: '茶馆后门' })
     bus.flush({ order: 'reverse', duplicate: true })
 
     expect(a.exportSnapshot()).toEqual(b.exportSnapshot())
-    expect(a.getLocations().map((item) => item.name)).toContain('港口')
-    expect(a.getLocations().map((item) => item.name)).toContain('茶馆后门')
+    // Entities are external and do not sync: each dictionary holds only its own.
+    expect(dictionaryA.getLocations().map((item) => item.name)).toContain('港口')
+    expect(dictionaryB.getLocations().map((item) => item.name)).toContain('茶馆后门')
+    // The document references merged via Loro on both replicas.
+    expect(a.getScene('scene_001')?.locationId).toBeDefined()
+    expect(a.getScene('scene_002')?.locationId).toBeDefined()
   })
 
   it('never opens a network connection or sends updates', async () => {
@@ -71,12 +78,19 @@ describe('write leases', () => {
   it('keeps rejected local updates in a recovery draft instead of the shared replica', () => {
     const shared = createWorkspaceSession(seedFeatureFilm())
     const local = createWorkspaceSession(seedFeatureFilm())
+    const dictionary = createMemoryEntityDictionary()
 
-    createLocationAndAssignToScene(local, { sceneId: 'scene_001', name: '草稿地点' })
+    const locationId = createLocationAndAssignToScene(local, dictionary, {
+      sceneId: 'scene_001',
+      name: '草稿地点',
+    })
 
     const draft = createRecoveryDraft(local, 'recovery-draft')
     expect(draft.workspaceId).toBe('recovery-draft')
-    expect(draft.getLocations().map((item) => item.name)).toContain('草稿地点')
-    expect(shared.getLocations().map((item) => item.name)).not.toContain('草稿地点')
+    // The entity lives in the external dictionary; the rejected update is
+    // preserved in the draft only as the scene reference on the Loro document.
+    expect(dictionary.getLocations().map((item) => item.name)).toContain('草稿地点')
+    expect(draft.getScene('scene_001')?.locationId).toBe(locationId)
+    expect(shared.getScene('scene_001')?.locationId).not.toBe(locationId)
   })
 })

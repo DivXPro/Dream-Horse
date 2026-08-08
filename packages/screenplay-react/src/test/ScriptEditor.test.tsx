@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event'
 import type { Editor } from '@tiptap/core'
 import {
   acceptSuggestion,
+  createMemoryEntityDictionary,
   createWorkspaceSession,
   openWorkspaceStore,
   seedFeatureFilm,
@@ -21,13 +22,21 @@ describe('ScriptEditor', () => {
   it('creates a location immediately from a scene heading command', async () => {
     const user = userEvent.setup()
     const session = createWorkspaceSession(seedFeatureFilm())
-    render(<ScriptEditor session={session} episodeId="episode_001" format="hollywood" />)
+    const dictionary = createMemoryEntityDictionary()
+    render(
+      <ScriptEditor
+        session={session}
+        episodeId="episode_001"
+        format="hollywood"
+        dictionary={dictionary}
+      />,
+    )
 
     await user.click(screen.getByRole('button', { name: '新建地点' }))
     await user.type(screen.getByLabelText('地点名称'), '旧货码头巷道')
     await user.click(screen.getByRole('button', { name: '创建并关联' }))
 
-    expect(session.getLocations().map((item) => item.name)).toContain('旧货码头巷道')
+    expect(dictionary.getLocations().map((item) => item.name)).toContain('旧货码头巷道')
   })
 
   it('makes an unleased scene read-only', () => {
@@ -93,7 +102,7 @@ describe('ScriptEditor', () => {
     if (!heading) throw new Error('expected a createSceneHeading suggestion')
 
     const before = session.getEpisodeProjection('episode_001').scenes.length
-    await acceptSuggestion(session, heading, store)
+    await acceptSuggestion(session, createMemoryEntityDictionary(), heading, store)
     expect(session.getEpisodeProjection('episode_001').scenes.length).toBe(before + 1)
   })
 
