@@ -84,6 +84,13 @@ export function SceneHeadingEditor({ node, getPos, editor, dictionary }: Props) 
   }
 
   const handleLocation = (value: EntityRef | null) => {
+    if (value === null) {
+      // A heading must always have a location. Clearing the picker must not
+      // poison later edits (apply() would early-return on a null location and
+      // every subsequent field change would be dropped), so keep the last
+      // committed location applied.
+      return
+    }
     setLocation(value)
     apply({ intExt, location: value, timeOfDay })
   }

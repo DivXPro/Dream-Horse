@@ -77,7 +77,7 @@ describe('EntityPickerInput', () => {
     expect(names).toEqual(['旧货码头', '茶馆后门'])
   })
 
-  it('reports { id } for a typed name that matches an existing entry, else { name }', () => {
+  it('buffers typing and reports { id } or { name } only on commit (blur/Enter)', () => {
     const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
     const onChange = vi.fn()
     const { rerender } = render(
@@ -85,7 +85,11 @@ describe('EntityPickerInput', () => {
     )
     const input = screen.getByLabelText('地点')
 
+    // Typing alone must not mint an entity per keystroke.
     fireEvent.change(input, { target: { value: '茶馆后门' } })
+    expect(onChange).not.toHaveBeenCalled()
+
+    fireEvent.blur(input)
     expect(onChange).toHaveBeenLastCalledWith({ id: 'location_002' })
 
     rerender(
@@ -97,10 +101,25 @@ describe('EntityPickerInput', () => {
       />,
     )
     fireEvent.change(input, { target: { value: '新码头' } })
+    fireEvent.blur(input)
     expect(onChange).toHaveBeenLastCalledWith({ name: '新码头' })
 
     fireEvent.change(input, { target: { value: '' } })
+    fireEvent.blur(input)
     expect(onChange).toHaveBeenLastCalledWith(null)
+  })
+
+  it('trims whitespace before matching an existing entry', () => {
+    const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
+    const onChange = vi.fn()
+    render(
+      <EntityPickerInput dictionary={dictionary} kind="locations" value={null} onChange={onChange} />,
+    )
+    const input = screen.getByLabelText('地点')
+
+    fireEvent.change(input, { target: { value: '茶馆后门 ' } })
+    fireEvent.blur(input)
+    expect(onChange).toHaveBeenLastCalledWith({ id: 'location_002' })
   })
 })
 
@@ -131,10 +150,11 @@ describe('SceneHeadingEditor', () => {
     editor.destroy()
   })
 
-  it('reuses an existing location when a matching name is typed', async () => {
+  it('reuses an existing location when a matching name is committed on blur', async () => {
     const { dictionary, editor, headingPos } = await renderSceneHeadingEditor()
 
     fireEvent.change(screen.getByLabelText('地点'), { target: { value: '茶馆后门' } })
+    fireEvent.blur(screen.getByLabelText('地点'))
     await nextTick()
 
     const node = editor.state.doc.nodeAt(headingPos)!
@@ -144,10 +164,11 @@ describe('SceneHeadingEditor', () => {
     editor.destroy()
   })
 
-  it('upserts a new location when a fresh name is typed', async () => {
+  it('upserts a new location when a fresh name is committed on blur', async () => {
     const { dictionary, editor, headingPos } = await renderSceneHeadingEditor()
 
     fireEvent.change(screen.getByLabelText('地点'), { target: { value: '新码头' } })
+    fireEvent.blur(screen.getByLabelText('地点'))
     await nextTick()
 
     const node = editor.state.doc.nodeAt(headingPos)!
@@ -157,6 +178,23 @@ describe('SceneHeadingEditor', () => {
     expect(dictionary.getLocation(locationId)?.name).toBe('新码头')
     expect(dictionary.getLocations()).toHaveLength(3)
     expect(node.textContent).toBe('内. 新码头 - 夜')
+    editor.destroy()
+  })
+
+  it('keeps the last location when the picker is cleared so later edits still apply', async () => {
+    const { editor, headingPos } = await renderSceneHeadingEditor()
+    const user = userEvent.setup()
+
+    // Clearing the picker and blurring must not set the location to null
+    // (that would early-return in apply and poison every later edit).
+    fireEvent.change(screen.getByLabelText('地点'), { target: { value: '' } })
+    fireEvent.blur(screen.getByLabelText('地点'))
+    await user.selectOptions(screen.getByLabelText('时段'), '日')
+    await nextTick()
+
+    const node = editor.state.doc.nodeAt(headingPos)!
+    expect(node.attrs.locationId).toBe('location_001')
+    expect(node.textContent).toBe('内. 旧货码头 - 日')
     editor.destroy()
   })
 })
@@ -174,6 +212,7 @@ describe('CharacterCueEditor', () => {
     expect(screen.getByLabelText('角色')).toHaveValue('林萧')
 
     fireEvent.change(screen.getByLabelText('角色'), { target: { value: '林萧' } })
+    fireEvent.blur(screen.getByLabelText('角色'))
     await nextTick()
 
     const updated = editor.state.doc.nodeAt(cuePos)!
@@ -183,7 +222,7 @@ describe('CharacterCueEditor', () => {
     editor.destroy()
   })
 
-  it('upserts a new character when a fresh name is typed', async () => {
+  it('upserts a new character when a fresh name is committed on blur', async () => {
     const { dictionary, editor } = createEditor()
     await nextTick()
     const cuePos = findFirstNodePos(editor, 'characterCue')
@@ -193,6 +232,7 @@ describe('CharacterCueEditor', () => {
     )
 
     fireEvent.change(screen.getByLabelText('角色'), { target: { value: '阿纳托利' } })
+    fireEvent.blur(screen.getByLabelText('角色'))
     await nextTick()
 
     const updated = editor.state.doc.nodeAt(cuePos)!

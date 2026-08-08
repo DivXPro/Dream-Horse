@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useEffect, useId, useState } from 'react'
 import type { Character, Location } from '@dreamloom/screenplay-core'
 import type { EntityDictionary } from '@dreamloom/screenplay-core'
 
@@ -19,10 +19,12 @@ type Props = {
 
 /**
  * Compound entity picker: a free-text input backed by a `<datalist>` of the
- * dictionary's entries. When the typed name exactly matches an existing entry
- * it reports `{ id }` — preferring the existing entity over minting a
- * duplicate — otherwise it reports `{ name }` so the caller can upsert a new
- * entity. Clearing the field reports `null`.
+ * dictionary's entries. Typing is buffered locally and only COMMITTED on blur
+ * or Enter, so a real user typing a name does not mint one entity per
+ * keystroke. On commit, a trimmed name that exactly matches an existing entry
+ * reports `{ id }` — preferring the existing entity over minting a duplicate —
+ * otherwise it reports `{ name }` so the caller can upsert a new entity.
+ * Clearing the field reports `null` so the caller can decide how to handle it.
  */
 export function EntityPickerInput({ dictionary, kind, value, onChange, placeholder }: Props) {
   const datalistId = useId()
@@ -31,16 +33,31 @@ export function EntityPickerInput({ dictionary, kind, value, onChange, placehold
   const byId = new Map(entries.map((entry) => [entry.id, entry]))
   const byName = new Map(entries.map((entry) => [entry.name, entry]))
 
-  const text =
+  const committedText =
     value === null ? '' : 'id' in value ? (byId.get(value.id)?.name ?? '') : value.name
+  const [draft, setDraft] = useState(committedText)
 
-  const handleChange = (raw: string) => {
-    if (raw === '') {
+  // Keep the draft in step when the committed value changes externally (e.g.
+  // the heading was re-applied with the entity the caller just resolved).
+  useEffect(() => {
+    setDraft(committedText)
+  }, [committedText])
+
+  const commit = (raw: string) => {
+    const trimmed = raw.trim()
+    if (trimmed === '') {
       onChange(null)
+      setDraft('')
       return
     }
-    const existing = byName.get(raw)
-    onChange(existing ? { id: existing.id } : { name: raw })
+    const existing = byName.get(trimmed)
+    if (existing) {
+      onChange({ id: existing.id })
+      setDraft(existing.name)
+    } else {
+      onChange({ name: trimmed })
+      setDraft(trimmed)
+    }
   }
 
   return (
@@ -48,10 +65,18 @@ export function EntityPickerInput({ dictionary, kind, value, onChange, placehold
       <input
         type="text"
         list={datalistId}
-        value={text}
+        value={draft}
         placeholder={placeholder}
         aria-label={kind === 'locations' ? '地点' : '角色'}
-        onChange={(event) => handleChange(event.target.value)}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={() => commit(draft)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault()
+            commit(draft)
+            event.currentTarget.blur()
+          }
+        }}
       />
       <datalist id={datalistId}>
         {entries.map((entry) => (

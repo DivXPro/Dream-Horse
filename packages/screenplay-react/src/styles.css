@@ -112,3 +112,10 @@
   overflow: hidden;
   white-space: pre-wrap;
 }
+
+/* While the structured editor replaces the overlay, the raw content would
+   otherwise render as a duplicate line beneath it. The inline `color` stays
+   unset so the focus/editing DOM contract keeps holding. */
+.dl-scene-heading .dl-scene-heading-editor ~ .dl-scene-heading-content {
+  color: transparent;
+}
