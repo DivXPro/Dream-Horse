@@ -244,4 +244,37 @@ describe('CharacterCueEditor', () => {
     expect(updated.textContent).toBe('阿纳托利')
     editor.destroy()
   })
+
+  it('keeps the last character when the picker is cleared so a reopened editor does not diverge', async () => {
+    const { dictionary, editor } = createEditor()
+    await nextTick()
+    const cuePos = findFirstNodePos(editor, 'characterCue')
+    const node = editor.state.doc.nodeAt(cuePos)!
+    const { rerender } = render(
+      <CharacterCueEditor node={node} getPos={() => cuePos} editor={editor} dictionary={dictionary} />,
+    )
+
+    // Clearing the field and blurring must not commit a null character (that
+    // would leave the committed value out of step with the node).
+    fireEvent.change(screen.getByLabelText('角色'), { target: { value: '' } })
+    fireEvent.blur(screen.getByLabelText('角色'))
+
+    // Re-opening the editor (a fresh mount, as when the node view re-enters
+    // editing mode) restores the last committed character, never an empty field.
+    rerender(
+      <CharacterCueEditor
+        key="reopened"
+        node={node}
+        getPos={() => cuePos}
+        editor={editor}
+        dictionary={dictionary}
+      />,
+    )
+
+    expect(screen.getByLabelText('角色')).toHaveValue('林萧')
+    const updated = editor.state.doc.nodeAt(cuePos)!
+    expect(updated.attrs.characterId).toBe('character_001')
+    expect(updated.textContent).toBe('林萧')
+    editor.destroy()
+  })
 })

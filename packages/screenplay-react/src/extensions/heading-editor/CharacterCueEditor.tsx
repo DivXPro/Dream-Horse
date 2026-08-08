@@ -27,8 +27,11 @@ export function CharacterCueEditor({ node, getPos, editor, dictionary }: Props) 
   const [character, setCharacter] = useState<EntityRef | null>(initial)
 
   const handleChange = (value: EntityRef | null) => {
-    setCharacter(value)
+    // A cue must always have a character. Clearing the picker must not poison
+    // later edits or silently diverge the input from the node, so keep the
+    // last committed character applied.
     if (value === null) return
+    setCharacter(value)
     const pos = getPos()
     if (pos === undefined) return
     // `EntityRef` erases the id brand; the value is a real dictionary id at

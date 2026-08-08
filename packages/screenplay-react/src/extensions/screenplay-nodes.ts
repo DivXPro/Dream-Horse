@@ -1,7 +1,7 @@
 import { mergeAttributes, Node } from '@tiptap/core'
-import type { NodeViewRendererProps } from '@tiptap/core'
 import { ReactNodeViewRenderer } from '@tiptap/react'
 import type { EntityDictionary, WorkspaceSession } from '@dreamloom/screenplay-core'
+import { CharacterCueView } from './CharacterCueView.js'
 import { SceneHeadingView } from './SceneHeadingView.js'
 
 // The `text` node is required by ProseMirror for inline content.
@@ -149,7 +149,7 @@ export const CharacterCue = Node.create({
     >
     const session = storage.screenplaySessionBridge?.session
     if (!session) return null
-    return (props: NodeViewRendererProps) => new CharacterCueNodeView(props, session)
+    return ReactNodeViewRenderer(CharacterCueView)
   },
 })
 
@@ -202,40 +202,3 @@ export const ScreenplayNodes = [
   Transition,
   Note,
 ]
-
-export class CharacterCueNodeView {
-  dom: HTMLDivElement
-  contentDOM: HTMLSpanElement
-  private colonSpan: HTMLSpanElement
-  private readonly session: WorkspaceSession
-  private unsubscribe: (() => void) | null = null
-
-  constructor(props: NodeViewRendererProps, session: WorkspaceSession) {
-    this.session = session
-    this.dom = document.createElement('div')
-    this.dom.className = 'dl-character-cue'
-    this.dom.setAttribute('data-block-type', 'character-cue')
-    this.contentDOM = document.createElement('span')
-    this.contentDOM.className = 'dl-character-cue-content'
-    this.colonSpan = document.createElement('span')
-    this.colonSpan.className = 'dl-cue-colon'
-    this.colonSpan.contentEditable = 'false'
-    this.colonSpan.textContent = '：'
-    this.dom.append(this.contentDOM, this.colonSpan)
-    this.unsubscribe = session.subscribe(() => this.render())
-    this.render()
-  }
-
-  update(): boolean {
-    this.render()
-    return true
-  }
-
-  destroy(): void {
-    this.unsubscribe?.()
-  }
-
-  private render(): void {
-    this.colonSpan.hidden = this.session.getPreferredFormat() !== 'asian'
-  }
-}
