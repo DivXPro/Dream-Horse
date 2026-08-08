@@ -1,5 +1,14 @@
-import { createWorkspaceSession, seedFeatureFilm } from '@dreamloom/screenplay-core'
-import type { WorkspaceSnapshot, WorkspaceSession } from '@dreamloom/screenplay-core'
+import {
+  createMemoryEntityDictionary,
+  createWorkspaceSession,
+  seedFeatureFilm,
+  seedFeatureFilmEntities,
+} from '@dreamloom/screenplay-core'
+import type {
+  EntityDictionary,
+  WorkspaceSnapshot,
+  WorkspaceSession,
+} from '@dreamloom/screenplay-core'
 
 /** Fixed feature-film fixture shared with unit tests and the Web app. */
 export function createFixtureSession(): WorkspaceSession {
@@ -22,6 +31,15 @@ export function createBlankSnapshot(): WorkspaceSnapshot {
         blocks: [{ type: 'action', blockId: 'block_001', text: '' }],
       },
     },
-    entities: { characters: {}, locations: {}, props: {} },
   }
+}
+
+/** Feature-film entity dictionary backing the fixture scenarios. */
+export function createFixtureDictionary(): EntityDictionary {
+  return createMemoryEntityDictionary(seedFeatureFilmEntities())
+}
+
+/** Empty entity dictionary for blank scenarios. */
+export function createBlankDictionary(): EntityDictionary {
+  return createMemoryEntityDictionary()
 }

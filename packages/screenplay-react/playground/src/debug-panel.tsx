@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react'
+import { useEntityDictionary } from '@dreamloom/screenplay-react'
+import { createMemoryEntityDictionary } from '@dreamloom/screenplay-core'
 import type {
+  EntityDictionary,
   EpisodeId,
   EpisodeProjection,
   WorkspaceSession,
@@ -12,20 +15,26 @@ export type DebugPanelProps = {
   pending?: number
   lease?: WriteLease | null
   onReset?: () => void
+  dictionary?: EntityDictionary
 }
+
+// Shared fallback so the hook is always called unconditionally even when no
+// dictionary is wired up; the stats block below is gated on the prop.
+const NOOP_DICTIONARY: EntityDictionary = createMemoryEntityDictionary()
 
 /**
  * Playground-only diagnostics. Kept behind `import.meta.env.DEV` by the
  * scenario runner; production `apps/web` never imports this panel.
  */
 export function DebugPanel(props: DebugPanelProps) {
-  const { session, episodeId, pending, lease, onReset } = props
+  const { session, episodeId, pending, lease, onReset, dictionary } = props
   const [tick, setTick] = useState(0)
   useEffect(() => session.subscribe(() => setTick((value) => value + 1)), [session])
+  const liveDictionary = useEntityDictionary(dictionary ?? NOOP_DICTIONARY)
 
   const projection: EpisodeProjection | null =
-    session.getEpisodeIds().includes(episodeId)
-      ? session.getEpisodeProjection(episodeId)
+    dictionary && session.getEpisodeIds().includes(episodeId)
+      ? session.getEpisodeProjection(liveDictionary, episodeId)
       : null
 
   return (
@@ -35,6 +44,12 @@ export function DebugPanel(props: DebugPanelProps) {
       <div>
         frontier: <code data-testid="workspace-frontier">{JSON.stringify(session.getFrontier())}</code>
       </div>
+      {dictionary && (
+        <div>
+          实体字典: {liveDictionary.getCharacters().length} 角色 /{' '}
+          {liveDictionary.getLocations().length} 地点 / {liveDictionary.getProps().length} 道具
+        </div>
+      )}
       <div>
         未持久化更新数: <code data-testid="pending-update-count">{pending ?? 0}</code>
       </div>

@@ -24,7 +24,13 @@ import type {
 } from '@dreamloom/screenplay-core'
 import '@dreamloom/screenplay-react/styles.css'
 import { DebugPanel } from './debug-panel.js'
-import { createBlankSnapshot, createFixtureSession, createNamedFixtureSession } from './fixtures.js'
+import {
+  createBlankDictionary,
+  createBlankSnapshot,
+  createFixtureDictionary,
+  createFixtureSession,
+  createNamedFixtureSession,
+} from './fixtures.js'
 
 // ─── Persisted workspace hook ────────────────────────────────────────────────
 
@@ -81,6 +87,7 @@ function usePersistedWorkspace(
 
 function BlankScenario() {
   const [session] = useState(() => createWorkspaceSession(createBlankSnapshot()))
+  const [dictionary] = useState(createBlankDictionary)
   const [format, setFormat] = useState<ScreenplayFormat>('hollywood')
   return (
     <section data-testid="scenario">
@@ -88,7 +95,7 @@ function BlankScenario() {
       <button type="button" onClick={() => setFormat((f) => (f === 'hollywood' ? 'asian' : 'hollywood'))}>
         {format === 'hollywood' ? '切换为亚洲格式' : '切换为好莱坞格式'}
       </button>
-      <ScriptEditor session={session} episodeId="episode_001" format={format} />
+      <ScriptEditor session={session} episodeId="episode_001" format={format} entityDictionary={dictionary} />
     </section>
   )
 }
@@ -152,6 +159,7 @@ function FormatConfigPanel({ session }: { session: WorkspaceSession }) {
 
 function FeatureFilmScenario() {
   const [session] = useState(createFixtureSession)
+  const [dictionary] = useState(createFixtureDictionary)
   const [format, setFormat] = useState<ScreenplayFormat>('hollywood')
   return (
     <section data-testid="scenario">
@@ -160,9 +168,11 @@ function FeatureFilmScenario() {
         {format === 'hollywood' ? '切换为亚洲格式' : '切换为好莱坞格式'}
       </button>
       <div className="dl-playground-grid">
-        <ScriptEditor session={session} episodeId="episode_001" format={format} />
+        <ScriptEditor session={session} episodeId="episode_001" format={format} entityDictionary={dictionary} />
         <FormatConfigPanel session={session} />
-        {import.meta.env.DEV && <DebugPanel session={session} episodeId="episode_001" />}
+        {import.meta.env.DEV && (
+          <DebugPanel session={session} episodeId="episode_001" dictionary={dictionary} />
+        )}
       </div>
     </section>
   )
@@ -175,15 +185,24 @@ function OfflineReloadScenario() {
     'workspace_offline',
     seed,
   )
+  // The dictionary is app-managed, not persisted: entity data lives outside the
+  // Loro document, so reloading a persisted session still seeds a fresh one.
+  const [dictionary] = useState(createFixtureDictionary)
   if (!session) return <div>加载中…</div>
   ;(window as unknown as { __session?: unknown }).__session = session
   return (
     <section data-testid="scenario">
       <h1>离线重载</h1>
       <div className="dl-playground-grid">
-        <ScriptEditor session={session} episodeId="episode_001" format="hollywood" />
+        <ScriptEditor session={session} episodeId="episode_001" format="hollywood" entityDictionary={dictionary} />
         {import.meta.env.DEV && (
-          <DebugPanel session={session} episodeId="episode_001" pending={pending} onReset={reset} />
+          <DebugPanel
+            session={session}
+            episodeId="episode_001"
+            pending={pending}
+            onReset={reset}
+            dictionary={dictionary}
+          />
         )}
       </div>
     </section>
@@ -192,12 +211,13 @@ function OfflineReloadScenario() {
 
 function ProjectionScenario() {
   const [session] = useState(createFixtureSession)
+  const [dictionary] = useState(createFixtureDictionary)
   return (
     <section data-testid="scenario">
       <h1>投影验证</h1>
       <div className="dl-playground-grid">
-        <ScriptEditor session={session} episodeId="episode_001" format="hollywood" />
-        {import.meta.env.DEV && <DebugPanel session={session} episodeId="episode_001" />}
+        <ScriptEditor session={session} episodeId="episode_001" format="hollywood" entityDictionary={dictionary} />
+        {import.meta.env.DEV && <DebugPanel session={session} episodeId="episode_001" dictionary={dictionary} />}
       </div>
     </section>
   )
@@ -205,6 +225,7 @@ function ProjectionScenario() {
 
 function ParserSuggestionsScenario() {
   const [session] = useState(createFixtureSession)
+  const [dictionary] = useState(createFixtureDictionary)
   const [suggestions, setSuggestions] = useState<readonly ParserSuggestion[]>([])
   return (
     <section data-testid="scenario">
@@ -213,6 +234,7 @@ function ParserSuggestionsScenario() {
         session={session}
         episodeId="episode_001"
         format="hollywood"
+        entityDictionary={dictionary}
         onSuggestionsChange={setSuggestions}
       />
       <ul data-testid="suggestion-list">
@@ -229,6 +251,7 @@ function ParserSuggestionsScenario() {
 function SyncSimulatorScenario() {
   const sessionA = useMemo(createFixtureSession, [])
   const sessionB = useMemo(createFixtureSession, [])
+  const [dictionary] = useState(createFixtureDictionary)
   const bus = useMemo(() => new InMemoryUpdateBus(), [])
   useEffect(() => {
     bus.attach(sessionA)
@@ -253,13 +276,13 @@ function SyncSimulatorScenario() {
       <div className="panes">
         <div className="pane" data-testid="pane-a">
           <h2>Pane A</h2>
-          <ScriptEditor session={sessionA} episodeId="episode_001" format="hollywood" />
-          {import.meta.env.DEV && <DebugPanel session={sessionA} episodeId="episode_001" />}
+          <ScriptEditor session={sessionA} episodeId="episode_001" format="hollywood" entityDictionary={dictionary} />
+          {import.meta.env.DEV && <DebugPanel session={sessionA} episodeId="episode_001" dictionary={dictionary} />}
         </div>
         <div className="pane" data-testid="pane-b">
           <h2>Pane B</h2>
-          <ScriptEditor session={sessionB} episodeId="episode_001" format="hollywood" />
-          {import.meta.env.DEV && <DebugPanel session={sessionB} episodeId="episode_001" />}
+          <ScriptEditor session={sessionB} episodeId="episode_001" format="hollywood" entityDictionary={dictionary} />
+          {import.meta.env.DEV && <DebugPanel session={sessionB} episodeId="episode_001" dictionary={dictionary} />}
         </div>
       </div>
     </section>
@@ -269,6 +292,7 @@ function SyncSimulatorScenario() {
 function LockSimulatorScenario() {
   const sessionA = useMemo(createFixtureSession, [])
   const sessionB = useMemo(createFixtureSession, [])
+  const [dictionary] = useState(createFixtureDictionary)
   // Real wall-clock time keeps the LeaseManager consistent with the editors'
   // `useWriteLease` (which uses `Date.now()`).
   const leases = useRef(new LeaseManager())
@@ -324,9 +348,12 @@ function LockSimulatorScenario() {
             session={sessionA}
             episodeId="episode_001"
             format="hollywood"
+            entityDictionary={dictionary}
             lease={state.a ?? undefined}
           />
-          {import.meta.env.DEV && <DebugPanel session={sessionA} episodeId="episode_001" lease={state.a} />}
+          {import.meta.env.DEV && (
+            <DebugPanel session={sessionA} episodeId="episode_001" lease={state.a} dictionary={dictionary} />
+          )}
         </div>
         <div className="pane" data-testid="user-b-editor">
           <h2>User B</h2>
@@ -334,9 +361,12 @@ function LockSimulatorScenario() {
             session={sessionB}
             episodeId="episode_001"
             format="hollywood"
+            entityDictionary={dictionary}
             lease={userBLease}
           />
-          {import.meta.env.DEV && <DebugPanel session={sessionB} episodeId="episode_001" lease={state.b} />}
+          {import.meta.env.DEV && (
+            <DebugPanel session={sessionB} episodeId="episode_001" lease={state.b} dictionary={dictionary} />
+          )}
         </div>
       </div>
       {draft && (
