@@ -56,14 +56,14 @@ describe('renderSceneHeading', () => {
   it('renders decimal numbers for hollywood', () => {
     expect(
       renderSceneHeading('内景. 旧货码头仓库 - 夜', heading(), 'hollywood', DEFAULT_FORMAT_CONFIG, 1),
-    ).toBe('1. INT. 旧货码头仓库 - 夜')
+    ).toBe('1. 内. 旧货码头仓库 - 夜')
   })
 
   it('renders asian numbering style', () => {
     const config = { ...DEFAULT_FORMAT_CONFIG, numberingStyle: 'asian' as const }
     expect(
       renderSceneHeading('内景. 旧货码头仓库 - 夜', heading(), 'hollywood', config, 2),
-    ).toBe('第2场 INT. 旧货码头仓库 - 夜')
+    ).toBe('第2场 内. 旧货码头仓库 - 夜')
   })
 
   it('places the number on the right when configured', () => {
@@ -76,7 +76,7 @@ describe('renderSceneHeading', () => {
   it('omits the number when null and shows omittedText for omitted scenes', () => {
     expect(
       renderSceneHeading('内景. 旧货码头仓库 - 夜', heading(), 'hollywood', DEFAULT_FORMAT_CONFIG, null),
-    ).toBe('INT. 旧货码头仓库 - 夜')
+    ).toBe('内. 旧货码头仓库 - 夜')
     expect(
       renderSceneHeading('内景. 旧货码头仓库 - 夜', heading({ status: 'omitted' }), 'hollywood', DEFAULT_FORMAT_CONFIG, 1),
     ).toBe('OMITTED')
@@ -86,14 +86,14 @@ describe('renderSceneHeading', () => {
     const config = { ...DEFAULT_FORMAT_CONFIG, showSceneNumbers: false }
     expect(
       renderSceneHeading('内景. 旧货码头仓库 - 夜', heading(), 'hollywood', config, 1),
-    ).toBe('INT. 旧货码头仓库 - 夜')
+    ).toBe('内. 旧货码头仓库 - 夜')
   })
 
   it('hides the number in minimal mode', () => {
     const config = { ...DEFAULT_FORMAT_CONFIG, minimal: true }
     expect(
       renderSceneHeading('内景. 旧货码头仓库 - 夜', heading(), 'hollywood', config, 1),
-    ).toBe('INT. 旧货码头仓库 - 夜')
+    ).toBe('内. 旧货码头仓库 - 夜')
   })
 })
 
@@ -102,7 +102,7 @@ describe('renderEpisodeText', () => {
     const session = createWorkspaceSession(seedFeatureFilm())
     const episode = session.exportSnapshot().episodes.episode_001!
     const text = renderEpisodeText(episode, 'hollywood', DEFAULT_FORMAT_CONFIG)
-    expect(text).toContain('1. INT. 旧货码头仓库 - 夜')
+    expect(text).toContain('1. 内. 旧货码头仓库 - 夜')
     expect(text).toContain('雨水顺着铁皮屋顶滴落，昏黄的灯泡下堆满旧货。')
   })
 })
@@ -126,6 +126,16 @@ describe('parseHeadingFields', () => {
     expect(parseHeadingFields('内外景. 码头 - 夜')?.intExt).toBe('INT_EXT')
   })
 
+  it('parses English markers too', () => {
+    expect(parseHeadingFields('INT. 旧货码头仓库 - 夜')).toEqual({
+      intExt: 'INT',
+      location: '旧货码头仓库',
+      timeOfDay: '夜',
+    })
+    expect(parseHeadingFields('EXT. 茶馆后门 - 日')?.intExt).toBe('EXT')
+    expect(parseHeadingFields('INT/EXT. 码头 - 夜')?.intExt).toBe('INT_EXT')
+  })
+
   it('returns null for non-standard text', () => {
     expect(parseHeadingFields('雨下了一整夜')).toBeNull()
     expect(parseHeadingFields('')).toBeNull()
@@ -133,12 +143,16 @@ describe('parseHeadingFields', () => {
 })
 
 describe('renderSceneHeadingText', () => {
-  it('renders hollywood order with standard markers', () => {
+  it('renders hollywood order with Chinese short markers', () => {
     expect(renderSceneHeadingText('内景. 旧货码头仓库 - 夜', 'hollywood')).toBe(
-      'INT. 旧货码头仓库 - 夜',
+      '内. 旧货码头仓库 - 夜',
     )
     expect(renderSceneHeadingText('外景. 茶馆后门 - 日', 'hollywood')).toBe(
-      'EXT. 茶馆后门 - 日',
+      '外. 茶馆后门 - 日',
+    )
+    // English-marker input renders the same Chinese marker.
+    expect(renderSceneHeadingText('INT. 旧货码头仓库 - 夜', 'hollywood')).toBe(
+      '内. 旧货码头仓库 - 夜',
     )
   })
 

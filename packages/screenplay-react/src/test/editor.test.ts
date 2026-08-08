@@ -165,7 +165,7 @@ describe('screenplay editor core', () => {
     editor.commands.setTextSelection(editor.state.doc.content.size - 1)
     await nextTick()
     const formatted = editor.view.dom.querySelector('.dl-scene-heading-formatted') as HTMLElement | null
-    expect(formatted?.textContent).toBe('INT. 旧货码头仓库 - 夜')
+    expect(formatted?.textContent).toBe('内. 旧货码头仓库 - 夜')
     expect(formatted?.style.visibility).toBe('visible')
     // Regression lock: the raw content must never be display:none while blurred
     // (Chromium drops caret input in hidden contenteditable children).
@@ -241,7 +241,7 @@ describe('screenplay editor core', () => {
 
     session.setPreferredFormat('hollywood')
     await nextTick()
-    expect(formatted?.textContent).toBe('INT. 旧货码头仓库 - 夜')
+    expect(formatted?.textContent).toBe('内. 旧货码头仓库 - 夜')
     editor.destroy()
   })
 

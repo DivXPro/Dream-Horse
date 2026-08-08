@@ -11,13 +11,20 @@ export type SceneRef = { intExt: IntExt; locationId: LocationId | null }
 
 export type HeadingFields = { intExt: IntExt; location: string; timeOfDay: string }
 
-const HEADING_FIELDS = /^(内景|外景|内外景)[.．。\s]*(.+?)[\s]*[-－—/／][\s]*(.+)$/
+const HEADING_FIELDS = /^(内景|外景|内外景|INT\.|EXT\.|INT\/EXT\.)[.．。\s]*(.+?)[\s]*[-－—/／][\s]*(.+)$/
 
-/** Parse a standard scene heading's raw text into structured fields. */
+/**
+ * Parse a standard scene heading's raw text into structured fields. Accepts
+ * either the Chinese markers (内景|外景|内外景) or the English markers
+ * (INT.|EXT.|INT/EXT.) so a heading typed in either style renders the same.
+ */
 export function parseHeadingFields(rawText: string): HeadingFields | null {
   const match = HEADING_FIELDS.exec(rawText.trim())
   if (!match) return null
-  const intExt = match[1] === '外景' ? 'EXT' : match[1] === '内外景' ? 'INT_EXT' : 'INT'
+  const intExt =
+    match[1] === '外景' || match[1] === 'EXT.' ? 'EXT'
+    : match[1] === '内外景' || match[1] === 'INT/EXT.' ? 'INT_EXT'
+    : 'INT'
   const location = match[2]?.trim() ?? ''
   const timeOfDay = match[3]?.trim() ?? ''
   if (!location || !timeOfDay) return null
@@ -26,19 +33,20 @@ export function parseHeadingFields(rawText: string): HeadingFields | null {
 
 /**
  * Render the heading text for a presentation format by reordering the parsed
- * fields (laper.ai behavior). Falls back to the raw text when parsing fails.
- * Hollywood: `INT. {location} - {time}`. Asian: `{location} {time} {内|外|内外}`.
+ * fields. Falls back to the raw text when parsing fails.
+ * Hollywood: `内. {location} - {time}`. Asian: `{location} {time} {内|外|内外}`.
  */
 export function renderSceneHeadingText(rawText: string, format: ScreenplayFormat): string {
   const fields = parseHeadingFields(rawText)
   if (!fields) return rawText
   if (format === 'hollywood') {
-    return `${hollywoodIntExt(fields.intExt)}. ${fields.location} - ${fields.timeOfDay}`
+    return `${shortIntExt(fields.intExt)}. ${fields.location} - ${fields.timeOfDay}`
   }
-  return `${fields.location} ${fields.timeOfDay} ${asianShortIntExt(fields.intExt)}`
+  return `${fields.location} ${fields.timeOfDay} ${shortIntExt(fields.intExt)}`
 }
 
-function asianShortIntExt(value: IntExt): string {
+/** The Chinese short I/O marker used by both formats. */
+function shortIntExt(value: IntExt): string {
   return value === 'EXT' ? '外' : value === 'INT_EXT' ? '内外' : '内'
 }
 
@@ -85,10 +93,6 @@ export function renderSceneHeading(
   if (sceneNumber === null || config.minimal || !config.showSceneNumbers) return heading
   const label = config.numberingStyle === 'asian' ? `第${sceneNumber}场` : `${sceneNumber}.`
   return config.sceneNumberPosition === 'right' ? `${heading} ${label}` : `${label} ${heading}`
-}
-
-function hollywoodIntExt(value: SceneHeadingAttrs['intExt']): string {
-  return value === 'EXT' ? 'EXT' : value === 'INT_EXT' ? 'INT/EXT' : 'INT'
 }
 
 /** Plain-text screenplay export preview (display-only derivation). */

@@ -82,13 +82,14 @@
 ```ts
 export type HeadingFields = { intExt: IntExt; location: string; timeOfDay: string }
 
-/** 从标题原文解析字段；复用场景标题模式，失败返回 null。 */
+/** 从标题原文解析字段；复用场景标题模式，失败返回 null。
+ *  支持中英文标记：内景|外景|内外景|INT.|EXT.|INT/EXT. */
 export function parseHeadingFields(rawText: string): HeadingFields | null
-// 模式：^(内景|外景|内外景)[.．。\s]*(.+?)[\s]*[-－—/／][\s]*(.+)$
+// 模式：^(内景|外景|内外景|INT\.|EXT\.|INT\/EXT\.)[.．。\s]*(.+?)[\s]*[-－—/／][\s]*(.+)$
 
 /** 按格式渲染标题文本（不含场号）。解析失败回退原文。 */
 export function renderSceneHeadingText(rawText: string, format: ScreenplayFormat): string
-// 好莱坞：INT.|EXT.|INT/EXT. + {地点} + " - " + {时间}
+// 好莱坞：内.|外.|内外. + {地点} + " - " + {时间}（中文短标记，与亚洲一致）
 // 亚洲：{地点} + " " + {时间} + " " + {内|外|内外}（短 I/O 标记置末尾）
 
 /** 完整标题渲染（含场号与 OMITTED 处理），签名扩展为：
@@ -103,7 +104,7 @@ export function renderSceneHeadingText(rawText: string, format: ScreenplayFormat
 ```html
 <div class="dl-scene-heading" data-block-type="scene-heading">
   <span class="dl-scene-no">1.</span>
-  <span class="dl-scene-heading-formatted">INT. 旧货码头仓库 - 夜</span>
+  <span class="dl-scene-heading-formatted">内. 旧货码头仓库 - 夜</span>
   <span class="dl-scene-heading-content" contenteditable>内景. 旧货码头仓库 - 夜</span>
 </div>
 ```
