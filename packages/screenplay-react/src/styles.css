@@ -93,7 +93,6 @@
 
 .dl-scene-heading .dl-scene-no {
   flex: none;
-  min-width: 2.5rem;
   user-select: none;
   color: #6b7370;
   font-size: 13px;
