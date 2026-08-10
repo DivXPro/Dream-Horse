@@ -71,6 +71,13 @@
 .dl-format-asian [data-block-type='parenthetical'] {
   text-align: left;
 }
+
+/* The React content container inside a character cue is block-level by
+   default, which would push the asian colon onto its own line. Keep it inline
+   so the character name and the trailing "：" sit on the same line. */
+.dl-character-cue-content [data-node-view-content-react] {
+  display: inline;
+}
 .dl-format-asian [data-block-type='transition'] {
   text-align: right;
 }
