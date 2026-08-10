@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { Character, Location } from '@dreamloom/screenplay-core'
 import type { EntityDictionary } from '@dreamloom/screenplay-core'
 
@@ -43,22 +43,42 @@ export function EntityPickerInput({ dictionary, kind, value, onChange, placehold
     setDraft(committedText)
   }, [committedText])
 
-  const commit = (raw: string) => {
+  const resolveCommit = (raw: string): EntityRef | null => {
     const trimmed = raw.trim()
-    if (trimmed === '') {
-      onChange(null)
-      setDraft('')
-      return
-    }
+    if (trimmed === '') return null
     const existing = byName.get(trimmed)
-    if (existing) {
-      onChange({ id: existing.id })
-      setDraft(existing.name)
-    } else {
-      onChange({ name: trimmed })
-      setDraft(trimmed)
-    }
+    return existing ? { id: existing.id } : { name: trimmed }
   }
+
+  const commit = (raw: string) => {
+    const value = resolveCommit(raw)
+    onChange(value)
+    setDraft(value === null ? '' : 'name' in value ? value.name : (byId.get(value.id)?.name ?? ''))
+  }
+
+  // The node view ends editing via its own focusout listener, which runs before
+  // React's synthetic onBlur — so the picker unmounts while the input still has
+  // focus and the typed draft would be lost. Commit the draft on unmount only
+  // when the input still has focus (a normal blur already committed it — a
+  // second unmount commit would upsert twice). Refs keep the cleanup reading
+  // the latest values; only onChange fires, never a setState on an unmounted
+  // tree.
+  const draftRef = useRef(draft)
+  draftRef.current = draft
+  const committedRef = useRef(committedText)
+  committedRef.current = committedText
+  const resolveRef = useRef(resolveCommit)
+  resolveRef.current = resolveCommit
+  const onChangeRef = useRef(onChange)
+  onChangeRef.current = onChange
+  const focusedRef = useRef(false)
+  useEffect(() => {
+    return () => {
+      if (focusedRef.current && draftRef.current !== committedRef.current) {
+        onChangeRef.current(resolveRef.current(draftRef.current))
+      }
+    }
+  }, [])
 
   return (
     <span className={`dl-entity-picker dl-entity-picker-${kind}`}>
@@ -69,7 +89,13 @@ export function EntityPickerInput({ dictionary, kind, value, onChange, placehold
         placeholder={placeholder}
         aria-label={kind === 'locations' ? '地点' : '角色'}
         onChange={(event) => setDraft(event.target.value)}
-        onBlur={() => commit(draft)}
+        onFocus={() => {
+          focusedRef.current = true
+        }}
+        onBlur={() => {
+          focusedRef.current = false
+          commit(draft)
+        }}
         onKeyDown={(event) => {
           if (event.key === 'Enter') {
             event.preventDefault()

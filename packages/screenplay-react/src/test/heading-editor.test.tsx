@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { act } from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { Editor } from '@tiptap/core'
@@ -12,7 +13,6 @@ import type { CharacterId, LocationId } from '@dreamloom/screenplay-core'
 import { createScriptEditor } from '../index.js'
 import { CharacterCueEditor } from '../extensions/heading-editor/CharacterCueEditor.js'
 import { EntityPickerInput } from '../extensions/heading-editor/EntityPickerInput.js'
-import { SceneHeadingEditor } from '../extensions/heading-editor/SceneHeadingEditor.js'
 
 const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
@@ -23,6 +23,7 @@ function createEditor() {
     session,
     episodeId: 'episode_001',
     format: 'hollywood',
+    dictionary,
     element: document.createElement('div'),
   })
   return { session, dictionary, editor }
@@ -41,21 +42,12 @@ function findFirstNodePos(editor: Editor, type: string): number {
   return found
 }
 
-async function renderSceneHeadingEditor() {
+/** Mount an imperative editor and return its rendered scene-heading DOM node. */
+async function mountHeadingView() {
   const { session, dictionary, editor } = createEditor()
   await nextTick()
-  const headingPos = findFirstNodePos(editor, 'sceneHeading')
-  const node = editor.state.doc.nodeAt(headingPos)!
-  render(
-    <SceneHeadingEditor
-      node={node}
-      getPos={() => headingPos}
-      editor={editor}
-      dictionary={dictionary}
-      session={session}
-    />,
-  )
-  return { dictionary, editor, headingPos }
+  const heading = editor.view.dom.querySelector('.dl-scene-heading') as HTMLElement
+  return { dictionary, editor, heading }
 }
 
 describe('EntityPickerInput', () => {
@@ -123,54 +115,94 @@ describe('EntityPickerInput', () => {
   })
 })
 
-describe('SceneHeadingEditor', () => {
-  it('initializes the selects and location picker from the node attrs', async () => {
-    const { editor, headingPos } = await renderSceneHeadingEditor()
-    const node = editor.state.doc.nodeAt(headingPos)!
+describe('SceneHeadingView segments', () => {
+  it('shows three read-only segments and edits only the clicked one', async () => {
+    const { editor, heading } = await mountHeadingView()
 
-    expect(node.attrs.intExt).toBe('INT')
-    expect(screen.getByLabelText('内景/外景')).toHaveValue('INT')
-    expect(screen.getByLabelText('时段')).toHaveValue('夜')
-    expect(screen.getByLabelText('地点')).toHaveValue('旧货码头')
+    const segments = heading.querySelectorAll('.dl-heading-segment')
+    expect(segments).toHaveLength(3)
+    expect(segments[0]!.textContent).toBe('内')
+    expect(segments[1]!.textContent).toBe('旧货码头仓库')
+    expect(segments[2]!.textContent).toBe('夜')
+    expect(heading.querySelector('.dl-heading-editor-control')).toBeNull()
+
+    // Clicking the I/O segment flips only it into a select; the location and
+    // time segments stay as read-only text.
+    act(() => {
+      fireEvent.click(segments[0]!)
+    })
+    await nextTick()
+    expect(heading.querySelector('select')).not.toBeNull()
+    expect(heading.querySelectorAll('.dl-heading-segment')).toHaveLength(2)
     editor.destroy()
   })
 
-  it('applies int-ext and time-of-day changes to the node attrs and text', async () => {
-    const { editor, headingPos } = await renderSceneHeadingEditor()
-    const user = userEvent.setup()
+  it('applies an I/O change to attrs and keeps the raw location text', async () => {
+    const { editor, heading } = await mountHeadingView()
 
-    await user.selectOptions(screen.getByLabelText('内景/外景'), 'EXT')
-    await user.selectOptions(screen.getByLabelText('时段'), '日')
+    act(() => {
+      fireEvent.click(heading.querySelectorAll('.dl-heading-segment')[0]!)
+    })
+    await nextTick()
+    const select = heading.querySelector('select')!
+    act(() => {
+      fireEvent.change(select, { target: { value: 'EXT' } })
+    })
     await nextTick()
 
+    const headingPos = findFirstNodePos(editor, 'sceneHeading')
     const node = editor.state.doc.nodeAt(headingPos)!
     expect(node.attrs.intExt).toBe('EXT')
-    expect(node.attrs.timeOfDay).toBe('日')
-    expect(node.textContent).toBe('外. 旧货码头 - 日')
+    // The location text is preserved (not canonicalized to the dictionary name).
+    expect(node.textContent).toBe('外. 旧货码头仓库 - 夜')
     editor.destroy()
   })
 
   it('reuses an existing location when a matching name is committed on blur', async () => {
-    const { dictionary, editor, headingPos } = await renderSceneHeadingEditor()
+    const { dictionary, editor, heading } = await mountHeadingView()
 
-    fireEvent.change(screen.getByLabelText('地点'), { target: { value: '茶馆后门' } })
-    fireEvent.blur(screen.getByLabelText('地点'))
+    act(() => {
+      fireEvent.click(heading.querySelectorAll('.dl-heading-segment')[1]!)
+    })
+    await nextTick()
+    const input = heading.querySelector('input')!
+    // React 19 onChange listens to the input event; blur commits the draft.
+    act(() => {
+      fireEvent.input(input, { target: { value: '茶馆后门' } })
+    })
+    await nextTick()
+    act(() => {
+      fireEvent.blur(input)
+    })
     await nextTick()
 
+    const headingPos = findFirstNodePos(editor, 'sceneHeading')
     const node = editor.state.doc.nodeAt(headingPos)!
     expect(node.attrs.locationId).toBe('location_002')
     expect(dictionary.getLocations()).toHaveLength(2)
+    // Selecting an entry uses its dictionary name.
     expect(node.textContent).toBe('内. 茶馆后门 - 夜')
     editor.destroy()
   })
 
   it('upserts a new location when a fresh name is committed on blur', async () => {
-    const { dictionary, editor, headingPos } = await renderSceneHeadingEditor()
+    const { dictionary, editor, heading } = await mountHeadingView()
 
-    fireEvent.change(screen.getByLabelText('地点'), { target: { value: '新码头' } })
-    fireEvent.blur(screen.getByLabelText('地点'))
+    act(() => {
+      fireEvent.click(heading.querySelectorAll('.dl-heading-segment')[1]!)
+    })
+    await nextTick()
+    const input = heading.querySelector('input')!
+    act(() => {
+      fireEvent.input(input, { target: { value: '新码头' } })
+    })
+    await nextTick()
+    act(() => {
+      fireEvent.blur(input)
+    })
     await nextTick()
 
+    const headingPos = findFirstNodePos(editor, 'sceneHeading')
     const node = editor.state.doc.nodeAt(headingPos)!
     const locationId = node.attrs.locationId as LocationId
     expect(locationId).toMatch(/^location_/)
@@ -178,23 +210,6 @@ describe('SceneHeadingEditor', () => {
     expect(dictionary.getLocation(locationId)?.name).toBe('新码头')
     expect(dictionary.getLocations()).toHaveLength(3)
     expect(node.textContent).toBe('内. 新码头 - 夜')
-    editor.destroy()
-  })
-
-  it('keeps the last location when the picker is cleared so later edits still apply', async () => {
-    const { editor, headingPos } = await renderSceneHeadingEditor()
-    const user = userEvent.setup()
-
-    // Clearing the picker and blurring must not set the location to null
-    // (that would early-return in apply and poison every later edit).
-    fireEvent.change(screen.getByLabelText('地点'), { target: { value: '' } })
-    fireEvent.blur(screen.getByLabelText('地点'))
-    await user.selectOptions(screen.getByLabelText('时段'), '日')
-    await nextTick()
-
-    const node = editor.state.doc.nodeAt(headingPos)!
-    expect(node.attrs.locationId).toBe('location_001')
-    expect(node.textContent).toBe('内. 旧货码头 - 日')
     editor.destroy()
   })
 })

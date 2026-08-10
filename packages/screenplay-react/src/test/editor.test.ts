@@ -150,7 +150,7 @@ describe('screenplay editor core', () => {
     editor.destroy()
   })
 
-  it('shows the reordered heading when blurred and the raw text when focused', async () => {
+  it('renders the heading as editable segments with the raw content kept in layout', async () => {
     const session = createWorkspaceSession(seedFeatureFilm())
     const editor = createScriptEditor({
       session,
@@ -161,31 +161,21 @@ describe('screenplay editor core', () => {
     await nextTick()
     const jsonBefore = editor.getJSON()
 
-    // No selection inside the first heading → formatted display visible, raw text transparent.
-    editor.commands.setTextSelection(editor.state.doc.content.size - 1)
-    await nextTick()
     const formatted = editor.view.dom.querySelector('.dl-scene-heading-formatted') as HTMLElement | null
     expect(formatted?.textContent).toBe('内. 旧货码头仓库 - 夜')
-    expect(formatted?.style.visibility).toBe('visible')
+    expect(formatted?.querySelectorAll('.dl-heading-segment')).toHaveLength(3)
     // Regression lock: the raw content must never be display:none while blurred
-    // (Chromium drops caret input in hidden contenteditable children).
+    // (Chromium drops caret input in hidden contenteditable children); it stays
+    // transparent but in the layout.
     const blurredContent = editor.view.dom.querySelector('.dl-scene-heading-content') as HTMLElement | null
     expect(blurredContent?.hidden).toBe(false)
-
-    // Selection inside the first heading → raw content visible (color normal).
-    editor.view.dom.dispatchEvent(new FocusEvent('focus'))
-    editor.commands.setTextSelection(2)
-    await nextTick()
-    const content = editor.view.dom.querySelector('.dl-scene-heading-content') as HTMLElement | null
-    expect(content?.style.color).toBe('')
-    const formattedNow = editor.view.dom.querySelector('.dl-scene-heading-formatted') as HTMLElement | null
-    expect(formattedNow?.style.visibility).toBe('hidden')
+    expect(blurredContent?.style.color).toBe('transparent')
 
     expect(editor.getJSON()).toEqual(jsonBefore)
     editor.destroy()
   })
 
-  it('exits heading editing mode when the editor loses focus', async () => {
+  it('keeps the formatted segments visible regardless of editor focus', async () => {
     const session = createWorkspaceSession(seedFeatureFilm())
     const editor = createScriptEditor({
       session,
@@ -195,29 +185,25 @@ describe('screenplay editor core', () => {
     })
     await nextTick()
 
-    // Focused editor with the caret inside the first heading → editing view.
+    // The segments are always the display; focus toggles only whether a segment
+    // is being edited, never the whole heading's visibility.
     editor.view.dom.dispatchEvent(new FocusEvent('focus'))
     editor.commands.setTextSelection(2)
     await nextTick()
-    const content = editor.view.dom.querySelector('.dl-scene-heading-content') as HTMLElement | null
     const formatted = editor.view.dom.querySelector('.dl-scene-heading-formatted') as HTMLElement | null
-    expect(content?.style.color).toBe('')
-    expect(formatted?.style.visibility).toBe('hidden')
+    expect(formatted?.textContent).toBe('内. 旧货码头仓库 - 夜')
 
-    // A click outside the editor blurs it: the PM selection is still parked
-    // inside the heading, but editing must drop back to the formatted display
-    // so the heading is not stuck in the raw/editing view.
     editor.view.dom.dispatchEvent(new FocusEvent('blur'))
     await nextTick()
-    expect(formatted?.style.visibility).toBe('visible')
+    expect(formatted?.textContent).toBe('内. 旧货码头仓库 - 夜')
+    const content = editor.view.dom.querySelector('.dl-scene-heading-content') as HTMLElement | null
     expect(content?.style.color).toBe('transparent')
 
-    // Even a full-doc rebuild (Loro can recreate NodeViews) must keep the
-    // heading blurred while the editor has no focus.
+    // A full-doc rebuild keeps the segment display.
     editor.commands.setContent(editor.getHTML())
     await nextTick()
     const rebuilt = editor.view.dom.querySelector('.dl-scene-heading-formatted') as HTMLElement | null
-    expect(rebuilt?.style.visibility).toBe('visible')
+    expect(rebuilt?.textContent).toBe('内. 旧货码头仓库 - 夜')
 
     editor.destroy()
   })

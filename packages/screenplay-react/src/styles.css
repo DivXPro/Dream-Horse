@@ -114,7 +114,6 @@
 .dl-scene-heading .dl-scene-heading-formatted {
   position: absolute;
   inset: 0;
-  pointer-events: none;
   overflow: hidden;
   white-space: pre-wrap;
 }
@@ -124,4 +123,26 @@
    unset so the focus/editing DOM contract keeps holding. */
 .dl-scene-heading .dl-scene-heading-editor ~ .dl-scene-heading-content {
   color: transparent;
+}
+
+/* Scene-heading segments: each field is an independently editable inline
+   segment; clicking one swaps only that segment for its editor control, the
+   others stay as read-only text. */
+.dl-scene-heading .dl-heading-segment {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.dl-scene-heading .dl-heading-segment:hover {
+  background: rgba(107, 115, 112, 0.12);
+  border-radius: 2px;
+}
+.dl-scene-heading .dl-heading-sep {
+  user-select: none;
+}
+.dl-scene-heading .dl-heading-editor-control {
+  font: inherit;
 }

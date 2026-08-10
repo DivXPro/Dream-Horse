@@ -86,7 +86,7 @@ describe('applySceneHeadingFields', () => {
     applySceneHeadingFields(
       editor,
       headingPos,
-      { intExt: 'EXT', location: { id: 'location_001' }, timeOfDay: '日' },
+      { intExt: 'EXT', location: { id: 'location_001', name: '旧货码头' }, timeOfDay: '日' },
       dictionary,
     )
     await nextTick()

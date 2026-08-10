@@ -1,5 +1,10 @@
 import { Editor } from '@tiptap/core'
-import type { EpisodeId, ScreenplayFormat, WorkspaceSession } from '@dreamloom/screenplay-core'
+import type {
+  EntityDictionary,
+  EpisodeId,
+  ScreenplayFormat,
+  WorkspaceSession,
+} from '@dreamloom/screenplay-core'
 import { Fragment, createElement, useSyncExternalStore } from 'react'
 import { createContentComponent } from '@tiptap/react'
 import { flushSync } from 'react-dom'
@@ -12,6 +17,8 @@ export type CreateScriptEditorOptions = {
   session: WorkspaceSession
   episodeId: EpisodeId
   format: ScreenplayFormat
+  /** Optional external entity dictionary for the structured editors. */
+  dictionary?: EntityDictionary
   element?: HTMLElement
 }
 

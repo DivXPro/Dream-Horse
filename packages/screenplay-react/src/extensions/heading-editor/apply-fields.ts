@@ -9,15 +9,21 @@ import type {
 } from '@dreamloom/screenplay-core'
 import { shortIntExt } from '../../editor/format.js'
 
-export type HeadingLocationRef = { id: LocationId } | { name: string }
+/**
+ * A location reference: an existing dictionary entry plus the display name the
+ * user is currently seeing (`{ id, name }`), or a fresh name typed by the user
+ * (`{ name }`). The `name` is what the rebuilt heading text uses — it preserves
+ * the raw heading text instead of canonicalizing to the dictionary's name.
+ */
+export type HeadingLocationRef = { id: LocationId; name: string } | { name: string }
 
 /**
  * Apply structured scene-heading fields to the block at `pos`: write the
  * fields into the node attrs, rebuild the inline text in rendered form
- * (`内. 旧货码头仓库 - 夜`), and upsert a new location into the external
- * dictionary when a fresh name is supplied. The dictionary write happens
- * before the document mutation so a throwing upsert never leaves a dangling
- * reference.
+ * (`内. 旧货码头仓库 - 夜`) using the supplied location display name, and upsert
+ * a new location into the external dictionary when a fresh name is supplied.
+ * The dictionary write happens before the document mutation so a throwing
+ * upsert never leaves a dangling reference.
  */
 export function applySceneHeadingFields(
   editor: Editor,
@@ -26,16 +32,13 @@ export function applySceneHeadingFields(
   dictionary: EntityDictionary,
 ): void {
   let locationId: LocationId | null
-  let locationName: string
-  if ('name' in fields.location) {
+  if ('id' in fields.location) {
+    locationId = fields.location.id
+  } else {
     locationId = createId('location') as LocationId
     dictionary.upsertLocation({ id: locationId, name: fields.location.name, createdAt: Date.now() })
-    locationName = fields.location.name
-  } else {
-    locationId = fields.location.id
-    locationName = dictionary.getLocation(locationId)?.name ?? ''
   }
-  const text = `${shortIntExt(fields.intExt)}. ${locationName} - ${fields.timeOfDay}`
+  const text = `${shortIntExt(fields.intExt)}. ${fields.location.name} - ${fields.timeOfDay}`
 
   editor.commands.command(({ tr, dispatch }) => {
     const node = tr.doc.nodeAt(pos)
