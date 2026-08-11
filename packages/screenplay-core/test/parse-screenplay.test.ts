@@ -33,13 +33,13 @@ describe('parser suggestions', () => {
       workspaceId: 'workspace_fixture',
       blockId: 'block_002',
       sourceVersion: 4,
-      text: '内景. 旧货码头仓库 - 夜',
+      text: '内景. 旧货码头 - 夜',
     })
 
     expect(suggestions).toContainEqual(
       expect.objectContaining({
         kind: 'createSceneHeading',
-        payload: { intExt: 'INT', locationName: '旧货码头仓库', timeOfDay: '夜' },
+        payload: { intExt: 'INT', locationName: '旧货码头', timeOfDay: '夜' },
       }),
     )
   })

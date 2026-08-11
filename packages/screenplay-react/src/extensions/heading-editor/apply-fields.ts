@@ -20,7 +20,7 @@ export type HeadingLocationRef = { id: LocationId; name: string } | { name: stri
 /**
  * Apply structured scene-heading fields to the block at `pos`: write the
  * fields into the node attrs, rebuild the inline text in rendered form
- * (`内. 旧货码头仓库 - 夜`) using the supplied location display name, and upsert
+ * (`内. 旧货码头 - 夜`) using the supplied location display name, and upsert
  * a new location into the external dictionary when a fresh name is supplied.
  * The dictionary write happens before the document mutation so a throwing
  * upsert never leaves a dangling reference.

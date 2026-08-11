@@ -25,7 +25,7 @@ export function seedFeatureFilm(): WorkspaceSnapshot {
             locationId: 'location_001',
             timeOfDay: '夜',
             status: 'draft',
-            text: '内景. 旧货码头仓库 - 夜',
+            text: '内景. 旧货码头 - 夜',
           },
           {
             type: 'action',
@@ -66,7 +66,7 @@ export function seedFeatureFilm(): WorkspaceSnapshot {
             locationId: 'location_001',
             timeOfDay: '黄昏',
             status: 'draft',
-            text: '内景. 旧货码头仓库 - 黄昏',
+            text: '内景. 旧货码头 - 黄昏',
           },
           {
             type: 'characterCue',

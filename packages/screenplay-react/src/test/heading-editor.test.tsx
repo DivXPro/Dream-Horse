@@ -122,7 +122,7 @@ describe('SceneHeadingView segments', () => {
     const segments = heading.querySelectorAll('.dl-heading-segment')
     expect(segments).toHaveLength(3)
     expect(segments[0]!.textContent).toBe('内')
-    expect(segments[1]!.textContent).toBe('旧货码头仓库')
+    expect(segments[1]!.textContent).toBe('旧货码头')
     expect(segments[2]!.textContent).toBe('夜')
     expect(heading.querySelector('.dl-heading-editor-control')).toBeNull()
 
@@ -154,7 +154,7 @@ describe('SceneHeadingView segments', () => {
     const node = editor.state.doc.nodeAt(headingPos)!
     expect(node.attrs.intExt).toBe('EXT')
     // The location text is preserved (not canonicalized to the dictionary name).
-    expect(node.textContent).toBe('外. 旧货码头仓库 - 夜')
+    expect(node.textContent).toBe('外. 旧货码头 - 夜')
     editor.destroy()
   })
 

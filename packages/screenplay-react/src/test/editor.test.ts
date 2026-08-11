@@ -162,7 +162,7 @@ describe('screenplay editor core', () => {
     const jsonBefore = editor.getJSON()
 
     const formatted = editor.view.dom.querySelector('.dl-scene-heading-formatted') as HTMLElement | null
-    expect(formatted?.textContent).toBe('内. 旧货码头仓库 - 夜')
+    expect(formatted?.textContent).toBe('内. 旧货码头 - 夜')
     expect(formatted?.querySelectorAll('.dl-heading-segment')).toHaveLength(3)
     // Regression lock: the raw content must never be display:none while blurred
     // (Chromium drops caret input in hidden contenteditable children); it stays
@@ -191,11 +191,11 @@ describe('screenplay editor core', () => {
     editor.commands.setTextSelection(2)
     await nextTick()
     const formatted = editor.view.dom.querySelector('.dl-scene-heading-formatted') as HTMLElement | null
-    expect(formatted?.textContent).toBe('内. 旧货码头仓库 - 夜')
+    expect(formatted?.textContent).toBe('内. 旧货码头 - 夜')
 
     editor.view.dom.dispatchEvent(new FocusEvent('blur'))
     await nextTick()
-    expect(formatted?.textContent).toBe('内. 旧货码头仓库 - 夜')
+    expect(formatted?.textContent).toBe('内. 旧货码头 - 夜')
     const content = editor.view.dom.querySelector('.dl-scene-heading-content') as HTMLElement | null
     expect(content?.style.color).toBe('transparent')
 
@@ -203,7 +203,7 @@ describe('screenplay editor core', () => {
     editor.commands.setContent(editor.getHTML())
     await nextTick()
     const rebuilt = editor.view.dom.querySelector('.dl-scene-heading-formatted') as HTMLElement | null
-    expect(rebuilt?.textContent).toBe('内. 旧货码头仓库 - 夜')
+    expect(rebuilt?.textContent).toBe('内. 旧货码头 - 夜')
 
     editor.destroy()
   })
@@ -223,11 +223,11 @@ describe('screenplay editor core', () => {
     session.setPreferredFormat('asian')
     await nextTick()
     const formatted = editor.view.dom.querySelector('.dl-scene-heading-formatted') as HTMLElement | null
-    expect(formatted?.textContent).toBe('旧货码头仓库 夜 内')
+    expect(formatted?.textContent).toBe('旧货码头 夜 内')
 
     session.setPreferredFormat('hollywood')
     await nextTick()
-    expect(formatted?.textContent).toBe('内. 旧货码头仓库 - 夜')
+    expect(formatted?.textContent).toBe('内. 旧货码头 - 夜')
     editor.destroy()
   })
 
