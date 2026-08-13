@@ -66,7 +66,30 @@ export const ScreenplayTabCycleExtension = () =>
             const node = $from.node(1)
             const type = node.type.name as ScreenplayBlockType
             if (!(SCREENPLAY_BLOCK_TYPES as readonly string[]).includes(type)) return false
-            if (type === 'action') return false // action 特例在 Task 2 实现
+
+            // action 特例（对齐 Laper）：
+            // - 有内容：下方插入空 action 行，光标移入，不触碰 wn。
+            // - 空块：消费 wn —— 刚从 characterCue 转来 → transition，否则 → characterCue。
+            if (type === 'action') {
+              if (node.content.size > 0) {
+                const insertPos = $from.after(1)
+                return chain()
+                  .insertContentAt(insertPos, {
+                    type: 'action',
+                    attrs: { blockId: createId('block') },
+                  })
+                  .setTextSelection(insertPos + 1)
+                  .focus()
+                  .run()
+              }
+              const target: ScreenplayBlockType =
+                this.storage.wn === 'characterCue' ? 'transition' : 'characterCue'
+              this.storage.wn = null
+              return chain()
+                .setNode(target, attrsForTabTarget(target, node.attrs.blockId as string))
+                .focus()
+                .run()
+            }
 
             const target = TAB_CYCLE[type]
             if (!target) return false

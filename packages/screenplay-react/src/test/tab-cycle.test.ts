@@ -132,4 +132,98 @@ describe('Tab 切换剧本元素类型', () => {
     expect(blockById(editor, 'block_010')?.textContent).toBe('再会。')
     editor.destroy()
   })
+
+  it('inserts an empty action below a non-empty action and moves the cursor into it', async () => {
+    const editor = createEditor()
+    await nextTick()
+
+    const childCountBefore = editor.state.doc.childCount
+    setCursorInBlock(editor, 'block_002') // action，有文本
+    editor.commands.cycleBlockType()
+
+    expect(editor.state.doc.childCount).toBe(childCountBefore + 1)
+
+    const json = editor.getJSON()
+    const idx = json.content?.findIndex((b) => b.attrs?.blockId === 'block_002') ?? -1
+    expect(json.content?.[idx]?.type).toBe('action')
+    const inserted = json.content?.[idx + 1]
+    expect(inserted?.type).toBe('action')
+    expect(inserted?.content).toBeUndefined() // 空块
+    expect(inserted?.attrs?.blockId).toBeTruthy()
+    expect(inserted?.attrs?.blockId).not.toBe('block_002')
+
+    // 光标在新块内
+    const { $from } = editor.state.selection
+    expect($from.node(1).attrs.blockId).toBe(inserted?.attrs?.blockId)
+
+    // 原行内容不变
+    expect(blockById(editor, 'block_002')?.textContent).toBe(
+      '雨水顺着铁皮屋顶滴落，昏黄的灯泡下堆满旧货。',
+    )
+    editor.destroy()
+  })
+
+  it('converts an empty action to characterCue when wn is empty', async () => {
+    const editor = createEditor()
+    await nextTick()
+
+    editor.commands.insertContent({ type: 'action', attrs: { blockId: 'block_a1' } })
+    setCursorInBlock(editor, 'block_a1')
+    editor.commands.cycleBlockType()
+
+    const node = blockById(editor, 'block_a1')
+    expect(node?.type.name).toBe('characterCue')
+    expect(node?.attrs.characterId).toBeNull()
+    editor.destroy()
+  })
+
+  it('converts an empty action to transition right after a characterCue became action (wn memory)', async () => {
+    const editor = createEditor()
+    await nextTick()
+
+    // characterCue 林萧 → action（写入 wn='characterCue'）
+    setCursorInBlock(editor, 'block_003')
+    editor.commands.cycleBlockType()
+    expect(blockById(editor, 'block_003')?.type.name).toBe('action')
+
+    // 清空该块文本
+    const pos = posOfBlock(editor, 'block_003')
+    const size = blockById(editor, 'block_003')?.content.size ?? 0
+    editor
+      .chain()
+      .setTextSelection({ from: pos + 1, to: pos + 1 + size })
+      .deleteSelection()
+      .run()
+    expect(blockById(editor, 'block_003')?.content.size).toBe(0)
+
+    // 空 action 按 Tab → transition（wn 记忆）
+    setCursorInBlock(editor, 'block_003')
+    editor.commands.cycleBlockType()
+    expect(blockById(editor, 'block_003')?.type.name).toBe('transition')
+    editor.destroy()
+  })
+
+  it('converts an empty action to characterCue right after a sceneHeading became action', async () => {
+    const editor = createEditor()
+    await nextTick()
+
+    // sceneHeading → action（wn='sceneHeading'，非 characterCue）
+    setCursorInBlock(editor, 'block_001')
+    editor.commands.cycleBlockType()
+    expect(blockById(editor, 'block_001')?.type.name).toBe('action')
+
+    // 清空该块文本
+    const pos = posOfBlock(editor, 'block_001')
+    const size = blockById(editor, 'block_001')?.content.size ?? 0
+    editor
+      .chain()
+      .setTextSelection({ from: pos + 1, to: pos + 1 + size })
+      .deleteSelection()
+      .run()
+
+    setCursorInBlock(editor, 'block_001')
+    editor.commands.cycleBlockType()
+    expect(blockById(editor, 'block_001')?.type.name).toBe('characterCue')
+    editor.destroy()
+  })
 })
