@@ -27,12 +27,6 @@ section {
   padding: 0.5rem 1rem;
 }
 
-/* 聚焦编辑器时不显示浏览器默认的 focus-visible 轮廓环。 */
-.ProseMirror:focus,
-.ProseMirror:focus-visible {
-  outline: none;
-}
-
 .debug-panel {
   border: 1px solid #ddd;
   border-radius: 6px;
