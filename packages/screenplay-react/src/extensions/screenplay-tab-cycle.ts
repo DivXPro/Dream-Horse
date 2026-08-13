@@ -56,6 +56,11 @@ export const ScreenplayTabCycleExtension = () =>
       // 否则 → characterCue。
       return { wn: null as ScreenplayBlockType | null }
     },
+    addKeyboardShortcuts() {
+      return {
+        Tab: () => this.editor.commands.cycleBlockType(),
+      }
+    },
     addCommands() {
       return {
         cycleBlockType:

@@ -226,4 +226,17 @@ describe('Tab 切换剧本元素类型', () => {
     expect(blockById(editor, 'block_001')?.type.name).toBe('characterCue')
     editor.destroy()
   })
+
+  it('binds the Tab key to cycleBlockType', async () => {
+    const editor = createEditor()
+    await nextTick()
+
+    setCursorInBlock(editor, 'block_009') // parenthetical
+    editor.view.dom.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }),
+    )
+
+    expect(blockById(editor, 'block_009')?.type.name).toBe('dialogue')
+    editor.destroy()
+  })
 })
