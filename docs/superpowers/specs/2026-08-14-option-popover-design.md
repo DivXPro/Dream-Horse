@@ -21,7 +21,7 @@
 | 改造范围 | 全部四处：场景标题 I/O、时段、地点，角色 cue 的角色 |
 | 固定选项（I/O、时段） | Base UI `Select`，trigger 保持现有段落文本外观 |
 | 实体（地点、角色） | Base UI `Combobox`，弹层内含搜索输入 + 字典选项 + 输入新名直接创建（仿 Laper） |
-| 弹层挂载位置 | 渲染进 NodeView wrapper **内部**（不 portal 到 body），焦点判断逻辑不动 |
+| 弹层挂载位置 | 弹层 DOM 保持在 NodeView wrapper **内部**（Select 内联渲染；Combobox 必须经 `Portal`，用 `container` 指回 wrapper），不落到 body，焦点判断逻辑不动 |
 | `EntityPickerInput` | 废弃删除 |
 
 ## 交互语义
@@ -83,7 +83,8 @@ props 与 `EntityPickerInput` 保持一致（`dictionary`、`kind`、`value`、
   输入无匹配时提供「创建『xxx』」项。
 - `onChange` 语义与现状一致：`{ id }` 选已有、`{ name }` 新建、`null` 清空
   （调用方按 null 保护逻辑处理）。
-- 弹层同样渲染进 NodeView wrapper 内部。
+- 弹层同样保持在 NodeView wrapper 内部（Base UI Combobox 的 Positioner 要求
+  Portal，以 `container` 指向 wrapper）。
 
 ### `CharacterCueEditor.tsx`
 

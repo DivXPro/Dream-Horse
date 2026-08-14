@@ -26,6 +26,7 @@
     "playground": "vite --config playground/vite.config.ts"
   },
   "dependencies": {
+    "@base-ui/react": "^1.7.0",
     "@dreamloom/screenplay-core": "workspace:*",
     "loro-prosemirror": "^0.4.3"
   },

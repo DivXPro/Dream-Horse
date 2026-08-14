@@ -1,5 +1,4 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import type { ChangeEvent } from 'react'
 import type { Editor, NodeViewProps } from '@tiptap/core'
 import { NodeViewContent, NodeViewWrapper } from '@tiptap/react'
 import type { Node as PMNode } from '@tiptap/pm/model'
@@ -17,8 +16,9 @@ import type { SceneRef } from '../editor/format.js'
 import { applySceneHeadingFields } from './heading-editor/apply-fields.js'
 import type { HeadingLocationRef } from './heading-editor/apply-fields.js'
 import { INT_EXT_OPTIONS, TIME_OF_DAY_OPTIONS } from './heading-editor/constants.js'
-import { EntityPickerInput } from './heading-editor/EntityPickerInput.js'
-import type { EntityRef } from './heading-editor/EntityPickerInput.js'
+import { OptionSelect } from './heading-editor/OptionSelect.js'
+import { EntityCombobox } from './heading-editor/EntityCombobox.js'
+import type { EntityRef } from './heading-editor/EntityCombobox.js'
 
 type SessionBridge = {
   session?: WorkspaceSession
@@ -233,20 +233,13 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
           {(() => {
             const io =
               editingField === 'intExt' ? (
-                <select
-                  className="dl-heading-editor-control"
+                <OptionSelect
+                  options={INT_EXT_OPTIONS}
                   value={fields.intExt}
-                  aria-label="内景/外景"
-                  onChange={(event: ChangeEvent<HTMLSelectElement>) =>
-                    apply({ intExt: event.target.value as IntExt })
-                  }
-                >
-                  {INT_EXT_OPTIONS.map(({ label, value }) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
+                  ariaLabel="内景/外景"
+                  onChange={(value) => apply({ intExt: value as IntExt })}
+                  onClose={() => setEditingField(null)}
+                />
               ) : (
                 <button
                   type="button"
@@ -259,12 +252,13 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
               )
             const location =
               editingField === 'location' ? (
-                <EntityPickerInput
+                <EntityCombobox
                   dictionary={dictionary!}
                   kind="locations"
                   value={locationRef}
                   onChange={handleLocationChange}
                   placeholder="地点"
+                  container={wrapperRef.current}
                 />
               ) : (
                 <button
@@ -278,20 +272,13 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
               )
             const time =
               editingField === 'timeOfDay' ? (
-                <select
-                  className="dl-heading-editor-control"
+                <OptionSelect
+                  options={timeOptions.map((option) => ({ value: option, label: option }))}
                   value={fields.timeOfDay}
-                  aria-label="时段"
-                  onChange={(event: ChangeEvent<HTMLSelectElement>) =>
-                    apply({ timeOfDay: event.target.value })
-                  }
-                >
-                  {timeOptions.map((option) => (
-                    <option key={option} value={option}>
-                      {option}
-                    </option>
-                  ))}
-                </select>
+                  ariaLabel="时段"
+                  onChange={(value) => apply({ timeOfDay: value })}
+                  onClose={() => setEditingField(null)}
+                />
               ) : (
                 <button
                   type="button"

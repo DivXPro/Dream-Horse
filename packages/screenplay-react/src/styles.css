@@ -134,7 +134,8 @@
 /* Scene-heading segments: each field is an independently editable inline
    segment; clicking one swaps only that segment for its editor control, the
    others stay as read-only text. */
-.dl-scene-heading .dl-heading-segment {
+.dl-scene-heading .dl-heading-segment,
+.dl-scene-heading .dl-option-select-trigger {
   background: none;
   border: none;
   padding: 0;
@@ -142,13 +143,68 @@
   color: inherit;
   cursor: pointer;
 }
-.dl-scene-heading .dl-heading-segment:hover {
+.dl-scene-heading .dl-heading-segment:hover,
+.dl-scene-heading .dl-option-select-trigger:hover {
   background: rgba(107, 115, 112, 0.12);
   border-radius: 2px;
 }
 .dl-scene-heading .dl-heading-sep {
   user-select: none;
 }
-.dl-scene-heading .dl-heading-editor-control {
+
+/* Option popups (Base UI Select/Combobox): a floating panel below the edited
+   segment; trigger/input keep the segment's plain-text look. No Portal — the
+   popup renders inside the node view wrapper, so focusout editing logic keeps
+   working. */
+.dl-option-positioner {
+  z-index: 20;
+}
+.dl-option-popup {
+  min-width: max(var(--anchor-width, 0px), 6rem);
+  max-height: min(18rem, var(--available-height, 18rem));
+  overflow-y: auto;
+  background: #fff;
+  border: 1px solid #d8dcd9;
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  padding: 2px;
+  font-size: 13px;
+  font-weight: normal;
+  text-transform: none;
+  letter-spacing: normal;
+  color: #2a2f2c;
+  outline: none;
+}
+.dl-option-list {
+  outline: none;
+}
+.dl-option-item {
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: default;
+  user-select: none;
+  white-space: nowrap;
+  outline: none;
+}
+.dl-option-item[data-highlighted] {
+  background: rgba(107, 115, 112, 0.14);
+}
+.dl-option-item[data-selected] {
+  font-weight: 600;
+}
+.dl-option-empty {
+  padding: 4px 8px;
+  color: #6b7370;
+}
+.dl-entity-combobox-input {
   font: inherit;
+  border: none;
+  background: none;
+  padding: 0;
+  color: inherit;
+  outline: none;
+  min-width: 6ch;
+}
+.dl-entity-combobox-input::placeholder {
+  color: #9aa29e;
 }

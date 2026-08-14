@@ -104,7 +104,13 @@ export function CharacterCueView({ node, getPos, editor }: NodeViewProps) {
       data-block-type="character-cue"
     >
       {editing && session && dictionary ? (
-        <CharacterCueEditor node={node} getPos={getPos} editor={editor} dictionary={dictionary} />
+        <CharacterCueEditor
+          node={node}
+          getPos={getPos}
+          editor={editor}
+          dictionary={dictionary}
+          container={wrapperRef.current}
+        />
       ) : null}
       {/* The raw content must stay in the layout (never display:none) so the
           browser can place a caret inside a blurred cue; while the structured

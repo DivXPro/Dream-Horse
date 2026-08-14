@@ -12,9 +12,15 @@ import {
 import type { CharacterId, LocationId } from '@dreamloom/screenplay-core'
 import { createScriptEditor } from '../index.js'
 import { CharacterCueEditor } from '../extensions/heading-editor/CharacterCueEditor.js'
-import { EntityPickerInput } from '../extensions/heading-editor/EntityPickerInput.js'
+import { EntityCombobox } from '../extensions/heading-editor/EntityCombobox.js'
 
 const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+/** Popup items render through a Portal (document.body in standalone renders). */
+const popupItems = () =>
+  Array.from(document.body.querySelectorAll('.dl-option-item')).map(
+    (item) => item.textContent,
+  )
 
 function createEditor() {
   const session = createWorkspaceSession(seedFeatureFilm())
@@ -50,11 +56,11 @@ async function mountHeadingView() {
   return { dictionary, editor, heading }
 }
 
-describe('EntityPickerInput', () => {
-  it('renders the dictionary entries as datalist suggestions and resolves an id to its name', () => {
+describe('EntityCombobox', () => {
+  it('opens a popup listing all dictionary entries and resolves an id to its name', () => {
     const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
-    const { container } = render(
-      <EntityPickerInput
+    render(
+      <EntityCombobox
         dictionary={dictionary}
         kind="locations"
         value={{ id: 'location_001' }}
@@ -63,17 +69,40 @@ describe('EntityPickerInput', () => {
     )
 
     expect(screen.getByLabelText('地点')).toHaveValue('旧货码头')
-    const datalist = container.querySelector('datalist')
-    expect(datalist).not.toBeNull()
-    const names = Array.from(datalist!.querySelectorAll('option')).map((option) => option.value)
-    expect(names).toEqual(['旧货码头', '茶馆后门'])
+    expect(popupItems()).toEqual(['旧货码头', '茶馆后门'])
   })
 
-  it('buffers typing and reports { id } or { name } only on commit (blur/Enter)', () => {
+  it('filters the popup by typed text and offers creating an unknown name', () => {
+    const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
+    render(
+      <EntityCombobox dictionary={dictionary} kind="locations" value={null} onChange={() => {}} />,
+    )
+    const input = screen.getByLabelText('地点')
+
+    fireEvent.change(input, { target: { value: '茶馆' } })
+    expect(popupItems()).toEqual(['创建「茶馆」', '茶馆后门'])
+
+    fireEvent.change(input, { target: { value: '茶馆后门' } })
+    expect(popupItems()).toEqual(['茶馆后门'])
+  })
+
+  it('commits { id } when an entry is clicked', async () => {
+    const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
+    const onChange = vi.fn()
+    render(
+      <EntityCombobox dictionary={dictionary} kind="locations" value={null} onChange={onChange} />,
+    )
+
+    const items = document.body.querySelectorAll('.dl-option-item')
+    await userEvent.click(items[1] as HTMLElement)
+    expect(onChange).toHaveBeenLastCalledWith({ id: 'location_002' })
+  })
+
+  it('buffers typing and reports { id } or { name } only on commit (blur)', () => {
     const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
     const onChange = vi.fn()
     const { rerender } = render(
-      <EntityPickerInput dictionary={dictionary} kind="locations" value={null} onChange={onChange} />,
+      <EntityCombobox dictionary={dictionary} kind="locations" value={null} onChange={onChange} />,
     )
     const input = screen.getByLabelText('地点')
 
@@ -85,7 +114,7 @@ describe('EntityPickerInput', () => {
     expect(onChange).toHaveBeenLastCalledWith({ id: 'location_002' })
 
     rerender(
-      <EntityPickerInput
+      <EntityCombobox
         dictionary={dictionary}
         kind="locations"
         value={{ name: '茶馆后门' }}
@@ -105,13 +134,33 @@ describe('EntityPickerInput', () => {
     const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
     const onChange = vi.fn()
     render(
-      <EntityPickerInput dictionary={dictionary} kind="locations" value={null} onChange={onChange} />,
+      <EntityCombobox dictionary={dictionary} kind="locations" value={null} onChange={onChange} />,
     )
     const input = screen.getByLabelText('地点')
 
     fireEvent.change(input, { target: { value: '茶馆后门 ' } })
     fireEvent.blur(input)
     expect(onChange).toHaveBeenLastCalledWith({ id: 'location_002' })
+  })
+
+  it('Esc cancels: restores the committed value and reports nothing', () => {
+    const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
+    const onChange = vi.fn()
+    render(
+      <EntityCombobox
+        dictionary={dictionary}
+        kind="locations"
+        value={{ id: 'location_001' }}
+        onChange={onChange}
+      />,
+    )
+    const input = screen.getByLabelText('地点')
+
+    fireEvent.change(input, { target: { value: '新码头' } })
+    fireEvent.keyDown(input, { key: 'Escape' })
+
+    expect(onChange).not.toHaveBeenCalled()
+    expect(input).toHaveValue('旧货码头')
   })
 })
 
@@ -124,15 +173,16 @@ describe('SceneHeadingView segments', () => {
     expect(segments[0]!.textContent).toBe('内')
     expect(segments[1]!.textContent).toBe('旧货码头')
     expect(segments[2]!.textContent).toBe('夜')
-    expect(heading.querySelector('.dl-heading-editor-control')).toBeNull()
+    expect(heading.querySelector('.dl-option-popup')).toBeNull()
 
-    // Clicking the I/O segment flips only it into a select; the location and
+    // Clicking the I/O segment opens only its option popup; the location and
     // time segments stay as read-only text.
     act(() => {
       fireEvent.click(segments[0]!)
     })
     await nextTick()
-    expect(heading.querySelector('select')).not.toBeNull()
+    expect(heading.querySelector('.dl-option-select-trigger')).not.toBeNull()
+    expect(heading.querySelector('.dl-option-popup')).not.toBeNull()
     expect(heading.querySelectorAll('.dl-heading-segment')).toHaveLength(2)
     editor.destroy()
   })
@@ -144,9 +194,16 @@ describe('SceneHeadingView segments', () => {
       fireEvent.click(heading.querySelectorAll('.dl-heading-segment')[0]!)
     })
     await nextTick()
-    const select = heading.querySelector('select')!
+    // Pick 外 (EXT) from the popup options. fireEvent (not userEvent) keeps
+    // the synthetic mousedown away from ProseMirror's posAtCoords, which jsdom
+    // cannot support; the pointerdown first is what Base UI's item click
+    // requires to treat the click as a real mouse selection.
+    const option = Array.from(heading.querySelectorAll('.dl-option-item')).find(
+      (item) => item.textContent === '外',
+    ) as HTMLElement
     act(() => {
-      fireEvent.change(select, { target: { value: 'EXT' } })
+      fireEvent.pointerDown(option)
+      fireEvent.click(option)
     })
     await nextTick()
 
@@ -155,6 +212,9 @@ describe('SceneHeadingView segments', () => {
     expect(node.attrs.intExt).toBe('EXT')
     // The location text is preserved (not canonicalized to the dictionary name).
     expect(node.textContent).toBe('外. 旧货码头 - 夜')
+    // Picking an option closes the popup and ends the field's editing state.
+    expect(heading.querySelector('.dl-option-popup')).toBeNull()
+    expect(heading.querySelectorAll('.dl-heading-segment')).toHaveLength(3)
     editor.destroy()
   })
 
