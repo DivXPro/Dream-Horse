@@ -19,6 +19,7 @@ import { INT_EXT_OPTIONS, TIME_OF_DAY_OPTIONS } from './heading-editor/constants
 import { OptionSelect } from './heading-editor/OptionSelect.js'
 import { EntityCombobox } from './heading-editor/EntityCombobox.js'
 import type { EntityRef } from './heading-editor/EntityCombobox.js'
+import { isInternalFocusTarget } from './heading-editor/popup-focus.js'
 
 type SessionBridge = {
   session?: WorkspaceSession
@@ -109,8 +110,7 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
   useEffect(() => {
     const onFocus = () => setActive(true)
     const onBlur = (props: { editor: Editor; event: FocusEvent | null }) => {
-      const related = props.event?.relatedTarget
-      if (related instanceof Node && wrapperRef.current?.contains(related)) return
+      if (wrapperRef.current && isInternalFocusTarget(wrapperRef.current, props.event?.relatedTarget ?? null)) return
       setActive(false)
       setEditingField(null)
     }
@@ -127,7 +127,7 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
     if (!el) return
     const onFocusIn = () => setActive(true)
     const onFocusOut = (event: FocusEvent) => {
-      if (event.relatedTarget instanceof Node && el.contains(event.relatedTarget)) return
+      if (isInternalFocusTarget(el, event.relatedTarget)) return
       setActive(false)
       setEditingField(null)
     }
@@ -257,8 +257,9 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
                   kind="locations"
                   value={locationRef}
                   onChange={handleLocationChange}
+                  onClose={() => setEditingField(null)}
                   placeholder="地点"
-                  container={wrapperRef.current}
+                  defaultOpen
                 />
               ) : (
                 <button

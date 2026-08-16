@@ -1,8 +1,37 @@
 import { mergeAttributes, Node } from '@tiptap/core'
+import type { ViewMutationRecord } from '@tiptap/pm/view'
 import { ReactNodeViewRenderer } from '@tiptap/react'
 import type { EntityDictionary, WorkspaceSession } from '@dreamloom/screenplay-core'
 import { CharacterCueView } from './CharacterCueView.js'
 import { SceneHeadingView } from './SceneHeadingView.js'
+
+/**
+ * `ignoreMutation` for the structured node views. The heading/cue views render
+ * non-editable UI (segments, option editors) OUTSIDE the contentDOM. ProseMirror
+ * still asks about DOM-selection records whose focus moved into those controls
+ * (tiptap's default returns false for every `type: "selection"` record); when
+ * the selection cannot be mapped into the doc, PM dispatches a spurious
+ * selection transaction whose reconciliation REBUILDS the node views from the
+ * changed position onward — instantly resetting their React editing state (a
+ * freshly opened picker vanishes). Ignore every mutation that does not concern
+ * the raw content; text editing inside the contentDOM keeps the default
+ * handling.
+ */
+function ignoreNonContentMutation({ mutation }: { mutation: ViewMutationRecord }): boolean {
+  const target = mutation.target
+  const element = (
+    target.nodeType === 3 ? target.parentElement : target
+  ) as Element | null
+  if (!(element instanceof Element)) return true
+  // Attribute mutations on the contentDOM element itself: ignored, matching
+  // tiptap's default.
+  if (mutation.type === 'attributes' && element.hasAttribute('data-node-view-content-react')) {
+    return true
+  }
+  // Anything inside the raw content (text edits, caret moves) is real input.
+  if (element.closest('[data-node-view-content-react]')) return false
+  return true
+}
 
 // The `text` node is required by ProseMirror for inline content.
 export const ScreenplayText = Node.create({
@@ -104,7 +133,9 @@ export const SceneHeading = Node.create({
     >
     const session = storage.screenplaySessionBridge?.session
     if (!session) return null
-    return ReactNodeViewRenderer(SceneHeadingView)
+    return ReactNodeViewRenderer(SceneHeadingView, {
+      ignoreMutation: ignoreNonContentMutation,
+    })
   },
 })
 
@@ -149,7 +180,9 @@ export const CharacterCue = Node.create({
     >
     const session = storage.screenplaySessionBridge?.session
     if (!session) return null
-    return ReactNodeViewRenderer(CharacterCueView)
+    return ReactNodeViewRenderer(CharacterCueView, {
+      ignoreMutation: ignoreNonContentMutation,
+    })
   },
 })
 

@@ -11,15 +11,13 @@ type Props = {
   getPos: () => number | undefined
   editor: Editor
   dictionary: EntityDictionary
-  /** Element the picker's popup portals into — the node view wrapper. */
-  container?: HTMLElement | null
 }
 
 /**
  * Structured character-cue editor. Renders the character as a dictionary-backed
  * picker; any change applies it through `applyCharacterCueFields`.
  */
-export function CharacterCueEditor({ node, getPos, editor, dictionary, container }: Props) {
+export function CharacterCueEditor({ node, getPos, editor, dictionary }: Props) {
   const characterId = node.attrs.characterId as CharacterId | null
   const initial: EntityRef | null = characterId
     ? { id: characterId }
@@ -43,6 +41,11 @@ export function CharacterCueEditor({ node, getPos, editor, dictionary, container
     applyCharacterCueFields(editor, pos, ref, dictionary)
   }
 
+  // The popup closes with its focus dropped (finalFocus=false), so the node
+  // view's focusout logic ends the editing session on its own; nothing extra
+  // to do here.
+  const handleClose = () => {}
+
   return (
     <div className="dl-character-cue-editor" data-testid="character-cue-editor">
       <EntityCombobox
@@ -50,8 +53,8 @@ export function CharacterCueEditor({ node, getPos, editor, dictionary, container
         kind="characters"
         value={character}
         onChange={handleChange}
+        onClose={handleClose}
         placeholder="角色"
-        container={container}
       />
     </div>
   )

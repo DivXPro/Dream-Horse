@@ -4,6 +4,7 @@ import type { Editor, NodeViewProps } from '@tiptap/core'
 import { NodeViewContent, NodeViewWrapper, useEditorState } from '@tiptap/react'
 import type { EntityDictionary, WorkspaceSession } from '@dreamloom/screenplay-core'
 import { CharacterCueEditor } from './heading-editor/CharacterCueEditor.js'
+import { isInternalFocusTarget } from './heading-editor/popup-focus.js'
 
 type SessionBridge = {
   session?: WorkspaceSession
@@ -44,9 +45,9 @@ export function CharacterCueView({ node, getPos, editor }: NodeViewProps) {
     const onBlur = (props: { editor: Editor; event: FocusEvent | null }) => {
       // The PM editor blurs when the user clicks one of the structured
       // editor's native inputs; keep editing while the focus lands inside this
-      // node view, and only drop out when it truly leaves.
-      const related = props.event?.relatedTarget
-      if (related instanceof Node && wrapperRef.current?.contains(related)) return
+      // node view (or inside an open option popup, which portals to
+      // document.body), and only drop out when it truly leaves.
+      if (wrapperRef.current && isInternalFocusTarget(wrapperRef.current, props.event?.relatedTarget ?? null)) return
       flushSync(() => setActive(false))
     }
     editor.on('focus', onFocus)
@@ -63,8 +64,9 @@ export function CharacterCueView({ node, getPos, editor }: NodeViewProps) {
     const onFocusIn = () => flushSync(() => setActive(true))
     const onFocusOut = (event: FocusEvent) => {
       // Keep counting as focused while the focus stays inside this node view
-      // (e.g. moving between the structured editor's inputs).
-      if (event.relatedTarget instanceof Node && el.contains(event.relatedTarget)) return
+      // (e.g. moving between the structured editor's inputs, or into an open
+      // option popup portaled to document.body).
+      if (isInternalFocusTarget(el, event.relatedTarget)) return
       flushSync(() => setActive(false))
     }
     el.addEventListener('focusin', onFocusIn)
@@ -104,13 +106,7 @@ export function CharacterCueView({ node, getPos, editor }: NodeViewProps) {
       data-block-type="character-cue"
     >
       {editing && session && dictionary ? (
-        <CharacterCueEditor
-          node={node}
-          getPos={getPos}
-          editor={editor}
-          dictionary={dictionary}
-          container={wrapperRef.current}
-        />
+        <CharacterCueEditor node={node} getPos={getPos} editor={editor} dictionary={dictionary} />
       ) : null}
       {/* The raw content must stay in the layout (never display:none) so the
           browser can place a caret inside a blurred cue; while the structured

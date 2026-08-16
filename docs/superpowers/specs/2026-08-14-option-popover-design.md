@@ -20,8 +20,9 @@
 | 样式方案 | 不用 Tailwind；弹层样式写入现有纯 CSS `packages/screenplay-react/src/styles.css` |
 | 改造范围 | 全部四处：场景标题 I/O、时段、地点，角色 cue 的角色 |
 | 固定选项（I/O、时段） | Base UI `Select`，trigger 保持现有段落文本外观 |
-| 实体（地点、角色） | Base UI `Combobox`，弹层内含搜索输入 + 字典选项 + 输入新名直接创建（仿 Laper） |
-| 弹层挂载位置 | 弹层 DOM 保持在 NodeView wrapper **内部**（Select 内联渲染；Combobox 必须经 `Portal`，用 `container` 指回 wrapper），不落到 body，焦点判断逻辑不动 |
+| 实体（地点、角色） | Base UI `Combobox`，**搜索输入框在弹层内部**（input-inside-popup）+ 字典选项 + 输入新名直接创建（仿 Laper） |
+| 弹层挂载位置 | 弹层 DOM **portal 到 document.body**，不属于渲染内容；NodeView 的 focusout/blur 逻辑把焦点落入 `.dl-option-popup` 视为未离开（`popup-focus.ts` 的 `isInternalFocusTarget`） |
+| 关键约束：不在编辑器内产生 DOM 变更 | 内联输入框方案（input 在标题里）会让 Base UI focus manager 把 aria-hidden 递归打到编辑器每个块上，PM domObserver 受理后 reconcile 并重建后续 node view、重置其 React 编辑态（表现为「第 2、3 场的选择框打不开」）。input-inside-popup 下避免集不含编辑器内元素，编辑器 DOM 零变更 |
 | `EntityPickerInput` | 废弃删除 |
 
 ## 交互语义
@@ -29,9 +30,9 @@
 ### 打开与关闭
 
 - 点击场景标题/角色 cue 中的对应文本段 → 进入编辑态，弹层在该段下方打开。
-- 弹层打开期间，NodeView wrapper 的 `focusout` 结束编辑逻辑
-  （`el.contains(relatedTarget)`）**不改动**——弹层 DOM 在 wrapper 内部，
-  焦点移入弹层不会误关编辑态。
+- 弹层 DOM portal 到 document.body；`SceneHeadingView`/`CharacterCueView` 的
+  `focusout`/editor `blur` 处理统一经 `isInternalFocusTarget` 判断——焦点落在
+  wrapper 内或任何打开的 `.dl-option-popup` 内都视为未离开，不会误关编辑态。
 
 ### 固定选项（I/O、时段）
 
@@ -53,8 +54,8 @@
 ### 值显示
 
 - 非编辑态的显示完全不变（现有的 `dl-heading-segment` 按钮文本）。
-- 编辑态下 trigger/输入框继承段落字体样式，视觉上仍是标题文本的一部分，
-  弹层浮于其下方。
+- 编辑态下 trigger 继承段落字体样式，视觉上仍是标题文本的一部分；搜索
+  输入框在弹层内顶部，弹层浮于字段下方。
 
 ## 组件
 
@@ -65,10 +66,10 @@
 
 ### `SceneHeadingView.tsx`
 
-- I/O、时段两处 `<select>` 替换为 Base UI `Select`：
+- I/O、时段两处 `<select>` 替换为 `OptionSelect`（Base UI `Select`）：
   - `Select.Trigger` 渲染为与 `dl-heading-segment` 同外观的文本段；
-  - `Select.Popup`/`Select.Positioner` 传 `container={wrapperRef.current}`
-    或等效方式渲染进 NodeView wrapper 内部，定位到 trigger 下方。
+  - `Select.Popup`/`Select.Positioner` 经默认 Portal 挂到 document.body，
+    定位到 trigger 下方（`alignItemWithTrigger: false`）。
   - `onValueChange` 即现有 `apply({ intExt })` / `apply({ timeOfDay })`。
   - 时段的「当前值不在预设选项中」兜底（`timeOptions` 动态追加）保留。
 - 地点 `EntityPickerInput` 替换为新的 `EntityCombobox`。
@@ -76,15 +77,25 @@
 ### `EntityCombobox.tsx`（新文件，替代 `EntityPickerInput.tsx`）
 
 `packages/screenplay-react/src/extensions/heading-editor/EntityCombobox.tsx`，
-props 与 `EntityPickerInput` 保持一致（`dictionary`、`kind`、`value`、
-`onChange`、`placeholder`），对外行为契约不变：
+props 在 `EntityPickerInput` 基础上增加 `onClose` 与 `defaultOpen`：
 
-- Base UI `Combobox`：trigger 为搜索输入框，弹层列字典条目；
-  输入无匹配时提供「创建『xxx』」项。
+- trigger 为段落文本外观的按钮（显示当前值），点击后弹层在下方打开；
+  **搜索输入框在弹层内部**（Base UI Combobox 的 input-inside-popup 模式），
+  弹层列字典条目；输入无匹配时提供「创建『xxx』」项。
+- `defaultOpen`：场景标题传 true（点击字段即打开）；角色 cue 不传
+  （光标进入 cue 即挂载编辑器，不应自动弹；点击 trigger 才打开）。
+- `Combobox.Popup` 传 `finalFocus={false}`：关闭时焦点不归位 trigger，
+  焦点掉落触发 wrapper focusout 自然结束编辑态。
 - `onChange` 语义与现状一致：`{ id }` 选已有、`{ name }` 新建、`null` 清空
-  （调用方按 null 保护逻辑处理）。
-- 弹层同样保持在 NodeView wrapper 内部（Base UI Combobox 的 Positioner 要求
-  Portal，以 `container` 指向 wrapper）。
+  （调用方按 null 保护逻辑处理）；点弹层外部提交当前输入，Esc 取消。
+
+### `screenplay-nodes.ts`
+
+- 两个结构化 node view 增加 `ignoreMutation` 选项
+  （`ignoreNonContentMutation`）：凡不涉及 contentDOM（原始文本）的 DOM
+  变更——包括 focus 进入内部控件产生的 selection 记录、弹层在 wrapper 上
+  打的标记属性——一律让 ProseMirror 忽略，杜绝 reconcile 重建 node view
+  重置编辑态这一类问题。
 
 ### `CharacterCueEditor.tsx`
 
@@ -98,7 +109,8 @@ props 与 `EntityPickerInput` 保持一致（`dictionary`、`kind`、`value`、
 
 ## 数据流
 
-点击文本段 → `setEditingField(...)` 进入编辑态 → 弹层打开（DOM 在 wrapper 内）
+点击文本段 → `setEditingField(...)` 进入编辑态 → 弹层打开（DOM 在 body，
+焦点判断经 `isInternalFocusTarget`）
 → 选择/输入 → `onChange`/`apply(...)` → 更新节点 attrs → PM 事务 →
 LoroSyncPlugin 同步 → 撤销由 LoroUndoPlugin 覆盖（与现状一致）。
 
@@ -106,9 +118,10 @@ LoroSyncPlugin 同步 → 撤销由 LoroUndoPlugin 覆盖（与现状一致）�
 
 - 弹层内 `Esc`/点外部只结束当前字段编辑，不产生节点事务（取消路径）。
 - 实体创建沿用 trim + 精确匹配复用逻辑；空输入按调用方 null 保护处理。
-- 字典条目多时按输入过滤；不过滤时全量列出（条目量小，不做虚拟滚动）。
-- NodeView wrapper 的 focusout 结束编辑逻辑不变；弹层在 wrapper 内部，
-  焦点在 trigger 与弹层间移动不会误触发结束编辑。
+- 字典条目多时按输入过滤；未输入时全量列出（条目量小，不做虚拟滚动）。
+- 弹层挂在 body、不属于渲染内容：打开/关闭不改变标题行布局（e2e 用
+  boundingBox 断言守护）；弹层不得在编辑器 DOM 内产生任何属性/结构变更
+  （e2e 用「第 2、3 场地点可正常打开选择框」的回归用例守护）。
 
 ## 测试
 

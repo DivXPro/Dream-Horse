@@ -14,10 +14,12 @@ type Props = {
 /**
  * Fixed-option editor for a heading segment. The trigger keeps the segment's
  * plain-text look and the option list opens in a popup BELOW the segment
- * instead of swapping the text for a native `<select>`. No Portal: the popup
- * renders inside the node view wrapper, so the wrapper's focusout editing
- * logic keeps seeing the focus as internal. Only an actual pick applies a
- * change (`onChange`); every close path reports `onClose`.
+ * instead of swapping the text for a native `<select>`. The popup portals to
+ * document.body — it must not live inside the rendered heading content, where
+ * it would stretch the line and be clipped by the overlay's overflow. The node
+ * view's focusout logic treats focus inside `.dl-option-popup` as internal.
+ * Only an actual pick applies a change (`onChange`); every close path reports
+ * `onClose`.
  */
 export function OptionSelect({ options, value, ariaLabel, onChange, onClose }: Props) {
   const label = options.find((option) => option.value === value)?.label ?? value
@@ -35,27 +37,29 @@ export function OptionSelect({ options, value, ariaLabel, onChange, onClose }: P
       <Select.Trigger className="dl-option-select-trigger" aria-label={ariaLabel}>
         {label}
       </Select.Trigger>
-      <Select.Positioner
-        side="bottom"
-        align="start"
-        sideOffset={4}
-        alignItemWithTrigger={false}
-        className="dl-option-positioner"
-      >
-        <Select.Popup className="dl-option-popup">
-          <Select.List className="dl-option-list">
-            {options.map((option) => (
-              <Select.Item
-                key={option.value}
-                value={option.value}
-                className="dl-option-item"
-              >
-                <Select.ItemText>{option.label}</Select.ItemText>
-              </Select.Item>
-            ))}
-          </Select.List>
-        </Select.Popup>
-      </Select.Positioner>
+      <Select.Portal>
+        <Select.Positioner
+          side="bottom"
+          align="start"
+          sideOffset={4}
+          alignItemWithTrigger={false}
+          className="dl-option-positioner"
+        >
+          <Select.Popup className="dl-option-popup">
+            <Select.List className="dl-option-list">
+              {options.map((option) => (
+                <Select.Item
+                  key={option.value}
+                  value={option.value}
+                  className="dl-option-item"
+                >
+                  <Select.ItemText>{option.label}</Select.ItemText>
+                </Select.Item>
+              ))}
+            </Select.List>
+          </Select.Popup>
+        </Select.Positioner>
+      </Select.Portal>
     </Select.Root>
   )
 }

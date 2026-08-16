@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState, useRef } from 'react'
 import { Combobox } from '@base-ui/react/combobox'
 import type { Character, Location } from '@dreamloom/screenplay-core'
 import type { EntityDictionary } from '@dreamloom/screenplay-core'
@@ -23,33 +23,46 @@ type Props = {
   kind: 'locations' | 'characters'
   value: EntityRef | null
   onChange: (value: EntityRef | null) => void
+  /** Any close (pick, Esc, outside press) ends the field's editing state. */
+  onClose: () => void
   placeholder?: string
   /**
-   * Element the popup portals into. Pass the node view wrapper so the popup's
-   * DOM stays inside it and the wrapper's focusout editing logic keeps seeing
-   * the focus as internal. Defaults to document.body.
+   * Open the popup as soon as the component mounts. Use it when mounting the
+   * picker IS the explicit open gesture (e.g. clicking a heading segment);
+   * leave it off when the picker appears as a side effect (e.g. the caret
+   * entering a character cue) so the popup only opens on a trigger click.
    */
-  container?: HTMLElement | null | undefined
+  defaultOpen?: boolean
 }
 
 const CREATE_KEY = '__create__'
 
 /**
- * Dictionary-backed entity picker: a search input whose matching entries open
- * in a popup BELOW the input (Base UI Combobox), replacing the old
- * input+`<datalist>` that swapped the rendered text for a native control.
- * Typing is buffered locally and only COMMITTED on blur, Enter, or an item
- * pick, so typing a name does not mint one entity per keystroke. A trimmed
- * name that exactly matches an existing entry reports `{ id }` — preferring
- * the existing entity over minting a duplicate — otherwise it reports
- * `{ name }` so the caller can upsert a new entity. Clearing the field reports
- * `null` so the caller can decide how to handle it. Esc cancels: the committed
- * value is restored and no change is reported.
+ * Dictionary-backed entity picker. The display keeps the segment's plain-text
+ * look (a trigger button); the search input lives INSIDE the popup below it —
+ * never inline in the rendered content. This matters beyond layout: with an
+ * inline input Base UI's focus manager aria-hides every outside element, which
+ * mutates the editor's block DOM, and ProseMirror's reconciliation then
+ * rebuilds the node views from the first mutated block onward, resetting their
+ * React editing state. With the input in the popup, no element inside the
+ * editor is ever marked.
  *
- * The popup portals into the node view wrapper (`container`), so the wrapper's
- * focusout editing logic keeps seeing the focus as internal.
+ * Commit semantics: picking an entry reports `{ id }`; Enter on a typed name
+ * that matches nothing exactly reports `{ name }` (the caller upserts it);
+ * clicking outside commits the typed text; Esc cancels. A trimmed name that
+ * exactly matches an existing entry reports `{ id }` — preferring the existing
+ * entity over minting a duplicate. Clearing the input reports `null` so the
+ * caller can decide how to handle it.
  */
-export function EntityCombobox({ dictionary, kind, value, onChange, placeholder, container }: Props) {
+export function EntityCombobox({
+  dictionary,
+  kind,
+  value,
+  onChange,
+  onClose,
+  placeholder,
+  defaultOpen,
+}: Props) {
   const entries: readonly (Location | Character)[] =
     kind === 'locations' ? dictionary.getLocations() : dictionary.getCharacters()
   const byId = new Map(entries.map((entry) => [entry.id, entry]))
@@ -59,12 +72,6 @@ export function EntityCombobox({ dictionary, kind, value, onChange, placeholder,
     value === null ? '' : 'id' in value ? (byId.get(value.id)?.name ?? '') : value.name
   const [draft, setDraft] = useState(committedText)
 
-  // Keep the draft in step when the committed value changes externally (e.g.
-  // the heading was re-applied with the entity the caller just resolved).
-  useEffect(() => {
-    setDraft(committedText)
-  }, [committedText])
-
   const resolveCommit = (raw: string): EntityRef | null => {
     const trimmed = raw.trim()
     if (trimmed === '') return null
@@ -72,19 +79,12 @@ export function EntityCombobox({ dictionary, kind, value, onChange, placeholder,
     return existing ? { id: existing.id } : { name: trimmed }
   }
 
-  const commit = (raw: string) => {
-    const next = resolveCommit(raw)
-    onChange(next)
-    setDraft(next === null ? '' : 'name' in next ? next.name : (byId.get(next.id)?.name ?? ''))
-  }
-
   // The popup opens with the FULL entry list; only text the user actually
   // types filters it (the input starts pre-filled with the committed name —
   // filtering on it upfront would show just the current entry). Typing also
   // adds a leading "create" item when the name matches nothing exactly — with
-  // `autoHighlight` it is what Enter picks, which reproduces the old commit
-  // semantics: Enter on an exact match reuses the entry, Enter on a fresh
-  // name creates it.
+  // `autoHighlight` it is what Enter picks: Enter on an exact match reuses the
+  // entry, Enter on a fresh name creates it.
   const [touched, setTouched] = useState(false)
   const query = touched ? draft.trim() : ''
   const lowered = query.toLowerCase()
@@ -96,41 +96,14 @@ export function EntityCombobox({ dictionary, kind, value, onChange, placeholder,
       .map((entry) => ({ key: entry.id, name: entry.name, entityId: entry.id })),
   ]
 
-  const inputRef = useRef<HTMLInputElement | null>(null)
-  // Close-path guards: a pick already reported `onChange`, and Esc must report
-  // nothing — both skip the blur/unmount commit below.
+  // A pick already reported `onChange`; Esc must report nothing. Both skip
+  // the close-time commit of the typed draft.
   const selectedRef = useRef(false)
-  const cancelledRef = useRef(false)
 
-  // The node view ends editing via its own focusout listener, which runs before
-  // React's synthetic onBlur — so the picker unmounts while the input still has
-  // focus and the typed draft would be lost. Commit the draft on unmount only
-  // when the input still has focus (a normal blur already committed it — a
-  // second unmount commit would upsert twice). Refs keep the cleanup reading
-  // the latest values; only onChange fires, never a setState on an unmounted
-  // tree.
-  const draftRef = useRef(draft)
-  draftRef.current = draft
-  const committedRef = useRef(committedText)
-  committedRef.current = committedText
-  const resolveRef = useRef(resolveCommit)
-  resolveRef.current = resolveCommit
-  const onChangeRef = useRef(onChange)
-  onChangeRef.current = onChange
-  const focusedRef = useRef(false)
-  useEffect(() => {
-    return () => {
-      if (cancelledRef.current || selectedRef.current) return
-      if (focusedRef.current && draftRef.current !== committedRef.current) {
-        onChangeRef.current(resolveRef.current(draftRef.current))
-      }
-    }
-  }, [])
-
-  const cancel = () => {
-    cancelledRef.current = true
-    setDraft(committedRef.current)
-    inputRef.current?.blur()
+  const close = (commit: boolean) => {
+    if (commit && !selectedRef.current) onChange(resolveCommit(draft))
+    selectedRef.current = false
+    onClose()
   }
 
   return (
@@ -141,12 +114,9 @@ export function EntityCombobox({ dictionary, kind, value, onChange, placeholder,
       // first item (the create item, or the exact match). Without a query,
       // Enter must not silently pick the first entry.
       autoHighlight={touched && query !== ''}
-      defaultOpen
+      defaultOpen={defaultOpen}
       inputValue={draft}
       onInputValueChange={(next, details) => {
-        // After Esc, Base UI syncs the input to the (unselected) value when
-        // the close completes — the cancel already restored the draft.
-        if (cancelledRef.current) return
         setDraft(String(next))
         if (details.reason === 'input-change' || details.reason === 'input-clear') {
           setTouched(true)
@@ -160,46 +130,41 @@ export function EntityCombobox({ dictionary, kind, value, onChange, placeholder,
       onOpenChange={(open, details) => {
         if (open) return
         if (details.reason === 'escape-key') {
-          cancel()
-          return
+          close(false)
+        } else if (details.reason === 'item-press') {
+          close(false) // the pick already committed via onValueChange
+        } else {
+          // Outside press / focus leaving: commit the typed text.
+          close(true)
         }
-        // Item pick or outside press: leave editing by dropping the input's
-        // focus; the wrapper's focusout logic then closes the editing state.
-        inputRef.current?.blur()
       }}
       itemToStringLabel={(item) => item.name}
       isItemEqualToValue={(a, b) => a.key === b.key}
     >
-      <Combobox.Input
-        ref={inputRef}
-        className="dl-entity-combobox-input"
-        placeholder={placeholder}
+      <Combobox.Trigger
+        className="dl-option-select-trigger"
         aria-label={kind === 'locations' ? '地点' : '角色'}
-        autoFocus
-        onFocus={() => {
-          focusedRef.current = true
-        }}
-        onBlur={() => {
-          focusedRef.current = false
-          if (cancelledRef.current || selectedRef.current) return
-          commit(draft)
-        }}
-        onKeyDown={(event) => {
-          // When the popup is open Base UI closes it and `onOpenChange`
-          // cancels; when it is already closed, cancel here directly.
-          if (event.key === 'Escape' && !cancelledRef.current) {
-            cancel()
-          }
-        }}
-      />
-      <Combobox.Portal container={container}>
+      >
+        {committedText || placeholder}
+      </Combobox.Trigger>
+      <Combobox.Portal>
         <Combobox.Positioner
           side="bottom"
           align="start"
           sideOffset={4}
           className="dl-option-positioner"
         >
-          <Combobox.Popup className="dl-option-popup">
+          {/* finalFocus=false: do not return focus to the trigger on close —
+              letting the focus drop ends the node view's editing session via
+              its focusout logic. */}
+          <Combobox.Popup className="dl-option-popup" finalFocus={false}>
+            <div className="dl-option-search">
+              <Combobox.Input
+                className="dl-entity-combobox-input"
+                placeholder={placeholder}
+                aria-label={kind === 'locations' ? '搜索地点' : '搜索角色'}
+              />
+            </div>
             <Combobox.Empty className="dl-option-empty">无匹配条目</Combobox.Empty>
             <Combobox.List className="dl-option-list">
               {(item: Item) => (
