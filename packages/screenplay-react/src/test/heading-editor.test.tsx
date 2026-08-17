@@ -564,3 +564,112 @@ describe('CharacterCueEditor', () => {
     editor.destroy()
   })
 })
+
+describe('CharacterCueView', () => {
+  /** Mount an imperative editor and return its rendered character-cue DOM node. */
+  async function mountCueView() {
+    const { dictionary, editor } = createEditor()
+    await nextTick()
+    const cue = editor.view.dom.querySelector('.dl-character-cue') as HTMLElement
+    return { dictionary, editor, cue }
+  }
+
+  it('renders the character name as a segment and keeps the raw text transparent', async () => {
+    const { editor, cue } = await mountCueView()
+
+    const segment = cue.querySelector('.dl-heading-segment') as HTMLElement
+    expect(segment.textContent).toBe('林萧')
+    expect(segment.classList.contains('dl-heading-segment-placeholder')).toBe(false)
+    const content = cue.querySelector('.dl-character-cue-content') as HTMLElement
+    expect(content.style.color).toBe('transparent')
+    editor.destroy()
+  })
+
+  it('renders a blank cue as a placeholder segment', async () => {
+    const { editor } = await mountCueView()
+
+    act(() => {
+      editor.commands.insertContentAt(0, { type: 'characterCue' })
+    })
+    await nextTick()
+
+    const blank = editor.view.dom.querySelector('.dl-character-cue') as HTMLElement
+    const segment = blank.querySelector('.dl-heading-segment') as HTMLElement
+    expect(segment.textContent).toBe('角色')
+    expect(segment.classList.contains('dl-heading-segment-placeholder')).toBe(true)
+    editor.destroy()
+  })
+
+  it('clicking the segment opens the picker popup', async () => {
+    const { editor, cue } = await mountCueView()
+
+    act(() => {
+      fireEvent.click(cue.querySelector('.dl-heading-segment')!)
+    })
+    await nextTick()
+
+    expect(document.body.querySelector('.dl-option-popup')).not.toBeNull()
+    const trigger = cue.querySelector('.dl-option-select-trigger') as HTMLElement
+    expect(trigger.textContent).toBe('林萧')
+    expect(trigger.hasAttribute('data-popup-open')).toBe(true)
+    editor.destroy()
+  })
+
+  it('keeps the placeholder look on the trigger while the popup is open on a blank cue', async () => {
+    const { editor } = await mountCueView()
+
+    act(() => {
+      editor.commands.insertContentAt(0, { type: 'characterCue' })
+    })
+    await nextTick()
+    const blank = editor.view.dom.querySelector('.dl-character-cue') as HTMLElement
+
+    act(() => {
+      fireEvent.click(blank.querySelector('.dl-heading-segment')!)
+    })
+    await nextTick()
+
+    const cue = editor.view.dom.querySelector('.dl-character-cue') as HTMLElement
+    const trigger = cue.querySelector('.dl-option-select-trigger') as HTMLElement
+    expect(trigger.textContent).toBe('角色')
+    expect(trigger.classList.contains('dl-heading-segment-placeholder')).toBe(true)
+    expect(trigger.hasAttribute('data-popup-open')).toBe(true)
+    editor.destroy()
+  })
+
+  it('picking a character applies it and swaps back to the read-only segment', async () => {
+    const { dictionary, editor } = await mountCueView()
+
+    act(() => {
+      editor.commands.insertContentAt(0, { type: 'characterCue' })
+    })
+    await nextTick()
+    const blank = editor.view.dom.querySelector('.dl-character-cue') as HTMLElement
+
+    act(() => {
+      fireEvent.click(blank.querySelector('.dl-heading-segment')!)
+    })
+    await nextTick()
+    const option = Array.from(document.body.querySelectorAll('.dl-option-item')).find(
+      (item) => item.textContent === '林萧',
+    ) as HTMLElement
+    act(() => {
+      fireEvent.pointerDown(option)
+      fireEvent.click(option)
+    })
+    await nextTick()
+
+    // Re-query: the pick may have re-created the node view DOM.
+    const cue = editor.view.dom.querySelector('.dl-character-cue') as HTMLElement
+    const segment = cue.querySelector('.dl-heading-segment') as HTMLElement
+    expect(segment.textContent).toBe('林萧')
+    expect(segment.classList.contains('dl-heading-segment-placeholder')).toBe(false)
+
+    const cuePos = findFirstNodePos(editor, 'characterCue')
+    const node = editor.state.doc.nodeAt(cuePos)!
+    expect(node.attrs.characterId).toBe('character_001')
+    expect(node.textContent).toBe('林萧')
+    expect(dictionary.getCharacters()).toHaveLength(1)
+    editor.destroy()
+  })
+})

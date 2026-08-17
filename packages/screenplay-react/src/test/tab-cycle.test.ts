@@ -241,13 +241,13 @@ describe('Tab 切换剧本元素类型', () => {
   })
 })
 
-describe('Backspace 删除场景标题整块', () => {
+describe('Backspace 删除结构化块整块', () => {
   it('deletes the whole heading block when the caret is inside it, and undo restores it', async () => {
     const editor = createEditor()
     await nextTick()
 
     setCursorInBlock(editor, 'block_001') // sceneHeading 内. 旧货码头 - 夜
-    editor.commands.deleteSceneHeadingAtCaret()
+    editor.commands.deleteStructuredBlockAtCaret()
 
     expect(blockById(editor, 'block_001')).toBeNull()
     // The following content moved up: the first block is now the action.
@@ -259,7 +259,21 @@ describe('Backspace 删除场景标题整块', () => {
     editor.destroy()
   })
 
-  it('binds the Backspace key to deleteSceneHeadingAtCaret', async () => {
+  it('deletes the whole character cue block when the caret is inside it', async () => {
+    const editor = createEditor()
+    await nextTick()
+
+    setCursorInBlock(editor, 'block_003') // characterCue 林萧
+    editor.commands.deleteStructuredBlockAtCaret()
+
+    expect(blockById(editor, 'block_003')).toBeNull()
+
+    editor.commands.undo()
+    expect(blockById(editor, 'block_003')?.type.name).toBe('characterCue')
+    editor.destroy()
+  })
+
+  it('binds the Backspace key to deleteStructuredBlockAtCaret', async () => {
     const editor = createEditor()
     await nextTick()
 
@@ -278,7 +292,7 @@ describe('Backspace 删除场景标题整块', () => {
 
     setCursorInBlock(editor, 'block_002') // action 雨水顺着…
     const before = blockById(editor, 'block_002')?.textContent
-    const handled = editor.commands.deleteSceneHeadingAtCaret()
+    const handled = editor.commands.deleteStructuredBlockAtCaret()
 
     expect(handled).toBe(false)
     expect(blockById(editor, 'block_002')?.textContent).toBe(before)

@@ -84,10 +84,27 @@
 .dl-character-cue-content [data-node-view-content-react] {
   display: inline;
 }
-/* The cue text is made transparent while the structured editor replaces the
-   display; keep the caret visible (it defaults to `color`). */
+/* The cue text stays in the layout but is always transparent (the formatted
+   overlay replaces the display); keep the caret visible (it defaults to
+   `color`). */
 .dl-character-cue-content {
   caret-color: #2a2f2c;
+}
+
+/* Character cue, mirroring the scene heading: the raw content stays in the
+   layout; the formatted overlay (segment + asian colon + tail) covers it. */
+.dl-character-cue .dl-cue-area {
+  position: relative;
+  display: block;
+}
+
+.dl-character-cue .dl-cue-formatted {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  white-space: pre-wrap;
+  /* Empty areas of the overlay place the caret (see CharacterCueView). */
+  cursor: text;
 }
 .dl-format-asian [data-block-type='transition'] {
   text-align: right;
@@ -139,11 +156,13 @@
   color: transparent;
 }
 
-/* Scene-heading segments: each field is an independently editable inline
-   segment; clicking one swaps only that segment for its editor control, the
-   others stay as read-only text. */
+/* Structured-block segments (scene heading fields, character cue name): each
+   field is an independently editable inline segment; clicking one swaps only
+   that segment for its editor control, the others stay as read-only text. */
 .dl-scene-heading .dl-heading-segment,
-.dl-scene-heading .dl-option-select-trigger {
+.dl-scene-heading .dl-option-select-trigger,
+.dl-character-cue .dl-heading-segment,
+.dl-character-cue .dl-option-select-trigger {
   background: none;
   border: none;
   padding: 0;
@@ -152,29 +171,34 @@
   cursor: pointer;
 }
 .dl-scene-heading .dl-heading-segment:hover,
-.dl-scene-heading .dl-option-select-trigger:hover {
+.dl-scene-heading .dl-option-select-trigger:hover,
+.dl-character-cue .dl-heading-segment:hover,
+.dl-character-cue .dl-option-select-trigger:hover {
   background: rgba(107, 115, 112, 0.12);
   border-radius: 2px;
 }
 /* Placeholder segments: fields with no value yet keep the focused-style
-   background always on, so a blank heading reads as editable slots. */
+   background always on, so a blank block reads as editable slots. */
 .dl-scene-heading .dl-heading-segment-placeholder,
-.dl-scene-heading .dl-heading-segment-placeholder:hover {
+.dl-scene-heading .dl-heading-segment-placeholder:hover,
+.dl-character-cue .dl-heading-segment-placeholder,
+.dl-character-cue .dl-heading-segment-placeholder:hover {
   background: rgba(107, 115, 112, 0.12);
   border-radius: 2px;
   color: #9aa29e;
   padding: 0 2px;
 }
 /* While a field's option popup is open, its trigger keeps the background. */
-.dl-scene-heading .dl-option-select-trigger[data-popup-open] {
+.dl-scene-heading .dl-option-select-trigger[data-popup-open],
+.dl-character-cue .dl-option-select-trigger[data-popup-open] {
   background: rgba(107, 115, 112, 0.12);
   border-radius: 2px;
 }
 .dl-scene-heading .dl-heading-sep {
   user-select: none;
 }
-/* Tail hit zone for placing a caret at the end of the raw heading text. */
-.dl-scene-heading .dl-heading-tail {
+/* Tail hit zone for placing a caret at the end of the raw block text. */
+.dl-heading-tail {
   display: inline-block;
   min-width: 3rem;
   height: 100%;

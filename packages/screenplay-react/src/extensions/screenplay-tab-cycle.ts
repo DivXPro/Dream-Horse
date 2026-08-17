@@ -43,7 +43,7 @@ declare module '@tiptap/core' {
   interface Commands<ReturnType> {
     screenplayTabCycle: {
       cycleBlockType: () => ReturnType
-      deleteSceneHeadingAtCaret: () => ReturnType
+      deleteStructuredBlockAtCaret: () => ReturnType
     }
   }
 }
@@ -60,17 +60,18 @@ export const ScreenplayTabCycleExtension = () =>
     addKeyboardShortcuts() {
       return {
         Tab: () => this.editor.commands.cycleBlockType(),
-        Backspace: () => this.editor.commands.deleteSceneHeadingAtCaret(),
+        Backspace: () => this.editor.commands.deleteStructuredBlockAtCaret(),
       }
     },
     addCommands() {
       return {
-        // Backspace with the caret anywhere inside a scene heading deletes the
-        // WHOLE heading block in one transaction (undo restores it via
-        // LoroUndoPlugin) — the structured fields are the editing path, so
-        // char-level backspace is deliberately not offered inside headings.
-        // Range selections and non-heading blocks fall through to default.
-        deleteSceneHeadingAtCaret:
+        // Backspace with the caret anywhere inside a structured block (scene
+        // heading, character cue) deletes the WHOLE block in one transaction
+        // (undo restores it via LoroUndoPlugin) — the structured fields are
+        // the editing path, so char-level backspace is deliberately not
+        // offered inside these blocks. Range selections and other blocks
+        // fall through to default.
+        deleteStructuredBlockAtCaret:
           () =>
           ({ state, tr, dispatch }: CommandProps) => {
             const { selection } = state
@@ -78,7 +79,9 @@ export const ScreenplayTabCycleExtension = () =>
             const { $from } = selection
             if ($from.depth !== 1) return false
             const block = $from.parent
-            if (block.type.name !== 'sceneHeading') return false
+            if (block.type.name !== 'sceneHeading' && block.type.name !== 'characterCue') {
+              return false
+            }
             if (dispatch) {
               tr.delete($from.before(1), $from.after(1))
             }

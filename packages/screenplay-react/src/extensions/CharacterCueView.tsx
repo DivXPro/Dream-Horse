@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { flushSync } from 'react-dom'
 import type { Editor, NodeViewProps } from '@tiptap/core'
-import { NodeViewContent, NodeViewWrapper, useEditorState } from '@tiptap/react'
-import type { EntityDictionary, WorkspaceSession } from '@dreamloom/screenplay-core'
+import { NodeViewContent, NodeViewWrapper } from '@tiptap/react'
+import type { CharacterId, EntityDictionary, WorkspaceSession } from '@dreamloom/screenplay-core'
 import { CharacterCueEditor } from './heading-editor/CharacterCueEditor.js'
 import { isInternalFocusTarget } from './heading-editor/popup-focus.js'
 
@@ -12,12 +11,15 @@ type SessionBridge = {
 }
 
 /**
- * React node view for the character-cue block. Unlike the scene heading, a cue's
- * raw text is already its display text (no field reordering), so the raw content
- * stays in the layout and visible while blurred; the asian colon is a separate
- * non-editable span that appears only for the asian format. When the caret is
- * inside the cue and the editor (or a structured-editor control within this
- * node) has focus, the structured `CharacterCueEditor` replaces the display.
+ * React node view for the character-cue block, mirroring the scene-heading
+ * pattern: the character name renders as a single segment with a placeholder
+ * chip ("角色") while the cue is blank; clicking the segment swaps only that
+ * segment for the dictionary picker (popup below); the asian colon is a
+ * separate non-editable span shown for the asian format. The raw content
+ * always stays in the layout (caret/input must work inside a blurred cue)
+ * with its text transparent. Clicking an empty area of the overlay places a
+ * caret at the end of the raw text, and Backspace (see screenplay-tab-cycle)
+ * deletes the block.
  */
 export function CharacterCueView({ node, getPos, editor }: NodeViewProps) {
   const bridge = (editor.extensionStorage as Record<string, SessionBridge>)[
@@ -27,33 +29,19 @@ export function CharacterCueView({ node, getPos, editor }: NodeViewProps) {
   const dictionary = bridge?.dictionary
 
   const wrapperRef = useRef<HTMLDivElement | null>(null)
+  const [editing, setEditing] = useState(false)
 
-  // Focus drives editing mode: a click outside the editor leaves the PM
-  // selection parked inside the cue, so the selection alone would keep the cue
-  // in editing view while blurred. The structured editor's own inputs blur the
-  // editor DOM, so a control focused within this node counts too. `active` is
-  // true while the editor (or a control inside this node view) has focus; a
-  // single flag avoids the race where the blur of the editor DOM unmounts the
-  // editor before focusin into one of its inputs is observed.
-  const [active, setActive] = useState(() => editor.isFocused)
-
-  // These are driven by editor/DOM events outside React's render cycle, so
-  // flush synchronously: `setTimeout(0)`-driven tests must not race against
-  // React's async scheduling before asserting on the editing-mode DOM.
+  // Leaving the editor (or this node view) ends the editing session; focus
+  // moving into an open option popup (portaled to document.body) counts as
+  // internal. Plain setState, matching the scene heading: flushSync from a
+  // focusin/focusout lifecycle handler throws and aborts the pending render.
   useEffect(() => {
-    const onFocus = () => flushSync(() => setActive(true))
     const onBlur = (props: { editor: Editor; event: FocusEvent | null }) => {
-      // The PM editor blurs when the user clicks one of the structured
-      // editor's native inputs; keep editing while the focus lands inside this
-      // node view (or inside an open option popup, which portals to
-      // document.body), and only drop out when it truly leaves.
       if (wrapperRef.current && isInternalFocusTarget(wrapperRef.current, props.event?.relatedTarget ?? null)) return
-      flushSync(() => setActive(false))
+      setEditing(false)
     }
-    editor.on('focus', onFocus)
     editor.on('blur', onBlur)
     return () => {
-      editor.off('focus', onFocus)
       editor.off('blur', onBlur)
     }
   }, [editor])
@@ -61,18 +49,12 @@ export function CharacterCueView({ node, getPos, editor }: NodeViewProps) {
   useEffect(() => {
     const el = wrapperRef.current
     if (!el) return
-    const onFocusIn = () => flushSync(() => setActive(true))
     const onFocusOut = (event: FocusEvent) => {
-      // Keep counting as focused while the focus stays inside this node view
-      // (e.g. moving between the structured editor's inputs, or into an open
-      // option popup portaled to document.body).
       if (isInternalFocusTarget(el, event.relatedTarget)) return
-      flushSync(() => setActive(false))
+      setEditing(false)
     }
-    el.addEventListener('focusin', onFocusIn)
     el.addEventListener('focusout', onFocusOut)
     return () => {
-      el.removeEventListener('focusin', onFocusIn)
       el.removeEventListener('focusout', onFocusOut)
     }
   }, [])
@@ -82,21 +64,16 @@ export function CharacterCueView({ node, getPos, editor }: NodeViewProps) {
   const [, setSessionTick] = useState(0)
   useEffect(() => {
     if (!session) return
-    return session.subscribe(() => flushSync(() => setSessionTick((tick) => tick + 1)))
+    return session.subscribe(() => setSessionTick((tick) => tick + 1))
   }, [session])
 
-  const selectionInside = useEditorState({
-    editor,
-    selector: ({ editor: current }) => {
-      const pos = getPos()
-      if (pos === undefined) return false
-      const { from, to } = current.state.selection
-      return from >= pos && to <= pos + node.nodeSize
-    },
-  })
-
-  const editing = selectionInside && active
   const asian = session?.getPreferredFormat() === 'asian'
+  // The raw cue text IS the character name; only when it is empty fall back
+  // to the dictionary entry the attr points at.
+  const characterId = node.attrs.characterId as CharacterId | null
+  const name =
+    node.textContent ||
+    (characterId && dictionary ? (dictionary.getCharacter(characterId)?.name ?? '') : '')
 
   return (
     <NodeViewWrapper
@@ -105,19 +82,67 @@ export function CharacterCueView({ node, getPos, editor }: NodeViewProps) {
       className="dl-character-cue"
       data-block-type="character-cue"
     >
-      {editing && session && dictionary ? (
-        <CharacterCueEditor node={node} getPos={getPos} editor={editor} dictionary={dictionary} />
-      ) : null}
-      {/* The raw content must stay in the layout (never display:none) so the
-          browser can place a caret inside a blurred cue; while the structured
-          editor replaces the display its text is made transparent. */}
-      <NodeViewContent<'span'>
-        as="span"
-        className="dl-character-cue-content"
-        style={{ color: editing ? 'transparent' : '' }}
-      />
-      <span className="dl-cue-colon" contentEditable={false} hidden={!asian || editing}>
-        ：
+      <span className="dl-cue-area">
+        {/* The raw content must come first inside the area and stay in the
+            layout: the browser places the caret there (see the scene
+            heading). Its text is transparent, so the caret color is set in
+            CSS explicitly. */}
+        <NodeViewContent<'span'>
+          as="span"
+          className="dl-character-cue-content"
+          style={{ color: 'transparent' }}
+        />
+        {/*
+          Caret placement: unlike the scene heading there is no inline tail
+          hit zone — in the centered (hollywood) cue an inline 3rem tail would
+          be centered together with the segment, shifting the rendered name
+          off the transparent raw text (where the caret lives). Instead the
+          overlay itself takes clicks in its empty areas and places the caret
+          at the end of the raw cue text — typing appends, and Backspace
+          (see screenplay-tab-cycle) deletes the block.
+        */}
+        <span
+          className="dl-cue-formatted"
+          contentEditable={false}
+          onMouseDown={(event) => {
+            if (event.target !== event.currentTarget) return
+            event.preventDefault()
+            const pos = getPos()
+            if (pos === undefined) return
+            editor
+              .chain()
+              .focus()
+              .setTextSelection(pos + node.nodeSize - 1)
+              .run()
+          }}
+        >
+          {editing && dictionary ? (
+            <CharacterCueEditor
+              node={node}
+              getPos={getPos}
+              editor={editor}
+              dictionary={dictionary}
+              defaultOpen
+              onClose={() => setEditing(false)}
+            />
+          ) : (
+            <button
+              type="button"
+              className={
+                name === ''
+                  ? 'dl-heading-segment dl-heading-segment-placeholder'
+                  : 'dl-heading-segment'
+              }
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => setEditing(true)}
+            >
+              {name || '角色'}
+            </button>
+          )}
+          <span className="dl-cue-colon" hidden={!asian}>
+            ：
+          </span>
+        </span>
       </span>
     </NodeViewWrapper>
   )

@@ -11,13 +11,20 @@ type Props = {
   getPos: () => number | undefined
   editor: Editor
   dictionary: EntityDictionary
+  /**
+   * Open the popup as soon as the component mounts. Use it when mounting the
+   * picker IS the explicit open gesture (clicking the cue segment).
+   */
+  defaultOpen?: boolean
+  /** Any picker close (pick, Esc, outside press) ends the editing session. */
+  onClose?: () => void
 }
 
 /**
  * Structured character-cue editor. Renders the character as a dictionary-backed
  * picker; any change applies it through `applyCharacterCueFields`.
  */
-export function CharacterCueEditor({ node, getPos, editor, dictionary }: Props) {
+export function CharacterCueEditor({ node, getPos, editor, dictionary, defaultOpen, onClose }: Props) {
   const characterId = node.attrs.characterId as CharacterId | null
   const initial: EntityRef | null = characterId
     ? { id: characterId }
@@ -41,13 +48,12 @@ export function CharacterCueEditor({ node, getPos, editor, dictionary }: Props) 
     applyCharacterCueFields(editor, pos, ref, dictionary)
   }
 
-  // The popup closes with its focus dropped (finalFocus=false), so the node
-  // view's focusout logic ends the editing session on its own; nothing extra
-  // to do here.
-  const handleClose = () => {}
+  // The popup closes with its focus dropped (finalFocus=false); report the
+  // close so the node view can swap back to the read-only segment.
+  const handleClose = () => onClose?.()
 
   return (
-    <div className="dl-character-cue-editor" data-testid="character-cue-editor">
+    <span className="dl-character-cue-editor" data-testid="character-cue-editor">
       <EntityCombobox
         dictionary={dictionary}
         kind="characters"
@@ -55,7 +61,8 @@ export function CharacterCueEditor({ node, getPos, editor, dictionary }: Props) 
         onChange={handleChange}
         onClose={handleClose}
         placeholder="角色"
+        defaultOpen={defaultOpen ?? false}
       />
-    </div>
+    </span>
   )
 }
