@@ -64,15 +64,18 @@ test('location segment opens a searchable entity popup', async ({ page }) => {
   const timeSegment = heading.locator('.dl-heading-segment').last()
   const timeXBefore = (await timeSegment.boundingBox())!.x
 
-  // Click the location segment: the popup opens below it with a search input
-  // pre-filled with the current name, listing all dictionary entries. The
-  // heading itself only swaps the segment for a plain-text trigger.
+  // Click the location segment: the popup opens below it with an empty
+  // search input (the current value stays on the trigger), listing all
+  // dictionary entries. The heading itself only swaps the segment for a
+  // plain-text trigger.
   await heading.locator('.dl-heading-segment').nth(1).click()
   const popup = page.locator('.dl-option-popup').first()
   await expect(popup).toBeVisible()
   const input = popup.locator('.dl-entity-combobox-input')
   await expect(input).toBeFocused()
-  await expect(input).toHaveValue('旧货码头')
+  // The search input opens empty — the current value is not pre-filled.
+  await expect(input).toHaveValue('')
+  await expect(input).toHaveAttribute('placeholder', '地点')
   await expect(popup.locator('.dl-option-item')).toHaveText(['旧货码头', '茶馆后门'])
 
   // The trigger keeps the segment's plain-text look: the trailing time
@@ -100,7 +103,7 @@ test('later scenes: location segment opens the picker too', async ({ page }) => 
   await heading.locator('.dl-heading-segment').nth(1).click()
   const popup = page.locator('.dl-option-popup').first()
   await expect(popup).toBeVisible()
-  await expect(popup.locator('.dl-entity-combobox-input')).toHaveValue('茶馆后门')
+  await expect(popup.locator('.dl-entity-combobox-input')).toHaveValue('')
   await popup.locator('.dl-option-item', { hasText: '旧货码头' }).click()
   await expect(page.locator('.dl-scene-heading-formatted').nth(1)).toHaveText(
     '外. 旧货码头 - 日',

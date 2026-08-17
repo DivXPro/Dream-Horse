@@ -166,7 +166,9 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
     } else {
       location = { name: fields.locationText }
     }
-    if (location.name === '') return
+    // No location guard: I/O and time-of-day choices must apply even before a
+    // location is chosen — `applySceneHeadingFields` keeps `locationId` null
+    // for an empty location name.
     applySceneHeadingFields(editor, pos, { intExt, location, timeOfDay }, dictionary)
   }
 
@@ -199,9 +201,12 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
     }
   }
 
-  const timeOptions = TIME_OF_DAY_OPTIONS.includes(fields.timeOfDay)
-    ? TIME_OF_DAY_OPTIONS
-    : [...TIME_OF_DAY_OPTIONS, fields.timeOfDay]
+  // Keep a custom (non-preset) value selectable; an empty value is not an
+  // option — it is what the placeholder is for.
+  const timeOptions =
+    fields.timeOfDay === '' || TIME_OF_DAY_OPTIONS.includes(fields.timeOfDay)
+      ? TIME_OF_DAY_OPTIONS
+      : [...TIME_OF_DAY_OPTIONS, fields.timeOfDay]
 
   const locationRef: EntityRef | null = fields.locationId
     ? { id: fields.locationId }
@@ -231,24 +236,46 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
         />
         <div className="dl-scene-heading-formatted" contentEditable={false}>
           {(() => {
+            // Placeholder segments: a field with no real value yet renders as
+            // a placeholder chip (always-on background, mirroring the
+            // hover/focused style) so a blank heading reads as three editable
+            // slots instead of stray punctuation. The I/O value always has
+            // the 'INT' default, so it counts as untouched only while the
+            // whole heading is still blank.
+            const blank = node.textContent.trim() === ''
+            const segment = (
+              placeholder: boolean,
+              text: string,
+              field: HeadingField,
+            ) => (
+              <button
+                type="button"
+                className={
+                  placeholder
+                    ? 'dl-heading-segment dl-heading-segment-placeholder'
+                    : 'dl-heading-segment'
+                }
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => setEditingField(field)}
+              >
+                {text}
+              </button>
+            )
             const io =
               editingField === 'intExt' ? (
+                // A blank heading's I/O has no real choice yet — the attr's
+                // 'INT' default must not surface as the current value, so the
+                // trigger keeps the placeholder until the user picks.
                 <OptionSelect
                   options={INT_EXT_OPTIONS}
-                  value={fields.intExt}
+                  value={blank ? '' : fields.intExt}
                   ariaLabel="内景/外景"
                   onChange={(value) => apply({ intExt: value as IntExt })}
                   onClose={() => setEditingField(null)}
+                  placeholder="内/外"
                 />
               ) : (
-                <button
-                  type="button"
-                  className="dl-heading-segment"
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => setEditingField('intExt')}
-                >
-                  {fields.intExtLabel}
-                </button>
+                segment(blank, blank ? '内/外' : fields.intExtLabel, 'intExt')
               )
             const location =
               editingField === 'location' ? (
@@ -262,14 +289,11 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
                   defaultOpen
                 />
               ) : (
-                <button
-                  type="button"
-                  className="dl-heading-segment"
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => setEditingField('location')}
-                >
-                  {fields.locationText}
-                </button>
+                segment(
+                  fields.locationText === '',
+                  fields.locationText || '地点',
+                  'location',
+                )
               )
             const time =
               editingField === 'timeOfDay' ? (
@@ -279,16 +303,14 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
                   ariaLabel="时段"
                   onChange={(value) => apply({ timeOfDay: value })}
                   onClose={() => setEditingField(null)}
+                  placeholder="时段"
                 />
               ) : (
-                <button
-                  type="button"
-                  className="dl-heading-segment"
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => setEditingField('timeOfDay')}
-                >
-                  {fields.timeOfDay || '…'}
-                </button>
+                segment(
+                  fields.timeOfDay === '',
+                  fields.timeOfDay || '时段',
+                  'timeOfDay',
+                )
               )
             // The segment order and separators follow the presentation format.
             const hollywood = (session?.getPreferredFormat() ?? 'hollywood') === 'hollywood'
@@ -297,6 +319,23 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
               : [location, <span key="d1" className="dl-heading-sep"> </span>, time, <span key="d2" className="dl-heading-sep"> </span>, io]
             return nodes.map((child, index) => <Fragment key={index}>{child}</Fragment>)
           })()}
+          {/* Tail hit zone: the overlay otherwise swallows every click, so
+              the heading could never receive a caret. Clicking here places
+              the caret at the end of the raw heading text — typing appends,
+              and Backspace (see screenplay-tab-cycle) deletes the block. */}
+          <span
+            className="dl-heading-tail"
+            onMouseDown={(event) => {
+              event.preventDefault()
+              const pos = getPos()
+              if (pos === undefined) return
+              editor
+                .chain()
+                .focus()
+                .setTextSelection(pos + node.nodeSize - 1)
+                .run()
+            }}
+          />
         </div>
       </span>
     </NodeViewWrapper>

@@ -9,6 +9,8 @@ type Props = {
   onChange: (value: string) => void
   /** Any close (select, Esc, outside press) ends the field's editing state. */
   onClose: () => void
+  /** Placeholder shown on the trigger (with the placeholder style) when the value is empty. */
+  placeholder?: string
 }
 
 /**
@@ -21,8 +23,11 @@ type Props = {
  * Only an actual pick applies a change (`onChange`); every close path reports
  * `onClose`.
  */
-export function OptionSelect({ options, value, ariaLabel, onChange, onClose }: Props) {
-  const label = options.find((option) => option.value === value)?.label ?? value
+export function OptionSelect({ options, value, ariaLabel, onChange, onClose, placeholder }: Props) {
+  const empty = value === '' && placeholder !== undefined
+  const label =
+    options.find((option) => option.value === value)?.label ??
+    (value === '' ? (placeholder ?? '') : value)
   return (
     <Select.Root
       value={value}
@@ -34,7 +39,14 @@ export function OptionSelect({ options, value, ariaLabel, onChange, onClose }: P
         if (!open) onClose()
       }}
     >
-      <Select.Trigger className="dl-option-select-trigger" aria-label={ariaLabel}>
+      <Select.Trigger
+        className={
+          empty
+            ? 'dl-option-select-trigger dl-heading-segment-placeholder'
+            : 'dl-option-select-trigger'
+        }
+        aria-label={ariaLabel}
+      >
         {label}
       </Select.Trigger>
       <Select.Portal>

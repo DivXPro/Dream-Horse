@@ -240,3 +240,48 @@ describe('Tab 切换剧本元素类型', () => {
     editor.destroy()
   })
 })
+
+describe('Backspace 删除场景标题整块', () => {
+  it('deletes the whole heading block when the caret is inside it, and undo restores it', async () => {
+    const editor = createEditor()
+    await nextTick()
+
+    setCursorInBlock(editor, 'block_001') // sceneHeading 内. 旧货码头 - 夜
+    editor.commands.deleteSceneHeadingAtCaret()
+
+    expect(blockById(editor, 'block_001')).toBeNull()
+    // The following content moved up: the first block is now the action.
+    expect(editor.state.doc.firstChild?.type.name).toBe('action')
+
+    editor.commands.undo()
+    expect(blockById(editor, 'block_001')?.type.name).toBe('sceneHeading')
+    expect(editor.state.doc.firstChild?.type.name).toBe('sceneHeading')
+    editor.destroy()
+  })
+
+  it('binds the Backspace key to deleteSceneHeadingAtCaret', async () => {
+    const editor = createEditor()
+    await nextTick()
+
+    setCursorInBlock(editor, 'block_001')
+    editor.view.dom.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true }),
+    )
+
+    expect(blockById(editor, 'block_001')).toBeNull()
+    editor.destroy()
+  })
+
+  it('leaves other blocks untouched', async () => {
+    const editor = createEditor()
+    await nextTick()
+
+    setCursorInBlock(editor, 'block_002') // action 雨水顺着…
+    const before = blockById(editor, 'block_002')?.textContent
+    const handled = editor.commands.deleteSceneHeadingAtCaret()
+
+    expect(handled).toBe(false)
+    expect(blockById(editor, 'block_002')?.textContent).toBe(before)
+    editor.destroy()
+  })
+})

@@ -70,7 +70,13 @@ export function EntityCombobox({
 
   const committedText =
     value === null ? '' : 'id' in value ? (byId.get(value.id)?.name ?? '') : value.name
-  const [draft, setDraft] = useState(committedText)
+  // The search input opens EMPTY: the current value lives on the trigger, and
+  // a blank box invites typing a filter right away. Filtering follows the
+  // typed text only, so the popup opens with the FULL entry list. Typing adds
+  // a leading "create" item when the name matches nothing exactly — with
+  // `autoHighlight` it is what Enter picks: Enter on an exact match reuses
+  // the entry, Enter on a fresh name creates it.
+  const [draft, setDraft] = useState('')
 
   const resolveCommit = (raw: string): EntityRef | null => {
     const trimmed = raw.trim()
@@ -79,14 +85,7 @@ export function EntityCombobox({
     return existing ? { id: existing.id } : { name: trimmed }
   }
 
-  // The popup opens with the FULL entry list; only text the user actually
-  // types filters it (the input starts pre-filled with the committed name —
-  // filtering on it upfront would show just the current entry). Typing also
-  // adds a leading "create" item when the name matches nothing exactly — with
-  // `autoHighlight` it is what Enter picks: Enter on an exact match reuses the
-  // entry, Enter on a fresh name creates it.
-  const [touched, setTouched] = useState(false)
-  const query = touched ? draft.trim() : ''
+  const query = draft.trim()
   const lowered = query.toLowerCase()
   const exact = query !== '' && byName.has(query)
   const items: Item[] = [
@@ -113,14 +112,11 @@ export function EntityCombobox({
       // Only auto-highlight once there is a typed query: Enter then picks the
       // first item (the create item, or the exact match). Without a query,
       // Enter must not silently pick the first entry.
-      autoHighlight={touched && query !== ''}
+      autoHighlight={query !== ''}
       defaultOpen={defaultOpen}
       inputValue={draft}
-      onInputValueChange={(next, details) => {
+      onInputValueChange={(next) => {
         setDraft(String(next))
-        if (details.reason === 'input-change' || details.reason === 'input-clear') {
-          setTouched(true)
-        }
       }}
       onValueChange={(item) => {
         if (!item) return
@@ -142,7 +138,11 @@ export function EntityCombobox({
       isItemEqualToValue={(a, b) => a.key === b.key}
     >
       <Combobox.Trigger
-        className="dl-option-select-trigger"
+        className={
+          committedText === ''
+            ? 'dl-option-select-trigger dl-heading-segment-placeholder'
+            : 'dl-option-select-trigger'
+        }
         aria-label={kind === 'locations' ? '地点' : '角色'}
       >
         {committedText || placeholder}

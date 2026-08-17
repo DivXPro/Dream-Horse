@@ -14,6 +14,8 @@ import { shortIntExt } from '../../editor/format.js'
  * user is currently seeing (`{ id, name }`), or a fresh name typed by the user
  * (`{ name }`). The `name` is what the rebuilt heading text uses — it preserves
  * the raw heading text instead of canonicalizing to the dictionary's name.
+ * An empty `name` means the heading has no location yet: `locationId` stays
+ * null and nothing is upserted (I/O and time-of-day edits must still apply).
  */
 export type HeadingLocationRef = { id: LocationId; name: string } | { name: string }
 
@@ -34,6 +36,8 @@ export function applySceneHeadingFields(
   let locationId: LocationId | null
   if ('id' in fields.location) {
     locationId = fields.location.id
+  } else if (fields.location.name === '') {
+    locationId = null
   } else {
     locationId = createId('location') as LocationId
     dictionary.upsertLocation({ id: locationId, name: fields.location.name, createdAt: Date.now() })

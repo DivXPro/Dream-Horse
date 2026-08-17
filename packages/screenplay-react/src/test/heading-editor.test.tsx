@@ -77,9 +77,10 @@ describe('EntityCombobox', () => {
       />,
     )
 
-    // The trigger resolves the id to its name and no input is rendered inline.
+    // The trigger resolves the id to its name; the search input opens empty
+    // (the current value is not pre-filled) with the full entry list.
     expect(screen.getByLabelText('地点')).toHaveTextContent('旧货码头')
-    expect(popupInput()).toHaveValue('旧货码头')
+    expect(popupInput()).toHaveValue('')
     expect(popupItems()).toEqual(['旧货码头', '茶馆后门'])
   })
 
@@ -271,8 +272,8 @@ describe('SceneHeadingView segments', () => {
       fireEvent.click(heading.querySelectorAll('.dl-heading-segment')[1]!)
     })
     await nextTick()
-    // The popup search input starts with the current name; filter and pick.
-    expect(popupInput()).toHaveValue('旧货码头')
+    // The popup search input opens empty; filter and pick.
+    expect(popupInput()).toHaveValue('')
     act(() => {
       fireEvent.input(popupInput(), { target: { value: '茶馆' } })
     })
@@ -292,6 +293,22 @@ describe('SceneHeadingView segments', () => {
     expect(dictionary.getLocations()).toHaveLength(2)
     // Selecting an entry uses its dictionary name.
     expect(node.textContent).toBe('内. 茶馆后门 - 夜')
+    editor.destroy()
+  })
+
+  it('places the caret at the end of the raw heading text when the tail is clicked', async () => {
+    const { editor, heading } = await mountHeadingView()
+
+    const headingPos = findFirstNodePos(editor, 'sceneHeading')
+    const nodeSize = editor.state.doc.nodeAt(headingPos)!.nodeSize
+    const tail = heading.querySelector('.dl-heading-tail')!
+    expect(tail).not.toBeNull()
+    act(() => {
+      fireEvent.mouseDown(tail)
+    })
+    await nextTick()
+
+    expect(editor.state.selection.from).toBe(headingPos + nodeSize - 1)
     editor.destroy()
   })
 
@@ -327,7 +344,136 @@ describe('SceneHeadingView segments', () => {
   })
 })
 
+describe('placeholder segments', () => {
+  it('renders a blank heading as three placeholder segments', async () => {
+    const { editor } = await mountHeadingView()
+
+    act(() => {
+      editor.commands.insertContentAt(0, { type: 'sceneHeading' })
+    })
+    await nextTick()
+
+    const blank = editor.view.dom.querySelector('.dl-scene-heading') as HTMLElement
+    const segments = blank.querySelectorAll('.dl-heading-segment')
+    expect(Array.from(segments).map((segment) => segment.textContent)).toEqual([
+      '内/外',
+      '地点',
+      '时段',
+    ])
+    segments.forEach((segment) => {
+      expect(segment.classList.contains('dl-heading-segment-placeholder')).toBe(true)
+    })
+    editor.destroy()
+  })
+
+  it('renders placeholders per field: filled fields keep their value', async () => {
+    const { editor } = await mountHeadingView()
+
+    // Unparsed text: the heading is not blank (I/O keeps its default label)
+    // but location and time have no value and get placeholders.
+    act(() => {
+      editor.commands.insertContentAt(0, {
+        type: 'sceneHeading',
+        content: [{ type: 'text', text: '旧货码头' }],
+      })
+    })
+    await nextTick()
+
+    const heading = editor.view.dom.querySelector('.dl-scene-heading') as HTMLElement
+    const segments = heading.querySelectorAll('.dl-heading-segment')
+    expect(segments).toHaveLength(3)
+    expect(segments[0]!.textContent).toBe('内')
+    expect(segments[0]!.classList.contains('dl-heading-segment-placeholder')).toBe(false)
+    expect(segments[1]!.textContent).toBe('地点')
+    expect(segments[1]!.classList.contains('dl-heading-segment-placeholder')).toBe(true)
+    expect(segments[2]!.textContent).toBe('时段')
+    expect(segments[2]!.classList.contains('dl-heading-segment-placeholder')).toBe(true)
+    editor.destroy()
+  })
+
+  it('clicking a placeholder segment opens its editor', async () => {
+    const { editor } = await mountHeadingView()
+
+    act(() => {
+      editor.commands.insertContentAt(0, { type: 'sceneHeading' })
+    })
+    await nextTick()
+    const blank = editor.view.dom.querySelector('.dl-scene-heading') as HTMLElement
+
+    act(() => {
+      fireEvent.click(blank.querySelectorAll('.dl-heading-segment')[2]!)
+    })
+    await nextTick()
+    expect(document.body.querySelector('.dl-option-popup')).not.toBeNull()
+    editor.destroy()
+  })
+
+  it('keeps the placeholder look on the trigger while the popup is open', async () => {
+    const { editor } = await mountHeadingView()
+
+    act(() => {
+      editor.commands.insertContentAt(0, { type: 'sceneHeading' })
+    })
+    await nextTick()
+    const blank = editor.view.dom.querySelector('.dl-scene-heading') as HTMLElement
+
+    // Time-of-day has no value: its trigger keeps the placeholder text and
+    // class, and carries data-popup-open while the popup is open. (Re-query
+    // the heading: the click may have re-created the node view DOM.)
+    act(() => {
+      fireEvent.click(blank.querySelectorAll('.dl-heading-segment')[2]!)
+    })
+    await nextTick()
+    const heading = editor.view.dom.querySelector('.dl-scene-heading') as HTMLElement
+    const trigger = heading.querySelector('.dl-option-select-trigger') as HTMLElement
+    expect(trigger.textContent).toBe('时段')
+    expect(trigger.classList.contains('dl-heading-segment-placeholder')).toBe(true)
+    expect(trigger.hasAttribute('data-popup-open')).toBe(true)
+    editor.destroy()
+  })
+
+  it('keeps the I/O placeholder when the popup opens on a blank heading', async () => {
+    const { editor } = await mountHeadingView()
+
+    act(() => {
+      editor.commands.insertContentAt(0, { type: 'sceneHeading' })
+    })
+    await nextTick()
+    const blank = editor.view.dom.querySelector('.dl-scene-heading') as HTMLElement
+
+    // The attr's 'INT' default must not leak into the trigger of a blank
+    // heading: it shows the placeholder until the user actually picks.
+    act(() => {
+      fireEvent.click(blank.querySelectorAll('.dl-heading-segment')[0]!)
+    })
+    await nextTick()
+    const heading = editor.view.dom.querySelector('.dl-scene-heading') as HTMLElement
+    const trigger = heading.querySelector('.dl-option-select-trigger') as HTMLElement
+    expect(trigger.textContent).toBe('内/外')
+    expect(trigger.classList.contains('dl-heading-segment-placeholder')).toBe(true)
+
+    // Picking applies even without a location: intExt lands in the attrs and
+    // the other two fields keep their placeholders.
+    const option = Array.from(document.body.querySelectorAll('.dl-option-item')).find(
+      (item) => item.textContent === '外',
+    ) as HTMLElement
+    act(() => {
+      fireEvent.pointerDown(option)
+      fireEvent.click(option)
+    })
+    await nextTick()
+    const updated = editor.view.dom.querySelector('.dl-scene-heading') as HTMLElement
+    expect(Array.from(updated.querySelectorAll('.dl-heading-segment')).map((s) => s.textContent)).toEqual(['外', '地点', '时段'])
+    const headingPos = findFirstNodePos(editor, 'sceneHeading')
+    const node = editor.state.doc.nodeAt(headingPos)!
+    expect(node.attrs.intExt).toBe('EXT')
+    expect(node.attrs.locationId).toBeNull()
+    editor.destroy()
+  })
+})
+
 describe('CharacterCueEditor', () => {
+
   it('initializes from the character id and reuses an existing character by name', async () => {
     const { dictionary, editor } = createEditor()
     await nextTick()

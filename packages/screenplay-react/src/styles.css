@@ -84,6 +84,11 @@
 .dl-character-cue-content [data-node-view-content-react] {
   display: inline;
 }
+/* The cue text is made transparent while the structured editor replaces the
+   display; keep the caret visible (it defaults to `color`). */
+.dl-character-cue-content {
+  caret-color: #2a2f2c;
+}
 .dl-format-asian [data-block-type='transition'] {
   text-align: right;
 }
@@ -111,10 +116,13 @@
 }
 
 /* The raw content stays in the layout (caret/input must work inside a blurred
-   heading); the formatted text overlays it while not editing. */
+   heading); the formatted text overlays it while not editing. The text is
+   transparent, so the caret color must be set explicitly — it defaults to
+   `color` and would be invisible too. */
 .dl-scene-heading .dl-scene-heading-content {
   flex: 1;
   min-width: 0;
+  caret-color: #2a2f2c;
 }
 
 .dl-scene-heading .dl-scene-heading-formatted {
@@ -148,8 +156,30 @@
   background: rgba(107, 115, 112, 0.12);
   border-radius: 2px;
 }
+/* Placeholder segments: fields with no value yet keep the focused-style
+   background always on, so a blank heading reads as editable slots. */
+.dl-scene-heading .dl-heading-segment-placeholder,
+.dl-scene-heading .dl-heading-segment-placeholder:hover {
+  background: rgba(107, 115, 112, 0.12);
+  border-radius: 2px;
+  color: #9aa29e;
+  padding: 0 2px;
+}
+/* While a field's option popup is open, its trigger keeps the background. */
+.dl-scene-heading .dl-option-select-trigger[data-popup-open] {
+  background: rgba(107, 115, 112, 0.12);
+  border-radius: 2px;
+}
 .dl-scene-heading .dl-heading-sep {
   user-select: none;
+}
+/* Tail hit zone for placing a caret at the end of the raw heading text. */
+.dl-scene-heading .dl-heading-tail {
+  display: inline-block;
+  min-width: 3rem;
+  height: 100%;
+  cursor: text;
+  vertical-align: top;
 }
 
 /* Option popups (Base UI Select/Combobox): a floating panel below the edited

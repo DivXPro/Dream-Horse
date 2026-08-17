@@ -43,6 +43,7 @@ declare module '@tiptap/core' {
   interface Commands<ReturnType> {
     screenplayTabCycle: {
       cycleBlockType: () => ReturnType
+      deleteSceneHeadingAtCaret: () => ReturnType
     }
   }
 }
@@ -59,10 +60,30 @@ export const ScreenplayTabCycleExtension = () =>
     addKeyboardShortcuts() {
       return {
         Tab: () => this.editor.commands.cycleBlockType(),
+        Backspace: () => this.editor.commands.deleteSceneHeadingAtCaret(),
       }
     },
     addCommands() {
       return {
+        // Backspace with the caret anywhere inside a scene heading deletes the
+        // WHOLE heading block in one transaction (undo restores it via
+        // LoroUndoPlugin) — the structured fields are the editing path, so
+        // char-level backspace is deliberately not offered inside headings.
+        // Range selections and non-heading blocks fall through to default.
+        deleteSceneHeadingAtCaret:
+          () =>
+          ({ state, tr, dispatch }: CommandProps) => {
+            const { selection } = state
+            if (!selection.empty) return false
+            const { $from } = selection
+            if ($from.depth !== 1) return false
+            const block = $from.parent
+            if (block.type.name !== 'sceneHeading') return false
+            if (dispatch) {
+              tr.delete($from.before(1), $from.after(1))
+            }
+            return true
+          },
         cycleBlockType:
           () =>
           ({ state, chain }: CommandProps) => {

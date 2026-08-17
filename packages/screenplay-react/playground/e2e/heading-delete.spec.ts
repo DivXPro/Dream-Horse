@@ -1,0 +1,35 @@
+import { expect, test } from '@playwright/test'
+
+test('heading tail accepts a caret and Backspace deletes the whole block', async ({
+  page,
+}) => {
+  await page.goto('/?scenario=feature-film')
+
+  const firstHeading = page.locator('.dl-scene-heading').first()
+  await expect(firstHeading.locator('.dl-scene-heading-formatted')).toHaveText(
+    '内. 旧货码头 - 夜',
+  )
+
+  // Click the tail zone: the caret lands at the end of the raw heading text
+  // and typing appends to it. (The raw text keeps the seed's long I/O form.)
+  await firstHeading.locator('.dl-heading-tail').click()
+  // The raw text is transparent, so the caret color must be set explicitly.
+  const caretColor = await firstHeading
+    .locator('.dl-scene-heading-content')
+    .evaluate((el) => getComputedStyle(el).caretColor)
+  expect(caretColor).not.toBe('rgba(0, 0, 0, 0)')
+  await page.keyboard.type('X')
+  await expect(firstHeading.locator('.dl-scene-heading-content')).toHaveText(
+    '内景. 旧货码头 - 夜X',
+  )
+
+  // Backspace with the caret inside the heading deletes the whole block in
+  // one go (not char-by-char): the outline drops to two scenes and the old
+  // second scene becomes the first. (Undo semantics are covered by the unit
+  // tests; the editor has no Mod-z keybinding yet.)
+  await page.keyboard.press('Backspace')
+  await expect(page.locator('.dl-scene-heading-formatted').first()).toHaveText(
+    '外. 茶馆后门 - 日',
+  )
+  await expect(page.locator('.dl-scene-heading')).toHaveCount(2)
+})
