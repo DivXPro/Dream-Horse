@@ -52,9 +52,18 @@
   margin: 1.5em 0 0.67em;
   font-weight: 400;
 }
-.dl-format-hollywood [data-block-type='character-cue'],
+/* The speech group is narrowed into centered columns (laper.ai measurements
+   on a ~470px content column: character cue ≈174px left / 164px right,
+   parenthetical and dialogue ≈90px on both sides). */
+.dl-format-hollywood [data-block-type='character-cue'] {
+  padding-left: 174px;
+  padding-right: 164px;
+  text-align: center;
+}
 .dl-format-hollywood [data-block-type='parenthetical'],
 .dl-format-hollywood [data-block-type='dialogue'] {
+  padding-left: 90px;
+  padding-right: 90px;
   text-align: center;
 }
 .dl-format-hollywood [data-block-type='transition'] {
@@ -68,7 +77,35 @@
 }
 .dl-format-asian [data-block-type='action'],
 .dl-format-asian [data-block-type='dialogue'] {
+  position: relative;
   padding-left: 2em;
+}
+/* Asian line-start markers (measured on laper.ai; hollywood has none): action
+   blocks carry a hollow triangle, dialogue blocks an elbow line, both in the
+   2em indent gutter. Purely decorative — they generate no screenplay text. */
+.dl-format-asian [data-block-type='action']::before {
+  content: '';
+  position: absolute;
+  left: 12px;
+  /* Center the 14px-tall marker box on the first line's mid-height (line
+     box is 1.8em); the triangle path pads the box symmetrically, so
+     centering the box centers the glyph on the text line. */
+  top: calc(0.9em - 7px);
+  width: 12px;
+  height: 14px;
+  background: url("data:image/svg+xml,%3Csvg%20width='12'%20height='14'%20viewBox='0%200%2012%2014'%20fill='none'%20xmlns='http://www.w3.org/2000/svg'%3E%3Cpath%20d='M6%202.67%20L11%2011.33%20L1%2011.33%20Z'%20stroke='%236b7370'%20stroke-opacity='0.48'%20stroke-width='1.5'%20stroke-linecap='round'%20stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat;
+  pointer-events: none;
+}
+.dl-format-asian [data-block-type='dialogue']::before {
+  content: '';
+  position: absolute;
+  left: 15.5px;
+  top: calc(50% - 6px);
+  transform: translateY(-50%);
+  width: 10px;
+  height: 12px;
+  background: url("data:image/svg+xml,%3Csvg%20width='10'%20height='12'%20viewBox='0%200%2010%2012'%20fill='none'%20xmlns='http://www.w3.org/2000/svg'%3E%3Cpath%20d='M%200.75%200%20L%200.75%208.75%20Q%200.75%2011.25%203.25%2011.25%20L%2010%2011.25'%20stroke='%236b7370'%20stroke-opacity='0.48'%20stroke-width='1.5'%20stroke-linecap='round'%20stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat;
+  pointer-events: none;
 }
 .dl-format-asian [data-block-type='character-cue'] {
   font-weight: 700;
