@@ -309,3 +309,25 @@
 .dl-entity-combobox-input::placeholder {
   color: #9aa29e;
 }
+
+/* Character mention: an inline atom rendered as a colored-border tag. The
+   document stores only the character id; the name is dictionary-resolved at
+   render time. */
+.dl-character-mention {
+  border: 1px solid #3d8b68;
+  border-radius: 4px;
+  padding: 0 2px;
+  color: #2d6b4f;
+  background: rgba(61, 139, 104, 0.08);
+  white-space: nowrap;
+}
+
+/* The @-mention suggestion popup is positioned manually (fixed at the caret
+   rect), unlike the Base UI popups; it reuses the option-popup look. */
+.dl-mention-popup {
+  position: fixed;
+  z-index: 20;
+}
+.dl-mention-popup .dl-option-item-active {
+  background: rgba(107, 115, 112, 0.14);
+}

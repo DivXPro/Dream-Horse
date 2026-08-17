@@ -16,6 +16,7 @@ import {
 } from 'loro-prosemirror'
 import type { LoroDocType } from 'loro-prosemirror'
 import { ScreenplayTabCycleExtension } from './screenplay-tab-cycle.js'
+import { CharacterMentionSuggestion } from './character-mention.js'
 
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
@@ -184,6 +185,8 @@ export function createScreenplayExtensions(options: {
     ScreenplayCommandsExtension(options),
     ScreenplayTabCycleExtension(),
     LoroBridgeExtension(options.session, options.episodeId),
+    // The @ mention suggestion needs the dictionary to list characters.
+    ...(options.dictionary ? [CharacterMentionSuggestion] : []),
   ]
 }
 

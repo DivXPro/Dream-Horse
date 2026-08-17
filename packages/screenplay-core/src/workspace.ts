@@ -6,6 +6,7 @@ import type {
   CharacterId,
   EpisodeId,
   EpisodeSnapshot,
+  InlineMention,
   IntExt,
   LocationId,
   Scene,
@@ -87,8 +88,34 @@ function getNodeAttrs(node: LoroMap): LoroMap {
 function getNodeText(node: LoroMap): string {
   const children = node.get('children') as LoroList | undefined
   if (!children || children.length === 0) return ''
-  const first = children.get(0)
-  return first instanceof LoroText ? first.toString() : ''
+  // A block's inline content is a list of LoroText runs interleaved with
+  // atom LoroMaps (character mentions); the plain text is the concatenation
+  // of the runs — atoms contribute no characters.
+  let text = ''
+  for (let i = 0; i < children.length; i++) {
+    const child = children.get(i)
+    if (child instanceof LoroText) text += child.toString()
+  }
+  return text
+}
+
+/** Inline character mentions of a block, with offsets into its plain text. */
+function getNodeMentions(node: LoroMap): InlineMention[] {
+  const children = node.get('children') as LoroList | undefined
+  if (!children) return []
+  const mentions: InlineMention[] = []
+  let textLength = 0
+  for (let i = 0; i < children.length; i++) {
+    const child = children.get(i)
+    if (child instanceof LoroText) {
+      textLength += child.length
+    } else if (child instanceof LoroMap && child.get('nodeName') === 'characterMention') {
+      const attrs = child.get('attributes') as LoroMap | undefined
+      const characterId = attrs?.get('characterId') as CharacterId | undefined
+      if (characterId) mentions.push({ characterId, index: textLength })
+    }
+  }
+  return mentions
 }
 
 function setNodeText(node: LoroMap, text: string): void {
@@ -578,7 +605,42 @@ function writeNode(node: LoroMap, block: ScreenplayNode): void {
       attrs.set('visibility', block.visibility)
       break
   }
-  setNodeText(node, block.text)
+  writeNodeContent(node, block)
+}
+
+/**
+ * Write a block's inline content: the plain text plus any character-mention
+ * atoms interleaved at their text offsets, matching the loro-prosemirror
+ * encoding (LoroText runs and atom LoroMaps in one `children` list) so the
+ * editor binding reads back the identical node structure.
+ */
+function writeNodeContent(node: LoroMap, block: ScreenplayNode): void {
+  const mentions =
+    'mentions' in block && block.mentions
+      ? [...block.mentions].sort((a, b) => a.index - b.index)
+      : []
+  if (mentions.length === 0) {
+    setNodeText(node, block.text)
+    return
+  }
+  const children = node.getOrCreateContainer('children', new LoroList())
+  let cursor = 0
+  for (const mention of mentions) {
+    const index = Math.min(Math.max(mention.index, cursor), block.text.length)
+    if (index > cursor) {
+      const run = children.insertContainer(children.length, new LoroText()).getAttached()!
+      run.insert(0, block.text.slice(cursor, index))
+    }
+    const atom = children.insertContainer(children.length, new LoroMap()).getAttached()!
+    atom.set('nodeName', 'characterMention')
+    getNodeAttrs(atom).set('characterId', mention.characterId)
+    atom.getOrCreateContainer('children', new LoroList())
+    cursor = index
+  }
+  if (cursor < block.text.length) {
+    const run = children.insertContainer(children.length, new LoroText()).getAttached()!
+    run.insert(0, block.text.slice(cursor))
+  }
 }
 
 function decodeScriptTree(script: LoroMap): ScreenplayNode[] {
@@ -599,6 +661,10 @@ function decodeNode(node: LoroMap): ScreenplayNode {
   const attrs = node.get('attributes') as LoroMap | undefined
   const text = getNodeText(node)
   const blockId = (attrs?.get('blockId') as BlockId | undefined) ?? ('' as BlockId)
+  // Only prose blocks can hold inline mentions (structured blocks are
+  // text-only by schema). Omit the field entirely when there are none.
+  const mentions = getNodeMentions(node)
+  const withMentions = mentions.length > 0 ? { mentions } : {}
   switch (type) {
     case 'sceneHeading':
       return {
@@ -612,7 +678,7 @@ function decodeNode(node: LoroMap): ScreenplayNode {
         text,
       }
     case 'action':
-      return { type, blockId, text }
+      return { type, blockId, text, ...withMentions }
     case 'characterCue':
       return {
         type,
@@ -621,9 +687,9 @@ function decodeNode(node: LoroMap): ScreenplayNode {
         text,
       }
     case 'parenthetical':
-      return { type, blockId, text }
+      return { type, blockId, text, ...withMentions }
     case 'dialogue':
-      return { type, blockId, text }
+      return { type, blockId, text, ...withMentions }
     case 'transition':
       return { type, blockId, text }
     case 'note':
@@ -632,6 +698,7 @@ function decodeNode(node: LoroMap): ScreenplayNode {
         blockId,
         visibility: (attrs?.get('visibility') as 'normal' | 'inline' | undefined) ?? 'normal',
         text,
+        ...withMentions,
       }
   }
 }

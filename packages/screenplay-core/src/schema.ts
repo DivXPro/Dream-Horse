@@ -112,10 +112,24 @@ export const SceneHeadingNodeSchema = z.object({
   status: SceneStatusSchema.default('draft'),
   text: z.string(),
 })
+/**
+ * An inline character mention inside a prose block. `index` is the UTF-16
+ * offset in the block's plain `text` where the mention atom sits; the atom
+ * itself contributes no characters to `text`. Only the character id is
+ * stored — the display name is dictionary-resolved at render time.
+ */
+export const InlineMentionSchema = z.object({
+  characterId: CharacterIdSchema,
+  index: z.number().int().min(0),
+})
+export type InlineMention = z.infer<typeof InlineMentionSchema>
+const mentionsField = z.array(InlineMentionSchema).optional()
+
 export const ActionNodeSchema = z.object({
   type: z.literal('action'),
   blockId: BlockIdSchema,
   text: z.string(),
+  mentions: mentionsField,
 })
 export const CharacterCueNodeSchema = z.object({
   type: z.literal('characterCue'),
@@ -127,11 +141,13 @@ export const ParentheticalNodeSchema = z.object({
   type: z.literal('parenthetical'),
   blockId: BlockIdSchema,
   text: z.string(),
+  mentions: mentionsField,
 })
 export const DialogueNodeSchema = z.object({
   type: z.literal('dialogue'),
   blockId: BlockIdSchema,
   text: z.string(),
+  mentions: mentionsField,
 })
 export const TransitionNodeSchema = z.object({
   type: z.literal('transition'),
@@ -143,6 +159,7 @@ export const NoteNodeSchema = z.object({
   blockId: BlockIdSchema,
   visibility: z.enum(['normal', 'inline']),
   text: z.string(),
+  mentions: mentionsField,
 })
 
 export const ScreenplayNodeSchema = z.discriminatedUnion('type', [

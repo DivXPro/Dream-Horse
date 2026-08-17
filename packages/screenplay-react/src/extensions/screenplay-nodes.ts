@@ -4,6 +4,7 @@ import { ReactNodeViewRenderer } from '@tiptap/react'
 import type { EntityDictionary, WorkspaceSession } from '@dreamloom/screenplay-core'
 import { CharacterCueView } from './CharacterCueView.js'
 import { SceneHeadingView } from './SceneHeadingView.js'
+import { CharacterMention } from './character-mention.js'
 
 /**
  * `ignoreMutation` for the structured node views. The heading/cue views render
@@ -85,7 +86,9 @@ function defineSimpleBlock(name: string, dataType: string, tag: string) {
 export const SceneHeading = Node.create({
   name: 'sceneHeading',
   group: 'block',
-  content: 'inline*',
+  // Plain text only: inline atoms (character mentions) must never land in a
+  // structured heading — they would corrupt the rebuilt heading text.
+  content: 'text*',
   addAttributes() {
     return {
       blockId: { default: null, rendered: false },
@@ -144,7 +147,9 @@ export const Action = defineSimpleBlock('action', 'action', 'p')
 export const CharacterCue = Node.create({
   name: 'characterCue',
   group: 'block',
-  content: 'inline*',
+  // Plain text only, same as the scene heading: the cue name is structured
+  // data, not a place for inline mentions.
+  content: 'text*',
   addAttributes() {
     return {
       blockId: { default: null, rendered: false },
@@ -234,4 +239,5 @@ export const ScreenplayNodes = [
   Dialogue,
   Transition,
   Note,
+  CharacterMention,
 ]
