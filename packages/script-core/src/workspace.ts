@@ -1,0 +1,737 @@
+import { LoroDoc, LoroList, LoroMap, LoroText, UndoManager, VersionVector } from 'loro-crdt'
+import type { ContainerID } from 'loro-crdt'
+import { DEFAULT_FORMAT_CONFIG, ScriptFormatConfigSchema } from './schema.js'
+import type {
+  BlockId,
+  CharacterId,
+  EpisodeId,
+  EpisodeSnapshot,
+  InlineMention,
+  IntExt,
+  LocationId,
+  Scene,
+  SceneId,
+  SceneStatus,
+  ScriptBlockType,
+  ScriptFormat,
+  ScriptNode,
+  ScriptFormatConfig,
+  WorkspaceId,
+  WorkspaceSnapshot,
+} from './schema.js'
+import {
+  getEpisodeProjection,
+  getSceneProjection,
+  getWorkspaceStats,
+} from './projection.js'
+import type {
+  EpisodeProjection,
+  SceneProjection,
+  WorkspaceStats,
+} from './projection.js'
+import type { EntityDictionary } from './entity-dictionary.js'
+
+/**
+ * The editor-specific bridge handed to the React package. Application React
+ * components never receive raw Loro containers and never call this bridge
+ * directly; only the Tiptap/Loro-ProseMirror integration uses it.
+ */
+export type EditorBinding = {
+  doc: LoroDoc
+  containerId: ContainerID
+}
+
+const WORKSPACE_KEY = 'workspace'
+const ROOT_NODE_NAME = 'script'
+const SEED_ORIGIN = 'sys:seed'
+
+/**
+ * Recorded by `restoreWorkspace` when a stored update cannot be applied.
+ * The last valid snapshot still opens; only the malformed update is skipped.
+ */
+export type RestoreWarning = {
+  code: 'INVALID_UPDATE'
+  sequence: number
+  message: string
+}
+// Fixed peer used while seeding so two replicas built from the same snapshot
+// produce the identical Loro container graph. Subsequent session ops switch to
+// a unique peer, so concurrent edits still merge cleanly.
+const SEED_PEER = 42424242
+
+function generatePeerId(): number {
+  return Math.floor(Math.random() * 0x7fffffff) + 1
+}
+
+const scriptKey = (episodeId: EpisodeId): string => `script:${episodeId}`
+
+// ─── Loro tree helpers ──────────────────────────────────────────────────────
+//
+// The script document inside a `script:${episodeId}` map follows the
+// `loro-prosemirror` encoding: a root LoroMap with `nodeName`, `attributes`
+// (LoroMap) and `children` (LoroList). Each non-text block node is a LoroMap
+// `{ nodeName, attributes, children }`; its `children` holds one LoroText with
+// the block's text content.
+
+function getScriptMap(doc: LoroDoc, episodeId: EpisodeId): LoroMap {
+  return doc.getMap(scriptKey(episodeId))
+}
+
+function getScriptChildren(script: LoroMap): LoroList {
+  return script.getOrCreateContainer('children', new LoroList())
+}
+
+function getNodeAttrs(node: LoroMap): LoroMap {
+  return node.getOrCreateContainer('attributes', new LoroMap())
+}
+
+function getNodeText(node: LoroMap): string {
+  const children = node.get('children') as LoroList | undefined
+  if (!children || children.length === 0) return ''
+  // A block's inline content is a list of LoroText runs interleaved with
+  // atom LoroMaps (character mentions); the plain text is the concatenation
+  // of the runs — atoms contribute no characters.
+  let text = ''
+  for (let i = 0; i < children.length; i++) {
+    const child = children.get(i)
+    if (child instanceof LoroText) text += child.toString()
+  }
+  return text
+}
+
+/** Inline character mentions of a block, with offsets into its plain text. */
+function getNodeMentions(node: LoroMap): InlineMention[] {
+  const children = node.get('children') as LoroList | undefined
+  if (!children) return []
+  const mentions: InlineMention[] = []
+  let textLength = 0
+  for (let i = 0; i < children.length; i++) {
+    const child = children.get(i)
+    if (child instanceof LoroText) {
+      textLength += child.length
+    } else if (child instanceof LoroMap && child.get('nodeName') === 'characterMention') {
+      const attrs = child.get('attributes') as LoroMap | undefined
+      const characterId = attrs?.get('characterId') as CharacterId | undefined
+      if (characterId) mentions.push({ characterId, index: textLength })
+    }
+  }
+  return mentions
+}
+
+function setNodeText(node: LoroMap, text: string): void {
+  const children = node.get('children') as LoroList | undefined
+  if (children && children.length > 0) {
+    const first = children.get(0)
+    if (first instanceof LoroText) {
+      if (first.toString() !== text) {
+        first.delete(0, first.length)
+        first.insert(0, text)
+      }
+      return
+    }
+  }
+  const target = node.getOrCreateContainer('children', new LoroList())
+  const textContainer = target.insertContainer(0, new LoroText()).getAttached()!
+  textContainer.insert(0, text)
+}
+
+// ─── Workspace session ──────────────────────────────────────────────────────
+
+/**
+ * Owns one Loro `ProjectWorkspaceDoc` per project. Exposes domain commands
+ * (via `commands.ts`), read-only selectors, subscriptions and the update
+ * boundary. No raw Loro container leaks into the React UI.
+ */
+export class WorkspaceSession {
+  readonly workspaceId: WorkspaceId
+  /** Warnings raised by `restoreWorkspace` when stored updates were skipped. */
+  restoreWarnings: RestoreWarning[] = []
+
+  private readonly doc: LoroDoc
+  private readonly undoManager: UndoManager
+  private readonly listeners = new Set<() => void>()
+
+  constructor(snapshot?: WorkspaceSnapshot, workspaceId?: WorkspaceId) {
+    this.workspaceId = (workspaceId ?? snapshot?.workspaceId ?? 'workspace_local') as WorkspaceId
+    this.doc = new LoroDoc()
+    if (snapshot) {
+      this.doc.setPeerId(SEED_PEER)
+      this.seed(snapshot)
+    }
+    this.doc.setPeerId(generatePeerId())
+    this.undoManager = new UndoManager(this.doc, { mergeInterval: 0 })
+    // Never record seeding or remote import commits in the undo stack.
+    this.undoManager.addExcludeOriginPrefix('sys:')
+    this.doc.subscribe(() => {
+      for (const listener of this.listeners) {
+        listener()
+      }
+    })
+  }
+
+  // ── lifecycle ──────────────────────────────────────────────────────────
+
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
+
+  subscribeLocalUpdates(listener: (bytes: Uint8Array) => void): () => void {
+    return this.doc.subscribeLocalUpdates(listener)
+  }
+
+  exportUpdate(): Uint8Array {
+    return this.doc.export({ mode: 'update' })
+  }
+
+  /** Current Loro frontier, used as the snapshot checkpoint marker. */
+  getFrontier(): { peer: string; counter: number }[] {
+    return this.doc.frontiers().map((item) => ({
+      peer: String(item.peer),
+      counter: item.counter,
+    }))
+  }
+
+  /** Encoded version vector of the current document state. */
+  getVersionBytes(): Uint8Array {
+    return this.doc.version().encode()
+  }
+
+  /** Export only the updates that happened since the given encoded version. */
+  exportUpdateFrom(versionBytes: Uint8Array): Uint8Array {
+    return this.doc.export({ mode: 'update', from: VersionVector.decode(versionBytes) })
+  }
+
+  importUpdate(update: Uint8Array): void {
+    this.doc.import(update)
+  }
+
+  importBatch(updates: Uint8Array[]): void {
+    this.doc.importBatch(updates)
+  }
+
+  exportSnapshot(): WorkspaceSnapshot {
+    const workspace = this.doc.getMap(WORKSPACE_KEY)
+    const workspaceId = workspace.get('workspaceId') as string
+    const episodesRecord: Record<string, EpisodeSnapshot> = {}
+    const episodesMeta = workspace.get('episodes') as LoroMap | undefined
+    if (episodesMeta) {
+      const episodeJson = episodesMeta.toJSON() as Record<string, { episodeId: string; title: string }>
+      for (const [episodeId, meta] of Object.entries(episodeJson)) {
+        const script = getScriptMap(this.doc, episodeId as EpisodeId)
+        episodesRecord[episodeId] = {
+          episodeId: meta.episodeId,
+          title: meta.title,
+          blocks: decodeScriptTree(script),
+        }
+      }
+    }
+
+    return {
+      workspaceId: workspaceId as WorkspaceId,
+      episodes: episodesRecord,
+    }
+  }
+
+  undo(): boolean {
+    return this.undoManager.undo()
+  }
+
+  redo(): boolean {
+    return this.undoManager.redo()
+  }
+
+  canUndo(): boolean {
+    return this.undoManager.canUndo()
+  }
+
+  canRedo(): boolean {
+    return this.undoManager.canRedo()
+  }
+
+  getEditorBinding(episodeId: EpisodeId): EditorBinding {
+    const map = this.doc.getMap(scriptKey(episodeId))
+    return { doc: this.doc, containerId: map.id }
+  }
+
+  // ── selectors ──────────────────────────────────────────────────────────
+
+  /**
+   * Derived scene projection: finds the `sceneHeading` block with the given
+   * stable `sceneId` and reads its confirmed references. Scenes are never an
+   * independently authoritative table.
+   */
+  getScene(sceneId: SceneId): Scene | undefined {
+    for (const episodeId of this.getEpisodeIds()) {
+      const script = getScriptMap(this.doc, episodeId)
+      const children = getScriptChildren(script)
+      let order = 0
+      for (let i = 0; i < children.length; i++) {
+        const child = children.get(i)
+        if (!(child instanceof LoroMap) || child.get('nodeName') !== 'sceneHeading') {
+          continue
+        }
+        const attrs = getNodeAttrs(child)
+        if (attrs.get('sceneId') === sceneId) {
+          return {
+            id: sceneId,
+            episodeId,
+            headingBlockId: attrs.get('blockId') as BlockId,
+            locationId: (attrs.get('locationId') as LocationId | undefined) ?? null,
+            order,
+            status: (attrs.get('status') as SceneStatus | undefined) ?? 'draft',
+          }
+        }
+        order += 1
+      }
+    }
+    return undefined
+  }
+
+  getEpisodeIds(): EpisodeId[] {
+    const workspace = this.doc.getMap(WORKSPACE_KEY)
+    const episodes = workspace.get('episodes') as LoroMap | undefined
+    return episodes ? (Object.keys(episodes.toJSON()) as EpisodeId[]) : []
+  }
+
+  /** Returns the block's node type name, or `undefined` if the block does not exist. */
+  getBlockNodeName(blockId: BlockId): ScriptBlockType | undefined {
+    const found = findBlockNode(this.doc, blockId)
+    return found ? (found.node.get('nodeName') as ScriptBlockType) : undefined
+  }
+
+  /** Decodes an episode's script tree into semantic block nodes. */
+  getEpisodeBlocks(episodeId: EpisodeId): ScriptNode[] {
+    return decodeScriptTree(getScriptMap(this.doc, episodeId))
+  }
+
+  getEpisodeTitle(episodeId: EpisodeId): string | undefined {
+    const workspace = this.doc.getMap(WORKSPACE_KEY)
+    const episodes = workspace.get('episodes') as LoroMap | undefined
+    const meta = episodes?.get(episodeId) as { episodeId: string; title: string } | undefined
+    return meta?.title
+  }
+
+  getPreferredFormat(): ScriptFormat {
+    const workspace = this.doc.getMap(WORKSPACE_KEY)
+    const settings = workspace.get('settings') as LoroMap | undefined
+    const value = settings?.get('preferredFormat')
+    return value === 'asian' ? 'asian' : 'hollywood'
+  }
+
+  setPreferredFormat(format: ScriptFormat): void {
+    const workspace = this.doc.getMap(WORKSPACE_KEY)
+    const settings = workspace.ensureMergeableMap('settings')
+    this.transaction(() => {
+      settings.set('preferredFormat', format)
+    }, 'setPreferredFormat')
+  }
+
+  getFormatConfig(): ScriptFormatConfig {
+    const workspace = this.doc.getMap(WORKSPACE_KEY)
+    const settings = workspace.get('settings') as LoroMap | undefined
+    const stored = settings?.get('formatConfig') as Record<string, unknown> | undefined
+    const parsed = ScriptFormatConfigSchema.safeParse(stored)
+    return parsed.success ? parsed.data : { ...DEFAULT_FORMAT_CONFIG }
+  }
+
+  setFormatConfig(config: ScriptFormatConfig): void {
+    const workspace = this.doc.getMap(WORKSPACE_KEY)
+    const settings = workspace.ensureMergeableMap('settings')
+    this.transaction(() => {
+      settings.set('formatConfig', { ...config })
+    }, 'setFormatConfig')
+  }
+
+  getWorkspaceStats(dictionary: EntityDictionary): WorkspaceStats {
+    return getWorkspaceStats(this, dictionary)
+  }
+
+  getEpisodeProjection(dictionary: EntityDictionary, episodeId: EpisodeId): EpisodeProjection {
+    return getEpisodeProjection(this, dictionary, episodeId)
+  }
+
+  getSceneProjection(dictionary: EntityDictionary, sceneId: SceneId): SceneProjection | undefined {
+    return getSceneProjection(this, dictionary, sceneId)
+  }
+
+  /** Text content of a block, or `undefined` if the block does not exist. */
+  getBlockText(blockId: BlockId): string | undefined {
+    const found = findBlockNode(this.doc, blockId)
+    return found ? getNodeText(found.node) : undefined
+  }
+
+  /** Replace a block's text content. Intended for test/editor internals. */
+  setBlockText(blockId: BlockId, text: string): void {
+    const found = findBlockNode(this.doc, blockId)
+    if (found) setNodeText(found.node, text)
+  }
+
+  /** The episode that owns a block, or `undefined`. */
+  getBlockEpisode(blockId: BlockId): EpisodeId | undefined {
+    return findBlockNode(this.doc, blockId)?.episodeId
+  }
+
+  /**
+   * Content-derived revision of a block, used to detect stale parser
+   * suggestions. Changes when the block's text changes.
+   */
+  getBlockVersion(blockId: BlockId): number {
+    const found = findBlockNode(this.doc, blockId)
+    if (!found) return 0
+    const text = getNodeText(found.node)
+    let hash = 0
+    for (let i = 0; i < text.length; i += 1) {
+      hash = (hash * 31 + text.charCodeAt(i)) | 0
+    }
+    return hash
+  }
+
+  /** The scene whose block range contains the given block, if any. */
+  getSceneContainingBlock(dictionary: EntityDictionary, blockId: BlockId): SceneProjection | undefined {
+    for (const episodeId of this.getEpisodeIds()) {
+      const episode = getEpisodeProjection(this, dictionary, episodeId)
+      const scene = episode.scenes.find((item) => item.blockIds.includes(blockId))
+      if (scene) return scene
+    }
+    return undefined
+  }
+
+  // ── command-internal write helpers ─────────────────────────────────────
+  //
+  // Commands run every write through `transaction()` so one public command is
+  // exactly one Loro commit. These helpers take only domain values, never Loro
+  // types.
+
+  transaction(fn: () => void, message: string): void {
+    fn()
+    this.doc.commit({ message })
+  }
+
+  setSceneLocationRef(sceneId: SceneId, locationId: LocationId | null): void {
+    for (const episodeId of this.getEpisodeIds()) {
+      const index = findSceneHeadingIndex(this.doc, episodeId, sceneId)
+      if (index !== undefined) {
+        const node = getScriptChildren(getScriptMap(this.doc, episodeId)).get(index)
+        if (node instanceof LoroMap) {
+          const attrs = getNodeAttrs(node)
+          if (locationId === null) {
+            attrs.delete('locationId')
+          } else {
+            attrs.set('locationId', locationId)
+          }
+        }
+        return
+      }
+    }
+  }
+
+  setSceneStatusRef(sceneId: SceneId, status: SceneStatus): void {
+    for (const episodeId of this.getEpisodeIds()) {
+      const index = findSceneHeadingIndex(this.doc, episodeId, sceneId)
+      if (index !== undefined) {
+        const node = getScriptChildren(getScriptMap(this.doc, episodeId)).get(index)
+        if (node instanceof LoroMap) {
+          getNodeAttrs(node).set('status', status)
+        }
+        return
+      }
+    }
+  }
+
+  setBlockCharacterRef(blockId: BlockId, characterId: CharacterId | null): void {
+    const found = findBlockNode(this.doc, blockId)
+    if (!found) return
+    const attrs = getNodeAttrs(found.node)
+    if (characterId === null) {
+      attrs.delete('characterId')
+    } else {
+      attrs.set('characterId', characterId)
+    }
+  }
+
+  insertSceneHeading(input: {
+    episodeId: EpisodeId
+    afterSceneId: SceneId | undefined
+    heading: { intExt: IntExt; timeOfDay: string; text?: string }
+  }): { blockId: BlockId; sceneId: SceneId } {
+    const blockId = `block_${randomSuffix()}` as BlockId
+    const sceneId = `scene_${randomSuffix()}` as SceneId
+    const script = getScriptMap(this.doc, input.episodeId)
+    const children = getScriptChildren(script)
+
+    let insertPos = children.length
+    if (input.afterSceneId) {
+      const afterIndex = findSceneHeadingIndex(this.doc, input.episodeId, input.afterSceneId)
+      if (afterIndex !== undefined) insertPos = afterIndex + 1
+    }
+
+    const node = children.insertContainer(insertPos, new LoroMap()).getAttached()!
+    node.set('nodeName', 'sceneHeading')
+    const attrs = getNodeAttrs(node)
+    attrs.set('blockId', blockId)
+    attrs.set('sceneId', sceneId)
+    attrs.set('intExt', input.heading.intExt)
+    attrs.set('timeOfDay', input.heading.timeOfDay)
+    setNodeText(node, input.heading.text ?? '')
+    return { blockId, sceneId }
+  }
+
+  /**
+   * Move a non-heading block into another scene in the same episode. The block
+   * keeps its stable `blockId` and attributes; its container is recreated at
+   * the target position (this is not a `LoroMovableList` move).
+   */
+  moveBlockNode(blockId: BlockId, toSceneId: SceneId, afterBlockId?: BlockId): void {
+    const found = findBlockNode(this.doc, blockId)
+    if (!found) throw new Error(`block ${blockId} not found`)
+    if (found.node.get('nodeName') === 'sceneHeading') {
+      throw new Error('cannot move a scene heading block')
+    }
+
+    const toScene = this.getScene(toSceneId)
+    if (!toScene) throw new Error(`scene ${toSceneId} not found`)
+    if (toScene.episodeId !== found.episodeId) {
+      throw new Error('cross-episode moves are not supported yet')
+    }
+
+    const children = found.children
+    const fromIndex = found.index
+    const toHeadingIndex = findSceneHeadingIndex(this.doc, toScene.episodeId, toSceneId)
+    if (toHeadingIndex === undefined) throw new Error(`scene ${toSceneId} heading missing`)
+
+    let insertAfter = toHeadingIndex
+    if (afterBlockId) {
+      const after = findBlockNode(this.doc, afterBlockId)
+      if (!after || after.episodeId !== toScene.episodeId) {
+        throw new Error(`block ${afterBlockId} not found in target scene`)
+      }
+      insertAfter = after.index
+    }
+
+    const nodeData = decodeNode(found.node)
+    children.delete(fromIndex, 1)
+
+    // Adjust the insert point when the removed block preceded it.
+    let targetPos = insertAfter + 1
+    if (fromIndex < targetPos) targetPos -= 1
+
+    const replacement = children.insertContainer(targetPos, new LoroMap()).getAttached()!
+    writeNode(replacement, nodeData)
+  }
+
+  // ── seeding ────────────────────────────────────────────────────────────
+
+  private seed(snapshot: WorkspaceSnapshot): void {
+    const workspace = this.doc.getMap(WORKSPACE_KEY)
+    workspace.set('workspaceId', snapshot.workspaceId)
+
+    // Shared cross-peer containers: episode/settings metadata use
+    // `ensureMergeable*` so two independently-seeded replicas converge.
+    const episodes = workspace.ensureMergeableMap('episodes')
+    const settings = workspace.ensureMergeableMap('settings')
+    settings.set('preferredFormat', 'hollywood')
+
+    for (const [episodeId, episode] of Object.entries(snapshot.episodes)) {
+      episodes.set(episodeId, { episodeId, title: episode.title })
+      const script = this.doc.getMap(scriptKey(episodeId as EpisodeId))
+      writeScriptTree(script, episode.blocks)
+    }
+
+    this.doc.commit({ message: 'seed-workspace', origin: SEED_ORIGIN })
+  }
+}
+
+// ─── factory helpers ────────────────────────────────────────────────────────
+
+export function createWorkspaceSession(snapshot?: WorkspaceSnapshot): WorkspaceSession {
+  return new WorkspaceSession(snapshot)
+}
+
+export function exportWorkspaceSnapshot(session: WorkspaceSession): WorkspaceSnapshot {
+  return session.exportSnapshot()
+}
+
+function randomSuffix(): string {
+  const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789'
+  let out = ''
+  for (let i = 0; i < 12; i++) {
+    out += alphabet.charAt(Math.floor(Math.random() * alphabet.length))
+  }
+  return out
+}
+
+// ─── tree encoding ──────────────────────────────────────────────────────────
+
+function writeScriptTree(script: LoroMap, blocks: ScriptNode[]): void {
+  script.set('nodeName', ROOT_NODE_NAME)
+  const children = getScriptChildren(script)
+  for (const block of blocks) {
+    const node = children.insertContainer(children.length, new LoroMap()).getAttached()!
+    writeNode(node, block)
+  }
+}
+
+function writeNode(node: LoroMap, block: ScriptNode): void {
+  node.set('nodeName', block.type)
+  const attrs = getNodeAttrs(node)
+  switch (block.type) {
+    case 'sceneHeading':
+      attrs.set('blockId', block.blockId)
+      attrs.set('sceneId', block.sceneId)
+      attrs.set('intExt', block.intExt)
+      if (block.locationId) attrs.set('locationId', block.locationId)
+      attrs.set('timeOfDay', block.timeOfDay)
+      attrs.set('status', block.status)
+      break
+    case 'action':
+      attrs.set('blockId', block.blockId)
+      break
+    case 'characterCue':
+      attrs.set('blockId', block.blockId)
+      if (block.characterId) attrs.set('characterId', block.characterId)
+      break
+    case 'parenthetical':
+      attrs.set('blockId', block.blockId)
+      break
+    case 'dialogue':
+      attrs.set('blockId', block.blockId)
+      break
+    case 'transition':
+      attrs.set('blockId', block.blockId)
+      break
+    case 'note':
+      attrs.set('blockId', block.blockId)
+      attrs.set('visibility', block.visibility)
+      break
+  }
+  writeNodeContent(node, block)
+}
+
+/**
+ * Write a block's inline content: the plain text plus any character-mention
+ * atoms interleaved at their text offsets, matching the loro-prosemirror
+ * encoding (LoroText runs and atom LoroMaps in one `children` list) so the
+ * editor binding reads back the identical node structure.
+ */
+function writeNodeContent(node: LoroMap, block: ScriptNode): void {
+  const mentions =
+    'mentions' in block && block.mentions
+      ? [...block.mentions].sort((a, b) => a.index - b.index)
+      : []
+  if (mentions.length === 0) {
+    setNodeText(node, block.text)
+    return
+  }
+  const children = node.getOrCreateContainer('children', new LoroList())
+  let cursor = 0
+  for (const mention of mentions) {
+    const index = Math.min(Math.max(mention.index, cursor), block.text.length)
+    if (index > cursor) {
+      const run = children.insertContainer(children.length, new LoroText()).getAttached()!
+      run.insert(0, block.text.slice(cursor, index))
+    }
+    const atom = children.insertContainer(children.length, new LoroMap()).getAttached()!
+    atom.set('nodeName', 'characterMention')
+    getNodeAttrs(atom).set('characterId', mention.characterId)
+    atom.getOrCreateContainer('children', new LoroList())
+    cursor = index
+  }
+  if (cursor < block.text.length) {
+    const run = children.insertContainer(children.length, new LoroText()).getAttached()!
+    run.insert(0, block.text.slice(cursor))
+  }
+}
+
+function decodeScriptTree(script: LoroMap): ScriptNode[] {
+  const children = script.get('children') as LoroList | undefined
+  if (!children) return []
+  const nodes: ScriptNode[] = []
+  for (let i = 0; i < children.length; i++) {
+    const child = children.get(i)
+    if (child instanceof LoroMap) {
+      nodes.push(decodeNode(child))
+    }
+  }
+  return nodes
+}
+
+function decodeNode(node: LoroMap): ScriptNode {
+  const type = node.get('nodeName') as ScriptNode['type']
+  const attrs = node.get('attributes') as LoroMap | undefined
+  const text = getNodeText(node)
+  const blockId = (attrs?.get('blockId') as BlockId | undefined) ?? ('' as BlockId)
+  // Only prose blocks can hold inline mentions (structured blocks are
+  // text-only by schema). Omit the field entirely when there are none.
+  const mentions = getNodeMentions(node)
+  const withMentions = mentions.length > 0 ? { mentions } : {}
+  switch (type) {
+    case 'sceneHeading':
+      return {
+        type,
+        blockId,
+        sceneId: attrs?.get('sceneId') as SceneId,
+        intExt: (attrs?.get('intExt') as IntExt) ?? 'INT',
+        locationId: (attrs?.get('locationId') as LocationId | undefined) ?? null,
+        timeOfDay: (attrs?.get('timeOfDay') as string | undefined) ?? '',
+        status: (attrs?.get('status') as SceneStatus | undefined) ?? 'draft',
+        text,
+      }
+    case 'action':
+      return { type, blockId, text, ...withMentions }
+    case 'characterCue':
+      return {
+        type,
+        blockId,
+        characterId: (attrs?.get('characterId') as CharacterId | undefined) ?? null,
+        text,
+      }
+    case 'parenthetical':
+      return { type, blockId, text, ...withMentions }
+    case 'dialogue':
+      return { type, blockId, text, ...withMentions }
+    case 'transition':
+      return { type, blockId, text }
+    case 'note':
+      return {
+        type,
+        blockId,
+        visibility: (attrs?.get('visibility') as 'normal' | 'inline' | undefined) ?? 'normal',
+        text,
+        ...withMentions,
+      }
+  }
+}
+
+function findSceneHeadingIndex(doc: LoroDoc, episodeId: EpisodeId, sceneId: SceneId): number | undefined {
+  const children = getScriptChildren(getScriptMap(doc, episodeId))
+  for (let i = 0; i < children.length; i++) {
+    const child = children.get(i)
+    if (child instanceof LoroMap && child.get('nodeName') === 'sceneHeading') {
+      const attrs = getNodeAttrs(child)
+      if (attrs.get('sceneId') === sceneId) return i
+    }
+  }
+  return undefined
+}
+
+function findBlockNode(
+  doc: LoroDoc,
+  blockId: BlockId,
+): { episodeId: EpisodeId; children: LoroList; index: number; node: LoroMap } | undefined {
+  const episodes = doc.getMap(WORKSPACE_KEY).get('episodes') as LoroMap | undefined
+  if (!episodes) return undefined
+  for (const episodeId of Object.keys(episodes.toJSON()) as EpisodeId[]) {
+    const children = getScriptChildren(getScriptMap(doc, episodeId))
+    for (let i = 0; i < children.length; i++) {
+      const child = children.get(i)
+      if (child instanceof LoroMap) {
+        const attrs = getNodeAttrs(child)
+        if (attrs.get('blockId') === blockId) {
+          return { episodeId, children, index: i, node: child }
+        }
+      }
+    }
+  }
+  return undefined
+}

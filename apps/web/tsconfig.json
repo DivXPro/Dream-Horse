@@ -3,8 +3,8 @@
   "compilerOptions": {
     "baseUrl": ".",
     "paths": {
-      "@dreamloom/screenplay-core": ["../../packages/screenplay-core/src/index.ts"],
-      "@dreamloom/screenplay-react": ["../../packages/screenplay-react/src/index.ts"]
+      "@dreamloom/script-core": ["../../packages/script-core/src/index.ts"],
+      "@dreamloom/script-react": ["../../packages/script-react/src/index.ts"]
     },
     "types": []
   },

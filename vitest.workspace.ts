@@ -2,27 +2,27 @@ import { fileURLToPath } from 'node:url'
 import { defineWorkspace } from 'vitest/config'
 
 const coreSource = fileURLToPath(
-  new URL('./packages/screenplay-core/src/index.ts', import.meta.url),
+  new URL('./packages/script-core/src/index.ts', import.meta.url),
 )
 
 export default defineWorkspace([
   {
-    root: 'packages/screenplay-core',
+    root: 'packages/script-core',
     test: {
-      name: 'screenplay-core',
+      name: 'script-core',
       environment: 'node',
       include: ['test/**/*.test.ts'],
     },
   },
   {
-    root: 'packages/screenplay-react',
+    root: 'packages/script-react',
     resolve: {
       alias: {
-        '@dreamloom/screenplay-core': coreSource,
+        '@dreamloom/script-core': coreSource,
       },
     },
     test: {
-      name: 'screenplay-react',
+      name: 'script-react',
       environment: 'jsdom',
       globals: true,
       setupFiles: ['@testing-library/jest-dom/vitest'],

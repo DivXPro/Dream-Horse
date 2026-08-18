@@ -1,0 +1,301 @@
+import { describe, expect, it } from 'vitest'
+import { createWorkspaceSession, seedFeatureFilm } from '@dreamloom/script-core'
+import type { Editor } from '@tiptap/core'
+import type { Node as PMNode } from '@tiptap/pm/model'
+import { createScriptEditor } from '../index.js'
+
+const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+function createEditor() {
+  const session = createWorkspaceSession(seedFeatureFilm())
+  return createScriptEditor({
+    session,
+    episodeId: 'episode_001',
+    format: 'hollywood',
+    element: document.createElement('div'),
+  })
+}
+
+function posOfBlock(editor: Editor, blockId: string): number {
+  let pos = -1
+  editor.state.doc.descendants((node, nodePos) => {
+    if (pos !== -1) return false
+    if (node.attrs.blockId === blockId) {
+      pos = nodePos
+      return false
+    }
+    return true
+  })
+  if (pos === -1) throw new Error(`block not found: ${blockId}`)
+  return pos
+}
+
+function blockById(editor: Editor, blockId: string): PMNode | null {
+  let found: PMNode | null = null
+  editor.state.doc.descendants((node) => {
+    if (found) return false
+    if (node.attrs.blockId === blockId) {
+      found = node
+      return false
+    }
+    return true
+  })
+  return found
+}
+
+function setCursorInBlock(editor: Editor, blockId: string): number {
+  const pos = posOfBlock(editor, blockId)
+  editor.commands.setTextSelection(pos + 1)
+  return pos
+}
+
+describe('Tab 切换剧本元素类型', () => {
+  it('converts a characterCue to action in place, keeping text and blockId', async () => {
+    const editor = createEditor()
+    await nextTick()
+
+    setCursorInBlock(editor, 'block_003') // characterCue 林萧
+    editor.commands.cycleBlockType()
+
+    const node = blockById(editor, 'block_003')
+    expect(node?.type.name).toBe('action')
+    expect(node?.textContent).toBe('林萧')
+    editor.destroy()
+  })
+
+  it('converts a transition to sceneHeading with fresh scene defaults', async () => {
+    const editor = createEditor()
+    await nextTick()
+
+    editor.commands.insertContent({
+      type: 'transition',
+      attrs: { blockId: 'block_t1' },
+      content: [{ type: 'text', text: '切至：' }],
+    })
+    setCursorInBlock(editor, 'block_t1')
+    editor.commands.cycleBlockType()
+
+    const node = blockById(editor, 'block_t1')
+    expect(node?.type.name).toBe('sceneHeading')
+    expect(node?.textContent).toBe('切至：')
+    expect(node?.attrs.sceneId).toMatch(/^scene_/)
+    expect(node?.attrs.intExt).toBe('INT')
+    expect(node?.attrs.locationId).toBeNull()
+    expect(node?.attrs.timeOfDay).toBe('')
+    expect(node?.attrs.status).toBe('draft')
+    editor.destroy()
+  })
+
+  it('converts a sceneHeading to action in place (scene removed)', async () => {
+    const editor = createEditor()
+    await nextTick()
+
+    setCursorInBlock(editor, 'block_001') // sceneHeading
+    editor.commands.cycleBlockType()
+
+    const node = blockById(editor, 'block_001')
+    expect(node?.type.name).toBe('action')
+    expect(node?.textContent).toBe('内景. 旧货码头 - 夜')
+    editor.destroy()
+  })
+
+  it('converts a note to action in place', async () => {
+    const editor = createEditor()
+    await nextTick()
+
+    editor.commands.insertContent({
+      type: 'note',
+      attrs: { blockId: 'block_n1', visibility: 'normal' },
+      content: [{ type: 'text', text: '备注' }],
+    })
+    setCursorInBlock(editor, 'block_n1')
+    editor.commands.cycleBlockType()
+
+    const node = blockById(editor, 'block_n1')
+    expect(node?.type.name).toBe('action')
+    expect(node?.textContent).toBe('备注')
+    editor.destroy()
+  })
+
+  it('cycles parenthetical and dialogue into each other', async () => {
+    const editor = createEditor()
+    await nextTick()
+
+    setCursorInBlock(editor, 'block_009') // parenthetical 低声
+    editor.commands.cycleBlockType()
+    expect(blockById(editor, 'block_009')?.type.name).toBe('dialogue')
+    expect(blockById(editor, 'block_009')?.textContent).toBe('低声')
+
+    setCursorInBlock(editor, 'block_010') // dialogue 再会。
+    editor.commands.cycleBlockType()
+    expect(blockById(editor, 'block_010')?.type.name).toBe('parenthetical')
+    expect(blockById(editor, 'block_010')?.textContent).toBe('再会。')
+    editor.destroy()
+  })
+
+  it('inserts an empty action below a non-empty action and moves the cursor into it', async () => {
+    const editor = createEditor()
+    await nextTick()
+
+    const childCountBefore = editor.state.doc.childCount
+    setCursorInBlock(editor, 'block_002') // action，有文本
+    editor.commands.cycleBlockType()
+
+    expect(editor.state.doc.childCount).toBe(childCountBefore + 1)
+
+    const json = editor.getJSON()
+    const idx = json.content?.findIndex((b) => b.attrs?.blockId === 'block_002') ?? -1
+    expect(json.content?.[idx]?.type).toBe('action')
+    const inserted = json.content?.[idx + 1]
+    expect(inserted?.type).toBe('action')
+    expect(inserted?.content).toBeUndefined() // 空块
+    expect(inserted?.attrs?.blockId).toBeTruthy()
+    expect(inserted?.attrs?.blockId).not.toBe('block_002')
+
+    // 光标在新块内
+    const { $from } = editor.state.selection
+    expect($from.node(1).attrs.blockId).toBe(inserted?.attrs?.blockId)
+
+    // 原行内容不变
+    expect(blockById(editor, 'block_002')?.textContent).toBe(
+      '雨水顺着铁皮屋顶滴落，昏黄的灯泡下堆满旧货。',
+    )
+    editor.destroy()
+  })
+
+  it('converts an empty action to characterCue when wn is empty', async () => {
+    const editor = createEditor()
+    await nextTick()
+
+    editor.commands.insertContent({ type: 'action', attrs: { blockId: 'block_a1' } })
+    setCursorInBlock(editor, 'block_a1')
+    editor.commands.cycleBlockType()
+
+    const node = blockById(editor, 'block_a1')
+    expect(node?.type.name).toBe('characterCue')
+    expect(node?.attrs.characterId).toBeNull()
+    editor.destroy()
+  })
+
+  it('converts an empty action to transition right after a characterCue became action (wn memory)', async () => {
+    const editor = createEditor()
+    await nextTick()
+
+    // characterCue 林萧 → action（写入 wn='characterCue'）
+    setCursorInBlock(editor, 'block_003')
+    editor.commands.cycleBlockType()
+    expect(blockById(editor, 'block_003')?.type.name).toBe('action')
+
+    // 清空该块文本
+    const pos = posOfBlock(editor, 'block_003')
+    const size = blockById(editor, 'block_003')?.content.size ?? 0
+    editor
+      .chain()
+      .setTextSelection({ from: pos + 1, to: pos + 1 + size })
+      .deleteSelection()
+      .run()
+    expect(blockById(editor, 'block_003')?.content.size).toBe(0)
+
+    // 空 action 按 Tab → transition（wn 记忆）
+    setCursorInBlock(editor, 'block_003')
+    editor.commands.cycleBlockType()
+    expect(blockById(editor, 'block_003')?.type.name).toBe('transition')
+    editor.destroy()
+  })
+
+  it('converts an empty action to characterCue right after a sceneHeading became action', async () => {
+    const editor = createEditor()
+    await nextTick()
+
+    // sceneHeading → action（wn='sceneHeading'，非 characterCue）
+    setCursorInBlock(editor, 'block_001')
+    editor.commands.cycleBlockType()
+    expect(blockById(editor, 'block_001')?.type.name).toBe('action')
+
+    // 清空该块文本
+    const pos = posOfBlock(editor, 'block_001')
+    const size = blockById(editor, 'block_001')?.content.size ?? 0
+    editor
+      .chain()
+      .setTextSelection({ from: pos + 1, to: pos + 1 + size })
+      .deleteSelection()
+      .run()
+
+    setCursorInBlock(editor, 'block_001')
+    editor.commands.cycleBlockType()
+    expect(blockById(editor, 'block_001')?.type.name).toBe('characterCue')
+    editor.destroy()
+  })
+
+  it('binds the Tab key to cycleBlockType', async () => {
+    const editor = createEditor()
+    await nextTick()
+
+    setCursorInBlock(editor, 'block_009') // parenthetical
+    editor.view.dom.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }),
+    )
+
+    expect(blockById(editor, 'block_009')?.type.name).toBe('dialogue')
+    editor.destroy()
+  })
+})
+
+describe('Backspace 删除结构化块整块', () => {
+  it('deletes the whole heading block when the caret is inside it, and undo restores it', async () => {
+    const editor = createEditor()
+    await nextTick()
+
+    setCursorInBlock(editor, 'block_001') // sceneHeading 内. 旧货码头 - 夜
+    editor.commands.deleteStructuredBlockAtCaret()
+
+    expect(blockById(editor, 'block_001')).toBeNull()
+    // The following content moved up: the first block is now the action.
+    expect(editor.state.doc.firstChild?.type.name).toBe('action')
+
+    editor.commands.undo()
+    expect(blockById(editor, 'block_001')?.type.name).toBe('sceneHeading')
+    expect(editor.state.doc.firstChild?.type.name).toBe('sceneHeading')
+    editor.destroy()
+  })
+
+  it('deletes the whole character cue block when the caret is inside it', async () => {
+    const editor = createEditor()
+    await nextTick()
+
+    setCursorInBlock(editor, 'block_003') // characterCue 林萧
+    editor.commands.deleteStructuredBlockAtCaret()
+
+    expect(blockById(editor, 'block_003')).toBeNull()
+
+    editor.commands.undo()
+    expect(blockById(editor, 'block_003')?.type.name).toBe('characterCue')
+    editor.destroy()
+  })
+
+  it('binds the Backspace key to deleteStructuredBlockAtCaret', async () => {
+    const editor = createEditor()
+    await nextTick()
+
+    setCursorInBlock(editor, 'block_001')
+    editor.view.dom.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true }),
+    )
+
+    expect(blockById(editor, 'block_001')).toBeNull()
+    editor.destroy()
+  })
+
+  it('leaves other blocks untouched', async () => {
+    const editor = createEditor()
+    await nextTick()
+
+    setCursorInBlock(editor, 'block_002') // action 雨水顺着…
+    const before = blockById(editor, 'block_002')?.textContent
+    const handled = editor.commands.deleteStructuredBlockAtCaret()
+
+    expect(handled).toBe(false)
+    expect(blockById(editor, 'block_002')?.textContent).toBe(before)
+    editor.destroy()
+  })
+})

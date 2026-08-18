@@ -62,12 +62,12 @@ importers:
 
   apps/web:
     dependencies:
-      '@dreamloom/screenplay-core':
+      '@dreamloom/script-core':
         specifier: workspace:*
-        version: link:../../packages/screenplay-core
-      '@dreamloom/screenplay-react':
+        version: link:../../packages/script-core
+      '@dreamloom/script-react':
         specifier: workspace:*
-        version: link:../../packages/screenplay-react
+        version: link:../../packages/script-react
       '@tiptap/core':
         specifier: ^3.0.0
         version: 3.29.2(@tiptap/pm@3.29.2)
@@ -112,7 +112,7 @@ importers:
         specifier: ^3.0.0
         version: 3.2.7(@types/node@22.20.1)(jsdom@26.1.0)
 
-  packages/screenplay-core:
+  packages/script-core:
     dependencies:
       dexie:
         specifier: ^4.0.0
@@ -134,14 +134,14 @@ importers:
         specifier: ^3.0.0
         version: 3.2.7(@types/node@22.20.1)(jsdom@26.1.0)
 
-  packages/screenplay-react:
+  packages/script-react:
     dependencies:
       '@base-ui/react':
         specifier: ^1.7.0
         version: 1.7.0(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
-      '@dreamloom/screenplay-core':
+      '@dreamloom/script-core':
         specifier: workspace:*
-        version: link:../screenplay-core
+        version: link:../script-core
       '@tiptap/suggestion':
         specifier: ^3.29.2
         version: 3.29.2(@floating-ui/dom@1.8.0)(@tiptap/core@3.29.2(@tiptap/pm@3.29.2))(@tiptap/pm@3.29.2)

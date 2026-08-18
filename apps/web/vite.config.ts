@@ -14,15 +14,15 @@ export default defineConfig({
     // Exact-match aliases to package sources; subpaths resolve via exports.
     alias: [
       {
-        find: /^@dreamloom\/screenplay-core$/,
+        find: /^@dreamloom\/script-core$/,
         replacement: fileURLToPath(
-          new URL('../../packages/screenplay-core/src/index.ts', import.meta.url),
+          new URL('../../packages/script-core/src/index.ts', import.meta.url),
         ),
       },
       {
-        find: /^@dreamloom\/screenplay-react$/,
+        find: /^@dreamloom\/script-react$/,
         replacement: fileURLToPath(
-          new URL('../../packages/screenplay-react/src/index.ts', import.meta.url),
+          new URL('../../packages/script-react/src/index.ts', import.meta.url),
         ),
       },
     ],

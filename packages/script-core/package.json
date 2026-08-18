@@ -1,0 +1,45 @@
+{
+  "name": "@dreamloom/script-core",
+  "version": "0.0.0",
+  "description": "Framework-free local-first script domain core: Loro workspace, commands, projections, storage, parser and sync boundary",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./storage": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./sync": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./parser": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsup src/index.ts --format esm --dts",
+    "test": "vitest run --root ../..",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "dexie": "^4.0.0",
+    "loro-crdt": "^1.13.6",
+    "zod": "^3.24.0"
+  },
+  "devDependencies": {
+    "fake-indexeddb": "^6.0.0",
+    "typescript": "^5.8.0",
+    "vitest": "^3.0.0"
+  }
+}

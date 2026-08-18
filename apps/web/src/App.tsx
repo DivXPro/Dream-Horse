@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ScriptEditor } from '@dreamloom/screenplay-react'
-import type { ScreenplayFormat, WorkspaceSession } from '@dreamloom/screenplay-core'
+import { ScriptEditor } from '@dreamloom/script-react'
+import type { ScriptFormat, WorkspaceSession } from '@dreamloom/script-core'
 import {
   attachPersistence,
   createMemoryEntityDictionary,
@@ -9,8 +9,8 @@ import {
   restoreWorkspace,
   seedFeatureFilm,
   seedFeatureFilmEntities,
-} from '@dreamloom/screenplay-core'
-import type { PersistenceHandle, PersistenceStatus, WorkspaceStore } from '@dreamloom/screenplay-core'
+} from '@dreamloom/script-core'
+import type { PersistenceHandle, PersistenceStatus, WorkspaceStore } from '@dreamloom/script-core'
 
 const WEB_DB = 'dreamloom-web'
 const WEB_WORKSPACE_ID = 'workspace_dreamloom'
@@ -22,7 +22,7 @@ export type AppProps = {
 
 /**
  * The first product page: opens the feature-film workspace, persists it
- * locally in IndexedDB, and composes the screenplay editor. Only uses the
+ * locally in IndexedDB, and composes the script editor. Only uses the
  * public exports of the two packages.
  */
 export function App(props: AppProps) {
@@ -31,7 +31,7 @@ export function App(props: AppProps) {
   // migrating pre-refactor IndexedDB entity data into it is a follow-up (the
   // refactor's schema change strips the old `entities` field on restore).
   const [dictionary] = useState(() => createMemoryEntityDictionary(seedFeatureFilmEntities()))
-  const [format, setFormat] = useState<ScreenplayFormat>('hollywood')
+  const [format, setFormat] = useState<ScriptFormat>('hollywood')
   const [persistenceStatus, setPersistenceStatus] = useState<PersistenceStatus>({ state: 'idle' })
   const [bootKey, setBootKey] = useState(0)
   const storeRef = useRef<WorkspaceStore | null>(null)

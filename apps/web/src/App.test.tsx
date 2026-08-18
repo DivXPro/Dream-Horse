@@ -3,11 +3,11 @@ import '@testing-library/jest-dom/vitest'
 import { describe, expect, it } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { WorkspaceSession } from '@dreamloom/screenplay-core'
+import type { WorkspaceSession } from '@dreamloom/script-core'
 import { App } from './App.js'
 
 describe('web app', () => {
-  it('renders a local-first screenplay workspace', () => {
+  it('renders a local-first script workspace', () => {
     render(<App />)
     expect(screen.getByRole('heading', { name: 'DreamLoom' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '好莱坞格式' })).toBeInTheDocument()

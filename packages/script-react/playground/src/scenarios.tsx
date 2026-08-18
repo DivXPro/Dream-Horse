@@ -1,0 +1,416 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { EditorContent, useEditor } from '@tiptap/react'
+import { StarterKit } from '@tiptap/starter-kit'
+import { renderEpisodeText, ScriptEditor, useScriptFormatConfig } from '@dreamloom/script-react'
+import type { ScriptFormat } from '@dreamloom/script-core'
+import {
+  DEFAULT_FORMAT_CONFIG,
+  InMemoryUpdateBus,
+  LeaseManager,
+  attachPersistence,
+  createRecoveryDraft,
+  createWorkspaceSession,
+  openWorkspaceStore,
+  restoreWorkspace,
+  setSceneStatus,
+} from '@dreamloom/script-core'
+import type {
+  PersistenceHandle,
+  ParserSuggestion,
+  ScriptFormatConfig,
+  WorkspaceSession,
+  WorkspaceStore,
+  WriteLease,
+} from '@dreamloom/script-core'
+import '@dreamloom/script-react/styles.css'
+import { DebugPanel } from './debug-panel.js'
+import {
+  createBlankDictionary,
+  createBlankSnapshot,
+  createFixtureDictionary,
+  createFixtureSession,
+  createNamedFixtureSession,
+} from './fixtures.js'
+
+// ─── Persisted workspace hook ────────────────────────────────────────────────
+
+function usePersistedWorkspace(
+  dbName: string,
+  workspaceId: string,
+  seed: () => WorkspaceSession,
+) {
+  const [session, setSession] = useState<WorkspaceSession | null>(null)
+  const [store, setStore] = useState<WorkspaceStore | null>(null)
+  const [pending, setPending] = useState(0)
+  const [bootKey, setBootKey] = useState(0)
+
+  useEffect(() => {
+    let disposed = false
+    let persistence: PersistenceHandle | null = null
+    let unsubscribe: (() => void) | null = null
+    void (async () => {
+      const store = await openWorkspaceStore(dbName)
+      const snapshot = await store.readSnapshot(workspaceId)
+      const session = snapshot ? await restoreWorkspace(store, workspaceId) : seed()
+      if (disposed) return
+      if (!snapshot) {
+        await attachPersistence(session, store).flush()
+      }
+      persistence = attachPersistence(session, store)
+      unsubscribe = session.subscribe(() => {
+        void persistence!.flush().then(async () => {
+          setPending(await store.updateCount(workspaceId))
+        })
+      })
+      setStore(store)
+      setSession(session)
+    })()
+    return () => {
+      disposed = true
+      unsubscribe?.()
+      persistence?.dispose()
+    }
+  }, [dbName, workspaceId, seed, bootKey])
+
+  const reset = useCallback(async () => {
+    if (store) await store.deleteDatabase()
+    setStore(null)
+    setSession(null)
+    setPending(0)
+    setBootKey((value) => value + 1)
+  }, [store])
+
+  return { session, store, pending, reset }
+}
+
+// ─── Scenarios ───────────────────────────────────────────────────────────────
+
+function BlankScenario() {
+  const [session] = useState(() => createWorkspaceSession(createBlankSnapshot()))
+  const [dictionary] = useState(createBlankDictionary)
+  const [format, setFormat] = useState<ScriptFormat>('hollywood')
+  return (
+    <section data-testid="scenario">
+      <h1>空白剧本</h1>
+      <button type="button" onClick={() => setFormat((f) => (f === 'hollywood' ? 'asian' : 'hollywood'))}>
+        {format === 'hollywood' ? '切换为亚洲格式' : '切换为好莱坞格式'}
+      </button>
+      <ScriptEditor session={session} episodeId="episode_001" format={format} entityDictionary={dictionary} />
+    </section>
+  )
+}
+
+function FormatConfigPanel({ session }: { session: WorkspaceSession }) {
+  const config = useScriptFormatConfig(session)
+  const set = (patch: Partial<ScriptFormatConfig>) =>
+    session.setFormatConfig({ ...config, ...patch })
+  const episode = session.exportSnapshot().episodes.episode_001
+
+  return (
+    <div className="format-config-panel">
+      <h3>格式配置</h3>
+      <label>
+        <input type="checkbox" checked={config.showSceneNumbers} onChange={(e) => set({ showSceneNumbers: e.target.checked })} />
+        显示场号
+      </label>
+      <label>
+        <input type="checkbox" checked={config.skipIO} onChange={(e) => set({ skipIO: e.target.checked })} />
+        跳过 I/O
+      </label>
+      <label>
+        <input type="checkbox" checked={config.minimal} onChange={(e) => set({ minimal: e.target.checked })} />
+        极简呈现
+      </label>
+      <label>
+        编号模式
+        <select value={config.numberingStyle} onChange={(e) => set({ numberingStyle: e.target.value as 'decimal' | 'asian' })}>
+          <option value="decimal">decimal</option>
+          <option value="asian">asian</option>
+        </select>
+      </label>
+      <label>
+        起始场号
+        <input
+          type="number"
+          value={config.startSceneNumber}
+          onChange={(e) => set({ startSceneNumber: Number(e.target.value) })}
+        />
+      </label>
+      <label>
+        场号位置
+        <select value={config.sceneNumberPosition} onChange={(e) => set({ sceneNumberPosition: e.target.value as 'left' | 'right' })}>
+          <option value="left">left</option>
+          <option value="right">right</option>
+        </select>
+      </label>
+      <label>
+        OMITTED 文案
+        <input value={config.omittedText} onChange={(e) => set({ omittedText: e.target.value })} />
+      </label>
+      <button type="button" onClick={() => setSceneStatus(session, { sceneId: 'scene_002', status: 'omitted' })}>
+        标记本场 OMITTED
+      </button>
+      {episode && (
+        <pre data-testid="export-preview">{renderEpisodeText(episode, 'hollywood', config)}</pre>
+      )}
+    </div>
+  )
+}
+
+function FeatureFilmScenario() {
+  const [session] = useState(createFixtureSession)
+  const [dictionary] = useState(createFixtureDictionary)
+  const [format, setFormat] = useState<ScriptFormat>('hollywood')
+  return (
+    <section data-testid="scenario">
+      <h1>示例长片</h1>
+      <button type="button" onClick={() => setFormat((f) => (f === 'hollywood' ? 'asian' : 'hollywood'))}>
+        {format === 'hollywood' ? '切换为亚洲格式' : '切换为好莱坞格式'}
+      </button>
+      <div className="dl-playground-grid">
+        <ScriptEditor session={session} episodeId="episode_001" format={format} entityDictionary={dictionary} />
+        <FormatConfigPanel session={session} />
+        {import.meta.env.DEV && (
+          <DebugPanel session={session} episodeId="episode_001" dictionary={dictionary} />
+        )}
+      </div>
+    </section>
+  )
+}
+
+function OfflineReloadScenario() {
+  const seed = useCallback(() => createNamedFixtureSession('workspace_offline'), [])
+  const { session, pending, reset } = usePersistedWorkspace(
+    'offline-reload-db',
+    'workspace_offline',
+    seed,
+  )
+  // The dictionary is app-managed, not persisted: entity data lives outside the
+  // Loro document, so reloading a persisted session still seeds a fresh one.
+  const [dictionary] = useState(createFixtureDictionary)
+  if (!session) return <div>加载中…</div>
+  ;(window as unknown as { __session?: unknown }).__session = session
+  return (
+    <section data-testid="scenario">
+      <h1>离线重载</h1>
+      <div className="dl-playground-grid">
+        <ScriptEditor session={session} episodeId="episode_001" format="hollywood" entityDictionary={dictionary} />
+        {import.meta.env.DEV && (
+          <DebugPanel
+            session={session}
+            episodeId="episode_001"
+            pending={pending}
+            onReset={reset}
+            dictionary={dictionary}
+          />
+        )}
+      </div>
+    </section>
+  )
+}
+
+function ProjectionScenario() {
+  const [session] = useState(createFixtureSession)
+  const [dictionary] = useState(createFixtureDictionary)
+  return (
+    <section data-testid="scenario">
+      <h1>投影验证</h1>
+      <div className="dl-playground-grid">
+        <ScriptEditor session={session} episodeId="episode_001" format="hollywood" entityDictionary={dictionary} />
+        {import.meta.env.DEV && <DebugPanel session={session} episodeId="episode_001" dictionary={dictionary} />}
+      </div>
+    </section>
+  )
+}
+
+function ParserSuggestionsScenario() {
+  const [session] = useState(createFixtureSession)
+  const [dictionary] = useState(createFixtureDictionary)
+  const [suggestions, setSuggestions] = useState<readonly ParserSuggestion[]>([])
+  return (
+    <section data-testid="scenario">
+      <h1>解析建议</h1>
+      <ScriptEditor
+        session={session}
+        episodeId="episode_001"
+        format="hollywood"
+        entityDictionary={dictionary}
+        onSuggestionsChange={setSuggestions}
+      />
+      <ul data-testid="suggestion-list">
+        {suggestions.map((suggestion) => (
+          <li key={suggestion.suggestionId} data-testid="suggestion-item">
+            {suggestion.kind}: {JSON.stringify(suggestion.payload)}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+function SyncSimulatorScenario() {
+  const sessionA = useMemo(createFixtureSession, [])
+  const sessionB = useMemo(createFixtureSession, [])
+  const [dictionary] = useState(createFixtureDictionary)
+  const bus = useMemo(() => new InMemoryUpdateBus(), [])
+  useEffect(() => {
+    bus.attach(sessionA)
+    bus.attach(sessionB)
+    return () => {
+      bus.detach(sessionA)
+      bus.detach(sessionB)
+    }
+  }, [bus, sessionA, sessionB])
+
+  return (
+    <section data-testid="scenario">
+      <h1>同步模拟</h1>
+      <div className="dl-toolbar">
+        <button type="button" onClick={() => bus.flush({ order: 'reverse', duplicate: true })}>
+          Deliver reverse
+        </button>
+        <button type="button" onClick={() => bus.flush({ order: 'forward', duplicate: true })}>
+          Deliver duplicates
+        </button>
+      </div>
+      <div className="panes">
+        <div className="pane" data-testid="pane-a">
+          <h2>Pane A</h2>
+          <ScriptEditor session={sessionA} episodeId="episode_001" format="hollywood" entityDictionary={dictionary} />
+          {import.meta.env.DEV && <DebugPanel session={sessionA} episodeId="episode_001" dictionary={dictionary} />}
+        </div>
+        <div className="pane" data-testid="pane-b">
+          <h2>Pane B</h2>
+          <ScriptEditor session={sessionB} episodeId="episode_001" format="hollywood" entityDictionary={dictionary} />
+          {import.meta.env.DEV && <DebugPanel session={sessionB} episodeId="episode_001" dictionary={dictionary} />}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function LockSimulatorScenario() {
+  const sessionA = useMemo(createFixtureSession, [])
+  const sessionB = useMemo(createFixtureSession, [])
+  const [dictionary] = useState(createFixtureDictionary)
+  // Real wall-clock time keeps the LeaseManager consistent with the editors'
+  // `useWriteLease` (which uses `Date.now()`).
+  const leases = useRef(new LeaseManager())
+  const [state, setState] = useState<{ a: WriteLease | null; b: WriteLease | null }>({
+    a: null,
+    b: null,
+  })
+  const [draft, setDraft] = useState<WorkspaceSession | null>(null)
+
+  const acquireFor = (holder: 'user_a' | 'user_b') => {
+    const result = leases.current.acquire({ kind: 'scene', id: 'scene_001' }, holder, 30_000)
+    if (result.ok) {
+      setState(
+        holder === 'user_a'
+          ? { a: result.lease, b: null }
+          : { a: null, b: result.lease },
+      )
+    }
+  }
+  const expire = () => {
+    // Simulate lease expiry by releasing both users' leases.
+    leases.current.release({ kind: 'scene', id: 'scene_001' }, 'user_a')
+    leases.current.release({ kind: 'scene', id: 'scene_001' }, 'user_b')
+    setState({ a: null, b: null })
+  }
+  const showDraft = () => {
+    setDraft(createRecoveryDraft(sessionA, 'recovery-draft'))
+  }
+
+  const userBLease = state.a ? null : (state.b ?? undefined)
+
+  return (
+    <section data-testid="scenario">
+      <h1>锁模拟</h1>
+      <div className="dl-toolbar">
+        <button type="button" onClick={() => acquireFor('user_a')}>
+          Acquire scene lease
+        </button>
+        <button type="button" onClick={() => acquireFor('user_b')}>
+          Acquire scene lease (B)
+        </button>
+        <button type="button" onClick={expire}>
+          Expire lease
+        </button>
+        <button type="button" onClick={showDraft}>
+          Show recovery draft
+        </button>
+      </div>
+      <div className="panes">
+        <div className="pane" data-testid="user-a-editor">
+          <h2>User A</h2>
+          <ScriptEditor
+            session={sessionA}
+            episodeId="episode_001"
+            format="hollywood"
+            entityDictionary={dictionary}
+            lease={state.a ?? undefined}
+          />
+          {import.meta.env.DEV && (
+            <DebugPanel session={sessionA} episodeId="episode_001" lease={state.a} dictionary={dictionary} />
+          )}
+        </div>
+        <div className="pane" data-testid="user-b-editor">
+          <h2>User B</h2>
+          <ScriptEditor
+            session={sessionB}
+            episodeId="episode_001"
+            format="hollywood"
+            entityDictionary={dictionary}
+            lease={userBLease}
+          />
+          {import.meta.env.DEV && (
+            <DebugPanel session={sessionB} episodeId="episode_001" lease={state.b} dictionary={dictionary} />
+          )}
+        </div>
+      </div>
+      {draft && (
+        <div data-testid="recovery-draft">
+          恢复草稿: <code>{draft.workspaceId}</code>
+        </div>
+      )}
+    </section>
+  )
+}
+
+export function ScenarioApp({ scenario }: { scenario: string }) {
+  switch (scenario) {
+    case 'blank':
+      return <BlankScenario />
+    case 'feature-film':
+      return <FeatureFilmScenario />
+    case 'offline-reload':
+      return <OfflineReloadScenario />
+    case 'projection':
+      return <ProjectionScenario />
+    case 'parser-suggestions':
+      return <ParserSuggestionsScenario />
+    case 'sync-simulator':
+      return <SyncSimulatorScenario />
+    case 'lock-simulator':
+      return <LockSimulatorScenario />
+    case 'plain-tiptap':
+      return <PlainTiptapScenario />
+    default:
+      return <BlankScenario />
+  }
+}
+
+function PlainTiptapScenario() {
+  const editor = useEditor({
+    extensions: [StarterKit],
+    content: '<p>纯编辑器文本。</p><p>第二段。</p>',
+  })
+  if (!editor) return null
+  return (
+    <section data-testid="scenario">
+      <h1>纯 Tiptap（无 Loro）</h1>
+      <EditorContent editor={editor} />
+    </section>
+  )
+}

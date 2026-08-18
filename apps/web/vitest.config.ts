@@ -4,11 +4,11 @@ import { defineConfig } from 'vitest/config'
 export default defineConfig({
   resolve: {
     alias: {
-      '@dreamloom/screenplay-core': fileURLToPath(
-        new URL('../../packages/screenplay-core/src/index.ts', import.meta.url),
+      '@dreamloom/script-core': fileURLToPath(
+        new URL('../../packages/script-core/src/index.ts', import.meta.url),
       ),
-      '@dreamloom/screenplay-react': fileURLToPath(
-        new URL('../../packages/screenplay-react/src/index.ts', import.meta.url),
+      '@dreamloom/script-react': fileURLToPath(
+        new URL('../../packages/script-react/src/index.ts', import.meta.url),
       ),
     },
   },

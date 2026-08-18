@@ -1,0 +1,423 @@
+/* Format-specific presentation. These classes change layout only; they never
+   invent script values or mutate the shared semantic DOM. */
+
+.dl-script-editor {
+  display: flex;
+  gap: 1rem;
+}
+
+.dl-editor-pane {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The paper: the sheet the script text sits on. Unstyled by default —
+   consumers inject background (color/image/pattern) and padding via the
+   `paper` entry of registerScriptComponents. */
+.dl-paper {
+  /* Room for the block drag handle: the grip sits in this left padding (the
+     gutter), INSIDE the pane, so hovering the gutter reveals it. */
+  padding-left: 30px;
+}
+
+.dl-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.dl-location-form {
+  display: inline-flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.dl-outline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  min-width: 12rem;
+}
+
+.dl-outline li + li {
+  margin-top: 0.25rem;
+}
+
+.dl-editor-pane .ProseMirror {
+  font-family: 'Courier New', Courier, 'Noto Serif SC', 'Songti SC', serif;
+  font-size: 16px;
+  line-height: 1.8;
+}
+
+/* 聚焦编辑区时不显示浏览器默认的 focus-visible 轮廓环。 */
+.dl-editor-pane .ProseMirror:focus,
+.dl-editor-pane .ProseMirror:focus-visible {
+  outline: none;
+}
+
+/* Hollywood */
+.dl-format-hollywood [data-block-type='scene-heading'] {
+  margin: 1.5em 0 0.67em;
+  font-weight: 400;
+}
+/* The speech group is narrowed into centered columns (laper.ai measurements
+   on a ~470px content column: character cue ≈174px left / 164px right,
+   parenthetical and dialogue ≈90px on both sides). */
+.dl-format-hollywood [data-block-type='character-cue'] {
+  padding-left: 174px;
+  padding-right: 164px;
+  text-align: center;
+}
+.dl-format-hollywood [data-block-type='parenthetical'],
+.dl-format-hollywood [data-block-type='dialogue'] {
+  padding-left: 90px;
+  padding-right: 90px;
+  text-align: center;
+}
+.dl-format-hollywood [data-block-type='transition'] {
+  text-align: right;
+}
+
+/* Asian */
+.dl-format-asian [data-block-type='scene-heading'] {
+  margin: 1.5em 0 0.67em;
+  font-weight: 700;
+}
+.dl-format-asian [data-block-type='action'],
+.dl-format-asian [data-block-type='dialogue'] {
+  position: relative;
+  padding-left: 2em;
+}
+/* Asian line-start markers (measured on laper.ai; hollywood has none): action
+   blocks carry a hollow triangle, dialogue blocks an elbow line, both in the
+   2em indent gutter. Purely decorative — they generate no script text. */
+.dl-format-asian [data-block-type='action']::before {
+  content: '';
+  position: absolute;
+  left: 12px;
+  /* Center the 14px-tall marker box on the first line's mid-height (line
+     box is 1.8em); the triangle path pads the box symmetrically, so
+     centering the box centers the glyph on the text line. */
+  top: calc(0.9em - 7px);
+  width: 12px;
+  height: 14px;
+  background: url("data:image/svg+xml,%3Csvg%20width='12'%20height='14'%20viewBox='0%200%2012%2014'%20fill='none'%20xmlns='http://www.w3.org/2000/svg'%3E%3Cpath%20d='M6%202.67%20L11%2011.33%20L1%2011.33%20Z'%20stroke='%236b7370'%20stroke-opacity='0.48'%20stroke-width='1.5'%20stroke-linecap='round'%20stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat;
+  pointer-events: none;
+}
+.dl-format-asian [data-block-type='dialogue']::before {
+  content: '';
+  position: absolute;
+  left: 15.5px;
+  top: calc(50% - 6px);
+  transform: translateY(-50%);
+  width: 10px;
+  height: 12px;
+  background: url("data:image/svg+xml,%3Csvg%20width='10'%20height='12'%20viewBox='0%200%2010%2012'%20fill='none'%20xmlns='http://www.w3.org/2000/svg'%3E%3Cpath%20d='M%200.75%200%20L%200.75%208.75%20Q%200.75%2011.25%203.25%2011.25%20L%2010%2011.25'%20stroke='%236b7370'%20stroke-opacity='0.48'%20stroke-width='1.5'%20stroke-linecap='round'%20stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat;
+  pointer-events: none;
+}
+.dl-format-asian [data-block-type='character-cue'] {
+  font-weight: 700;
+  text-align: left;
+}
+.dl-format-asian [data-block-type='parenthetical'] {
+  text-align: left;
+}
+
+/* The React content container inside a character cue is block-level by
+   default, which would push the asian colon onto its own line. Keep it inline
+   so the character name and the trailing "：" sit on the same line. */
+.dl-character-cue-content [data-node-view-content-react] {
+  display: inline;
+}
+/* The cue text stays in the layout but is always transparent (the formatted
+   overlay replaces the display); keep the caret visible (it defaults to
+   `color`). */
+.dl-character-cue-content {
+  caret-color: #2a2f2c;
+}
+
+/* Character cue, mirroring the scene heading: the raw content stays in the
+   layout; the formatted overlay (segment + asian colon + tail) covers it. */
+.dl-character-cue .dl-cue-area {
+  position: relative;
+  display: block;
+}
+
+.dl-character-cue .dl-cue-formatted {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  white-space: pre-wrap;
+  /* Empty areas of the overlay place the caret (see CharacterCueView). */
+  cursor: text;
+}
+.dl-format-asian [data-block-type='transition'] {
+  text-align: right;
+}
+
+/* Scene number NodeView. The number span is code-written DOM, not CSS
+   `content`, so it updates live as the format config changes. */
+
+.dl-scene-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.dl-scene-heading .dl-scene-no {
+  flex: none;
+  user-select: none;
+  color: #6b7370;
+  font-size: 13px;
+}
+
+.dl-scene-heading .dl-scene-heading-area {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+/* The raw content stays in the layout (caret/input must work inside a blurred
+   heading); the formatted text overlays it while not editing. The text is
+   transparent, so the caret color must be set explicitly — it defaults to
+   `color` and would be invisible too. */
+.dl-scene-heading .dl-scene-heading-content {
+  flex: 1;
+  min-width: 0;
+  caret-color: #2a2f2c;
+}
+
+.dl-scene-heading .dl-scene-heading-formatted {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  white-space: pre-wrap;
+}
+
+/* While the structured editor replaces the overlay, the raw content would
+   otherwise render as a duplicate line beneath it. The inline `color` stays
+   unset so the focus/editing DOM contract keeps holding. */
+.dl-scene-heading .dl-scene-heading-editor ~ .dl-scene-heading-content {
+  color: transparent;
+}
+
+/* Structured-block segments (scene heading fields, character cue name): each
+   field is an independently editable inline segment; clicking one swaps only
+   that segment for its editor control, the others stay as read-only text. */
+.dl-scene-heading .dl-heading-segment,
+.dl-scene-heading .dl-option-select-trigger,
+.dl-character-cue .dl-heading-segment,
+.dl-character-cue .dl-option-select-trigger {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.dl-scene-heading .dl-heading-segment:hover,
+.dl-scene-heading .dl-option-select-trigger:hover,
+.dl-character-cue .dl-heading-segment:hover,
+.dl-character-cue .dl-option-select-trigger:hover {
+  background: rgba(107, 115, 112, 0.12);
+  border-radius: 2px;
+}
+/* Placeholder segments: fields with no value yet keep the focused-style
+   background always on, so a blank block reads as editable slots. */
+.dl-scene-heading .dl-heading-segment-placeholder,
+.dl-scene-heading .dl-heading-segment-placeholder:hover,
+.dl-character-cue .dl-heading-segment-placeholder,
+.dl-character-cue .dl-heading-segment-placeholder:hover {
+  background: rgba(107, 115, 112, 0.12);
+  border-radius: 2px;
+  color: #9aa29e;
+  padding: 0 2px;
+}
+/* While a field's option popup is open, its trigger keeps the background. */
+.dl-scene-heading .dl-option-select-trigger[data-popup-open],
+.dl-character-cue .dl-option-select-trigger[data-popup-open] {
+  background: rgba(107, 115, 112, 0.12);
+  border-radius: 2px;
+}
+.dl-scene-heading .dl-heading-sep {
+  user-select: none;
+}
+/* Tail hit zone for placing a caret at the end of the raw block text. */
+.dl-heading-tail {
+  display: inline-block;
+  min-width: 3rem;
+  height: 100%;
+  cursor: text;
+  vertical-align: top;
+}
+
+/* Option popups (Base UI Select/Combobox): a floating panel below the edited
+   segment; trigger/input keep the segment's plain-text look. No Portal — the
+   popup renders inside the node view wrapper, so focusout editing logic keeps
+   working. */
+.dl-option-positioner {
+  z-index: 20;
+}
+.dl-option-popup {
+  min-width: max(var(--anchor-width, 0px), 6rem);
+  max-height: min(18rem, var(--available-height, 18rem));
+  overflow-y: auto;
+  background: #fff;
+  border: 1px solid #d8dcd9;
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  padding: 2px;
+  font-size: 13px;
+  font-weight: normal;
+  text-transform: none;
+  letter-spacing: normal;
+  color: #2a2f2c;
+  outline: none;
+}
+.dl-option-list {
+  outline: none;
+}
+.dl-option-item {
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: default;
+  user-select: none;
+  white-space: nowrap;
+  outline: none;
+}
+.dl-option-item[data-highlighted] {
+  background: rgba(107, 115, 112, 0.14);
+}
+.dl-option-item[data-selected] {
+  font-weight: 600;
+}
+.dl-option-empty {
+  padding: 4px 8px;
+  color: #6b7370;
+}
+/* The entity picker's search input lives inside the popup, never inline in
+   the rendered content. */
+.dl-option-search {
+  padding: 2px;
+  border-bottom: 1px solid #e4e8e5;
+  margin-bottom: 2px;
+}
+.dl-entity-combobox-input {
+  font: inherit;
+  font-size: 13px;
+  border: none;
+  background: none;
+  padding: 4px 6px;
+  color: inherit;
+  outline: none;
+  width: 100%;
+  box-sizing: border-box;
+  min-width: 10rem;
+}
+.dl-entity-combobox-input::placeholder {
+  color: #9aa29e;
+}
+
+/* Block drag handle (laper-style): a six-dot grip in the left gutter of the
+   hovered block; the dragged block dims in place while a 2px insertion line
+   marks the drop target. All handle DOM lives outside the ProseMirror
+   content. */
+.dl-block-drag-handle {
+  position: absolute;
+  z-index: 30;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: none;
+  padding: 0;
+  cursor: grab;
+  color: #3d8b68;
+  opacity: 0;
+  /* Hidden handles must not be hit-testable: a transparent but clickable
+     grip would show a grab cursor over empty space and swallow drags. */
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+.dl-block-drag-handle[data-visible] {
+  opacity: 0.4;
+  pointer-events: auto;
+}
+.dl-block-drag-handle[data-visible]:hover {
+  opacity: 0.9;
+}
+.dl-block-drag-handle:active {
+  cursor: grabbing;
+}
+.dl-block-drop-line {
+  position: absolute;
+  z-index: 30;
+  height: 2px;
+  border-radius: 1px;
+  background: #3d8b68;
+  pointer-events: none;
+}
+/* The block being dragged is marked in place by a tinted overlay (laper's
+   block-selection look). We must NOT set attributes on the block DOM itself:
+   ProseMirror's mutation observer treats foreign attribute changes on plain
+   (non-node-view) blocks as external edits and re-renders, wiping them. */
+.dl-block-drag-shade {
+  position: absolute;
+  z-index: 25;
+  box-sizing: border-box;
+  background: rgba(61, 139, 104, 0.08);
+  border: 1px solid rgba(61, 139, 104, 0.2);
+  border-radius: 8px;
+  pointer-events: none;
+}
+/* Ghost image: cloned block DOM on a blurred white card (laper preview). It
+   is parked offscreen; the browser snapshots it as the drag image. */
+.dl-block-drag-ghost {
+  position: absolute;
+  top: -10000px;
+  left: -10000px;
+  padding: 8px 14px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.95);
+  -webkit-backdrop-filter: blur(40px);
+  backdrop-filter: blur(40px);
+  box-shadow:
+    0 8px 32px rgba(0, 0, 0, 0.12),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.6);
+  pointer-events: none;
+}
+
+/* Character mention: an inline atom rendered as a colored-border tag. The
+   document stores only the character id; the name is dictionary-resolved at
+   render time. */
+.dl-character-mention {
+  border: 1px solid #3d8b68;
+  border-radius: 4px;
+  padding: 0 2px;
+  color: #2d6b4f;
+  background: rgba(61, 139, 104, 0.08);
+  white-space: nowrap;
+}
+
+/* The @-mention suggestion popup is positioned manually (fixed at the caret
+   rect), unlike the Base UI popups; it reuses the option-popup look. */
+.dl-mention-popup {
+  position: fixed;
+  z-index: 20;
+}
+.dl-mention-popup .dl-option-item-active {
+  background: rgba(107, 115, 112, 0.14);
+}
+
+/* Character hover card popover: positioning shell only — the card content
+   and its look are injected by the consumer (`characterCard` prop). Rendered
+   as a body portal so it never touches the ProseMirror content. */
+.dl-character-card-popover {
+  position: fixed;
+  z-index: 30;
+}

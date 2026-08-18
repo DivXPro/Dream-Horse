@@ -1,0 +1,57 @@
+{
+  "name": "@dreamloom/script-react",
+  "version": "0.0.0",
+  "description": "Local-first script editor React package: Tiptap extensions, Loro-ProseMirror bridge, components and hooks",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./styles.css": "./src/styles.css"
+  },
+  "files": [
+    "dist",
+    "src/styles.css"
+  ],
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "scripts": {
+    "build": "tsup src/index.ts --format esm --dts --external react --external react-dom --external loro-crdt --external loro-prosemirror --external @tiptap/core --external @tiptap/pm --external @tiptap/react --external @dreamloom/script-core",
+    "test": "vitest run --root ../..",
+    "lint": "tsc --noEmit",
+    "playground": "vite --config playground/vite.config.ts"
+  },
+  "dependencies": {
+    "@base-ui/react": "^1.7.0",
+    "@dreamloom/script-core": "workspace:*",
+    "@tiptap/suggestion": "^3.29.2",
+    "loro-prosemirror": "^0.4.3"
+  },
+  "peerDependencies": {
+    "@tiptap/core": "^3.0.0",
+    "@tiptap/pm": "^3.0.0",
+    "@tiptap/react": "^3.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@testing-library/jest-dom": "^6.0.0",
+    "@testing-library/react": "^16.0.0",
+    "@testing-library/user-event": "^14.0.0",
+    "@tiptap/core": "^3.0.0",
+    "@tiptap/pm": "^3.0.0",
+    "@tiptap/react": "^3.0.0",
+    "@tiptap/starter-kit": "^3.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "jsdom": "^26.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "typescript": "^5.8.0",
+    "vitest": "^3.0.0"
+  }
+}

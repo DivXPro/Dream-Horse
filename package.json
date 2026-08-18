@@ -6,7 +6,7 @@
     "build": "turbo run build",
     "dev": "pnpm --filter @dreamloom/web dev",
     "lint": "turbo run lint",
-    "playground": "pnpm --filter @dreamloom/screenplay-react playground",
+    "playground": "pnpm --filter @dreamloom/script-react playground",
     "test": "turbo run test",
     "test:e2e": "playwright test"
   },

@@ -1,0 +1,356 @@
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import type { Editor, NodeViewProps } from '@tiptap/core'
+import { NodeViewContent, NodeViewWrapper } from '@tiptap/react'
+import type { Node as PMNode } from '@tiptap/pm/model'
+import type {
+  EntityDictionary,
+  IntExt,
+  LocationId,
+  SceneId,
+  SceneStatus,
+  ScriptFormatConfig,
+  WorkspaceSession,
+} from '@dreamloom/script-core'
+import { deriveSceneNumber, parseHeadingFields, shortIntExt } from '../editor/format.js'
+import type { SceneRef } from '../editor/format.js'
+import { applySceneHeadingFields } from './heading-editor/apply-fields.js'
+import type { HeadingLocationRef } from './heading-editor/apply-fields.js'
+import { INT_EXT_OPTIONS, TIME_OF_DAY_OPTIONS } from './heading-editor/constants.js'
+import { OptionSelect } from './heading-editor/OptionSelect.js'
+import { EntityCombobox } from './heading-editor/EntityCombobox.js'
+import type { EntityRef } from './heading-editor/EntityCombobox.js'
+import { useScriptComponents } from '../component-registry.js'
+import { isInternalFocusTarget } from './heading-editor/popup-focus.js'
+
+type SessionBridge = {
+  session?: WorkspaceSession
+  dictionary?: EntityDictionary
+}
+
+type HeadingField = 'intExt' | 'location' | 'timeOfDay'
+
+/**
+ * Derive a scene's display number from the live document + format config. A
+ * scene whose I/O and location are identical to the previous scene is a
+ * continuous scene: with `skipIO` it takes no new number. The current scene is
+ * matched by node identity (blockId), never by position: a node view's
+ * `getPos()` can lag behind after a structural change (e.g. a drag-move),
+ * which would blank the number.
+ */
+function computeSceneNumber(
+  editor: Editor,
+  node: PMNode,
+  config: ScriptFormatConfig,
+): number | null {
+  const refs: SceneRef[] = []
+  let current: SceneRef | null = null
+  editor.state.doc.descendants((child) => {
+    if (current) return false
+    if (child.type.name === 'sceneHeading') {
+      const ref: SceneRef = {
+        intExt: child.attrs.intExt as IntExt,
+        locationId: (child.attrs.locationId as LocationId | null) ?? null,
+      }
+      if (
+        child === node ||
+        (node.attrs.blockId !== null && child.attrs.blockId === node.attrs.blockId)
+      ) {
+        current = ref
+      } else {
+        refs.push(ref)
+      }
+    }
+    return true
+  })
+  if (!current) return null
+  const previous = refs.length > 0 ? refs[refs.length - 1]! : null
+  return deriveSceneNumber(previous, current, refs.length, config)
+}
+
+/**
+ * Resolve the three heading fields from a node. Structured attrs win when
+ * present; empty attrs fall back to parsing the rendered text so an unparsed
+ * heading still opens fully populated. The location text prefers the raw
+ * heading text (so editing does not jump position) and only falls back to the
+ * dictionary name when the text cannot be parsed.
+ */
+function resolveFields(node: PMNode, dictionary?: EntityDictionary) {
+  const parsed = parseHeadingFields(node.textContent)
+  const attrsIntExt = node.attrs.intExt as IntExt | null
+  const intExt: IntExt =
+    attrsIntExt === 'EXT' || attrsIntExt === 'INT_EXT' || attrsIntExt === 'INT'
+      ? attrsIntExt
+      : parsed?.intExt ?? 'INT'
+  const timeOfDay: string = node.attrs.timeOfDay || parsed?.timeOfDay || ''
+  const locationId = node.attrs.locationId as LocationId | null
+  const locationText =
+    parsed?.location ??
+    (locationId && dictionary ? (dictionary.getLocation(locationId)?.name ?? '') : '')
+  return { intExt, intExtLabel: shortIntExt(intExt), timeOfDay, locationId, locationText }
+}
+
+/**
+ * React node view for the scene-heading block. The heading renders as three
+ * independently editable segments (I/O marker, location, time of day) with
+ * static separators. Clicking a segment swaps only that segment for its editor
+ * control; the others stay as read-only text, so editing one field never flips
+ * the others into editing state. The raw content always stays in the layout
+ * (caret/input must work inside a blurred heading) with its text transparent.
+ */
+export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
+  const bridge = (editor.extensionStorage as Record<string, SessionBridge>)[
+    'scriptSessionBridge'
+  ]
+  const session = bridge?.session
+  const dictionary = bridge?.dictionary
+
+  const wrapperRef = useRef<HTMLDivElement | null>(null)
+  const [editingField, setEditingField] = useState<HeadingField | null>(null)
+
+  // Focus drives editing: leaving the editor (or this node view) ends the
+  // currently edited segment. Focus moving within the node view (e.g. from a
+  // select into the location input) keeps editing alive. Plain setState — no
+  // flushSync: calling flushSync from a focusin/focusout lifecycle handler
+  // throws ("flushSync was called from inside a lifecycle method") and aborts
+  // the pending editing-mode render.
+  const [active, setActive] = useState(() => editor.isFocused)
+
+  useEffect(() => {
+    const onFocus = () => setActive(true)
+    const onBlur = (props: { editor: Editor; event: FocusEvent | null }) => {
+      if (wrapperRef.current && isInternalFocusTarget(wrapperRef.current, props.event?.relatedTarget ?? null)) return
+      setActive(false)
+      setEditingField(null)
+    }
+    editor.on('focus', onFocus)
+    editor.on('blur', onBlur)
+    return () => {
+      editor.off('focus', onFocus)
+      editor.off('blur', onBlur)
+    }
+  }, [editor])
+
+  useEffect(() => {
+    const el = wrapperRef.current
+    if (!el) return
+    const onFocusIn = () => setActive(true)
+    const onFocusOut = (event: FocusEvent) => {
+      if (isInternalFocusTarget(el, event.relatedTarget)) return
+      setActive(false)
+      setEditingField(null)
+    }
+    el.addEventListener('focusin', onFocusIn)
+    el.addEventListener('focusout', onFocusOut)
+    return () => {
+      el.removeEventListener('focusin', onFocusIn)
+      el.removeEventListener('focusout', onFocusOut)
+    }
+  }, [])
+
+  // Re-render when the session changes (preferred format, format config, scene
+  // status) so the formatted text and scene number stay current.
+  const [, setSessionTick] = useState(0)
+  useEffect(() => {
+    if (!session) return
+    return session.subscribe(() => setSessionTick((tick) => tick + 1))
+  }, [session])
+
+  const fields = useMemo(() => resolveFields(node, dictionary), [node, dictionary])
+
+  // Registered pickers (registerScriptComponents) override the built-ins.
+  const pickers = useScriptComponents().pickers
+  const OptionSelectImpl = pickers?.optionSelect ?? OptionSelect
+  const EntityComboboxImpl = pickers?.entityCombobox ?? EntityCombobox
+
+  const apply = (patch: Partial<Pick<HeadingField, never>> & {
+    intExt?: IntExt
+    location?: HeadingLocationRef
+    timeOfDay?: string
+  }) => {
+    const pos = getPos()
+    if (pos === undefined || !dictionary) return
+    const intExt = patch.intExt ?? fields.intExt
+    const timeOfDay = patch.timeOfDay ?? fields.timeOfDay
+    let location: HeadingLocationRef
+    if (patch.location) {
+      location = patch.location
+    } else if (fields.locationId) {
+      location = { id: fields.locationId, name: fields.locationText }
+    } else {
+      location = { name: fields.locationText }
+    }
+    // No location guard: I/O and time-of-day choices must apply even before a
+    // location is chosen — `applySceneHeadingFields` keeps `locationId` null
+    // for an empty location name.
+    applySceneHeadingFields(editor, pos, { intExt, location, timeOfDay }, dictionary)
+  }
+
+  const handleLocationChange = (value: EntityRef | null) => {
+    if (value === null) return // the heading must always have a location
+    if ('id' in value) {
+      // Selecting an existing dictionary entry: use its name (the user chose
+      // it); other field edits keep the raw heading text untouched.
+      const entry = dictionary?.getLocation(value.id as LocationId)
+      if (!entry) return
+      apply({ location: { id: entry.id as LocationId, name: entry.name } })
+    } else {
+      apply({ location: { name: value.name } })
+    }
+  }
+
+  const config = session?.getFormatConfig()
+  const hidden = config ? config.minimal || !config.showSceneNumbers : false
+  let numberText = ''
+  if (config && !hidden) {
+    const sceneId = node.attrs.sceneId as SceneId | null
+    const live = sceneId ? session!.getScene(sceneId) : undefined
+    const status = (live?.status ?? node.attrs.status) as SceneStatus
+    if (status === 'omitted') {
+      numberText = config.omittedText
+    } else {
+      const number = computeSceneNumber(editor, node, config)
+      numberText =
+        number === null ? '' : config.numberingStyle === 'asian' ? `第${number}场` : `${number}.`
+    }
+  }
+
+  // Keep a custom (non-preset) value selectable; an empty value is not an
+  // option — it is what the placeholder is for.
+  const timeOptions =
+    fields.timeOfDay === '' || TIME_OF_DAY_OPTIONS.includes(fields.timeOfDay)
+      ? TIME_OF_DAY_OPTIONS
+      : [...TIME_OF_DAY_OPTIONS, fields.timeOfDay]
+
+  const locationRef: EntityRef | null = fields.locationId
+    ? { id: fields.locationId }
+    : fields.locationText
+      ? { name: fields.locationText }
+      : null
+
+  return (
+    <NodeViewWrapper
+      as="div"
+      ref={wrapperRef}
+      className="dl-scene-heading"
+      data-block-type="scene-heading"
+    >
+      <span className="dl-scene-no" contentEditable={false} hidden={hidden}>
+        {numberText}
+      </span>
+      <span className="dl-scene-heading-area">
+        {/* The raw content must come first inside the area: a contentEditable
+            child ahead of it would make Chromium park the caret on the block
+            boundary (before the heading) when the editor is focused at the
+            document start, silently dropping keystrokes. */}
+        <NodeViewContent<'span'>
+          as="span"
+          className="dl-scene-heading-content"
+          style={{ color: 'transparent' }}
+        />
+        <div className="dl-scene-heading-formatted" contentEditable={false}>
+          {(() => {
+            // Placeholder segments: a field with no real value yet renders as
+            // a placeholder chip (always-on background, mirroring the
+            // hover/focused style) so a blank heading reads as three editable
+            // slots instead of stray punctuation. The I/O value always has
+            // the 'INT' default, so it counts as untouched only while the
+            // whole heading is still blank.
+            const blank = node.textContent.trim() === ''
+            const segment = (
+              placeholder: boolean,
+              text: string,
+              field: HeadingField,
+            ) => (
+              <button
+                type="button"
+                className={
+                  placeholder
+                    ? 'dl-heading-segment dl-heading-segment-placeholder'
+                    : 'dl-heading-segment'
+                }
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => setEditingField(field)}
+              >
+                {text}
+              </button>
+            )
+            const io =
+              editingField === 'intExt' ? (
+                // A blank heading's I/O has no real choice yet — the attr's
+                // 'INT' default must not surface as the current value, so the
+                // trigger keeps the placeholder until the user picks.
+                <OptionSelectImpl
+                  options={INT_EXT_OPTIONS}
+                  value={blank ? '' : fields.intExt}
+                  ariaLabel="内景/外景"
+                  onChange={(value) => apply({ intExt: value as IntExt })}
+                  onClose={() => setEditingField(null)}
+                  placeholder="内/外"
+                />
+              ) : (
+                segment(blank, blank ? '内/外' : fields.intExtLabel, 'intExt')
+              )
+            const location =
+              editingField === 'location' ? (
+                <EntityComboboxImpl
+                  dictionary={dictionary!}
+                  kind="locations"
+                  value={locationRef}
+                  onChange={handleLocationChange}
+                  onClose={() => setEditingField(null)}
+                  placeholder="地点"
+                  defaultOpen
+                />
+              ) : (
+                segment(
+                  fields.locationText === '',
+                  fields.locationText || '地点',
+                  'location',
+                )
+              )
+            const time =
+              editingField === 'timeOfDay' ? (
+                <OptionSelectImpl
+                  options={timeOptions.map((option) => ({ value: option, label: option }))}
+                  value={fields.timeOfDay}
+                  ariaLabel="时段"
+                  onChange={(value) => apply({ timeOfDay: value })}
+                  onClose={() => setEditingField(null)}
+                  placeholder="时段"
+                />
+              ) : (
+                segment(
+                  fields.timeOfDay === '',
+                  fields.timeOfDay || '时段',
+                  'timeOfDay',
+                )
+              )
+            // The segment order and separators follow the presentation format.
+            const hollywood = (session?.getPreferredFormat() ?? 'hollywood') === 'hollywood'
+            const nodes = hollywood
+              ? [io, <span key="d1" className="dl-heading-sep">. </span>, location, <span key="d2" className="dl-heading-sep"> - </span>, time]
+              : [location, <span key="d1" className="dl-heading-sep"> </span>, time, <span key="d2" className="dl-heading-sep"> </span>, io]
+            return nodes.map((child, index) => <Fragment key={index}>{child}</Fragment>)
+          })()}
+          {/* Tail hit zone: the overlay otherwise swallows every click, so
+              the heading could never receive a caret. Clicking here places
+              the caret at the end of the raw heading text — typing appends,
+              and Backspace (see script-tab-cycle) deletes the block. */}
+          <span
+            className="dl-heading-tail"
+            onMouseDown={(event) => {
+              event.preventDefault()
+              const pos = getPos()
+              if (pos === undefined) return
+              // `editor.view.focus()` is synchronous; the `.focus()` command
+              // defers to the next animation frame, which would swallow a
+              // keystroke typed immediately after the click.
+              editor.view.focus()
+              editor.commands.setTextSelection(pos + node.nodeSize - 1)
+            }}
+          />
+        </div>
+      </span>
+    </NodeViewWrapper>
+  )
+}

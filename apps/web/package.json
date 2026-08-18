@@ -10,8 +10,8 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
-    "@dreamloom/screenplay-core": "workspace:*",
-    "@dreamloom/screenplay-react": "workspace:*",
+    "@dreamloom/script-core": "workspace:*",
+    "@dreamloom/script-react": "workspace:*",
     "@tiptap/core": "^3.0.0",
     "@tiptap/pm": "^3.0.0",
     "@tiptap/react": "^3.0.0",

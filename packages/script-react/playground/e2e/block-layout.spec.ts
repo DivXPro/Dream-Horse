@@ -1,0 +1,92 @@
+import { expect, test } from '@playwright/test'
+import type { Locator } from '@playwright/test'
+
+const blockStyle = (locator: Locator) =>
+  locator.first().evaluate((el) => {
+    const style = getComputedStyle(el)
+    return {
+      paddingLeft: style.paddingLeft,
+      paddingRight: style.paddingRight,
+      textAlign: style.textAlign,
+      fontWeight: style.fontWeight,
+    }
+  })
+
+// The column widths follow the laper.ai measurements recorded in
+// docs/superpowers/specs/2026-08-07-script-format-styles-design.md.
+test('hollywood format narrows the speech group into centered columns', async ({ page }) => {
+  await page.goto('/?scenario=feature-film')
+
+  const action = await blockStyle(page.locator('[data-block-type="action"]'))
+  expect(action.paddingLeft).toBe('0px')
+
+  const cue = await blockStyle(page.locator('[data-block-type="character-cue"]'))
+  expect(cue).toMatchObject({
+    paddingLeft: '174px',
+    paddingRight: '164px',
+    textAlign: 'center',
+  })
+
+  const parenthetical = await blockStyle(page.locator('[data-block-type="parenthetical"]'))
+  expect(parenthetical).toMatchObject({
+    paddingLeft: '90px',
+    paddingRight: '90px',
+    textAlign: 'center',
+  })
+
+  const dialogue = await blockStyle(page.locator('[data-block-type="dialogue"]'))
+  expect(dialogue).toMatchObject({
+    paddingLeft: '90px',
+    paddingRight: '90px',
+    textAlign: 'center',
+  })
+
+  // No line-start markers in hollywood.
+  const before = await page
+    .locator('[data-block-type="action"]')
+    .first()
+    .evaluate((el) => getComputedStyle(el, '::before').content)
+  expect(before).toBe('none')
+})
+
+test('asian format indents action/dialogue by 2em and bolds the left-aligned cue', async ({
+  page,
+}) => {
+  await page.goto('/?scenario=feature-film')
+  await page.getByRole('button', { name: '切换为亚洲格式' }).click()
+
+  // 2em at the 16px editor font size.
+  const action = await blockStyle(page.locator('[data-block-type="action"]'))
+  expect(action.paddingLeft).toBe('32px')
+  const dialogue = await blockStyle(page.locator('[data-block-type="dialogue"]'))
+  expect(dialogue.paddingLeft).toBe('32px')
+
+  const cue = await blockStyle(page.locator('[data-block-type="character-cue"]'))
+  expect(cue).toMatchObject({ paddingLeft: '0px', textAlign: 'left', fontWeight: '700' })
+  // The asian colon is code-appended and visible in this format.
+  await expect(page.locator('.dl-cue-colon').first()).toBeVisible()
+
+  const parenthetical = await blockStyle(page.locator('[data-block-type="parenthetical"]'))
+  expect(parenthetical).toMatchObject({ paddingLeft: '0px', textAlign: 'left' })
+
+  // Asian line-start markers (laper.ai): a hollow triangle on action blocks,
+  // an elbow line on dialogue blocks, both in the 2em indent gutter.
+  const markerOf = (selector: string) =>
+    page
+      .locator(selector)
+      .first()
+      .evaluate((el) => {
+        const before = getComputedStyle(el, '::before')
+        return {
+          backgroundImage: before.backgroundImage,
+          left: before.left,
+          width: before.width,
+        }
+      })
+  const actionMarker = await markerOf('[data-block-type="action"]')
+  expect(actionMarker.backgroundImage).toContain('data:image/svg')
+  expect(actionMarker).toMatchObject({ left: '12px', width: '12px' })
+  const dialogueMarker = await markerOf('[data-block-type="dialogue"]')
+  expect(dialogueMarker.backgroundImage).toContain('data:image/svg')
+  expect(dialogueMarker).toMatchObject({ left: '15.5px', width: '10px' })
+})
