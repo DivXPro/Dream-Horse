@@ -12,6 +12,8 @@ import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
 import { ScreenplayNodes } from '../extensions/screenplay-nodes.js'
 import { createScreenplayExtensions } from '../extensions/screenplay-commands.js'
+import type { DragGhostOptions } from '../extensions/block-drag-handle.js'
+import type { CharacterCardComponent } from '../extensions/character-mention.js'
 
 export type CreateScriptEditorOptions = {
   session: WorkspaceSession
@@ -19,6 +21,10 @@ export type CreateScriptEditorOptions = {
   format: ScreenplayFormat
   /** Optional external entity dictionary for the structured editors. */
   dictionary?: EntityDictionary
+  /** Optional overrides for the block-drag ghost card. */
+  dragGhost?: DragGhostOptions
+  /** Injected hover card component for character mention tags. */
+  characterCard?: CharacterCardComponent
   element?: HTMLElement
 }
 

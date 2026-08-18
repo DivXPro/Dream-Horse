@@ -23,6 +23,11 @@ export {
 export type { HeadingFields } from './editor/format.js'
 export type { SceneRef } from './editor/format.js'
 export { ScreenplayNodes } from './extensions/screenplay-nodes.js'
+export type { DragGhostOptions } from './extensions/block-drag-handle.js'
+export type {
+  CharacterCardComponent,
+  CharacterCardProps,
+} from './extensions/character-mention.js'
 export {
   createScreenplayExtensions,
   findCurrentScene,

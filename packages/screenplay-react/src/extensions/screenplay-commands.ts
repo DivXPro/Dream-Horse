@@ -17,6 +17,9 @@ import {
 import type { LoroDocType } from 'loro-prosemirror'
 import { ScreenplayTabCycleExtension } from './screenplay-tab-cycle.js'
 import { CharacterMentionSuggestion } from './character-mention.js'
+import type { CharacterCardComponent } from './character-mention.js'
+import { BlockDragHandleExtension } from './block-drag-handle.js'
+import type { DragGhostOptions } from './block-drag-handle.js'
 
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
@@ -78,11 +81,12 @@ export const ScreenplayFormatExtension = (initial: ScreenplayFormat) =>
 export const SessionBridgeExtension = (
   session: WorkspaceSession,
   dictionary?: EntityDictionary | undefined,
+  characterCard?: CharacterCardComponent | undefined,
 ) =>
   Extension.create({
     name: 'screenplaySessionBridge',
     addStorage() {
-      return { session, dictionary }
+      return { session, dictionary, characterCard }
     },
   })
 
@@ -178,12 +182,20 @@ export function createScreenplayExtensions(options: {
   episodeId: EpisodeId
   format?: ScreenplayFormat
   dictionary?: EntityDictionary | undefined
+  /** Optional overrides for the block-drag ghost card. */
+  dragGhost?: DragGhostOptions | undefined
+  /**
+   * Injected hover card for character mention tags. The package renders only
+   * the popover shell; the card content is the consumer's component.
+   */
+  characterCard?: CharacterCardComponent | undefined
 }): Extension[] {
   return [
     ScreenplayFormatExtension(options.format ?? 'hollywood'),
-    SessionBridgeExtension(options.session, options.dictionary),
+    SessionBridgeExtension(options.session, options.dictionary, options.characterCard),
     ScreenplayCommandsExtension(options),
     ScreenplayTabCycleExtension(),
+    BlockDragHandleExtension.configure({ ghost: options.dragGhost }),
     LoroBridgeExtension(options.session, options.episodeId),
     // The @ mention suggestion needs the dictionary to list characters.
     ...(options.dictionary ? [CharacterMentionSuggestion] : []),

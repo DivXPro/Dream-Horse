@@ -3,7 +3,9 @@ import { PluginKey } from '@tiptap/pm/state'
 import { NodeViewWrapper } from '@tiptap/react'
 import type { NodeViewProps } from '@tiptap/react'
 import { ReactNodeViewRenderer } from '@tiptap/react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { ComponentType } from 'react'
+import { createPortal } from 'react-dom'
 import { Suggestion, exitSuggestion } from '@tiptap/suggestion'
 import type { SuggestionKeyDownProps, SuggestionProps } from '@tiptap/suggestion'
 import type { Character, CharacterId, EntityDictionary } from '@dreamloom/screenplay-core'
@@ -11,32 +13,127 @@ import type { Character, CharacterId, EntityDictionary } from '@dreamloom/screen
 type SessionBridge = {
   session?: unknown
   dictionary?: EntityDictionary
+  characterCard?: CharacterCardComponent
 }
 
-function bridgeDictionary(editor: NodeViewProps['editor']): EntityDictionary | undefined {
+function bridge(editor: NodeViewProps['editor']): SessionBridge | undefined {
   return (editor.extensionStorage as Record<string, SessionBridge>).screenplaySessionBridge
-    ?.dictionary
 }
+
+// ─── Hover character card (externally injected) ──────────────────────────────
 
 /**
- * Inline mention tag. The document stores ONLY the character id (renames in
- * the dictionary must not fork the screenplay text); the display name is
- * resolved from the dictionary at render time and re-renders on dictionary
- * changes. An id the dictionary no longer knows renders as 「未知角色」.
+ * Props handed to the injected character card. The card itself is owned by the
+ * consuming app — this package only provides the hover popover mechanics
+ * (delay, positioning, portal outside the ProseMirror content).
  */
+export type CharacterCardProps = {
+  characterId: CharacterId
+  /** Display name resolved from the dictionary at render time. */
+  name: string
+  /** The entity dictionary the editor is wired to, for richer cards. */
+  dictionary?: EntityDictionary | undefined
+  /** Close the popover (for actions inside the card). */
+  close: () => void
+}
+
+export type CharacterCardComponent = ComponentType<CharacterCardProps>
+
+const CARD_OPEN_DELAY_MS = 200
+const CARD_CLOSE_DELAY_MS = 150
+/** Estimated popover height used only for the above/below flip decision. */
+const CARD_FLIP_ESTIMATE_PX = 280
+
 function CharacterMentionView({ node, editor }: NodeViewProps) {
-  const dictionary = bridgeDictionary(editor)
+  const dictionary = bridge(editor)?.dictionary
+  const Card = bridge(editor)?.characterCard
   const [, setTick] = useState(0)
   useEffect(() => dictionary?.subscribe(() => setTick((tick) => tick + 1)), [dictionary])
   const characterId = node.attrs.characterId as CharacterId
   const name = dictionary?.getCharacter(characterId)?.name ?? '未知角色'
+
+  const wrapperRef = useRef<HTMLSpanElement | null>(null)
+  const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [popover, setPopover] = useState<{ top: number; left: number; above: boolean } | null>(
+    null,
+  )
+
+  useEffect(
+    () => () => {
+      if (openTimer.current) clearTimeout(openTimer.current)
+      if (closeTimer.current) clearTimeout(closeTimer.current)
+    },
+    [],
+  )
+
+  const close = () => {
+    if (openTimer.current) clearTimeout(openTimer.current)
+    setPopover(null)
+  }
+  const cancelClose = () => {
+    if (closeTimer.current) {
+      clearTimeout(closeTimer.current)
+      closeTimer.current = null
+    }
+  }
+  const scheduleClose = () => {
+    cancelClose()
+    closeTimer.current = setTimeout(() => {
+      closeTimer.current = null
+      close()
+    }, CARD_CLOSE_DELAY_MS)
+  }
+  const scheduleOpen = () => {
+    if (!Card || popover) return
+    cancelClose()
+    if (openTimer.current) clearTimeout(openTimer.current)
+    openTimer.current = setTimeout(() => {
+      openTimer.current = null
+      const rect = wrapperRef.current?.getBoundingClientRect()
+      if (!rect) return
+      const above = rect.bottom + CARD_FLIP_ESTIMATE_PX > window.innerHeight
+      setPopover({
+        top: above ? rect.top - 6 : rect.bottom + 6,
+        left: rect.left,
+        above,
+      })
+    }, CARD_OPEN_DELAY_MS)
+  }
+
   return (
     <NodeViewWrapper
       as="span"
+      ref={wrapperRef}
       className="dl-character-mention"
       data-mention-character-id={characterId}
+      onMouseEnter={Card ? scheduleOpen : undefined}
+      onMouseLeave={Card ? scheduleClose : undefined}
     >
       {name}
+      {popover &&
+        Card &&
+        createPortal(
+          <div
+            className="dl-character-card-popover"
+            data-testid="dl-character-card-popover"
+            style={{
+              top: popover.top,
+              left: popover.left,
+              ...(popover.above ? { transform: 'translateY(-100%)' } : {}),
+            }}
+            onMouseEnter={cancelClose}
+            onMouseLeave={scheduleClose}
+          >
+            <Card
+              characterId={characterId}
+              name={name}
+              dictionary={dictionary}
+              close={close}
+            />
+          </div>,
+          document.body,
+        )}
     </NodeViewWrapper>
   )
 }

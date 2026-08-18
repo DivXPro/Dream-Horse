@@ -31,26 +31,33 @@ type HeadingField = 'intExt' | 'location' | 'timeOfDay'
 /**
  * Derive a scene's display number from the live document + format config. A
  * scene whose I/O and location are identical to the previous scene is a
- * continuous scene: with `skipIO` it takes no new number.
+ * continuous scene: with `skipIO` it takes no new number. The current scene is
+ * matched by node identity (blockId), never by position: a node view's
+ * `getPos()` can lag behind after a structural change (e.g. a drag-move),
+ * which would blank the number.
  */
 function computeSceneNumber(
   editor: Editor,
   node: PMNode,
-  getPos: () => number | undefined,
   config: ScriptFormatConfig,
 ): number | null {
-  const pos = getPos()
-  if (pos === undefined) return null
   const refs: SceneRef[] = []
   let current: SceneRef | null = null
-  editor.state.doc.descendants((child, childPos) => {
+  editor.state.doc.descendants((child) => {
+    if (current) return false
     if (child.type.name === 'sceneHeading') {
       const ref: SceneRef = {
         intExt: child.attrs.intExt as IntExt,
         locationId: (child.attrs.locationId as LocationId | null) ?? null,
       }
-      if (childPos < pos) refs.push(ref)
-      else if (childPos === pos) current = ref
+      if (
+        child === node ||
+        (node.attrs.blockId !== null && child.attrs.blockId === node.attrs.blockId)
+      ) {
+        current = ref
+      } else {
+        refs.push(ref)
+      }
     }
     return true
   })
@@ -195,7 +202,7 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
     if (status === 'omitted') {
       numberText = config.omittedText
     } else {
-      const number = computeSceneNumber(editor, node, getPos, config)
+      const number = computeSceneNumber(editor, node, config)
       numberText =
         number === null ? '' : config.numberingStyle === 'asian' ? `第${number}场` : `${number}.`
     }
@@ -329,11 +336,11 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
               event.preventDefault()
               const pos = getPos()
               if (pos === undefined) return
-              editor
-                .chain()
-                .focus()
-                .setTextSelection(pos + node.nodeSize - 1)
-                .run()
+              // `editor.view.focus()` is synchronous; the `.focus()` command
+              // defers to the next animation frame, which would swallow a
+              // keystroke typed immediately after the click.
+              editor.view.focus()
+              editor.commands.setTextSelection(pos + node.nodeSize - 1)
             }}
           />
         </div>

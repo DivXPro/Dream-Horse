@@ -9,6 +9,7 @@ import {
   seedFeatureFilmEntities,
 } from '@dreamloom/screenplay-core'
 import { createScriptEditor } from '../index.js'
+import type { CharacterCardProps } from '../extensions/character-mention.js'
 
 const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
@@ -218,6 +219,90 @@ describe('character mention (@)', () => {
     const { editor } = createEditor()
     expect(editor.schema.nodes.sceneHeading!.spec.content).toBe('text*')
     expect(editor.schema.nodes.characterCue!.spec.content).toBe('text*')
+    editor.destroy()
+  })
+})
+
+describe('character hover card (injected)', () => {
+  it('opens the injected card below the tag on hover and closes on leave', async () => {
+    const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
+    const character = dictionary.getCharacters()[0]!
+    const Card = ({ name }: CharacterCardProps) => (
+      <div data-testid="stub-card">卡片:{name}</div>
+    )
+    const session = createWorkspaceSession(seedFeatureFilm())
+    const element = document.createElement('div')
+    document.body.appendChild(element)
+    const editor = createScriptEditor({
+      session,
+      episodeId: 'episode_001',
+      format: 'hollywood',
+      dictionary,
+      characterCard: Card,
+      element,
+    })
+    await nextTick()
+
+    const pos = findFirstNodePos(editor, 'action')
+    editor.commands.insertContentAt(pos + 1, {
+      type: 'characterMention',
+      attrs: { characterId: character.id },
+    })
+    await nextTick()
+    await nextTick()
+    const tag = element.querySelector('.dl-character-mention') as HTMLElement | null
+    expect(tag).not.toBeNull()
+    expect(document.body.querySelector('[data-testid="stub-card"]')).toBeNull()
+
+    // Hover: the card opens after the intent delay, in a body portal.
+    act(() => {
+      tag!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 300))
+    })
+    const card = document.body.querySelector('[data-testid="stub-card"]')
+    expect(card?.textContent).toBe(`卡片:${character.name}`)
+    // The shell is a body portal (positioning comes from its CSS class).
+    expect(document.body.querySelector('.dl-character-card-popover')).not.toBeNull()
+
+    // Leaving the tag closes the card after the grace delay.
+    act(() => {
+      tag!.dispatchEvent(
+        new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }),
+      )
+    })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 250))
+    })
+    expect(document.body.querySelector('[data-testid="stub-card"]')).toBeNull()
+
+    editor.destroy()
+    element.remove()
+  })
+
+  it('keeps tags inert when no card component is injected', async () => {
+    const { dictionary, editor } = createEditor()
+    const character = dictionary.getCharacters()[0]!
+    await nextTick()
+    const pos = findFirstNodePos(editor, 'action')
+    editor.commands.insertContentAt(pos + 1, {
+      type: 'characterMention',
+      attrs: { characterId: character.id },
+    })
+    await nextTick()
+    await nextTick()
+    const tag = editor.view.dom.querySelector(
+      '.dl-character-mention',
+    ) as HTMLElement | null
+    expect(tag).not.toBeNull()
+    act(() => {
+      tag!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 300))
+    })
+    expect(document.body.querySelector('.dl-character-card-popover')).toBeNull()
     editor.destroy()
   })
 })

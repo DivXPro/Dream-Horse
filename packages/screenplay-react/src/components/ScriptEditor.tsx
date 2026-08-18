@@ -12,6 +12,8 @@ import type {
   WorkspaceSession,
 } from '@dreamloom/screenplay-core'
 import { formatClassName } from '../editor/format.js'
+import type { DragGhostOptions } from '../extensions/block-drag-handle.js'
+import type { CharacterCardComponent } from '../extensions/character-mention.js'
 import { useScriptEditor } from '../hooks/useScriptEditor.js'
 import { useWriteLease } from '../hooks/useWriteLease.js'
 import type { WriteLease } from '../types.js'
@@ -32,6 +34,18 @@ export type ScriptEditorProps = {
    * disabled (no dictionary row would be reachable by the caller).
    */
   entityDictionary?: EntityDictionary
+  /**
+   * Optional overrides for the block-drag ghost card (the floating preview
+   * while a block is being dragged). `className` is appended to the ghost
+   * element; `style` entries are camelCase CSSOM properties (string values).
+   */
+  dragGhost?: DragGhostOptions
+  /**
+   * Injected hover card for character mention tags: hovering a tag opens a
+   * popover (portal, below the tag) rendering this component. When omitted,
+   * tags have no hover card.
+   */
+  characterCard?: CharacterCardComponent
 }
 
 /**
@@ -47,6 +61,8 @@ export function ScriptEditor(props: ScriptEditorProps) {
     onSuggestionsChange,
     editorRef,
     entityDictionary,
+    dragGhost,
+    characterCard,
   } = props
   const editable = useWriteLease(lease)
   const { editor, projection } = useScriptEditor({
@@ -55,6 +71,8 @@ export function ScriptEditor(props: ScriptEditorProps) {
     format,
     editable,
     entityDictionary,
+    dragGhost,
+    characterCard,
   })
 
   // The projection reads entity rows through the dictionary; the editor stays

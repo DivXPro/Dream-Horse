@@ -310,6 +310,75 @@
   color: #9aa29e;
 }
 
+/* Block drag handle (laper-style): a six-dot grip in the left gutter of the
+   hovered block; the dragged block dims in place while a 2px insertion line
+   marks the drop target. All handle DOM lives outside the ProseMirror
+   content. */
+.dl-block-drag-handle {
+  position: absolute;
+  z-index: 30;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: none;
+  padding: 0;
+  cursor: grab;
+  color: #3d8b68;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.dl-block-drag-handle[data-visible] {
+  opacity: 0.4;
+}
+.dl-block-drag-handle[data-visible]:hover {
+  opacity: 0.9;
+}
+.dl-block-drag-handle:active {
+  cursor: grabbing;
+}
+.dl-block-drop-line {
+  position: absolute;
+  z-index: 30;
+  height: 2px;
+  border-radius: 1px;
+  background: #3d8b68;
+  pointer-events: none;
+}
+/* The block being dragged is marked in place by a tinted overlay (laper's
+   block-selection look). We must NOT set attributes on the block DOM itself:
+   ProseMirror's mutation observer treats foreign attribute changes on plain
+   (non-node-view) blocks as external edits and re-renders, wiping them. */
+.dl-block-drag-shade {
+  position: absolute;
+  z-index: 25;
+  box-sizing: border-box;
+  background: rgba(61, 139, 104, 0.08);
+  border: 1px solid rgba(61, 139, 104, 0.2);
+  border-radius: 8px;
+  pointer-events: none;
+}
+/* Ghost image: cloned block DOM on a blurred white card (laper preview). It
+   is parked offscreen; the browser snapshots it as the drag image. */
+.dl-block-drag-ghost {
+  position: absolute;
+  top: -10000px;
+  left: -10000px;
+  padding: 8px 14px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.95);
+  -webkit-backdrop-filter: blur(40px);
+  backdrop-filter: blur(40px);
+  box-shadow:
+    0 8px 32px rgba(0, 0, 0, 0.12),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.6);
+  pointer-events: none;
+}
+
 /* Character mention: an inline atom rendered as a colored-border tag. The
    document stores only the character id; the name is dictionary-resolved at
    render time. */
@@ -330,4 +399,12 @@
 }
 .dl-mention-popup .dl-option-item-active {
   background: rgba(107, 115, 112, 0.14);
+}
+
+/* Character hover card popover: positioning shell only — the card content
+   and its look are injected by the consumer (`characterCard` prop). Rendered
+   as a body portal so it never touches the ProseMirror content. */
+.dl-character-card-popover {
+  position: fixed;
+  z-index: 30;
 }

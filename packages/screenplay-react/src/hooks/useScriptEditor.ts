@@ -11,6 +11,8 @@ import type {
 } from '@dreamloom/screenplay-core'
 import { ScreenplayNodes } from '../extensions/screenplay-nodes.js'
 import { createScreenplayExtensions } from '../extensions/screenplay-commands.js'
+import type { DragGhostOptions } from '../extensions/block-drag-handle.js'
+import type { CharacterCardComponent } from '../extensions/character-mention.js'
 import { useScriptProjection } from './useScriptProjection.js'
 
 /**
@@ -29,6 +31,10 @@ export type UseScriptEditorOptions = {
   editable?: boolean
   /** External entity store; the projection renders against it when present. */
   entityDictionary?: EntityDictionary | undefined
+  /** Optional overrides for the block-drag ghost card. */
+  dragGhost?: DragGhostOptions | undefined
+  /** Injected hover card component for character mention tags. */
+  characterCard?: CharacterCardComponent | undefined
 }
 
 export type UseScriptEditorResult = {
@@ -44,14 +50,28 @@ export type UseScriptEditorResult = {
  * dictionary (or the empty default).
  */
 export function useScriptEditor(options: UseScriptEditorOptions): UseScriptEditorResult {
-  const { session, episodeId, format, editable, entityDictionary } = options
+  const {
+    session,
+    episodeId,
+    format,
+    editable,
+    entityDictionary,
+    dragGhost,
+    characterCard,
+  } = options
 
   const extensions = useMemo(
     () => [
       ...ScreenplayNodes,
-      ...createScreenplayExtensions({ session, episodeId, dictionary: entityDictionary }),
+      ...createScreenplayExtensions({
+        session,
+        episodeId,
+        dictionary: entityDictionary,
+        dragGhost,
+        characterCard,
+      }),
     ],
-    [session, episodeId, entityDictionary],
+    [session, episodeId, entityDictionary, dragGhost, characterCard],
   )
 
   const editor = useEditor(

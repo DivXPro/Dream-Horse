@@ -109,11 +109,11 @@ export function CharacterCueView({ node, getPos, editor }: NodeViewProps) {
             event.preventDefault()
             const pos = getPos()
             if (pos === undefined) return
-            editor
-              .chain()
-              .focus()
-              .setTextSelection(pos + node.nodeSize - 1)
-              .run()
+            // `editor.view.focus()` is synchronous; the `.focus()` command
+            // defers to the next animation frame, which would swallow a
+            // keystroke typed immediately after the click.
+            editor.view.focus()
+            editor.commands.setTextSelection(pos + node.nodeSize - 1)
           }}
         >
           {editing && dictionary ? (
