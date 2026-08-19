@@ -283,7 +283,7 @@ describe('character hover card (injected)', () => {
     unregister()
   })
 
-  it('keeps tags inert when no card component is injected', async () => {
+  it('falls back to the built-in default card when nothing is registered', async () => {
     const { dictionary, editor } = createEditor()
     const character = dictionary.getCharacters()[0]!
     await nextTick()
@@ -304,7 +304,8 @@ describe('character hover card (injected)', () => {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 300))
     })
-    expect(document.body.querySelector('.dl-character-card-popover')).toBeNull()
+    const card = document.body.querySelector('[data-testid="dl-character-card"]')
+    expect(card?.textContent).toContain(character.name)
     editor.destroy()
   })
 })

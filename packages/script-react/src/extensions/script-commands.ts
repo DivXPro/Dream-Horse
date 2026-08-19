@@ -18,6 +18,7 @@ import type { LoroDocType } from 'loro-prosemirror'
 import { ScriptTabCycleExtension } from './script-tab-cycle.js'
 import { CharacterMentionSuggestion } from './character-mention.js'
 import { BlockDragHandleExtension } from './block-drag-handle.js'
+import { BlockConvertExtension } from './block-convert.js'
 
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
@@ -186,6 +187,7 @@ export function createScriptExtensions(options: {
     ScriptCommandsExtension(options),
     ScriptTabCycleExtension(),
     BlockDragHandleExtension,
+    BlockConvertExtension,
     LoroBridgeExtension(options.session, options.episodeId),
     // The @ mention suggestion needs the dictionary to list characters.
     ...(options.dictionary ? [CharacterMentionSuggestion] : []),

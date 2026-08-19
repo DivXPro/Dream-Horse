@@ -16,6 +16,7 @@ import { useScriptComponents } from '../component-registry.js'
 import { useScriptEditor } from '../hooks/useScriptEditor.js'
 import { useWriteLease } from '../hooks/useWriteLease.js'
 import type { WriteLease } from '../types.js'
+import { FormatPanel } from './FormatPanel.js'
 import { ScriptOutline } from './ScriptOutline.js'
 import { ScriptToolbar } from './ScriptToolbar.js'
 
@@ -118,6 +119,7 @@ export function ScriptEditor(props: ScriptEditorProps) {
         >
           <EditorContent editor={editor} />
         </div>
+        <FormatPanel editor={editor} />
       </div>
     </div>
   )

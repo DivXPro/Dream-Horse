@@ -23,7 +23,17 @@ export {
 export type { HeadingFields } from './editor/format.js'
 export type { SceneRef } from './editor/format.js'
 export { ScriptNodes } from './extensions/script-nodes.js'
-export type { DragGhostOptions } from './extensions/block-drag-handle.js'
+export {
+  BLOCK_TYPE_LABELS,
+  CONVERTIBLE_BLOCK_TYPES,
+} from './extensions/block-convert.js'
+export type { ConvertibleBlockType } from './extensions/block-convert.js'
+export type {
+  BlockDragStyles,
+  DragChromeStyle,
+  DragGhostOptions,
+  DragHandleStyle,
+} from './extensions/block-drag-handle.js'
 export {
   getScriptComponents,
   registerScriptComponents,
@@ -51,6 +61,12 @@ export {
   createScriptExtensions,
   findCurrentScene,
 } from './extensions/script-commands.js'
+export { DefaultCharacterCard } from './components/DefaultCharacterCard.js'
+export { FormatPanel } from './components/FormatPanel.js'
+export type {
+  FormatPanelComponent,
+  FormatPanelProps,
+} from './components/FormatPanel.js'
 export { ScriptEditor } from './components/ScriptEditor.js'
 export type { ScriptEditorProps } from './components/ScriptEditor.js'
 export { ScriptOutline } from './components/ScriptOutline.js'

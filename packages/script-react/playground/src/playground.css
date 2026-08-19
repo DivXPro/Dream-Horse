@@ -58,45 +58,6 @@ section {
   white-space: pre-wrap;
 }
 
-/* Demo character hover card (consumer-owned; core provides only the popover
-   shell with positioning). */
-.pg-character-card {
-  background: #fff;
-  border: 1px solid #d8dcd9;
-  border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
-  padding: 10px 12px;
-  min-width: 12rem;
-  max-width: 16rem;
-  font-family: -apple-system, 'PingFang SC', sans-serif;
-  font-size: 13px;
-  color: #2a2f2c;
-}
-.pg-character-card-name {
-  font-weight: 600;
-  font-size: 14px;
-  color: #2d6b4f;
-}
-.pg-character-card-bio {
-  margin: 6px 0 0;
-  line-height: 1.5;
-}
-.pg-character-card-attrs {
-  margin: 8px 0 0;
-  display: flex;
-  gap: 12px;
-}
-.pg-character-card-attr {
-  display: flex;
-  gap: 4px;
-}
-.pg-character-card-attr dt {
-  color: #6b7370;
-}
-.pg-character-card-attr dd {
-  margin: 0;
-}
-
 /* Demo paper style: a white sheet with a subtle dot-grid pattern, showing
    the registered `paper` injection (background may be any image/pattern). */
 .pg-paper {

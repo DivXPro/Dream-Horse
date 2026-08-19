@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ComponentType } from 'react'
 import { createPortal } from 'react-dom'
 import { useScriptComponents } from '../component-registry.js'
+import { DefaultCharacterCard } from '../components/DefaultCharacterCard.js'
 import { Suggestion, exitSuggestion } from '@tiptap/suggestion'
 import type { SuggestionKeyDownProps, SuggestionProps } from '@tiptap/suggestion'
 import type { Character, CharacterId, EntityDictionary } from '@dreamloom/script-core'
@@ -46,7 +47,8 @@ const CARD_FLIP_ESTIMATE_PX = 280
 
 function CharacterMentionView({ node, editor }: NodeViewProps) {
   const dictionary = bridge(editor)?.dictionary
-  const Card = useScriptComponents().characterCard
+  // Registered card wins; the built-in default keeps hover useful otherwise.
+  const Card = useScriptComponents().characterCard ?? DefaultCharacterCard
   const [, setTick] = useState(0)
   useEffect(() => dictionary?.subscribe(() => setTick((tick) => tick + 1)), [dictionary])
   const characterId = node.attrs.characterId as CharacterId

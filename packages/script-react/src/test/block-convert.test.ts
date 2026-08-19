@@ -1,0 +1,198 @@
+import { describe, expect, it } from 'vitest'
+import { TextSelection } from '@tiptap/pm/state'
+import type { Node as PMNode } from '@tiptap/pm/model'
+import {
+  createMemoryEntityDictionary,
+  createWorkspaceSession,
+  seedFeatureFilm,
+  seedFeatureFilmEntities,
+} from '@dreamloom/script-core'
+import { createScriptEditor } from '../index.js'
+
+const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+function createEditor() {
+  const session = createWorkspaceSession(seedFeatureFilm())
+  const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
+  const editor = createScriptEditor({
+    session,
+    episodeId: 'episode_001',
+    format: 'hollywood',
+    dictionary,
+    element: document.createElement('div'),
+  })
+  return { session, dictionary, editor }
+}
+
+type Editor = ReturnType<typeof createScriptEditor>
+
+function blocks(editor: Editor): { pos: number; node: PMNode }[] {
+  const out: { pos: number; node: PMNode }[] = []
+  editor.state.doc.forEach((node, pos) => out.push({ pos, node }))
+  return out
+}
+
+function selectBlocks(editor: Editor, firstIndex: number, lastIndex: number) {
+  const all = blocks(editor)
+  const from = all[firstIndex]!.pos + 1
+  const last = all[lastIndex]!
+  const to = last.pos + last.node.nodeSize - 1
+  editor.commands.setTextSelection(TextSelection.create(editor.state.doc, from, to))
+}
+
+describe('block format conversion', () => {
+  it('prose → prose keeps the text and inline mention atoms', async () => {
+    const { editor } = createEditor()
+    await nextTick()
+    // Append a mention to the first action block.
+    const action = blocks(editor).find((b) => b.node.type.name === 'action')!
+    editor.commands.insertContentAt(action.pos + action.node.nodeSize - 1, [
+      { type: 'characterMention', attrs: { characterId: 'character_001' } },
+    ])
+    await nextTick()
+
+    const index = blocks(editor).findIndex((b) => b.node.type.name === 'action')
+    selectBlocks(editor, index, index)
+    editor.commands.convertBlocksToFormat('dialogue')
+    await nextTick()
+
+    const converted = editor.state.doc.child(index)
+    expect(converted.type.name).toBe('dialogue')
+    const mention = converted.content.content.find(
+      (child) => child.type.name === 'characterMention',
+    )
+    expect(mention?.attrs.characterId).toBe('character_001')
+    editor.destroy()
+  })
+
+  it('prose with a mention → characterCue resolves the atom to name text and matches the dictionary', async () => {
+    const { editor } = createEditor()
+    await nextTick()
+    const action = blocks(editor).find((b) => b.node.type.name === 'action')!
+    editor.commands.insertContentAt(
+      action.pos + 1,
+      { type: 'characterCue', attrs: { blockId: 'block_tmp' }, content: [] },
+    )
+    // Build a prose block whose whole text is one mention atom.
+    editor.commands.insertContentAt(action.pos + 1, {
+      type: 'action',
+      attrs: { blockId: 'block_mention' },
+      content: [{ type: 'characterMention', attrs: { characterId: 'character_001' } }],
+    })
+    await nextTick()
+
+    const index = blocks(editor).findIndex((b) => b.node.attrs.blockId === 'block_mention')
+    selectBlocks(editor, index, index)
+    editor.commands.convertBlocksToFormat('characterCue')
+    await nextTick()
+
+    const converted = editor.state.doc.child(index)
+    expect(converted.type.name).toBe('characterCue')
+    // Atom resolved to plain text, name matched to the dictionary id.
+    expect(converted.textContent).toBe('林萧')
+    expect(converted.attrs.characterId).toBe('character_001')
+    expect(converted.content.size).toBeGreaterThan(0)
+    editor.destroy()
+  })
+
+  it('sceneHeading → action keeps the raw text and drops structured attrs', async () => {
+    const { editor } = createEditor()
+    await nextTick()
+    const headingIndex = blocks(editor).findIndex((b) => b.node.type.name === 'sceneHeading')
+    const rawText = editor.state.doc.child(headingIndex).textContent
+
+    selectBlocks(editor, headingIndex, headingIndex)
+    editor.commands.convertBlocksToFormat('action')
+    await nextTick()
+
+    const converted = editor.state.doc.child(headingIndex)
+    expect(converted.type.name).toBe('action')
+    expect(converted.textContent).toBe(rawText)
+    expect(converted.attrs.sceneId).toBeUndefined()
+    expect(converted.attrs.locationId).toBeUndefined()
+    expect(converted.attrs.blockId).toBe('block_001')
+    editor.destroy()
+  })
+
+  it('prose → sceneHeading parses the heading triple and matches the location', async () => {
+    const { editor } = createEditor()
+    await nextTick()
+    editor.commands.insertContentAt(editor.state.doc.content.size, {
+      type: 'action',
+      attrs: { blockId: 'block_future_heading' },
+      content: [{ type: 'text', text: '内景. 旧货码头 - 夜' }],
+    })
+    await nextTick()
+
+    const index = blocks(editor).findIndex((b) => b.node.attrs.blockId === 'block_future_heading')
+    selectBlocks(editor, index, index)
+    editor.commands.convertBlocksToFormat('sceneHeading')
+    await nextTick()
+
+    const converted = editor.state.doc.child(index)
+    expect(converted.type.name).toBe('sceneHeading')
+    expect(converted.attrs.intExt).toBe('INT')
+    expect(converted.attrs.locationId).toBe('location_001')
+    expect(converted.attrs.timeOfDay).toBe('夜')
+    expect(converted.attrs.sceneId).toMatch(/^scene_/)
+    expect(converted.attrs.status).toBe('draft')
+    expect(converted.attrs.blockId).toBe('block_future_heading')
+    editor.destroy()
+  })
+
+  it('converts every block touched by a multi-block selection', async () => {
+    const { editor } = createEditor()
+    await nextTick()
+    const before = blocks(editor).map((b) => b.node.textContent)
+    // Select across the first heading + action + cue: all become dialogue.
+    selectBlocks(editor, 0, 2)
+    editor.commands.convertBlocksToFormat('dialogue')
+    await nextTick()
+
+    const after = blocks(editor)
+    expect(after[0]!.node.type.name).toBe('dialogue')
+    expect(after[1]!.node.type.name).toBe('dialogue')
+    expect(after[2]!.node.type.name).toBe('dialogue')
+    // Texts preserved through the conversion.
+    expect(after[0]!.node.textContent).toBe(before[0])
+    expect(after[1]!.node.textContent).toBe(before[1])
+    expect(after[2]!.node.textContent).toBe(before[2])
+    // Untouched blocks keep their types.
+    expect(after[3]!.node.type.name).toBe('dialogue')
+    expect(after.length).toBe(before.length)
+    editor.destroy()
+  })
+
+  it('prose that is not a character name becomes a blank cue', async () => {
+    const { editor } = createEditor()
+    await nextTick()
+    const index = blocks(editor).findIndex((b) => b.node.type.name === 'action')
+    selectBlocks(editor, index, index)
+    editor.commands.convertBlocksToFormat('characterCue')
+    await nextTick()
+    const converted = editor.state.doc.child(index)
+    expect(converted.type.name).toBe('characterCue')
+    expect(converted.attrs.characterId).toBeNull()
+    // The source prose is dropped: a cue is a dictionary reference, not text.
+    expect(converted.textContent).toBe('')
+    editor.destroy()
+  })
+
+  it('prose that does not parse as a heading becomes a blank scene heading', async () => {
+    const { editor } = createEditor()
+    await nextTick()
+    const index = blocks(editor).findIndex((b) => b.node.type.name === 'action')
+    selectBlocks(editor, index, index)
+    editor.commands.convertBlocksToFormat('sceneHeading')
+    await nextTick()
+    const converted = editor.state.doc.child(index)
+    expect(converted.type.name).toBe('sceneHeading')
+    expect(converted.textContent).toBe('')
+    expect(converted.attrs.sceneId).toMatch(/^scene_/)
+    expect(converted.attrs.intExt).toBe('INT')
+    expect(converted.attrs.locationId).toBeNull()
+    expect(converted.attrs.timeOfDay).toBe('')
+    expect(converted.attrs.status).toBe('draft')
+    editor.destroy()
+  })
+})

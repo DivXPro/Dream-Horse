@@ -64,9 +64,12 @@ test('drag handle appears on block hover and drags a scene below the next one', 
   const shadeBox = await shade.boundingBox()
   const srcBox = await headings.nth(0).boundingBox()
   expect(Math.abs(shadeBox!.y - srcBox!.y)).toBeLessThan(4)
-  // The source block is marked by a tinted background, not just dimmed.
+  // The source block is marked by a white veil with a gray border, not just
+  // dimmed — the text underneath reads as faded gray.
   const shadeBg = await shade.evaluate((el) => getComputedStyle(el).backgroundColor)
-  expect(shadeBg).toContain('61, 139, 104')
+  expect(shadeBg).toContain('255, 255, 255')
+  const shadeBorder = await shade.evaluate((el) => getComputedStyle(el).borderTopColor)
+  expect(shadeBorder).toBe('rgb(216, 221, 217)')
   await headings.nth(1).dispatchEvent('dragover', {
     dataTransfer,
     clientX: box!.x + box!.width / 2,

@@ -368,8 +368,10 @@
   position: absolute;
   z-index: 25;
   box-sizing: border-box;
-  background: rgba(61, 139, 104, 0.08);
-  border: 1px solid rgba(61, 139, 104, 0.2);
+  /* White veil + gray border: the block underneath reads as faded gray text
+     instead of disappearing outright. */
+  background: rgba(255, 255, 255, 0.6);
+  border: 1px solid #d8ddd9;
   border-radius: 8px;
   pointer-events: none;
 }
@@ -384,12 +386,16 @@
   border-radius: 8px;
   overflow: hidden;
   background: rgba(255, 255, 255, 0.95);
+  border: 1px solid #d8ddd9;
   -webkit-backdrop-filter: blur(40px);
   backdrop-filter: blur(40px);
-  box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.12),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.6);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.12);
   pointer-events: none;
+}
+/* Ghost preview text is faded gray so it reads as a dragged copy, not live
+   content. Applied to the clone only, so the card's own border stays solid. */
+.dl-block-drag-ghost > * {
+  opacity: 0.55;
 }
 
 /* Character mention: an inline atom rendered as a colored-border tag. The
@@ -420,4 +426,84 @@
 .dl-character-card-popover {
   position: fixed;
   z-index: 30;
+}
+
+/* Selection format panel ("turn into"): the shell owns positioning only, so
+   an injected panel can bring its own chrome; the built-in bar look lives on
+   .dl-format-panel. Both stay fully outside the ProseMirror content. */
+.dl-format-panel-shell {
+  position: fixed;
+  z-index: 40;
+}
+.dl-format-panel {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #fff;
+  border: 1px solid #d8dcd9;
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  padding: 3px 6px;
+  font-size: 13px;
+  color: #2a2f2c;
+}
+.dl-format-panel-option {
+  border: none;
+  background: none;
+  padding: 2px 6px;
+  font: inherit;
+  cursor: pointer;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+.dl-format-panel-option:hover {
+  background: rgba(107, 115, 112, 0.12);
+}
+.dl-format-panel-option[data-selected] {
+  background: rgba(107, 115, 112, 0.16);
+  font-weight: 600;
+}
+.dl-format-panel-count {
+  color: #6b7370;
+  font-size: 12px;
+  border-left: 1px solid #e3e7e4;
+  padding-left: 6px;
+}
+
+/* Built-in character hover card (DefaultCharacterCard). Rendered inside the
+   popover shell (a body portal), never in the ProseMirror content. */
+.dl-character-card {
+  background: #fff;
+  border: 1px solid #d8dcd9;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  padding: 10px 12px;
+  min-width: 12rem;
+  max-width: 16rem;
+  font-size: 13px;
+  color: #2a2f2c;
+}
+.dl-character-card-name {
+  font-weight: 600;
+  font-size: 14px;
+  color: #2d6b4f;
+}
+.dl-character-card-bio {
+  margin: 6px 0 0;
+  line-height: 1.5;
+}
+.dl-character-card-attrs {
+  margin: 8px 0 0;
+  display: flex;
+  gap: 12px;
+}
+.dl-character-card-attr {
+  display: flex;
+  gap: 4px;
+}
+.dl-character-card-attr dt {
+  color: #6b7370;
+}
+.dl-character-card-attr dd {
+  margin: 0;
 }

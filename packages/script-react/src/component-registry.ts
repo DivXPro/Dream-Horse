@@ -1,8 +1,9 @@
 import { useSyncExternalStore } from 'react'
 import type { CSSProperties } from 'react'
 import type { CharacterCardComponent } from './extensions/character-mention.js'
-import type { DragGhostOptions } from './extensions/block-drag-handle.js'
+import type { BlockDragStyles } from './extensions/block-drag-handle.js'
 import type { PickerComponents } from './extensions/heading-editor/pickers.js'
+import type { FormatPanelComponent } from './components/FormatPanel.js'
 
 /**
  * Registry for the consumer-owned pieces of the editor UI. Register once at
@@ -31,14 +32,27 @@ export type PaperStyle = {
 }
 
 export type ScriptComponents = {
-  /** Hover card for character mention tags. */
+  /**
+   * Hover card for character mention tags. Omit to use the built-in
+   * DefaultCharacterCard (name/bio/attributes from the dictionary).
+   */
   characterCard?: CharacterCardComponent | undefined
   /** Picker overrides for the structured editors. */
   pickers?: PickerComponents | undefined
-  /** Style overrides for the block-drag ghost card. */
-  dragGhost?: DragGhostOptions | undefined
+  /**
+   * Style overrides for block dragging, per visual piece: the floating ghost
+   * card, the drop-target line, the in-place shade, and the gutter grip
+   * (including its icon). Omitted pieces keep the built-in look.
+   */
+  blockDrag?: BlockDragStyles | undefined
   /** Paper (editor sheet) style: background color/image/pattern, etc. */
   paper?: PaperStyle | undefined
+  /**
+   * Selection "turn into" panel. The package keeps the show/hide mechanics
+   * and the anchored shell; the component owns the panel content. Omit to use
+   * the built-in panel.
+   */
+  formatPanel?: FormatPanelComponent | undefined
 }
 
 let current: ScriptComponents = {}
@@ -63,9 +77,15 @@ export function registerScriptComponents(
   if (components.pickers?.entityCombobox) {
     pickers.entityCombobox = components.pickers.entityCombobox
   }
+  const blockDrag: BlockDragStyles = { ...current.blockDrag }
+  if (components.blockDrag?.ghost) blockDrag.ghost = components.blockDrag.ghost
+  if (components.blockDrag?.dropLine) blockDrag.dropLine = components.blockDrag.dropLine
+  if (components.blockDrag?.shade) blockDrag.shade = components.blockDrag.shade
+  if (components.blockDrag?.handle) blockDrag.handle = components.blockDrag.handle
   current = {
     characterCard: components.characterCard ?? current.characterCard,
-    dragGhost: components.dragGhost ?? current.dragGhost,
+    blockDrag,
+    formatPanel: components.formatPanel ?? current.formatPanel,
     paper: components.paper ?? current.paper,
     pickers,
   }

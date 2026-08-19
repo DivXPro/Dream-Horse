@@ -83,7 +83,7 @@ test('@ mention stays plain text for email-like input and no-match Enter', async
   await expect(secondAction.locator('.dl-character-mention')).toHaveCount(0)
 })
 
-test('hovering a mention tag shows the registered character card', async ({ page }) => {
+test('hovering a mention tag shows the default character card', async ({ page }) => {
   await page.goto('/?scenario=feature-film')
 
   // Create a mention tag first (plain @ flow).
@@ -98,7 +98,7 @@ test('hovering a mention tag shows the registered character card', async ({ page
 
   // Hovering the tag opens the playground-registered card after the intent
   // delay; it shows the dictionary-resolved profile.
-  const card = page.getByTestId('pg-character-card')
+  const card = page.getByTestId('dl-character-card')
   await expect(card).toHaveCount(0)
   await tag.hover()
   await expect(card).toBeVisible()

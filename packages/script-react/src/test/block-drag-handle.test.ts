@@ -171,23 +171,51 @@ describe('drag ghost customization', () => {
     source.remove()
   })
 
-  it('registry: dragGhost registration is live-readable and unregister restores', () => {
-    expect(getScriptComponents().dragGhost).toBeUndefined()
+  it('registry: blockDrag pieces merge per key and unregister restores', () => {
+    expect(getScriptComponents().blockDrag).toBeUndefined()
     const unregister = registerScriptComponents({
-      dragGhost: { className: 'custom-ghost', style: { opacity: '0.7' } },
+      blockDrag: {
+        ghost: { className: 'custom-ghost', style: { opacity: '0.7' } },
+        dropLine: { style: { background: 'red' } },
+      },
     })
-    expect(getScriptComponents().dragGhost).toEqual({
-      className: 'custom-ghost',
-      style: { opacity: '0.7' },
-    })
-    // A later registration merges; unregistering it restores the first.
+    expect(getScriptComponents().blockDrag?.ghost?.className).toBe('custom-ghost')
+    // A later registration merges per piece: ghost kept, shade added.
     const unregister2 = registerScriptComponents({
-      dragGhost: { style: { opacity: '0.5' } },
+      blockDrag: { shade: { className: 'my-shade' } },
     })
-    expect(getScriptComponents().dragGhost?.style).toEqual({ opacity: '0.5' })
+    expect(getScriptComponents().blockDrag?.shade?.className).toBe('my-shade')
+    expect(getScriptComponents().blockDrag?.ghost?.className).toBe('custom-ghost')
     unregister2()
-    expect(getScriptComponents().dragGhost?.style).toEqual({ opacity: '0.7' })
+    expect(getScriptComponents().blockDrag?.shade).toBeUndefined()
+    expect(getScriptComponents().blockDrag?.dropLine?.style).toEqual({
+      background: 'red',
+    })
     unregister()
-    expect(getScriptComponents().dragGhost).toBeUndefined()
+    expect(getScriptComponents().blockDrag).toBeUndefined()
+  })
+
+  it('applies the registered handle className and icon to the grip', async () => {
+    const unregister = registerScriptComponents({
+      blockDrag: {
+        handle: { className: 'my-grip', icon: '<svg data-testicon="dots" />' },
+      },
+    })
+    const session = createWorkspaceSession(seedFeatureFilm())
+    const element = document.createElement('div')
+    document.body.appendChild(element)
+    const editor = createScriptEditor({
+      session,
+      episodeId: 'episode_001',
+      format: 'hollywood',
+      element,
+    })
+    await nextTick()
+    const handle = element.querySelector('.dl-block-drag-handle')!
+    expect(handle.className).toBe('dl-block-drag-handle my-grip')
+    expect(handle.querySelector('[data-testicon="dots"]')).not.toBeNull()
+    editor.destroy()
+    element.remove()
+    unregister()
   })
 })

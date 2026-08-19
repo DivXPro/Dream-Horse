@@ -35,9 +35,41 @@ type DraggedBlock = { pos: number; nodeSize: number; dom: HTMLElement }
  * are camelCase CSSOM properties assigned onto `ghost.style` (values must be
  * strings with units, e.g. `'8px'`).
  */
-export type DragGhostOptions = {
-  className?: string
-  style?: Record<string, string>
+/** Style injection for one piece of drag chrome (CSSOM string values). */
+export type DragChromeStyle = {
+  className?: string | undefined
+  style?: Record<string, string> | undefined
+}
+
+/** Kept as a readable alias: the ghost card is one piece of drag chrome. */
+export type DragGhostOptions = DragChromeStyle
+
+/** The grip handle additionally accepts replacement SVG markup. */
+export type DragHandleStyle = DragChromeStyle & {
+  /** SVG (or any) markup replacing the default six-dot grip icon. */
+  icon?: string | undefined
+}
+
+/** Every injectable visual of block dragging, per piece. */
+export type BlockDragStyles = {
+  /** The floating ghost card (cloned block preview). */
+  ghost?: DragChromeStyle | undefined
+  /** The 2px insertion line at the drop target. */
+  dropLine?: DragChromeStyle | undefined
+  /** The tinted overlay marking the dragged block in place. */
+  shade?: DragChromeStyle | undefined
+  /** The gutter grip (className/style/icon). */
+  handle?: DragHandleStyle | undefined
+}
+
+/** Apply a registered chrome style onto one of our elements. */
+function applyChromeStyle(
+  element: HTMLElement,
+  baseClass: string,
+  custom: DragChromeStyle | undefined,
+) {
+  element.className = custom?.className ? `${baseClass} ${custom.className}` : baseClass
+  if (custom?.style) Object.assign(element.style, custom.style)
 }
 
 /**
@@ -47,7 +79,7 @@ export type DragGhostOptions = {
  */
 export function createGhostElement(
   source: HTMLElement,
-  options?: DragGhostOptions,
+  options?: DragChromeStyle,
 ): HTMLDivElement {
   const rect = source.getBoundingClientRect()
   const ghost = document.createElement('div')
@@ -211,6 +243,9 @@ class BlockDragHandleView {
     parent.appendChild(this.dropLine)
     parent.appendChild(this.shade)
     this.container = parent
+    const handleStyle = getScriptComponents().blockDrag?.handle
+    applyChromeStyle(this.handle, 'dl-block-drag-handle', handleStyle)
+    this.handle.innerHTML = handleStyle?.icon ?? GRIP_SVG
     const pane = this.editor.dom.closest('.dl-editor-pane')
     this.hoverScope = pane instanceof HTMLElement ? pane : parent
     this.hoverScope.addEventListener('mousemove', this.onMouseMove)
@@ -319,6 +354,11 @@ class BlockDragHandleView {
 
     // Dim the source block first; the ghost below is best-effort.
     if (!this.container) return
+    applyChromeStyle(
+      this.shade,
+      'dl-block-drag-shade',
+      getScriptComponents().blockDrag?.shade,
+    )
     const rect = dom.getBoundingClientRect()
     const containerRect = this.container.getBoundingClientRect()
     this.shade.style.top = `${rect.top - containerRect.top}px`
@@ -333,7 +373,7 @@ class BlockDragHandleView {
     // (read live, so late registration takes effect on the next drag).
     // `setDragImage` throws on synthetic drag events (tests), so it stays
     // optional.
-    const ghost = createGhostElement(dom, getScriptComponents().dragGhost)
+    const ghost = createGhostElement(dom, getScriptComponents().blockDrag?.ghost)
     document.body.appendChild(ghost)
     this.ghost = ghost
     try {
@@ -372,6 +412,11 @@ class BlockDragHandleView {
     lineLeft: number
     lineWidth: number
   }) {
+    applyChromeStyle(
+      this.dropLine,
+      'dl-block-drop-line',
+      getScriptComponents().blockDrag?.dropLine,
+    )
     this.dropLine.style.top = `${target.lineTop}px`
     this.dropLine.style.left = `${target.lineLeft}px`
     this.dropLine.style.width = `${target.lineWidth}px`
