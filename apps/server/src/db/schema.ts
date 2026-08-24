@@ -1,0 +1,82 @@
+import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+
+export const workspaceSnapshot = sqliteTable('workspace_snapshot', {
+  workspaceId: text('workspaceId').primaryKey(),
+  snapshotBytes: text('snapshotBytes').notNull(), // base64
+  frontier: text('frontier').notNull(),
+  version: text('version').notNull(), // base64
+  createdAt: integer('createdAt').notNull(),
+})
+
+export const workspaceUpdates = sqliteTable(
+  'workspace_updates',
+  {
+    workspaceId: text('workspaceId').notNull(),
+    sequence: integer('sequence').notNull(),
+    bytes: text('bytes').notNull(), // base64
+    createdAt: integer('createdAt').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.sequence] })],
+)
+
+export const localPreferences = sqliteTable(
+  'local_preferences',
+  {
+    workspaceId: text('workspaceId').notNull(),
+    key: text('key').notNull(),
+    value: text('value', { mode: 'json' }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.key] })],
+)
+
+export const characters = sqliteTable('characters', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspaceId').notNull(),
+  name: text('name').notNull(),
+  bio: text('bio'),
+  attributesJson: text('attributesJson', { mode: 'json' }),
+  color: text('color').notNull(),
+  avatarAssetId: text('avatarAssetId'),
+  createdAt: integer('createdAt').notNull(),
+  updatedAt: integer('updatedAt').notNull(),
+})
+
+export const locations = sqliteTable('locations', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspaceId').notNull(),
+  name: text('name').notNull(),
+  description: text('description'),
+  groupName: text('groupName'),
+  imageAssetId: text('imageAssetId'),
+  createdAt: integer('createdAt').notNull(),
+  updatedAt: integer('updatedAt').notNull(),
+})
+
+export const characterRelations = sqliteTable('character_relations', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspaceId').notNull(),
+  fromCharacterId: text('fromCharacterId').notNull(),
+  toCharacterId: text('toCharacterId').notNull(),
+  label: text('label').notNull(),
+  createdAt: integer('createdAt').notNull(),
+})
+
+export const locationRelations = sqliteTable('location_relations', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspaceId').notNull(),
+  fromLocationId: text('fromLocationId').notNull(),
+  toLocationId: text('toLocationId').notNull(),
+  label: text('label').notNull(),
+  createdAt: integer('createdAt').notNull(),
+})
+
+export const assets = sqliteTable('assets', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspaceId').notNull(),
+  type: text('type', { enum: ['character_avatar', 'location_image'] }).notNull(),
+  storagePath: text('storagePath').notNull(),
+  mimeType: text('mimeType').notNull(),
+  width: integer('width'),
+  height: integer('height'),
+  createdAt: integer('createdAt').notNull(),
+})

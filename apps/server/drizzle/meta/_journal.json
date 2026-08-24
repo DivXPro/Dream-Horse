@@ -1,0 +1,13 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1787586553506,
+      "tag": "0000_nebulous_victor_mancha",
+      "breakpoints": true
+    }
+  ]
+}
