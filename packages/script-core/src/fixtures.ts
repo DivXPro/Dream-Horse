@@ -98,7 +98,8 @@ export function seedFeatureFilm(): WorkspaceSnapshot {
 export function seedFeatureFilmEntities(): EntitySeed {
   return {
     characters: {
-      character_001: { id: 'character_001', name: '林萧', createdAt: 0 },
+      character_001: { id: 'character_001', name: '林萧', color: 'amber', createdAt: 0 },
+      character_002: { id: 'character_002', name: '老周', color: 'sage', createdAt: 0 },
     },
     locations: {
       location_001: { id: 'location_001', name: '旧货码头', createdAt: 0 },

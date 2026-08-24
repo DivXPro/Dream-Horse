@@ -8,7 +8,7 @@ describe('memory entity dictionary', () => {
     dict.subscribe(() => seen.push('change'))
 
     dict.upsertLocation({ id: 'location_001', name: '旧货码头', createdAt: 0 })
-    dict.upsertCharacter({ id: 'character_001', name: '林萧', createdAt: 0 })
+    dict.upsertCharacter({ id: 'character_001', name: '林萧', color: 'amber', createdAt: 0 })
     dict.upsertProp({ id: 'prop_001', name: '怀表', createdAt: 0 })
 
     expect(dict.getLocation('location_001')?.name).toBe('旧货码头')

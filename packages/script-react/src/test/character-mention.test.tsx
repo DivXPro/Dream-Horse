@@ -81,7 +81,7 @@ describe('character mention (@)', () => {
     })
     await nextTick()
     expect(popup()).not.toBeNull()
-    expect(popupTexts()).toEqual(['林萧'])
+    expect(popupTexts()).toEqual(['林萧', '老周'])
 
     act(() => {
       editor.commands.insertContent('林')
@@ -209,7 +209,7 @@ describe('character mention (@)', () => {
     expect(editor.view.dom.querySelector('.dl-character-mention')?.textContent).toBe('林萧')
 
     act(() => {
-      dictionary.upsertCharacter({ id: 'character_001', name: '萧林', createdAt: Date.now() })
+      dictionary.upsertCharacter({ id: 'character_001', name: '萧林', color: 'amber', createdAt: Date.now() })
     })
     await nextTick()
     expect(editor.view.dom.querySelector('.dl-character-mention')?.textContent).toBe('萧林')

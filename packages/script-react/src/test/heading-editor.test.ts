@@ -114,7 +114,7 @@ describe('applyCharacterCueFields', () => {
     expect(characterId).toMatch(/^character_/)
     expect(characterId).not.toBe('character_001')
     expect(dictionary.getCharacter(characterId)?.name).toBe('阿纳托利')
-    expect(dictionary.getCharacters()).toHaveLength(2)
+    expect(dictionary.getCharacters()).toHaveLength(3)
     expect(node?.textContent).toBe('阿纳托利')
     editor.destroy()
   })
@@ -129,7 +129,7 @@ describe('applyCharacterCueFields', () => {
 
     const node = editor.state.doc.nodeAt(cuePos)
     expect(node?.attrs.characterId).toBe('character_001')
-    expect(dictionary.getCharacters()).toHaveLength(1)
+    expect(dictionary.getCharacters()).toHaveLength(2)
     expect(node?.textContent).toBe('林萧')
     editor.destroy()
   })

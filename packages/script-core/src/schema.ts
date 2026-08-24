@@ -183,22 +183,45 @@ export type ScriptNode = z.infer<typeof ScriptNodeSchema>
 
 // ─── Entities ────────────────────────────────────────────────────────────────
 
+/**
+ * Preset color palette for character avatars/cards. `name` is the stable
+ * identifier stored on `Character.color`; `hex` is the presentation value.
+ */
+export const CHARACTER_COLOR_PRESETS = [
+  { name: 'amber', hex: '#f5c518' },
+  { name: 'sage', hex: '#87a96b' },
+  { name: 'slate', hex: '#64748b' },
+  { name: 'rose', hex: '#e11d48' },
+  { name: 'sky', hex: '#0ea5e9' },
+  { name: 'violet', hex: '#8b5cf6' },
+  { name: 'clay', hex: '#c2703d' },
+  { name: 'moss', hex: '#4d7c0f' },
+] as const
+export type CharacterColorPreset = (typeof CHARACTER_COLOR_PRESETS)[number]
+
+export const DEFAULT_CHARACTER_COLOR = 'slate'
+
 export const CharacterSchema = z.object({
   id: CharacterIdSchema,
   name: z.string(),
+  color: z.string(),
+  avatarAssetId: z.string().optional(),
   bio: z.string().optional(),
   attributes: z.record(z.string(), z.string()).optional(),
   createdAt: z.number(),
 })
 export type Character = z.infer<typeof CharacterSchema>
 
-export const LocationSchema = z.object({
-  id: LocationIdSchema,
-  name: z.string(),
-  description: z.string().optional(),
-  groupId: z.string().optional(),
-  createdAt: z.number(),
-})
+export const LocationSchema = z
+  .object({
+    id: LocationIdSchema,
+    name: z.string(),
+    description: z.string().optional(),
+    imageAssetId: z.string().optional(),
+    groupName: z.string().optional(),
+    createdAt: z.number(),
+  })
+  .strict()
 export type Location = z.infer<typeof LocationSchema>
 
 export const PropSchema = z.object({

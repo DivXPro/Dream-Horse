@@ -113,7 +113,7 @@ describe('parser suggestions', () => {
     const store = await openWorkspaceStore('parser-dedup-db')
     const session = createWorkspaceSession(seedFeatureFilm())
     const dictionary = createMemoryEntityDictionary({
-      characters: { character_001: { id: 'character_001', name: '陈默', createdAt: 0 } },
+      characters: { character_001: { id: 'character_001', name: '陈默', color: 'slate', createdAt: 0 } },
       props: { prop_001: { id: 'prop_001', name: '怀表', createdAt: 0 } },
     })
     const client = new ParserClient(session, dictionary, store)

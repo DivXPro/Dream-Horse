@@ -19,7 +19,7 @@ describe('script projections', () => {
     const projection = getEpisodeProjection(session, dictionary, 'episode_001')
 
     expect(projection.scenes).toHaveLength(3)
-    expect(projection.stats).toEqual({ scenes: 3, characters: 1, locations: 2, props: 1, blocks: 10 })
+    expect(projection.stats).toEqual({ scenes: 3, characters: 2, locations: 2, props: 1, blocks: 10 })
   })
 
   it('changes display format without mutating semantic nodes or IDs', () => {

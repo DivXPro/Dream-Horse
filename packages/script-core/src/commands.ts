@@ -7,7 +7,7 @@ import type {
   SceneId,
   SceneStatus,
 } from './schema.js'
-import { createId } from './schema.js'
+import { DEFAULT_CHARACTER_COLOR, createId } from './schema.js'
 import type { EntityDictionary } from './entity-dictionary.js'
 import type { WorkspaceSession } from './workspace.js'
 
@@ -70,7 +70,7 @@ export function createCharacterAndAssignCue(
   }
 
   const characterId = createId('character') as CharacterId
-  dictionary.upsertCharacter({ id: characterId, name, createdAt: Date.now() })
+  dictionary.upsertCharacter({ id: characterId, name, color: DEFAULT_CHARACTER_COLOR, createdAt: Date.now() })
   session.transaction(() => {
     // Assign the cue reference only when the target block is a character cue.
     if (block === 'characterCue') {

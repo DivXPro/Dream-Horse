@@ -1,6 +1,6 @@
 import type { Editor } from '@tiptap/core'
 import type { Transaction } from '@tiptap/pm/state'
-import { createId } from '@dreamloom/script-core'
+import { DEFAULT_CHARACTER_COLOR, createId } from '@dreamloom/script-core'
 import type {
   CharacterId,
   EntityDictionary,
@@ -73,7 +73,7 @@ export function applyCharacterCueFields(
   let name: string
   if ('name' in character) {
     characterId = createId('character') as CharacterId
-    dictionary.upsertCharacter({ id: characterId, name: character.name, createdAt: Date.now() })
+    dictionary.upsertCharacter({ id: characterId, name: character.name, color: DEFAULT_CHARACTER_COLOR, createdAt: Date.now() })
     name = character.name
   } else {
     characterId = character.id
