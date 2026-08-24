@@ -36,6 +36,8 @@ export {
   restoreWorkspace,
 } from './storage/indexeddb-store.js'
 export { createHttpWorkspaceStore } from './storage/http-store.js'
+export { createHttpAssetStore, createHttpEntityStore } from './storage/http-entity-store.js'
+export type { AssetStore } from './storage/http-entity-store.js'
 export { base64ToBytes, bytesToBase64 } from './storage/http-protocol.js'
 export type {
   PersistenceHandle,
