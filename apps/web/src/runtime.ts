@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import type { AssetStore, EntityStore, WorkspaceSession } from '@dreamloom/script-core'
+import type { AssetStore, EntityStore, PersistenceHandle, WorkspaceSession } from '@dreamloom/script-core'
 
 /**
  * Runtime services shared by every view (Tasks 12-16 consume this).
@@ -8,6 +8,7 @@ export type AppRuntime = {
   session: WorkspaceSession
   entityStore: EntityStore
   assetStore: AssetStore
+  persistence: PersistenceHandle
 }
 
 export const AppRuntimeContext = createContext<AppRuntime | null>(null)

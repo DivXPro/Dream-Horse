@@ -1,10 +1,10 @@
 import { useSyncExternalStore } from 'react'
 import { MapPin, PenLine, Users } from 'lucide-react'
-import { ScriptEditor } from '@dreamloom/script-react'
 import { cn } from '@/lib/utils'
 import { useHashRoute } from '../router.js'
 import type { AppRoute } from '../router.js'
 import { useAppRuntime } from '../runtime.js'
+import { ScriptView } from '../views/ScriptView.js'
 import { CharactersView } from '../views/CharactersView.js'
 import { LocationsView } from '../views/LocationsView.js'
 
@@ -21,7 +21,7 @@ type RailItem = {
  */
 export function AppShell() {
   const { route, navigate } = useHashRoute()
-  const { session, entityStore } = useAppRuntime()
+  const { entityStore } = useAppRuntime()
   const characterCount = useSyncExternalStore(
     entityStore.subscribe,
     () => entityStore.getCharacters().length,
@@ -66,14 +66,7 @@ export function AppShell() {
         })}
       </nav>
       <main className="min-w-0 flex-1 overflow-auto">
-        {route.name === 'script' && (
-          <ScriptEditor
-            session={session}
-            episodeId="episode_001"
-            format="hollywood"
-            entityDictionary={entityStore}
-          />
-        )}
+        {route.name === 'script' && <ScriptView />}
         {route.name === 'characters' && <CharactersView />}
         {route.name === 'locations' && <LocationsView />}
       </main>

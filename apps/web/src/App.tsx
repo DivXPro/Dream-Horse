@@ -39,6 +39,7 @@ export function App() {
         session: boot.session,
         entityStore: boot.entityStore,
         assetStore: boot.assetStore,
+        persistence: boot.persistence,
       }}
     >
       <AppShell />

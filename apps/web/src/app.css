@@ -128,3 +128,9 @@
     @apply font-sans;
     }
 }
+
+/* The writing view renders the scene outline in its own sidebar column, so
+   the outline embedded inside ScriptEditor is hidden in this layout. */
+.dl-script-view .dl-script-editor > .dl-outline {
+    display: none;
+}
