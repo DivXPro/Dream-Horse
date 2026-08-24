@@ -15,6 +15,13 @@ export type EntityCardItem = {
   subtitle?: string
   badges: string[]
   placeholderColor?: string
+  /**
+   * Placeholder treatment when no image is uploaded: 'gradient' (default,
+   * tinted by placeholderColor) for colored entities like characters;
+   * 'dashed' (neutral dashed border + centered hint) for color-less entities
+   * like locations.
+   */
+  placeholderVariant?: 'gradient' | 'dashed'
   imageUrl?: string
 }
 
@@ -40,8 +47,16 @@ function EntityCard({
       <div className="aspect-[16/10] w-full overflow-hidden rounded-t-xl">
         {item.imageUrl ? (
           <img src={item.imageUrl} alt={item.name} className="h-full w-full object-cover" />
+        ) : item.placeholderVariant === 'dashed' ? (
+          <div
+            data-placeholder-variant="dashed"
+            className="flex h-full w-full items-center justify-center border-2 border-dashed border-border bg-muted/40"
+          >
+            <span className="text-xs font-medium text-muted-foreground">上传形象</span>
+          </div>
         ) : (
           <div
+            data-placeholder-variant="gradient"
             className="flex h-full w-full items-center justify-center"
             style={{
               background: `linear-gradient(180deg, ${item.placeholderColor ?? '#64748b'}88, ${
