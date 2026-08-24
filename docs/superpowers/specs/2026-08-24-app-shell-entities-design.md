@@ -79,6 +79,13 @@ workspace 文档三张表 schema 从现有 Dexie 定义平移（仅换存储介�
 
 `schema.ts` 同步更新：`CharacterSchema` 增加 `color`（必填，预设色板枚举）与 `avatarAssetId?`；`LocationSchema` 增加 `imageAssetId?`，`groupId` 改为 `groupName?`（字符串）。
 
+## 前端技术选型
+
+- **React 19 + Vite**（apps/web 现状，延续）
+- **shadcn/ui（基于 Base UI 原语）**：组件源码拷贝进 `apps/web/src/components/ui/`（shadcn 的一贯方式，非 npm 依赖）；抽屉（Sheet）、表单控件、Toast、下拉等直接取用并按需改造
+- **Tailwind CSS**：shadcn 的样式基础，随之一并引入，作为应用壳（图标轨道、面板、卡片、抽屉）的样式方案，替代现有裸 `app.css`
+- **边界**：`script-react` 编辑器包**不引入** Tailwind/shadcn —— 编辑器保持自己的注入式样式体系（纸张排版样式与 app 皮肤解耦）；shadcn/Tailwind 只用于 apps/web 应用壳
+
 ## Server API（apps/server）
 
 技术栈：Fastify + Kysely + better-sqlite3。包结构：
@@ -215,3 +222,4 @@ apps/web/src/
 - 关系数据：手动维护（非自动共现推导）
 - 持久化：不用浏览器数据库；本地 Node server + SQLite；桌面将来用 Electron 或纯本地 server（不用 Tauri）；SaaS 上云时同 server + 鉴权
 - 布局：按 laper 实际界面（图标轨道 + 上下文面板），非平铺三视图
+- 前端选型：React + Vite + shadcn/ui（Base UI 原语）+ Tailwind；编辑器包不引入
