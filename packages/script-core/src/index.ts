@@ -75,3 +75,7 @@ export {
   createMemoryEntityDictionary,
 } from './entity-dictionary.js'
 export type { EntityDictionary, EntitySeed } from './entity-dictionary.js'
+export {
+  createMemoryEntityStore,
+} from './entity-store.js'
+export type { EntityRelation, EntityStore } from './entity-store.js'
