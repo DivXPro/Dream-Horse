@@ -129,3 +129,27 @@ test('assets are isolated per workspace (cross-workspace GET returns 404)', asyn
   expect(other.statusCode).toBe(404)
   expect(other.json().error.code).toBe('NOT_FOUND')
 })
+
+test('POST over the multipart limit returns 413 with the standard error envelope', async () => {
+  // Tiny test-local limit keeps the oversize payload cheap (4 KiB cap, 8 KiB body).
+  const limited = await buildServer({
+    dbPath: ':memory:',
+    assetsDir: mkdtempSync(join(tmpdir(), 'dreamloom-test-assets-limited-')),
+    maxUploadBytes: 4 * 1024,
+  })
+  try {
+    const oversize = Buffer.alloc(8 * 1024, 0xab)
+    const { body, contentType } = multipartPayload('big.bin', 'application/octet-stream', oversize)
+    const res = await limited.inject({
+      method: 'POST',
+      url: '/api/workspaces/w1/assets?type=character_avatar',
+      headers: { 'content-type': contentType },
+      payload: body,
+    })
+    expect(res.statusCode).toBe(413)
+    expect(res.json().error.code).toBe('FILE_TOO_LARGE')
+  } finally {
+    await limited.close()
+    rmSync(limited.assetsDir, { recursive: true, force: true })
+  }
+})

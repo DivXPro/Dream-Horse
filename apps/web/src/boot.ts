@@ -26,13 +26,23 @@ const API_BASE = '/api'
 const WEB_WORKSPACE_ID = 'workspace_dreamloom'
 // Dexie database used by the pre-HTTP app; dropped once on boot.
 const LEGACY_DB = 'dreamloom-web'
+/**
+ * Edit→flush debounce. Each HTTP flush is up to 4 requests (snapshot read,
+ * update append, meta reads for the compaction policy), so flushing per
+ * keystroke would hammer the server; 500ms of idle time batches a typing
+ * burst into one flush while keeping the reload-loss window sub-second.
+ */
+const FLUSH_DEBOUNCE_MS = 500
 
 /**
  * Boots the app against the DreamLoom server: restores the workspace session
  * from the HTTP store (seeding the feature-film fixture on first run), warms
  * the entity store cache, and exposes the asset store.
+ *
+ * `fetchFn` is injectable for integration tests (node fetch needs absolute
+ * URLs); the browser default is the ambient fetch.
  */
-export async function bootApp(): Promise<AppBoot> {
+export async function bootApp(fetchFn: typeof fetch = fetch): Promise<AppBoot> {
   if (typeof indexedDB !== 'undefined') {
     try {
       indexedDB.deleteDatabase(LEGACY_DB)
@@ -41,7 +51,7 @@ export async function bootApp(): Promise<AppBoot> {
     }
   }
 
-  const store = createHttpWorkspaceStore(API_BASE, WEB_WORKSPACE_ID)
+  const store = createHttpWorkspaceStore(API_BASE, WEB_WORKSPACE_ID, fetchFn)
   const snapshot = await store.readSnapshot(WEB_WORKSPACE_ID)
   const session = snapshot
     ? await restoreWorkspace(store, WEB_WORKSPACE_ID)
@@ -52,13 +62,37 @@ export async function bootApp(): Promise<AppBoot> {
     await persistence.flush()
   }
 
-  const entityStore = createHttpEntityStore(API_BASE, WEB_WORKSPACE_ID)
+  // Flush edits back to the server, debounced and serialized: every session
+  // change rearms the timer, and flushes chain so a slow flush never overlaps
+  // the next one (an overlapping append would race the sequence assignment).
+  // attachPersistence's own subscribe callback is a deliberate no-op — the
+  // app owns the flush policy (same split as the pre-HTTP App).
+  let flushTimer: ReturnType<typeof setTimeout> | null = null
+  let flushChain: Promise<void> = Promise.resolve()
+  session.subscribe(() => {
+    if (flushTimer !== null) clearTimeout(flushTimer)
+    flushTimer = setTimeout(() => {
+      flushTimer = null
+      flushChain = flushChain.then(() => persistence.flush())
+    }, FLUSH_DEBOUNCE_MS)
+  })
+
+  const entityStore = createHttpEntityStore(API_BASE, WEB_WORKSPACE_ID, fetchFn)
   await entityStore.ready
-  if (!snapshot) {
-    // First boot: seed the entity tables (林萧/老周/旧货码头/…) alongside the
-    // document — the server holds no fixture knowledge, and the seeded doc's
+  // Entity seeding is SELF-HEALING rather than first-boot-only: the upserts
+  // are write-through fire-and-forget (the store exposes no pending-writes
+  // handle), so a crash between the awaited doc flush and the entity writes
+  // would otherwise leave a seeded document pointing at a permanently empty
+  // dictionary — and a snapshot-existing boot would never reseed. Reseeding
+  // whenever BOTH tables are empty closes that window on every boot. A user
+  // deleting every last character/location gets the fixture back on reload —
+  // accepted for fixture data.
+  const dictionaryEmpty =
+    entityStore.getCharacters().length === 0 && entityStore.getLocations().length === 0
+  if (dictionaryEmpty) {
+    // Seed the entity tables (林萧/老周/旧货码头/…) alongside the document —
+    // the server holds no fixture knowledge, and the seeded doc's
     // cue/location references need dictionary entries to resolve against.
-    // Write-through upserts persist to the server in the background.
     const entities = seedFeatureFilmEntities()
     for (const character of Object.values(entities.characters)) {
       entityStore.upsertCharacter(character)
@@ -70,7 +104,7 @@ export async function bootApp(): Promise<AppBoot> {
       entityStore.upsertProp(prop)
     }
   }
-  const assetStore = createHttpAssetStore(API_BASE, WEB_WORKSPACE_ID)
+  const assetStore = createHttpAssetStore(API_BASE, WEB_WORKSPACE_ID, fetchFn)
 
   return { session, entityStore, assetStore, persistence }
 }

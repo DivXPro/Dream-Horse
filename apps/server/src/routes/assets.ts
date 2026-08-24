@@ -33,7 +33,20 @@ export function assetRoutes(app: FastifyInstance) {
     }
     const file = await request.file()
     if (!file) return badRequest(reply, 'MISSING_FILE', 'multipart request must contain a file')
-    const buffer = await file.toBuffer()
+    // toBuffer() throws FST_REQ_FILE_TOO_LARGE (statusCode 413) when the
+    // upload exceeds the multipart fileSize limit — translate it into the
+    // standard error envelope instead of an unhandled 500.
+    let buffer: Buffer
+    try {
+      buffer = await file.toBuffer()
+    } catch (error) {
+      if ((error as { statusCode?: number }).statusCode === 413) {
+        return reply
+          .code(413)
+          .send({ error: { code: 'FILE_TOO_LARGE', message: 'upload exceeds the file size limit' } })
+      }
+      throw error
+    }
 
     let width: number | null = null
     let height: number | null = null

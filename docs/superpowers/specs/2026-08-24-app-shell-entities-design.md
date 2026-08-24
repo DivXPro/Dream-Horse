@@ -192,7 +192,7 @@ apps/web/src/
 | 场地关联场次数 | `locationId` 等于该场地的场次数 | projection 的 scene 列表 |
 | 场地关联人物数 | 这些场中出场过的去重 characterId 数 | 两者 join |
 
-输出：`Map<CharacterId, { sceneCount, lineCount, scenes: { sceneId, sceneNo, heading }[] }>`（场地同构）。详情抽屉的出场场次列表点击跳回写作区并定位。
+输出：`Map<CharacterId, { sceneCount, lineCount, scenes: { sceneId, sceneNo, heading }[] }>`（场地同构）。详情抽屉的出场场次列表点击跳回写作区——本期仅切换回写作区视图，场次定位（滚动到对应 heading）属后续迭代。
 
 性能：O(n) 单次遍历（n=块数，长片约 2000 块），全量重算 <0.5ms，每次编辑后重算无感；store 层做浅比较保持引用稳定，避免无谓 React 重渲染。不建缓存表、不做增量（过早优化）。
 
