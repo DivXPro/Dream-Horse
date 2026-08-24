@@ -4,6 +4,7 @@ import multipart from '@fastify/multipart'
 import { createDb } from './db/index.js'
 import type { Db } from './db/index.js'
 import { workspaceRoutes } from './routes/workspace.js'
+import { entityRoutes } from './routes/entities.js'
 
 export type BuildServerOptions = {
   dbPath: string
@@ -28,5 +29,6 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   app.decorate('assetsDir', opts.assetsDir)
   app.get('/api/health', async () => ({ ok: true }))
   await app.register(workspaceRoutes)
+  await app.register(entityRoutes)
   return app
 }

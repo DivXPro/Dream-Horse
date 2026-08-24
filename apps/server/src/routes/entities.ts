@@ -1,0 +1,276 @@
+import type { FastifyInstance, FastifyReply } from 'fastify'
+import { and, asc, eq } from 'drizzle-orm'
+import { CharacterSchema, LocationSchema } from '@dreamloom/script-core'
+import type { Character, EntityRelation, Location } from '@dreamloom/script-core'
+import { characterRelations, characters, locationRelations, locations } from '../db/schema.js'
+
+function invalidBody(reply: FastifyReply, message: string) {
+  return reply.code(400).send({ error: { code: 'INVALID_BODY', message } })
+}
+
+// ─── DTO ↔ row mapping ───────────────────────────────────────────────────────
+
+type CharacterRow = typeof characters.$inferSelect
+
+function characterToDto(row: CharacterRow): Character {
+  return {
+    id: row.id as Character['id'],
+    name: row.name,
+    color: row.color,
+    ...(row.avatarAssetId != null ? { avatarAssetId: row.avatarAssetId } : {}),
+    ...(row.bio != null ? { bio: row.bio } : {}),
+    ...(row.attributesJson != null
+      ? { attributes: row.attributesJson as Record<string, string> }
+      : {}),
+    createdAt: row.createdAt,
+  }
+}
+
+type LocationRow = typeof locations.$inferSelect
+
+function locationToDto(row: LocationRow): Location {
+  return {
+    id: row.id as Location['id'],
+    name: row.name,
+    ...(row.description != null ? { description: row.description } : {}),
+    ...(row.imageAssetId != null ? { imageAssetId: row.imageAssetId } : {}),
+    ...(row.groupName != null ? { groupName: row.groupName } : {}),
+    createdAt: row.createdAt,
+  }
+}
+
+/** Relations are undirected; from/to is storage order only. */
+function relationToDto(row: {
+  id: string
+  fromId: string
+  toId: string
+  label: string
+  createdAt: number
+}): EntityRelation {
+  return { id: row.id, fromId: row.fromId, toId: row.toId, label: row.label, createdAt: row.createdAt }
+}
+
+type CharacterRelationRow = typeof characterRelations.$inferInsert
+type LocationRelationRow = typeof locationRelations.$inferInsert
+
+function relationToRow(
+  workspaceId: string,
+  relation: EntityRelation,
+  kind: 'character',
+): CharacterRelationRow
+function relationToRow(
+  workspaceId: string,
+  relation: EntityRelation,
+  kind: 'location',
+): LocationRelationRow
+function relationToRow(
+  workspaceId: string,
+  relation: EntityRelation,
+  kind: 'character' | 'location',
+): CharacterRelationRow | LocationRelationRow {
+  const base = {
+    id: relation.id,
+    workspaceId,
+    label: relation.label,
+    createdAt: relation.createdAt,
+  }
+  return kind === 'character'
+    ? { ...base, fromCharacterId: relation.fromId, toCharacterId: relation.toId }
+    : { ...base, fromLocationId: relation.fromId, toLocationId: relation.toId }
+}
+
+function isEntityRelationDto(body: unknown): body is EntityRelation {
+  if (typeof body !== 'object' || body === null) return false
+  const b = body as Record<string, unknown>
+  return (
+    typeof b.id === 'string' &&
+    typeof b.fromId === 'string' &&
+    typeof b.toId === 'string' &&
+    typeof b.label === 'string' &&
+    typeof b.createdAt === 'number'
+  )
+}
+
+// ─── Routes ──────────────────────────────────────────────────────────────────
+
+export function entityRoutes(app: FastifyInstance) {
+  const db = app.db
+
+  // NOTE: relation routes are registered BEFORE /characters/:id and
+  // /locations/:id so the static `relations` segment can never be shadowed.
+
+  // GET /api/workspaces/:workspaceId/characters/relations
+  app.get('/api/workspaces/:workspaceId/characters/relations', async (request) => {
+    const { workspaceId } = request.params as { workspaceId: string }
+    const rows = await db
+      .select({
+        id: characterRelations.id,
+        fromId: characterRelations.fromCharacterId,
+        toId: characterRelations.toCharacterId,
+        label: characterRelations.label,
+        createdAt: characterRelations.createdAt,
+      })
+      .from(characterRelations)
+      .where(eq(characterRelations.workspaceId, workspaceId))
+      .orderBy(asc(characterRelations.createdAt))
+    return { relations: rows.map(relationToDto) }
+  })
+
+  // PUT /api/workspaces/:workspaceId/characters/relations/:id (upsert)
+  app.put('/api/workspaces/:workspaceId/characters/relations/:id', async (request, reply) => {
+    const { workspaceId, id } = request.params as { workspaceId: string; id: string }
+    if (!isEntityRelationDto(request.body)) return invalidBody(reply, 'invalid relation body')
+    const row = relationToRow(workspaceId, request.body, 'character')
+    await db
+      .insert(characterRelations)
+      .values({ ...row, id })
+      .onConflictDoUpdate({
+        target: characterRelations.id,
+        set: row,
+      })
+    return reply.code(204).send()
+  })
+
+  // DELETE /api/workspaces/:workspaceId/characters/relations/:id
+  app.delete('/api/workspaces/:workspaceId/characters/relations/:id', async (request, reply) => {
+    const { workspaceId, id } = request.params as { workspaceId: string; id: string }
+    await db
+      .delete(characterRelations)
+      .where(and(eq(characterRelations.workspaceId, workspaceId), eq(characterRelations.id, id)))
+    return reply.code(204).send()
+  })
+
+  // GET /api/workspaces/:workspaceId/characters
+  app.get('/api/workspaces/:workspaceId/characters', async (request) => {
+    const { workspaceId } = request.params as { workspaceId: string }
+    const rows = await db
+      .select()
+      .from(characters)
+      .where(eq(characters.workspaceId, workspaceId))
+      .orderBy(asc(characters.createdAt))
+    return { characters: rows.map(characterToDto) }
+  })
+
+  // PUT /api/workspaces/:workspaceId/characters/:id (upsert, body is full Character)
+  app.put('/api/workspaces/:workspaceId/characters/:id', async (request, reply) => {
+    const { workspaceId, id } = request.params as { workspaceId: string; id: string }
+    const parsed = CharacterSchema.safeParse(request.body)
+    if (!parsed.success) return invalidBody(reply, 'invalid character body')
+    const c = parsed.data
+    const values = {
+      id,
+      workspaceId,
+      name: c.name,
+      color: c.color,
+      bio: c.bio ?? null,
+      attributesJson: c.attributes ?? null,
+      avatarAssetId: c.avatarAssetId ?? null,
+      createdAt: c.createdAt,
+      updatedAt: c.createdAt,
+    }
+    await db
+      .insert(characters)
+      .values(values)
+      .onConflictDoUpdate({
+        target: characters.id,
+        set: { ...values, updatedAt: Date.now() },
+      })
+    return reply.code(204).send()
+  })
+
+  // DELETE /api/workspaces/:workspaceId/characters/:id
+  app.delete('/api/workspaces/:workspaceId/characters/:id', async (request, reply) => {
+    const { workspaceId, id } = request.params as { workspaceId: string; id: string }
+    await db
+      .delete(characters)
+      .where(and(eq(characters.workspaceId, workspaceId), eq(characters.id, id)))
+    return reply.code(204).send()
+  })
+
+  // GET /api/workspaces/:workspaceId/locations/relations
+  app.get('/api/workspaces/:workspaceId/locations/relations', async (request) => {
+    const { workspaceId } = request.params as { workspaceId: string }
+    const rows = await db
+      .select({
+        id: locationRelations.id,
+        fromId: locationRelations.fromLocationId,
+        toId: locationRelations.toLocationId,
+        label: locationRelations.label,
+        createdAt: locationRelations.createdAt,
+      })
+      .from(locationRelations)
+      .where(eq(locationRelations.workspaceId, workspaceId))
+      .orderBy(asc(locationRelations.createdAt))
+    return { relations: rows.map(relationToDto) }
+  })
+
+  // PUT /api/workspaces/:workspaceId/locations/relations/:id (upsert)
+  app.put('/api/workspaces/:workspaceId/locations/relations/:id', async (request, reply) => {
+    const { workspaceId, id } = request.params as { workspaceId: string; id: string }
+    if (!isEntityRelationDto(request.body)) return invalidBody(reply, 'invalid relation body')
+    const row = relationToRow(workspaceId, request.body, 'location')
+    await db
+      .insert(locationRelations)
+      .values({ ...row, id })
+      .onConflictDoUpdate({
+        target: locationRelations.id,
+        set: row,
+      })
+    return reply.code(204).send()
+  })
+
+  // DELETE /api/workspaces/:workspaceId/locations/relations/:id
+  app.delete('/api/workspaces/:workspaceId/locations/relations/:id', async (request, reply) => {
+    const { workspaceId, id } = request.params as { workspaceId: string; id: string }
+    await db
+      .delete(locationRelations)
+      .where(and(eq(locationRelations.workspaceId, workspaceId), eq(locationRelations.id, id)))
+    return reply.code(204).send()
+  })
+
+  // GET /api/workspaces/:workspaceId/locations
+  app.get('/api/workspaces/:workspaceId/locations', async (request) => {
+    const { workspaceId } = request.params as { workspaceId: string }
+    const rows = await db
+      .select()
+      .from(locations)
+      .where(eq(locations.workspaceId, workspaceId))
+      .orderBy(asc(locations.createdAt))
+    return { locations: rows.map(locationToDto) }
+  })
+
+  // PUT /api/workspaces/:workspaceId/locations/:id (upsert, body is full Location)
+  app.put('/api/workspaces/:workspaceId/locations/:id', async (request, reply) => {
+    const { workspaceId, id } = request.params as { workspaceId: string; id: string }
+    const parsed = LocationSchema.safeParse(request.body)
+    if (!parsed.success) return invalidBody(reply, 'invalid location body')
+    const l = parsed.data
+    const values = {
+      id,
+      workspaceId,
+      name: l.name,
+      description: l.description ?? null,
+      groupName: l.groupName ?? null,
+      imageAssetId: l.imageAssetId ?? null,
+      createdAt: l.createdAt,
+      updatedAt: l.createdAt,
+    }
+    await db
+      .insert(locations)
+      .values(values)
+      .onConflictDoUpdate({
+        target: locations.id,
+        set: { ...values, updatedAt: Date.now() },
+      })
+    return reply.code(204).send()
+  })
+
+  // DELETE /api/workspaces/:workspaceId/locations/:id
+  app.delete('/api/workspaces/:workspaceId/locations/:id', async (request, reply) => {
+    const { workspaceId, id } = request.params as { workspaceId: string; id: string }
+    await db
+      .delete(locations)
+      .where(and(eq(locations.workspaceId, workspaceId), eq(locations.id, id)))
+    return reply.code(204).send()
+  })
+}
