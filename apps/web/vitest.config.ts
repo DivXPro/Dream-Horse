@@ -4,6 +4,7 @@ import { defineConfig } from 'vitest/config'
 export default defineConfig({
   resolve: {
     alias: {
+      '@': fileURLToPath(new URL('./src', import.meta.url)),
       '@dreamloom/script-core': fileURLToPath(
         new URL('../../packages/script-core/src/index.ts', import.meta.url),
       ),

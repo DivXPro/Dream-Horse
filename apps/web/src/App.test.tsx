@@ -1,35 +1,44 @@
-import 'fake-indexeddb/auto'
 import '@testing-library/jest-dom/vitest'
-import { describe, expect, it } from 'vitest'
-import { render, screen } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
-import type { WorkspaceSession } from '@dreamloom/script-core'
+import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { fireEvent, render, screen } from '@testing-library/react'
+import {
+  createMemoryEntityStore,
+  createWorkspaceSession,
+  seedFeatureFilm,
+  seedFeatureFilmEntities,
+} from '@dreamloom/script-core'
 import { App } from './App.js'
 
-describe('web app', () => {
-  it('renders a local-first script workspace', () => {
-    render(<App />)
-    expect(screen.getByRole('heading', { name: 'DreamLoom' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '好莱坞格式' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '亚洲格式' })).toBeInTheDocument()
-  })
+vi.mock('./boot.js', () => ({
+  bootApp: async () => ({
+    session: createWorkspaceSession({ ...seedFeatureFilm(), workspaceId: 'workspace_dreamloom' }),
+    entityStore: createMemoryEntityStore(seedFeatureFilmEntities()),
+    assetStore: {
+      upload: async () => ({ assetId: 'asset_test' }),
+      url: (assetId: string) => `/api/assets/${assetId}`,
+    },
+    persistence: {
+      flush: async () => {},
+      getStatus: () => ({ state: 'idle' }),
+      dispose: () => {},
+    },
+  }),
+}))
 
-  it('switches format without mutating the semantic snapshot', async () => {
-    const user = userEvent.setup()
-    let session: WorkspaceSession | null = null
-    render(<App onSessionReady={(value) => (session = value)} />)
-    await screen.findByRole('textbox')
+beforeEach(() => {
+  location.hash = ''
+})
 
-    const before = session!.exportSnapshot()
-    await user.click(screen.getByRole('button', { name: '亚洲格式' }))
+test('渲染图标轨道三项并默认进入写作区', async () => {
+  render(<App />)
+  expect(await screen.findByRole('button', { name: '写作' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /^人物/ })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /^场地/ })).toBeInTheDocument()
+})
 
-    expect(session!.exportSnapshot()).toEqual(before)
-    expect(screen.getByRole('textbox').closest('.dl-script-editor')).toHaveClass('dl-format-asian')
-  })
-
-  it('enables entity commands backed by the app entity dictionary', async () => {
-    render(<App />)
-    await screen.findByRole('textbox')
-    expect(screen.getByRole('button', { name: '新建地点' })).toBeEnabled()
-  })
+test('点击人物切换到人物区', async () => {
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: /^人物/ }))
+  expect(await screen.findByText('角色总览')).toBeInTheDocument()
+  expect(location.hash).toBe('#/characters')
 })

@@ -3,6 +3,7 @@
   "compilerOptions": {
     "baseUrl": ".",
     "paths": {
+      "@/*": ["./src/*"],
       "@dreamloom/script-core": ["../../packages/script-core/src/index.ts"],
       "@dreamloom/script-react": ["../../packages/script-react/src/index.ts"]
     },

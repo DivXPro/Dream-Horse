@@ -1,108 +1,47 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { ScriptEditor } from '@dreamloom/script-react'
-import type { ScriptFormat, WorkspaceSession } from '@dreamloom/script-core'
-import {
-  attachPersistence,
-  createMemoryEntityDictionary,
-  createWorkspaceSession,
-  openWorkspaceStore,
-  restoreWorkspace,
-  seedFeatureFilm,
-  seedFeatureFilmEntities,
-} from '@dreamloom/script-core'
-import type { PersistenceHandle, PersistenceStatus, WorkspaceStore } from '@dreamloom/script-core'
-
-const WEB_DB = 'dreamloom-web'
-const WEB_WORKSPACE_ID = 'workspace_dreamloom'
-
-export type AppProps = {
-  /** Test/demo hook to observe the booted workspace session. */
-  onSessionReady?: (session: WorkspaceSession) => void
-}
+import { useEffect, useState } from 'react'
+import { bootApp } from './boot.js'
+import type { AppBoot } from './boot.js'
+import { AppRuntimeContext } from './runtime.js'
+import { AppShell } from './components/AppShell.js'
 
 /**
- * The first product page: opens the feature-film workspace, persists it
- * locally in IndexedDB, and composes the script editor. Only uses the
- * public exports of the two packages.
+ * App entry: boots the HTTP-backed workspace (session + entity/asset stores +
+ * persistence), then provides them to the shell via AppRuntimeContext.
  */
-export function App(props: AppProps) {
-  const [session, setSession] = useState<WorkspaceSession | null>(null)
-  // App-managed (not persisted) in-memory entity dictionary backing entity refs;
-  // migrating pre-refactor IndexedDB entity data into it is a follow-up (the
-  // refactor's schema change strips the old `entities` field on restore).
-  const [dictionary] = useState(() => createMemoryEntityDictionary(seedFeatureFilmEntities()))
-  const [format, setFormat] = useState<ScriptFormat>('hollywood')
-  const [persistenceStatus, setPersistenceStatus] = useState<PersistenceStatus>({ state: 'idle' })
-  const [bootKey, setBootKey] = useState(0)
-  const storeRef = useRef<WorkspaceStore | null>(null)
+export function App() {
+  const [boot, setBoot] = useState<AppBoot | null>(null)
+  const [bootError, setBootError] = useState<unknown>(null)
 
   useEffect(() => {
     let disposed = false
-    let persistence: PersistenceHandle | null = null
-    let unsubscribe: (() => void) | null = null
-    void (async () => {
-      const store = await openWorkspaceStore(WEB_DB)
-      storeRef.current = store
-      const snapshot = await store.readSnapshot(WEB_WORKSPACE_ID)
-      const session = snapshot
-        ? await restoreWorkspace(store, WEB_WORKSPACE_ID)
-        : createWorkspaceSession({ ...seedFeatureFilm(), workspaceId: WEB_WORKSPACE_ID })
-      if (disposed) return
-      if (!snapshot) {
-        await attachPersistence(session, store).flush()
-      }
-      persistence = attachPersistence(session, store)
-      setPersistenceStatus(persistence.getStatus())
-      unsubscribe = session.subscribe(() => {
-        void persistence!.flush().then(() => {
-          setPersistenceStatus(persistence!.getStatus())
-        })
-      })
-      setSession(session)
-      props.onSessionReady?.(session)
-    })()
+    void bootApp().then(
+      (value) => {
+        if (!disposed) setBoot(value)
+      },
+      (error: unknown) => {
+        if (!disposed) setBootError(error)
+      },
+    )
     return () => {
       disposed = true
-      unsubscribe?.()
-      persistence?.dispose()
     }
-  }, [bootKey])
-
-  const resetWorkspace = useCallback(async () => {
-    await storeRef.current?.deleteDatabase()
-    setSession(null)
-    setBootKey((value) => value + 1)
   }, [])
 
+  if (bootError) {
+    return <div className="p-6 text-destructive">工作区加载失败，请确认服务已启动。</div>
+  }
+  if (!boot) {
+    return <div className="p-6 text-muted-foreground">加载中…</div>
+  }
   return (
-    <div className="app">
-      <header className="app-header">
-        <h1>DreamLoom</h1>
-        <div className="app-controls">
-          <button type="button" onClick={() => setFormat('hollywood')}>
-            好莱坞格式
-          </button>
-          <button type="button" onClick={() => setFormat('asian')}>
-            亚洲格式
-          </button>
-          <span data-testid="persistence-status">persistence: {persistenceStatus.state}</span>
-          <button type="button" onClick={resetWorkspace}>
-            Reset local workspace
-          </button>
-        </div>
-      </header>
-      <main className="app-main">
-        {session ? (
-          <ScriptEditor
-            session={session}
-            episodeId="episode_001"
-            format={format}
-            entityDictionary={dictionary}
-          />
-        ) : (
-          <div>加载中…</div>
-        )}
-      </main>
-    </div>
+    <AppRuntimeContext.Provider
+      value={{
+        session: boot.session,
+        entityStore: boot.entityStore,
+        assetStore: boot.assetStore,
+      }}
+    >
+      <AppShell />
+    </AppRuntimeContext.Provider>
   )
 }
