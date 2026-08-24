@@ -11,6 +11,12 @@ import {
   seedFeatureFilm,
 } from '../src/index.js'
 import type { UpdateRow, WorkspaceStore } from '../src/index.js'
+import { describeWorkspaceStoreContract } from './contracts/workspace-store.contract.js'
+
+describeWorkspaceStoreContract('dexie', async () => {
+  const store = await openWorkspaceStore(`test-${crypto.randomUUID()}`)
+  return { store, close: () => store.deleteDatabase() }
+})
 
 function failOnce(store: WorkspaceStore): WorkspaceStore {
   let failed = false
