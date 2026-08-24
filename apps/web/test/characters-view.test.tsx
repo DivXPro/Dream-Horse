@@ -49,7 +49,7 @@ test('上传头像走 assetStore.upload 并更新角色卡片图片', async () =
   expect(within(laozhouCard).getByRole('button', { name: '上传老周形象' })).toBeInTheDocument()
 })
 
-test('关系图谱 tab 渲染占位，编辑按钮打开抽屉占位', async () => {
+test('关系图谱 tab 渲染占位，编辑按钮打开编辑抽屉', async () => {
   renderWithRuntime(<CharactersView />)
   await screen.findByText('林萧')
   fireEvent.click(screen.getByRole('tab', { name: '关系图谱' }))
@@ -57,7 +57,8 @@ test('关系图谱 tab 渲染占位，编辑按钮打开抽屉占位', async () 
 
   fireEvent.click(screen.getByRole('tab', { name: '总览' }))
   const card = await screen.findByTestId('entity-card-character_001')
-  expect(screen.queryByTestId('edit-drawer-slot')).not.toBeInTheDocument()
+  expect(screen.queryByTestId('entity-edit-drawer')).not.toBeInTheDocument()
   fireEvent.click(within(card).getByRole('button', { name: '编辑' }))
-  expect(screen.getByTestId('edit-drawer-slot')).toBeInTheDocument()
+  expect(await screen.findByTestId('entity-edit-drawer')).toBeInTheDocument()
+  expect(screen.getByLabelText('角色名称')).toHaveValue('林萧')
 })

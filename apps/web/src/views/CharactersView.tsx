@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { EntityCardGrid } from '../components/EntityCardGrid.js'
 import type { EntityCardItem } from '../components/EntityCardGrid.js'
+import { EntityEditDrawer } from '../components/EntityEditDrawer.js'
 import { useAppRuntime } from '../runtime.js'
 
 const EPISODE_ID = 'episode_001'
@@ -24,8 +25,8 @@ function presetHex(colorName: string): string {
 /**
  * Characters overview: stat-badged card grid, palette-assigned creation, and
  * end-to-end avatar upload. Prop-less by contract — everything comes from
- * AppRuntimeContext. The 关系图谱 tab and the edit drawer are placeholders
- * filled by Tasks 16 and 14 respectively.
+ * AppRuntimeContext. The 关系图谱 tab is a placeholder filled by Task 16; the
+ * edit drawer is Task 14's shared EntityEditDrawer.
  */
 export function CharactersView() {
   const { session, entityStore, assetStore } = useAppRuntime()
@@ -114,8 +115,16 @@ export function CharactersView() {
         {/* Task 16 填充关系图谱 */}
         <div data-testid="relation-graph-slot" />
       </TabsContent>
-      {/* Task 14 填充编辑抽屉；editingId 已就位 */}
-      {editingId !== null && <div data-testid="edit-drawer-slot" data-character-id={editingId} />}
+      {editingId !== null && (
+        <EntityEditDrawer
+          kind="character"
+          entityId={editingId}
+          open
+          onOpenChange={(open) => {
+            if (!open) setEditingId(null)
+          }}
+        />
+      )}
     </Tabs>
   )
 }

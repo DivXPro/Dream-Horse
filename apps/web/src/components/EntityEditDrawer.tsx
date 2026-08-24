@@ -1,0 +1,511 @@
+import { useEffect, useMemo, useState } from 'react'
+import { CHARACTER_COLOR_PRESETS, computeEntityStats, createId } from '@dreamloom/script-core'
+import type {
+  Character,
+  CharacterId,
+  EntityRelation,
+  Location,
+  LocationId,
+} from '@dreamloom/script-core'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet'
+import { Textarea } from '@/components/ui/textarea'
+import { useAppRuntime } from '../runtime.js'
+
+const EPISODE_ID = 'episode_001'
+
+export type EntityEditDrawerProps = {
+  kind: 'character' | 'location'
+  entityId: string
+  open: boolean
+  onOpenChange(open: boolean): void
+}
+
+type AttributeRow = { key: string; value: string }
+
+/**
+ * Per-kind field configuration: the drawer is one component whose sections
+ * switch on this config, so Task 15's locations view gets its drawer by
+ * passing kind='location' with zero changes here.
+ */
+type KindConfig = {
+  title: string
+  nameLabel: string
+  bioLabel: string
+  hasColor: boolean
+  hasAttributes: boolean
+  hasGroup: boolean
+  groupLabel?: string
+  statsHeading: string
+  relationTargetLabel: string
+  deleteWithScenes: (sceneCount: number) => string
+  deletePlain: string
+}
+
+const KIND_CONFIG: Record<EntityEditDrawerProps['kind'], KindConfig> = {
+  character: {
+    title: '编辑角色',
+    nameLabel: '角色名称',
+    bioLabel: '人物小传',
+    hasColor: true,
+    hasAttributes: true,
+    hasGroup: false,
+    statsHeading: '出场统计',
+    relationTargetLabel: '对方角色',
+    deleteWithScenes: (sceneCount) =>
+      `该角色在 ${sceneCount} 场中出场，删除后剧本中的引用将显示为未知`,
+    deletePlain: '确定删除该角色吗？此操作不可撤销。',
+  },
+  location: {
+    title: '编辑场地',
+    nameLabel: '场地名称',
+    bioLabel: '场地描述',
+    hasColor: false,
+    hasAttributes: false,
+    hasGroup: true,
+    groupLabel: '场地分组',
+    statsHeading: '关联统计',
+    relationTargetLabel: '对方场地',
+    deleteWithScenes: (sceneCount) =>
+      `该场地在 ${sceneCount} 场中出现，删除后剧本中的引用将显示为未知`,
+    deletePlain: '确定删除该场地吗？此操作不可撤销。',
+  },
+}
+
+function rowsToAttributes(rows: AttributeRow[]): Record<string, string> | undefined {
+  const record: Record<string, string> = {}
+  for (const row of rows) {
+    const key = row.key.trim()
+    if (key !== '') record[key] = row.value
+  }
+  return Object.keys(record).length > 0 ? record : undefined
+}
+
+/**
+ * Shared entity edit drawer (Tasks 14 + 15): local form state committed by a
+ * single upsert on 保存, palette color picker, key-value attribute editor,
+ * relation list/add/remove, clickable appearance stats, and delete protection
+ * that escalates its confirmation copy when the entity appears in scenes.
+ * All store reads are live — the version-counter subscription mirrors the
+ * pattern used by CharactersView.
+ */
+export function EntityEditDrawer({ kind, entityId, open, onOpenChange }: EntityEditDrawerProps) {
+  const { session, entityStore } = useAppRuntime()
+  const config = KIND_CONFIG[kind]
+
+  // Version-counter subscription (same pattern as CharactersView): entity or
+  // session writes re-render so relations/stats stay live while the drawer is
+  // open.
+  const [version, setVersion] = useState(0)
+  useEffect(() => {
+    const bump = () => setVersion((value) => value + 1)
+    const unsubscribeEntities = entityStore.subscribe(bump)
+    const unsubscribeSession = session.subscribe(bump)
+    return () => {
+      unsubscribeEntities()
+      unsubscribeSession()
+    }
+  }, [entityStore, session])
+
+  const entity: Character | Location | undefined =
+    kind === 'character'
+      ? entityStore.getCharacter(entityId as CharacterId)
+      : entityStore.getLocation(entityId as LocationId)
+
+  // ── Form state (local until 保存) ─────────────────────────────────────────
+  const [name, setName] = useState('')
+  const [color, setColor] = useState('')
+  const [bio, setBio] = useState('')
+  const [groupName, setGroupName] = useState('')
+  const [attributeRows, setAttributeRows] = useState<AttributeRow[]>([])
+
+  // ── Relation composer state ───────────────────────────────────────────────
+  const [relationTo, setRelationTo] = useState<string | null>(null)
+  const [relationLabel, setRelationLabel] = useState('')
+
+  const [confirmOpen, setConfirmOpen] = useState(false)
+
+  // Load the entity into the form whenever the drawer opens for a (new) id.
+  useEffect(() => {
+    if (!open) return
+    setConfirmOpen(false)
+    setRelationTo(null)
+    setRelationLabel('')
+    if (kind === 'character') {
+      const character = entityStore.getCharacter(entityId as CharacterId)
+      setName(character?.name ?? '')
+      setColor(character?.color ?? '')
+      setBio(character?.bio ?? '')
+      setGroupName('')
+      setAttributeRows(
+        Object.entries(character?.attributes ?? {}).map(([key, value]) => ({ key, value })),
+      )
+    } else {
+      const location = entityStore.getLocation(entityId as LocationId)
+      setName(location?.name ?? '')
+      setColor('')
+      setBio(location?.description ?? '')
+      setGroupName(location?.groupName ?? '')
+      setAttributeRows([])
+    }
+  }, [open, entityId, kind, entityStore])
+
+  const stats = useMemo(
+    () => computeEntityStats(session, EPISODE_ID),
+    // version invalidates session-derived data.
+    [session, version],
+  )
+
+  const sceneRefs =
+    kind === 'character'
+      ? (stats.characters.get(entityId as CharacterId)?.scenes ?? [])
+      : (stats.locations.get(entityId as LocationId)?.scenes ?? [])
+  const sceneCount = sceneRefs.length
+  const locationCharacterCount =
+    kind === 'location'
+      ? (stats.locations.get(entityId as LocationId)?.characterCount ?? 0)
+      : null
+
+  const relations: readonly EntityRelation[] = (
+    kind === 'character'
+      ? entityStore.getCharacterRelations()
+      : entityStore.getLocationRelations()
+  ).filter((relation) => relation.fromId === entityId || relation.toId === entityId)
+
+  const peers: readonly (Character | Location)[] = (
+    kind === 'character' ? entityStore.getCharacters() : entityStore.getLocations()
+  ).filter((peer) => peer.id !== entityId)
+
+  const peerName = (id: string): string =>
+    (kind === 'character'
+      ? entityStore.getCharacter(id as CharacterId)?.name
+      : entityStore.getLocation(id as LocationId)?.name) ?? '未知'
+
+  const save = () => {
+    if (kind === 'character') {
+      const current = entityStore.getCharacter(entityId as CharacterId)
+      if (!current) return
+      const trimmed = name.trim()
+      const next: Character = {
+        ...current,
+        name: trimmed === '' ? current.name : trimmed,
+        color: color === '' ? current.color : color,
+      }
+      if (bio.trim() === '') delete next.bio
+      else next.bio = bio
+      const attributes = rowsToAttributes(attributeRows)
+      if (attributes === undefined) delete next.attributes
+      else next.attributes = attributes
+      entityStore.upsertCharacter(next)
+    } else {
+      const current = entityStore.getLocation(entityId as LocationId)
+      if (!current) return
+      const trimmed = name.trim()
+      const next: Location = { ...current, name: trimmed === '' ? current.name : trimmed }
+      if (bio.trim() === '') delete next.description
+      else next.description = bio
+      const group = groupName.trim()
+      if (group === '') delete next.groupName
+      else next.groupName = group
+      entityStore.upsertLocation(next)
+    }
+  }
+
+  const addRelation = () => {
+    const label = relationLabel.trim()
+    if (relationTo === null || label === '') return
+    const relation: EntityRelation = {
+      id: createId('relation'),
+      fromId: entityId,
+      toId: relationTo,
+      label,
+      createdAt: Date.now(),
+    }
+    if (kind === 'character') entityStore.upsertCharacterRelation(relation)
+    else entityStore.upsertLocationRelation(relation)
+    setRelationTo(null)
+    setRelationLabel('')
+  }
+
+  const removeRelation = (id: string) => {
+    if (kind === 'character') entityStore.deleteCharacterRelation(id)
+    else entityStore.deleteLocationRelation(id)
+  }
+
+  const confirmDelete = () => {
+    if (kind === 'character') entityStore.deleteCharacter(entityId as CharacterId)
+    else entityStore.deleteLocation(entityId as LocationId)
+    setConfirmOpen(false)
+    onOpenChange(false)
+  }
+
+  const jumpToScript = () => {
+    window.location.hash = '#/script'
+  }
+
+  return (
+    <>
+      {/* disablePointerDismissal: the delete AlertDialog renders in its own
+          portal; without this, pressing it would count as an outside press
+          and close the sheet. */}
+      <Sheet open={open} onOpenChange={onOpenChange} disablePointerDismissal>
+        <SheetContent className="overflow-y-auto" data-testid="entity-edit-drawer">
+          <SheetHeader>
+            <SheetTitle>{config.title}</SheetTitle>
+            <SheetDescription>{entity?.name ?? '未知'}</SheetDescription>
+          </SheetHeader>
+
+          <div className="flex flex-col gap-5 px-4">
+            {/* 名称 */}
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="entity-name-input" className="text-sm font-medium">
+                {config.nameLabel}
+              </label>
+              <Input
+                id="entity-name-input"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+              />
+            </div>
+
+            {/* 色板（character） */}
+            {config.hasColor && (
+              <div className="flex flex-col gap-1.5">
+                <span className="text-sm font-medium">角色颜色</span>
+                <div role="group" aria-label="角色颜色" className="flex flex-wrap gap-2">
+                  {CHARACTER_COLOR_PRESETS.map((preset) => (
+                    <button
+                      key={preset.name}
+                      type="button"
+                      aria-label={`颜色 ${preset.name}`}
+                      aria-pressed={color === preset.name}
+                      onClick={() => setColor(preset.name)}
+                      className="size-6 rounded-full ring-offset-2 ring-offset-background transition-shadow data-[pressed=true]:ring-2 data-[pressed=true]:ring-foreground"
+                      data-pressed={color === preset.name}
+                      style={{ backgroundColor: preset.hex }}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* 分组（location） */}
+            {config.hasGroup && (
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="entity-group-input" className="text-sm font-medium">
+                  {config.groupLabel}
+                </label>
+                <Input
+                  id="entity-group-input"
+                  value={groupName}
+                  onChange={(event) => setGroupName(event.target.value)}
+                />
+              </div>
+            )}
+
+            {/* 小传 / 描述 */}
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="entity-bio-input" className="text-sm font-medium">
+                {config.bioLabel}
+              </label>
+              <Textarea
+                id="entity-bio-input"
+                value={bio}
+                onChange={(event) => setBio(event.target.value)}
+              />
+            </div>
+
+            {/* 自定义属性（character）：性别/年龄/职业等都走键值对 */}
+            {config.hasAttributes && (
+              <div className="flex flex-col gap-2">
+                <span className="text-sm font-medium">自定义属性</span>
+                {attributeRows.map((row, index) => (
+                  <div key={index} className="flex items-center gap-2">
+                    <Input
+                      placeholder="属性名"
+                      value={row.key}
+                      onChange={(event) =>
+                        setAttributeRows((rows) =>
+                          rows.map((entry, i) =>
+                            i === index ? { ...entry, key: event.target.value } : entry,
+                          ),
+                        )
+                      }
+                    />
+                    <Input
+                      placeholder="属性值"
+                      value={row.value}
+                      onChange={(event) =>
+                        setAttributeRows((rows) =>
+                          rows.map((entry, i) =>
+                            i === index ? { ...entry, value: event.target.value } : entry,
+                          ),
+                        )
+                      }
+                    />
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      aria-label={`删除属性 ${row.key.trim() === '' ? `第${index + 1}行` : row.key}`}
+                      onClick={() =>
+                        setAttributeRows((rows) => rows.filter((_, i) => i !== index))
+                      }
+                    >
+                      删除
+                    </Button>
+                  </div>
+                ))}
+                <div>
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    onClick={() => setAttributeRows((rows) => [...rows, { key: '', value: '' }])}
+                  >
+                    添加属性
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {/* 关系 */}
+            <div className="flex flex-col gap-2">
+              <span className="text-sm font-medium">关系</span>
+              {relations.map((relation) => {
+                const otherId = relation.fromId === entityId ? relation.toId : relation.fromId
+                const otherName = peerName(otherId)
+                return (
+                  <div
+                    key={relation.id}
+                    data-testid={`relation-row-${relation.id}`}
+                    className="flex items-center gap-2 text-sm"
+                  >
+                    <span className="font-medium">{otherName}</span>
+                    <span className="text-muted-foreground">·</span>
+                    <span>{relation.label}</span>
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      aria-label={`删除与${otherName}的关系`}
+                      className="ml-auto"
+                      onClick={() => removeRelation(relation.id)}
+                    >
+                      删除
+                    </Button>
+                  </div>
+                )
+              })}
+              <div className="flex items-center gap-2">
+                <Select value={relationTo} onValueChange={(value) => setRelationTo(value)}>
+                  <SelectTrigger aria-label={config.relationTargetLabel} className="w-36">
+                    <SelectValue placeholder={`选择${config.relationTargetLabel.slice(2)}`} />
+                  </SelectTrigger>
+                  <SelectContent alignItemWithTrigger={false}>
+                    {peers.map((peer) => (
+                      <SelectItem key={peer.id} value={peer.id}>
+                        {peer.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <label htmlFor="relation-label-input" className="sr-only">
+                  关系标签
+                </label>
+                <Input
+                  id="relation-label-input"
+                  placeholder="关系标签"
+                  value={relationLabel}
+                  onChange={(event) => setRelationLabel(event.target.value)}
+                />
+                <Button
+                  variant="outline"
+                  size="xs"
+                  disabled={relationTo === null || relationLabel.trim() === ''}
+                  onClick={addRelation}
+                >
+                  添加关系
+                </Button>
+              </div>
+            </div>
+
+            {/* 出场 / 关联统计 */}
+            <div className="flex flex-col gap-2">
+              <span className="text-sm font-medium">{config.statsHeading}</span>
+              {locationCharacterCount !== null && (
+                <span className="text-xs text-muted-foreground">
+                  {sceneCount}场 {locationCharacterCount}人
+                </span>
+              )}
+              {sceneRefs.length === 0 ? (
+                <span className="text-xs text-muted-foreground">暂无出场场景</span>
+              ) : (
+                <ul className="flex flex-col gap-1">
+                  {sceneRefs.map((ref) => (
+                    <li key={ref.sceneId}>
+                      <button
+                        type="button"
+                        data-testid={`scene-ref-${ref.sceneId}`}
+                        className="text-left text-sm text-foreground underline-offset-2 hover:underline"
+                        onClick={jumpToScript}
+                      >
+                        {ref.order + 1}. {ref.headingText}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+
+          <SheetFooter className="flex-row justify-between">
+            <Button variant="destructive" onClick={() => setConfirmOpen(true)}>
+              删除
+            </Button>
+            <Button onClick={save}>保存</Button>
+          </SheetFooter>
+        </SheetContent>
+      </Sheet>
+
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{config.title.replace('编辑', '删除')}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {sceneCount > 0 ? config.deleteWithScenes(sceneCount) : config.deletePlain}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={confirmDelete}>
+              确认删除
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  )
+}
