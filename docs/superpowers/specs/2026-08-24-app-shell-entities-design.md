@@ -31,7 +31,7 @@
                │ HTTP (fetch, 开发期经 Vite proxy)
 ┌──────────────▼───────────────────────────────┐
 │  apps/server (新): Node + Fastify + SQLite     │
-│  Kysely(方言层) + better-sqlite3               │
+│  Drizzle ORM + better-sqlite3                   │
 │  · workspace 快照/updates/preferences         │
 │  · characters / locations / relations        │
 │  · assets: 文件存 data/assets/，元数据入库      │
@@ -44,7 +44,7 @@
 | --- | --- | --- |
 | 现在 | `pnpm dev` 并行起 server + web，SQLite 落 `data/app.db` | — |
 | 桌面应用 | Electron 壳 / 或纯本地 server + 浏览器打开 localhost（将来再定，不用 Tauri） | 零 |
-| SaaS | 同一 server 上云 + 鉴权；Kysely 换 Postgres 方言只改连接配置 | 加 token 头 |
+| SaaS | 同一 server 上云 + 鉴权；Drizzle 换 Postgres 方言只改连接配置 | 加 token 头 |
 
 关键决策：
 
@@ -88,12 +88,12 @@ workspace 文档三张表 schema 从现有 Dexie 定义平移（仅换存储介�
 
 ## Server API（apps/server）
 
-技术栈：Fastify + Kysely + better-sqlite3。包结构：
+技术栈：Fastify + Drizzle ORM + better-sqlite3（TS 声明式表结构，drizzle-kit 生成迁移，启动时执行）。包结构：
 
 ```
 apps/server/src/
   index.ts        # 入口，Fastify，端口可配（默认 4173）
-  db.ts           # Kysely 实例 + 启动时建表迁移
+  db.ts           # Drizzle 实例 + 启动时建表迁移
   routes/
     workspace.ts  # 快照/updates/偏好
     entities.ts   # 人物/场地/关系
@@ -223,3 +223,4 @@ apps/web/src/
 - 持久化：不用浏览器数据库；本地 Node server + SQLite；桌面将来用 Electron 或纯本地 server（不用 Tauri）；SaaS 上云时同 server + 鉴权
 - 布局：按 laper 实际界面（图标轨道 + 上下文面板），非平铺三视图
 - 前端选型：React + Vite + shadcn/ui（Base UI 原语）+ Tailwind；编辑器包不引入
+- 数据层：Drizzle ORM（声明式 schema + 自动迁移），非裸 SQL/查询构造器
