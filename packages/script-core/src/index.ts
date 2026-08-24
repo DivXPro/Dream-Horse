@@ -29,6 +29,13 @@ export type {
   SceneProjection,
   WorkspaceStats,
 } from './projection.js'
+export { computeEntityStats } from './entity-stats.js'
+export type {
+  CharacterStats,
+  EntitySceneRef,
+  EntityStats,
+  LocationStats,
+} from './entity-stats.js'
 export { COMPACTION_UPDATE_BYTES, COMPACTION_UPDATE_COUNT, shouldCompact } from './storage/compactor.js'
 export {
   attachPersistence,
