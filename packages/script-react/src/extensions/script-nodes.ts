@@ -194,6 +194,7 @@ export const CharacterCue = Node.create({
 export const Parenthetical = defineSimpleBlock('parenthetical', 'parenthetical', 'p')
 export const Dialogue = defineSimpleBlock('dialogue', 'dialogue', 'div')
 export const Transition = defineSimpleBlock('transition', 'transition', 'p')
+export const Subtitle = defineSimpleBlock('subtitle', 'subtitle', 'p')
 
 export const Note = Node.create({
   name: 'note',
@@ -238,6 +239,7 @@ export const ScriptNodes = [
   Parenthetical,
   Dialogue,
   Transition,
+  Subtitle,
   Note,
   CharacterMention,
 ]

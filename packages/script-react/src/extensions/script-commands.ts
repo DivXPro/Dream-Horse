@@ -19,6 +19,7 @@ import { ScriptTabCycleExtension } from './script-tab-cycle.js'
 import { CharacterMentionSuggestion } from './character-mention.js'
 import { BlockDragHandleExtension } from './block-drag-handle.js'
 import { BlockConvertExtension } from './block-convert.js'
+import { BlockPlaceholderExtension } from './block-placeholder.js'
 
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
@@ -36,6 +37,9 @@ declare module '@tiptap/core' {
     }
     insertTransition: {
       insertTransition: () => ReturnType
+    }
+    insertSubtitle: {
+      insertSubtitle: () => ReturnType
     }
     createScene: {
       createScene: (heading: { intExt: IntExt; timeOfDay: string }) => ReturnType
@@ -140,6 +144,12 @@ export const ScriptCommandsExtension = (options: {
             chain()
               .insertContent({ type: 'transition', attrs: { blockId: createId('block') } })
               .run(),
+        insertSubtitle:
+          () =>
+          ({ chain }: CommandProps) =>
+            chain()
+              .insertContent({ type: 'subtitle', attrs: { blockId: createId('block') } })
+              .run(),
         createScene:
           (heading: { intExt: IntExt; timeOfDay: string }) =>
           () => {
@@ -188,6 +198,7 @@ export function createScriptExtensions(options: {
     ScriptTabCycleExtension(),
     BlockDragHandleExtension,
     BlockConvertExtension,
+    BlockPlaceholderExtension,
     LoroBridgeExtension(options.session, options.episodeId),
     // The @ mention suggestion needs the dictionary to list characters.
     ...(options.dictionary ? [CharacterMentionSuggestion] : []),

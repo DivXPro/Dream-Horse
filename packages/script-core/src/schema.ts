@@ -86,6 +86,7 @@ export const SCRIPT_BLOCK_TYPES = [
   'parenthetical',
   'dialogue',
   'transition',
+  'subtitle',
   'note',
 ] as const
 export type ScriptBlockType = (typeof SCRIPT_BLOCK_TYPES)[number]
@@ -154,6 +155,12 @@ export const TransitionNodeSchema = z.object({
   blockId: BlockIdSchema,
   text: z.string(),
 })
+export const SubtitleNodeSchema = z.object({
+  type: z.literal('subtitle'),
+  blockId: BlockIdSchema,
+  text: z.string(),
+  mentions: mentionsField,
+})
 export const NoteNodeSchema = z.object({
   type: z.literal('note'),
   blockId: BlockIdSchema,
@@ -169,6 +176,7 @@ export const ScriptNodeSchema = z.discriminatedUnion('type', [
   ParentheticalNodeSchema,
   DialogueNodeSchema,
   TransitionNodeSchema,
+  SubtitleNodeSchema,
   NoteNodeSchema,
 ])
 export type ScriptNode = z.infer<typeof ScriptNodeSchema>

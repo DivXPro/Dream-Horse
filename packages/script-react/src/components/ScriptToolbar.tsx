@@ -72,6 +72,9 @@ export function ScriptToolbar({
       <button type="button" onClick={() => editor.commands.insertTransition()}>
         插入转场
       </button>
+      <button type="button" onClick={() => editor.commands.insertSubtitle()}>
+        插入字幕
+      </button>
     </div>
   )
 }

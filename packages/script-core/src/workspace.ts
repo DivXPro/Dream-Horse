@@ -600,6 +600,9 @@ function writeNode(node: LoroMap, block: ScriptNode): void {
     case 'transition':
       attrs.set('blockId', block.blockId)
       break
+    case 'subtitle':
+      attrs.set('blockId', block.blockId)
+      break
     case 'note':
       attrs.set('blockId', block.blockId)
       attrs.set('visibility', block.visibility)
@@ -692,6 +695,8 @@ function decodeNode(node: LoroMap): ScriptNode {
       return { type, blockId, text, ...withMentions }
     case 'transition':
       return { type, blockId, text }
+    case 'subtitle':
+      return { type, blockId, text, ...withMentions }
     case 'note':
       return {
         type,

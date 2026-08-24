@@ -75,6 +75,15 @@
   padding-right: 90px;
   text-align: center;
 }
+/* Parenthetical brackets are decorative pseudo-elements (the document stores
+   the bare text): half-width in hollywood, full-width in asian. They sit
+   inline at the text edges, so wrapping keeps them hugging the content. */
+.dl-format-hollywood [data-block-type='parenthetical']::before {
+  content: '(';
+}
+.dl-format-hollywood [data-block-type='parenthetical']::after {
+  content: ')';
+}
 .dl-format-hollywood [data-block-type='transition'] {
   text-align: right;
 }
@@ -122,6 +131,12 @@
 }
 .dl-format-asian [data-block-type='parenthetical'] {
   text-align: left;
+}
+.dl-format-asian [data-block-type='parenthetical']::before {
+  content: '（';
+}
+.dl-format-asian [data-block-type='parenthetical']::after {
+  content: '）';
 }
 
 /* The React content container inside a character cue is block-level by
@@ -251,6 +266,13 @@
 .dl-character-cue .dl-option-select-trigger:hover {
   background: rgba(107, 115, 112, 0.12);
   border-radius: 2px;
+}
+/* Empty prose blocks (action/dialogue/subtitle/note) show a gray hint via a
+   node decoration's data-placeholder; the document itself stays empty. */
+.dl-block-empty::before {
+  content: attr(data-placeholder);
+  color: #9aa29e;
+  pointer-events: none;
 }
 /* Placeholder segments: fields with no value yet keep the focused-style
    background always on, so a blank block reads as editable slots. */

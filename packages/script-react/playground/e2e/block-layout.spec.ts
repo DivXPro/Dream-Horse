@@ -33,6 +33,15 @@ test('hollywood format narrows the speech group into centered columns', async ({
     paddingRight: '90px',
     textAlign: 'center',
   })
+  // Hollywood wraps the parenthetical text in half-width brackets
+  // (decorative pseudo-elements; the document stores the bare text).
+  const parenOf = (pseudo: string) =>
+    page
+      .locator('[data-block-type="parenthetical"]')
+      .first()
+      .evaluate((el, p) => getComputedStyle(el, p).content, pseudo)
+  expect(await parenOf('::before')).toBe('"("')
+  expect(await parenOf('::after')).toBe('")"')
 
   const dialogue = await blockStyle(page.locator('[data-block-type="dialogue"]'))
   expect(dialogue).toMatchObject({
@@ -68,6 +77,14 @@ test('asian format indents action/dialogue by 2em and bolds the left-aligned cue
 
   const parenthetical = await blockStyle(page.locator('[data-block-type="parenthetical"]'))
   expect(parenthetical).toMatchObject({ paddingLeft: '0px', textAlign: 'left' })
+  // Asian wraps the parenthetical text in full-width brackets.
+  const parenOf = (pseudo: string) =>
+    page
+      .locator('[data-block-type="parenthetical"]')
+      .first()
+      .evaluate((el, p) => getComputedStyle(el, p).content, pseudo)
+  expect(await parenOf('::before')).toBe('"（"')
+  expect(await parenOf('::after')).toBe('"）"')
 
   // Asian line-start markers (laper.ai): a hollow triangle on action blocks,
   // an elbow line on dialogue blocks, both in the 2em indent gutter.

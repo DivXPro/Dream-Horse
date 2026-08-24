@@ -17,6 +17,7 @@ const TAB_CYCLE: Partial<Record<ScriptBlockType, ScriptBlockType>> = {
   sceneHeading: 'action',
   characterCue: 'action',
   note: 'action',
+  subtitle: 'action',
   parenthetical: 'dialogue',
   dialogue: 'parenthetical',
 }
@@ -32,6 +33,7 @@ const ENTER_NEXT: Partial<Record<ScriptBlockType, ScriptBlockType>> = {
   action: 'action',
   transition: 'sceneHeading',
   note: 'action',
+  subtitle: 'action',
 }
 
 // 新格式块的默认 attrs：Tab 原地转换时传原 blockId，Enter 新增时传新 id。

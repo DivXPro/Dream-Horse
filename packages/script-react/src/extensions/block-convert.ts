@@ -28,6 +28,7 @@ export const PROSE_BLOCK_TYPES = [
   'dialogue',
   'parenthetical',
   'transition',
+  'subtitle',
   'note',
 ] as const
 
@@ -46,6 +47,7 @@ export const BLOCK_TYPE_LABELS: Record<ConvertibleBlockType, string> = {
   dialogue: '台词',
   parenthetical: '括注',
   transition: '转场',
+  subtitle: '字幕',
   note: '旁注',
 }
 

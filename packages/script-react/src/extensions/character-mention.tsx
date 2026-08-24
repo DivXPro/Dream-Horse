@@ -181,7 +181,7 @@ export const mentionSuggestionPluginKey = new PluginKey('characterMentionSuggest
  * blocks (scene heading, character cue) edit through their own pickers and
  * their schema content is `text*`, so a mention could never land there.
  */
-const MENTION_BLOCK_TYPES = ['action', 'dialogue', 'parenthetical', 'note']
+const MENTION_BLOCK_TYPES = ['action', 'dialogue', 'parenthetical', 'subtitle', 'note']
 
 /**
  * Chars that make a trailing `@` part of an email-like token (`name@host`)
