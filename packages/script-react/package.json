@@ -21,7 +21,7 @@
   ],
   "scripts": {
     "build": "tsup src/index.ts --format esm --dts --external react --external react-dom --external loro-crdt --external loro-prosemirror --external @tiptap/core --external @tiptap/pm --external @tiptap/react --external @dreamloom/script-core",
-    "test": "vitest run --root ../..",
+    "test": "vitest run --root ../.. --project script-react",
     "lint": "tsc --noEmit",
     "playground": "vite --config playground/vite.config.ts"
   },

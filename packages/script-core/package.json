@@ -29,7 +29,7 @@
   "sideEffects": false,
   "scripts": {
     "build": "tsup src/index.ts --format esm --dts",
-    "test": "vitest run --root ../..",
+    "test": "vitest run --root ../.. --project script-core",
     "lint": "tsc --noEmit"
   },
   "dependencies": {

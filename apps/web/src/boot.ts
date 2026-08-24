@@ -6,6 +6,7 @@ import {
   createWorkspaceSession,
   restoreWorkspace,
   seedFeatureFilm,
+  seedFeatureFilmEntities,
 } from '@dreamloom/script-core'
 import type {
   AssetStore,
@@ -53,6 +54,22 @@ export async function bootApp(): Promise<AppBoot> {
 
   const entityStore = createHttpEntityStore(API_BASE, WEB_WORKSPACE_ID)
   await entityStore.ready
+  if (!snapshot) {
+    // First boot: seed the entity tables (林萧/老周/旧货码头/…) alongside the
+    // document — the server holds no fixture knowledge, and the seeded doc's
+    // cue/location references need dictionary entries to resolve against.
+    // Write-through upserts persist to the server in the background.
+    const entities = seedFeatureFilmEntities()
+    for (const character of Object.values(entities.characters)) {
+      entityStore.upsertCharacter(character)
+    }
+    for (const location of Object.values(entities.locations)) {
+      entityStore.upsertLocation(location)
+    }
+    for (const prop of Object.values(entities.props)) {
+      entityStore.upsertProp(prop)
+    }
+  }
   const assetStore = createHttpAssetStore(API_BASE, WEB_WORKSPACE_ID)
 
   return { session, entityStore, assetStore, persistence }

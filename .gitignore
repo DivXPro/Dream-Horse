@@ -24,3 +24,6 @@ test-results/
 # Local env
 .env
 .env.local
+
+# Server data (local dev / e2e)
+apps/server/data/

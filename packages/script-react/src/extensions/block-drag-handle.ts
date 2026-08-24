@@ -125,7 +125,16 @@ function blockAtCoords(
   view: EditorView,
   coords: { left: number; top: number },
 ): { pos: number; dom: HTMLElement } | null {
-  const result = view.posAtCoords(coords)
+  // posAtCoords walks the root's elementFromPoint, which does not exist in
+  // jsdom — an unresolvable coordinate simply means "no block under the
+  // pointer", so degrade to null instead of throwing inside the event
+  // listener (vitest counts that as an uncaught exception and fails the run).
+  let result: { pos: number; inside: number } | null
+  try {
+    result = view.posAtCoords(coords)
+  } catch {
+    return null
+  }
   if (!result) return null
   const $pos = view.state.doc.resolve(
     Math.min(result.pos, view.state.doc.content.size),

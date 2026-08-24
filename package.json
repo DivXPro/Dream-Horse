@@ -8,7 +8,8 @@
     "lint": "turbo run lint",
     "playground": "pnpm --filter @dreamloom/script-react playground",
     "test": "turbo run test",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:e2e:app": "rm -rf /tmp/dreamloom-e2e-data && playwright test -c playwright.app.config.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.55.0",
