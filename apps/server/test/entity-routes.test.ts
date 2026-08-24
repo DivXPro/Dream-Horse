@@ -165,6 +165,23 @@ test('PUT /characters/relations/:id with invalid body returns 400 INVALID_BODY',
   expect(res.json().error.code).toBe('INVALID_BODY')
 })
 
+test('PUT /characters/relations/:id keeps the path id on upsert conflict (body id ignored)', async () => {
+  const body = { id: 'rel_body', fromId: 'a', toId: 'b', label: 'x', createdAt: 1 }
+  const put = () =>
+    app.inject({
+      method: 'PUT',
+      url: '/api/workspaces/w-pk/characters/relations/rel_path',
+      payload: body,
+    })
+  expect((await put()).statusCode).toBe(204)
+  expect((await put()).statusCode).toBe(204) // conflict path: must not rewrite the PK
+  const res = await app.inject({
+    method: 'GET',
+    url: '/api/workspaces/w-pk/characters/relations',
+  })
+  expect(res.json()).toEqual({ relations: [{ ...body, id: 'rel_path' }] })
+})
+
 test('location relation round-trip via HTTP', async () => {
   const relation = {
     id: 'rel_2',

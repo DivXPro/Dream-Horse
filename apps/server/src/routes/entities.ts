@@ -126,7 +126,7 @@ export function entityRoutes(app: FastifyInstance) {
       .values({ ...row, id })
       .onConflictDoUpdate({
         target: characterRelations.id,
-        set: row,
+        set: { ...row, id },
       })
     return reply.code(204).send()
   })
@@ -214,7 +214,7 @@ export function entityRoutes(app: FastifyInstance) {
       .values({ ...row, id })
       .onConflictDoUpdate({
         target: locationRelations.id,
-        set: row,
+        set: { ...row, id },
       })
     return reply.code(204).send()
   })
