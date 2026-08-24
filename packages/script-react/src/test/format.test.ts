@@ -53,21 +53,30 @@ describe('deriveSceneNumber', () => {
 })
 
 describe('renderSceneHeading', () => {
-  it('renders decimal numbers for hollywood', () => {
+  it('renders decimal numbers for hollywood when enabled', () => {
+    const config = { ...DEFAULT_FORMAT_CONFIG, showSceneNumbers: true }
     expect(
-      renderSceneHeading('内景. 旧货码头 - 夜', heading(), 'hollywood', DEFAULT_FORMAT_CONFIG, 1),
+      renderSceneHeading('内景. 旧货码头 - 夜', heading(), 'hollywood', config, 1),
     ).toBe('1. 内. 旧货码头 - 夜')
   })
 
   it('renders asian numbering style', () => {
-    const config = { ...DEFAULT_FORMAT_CONFIG, numberingStyle: 'asian' as const }
+    const config = {
+      ...DEFAULT_FORMAT_CONFIG,
+      showSceneNumbers: true,
+      numberingStyle: 'asian' as const,
+    }
     expect(
       renderSceneHeading('内景. 旧货码头 - 夜', heading(), 'hollywood', config, 2),
     ).toBe('第2场 内. 旧货码头 - 夜')
   })
 
   it('places the number on the right when configured', () => {
-    const config = { ...DEFAULT_FORMAT_CONFIG, sceneNumberPosition: 'right' as const }
+    const config = {
+      ...DEFAULT_FORMAT_CONFIG,
+      showSceneNumbers: true,
+      sceneNumberPosition: 'right' as const,
+    }
     expect(
       renderSceneHeading('内景. 旧货码头 - 夜', heading(), 'asian', config, 1),
     ).toBe('旧货码头 夜 内 1.')
@@ -98,12 +107,21 @@ describe('renderSceneHeading', () => {
 })
 
 describe('renderEpisodeText', () => {
-  it('renders a plain-text script with numbered headings', () => {
+  it('renders a plain-text script with numbered headings when enabled', () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    const episode = session.exportSnapshot().episodes.episode_001!
+    const config = { ...DEFAULT_FORMAT_CONFIG, showSceneNumbers: true }
+    const text = renderEpisodeText(episode, 'hollywood', config)
+    expect(text).toContain('1. 内. 旧货码头 - 夜')
+    expect(text).toContain('雨水顺着铁皮屋顶滴落，昏黄的灯泡下堆满旧货。')
+  })
+
+  it('renders headings without numbers by default', () => {
     const session = createWorkspaceSession(seedFeatureFilm())
     const episode = session.exportSnapshot().episodes.episode_001!
     const text = renderEpisodeText(episode, 'hollywood', DEFAULT_FORMAT_CONFIG)
-    expect(text).toContain('1. 内. 旧货码头 - 夜')
-    expect(text).toContain('雨水顺着铁皮屋顶滴落，昏黄的灯泡下堆满旧货。')
+    expect(text).toContain('内. 旧货码头 - 夜')
+    expect(text).not.toContain('1. 内. 旧货码头 - 夜')
   })
 })
 

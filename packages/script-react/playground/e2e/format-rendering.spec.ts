@@ -3,6 +3,9 @@ import { expect, test } from '@playwright/test'
 test('renders scene numbers and keeps the semantic snapshot stable', async ({ page }) => {
   await page.goto('/?scenario=feature-film')
 
+  // Scene numbers are hidden by default; the format panel opts back in.
+  await expect(page.locator('.dl-scene-no').first()).toBeHidden()
+  await page.getByLabel('显示场号').check()
   await expect(page.locator('.dl-scene-no')).toHaveText(['1.', '2.', '3.'])
   const before = await page.getByTestId('projection-json').textContent()
 
@@ -24,6 +27,7 @@ test('renders scene numbers and keeps the semantic snapshot stable', async ({ pa
 test('shows OMITTED for an omitted scene and exports the formatted text', async ({ page }) => {
   await page.goto('/?scenario=feature-film')
 
+  await page.getByLabel('显示场号').check()
   await page.getByRole('button', { name: '标记本场 OMITTED' }).click()
   await expect(page.locator('.dl-scene-no').nth(1)).toHaveText('OMITTED')
 

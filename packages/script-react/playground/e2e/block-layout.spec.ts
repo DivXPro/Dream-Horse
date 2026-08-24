@@ -107,3 +107,40 @@ test('asian format indents action/dialogue by 2em and bolds the left-aligned cue
   expect(dialogueMarker.backgroundImage).toContain('data:image/svg')
   expect(dialogueMarker).toMatchObject({ left: '15.5px', width: '10px' })
 })
+
+test('subtitle blocks are bold and centered (laper.ai typography)', async ({ page }) => {
+  await page.goto('/?scenario=feature-film')
+  await page.getByRole('button', { name: '插入字幕' }).click()
+  const subtitle = page.locator('[data-block-type="subtitle"]').last()
+  await subtitle.click()
+  await page.keyboard.type('三年后')
+
+  const style = await subtitle.evaluate((el) => {
+    const s = getComputedStyle(el)
+    return { fontWeight: s.fontWeight, textAlign: s.textAlign }
+  })
+  expect(style).toEqual({ fontWeight: '700', textAlign: 'center' })
+
+  // Asian format keeps the same subtitle typography.
+  await page.getByRole('button', { name: '切换为亚洲格式' }).click()
+  const asianStyle = await subtitle.evaluate((el) => {
+    const s = getComputedStyle(el)
+    return { fontWeight: s.fontWeight, textAlign: s.textAlign }
+  })
+  expect(asianStyle).toEqual({ fontWeight: '700', textAlign: 'center' })
+})
+
+test('notes render in a 60%-alpha body color (laper.ai typography)', async ({ page }) => {
+  await page.goto('/?scenario=feature-film')
+  // The demo script has no note block; convert an action into one via the
+  // format panel instead of adding toolbar surface.
+  const action = page.locator('[data-block-type="action"]').first()
+  await action.click({ clickCount: 3 })
+  const panel = page.getByTestId('dl-format-panel')
+  await panel.getByRole('button', { name: '旁注' }).click()
+
+  const note = page.locator('[data-block-type="note"]').first()
+  await expect(note).toBeVisible()
+  const color = await note.evaluate((el) => getComputedStyle(el).color)
+  expect(color).toBe('rgba(23, 26, 25, 0.6)')
+})

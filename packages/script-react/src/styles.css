@@ -45,15 +45,40 @@
 }
 
 .dl-editor-pane .ProseMirror {
-  font-family: 'Courier New', Courier, 'Noto Serif SC', 'Songti SC', serif;
-  font-size: 16px;
-  line-height: 1.8;
+  /* Text style is injectable: the ScriptEditor `editorStyle` prop (or any
+     ancestor) sets these CSS variables; the fallbacks keep the default look.
+     Fallbacks are measured on laper.ai's live editor (slate-editor): Courier
+     stack with CJK serif fallbacks, 16px/1.8, near-black #171a19. */
+  font-family: var(
+    --dl-font-family,
+    'Courier New', Courier, 'Noto Serif SC', 'Songti SC', 'Songti TC', SimSun, serif
+  );
+  font-size: var(--dl-font-size, 16px);
+  line-height: var(--dl-line-height, 1.8);
+  color: var(--dl-text-color, #171a19);
 }
 
 /* 聚焦编辑区时不显示浏览器默认的 focus-visible 轮廓环。 */
 .dl-editor-pane .ProseMirror:focus,
 .dl-editor-pane .ProseMirror:focus-visible {
   outline: none;
+}
+
+/* Normalize block spacing: p-tag blocks (action/parenthetical/…) inherit the
+   browser's 1em vertical margins while div-tag blocks (dialogue/cue) have
+   none, so gaps used to depend on the tag. Zero them all — the 1.8 line
+   height provides the rhythm, and the scene heading's own larger margins
+   (declared below, same specificity, later in the file) still win. */
+.dl-editor-pane [data-block-type] {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+/* An empty parenthetical renders as （）on ONE line: the lone <br> that
+   ProseMirror puts in an empty textblock would otherwise push the closing
+   bracket pseudo-element onto a second line. */
+[data-block-type='parenthetical'] > br:only-child {
+  display: none;
 }
 
 /* Hollywood */
@@ -86,6 +111,15 @@
 }
 .dl-format-hollywood [data-block-type='transition'] {
   text-align: right;
+}
+/* Subtitle and note typography measured on laper.ai: subtitles are bold and
+   centered in both formats; notes render in a 60%-alpha body color. */
+[data-block-type='subtitle'] {
+  font-weight: 700;
+  text-align: center;
+}
+[data-block-type='note'] {
+  color: rgb(23 26 25 / 0.6);
 }
 
 /* Asian */
@@ -174,7 +208,7 @@
    itself, never editable and never clickable. In asian (full-width cue) it
    sits inline between the name and the colon. */
 .dl-cue-contd {
-  color: #6b7370;
+  color: var(--dl-muted-color, #6b7370);
   font-size: 0.8em;
   font-weight: 400;
   margin-left: 4px;
@@ -212,7 +246,7 @@
 .dl-scene-heading .dl-scene-no {
   flex: none;
   user-select: none;
-  color: #6b7370;
+  color: var(--dl-muted-color, #6b7370);
   font-size: 13px;
 }
 
@@ -271,8 +305,21 @@
    node decoration's data-placeholder; the document itself stays empty. */
 .dl-block-empty::before {
   content: attr(data-placeholder);
-  color: #9aa29e;
+  color: var(--dl-placeholder-color, #9aa29e);
   pointer-events: none;
+}
+.dl-block-empty::after {
+  color: var(--dl-placeholder-color, #9aa29e);
+}
+/* Empty parenthetical: merge the hint INTO the opening bracket so the
+   brackets hug the placeholder text — （括注） / (括注) — instead of leaving
+   real text between bare brackets. Beats both the bracket rules and the
+   generic placeholder rule on specificity. */
+.dl-format-hollywood [data-block-type='parenthetical'].dl-block-empty::before {
+  content: '(括注';
+}
+.dl-format-asian [data-block-type='parenthetical'].dl-block-empty::before {
+  content: '（括注';
 }
 /* Placeholder segments: fields with no value yet keep the focused-style
    background always on, so a blank block reads as editable slots. */
@@ -282,7 +329,7 @@
 .dl-character-cue .dl-heading-segment-placeholder:hover {
   background: rgba(107, 115, 112, 0.12);
   border-radius: 2px;
-  color: #9aa29e;
+  color: var(--dl-placeholder-color, #9aa29e);
   padding: 0 2px;
 }
 /* While a field's option popup is open, its trigger keeps the background. */
@@ -346,7 +393,7 @@
 }
 .dl-option-empty {
   padding: 4px 8px;
-  color: #6b7370;
+  color: var(--dl-muted-color, #6b7370);
 }
 /* The entity picker's search input lives inside the popup, never inline in
    the rendered content. */
@@ -368,7 +415,7 @@
   min-width: 10rem;
 }
 .dl-entity-combobox-input::placeholder {
-  color: #9aa29e;
+  color: var(--dl-placeholder-color, #9aa29e);
 }
 
 /* Block drag handle (laper-style): a six-dot grip in the left gutter of the
@@ -516,7 +563,7 @@
   font-weight: 600;
 }
 .dl-format-panel-count {
-  color: #6b7370;
+  color: var(--dl-muted-color, #6b7370);
   font-size: 12px;
   border-left: 1px solid #e3e7e4;
   padding-left: 6px;
@@ -554,7 +601,7 @@
   gap: 4px;
 }
 .dl-character-card-attr dt {
-  color: #6b7370;
+  color: var(--dl-muted-color, #6b7370);
 }
 .dl-character-card-attr dd {
   margin: 0;

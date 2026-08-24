@@ -52,6 +52,43 @@ describe('ScriptEditor', () => {
     expect(screen.getByRole('button', { name: '新建地点' })).toBeDisabled()
   })
 
+  it('maps the editorStyle prop onto --dl-* CSS variables on the root', () => {
+    render(
+      <ScriptEditor
+        session={createWorkspaceSession(seedFeatureFilm())}
+        episodeId="episode_001"
+        format="hollywood"
+        editorStyle={{
+          fontFamily: 'Songti SC',
+          fontSize: '18px',
+          lineHeight: '2',
+          textColor: '#222222',
+          mutedColor: '#888888',
+          placeholderColor: '#aaaaaa',
+        }}
+      />,
+    )
+    const root = screen.getByTestId('dl-script-editor')
+    expect(root.style.getPropertyValue('--dl-font-family')).toBe('Songti SC')
+    expect(root.style.getPropertyValue('--dl-font-size')).toBe('18px')
+    expect(root.style.getPropertyValue('--dl-line-height')).toBe('2')
+    expect(root.style.getPropertyValue('--dl-text-color')).toBe('#222222')
+    expect(root.style.getPropertyValue('--dl-muted-color')).toBe('#888888')
+    expect(root.style.getPropertyValue('--dl-placeholder-color')).toBe('#aaaaaa')
+  })
+
+  it('sets no text-style variables without the editorStyle prop', () => {
+    render(
+      <ScriptEditor
+        session={createWorkspaceSession(seedFeatureFilm())}
+        episodeId="episode_001"
+        format="hollywood"
+      />,
+    )
+    const root = screen.getByTestId('dl-script-editor')
+    expect(root.style.getPropertyValue('--dl-font-size')).toBe('')
+  })
+
   it('makes an unleased scene read-only', () => {
     render(
       <ScriptEditor

@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import type { CSSProperties } from 'react'
 import { EditorContent } from '@tiptap/react'
 import type { Editor } from '@tiptap/core'
 import type { Transaction } from '@tiptap/pm/state'
@@ -20,6 +21,45 @@ import { FormatPanel } from './FormatPanel.js'
 import { ScriptOutline } from './ScriptOutline.js'
 import { ScriptToolbar } from './ScriptToolbar.js'
 
+/**
+ * Injectable block text style. Each entry maps to a `--dl-*` CSS variable set
+ * on the editor root (the stylesheet consumes them with default-look
+ * fallbacks), so partial overrides work and any ancestor can also set the
+ * variables directly. Values are plain CSS strings (`'18px'`, `'1.6'`,
+ * `'#222'`).
+ */
+export type ScriptEditorTextStyle = {
+  fontFamily?: string | undefined
+  fontSize?: string | undefined
+  lineHeight?: string | undefined
+  /** Base text color of the script content. */
+  textColor?: string | undefined
+  /** Secondary text: block markers, CONT'D, outline meta. */
+  mutedColor?: string | undefined
+  /** Empty-block and empty-segment hint text. */
+  placeholderColor?: string | undefined
+}
+
+const TEXT_STYLE_VARS: Record<keyof ScriptEditorTextStyle, string> = {
+  fontFamily: '--dl-font-family',
+  fontSize: '--dl-font-size',
+  lineHeight: '--dl-line-height',
+  textColor: '--dl-text-color',
+  mutedColor: '--dl-muted-color',
+  placeholderColor: '--dl-placeholder-color',
+}
+
+function textStyleToCssVars(style: ScriptEditorTextStyle | undefined): CSSProperties {
+  const vars: Record<string, string> = {}
+  if (style) {
+    for (const [key, variable] of Object.entries(TEXT_STYLE_VARS)) {
+      const value = style[key as keyof ScriptEditorTextStyle]
+      if (value !== undefined) vars[variable] = value
+    }
+  }
+  return vars as CSSProperties
+}
+
 export type ScriptEditorProps = {
   session: WorkspaceSession
   episodeId: EpisodeId
@@ -34,6 +74,8 @@ export type ScriptEditorProps = {
    * disabled (no dictionary row would be reachable by the caller).
    */
   entityDictionary?: EntityDictionary
+  /** Block text style injection (fonts, sizes, colors) — see ScriptEditorTextStyle. */
+  editorStyle?: ScriptEditorTextStyle
   /**
    * UI customization (character hover card, structured-editor pickers, drag
    * ghost) is intentionally NOT a prop: register it once app-wide via
@@ -54,6 +96,7 @@ export function ScriptEditor(props: ScriptEditorProps) {
     onSuggestionsChange,
     editorRef,
     entityDictionary,
+    editorStyle,
   } = props
   const editable = useWriteLease(lease)
   // Registered paper style (background color/image/pattern) applies to the
@@ -108,7 +151,11 @@ export function ScriptEditor(props: ScriptEditorProps) {
   }, [editor, session, onSuggestionsChange])
 
   return (
-    <div className={`dl-script-editor ${formatClassName(format)}`} data-testid="dl-script-editor">
+    <div
+      className={`dl-script-editor ${formatClassName(format)}`}
+      style={textStyleToCssVars(editorStyle)}
+      data-testid="dl-script-editor"
+    >
       <ScriptOutline session={session} projection={projection} editor={editor} format={format} />
       <div className="dl-editor-pane">
         <ScriptToolbar session={session} dictionary={entityDictionary} editor={editor} />

@@ -68,7 +68,7 @@ export const ScriptFormatConfigSchema = z.object({
 export type ScriptFormatConfig = z.infer<typeof ScriptFormatConfigSchema>
 
 export const DEFAULT_FORMAT_CONFIG: ScriptFormatConfig = {
-  showSceneNumbers: true,
+  showSceneNumbers: false,
   numberingStyle: 'decimal',
   startSceneNumber: 1,
   skipIO: false,

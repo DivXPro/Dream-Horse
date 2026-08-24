@@ -111,6 +111,12 @@ describe('script editor core', () => {
     await nextTick()
     const jsonBefore = editor.getJSON()
 
+    // Hidden by default: the span stays mounted but carries the hidden flag.
+    const initiallyHidden = editor.view.dom.querySelector('.dl-scene-no') as HTMLElement | null
+    expect(initiallyHidden?.hidden).toBe(true)
+
+    session.setFormatConfig({ ...DEFAULT_FORMAT_CONFIG, showSceneNumbers: true })
+    await nextTick()
     const numbers = await Promise.resolve(
       Array.from(editor.view.dom.querySelectorAll('.dl-scene-no')).map((el) => el.textContent),
     )
@@ -121,7 +127,11 @@ describe('script editor core', () => {
     const hidden = editor.view.dom.querySelector('.dl-scene-no') as HTMLElement | null
     expect(hidden?.hidden).toBe(true)
 
-    session.setFormatConfig({ ...DEFAULT_FORMAT_CONFIG, numberingStyle: 'asian' })
+    session.setFormatConfig({
+      ...DEFAULT_FORMAT_CONFIG,
+      showSceneNumbers: true,
+      numberingStyle: 'asian',
+    })
     await nextTick()
     const asianNumbers = Array.from(editor.view.dom.querySelectorAll('.dl-scene-no')).map(
       (el) => el.textContent,
@@ -134,6 +144,7 @@ describe('script editor core', () => {
 
   it('shows the omitted text for an omitted scene', async () => {
     const session = createWorkspaceSession(seedFeatureFilm())
+    session.setFormatConfig({ ...DEFAULT_FORMAT_CONFIG, showSceneNumbers: true })
     const editor = createScriptEditor({
       session,
       episodeId: 'episode_001',

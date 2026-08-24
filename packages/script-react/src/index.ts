@@ -68,7 +68,7 @@ export type {
   FormatPanelProps,
 } from './components/FormatPanel.js'
 export { ScriptEditor } from './components/ScriptEditor.js'
-export type { ScriptEditorProps } from './components/ScriptEditor.js'
+export type { ScriptEditorProps, ScriptEditorTextStyle } from './components/ScriptEditor.js'
 export { ScriptOutline } from './components/ScriptOutline.js'
 export { ScriptToolbar } from './components/ScriptToolbar.js'
 export { useScriptEditor } from './hooks/useScriptEditor.js'

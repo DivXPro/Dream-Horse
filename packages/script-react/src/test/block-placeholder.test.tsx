@@ -51,9 +51,10 @@ describe('empty prose block placeholders', () => {
       [before + 1, '台词'],
       [before + 2, '字幕'],
       [before + 3, '旁注'],
-      // Transition and parenthetical have no placeholder.
+      // Transition has no placeholder; the parenthetical does (its brackets
+      // wrap the hint via CSS).
       [before + 4, null],
-      [before + 5, null],
+      [before + 5, '括注'],
     ]
     for (const [index, placeholder] of cases) {
       const dom = blockDom(editor, index)
