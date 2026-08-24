@@ -39,6 +39,7 @@ test('渲染图标轨道三项并默认进入写作区', async () => {
 test('点击人物切换到人物区', async () => {
   render(<App />)
   fireEvent.click(await screen.findByRole('button', { name: /^人物/ }))
-  expect(await screen.findByText('角色总览')).toBeInTheDocument()
+  expect(await screen.findByTestId('characters-view')).toBeInTheDocument()
+  expect(await screen.findByText('林萧')).toBeInTheDocument()
   expect(location.hash).toBe('#/characters')
 })

@@ -1,33 +1,8 @@
 import '@testing-library/jest-dom/vitest'
-import type { ReactElement } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
-import {
-  createMemoryEntityStore,
-  createWorkspaceSession,
-  seedFeatureFilm,
-  seedFeatureFilmEntities,
-} from '@dreamloom/script-core'
-import { AppRuntimeContext } from '../src/runtime.js'
-import type { AppRuntime } from '../src/runtime.js'
+import { fireEvent, screen } from '@testing-library/react'
 import { ScriptView } from '../src/views/ScriptView.js'
-
-function renderWithRuntime(ui: ReactElement) {
-  const runtime: AppRuntime = {
-    session: createWorkspaceSession({ ...seedFeatureFilm(), workspaceId: 'workspace_dreamloom' }),
-    entityStore: createMemoryEntityStore(seedFeatureFilmEntities()),
-    assetStore: {
-      upload: async () => ({ assetId: 'asset_test' }),
-      url: (assetId: string) => `/api/assets/${assetId}`,
-    },
-    persistence: {
-      flush: async () => {},
-      getStatus: () => ({ state: 'idle' }),
-      dispose: () => {},
-    },
-  }
-  return render(<AppRuntimeContext.Provider value={runtime}>{ui}</AppRuntimeContext.Provider>)
-}
+import { renderWithRuntime } from './helpers.js'
 
 let capturedBlob: Blob | null = null
 let clickedAnchor: { href: string; download: string } | null = null
