@@ -12,6 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { EntityCardGrid } from '../components/EntityCardGrid.js'
 import type { EntityCardItem } from '../components/EntityCardGrid.js'
 import { EntityEditDrawer } from '../components/EntityEditDrawer.js'
+import { RelationGraph } from '../components/RelationGraph.js'
 import { useAppRuntime } from '../runtime.js'
 
 const EPISODE_ID = 'episode_001'
@@ -25,8 +26,9 @@ function presetHex(colorName: string): string {
 /**
  * Characters overview: stat-badged card grid, palette-assigned creation, and
  * end-to-end avatar upload. Prop-less by contract — everything comes from
- * AppRuntimeContext. The 关系图谱 tab is a placeholder filled by Task 16; the
- * edit drawer is Task 14's shared EntityEditDrawer.
+ * AppRuntimeContext. The 关系图谱 tab renders RelationGraph over orphaned-safe
+ * edges (relations outlive their entities, so dangling endpoints are filtered
+ * here); node click reuses the editingId drawer wiring.
  */
 export function CharactersView() {
   const { session, entityStore, assetStore } = useAppRuntime()
@@ -73,6 +75,29 @@ export function CharactersView() {
     [characters, stats, assetStore],
   )
 
+  const graphNodes = useMemo(
+    () => characters.map((character) => ({
+      id: character.id,
+      name: character.name,
+      color: presetHex(character.color),
+    })),
+    [characters],
+  )
+  const graphEdges = useMemo(() => {
+    // 关系可以因实体删除而孤儿化（不级联删除）——这里过滤掉悬空端点。
+    const ids = new Set(characters.map((character) => character.id))
+    return entityStore
+      .getCharacterRelations()
+      .filter((relation) => ids.has(relation.fromId) && ids.has(relation.toId))
+      .map((relation) => ({
+        id: relation.id,
+        fromId: relation.fromId,
+        toId: relation.toId,
+        label: relation.label,
+      }))
+    // version is the invalidation signal for entity-store relations.
+  }, [entityStore, characters, version])
+
   const createCharacter = () => {
     // 按现有数量 % 8 轮询色板；取不到（不可能）时回落默认色。
     const preset =
@@ -111,9 +136,13 @@ export function CharactersView() {
       <TabsContent value="overview" className="flex-1 overflow-auto p-6">
         <EntityCardGrid items={items} onEdit={(item) => setEditingId(item.id)} onUpload={uploadAvatar} />
       </TabsContent>
-      <TabsContent value="relations" className="flex-1 overflow-auto p-6">
-        {/* Task 16 填充关系图谱 */}
-        <div data-testid="relation-graph-slot" />
+      <TabsContent value="relations" className="relative flex-1 overflow-hidden p-6">
+        <RelationGraph nodes={graphNodes} edges={graphEdges} onNodeClick={setEditingId} />
+        {graphEdges.length === 0 && (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+            <p className="text-sm text-muted-foreground">暂无关系，去编辑角色添加</p>
+          </div>
+        )}
       </TabsContent>
       {editingId !== null && (
         <EntityEditDrawer

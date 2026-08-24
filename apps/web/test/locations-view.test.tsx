@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { expect, test, vi } from 'vitest'
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { LocationsView } from '../src/views/LocationsView.js'
 import { renderWithRuntime } from './helpers.js'
 
@@ -63,4 +63,39 @@ test('编辑按钮打开场地抽屉，分组字段可编辑并保存', async ()
     const matou = runtime.entityStore.getLocations().find((l) => l.id === 'location_001')
     expect(matou?.groupName).toBe('城外')
   })
+})
+
+test('关系图谱 tab 渲染图谱、过滤孤儿关系，点击节点打开场地抽屉', async () => {
+  const { runtime } = renderWithRuntime(<LocationsView />)
+  await screen.findByText('旧货码头')
+  fireEvent.click(screen.getByRole('tab', { name: '关系图谱' }))
+  const graph = await screen.findByTestId('relation-graph')
+  // 无关系时节点仍渲染 + 场地措辞的中央提示
+  expect(within(graph).getByText('旧货码头')).toBeInTheDocument()
+  expect(screen.getByText('暂无关系，去编辑场地添加')).toBeInTheDocument()
+
+  // 一条正常关系 + 一条孤儿关系（不级联删除）
+  act(() => {
+    runtime.entityStore.upsertLocationRelation({
+      id: 'rel_loc_ok',
+      fromId: 'location_001',
+      toId: 'location_002',
+      label: '相邻',
+      createdAt: 0,
+    })
+    runtime.entityStore.upsertLocationRelation({
+      id: 'rel_loc_orphan',
+      fromId: 'location_001',
+      toId: 'location_ghost',
+      label: '幽灵',
+      createdAt: 0,
+    })
+  })
+  expect(await within(graph).findByText('相邻')).toBeInTheDocument()
+  expect(within(graph).queryByText('幽灵')).not.toBeInTheDocument()
+  expect(screen.queryByText('暂无关系，去编辑场地添加')).not.toBeInTheDocument()
+
+  fireEvent.click(within(graph).getByText('茶馆后门'))
+  const drawer = await screen.findByTestId('entity-edit-drawer')
+  expect(within(drawer).getByLabelText('场地名称')).toHaveValue('茶馆后门')
 })
