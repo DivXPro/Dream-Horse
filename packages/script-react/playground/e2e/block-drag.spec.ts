@@ -115,6 +115,50 @@ test('dropping a block back onto itself does nothing', async ({ page }) => {
   await expect(headings.locator('.dl-scene-heading-formatted')).toHaveText(before)
 })
 
+// Synthetic dispatchEvent drags bypass the browser's native drag session —
+// and Chromium CANCELS a native drag when the source element becomes
+// non-hit-testable mid-dragstart (a regression where hiding the handle
+// flipped pointer-events to none). Only a real mouse drag covers that path.
+test('a real mouse drag from the handle reorders blocks', async ({ page }) => {
+  await page.goto('/?scenario=feature-film')
+
+  const headings = page.locator('.dl-scene-heading')
+  await expect(headings).toHaveCount(3)
+
+  const handle = await revealHandle(page, headings.nth(0))
+  const handleBox = await handle.boundingBox()
+  const targetBox = await headings.nth(1).boundingBox()
+  expect(handleBox).not.toBeNull()
+  expect(targetBox).not.toBeNull()
+
+  const startX = handleBox!.x + handleBox!.width / 2
+  const startY = handleBox!.y + handleBox!.height / 2
+  const endX = targetBox!.x + targetBox!.width / 2
+  const endY = targetBox!.y + targetBox!.height + 20
+
+  await page.mouse.move(startX, startY)
+  await page.mouse.down()
+  // Move in small steps: Chromium needs intermediate moves to sustain the
+  // native drag session and fire dragover.
+  for (let i = 1; i <= 15; i += 1) {
+    await page.mouse.move(
+      startX + ((endX - startX) * i) / 15,
+      startY + ((endY - startY) * i) / 15,
+    )
+    await page.waitForTimeout(20)
+  }
+  await expect(page.getByTestId('dl-block-drop-line')).toBeVisible()
+  await page.mouse.up()
+
+  await expect(headings.nth(0).locator('.dl-scene-heading-formatted')).toHaveText(
+    '外. 茶馆后门 - 日',
+  )
+  await expect(headings.nth(1).locator('.dl-scene-heading-formatted')).toHaveText(
+    '内. 旧货码头 - 夜',
+  )
+  await expect(headings).toHaveCount(3)
+})
+
 test('hovering the gutter outside the text column reveals an operable handle', async ({
   page,
 }) => {

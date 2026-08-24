@@ -86,7 +86,7 @@ describe('Tab 切换剧本元素类型', () => {
     editor.destroy()
   })
 
-  it('converts a sceneHeading to action in place (scene removed)', async () => {
+  it('converts a sceneHeading to action in place, dropping the derived text (scene removed)', async () => {
     const editor = createEditor()
     await nextTick()
 
@@ -95,7 +95,9 @@ describe('Tab 切换剧本元素类型', () => {
 
     const node = blockById(editor, 'block_001')
     expect(node?.type.name).toBe('action')
-    expect(node?.textContent).toBe('内景. 旧货码头 - 夜')
+    // The heading text is a derived rendering of the structured fields — it
+    // does not become plain action text.
+    expect(node?.textContent).toBe('')
     editor.destroy()
   })
 

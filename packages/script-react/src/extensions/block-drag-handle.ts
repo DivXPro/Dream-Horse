@@ -366,7 +366,10 @@ class BlockDragHandleView {
     this.shade.style.width = `${rect.width}px`
     this.shade.style.height = `${rect.height}px`
     this.shade.hidden = false
-    this.hideHandle()
+    // Hide the handle visually, but NOT via hideHandle(): removing
+    // data-visible flips pointer-events to none, and Chromium cancels a
+    // native drag whose source element becomes non-hit-testable mid-dragstart.
+    this.handle.style.opacity = '0'
 
     // Ghost image: clone the block DOM into a blurred white card floating
     // with the cursor (laper style), with any registered overrides applied
@@ -476,6 +479,8 @@ class BlockDragHandleView {
     this.dragged = null
     this.dropLine.hidden = true
     this.shade.hidden = true
+    this.handle.style.opacity = ''
+    this.hideHandle()
     if (this.ghost) {
       this.ghost.remove()
       this.ghost = null

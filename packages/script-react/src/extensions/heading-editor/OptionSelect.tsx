@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import { Select } from '@base-ui/react/select'
 import type { ComponentType } from 'react'
 
@@ -36,6 +37,33 @@ export function OptionSelect({
   const label =
     options.find((option) => option.value === value)?.label ??
     (value === '' ? (placeholder ?? '') : value)
+
+  // There is no search input in this picker, so keyboard use needs an option
+  // focused: with no current value (a freshly opened blank field), focus the
+  // first option on open. With a value, Base UI's default (focus the selected
+  // item) is already right. The popup mounts asynchronously through the
+  // portal, so retry briefly until the list is there.
+  const [open, setOpen] = useState(true)
+  const popupRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    if (!open || value !== '') return
+    let cancelled = false
+    let tries = 0
+    const tryFocus = () => {
+      if (cancelled) return
+      const first = popupRef.current?.querySelector<HTMLElement>('.dl-option-item')
+      if (first) {
+        first.focus()
+        return
+      }
+      if ((tries += 1) < 15) setTimeout(tryFocus, 20)
+    }
+    tryFocus()
+    return () => {
+      cancelled = true
+    }
+  }, [open, value])
+
   return (
     <Select.Root
       value={value}
@@ -43,8 +71,9 @@ export function OptionSelect({
       onValueChange={(next) => {
         if (typeof next === 'string') onChange(next)
       }}
-      onOpenChange={(open) => {
-        if (!open) onClose()
+      onOpenChange={(next) => {
+        setOpen(next)
+        if (!next) onClose()
       }}
     >
       <Select.Trigger
@@ -65,7 +94,7 @@ export function OptionSelect({
           alignItemWithTrigger={false}
           className="dl-option-positioner"
         >
-          <Select.Popup className="dl-option-popup">
+          <Select.Popup ref={popupRef} className="dl-option-popup">
             <Select.List className="dl-option-list">
               {options.map((option) => (
                 <Select.Item

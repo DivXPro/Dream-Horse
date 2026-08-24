@@ -4,6 +4,8 @@ import { NodeViewContent, NodeViewWrapper } from '@tiptap/react'
 import type { CharacterId, EntityDictionary, WorkspaceSession } from '@dreamloom/script-core'
 import { CharacterCueEditor } from './heading-editor/CharacterCueEditor.js'
 import { isInternalFocusTarget } from './heading-editor/popup-focus.js'
+import { isContinuedCue } from './cue-continued.js'
+import { autoEditBlockKey, tagAutoEditBlock } from './auto-edit.js'
 
 type SessionBridge = {
   session?: WorkspaceSession
@@ -67,13 +69,42 @@ export function CharacterCueView({ node, getPos, editor }: NodeViewProps) {
     return session.subscribe(() => setSessionTick((tick) => tick + 1))
   }, [session])
 
+  // The CONT'D marker depends on the blocks AROUND this cue, so re-render on
+  // every transaction — the node view alone only updates when its own node
+  // changes.
+  const [, setDocTick] = useState(0)
+  useEffect(() => {
+    const bump = () => setDocTick((tick) => tick + 1)
+    editor.on('transaction', bump)
+    return () => {
+      editor.off('transaction', bump)
+    }
+  }, [editor])
+
   const asian = session?.getPreferredFormat() === 'asian'
+
+  // A cue just created locally (Enter from a dialogue, Tab-cycled into one)
+  // is tagged for auto-edit (see auto-edit.ts): open the character picker
+  // immediately instead of waiting for a segment click.
+  const blockId = node.attrs.blockId as string | null
+  const autoEditPending =
+    blockId !== null && autoEditBlockKey.getState(editor.state)?.blockId === blockId
+  useEffect(() => {
+    if (!autoEditPending) return
+    editor.commands.command(({ tr }) => {
+      tagAutoEditBlock(tr, null)
+      return true
+    })
+    setEditing(true)
+  }, [autoEditPending, editor])
   // The raw cue text IS the character name; only when it is empty fall back
   // to the dictionary entry the attr points at.
   const characterId = node.attrs.characterId as CharacterId | null
   const name =
     node.textContent ||
     (characterId && dictionary ? (dictionary.getCharacter(characterId)?.name ?? '') : '')
+  const pos = typeof getPos === 'function' ? getPos() : undefined
+  const continued = pos !== undefined && isContinuedCue(editor.state.doc, pos)
 
   return (
     <NodeViewWrapper
@@ -134,9 +165,25 @@ export function CharacterCueView({ node, getPos, editor }: NodeViewProps) {
                   : 'dl-heading-segment'
               }
               onMouseDown={(event) => event.preventDefault()}
-              onClick={() => setEditing(true)}
+              onClick={() => {
+                // Move the document selection into this cue (DOM focus stays
+                // with the picker): a Tab from inside the open popup must
+                // cycle THIS block, not wherever the caret happened to be.
+                const pos = getPos()
+                if (pos !== undefined) editor.commands.setTextSelection(pos + 1)
+                setEditing(true)
+              }}
             >
               {name || '角色'}
+              {/* CONT'D / （续）: same character speaking again above with only
+                  a speech run in between (see cue-continued.ts). Absolutely
+                  positioned out of flow in hollywood (see styles.css), so it
+                  never widens the segment — the name must stay centered over
+                  the transparent raw text that holds the caret. pointer-events
+                  are off, so the marker never becomes editable text. */}
+              {continued && (
+                <span className="dl-cue-contd">{asian ? '（续）' : "(CONT'D)"}</span>
+              )}
             </button>
           )}
           <span className="dl-cue-colon" hidden={!asian}>

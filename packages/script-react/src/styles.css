@@ -147,10 +147,39 @@
 .dl-character-cue .dl-cue-formatted {
   position: absolute;
   inset: 0;
-  overflow: hidden;
+  /* Visible, not hidden: the hollywood CONT'D marker hangs outside the
+     narrow cue column (absolutely positioned off the name segment) and must
+     not be clipped. */
+  overflow: visible;
   white-space: pre-wrap;
   /* Empty areas of the overlay place the caret (see CharacterCueView). */
   cursor: text;
+}
+/* CONT'D / （续） marker after a continued cue's name: quieter than the name
+   itself, never editable and never clickable. In asian (full-width cue) it
+   sits inline between the name and the colon. */
+.dl-cue-contd {
+  color: #6b7370;
+  font-size: 0.8em;
+  font-weight: 400;
+  margin-left: 4px;
+  user-select: none;
+  pointer-events: none;
+}
+/* Hollywood cue columns are narrow (~64px in the playground): an inline
+   marker would wrap under the centered name and be clipped. Hang it off the
+   segment's right edge instead, out of flow, so the name stays centered over
+   the raw caret text. */
+.dl-character-cue .dl-heading-segment {
+  position: relative;
+}
+.dl-format-hollywood .dl-cue-contd {
+  position: absolute;
+  left: calc(100% + 4px);
+  top: 50%;
+  transform: translateY(-50%);
+  margin-left: 0;
+  white-space: nowrap;
 }
 .dl-format-asian [data-block-type='transition'] {
   text-align: right;
@@ -286,7 +315,8 @@
   white-space: nowrap;
   outline: none;
 }
-.dl-option-item[data-highlighted] {
+.dl-option-item[data-highlighted],
+.dl-option-item:focus {
   background: rgba(107, 115, 112, 0.14);
 }
 .dl-option-item[data-selected] {

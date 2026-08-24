@@ -1,7 +1,12 @@
 import { Extension } from '@tiptap/core'
 import type { CommandProps } from '@tiptap/core'
+import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
+import type { EditorView } from '@tiptap/pm/view'
 import { SCRIPT_BLOCK_TYPES, createId } from '@dreamloom/script-core'
 import type { ScriptBlockType } from '@dreamloom/script-core'
+import { autoEditBlockPlugin, tagAutoEditBlock } from './auto-edit.js'
+
+const STRUCTURED_TARGETS = new Set<ScriptBlockType>(['sceneHeading', 'characterCue'])
 
 // Laper 对齐的 Tab 映射（非 action 块，原地转换）：
 // transition → sceneHeading → action；characterCue/note → action；
@@ -16,10 +21,23 @@ const TAB_CYCLE: Partial<Record<ScriptBlockType, ScriptBlockType>> = {
   dialogue: 'parenthetical',
 }
 
-// 原地转换只换类型：保留原 blockId，目标类型的特有属性显式取默认值
-// （Tiptap setNode 用 attrs 覆盖，不给的键会沿用 schema 默认值，但 blockId
-// 的默认值是 null，必须显式保留）。
-function attrsForTabTarget(target: ScriptBlockType, blockId: string) {
+// 回车映射（剧本写作惯例）：Enter 不分裂当前块，而是在下方新增「下一块」
+// 并把光标移进去。默认 splitBlock 会在场次块里裂出第二个场次（连 sceneId
+// 都复制），所以这里必须拦截。
+const ENTER_NEXT: Partial<Record<ScriptBlockType, ScriptBlockType>> = {
+  sceneHeading: 'action',
+  characterCue: 'dialogue',
+  dialogue: 'characterCue',
+  parenthetical: 'dialogue',
+  action: 'action',
+  transition: 'sceneHeading',
+  note: 'action',
+}
+
+// 新格式块的默认 attrs：Tab 原地转换时传原 blockId，Enter 新增时传新 id。
+// 目标类型的特有属性显式取默认值（Tiptap setNode 用 attrs 覆盖，不给的键
+// 会沿用 schema 默认值，但 blockId 的默认值是 null，必须显式给出）。
+function defaultAttrsForType(target: ScriptBlockType, blockId: string) {
   switch (target) {
     case 'sceneHeading':
       return {
@@ -43,6 +61,7 @@ declare module '@tiptap/core' {
   interface Commands<ReturnType> {
     scriptTabCycle: {
       cycleBlockType: () => ReturnType
+      insertNextBlock: () => ReturnType
       deleteStructuredBlockAtCaret: () => ReturnType
     }
   }
@@ -60,11 +79,88 @@ export const ScriptTabCycleExtension = () =>
     addKeyboardShortcuts() {
       return {
         Tab: () => this.editor.commands.cycleBlockType(),
+        Enter: () => this.editor.commands.insertNextBlock(),
         Backspace: () => this.editor.commands.deleteStructuredBlockAtCaret(),
       }
     },
+    addProseMirrorPlugins() {
+      // The scene heading's raw text is a DERIVED rendering of its structured
+      // attrs, not an editing surface: typing at the tail caret would mutate
+      // the text, and the text→field fallback (`resolveFields`) would then
+      // surface the typed characters inside the 时段/地点 fields. Swallow text
+      // input and paste inside a heading entirely — the three field segments
+      // are the only editing path (mirrors whole-block Backspace). The
+      // character cue is NOT covered: its raw text IS the character name.
+      const insideSceneHeading = (view: EditorView, from: number) => {
+        const $from = view.state.doc.resolve(from)
+        return $from.depth === 1 && $from.parent.type.name === 'sceneHeading'
+      }
+      return [
+        autoEditBlockPlugin,
+        new Plugin({
+          key: new PluginKey('sceneHeadingReadonlyText'),
+          props: {
+            handleTextInput: (view, from) => insideSceneHeading(view, from),
+            handlePaste: (view) =>
+              insideSceneHeading(view, view.state.selection.from),
+          },
+        }),
+        // Tab cycling must keep working while an option picker popup is open:
+        // the popup holds the focus, so ProseMirror's own keymap never sees
+        // the key. A document-level capture listener reroutes Tab from inside
+        // a popup into the same command; the conversion swaps the node view,
+        // which unmounts (closes) the popup itself.
+        new Plugin({
+          key: new PluginKey('popupTabCycle'),
+          view: () => {
+            const onKeyDown = (event: KeyboardEvent) => {
+              if (event.key !== 'Tab' || event.shiftKey) return
+              const target = event.target as HTMLElement | null
+              if (!target?.closest?.('.dl-option-popup')) return
+              event.preventDefault()
+              this.editor.commands.cycleBlockType()
+            }
+            document.addEventListener('keydown', onKeyDown, true)
+            return {
+              destroy: () => document.removeEventListener('keydown', onKeyDown, true),
+            }
+          },
+        }),
+      ]
+    },
     addCommands() {
       return {
+        // Enter finishes the current block and appends the "next" block of
+        // screenplay convention below it (ENTER_NEXT), caret moved inside.
+        // The current block is never split; range selections and unmapped
+        // blocks fall through to the default keymap.
+        insertNextBlock:
+          () =>
+          ({ state, chain }: CommandProps) => {
+            const { selection } = state
+            if (!selection.empty) return false
+            const { $from } = selection
+            if ($from.depth < 1) return false
+            const node = $from.node(1)
+            const target = ENTER_NEXT[node.type.name as ScriptBlockType]
+            if (!target) return false
+            const insertPos = $from.after(1)
+            const newBlockId = createId('block')
+            return chain()
+              .insertContentAt(insertPos, {
+                type: target,
+                attrs: defaultAttrsForType(target, newBlockId),
+              })
+              .setTextSelection(insertPos + 1)
+              // A freshly created structured block opens its picker sequence
+              // (see auto-edit.ts); prose targets stay plain.
+              .command(({ tr }) => {
+                if (STRUCTURED_TARGETS.has(target)) tagAutoEditBlock(tr, newBlockId)
+                return true
+              })
+              .focus()
+              .run()
+          },
         // Backspace with the caret anywhere inside a structured block (scene
         // heading, character cue) deletes the WHOLE block in one transaction
         // (undo restores it via LoroUndoPlugin) — the structured fields are
@@ -114,8 +210,13 @@ export const ScriptTabCycleExtension = () =>
               const target: ScriptBlockType =
                 this.storage.wn === 'characterCue' ? 'transition' : 'characterCue'
               this.storage.wn = null
+              const blockId = node.attrs.blockId as string
               return chain()
-                .setNode(target, attrsForTabTarget(target, node.attrs.blockId as string))
+                .setNode(target, defaultAttrsForType(target, blockId))
+                .command(({ tr }) => {
+                  if (STRUCTURED_TARGETS.has(target)) tagAutoEditBlock(tr, blockId)
+                  return true
+                })
                 .focus()
                 .run()
             }
@@ -125,8 +226,28 @@ export const ScriptTabCycleExtension = () =>
 
             if (target === 'action') this.storage.wn = type
 
+            const blockId = node.attrs.blockId as string
             return chain()
-              .setNode(target, attrsForTabTarget(target, node.attrs.blockId as string))
+              .command(({ tr, state }) => {
+                const pos = $from.before(1)
+                tr.setNodeMarkup(pos, state.schema.nodes[target], defaultAttrsForType(target, blockId))
+                // A scene heading's raw text is the DERIVED rendering of its
+                // structured fields — converting the block away must not turn
+                // that rendering into plain text (unlike a cue, whose text IS
+                // the character name). Drop the content instead.
+                if (type === 'sceneHeading') {
+                  const converted = tr.doc.nodeAt(pos)
+                  if (converted && converted.content.size > 0) {
+                    tr.delete(pos + 1, pos + converted.nodeSize - 1)
+                  }
+                  tr.setSelection(TextSelection.create(tr.doc, pos + 1))
+                }
+                return true
+              })
+              .command(({ tr }) => {
+                if (STRUCTURED_TARGETS.has(target)) tagAutoEditBlock(tr, blockId)
+                return true
+              })
               .focus()
               .run()
           },

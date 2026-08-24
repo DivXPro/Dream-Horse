@@ -1,0 +1,184 @@
+import { describe, expect, it } from 'vitest'
+import { act } from 'react'
+import { fireEvent } from '@testing-library/react'
+import type { Editor } from '@tiptap/core'
+import {
+  createMemoryEntityDictionary,
+  createWorkspaceSession,
+  seedFeatureFilm,
+  seedFeatureFilmEntities,
+} from '@dreamloom/script-core'
+import { createScriptEditor } from '../index.js'
+import { autoEditBlockKey } from '../extensions/auto-edit.js'
+
+const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+function createEditor() {
+  const session = createWorkspaceSession(seedFeatureFilm())
+  const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
+  const editor = createScriptEditor({
+    session,
+    episodeId: 'episode_001',
+    format: 'hollywood',
+    dictionary,
+    element: document.createElement('div'),
+  })
+  return { session, dictionary, editor }
+}
+
+function caretInto(editor: Editor, type: string): void {
+  let pos = -1
+  let size = 0
+  editor.state.doc.forEach((node, offset) => {
+    if (pos === -1 && node.type.name === type) {
+      pos = offset
+      size = node.nodeSize
+    }
+  })
+  if (pos === -1) throw new Error(`no block of type ${type}`)
+  editor.commands.setTextSelection(pos + size - 1)
+}
+
+/** Click a popup option the way Base UI expects a real mouse selection. */
+function pickOption(text: string) {
+  const option = Array.from(document.body.querySelectorAll('.dl-option-item')).find(
+    (item) => item.textContent === text,
+  ) as HTMLElement
+  if (!option) throw new Error(`option not found: ${text}`)
+  act(() => {
+    fireEvent.pointerDown(option)
+    fireEvent.click(option)
+  })
+}
+
+const popupOpen = () => document.body.querySelector('.dl-option-popup') !== null
+
+describe('auto-open pickers for freshly created structured blocks', () => {
+  it('insertNextBlock does not tag a prose target', async () => {
+    const { editor } = createEditor()
+    await nextTick()
+
+    caretInto(editor, 'action')
+    act(() => {
+      editor.commands.insertNextBlock()
+    })
+    await nextTick()
+    expect(autoEditBlockKey.getState(editor.state)?.blockId ?? null).toBeNull()
+    editor.destroy()
+  })
+
+  it('a cue created by Enter opens its character picker without a click', async () => {
+    const { editor } = createEditor()
+    await nextTick()
+
+    caretInto(editor, 'dialogue')
+    act(() => {
+      editor.commands.insertNextBlock()
+    })
+    await nextTick()
+    await nextTick()
+
+    // Blocks: 0 heading / 1 action / 2 cue / 3 dialogue / 4 NEW cue — the tag
+    // is consumed by the new cue's node view and its picker is open.
+    expect(autoEditBlockKey.getState(editor.state)?.blockId ?? null).toBeNull()
+    const newCue = editor.view.dom.querySelectorAll('.dl-character-cue')[1] as HTMLElement
+    expect(newCue.querySelector('[data-testid="character-cue-editor"]')).not.toBeNull()
+    expect(popupOpen()).toBe(true)
+
+    // Picking applies and closes.
+    pickOption('林萧')
+    await nextTick()
+    expect(popupOpen()).toBe(false)
+    const inserted = editor.state.doc.child(4)
+    expect(inserted.type.name).toBe('characterCue')
+    expect(inserted.attrs.characterId).toBe('character_001')
+    expect(inserted.textContent).toBe('林萧')
+    editor.destroy()
+  })
+
+  it('a heading created by Enter walks I/O → location → time and applies each pick', async () => {
+    const { editor } = createEditor()
+    await nextTick()
+    act(() => {
+      editor.commands.insertContentAt(editor.state.doc.content.size, {
+        type: 'transition',
+        attrs: { blockId: 'block_transition' },
+        content: [{ type: 'text', text: '切至：' }],
+      })
+    })
+    await nextTick()
+
+    caretInto(editor, 'transition')
+    act(() => {
+      editor.commands.insertNextBlock()
+    })
+    await nextTick()
+    await nextTick()
+
+    // First field (hollywood order): the I/O select is open on the new heading.
+    const headings = editor.view.dom.querySelectorAll('.dl-scene-heading')
+    const heading = headings[headings.length - 1] as HTMLElement
+    expect(heading.querySelector('[aria-label="内景/外景"]')).not.toBeNull()
+    expect(popupOpen()).toBe(true)
+
+    // Picking 外 applies and advances to the location combobox.
+    pickOption('外')
+    await nextTick()
+    await nextTick()
+    expect(heading.querySelector('[aria-label="地点"]')).not.toBeNull()
+    expect(document.body.querySelector('.dl-entity-combobox-input')).not.toBeNull()
+
+    // Picking the location applies and advances to the time-of-day select.
+    pickOption('旧货码头')
+    await nextTick()
+    await nextTick()
+    expect(heading.querySelector('[aria-label="时段"]')).not.toBeNull()
+    expect(popupOpen()).toBe(true)
+
+    // Picking the time ends the sequence: no popup, all three fields set.
+    pickOption('夜')
+    await nextTick()
+    await nextTick()
+    expect(popupOpen()).toBe(false)
+    const segments = Array.from(heading.querySelectorAll('.dl-heading-segment')).map(
+      (segment) => segment.textContent,
+    )
+    expect(segments).toEqual(['外', '旧货码头', '夜'])
+    editor.destroy()
+  })
+
+  it('dismissing the first field cancels the whole sequence', async () => {
+    const { editor } = createEditor()
+    await nextTick()
+    act(() => {
+      editor.commands.insertContentAt(editor.state.doc.content.size, {
+        type: 'transition',
+        attrs: { blockId: 'block_transition' },
+        content: [{ type: 'text', text: '切至：' }],
+      })
+    })
+    await nextTick()
+    caretInto(editor, 'transition')
+    act(() => {
+      editor.commands.insertNextBlock()
+    })
+    await nextTick()
+    await nextTick()
+    expect(popupOpen()).toBe(true)
+
+    // Outside press dismisses the I/O select without a pick: no advance.
+    act(() => {
+      fireEvent.pointerDown(document.body)
+      fireEvent.mouseDown(document.body)
+    })
+    await nextTick()
+    await nextTick()
+    expect(popupOpen()).toBe(false)
+    const headings = editor.view.dom.querySelectorAll('.dl-scene-heading')
+    const heading = headings[headings.length - 1] as HTMLElement
+    // Back to three placeholder segments — not advanced to the location editor.
+    expect(heading.querySelector('[aria-label="地点"]')).toBeNull()
+    expect(heading.querySelectorAll('.dl-heading-segment')).toHaveLength(3)
+    editor.destroy()
+  })
+})

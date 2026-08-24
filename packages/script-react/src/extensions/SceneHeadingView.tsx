@@ -21,6 +21,7 @@ import { EntityCombobox } from './heading-editor/EntityCombobox.js'
 import type { EntityRef } from './heading-editor/EntityCombobox.js'
 import { useScriptComponents } from '../component-registry.js'
 import { isInternalFocusTarget } from './heading-editor/popup-focus.js'
+import { autoEditBlockKey, tagAutoEditBlock } from './auto-edit.js'
 
 type SessionBridge = {
   session?: WorkspaceSession
@@ -107,6 +108,14 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
   const wrapperRef = useRef<HTMLDivElement | null>(null)
   const [editingField, setEditingField] = useState<HeadingField | null>(null)
 
+  // Auto-open sequence for a freshly created heading (see auto-edit.ts): the
+  // visually-first field's picker opens on mount; each successful apply
+  // advances to the next field, while a dismiss (Esc / outside press without
+  // a value) cancels the whole sequence.
+  const autoQueueRef = useRef<HeadingField[] | null>(null)
+  const appliedRef = useRef(false)
+  const closeHandledRef = useRef(false)
+
   // Focus drives editing: leaving the editor (or this node view) ends the
   // currently edited segment. Focus moving within the node view (e.g. from a
   // select into the location input) keeps editing alive. Plain setState — no
@@ -121,6 +130,7 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
       if (wrapperRef.current && isInternalFocusTarget(wrapperRef.current, props.event?.relatedTarget ?? null)) return
       setActive(false)
       setEditingField(null)
+      autoQueueRef.current = null
     }
     editor.on('focus', onFocus)
     editor.on('blur', onBlur)
@@ -138,6 +148,7 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
       if (isInternalFocusTarget(el, event.relatedTarget)) return
       setActive(false)
       setEditingField(null)
+      autoQueueRef.current = null
     }
     el.addEventListener('focusin', onFocusIn)
     el.addEventListener('focusout', onFocusOut)
@@ -146,6 +157,63 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
       el.removeEventListener('focusout', onFocusOut)
     }
   }, [])
+
+  // A heading just created locally (Enter from a transition, Tab-cycled into
+  // one) is tagged for auto-edit: consume the tag and open the first field.
+  const blockId = node.attrs.blockId as string | null
+  const autoEditPending =
+    blockId !== null && autoEditBlockKey.getState(editor.state)?.blockId === blockId
+  useEffect(() => {
+    if (!autoEditPending) return
+    editor.commands.command(({ tr }) => {
+      tagAutoEditBlock(tr, null)
+      return true
+    })
+    const order: HeadingField[] =
+      (session?.getPreferredFormat() ?? 'hollywood') === 'hollywood'
+        ? ['intExt', 'location', 'timeOfDay']
+        : ['location', 'timeOfDay', 'intExt']
+    autoQueueRef.current = order.slice(1)
+    appliedRef.current = false
+    closeHandledRef.current = false
+    setActive(true)
+    setEditingField(order[0]!)
+  }, [autoEditPending, editor, session])
+
+  /** A field's picker closed: advance the auto sequence when the field was
+   *  actually applied; any other close (or the sequence's end) just exits. */
+  const handleFieldClose = () => {
+    if (closeHandledRef.current) return
+    closeHandledRef.current = true
+    const remaining = autoQueueRef.current
+    autoQueueRef.current = null
+    if (appliedRef.current && remaining && remaining.length > 0) {
+      appliedRef.current = false
+      closeHandledRef.current = false
+      setEditingField(remaining[0]!)
+      autoQueueRef.current = remaining.slice(1)
+      return
+    }
+    appliedRef.current = false
+    setEditingField(null)
+  }
+
+  /** Move the document selection (NOT the DOM focus — the picker popup keeps
+   *  it) into this block, so commands that read the selection — Tab cycling
+   *  from inside the popup, for one — act on the block being edited. */
+  const placeCaretInside = () => {
+    const pos = getPos()
+    if (pos !== undefined) editor.commands.setTextSelection(pos + 1)
+  }
+
+  /** Manual segment click: plain single-field edit, no auto sequence. */
+  const openField = (field: HeadingField) => {
+    autoQueueRef.current = null
+    appliedRef.current = false
+    closeHandledRef.current = false
+    placeCaretInside()
+    setEditingField(field)
+  }
 
   // Re-render when the session changes (preferred format, format config, scene
   // status) so the formatted text and scene number stay current.
@@ -187,6 +255,7 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
 
   const handleLocationChange = (value: EntityRef | null) => {
     if (value === null) return // the heading must always have a location
+    appliedRef.current = true
     if ('id' in value) {
       // Selecting an existing dictionary entry: use its name (the user chose
       // it); other field edits keep the raw heading text untouched.
@@ -269,7 +338,7 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
                     : 'dl-heading-segment'
                 }
                 onMouseDown={(event) => event.preventDefault()}
-                onClick={() => setEditingField(field)}
+                onClick={() => openField(field)}
               >
                 {text}
               </button>
@@ -283,8 +352,11 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
                   options={INT_EXT_OPTIONS}
                   value={blank ? '' : fields.intExt}
                   ariaLabel="内景/外景"
-                  onChange={(value) => apply({ intExt: value as IntExt })}
-                  onClose={() => setEditingField(null)}
+                  onChange={(value) => {
+                    appliedRef.current = true
+                    apply({ intExt: value as IntExt })
+                  }}
+                  onClose={handleFieldClose}
                   placeholder="内/外"
                 />
               ) : (
@@ -297,7 +369,7 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
                   kind="locations"
                   value={locationRef}
                   onChange={handleLocationChange}
-                  onClose={() => setEditingField(null)}
+                  onClose={handleFieldClose}
                   placeholder="地点"
                   defaultOpen
                 />
@@ -314,8 +386,11 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
                   options={timeOptions.map((option) => ({ value: option, label: option }))}
                   value={fields.timeOfDay}
                   ariaLabel="时段"
-                  onChange={(value) => apply({ timeOfDay: value })}
-                  onClose={() => setEditingField(null)}
+                  onChange={(value) => {
+                    appliedRef.current = true
+                    apply({ timeOfDay: value })
+                  }}
+                  onClose={handleFieldClose}
                   placeholder="时段"
                 />
               ) : (
@@ -334,8 +409,10 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
           })()}
           {/* Tail hit zone: the overlay otherwise swallows every click, so
               the heading could never receive a caret. Clicking here places
-              the caret at the end of the raw heading text — typing appends,
-              and Backspace (see script-tab-cycle) deletes the block. */}
+              the caret at the end of the raw heading text — text input itself
+              is swallowed (see script-tab-cycle's sceneHeadingReadonlyText
+              plugin), the caret exists for block-level keys: Backspace
+              deletes the block, Enter appends an action below. */}
           <span
             className="dl-heading-tail"
             onMouseDown={(event) => {
