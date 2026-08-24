@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify'
 import multipart from '@fastify/multipart'
 import { createDb } from './db/index.js'
 import type { Db } from './db/index.js'
+import { workspaceRoutes } from './routes/workspace.js'
 
 export type BuildServerOptions = {
   dbPath: string
@@ -26,5 +27,6 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   app.decorate('db', db)
   app.decorate('assetsDir', opts.assetsDir)
   app.get('/api/health', async () => ({ ok: true }))
+  await app.register(workspaceRoutes)
   return app
 }

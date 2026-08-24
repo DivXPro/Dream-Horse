@@ -1,0 +1,205 @@
+import type { FastifyInstance, FastifyReply } from 'fastify'
+import { and, asc, eq, gt, max, sql } from 'drizzle-orm'
+import { localPreferences, workspaceSnapshot, workspaceUpdates } from '../db/schema.js'
+
+// Local DTO types — plain JSON shapes, no coupling to script-core for these.
+type SnapshotDto = {
+  workspaceId: string
+  snapshotBytes: string // base64
+  frontier: string
+  version: string // base64
+  createdAt: number
+}
+
+type UpdateDto = {
+  workspaceId: string
+  sequence: number
+  bytes: string // base64
+  createdAt: number
+}
+
+function badRequest(reply: FastifyReply, message: string) {
+  return reply.code(400).send({ error: { code: 'BAD_REQUEST', message } })
+}
+
+function notFound(reply: FastifyReply, message: string) {
+  return reply.code(404).send({ error: { code: 'NOT_FOUND', message } })
+}
+
+function isSnapshotDto(body: unknown): body is SnapshotDto {
+  if (typeof body !== 'object' || body === null) return false
+  const b = body as Record<string, unknown>
+  return (
+    typeof b.workspaceId === 'string' &&
+    typeof b.snapshotBytes === 'string' &&
+    typeof b.frontier === 'string' &&
+    typeof b.version === 'string' &&
+    typeof b.createdAt === 'number'
+  )
+}
+
+function parseUpdatesBody(body: unknown): { bytes: string; createdAt: number }[] | null {
+  if (typeof body !== 'object' || body === null) return null
+  const updates = (body as Record<string, unknown>).updates
+  if (!Array.isArray(updates)) return null
+  for (const u of updates) {
+    if (typeof u !== 'object' || u === null) return null
+    const r = u as Record<string, unknown>
+    if (typeof r.bytes !== 'string' || typeof r.createdAt !== 'number') return null
+  }
+  return updates as { bytes: string; createdAt: number }[]
+}
+
+export function workspaceRoutes(app: FastifyInstance) {
+  const db = app.db
+
+  // GET /api/workspaces/:workspaceId/snapshot
+  app.get('/api/workspaces/:workspaceId/snapshot', async (request, reply) => {
+    const { workspaceId } = request.params as { workspaceId: string }
+    const row = await db
+      .select()
+      .from(workspaceSnapshot)
+      .where(eq(workspaceSnapshot.workspaceId, workspaceId))
+      .get()
+    if (!row) return notFound(reply, 'snapshot not found')
+    const dto: SnapshotDto = {
+      workspaceId: row.workspaceId,
+      snapshotBytes: row.snapshotBytes,
+      frontier: row.frontier,
+      version: row.version,
+      createdAt: row.createdAt,
+    }
+    return dto
+  })
+
+  // PUT /api/workspaces/:workspaceId/snapshot
+  app.put('/api/workspaces/:workspaceId/snapshot', async (request, reply) => {
+    const { workspaceId } = request.params as { workspaceId: string }
+    const body = request.body
+    if (!isSnapshotDto(body)) return badRequest(reply, 'invalid snapshot body')
+    await db
+      .insert(workspaceSnapshot)
+      .values({
+        workspaceId,
+        snapshotBytes: body.snapshotBytes,
+        frontier: body.frontier,
+        version: body.version,
+        createdAt: body.createdAt,
+      })
+      .onConflictDoUpdate({
+        target: workspaceSnapshot.workspaceId,
+        set: {
+          snapshotBytes: body.snapshotBytes,
+          frontier: body.frontier,
+          version: body.version,
+          createdAt: body.createdAt,
+        },
+      })
+    return reply.code(204).send()
+  })
+
+  // GET /api/workspaces/:workspaceId/updates?since=<seq>
+  app.get('/api/workspaces/:workspaceId/updates', async (request, reply) => {
+    const { workspaceId } = request.params as { workspaceId: string }
+    const { since } = request.query as { since?: string }
+    const conditions = [eq(workspaceUpdates.workspaceId, workspaceId)]
+    if (since !== undefined) {
+      const sinceSeq = Number(since)
+      if (!Number.isInteger(sinceSeq)) return badRequest(reply, 'invalid since parameter')
+      conditions.push(gt(workspaceUpdates.sequence, sinceSeq))
+    }
+    const rows = await db
+      .select()
+      .from(workspaceUpdates)
+      .where(and(...conditions))
+      .orderBy(asc(workspaceUpdates.sequence))
+    const updates: UpdateDto[] = rows.map((row) => ({
+      workspaceId: row.workspaceId,
+      sequence: row.sequence,
+      bytes: row.bytes,
+      createdAt: row.createdAt,
+    }))
+    return { updates }
+  })
+
+  // POST /api/workspaces/:workspaceId/updates
+  app.post('/api/workspaces/:workspaceId/updates', async (request, reply) => {
+    const { workspaceId } = request.params as { workspaceId: string }
+    const updates = parseUpdatesBody(request.body)
+    if (!updates) return badRequest(reply, 'invalid updates body')
+    const sequences = db.transaction((tx) => {
+      const row = tx
+        .select({ maxSequence: max(workspaceUpdates.sequence) })
+        .from(workspaceUpdates)
+        .where(eq(workspaceUpdates.workspaceId, workspaceId))
+        .get()
+      let next = (row?.maxSequence ?? 0) + 1
+      const assigned: number[] = []
+      for (const u of updates) {
+        tx.insert(workspaceUpdates)
+          .values({ workspaceId, sequence: next, bytes: u.bytes, createdAt: u.createdAt })
+          .run()
+        assigned.push(next)
+        next += 1
+      }
+      return assigned
+    })
+    return { sequences }
+  })
+
+  // GET /api/workspaces/:workspaceId/updates/meta
+  app.get('/api/workspaces/:workspaceId/updates/meta', async (request) => {
+    const { workspaceId } = request.params as { workspaceId: string }
+    const row = await db
+      .select({
+        count: sql<number>`count(*)`,
+        bytes: sql<number>`coalesce(sum(length(${workspaceUpdates.bytes}) * 3 / 4 - (CASE WHEN substr(${workspaceUpdates.bytes}, -2) = '==' THEN 2 WHEN substr(${workspaceUpdates.bytes}, -1) = '=' THEN 1 ELSE 0 END)), 0)`,
+        maxSequence: sql<number>`coalesce(${max(workspaceUpdates.sequence)}, 0)`,
+      })
+      .from(workspaceUpdates)
+      .where(eq(workspaceUpdates.workspaceId, workspaceId))
+      .get()
+    return {
+      count: row?.count ?? 0,
+      bytes: Math.floor(row?.bytes ?? 0),
+      maxSequence: row?.maxSequence ?? 0,
+    }
+  })
+
+  // DELETE /api/workspaces/:workspaceId/updates
+  app.delete('/api/workspaces/:workspaceId/updates', async (request, reply) => {
+    const { workspaceId } = request.params as { workspaceId: string }
+    await db.delete(workspaceUpdates).where(eq(workspaceUpdates.workspaceId, workspaceId))
+    return reply.code(204).send()
+  })
+
+  // GET /api/workspaces/:workspaceId/preferences/:key
+  app.get('/api/workspaces/:workspaceId/preferences/:key', async (request, reply) => {
+    const { workspaceId, key } = request.params as { workspaceId: string; key: string }
+    const row = await db
+      .select()
+      .from(localPreferences)
+      .where(and(eq(localPreferences.workspaceId, workspaceId), eq(localPreferences.key, key)))
+      .get()
+    if (!row) return notFound(reply, 'preference not found')
+    return { value: row.value }
+  })
+
+  // PUT /api/workspaces/:workspaceId/preferences/:key
+  app.put('/api/workspaces/:workspaceId/preferences/:key', async (request, reply) => {
+    const { workspaceId, key } = request.params as { workspaceId: string; key: string }
+    const body = request.body
+    if (typeof body !== 'object' || body === null || !('value' in body)) {
+      return badRequest(reply, 'invalid preference body')
+    }
+    const { value } = body as { value: unknown }
+    await db
+      .insert(localPreferences)
+      .values({ workspaceId, key, value })
+      .onConflictDoUpdate({
+        target: [localPreferences.workspaceId, localPreferences.key],
+        set: { value },
+      })
+    return reply.code(204).send()
+  })
+}

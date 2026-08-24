@@ -1,0 +1,185 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { FastifyInstance } from 'fastify'
+import { buildServer } from '../src/server.js'
+
+let app: FastifyInstance
+let assetsDir: string
+beforeAll(async () => {
+  assetsDir = mkdtempSync(join(tmpdir(), 'dreamloom-test-assets-'))
+  app = await buildServer({ dbPath: ':memory:', assetsDir })
+})
+afterAll(async () => {
+  await app.close()
+  rmSync(assetsDir, { recursive: true, force: true })
+})
+
+test('GET /snapshot returns 404 when missing', async () => {
+  const res = await app.inject({ method: 'GET', url: '/api/workspaces/missing/snapshot' })
+  expect(res.statusCode).toBe(404)
+  expect(res.json()).toEqual({ error: { code: 'NOT_FOUND', message: 'snapshot not found' } })
+})
+
+test('snapshot round-trip via HTTP', async () => {
+  const dto = {
+    workspaceId: 'w1',
+    snapshotBytes: Buffer.from([1, 2, 3]).toString('base64'),
+    frontier: '[]',
+    version: Buffer.from([4]).toString('base64'),
+    createdAt: 1,
+  }
+  expect(
+    (await app.inject({ method: 'PUT', url: '/api/workspaces/w1/snapshot', payload: dto }))
+      .statusCode,
+  ).toBe(204)
+  const res = await app.inject({ method: 'GET', url: '/api/workspaces/w1/snapshot' })
+  expect(res.statusCode).toBe(200)
+  expect(res.json()).toEqual(dto)
+})
+
+test('PUT /snapshot upserts (overwrites existing row)', async () => {
+  const first = {
+    workspaceId: 'w-up',
+    snapshotBytes: Buffer.from([1]).toString('base64'),
+    frontier: '[]',
+    version: Buffer.from([1]).toString('base64'),
+    createdAt: 1,
+  }
+  const second = { ...first, snapshotBytes: Buffer.from([9, 9]).toString('base64'), createdAt: 2 }
+  await app.inject({ method: 'PUT', url: '/api/workspaces/w-up/snapshot', payload: first })
+  await app.inject({ method: 'PUT', url: '/api/workspaces/w-up/snapshot', payload: second })
+  const res = await app.inject({ method: 'GET', url: '/api/workspaces/w-up/snapshot' })
+  expect(res.json()).toEqual(second)
+})
+
+test('PUT /snapshot with invalid body returns 400', async () => {
+  const res = await app.inject({
+    method: 'PUT',
+    url: '/api/workspaces/w1/snapshot',
+    payload: { workspaceId: 'w1' },
+  })
+  expect(res.statusCode).toBe(400)
+  expect(res.json().error.code).toBe('BAD_REQUEST')
+})
+
+test('updates sequence assignment and meta', async () => {
+  await app.inject({
+    method: 'POST',
+    url: '/api/workspaces/w1/updates',
+    payload: {
+      updates: [
+        { bytes: 'AAE=', createdAt: 1 },
+        { bytes: 'AAI=', createdAt: 2 },
+      ],
+    },
+  })
+  const meta = await app.inject({ method: 'GET', url: '/api/workspaces/w1/updates/meta' })
+  expect(meta.json()).toEqual({ count: 2, bytes: 4, maxSequence: 2 })
+  const list = await app.inject({ method: 'GET', url: '/api/workspaces/w1/updates?since=1' })
+  expect(list.json().updates).toHaveLength(1) // sequence=2
+})
+
+test('POST /updates assigns contiguous sequences starting at maxSequence+1', async () => {
+  const first = await app.inject({
+    method: 'POST',
+    url: '/api/workspaces/w-seq/updates',
+    payload: { updates: [{ bytes: 'AAE=', createdAt: 1 }] },
+  })
+  expect(first.json()).toEqual({ sequences: [1] })
+  const second = await app.inject({
+    method: 'POST',
+    url: '/api/workspaces/w-seq/updates',
+    payload: {
+      updates: [
+        { bytes: 'AAI=', createdAt: 2 },
+        { bytes: 'AAM=', createdAt: 3 },
+      ],
+    },
+  })
+  expect(second.json()).toEqual({ sequences: [2, 3] })
+  const list = await app.inject({ method: 'GET', url: '/api/workspaces/w-seq/updates' })
+  expect(list.json().updates.map((u: { sequence: number }) => u.sequence)).toEqual([1, 2, 3])
+})
+
+test('GET /updates returns full row shape ordered by sequence', async () => {
+  const res = await app.inject({ method: 'GET', url: '/api/workspaces/w1/updates' })
+  expect(res.statusCode).toBe(200)
+  expect(res.json().updates[0]).toEqual({
+    workspaceId: 'w1',
+    sequence: 1,
+    bytes: 'AAE=',
+    createdAt: 1,
+  })
+})
+
+test('GET /updates/meta on empty workspace returns zeros', async () => {
+  const res = await app.inject({ method: 'GET', url: '/api/workspaces/empty/updates/meta' })
+  expect(res.statusCode).toBe(200)
+  expect(res.json()).toEqual({ count: 0, bytes: 0, maxSequence: 0 })
+})
+
+test('DELETE /updates clears all updates for the workspace', async () => {
+  await app.inject({
+    method: 'POST',
+    url: '/api/workspaces/w-del/updates',
+    payload: { updates: [{ bytes: 'AAE=', createdAt: 1 }] },
+  })
+  const del = await app.inject({ method: 'DELETE', url: '/api/workspaces/w-del/updates' })
+  expect(del.statusCode).toBe(204)
+  const meta = await app.inject({ method: 'GET', url: '/api/workspaces/w-del/updates/meta' })
+  expect(meta.json()).toEqual({ count: 0, bytes: 0, maxSequence: 0 })
+})
+
+test('POST /updates with invalid body returns 400', async () => {
+  const res = await app.inject({
+    method: 'POST',
+    url: '/api/workspaces/w1/updates',
+    payload: { updates: [{ bytes: 'AAE=' }] },
+  })
+  expect(res.statusCode).toBe(400)
+  expect(res.json().error.code).toBe('BAD_REQUEST')
+})
+
+test('GET /preferences/:key returns 404 when missing', async () => {
+  const res = await app.inject({
+    method: 'GET',
+    url: '/api/workspaces/w1/preferences/missing-key',
+  })
+  expect(res.statusCode).toBe(404)
+  expect(res.json()).toEqual({
+    error: { code: 'NOT_FOUND', message: 'preference not found' },
+  })
+})
+
+test('preference round-trip via HTTP (arbitrary JSON value)', async () => {
+  const value = { theme: 'dark', fontSize: 14, nested: { a: [1, 2] } }
+  expect(
+    (
+      await app.inject({
+        method: 'PUT',
+        url: '/api/workspaces/w1/preferences/editor',
+        payload: { value },
+      })
+    ).statusCode,
+  ).toBe(204)
+  const res = await app.inject({ method: 'GET', url: '/api/workspaces/w1/preferences/editor' })
+  expect(res.statusCode).toBe(200)
+  expect(res.json()).toEqual({ value })
+})
+
+test('PUT /preferences/:key upserts existing key', async () => {
+  await app.inject({
+    method: 'PUT',
+    url: '/api/workspaces/w1/preferences/editor',
+    payload: { value: 'plain-string' },
+  })
+  const res = await app.inject({ method: 'GET', url: '/api/workspaces/w1/preferences/editor' })
+  expect(res.json()).toEqual({ value: 'plain-string' })
+})
+
+test('preferences are scoped per workspace', async () => {
+  const res = await app.inject({ method: 'GET', url: '/api/workspaces/other/preferences/editor' })
+  expect(res.statusCode).toBe(404)
+})
