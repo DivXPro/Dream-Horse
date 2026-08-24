@@ -161,6 +161,9 @@ importers:
         specifier: ^3.24.0
         version: 3.25.76
     devDependencies:
+      '@dreamloom/server':
+        specifier: workspace:*
+        version: link:../../apps/server
       fake-indexeddb:
         specifier: ^6.0.0
         version: 6.2.5

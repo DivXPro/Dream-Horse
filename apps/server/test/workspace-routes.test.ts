@@ -183,3 +183,66 @@ test('preferences are scoped per workspace', async () => {
   const res = await app.inject({ method: 'GET', url: '/api/workspaces/other/preferences/editor' })
   expect(res.statusCode).toBe(404)
 })
+
+test('GET /preferences?prefix= returns only keys starting with the prefix', async () => {
+  const put = (key: string, value: unknown) =>
+    app.inject({
+      method: 'PUT',
+      url: `/api/workspaces/w-pref/preferences/${encodeURIComponent(key)}`,
+      payload: { value },
+    })
+  await put('suggestion:block_1', { payload: { name: '陈默' }, sourceVersion: 1 })
+  await put('suggestion:block_2', { payload: { name: '怀表' }, sourceVersion: 2 })
+  await put('theme', 'dark')
+
+  const res = await app.inject({
+    method: 'GET',
+    url: '/api/workspaces/w-pref/preferences?prefix=suggestion:',
+  })
+  expect(res.statusCode).toBe(200)
+  expect(res.json()).toEqual({
+    preferences: [
+      { key: 'suggestion:block_1', value: { payload: { name: '陈默' }, sourceVersion: 1 } },
+      { key: 'suggestion:block_2', value: { payload: { name: '怀表' }, sourceVersion: 2 } },
+    ],
+  })
+
+  const all = await app.inject({ method: 'GET', url: '/api/workspaces/w-pref/preferences' })
+  expect(all.json().preferences).toHaveLength(3)
+})
+
+test('GET /preferences?prefix= treats % and _ in the prefix literally', async () => {
+  await app.inject({
+    method: 'PUT',
+    url: '/api/workspaces/w-like/preferences/s1%25x',
+    payload: { value: 1 },
+  })
+  await app.inject({
+    method: 'PUT',
+    url: '/api/workspaces/w-like/preferences/s100',
+    payload: { value: 2 },
+  })
+  const res = await app.inject({
+    method: 'GET',
+    url: `/api/workspaces/w-like/preferences?prefix=${encodeURIComponent('s1%')}`,
+  })
+  expect(res.json()).toEqual({ preferences: [{ key: 's1%x', value: 1 }] })
+})
+
+test('DELETE /preferences/:key removes the key', async () => {
+  await app.inject({
+    method: 'PUT',
+    url: '/api/workspaces/w-prefdel/preferences/doomed',
+    payload: { value: 'x' },
+  })
+  const del = await app.inject({
+    method: 'DELETE',
+    url: '/api/workspaces/w-prefdel/preferences/doomed',
+  })
+  expect(del.statusCode).toBe(204)
+  const res = await app.inject({
+    method: 'GET',
+    url: '/api/workspaces/w-prefdel/preferences/doomed',
+  })
+  expect(res.statusCode).toBe(404)
+})

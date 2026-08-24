@@ -2,6 +2,10 @@ import type { FastifyInstance, FastifyReply } from 'fastify'
 import { and, asc, eq, gt, max, sql } from 'drizzle-orm'
 import { localPreferences, workspaceSnapshot, workspaceUpdates } from '../db/schema.js'
 
+function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, (ch) => `\\${ch}`)
+}
+
 // Local DTO types — plain JSON shapes, no coupling to script-core for these.
 type SnapshotDto = {
   workspaceId: string
@@ -173,6 +177,24 @@ export function workspaceRoutes(app: FastifyInstance) {
     return reply.code(204).send()
   })
 
+  // GET /api/workspaces/:workspaceId/preferences?prefix=<p>
+  app.get('/api/workspaces/:workspaceId/preferences', async (request) => {
+    const { workspaceId } = request.params as { workspaceId: string }
+    const { prefix } = request.query as { prefix?: string }
+    const conditions = [eq(localPreferences.workspaceId, workspaceId)]
+    if (prefix !== undefined) {
+      conditions.push(
+        sql`${localPreferences.key} LIKE ${`${escapeLikePattern(prefix)}%`} ESCAPE '\\'`,
+      )
+    }
+    const rows = await db
+      .select({ key: localPreferences.key, value: localPreferences.value })
+      .from(localPreferences)
+      .where(and(...conditions))
+      .orderBy(asc(localPreferences.key))
+    return { preferences: rows }
+  })
+
   // GET /api/workspaces/:workspaceId/preferences/:key
   app.get('/api/workspaces/:workspaceId/preferences/:key', async (request, reply) => {
     const { workspaceId, key } = request.params as { workspaceId: string; key: string }
@@ -200,6 +222,15 @@ export function workspaceRoutes(app: FastifyInstance) {
         target: [localPreferences.workspaceId, localPreferences.key],
         set: { value },
       })
+    return reply.code(204).send()
+  })
+
+  // DELETE /api/workspaces/:workspaceId/preferences/:key
+  app.delete('/api/workspaces/:workspaceId/preferences/:key', async (request, reply) => {
+    const { workspaceId, key } = request.params as { workspaceId: string; key: string }
+    await db
+      .delete(localPreferences)
+      .where(and(eq(localPreferences.workspaceId, workspaceId), eq(localPreferences.key, key)))
     return reply.code(204).send()
   })
 }
