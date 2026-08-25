@@ -22,6 +22,7 @@ export {
 } from './editor/format.js'
 export type { HeadingFields } from './editor/format.js'
 export type { SceneRef } from './editor/format.js'
+export { locateScene, locateSceneHeading } from './editor/locate-scene.js'
 export { ScriptNodes } from './extensions/script-nodes.js'
 export {
   BLOCK_TYPE_LABELS,

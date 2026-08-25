@@ -44,6 +44,30 @@
   margin-top: 0.25rem;
 }
 
+/* 大纲当前场指示:跟随光标所在场(aria-current 同步设置)。 */
+.dl-outline button.dl-outline-current {
+  font-weight: 600;
+}
+
+/* 场景锚点(大纲/抽屉定位):目标块钉到滚动容器上沿时留一点呼吸位。 */
+.dl-script-editor [data-block-type] {
+  scroll-margin-top: 12px;
+}
+
+/* 定位后的目标场标题闪烁一次(装饰性,class 由 locate-scene.ts 定时移除)。 */
+@keyframes dlLocateFlash {
+  0% {
+    background-color: rgba(59, 130, 246, 0.25);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+.dl-locate-flash {
+  animation: dlLocateFlash 1.2s ease-out;
+}
+
 .dl-editor-pane .ProseMirror {
   /* Text style is injectable: the ScriptEditor `editorStyle` prop (or any
      ancestor) sets these CSS variables; the fallbacks keep the default look.
