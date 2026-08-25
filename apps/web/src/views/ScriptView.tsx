@@ -5,6 +5,7 @@ import { exportWorkspaceSnapshot, setPreferredFormat } from '@dreamloom/script-c
 import type { EpisodeId, ScriptFormat } from '@dreamloom/script-core'
 import { useAppRuntime } from '../runtime.js'
 import { useHashRoute } from '../router.js'
+import { EpisodeSwitcher } from '../components/EpisodeSwitcher.js'
 import { ScriptInfoPanel } from '../components/ScriptInfoPanel.js'
 
 const SUB_NAV = [
@@ -69,6 +70,7 @@ export function ScriptView() {
         <div className="border-b border-border px-4 py-3">
           <h1 className="text-sm font-semibold">DreamLoom</h1>
         </div>
+        <EpisodeSwitcher episodeId={episodeId} />
         <nav className="flex flex-col gap-0.5 border-b border-border px-2 py-2">
           {SUB_NAV.map((item) =>
             item.active ? (
