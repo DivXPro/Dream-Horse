@@ -124,7 +124,7 @@ describe('structured transition block', () => {
     editor.destroy()
   })
 
-  it('renders the kind per format and re-renders on format switch', async () => {
+  it('renders the English term and keeps it on format switch', async () => {
     const { session, editor } = createEditor()
     await nextTick()
     await tabCycleIntoTransition(editor)
@@ -133,10 +133,11 @@ describe('structured transition block', () => {
     const dom = editor.view.dom.querySelector('[data-block-type="transition"]')!
     expect(dom.querySelector('.dl-heading-segment')!.textContent).toBe('CUT TO:')
 
+    // Transitions are English by convention in every format.
     act(() => setPreferredFormat(session, 'asian'))
     await nextTick()
     await nextTick()
-    expect(dom.querySelector('.dl-heading-segment')!.textContent).toBe('切至')
+    expect(dom.querySelector('.dl-heading-segment')!.textContent).toBe('CUT TO:')
     editor.destroy()
   })
 

@@ -3,34 +3,26 @@ import type { Editor, NodeViewProps } from '@tiptap/core'
 import { NodeViewContent, NodeViewWrapper } from '@tiptap/react'
 import { TextSelection } from '@tiptap/pm/state'
 import { TRANSITION_KINDS, renderTransitionText } from '@dreamloom/script-core'
-import type { TransitionKind, WorkspaceSession } from '@dreamloom/script-core'
+import type { TransitionKind } from '@dreamloom/script-core'
 import { useScriptComponents } from '../component-registry.js'
 import { OptionSelect } from './heading-editor/OptionSelect.js'
 import { isInternalFocusTarget } from './heading-editor/popup-focus.js'
 import { autoEditBlockKey, tagAutoEditBlock } from './auto-edit.js'
 
-type SessionBridge = {
-  session?: WorkspaceSession
-}
-
 /**
  * React node view for the transition block, mirroring the character-cue
  * pattern. A transition is structured: the `kind` attr is the source of truth
- * and the displayed text is derived per presentation format
- * (`renderTransitionText`), so the raw content always stays empty for a
- * kind-ed block — it remains in the layout transparently so the caret has a
- * home for block-level keys (Backspace deletes the block, Enter appends the
- * next scene heading), while text input is swallowed by the readonly guard in
- * script-tab-cycle. Blocks authored before `kind` existed (kind null + raw
- * text) render and edit as plain text, exactly like before; a kind-null empty
- * block shows the picker placeholder chip.
+ * and the displayed text is the canonical English term
+ * (`renderTransitionText` — transitions render English in every format by
+ * convention), so the raw content always stays empty for a kind-ed block — it
+ * remains in the layout transparently so the caret has a home for block-level
+ * keys (Backspace deletes the block, Enter appends the next scene heading),
+ * while text input is swallowed by the readonly guard in script-tab-cycle.
+ * Blocks authored before `kind` existed (kind null + raw text) render and
+ * edit as plain text, exactly like before; a kind-null empty block shows the
+ * picker placeholder chip.
  */
 export function TransitionView({ node, getPos, editor }: NodeViewProps) {
-  const bridge = (editor.extensionStorage as Record<string, SessionBridge>)[
-    'scriptSessionBridge'
-  ]
-  const session = bridge?.session
-
   const wrapperRef = useRef<HTMLDivElement | null>(null)
   const [editing, setEditing] = useState(false)
 
@@ -64,15 +56,6 @@ export function TransitionView({ node, getPos, editor }: NodeViewProps) {
       el.removeEventListener('focusout', onFocusOut)
     }
   }, [])
-
-  // The display text depends on the preferred format; re-render when the
-  // session changes (format switch included).
-  const [, setSessionTick] = useState(0)
-  useEffect(() => {
-    if (!session) return
-    return session.subscribe(() => setSessionTick((tick) => tick + 1))
-  }, [session])
-  const format = session?.getPreferredFormat() ?? 'hollywood'
 
   // A transition just created locally (Tab-cycled into one) is tagged for
   // auto-edit (see auto-edit.ts): open the kind picker immediately. Rapid
@@ -122,10 +105,10 @@ export function TransitionView({ node, getPos, editor }: NodeViewProps) {
 
   const options = TRANSITION_KINDS.map((item) => ({
     value: item.kind,
-    label: format === 'hollywood' ? item.en : item.zh,
+    label: item.en,
     description: item.desc,
   }))
-  const label = kind ? renderTransitionText(kind, format) : ''
+  const label = kind ? renderTransitionText(kind) : ''
   // Legacy blocks (kind null + raw text) render as plain editable text, no
   // overlay. Kind-ed and blank blocks get the picker overlay.
   const showOverlay = kind !== null || legacyText === ''

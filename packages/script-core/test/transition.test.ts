@@ -38,11 +38,10 @@ describe('transition kinds', () => {
     }
   })
 
-  it('renders per format', () => {
-    expect(renderTransitionText('cut-to', 'hollywood')).toBe('CUT TO:')
-    expect(renderTransitionText('cut-to', 'asian')).toBe('切至')
-    expect(renderTransitionText('fade-out', 'hollywood')).toBe('FADE OUT.')
-    expect(renderTransitionText('fade-out', 'asian')).toBe('淡出')
+  it('renders the English term regardless of format', () => {
+    expect(renderTransitionText('cut-to')).toBe('CUT TO:')
+    expect(renderTransitionText('fade-out')).toBe('FADE OUT.')
+    expect(renderTransitionText('smash-cut')).toBe('SMASH CUT TO:')
   })
 
   it('defaults kind to null for legacy blocks without one', () => {
