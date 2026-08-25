@@ -128,6 +128,35 @@ test('实体主流程：建角色→写戏→统计→关系→图谱', async ({
   await expect(graph).toBeVisible()
   await expect(graph.getByText('师徒')).toBeVisible()
 
+  // ── 图谱交互:拖拽节点移动位置(抬手的 click 被抑制,抽屉不开) ──
+  const node = graph.getByTestId(/^relation-node-/).first()
+  const before = (await node.boundingBox())!
+  await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(before.x + before.width / 2 + 90, before.y + before.height / 2 + 50, {
+    steps: 5,
+  })
+  await page.mouse.up()
+  const after = (await node.boundingBox())!
+  expect(after.x - before.x).toBeGreaterThan(30)
+  expect(after.y - before.y).toBeGreaterThan(15)
+  await expect(drawer).toBeHidden()
+
+  // 拖拽后的普通点击仍然选中节点(抑制只作用于拖拽的抬手 click)。
+  await node.click()
+  await expect(drawer).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(drawer).toBeHidden()
+
+  // ── 图谱交互:滚轮以光标为锚缩放,viewBox 收窄 ──
+  const svg = graph.locator('svg')
+  const widthBefore = Number((await svg.getAttribute('viewBox'))!.split(' ')[2])
+  await graph.hover()
+  await page.mouse.wheel(0, -400)
+  await expect
+    .poll(async () => Number((await svg.getAttribute('viewBox'))!.split(' ')[2]))
+    .toBeLessThan(widthBefore)
+
   // 落库门:等防抖(500ms)+ flush 完成,确认「测试角色」那场戏已在 server 端。
   await expect
     .poll(async () => updateCount(), { timeout: 10_000 })

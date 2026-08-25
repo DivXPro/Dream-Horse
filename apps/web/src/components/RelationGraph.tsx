@@ -1,5 +1,7 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { forceLayout } from './relation-layout.js'
+import { panViewBox, zoomViewBox } from './graph-viewport.js'
+import type { Point, ViewBox } from './graph-viewport.js'
 
 export type RelationGraphProps = {
   nodes: { id: string; name: string; color?: string }[]
@@ -13,18 +15,171 @@ const NODE_WIDTH = 96
 const NODE_HEIGHT = 36
 /** Neutral node color when the entity carries no palette color (locations). */
 const DEFAULT_NODE_COLOR = '#71717a' // zinc-500
+/** Pixels of pointer travel before a press counts as a drag (not a click). */
+const DRAG_THRESHOLD = 4
+
+type DragState = {
+  pointerId: number
+  startClient: Point
+  startSvg: Point
+  moved: boolean
+} & (
+  | { kind: 'node'; nodeId: string; startPos: Point }
+  | { kind: 'pan'; startView: ViewBox }
+)
+
+/** Convert client coordinates to SVG viewBox coordinates. Returns null where
+ *  the SVG geometry APIs are unavailable (jsdom) — interactions no-op there. */
+function toSvgPoint(svg: SVGSVGElement, clientX: number, clientY: number): Point | null {
+  if (typeof svg.getScreenCTM !== 'function') return null
+  const ctm = svg.getScreenCTM()
+  if (!ctm) return null
+  const point = new DOMPoint(clientX, clientY).matrixTransform(ctm.inverse())
+  return { x: point.x, y: point.y }
+}
 
 /**
- * SVG relation graph over the hand-rolled force layout. Fixed viewBox +
- * preserveAspectRatio (no ResizeObserver); the container stretches to its tab
- * panel and the SVG scales to fit. Input is assumed clean — callers filter
- * edges whose endpoints are not in `nodes` (relations can be orphaned).
+ * SVG relation graph over the hand-rolled force layout. Interactions: wheel
+ * zooms around the cursor, dragging the background pans, dragging a node
+ * repositions just that node (an in-memory override on top of the layout —
+ * edges follow; the override resets when the underlying data changes). A
+ * press that never moves past DRAG_THRESHOLD stays a click and reports
+ * onNodeClick. Input is assumed clean — callers filter edges whose endpoints
+ * are not in `nodes` (relations can be orphaned).
  */
 export function RelationGraph({ nodes, edges, onNodeClick }: RelationGraphProps) {
-  const positions = useMemo(
+  const layoutPositions = useMemo(
     () => forceLayout(nodes, edges, { width: VIEW_WIDTH, height: VIEW_HEIGHT }),
     [nodes, edges],
   )
+  const [overrides, setOverrides] = useState<ReadonlyMap<string, Point>>(new Map())
+  const [view, setView] = useState<ViewBox>({ x: 0, y: 0, width: VIEW_WIDTH, height: VIEW_HEIGHT })
+  const svgRef = useRef<SVGSVGElement | null>(null)
+  const dragRef = useRef<DragState | null>(null)
+  /** Set on pointer-up after a real drag: the click that follows is the
+   *  drag's tail, not a selection. */
+  const suppressClickRef = useRef(false)
+
+  // Fresh data → fresh layout; dragged positions belong to the old data.
+  useEffect(() => {
+    setOverrides(new Map())
+  }, [layoutPositions])
+
+  const positions = useMemo(() => {
+    if (overrides.size === 0) return layoutPositions
+    const merged = new Map(layoutPositions)
+    for (const [id, point] of overrides) merged.set(id, point)
+    return merged
+  }, [layoutPositions, overrides])
+
+  // React's root wheel listener is passive, so preventDefault must come from
+  // a native listener — otherwise the page scrolls while zooming the graph.
+  useEffect(() => {
+    const svg = svgRef.current
+    if (!svg) return
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault()
+      const center = toSvgPoint(svg, event.clientX, event.clientY)
+      if (!center) return
+      const factor = Math.exp(event.deltaY * 0.0015)
+      setView((current) => zoomViewBox(current, center, factor))
+    }
+    svg.addEventListener('wheel', onWheel, { passive: false })
+    return () => svg.removeEventListener('wheel', onWheel)
+  }, [])
+
+  // Drag tracking uses window listeners instead of setPointerCapture: while
+  // capture is held, Chrome retargets the gesture's trailing compatibility
+  // click to the capture element, and node clicks would never reach the
+  // node's onClick — breaking plain selection even without any movement.
+  useEffect(() => {
+    const onMove = (event: PointerEvent) => {
+      const svg = svgRef.current
+      const drag = dragRef.current
+      if (!svg || !drag || drag.pointerId !== event.pointerId) return
+      const current = toSvgPoint(svg, event.clientX, event.clientY)
+      if (!current) return
+      if (
+        !drag.moved &&
+        Math.hypot(event.clientX - drag.startClient.x, event.clientY - drag.startClient.y) <=
+          DRAG_THRESHOLD
+      )
+        return
+      drag.moved = true
+      if (drag.kind === 'node') {
+        const next = {
+          x: drag.startPos.x + current.x - drag.startSvg.x,
+          y: drag.startPos.y + current.y - drag.startSvg.y,
+        }
+        setOverrides((previous) => new Map(previous).set(drag.nodeId, next))
+      } else {
+        setView(
+          panViewBox(drag.startView, current.x - drag.startSvg.x, current.y - drag.startSvg.y),
+        )
+      }
+    }
+    const onUp = (event: PointerEvent) => {
+      const drag = dragRef.current
+      if (!drag || drag.pointerId !== event.pointerId) return
+      // Only a NODE drag can end over its own node and leak a click into the
+      // selection handler; a pan's click targets the common ancestor.
+      suppressClickRef.current = drag.kind === 'node' && drag.moved
+      dragRef.current = null
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+    return () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+    }
+  }, [])
+
+  const onNodePointerDown = (event: React.PointerEvent, nodeId: string) => {
+    const svg = svgRef.current
+    if (!svg || event.button !== 0) return
+    const start = toSvgPoint(svg, event.clientX, event.clientY)
+    const startPos = positions.get(nodeId)
+    if (!start || !startPos) return
+    // A fresh press supersedes any stale suppression: a drag's trailing click
+    // may target the svg (common ancestor of press node and release point)
+    // instead of the node, never reaching the guard that would consume it.
+    suppressClickRef.current = false
+    event.stopPropagation() // keep the background pan out of this gesture
+    dragRef.current = {
+      kind: 'node',
+      pointerId: event.pointerId,
+      startClient: { x: event.clientX, y: event.clientY },
+      startSvg: start,
+      startPos,
+      nodeId,
+      moved: false,
+    }
+  }
+
+  const onBackgroundPointerDown = (event: React.PointerEvent) => {
+    const svg = svgRef.current
+    if (!svg || event.button !== 0) return
+    const start = toSvgPoint(svg, event.clientX, event.clientY)
+    if (!start) return
+    dragRef.current = {
+      kind: 'pan',
+      pointerId: event.pointerId,
+      startClient: { x: event.clientX, y: event.clientY },
+      startSvg: start,
+      startView: view,
+      moved: false,
+    }
+  }
+
+  const onNodeClickGuard = (nodeId: string) => {
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false
+      return
+    }
+    onNodeClick(nodeId)
+  }
 
   return (
     <div
@@ -37,11 +192,14 @@ export function RelationGraph({ nodes, edges, onNodeClick }: RelationGraphProps)
       }}
     >
       <svg
-        viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`}
+        ref={svgRef}
+        viewBox={`${view.x} ${view.y} ${view.width} ${view.height}`}
         preserveAspectRatio="xMidYMid meet"
         className="h-full w-full"
         role="img"
         aria-label="关系图谱"
+        style={{ touchAction: 'none' }}
+        onPointerDown={onBackgroundPointerDown}
       >
         {edges.map((edge) => {
           const from = positions.get(edge.fromId)
@@ -79,8 +237,9 @@ export function RelationGraph({ nodes, edges, onNodeClick }: RelationGraphProps)
             <g
               key={node.id}
               data-testid={`relation-node-${node.id}`}
-              style={{ cursor: 'pointer' }}
-              onClick={() => onNodeClick(node.id)}
+              style={{ cursor: 'grab' }}
+              onPointerDown={(event) => onNodePointerDown(event, node.id)}
+              onClick={() => onNodeClickGuard(node.id)}
             >
               <rect
                 x={point.x - NODE_WIDTH / 2}
@@ -97,6 +256,7 @@ export function RelationGraph({ nodes, edges, onNodeClick }: RelationGraphProps)
                 dominantBaseline="central"
                 fontSize={13}
                 fill="#ffffff"
+                style={{ pointerEvents: 'none', userSelect: 'none' }}
               >
                 {node.name}
               </text>
