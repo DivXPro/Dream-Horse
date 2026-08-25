@@ -43,3 +43,20 @@ test('点击人物切换到人物区', async () => {
   expect(await screen.findByText('林萧')).toBeInTheDocument()
   expect(location.hash).toBe('#/characters')
 })
+
+test('无参 #/script 落在第一集', async () => {
+  location.hash = '#/script'
+  render(<App />)
+  // fixture 第一集标题 暗河,场景大纲渲染即视为命中第一集。
+  expect(await screen.findByTestId('script-view')).toBeInTheDocument()
+  // 旧货码头 在大纲与正文场标中各出现一次,用 findAllByText 断言存在。
+  expect((await screen.findAllByText('旧货码头')).length).toBeGreaterThan(0)
+})
+
+test('无参 #/script 落在第一集,未知集 id 回退第一集', async () => {
+  location.hash = '#/script/episode_404'
+  render(<App />)
+  // fixture 第一集标题 暗河,场景大纲渲染即视为回退成功。
+  expect(await screen.findByTestId('script-view')).toBeInTheDocument()
+  expect((await screen.findAllByText('旧货码头')).length).toBeGreaterThan(0)
+})

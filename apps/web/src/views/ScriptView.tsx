@@ -1,12 +1,11 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { Editor } from '@tiptap/core'
 import { ScriptEditor, ScriptOutline, useScriptProjection } from '@dreamloom/script-react'
 import { exportWorkspaceSnapshot, setPreferredFormat } from '@dreamloom/script-core'
-import type { ScriptFormat } from '@dreamloom/script-core'
+import type { EpisodeId, ScriptFormat } from '@dreamloom/script-core'
 import { useAppRuntime } from '../runtime.js'
+import { useHashRoute } from '../router.js'
 import { ScriptInfoPanel } from '../components/ScriptInfoPanel.js'
-
-const EPISODE_ID = 'episode_001'
 
 const SUB_NAV = [
   { label: '剧本', active: true },
@@ -22,8 +21,20 @@ const SUB_NAV = [
  */
 export function ScriptView() {
   const { session, entityStore } = useAppRuntime()
+  const { route } = useHashRoute()
   const [format, setFormat] = useState<ScriptFormat>(() => session.getPreferredFormat())
   const [editor, setEditor] = useState<Editor | null>(null)
+  // 集列表跟随 session 变化(新建/删除集后重算回退)。
+  const [episodeVersion, setEpisodeVersion] = useState(0)
+  useEffect(() => session.subscribe(() => setEpisodeVersion((v) => v + 1)), [session])
+  const episodeId = useMemo(() => {
+    const ids = session.getEpisodeIds()
+    const requested = route.name === 'script' ? route.episodeId : undefined
+    return (requested && (ids as string[]).includes(requested)
+      ? requested
+      : ids[0]) as EpisodeId
+    // episodeVersion invalidates the id list after episode create/delete.
+  }, [session, route, episodeVersion])
   // ScriptEditor assigns editorRef.current inside an effect; a state-backed ref
   // turns that assignment into a re-render so the sidebar outline mounts once
   // the editor instance exists.
@@ -38,11 +49,11 @@ export function ScriptView() {
     }),
     [editor],
   )
-  const projection = useScriptProjection(session, entityStore, EPISODE_ID)
+  const projection = useScriptProjection(session, entityStore, episodeId)
   // 字数: plain text-length sum over the episode blocks. Piggybacks on the
   // projection memo so it recomputes whenever the session changes.
   const charCount = useMemo(() => {
-    const episode = exportWorkspaceSnapshot(session).episodes[EPISODE_ID]
+    const episode = exportWorkspaceSnapshot(session).episodes[episodeId]
     if (!episode) return 0
     return episode.blocks.reduce((sum, block) => sum + block.text.length, 0)
   }, [session, projection])
@@ -94,7 +105,7 @@ export function ScriptView() {
       <section className="min-w-0 flex-1 overflow-auto p-4">
         <ScriptEditor
           session={session}
-          episodeId={EPISODE_ID}
+          episodeId={episodeId}
           format={format}
           entityDictionary={entityStore}
           editorRef={editorRef}
@@ -105,6 +116,7 @@ export function ScriptView() {
         onFormatChange={changeFormat}
         projection={projection}
         charCount={charCount}
+        episodeId={episodeId}
       />
     </div>
   )

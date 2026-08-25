@@ -1,17 +1,16 @@
 import { useSyncExternalStore } from 'react'
 import { renderEpisodeText, useScriptFormatConfig } from '@dreamloom/script-react'
 import { exportWorkspaceSnapshot } from '@dreamloom/script-core'
-import type { EpisodeProjection, ScriptFormat } from '@dreamloom/script-core'
+import type { EpisodeId, EpisodeProjection, ScriptFormat } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
 import { useAppRuntime } from '../runtime.js'
-
-const EPISODE_ID = 'episode_001'
 
 export type ScriptInfoPanelProps = {
   format: ScriptFormat
   onFormatChange: (format: ScriptFormat) => void
   projection: EpisodeProjection
   charCount: number
+  episodeId: EpisodeId
 }
 
 /**
@@ -24,7 +23,7 @@ export type ScriptInfoPanelProps = {
  * config read-only, and exports.
  */
 export function ScriptInfoPanel(props: ScriptInfoPanelProps) {
-  const { format, onFormatChange, projection, charCount } = props
+  const { format, onFormatChange, projection, charCount, episodeId } = props
   const { session, persistence } = useAppRuntime()
   const config = useScriptFormatConfig(session)
   const persistenceState = useSyncExternalStore(
@@ -33,7 +32,7 @@ export function ScriptInfoPanel(props: ScriptInfoPanelProps) {
   )
 
   const exportEpisode = (extension: 'txt' | 'md') => {
-    const episode = exportWorkspaceSnapshot(session).episodes[EPISODE_ID]
+    const episode = exportWorkspaceSnapshot(session).episodes[episodeId]
     if (!episode) return
     const text = renderEpisodeText(episode, format, config)
     const blob = new Blob([text], {
