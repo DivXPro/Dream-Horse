@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CHARACTER_COLOR_PRESETS, computeEntityStats, createId } from '@dreamloom/script-core'
+import { CHARACTER_COLOR_PRESETS, computeWorkspaceEntityStats, createId } from '@dreamloom/script-core'
 import type {
   Character,
   CharacterId,
@@ -36,8 +36,6 @@ import {
 } from '@/components/ui/sheet'
 import { Textarea } from '@/components/ui/textarea'
 import { useAppRuntime } from '../runtime.js'
-
-const EPISODE_ID = 'episode_001'
 
 export type EntityEditDrawerProps = {
   kind: 'character' | 'location'
@@ -176,7 +174,7 @@ export function EntityEditDrawer({ kind, entityId, open, onOpenChange }: EntityE
   }, [open, entityId, kind, entityStore])
 
   const stats = useMemo(
-    () => computeEntityStats(session, EPISODE_ID),
+    () => computeWorkspaceEntityStats(session),
     // version invalidates session-derived data.
     [session, version],
   )

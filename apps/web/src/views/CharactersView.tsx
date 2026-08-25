@@ -3,7 +3,7 @@ import { Plus } from 'lucide-react'
 import {
   CHARACTER_COLOR_PRESETS,
   DEFAULT_CHARACTER_COLOR,
-  computeEntityStats,
+  computeWorkspaceEntityStats,
   createId,
 } from '@dreamloom/script-core'
 import type { Character, CharacterId } from '@dreamloom/script-core'
@@ -15,7 +15,6 @@ import { EntityEditDrawer } from '../components/EntityEditDrawer.js'
 import { RelationGraph } from '../components/RelationGraph.js'
 import { useAppRuntime } from '../runtime.js'
 
-const EPISODE_ID = 'episode_001'
 const BIO_FALLBACK = '暂无人物小传…'
 const FALLBACK_HEX = '#64748b'
 
@@ -51,7 +50,7 @@ export function CharactersView() {
 
   const characters = useMemo(() => entityStore.getCharacters(), [entityStore, version])
   const stats = useMemo(
-    () => computeEntityStats(session, EPISODE_ID),
+    () => computeWorkspaceEntityStats(session),
     // version is the invalidation signal for session-derived data.
     [session, version],
   )

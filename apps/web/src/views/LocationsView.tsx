@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Plus } from 'lucide-react'
-import { computeEntityStats, createId } from '@dreamloom/script-core'
+import { computeWorkspaceEntityStats, createId } from '@dreamloom/script-core'
 import type { Location, LocationId } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -10,7 +10,6 @@ import { EntityEditDrawer } from '../components/EntityEditDrawer.js'
 import { RelationGraph } from '../components/RelationGraph.js'
 import { useAppRuntime } from '../runtime.js'
 
-const EPISODE_ID = 'episode_001'
 const DESCRIPTION_FALLBACK = '暂无场地描述…'
 
 /**
@@ -41,7 +40,7 @@ export function LocationsView() {
 
   const locations = useMemo(() => entityStore.getLocations(), [entityStore, version])
   const stats = useMemo(
-    () => computeEntityStats(session, EPISODE_ID),
+    () => computeWorkspaceEntityStats(session),
     // version is the invalidation signal for session-derived data.
     [session, version],
   )
