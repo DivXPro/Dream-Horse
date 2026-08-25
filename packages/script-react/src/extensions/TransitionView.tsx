@@ -123,6 +123,7 @@ export function TransitionView({ node, getPos, editor }: NodeViewProps) {
   const options = TRANSITION_KINDS.map((item) => ({
     value: item.kind,
     label: format === 'hollywood' ? item.en : item.zh,
+    description: item.desc,
   }))
   const label = kind ? renderTransitionText(kind, format) : ''
   // Legacy blocks (kind null + raw text) render as plain editable text, no

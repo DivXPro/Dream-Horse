@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Select } from '@base-ui/react/select'
 import type { ComponentType } from 'react'
 
-export type OptionItem = { value: string; label: string }
+export type OptionItem = { value: string; label: string; description?: string }
 
 export type OptionSelectProps = {
   options: readonly OptionItem[]
@@ -102,7 +102,14 @@ export function OptionSelect({
                   value={option.value}
                   className="dl-option-item"
                 >
-                  <Select.ItemText>{option.label}</Select.ItemText>
+                  <Select.ItemText className="dl-option-item-label">
+                    {option.label}
+                  </Select.ItemText>
+                  {/* Optional second line (transition kind explanations):
+                      injected pickers may ignore the field. */}
+                  {option.description !== undefined && (
+                    <span className="dl-option-item-desc">{option.description}</span>
+                  )}
                 </Select.Item>
               ))}
             </Select.List>

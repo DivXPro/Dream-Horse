@@ -113,17 +113,24 @@ export const TransitionKindSchema = z.enum([
 ])
 export type TransitionKind = z.infer<typeof TransitionKindSchema>
 
-/** Canonical transition labels per format, in picker (most-common-first) order. */
-export const TRANSITION_KINDS: readonly { kind: TransitionKind; zh: string; en: string }[] = [
-  { kind: 'cut-to', zh: '切至', en: 'CUT TO:' },
-  { kind: 'dissolve-to', zh: '叠化', en: 'DISSOLVE TO:' },
-  { kind: 'fade-in', zh: '淡入', en: 'FADE IN:' },
-  { kind: 'fade-out', zh: '淡出', en: 'FADE OUT.' },
-  { kind: 'fade-to-black', zh: '渐黑', en: 'FADE TO BLACK.' },
-  { kind: 'jump-cut', zh: '跳切', en: 'JUMP CUT TO:' },
-  { kind: 'wipe', zh: '划变', en: 'WIPE TO:' },
-  { kind: 'match-cut', zh: '匹配剪辑', en: 'MATCH CUT TO:' },
-  { kind: 'smash-cut', zh: '猛切', en: 'SMASH CUT TO:' },
+/** Canonical transition labels per format, in picker (most-common-first)
+ *  order. `desc` is the picker's second-line explanation (always Chinese: it
+ *  is UI help for the writer, not screenplay content). */
+export const TRANSITION_KINDS: readonly {
+  kind: TransitionKind
+  zh: string
+  en: string
+  desc: string
+}[] = [
+  { kind: 'cut-to', zh: '切至', en: 'CUT TO:', desc: '直接切换镜头，最常规的转场' },
+  { kind: 'dissolve-to', zh: '叠化', en: 'DISSOLVE TO:', desc: '前一画面渐隐，与后一画面渐显交叠' },
+  { kind: 'fade-in', zh: '淡入', en: 'FADE IN:', desc: '画面从黑场中渐渐显现，多用于开场' },
+  { kind: 'fade-out', zh: '淡出', en: 'FADE OUT.', desc: '画面渐渐隐没至黑场，多用于结尾' },
+  { kind: 'fade-to-black', zh: '渐黑', en: 'FADE TO BLACK.', desc: '画面渐隐至全黑，再切入下一场' },
+  { kind: 'jump-cut', zh: '跳切', en: 'JUMP CUT TO:', desc: '省略中间过程，同场景内时间跳跃' },
+  { kind: 'wipe', zh: '划变', en: 'WIPE TO:', desc: '新画面划过并取代旧画面' },
+  { kind: 'match-cut', zh: '匹配剪辑', en: 'MATCH CUT TO:', desc: '以相似的形状或动作衔接镜头' },
+  { kind: 'smash-cut', zh: '猛切', en: 'SMASH CUT TO:', desc: '毫无铺垫地突切到反差强烈的镜头' },
 ]
 
 export function renderTransitionText(kind: TransitionKind, format: ScriptFormat): string {

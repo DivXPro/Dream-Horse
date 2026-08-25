@@ -19,11 +19,19 @@ test('tab-cycling into a transition opens the kind picker, picks render per form
   await page.keyboard.press('Tab')
   await page.keyboard.press('Tab')
   await expect(popup).toBeVisible()
-  await expect(popup.locator('.dl-option-item').first()).toHaveText('CUT TO:')
+  await expect(popup.locator('.dl-option-item .dl-option-item-label').first()).toHaveText(
+    'CUT TO:',
+  )
   await expect(popup.locator('.dl-option-item')).toHaveCount(9)
+  // 每项带第二行解释文字(灰色小一号,样式类标记)。
+  const firstDesc = popup.locator('.dl-option-item').first().locator('.dl-option-item-desc')
+  await expect(firstDesc).toHaveText('直接切换镜头，最常规的转场')
 
   // 选 CUT TO:弹窗关闭,转场块按 hollywood 渲染,kind 落在 data 属性上。
-  await popup.locator('.dl-option-item').filter({ hasText: /^CUT TO:$/ }).click()
+  await popup
+    .locator('.dl-option-item')
+    .filter({ has: page.locator('.dl-option-item-label', { hasText: /^CUT TO:$/ }) })
+    .click()
   await expect(popup).toHaveCount(0)
   const transition = page.locator('[data-block-type="transition"]').last()
   await expect(transition).toHaveAttribute('data-kind', 'cut-to')
@@ -36,8 +44,13 @@ test('tab-cycling into a transition opens the kind picker, picks render per form
   // 点击标签重开弹窗改选:asian 文案的选项列表。
   await transition.locator('.dl-heading-segment').click()
   await expect(popup).toBeVisible()
-  await expect(popup.locator('.dl-option-item').first()).toHaveText('切至')
-  await popup.locator('.dl-option-item').filter({ hasText: /^淡出$/ }).click()
+  await expect(popup.locator('.dl-option-item .dl-option-item-label').first()).toHaveText(
+    '切至',
+  )
+  await popup
+    .locator('.dl-option-item')
+    .filter({ has: page.locator('.dl-option-item-label', { hasText: /^淡出$/ }) })
+    .click()
   await expect(transition).toHaveAttribute('data-kind', 'fade-out')
   await expect(transition.locator('.dl-heading-segment')).toHaveText('淡出')
 })

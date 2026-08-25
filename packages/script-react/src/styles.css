@@ -461,6 +461,14 @@
 .dl-option-item[data-selected] {
   font-weight: 600;
 }
+/* Second-line explanation inside an option (transition kinds): gray, one
+   size smaller, on its own line. */
+.dl-option-item-desc {
+  display: block;
+  font-size: 0.8em;
+  font-weight: 400;
+  color: var(--dl-muted-color, #6b7370);
+}
 .dl-option-empty {
   padding: 4px 8px;
   color: var(--dl-muted-color, #6b7370);

@@ -61,9 +61,9 @@ function blockRange(editor: Editor, blockId: string): { from: number; to: number
 
 /** Click a popup option the way Base UI expects a real mouse selection. */
 function pickOption(text: string) {
-  const option = Array.from(document.body.querySelectorAll('.dl-option-item')).find(
-    (item) => item.textContent === text,
-  ) as HTMLElement
+  const option = Array.from(
+    document.body.querySelectorAll('.dl-option-item .dl-option-item-label'),
+  ).find((item) => item.textContent === text) as HTMLElement
   if (!option) throw new Error(`option not found: ${text}`)
   act(() => {
     fireEvent.pointerDown(option)

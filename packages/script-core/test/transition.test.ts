@@ -21,7 +21,7 @@ function seedWithTransition(): WorkspaceSnapshot {
 }
 
 describe('transition kinds', () => {
-  it('declares nine kinds in picker order', () => {
+  it('declares nine kinds in picker order, each with a description', () => {
     expect(TRANSITION_KINDS.map((item) => item.kind)).toEqual([
       'cut-to',
       'dissolve-to',
@@ -33,6 +33,9 @@ describe('transition kinds', () => {
       'match-cut',
       'smash-cut',
     ])
+    for (const item of TRANSITION_KINDS) {
+      expect(item.desc.length).toBeGreaterThan(0)
+    }
   })
 
   it('renders per format', () => {

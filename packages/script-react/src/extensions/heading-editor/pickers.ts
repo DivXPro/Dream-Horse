@@ -15,6 +15,9 @@ import type { EntityComboboxComponent } from './EntityCombobox.js'
  * - Keep the `dl-option-popup` class on the popup element: the node view's
  *   focusout logic treats focus inside it as internal to the editing session
  *   (see popup-focus.ts).
+ * - `OptionItem.description` (optional) is a second-line explanation the
+ *   built-in renders gray and one size smaller; injected pickers may ignore
+ *   it (used by the transition kind picker).
  */
 export type PickerComponents = {
   /** Fixed-option picker (scene heading I/O and time-of-day fields). */
