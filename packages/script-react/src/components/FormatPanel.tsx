@@ -76,14 +76,17 @@ export function FormatPanel({ editor }: { editor: Editor | null }) {
     editor.on('transaction', bump)
     editor.on('blur', rerender)
     editor.on('focus', rerender)
-    editor.view.dom.addEventListener('mousedown', onMouseDown)
+    // Capture the DOM node up front: at cleanup time the editor may already be
+    // destroyed (episode switch remounts it), and `editor.view` then throws.
+    const dom = editor.view.dom
+    dom.addEventListener('mousedown', onMouseDown)
     document.addEventListener('mouseup', onMouseUp)
     return () => {
       editor.off('selectionUpdate', rerender)
       editor.off('transaction', bump)
       editor.off('blur', rerender)
       editor.off('focus', rerender)
-      editor.view.dom.removeEventListener('mousedown', onMouseDown)
+      dom.removeEventListener('mousedown', onMouseDown)
       document.removeEventListener('mouseup', onMouseUp)
     }
   }, [editor])
