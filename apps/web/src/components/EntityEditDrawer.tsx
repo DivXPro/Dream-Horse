@@ -4,6 +4,7 @@ import type {
   Character,
   CharacterId,
   EntityRelation,
+  EntitySceneRef,
   Location,
   LocationId,
 } from '@dreamloom/script-core'
@@ -262,8 +263,9 @@ export function EntityEditDrawer({ kind, entityId, open, onOpenChange }: EntityE
     onOpenChange(false)
   }
 
-  const jumpToScript = () => {
-    window.location.hash = '#/script'
+  // 跳到该场所在集并带上场景锚点;ScriptView 负责定位+闪烁。
+  const jumpToScene = (ref: EntitySceneRef) => {
+    window.location.hash = `#/script/${encodeURIComponent(ref.episodeId)}/${encodeURIComponent(ref.sceneId)}`
   }
 
   return (
@@ -468,7 +470,7 @@ export function EntityEditDrawer({ kind, entityId, open, onOpenChange }: EntityE
                         type="button"
                         data-testid={`scene-ref-${ref.sceneId}`}
                         className="text-left text-sm text-foreground underline-offset-2 hover:underline"
-                        onClick={jumpToScript}
+                        onClick={() => jumpToScene(ref)}
                       >
                         {ref.order + 1}. {ref.headingText}
                       </button>

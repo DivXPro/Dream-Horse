@@ -10,12 +10,24 @@ import { expect, test } from '@playwright/test'
  * packages/script-react/playground/e2e 的既有写法（.dl-option-popup /
  * .dl-option-item / .dl-heading-tail / .dl-cue-formatted / Tab 循环）。
  */
-test('实体主流程：建角色→写戏→统计→关系→图谱', async ({ page }) => {
+test('实体主流程：建角色→写戏→统计→关系→图谱', async ({ page, request }) => {
+  // 落库门(与 00-persistence / episodes 相同):本 spec 的场景是 scene-anchor
+  // 的播种数据,必须等防抖 flush 落库后才能结束 —— 否则测试在 500ms 防抖窗口
+  // 内收尾,页面关闭带走未触发的 flush,后续 spec 看不到这场戏。
+  const metaUrl = '/api/workspaces/workspace_dreamloom/updates/meta'
+  const updateCount = async (): Promise<number> => {
+    const res = await request.get(metaUrl)
+    if (!res.ok()) return -1
+    return ((await res.json()) as { count: number }).count
+  }
+
   // ── 人物区：新建角色并改名 ──────────────────────────────────────────────
   await page.goto('/#/characters')
   await expect(page.getByTestId('characters-view')).toBeVisible()
   // 播种基线：林萧、老周两张卡。
   await expect(page.locator('[data-testid^="entity-card-"]')).toHaveCount(2)
+  const baselineUpdates = await updateCount()
+  expect(baselineUpdates).toBeGreaterThanOrEqual(0)
 
   await page.getByRole('button', { name: '新建角色' }).click()
   const newCard = page
@@ -115,4 +127,9 @@ test('实体主流程：建角色→写戏→统计→关系→图谱', async ({
   const graph = page.getByTestId('relation-graph')
   await expect(graph).toBeVisible()
   await expect(graph.getByText('师徒')).toBeVisible()
+
+  // 落库门:等防抖(500ms)+ flush 完成,确认「测试角色」那场戏已在 server 端。
+  await expect
+    .poll(async () => updateCount(), { timeout: 10_000 })
+    .toBeGreaterThan(baselineUpdates)
 })

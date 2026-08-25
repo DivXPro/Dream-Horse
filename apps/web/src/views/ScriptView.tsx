@@ -1,8 +1,13 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Editor } from '@tiptap/core'
-import { ScriptEditor, ScriptOutline, useScriptProjection } from '@dreamloom/script-react'
+import {
+  ScriptEditor,
+  ScriptOutline,
+  locateScene,
+  useScriptProjection,
+} from '@dreamloom/script-react'
 import { exportWorkspaceSnapshot, setPreferredFormat } from '@dreamloom/script-core'
-import type { EpisodeId, ScriptFormat } from '@dreamloom/script-core'
+import type { EpisodeId, SceneId, ScriptFormat } from '@dreamloom/script-core'
 import { useAppRuntime } from '../runtime.js'
 import { useHashRoute } from '../router.js'
 import { EpisodeSwitcher } from '../components/EpisodeSwitcher.js'
@@ -51,6 +56,28 @@ export function ScriptView() {
     [editor],
   )
   const projection = useScriptProjection(session, entityStore, episodeId)
+  // 场景锚点深链(#/script/<episodeId>/<sceneId>,来自实体抽屉的出场场次):
+  // 编辑器文档就绪后定位一次。hash 保留 sceneId 以便刷新/收藏;lastLocateKey
+  // 防止投影每次更新都重新定位抢走滚动位置。
+  const lastLocateKey = useRef<string | null>(null)
+  const routeSceneId = route.name === 'script' ? route.sceneId : undefined
+  useEffect(() => {
+    if (!routeSceneId || !editor) return
+    const key = `${episodeId}:${routeSceneId}`
+    if (lastLocateKey.current === key) return
+    const tryLocate = () => {
+      if (lastLocateKey.current === key) return
+      if (locateScene(editor, routeSceneId as SceneId)) lastLocateKey.current = key
+    }
+    tryLocate()
+    if (lastLocateKey.current === key) return
+    // 编辑器文档异步载入(挂载时可能只是空场骨架):定位失败则挂在编辑器
+    // 事务上重试,直到该场进入文档。
+    editor.on('update', tryLocate)
+    return () => {
+      editor.off('update', tryLocate)
+    }
+  }, [editor, episodeId, routeSceneId])
   // 字数: plain text-length sum over the episode blocks. Piggybacks on the
   // projection memo so it recomputes whenever the session changes.
   const charCount = useMemo(() => {
