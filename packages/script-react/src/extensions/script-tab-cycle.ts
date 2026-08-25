@@ -6,7 +6,11 @@ import { SCRIPT_BLOCK_TYPES, createId } from '@dreamloom/script-core'
 import type { ScriptBlockType } from '@dreamloom/script-core'
 import { autoEditBlockPlugin, tagAutoEditBlock } from './auto-edit.js'
 
-const STRUCTURED_TARGETS = new Set<ScriptBlockType>(['sceneHeading', 'characterCue'])
+const STRUCTURED_TARGETS = new Set<ScriptBlockType>([
+  'sceneHeading',
+  'characterCue',
+  'transition',
+])
 
 // Laper 对齐的 Tab 映射（非 action 块，原地转换）：
 // transition → sceneHeading → action；characterCue/note → action；
@@ -52,6 +56,8 @@ function defaultAttrsForType(target: ScriptBlockType, blockId: string) {
       }
     case 'characterCue':
       return { blockId, characterId: null }
+    case 'transition':
+      return { blockId, kind: null }
     case 'note':
       return { blockId, visibility: 'normal' }
     default:
@@ -86,25 +92,30 @@ export const ScriptTabCycleExtension = () =>
       }
     },
     addProseMirrorPlugins() {
-      // The scene heading's raw text is a DERIVED rendering of its structured
-      // attrs, not an editing surface: typing at the tail caret would mutate
-      // the text, and the text→field fallback (`resolveFields`) would then
-      // surface the typed characters inside the 时段/地点 fields. Swallow text
-      // input and paste inside a heading entirely — the three field segments
-      // are the only editing path (mirrors whole-block Backspace). The
-      // character cue is NOT covered: its raw text IS the character name.
-      const insideSceneHeading = (view: EditorView, from: number) => {
+      // Structured blocks' raw text is either a DERIVED rendering of their
+      // attrs (scene heading) or deliberately empty (kind-ed transition — its
+      // display text derives from `kind`), not an editing surface: typing at
+      // the caret would mutate the text, and the text→field fallback
+      // (`resolveFields`) would then surface the typed characters inside the
+      // 时段/地点 fields. Swallow text input and paste inside these blocks —
+      // the pickers are the only editing path (mirrors whole-block
+      // Backspace). The character cue is NOT covered: its raw text IS the
+      // character name. A legacy transition (kind null) keeps free editing.
+      const insideReadonlyStructuredText = (view: EditorView, from: number) => {
         const $from = view.state.doc.resolve(from)
-        return $from.depth === 1 && $from.parent.type.name === 'sceneHeading'
+        if ($from.depth !== 1) return false
+        const parent = $from.parent
+        if (parent.type.name === 'sceneHeading') return true
+        return parent.type.name === 'transition' && parent.attrs.kind !== null
       }
       return [
         autoEditBlockPlugin,
         new Plugin({
-          key: new PluginKey('sceneHeadingReadonlyText'),
+          key: new PluginKey('structuredReadonlyText'),
           props: {
-            handleTextInput: (view, from) => insideSceneHeading(view, from),
+            handleTextInput: (view, from) => insideReadonlyStructuredText(view, from),
             handlePaste: (view) =>
-              insideSceneHeading(view, view.state.selection.from),
+              insideReadonlyStructuredText(view, view.state.selection.from),
           },
         }),
         // Tab cycling must keep working while an option picker popup is open:
@@ -164,11 +175,12 @@ export const ScriptTabCycleExtension = () =>
               .run()
           },
         // Backspace with the caret anywhere inside a structured block (scene
-        // heading, character cue) deletes the WHOLE block in one transaction
-        // (undo restores it via LoroUndoPlugin) — the structured fields are
-        // the editing path, so char-level backspace is deliberately not
-        // offered inside these blocks. Range selections and other blocks
-        // fall through to default.
+        // heading, character cue, kind-ed transition) deletes the WHOLE block
+        // in one transaction (undo restores it via LoroUndoPlugin) — the
+        // structured fields are the editing path, so char-level backspace is
+        // deliberately not offered inside these blocks. A legacy transition
+        // (kind null) keeps char-level editing. Range selections and other
+        // blocks fall through to default.
         deleteStructuredBlockAtCaret:
           () =>
           ({ state, tr, dispatch }: CommandProps) => {
@@ -177,9 +189,12 @@ export const ScriptTabCycleExtension = () =>
             const { $from } = selection
             if ($from.depth !== 1) return false
             const block = $from.parent
-            if (block.type.name !== 'sceneHeading' && block.type.name !== 'characterCue') {
-              return false
-            }
+            const name = block.type.name
+            const structured =
+              name === 'sceneHeading' ||
+              name === 'characterCue' ||
+              (name === 'transition' && block.attrs.kind !== null)
+            if (!structured) return false
             if (dispatch) {
               tr.delete($from.before(1), $from.after(1))
             }

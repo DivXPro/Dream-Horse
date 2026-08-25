@@ -16,6 +16,7 @@ import type {
   ScriptFormat,
   ScriptNode,
   ScriptFormatConfig,
+  TransitionKind,
   WorkspaceId,
   WorkspaceSnapshot,
 } from './schema.js'
@@ -648,6 +649,7 @@ function writeNode(node: LoroMap, block: ScriptNode): void {
       break
     case 'transition':
       attrs.set('blockId', block.blockId)
+      if (block.kind) attrs.set('kind', block.kind)
       break
     case 'subtitle':
       attrs.set('blockId', block.blockId)
@@ -743,7 +745,12 @@ function decodeNode(node: LoroMap): ScriptNode {
     case 'dialogue':
       return { type, blockId, text, ...withMentions }
     case 'transition':
-      return { type, blockId, text }
+      return {
+        type,
+        blockId,
+        kind: (attrs?.get('kind') as TransitionKind | undefined) ?? null,
+        text,
+      }
     case 'subtitle':
       return { type, blockId, text, ...withMentions }
     case 'note':

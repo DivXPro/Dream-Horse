@@ -28,7 +28,9 @@ test('a blank heading renders its fields as placeholder segments', async ({ page
     .filter({ hasText: /^\s*$/ })
     .first()
     .click()
-  await page.keyboard.press('Tab') // → transition
+  await page.keyboard.press('Tab') // → transition（类型弹窗自动打开,同 cue 处理）
+  await expect(page.locator('.dl-option-popup').first()).toBeVisible()
+  await page.keyboard.press('Escape')
   await page.locator('p[data-block-type="transition"]').last().click()
   await page.keyboard.press('Tab') // → sceneHeading
 

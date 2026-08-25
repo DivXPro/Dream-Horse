@@ -94,6 +94,44 @@ export type ScriptBlockType = (typeof SCRIPT_BLOCK_TYPES)[number]
 export const SceneStatusSchema = z.enum(['outline', 'draft', 'final', 'omitted'])
 export type SceneStatus = z.infer<typeof SceneStatusSchema>
 
+// ─── Transitions ─────────────────────────────────────────────────────────────
+//
+// Transitions are structured: the block stores a `kind` enum, and the display
+// text is derived per presentation format (a view concern) rather than stored.
+// Blocks authored before this change have `kind: null` and keep their raw text.
+
+export const TransitionKindSchema = z.enum([
+  'cut-to',
+  'dissolve-to',
+  'fade-in',
+  'fade-out',
+  'fade-to-black',
+  'jump-cut',
+  'wipe',
+  'match-cut',
+  'smash-cut',
+])
+export type TransitionKind = z.infer<typeof TransitionKindSchema>
+
+/** Canonical transition labels per format, in picker (most-common-first) order. */
+export const TRANSITION_KINDS: readonly { kind: TransitionKind; zh: string; en: string }[] = [
+  { kind: 'cut-to', zh: '切至', en: 'CUT TO:' },
+  { kind: 'dissolve-to', zh: '叠化', en: 'DISSOLVE TO:' },
+  { kind: 'fade-in', zh: '淡入', en: 'FADE IN:' },
+  { kind: 'fade-out', zh: '淡出', en: 'FADE OUT.' },
+  { kind: 'fade-to-black', zh: '渐黑', en: 'FADE TO BLACK.' },
+  { kind: 'jump-cut', zh: '跳切', en: 'JUMP CUT TO:' },
+  { kind: 'wipe', zh: '划变', en: 'WIPE TO:' },
+  { kind: 'match-cut', zh: '匹配剪辑', en: 'MATCH CUT TO:' },
+  { kind: 'smash-cut', zh: '猛切', en: 'SMASH CUT TO:' },
+]
+
+export function renderTransitionText(kind: TransitionKind, format: ScriptFormat): string {
+  const entry = TRANSITION_KINDS.find((item) => item.kind === kind)
+  if (!entry) throw new Error(`unknown transition kind: ${kind}`)
+  return format === 'hollywood' ? entry.en : entry.zh
+}
+
 export type SceneHeadingAttrs = {
   blockId: BlockId
   sceneId: SceneId
@@ -153,6 +191,7 @@ export const DialogueNodeSchema = z.object({
 export const TransitionNodeSchema = z.object({
   type: z.literal('transition'),
   blockId: BlockIdSchema,
+  kind: TransitionKindSchema.nullable().default(null),
   text: z.string(),
 })
 export const SubtitleNodeSchema = z.object({

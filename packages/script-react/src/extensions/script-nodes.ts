@@ -4,6 +4,7 @@ import { ReactNodeViewRenderer } from '@tiptap/react'
 import type { EntityDictionary, WorkspaceSession } from '@dreamloom/script-core'
 import { CharacterCueView } from './CharacterCueView.js'
 import { SceneHeadingView } from './SceneHeadingView.js'
+import { TransitionView } from './TransitionView.js'
 import { CharacterMention } from './character-mention.js'
 
 /**
@@ -193,8 +194,57 @@ export const CharacterCue = Node.create({
 
 export const Parenthetical = defineSimpleBlock('parenthetical', 'parenthetical', 'p')
 export const Dialogue = defineSimpleBlock('dialogue', 'dialogue', 'div')
-export const Transition = defineSimpleBlock('transition', 'transition', 'p')
 export const Subtitle = defineSimpleBlock('subtitle', 'subtitle', 'p')
+
+/**
+ * Transition: text content only (legacy free text), `kind` is the structured
+ * source of truth for blocks picked through the transition picker. See
+ * TransitionView for the rendering/editing split.
+ */
+export const Transition = Node.create({
+  name: 'transition',
+  group: 'block',
+  content: 'text*',
+  addAttributes() {
+    return {
+      blockId: { default: null, rendered: false },
+      kind: { default: null, rendered: false },
+    }
+  },
+  parseHTML() {
+    return [
+      {
+        tag: 'p[data-block-type="transition"]',
+        getAttrs: (el: HTMLElement | string) => ({
+          blockId: (el as HTMLElement).getAttribute('data-block-id'),
+          kind: (el as HTMLElement).getAttribute('data-kind') || null,
+        }),
+      },
+    ]
+  },
+  renderHTML({ node, HTMLAttributes }) {
+    return [
+      'p',
+      mergeAttributes(HTMLAttributes, {
+        'data-block-type': 'transition',
+        'data-block-id': node.attrs.blockId ?? '',
+        ...(node.attrs.kind ? { 'data-kind': node.attrs.kind as string } : {}),
+      }),
+      0,
+    ]
+  },
+  addNodeView() {
+    const storage = this.editor.extensionStorage as Record<
+      string,
+      { session?: WorkspaceSession; dictionary?: EntityDictionary }
+    >
+    const session = storage.scriptSessionBridge?.session
+    if (!session) return null
+    return ReactNodeViewRenderer(TransitionView, {
+      ignoreMutation: ignoreNonContentMutation,
+    })
+  },
+})
 
 export const Note = Node.create({
   name: 'note',
