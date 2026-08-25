@@ -9,10 +9,13 @@ export type { EditorBinding } from './workspace.js'
 export {
   CommandError,
   createCharacterAndAssignCue,
+  createEpisode,
   createLocationAndAssignToScene,
   createScene,
+  deleteEpisode,
   moveBlock,
   redo,
+  renameEpisode,
   setSceneStatus,
   undo,
 } from './commands.js'

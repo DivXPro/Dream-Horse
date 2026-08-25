@@ -1,6 +1,6 @@
 import { LoroDoc, LoroList, LoroMap, LoroText, UndoManager, VersionVector } from 'loro-crdt'
 import type { ContainerID } from 'loro-crdt'
-import { DEFAULT_FORMAT_CONFIG, ScriptFormatConfigSchema } from './schema.js'
+import { DEFAULT_FORMAT_CONFIG, ScriptFormatConfigSchema, createId } from './schema.js'
 import type {
   BlockId,
   CharacterId,
@@ -406,6 +406,54 @@ export class WorkspaceSession {
   transaction(fn: () => void, message: string): void {
     fn()
     this.doc.commit({ message })
+  }
+
+  /**
+   * Create an episode: meta entry in the shared `episodes` map plus an
+   * initial tree of one blank sceneHeading and one blank action block, so the
+   * editor and outline open on valid content. Call inside `transaction()`.
+   */
+  createEpisodeTree(input: { title: string }): { episodeId: EpisodeId } {
+    const episodeId = createId('episode') as EpisodeId
+    const workspace = this.doc.getMap(WORKSPACE_KEY)
+    const episodes = workspace.ensureMergeableMap('episodes')
+    episodes.set(episodeId, { episodeId, title: input.title })
+
+    const script = getScriptMap(this.doc, episodeId)
+    script.set('nodeName', ROOT_NODE_NAME)
+    this.insertSceneHeading({
+      episodeId,
+      afterSceneId: undefined,
+      heading: { intExt: 'INT', timeOfDay: '' },
+    })
+    const children = getScriptChildren(script)
+    const action = children.insertContainer(children.length, new LoroMap()).getAttached()!
+    writeNode(action, { type: 'action', blockId: `block_${randomSuffix()}` as BlockId, text: '' })
+    return { episodeId }
+  }
+
+  /** Rename an episode's meta title. Call inside `transaction()`. */
+  renameEpisodeMeta(input: { episodeId: EpisodeId; title: string }): void {
+    const workspace = this.doc.getMap(WORKSPACE_KEY)
+    const episodes = workspace.get('episodes') as LoroMap | undefined
+    const meta = episodes?.get(input.episodeId) as { episodeId: string; title: string } | undefined
+    if (!meta) throw new Error(`episode ${input.episodeId} not found`)
+    episodes!.set(input.episodeId, { ...meta, title: input.title })
+  }
+
+  /**
+   * Delete an episode: drop the meta entry and clear its script tree. The
+   * root `script:<id>` LoroMap itself stays (Loro root containers cannot be
+   * removed) but is left empty, and `getEpisodeIds()` reads only the meta
+   * map, so the episode is gone from every API surface. Call inside
+   * `transaction()`.
+   */
+  deleteEpisodeTree(episodeId: EpisodeId): void {
+    const workspace = this.doc.getMap(WORKSPACE_KEY)
+    const episodes = workspace.get('episodes') as LoroMap | undefined
+    episodes?.delete(episodeId)
+    const children = getScriptChildren(getScriptMap(this.doc, episodeId))
+    if (children.length > 0) children.delete(0, children.length)
   }
 
   setSceneLocationRef(sceneId: SceneId, locationId: LocationId | null): void {

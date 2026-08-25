@@ -144,6 +144,60 @@ export function setSceneStatus(
   return { ok: true, value: undefined }
 }
 
+/**
+ * Create an episode with one blank scene (sceneHeading + empty action block)
+ * in one observable Loro change. The episode id is a random-suffix id like
+ * every other runtime-created row; the caller owns the default title.
+ */
+export function createEpisode(
+  session: WorkspaceSession,
+  input: { title: string },
+): EpisodeId {
+  const title = input.title.trim()
+  if (!title) throw new CommandError('INVALID_INPUT', 'episode title is required')
+  let episodeId: EpisodeId = '' as EpisodeId
+  session.transaction(() => {
+    episodeId = session.createEpisodeTree({ title }).episodeId
+  }, 'createEpisode')
+  return episodeId
+}
+
+/** Rename an episode in one observable Loro change. */
+export function renameEpisode(
+  session: WorkspaceSession,
+  input: { episodeId: EpisodeId; title: string },
+): void {
+  const title = input.title.trim()
+  if (!title) throw new CommandError('INVALID_INPUT', 'episode title is required')
+  if (!session.getEpisodeIds().includes(input.episodeId)) {
+    throw new CommandError('NOT_FOUND', `episode ${input.episodeId} not found`)
+  }
+  session.transaction(() => {
+    session.renameEpisodeMeta({ episodeId: input.episodeId, title })
+  }, 'renameEpisode')
+}
+
+/**
+ * Delete an episode and all of its blocks in one observable Loro change.
+ * Entity rows (characters/locations) are workspace-level and untouched. The
+ * last remaining episode cannot be deleted — this guard lives in the command,
+ * not the UI.
+ */
+export function deleteEpisode(
+  session: WorkspaceSession,
+  input: { episodeId: EpisodeId },
+): void {
+  if (!session.getEpisodeIds().includes(input.episodeId)) {
+    throw new CommandError('NOT_FOUND', `episode ${input.episodeId} not found`)
+  }
+  if (session.getEpisodeIds().length <= 1) {
+    throw new CommandError('INVALID_INPUT', 'cannot delete the last episode')
+  }
+  session.transaction(() => {
+    session.deleteEpisodeTree(input.episodeId)
+  }, 'deleteEpisode')
+}
+
 export function undo(session: WorkspaceSession): boolean {
   return session.undo()
 }
