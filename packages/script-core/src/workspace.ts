@@ -291,7 +291,8 @@ export class WorkspaceSession {
   getEpisodeIds(): EpisodeId[] {
     const workspace = this.doc.getMap(WORKSPACE_KEY)
     const episodes = workspace.get('episodes') as LoroMap | undefined
-    return episodes ? (Object.keys(episodes.toJSON()) as EpisodeId[]) : []
+    // Loro map key order is not insertion order; sorted for deterministic consumption.
+    return episodes ? (Object.keys(episodes.toJSON()) as EpisodeId[]).sort() : []
   }
 
   /** Returns the block's node type name, or `undefined` if the block does not exist. */

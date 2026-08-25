@@ -32,7 +32,7 @@ export type {
   SceneProjection,
   WorkspaceStats,
 } from './projection.js'
-export { computeEntityStats } from './entity-stats.js'
+export { computeEntityStats, computeWorkspaceEntityStats } from './entity-stats.js'
 export type {
   CharacterStats,
   EntitySceneRef,

@@ -44,6 +44,14 @@ describe('episode commands', () => {
     expect(session.getEpisodeIds()).toHaveLength(1)
   })
 
+  it('getEpisodeIds returns ids in sorted order regardless of Loro key order', () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    createEpisode(session, { title: '第 2 集' })
+    const ids = session.getEpisodeIds()
+    expect(ids).toEqual([...ids].sort())
+    expect(ids[0]).toBe('episode_001' as EpisodeId)
+  })
+
   it('renames an episode', () => {
     const session = createWorkspaceSession(seedFeatureFilm())
     renameEpisode(session, { episodeId: 'episode_001' as EpisodeId, title: '暗河·上' })
