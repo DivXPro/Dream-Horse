@@ -70,7 +70,6 @@ export type {
 export { ScriptEditor } from './components/ScriptEditor.js'
 export type { ScriptEditorProps, ScriptEditorTextStyle } from './components/ScriptEditor.js'
 export { ScriptOutline } from './components/ScriptOutline.js'
-export { ScriptToolbar } from './components/ScriptToolbar.js'
 export { useScriptEditor } from './hooks/useScriptEditor.js'
 export { useScriptFormatConfig } from './hooks/useScriptFormatConfig.js'
 export type { UseScriptEditorOptions, UseScriptEditorResult } from './hooks/useScriptEditor.js'

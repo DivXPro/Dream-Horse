@@ -3,7 +3,6 @@ import '@testing-library/jest-dom/vitest'
 import { createRef } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
 import type { Editor } from '@tiptap/core'
 import {
   acceptSuggestion,
@@ -21,37 +20,6 @@ import { registerScriptComponents } from '../component-registry.js'
 const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 describe('ScriptEditor', () => {
-  it('creates a location immediately from a scene heading command', async () => {
-    const user = userEvent.setup()
-    const session = createWorkspaceSession(seedFeatureFilm())
-    const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
-    render(
-      <ScriptEditor
-        session={session}
-        episodeId="episode_001"
-        format="hollywood"
-        entityDictionary={dictionary}
-      />,
-    )
-
-    await user.click(screen.getByRole('button', { name: '新建地点' }))
-    await user.type(screen.getByLabelText('地点名称'), '旧货码头巷道')
-    await user.click(screen.getByRole('button', { name: '创建并关联' }))
-
-    expect(dictionary.getLocations().map((item) => item.name)).toContain('旧货码头巷道')
-  })
-
-  it('disables entity creation when no dictionary is wired', () => {
-    render(
-      <ScriptEditor
-        session={createWorkspaceSession(seedFeatureFilm())}
-        episodeId="episode_001"
-        format="hollywood"
-      />,
-    )
-    expect(screen.getByRole('button', { name: '新建地点' })).toBeDisabled()
-  })
-
   it('maps the editorStyle prop onto --dl-* CSS variables on the root', () => {
     render(
       <ScriptEditor

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Locator } from '@playwright/test'
+import { insertBlock } from './test-hooks.js'
 
 const blockStyle = (locator: Locator) =>
   locator.first().evaluate((el) => {
@@ -110,7 +111,7 @@ test('asian format indents action/dialogue by 2em and bolds the left-aligned cue
 
 test('subtitle blocks are bold and centered (laper.ai typography)', async ({ page }) => {
   await page.goto('/?scenario=feature-film')
-  await page.getByRole('button', { name: '插入字幕' }).click()
+  await insertBlock(page, 'insertSubtitle')
   const subtitle = page.locator('[data-block-type="subtitle"]').last()
   await subtitle.click()
   await page.keyboard.type('三年后')

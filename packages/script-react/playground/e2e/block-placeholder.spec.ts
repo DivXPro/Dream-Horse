@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Locator } from '@playwright/test'
+import { insertBlock } from './test-hooks.js'
 
 const placeholderContent = (block: Locator) =>
   block.evaluate((el) => getComputedStyle(el, '::before').content)
@@ -7,13 +8,13 @@ const placeholderContent = (block: Locator) =>
 test('empty prose blocks render a placeholder that typing clears', async ({ page }) => {
   await page.goto('/?scenario=feature-film')
 
-  // Toolbar-inserted blocks start empty and show their gray hint text.
-  await page.getByRole('button', { name: '插入动作' }).click()
+  // Command-inserted blocks start empty and show their gray hint text.
+  await insertBlock(page, 'insertAction')
   const action = page.locator('[data-block-type="action"].dl-block-empty').last()
   await expect(action).toBeVisible()
   expect(await placeholderContent(action)).toBe('"动作"')
 
-  await page.getByRole('button', { name: '插入字幕' }).click()
+  await insertBlock(page, 'insertSubtitle')
   const subtitle = page.locator('[data-block-type="subtitle"].dl-block-empty').last()
   await expect(subtitle).toBeVisible()
   expect(await placeholderContent(subtitle)).toBe('"字幕"')

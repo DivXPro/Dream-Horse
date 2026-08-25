@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { StarterKit } from '@tiptap/starter-kit'
+import type { Editor } from '@tiptap/core'
 import { renderEpisodeText, ScriptEditor, useScriptFormatConfig } from '@dreamloom/script-react'
 import type { ScriptFormat } from '@dreamloom/script-core'
 import {
@@ -8,6 +9,7 @@ import {
   InMemoryUpdateBus,
   LeaseManager,
   attachPersistence,
+  createLocationAndAssignToScene,
   createRecoveryDraft,
   createWorkspaceSession,
   openWorkspaceStore,
@@ -17,6 +19,7 @@ import {
 import type {
   PersistenceHandle,
   ParserSuggestion,
+  SceneId,
   ScriptFormatConfig,
   WorkspaceSession,
   WorkspaceStore,
@@ -31,6 +34,18 @@ import {
   createFixtureSession,
   createNamedFixtureSession,
 } from './fixtures.js'
+
+// ─── e2e test hooks ──────────────────────────────────────────────────────────
+// With the editor toolbar removed, e2e specs drive the same domain commands
+// through these window handles (same precedent as OfflineReloadScenario's
+// `window.__session`).
+
+declare global {
+  interface Window {
+    __dlGetEditor?: () => Editor | null
+    __dlCreateLocation?: (name: string, pane?: 'a' | 'b') => void
+  }
+}
 
 // ─── Persisted workspace hook ────────────────────────────────────────────────
 
@@ -161,6 +176,8 @@ function FeatureFilmScenario() {
   const [session] = useState(createFixtureSession)
   const [dictionary] = useState(createFixtureDictionary)
   const [format, setFormat] = useState<ScriptFormat>('hollywood')
+  const editorRef = useRef<Editor | null>(null)
+  window.__dlGetEditor = () => editorRef.current
   return (
     <section data-testid="scenario">
       <h1>示例长片</h1>
@@ -168,7 +185,7 @@ function FeatureFilmScenario() {
         {format === 'hollywood' ? '切换为亚洲格式' : '切换为好莱坞格式'}
       </button>
       <div className="dl-playground-grid">
-        <ScriptEditor session={session} episodeId="episode_001" format={format} entityDictionary={dictionary} />
+        <ScriptEditor session={session} episodeId="episode_001" format={format} entityDictionary={dictionary} editorRef={editorRef} />
         <FormatConfigPanel session={session} />
         {import.meta.env.DEV && (
           <DebugPanel session={session} episodeId="episode_001" dictionary={dictionary} />
@@ -212,6 +229,13 @@ function OfflineReloadScenario() {
 function ProjectionScenario() {
   const [session] = useState(createFixtureSession)
   const [dictionary] = useState(createFixtureDictionary)
+  // The removed toolbar created the location against the caret's scene; the
+  // caret starts in scene_001, so the hook pins the same scene.
+  window.__dlCreateLocation = (name) =>
+    createLocationAndAssignToScene(session, dictionary, {
+      sceneId: 'scene_001' as SceneId,
+      name,
+    })
   return (
     <section data-testid="scenario">
       <h1>投影验证</h1>
@@ -261,6 +285,12 @@ function SyncSimulatorScenario() {
       bus.detach(sessionB)
     }
   }, [bus, sessionA, sessionB])
+  // Per-pane counterpart of the removed toolbar's 新建地点 button.
+  window.__dlCreateLocation = (name, pane) =>
+    createLocationAndAssignToScene(pane === 'b' ? sessionB : sessionA, dictionary, {
+      sceneId: 'scene_001' as SceneId,
+      name,
+    })
 
   return (
     <section data-testid="scenario">

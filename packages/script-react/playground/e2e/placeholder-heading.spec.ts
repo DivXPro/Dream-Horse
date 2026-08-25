@@ -1,11 +1,12 @@
 import { expect, test } from '@playwright/test'
+import { insertBlock } from './test-hooks.js'
 
 test('a blank heading renders its fields as placeholder segments', async ({ page }) => {
   await page.goto('/?scenario=feature-film')
 
-  // Insert an empty action and click into it (the toolbar click left the
-  // focus on the button, and the Tab keymap needs editor focus).
-  await page.getByRole('button', { name: '插入动作' }).click()
+  // Insert an empty action and click into it (the programmatic insert does
+  // not move DOM focus, and the Tab keymap needs editor focus).
+  await insertBlock(page, 'insertAction')
   await page
     .locator('p[data-block-type="action"]')
     .filter({ hasText: /^\s*$/ })

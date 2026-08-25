@@ -1,14 +1,15 @@
 import { expect, test } from '@playwright/test'
+import { insertBlock } from './test-hooks.js'
 
 test('a blank cue renders a placeholder segment and picking a character applies it', async ({
   page,
 }) => {
   await page.goto('/?scenario=feature-film')
 
-  // Insert an empty action, click into it (the toolbar click left the focus
-  // on the button, and the Tab keymap needs editor focus), then Tab-cycle it
+  // Insert an empty action, click into it (the programmatic insert does not
+  // move DOM focus, and the Tab keymap needs editor focus), then Tab-cycle it
   // once into an empty character cue.
-  await page.getByRole('button', { name: '插入动作' }).click()
+  await insertBlock(page, 'insertAction')
   await page
     .locator('p[data-block-type="action"]')
     .filter({ hasText: /^\s*$/ })
@@ -67,7 +68,7 @@ test('Tab cycles formats even while the picker popup is open', async ({ page }) 
   await page.goto('/?scenario=feature-film')
 
   // Blank action → Tab → cue with its picker auto-opened (focus in popup).
-  await page.getByRole('button', { name: '插入动作' }).click()
+  await insertBlock(page, 'insertAction')
   await page
     .locator('p[data-block-type="action"]')
     .filter({ hasText: /^\s*$/ })

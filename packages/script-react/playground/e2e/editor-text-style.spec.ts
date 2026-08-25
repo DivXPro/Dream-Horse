@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { insertBlock } from './test-hooks.js'
 
 // The `editorStyle` prop lands as --dl-* variables on the editor root (unit
 // covered); here the stylesheet's var() consumption is verified end-to-end by
@@ -28,7 +29,7 @@ test('block text style follows the --dl-* variables', async ({ page }) => {
   expect(after.color).toBe('rgb(1, 2, 3)')
 
   // The placeholder color variable reaches the empty-block hint pseudo-element.
-  await page.getByRole('button', { name: '插入动作' }).click()
+  await insertBlock(page, 'insertAction')
   const empty = page.locator('[data-block-type="action"].dl-block-empty').last()
   await expect(empty).toBeVisible()
   const hintColor = await empty.evaluate(

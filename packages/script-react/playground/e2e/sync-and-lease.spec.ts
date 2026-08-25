@@ -1,16 +1,13 @@
 import { expect, test } from '@playwright/test'
+import { createLocation } from './test-hooks.js'
 
 test('converges two projection panels after reverse/duplicate delivery', async ({ page }) => {
   await page.goto('/?scenario=sync-simulator')
   const paneA = page.getByTestId('pane-a')
   const paneB = page.getByTestId('pane-b')
 
-  await paneA.getByRole('button', { name: '新建地点' }).click()
-  await paneA.getByLabel('地点名称').fill('港口')
-  await paneA.getByRole('button', { name: '创建并关联' }).click()
-  await paneB.getByRole('button', { name: '新建地点' }).click()
-  await paneB.getByLabel('地点名称').fill('茶馆后门')
-  await paneB.getByRole('button', { name: '创建并关联' }).click()
+  await createLocation(page, '港口', 'a')
+  await createLocation(page, '茶馆后门', 'b')
 
   await page.getByRole('button', { name: 'Deliver reverse' }).click()
 

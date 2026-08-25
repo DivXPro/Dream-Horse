@@ -19,7 +19,6 @@ import { useWriteLease } from '../hooks/useWriteLease.js'
 import type { WriteLease } from '../types.js'
 import { FormatPanel } from './FormatPanel.js'
 import { ScriptOutline } from './ScriptOutline.js'
-import { ScriptToolbar } from './ScriptToolbar.js'
 
 /**
  * Injectable block text style. Each entry maps to a `--dl-*` CSS variable set
@@ -70,8 +69,8 @@ export type ScriptEditorProps = {
   editorRef?: { current: Editor | null }
   /**
    * External entity store for character/location/prop rows. When omitted the
-   * editor stays fully editable but the entity-creating toolbar buttons are
-   * disabled (no dictionary row would be reachable by the caller).
+   * editor stays fully editable; entity pickers simply read an empty
+   * dictionary (no dictionary row would be reachable by the caller).
    */
   entityDictionary?: EntityDictionary
   /** Block text style injection (fonts, sizes, colors) — see ScriptEditorTextStyle. */
@@ -112,8 +111,6 @@ export function ScriptEditor(props: ScriptEditorProps) {
 
   // The projection reads entity rows through the dictionary; the editor stays
   // fully editable against an empty in-memory dictionary when none is wired.
-  // The toolbar keeps receiving the RAW (possibly undefined) `entityDictionary`
-  // so the entity-creating buttons stay disabled without a real dictionary.
 
   // The format is a presentation preference: keep the session's
   // `preferredFormat` (read by the NodeViews and outline) in step with the
@@ -158,7 +155,6 @@ export function ScriptEditor(props: ScriptEditorProps) {
     >
       <ScriptOutline session={session} projection={projection} editor={editor} format={format} />
       <div className="dl-editor-pane">
-        <ScriptToolbar session={session} dictionary={entityDictionary} editor={editor} />
         <div
           className={paper?.className ? `dl-paper ${paper.className}` : 'dl-paper'}
           style={paper?.style}
