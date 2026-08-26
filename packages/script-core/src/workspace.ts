@@ -16,6 +16,8 @@ import type {
   ScriptFormat,
   ScriptNode,
   ScriptFormatConfig,
+  Shot,
+  ShotId,
   TransitionKind,
   WorkspaceId,
   WorkspaceSnapshot,
@@ -76,6 +78,11 @@ const scriptKey = (episodeId: EpisodeId): string => `script:${episodeId}`
 
 function getScriptMap(doc: LoroDoc, episodeId: EpisodeId): LoroMap {
   return doc.getMap(scriptKey(episodeId))
+}
+
+/** The shared cross-peer map of all shots, keyed by ShotId. */
+function getShotsMap(doc: LoroDoc): LoroMap {
+  return doc.getMap(WORKSPACE_KEY).ensureMergeableMap('shots')
 }
 
 function getScriptChildren(script: LoroMap): LoroList {
@@ -228,9 +235,15 @@ export class WorkspaceSession {
       }
     }
 
+    const shotsRaw = this.doc.getMap(WORKSPACE_KEY).get('shots') as LoroMap | undefined
+    const shotsRecord = shotsRaw
+      ? (shotsRaw.toJSON() as Record<string, Shot>)
+      : undefined
+
     return {
       workspaceId: workspaceId as WorkspaceId,
       episodes: episodesRecord,
+      ...(shotsRecord && Object.keys(shotsRecord).length > 0 ? { shots: shotsRecord } : {}),
     }
   }
 
@@ -287,6 +300,53 @@ export class WorkspaceSession {
       }
     }
     return undefined
+  }
+
+  // ── storyboard shots ───────────────────────────────────────────────────
+
+  getShot(shotId: ShotId): Shot | undefined {
+    const raw = getShotsMap(this.doc).get(shotId) as Shot | undefined
+    return raw ? { ...raw } : undefined
+  }
+
+  /** Shots of one scene, sorted by `order`. */
+  getShotsByScene(sceneId: SceneId): Shot[] {
+    const json = getShotsMap(this.doc).toJSON() as Record<string, Shot>
+    return Object.values(json)
+      .filter((shot) => shot.sceneId === sceneId)
+      .map((shot) => ({ ...shot }))
+      .sort((a, b) => a.order - b.order)
+  }
+
+  upsertShot(shot: Shot): void {
+    this.transaction(() => {
+      getShotsMap(this.doc).set(shot.id, { ...shot })
+    }, 'upsertShot')
+  }
+
+  deleteShot(shotId: ShotId): void {
+    this.transaction(() => {
+      getShotsMap(this.doc).delete(shotId)
+    }, 'deleteShot')
+  }
+
+  /**
+   * Swap a shot's order with its neighbor within the same scene. A no-op at
+   * the boundaries; never crosses scenes.
+   */
+  moveShot(shotId: ShotId, direction: 'up' | 'down'): void {
+    const shot = this.getShot(shotId)
+    if (!shot) return
+    const siblings = this.getShotsByScene(shot.sceneId)
+    const index = siblings.findIndex((item) => item.id === shotId)
+    const targetIndex = direction === 'up' ? index - 1 : index + 1
+    if (index === -1 || targetIndex < 0 || targetIndex >= siblings.length) return
+    const neighbor = siblings[targetIndex]!
+    this.transaction(() => {
+      const map = getShotsMap(this.doc)
+      map.set(shot.id, { ...shot, order: neighbor.order })
+      map.set(neighbor.id, { ...neighbor, order: shot.order })
+    }, 'moveShot')
   }
 
   getEpisodeIds(): EpisodeId[] {
@@ -586,6 +646,13 @@ export class WorkspaceSession {
       episodes.set(episodeId, { episodeId, title: episode.title })
       const script = this.doc.getMap(scriptKey(episodeId as EpisodeId))
       writeScriptTree(script, episode.blocks)
+    }
+
+    if (snapshot.shots) {
+      const shots = workspace.ensureMergeableMap('shots')
+      for (const [shotId, shot] of Object.entries(snapshot.shots)) {
+        shots.set(shotId, { ...shot })
+      }
     }
 
     this.doc.commit({ message: 'seed-workspace', origin: SEED_ORIGIN })
