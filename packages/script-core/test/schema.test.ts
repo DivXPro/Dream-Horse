@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   CharacterSchema,
   LocationSchema,
+  ShotSchema,
   WorkspaceSnapshotSchema,
   createId,
   seedFeatureFilm,
@@ -36,9 +37,6 @@ describe('script schema', () => {
     expect(LocationSchema.safeParse({ id: 'l1', name: '码头', groupId: 'g1', createdAt: 0 }).success).toBe(false)
   })
 })
-
-import { ShotSchema, WorkspaceSnapshotSchema } from '../src/index.js'
-import { seedFeatureFilm } from '../src/index.js'
 
 describe('shot schema', () => {
   it('parses a full shot and a minimal shot', () => {
