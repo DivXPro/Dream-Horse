@@ -8,6 +8,13 @@
       "when": 1787586553506,
       "tag": "0000_nebulous_victor_mancha",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1787721783959,
+      "tag": "0001_character_profile_fields",
+      "breakpoints": true
     }
   ]
 }

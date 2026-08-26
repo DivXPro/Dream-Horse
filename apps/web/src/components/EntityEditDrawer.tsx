@@ -1,7 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CHARACTER_COLOR_PRESETS, computeWorkspaceEntityStats, createId } from '@dreamloom/script-core'
+import {
+  CHARACTER_COLOR_PRESETS,
+  CHARACTER_GENDER_OPTIONS,
+  computeWorkspaceEntityStats,
+  createId,
+} from '@dreamloom/script-core'
 import type {
   Character,
+  CharacterGender,
   CharacterId,
   EntityRelation,
   EntitySceneRef,
@@ -45,8 +51,6 @@ export type EntityEditDrawerProps = {
   onOpenChange(open: boolean): void
 }
 
-type AttributeRow = { key: string; value: string }
-
 /**
  * Per-kind field configuration: the drawer is one component whose sections
  * switch on this config, so Task 15's locations view gets its drawer by
@@ -57,7 +61,8 @@ type KindConfig = {
   nameLabel: string
   bioLabel: string
   hasColor: boolean
-  hasAttributes: boolean
+  /** Character-only fixed profile fields (性别/年龄/职业/形象). */
+  hasProfile: boolean
   hasGroup: boolean
   groupLabel?: string
   statsHeading: string
@@ -72,7 +77,7 @@ const KIND_CONFIG: Record<EntityEditDrawerProps['kind'], KindConfig> = {
     nameLabel: '角色名称',
     bioLabel: '人物小传',
     hasColor: true,
-    hasAttributes: true,
+    hasProfile: true,
     hasGroup: false,
     statsHeading: '出场统计',
     relationTargetLabel: '对方角色',
@@ -85,7 +90,7 @@ const KIND_CONFIG: Record<EntityEditDrawerProps['kind'], KindConfig> = {
     nameLabel: '场地名称',
     bioLabel: '场地描述',
     hasColor: false,
-    hasAttributes: false,
+    hasProfile: false,
     hasGroup: true,
     groupLabel: '场地分组',
     statsHeading: '关联统计',
@@ -96,22 +101,23 @@ const KIND_CONFIG: Record<EntityEditDrawerProps['kind'], KindConfig> = {
   },
 }
 
-function rowsToAttributes(rows: AttributeRow[]): Record<string, string> | undefined {
-  const record: Record<string, string> = {}
-  for (const row of rows) {
-    const key = row.key.trim()
-    if (key !== '') record[key] = row.value
-  }
-  return Object.keys(record).length > 0 ? record : undefined
-}
+/** The cleared state gets a sentinel value that maps back to `undefined` on
+ *  save (空值留给 Base UI 的 null 语义,不混入表单)。 */
+const GENDER_UNSET = 'unset'
+/** `items` lets Base UI resolve the trigger label without opening the popup
+ *  (otherwise the raw value, e.g. 'male', shows instead of 男). */
+const GENDER_SELECT_ITEMS = [
+  { value: GENDER_UNSET, label: '未设置' },
+  ...CHARACTER_GENDER_OPTIONS,
+]
 
 /**
  * Shared entity edit drawer (Tasks 14 + 15): local form state committed by a
- * single upsert on 保存, palette color picker, key-value attribute editor,
- * relation list/add/remove, clickable appearance stats, and delete protection
- * that escalates its confirmation copy when the entity appears in scenes.
- * All store reads are live — the version-counter subscription mirrors the
- * pattern used by CharactersView.
+ * single upsert on 保存, palette color picker, fixed character profile fields
+ * (性别/年龄/职业·身份/形象描述), relation list/add/remove, clickable
+ * appearance stats, and delete protection that escalates its confirmation
+ * copy when the entity appears in scenes. All store reads are live — the
+ * version-counter subscription mirrors the pattern used by CharactersView.
  */
 export function EntityEditDrawer({ kind, entityId, open, onOpenChange }: EntityEditDrawerProps) {
   const { session, entityStore } = useAppRuntime()
@@ -141,7 +147,11 @@ export function EntityEditDrawer({ kind, entityId, open, onOpenChange }: EntityE
   const [color, setColor] = useState('')
   const [bio, setBio] = useState('')
   const [groupName, setGroupName] = useState('')
-  const [attributeRows, setAttributeRows] = useState<AttributeRow[]>([])
+  // Character profile (年龄 stays a string in the form; parsed on save).
+  const [gender, setGender] = useState<CharacterGender | typeof GENDER_UNSET>(GENDER_UNSET)
+  const [age, setAge] = useState('')
+  const [occupation, setOccupation] = useState('')
+  const [appearance, setAppearance] = useState('')
 
   // ── Relation composer state ───────────────────────────────────────────────
   const [relationTo, setRelationTo] = useState<string | null>(null)
@@ -161,16 +171,16 @@ export function EntityEditDrawer({ kind, entityId, open, onOpenChange }: EntityE
       setColor(character?.color ?? '')
       setBio(character?.bio ?? '')
       setGroupName('')
-      setAttributeRows(
-        Object.entries(character?.attributes ?? {}).map(([key, value]) => ({ key, value })),
-      )
+      setGender(character?.gender ?? GENDER_UNSET)
+      setAge(character?.age !== undefined ? String(character.age) : '')
+      setOccupation(character?.occupation ?? '')
+      setAppearance(character?.appearance ?? '')
     } else {
       const location = entityStore.getLocation(entityId as LocationId)
       setName(location?.name ?? '')
       setColor('')
       setBio(location?.description ?? '')
       setGroupName(location?.groupName ?? '')
-      setAttributeRows([])
     }
   }, [open, entityId, kind, entityStore])
 
@@ -217,9 +227,15 @@ export function EntityEditDrawer({ kind, entityId, open, onOpenChange }: EntityE
       }
       if (bio.trim() === '') delete next.bio
       else next.bio = bio
-      const attributes = rowsToAttributes(attributeRows)
-      if (attributes === undefined) delete next.attributes
-      else next.attributes = attributes
+      if (gender === GENDER_UNSET) delete next.gender
+      else next.gender = gender
+      const parsedAge = age.trim() === '' ? undefined : Number(age)
+      if (parsedAge === undefined || !Number.isFinite(parsedAge)) delete next.age
+      else next.age = parsedAge
+      if (occupation.trim() === '') delete next.occupation
+      else next.occupation = occupation.trim()
+      if (appearance.trim() === '') delete next.appearance
+      else next.appearance = appearance
       entityStore.upsertCharacter(next)
     } else {
       const current = entityStore.getLocation(entityId as LocationId)
@@ -328,6 +344,65 @@ export function EntityEditDrawer({ kind, entityId, open, onOpenChange }: EntityE
               </div>
             )}
 
+            {/* 固定档案字段（character）：性别/年龄/职业·身份/形象描述 */}
+            {config.hasProfile && (
+              <>
+                <div className="flex gap-3">
+                  <div className="flex flex-1 flex-col gap-1.5">
+                    <span className="text-sm font-medium">性别</span>
+                    <Select
+                      items={GENDER_SELECT_ITEMS}
+                      value={gender}
+                      onValueChange={(value) => setGender(value as CharacterGender)}
+                    >
+                      <SelectTrigger aria-label="性别">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent alignItemWithTrigger={false}>
+                        {GENDER_SELECT_ITEMS.map((option) => (
+                          <SelectItem key={option.value} value={option.value}>
+                            {option.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="flex flex-1 flex-col gap-1.5">
+                    <label htmlFor="entity-age-input" className="text-sm font-medium">
+                      年龄
+                    </label>
+                    <Input
+                      id="entity-age-input"
+                      type="number"
+                      min={0}
+                      value={age}
+                      onChange={(event) => setAge(event.target.value)}
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="entity-occupation-input" className="text-sm font-medium">
+                    职业/身份
+                  </label>
+                  <Input
+                    id="entity-occupation-input"
+                    value={occupation}
+                    onChange={(event) => setOccupation(event.target.value)}
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="entity-appearance-input" className="text-sm font-medium">
+                    形象描述
+                  </label>
+                  <Textarea
+                    id="entity-appearance-input"
+                    value={appearance}
+                    onChange={(event) => setAppearance(event.target.value)}
+                  />
+                </div>
+              </>
+            )}
+
             {/* 小传 / 描述 */}
             <div className="flex flex-col gap-1.5">
               <label htmlFor="entity-bio-input" className="text-sm font-medium">
@@ -339,58 +414,6 @@ export function EntityEditDrawer({ kind, entityId, open, onOpenChange }: EntityE
                 onChange={(event) => setBio(event.target.value)}
               />
             </div>
-
-            {/* 自定义属性（character）：性别/年龄/职业等都走键值对 */}
-            {config.hasAttributes && (
-              <div className="flex flex-col gap-2">
-                <span className="text-sm font-medium">自定义属性</span>
-                {attributeRows.map((row, index) => (
-                  <div key={index} className="flex items-center gap-2">
-                    <Input
-                      placeholder="属性名"
-                      value={row.key}
-                      onChange={(event) =>
-                        setAttributeRows((rows) =>
-                          rows.map((entry, i) =>
-                            i === index ? { ...entry, key: event.target.value } : entry,
-                          ),
-                        )
-                      }
-                    />
-                    <Input
-                      placeholder="属性值"
-                      value={row.value}
-                      onChange={(event) =>
-                        setAttributeRows((rows) =>
-                          rows.map((entry, i) =>
-                            i === index ? { ...entry, value: event.target.value } : entry,
-                          ),
-                        )
-                      }
-                    />
-                    <Button
-                      variant="ghost"
-                      size="xs"
-                      aria-label={`删除属性 ${row.key.trim() === '' ? `第${index + 1}行` : row.key}`}
-                      onClick={() =>
-                        setAttributeRows((rows) => rows.filter((_, i) => i !== index))
-                      }
-                    >
-                      删除
-                    </Button>
-                  </div>
-                ))}
-                <div>
-                  <Button
-                    variant="outline"
-                    size="xs"
-                    onClick={() => setAttributeRows((rows) => [...rows, { key: '', value: '' }])}
-                  >
-                    添加属性
-                  </Button>
-                </div>
-              </div>
-            )}
 
             {/* 关系 */}
             <div className="flex flex-col gap-2">

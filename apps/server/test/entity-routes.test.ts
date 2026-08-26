@@ -21,8 +21,11 @@ const character = {
   name: '陈默',
   color: 'slate',
   bio: '沉默的侦探',
+  appearance: '瘦高，总穿一件旧风衣',
+  age: 35,
+  gender: 'male',
+  occupation: '私家侦探',
   avatarAssetId: 'asset_1',
-  attributes: { age: '35' },
   createdAt: 1000,
 }
 

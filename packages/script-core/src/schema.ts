@@ -248,13 +248,34 @@ export type CharacterColorPreset = (typeof CHARACTER_COLOR_PRESETS)[number]
 
 export const DEFAULT_CHARACTER_COLOR = 'slate'
 
+/**
+ * Fixed gender options for characters. `value` is what `Character.gender`
+ * stores; `label` is the UI presentation. Gender is a closed set on purpose —
+ * free-form profile trivia used to live in the removed custom-attributes
+ * feature; profile fields are first-class schema citizens now.
+ */
+export const CHARACTER_GENDER_OPTIONS = [
+  { value: 'male', label: '男' },
+  { value: 'female', label: '女' },
+  { value: 'other', label: '其他' },
+] as const
+export type CharacterGender = (typeof CHARACTER_GENDER_OPTIONS)[number]['value']
+
+export const characterGenderLabel = (gender: CharacterGender): string =>
+  CHARACTER_GENDER_OPTIONS.find((option) => option.value === gender)?.label ?? gender
+
 export const CharacterSchema = z.object({
   id: CharacterIdSchema,
   name: z.string(),
   color: z.string(),
   avatarAssetId: z.string().optional(),
   bio: z.string().optional(),
-  attributes: z.record(z.string(), z.string()).optional(),
+  /** 形象描述 — physical appearance, as opposed to bio (人物小传). */
+  appearance: z.string().optional(),
+  age: z.number().optional(),
+  gender: z.enum(['male', 'female', 'other']).optional(),
+  /** 职业/身份. */
+  occupation: z.string().optional(),
   createdAt: z.number(),
 })
 export type Character = z.infer<typeof CharacterSchema>

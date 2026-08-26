@@ -34,7 +34,7 @@ export type PaperStyle = {
 export type ScriptComponents = {
   /**
    * Hover card for character mention tags. Omit to use the built-in
-   * DefaultCharacterCard (name/bio/attributes from the dictionary).
+   * DefaultCharacterCard (name/bio/profile fields from the dictionary).
    */
   characterCard?: CharacterCardComponent | undefined
   /** Picker overrides for the structured editors. */

@@ -75,16 +75,24 @@ test('抽屉内添加关系后显示在关系列表', async () => {
   expect(runtime.entityStore.getCharacterRelations()).toHaveLength(0)
 })
 
-test('自定义属性与颜色保存；无出场角色删除退化为普通确认', async () => {
+test('档案字段与颜色保存；无出场角色删除退化为普通确认', async () => {
   const { runtime } = renderWithRuntime(<CharactersView />)
   // 第二张卡片是老周（0 场 0 句）
   fireEvent.click((await screen.findAllByRole('button', { name: '编辑' }))[1]!)
   await screen.findByLabelText('角色名称')
 
-  // 自定义属性：新增一行 职业=茶馆老板
-  fireEvent.click(screen.getByRole('button', { name: '添加属性' }))
-  fireEvent.change(await screen.findByPlaceholderText('属性名'), { target: { value: '职业' } })
-  fireEvent.change(screen.getByPlaceholderText('属性值'), { target: { value: '茶馆老板' } })
+  // 固定档案字段：性别=男、年龄=58、职业/身份、形象描述
+  fireEvent.click(screen.getByRole('combobox', { name: '性别' }))
+  const genderOption = await screen.findByRole('option', { name: '男' })
+  // Base UI 需要先 pointer 经过选项完成高亮,click 才会提交(jsdom 不合成该序列;
+  // 首项因打开即高亮所以直接 click 可行)。
+  fireEvent.mouseMove(genderOption)
+  fireEvent.click(genderOption)
+  fireEvent.change(screen.getByLabelText('年龄'), { target: { value: '58' } })
+  fireEvent.change(screen.getByLabelText('职业/身份'), { target: { value: '茶馆老板' } })
+  fireEvent.change(screen.getByLabelText('形象描述'), {
+    target: { value: '清瘦，山羊胡，常年一件对襟褂子' },
+  })
 
   // 色板：改选 rose
   fireEvent.click(screen.getByRole('button', { name: '颜色 rose' }))
@@ -92,7 +100,10 @@ test('自定义属性与颜色保存；无出场角色删除退化为普通确�
 
   await waitFor(() => {
     const laozhou = runtime.entityStore.getCharacters().find((c) => c.id === 'character_002')
-    expect(laozhou?.attributes).toEqual({ 职业: '茶馆老板' })
+    expect(laozhou?.gender).toBe('male')
+    expect(laozhou?.age).toBe(58)
+    expect(laozhou?.occupation).toBe('茶馆老板')
+    expect(laozhou?.appearance).toBe('清瘦，山羊胡，常年一件对襟褂子')
     expect(laozhou?.color).toBe('rose')
   })
 

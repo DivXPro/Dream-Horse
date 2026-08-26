@@ -1,9 +1,11 @@
+import { characterGenderLabel } from '@dreamloom/script-core'
 import type { CharacterCardProps } from '../extensions/character-mention.js'
 
 /**
  * Built-in character hover card, used when the registry has no `characterCard`
- * registration. Renders the dictionary-resolved profile: name, bio, and any
- * attribute rows. Consumers replace it entirely via
+ * registration. Renders the dictionary-resolved profile: name, bio, and the
+ * fixed profile fields that are set (gender/age/occupation/appearance).
+ * Consumers replace it entirely via
  * `registerScriptComponents({ characterCard })`.
  */
 export function DefaultCharacterCard({
@@ -12,14 +14,19 @@ export function DefaultCharacterCard({
   dictionary,
 }: CharacterCardProps) {
   const character = dictionary?.getCharacter(characterId)
-  const attributes = Object.entries(character?.attributes ?? {})
+  const profile: [string, string][] = []
+  if (character?.gender !== undefined)
+    profile.push(['性别', characterGenderLabel(character.gender)])
+  if (character?.age !== undefined) profile.push(['年龄', String(character.age)])
+  if (character?.occupation) profile.push(['职业/身份', character.occupation])
+  if (character?.appearance) profile.push(['形象', character.appearance])
   return (
     <div className="dl-character-card" data-testid="dl-character-card">
       <div className="dl-character-card-name">{name}</div>
       {character?.bio && <p className="dl-character-card-bio">{character.bio}</p>}
-      {attributes.length > 0 && (
+      {profile.length > 0 && (
         <dl className="dl-character-card-attrs">
-          {attributes.map(([key, value]) => (
+          {profile.map(([key, value]) => (
             <div key={key} className="dl-character-card-attr">
               <dt>{key}</dt>
               <dd>{value}</dd>

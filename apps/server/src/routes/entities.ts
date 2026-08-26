@@ -19,9 +19,10 @@ function characterToDto(row: CharacterRow): Character {
     color: row.color,
     ...(row.avatarAssetId != null ? { avatarAssetId: row.avatarAssetId } : {}),
     ...(row.bio != null ? { bio: row.bio } : {}),
-    ...(row.attributesJson != null
-      ? { attributes: row.attributesJson as Record<string, string> }
-      : {}),
+    ...(row.appearance != null ? { appearance: row.appearance } : {}),
+    ...(row.age != null ? { age: row.age } : {}),
+    ...(row.gender != null ? { gender: row.gender } : {}),
+    ...(row.occupation != null ? { occupation: row.occupation } : {}),
     createdAt: row.createdAt,
   }
 }
@@ -163,7 +164,10 @@ export function entityRoutes(app: FastifyInstance) {
       name: c.name,
       color: c.color,
       bio: c.bio ?? null,
-      attributesJson: c.attributes ?? null,
+      appearance: c.appearance ?? null,
+      age: c.age ?? null,
+      gender: c.gender ?? null,
+      occupation: c.occupation ?? null,
       avatarAssetId: c.avatarAssetId ?? null,
       createdAt: c.createdAt,
       updatedAt: c.createdAt,

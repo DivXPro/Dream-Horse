@@ -41,7 +41,9 @@ export function createFixtureDictionary(): EntityDictionary {
   seed.characters['character_001'] = {
     ...seed.characters['character_001']!,
     bio: '旧货码头的线人，身手利落，话不多。',
-    attributes: { 年龄: '27', 身份: '线人' },
+    age: 27,
+    gender: 'male',
+    occupation: '线人',
   }
   return createMemoryEntityDictionary(seed)
 }
