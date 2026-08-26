@@ -70,6 +70,9 @@ export function ShotEditDrawer({
   useEffect(() => {
     if (!open) return
     setConfirmOpen(false)
+    if (!shot) {
+      newIdRef.current = createId('shot') as ShotId
+    }
     setFraming(shot?.framing ?? '')
     setAngle(shot?.angle ?? '')
     setMovement(shot?.movement ?? '')

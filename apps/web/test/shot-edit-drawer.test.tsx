@@ -1,7 +1,9 @@
 import '@testing-library/jest-dom/vitest'
 import { expect, test, vi } from 'vitest'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
+import type { ReactElement } from 'react'
 import { ShotEditDrawer } from '../src/components/ShotEditDrawer.js'
+import { AppRuntimeContext } from '../src/runtime.js'
 import { renderWithRuntime } from './helpers.js'
 import type { Shot } from '@dreamloom/script-core'
 
@@ -76,4 +78,27 @@ test('delete asks for confirmation then calls onDelete', async () => {
   expect(await screen.findByText('确定删除该镜头吗？此操作不可撤销。')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '确认删除' }))
   expect(onDelete).toHaveBeenCalledWith('shot_1')
+})
+
+test('new mode regenerates id on each open when drawer stays mounted', () => {
+  const onSave = vi.fn()
+  const { rerender, runtime } = renderWithRuntime(
+    <ShotEditDrawer open={false} isNew onOpenChange={() => {}} onSave={onSave} onDelete={() => {}} />,
+  )
+  const wrapper = (ui: ReactElement) => (
+    <AppRuntimeContext.Provider value={runtime}>{ui}</AppRuntimeContext.Provider>
+  )
+
+  rerender(wrapper(<ShotEditDrawer open isNew onOpenChange={() => {}} onSave={onSave} onDelete={() => {}} />))
+  fireEvent.change(screen.getByLabelText('镜头描述'), { target: { value: '第一镜' } })
+  fireEvent.click(screen.getByRole('button', { name: '保存' }))
+  const firstId = (onSave.mock.calls[0]![0] as Shot).id
+
+  rerender(wrapper(<ShotEditDrawer open={false} isNew onOpenChange={() => {}} onSave={onSave} onDelete={() => {}} />))
+  rerender(wrapper(<ShotEditDrawer open isNew onOpenChange={() => {}} onSave={onSave} onDelete={() => {}} />))
+  fireEvent.change(screen.getByLabelText('镜头描述'), { target: { value: '第二镜' } })
+  fireEvent.click(screen.getByRole('button', { name: '保存' }))
+  const secondId = (onSave.mock.calls[1]![0] as Shot).id
+
+  expect(secondId).not.toBe(firstId)
 })
