@@ -1,5 +1,54 @@
 import { expect, test } from 'vitest'
-import { forceLayout } from '../src/components/relation-layout.js'
+import { forceLayout, forceStep } from '../src/components/relation-layout.js'
+
+test('forceStep: 钉住的节点把重叠邻居弹性推开,自身不动', () => {
+  // 拖拽物理的场景化:a 被光标钉在 (400,300),b 与它重叠;模拟推进后 b
+  // 被碰撞弹簧推到盒子之外,a 的位置和速度保持为零。
+  const nodes = [{ id: 'a' }, { id: 'b' }]
+  const positions = new Map([
+    ['a', { x: 400, y: 300 }],
+    ['b', { x: 420, y: 305 }],
+  ])
+  const velocities = new Map([
+    ['a', { x: 0, y: 0 }],
+    ['b', { x: 0, y: 0 }],
+  ])
+  const params = {
+    nodes,
+    edges: [],
+    width: 800,
+    height: 600,
+    nodeSize: { width: 96, height: 36 },
+    temperature: 12,
+    damping: 0.75,
+    pinnedId: 'a',
+  }
+  for (let i = 0; i < 90; i += 1) forceStep(positions, velocities, params)
+  expect(positions.get('a')).toEqual({ x: 400, y: 300 })
+  expect(velocities.get('a')).toEqual({ x: 0, y: 0 })
+  const b = positions.get('b')!
+  const separated = Math.abs(b.x - 400) >= 96 - 0.5 || Math.abs(b.y - 300) >= 36 - 0.5
+  expect(separated, `b 仍重叠: ${JSON.stringify(b)}`).toBe(true)
+})
+
+test('forceStep: 位置表里缺失的节点被跳过(数据变更中的交互会话)', () => {
+  const nodes = [{ id: 'a' }, { id: 'b' }, { id: 'ghost' }]
+  const positions = new Map([
+    ['a', { x: 400, y: 300 }],
+    ['b', { x: 420, y: 305 }],
+  ])
+  const velocities = new Map<string, { x: number; y: number }>()
+  expect(() =>
+    forceStep(positions, velocities, {
+      nodes,
+      edges: [{ fromId: 'a', toId: 'ghost' }],
+      width: 800,
+      height: 600,
+      temperature: 12,
+      damping: 0.75,
+    }),
+  ).not.toThrow()
+})
 
 test('孤立节点均匀分布，相连节点比随机更近且全部在画布内', () => {
   const nodes = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }]

@@ -24,11 +24,17 @@
  * Initialization: nodes sorted by degree (most connected first) are placed on
  * a phyllotaxis spiral around the center — an organic scatter that also puts
  * hub nodes near the middle, reducing edge crossings.
+ *
+ * `forceStep` is the same force field as a single exported iteration, for the
+ * graph component's interactive loop: while a node is dragged it is pinned
+ * to the cursor and the remaining nodes keep simulating, so cards are
+ * elastically pushed aside in real time.
  */
 
 export type LayoutNode = { id: string }
 export type LayoutEdge = { fromId: string; toId: string }
 export type NodeSize = { width: number; height: number }
+export type Point = { x: number; y: number }
 
 const MARGIN = 40
 /** k — ideal edge length; also scales repulsion (k²/d). */
@@ -59,7 +65,139 @@ const SETTLE_PASSES = 100
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5))
 const DEFAULT_NODE_SIZE: NodeSize = { width: 96, height: 36 }
 
-type Point = { x: number; y: number }
+export type ForceStepParams = {
+  nodes: readonly LayoutNode[]
+  edges: readonly LayoutEdge[]
+  width: number
+  height: number
+  nodeSize?: NodeSize
+  /** Max node speed this step. */
+  temperature: number
+  /** Velocity retained (0..1). */
+  damping: number
+  /** Node held externally (e.g. by the cursor): forces are computed for its
+   *  neighbors but its own position and velocity stay untouched. */
+  pinnedId?: string
+}
+
+/**
+ * One force-field iteration over mutable position/velocity maps. Used both by
+ * forceLayout's annealed loop and by the component's interactive drag loop.
+ */
+export function forceStep(
+  positions: Map<string, Point>,
+  velocities: Map<string, Point>,
+  params: ForceStepParams,
+): void {
+  const { nodes, width, height, temperature, damping, pinnedId } = params
+  const nodeSize = params.nodeSize ?? DEFAULT_NODE_SIZE
+  const centerX = width / 2
+  const centerY = height / 2
+  const k = IDEAL_LENGTH
+  const halfW = nodeSize.width / 2
+  const halfH = nodeSize.height / 2
+
+  // Defensive: only nodes present in the position map participate (a data
+  // change can deliver new nodes to an in-flight interactive session).
+  const activeNodes = nodes.filter((node) => positions.has(node.id))
+  const ids = new Set(activeNodes.map((node) => node.id))
+  const validEdges = params.edges.filter((edge) => ids.has(edge.fromId) && ids.has(edge.toId))
+
+  const forces = new Map<string, Point>()
+  for (const node of activeNodes) forces.set(node.id, { x: 0, y: 0 })
+
+  for (let i = 0; i < activeNodes.length; i += 1) {
+    for (let j = i + 1; j < activeNodes.length; j += 1) {
+      const a = positions.get(activeNodes[i]!.id)!
+      const b = positions.get(activeNodes[j]!.id)!
+      let dx = a.x - b.x
+      let dy = a.y - b.y
+      let distance = Math.hypot(dx, dy)
+      if (distance < EPSILON) {
+        // Coincident nodes: deterministic nudge instead of randomness.
+        dx = 0.01
+        dy = 0
+        distance = 0.01
+      }
+      // Coulomb repulsion: f_r(d) = k²/d along the pair axis, zero beyond
+      // the cutoff so far-apart nodes feel no outward pressure.
+      const factor =
+        distance < COULOMB_CUTOFF * k ? (COULOMB_WEIGHT * k * k) / distance / distance : 0
+      const forceA = forces.get(activeNodes[i]!.id)!
+      const forceB = forces.get(activeNodes[j]!.id)!
+      forceA.x += dx * factor
+      forceA.y += dy * factor
+      forceB.x -= dx * factor
+      forceB.y -= dy * factor
+
+      // Box collision spring: AABB overlap (+ padding) → Hooke push along
+      // the minimal translation axis, proportional to the intrusion depth.
+      const overlapX = halfW * 2 + NODE_PADDING - Math.abs(dx)
+      const overlapY = halfH * 2 + NODE_PADDING - Math.abs(dy)
+      if (overlapX > 0 && overlapY > 0) {
+        if (overlapX < overlapY) {
+          const sign = Math.abs(dx) < EPSILON ? (i < j ? 1 : -1) : Math.sign(dx)
+          const push = overlapX * COLLISION_STIFFNESS * sign
+          forceA.x += push
+          forceB.x -= push
+        } else {
+          const sign = Math.abs(dy) < EPSILON ? (i < j ? 1 : -1) : Math.sign(dy)
+          const push = overlapY * COLLISION_STIFFNESS * sign
+          forceA.y += push
+          forceB.y -= push
+        }
+      }
+    }
+  }
+  // Edge springs pulling toward the ideal length: f_a(d) = d²/k.
+  for (const edge of validEdges) {
+    const a = positions.get(edge.fromId)!
+    const b = positions.get(edge.toId)!
+    const dx = b.x - a.x
+    const dy = b.y - a.y
+    const distance = Math.max(Math.hypot(dx, dy), EPSILON)
+    // Unit vector scaling: (d²/k) / d = d/k.
+    const factor = distance / k
+    const forceA = forces.get(edge.fromId)!
+    const forceB = forces.get(edge.toId)!
+    forceA.x += dx * factor
+    forceA.y += dy * factor
+    forceB.x -= dx * factor
+    forceB.y -= dy * factor
+  }
+
+  // Semi-implicit Euler: velocity accumulates forces, damping keeps the
+  // momentum elastic without oscillating; speed capped by the temperature.
+  for (const node of activeNodes) {
+    let velocity = velocities.get(node.id)
+    if (!velocity) {
+      velocity = { x: 0, y: 0 }
+      velocities.set(node.id, velocity)
+    }
+    if (node.id === pinnedId) {
+      // Held externally: neighbors react to it, it does not react to them.
+      velocity.x = 0
+      velocity.y = 0
+      continue
+    }
+    const point = positions.get(node.id)!
+    const force = forces.get(node.id)!
+    velocity.x = (velocity.x + force.x + (centerX - point.x) * GRAVITY) * damping
+    velocity.y = (velocity.y + force.y + (centerY - point.y) * GRAVITY) * damping
+    const speed = Math.hypot(velocity.x, velocity.y)
+    if (speed > temperature && speed > EPSILON) {
+      velocity.x = (velocity.x / speed) * temperature
+      velocity.y = (velocity.y / speed) * temperature
+    }
+    point.x += velocity.x
+    point.y += velocity.y
+    // Clamp INSIDE the loop: without it a dense graph can blow up early
+    // (momentum carries nodes thousands of px out), and the late low-
+    // temperature iterations can never bring them home.
+    point.x = Math.min(width - MARGIN, Math.max(MARGIN, point.x))
+    point.y = Math.min(height - MARGIN, Math.max(MARGIN, point.y))
+  }
+}
 
 export function forceLayout(
   nodes: readonly LayoutNode[],
@@ -72,11 +210,9 @@ export function forceLayout(
   const centerX = width / 2
   const centerY = height / 2
 
-  // Defensive: silently drop edges whose endpoints are not laid out.
+  // Phyllotaxis init, most-connected nodes first (they land near the center).
   const ids = new Set(nodes.map((node) => node.id))
   const validEdges = edges.filter((edge) => ids.has(edge.fromId) && ids.has(edge.toId))
-
-  // Phyllotaxis init, most-connected nodes first (they land near the center).
   const degrees = new Map<string, number>()
   for (const edge of validEdges) {
     degrees.set(edge.fromId, (degrees.get(edge.fromId) ?? 0) + 1)
@@ -109,106 +245,26 @@ export function forceLayout(
 
   const velocities = new Map<string, Point>()
   for (const node of nodes) velocities.set(node.id, { x: 0, y: 0 })
-  const k = IDEAL_LENGTH
-  const halfW = nodeSize.width / 2
-  const halfH = nodeSize.height / 2
 
   for (let iteration = 0; iteration < iterations; iteration += 1) {
     // Linear temperature annealing: large moves early, settling late.
-    const temperature = INITIAL_TEMPERATURE * (1 - iteration / iterations)
-    const damping = DAMPING_START - ((DAMPING_START - DAMPING_END) * iteration) / iterations
-    const forces = new Map<string, Point>()
-    for (const node of nodes) forces.set(node.id, { x: 0, y: 0 })
-
-    for (let i = 0; i < nodes.length; i += 1) {
-      for (let j = i + 1; j < nodes.length; j += 1) {
-        const a = positions.get(nodes[i]!.id)!
-        const b = positions.get(nodes[j]!.id)!
-        let dx = a.x - b.x
-        let dy = a.y - b.y
-        let distance = Math.hypot(dx, dy)
-        if (distance < EPSILON) {
-          // Coincident nodes: deterministic nudge instead of randomness.
-          dx = 0.01
-          dy = 0
-          distance = 0.01
-        }
-        // Coulomb repulsion: f_r(d) = k²/d along the pair axis, zero beyond
-        // the cutoff so far-apart nodes feel no outward pressure.
-        const factor =
-          distance < COULOMB_CUTOFF * k ? (COULOMB_WEIGHT * k * k) / distance / distance : 0
-        const forceA = forces.get(nodes[i]!.id)!
-        const forceB = forces.get(nodes[j]!.id)!
-        forceA.x += dx * factor
-        forceA.y += dy * factor
-        forceB.x -= dx * factor
-        forceB.y -= dy * factor
-
-        // Box collision spring: AABB overlap (+ padding) → Hooke push along
-        // the minimal translation axis, proportional to the intrusion depth.
-        const overlapX = halfW * 2 + NODE_PADDING - Math.abs(dx)
-        const overlapY = halfH * 2 + NODE_PADDING - Math.abs(dy)
-        if (overlapX > 0 && overlapY > 0) {
-          if (overlapX < overlapY) {
-            const sign = Math.abs(dx) < EPSILON ? (i < j ? 1 : -1) : Math.sign(dx)
-            const push = overlapX * COLLISION_STIFFNESS * sign
-            forceA.x += push
-            forceB.x -= push
-          } else {
-            const sign = Math.abs(dy) < EPSILON ? (i < j ? 1 : -1) : Math.sign(dy)
-            const push = overlapY * COLLISION_STIFFNESS * sign
-            forceA.y += push
-            forceB.y -= push
-          }
-        }
-      }
-    }
-
-    // Edge springs pulling toward the ideal length: f_a(d) = d²/k.
-    for (const edge of validEdges) {
-      const a = positions.get(edge.fromId)!
-      const b = positions.get(edge.toId)!
-      const dx = b.x - a.x
-      const dy = b.y - a.y
-      const distance = Math.max(Math.hypot(dx, dy), EPSILON)
-      // Unit vector scaling: (d²/k) / d = d/k.
-      const factor = distance / k
-      const forceA = forces.get(edge.fromId)!
-      const forceB = forces.get(edge.toId)!
-      forceA.x += dx * factor
-      forceA.y += dy * factor
-      forceB.x -= dx * factor
-      forceB.y -= dy * factor
-    }
-
-    // Semi-implicit Euler: velocity accumulates forces, annealed damping
-    // keeps the momentum elastic without oscillating; speed capped by the
-    // temperature.
-    for (const node of nodes) {
-      const point = positions.get(node.id)!
-      const velocity = velocities.get(node.id)!
-      const force = forces.get(node.id)!
-      velocity.x = (velocity.x + force.x + (centerX - point.x) * GRAVITY) * damping
-      velocity.y = (velocity.y + force.y + (centerY - point.y) * GRAVITY) * damping
-      const speed = Math.hypot(velocity.x, velocity.y)
-      if (speed > temperature && speed > EPSILON) {
-        velocity.x = (velocity.x / speed) * temperature
-        velocity.y = (velocity.y / speed) * temperature
-      }
-      point.x += velocity.x
-      point.y += velocity.y
-      // Clamp INSIDE the loop: without it a dense graph can blow up early
-      // (momentum carries nodes thousands of px out), and the late low-
-      // temperature iterations can never bring them home.
-      point.x = Math.min(width - MARGIN, Math.max(MARGIN, point.x))
-      point.y = Math.min(height - MARGIN, Math.max(MARGIN, point.y))
-    }
+    forceStep(positions, velocities, {
+      nodes,
+      edges: validEdges,
+      width,
+      height,
+      nodeSize,
+      temperature: INITIAL_TEMPERATURE * (1 - iteration / iterations),
+      damping: DAMPING_START - ((DAMPING_START - DAMPING_END) * iteration) / iterations,
+    })
   }
 
   // Settle: projection passes alternate the margin clamp with minimal-
   // overlap separation until a clamped state has no box overlap (or the pass
   // cap is hit — a graph denser than the canvas can hold stays deterministic
   // regardless). Clamp FIRST: the clamp itself can stack nodes on the border.
+  const halfW = nodeSize.width / 2
+  const halfH = nodeSize.height / 2
   for (let pass = 0; pass < SETTLE_PASSES; pass += 1) {
     for (const point of positions.values()) {
       point.x = Math.min(width - MARGIN, Math.max(MARGIN, point.x))

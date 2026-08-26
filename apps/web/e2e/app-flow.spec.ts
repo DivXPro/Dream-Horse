@@ -148,6 +148,25 @@ test('实体主流程：建角色→写戏→统计→关系→图谱', async ({
   await page.keyboard.press('Escape')
   await expect(drawer).toBeHidden()
 
+  // ── 图谱交互:把节点拖到另一节点上,后者被碰撞弹簧实时弹开 ──
+  const nodeB = graph.getByTestId(/^relation-node-/).nth(1)
+  const bBefore = (await nodeB.boundingBox())!
+  const aNow = (await node.boundingBox())!
+  await page.mouse.move(aNow.x + aNow.width / 2, aNow.y + aNow.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(bBefore.x + bBefore.width / 2, bBefore.y + bBefore.height / 2, {
+    steps: 8,
+  })
+  // 按住不放期间 B 就应在移动(实时物理,而非松手后才结算)。
+  await expect
+    .poll(async () => {
+      const b = (await nodeB.boundingBox())!
+      return Math.hypot(b.x - bBefore.x, b.y - bBefore.y)
+    })
+    .toBeGreaterThan(10)
+  await page.mouse.up()
+  await expect(drawer).toBeHidden()
+
   // ── 图谱交互:滚轮以光标为锚缩放,viewBox 收窄 ──
   const svg = graph.locator('svg')
   const widthBefore = Number((await svg.getAttribute('viewBox'))!.split(' ')[2])

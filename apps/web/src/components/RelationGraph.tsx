@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { forceLayout } from './relation-layout.js'
+import { forceLayout, forceStep } from './relation-layout.js'
 import { panViewBox, zoomViewBox } from './graph-viewport.js'
 import type { Point, ViewBox } from './graph-viewport.js'
 
@@ -13,19 +13,35 @@ const VIEW_WIDTH = 800
 const VIEW_HEIGHT = 600
 const NODE_WIDTH = 96
 const NODE_HEIGHT = 36
+const NODE_SIZE = { width: NODE_WIDTH, height: NODE_HEIGHT }
 /** Neutral node color when the entity carries no palette color (locations). */
 const DEFAULT_NODE_COLOR = '#71717a' // zinc-500
 /** Pixels of pointer travel before a press counts as a drag (not a click). */
 const DRAG_THRESHOLD = 4
+/** Interactive simulation: substeps per animation frame, max speed per
+ *  substep, velocity retention. Lively but bounded so cards spring aside
+ *  without overshooting into oscillation. */
+const DRAG_SUBSTEPS = 3
+const DRAG_TEMPERATURE = 12
+const DRAG_DAMPING = 0.75
 
 type DragState = {
   pointerId: number
   startClient: Point
   moved: boolean
 } & (
-  | { kind: 'node'; nodeId: string; startSvg: Point; startPos: Point }
+  | { kind: 'node'; nodeId: string; cursorSvg: Point; grabOffset: Point }
   | { kind: 'pan'; startView: ViewBox; svgPerScreen: Point }
 )
+
+/** Interactive physics session: runs while a node is dragged. The dragged
+ *  node is pinned to the cursor each frame; everyone else keeps simulating
+ *  (collision spring, Coulomb, edge springs) and springs aside live. */
+type DragPhysics = {
+  positions: Map<string, Point>
+  velocities: Map<string, Point>
+  raf: number
+}
 
 /** Convert client coordinates to SVG viewBox coordinates. Returns null where
  *  the SVG geometry APIs are unavailable (jsdom) — interactions no-op there. */
@@ -40,11 +56,12 @@ function toSvgPoint(svg: SVGSVGElement, clientX: number, clientY: number): Point
 /**
  * SVG relation graph over the hand-rolled force layout. Interactions: wheel
  * zooms around the cursor, dragging the background pans, dragging a node
- * repositions just that node (an in-memory override on top of the layout —
- * edges follow; the override resets when the underlying data changes). A
- * press that never moves past DRAG_THRESHOLD stays a click and reports
- * onNodeClick. Input is assumed clean — callers filter edges whose endpoints
- * are not in `nodes` (relations can be orphaned).
+ * pins it to the cursor while the force simulation keeps running — other
+ * cards are elastically pushed aside (an in-memory override on top of the
+ * layout; the override resets when the underlying data changes). A press
+ * that never moves past DRAG_THRESHOLD stays a click and reports onNodeClick.
+ * Input is assumed clean — callers filter edges whose endpoints are not in
+ * `nodes` (relations can be orphaned).
  */
 export function RelationGraph({ nodes, edges, onNodeClick }: RelationGraphProps) {
   const layoutPositions = useMemo(
@@ -52,7 +69,7 @@ export function RelationGraph({ nodes, edges, onNodeClick }: RelationGraphProps)
       forceLayout(nodes, edges, {
         width: VIEW_WIDTH,
         height: VIEW_HEIGHT,
-        nodeSize: { width: NODE_WIDTH, height: NODE_HEIGHT },
+        nodeSize: NODE_SIZE,
       }),
     [nodes, edges],
   )
@@ -60,13 +77,17 @@ export function RelationGraph({ nodes, edges, onNodeClick }: RelationGraphProps)
   const [view, setView] = useState<ViewBox>({ x: 0, y: 0, width: VIEW_WIDTH, height: VIEW_HEIGHT })
   const svgRef = useRef<SVGSVGElement | null>(null)
   const dragRef = useRef<DragState | null>(null)
+  const physicsRef = useRef<DragPhysics | null>(null)
   /** Set on pointer-up after a real drag: the click that follows is the
    *  drag's tail, not a selection. */
   const suppressClickRef = useRef(false)
 
-  // Fresh data → fresh layout; dragged positions belong to the old data.
+  // Fresh data → fresh layout; dragged positions belong to the old data, and
+  // any in-flight gesture/physics session ends with them.
   useEffect(() => {
     setOverrides(new Map())
+    dragRef.current = null
+    stopPhysics()
   }, [layoutPositions])
 
   const positions = useMemo(() => {
@@ -75,6 +96,15 @@ export function RelationGraph({ nodes, edges, onNodeClick }: RelationGraphProps)
     for (const [id, point] of overrides) merged.set(id, point)
     return merged
   }, [layoutPositions, overrides])
+
+  // Latest merged positions for the event handlers (they live in a ref-world
+  // effect and cannot close over per-render values).
+  const positionsRef = useRef(positions)
+  positionsRef.current = positions
+  const nodesRef = useRef(nodes)
+  nodesRef.current = nodes
+  const edgesRef = useRef(edges)
+  edgesRef.current = edges
 
   // React's root wheel listener is passive, so preventDefault must come from
   // a native listener — otherwise the page scrolls while zooming the graph.
@@ -92,17 +122,59 @@ export function RelationGraph({ nodes, edges, onNodeClick }: RelationGraphProps)
     return () => svg.removeEventListener('wheel', onWheel)
   }, [])
 
+  const stopPhysics = () => {
+    if (physicsRef.current) {
+      cancelAnimationFrame(physicsRef.current.raf)
+      physicsRef.current = null
+    }
+  }
+
   // Drag tracking uses window listeners instead of setPointerCapture: while
   // capture is held, Chrome retargets the gesture's trailing compatibility
   // click to the capture element, and node clicks would never reach the
   // node's onClick — breaking plain selection even without any movement.
   useEffect(() => {
+    const startPhysics = () => {
+      const physics: DragPhysics = {
+        positions: new Map(positionsRef.current),
+        velocities: new Map(),
+        raf: 0,
+      }
+      for (const [id] of physics.positions) physics.velocities.set(id, { x: 0, y: 0 })
+      const tick = () => {
+        const drag = dragRef.current
+        if (!drag || drag.kind !== 'node') return
+        // Pin the dragged node to the cursor (kept out of the integration by
+        // forceStep's pinnedId) and let everyone else react.
+        physics.positions.set(drag.nodeId, {
+          x: drag.cursorSvg.x + drag.grabOffset.x,
+          y: drag.cursorSvg.y + drag.grabOffset.y,
+        })
+        for (let substep = 0; substep < DRAG_SUBSTEPS; substep += 1) {
+          forceStep(physics.positions, physics.velocities, {
+            nodes: nodesRef.current,
+            edges: edgesRef.current,
+            width: VIEW_WIDTH,
+            height: VIEW_HEIGHT,
+            nodeSize: NODE_SIZE,
+            temperature: DRAG_TEMPERATURE,
+            damping: DRAG_DAMPING,
+            pinnedId: drag.nodeId,
+          })
+        }
+        setOverrides(new Map(physics.positions))
+        physics.raf = requestAnimationFrame(tick)
+      }
+      physics.raf = requestAnimationFrame(tick)
+      physicsRef.current = physics
+    }
     const onMove = (event: PointerEvent) => {
       const svg = svgRef.current
       const drag = dragRef.current
       if (!svg || !drag || drag.pointerId !== event.pointerId) return
+      const wasMoved = drag.moved
       if (
-        !drag.moved &&
+        !wasMoved &&
         Math.hypot(event.clientX - drag.startClient.x, event.clientY - drag.startClient.y) <=
           DRAG_THRESHOLD
       )
@@ -113,11 +185,10 @@ export function RelationGraph({ nodes, edges, onNodeClick }: RelationGraphProps)
         // coordinates of press/cursor stay comparable.
         const current = toSvgPoint(svg, event.clientX, event.clientY)
         if (!current) return
-        const next = {
-          x: drag.startPos.x + current.x - drag.startSvg.x,
-          y: drag.startPos.y + current.y - drag.startSvg.y,
-        }
-        setOverrides((previous) => new Map(previous).set(drag.nodeId, next))
+        drag.cursorSvg = current
+        // Physics starts only once the press proves to be a drag — plain
+        // clicks never disturb the graph.
+        if (!wasMoved) startPhysics()
       } else {
         // Screen-space delta × the gesture-start scale. Converting the cursor
         // to SVG coords here instead would mix coordinate systems: each pan
@@ -139,6 +210,7 @@ export function RelationGraph({ nodes, edges, onNodeClick }: RelationGraphProps)
       // selection handler; a pan's click targets the common ancestor.
       suppressClickRef.current = drag.kind === 'node' && drag.moved
       dragRef.current = null
+      stopPhysics()
     }
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
@@ -147,7 +219,11 @@ export function RelationGraph({ nodes, edges, onNodeClick }: RelationGraphProps)
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onUp)
+      stopPhysics()
     }
+    // nodes/edges/positions reach the drag loop through refs; a data change
+    // mid-drag ends the gesture via the overrides reset.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const onNodePointerDown = (event: React.PointerEvent, nodeId: string) => {
@@ -165,8 +241,10 @@ export function RelationGraph({ nodes, edges, onNodeClick }: RelationGraphProps)
       kind: 'node',
       pointerId: event.pointerId,
       startClient: { x: event.clientX, y: event.clientY },
-      startSvg: start,
-      startPos,
+      cursorSvg: start,
+      // Where on the card the grab landed, so the card doesn't jump to
+      // center itself on the cursor when the drag starts.
+      grabOffset: { x: startPos.x - start.x, y: startPos.y - start.y },
       nodeId,
       moved: false,
     }
