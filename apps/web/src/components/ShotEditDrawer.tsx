@@ -65,11 +65,13 @@ export function ShotEditDrawer({
   const [lens, setLens] = useState('')
   const [description, setDescription] = useState('')
   const [assetId, setAssetId] = useState<string | undefined>(undefined)
+  const [uploadError, setUploadError] = useState<string | null>(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
 
   useEffect(() => {
     if (!open) return
     setConfirmOpen(false)
+    setUploadError(null)
     if (!shot) {
       newIdRef.current = createId('shot') as ShotId
     }
@@ -82,8 +84,13 @@ export function ShotEditDrawer({
   }, [open, shot])
 
   const uploadImage = async (file: File) => {
-    const { assetId: uploaded } = await assetStore.upload(file, 'storyboard_shot')
-    setAssetId(uploaded)
+    try {
+      const { assetId: uploaded } = await assetStore.upload(file, 'storyboard_shot')
+      setAssetId(uploaded)
+      setUploadError(null)
+    } catch {
+      setUploadError('图片上传失败，请重试')
+    }
   }
 
   const save = () => {
@@ -146,6 +153,9 @@ export function ShotEditDrawer({
                     生成
                   </Button>
                 </div>
+                {uploadError && (
+                  <p className="text-sm text-destructive">{uploadError}</p>
+                )}
               </CardContent>
             </Card>
 

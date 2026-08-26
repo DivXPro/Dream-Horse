@@ -1,10 +1,11 @@
 import '@testing-library/jest-dom/vitest'
 import { expect, test } from 'vitest'
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { act } from '@testing-library/react'
-import { createId } from '@dreamloom/script-core'
+import { createId, createMemoryEntityStore, createWorkspaceSession } from '@dreamloom/script-core'
 import type { Shot } from '@dreamloom/script-core'
 import { StoryboardView } from '../src/views/StoryboardView.js'
+import { AppRuntimeContext } from '../src/runtime.js'
 import { renderWithRuntime } from './helpers.js'
 
 const seedShot = (runtime: ReturnType<typeof import('./helpers.js').createTestRuntime>, over: Partial<Shot> & Pick<Shot, 'sceneId' | 'order'>) => {
@@ -77,4 +78,32 @@ test('delete removes the shot after confirmation', async () => {
   await waitFor(() => {
     expect(runtime.session.getShotsByScene('scene_001')).toHaveLength(0)
   })
+})
+
+test('shows empty hint when episode has no scenes', async () => {
+  const session = createWorkspaceSession({
+    workspaceId: 'workspace_empty',
+    episodes: {
+      episode_empty: { episodeId: 'episode_empty', title: '空剧集', blocks: [] },
+    },
+  })
+  const runtime = {
+    session,
+    entityStore: createMemoryEntityStore({ characters: {}, locations: {}, props: {} }),
+    assetStore: {
+      upload: async () => ({ assetId: 'asset_test' }),
+      url: (assetId: string) => `/api/assets/${assetId}`,
+    },
+    persistence: {
+      flush: async () => {},
+      getStatus: () => ({ state: 'idle' }),
+      dispose: () => {},
+    },
+  }
+  render(
+    <AppRuntimeContext.Provider value={runtime}>
+      <StoryboardView episodeId="episode_empty" />
+    </AppRuntimeContext.Provider>,
+  )
+  expect(await screen.findByText('当前剧集暂无场次')).toBeInTheDocument()
 })

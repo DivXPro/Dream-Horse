@@ -74,6 +74,23 @@ describe('workspace shots', () => {
     expect(session.getShot('shot_x' as ShotId)?.order).toBe(0)
   })
 
+  it('recompacts sibling orders after delete so new shots can move', () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    session.upsertShot(makeShot({ id: 'shot_a', sceneId: 'scene_001', order: 0 }))
+    session.upsertShot(makeShot({ id: 'shot_b', sceneId: 'scene_001', order: 1 }))
+    session.upsertShot(makeShot({ id: 'shot_c', sceneId: 'scene_001', order: 2 }))
+
+    session.deleteShot('shot_b' as ShotId)
+    expect(session.getShotsByScene('scene_001').map((s) => ({ id: s.id, order: s.order }))).toEqual([
+      { id: 'shot_a', order: 0 },
+      { id: 'shot_c', order: 1 },
+    ])
+
+    session.upsertShot(makeShot({ id: 'shot_d', sceneId: 'scene_001', order: 2 }))
+    session.moveShot('shot_d' as ShotId, 'up')
+    expect(session.getShotsByScene('scene_001').map((s) => s.id)).toEqual(['shot_a', 'shot_d', 'shot_c'])
+  })
+
   it('a shot id is created via createId for new shots', () => {
     expect(createId('shot')).toMatch(/^shot_[a-z0-9]{12}$/)
   })

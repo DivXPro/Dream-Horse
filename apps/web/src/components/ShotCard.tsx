@@ -58,8 +58,8 @@ export function ShotCard({
         <span className="text-xs font-semibold tracking-wide text-muted-foreground">{label}</span>
         {tags.length > 0 && (
           <div className="flex flex-wrap gap-1">
-            {tags.map((tag) => (
-              <Badge key={tag} variant="secondary">
+            {tags.map((tag, index) => (
+              <Badge key={index} variant="secondary">
                 {tag}
               </Badge>
             ))}

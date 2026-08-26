@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Plus } from 'lucide-react'
 import type { EpisodeId, SceneId, Shot, ShotId } from '@dreamloom/script-core'
+import type { SceneProjection } from '@dreamloom/script-core'
 import { useScriptProjection } from '@dreamloom/script-react'
 import { Button } from '@/components/ui/button'
 import { useAppRuntime } from '../runtime.js'
@@ -11,6 +12,20 @@ import { ShotEditDrawer } from '../components/ShotEditDrawer.js'
 function shotNumber(sceneOrder: number, shotOrder: number): string {
   const pad = (value: number) => String(value).padStart(2, '0')
   return `${pad(sceneOrder + 1)}-${pad(shotOrder + 1)}`
+}
+
+function shortIntExt(intExt: SceneProjection['intExt']): string {
+  return intExt === 'EXT' ? '外' : intExt === 'INT_EXT' ? '内外' : '内'
+}
+
+function sceneHeadingText(scene: SceneProjection): string {
+  const parts = [
+    `${scene.order + 1}.`,
+    shortIntExt(scene.intExt),
+    scene.locationName,
+    scene.timeOfDay,
+  ].filter((part): part is string => typeof part === 'string' && part !== '')
+  return parts.join(' ') || (scene.headingText || '未命名场次')
 }
 
 type DrawerState =
@@ -53,52 +68,56 @@ export function StoryboardView({ episodeId }: { episodeId: EpisodeId }) {
   return (
     <div className="flex h-full flex-col" data-testid="storyboard-view">
       <div className="min-h-0 flex-1 overflow-auto p-4">
-        <div className="flex flex-col gap-6">
-          {scenesWithShots.map(({ scene, shots }) => (
-            <section key={scene.sceneId} data-testid={`scene-strip-${scene.sceneId}`}>
-              <header className="mb-2 flex items-center gap-3">
-                <span className="text-sm font-semibold">
-                  {scene.order + 1}. {scene.headingText || '未命名场次'}
-                </span>
-                <span className="text-xs text-muted-foreground">{shots.length} 镜头</span>
-                <Button
-                  variant="outline"
-                  size="xs"
-                  className="ml-auto"
-                  onClick={() =>
-                    setDrawer({ kind: 'new', sceneId: scene.sceneId, order: shots.length })
-                  }
-                >
-                  <Plus data-icon="inline-start" />
-                  新增镜头
-                </Button>
-              </header>
+        {projection.scenes.length === 0 ? (
+          <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
+            当前剧集暂无场次
+          </p>
+        ) : (
+          <div className="flex flex-col gap-6">
+            {scenesWithShots.map(({ scene, shots }) => (
+              <section key={scene.sceneId} data-testid={`scene-strip-${scene.sceneId}`}>
+                <header className="mb-2 flex items-center gap-3">
+                  <span className="text-sm font-semibold">{sceneHeadingText(scene)}</span>
+                  <span className="text-xs text-muted-foreground">{shots.length} 镜头</span>
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    className="ml-auto"
+                    onClick={() =>
+                      setDrawer({ kind: 'new', sceneId: scene.sceneId, order: shots.length })
+                    }
+                  >
+                    <Plus data-icon="inline-start" />
+                    新增镜头
+                  </Button>
+                </header>
 
-              {shots.length === 0 ? (
-                <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
-                  暂无镜头，点击新增
-                </p>
-              ) : (
-                <div className="flex gap-3 overflow-x-auto pb-2">
-                  {shots.map((shot, index) => (
-                    <ShotCard
-                      key={shot.id}
-                      shot={shot}
-                      number={shotNumber(scene.order, index)}
-                      imageUrl={shot.assetId ? assetStore.url(shot.assetId) : null}
-                      onEdit={() => setDrawer({ kind: 'edit', shot })}
-                      onDelete={() => setDrawer({ kind: 'edit', shot })}
-                      onMoveLeft={() => session.moveShot(shot.id, 'up')}
-                      onMoveRight={() => session.moveShot(shot.id, 'down')}
-                      disableMoveLeft={index === 0}
-                      disableMoveRight={index === shots.length - 1}
-                    />
-                  ))}
-                </div>
-              )}
-            </section>
-          ))}
-        </div>
+                {shots.length === 0 ? (
+                  <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
+                    暂无镜头，点击新增
+                  </p>
+                ) : (
+                  <div className="flex gap-3 overflow-x-auto pb-2">
+                    {shots.map((shot, index) => (
+                      <ShotCard
+                        key={shot.id}
+                        shot={shot}
+                        number={shotNumber(scene.order, index)}
+                        imageUrl={shot.assetId ? assetStore.url(shot.assetId) : null}
+                        onEdit={() => setDrawer({ kind: 'edit', shot })}
+                        onDelete={() => setDrawer({ kind: 'edit', shot })}
+                        onMoveLeft={() => session.moveShot(shot.id, 'up')}
+                        onMoveRight={() => session.moveShot(shot.id, 'down')}
+                        disableMoveLeft={index === 0}
+                        disableMoveRight={index === shots.length - 1}
+                      />
+                    ))}
+                  </div>
+                )}
+              </section>
+            ))}
+          </div>
+        )}
       </div>
 
       <ShotEditDrawer

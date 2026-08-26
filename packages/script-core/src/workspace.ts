@@ -325,8 +325,19 @@ export class WorkspaceSession {
   }
 
   deleteShot(shotId: ShotId): void {
+    const shot = this.getShot(shotId)
     this.transaction(() => {
-      getShotsMap(this.doc).delete(shotId)
+      const map = getShotsMap(this.doc)
+      map.delete(shotId)
+      if (shot) {
+        const siblings = this.getShotsByScene(shot.sceneId)
+        for (let i = 0; i < siblings.length; i++) {
+          const sibling = siblings[i]!
+          if (sibling.order !== i) {
+            map.set(sibling.id, { ...sibling, order: i })
+          }
+        }
+      }
     }, 'deleteShot')
   }
 
