@@ -1,53 +1,47 @@
 import { expect, test } from 'vitest'
-import { forceLayout, forceStep } from '../src/components/relation-layout.js'
+import { createForceSimulation, forceLayout } from '../src/components/relation-layout.js'
 
-test('forceStep: 钉住的节点把重叠邻居弹性推开,自身不动', () => {
-  // 拖拽物理的场景化:a 被光标钉在 (400,300),b 与它重叠;模拟推进后 b
-  // 被碰撞弹簧推到盒子之外,a 的位置和速度保持为零。
-  const nodes = [{ id: 'a' }, { id: 'b' }]
-  const positions = new Map([
-    ['a', { x: 400, y: 300 }],
-    ['b', { x: 420, y: 305 }],
-  ])
-  const velocities = new Map([
-    ['a', { x: 0, y: 0 }],
-    ['b', { x: 0, y: 0 }],
-  ])
-  const params = {
-    nodes,
-    edges: [],
+test('reheat: 钉住的节点把重叠邻居弹性推开,自身不动', () => {
+  // 拖拽物理的场景化:a 用 fx/fy 钉在 (400,300),b 与它重叠;alphaTarget
+  // 加温推进后 b 被碰撞力推到盒子之外,a 的位置和速度保持为零。
+  const simulation = createForceSimulation([{ id: 'a' }, { id: 'b' }], [], {
     width: 800,
     height: 600,
     nodeSize: { width: 96, height: 36 },
-    temperature: 12,
-    damping: 0.75,
-    pinnedId: 'a',
-  }
-  for (let i = 0; i < 90; i += 1) forceStep(positions, velocities, params)
-  expect(positions.get('a')).toEqual({ x: 400, y: 300 })
-  expect(velocities.get('a')).toEqual({ x: 0, y: 0 })
-  const b = positions.get('b')!
-  const separated = Math.abs(b.x - 400) >= 96 - 0.5 || Math.abs(b.y - 300) >= 36 - 0.5
-  expect(separated, `b 仍重叠: ${JSON.stringify(b)}`).toBe(true)
+  })
+  simulation.stop()
+  const [a, b] = simulation.nodes()
+  a!.x = a!.fx = 400
+  a!.y = a!.fy = 300
+  b!.x = 420
+  b!.y = 305
+  simulation.alphaTarget(0.3).restart()
+  simulation.tick(90)
+  expect({ x: a!.x, y: a!.y }).toEqual({ x: 400, y: 300 })
+  expect({ vx: a!.vx, vy: a!.vy }).toEqual({ vx: 0, vy: 0 })
+  const separated = Math.abs(b!.x! - 400) >= 96 - 0.5 || Math.abs(b!.y! - 300) >= 36 - 0.5
+  expect(separated, `b 仍重叠: ${JSON.stringify({ x: b!.x, y: b!.y })}`).toBe(true)
 })
 
-test('forceStep: 位置表里缺失的节点被跳过(数据变更中的交互会话)', () => {
-  const nodes = [{ id: 'a' }, { id: 'b' }, { id: 'ghost' }]
-  const positions = new Map([
-    ['a', { x: 400, y: 300 }],
-    ['b', { x: 420, y: 305 }],
-  ])
-  const velocities = new Map<string, { x: number; y: number }>()
-  expect(() =>
-    forceStep(positions, velocities, {
-      nodes,
-      edges: [{ fromId: 'a', toId: 'ghost' }],
-      width: 800,
-      height: 600,
-      temperature: 12,
-      damping: 0.75,
-    }),
-  ).not.toThrow()
+test('reheat: 松开钉住后 alphaTarget(0) 让模拟冷却落定', () => {
+  // 松手三段式的收尾:解除 fx/fy、alphaTarget 归零,推进足够 tick 后
+  // alpha 衰减到 alphaMin 之下,模拟自行停止(d3 的 alpha < alphaMin 语义)。
+  const simulation = createForceSimulation([{ id: 'a' }, { id: 'b' }], [], {
+    width: 800,
+    height: 600,
+    nodeSize: { width: 96, height: 36 },
+  })
+  simulation.stop()
+  const [a] = simulation.nodes()
+  a!.x = a!.fx = 400
+  a!.y = a!.fy = 300
+  simulation.alphaTarget(0.3).restart()
+  simulation.tick(30)
+  a!.fx = null
+  a!.fy = null
+  simulation.alphaTarget(0)
+  simulation.tick(400)
+  expect(simulation.alpha()).toBeLessThan(simulation.alphaMin())
 })
 
 test('孤立节点均匀分布，相连节点比随机更近且全部在画布内', () => {
