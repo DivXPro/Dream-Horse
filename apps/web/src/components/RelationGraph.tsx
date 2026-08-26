@@ -21,11 +21,10 @@ const DRAG_THRESHOLD = 4
 type DragState = {
   pointerId: number
   startClient: Point
-  startSvg: Point
   moved: boolean
 } & (
-  | { kind: 'node'; nodeId: string; startPos: Point }
-  | { kind: 'pan'; startView: ViewBox }
+  | { kind: 'node'; nodeId: string; startSvg: Point; startPos: Point }
+  | { kind: 'pan'; startView: ViewBox; svgPerScreen: Point }
 )
 
 /** Convert client coordinates to SVG viewBox coordinates. Returns null where
@@ -49,7 +48,12 @@ function toSvgPoint(svg: SVGSVGElement, clientX: number, clientY: number): Point
  */
 export function RelationGraph({ nodes, edges, onNodeClick }: RelationGraphProps) {
   const layoutPositions = useMemo(
-    () => forceLayout(nodes, edges, { width: VIEW_WIDTH, height: VIEW_HEIGHT }),
+    () =>
+      forceLayout(nodes, edges, {
+        width: VIEW_WIDTH,
+        height: VIEW_HEIGHT,
+        nodeSize: { width: NODE_WIDTH, height: NODE_HEIGHT },
+      }),
     [nodes, edges],
   )
   const [overrides, setOverrides] = useState<ReadonlyMap<string, Point>>(new Map())
@@ -97,8 +101,6 @@ export function RelationGraph({ nodes, edges, onNodeClick }: RelationGraphProps)
       const svg = svgRef.current
       const drag = dragRef.current
       if (!svg || !drag || drag.pointerId !== event.pointerId) return
-      const current = toSvgPoint(svg, event.clientX, event.clientY)
-      if (!current) return
       if (
         !drag.moved &&
         Math.hypot(event.clientX - drag.startClient.x, event.clientY - drag.startClient.y) <=
@@ -107,14 +109,26 @@ export function RelationGraph({ nodes, edges, onNodeClick }: RelationGraphProps)
         return
       drag.moved = true
       if (drag.kind === 'node') {
+        // Node drags never change the viewBox, so the CTM is stable and SVG
+        // coordinates of press/cursor stay comparable.
+        const current = toSvgPoint(svg, event.clientX, event.clientY)
+        if (!current) return
         const next = {
           x: drag.startPos.x + current.x - drag.startSvg.x,
           y: drag.startPos.y + current.y - drag.startSvg.y,
         }
         setOverrides((previous) => new Map(previous).set(drag.nodeId, next))
       } else {
+        // Screen-space delta × the gesture-start scale. Converting the cursor
+        // to SVG coords here instead would mix coordinate systems: each pan
+        // step changes the CTM, so the same screen point maps to a different
+        // SVG point — a feedback loop that reads as jitter.
         setView(
-          panViewBox(drag.startView, current.x - drag.startSvg.x, current.y - drag.startSvg.y),
+          panViewBox(
+            drag.startView,
+            (event.clientX - drag.startClient.x) * drag.svgPerScreen.x,
+            (event.clientY - drag.startClient.y) * drag.svgPerScreen.y,
+          ),
         )
       }
     }
@@ -160,14 +174,17 @@ export function RelationGraph({ nodes, edges, onNodeClick }: RelationGraphProps)
 
   const onBackgroundPointerDown = (event: React.PointerEvent) => {
     const svg = svgRef.current
-    if (!svg || event.button !== 0) return
-    const start = toSvgPoint(svg, event.clientX, event.clientY)
-    if (!start) return
+    if (!svg || event.button !== 0 || typeof svg.getScreenCTM !== 'function') return
+    const ctm = svg.getScreenCTM()
+    if (!ctm) return
     dragRef.current = {
       kind: 'pan',
       pointerId: event.pointerId,
       startClient: { x: event.clientX, y: event.clientY },
-      startSvg: start,
+      // SVG units per screen pixel, fixed for the whole gesture (the CTM's
+      // scale is zoom-dependent but origin-independent, so panning does not
+      // change it). a/d also absorb preserveAspectRatio letterboxing.
+      svgPerScreen: { x: 1 / ctm.a, y: 1 / ctm.d },
       startView: view,
       moved: false,
     }

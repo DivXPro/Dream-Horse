@@ -157,6 +157,23 @@ test('实体主流程：建角色→写戏→统计→关系→图谱', async ({
     .poll(async () => Number((await svg.getAttribute('viewBox'))!.split(' ')[2]))
     .toBeLessThan(widthBefore)
 
+  // ── 图谱交互:拖背景平移;同一坐标重复移动时 viewBox 必须稳定(防抖动回归:
+  // 平移增量若用随 viewBox 变化的 CTM 换算,同一屏幕点会映射到不同 SVG 点,
+  // 形成反馈回路) ──
+  const zoomed = await svg.getAttribute('viewBox')
+  const panel = (await graph.boundingBox())!
+  const cx = panel.x + panel.width / 2
+  const cy = panel.y + panel.height / 2
+  await page.mouse.move(cx, cy)
+  await page.mouse.down()
+  await page.mouse.move(cx + 120, cy + 60, { steps: 5 })
+  const panned = await svg.getAttribute('viewBox')
+  expect(panned).not.toBe(zoomed)
+  await page.mouse.move(cx + 120, cy + 60)
+  await page.mouse.move(cx + 120, cy + 60)
+  expect(await svg.getAttribute('viewBox')).toBe(panned)
+  await page.mouse.up()
+
   // 落库门:等防抖(500ms)+ flush 完成,确认「测试角色」那场戏已在 server 端。
   await expect
     .poll(async () => updateCount(), { timeout: 10_000 })
