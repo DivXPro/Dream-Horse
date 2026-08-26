@@ -37,3 +37,64 @@ test('单节点布局在画布中心且不出界', () => {
   expect(p.y).toBeGreaterThanOrEqual(40)
   expect(p.y).toBeLessThanOrEqual(560)
 })
+
+test('碰撞弹簧:稠密团的卡片矩形互不重叠', () => {
+  // 8 节点全连通团:边弹簧把大家往 150px 的理想距离拉,平面内必然挤压,
+  // 是碰撞弹簧的主战场。
+  const nodes = 'abcdefgh'.split('').map((id) => ({ id }))
+  const edges = nodes.flatMap((a, i) =>
+    nodes.slice(i + 1).map((b) => ({ fromId: a.id, toId: b.id })),
+  )
+  const size = { width: 96, height: 36 }
+  const pos = forceLayout(nodes, edges, { width: 800, height: 600, nodeSize: size })
+  for (let i = 0; i < nodes.length; i += 1) {
+    for (let j = i + 1; j < nodes.length; j += 1) {
+      const a = pos.get(nodes[i]!.id)!
+      const b = pos.get(nodes[j]!.id)!
+      const separated =
+        Math.abs(a.x - b.x) >= size.width - 0.5 || Math.abs(a.y - b.y) >= size.height - 0.5
+      expect(separated, `${nodes[i]!.id} 与 ${nodes[j]!.id} 重叠`).toBe(true)
+    }
+  }
+})
+
+test('大图:20 节点混合图不重叠且全部在画布内', () => {
+  // hub 团 + 长链 + 成对 + 孤立点,接近真实人物关系结构;曾复现两种回归:
+  // 动量携带节点飞出画布(后期低温拉不回)、边界 clamp 把链叠在同一行。
+  const nodes = Array.from({ length: 20 }, (_, i) => ({ id: `n${i}` }))
+  const edges: { fromId: string; toId: string }[] = []
+  for (let i = 1; i <= 7; i += 1) edges.push({ fromId: 'n0', toId: `n${i}` })
+  edges.push({ fromId: 'n1', toId: 'n2' }, { fromId: 'n2', toId: 'n3' }, { fromId: 'n3', toId: 'n4' })
+  for (let i = 8; i <= 14; i += 1) edges.push({ fromId: `n${i}`, toId: `n${i + 1}` })
+  edges.push({ fromId: 'n16', toId: 'n17' })
+  const size = { width: 96, height: 36 }
+  const pos = forceLayout(nodes, edges, { width: 800, height: 600, nodeSize: size })
+  for (const { x, y } of pos.values()) {
+    expect(x).toBeGreaterThanOrEqual(40)
+    expect(x).toBeLessThanOrEqual(760)
+    expect(y).toBeGreaterThanOrEqual(40)
+    expect(y).toBeLessThanOrEqual(560)
+  }
+  for (let i = 0; i < nodes.length; i += 1) {
+    for (let j = i + 1; j < nodes.length; j += 1) {
+      const a = pos.get(nodes[i]!.id)!
+      const b = pos.get(nodes[j]!.id)!
+      const separated =
+        Math.abs(a.x - b.x) >= size.width - 0.5 || Math.abs(a.y - b.y) >= size.height - 0.5
+      expect(separated, `${nodes[i]!.id} 与 ${nodes[j]!.id} 重叠`).toBe(true)
+    }
+  }
+})
+
+test('初始化:高度连接节点比孤立节点更靠近画布中心', () => {
+  // hub 与所有 spokes 相连;phyllotaxis 按度数降序放置,hub 应近中心。
+  const nodes = [{ id: 'hub' }, ...'bcdef'.split('').map((id) => ({ id }))]
+  const edges = 'bcdef'.split('').map((id) => ({ fromId: 'hub', toId: id }))
+  const pos = forceLayout(nodes, edges, { width: 800, height: 600 })
+  const center = { x: 400, y: 300 }
+  const hubDist = Math.hypot(pos.get('hub')!.x - center.x, pos.get('hub')!.y - center.y)
+  for (const id of 'bcdef') {
+    const spokeDist = Math.hypot(pos.get(id)!.x - center.x, pos.get(id)!.y - center.y)
+    expect(hubDist).toBeLessThanOrEqual(spokeDist + 1e-9)
+  }
+})
