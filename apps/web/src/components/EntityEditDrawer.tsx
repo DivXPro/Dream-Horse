@@ -11,7 +11,6 @@ import type {
   CharacterGender,
   CharacterId,
   EntityRelation,
-  EntitySceneRef,
   Location,
   LocationId,
 } from '@dreamloom/script-core'
@@ -126,10 +125,9 @@ const GENDER_SELECT_ITEMS = [
 /**
  * Shared entity edit drawer (Tasks 14 + 15): local form state committed by a
  * single upsert on 保存, palette color picker, fixed character profile fields
- * (性别/年龄/职业·身份/形象描述), relation list/add/remove, clickable
- * appearance stats, and delete protection that escalates its confirmation
- * copy when the entity appears in scenes. All store reads are live — the
- * version-counter subscription mirrors the pattern used by CharactersView.
+ * (性别/年龄/职业·身份/形象描述), relation list/add/remove, and delete
+ * protection. All store reads are live — the version-counter subscription
+ * mirrors the pattern used by CharactersView.
  *
  * `isNew` mode: the entity does not exist until 保存. The color preset is
  * chosen at open time; closing without saving discards the draft.
@@ -221,21 +219,18 @@ export function EntityEditDrawer({
     [session, version],
   )
 
-  const sceneRefs =
+  const sceneCount =
     kind === 'character'
-      ? (stats.characters.get(entityId as CharacterId)?.scenes ?? [])
-      : (stats.locations.get(entityId as LocationId)?.scenes ?? [])
-  const sceneCount = sceneRefs.length
-  const locationCharacterCount =
-    kind === 'location'
-      ? (stats.locations.get(entityId as LocationId)?.characterCount ?? 0)
-      : null
+      ? (stats.characters.get(entityId as CharacterId)?.scenes.length ?? 0)
+      : (stats.locations.get(entityId as LocationId)?.scenes.length ?? 0)
 
+  // 有向关系：当前抽屉只展示「当前角色 → 别人」的关系。
+  // 别人指向当前角色的关系需要到对方抽屉查看。
   const relations: readonly EntityRelation[] = (
     kind === 'character'
       ? entityStore.getCharacterRelations()
       : entityStore.getLocationRelations()
-  ).filter((relation) => relation.fromId === entityId || relation.toId === entityId)
+  ).filter((relation) => relation.fromId === (entityId ?? newIdRef.current))
 
   const peers: readonly (Character | Location)[] = (
     kind === 'character' ? entityStore.getCharacters() : entityStore.getLocations()
@@ -323,11 +318,6 @@ export function EntityEditDrawer({
     }
     setConfirmOpen(false)
     onOpenChange(false)
-  }
-
-  // 跳到该场所在集并带上场景锚点;ScriptView 负责定位+闪烁。
-  const jumpToScene = (ref: EntitySceneRef) => {
-    window.location.hash = `#/script/${encodeURIComponent(ref.episodeId)}/${encodeURIComponent(ref.sceneId)}`
   }
 
   return (
@@ -479,7 +469,8 @@ export function EntityEditDrawer({
               </CardHeader>
               <CardContent className="flex flex-col gap-3">
                 {relations.map((relation) => {
-                  const otherId = relation.fromId === entityId ? relation.toId : relation.fromId
+                  // 有向关系：列表里当前角色固定是 fromId，otherId 就是 toId。
+                  const otherId = relation.toId
                   const otherName = peerName(otherId)
                   return (
                     <div
@@ -535,43 +526,9 @@ export function EntityEditDrawer({
                 </div>
               </CardContent>
             </Card>
-
-            {/* ── 出场 / 关联统计区块 ── */}
-            {!isNew && (
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-sm">{config.statsHeading}</CardTitle>
-                </CardHeader>
-                <CardContent className="flex flex-col gap-2">
-                  {locationCharacterCount !== null && (
-                    <span className="text-xs text-muted-foreground">
-                      {sceneCount}场 {locationCharacterCount}人
-                    </span>
-                  )}
-                  {sceneRefs.length === 0 ? (
-                    <span className="text-xs text-muted-foreground">暂无出场场景</span>
-                  ) : (
-                    <ul className="flex flex-col gap-1">
-                      {sceneRefs.map((ref) => (
-                        <li key={ref.sceneId}>
-                          <button
-                            type="button"
-                            data-testid={`scene-ref-${ref.sceneId}`}
-                            className="text-left text-sm text-foreground underline-offset-2 hover:underline"
-                            onClick={() => jumpToScene(ref)}
-                          >
-                            {ref.order + 1}. {ref.headingText}
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </CardContent>
-              </Card>
-            )}
           </div>
 
-          <SheetFooter className="flex-row justify-between">
+          <SheetFooter className="sticky bottom-0 z-10 flex-row justify-between border-t bg-popover">
             <Button variant="destructive" onClick={() => setConfirmOpen(true)}>
               删除
             </Button>

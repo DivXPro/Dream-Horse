@@ -16,6 +16,8 @@ const VIEW_HEIGHT = 600
 const NODE_WIDTH = 96
 const NODE_HEIGHT = 36
 const NODE_SIZE = { width: NODE_WIDTH, height: NODE_HEIGHT }
+/** Size of the directed-edge arrow marker (svg units). */
+const ARROW_SIZE = 8
 /** Neutral node color when the entity carries no palette color (locations). */
 const DEFAULT_NODE_COLOR = '#71717a' // zinc-500
 /** Pixels of pointer travel before a press counts as a drag (not a click). */
@@ -272,15 +274,22 @@ export function RelationGraph({ nodes, edges, onNodeClick }: RelationGraphProps)
           const from = positions.get(edge.fromId)
           const to = positions.get(edge.toId)
           if (!from || !to) return null
+          const dx = to.x - from.x
+          const dy = to.y - from.y
+          const angle = Math.atan2(dy, dx)
+          // 箭头终点缩进一点，避免被节点矩形盖住。
+          const targetX = to.x - (NODE_WIDTH / 2 + 2) * Math.cos(angle)
+          const targetY = to.y - (NODE_HEIGHT / 2 + 2) * Math.sin(angle)
           return (
             <g key={edge.id}>
               <line
                 x1={from.x}
                 y1={from.y}
-                x2={to.x}
-                y2={to.y}
+                x2={targetX}
+                y2={targetY}
                 stroke="#a1a1aa"
                 strokeWidth={1.5}
+                markerEnd="url(#relation-arrow)"
               />
               <text
                 x={(from.x + to.x) / 2}
@@ -297,6 +306,19 @@ export function RelationGraph({ nodes, edges, onNodeClick }: RelationGraphProps)
             </g>
           )
         })}
+        <defs>
+          <marker
+            id="relation-arrow"
+            viewBox="0 0 10 10"
+            refX="9"
+            refY="5"
+            markerWidth={ARROW_SIZE}
+            markerHeight={ARROW_SIZE}
+            orient="auto-start-reverse"
+          >
+            <path d="M 0 0 L 10 5 L 0 10 z" fill="#a1a1aa" />
+          </marker>
+        </defs>
         {nodes.map((node) => {
           const point = positions.get(node.id)
           if (!point) return null
