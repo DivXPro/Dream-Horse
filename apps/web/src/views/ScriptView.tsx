@@ -12,12 +12,11 @@ import { useAppRuntime } from '../runtime.js'
 import { useHashRoute } from '../router.js'
 import { EpisodeSwitcher } from '../components/EpisodeSwitcher.js'
 import { ScriptInfoPanel } from '../components/ScriptInfoPanel.js'
+import { StoryboardView } from './StoryboardView.js'
 
 const SUB_NAV = [
-  { label: '剧本', active: true },
-  { label: '大纲', active: false },
-  { label: '分镜', active: false },
-  { label: '场次', active: false },
+  { key: 'script', label: '剧本' },
+  { key: 'storyboard', label: '分镜' },
 ] as const
 
 /**
@@ -28,6 +27,7 @@ const SUB_NAV = [
 export function ScriptView() {
   const { session, entityStore } = useAppRuntime()
   const { route } = useHashRoute()
+  const [subView, setSubView] = useState<'script' | 'storyboard'>('script')
   const [format, setFormat] = useState<ScriptFormat>(() => session.getPreferredFormat())
   const [editor, setEditor] = useState<Editor | null>(null)
   // 集列表跟随 session 变化(新建/删除集后重算回退)。
@@ -100,9 +100,9 @@ export function ScriptView() {
         <EpisodeSwitcher episodeId={episodeId} />
         <nav className="flex flex-col gap-0.5 border-b border-border px-2 py-2">
           {SUB_NAV.map((item) =>
-            item.active ? (
+            subView === item.key ? (
               <span
-                key={item.label}
+                key={item.key}
                 aria-current="page"
                 className="rounded-md bg-accent px-2 py-1.5 text-sm font-medium text-accent-foreground"
               >
@@ -110,10 +110,10 @@ export function ScriptView() {
               </span>
             ) : (
               <button
-                key={item.label}
+                key={item.key}
                 type="button"
-                disabled
-                className="rounded-md px-2 py-1.5 text-left text-sm text-muted-foreground opacity-50"
+                onClick={() => setSubView(item.key)}
+                className="rounded-md px-2 py-1.5 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
               >
                 {item.label}
               </button>
@@ -131,14 +131,20 @@ export function ScriptView() {
           )}
         </div>
       </aside>
-      <section className="min-w-0 flex-1 overflow-auto p-4">
-        <ScriptEditor
-          session={session}
-          episodeId={episodeId}
-          format={format}
-          entityDictionary={entityStore}
-          editorRef={editorRef}
-        />
+      <section className="min-w-0 flex-1 overflow-auto">
+        {subView === 'script' ? (
+          <div className="p-4">
+            <ScriptEditor
+              session={session}
+              episodeId={episodeId}
+              format={format}
+              entityDictionary={entityStore}
+              editorRef={editorRef}
+            />
+          </div>
+        ) : (
+          <StoryboardView episodeId={episodeId} />
+        )}
       </section>
       <ScriptInfoPanel
         format={format}

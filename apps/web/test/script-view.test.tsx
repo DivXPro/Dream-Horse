@@ -24,6 +24,21 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+test('sub-nav switches between 剧本 editor and 分镜 storyboard', async () => {
+  renderWithRuntime(<ScriptView />)
+  // Default: script editor visible, storyboard not.
+  expect(await screen.findByTestId('script-view')).toBeInTheDocument()
+  expect(screen.queryByTestId('storyboard-view')).not.toBeInTheDocument()
+
+  // Switch to 分镜.
+  fireEvent.click(screen.getByRole('button', { name: '分镜' }))
+  expect(await screen.findByTestId('storyboard-view')).toBeInTheDocument()
+
+  // Switch back to 剧本.
+  fireEvent.click(screen.getByRole('button', { name: '剧本' }))
+  expect(screen.queryByTestId('storyboard-view')).not.toBeInTheDocument()
+})
+
 test('写作区渲染场次列表与格式切换，导出产生下载', async () => {
   renderWithRuntime(<ScriptView />)
   expect(await screen.findByText('内景. 旧货码头 - 夜')).toBeInTheDocument() // fixture 场标
