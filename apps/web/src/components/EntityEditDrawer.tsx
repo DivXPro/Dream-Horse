@@ -322,10 +322,11 @@ export function EntityEditDrawer({
 
   return (
     <>
-      {/* disablePointerDismissal: the delete AlertDialog renders in its own
-          portal; without this, pressing it would count as an outside press
-          and close the sheet. */}
-      <Sheet open={open} onOpenChange={onOpenChange} disablePointerDismissal>
+      {/* disablePointerDismissal is conditional: normally clicking the
+          backdrop closes the drawer (cancel edit), but while the delete
+          AlertDialog is open we must keep the sheet alive so that the
+          dialog's own backdrop/outside press only dismisses itself. */}
+      <Sheet open={open} onOpenChange={onOpenChange} disablePointerDismissal={confirmOpen}>
         <SheetContent className={`overflow-y-auto ${config.widthClass}`} data-testid="entity-edit-drawer">
           <SheetHeader>
             <SheetTitle>{isNew ? `新建${kind === 'character' ? '角色' : '场地'}` : config.title}</SheetTitle>

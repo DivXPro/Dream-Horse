@@ -123,3 +123,16 @@ test('档案字段与颜色保存；无出场角色删除退化为普通确认',
   await waitFor(() => expect(screen.queryByText('老周')).not.toBeInTheDocument())
   expect(runtime.entityStore.getCharacters()).toHaveLength(1)
 })
+
+test('点击抽屉遮罩区可关闭抽屉（取消编辑）', async () => {
+  renderWithRuntime(<CharactersView />)
+  fireEvent.click((await screen.findAllByRole('button', { name: '编辑' }))[0]!)
+  await screen.findByTestId('entity-edit-drawer')
+
+  // Base UI Sheet 的遮罩是 data-slot="sheet-overlay" 的 backdrop
+  const overlay = document.querySelector('[data-slot="sheet-overlay"]')
+  expect(overlay).toBeInTheDocument()
+  fireEvent.click(overlay!)
+
+  await waitFor(() => expect(screen.queryByTestId('entity-edit-drawer')).not.toBeInTheDocument())
+})
