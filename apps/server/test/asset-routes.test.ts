@@ -153,3 +153,10 @@ test('POST over the multipart limit returns 413 with the standard error envelope
     rmSync(limited.assetsDir, { recursive: true, force: true })
   }
 })
+
+test('POST accepts storyboard_shot type', async () => {
+  const res = await upload('w1', 'storyboard_shot')
+  expect(res.statusCode).toBe(200)
+  const { assetId } = res.json()
+  expect(typeof assetId).toBe('string')
+})

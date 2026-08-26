@@ -76,7 +76,7 @@ export const locationRelations = sqliteTable('location_relations', {
 export const assets = sqliteTable('assets', {
   id: text('id').primaryKey(),
   workspaceId: text('workspaceId').notNull(),
-  type: text('type', { enum: ['character_avatar', 'location_image'] }).notNull(),
+  type: text('type', { enum: ['character_avatar', 'location_image', 'storyboard_shot'] }).notNull(),
   storagePath: text('storagePath').notNull(),
   mimeType: text('mimeType').notNull(),
   width: integer('width'),

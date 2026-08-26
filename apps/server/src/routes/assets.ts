@@ -6,7 +6,7 @@ import { imageSize } from 'image-size'
 import { createId } from '@dreamloom/script-core'
 import { assets } from '../db/schema.js'
 
-const ASSET_TYPES = ['character_avatar', 'location_image'] as const
+const ASSET_TYPES = ['character_avatar', 'location_image', 'storyboard_shot'] as const
 type AssetType = (typeof ASSET_TYPES)[number]
 
 function isAssetType(value: unknown): value is AssetType {
@@ -29,7 +29,7 @@ export function assetRoutes(app: FastifyInstance) {
     const { workspaceId } = request.params as { workspaceId: string }
     const { type } = request.query as { type?: string }
     if (!isAssetType(type)) {
-      return badRequest(reply, 'INVALID_TYPE', 'type must be character_avatar or location_image')
+      return badRequest(reply, 'INVALID_TYPE', 'type must be character_avatar, location_image or storyboard_shot')
     }
     const file = await request.file()
     if (!file) return badRequest(reply, 'MISSING_FILE', 'multipart request must contain a file')

@@ -7,7 +7,10 @@ import type { Character, Location, Prop } from '../schema.js'
  * string concat — asset bytes are fetched by the browser/<img> directly.
  */
 export interface AssetStore {
-  upload(file: Blob, type: 'character_avatar' | 'location_image'): Promise<{ assetId: string }>
+  upload(
+    file: Blob,
+    type: 'character_avatar' | 'location_image' | 'storyboard_shot',
+  ): Promise<{ assetId: string }>
   url(assetId: string): string
 }
 
