@@ -36,3 +36,54 @@ describe('script schema', () => {
     expect(LocationSchema.safeParse({ id: 'l1', name: '码头', groupId: 'g1', createdAt: 0 }).success).toBe(false)
   })
 })
+
+import { ShotSchema, WorkspaceSnapshotSchema } from '../src/index.js'
+import { seedFeatureFilm } from '../src/index.js'
+
+describe('shot schema', () => {
+  it('parses a full shot and a minimal shot', () => {
+    const full = ShotSchema.parse({
+      id: 'shot_000000000001',
+      episodeId: 'episode_001',
+      sceneId: 'scene_001',
+      order: 0,
+      framing: '中近景 (MCU)',
+      angle: '平视',
+      movement: '固定',
+      lens: '50mm',
+      durationMs: 4000,
+      description: '50mm 固定中近景。',
+      assetId: 'asset_x',
+      createdAt: 0,
+    })
+    expect(full.framing).toBe('中近景 (MCU)')
+    const minimal = ShotSchema.parse({
+      id: 'shot_000000000002',
+      episodeId: 'episode_001',
+      sceneId: 'scene_001',
+      order: 1,
+      description: '',
+      createdAt: 0,
+    })
+    expect(minimal.assetId).toBeUndefined()
+  })
+
+  it('workspace snapshot parses with and without shots (backward compat)', () => {
+    const bare = WorkspaceSnapshotSchema.parse(seedFeatureFilm())
+    expect(bare.shots).toBeUndefined()
+    const withShots = WorkspaceSnapshotSchema.parse({
+      ...seedFeatureFilm(),
+      shots: {
+        shot_1: {
+          id: 'shot_1',
+          episodeId: 'episode_001',
+          sceneId: 'scene_001',
+          order: 0,
+          description: '',
+          createdAt: 0,
+        },
+      },
+    })
+    expect(Object.keys(withShots.shots ?? {})).toEqual(['shot_1'])
+  })
+})

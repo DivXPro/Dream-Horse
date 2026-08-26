@@ -28,6 +28,9 @@ export const CharacterIdSchema: z.ZodType<CharacterId> = z.string()
 export const LocationIdSchema: z.ZodType<LocationId> = z.string()
 export const PropIdSchema: z.ZodType<PropId> = z.string()
 
+export type ShotId = Brand<'ShotId'>
+export const ShotIdSchema: z.ZodType<ShotId> = z.string()
+
 const ID_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789'
 const ID_SUFFIX_LENGTH = 12
 
@@ -302,6 +305,30 @@ export const PropSchema = z.object({
 export type Prop = z.infer<typeof PropSchema>
 
 /**
+ * A storyboard shot. Metadata lives inside the workspace CRDT (see
+ * WorkspaceSnapshot.shots); `number` is derived from scene/shot order at
+ * render time and intentionally not stored. Optional camera fields stay
+ * strings — they are presentation labels, not an enum, so writers can type
+ * free-form values later without a migration.
+ */
+export const ShotSchema = z.object({
+  id: ShotIdSchema,
+  episodeId: EpisodeIdSchema,
+  sceneId: SceneIdSchema,
+  /** Display order within the scene. */
+  order: z.number().int().min(0),
+  framing: z.string().optional(),
+  angle: z.string().optional(),
+  movement: z.string().optional(),
+  lens: z.string().optional(),
+  durationMs: z.number().optional(),
+  description: z.string(),
+  assetId: z.string().optional(),
+  createdAt: z.number(),
+})
+export type Shot = z.infer<typeof ShotSchema>
+
+/**
  * A scene is a derived projection over `sceneHeading` block nodes; it is never
  * stored as an independently authoritative table.
  */
@@ -326,5 +353,6 @@ export type EpisodeSnapshot = z.infer<typeof EpisodeSnapshotSchema>
 export const WorkspaceSnapshotSchema = z.object({
   workspaceId: WorkspaceIdSchema,
   episodes: z.record(EpisodeIdSchema, EpisodeSnapshotSchema),
+  shots: z.record(ShotIdSchema, ShotSchema).optional(),
 })
 export type WorkspaceSnapshot = z.infer<typeof WorkspaceSnapshotSchema>
