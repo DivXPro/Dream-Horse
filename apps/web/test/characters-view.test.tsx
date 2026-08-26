@@ -5,7 +5,7 @@ import { DEFAULT_CHARACTER_COLOR } from '@dreamloom/script-core'
 import { CharactersView } from '../src/views/CharactersView.js'
 import { renderWithRuntime } from './helpers.js'
 
-test('总览展示角色卡片与统计徽章，新建角色出现在列表', async () => {
+test('总览展示角色卡片与统计徽章，新建角色保存后出现在列表', async () => {
   const { runtime, container } = renderWithRuntime(<CharactersView />)
   expect(await screen.findByText('林萧')).toBeInTheDocument()
   expect(screen.getByText('老周')).toBeInTheDocument()
@@ -18,14 +18,19 @@ test('总览展示角色卡片与统计徽章，新建角色出现在列表', as
   expect(screen.getAllByText('暂无人物小传…').length).toBeGreaterThan(0)
 
   fireEvent.click(screen.getByRole('button', { name: '新建角色' }))
-  expect(await screen.findByText('未命名角色')).toBeInTheDocument()
-  // 卡片数 +1
+  await screen.findByTestId('entity-edit-drawer')
+  // 新建时不应直接写入 store
+  expect(runtime.entityStore.getCharacters()).toHaveLength(2)
+
+  fireEvent.change(screen.getByLabelText('角色名称'), { target: { value: '新角色' } })
+  fireEvent.click(screen.getByRole('button', { name: '保存' }))
+
+  // 保存后卡片数 +1
+  expect(await screen.findByText('新角色')).toBeInTheDocument()
   expect(container.querySelectorAll('[data-testid^="entity-card-"]')).toHaveLength(3)
   const characters = runtime.entityStore.getCharacters()
   expect(characters).toHaveLength(3)
-  // 2 个现有角色 → 2 % 8 取色板第 3 项（slate），即默认色。
-  expect(characters[2]?.color).toBe(DEFAULT_CHARACTER_COLOR)
-  expect(characters[2]?.name).toBe('未命名角色')
+  expect(characters[2]?.name).toBe('新角色')
 })
 
 test('上传头像走 assetStore.upload 并更新角色卡片图片', async () => {

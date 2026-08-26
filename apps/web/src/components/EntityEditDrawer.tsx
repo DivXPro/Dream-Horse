@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   CHARACTER_COLOR_PRESETS,
   CHARACTER_GENDER_OPTIONS,
+  DEFAULT_CHARACTER_COLOR,
   computeWorkspaceEntityStats,
   createId,
 } from '@dreamloom/script-core'
@@ -25,6 +26,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import {
   Select,
@@ -46,7 +48,10 @@ import { useAppRuntime } from '../runtime.js'
 
 export type EntityEditDrawerProps = {
   kind: 'character' | 'location'
-  entityId: string
+  /** Existing entity id. Mutually exclusive with `isNew`. */
+  entityId?: string
+  /** When true, the drawer creates a new entity on save. */
+  isNew?: boolean
   open: boolean
   onOpenChange(open: boolean): void
 }
@@ -58,6 +63,7 @@ export type EntityEditDrawerProps = {
  */
 type KindConfig = {
   title: string
+  subtitle: string
   nameLabel: string
   bioLabel: string
   hasColor: boolean
@@ -69,11 +75,14 @@ type KindConfig = {
   relationTargetLabel: string
   deleteWithScenes: (sceneCount: number) => string
   deletePlain: string
+  /** Sheet width class: Laper-style character editor is wider than location. */
+  widthClass: string
 }
 
 const KIND_CONFIG: Record<EntityEditDrawerProps['kind'], KindConfig> = {
   character: {
     title: '编辑角色',
+    subtitle: '修改角色信息和人物设定',
     nameLabel: '角色名称',
     bioLabel: '人物小传',
     hasColor: true,
@@ -84,9 +93,11 @@ const KIND_CONFIG: Record<EntityEditDrawerProps['kind'], KindConfig> = {
     deleteWithScenes: (sceneCount) =>
       `该角色在 ${sceneCount} 场中出场，删除后剧本中的引用将显示为未知`,
     deletePlain: '确定删除该角色吗？此操作不可撤销。',
+    widthClass: 'sm:max-w-lg',
   },
   location: {
     title: '编辑场地',
+    subtitle: '修改场地信息和描述',
     nameLabel: '场地名称',
     bioLabel: '场地描述',
     hasColor: false,
@@ -98,6 +109,7 @@ const KIND_CONFIG: Record<EntityEditDrawerProps['kind'], KindConfig> = {
     deleteWithScenes: (sceneCount) =>
       `该场地在 ${sceneCount} 场中出现，删除后剧本中的引用将显示为未知`,
     deletePlain: '确定删除该场地吗？此操作不可撤销。',
+    widthClass: 'sm:max-w-md',
   },
 }
 
@@ -118,10 +130,20 @@ const GENDER_SELECT_ITEMS = [
  * appearance stats, and delete protection that escalates its confirmation
  * copy when the entity appears in scenes. All store reads are live — the
  * version-counter subscription mirrors the pattern used by CharactersView.
+ *
+ * `isNew` mode: the entity does not exist until 保存. The color preset is
+ * chosen at open time; closing without saving discards the draft.
  */
-export function EntityEditDrawer({ kind, entityId, open, onOpenChange }: EntityEditDrawerProps) {
+export function EntityEditDrawer({
+  kind,
+  entityId,
+  isNew = false,
+  open,
+  onOpenChange,
+}: EntityEditDrawerProps) {
   const { session, entityStore } = useAppRuntime()
   const config = KIND_CONFIG[kind]
+  const newIdRef = useRef(entityId ?? createId(kind === 'character' ? 'character' : 'location'))
 
   // Version-counter subscription (same pattern as CharactersView): entity or
   // session writes re-render so relations/stats stay live while the drawer is
@@ -137,10 +159,14 @@ export function EntityEditDrawer({ kind, entityId, open, onOpenChange }: EntityE
     }
   }, [entityStore, session])
 
-  const entity: Character | Location | undefined =
+  const resolvedEntity: Character | Location | undefined =
     kind === 'character'
-      ? entityStore.getCharacter(entityId as CharacterId)
-      : entityStore.getLocation(entityId as LocationId)
+      ? isNew
+        ? undefined
+        : entityStore.getCharacter(entityId as CharacterId)
+      : isNew
+        ? undefined
+        : entityStore.getLocation(entityId as LocationId)
 
   // ── Form state (local until 保存) ─────────────────────────────────────────
   const [name, setName] = useState('')
@@ -166,9 +192,14 @@ export function EntityEditDrawer({ kind, entityId, open, onOpenChange }: EntityE
     setRelationTo(null)
     setRelationLabel('')
     if (kind === 'character') {
-      const character = entityStore.getCharacter(entityId as CharacterId)
+      const character = isNew ? undefined : entityStore.getCharacter(entityId as CharacterId)
       setName(character?.name ?? '')
-      setColor(character?.color ?? '')
+      setColor(
+        character?.color ??
+          CHARACTER_COLOR_PRESETS[entityStore.getCharacters().length % CHARACTER_COLOR_PRESETS.length]
+            ?.name ??
+          DEFAULT_CHARACTER_COLOR,
+      )
       setBio(character?.bio ?? '')
       setGroupName('')
       setGender(character?.gender ?? GENDER_UNSET)
@@ -176,13 +207,13 @@ export function EntityEditDrawer({ kind, entityId, open, onOpenChange }: EntityE
       setOccupation(character?.occupation ?? '')
       setAppearance(character?.appearance ?? '')
     } else {
-      const location = entityStore.getLocation(entityId as LocationId)
+      const location = isNew ? undefined : entityStore.getLocation(entityId as LocationId)
       setName(location?.name ?? '')
       setColor('')
       setBio(location?.description ?? '')
       setGroupName(location?.groupName ?? '')
     }
-  }, [open, entityId, kind, entityStore])
+  }, [open, entityId, kind, entityStore, isNew])
 
   const stats = useMemo(
     () => computeWorkspaceEntityStats(session),
@@ -218,12 +249,15 @@ export function EntityEditDrawer({ kind, entityId, open, onOpenChange }: EntityE
   const save = () => {
     if (kind === 'character') {
       const current = entityStore.getCharacter(entityId as CharacterId)
-      if (!current) return
-      const trimmed = name.trim()
       const next: Character = {
-        ...current,
-        name: trimmed === '' ? current.name : trimmed,
-        color: color === '' ? current.color : color,
+        ...(current ?? {
+          id: (entityId ?? newIdRef.current) as CharacterId,
+          name: '',
+          color: DEFAULT_CHARACTER_COLOR,
+          createdAt: Date.now(),
+        }),
+        name: name.trim() === '' ? (current?.name ?? '未命名角色') : name.trim(),
+        color: color === '' ? (current?.color ?? DEFAULT_CHARACTER_COLOR) : color,
       }
       if (bio.trim() === '') delete next.bio
       else next.bio = bio
@@ -237,17 +271,24 @@ export function EntityEditDrawer({ kind, entityId, open, onOpenChange }: EntityE
       if (appearance.trim() === '') delete next.appearance
       else next.appearance = appearance
       entityStore.upsertCharacter(next)
+      onOpenChange(false)
     } else {
       const current = entityStore.getLocation(entityId as LocationId)
-      if (!current) return
-      const trimmed = name.trim()
-      const next: Location = { ...current, name: trimmed === '' ? current.name : trimmed }
+      const next: Location = {
+        ...(current ?? {
+          id: (entityId ?? newIdRef.current) as LocationId,
+          name: '',
+          createdAt: Date.now(),
+        }),
+        name: name.trim() === '' ? (current?.name ?? '未命名场地') : name.trim(),
+      }
       if (bio.trim() === '') delete next.description
       else next.description = bio
       const group = groupName.trim()
       if (group === '') delete next.groupName
       else next.groupName = group
       entityStore.upsertLocation(next)
+      onOpenChange(false)
     }
   }
 
@@ -256,7 +297,7 @@ export function EntityEditDrawer({ kind, entityId, open, onOpenChange }: EntityE
     if (relationTo === null || label === '') return
     const relation: EntityRelation = {
       id: createId('relation'),
-      fromId: entityId,
+      fromId: entityId ?? newIdRef.current,
       toId: relationTo,
       label,
       createdAt: Date.now(),
@@ -273,8 +314,13 @@ export function EntityEditDrawer({ kind, entityId, open, onOpenChange }: EntityE
   }
 
   const confirmDelete = () => {
-    if (kind === 'character') entityStore.deleteCharacter(entityId as CharacterId)
-    else entityStore.deleteLocation(entityId as LocationId)
+    if (isNew) {
+      // Nothing was persisted; just close.
+    } else if (kind === 'character') {
+      entityStore.deleteCharacter(entityId as CharacterId)
+    } else {
+      entityStore.deleteLocation(entityId as LocationId)
+    }
     setConfirmOpen(false)
     onOpenChange(false)
   }
@@ -290,218 +336,239 @@ export function EntityEditDrawer({ kind, entityId, open, onOpenChange }: EntityE
           portal; without this, pressing it would count as an outside press
           and close the sheet. */}
       <Sheet open={open} onOpenChange={onOpenChange} disablePointerDismissal>
-        <SheetContent className="overflow-y-auto" data-testid="entity-edit-drawer">
+        <SheetContent className={`overflow-y-auto ${config.widthClass}`} data-testid="entity-edit-drawer">
           <SheetHeader>
-            <SheetTitle>{config.title}</SheetTitle>
-            <SheetDescription>{entity?.name ?? '未知'}</SheetDescription>
+            <SheetTitle>{isNew ? `新建${kind === 'character' ? '角色' : '场地'}` : config.title}</SheetTitle>
+            <SheetDescription>{config.subtitle}</SheetDescription>
           </SheetHeader>
 
           <div className="flex flex-col gap-5 px-4">
-            {/* 名称 */}
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="entity-name-input" className="text-sm font-medium">
-                {config.nameLabel}
-              </label>
-              <Input
-                id="entity-name-input"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-              />
-            </div>
-
-            {/* 色板（character） */}
-            {config.hasColor && (
-              <div className="flex flex-col gap-1.5">
-                <span className="text-sm font-medium">角色颜色</span>
-                <div role="group" aria-label="角色颜色" className="flex flex-wrap gap-2">
-                  {CHARACTER_COLOR_PRESETS.map((preset) => (
-                    <button
-                      key={preset.name}
-                      type="button"
-                      aria-label={`颜色 ${preset.name}`}
-                      aria-pressed={color === preset.name}
-                      onClick={() => setColor(preset.name)}
-                      className="size-6 rounded-full ring-offset-2 ring-offset-background transition-shadow data-[pressed=true]:ring-2 data-[pressed=true]:ring-foreground"
-                      data-pressed={color === preset.name}
-                      style={{ backgroundColor: preset.hex }}
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* 分组（location） */}
-            {config.hasGroup && (
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor="entity-group-input" className="text-sm font-medium">
-                  {config.groupLabel}
-                </label>
-                <Input
-                  id="entity-group-input"
-                  value={groupName}
-                  onChange={(event) => setGroupName(event.target.value)}
-                />
-              </div>
-            )}
-
-            {/* 固定档案字段（character）：性别/年龄/职业·身份/形象描述 */}
-            {config.hasProfile && (
-              <>
-                <div className="flex gap-3">
-                  <div className="flex flex-1 flex-col gap-1.5">
-                    <span className="text-sm font-medium">性别</span>
-                    <Select
-                      items={GENDER_SELECT_ITEMS}
-                      value={gender}
-                      onValueChange={(value) => setGender(value as CharacterGender)}
-                    >
-                      <SelectTrigger aria-label="性别">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent alignItemWithTrigger={false}>
-                        {GENDER_SELECT_ITEMS.map((option) => (
-                          <SelectItem key={option.value} value={option.value}>
-                            {option.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="flex flex-1 flex-col gap-1.5">
-                    <label htmlFor="entity-age-input" className="text-sm font-medium">
-                      年龄
-                    </label>
-                    <Input
-                      id="entity-age-input"
-                      type="number"
-                      min={0}
-                      value={age}
-                      onChange={(event) => setAge(event.target.value)}
-                    />
-                  </div>
-                </div>
+            {/* ── 基本信息区块 ── */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-sm">基本信息</CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-4">
+                {/* 名称 */}
                 <div className="flex flex-col gap-1.5">
-                  <label htmlFor="entity-occupation-input" className="text-sm font-medium">
-                    职业/身份
+                  <label htmlFor="entity-name-input" className="text-sm font-medium">
+                    {config.nameLabel}
                   </label>
                   <Input
-                    id="entity-occupation-input"
-                    value={occupation}
-                    onChange={(event) => setOccupation(event.target.value)}
+                    id="entity-name-input"
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
                   />
                 </div>
-                <div className="flex flex-col gap-1.5">
-                  <label htmlFor="entity-appearance-input" className="text-sm font-medium">
-                    形象描述
-                  </label>
-                  <Textarea
-                    id="entity-appearance-input"
-                    value={appearance}
-                    onChange={(event) => setAppearance(event.target.value)}
-                  />
-                </div>
-              </>
-            )}
 
-            {/* 小传 / 描述 */}
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="entity-bio-input" className="text-sm font-medium">
-                {config.bioLabel}
-              </label>
-              <Textarea
-                id="entity-bio-input"
-                value={bio}
-                onChange={(event) => setBio(event.target.value)}
-              />
-            </div>
-
-            {/* 关系 */}
-            <div className="flex flex-col gap-2">
-              <span className="text-sm font-medium">关系</span>
-              {relations.map((relation) => {
-                const otherId = relation.fromId === entityId ? relation.toId : relation.fromId
-                const otherName = peerName(otherId)
-                return (
-                  <div
-                    key={relation.id}
-                    data-testid={`relation-row-${relation.id}`}
-                    className="flex items-center gap-2 text-sm"
-                  >
-                    <span className="font-medium">{otherName}</span>
-                    <span className="text-muted-foreground">·</span>
-                    <span>{relation.label}</span>
-                    <Button
-                      variant="ghost"
-                      size="xs"
-                      aria-label={`删除与${otherName}的关系`}
-                      className="ml-auto"
-                      onClick={() => removeRelation(relation.id)}
-                    >
-                      删除
-                    </Button>
+                {/* 色板（character） */}
+                {config.hasColor && (
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-sm font-medium">角色颜色</span>
+                    <div role="group" aria-label="角色颜色" className="flex flex-wrap gap-2">
+                      {CHARACTER_COLOR_PRESETS.map((preset) => (
+                        <button
+                          key={preset.name}
+                          type="button"
+                          aria-label={`颜色 ${preset.name}`}
+                          aria-pressed={color === preset.name}
+                          onClick={() => setColor(preset.name)}
+                          className="size-6 rounded-full ring-offset-2 ring-offset-background transition-shadow data-[pressed=true]:ring-2 data-[pressed=true]:ring-foreground"
+                          data-pressed={color === preset.name}
+                          style={{ backgroundColor: preset.hex }}
+                        />
+                      ))}
+                    </div>
                   </div>
-                )
-              })}
-              <div className="flex items-center gap-2">
-                <Select value={relationTo} onValueChange={(value) => setRelationTo(value)}>
-                  <SelectTrigger aria-label={config.relationTargetLabel} className="w-36">
-                    <SelectValue placeholder={`选择${config.relationTargetLabel.slice(2)}`} />
-                  </SelectTrigger>
-                  <SelectContent alignItemWithTrigger={false}>
-                    {peers.map((peer) => (
-                      <SelectItem key={peer.id} value={peer.id}>
-                        {peer.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <label htmlFor="relation-label-input" className="sr-only">
-                  关系标签
-                </label>
-                <Input
-                  id="relation-label-input"
-                  placeholder="关系标签"
-                  value={relationLabel}
-                  onChange={(event) => setRelationLabel(event.target.value)}
-                />
-                <Button
-                  variant="outline"
-                  size="xs"
-                  disabled={relationTo === null || relationLabel.trim() === ''}
-                  onClick={addRelation}
-                >
-                  添加关系
-                </Button>
-              </div>
-            </div>
+                )}
 
-            {/* 出场 / 关联统计 */}
-            <div className="flex flex-col gap-2">
-              <span className="text-sm font-medium">{config.statsHeading}</span>
-              {locationCharacterCount !== null && (
-                <span className="text-xs text-muted-foreground">
-                  {sceneCount}场 {locationCharacterCount}人
-                </span>
-              )}
-              {sceneRefs.length === 0 ? (
-                <span className="text-xs text-muted-foreground">暂无出场场景</span>
-              ) : (
-                <ul className="flex flex-col gap-1">
-                  {sceneRefs.map((ref) => (
-                    <li key={ref.sceneId}>
-                      <button
-                        type="button"
-                        data-testid={`scene-ref-${ref.sceneId}`}
-                        className="text-left text-sm text-foreground underline-offset-2 hover:underline"
-                        onClick={() => jumpToScene(ref)}
+                {/* 分组（location） */}
+                {config.hasGroup && (
+                  <div className="flex flex-col gap-1.5">
+                    <label htmlFor="entity-group-input" className="text-sm font-medium">
+                      {config.groupLabel}
+                    </label>
+                    <Input
+                      id="entity-group-input"
+                      value={groupName}
+                      onChange={(event) => setGroupName(event.target.value)}
+                    />
+                  </div>
+                )}
+
+                {/* 固定档案字段（character） */}
+                {config.hasProfile && (
+                  <>
+                    <div className="flex gap-3">
+                      <div className="flex flex-1 flex-col gap-1.5">
+                        <span className="text-sm font-medium">性别</span>
+                        <Select
+                          items={GENDER_SELECT_ITEMS}
+                          value={gender}
+                          onValueChange={(value) => setGender(value as CharacterGender)}
+                        >
+                          <SelectTrigger aria-label="性别">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent alignItemWithTrigger={false}>
+                            {GENDER_SELECT_ITEMS.map((option) => (
+                              <SelectItem key={option.value} value={option.value}>
+                                {option.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="flex flex-1 flex-col gap-1.5">
+                        <label htmlFor="entity-age-input" className="text-sm font-medium">
+                          年龄
+                        </label>
+                        <Input
+                          id="entity-age-input"
+                          type="number"
+                          min={0}
+                          value={age}
+                          onChange={(event) => setAge(event.target.value)}
+                        />
+                      </div>
+                    </div>
+                    <div className="flex flex-col gap-1.5">
+                      <label htmlFor="entity-occupation-input" className="text-sm font-medium">
+                        职业/身份
+                      </label>
+                      <Input
+                        id="entity-occupation-input"
+                        value={occupation}
+                        onChange={(event) => setOccupation(event.target.value)}
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1.5">
+                      <label htmlFor="entity-appearance-input" className="text-sm font-medium">
+                        形象描述
+                      </label>
+                      <Textarea
+                        id="entity-appearance-input"
+                        value={appearance}
+                        onChange={(event) => setAppearance(event.target.value)}
+                      />
+                    </div>
+                  </>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* ── 人物小传 / 描述区块 ── */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-sm">{config.bioLabel}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <Textarea
+                  id="entity-bio-input"
+                  value={bio}
+                  onChange={(event) => setBio(event.target.value)}
+                  className="min-h-[140px]"
+                />
+              </CardContent>
+            </Card>
+
+            {/* ── 关系区块 ── */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-sm">关系</CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-3">
+                {relations.map((relation) => {
+                  const otherId = relation.fromId === entityId ? relation.toId : relation.fromId
+                  const otherName = peerName(otherId)
+                  return (
+                    <div
+                      key={relation.id}
+                      data-testid={`relation-row-${relation.id}`}
+                      className="flex items-center gap-2 text-sm"
+                    >
+                      <span className="font-medium">{otherName}</span>
+                      <span className="text-muted-foreground">·</span>
+                      <span>{relation.label}</span>
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        aria-label={`删除与${otherName}的关系`}
+                        className="ml-auto"
+                        onClick={() => removeRelation(relation.id)}
                       >
-                        {ref.order + 1}. {ref.headingText}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
+                        删除
+                      </Button>
+                    </div>
+                  )
+                })}
+                <div className="flex items-center gap-2">
+                  <Select value={relationTo} onValueChange={(value) => setRelationTo(value)}>
+                    <SelectTrigger aria-label={config.relationTargetLabel} className="w-36">
+                      <SelectValue placeholder={`选择${config.relationTargetLabel.slice(2)}`} />
+                    </SelectTrigger>
+                    <SelectContent alignItemWithTrigger={false}>
+                      {peers.map((peer) => (
+                        <SelectItem key={peer.id} value={peer.id}>
+                          {peer.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <label htmlFor="relation-label-input" className="sr-only">
+                    关系标签
+                  </label>
+                  <Input
+                    id="relation-label-input"
+                    placeholder="关系标签"
+                    value={relationLabel}
+                    onChange={(event) => setRelationLabel(event.target.value)}
+                  />
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    disabled={relationTo === null || relationLabel.trim() === ''}
+                    onClick={addRelation}
+                  >
+                    添加关系
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* ── 出场 / 关联统计区块 ── */}
+            {!isNew && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-sm">{config.statsHeading}</CardTitle>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-2">
+                  {locationCharacterCount !== null && (
+                    <span className="text-xs text-muted-foreground">
+                      {sceneCount}场 {locationCharacterCount}人
+                    </span>
+                  )}
+                  {sceneRefs.length === 0 ? (
+                    <span className="text-xs text-muted-foreground">暂无出场场景</span>
+                  ) : (
+                    <ul className="flex flex-col gap-1">
+                      {sceneRefs.map((ref) => (
+                        <li key={ref.sceneId}>
+                          <button
+                            type="button"
+                            data-testid={`scene-ref-${ref.sceneId}`}
+                            className="text-left text-sm text-foreground underline-offset-2 hover:underline"
+                            onClick={() => jumpToScene(ref)}
+                          >
+                            {ref.order + 1}. {ref.headingText}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </CardContent>
+              </Card>
+            )}
           </div>
 
           <SheetFooter className="flex-row justify-between">
@@ -516,13 +583,17 @@ export function EntityEditDrawer({ kind, entityId, open, onOpenChange }: EntityE
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{config.title.replace('编辑', '删除')}</AlertDialogTitle>
+            <AlertDialogTitle>{isNew ? '取消创建' : config.title.replace('编辑', '删除')}</AlertDialogTitle>
             <AlertDialogDescription>
-              {sceneCount > 0 ? config.deleteWithScenes(sceneCount) : config.deletePlain}
+              {isNew
+                ? '确定取消创建吗？未保存的信息将丢失。'
+                : sceneCount > 0
+                  ? config.deleteWithScenes(sceneCount)
+                  : config.deletePlain}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogCancel onClick={() => setConfirmOpen(false)}>取消</AlertDialogCancel>
             <AlertDialogAction variant="destructive" onClick={confirmDelete}>
               确认删除
             </AlertDialogAction>

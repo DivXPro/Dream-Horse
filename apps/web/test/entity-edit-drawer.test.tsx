@@ -29,12 +29,15 @@ test('编辑抽屉改名保存、删除有出场角色需确认', async () => {
   fireEvent.change(nameInput, { target: { value: '林萧改' } })
   fireEvent.click(screen.getByRole('button', { name: '保存' }))
 
-  // 卡片同步新名字
+  // 保存后抽屉关闭，卡片同步新名字
+  await waitFor(() => expect(screen.queryByTestId('entity-edit-drawer')).not.toBeInTheDocument())
   const renamedCard = await screen.findByTestId('entity-card-character_001')
   expect(within(renamedCard).getByText('林萧改')).toBeInTheDocument()
   expect(runtime.entityStore.getCharacters()[0]?.name).toBe('林萧改')
 
-  // 删除：AlertDialog 文案含「N 场」，确认后卡片消失且抽屉关闭
+  // 重新打开抽屉删除：AlertDialog 文案含「N 场」，确认后卡片消失且抽屉关闭
+  fireEvent.click(within(renamedCard).getByRole('button', { name: '编辑' }))
+  await screen.findByLabelText('角色名称')
   fireEvent.click(screen.getByRole('button', { name: '删除' }))
   expect(
     await screen.findByText('该角色在 2 场中出场，删除后剧本中的引用将显示为未知'),
@@ -78,7 +81,8 @@ test('抽屉内添加关系后显示在关系列表', async () => {
 test('档案字段与颜色保存；无出场角色删除退化为普通确认', async () => {
   const { runtime } = renderWithRuntime(<CharactersView />)
   // 第二张卡片是老周（0 场 0 句）
-  fireEvent.click((await screen.findAllByRole('button', { name: '编辑' }))[1]!)
+  const laozhouCard = await screen.findByTestId('entity-card-character_002')
+  fireEvent.click(within(laozhouCard).getByRole('button', { name: '编辑' }))
   await screen.findByLabelText('角色名称')
 
   // 固定档案字段：性别=男、年龄=58、职业/身份、形象描述
@@ -106,6 +110,11 @@ test('档案字段与颜色保存；无出场角色删除退化为普通确认',
     expect(laozhou?.appearance).toBe('清瘦，山羊胡，常年一件对襟褂子')
     expect(laozhou?.color).toBe('rose')
   })
+
+  // 保存后抽屉关闭；重新打开删除。
+  await waitFor(() => expect(screen.queryByTestId('entity-edit-drawer')).not.toBeInTheDocument())
+  fireEvent.click(within(laozhouCard).getByRole('button', { name: '编辑' }))
+  await screen.findByLabelText('角色名称')
 
   // 0 场 → 普通确认文案（不含「N 场」）
   fireEvent.click(screen.getByRole('button', { name: '删除' }))

@@ -30,18 +30,11 @@ test('实体主流程：建角色→写戏→统计→关系→图谱', async ({
   expect(baselineUpdates).toBeGreaterThanOrEqual(0)
 
   await page.getByRole('button', { name: '新建角色' }).click()
-  const newCard = page
-    .locator('[data-testid^="entity-card-"]')
-    .filter({ hasText: '未命名角色' })
-  await expect(newCard).toBeVisible()
-  await newCard.getByRole('button', { name: '编辑' }).click()
-
   const drawer = page.getByTestId('entity-edit-drawer')
   await expect(drawer).toBeVisible()
   await page.getByLabel('角色名称').fill('测试角色')
   await drawer.getByRole('button', { name: '保存' }).click()
-  await page.keyboard.press('Escape')
-  await expect(drawer).toBeHidden()
+
   const testCard = page
     .locator('[data-testid^="entity-card-"]')
     .filter({ hasText: '测试角色' })

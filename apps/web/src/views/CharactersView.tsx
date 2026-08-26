@@ -32,6 +32,7 @@ function presetHex(colorName: string): string {
 export function CharactersView() {
   const { session, entityStore, assetStore } = useAppRuntime()
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [creating, setCreating] = useState(false)
 
   // Version-counter subscription (same pattern as useScriptProjection): any
   // entity-store or session write bumps the version, and the derived
@@ -75,11 +76,12 @@ export function CharactersView() {
   )
 
   const graphNodes = useMemo(
-    () => characters.map((character) => ({
-      id: character.id,
-      name: character.name,
-      color: presetHex(character.color),
-    })),
+    () =>
+      characters.map((character) => ({
+        id: character.id,
+        name: character.name,
+        color: presetHex(character.color),
+      })),
     [characters],
   )
   const graphEdges = useMemo(() => {
@@ -98,17 +100,8 @@ export function CharactersView() {
   }, [entityStore, characters, version])
 
   const createCharacter = () => {
-    // 按现有数量 % 8 轮询色板；取不到（不可能）时回落默认色。
-    const preset =
-      CHARACTER_COLOR_PRESETS[characters.length % CHARACTER_COLOR_PRESETS.length] ??
-      CHARACTER_COLOR_PRESETS.find((entry) => entry.name === DEFAULT_CHARACTER_COLOR)
-    const character: Character = {
-      id: createId('character') as CharacterId,
-      name: '未命名角色',
-      color: preset?.name ?? DEFAULT_CHARACTER_COLOR,
-      createdAt: Date.now(),
-    }
-    entityStore.upsertCharacter(character)
+    setCreating(true)
+    setEditingId(null)
   }
 
   const uploadAvatar = (item: EntityCardItem, file: File) => {
@@ -118,6 +111,11 @@ export function CharactersView() {
       if (!character) return
       entityStore.upsertCharacter({ ...character, avatarAssetId: assetId })
     })()
+  }
+
+  const handleDrawerClose = () => {
+    setEditingId(null)
+    setCreating(false)
   }
 
   return (
@@ -149,7 +147,17 @@ export function CharactersView() {
           entityId={editingId}
           open
           onOpenChange={(open) => {
-            if (!open) setEditingId(null)
+            if (!open) handleDrawerClose()
+          }}
+        />
+      )}
+      {creating && (
+        <EntityEditDrawer
+          kind="character"
+          isNew
+          open
+          onOpenChange={(open) => {
+            if (!open) handleDrawerClose()
           }}
         />
       )}
