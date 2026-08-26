@@ -24,7 +24,7 @@ function notFound(reply: FastifyReply, message: string) {
 export function assetRoutes(app: FastifyInstance) {
   const db = app.db
 
-  // POST /api/workspaces/:workspaceId/assets?type=character_avatar|location_image
+  // POST /api/workspaces/:workspaceId/assets?type=character_avatar|location_image|storyboard_shot
   app.post('/api/workspaces/:workspaceId/assets', async (request, reply) => {
     const { workspaceId } = request.params as { workspaceId: string }
     const { type } = request.query as { type?: string }
