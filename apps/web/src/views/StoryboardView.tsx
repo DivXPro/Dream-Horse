@@ -92,13 +92,13 @@ export function StoryboardView({
                   >
                     <div
                       aria-hidden
-                      className="h-2.5 opacity-40"
+                      className="h-5 rounded-t-xl opacity-40"
                       style={{
                         backgroundImage:
                           'repeating-linear-gradient(-45deg, var(--foreground) 0 10px, transparent 10px 20px)',
                       }}
                     />
-                    <div className="flex flex-col gap-3 p-3">
+                    <div className="flex min-h-[calc(100%-1.25rem)] flex-col gap-3 p-3">
                       <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
                         <div>
                           <dt className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
@@ -127,7 +127,7 @@ export function StoryboardView({
                           <dd className="text-sm font-semibold">{scene.timeOfDay}</dd>
                         </div>
                       </dl>
-                      <div className="flex items-center gap-2">
+                      <div className="mt-auto flex items-center gap-2">
                         {onOpenScene && (
                           <Button
                             variant="outline"
