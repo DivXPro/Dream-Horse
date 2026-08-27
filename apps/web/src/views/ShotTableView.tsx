@@ -1,0 +1,155 @@
+import { useEffect, useMemo, useState } from 'react'
+import { ChevronDown, ChevronRight, ImageOff } from 'lucide-react'
+import type { EpisodeId, SceneId, ShotId, Shot } from '@dreamloom/script-core'
+import type { SceneProjection } from '@dreamloom/script-core'
+import { useScriptProjection } from '@dreamloom/script-react'
+import { useAppRuntime } from '../runtime.js'
+
+const pad = (value: number) => String(value).padStart(2, '0')
+const shotNumber = (sceneOrder: number, index: number) =>
+  `${pad(sceneOrder + 1)}-${pad(index + 1)}`
+
+const shortIntExt = (intExt: SceneProjection['intExt']) =>
+  intExt === 'EXT' ? '外' : intExt === 'INT_EXT' ? '内外' : '内'
+
+const formatDuration = (ms: number | undefined) =>
+  ms === undefined ? '-' : `${Math.round(ms / 1000)}s`
+
+/**
+ * The shot table: a read-only, per-scene grouped table of every shot in the
+ * episode. Clicking a row asks the parent to locate the shot on the canvas.
+ */
+export function ShotTableView({
+  episodeId,
+  onLocateShot,
+}: {
+  episodeId: EpisodeId
+  onLocateShot(sceneId: SceneId, shotId: ShotId): void
+}) {
+  const { session, entityStore, assetStore } = useAppRuntime()
+  const projection = useScriptProjection(session, entityStore, episodeId)
+
+  const [version, setVersion] = useState(0)
+  useEffect(() => session.subscribe(() => setVersion((v) => v + 1)), [session])
+
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
+
+  const groups = useMemo(
+    () =>
+      projection.scenes.map((scene) => ({
+        scene,
+        shots: session.getShotsByScene(scene.sceneId),
+      })),
+    // version invalidates CRDT-derived lists.
+    [projection, session, version],
+  )
+
+  if (projection.scenes.length === 0) {
+    return (
+      <div className="flex h-full items-center justify-center p-4" data-testid="shot-table">
+        <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
+          当前剧集暂无场次
+        </p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="h-full overflow-auto p-4" data-testid="shot-table">
+      <table className="w-full border-collapse text-sm">
+        <thead>
+          <tr className="border-b border-border text-left text-xs text-muted-foreground">
+            <th className="px-2 py-2 font-medium">分镜图</th>
+            <th className="px-2 py-2 font-medium">镜号</th>
+            <th className="px-2 py-2 font-medium">景别</th>
+            <th className="px-2 py-2 font-medium">角度</th>
+            <th className="px-2 py-2 font-medium">运动</th>
+            <th className="px-2 py-2 font-medium">焦段</th>
+            <th className="px-2 py-2 font-medium">时长</th>
+            <th className="px-2 py-2 font-medium">镜头描述</th>
+          </tr>
+        </thead>
+        <tbody>
+          {groups.map(({ scene, shots }) => (
+            <FragmentGroup
+              key={scene.sceneId}
+              scene={scene}
+              shots={shots}
+              collapsed={collapsed[scene.sceneId] === true}
+              onToggle={() =>
+                setCollapsed((prev) => ({ ...prev, [scene.sceneId]: !prev[scene.sceneId] }))
+              }
+              imageUrlOf={(assetId) => assetStore.url(assetId)}
+              onLocateShot={onLocateShot}
+            />
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function FragmentGroup({
+  scene,
+  shots,
+  collapsed,
+  onToggle,
+  imageUrlOf,
+  onLocateShot,
+}: {
+  scene: SceneProjection
+  shots: Shot[]
+  collapsed: boolean
+  onToggle(): void
+  imageUrlOf(assetId: string): string
+  onLocateShot(sceneId: SceneId, shotId: ShotId): void
+}) {
+  return (
+    <>
+      <tr className="border-b border-border bg-muted/40">
+        <td colSpan={8} className="px-2 py-1.5">
+          <button
+            type="button"
+            data-testid={`shot-group-${scene.sceneId}`}
+            className="flex items-center gap-1 text-xs font-semibold"
+            onClick={onToggle}
+          >
+            {collapsed ? <ChevronRight className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+            {pad(scene.order + 1)} - {shortIntExt(scene.intExt)}.{scene.locationName ?? ''}{' '}
+            {scene.timeOfDay} ({shots.length})
+          </button>
+        </td>
+      </tr>
+      {!collapsed &&
+        shots.map((shot, index) => (
+          <tr
+            key={shot.id}
+            data-testid={`shot-row-${shot.id}`}
+            className="cursor-pointer border-b border-border hover:bg-muted/30"
+            onClick={() => onLocateShot(scene.sceneId, shot.id)}
+          >
+            <td className="px-2 py-2">
+              {shot.assetId ? (
+                <img
+                  src={imageUrlOf(shot.assetId)}
+                  alt={shotNumber(scene.order, index)}
+                  className="h-12 w-20 rounded object-cover"
+                />
+              ) : (
+                <span className="flex h-12 w-20 items-center justify-center rounded bg-muted text-muted-foreground">
+                  <ImageOff className="size-4" />
+                </span>
+              )}
+            </td>
+            <td className="px-2 py-2 font-medium">{shotNumber(scene.order, index)}</td>
+            <td className="px-2 py-2">{shot.framing ?? '-'}</td>
+            <td className="px-2 py-2">{shot.angle ?? '-'}</td>
+            <td className="px-2 py-2">{shot.movement ?? '-'}</td>
+            <td className="px-2 py-2">{shot.lens ?? '-'}</td>
+            <td className="px-2 py-2">{formatDuration(shot.durationMs)}</td>
+            <td className="max-w-64 truncate px-2 py-2">{shot.description}</td>
+          </tr>
+        ))}
+    </>
+  )
+}
