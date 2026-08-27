@@ -1,0 +1,327 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ChevronLeft, ChevronRight, FileText, LayoutGrid, Plus } from 'lucide-react'
+import type { EpisodeId, SceneId, Shot, ShotId } from '@dreamloom/script-core'
+import { useScriptProjection } from '@dreamloom/script-react'
+import { Button } from '@/components/ui/button'
+import { useAppRuntime } from '../runtime.js'
+import { CanvasShotCard } from '../components/CanvasShotCard.js'
+import { ShotEditDrawer } from '../components/ShotEditDrawer.js'
+import { panBy, shotCanvasPosition, zoomAt, type Viewport } from '../components/canvas-viewport.js'
+
+type DrawerState =
+  | { kind: 'closed' }
+  | { kind: 'new'; sceneId: SceneId; order: number }
+  | { kind: 'edit'; shot: Shot }
+
+type DragState =
+  | { kind: 'pan'; pointerId: number; lastX: number; lastY: number }
+  | {
+      kind: 'card'
+      pointerId: number
+      startClientX: number
+      startClientY: number
+      startX: number
+      startY: number
+      shotId: ShotId
+      moved: boolean
+    }
+
+/** In-scene shot number for the canvas ("01"). */
+const canvasNumber = (index: number) => String(index + 1).padStart(2, '0')
+
+/**
+ * The storyboard canvas: one scene at a time, cards freely positioned on a
+ * dot-grid plane with pan/zoom. Dragging a card updates local state live and
+ * persists coordinates once on release; cards without coordinates fall back
+ * to a derived grid. Pan/zoom uses screen-space deltas (the pattern from the
+ * relation graph — no CTM conversions, no jitter).
+ */
+export function StoryboardCanvasView({
+  episodeId,
+  sceneId,
+  focusShotId,
+  onSceneChange,
+}: {
+  episodeId: EpisodeId
+  sceneId: SceneId | null
+  focusShotId: ShotId | null
+  onSceneChange(sceneId: SceneId): void
+}) {
+  const { session, entityStore, assetStore } = useAppRuntime()
+  const projection = useScriptProjection(session, entityStore, episodeId)
+
+  const [version, setVersion] = useState(0)
+  useEffect(() => session.subscribe(() => setVersion((v) => v + 1)), [session])
+
+  const scenes = projection.scenes
+  const scene = scenes.find((item) => item.sceneId === sceneId) ?? scenes[0]
+  const sceneIndex = scene ? scenes.indexOf(scene) : -1
+
+  const shots = useMemo(
+    () => (scene ? session.getShotsByScene(scene.sceneId) : []),
+    // version invalidates CRDT-derived lists.
+    [session, scene, version],
+  )
+
+  const [viewport, setViewport] = useState<Viewport>({ panX: 0, panY: 0, zoom: 1 })
+  const [dragPos, setDragPos] = useState<{ shotId: ShotId; x: number; y: number } | null>(null)
+  const [scriptOpen, setScriptOpen] = useState(false)
+  const [drawer, setDrawer] = useState<DrawerState>({ kind: 'closed' })
+  const dragRef = useRef<DragState | null>(null)
+  const suppressClickRef = useRef(false)
+  const planeRef = useRef<HTMLDivElement>(null)
+  const zoomRef = useRef(viewport.zoom)
+
+  useEffect(() => {
+    zoomRef.current = viewport.zoom
+  }, [viewport.zoom])
+
+  // Center the focused shot once (jumped from board/table).
+  useEffect(() => {
+    if (!focusShotId || !planeRef.current) return
+    const index = shots.findIndex((shot) => shot.id === focusShotId)
+    if (index === -1) return
+    const pos = shotCanvasPosition(shots[index]!, index)
+    const box = planeRef.current.getBoundingClientRect()
+    setViewport({
+      zoom: 1,
+      panX: box.width / 2 - pos.x - 160,
+      panY: box.height / 2 - pos.y - 120,
+    })
+    // Only on the focus change, not on every shots change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusShotId])
+
+  // Wheel zoom must be non-passive to preventDefault (page scroll).
+  useEffect(() => {
+    const el = planeRef.current
+    if (!el) return
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault()
+      const rect = el.getBoundingClientRect()
+      setViewport((view) =>
+        zoomAt(
+          view,
+          event.clientX - rect.left,
+          event.clientY - rect.top,
+          event.deltaY > 0 ? 0.9 : 1.1,
+        ),
+      )
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [])
+
+  // Window-level pointer move/up for both pan and card drags.
+  useEffect(() => {
+    const onMove = (event: PointerEvent) => {
+      const drag = dragRef.current
+      if (!drag || event.pointerId !== drag.pointerId) return
+      if (drag.kind === 'pan') {
+        const dx = event.clientX - drag.lastX
+        const dy = event.clientY - drag.lastY
+        drag.lastX = event.clientX
+        drag.lastY = event.clientY
+        setViewport((view) => panBy(view, dx, dy))
+        return
+      }
+      drag.moved = true
+      setDragPos({
+        shotId: drag.shotId,
+        x: drag.startX + (event.clientX - drag.startClientX) / zoomRef.current,
+        y: drag.startY + (event.clientY - drag.startClientY) / zoomRef.current,
+      })
+    }
+    const onUp = (event: PointerEvent) => {
+      const drag = dragRef.current
+      if (!drag || event.pointerId !== drag.pointerId) return
+      dragRef.current = null
+      if (drag.kind === 'card') {
+        suppressClickRef.current = drag.moved
+        setDragPos((pos) => {
+          if (pos && drag.moved) session.moveShotOnCanvas(drag.shotId, pos.x, pos.y)
+          return null
+        })
+      }
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    return () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+    }
+  }, [session])
+
+  if (!scene) {
+    return (
+      <div className="flex h-full items-center justify-center p-4" data-testid="storyboard-canvas">
+        <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
+          当前剧集暂无场次
+        </p>
+      </div>
+    )
+  }
+
+  const gotoScene = (delta: number) => {
+    const next = scenes[(sceneIndex + delta + scenes.length) % scenes.length]
+    if (next) onSceneChange(next.sceneId)
+  }
+
+  const sceneBlocks = session
+    .getEpisodeBlocks(episodeId)
+    .filter((block) => scene.blockIds.includes(block.blockId))
+
+  return (
+    <div className="flex h-full flex-col" data-testid="storyboard-canvas">
+      {/* toolbar */}
+      <div className="flex items-center gap-2 border-b border-border px-4 py-2">
+        <Button variant="ghost" size="icon-xs" aria-label="上一场" onClick={() => gotoScene(-1)}>
+          <ChevronLeft />
+        </Button>
+        <span className="text-sm font-semibold">
+          {scene.order + 1}. {scene.locationName ?? scene.headingText} {scene.timeOfDay}
+        </span>
+        <Button variant="ghost" size="icon-xs" aria-label="下一场" onClick={() => gotoScene(1)}>
+          <ChevronRight />
+        </Button>
+        <div className="ml-auto flex items-center gap-2">
+          <Button
+            variant={scriptOpen ? 'secondary' : 'outline'}
+            size="xs"
+            onClick={() => setScriptOpen((open) => !open)}
+          >
+            <FileText data-icon="inline-start" />
+            本场剧本
+          </Button>
+          <Button variant="outline" size="xs" onClick={() => session.resetSceneCanvas(scene.sceneId)}>
+            <LayoutGrid data-icon="inline-start" />
+            整理画布
+          </Button>
+          <Button
+            size="xs"
+            onClick={() => setDrawer({ kind: 'new', sceneId: scene.sceneId, order: shots.length })}
+          >
+            <Plus data-icon="inline-start" />
+            新增镜头
+          </Button>
+        </div>
+      </div>
+
+      <div className="flex min-h-0 flex-1">
+        {/* viewport */}
+        <div
+          ref={planeRef}
+          data-testid="canvas-viewport"
+          className="relative min-w-0 flex-1 overflow-hidden bg-muted/30"
+          style={{
+            touchAction: 'none',
+            backgroundImage: 'radial-gradient(circle, var(--border) 1px, transparent 1px)',
+            backgroundSize: `${24 * viewport.zoom}px ${24 * viewport.zoom}px`,
+            backgroundPosition: `${viewport.panX}px ${viewport.panY}px`,
+          }}
+          onPointerDown={(event) => {
+            if (event.button !== 0) return
+            dragRef.current = {
+              kind: 'pan',
+              pointerId: event.pointerId,
+              lastX: event.clientX,
+              lastY: event.clientY,
+            }
+          }}
+        >
+          <div
+            className="absolute left-0 top-0"
+            style={{
+              transform: `translate(${viewport.panX}px, ${viewport.panY}px) scale(${viewport.zoom})`,
+              transformOrigin: '0 0',
+            }}
+          >
+            {shots.map((shot, index) => {
+              const pos =
+                dragPos?.shotId === shot.id
+                  ? { x: dragPos.x, y: dragPos.y }
+                  : shotCanvasPosition(shot, index)
+              return (
+                <div
+                  key={shot.id}
+                  className="absolute"
+                  style={{ left: pos.x, top: pos.y }}
+                  onPointerDown={(event) => event.stopPropagation()}
+                >
+                  <CanvasShotCard
+                    shot={shot}
+                    number={canvasNumber(index)}
+                    imageUrl={shot.assetId ? assetStore.url(shot.assetId) : null}
+                    highlighted={shot.id === focusShotId}
+                    onOpenEdit={() => {
+                      if (!suppressClickRef.current) setDrawer({ kind: 'edit', shot })
+                    }}
+                    onDelete={() => setDrawer({ kind: 'edit', shot })}
+                    onUpload={async (file) => {
+                      const { assetId } = await assetStore.upload(file, 'storyboard_shot')
+                      session.upsertShot({ ...shot, assetId })
+                    }}
+                    onSaveDescription={(text) => session.upsertShot({ ...shot, description: text })}
+                    onDragHandleDown={(event) => {
+                      if (event.button !== 0) return
+                      dragRef.current = {
+                        kind: 'card',
+                        pointerId: event.pointerId,
+                        startClientX: event.clientX,
+                        startClientY: event.clientY,
+                        startX: pos.x,
+                        startY: pos.y,
+                        shotId: shot.id,
+                        moved: false,
+                      }
+                    }}
+                  />
+                </div>
+              )
+            })}
+          </div>
+
+          {shots.length === 0 && (
+            <p className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
+              暂无镜头，点击新增
+            </p>
+          )}
+        </div>
+
+        {/* scene script panel */}
+        {scriptOpen && (
+          <aside
+            data-testid="scene-script-panel"
+            className="w-72 shrink-0 overflow-y-auto border-l border-border p-4"
+          >
+            <h3 className="mb-2 text-sm font-semibold">本场剧本</h3>
+            {sceneBlocks.length === 0 ? (
+              <p className="text-xs text-muted-foreground">本场暂无剧本内容</p>
+            ) : (
+              sceneBlocks.map((block) => (
+                <p key={block.blockId} className="mb-2 text-xs leading-5 text-foreground">
+                  {block.text}
+                </p>
+              ))
+            )}
+          </aside>
+        )}
+      </div>
+
+      <ShotEditDrawer
+        open={drawer.kind !== 'closed'}
+        isNew={drawer.kind === 'new'}
+        defaultEpisodeId={episodeId}
+        onOpenChange={(open) => {
+          if (!open) setDrawer({ kind: 'closed' })
+        }}
+        onSave={(shot) => session.upsertShot(shot)}
+        onDelete={(shotId) => session.deleteShot(shotId)}
+        {...(drawer.kind === 'edit' ? { shot: drawer.shot } : {})}
+        {...(drawer.kind === 'new'
+          ? { defaultSceneId: drawer.sceneId, defaultOrder: drawer.order }
+          : {})}
+      />
+    </div>
+  )
+}
