@@ -324,6 +324,8 @@ export const ShotSchema = z.object({
   durationMs: z.number().optional(),
   description: z.string(),
   assetId: z.string().optional(),
+  canvasX: z.number().optional(),
+  canvasY: z.number().optional(),
   createdAt: z.number(),
 })
 export type Shot = z.infer<typeof ShotSchema>

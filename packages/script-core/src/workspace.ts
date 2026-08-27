@@ -360,6 +360,31 @@ export class WorkspaceSession {
     }, 'moveShot')
   }
 
+  /**
+   * Persist a shot's canvas position (drag end). Does not change `order`;
+   * reordering stays with moveShot's ←/→ buttons.
+   */
+  moveShotOnCanvas(shotId: ShotId, x: number, y: number): void {
+    const shot = this.getShot(shotId)
+    if (!shot) return
+    this.upsertShot({ ...shot, canvasX: x, canvasY: y })
+  }
+
+  /** Clear canvas coordinates of every shot in the scene (整理画布). */
+  resetSceneCanvas(sceneId: SceneId): void {
+    this.transaction(() => {
+      const map = getShotsMap(this.doc)
+      for (const shot of this.getShotsByScene(sceneId)) {
+        if (shot.canvasX !== undefined || shot.canvasY !== undefined) {
+          const next = { ...shot }
+          delete next.canvasX
+          delete next.canvasY
+          map.set(shot.id, next)
+        }
+      }
+    }, 'resetSceneCanvas')
+  }
+
   getEpisodeIds(): EpisodeId[] {
     const workspace = this.doc.getMap(WORKSPACE_KEY)
     const episodes = workspace.get('episodes') as LoroMap | undefined
