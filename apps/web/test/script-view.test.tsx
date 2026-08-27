@@ -39,6 +39,19 @@ test('sub-nav switches between 剧本 editor and 分镜 storyboard', async () =>
   expect(screen.queryByTestId('storyboard-view')).not.toBeInTheDocument()
 })
 
+test('格式 panel only shows on the 剧本 sub-view', async () => {
+  renderWithRuntime(<ScriptView />)
+  // Default 剧本: the right info panel (格式 heading) is visible.
+  expect(await screen.findByRole('heading', { name: '格式' })).toBeInTheDocument()
+
+  // 分镜: panel hidden; back to 剧本: visible again.
+  fireEvent.click(screen.getByRole('button', { name: '分镜' }))
+  expect(await screen.findByTestId('storyboard-view')).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: '格式' })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '剧本' }))
+  expect(await screen.findByRole('heading', { name: '格式' })).toBeInTheDocument()
+})
+
 test('写作区渲染场次列表与格式切换，导出产生下载', async () => {
   renderWithRuntime(<ScriptView />)
   expect(await screen.findByText('内景. 旧货码头 - 夜')).toBeInTheDocument() // fixture 场标

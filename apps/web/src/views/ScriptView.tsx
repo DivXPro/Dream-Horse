@@ -146,13 +146,15 @@ export function ScriptView() {
           <StoryboardPage episodeId={episodeId} />
         )}
       </section>
-      <ScriptInfoPanel
-        format={format}
-        onFormatChange={changeFormat}
-        projection={projection}
-        charCount={charCount}
-        episodeId={episodeId}
-      />
+      {subView === 'script' && (
+        <ScriptInfoPanel
+          format={format}
+          onFormatChange={changeFormat}
+          projection={projection}
+          charCount={charCount}
+          episodeId={episodeId}
+        />
+      )}
     </div>
   )
 }
