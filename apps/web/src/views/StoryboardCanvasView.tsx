@@ -264,6 +264,9 @@ export function StoryboardCanvasView({
                     onSaveDescription={(text) => session.upsertShot({ ...shot, description: text })}
                     onDragHandleDown={(event) => {
                       if (event.button !== 0) return
+                      // A fresh press supersedes any stale suppression: a drag's trailing click
+                      // may not reach the guard that would consume it.
+                      suppressClickRef.current = false
                       dragRef.current = {
                         kind: 'card',
                         pointerId: event.pointerId,

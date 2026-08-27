@@ -69,6 +69,38 @@ test('drag handle + pointer move + up persists canvas coordinates', async () => 
   })
 })
 
+test('clicking 分镜 after a drag opens the drawer', async () => {
+  const { runtime } = renderWithRuntime(
+    <StoryboardCanvasView
+      episodeId={'episode_001' as never}
+      sceneId={'scene_001' as never}
+      focusShotId={null}
+      onSceneChange={() => {}}
+    />,
+  )
+  seedShot(runtime, { sceneId: 'scene_001' as SceneId, order: 0 })
+
+  const handle = await screen.findByTestId('canvas-card-handle')
+  // Drag the card.
+  act(() => {
+    handle.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 200, clientY: 200 }))
+    window.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 260, clientY: 290 }))
+    window.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 260, clientY: 290 }))
+  })
+
+  // A fresh press on the handle resets any stale click suppression from the drag.
+  act(() => {
+    handle.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 260, clientY: 290 }))
+    window.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 260, clientY: 290 }))
+  })
+
+  // Clicking the 分镜 label should now open the edit drawer.
+  const label = within(handle).getByRole('button', { name: '分镜' })
+  fireEvent.click(label)
+
+  expect(await screen.findByTestId('shot-edit-drawer')).toBeInTheDocument()
+})
+
 test('整理画布 clears persisted coordinates back to the grid', async () => {
   const { runtime } = renderWithRuntime(
     <StoryboardCanvasView
