@@ -88,17 +88,19 @@ export function StoryboardView({
                       area to its right. */}
                   <div
                     data-testid={`scene-head-${scene.sceneId}`}
-                    className="w-64 shrink-0 border-r border-border bg-card"
+                    className="w-64 shrink-0 bg-card"
                   >
                     <div
                       aria-hidden
-                      className="h-5 rounded-t-xl opacity-40"
+                      className="h-5 rounded-t-xl rounded-br-xl opacity-40"
                       style={{
                         backgroundImage:
                           'repeating-linear-gradient(-45deg, var(--foreground) 0 10px, transparent 10px 20px)',
                       }}
                     />
-                    <div className="flex min-h-[calc(100%-1.25rem)] flex-col gap-3 p-3">
+                    {/* Divider lives on the content wrapper so it starts below
+                        the stripe and never crosses its rounded right cap. */}
+                    <div className="flex min-h-[calc(100%-1.25rem)] flex-col gap-3 border-r border-border p-3">
                       <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
                         <div>
                           <dt className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
