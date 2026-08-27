@@ -136,10 +136,15 @@ export function StoryboardCanvasView({
       if (!drag || event.pointerId !== drag.pointerId) return
       dragRef.current = null
       if (drag.kind === 'card') {
-        setDragPos((pos) => {
-          if (pos && drag.moved) session.moveShotOnCanvas(drag.shotId, pos.x, pos.y)
-          return null
-        })
+        // Persist from the release point with the same math as onMove. A CRDT
+        // write inside the setDragPos updater would run during React's render
+        // phase (and twice under StrictMode), so it lives in the handler.
+        if (drag.moved) {
+          const x = drag.startX + (event.clientX - drag.startClientX) / zoomRef.current
+          const y = drag.startY + (event.clientY - drag.startClientY) / zoomRef.current
+          session.moveShotOnCanvas(drag.shotId, x, y)
+        }
+        setDragPos(null)
       }
     }
     window.addEventListener('pointermove', onMove)
