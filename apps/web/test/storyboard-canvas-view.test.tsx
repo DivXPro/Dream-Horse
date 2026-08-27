@@ -88,13 +88,9 @@ test('clicking 分镜 after a drag opens the drawer', async () => {
     window.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 260, clientY: 290 }))
   })
 
-  // A fresh press on the handle resets any stale click suppression from the drag.
-  act(() => {
-    handle.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 260, clientY: 290 }))
-    window.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 260, clientY: 290 }))
-  })
-
-  // Clicking the 分镜 label should now open the edit drawer.
+  // Immediately clicking the 分镜 label should open the edit drawer: there is
+  // no stale suppression because a drag's trailing click can never target the
+  // label (it is a descendant of the drag strip).
   const label = within(handle).getByRole('button', { name: '分镜' })
   fireEvent.click(label)
 

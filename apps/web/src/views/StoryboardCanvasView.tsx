@@ -68,7 +68,6 @@ export function StoryboardCanvasView({
   const [scriptOpen, setScriptOpen] = useState(false)
   const [drawer, setDrawer] = useState<DrawerState>({ kind: 'closed' })
   const dragRef = useRef<DragState | null>(null)
-  const suppressClickRef = useRef(false)
   const planeRef = useRef<HTMLDivElement>(null)
   const zoomRef = useRef(viewport.zoom)
 
@@ -137,7 +136,6 @@ export function StoryboardCanvasView({
       if (!drag || event.pointerId !== drag.pointerId) return
       dragRef.current = null
       if (drag.kind === 'card') {
-        suppressClickRef.current = drag.moved
         setDragPos((pos) => {
           if (pos && drag.moved) session.moveShotOnCanvas(drag.shotId, pos.x, pos.y)
           return null
@@ -253,9 +251,7 @@ export function StoryboardCanvasView({
                     number={canvasNumber(index)}
                     imageUrl={shot.assetId ? assetStore.url(shot.assetId) : null}
                     highlighted={shot.id === focusShotId}
-                    onOpenEdit={() => {
-                      if (!suppressClickRef.current) setDrawer({ kind: 'edit', shot })
-                    }}
+                    onOpenEdit={() => setDrawer({ kind: 'edit', shot })}
                     onDelete={() => setDrawer({ kind: 'edit', shot })}
                     onUpload={async (file) => {
                       const { assetId } = await assetStore.upload(file, 'storyboard_shot')
@@ -264,9 +260,6 @@ export function StoryboardCanvasView({
                     onSaveDescription={(text) => session.upsertShot({ ...shot, description: text })}
                     onDragHandleDown={(event) => {
                       if (event.button !== 0) return
-                      // A fresh press supersedes any stale suppression: a drag's trailing click
-                      // may not reach the guard that would consume it.
-                      suppressClickRef.current = false
                       dragRef.current = {
                         kind: 'card',
                         pointerId: event.pointerId,
