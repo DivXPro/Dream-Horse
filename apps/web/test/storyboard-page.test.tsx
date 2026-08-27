@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { expect, test } from 'vitest'
-import { act, fireEvent, screen } from '@testing-library/react'
+import { act, fireEvent, screen, within } from '@testing-library/react'
 import { createId } from '@dreamloom/script-core'
 import type { SceneId, Shot } from '@dreamloom/script-core'
 import { StoryboardPage } from '../src/views/StoryboardPage.js'
@@ -49,4 +49,13 @@ test('clicking a table row jumps to the canvas highlighting the shot', () => {
   fireEvent.click(screen.getByText('镜头甲'))
   expect(screen.getByTestId('storyboard-canvas')).toBeInTheDocument()
   expect(screen.getByText('镜头甲')).toBeInTheDocument()
+})
+
+test('clicking 打开 in a scene header jumps to the canvas with that scene', () => {
+  renderWithRuntime(<StoryboardPage episodeId={'episode_001' as never} />)
+  const strip = screen.getByTestId('scene-strip-scene_002')
+  fireEvent.click(within(strip).getByRole('button', { name: '打开' }))
+  expect(screen.getByTestId('storyboard-canvas')).toBeInTheDocument()
+  // Canvas toolbar shows the opened scene: order + location + timeOfDay.
+  expect(screen.getByText(/2\. 茶馆后门 日/)).toBeInTheDocument()
 })

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Plus } from 'lucide-react'
+import { Maximize2, Plus, Sparkles } from 'lucide-react'
 import type { EpisodeId, SceneId, Shot, ShotId } from '@dreamloom/script-core'
 import type { SceneProjection } from '@dreamloom/script-core'
 import { useScriptProjection } from '@dreamloom/script-react'
@@ -8,24 +8,15 @@ import { useAppRuntime } from '../runtime.js'
 import { ShotCard } from '../components/ShotCard.js'
 import { ShotEditDrawer } from '../components/ShotEditDrawer.js'
 
+const pad = (value: number) => String(value).padStart(2, '0')
+
 /** Zero-padded derived shot number: sceneOrder+1 / shotOrder+1 ("01-01"). */
 function shotNumber(sceneOrder: number, shotOrder: number): string {
-  const pad = (value: number) => String(value).padStart(2, '0')
   return `${pad(sceneOrder + 1)}-${pad(shotOrder + 1)}`
 }
 
 function shortIntExt(intExt: SceneProjection['intExt']): string {
   return intExt === 'EXT' ? '外' : intExt === 'INT_EXT' ? '内外' : '内'
-}
-
-function sceneHeadingText(scene: SceneProjection): string {
-  const parts = [
-    `${scene.order + 1}.`,
-    shortIntExt(scene.intExt),
-    scene.locationName,
-    scene.timeOfDay,
-  ].filter((part): part is string => typeof part === 'string' && part !== '')
-  return parts.join(' ') || (scene.headingText || '未命名场次')
 }
 
 type DrawerState =
@@ -34,18 +25,23 @@ type DrawerState =
   | { kind: 'edit'; shot: Shot }
 
 /**
- * The storyboard sub-view: scenes laid out vertically, each scene's shots in a
- * horizontal scrollable row. Shot metadata is read straight from the session
- * CRDT and re-derived on every session change (same version-counter pattern as
- * the other views). Shot numbers are derived from scene/shot order, never
- * stored.
+ * The storyboard sub-view: scenes stacked vertically as framed panels, each
+ * panel's shots in a horizontal scrollable row. Layout follows Laper's board —
+ * a clapper-stripe-topped header holding the scene's SCENE/I/E/LOCATION/D·N
+ * label grid and the only two header actions (打开 jumps to the canvas,
+ * 自动分镜 is a disabled AI placeholder) — rotated so shots run horizontally.
+ * Shot metadata is read straight from the session CRDT and re-derived on every
+ * session change (same version-counter pattern as the other views). Shot
+ * numbers are derived from scene/shot order, never stored.
  */
 export function StoryboardView({
   episodeId,
   onOpenShot,
+  onOpenScene,
 }: {
   episodeId: EpisodeId
-  onOpenShot?(sceneId: SceneId, shotId: ShotId): void
+  onOpenShot?: (sceneId: SceneId, shotId: ShotId) => void
+  onOpenScene?: (sceneId: SceneId) => void
 }) {
   const { session, entityStore, assetStore } = useAppRuntime()
   const projection = useScriptProjection(session, entityStore, episodeId)
@@ -79,31 +75,79 @@ export function StoryboardView({
             当前剧集暂无场次
           </p>
         ) : (
-          <div className="flex flex-col gap-6">
+          <div className="flex flex-col gap-4">
             {scenesWithShots.map(({ scene, shots }) => (
-              <section key={scene.sceneId} data-testid={`scene-strip-${scene.sceneId}`}>
-                <header className="mb-2 flex items-center gap-3">
-                  <span className="text-sm font-semibold">{sceneHeadingText(scene)}</span>
-                  <span className="text-xs text-muted-foreground">{shots.length} 镜头</span>
-                  <Button
-                    variant="outline"
-                    size="xs"
-                    className="ml-auto"
-                    onClick={() =>
-                      setDrawer({ kind: 'new', sceneId: scene.sceneId, order: shots.length })
-                    }
+              <section
+                key={scene.sceneId}
+                data-testid={`scene-strip-${scene.sceneId}`}
+                className="overflow-hidden rounded-xl ring-1 ring-foreground/10"
+              >
+                <div className="flex items-stretch">
+                  {/* scene head: an integral zone of the frame itself (Laper's
+                      scene column rotated) — shot cards live in the scrollable
+                      area to its right. */}
+                  <div
+                    data-testid={`scene-head-${scene.sceneId}`}
+                    className="w-64 shrink-0 border-r border-border bg-card"
                   >
-                    <Plus data-icon="inline-start" />
-                    新增镜头
-                  </Button>
-                </header>
+                    <div
+                      aria-hidden
+                      className="h-2.5 opacity-40"
+                      style={{
+                        backgroundImage:
+                          'repeating-linear-gradient(-45deg, var(--foreground) 0 10px, transparent 10px 20px)',
+                      }}
+                    />
+                    <div className="flex flex-col gap-3 p-3">
+                      <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
+                        <div>
+                          <dt className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                            SCENE
+                          </dt>
+                          <dd className="text-sm font-semibold">{pad(scene.order + 1)}</dd>
+                        </div>
+                        <div>
+                          <dt className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                            I/E
+                          </dt>
+                          <dd className="text-sm font-semibold">{shortIntExt(scene.intExt)}</dd>
+                        </div>
+                        <div>
+                          <dt className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                            LOCATION
+                          </dt>
+                          <dd className="text-sm font-semibold">
+                            {scene.locationName ?? scene.headingText}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                            D/N
+                          </dt>
+                          <dd className="text-sm font-semibold">{scene.timeOfDay}</dd>
+                        </div>
+                      </dl>
+                      <div className="flex items-center gap-2">
+                        {onOpenScene && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="flex-1"
+                            onClick={() => onOpenScene(scene.sceneId)}
+                          >
+                            <Maximize2 data-icon="inline-start" />
+                            打开
+                          </Button>
+                        )}
+                        <Button size="sm" className="flex-1" disabled title="AI 自动分镜即将上线">
+                          <Sparkles data-icon="inline-start" />
+                          自动分镜
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
 
-                {shots.length === 0 ? (
-                  <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
-                    暂无镜头，点击新增
-                  </p>
-                ) : (
-                  <div className="flex gap-3 overflow-x-auto pb-2">
+                  <div className="flex min-w-0 flex-1 gap-3 overflow-x-auto bg-muted/20 p-3">
                     {shots.map((shot, index) => (
                       <ShotCard
                         key={shot.id}
@@ -116,13 +160,22 @@ export function StoryboardView({
                         onMoveRight={() => session.moveShot(shot.id, 'down')}
                         disableMoveLeft={index === 0}
                         disableMoveRight={index === shots.length - 1}
-                        {...(onOpenShot
-                          ? { onOpen: () => onOpenShot(scene.sceneId, shot.id) }
-                          : {})}
+                        {...(onOpenShot ? { onOpen: () => onOpenShot(scene.sceneId, shot.id) } : {})}
                       />
                     ))}
+                    <button
+                      type="button"
+                      data-testid={`add-shot-${scene.sceneId}`}
+                      className="flex min-h-48 w-64 shrink-0 flex-col items-center justify-center gap-1.5 self-stretch rounded-xl border border-dashed border-border text-sm text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground"
+                      onClick={() =>
+                        setDrawer({ kind: 'new', sceneId: scene.sceneId, order: shots.length })
+                      }
+                    >
+                      <Plus className="size-5" />
+                      {shots.length === 0 ? '暂无镜头，点击新增' : '新增镜头'}
+                    </button>
                   </div>
-                )}
+                </div>
               </section>
             ))}
           </div>

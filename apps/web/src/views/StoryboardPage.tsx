@@ -53,6 +53,7 @@ export function StoryboardPage({ episodeId }: { episodeId: EpisodeId }) {
           <StoryboardView
             episodeId={episodeId}
             onOpenShot={(sceneId, shotId) => openInCanvas(sceneId, shotId)}
+            onOpenScene={(sceneId) => openInCanvas(sceneId, null)}
           />
         )}
         {tab === 'canvas' && (
