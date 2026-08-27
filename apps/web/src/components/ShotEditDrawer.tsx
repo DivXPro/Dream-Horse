@@ -102,6 +102,8 @@ export function ShotEditDrawer({
       description,
       createdAt: shot?.createdAt ?? Date.now(),
     }
+    if (shot?.canvasX !== undefined) next.canvasX = shot.canvasX
+    if (shot?.canvasY !== undefined) next.canvasY = shot.canvasY
     if (framing.trim() !== '') next.framing = framing.trim()
     if (angle.trim() !== '') next.angle = angle.trim()
     if (movement.trim() !== '') next.movement = movement.trim()

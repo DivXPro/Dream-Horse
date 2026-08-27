@@ -12,7 +12,7 @@ import { useAppRuntime } from '../runtime.js'
 import { useHashRoute } from '../router.js'
 import { EpisodeSwitcher } from '../components/EpisodeSwitcher.js'
 import { ScriptInfoPanel } from '../components/ScriptInfoPanel.js'
-import { StoryboardView } from './StoryboardView.js'
+import { StoryboardPage } from './StoryboardPage.js'
 
 const SUB_NAV = [
   { key: 'script', label: '剧本' },
@@ -143,7 +143,7 @@ export function ScriptView() {
             />
           </div>
         ) : (
-          <StoryboardView episodeId={episodeId} />
+          <StoryboardPage episodeId={episodeId} />
         )}
       </section>
       <ScriptInfoPanel

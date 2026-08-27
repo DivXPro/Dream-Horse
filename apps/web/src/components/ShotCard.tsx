@@ -9,6 +9,7 @@ export type ShotCardProps = {
   number: string
   /** Resolved image url, or null for the placeholder. */
   imageUrl: string | null
+  onOpen?(): void
   onEdit(): void
   onDelete(): void
   onMoveLeft(): void
@@ -26,6 +27,7 @@ export function ShotCard({
   shot,
   number,
   imageUrl,
+  onOpen,
   onEdit,
   onDelete,
   onMoveLeft,
@@ -43,7 +45,11 @@ export function ShotCard({
       className="flex w-64 shrink-0 flex-col overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10"
     >
       {/* image area */}
-      <div className="flex h-36 items-center justify-center bg-muted">
+      <div
+        onClick={onOpen}
+        data-testid={onOpen ? 'shot-card-open' : undefined}
+        className={`flex h-36 items-center justify-center bg-muted ${onOpen ? 'cursor-pointer' : ''}`}
+      >
         {imageUrl ? (
           <img src={imageUrl} alt={label} className="h-full w-full object-cover" />
         ) : (

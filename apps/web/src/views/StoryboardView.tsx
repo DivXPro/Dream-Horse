@@ -40,7 +40,13 @@ type DrawerState =
  * the other views). Shot numbers are derived from scene/shot order, never
  * stored.
  */
-export function StoryboardView({ episodeId }: { episodeId: EpisodeId }) {
+export function StoryboardView({
+  episodeId,
+  onOpenShot,
+}: {
+  episodeId: EpisodeId
+  onOpenShot?(sceneId: SceneId, shotId: ShotId): void
+}) {
   const { session, entityStore, assetStore } = useAppRuntime()
   const projection = useScriptProjection(session, entityStore, episodeId)
 
@@ -110,6 +116,9 @@ export function StoryboardView({ episodeId }: { episodeId: EpisodeId }) {
                         onMoveRight={() => session.moveShot(shot.id, 'down')}
                         disableMoveLeft={index === 0}
                         disableMoveRight={index === shots.length - 1}
+                        {...(onOpenShot
+                          ? { onOpen: () => onOpenShot(scene.sceneId, shot.id) }
+                          : {})}
                       />
                     ))}
                   </div>

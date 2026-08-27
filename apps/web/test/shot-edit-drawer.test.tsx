@@ -102,3 +102,21 @@ test('new mode regenerates id on each open when drawer stays mounted', () => {
 
   expect(secondId).not.toBe(firstId)
 })
+
+test('edit preserves canvas coordinates', async () => {
+  const onSave = vi.fn()
+  renderWithRuntime(
+    <ShotEditDrawer
+      open
+      isNew={false}
+      shot={{ ...existing, canvasX: 120, canvasY: 240 }}
+      onOpenChange={() => {}}
+      onSave={onSave}
+      onDelete={() => {}}
+    />,
+  )
+  fireEvent.click(screen.getByRole('button', { name: '保存' }))
+  await waitFor(() => expect(onSave).toHaveBeenCalled())
+  expect(onSave.mock.calls[0]![0].canvasX).toBe(120)
+  expect(onSave.mock.calls[0]![0].canvasY).toBe(240)
+})
