@@ -103,7 +103,7 @@ test('header strip drags the card, but the settings icon does not start a drag',
   expect(onDragHandleDown).not.toHaveBeenCalled()
 })
 
-test('settings popover opens from the strip icon and commits on close', async () => {
+test('settings popover offers predefined options and commits on close', async () => {
   const onUpdate = vi.fn()
   renderCard({
     shot: { ...shot, framing: undefined, angle: undefined, movement: undefined, lens: undefined },
@@ -111,8 +111,20 @@ test('settings popover opens from the strip icon and commits on close', async ()
   })
   fireEvent.click(screen.getByRole('button', { name: '镜头设置' }))
   const popover = await screen.findByTestId('shot-settings-popover')
-  fireEvent.change(within(popover).getByLabelText('景别'), { target: { value: '近景 (CU)' } })
-  fireEvent.change(within(popover).getByLabelText('焦距'), { target: { value: '85mm' } })
+  // Options are dropdown selects, not free-text inputs.
+  expect(within(popover).queryByRole('textbox')).not.toBeInTheDocument()
+
+  fireEvent.click(within(popover).getByRole('combobox', { name: '景别' }))
+  // Base UI 需要先 pointer 经过选项完成高亮,click 才会提交(jsdom 不合成该序列)。
+  const framingOption = await screen.findByRole('option', { name: '近景 (CU)' })
+  fireEvent.mouseMove(framingOption)
+  fireEvent.click(framingOption)
+
+  fireEvent.click(within(popover).getByRole('combobox', { name: '焦距' }))
+  const lensOption = await screen.findByRole('option', { name: '85mm' })
+  fireEvent.mouseMove(lensOption)
+  fireEvent.click(lensOption)
+
   fireEvent.keyDown(document, { key: 'Escape' })
   await waitFor(() => {
     expect(screen.queryByTestId('shot-settings-popover')).not.toBeInTheDocument()
@@ -123,6 +135,23 @@ test('settings popover opens from the strip icon and commits on close', async ()
   expect(next.lens).toBe('85mm')
   expect(next.angle).toBeUndefined()
   expect(next.movement).toBeUndefined()
+})
+
+test('selecting 未设置 clears a previously set value', async () => {
+  const onUpdate = vi.fn()
+  renderCard({ onUpdate })
+  fireEvent.click(screen.getByRole('button', { name: '镜头设置' }))
+  const popover = await screen.findByTestId('shot-settings-popover')
+  fireEvent.click(within(popover).getByRole('combobox', { name: '景别' }))
+  const noneOption = await screen.findByRole('option', { name: '未设置' })
+  fireEvent.mouseMove(noneOption)
+  fireEvent.click(noneOption)
+  fireEvent.keyDown(document, { key: 'Escape' })
+  await waitFor(() => {
+    expect(screen.queryByTestId('shot-settings-popover')).not.toBeInTheDocument()
+  })
+  expect(onUpdate).toHaveBeenCalledTimes(1)
+  expect((onUpdate.mock.calls[0]![0] as Shot).framing).toBeUndefined()
 })
 
 test('更多 menu: 上传图片 picks a file via the hidden input', async () => {
