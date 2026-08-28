@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Maximize2, Plus, Sparkles } from 'lucide-react'
-import type { EpisodeId, SceneId, Shot, ShotId } from '@dreamloom/script-core'
+import { createId } from '@dreamloom/script-core'
+import { Maximize2, MoveRight, Plus, Sparkles } from 'lucide-react'
+import type { EpisodeId, SceneId, ShotId } from '@dreamloom/script-core'
 import type { SceneProjection } from '@dreamloom/script-core'
 import { useScriptProjection } from '@dreamloom/script-react'
 import { Button } from '@/components/ui/button'
 import { useAppRuntime } from '../runtime.js'
 import { ShotCard } from '../components/ShotCard.js'
-import { ShotEditDrawer } from '../components/ShotEditDrawer.js'
 
 const pad = (value: number) => String(value).padStart(2, '0')
 
@@ -19,20 +19,17 @@ function shortIntExt(intExt: SceneProjection['intExt']): string {
   return intExt === 'EXT' ? '外' : intExt === 'INT_EXT' ? '内外' : '内'
 }
 
-type DrawerState =
-  | { kind: 'closed' }
-  | { kind: 'new'; sceneId: SceneId; order: number }
-  | { kind: 'edit'; shot: Shot }
-
 /**
  * The storyboard sub-view: scenes stacked vertically as framed panels, each
- * panel's shots in a horizontal scrollable row. Layout follows Laper's board —
- * a clapper-stripe-topped header holding the scene's SCENE/I/E/LOCATION/D·N
- * label grid and the only two header actions (打开 jumps to the canvas,
- * 自动分镜 is a disabled AI placeholder) — rotated so shots run horizontally.
- * Shot metadata is read straight from the session CRDT and re-derived on every
- * session change (same version-counter pattern as the other views). Shot
- * numbers are derived from scene/shot order, never stored.
+ * panel's shots in a horizontal scrollable row joined by order connectors.
+ * Layout follows Laper's board — a clapper-stripe-topped header holding the
+ * scene's SCENE/I/E/LOCATION/D·N label grid and the only two header actions
+ * (打开 jumps to the canvas, 自动分镜 is a disabled AI placeholder) — rotated
+ * so shots run horizontally. Cards edit inline (no dialog): description and
+ * image on the card, camera settings in a popover; 新增 creates the shot
+ * immediately and drops it into description editing. Shot metadata is read
+ * straight from the session CRDT and re-derived on every session change.
+ * Shot numbers are derived from scene/shot order, never stored.
  */
 export function StoryboardView({
   episodeId,
@@ -50,7 +47,8 @@ export function StoryboardView({
   const [version, setVersion] = useState(0)
   useEffect(() => session.subscribe(() => setVersion((v) => v + 1)), [session])
 
-  const [drawer, setDrawer] = useState<DrawerState>({ kind: 'closed' })
+  // The card whose description is being edited inline (set right after create).
+  const [editingShotId, setEditingShotId] = useState<ShotId | null>(null)
 
   const scenesWithShots = useMemo(
     () =>
@@ -61,11 +59,6 @@ export function StoryboardView({
     // version invalidates the CRDT-derived shot lists.
     [projection, session, version],
   )
-
-  const closeDrawer = () => setDrawer({ kind: 'closed' })
-
-  const handleSave = (shot: Shot) => session.upsertShot(shot)
-  const handleDelete = (shotId: ShotId) => session.deleteShot(shotId)
 
   return (
     <div className="flex h-full flex-col" data-testid="storyboard-view">
@@ -150,28 +143,57 @@ export function StoryboardView({
                   </div>
 
                   <div className="flex min-w-0 flex-1 gap-3 overflow-x-auto bg-muted/20 p-3">
-                    {shots.map((shot, index) => (
+                    {shots.flatMap((shot, index) => [
                       <ShotCard
                         key={shot.id}
                         shot={shot}
                         number={shotNumber(scene.order, index)}
                         imageUrl={shot.assetId ? assetStore.url(shot.assetId) : null}
-                        onEdit={() => setDrawer({ kind: 'edit', shot })}
-                        onDelete={() => setDrawer({ kind: 'edit', shot })}
+                        editing={shot.id === editingShotId}
+                        onEditingChange={(next) => setEditingShotId(next ? shot.id : null)}
+                        onUpdate={(next) => session.upsertShot(next)}
+                        onUploadImage={async (file) => {
+                          const { assetId } = await assetStore.upload(file, 'storyboard_shot')
+                          session.upsertShot({ ...shot, assetId })
+                        }}
+                        onDelete={() => session.deleteShot(shot.id)}
                         onMoveLeft={() => session.moveShot(shot.id, 'up')}
                         onMoveRight={() => session.moveShot(shot.id, 'down')}
                         disableMoveLeft={index === 0}
                         disableMoveRight={index === shots.length - 1}
                         {...(onOpenShot ? { onOpen: () => onOpenShot(scene.sceneId, shot.id) } : {})}
-                      />
-                    ))}
+                      />,
+                      // Order connector between adjacent shots — never before
+                      // the trailing add card.
+                      ...(index < shots.length - 1
+                        ? [
+                            <div
+                              key={`${shot.id}-connector`}
+                              aria-hidden
+                              data-testid="shot-connector"
+                              className="flex shrink-0 items-center text-muted-foreground/50"
+                            >
+                              <MoveRight className="size-4" />
+                            </div>,
+                          ]
+                        : []),
+                    ])}
                     <button
                       type="button"
                       data-testid={`add-shot-${scene.sceneId}`}
                       className="flex min-h-48 w-64 shrink-0 flex-col items-center justify-center gap-1.5 self-stretch rounded-xl border border-dashed border-border text-sm text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground"
-                      onClick={() =>
-                        setDrawer({ kind: 'new', sceneId: scene.sceneId, order: shots.length })
-                      }
+                      onClick={() => {
+                        const id = createId('shot') as ShotId
+                        session.upsertShot({
+                          id,
+                          episodeId,
+                          sceneId: scene.sceneId,
+                          order: shots.length,
+                          description: '',
+                          createdAt: Date.now(),
+                        })
+                        setEditingShotId(id)
+                      }}
                     >
                       <Plus className="size-5" />
                       {shots.length === 0 ? '暂无镜头，点击新增' : '新增镜头'}
@@ -183,21 +205,6 @@ export function StoryboardView({
           </div>
         )}
       </div>
-
-      <ShotEditDrawer
-        open={drawer.kind !== 'closed'}
-        isNew={drawer.kind === 'new'}
-        defaultEpisodeId={episodeId}
-        onOpenChange={(open) => {
-          if (!open) closeDrawer()
-        }}
-        onSave={handleSave}
-        onDelete={handleDelete}
-        {...(drawer.kind === 'edit' ? { shot: drawer.shot } : {})}
-        {...(drawer.kind === 'new'
-          ? { defaultSceneId: drawer.sceneId, defaultOrder: drawer.order }
-          : {})}
-      />
     </div>
   )
 }

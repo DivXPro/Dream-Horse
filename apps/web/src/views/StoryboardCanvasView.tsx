@@ -1,17 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, FileText, LayoutGrid, Plus } from 'lucide-react'
-import type { EpisodeId, SceneId, Shot, ShotId } from '@dreamloom/script-core'
+import { createId } from '@dreamloom/script-core'
+import type { EpisodeId, SceneId, ShotId } from '@dreamloom/script-core'
 import { useScriptProjection } from '@dreamloom/script-react'
 import { Button } from '@/components/ui/button'
 import { useAppRuntime } from '../runtime.js'
 import { CanvasShotCard } from '../components/CanvasShotCard.js'
-import { ShotEditDrawer } from '../components/ShotEditDrawer.js'
 import { panBy, shotCanvasPosition, zoomAt, type Viewport } from '../components/canvas-viewport.js'
-
-type DrawerState =
-  | { kind: 'closed' }
-  | { kind: 'new'; sceneId: SceneId; order: number }
-  | { kind: 'edit'; shot: Shot }
 
 type DragState =
   | { kind: 'pan'; pointerId: number; lastX: number; lastY: number }
@@ -29,11 +24,18 @@ type DragState =
 /** In-scene shot number for the canvas ("01"). */
 const canvasNumber = (index: number) => String(index + 1).padStart(2, '0')
 
+/** Card width in canvas units (w-80) — the connector's right-edge anchor. */
+const CARD_WIDTH = 320
+/** Connector anchor height: just under the drag strip. */
+const CONNECTOR_Y = 24
+
 /**
  * The storyboard canvas: one scene at a time, cards freely positioned on a
- * dot-grid plane with pan/zoom. Dragging a card updates local state live and
- * persists coordinates once on release; cards without coordinates fall back
- * to a derived grid. Pan/zoom uses screen-space deltas (the pattern from the
+ * dot-grid plane with pan/zoom, consecutive shots joined by bezier order
+ * connectors. Cards edit inline (no dialog); 新增镜头 creates the shot
+ * immediately. Dragging a card updates local state live and persists
+ * coordinates once on release; cards without coordinates fall back to a
+ * derived grid. Pan/zoom uses screen-space deltas (the pattern from the
  * relation graph — no CTM conversions, no jitter).
  */
 export function StoryboardCanvasView({
@@ -73,7 +75,6 @@ export function StoryboardCanvasView({
   const [viewport, setViewport] = useState<Viewport>({ panX: 0, panY: 0, zoom: 1 })
   const [dragPos, setDragPos] = useState<{ shotId: ShotId; x: number; y: number } | null>(null)
   const [scriptOpen, setScriptOpen] = useState(false)
-  const [drawer, setDrawer] = useState<DrawerState>({ kind: 'closed' })
   const dragRef = useRef<DragState | null>(null)
   const planeRef = useRef<HTMLDivElement>(null)
   const zoomRef = useRef(viewport.zoom)
@@ -181,6 +182,12 @@ export function StoryboardCanvasView({
     .getEpisodeBlocks(episodeId)
     .filter((block) => scene.blockIds.includes(block.blockId))
 
+  // Live positions (drag preview wins over persisted/derived) — shared by the
+  // cards and the connector layer so a dragged card pulls its connectors.
+  const positions = shots.map((shot, index) =>
+    dragPos?.shotId === shot.id ? { x: dragPos.x, y: dragPos.y } : shotCanvasPosition(shot, index),
+  )
+
   return (
     <div className="flex h-full flex-col" data-testid="storyboard-canvas">
       {/* toolbar */}
@@ -209,7 +216,16 @@ export function StoryboardCanvasView({
           </Button>
           <Button
             size="xs"
-            onClick={() => setDrawer({ kind: 'new', sceneId: scene.sceneId, order: shots.length })}
+            onClick={() =>
+              session.upsertShot({
+                id: createId('shot') as ShotId,
+                episodeId,
+                sceneId: scene.sceneId,
+                order: shots.length,
+                description: '',
+                createdAt: Date.now(),
+              })
+            }
           >
             <Plus data-icon="inline-start" />
             新增镜头
@@ -246,11 +262,54 @@ export function StoryboardCanvasView({
               transformOrigin: '0 0',
             }}
           >
+            {/* order connectors: right edge of each shot → left edge of the
+                next, painted under the cards */}
+            {positions.length > 1 && (
+              <svg
+                aria-hidden
+                className="pointer-events-none absolute left-0 top-0 overflow-visible"
+              >
+                <defs>
+                  <marker
+                    id="canvas-connector-arrow"
+                    viewBox="0 0 8 8"
+                    refX="7"
+                    refY="4"
+                    markerWidth="7"
+                    markerHeight="7"
+                    orient="auto-start-reverse"
+                  >
+                    <path
+                      d="M 0 0.75 L 7.5 4 L 0 7.25 z"
+                      fill="var(--muted-foreground)"
+                      fillOpacity={0.55}
+                    />
+                  </marker>
+                </defs>
+                {positions.slice(0, -1).map((from, index) => {
+                  const to = positions[index + 1]!
+                  const fromX = from.x + CARD_WIDTH
+                  const fromY = from.y + CONNECTOR_Y
+                  const toX = to.x
+                  const toY = to.y + CONNECTOR_Y
+                  const dx = Math.max(48, Math.abs(toX - fromX) / 2)
+                  return (
+                    <path
+                      key={shots[index]!.id}
+                      data-testid="canvas-connector"
+                      d={`M ${fromX} ${fromY} C ${fromX + dx} ${fromY}, ${toX - dx} ${toY}, ${toX} ${toY}`}
+                      fill="none"
+                      stroke="var(--muted-foreground)"
+                      strokeOpacity={0.55}
+                      strokeWidth={2}
+                      markerEnd="url(#canvas-connector-arrow)"
+                    />
+                  )
+                })}
+              </svg>
+            )}
             {shots.map((shot, index) => {
-              const pos =
-                dragPos?.shotId === shot.id
-                  ? { x: dragPos.x, y: dragPos.y }
-                  : shotCanvasPosition(shot, index)
+              const pos = positions[index]!
               return (
                 <div
                   key={shot.id}
@@ -263,13 +322,12 @@ export function StoryboardCanvasView({
                     number={canvasNumber(index)}
                     imageUrl={shot.assetId ? assetStore.url(shot.assetId) : null}
                     highlighted={shot.id === focusShotId}
-                    onOpenEdit={() => setDrawer({ kind: 'edit', shot })}
-                    onDelete={() => setDrawer({ kind: 'edit', shot })}
+                    onUpdate={(next) => session.upsertShot(next)}
+                    onDelete={() => session.deleteShot(shot.id)}
                     onUpload={async (file) => {
                       const { assetId } = await assetStore.upload(file, 'storyboard_shot')
                       session.upsertShot({ ...shot, assetId })
                     }}
-                    onSaveDescription={(text) => session.upsertShot({ ...shot, description: text })}
                     onDragHandleDown={(event) => {
                       if (event.button !== 0) return
                       dragRef.current = {
@@ -315,21 +373,6 @@ export function StoryboardCanvasView({
           </aside>
         )}
       </div>
-
-      <ShotEditDrawer
-        open={drawer.kind !== 'closed'}
-        isNew={drawer.kind === 'new'}
-        defaultEpisodeId={episodeId}
-        onOpenChange={(open) => {
-          if (!open) setDrawer({ kind: 'closed' })
-        }}
-        onSave={(shot) => session.upsertShot(shot)}
-        onDelete={(shotId) => session.deleteShot(shotId)}
-        {...(drawer.kind === 'edit' ? { shot: drawer.shot } : {})}
-        {...(drawer.kind === 'new'
-          ? { defaultSceneId: drawer.sceneId, defaultOrder: drawer.order }
-          : {})}
-      />
     </div>
   )
 }

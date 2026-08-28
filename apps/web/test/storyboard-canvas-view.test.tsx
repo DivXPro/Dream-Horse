@@ -69,7 +69,7 @@ test('drag handle + pointer move + up persists canvas coordinates', async () => 
   })
 })
 
-test('clicking 分镜 after a drag opens the drawer', async () => {
+test('dragging then clicking 镜头设置 opens the settings popover', async () => {
   const { runtime } = renderWithRuntime(
     <StoryboardCanvasView
       episodeId={'episode_001' as never}
@@ -88,13 +88,47 @@ test('clicking 分镜 after a drag opens the drawer', async () => {
     window.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 260, clientY: 290 }))
   })
 
-  // Immediately clicking the 分镜 label should open the edit drawer: there is
-  // no stale suppression because a drag's trailing click can never target the
-  // label (it is a descendant of the drag strip).
-  const label = within(handle).getByRole('button', { name: '分镜' })
-  fireEvent.click(label)
+  // Immediately opening the settings popover must still work: a drag's
+  // trailing click can never target the button (it is not a descendant of
+  // the drag strip), so no stale suppression is needed.
+  fireEvent.click(screen.getByRole('button', { name: '镜头设置' }))
+  expect(await screen.findByTestId('shot-settings-popover')).toBeInTheDocument()
+})
 
-  expect(await screen.findByTestId('shot-edit-drawer')).toBeInTheDocument()
+test('新增镜头 creates the shot immediately (no dialog)', async () => {
+  const { runtime } = renderWithRuntime(
+    <StoryboardCanvasView
+      episodeId={'episode_001' as never}
+      sceneId={'scene_001' as never}
+      focusShotId={null}
+      onSceneChange={() => {}}
+    />,
+  )
+
+  fireEvent.click(await screen.findByRole('button', { name: '新增镜头' }))
+
+  expect(screen.queryByTestId('shot-edit-drawer')).not.toBeInTheDocument()
+  await waitFor(() => {
+    expect(runtime.session.getShotsByScene('scene_001' as SceneId)).toHaveLength(1)
+  })
+})
+
+test('consecutive shots are joined by order connectors', async () => {
+  const { runtime } = renderWithRuntime(
+    <StoryboardCanvasView
+      episodeId={'episode_001' as never}
+      sceneId={'scene_001' as never}
+      focusShotId={null}
+      onSceneChange={() => {}}
+    />,
+  )
+  seedShot(runtime, { sceneId: 'scene_001' as SceneId, order: 0 })
+  seedShot(runtime, { sceneId: 'scene_001' as SceneId, order: 1 })
+  seedShot(runtime, { sceneId: 'scene_001' as SceneId, order: 2 })
+
+  await screen.findByTestId('storyboard-canvas')
+  // Three shots → two bezier connectors.
+  expect(screen.getAllByTestId('canvas-connector')).toHaveLength(2)
 })
 
 test('整理画布 clears persisted coordinates back to the grid', async () => {
