@@ -80,22 +80,30 @@ test('scene header block leads the horizontal shot row (Laper column rotated)', 
   expect(head.parentElement).not.toBe(shotsArea)
 })
 
-test('add shot card creates the shot immediately and enters inline editing', async () => {
-  const { runtime } = renderWithRuntime(<StoryboardView episodeId="episode_001" />)
+test('add shot card creates the shot immediately and jumps to it on the canvas', async () => {
+  const onOpenShot = vi.fn()
+  const { runtime } = renderWithRuntime(
+    <StoryboardView episodeId="episode_001" onOpenShot={onOpenShot} />,
+  )
   const strip = await screen.findByTestId('scene-strip-scene_002')
   fireEvent.click(within(strip).getByTestId('add-shot-scene_002'))
 
-  // No drawer: the shot lands in the CRDT at once.
-  expect(screen.queryByTestId('shot-edit-drawer')).not.toBeInTheDocument()
-  expect(runtime.session.getShotsByScene('scene_002')).toHaveLength(1)
+  // The shot lands in the CRDT at once and the board hands off to the canvas
+  // (where the description textarea lives) focused on the new card.
+  const shots = runtime.session.getShotsByScene('scene_002')
+  expect(shots).toHaveLength(1)
+  expect(onOpenShot).toHaveBeenCalledWith('scene_002', shots[0]!.id)
+})
 
-  // The new card is already in description-editing mode; typing + blur commits.
-  const editor = within(strip).getByRole('textbox')
-  fireEvent.change(editor, { target: { value: '新镜头' } })
-  fireEvent.blur(editor)
-  await waitFor(() => {
-    expect(runtime.session.getShotsByScene('scene_002')[0]!.description).toBe('新镜头')
-  })
+test('clicking a shot card opens the canvas focused on that shot', async () => {
+  const onOpenShot = vi.fn()
+  const { runtime } = renderWithRuntime(
+    <StoryboardView episodeId="episode_001" onOpenShot={onOpenShot} />,
+  )
+  const a = seedShot(runtime, { sceneId: 'scene_001', order: 0, description: '开场' })
+  const strip = await screen.findByTestId('scene-strip-scene_001')
+  fireEvent.click(within(strip).getByText('开场'))
+  expect(onOpenShot).toHaveBeenCalledWith('scene_001', a.id)
 })
 
 test('adjacent cards are joined by an order connector', async () => {
@@ -108,19 +116,6 @@ test('adjacent cards are joined by an order connector', async () => {
   // Three shots → two connectors; the trailing add card gets none.
   expect(within(strip).getAllByTestId('shot-connector')).toHaveLength(2)
   expect(within(screen.getByTestId('scene-strip-scene_002')).queryByTestId('shot-connector')).toBeNull()
-})
-
-test('delete removes the shot via the settings popover after confirmation', async () => {
-  const { runtime } = renderWithRuntime(<StoryboardView episodeId="episode_001" />)
-  const a = seedShot(runtime, { sceneId: 'scene_001', order: 0 })
-  const strip = await screen.findByTestId('scene-strip-scene_001')
-  const card = within(strip).getByTestId(`shot-card-${a.id}`)
-  fireEvent.click(within(card).getByRole('button', { name: '镜头设置' }))
-  fireEvent.click(await screen.findByRole('button', { name: '删除镜头' }))
-  fireEvent.click(await screen.findByRole('button', { name: '确认删除' }))
-  await waitFor(() => {
-    expect(runtime.session.getShotsByScene('scene_001')).toHaveLength(0)
-  })
 })
 
 test('move right reorders shots within the scene', async () => {

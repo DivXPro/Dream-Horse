@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { expect, test, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { ShotCard } from '../src/components/ShotCard.js'
 import type { Shot } from '@dreamloom/script-core'
 
@@ -23,11 +23,6 @@ const renderCard = (over: Partial<Parameters<typeof ShotCard>[0]> = {}) =>
       shot={shot}
       number="01-01"
       imageUrl={null}
-      editing={false}
-      onEditingChange={() => {}}
-      onUpdate={() => {}}
-      onUploadImage={() => {}}
-      onDelete={() => {}}
       onMoveLeft={() => {}}
       onMoveRight={() => {}}
       {...over}
@@ -51,82 +46,20 @@ test('renders the image when imageUrl is given', () => {
   expect(img).toHaveAttribute('src', '/api/assets/asset_1')
 })
 
-test('placeholder without image offers upload; a present image clicks through to open', () => {
+test('the board card is read-only: no textarea, no file input, no settings button', () => {
+  renderCard({ onOpen: () => {} })
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  expect(screen.queryByTestId('shot-image-input')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '镜头设置' })).not.toBeInTheDocument()
+})
+
+test('clicking anywhere on the card opens it (image area and description alike)', () => {
   const onOpen = vi.fn()
-  const { rerender } = render(
-    <ShotCard
-      shot={shot}
-      number="01-01"
-      imageUrl={null}
-      editing={false}
-      onEditingChange={() => {}}
-      onUpdate={() => {}}
-      onUploadImage={() => {}}
-      onDelete={() => {}}
-      onMoveLeft={() => {}}
-      onMoveRight={() => {}}
-      onOpen={onOpen}
-    />,
-  )
-  // Placeholder: the upload affordance is there and 打开 is not wired to it.
-  expect(screen.getByTestId('shot-image-upload')).toBeInTheDocument()
-  fireEvent.click(screen.getByTestId('shot-image-upload'))
-  expect(onOpen).not.toHaveBeenCalled()
-
-  rerender(
-    <ShotCard
-      shot={{ ...shot, assetId: 'asset_1' }}
-      number="01-01"
-      imageUrl="/api/assets/asset_1"
-      editing={false}
-      onEditingChange={() => {}}
-      onUpdate={() => {}}
-      onUploadImage={() => {}}
-      onDelete={() => {}}
-      onMoveLeft={() => {}}
-      onMoveRight={() => {}}
-      onOpen={onOpen}
-    />,
-  )
-  fireEvent.click(screen.getByTestId('shot-image'))
-  expect(onOpen).toHaveBeenCalledTimes(1)
-})
-
-test('choosing a file uploads straight onto the card', () => {
-  const onUploadImage = vi.fn()
-  renderCard({ onUploadImage })
-  const input = screen.getByTestId('shot-image-input')
-  fireEvent.change(input, { target: { files: [new File(['x'], 'shot.png', { type: 'image/png' })] } })
-  expect(onUploadImage).toHaveBeenCalledTimes(1)
-})
-
-test('editing the description inline: blur commits trimmed text', () => {
-  const onUpdate = vi.fn()
-  const onEditingChange = vi.fn()
-  renderCard({ editing: true, onUpdate, onEditingChange })
-  const textarea = screen.getByRole('textbox')
-  fireEvent.change(textarea, { target: { value: '  新描述  ' } })
-  fireEvent.blur(textarea)
-  expect(onUpdate).toHaveBeenCalledWith({ ...shot, description: '新描述' })
-  expect(onEditingChange).toHaveBeenCalledWith(false)
-})
-
-test('Escape cancels the inline edit without saving', () => {
-  const onUpdate = vi.fn()
-  const onEditingChange = vi.fn()
-  renderCard({ editing: true, onUpdate, onEditingChange })
-  const textarea = screen.getByRole('textbox')
-  fireEvent.change(textarea, { target: { value: '改了一半' } })
-  fireEvent.keyDown(textarea, { key: 'Escape' })
-  expect(onUpdate).not.toHaveBeenCalled()
-  expect(onEditingChange).toHaveBeenCalledWith(false)
-})
-
-test('clicking the description asks the parent to enter editing', () => {
-  const onEditingChange = vi.fn()
-  renderCard({ onEditingChange })
+  renderCard({ onOpen })
   fireEvent.click(screen.getByTestId('shot-description'))
-  expect(onEditingChange).toHaveBeenCalledWith(true)
+  expect(onOpen).toHaveBeenCalledTimes(1)
+  fireEvent.click(screen.getByTestId('shot-image'))
+  expect(onOpen).toHaveBeenCalledTimes(2)
 })
 
 test('empty description shows a muted prompt', () => {
@@ -134,52 +67,20 @@ test('empty description shows a muted prompt', () => {
   expect(screen.getByText('添加镜头描述…')).toBeInTheDocument()
 })
 
-test('settings popover commits camera params on close', async () => {
-  const onUpdate = vi.fn()
-  renderCard({ shot: { ...shot, framing: undefined, angle: undefined, movement: undefined, lens: undefined }, onUpdate })
-  fireEvent.click(screen.getByRole('button', { name: '镜头设置' }))
-  const popover = await screen.findByTestId('shot-settings-popover')
-  fireEvent.change(within(popover).getByLabelText('景别'), { target: { value: '近景 (CU)' } })
-  fireEvent.change(within(popover).getByLabelText('焦距'), { target: { value: '85mm' } })
-  fireEvent.keyDown(document, { key: 'Escape' })
-  await waitFor(() => {
-    expect(screen.queryByTestId('shot-settings-popover')).not.toBeInTheDocument()
-  })
-  expect(onUpdate).toHaveBeenCalledTimes(1)
-  const next = onUpdate.mock.calls[0]![0] as Shot
-  expect(next.framing).toBe('近景 (CU)')
-  expect(next.lens).toBe('85mm')
-  expect(next.angle).toBeUndefined()
-  expect(next.movement).toBeUndefined()
-})
-
-test('closing the popover without changes does not save', async () => {
-  const onUpdate = vi.fn()
-  renderCard({ onUpdate })
-  fireEvent.click(screen.getByRole('button', { name: '镜头设置' }))
-  await screen.findByTestId('shot-settings-popover')
-  fireEvent.keyDown(document, { key: 'Escape' })
-  await waitFor(() => {
-    expect(screen.queryByTestId('shot-settings-popover')).not.toBeInTheDocument()
-  })
-  expect(onUpdate).not.toHaveBeenCalled()
-})
-
-test('delete lives in the settings popover behind a confirm dialog', async () => {
-  const onDelete = vi.fn()
-  renderCard({ onDelete })
-  fireEvent.click(screen.getByRole('button', { name: '镜头设置' }))
-  fireEvent.click(await screen.findByRole('button', { name: '删除镜头' }))
-  fireEvent.click(await screen.findByRole('button', { name: '确认删除' }))
-  expect(onDelete).toHaveBeenCalledTimes(1)
+test('move buttons reorder without triggering open', () => {
+  const onOpen = vi.fn()
+  const onMoveLeft = vi.fn()
+  const onMoveRight = vi.fn()
+  renderCard({ onOpen, onMoveLeft, onMoveRight })
+  fireEvent.click(screen.getByRole('button', { name: '右移镜头' }))
+  expect(onMoveRight).toHaveBeenCalledTimes(1)
+  expect(onOpen).not.toHaveBeenCalled()
 })
 
 test('move buttons respect disabled state', () => {
   const onMoveLeft = vi.fn()
-  const onMoveRight = vi.fn()
-  renderCard({ onMoveLeft, onMoveRight, disableMoveLeft: true })
+  renderCard({ onMoveLeft, disableMoveLeft: true })
   expect(screen.getByRole('button', { name: '左移镜头' })).toBeDisabled()
-  fireEvent.click(screen.getByRole('button', { name: '右移镜头' }))
-  expect(onMoveRight).toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: '左移镜头' }))
   expect(onMoveLeft).not.toHaveBeenCalled()
 })

@@ -25,11 +25,11 @@ function shortIntExt(intExt: SceneProjection['intExt']): string {
  * Layout follows Laper's board — a clapper-stripe-topped header holding the
  * scene's SCENE/I/E/LOCATION/D·N label grid and the only two header actions
  * (打开 jumps to the canvas, 自动分镜 is a disabled AI placeholder) — rotated
- * so shots run horizontally. Cards edit inline (no dialog): description and
- * image on the card, camera settings in a popover; 新增 creates the shot
- * immediately and drops it into description editing. Shot metadata is read
- * straight from the session CRDT and re-derived on every session change.
- * Shot numbers are derived from scene/shot order, never stored.
+ * so shots run horizontally. The board is the read-only overview: cards don't
+ * edit here, clicking one opens the canvas focused on that shot, and 新增
+ * creates the shot immediately then jumps there the same way. Shot metadata
+ * is read straight from the session CRDT and re-derived on every session
+ * change. Shot numbers are derived from scene/shot order, never stored.
  */
 export function StoryboardView({
   episodeId,
@@ -46,9 +46,6 @@ export function StoryboardView({
   // Re-derive shots whenever the session changes.
   const [version, setVersion] = useState(0)
   useEffect(() => session.subscribe(() => setVersion((v) => v + 1)), [session])
-
-  // The card whose description is being edited inline (set right after create).
-  const [editingShotId, setEditingShotId] = useState<ShotId | null>(null)
 
   const scenesWithShots = useMemo(
     () =>
@@ -149,14 +146,6 @@ export function StoryboardView({
                         shot={shot}
                         number={shotNumber(scene.order, index)}
                         imageUrl={shot.assetId ? assetStore.url(shot.assetId) : null}
-                        editing={shot.id === editingShotId}
-                        onEditingChange={(next) => setEditingShotId(next ? shot.id : null)}
-                        onUpdate={(next) => session.upsertShot(next)}
-                        onUploadImage={async (file) => {
-                          const { assetId } = await assetStore.upload(file, 'storyboard_shot')
-                          session.upsertShot({ ...shot, assetId })
-                        }}
-                        onDelete={() => session.deleteShot(shot.id)}
                         onMoveLeft={() => session.moveShot(shot.id, 'up')}
                         onMoveRight={() => session.moveShot(shot.id, 'down')}
                         disableMoveLeft={index === 0}
@@ -192,7 +181,8 @@ export function StoryboardView({
                           description: '',
                           createdAt: Date.now(),
                         })
-                        setEditingShotId(id)
+                        // Editing lives on the canvas — take the user there.
+                        onOpenShot?.(scene.sceneId, id)
                       }}
                     >
                       <Plus className="size-5" />

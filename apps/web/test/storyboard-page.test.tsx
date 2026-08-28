@@ -44,14 +44,16 @@ test('a storyboard hash deep link opens the matching tab', () => {
   expect(screen.getByTestId('shot-table')).toBeInTheDocument()
 })
 
-test('clicking a board shot jumps to the canvas with that scene in the URL', () => {
+test('clicking a board shot jumps to the canvas focused on that card', async () => {
   const { runtime } = renderWithRuntime(<StoryboardPage episodeId={'episode_001' as never} />)
-  seedShot(runtime, { sceneId: 'scene_001' as SceneId, order: 0, description: '镜头甲', assetId: 'asset_1' })
-  // The card's image area is the open-to-canvas surface (placeholder uploads).
-  fireEvent.click(screen.getByTestId('shot-image'))
-  expect(screen.getByTestId('storyboard-canvas')).toBeInTheDocument()
-  expect(screen.getByText('镜头甲')).toBeInTheDocument()
+  const shot = seedShot(runtime, { sceneId: 'scene_001' as SceneId, order: 0, description: '镜头甲' })
+  // The board card is read-only: any click opens the canvas focused on it.
+  fireEvent.click(screen.getByText('镜头甲'))
+  expect(await screen.findByTestId('storyboard-canvas')).toBeInTheDocument()
   expect(location.hash).toBe('#/storyboard/episode_001/canvas/scene_001')
+  const card = screen.getByTestId(`canvas-card-${shot.id}`)
+  expect(card).toHaveTextContent('镜头甲')
+  expect(card.className).toContain('ring-primary')
 })
 
 test('clicking a table row jumps to the canvas highlighting the shot', () => {

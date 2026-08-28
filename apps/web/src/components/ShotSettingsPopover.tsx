@@ -1,16 +1,5 @@
 import { useState } from 'react'
 import type { Shot } from '@dreamloom/script-core'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
 
@@ -41,18 +30,16 @@ export function applyShotSettings(shot: Shot, values: Record<SettingsKey, string
  * The shot's camera settings (景别/机位/运动/焦距) edited in a popover
  * anchored to the given trigger — instead of Laper's always-visible pill
  * strip or the old edit drawer. Fields seed on open and commit once on
- * close; 删除镜头 (with confirm) lives at the bottom.
+ * close. Deleting the shot lives in the card's 更多 menu, not here.
  */
 export function ShotSettingsPopover({
   shot,
   onSave,
-  onDelete,
   children,
 }: {
   shot: Shot
   /** Commit with the full updated shot (blank fields removed). */
   onSave(next: Shot): void
-  onDelete(): void
   /** Trigger element, rendered as the popover anchor. */
   children: React.ReactElement
 }) {
@@ -63,7 +50,6 @@ export function ShotSettingsPopover({
     movement: '',
     lens: '',
   })
-  const [confirmOpen, setConfirmOpen] = useState(false)
 
   const handleOpenChange = (next: boolean) => {
     if (next) {
@@ -82,65 +68,31 @@ export function ShotSettingsPopover({
   }
 
   return (
-    <>
-      <Popover open={open} onOpenChange={handleOpenChange}>
-        <PopoverTrigger render={children} />
-        <PopoverContent data-testid="shot-settings-popover" align="end">
-          <PopoverTitle>镜头设置</PopoverTitle>
-          <div className="mt-3 flex flex-col gap-2.5">
-            {FIELDS.map(({ key, label, placeholder }) => (
-              <div key={key} className="flex items-center gap-2">
-                <label
-                  htmlFor={`shot-${shot.id}-${key}-input`}
-                  className="w-10 shrink-0 text-xs text-muted-foreground"
-                >
-                  {label}
-                </label>
-                <Input
-                  id={`shot-${shot.id}-${key}-input`}
-                  value={values[key]}
-                  placeholder={placeholder}
-                  onChange={(event) =>
-                    setValues((current) => ({ ...current, [key]: event.target.value }))
-                  }
-                />
-              </div>
-            ))}
-          </div>
-          <div className="mt-4 border-t border-border pt-3">
-            <Button
-              variant="destructive"
-              size="sm"
-              className="w-full"
-              onClick={() => setConfirmOpen(true)}
-            >
-              删除镜头
-            </Button>
-          </div>
-        </PopoverContent>
-      </Popover>
-
-      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>删除镜头</AlertDialogTitle>
-            <AlertDialogDescription>确定删除该镜头吗？此操作不可撤销。</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel onClick={() => setConfirmOpen(false)}>取消</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              onClick={() => {
-                setConfirmOpen(false)
-                setOpen(false)
-                onDelete()
-              }}
-            >
-              确认删除
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </>
+    <Popover open={open} onOpenChange={handleOpenChange}>
+      <PopoverTrigger render={children} />
+      <PopoverContent data-testid="shot-settings-popover" align="end">
+        <PopoverTitle>镜头设置</PopoverTitle>
+        <div className="mt-3 flex flex-col gap-2.5">
+          {FIELDS.map(({ key, label, placeholder }) => (
+            <div key={key} className="flex items-center gap-2">
+              <label
+                htmlFor={`shot-${shot.id}-${key}-input`}
+                className="w-10 shrink-0 text-xs text-muted-foreground"
+              >
+                {label}
+              </label>
+              <Input
+                id={`shot-${shot.id}-${key}-input`}
+                value={values[key]}
+                placeholder={placeholder}
+                onChange={(event) =>
+                  setValues((current) => ({ ...current, [key]: event.target.value }))
+                }
+              />
+            </div>
+          ))}
+        </div>
+      </PopoverContent>
+    </Popover>
   )
 }

@@ -1,8 +1,24 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Shot } from '@dreamloom/script-core'
-import { ImageOff, ImagePlus, Settings2, Sparkles } from 'lucide-react'
+import { ImageOff, ImagePlus, MoreHorizontal, Settings2, Sparkles } from 'lucide-react'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Textarea } from '@/components/ui/textarea'
 import { ShotSettingsPopover } from './ShotSettingsPopover.js'
 
@@ -12,9 +28,9 @@ export type CanvasShotCardProps = {
   number: string
   /** Resolved image url, or null for the placeholder. */
   imageUrl: string | null
-  /** Jump-target highlight (located from the shot table). */
+  /** Jump-target highlight (located from the board or the shot table). */
   highlighted?: boolean
-  /** Commit the full updated shot (description or camera settings). */
+  /** Commit the full updated shot (description, camera settings, 移除图片). */
   onUpdate(next: Shot): void
   onDelete(): void
   onUpload(file: File): void
@@ -23,11 +39,12 @@ export type CanvasShotCardProps = {
 }
 
 /**
- * A shot card on the storyboard canvas — richer than the board's ShotCard:
- * drag strip, image upload affordance, inline-editable description, and a
- * footer with the (disabled) AI 生成 button plus the camera-settings popover
- * (which also holds 删除). No edit dialog anywhere. Presentational: every
- * action is a callback, the card never touches the stores.
+ * A shot card on the storyboard canvas — the editing counterpart of the
+ * board's read-only ShotCard. The description is an always-visible textarea
+ * (five-row minimum, blur/⌘Enter commits, Escape reverts); camera settings
+ * live in a popover anchored to the strip's top-right icon; the footer's 更多
+ * menu holds 上传图片 / 移除图片 / 删除卡片 next to the (disabled) AI 生成
+ * button. Presentational: every action is a callback.
  */
 export function CanvasShotCard({
   shot,
@@ -40,21 +57,28 @@ export function CanvasShotCard({
   onDragHandleDown,
 }: CanvasShotCardProps) {
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState('')
+  const [draft, setDraft] = useState(shot.description)
+  const [confirmOpen, setConfirmOpen] = useState(false)
+
+  // Follow external description changes (e.g. a CRDT sync) when they happen;
+  // local typing never changes shot.description until the blur commit.
+  useEffect(() => {
+    setDraft(shot.description)
+  }, [shot.description])
 
   const tags = [shot.framing, shot.angle, shot.movement, shot.lens].filter(
     (value): value is string => typeof value === 'string' && value !== '',
   )
 
-  const startEdit = () => {
-    setDraft(shot.description)
-    setEditing(true)
-  }
   const commitEdit = () => {
-    setEditing(false)
     const text = draft.trim()
     if (text !== shot.description) onUpdate({ ...shot, description: text })
+  }
+
+  const removeImage = () => {
+    const next = { ...shot }
+    delete next.assetId
+    onUpdate(next)
   }
 
   return (
@@ -77,17 +101,23 @@ export function CanvasShotCard({
         }}
       />
 
-      {/* drag strip: 分镜 / 镜头 labels */}
+      {/* drag strip: 分镜 label + settings icon */}
       <div
         data-testid="canvas-card-handle"
-        className="flex cursor-grab items-center justify-between px-3 pt-2 active:cursor-grabbing"
+        className="flex cursor-grab items-center justify-between px-3 pt-1.5 active:cursor-grabbing"
         onPointerDown={onDragHandleDown}
       >
         <span className="text-xs text-muted-foreground">分镜</span>
-        <span className="flex items-center gap-1 text-xs text-muted-foreground">
-          <span className="size-1.5 rounded-full bg-green-500" />
-          镜头
-        </span>
+        <ShotSettingsPopover shot={shot} onSave={onUpdate}>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label="镜头设置"
+            onPointerDown={(event) => event.stopPropagation()}
+          >
+            <Settings2 />
+          </Button>
+        </ShotSettingsPopover>
       </div>
 
       {/* image area */}
@@ -121,44 +151,61 @@ export function CanvasShotCard({
         ))}
       </div>
 
-      {/* description: click to edit inline */}
+      {/* description: always a textarea, no edit mode */}
       <div className="px-3 pt-2">
-        {editing ? (
-          <Textarea
-            autoFocus
-            value={draft}
-            rows={4}
-            className="text-sm"
-            onChange={(event) => setDraft(event.target.value)}
-            onBlur={commitEdit}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') setEditing(false)
-              if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) commitEdit()
-            }}
-          />
-        ) : (
-          <p
-            data-testid="shot-description"
-            className="min-h-6 cursor-text text-sm text-foreground"
-            onClick={startEdit}
-          >
-            {shot.description || <span className="text-muted-foreground">点击填写镜头描述</span>}
-          </p>
-        )}
+        <Textarea
+          data-testid="shot-description"
+          value={draft}
+          rows={5}
+          placeholder="填写镜头描述…"
+          className="text-sm"
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={commitEdit}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') setDraft(shot.description)
+            if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) commitEdit()
+          }}
+        />
       </div>
 
-      {/* footer: AI placeholder + camera settings popover */}
+      {/* footer: AI placeholder + 更多 menu */}
       <div className="mt-2 flex items-center gap-2 px-3 pb-3">
         <Button variant="outline" size="sm" className="flex-1" disabled title="AI 生成即将上线">
           <Sparkles data-icon="inline-start" />
           生成
         </Button>
-        <ShotSettingsPopover shot={shot} onSave={onUpdate} onDelete={onDelete}>
-          <Button variant="outline" size="icon-sm" aria-label="镜头设置">
-            <Settings2 />
-          </Button>
-        </ShotSettingsPopover>
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<Button variant="outline" size="icon-sm" aria-label="更多" />}>
+            <MoreHorizontal />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem onClick={() => fileInputRef.current?.click()}>
+              上传图片
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={!shot.assetId} onClick={removeImage}>
+              移除图片
+            </DropdownMenuItem>
+            <DropdownMenuItem variant="destructive" onClick={() => setConfirmOpen(true)}>
+              删除卡片
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
+
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>删除镜头</AlertDialogTitle>
+            <AlertDialogDescription>确定删除该镜头吗？此操作不可撤销。</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={onDelete}>
+              确认删除
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

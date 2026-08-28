@@ -31,55 +31,58 @@ const renderCard = (over: Partial<Parameters<typeof CanvasShotCard>[0]> = {}) =>
     />,
   )
 
-test('renders 分镜/镜头 labels, tags, placeholder and disabled AI button', () => {
+test('drag strip holds the 分镜 label and the settings icon — no 镜头 text', () => {
   renderCard()
-  expect(screen.getByText('分镜')).toBeInTheDocument()
-  expect(screen.getByText('镜头')).toBeInTheDocument()
+  const handle = screen.getByTestId('canvas-card-handle')
+  expect(within(handle).getByText('分镜')).toBeInTheDocument()
+  expect(within(handle).getByRole('button', { name: '镜头设置' })).toBeInTheDocument()
+  expect(within(handle).queryByText('镜头')).not.toBeInTheDocument()
   expect(screen.getByText('SHOT 01')).toBeInTheDocument()
   expect(screen.getByText('中近景 (MCU)')).toBeInTheDocument()
-  expect(screen.getByText('尚无分镜图')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: '生成' })).toBeDisabled()
 })
 
-test('click description enters inline edit, blur commits trimmed text', () => {
+test('the description is an always-visible textarea with a five-row minimum', () => {
+  renderCard()
+  // No click needed — the textbox is the description itself.
+  const textarea = screen.getByRole('textbox')
+  expect(textarea).toHaveAttribute('rows', '5')
+  expect(textarea).toHaveValue('旧描述')
+})
+
+test('blur commits the trimmed description', () => {
   const onUpdate = vi.fn()
   renderCard({ onUpdate })
-  fireEvent.click(screen.getByTestId('shot-description'))
   const textarea = screen.getByRole('textbox')
   fireEvent.change(textarea, { target: { value: '  新描述  ' } })
   fireEvent.blur(textarea)
   expect(onUpdate).toHaveBeenCalledWith({ ...shot, description: '新描述' })
-  expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
 })
 
-test('Escape cancels inline edit without saving', () => {
+test('Escape reverts the draft without saving', () => {
   const onUpdate = vi.fn()
   renderCard({ onUpdate })
-  fireEvent.click(screen.getByTestId('shot-description'))
   const textarea = screen.getByRole('textbox')
   fireEvent.change(textarea, { target: { value: '改了一半' } })
   fireEvent.keyDown(textarea, { key: 'Escape' })
   expect(onUpdate).not.toHaveBeenCalled()
-  expect(screen.getByTestId('shot-description')).toHaveTextContent('旧描述')
+  expect(textarea).toHaveValue('旧描述')
 })
 
 test('unchanged description does not save on blur', () => {
   const onUpdate = vi.fn()
   renderCard({ onUpdate })
-  fireEvent.click(screen.getByTestId('shot-description'))
   fireEvent.blur(screen.getByRole('textbox'))
   expect(onUpdate).not.toHaveBeenCalled()
 })
 
-test('Cmd/Ctrl+Enter in textarea commits the edit', () => {
+test('Cmd/Ctrl+Enter commits the edit', () => {
   const onUpdate = vi.fn()
   renderCard({ onUpdate })
-  fireEvent.click(screen.getByTestId('shot-description'))
   const textarea = screen.getByRole('textbox')
   fireEvent.change(textarea, { target: { value: '  Cmd+Enter 保存  ' } })
   fireEvent.keyDown(textarea, { key: 'Enter', metaKey: true })
   expect(onUpdate).toHaveBeenCalledWith({ ...shot, description: 'Cmd+Enter 保存' })
-  expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
 })
 
 test('choosing a file uploads straight onto the card', () => {
@@ -90,14 +93,17 @@ test('choosing a file uploads straight onto the card', () => {
   expect(onUpload).toHaveBeenCalledTimes(1)
 })
 
-test('header strip drags the card', () => {
+test('header strip drags the card, but the settings icon does not start a drag', () => {
   const onDragHandleDown = vi.fn()
   renderCard({ onDragHandleDown })
   fireEvent.pointerDown(screen.getByTestId('canvas-card-handle'), { button: 0 })
-  expect(onDragHandleDown).toHaveBeenCalled()
+  expect(onDragHandleDown).toHaveBeenCalledTimes(1)
+  onDragHandleDown.mockClear()
+  fireEvent.pointerDown(screen.getByRole('button', { name: '镜头设置' }), { button: 0 })
+  expect(onDragHandleDown).not.toHaveBeenCalled()
 })
 
-test('settings popover commits camera params on close', async () => {
+test('settings popover opens from the strip icon and commits on close', async () => {
   const onUpdate = vi.fn()
   renderCard({
     shot: { ...shot, framing: undefined, angle: undefined, movement: undefined, lens: undefined },
@@ -119,11 +125,58 @@ test('settings popover commits camera params on close', async () => {
   expect(next.movement).toBeUndefined()
 })
 
-test('delete lives in the settings popover behind a confirm dialog', async () => {
+test('更多 menu: 上传图片 picks a file via the hidden input', async () => {
+  renderCard()
+  const input = screen.getByTestId('shot-image-input')
+  const pick = vi.spyOn(input, 'click').mockImplementation(() => {})
+  fireEvent.click(screen.getByRole('button', { name: '更多' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '上传图片' }))
+  expect(pick).toHaveBeenCalledTimes(1)
+})
+
+test('更多 menu: 移除图片 clears the asset, disabled without an image', async () => {
+  const onUpdate = vi.fn()
+  const withImage = { ...shot, assetId: 'asset_1' }
+  const { rerender } = render(
+    <CanvasShotCard
+      shot={withImage}
+      number="01"
+      imageUrl="/api/assets/asset_1"
+      onUpdate={onUpdate}
+      onDelete={() => {}}
+      onUpload={() => {}}
+      onDragHandleDown={() => {}}
+    />,
+  )
+  fireEvent.click(screen.getByRole('button', { name: '更多' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '移除图片' }))
+  expect(onUpdate).toHaveBeenCalledTimes(1)
+  expect((onUpdate.mock.calls[0]![0] as Shot).assetId).toBeUndefined()
+
+  rerender(
+    <CanvasShotCard
+      shot={{ ...shot }}
+      number="01"
+      imageUrl={null}
+      onUpdate={onUpdate}
+      onDelete={() => {}}
+      onUpload={() => {}}
+      onDragHandleDown={() => {}}
+    />,
+  )
+  fireEvent.click(screen.getByRole('button', { name: '更多' }))
+  // Base UI marks a disabled menu item via aria-disabled, not the attribute.
+  expect(await screen.findByRole('menuitem', { name: '移除图片' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  )
+})
+
+test('更多 menu: 删除卡片 asks for confirmation then deletes', async () => {
   const onDelete = vi.fn()
   renderCard({ onDelete })
-  fireEvent.click(screen.getByRole('button', { name: '镜头设置' }))
-  fireEvent.click(await screen.findByRole('button', { name: '删除镜头' }))
+  fireEvent.click(screen.getByRole('button', { name: '更多' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '删除卡片' }))
   fireEvent.click(await screen.findByRole('button', { name: '确认删除' }))
   expect(onDelete).toHaveBeenCalledTimes(1)
 })
