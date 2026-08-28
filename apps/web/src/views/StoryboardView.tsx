@@ -146,10 +146,6 @@ export function StoryboardView({
                         shot={shot}
                         number={shotNumber(scene.order, index)}
                         imageUrl={shot.assetId ? assetStore.url(shot.assetId) : null}
-                        onMoveLeft={() => session.moveShot(shot.id, 'up')}
-                        onMoveRight={() => session.moveShot(shot.id, 'down')}
-                        disableMoveLeft={index === 0}
-                        disableMoveRight={index === shots.length - 1}
                         {...(onOpenShot ? { onOpen: () => onOpenShot(scene.sceneId, shot.id) } : {})}
                       />,
                       // Order connector between adjacent shots — never before
@@ -170,7 +166,7 @@ export function StoryboardView({
                     <button
                       type="button"
                       data-testid={`add-shot-${scene.sceneId}`}
-                      className="flex min-h-48 w-64 shrink-0 flex-col items-center justify-center gap-1.5 self-stretch rounded-xl border border-dashed border-border text-sm text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground"
+                      className="flex min-h-36 w-64 shrink-0 flex-col items-center justify-center gap-1.5 self-stretch rounded-xl border border-dashed border-border text-sm text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground"
                       onClick={() => {
                         const id = createId('shot') as ShotId
                         session.upsertShot({

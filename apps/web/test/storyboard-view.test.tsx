@@ -32,11 +32,12 @@ test('renders scenes vertically with their shots horizontally, derived numbers',
   expect(screen.getByTestId('scene-strip-scene_003')).toBeInTheDocument()
 
   // Scene 001's two shots are numbered 01-01 / 01-02; scene 002's is 02-01.
+  // Board cards are bare thumbnails: numbers, no descriptions.
   const strip1 = screen.getByTestId('scene-strip-scene_001')
   expect(within(strip1).getByText('SHOT 01-01')).toBeInTheDocument()
   expect(within(strip1).getByText('SHOT 01-02')).toBeInTheDocument()
   expect(within(screen.getByTestId('scene-strip-scene_002')).getByText('SHOT 02-01')).toBeInTheDocument()
-  expect(within(strip1).getByText('开场')).toBeInTheDocument()
+  expect(within(strip1).queryByText('开场')).not.toBeInTheDocument()
 
   // Scene 003 has no shots: empty hint on the add card.
   expect(within(screen.getByTestId('scene-strip-scene_003')).getByText('暂无镜头，点击新增')).toBeInTheDocument()
@@ -47,7 +48,7 @@ test('scene header block leads the horizontal shot row (Laper column rotated)', 
   const { runtime } = renderWithRuntime(
     <StoryboardView episodeId="episode_001" onOpenScene={onOpenScene} />,
   )
-  seedShot(runtime, { sceneId: 'scene_001', order: 0, description: '开场' })
+  const shot = seedShot(runtime, { sceneId: 'scene_001', order: 0, description: '开场' })
   const strip = await screen.findByTestId('scene-strip-scene_001')
   const head = within(strip).getByTestId('scene-head-scene_001')
 
@@ -68,7 +69,7 @@ test('scene header block leads the horizontal shot row (Laper column rotated)', 
 
   // The head block is the first item of the row — shot cards and the add card
   // follow it, nothing precedes it.
-  const shotCard = within(strip).getByText('开场')
+  const shotCard = within(strip).getByTestId(`shot-card-${shot.id}`)
   expect(head.compareDocumentPosition(shotCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   const addCard = within(strip).getByTestId('add-shot-scene_001')
   expect(head.compareDocumentPosition(addCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -102,7 +103,7 @@ test('clicking a shot card opens the canvas focused on that shot', async () => {
   )
   const a = seedShot(runtime, { sceneId: 'scene_001', order: 0, description: '开场' })
   const strip = await screen.findByTestId('scene-strip-scene_001')
-  fireEvent.click(within(strip).getByText('开场'))
+  fireEvent.click(within(strip).getByTestId(`shot-card-${a.id}`))
   expect(onOpenShot).toHaveBeenCalledWith('scene_001', a.id)
 })
 
@@ -116,18 +117,6 @@ test('adjacent cards are joined by an order connector', async () => {
   // Three shots → two connectors; the trailing add card gets none.
   expect(within(strip).getAllByTestId('shot-connector')).toHaveLength(2)
   expect(within(screen.getByTestId('scene-strip-scene_002')).queryByTestId('shot-connector')).toBeNull()
-})
-
-test('move right reorders shots within the scene', async () => {
-  const { runtime } = renderWithRuntime(<StoryboardView episodeId="episode_001" />)
-  const a = seedShot(runtime, { sceneId: 'scene_001', order: 0 })
-  const b = seedShot(runtime, { sceneId: 'scene_001', order: 1 })
-  const strip = await screen.findByTestId('scene-strip-scene_001')
-  const cardA = within(strip).getByTestId(`shot-card-${a.id}`)
-  fireEvent.click(within(cardA).getByRole('button', { name: '右移镜头' }))
-  await waitFor(() => {
-    expect(runtime.session.getShotsByScene('scene_001').map((s) => s.id)).toEqual([b.id, a.id])
-  })
 })
 
 test('shows empty hint when episode has no scenes', async () => {

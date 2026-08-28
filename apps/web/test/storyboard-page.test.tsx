@@ -47,8 +47,8 @@ test('a storyboard hash deep link opens the matching tab', () => {
 test('clicking a board shot jumps to the canvas focused on that card', async () => {
   const { runtime } = renderWithRuntime(<StoryboardPage episodeId={'episode_001' as never} />)
   const shot = seedShot(runtime, { sceneId: 'scene_001' as SceneId, order: 0, description: '镜头甲' })
-  // The board card is read-only: any click opens the canvas focused on it.
-  fireEvent.click(screen.getByText('镜头甲'))
+  // The board card is a bare thumbnail: any click opens the canvas focused on it.
+  fireEvent.click(screen.getByTestId(`shot-card-${shot.id}`))
   expect(await screen.findByTestId('storyboard-canvas')).toBeInTheDocument()
   expect(location.hash).toBe('#/storyboard/episode_001/canvas/scene_001')
   const card = screen.getByTestId(`canvas-card-${shot.id}`)

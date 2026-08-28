@@ -18,26 +18,22 @@ const shot: Shot = {
 }
 
 const renderCard = (over: Partial<Parameters<typeof ShotCard>[0]> = {}) =>
-  render(
-    <ShotCard
-      shot={shot}
-      number="01-01"
-      imageUrl={null}
-      onMoveLeft={() => {}}
-      onMoveRight={() => {}}
-      {...over}
-    />,
-  )
+  render(<ShotCard shot={shot} number="01-01" imageUrl={null} {...over} />)
 
-test('number badge overlays the image area; camera params render as pills', () => {
+test('the board card is just the image area with the number badge', () => {
   renderCard()
+  // Number badge on the image area — the only content.
   const imageArea = screen.getByTestId('shot-image')
   expect(within(imageArea).getByText('SHOT 01-01')).toBeInTheDocument()
-  expect(screen.getByText('中近景 (MCU)')).toBeInTheDocument()
-  expect(screen.getByText('平视')).toBeInTheDocument()
-  expect(screen.getByText('固定')).toBeInTheDocument()
-  expect(screen.getByText('50mm')).toBeInTheDocument()
-  expect(screen.getByText('50mm 固定中近景。')).toBeInTheDocument()
+  // No description, no camera-param pills.
+  expect(screen.queryByText('50mm 固定中近景。')).not.toBeInTheDocument()
+  expect(screen.queryByTestId('shot-description')).not.toBeInTheDocument()
+  expect(screen.queryByText('中近景 (MCU)')).not.toBeInTheDocument()
+  expect(screen.queryByText('平视')).not.toBeInTheDocument()
+  // And no controls at all: read-only thumbnail, click opens the canvas.
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  expect(screen.queryByTestId('shot-image-input')).not.toBeInTheDocument()
 })
 
 test('renders the image when imageUrl is given', () => {
@@ -46,41 +42,9 @@ test('renders the image when imageUrl is given', () => {
   expect(img).toHaveAttribute('src', '/api/assets/asset_1')
 })
 
-test('the board card is read-only: no textarea, no file input, no settings button', () => {
-  renderCard({ onOpen: () => {} })
-  expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
-  expect(screen.queryByTestId('shot-image-input')).not.toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: '镜头设置' })).not.toBeInTheDocument()
-})
-
-test('clicking anywhere on the card opens it (image area and description alike)', () => {
+test('clicking the card opens it', () => {
   const onOpen = vi.fn()
   renderCard({ onOpen })
-  fireEvent.click(screen.getByTestId('shot-description'))
-  expect(onOpen).toHaveBeenCalledTimes(1)
   fireEvent.click(screen.getByTestId('shot-image'))
-  expect(onOpen).toHaveBeenCalledTimes(2)
-})
-
-test('empty description shows a muted prompt', () => {
-  renderCard({ shot: { ...shot, description: '' } })
-  expect(screen.getByText('添加镜头描述…')).toBeInTheDocument()
-})
-
-test('move buttons reorder without triggering open', () => {
-  const onOpen = vi.fn()
-  const onMoveLeft = vi.fn()
-  const onMoveRight = vi.fn()
-  renderCard({ onOpen, onMoveLeft, onMoveRight })
-  fireEvent.click(screen.getByRole('button', { name: '右移镜头' }))
-  expect(onMoveRight).toHaveBeenCalledTimes(1)
-  expect(onOpen).not.toHaveBeenCalled()
-})
-
-test('move buttons respect disabled state', () => {
-  const onMoveLeft = vi.fn()
-  renderCard({ onMoveLeft, disableMoveLeft: true })
-  expect(screen.getByRole('button', { name: '左移镜头' })).toBeDisabled()
-  fireEvent.click(screen.getByRole('button', { name: '左移镜头' }))
-  expect(onMoveLeft).not.toHaveBeenCalled()
+  expect(onOpen).toHaveBeenCalledTimes(1)
 })
