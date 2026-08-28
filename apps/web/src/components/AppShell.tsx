@@ -2,14 +2,14 @@ import { useSyncExternalStore } from 'react'
 import { MapPin, PenLine, Users } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useHashRoute } from '../router.js'
-import type { AppRoute } from '../router.js'
 import { useAppRuntime } from '../runtime.js'
 import { ScriptView } from '../views/ScriptView.js'
 import { CharactersView } from '../views/CharactersView.js'
 import { LocationsView } from '../views/LocationsView.js'
 
 type RailItem = {
-  name: AppRoute['name']
+  // The rail only links top-level sections; storyboard stays inside 写作.
+  name: 'script' | 'characters' | 'locations'
   label: string
   icon: typeof PenLine
   count?: number
@@ -41,14 +41,18 @@ export function AppShell() {
     <div className="flex h-screen bg-background text-foreground">
       <nav className="flex w-16 flex-col items-center gap-1 border-r border-border py-3">
         {items.map((item) => {
-          const active = route.name === item.name
+          // The storyboard routes live inside the writing view.
+          const active =
+            item.name === 'script'
+              ? route.name === 'script' || route.name === 'storyboard'
+              : route.name === item.name
           const Icon = item.icon
           return (
             <button
               key={item.name}
               type="button"
               aria-current={active ? 'page' : undefined}
-              onClick={() => navigate(item.name)}
+              onClick={() => navigate({ name: item.name })}
               className={cn(
                 'flex w-14 flex-col items-center gap-0.5 rounded-lg px-1 py-2 text-xs',
                 active
@@ -66,7 +70,7 @@ export function AppShell() {
         })}
       </nav>
       <main className="min-w-0 flex-1 overflow-auto">
-        {route.name === 'script' && <ScriptView />}
+        {(route.name === 'script' || route.name === 'storyboard') && <ScriptView />}
         {route.name === 'characters' && <CharactersView />}
         {route.name === 'locations' && <LocationsView />}
       </main>

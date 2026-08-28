@@ -32,7 +32,9 @@ describe('useHashRoute', () => {
 
   test('navigate with a sceneId writes the two-segment hash', () => {
     const { result } = renderHook(() => useHashRoute())
-    act(() => result.current.navigate('script', 'episode_abc', 'scene_xyz'))
+    act(() =>
+      result.current.navigate({ name: 'script', episodeId: 'episode_abc', sceneId: 'scene_xyz' }),
+    )
     expect(location.hash).toBe('#/script/episode_abc/scene_xyz')
     expect(result.current.route).toEqual({
       name: 'script',
@@ -44,14 +46,14 @@ describe('useHashRoute', () => {
   test('navigate without a sceneId drops the scene segment', () => {
     location.hash = '#/script/episode_abc/scene_xyz'
     const { result } = renderHook(() => useHashRoute())
-    act(() => result.current.navigate('script', 'episode_abc'))
+    act(() => result.current.navigate({ name: 'script', episodeId: 'episode_abc' }))
     expect(location.hash).toBe('#/script/episode_abc')
     expect(result.current.route).toEqual({ name: 'script', episodeId: 'episode_abc' })
   })
 
   test('navigate with an episodeId writes the parameterized hash', () => {
     const { result } = renderHook(() => useHashRoute())
-    act(() => result.current.navigate('script', 'episode_abc'))
+    act(() => result.current.navigate({ name: 'script', episodeId: 'episode_abc' }))
     expect(location.hash).toBe('#/script/episode_abc')
     expect(result.current.route).toEqual({ name: 'script', episodeId: 'episode_abc' })
   })
@@ -59,7 +61,109 @@ describe('useHashRoute', () => {
   test('navigate without an episodeId writes the bare hash', () => {
     location.hash = '#/script/episode_abc'
     const { result } = renderHook(() => useHashRoute())
-    act(() => result.current.navigate('characters'))
+    act(() => result.current.navigate({ name: 'characters' }))
     expect(location.hash).toBe('#/characters')
+  })
+})
+
+describe('storyboard routes', () => {
+  test('#/storyboard/<id> defaults to the board tab', () => {
+    location.hash = '#/storyboard/episode_001'
+    const { result } = renderHook(() => useHashRoute())
+    expect(result.current.route).toEqual({
+      name: 'storyboard',
+      episodeId: 'episode_001',
+      tab: 'board',
+    })
+  })
+
+  test('#/storyboard/<id>/table parses the tab', () => {
+    location.hash = '#/storyboard/episode_001/table'
+    const { result } = renderHook(() => useHashRoute())
+    expect(result.current.route).toEqual({
+      name: 'storyboard',
+      episodeId: 'episode_001',
+      tab: 'table',
+    })
+  })
+
+  test('#/storyboard/<id>/canvas/<sceneId> parses tab and scene', () => {
+    location.hash = '#/storyboard/episode_001/canvas/scene_002'
+    const { result } = renderHook(() => useHashRoute())
+    expect(result.current.route).toEqual({
+      name: 'storyboard',
+      episodeId: 'episode_001',
+      tab: 'canvas',
+      sceneId: 'scene_002',
+    })
+  })
+
+  test('an unknown tab segment falls back to board', () => {
+    location.hash = '#/storyboard/episode_001/xyz'
+    const { result } = renderHook(() => useHashRoute())
+    expect(result.current.route).toEqual({
+      name: 'storyboard',
+      episodeId: 'episode_001',
+      tab: 'board',
+    })
+  })
+
+  test('a scene segment is only kept for the canvas tab', () => {
+    location.hash = '#/storyboard/episode_001/table/scene_002'
+    const { result } = renderHook(() => useHashRoute())
+    expect(result.current.route).toEqual({
+      name: 'storyboard',
+      episodeId: 'episode_001',
+      tab: 'table',
+    })
+  })
+
+  test('navigate to a storyboard tab writes the parameterized hash', () => {
+    const { result } = renderHook(() => useHashRoute())
+    act(() => result.current.navigate({ name: 'storyboard', episodeId: 'episode_abc', tab: 'table' }))
+    expect(location.hash).toBe('#/storyboard/episode_abc/table')
+    expect(result.current.route).toEqual({
+      name: 'storyboard',
+      episodeId: 'episode_abc',
+      tab: 'table',
+    })
+  })
+
+  test('navigate to the canvas with a scene writes the three-segment hash', () => {
+    const { result } = renderHook(() => useHashRoute())
+    act(() =>
+      result.current.navigate({
+        name: 'storyboard',
+        episodeId: 'episode_abc',
+        tab: 'canvas',
+        sceneId: 'scene_xyz',
+      }),
+    )
+    expect(location.hash).toBe('#/storyboard/episode_abc/canvas/scene_xyz')
+  })
+
+  test('navigate to a non-canvas tab drops the scene segment', () => {
+    const { result } = renderHook(() => useHashRoute())
+    act(() =>
+      result.current.navigate({
+        name: 'storyboard',
+        episodeId: 'episode_abc',
+        tab: 'board',
+        sceneId: 'scene_xyz',
+      }),
+    )
+    expect(location.hash).toBe('#/storyboard/episode_abc/board')
+  })
+
+  test('navigate to storyboard without a tab defaults to board', () => {
+    const { result } = renderHook(() => useHashRoute())
+    act(() => result.current.navigate({ name: 'storyboard', episodeId: 'episode_abc' }))
+    expect(location.hash).toBe('#/storyboard/episode_abc/board')
+  })
+
+  test('navigate to storyboard without an episodeId writes the bare hash', () => {
+    const { result } = renderHook(() => useHashRoute())
+    act(() => result.current.navigate({ name: 'storyboard' }))
+    expect(location.hash).toBe('#/storyboard')
   })
 })

@@ -1,10 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { EpisodeId, SceneId, ShotId } from '@dreamloom/script-core'
+import { useHashRoute } from '../router.js'
+import type { StoryboardTab } from '../router.js'
 import { StoryboardView } from './StoryboardView.js'
 import { StoryboardCanvasView } from './StoryboardCanvasView.js'
 import { ShotTableView } from './ShotTableView.js'
-
-type StoryboardTab = 'board' | 'canvas' | 'table'
 
 const TABS: { key: StoryboardTab; label: string }[] = [
   { key: 'board', label: '分镜板' },
@@ -14,18 +14,37 @@ const TABS: { key: StoryboardTab; label: string }[] = [
 
 /**
  * Storyboard page: hosts the three storyboard views (board / canvas / shot
- * table) behind a segmented tab control, and owns the cross-view jump state
- * (which scene the canvas shows, which shot to highlight).
+ * table) behind a segmented tab control. The active tab and the canvas's open
+ * scene are route-driven (#/storyboard/<episodeId>/<tab>/<sceneId?>) so they
+ * survive reloads and deep links; only the transient focus-shot highlight
+ * stays in memory. A ref remembers the last canvas scene so flipping away and
+ * back to the canvas tab restores it instead of falling back to scene one.
  */
 export function StoryboardPage({ episodeId }: { episodeId: EpisodeId }) {
-  const [tab, setTab] = useState<StoryboardTab>('board')
-  const [canvasSceneId, setCanvasSceneId] = useState<SceneId | null>(null)
+  const { route, navigate } = useHashRoute()
+  const tab: StoryboardTab = route.name === 'storyboard' ? (route.tab ?? 'board') : 'board'
+  const routeSceneId =
+    route.name === 'storyboard' ? ((route.sceneId ?? null) as SceneId | null) : null
   const [focusShotId, setFocusShotId] = useState<ShotId | null>(null)
 
+  const lastSceneRef = useRef<SceneId | null>(null)
+  useEffect(() => {
+    if (routeSceneId) lastSceneRef.current = routeSceneId
+  }, [routeSceneId])
+  const canvasSceneId = routeSceneId ?? lastSceneRef.current
+
+  const goTab = (next: StoryboardTab) => {
+    navigate({
+      name: 'storyboard',
+      episodeId,
+      tab: next,
+      ...(next === 'canvas' && canvasSceneId ? { sceneId: canvasSceneId } : {}),
+    })
+  }
+
   const openInCanvas = (sceneId: SceneId, shotId: ShotId | null) => {
-    setCanvasSceneId(sceneId)
     setFocusShotId(shotId)
-    setTab('canvas')
+    navigate({ name: 'storyboard', episodeId, tab: 'canvas', sceneId })
   }
 
   return (
@@ -41,7 +60,7 @@ export function StoryboardPage({ episodeId }: { episodeId: EpisodeId }) {
                   ? 'bg-background font-medium text-foreground shadow-sm'
                   : 'text-muted-foreground hover:text-foreground'
               }`}
-              onClick={() => setTab(item.key)}
+              onClick={() => goTab(item.key)}
             >
               {item.label}
             </button>
@@ -62,8 +81,10 @@ export function StoryboardPage({ episodeId }: { episodeId: EpisodeId }) {
             sceneId={canvasSceneId}
             focusShotId={focusShotId}
             onSceneChange={(next) => {
-              setCanvasSceneId(next)
               setFocusShotId(null)
+              if (next !== routeSceneId) {
+                navigate({ name: 'storyboard', episodeId, tab: 'canvas', sceneId: next })
+              }
             }}
           />
         )}

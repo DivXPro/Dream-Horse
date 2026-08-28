@@ -20,14 +20,16 @@ const SUB_NAV = [
 ] as const
 
 /**
- * The writing view: a scene-outline sidebar, the embedded script editor, and
- * the right info panel (format switch, stats, export). Prop-less by contract —
- * everything comes from AppRuntimeContext.
+ * The writing view: a scene-outline sidebar, the embedded script editor (or
+ * the storyboard pages), and the right info panel (format switch, stats,
+ * export — script sub-view only). Prop-less by contract — everything comes
+ * from AppRuntimeContext. The sub-view is route-driven: #/script/<episodeId>
+ * for the editor, #/storyboard/<episodeId>/<tab>/<sceneId?> for storyboard.
  */
 export function ScriptView() {
   const { session, entityStore } = useAppRuntime()
-  const { route } = useHashRoute()
-  const [subView, setSubView] = useState<'script' | 'storyboard'>('script')
+  const { route, navigate } = useHashRoute()
+  const subView = route.name === 'storyboard' ? 'storyboard' : 'script'
   const [format, setFormat] = useState<ScriptFormat>(() => session.getPreferredFormat())
   const [editor, setEditor] = useState<Editor | null>(null)
   // 集列表跟随 session 变化(新建/删除集后重算回退)。
@@ -35,7 +37,8 @@ export function ScriptView() {
   useEffect(() => session.subscribe(() => setEpisodeVersion((v) => v + 1)), [session])
   const episodeId = useMemo(() => {
     const ids = session.getEpisodeIds()
-    const requested = route.name === 'script' ? route.episodeId : undefined
+    const requested =
+      route.name === 'script' || route.name === 'storyboard' ? route.episodeId : undefined
     return (requested && (ids as string[]).includes(requested)
       ? requested
       : ids[0]) as EpisodeId
@@ -112,7 +115,13 @@ export function ScriptView() {
               <button
                 key={item.key}
                 type="button"
-                onClick={() => setSubView(item.key)}
+                onClick={() =>
+                  navigate(
+                    item.key === 'storyboard'
+                      ? { name: 'storyboard', episodeId, tab: 'board' }
+                      : { name: 'script', episodeId },
+                  )
+                }
                 className="rounded-md px-2 py-1.5 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
               >
                 {item.label}
@@ -121,12 +130,25 @@ export function ScriptView() {
           )}
         </nav>
         <div className="min-h-0 flex-1 overflow-auto px-2 py-2" data-testid="script-outline-sidebar">
-          {editor && (
+          {(editor || subView === 'storyboard') && (
             <ScriptOutline
               session={session}
               projection={projection}
               editor={editor}
               format={format}
+              {...(subView === 'storyboard'
+                ? {
+                    // Outside the editor the outline mirrors the canvas: the
+                    // current item is the canvas's open scene (none on the
+                    // board/table), clicking a scene opens it in the canvas.
+                    selectedSceneId:
+                      route.name === 'storyboard' && route.tab === 'canvas'
+                        ? ((route.sceneId ?? null) as SceneId | null)
+                        : null,
+                    onSelectScene: (sceneId: SceneId) =>
+                      navigate({ name: 'storyboard', episodeId, tab: 'canvas', sceneId }),
+                  }
+                : {})}
             />
           )}
         </div>

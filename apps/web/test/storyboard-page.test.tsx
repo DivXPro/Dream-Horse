@@ -1,10 +1,14 @@
 import '@testing-library/jest-dom/vitest'
-import { expect, test } from 'vitest'
+import { beforeEach, expect, test } from 'vitest'
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import { createId } from '@dreamloom/script-core'
 import type { SceneId, Shot } from '@dreamloom/script-core'
 import { StoryboardPage } from '../src/views/StoryboardPage.js'
 import { renderWithRuntime } from './helpers.js'
+
+beforeEach(() => {
+  location.hash = ''
+})
 
 const seedShot = (
   runtime: ReturnType<typeof import('./helpers.js').createTestRuntime>,
@@ -23,32 +27,40 @@ const seedShot = (
   return shot
 }
 
-test('defaults to the board; tabs switch to canvas and table', () => {
+test('tabs are route-driven: clicking a tab writes the storyboard hash', () => {
   renderWithRuntime(<StoryboardPage episodeId={'episode_001' as never} />)
   expect(screen.getByTestId('storyboard-view')).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: '画布' }))
-  expect(screen.getByTestId('storyboard-canvas')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '镜头表' }))
   expect(screen.getByTestId('shot-table')).toBeInTheDocument()
+  expect(location.hash).toBe('#/storyboard/episode_001/table')
   fireEvent.click(screen.getByRole('button', { name: '分镜板' }))
   expect(screen.getByTestId('storyboard-view')).toBeInTheDocument()
+  expect(location.hash).toBe('#/storyboard/episode_001/board')
 })
 
-test('clicking a board shot jumps to the canvas with that scene', () => {
+test('a storyboard hash deep link opens the matching tab', () => {
+  location.hash = '#/storyboard/episode_001/table'
+  renderWithRuntime(<StoryboardPage episodeId={'episode_001' as never} />)
+  expect(screen.getByTestId('shot-table')).toBeInTheDocument()
+})
+
+test('clicking a board shot jumps to the canvas with that scene in the URL', () => {
   const { runtime } = renderWithRuntime(<StoryboardPage episodeId={'episode_001' as never} />)
   seedShot(runtime, { sceneId: 'scene_001' as SceneId, order: 0, description: '镜头甲' })
   fireEvent.click(screen.getByTestId('shot-card-open'))
   expect(screen.getByTestId('storyboard-canvas')).toBeInTheDocument()
   expect(screen.getByText('镜头甲')).toBeInTheDocument()
+  expect(location.hash).toBe('#/storyboard/episode_001/canvas/scene_001')
 })
 
 test('clicking a table row jumps to the canvas highlighting the shot', () => {
   const { runtime } = renderWithRuntime(<StoryboardPage episodeId={'episode_001' as never} />)
-  const shot = seedShot(runtime, { sceneId: 'scene_001' as SceneId, order: 0, description: '镜头甲' })
+  seedShot(runtime, { sceneId: 'scene_001' as SceneId, order: 0, description: '镜头甲' })
   fireEvent.click(screen.getByRole('button', { name: '镜头表' }))
   fireEvent.click(screen.getByText('镜头甲'))
   expect(screen.getByTestId('storyboard-canvas')).toBeInTheDocument()
   expect(screen.getByText('镜头甲')).toBeInTheDocument()
+  expect(location.hash).toBe('#/storyboard/episode_001/canvas/scene_001')
 })
 
 test('clicking 打开 in a scene header jumps to the canvas with that scene', () => {
@@ -58,4 +70,33 @@ test('clicking 打开 in a scene header jumps to the canvas with that scene', ()
   expect(screen.getByTestId('storyboard-canvas')).toBeInTheDocument()
   // Canvas toolbar shows the opened scene: order + location + timeOfDay.
   expect(screen.getByText(/2\. 茶馆后门 日/)).toBeInTheDocument()
+  expect(location.hash).toBe('#/storyboard/episode_001/canvas/scene_002')
+})
+
+test('a canvas deep link opens the canvas with the URL scene', () => {
+  location.hash = '#/storyboard/episode_001/canvas/scene_002'
+  renderWithRuntime(<StoryboardPage episodeId={'episode_001' as never} />)
+  expect(screen.getByTestId('storyboard-canvas')).toBeInTheDocument()
+  expect(screen.getByText(/2\. 茶馆后门 日/)).toBeInTheDocument()
+})
+
+test('entering the canvas without a scene auto-selects the first scene', () => {
+  location.hash = '#/storyboard/episode_001/canvas'
+  renderWithRuntime(<StoryboardPage episodeId={'episode_001' as never} />)
+  expect(screen.getByTestId('storyboard-canvas')).toBeInTheDocument()
+  // The resolved first scene is written back into the URL.
+  expect(location.hash).toBe('#/storyboard/episode_001/canvas/scene_001')
+  expect(screen.getByText(/1\. 旧货码头 夜/)).toBeInTheDocument()
+})
+
+test('the canvas tab restores the last opened scene across tab flips', () => {
+  renderWithRuntime(<StoryboardPage episodeId={'episode_001' as never} />)
+  const strip = screen.getByTestId('scene-strip-scene_002')
+  fireEvent.click(within(strip).getByRole('button', { name: '打开' }))
+  expect(location.hash).toBe('#/storyboard/episode_001/canvas/scene_002')
+  // Flip away and back: the canvas reopens the same scene, not the first.
+  fireEvent.click(screen.getByRole('button', { name: '分镜板' }))
+  fireEvent.click(screen.getByRole('button', { name: '画布' }))
+  expect(screen.getByText(/2\. 茶馆后门 日/)).toBeInTheDocument()
+  expect(location.hash).toBe('#/storyboard/episode_001/canvas/scene_002')
 })

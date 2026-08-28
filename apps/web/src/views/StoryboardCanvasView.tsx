@@ -57,6 +57,13 @@ export function StoryboardCanvasView({
   const scene = scenes.find((item) => item.sceneId === sceneId) ?? scenes[0]
   const sceneIndex = scene ? scenes.indexOf(scene) : -1
 
+  // The route may omit the scene (or name a stale one) — the canvas falls back
+  // to the first scene, so report the actually-open scene back to keep the URL
+  // (and the outline selection derived from it) truthful.
+  useEffect(() => {
+    if (scene && scene.sceneId !== sceneId) onSceneChange(scene.sceneId)
+  }, [scene, sceneId, onSceneChange])
+
   const shots = useMemo(
     () => (scene ? session.getShotsByScene(scene.sceneId) : []),
     // version invalidates CRDT-derived lists.

@@ -38,7 +38,7 @@ import { useHashRoute } from '../router.js'
  */
 export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
   const { session } = useAppRuntime()
-  const { navigate } = useHashRoute()
+  const { route, navigate } = useHashRoute()
   const [renaming, setRenaming] = useState(false)
   const [renameValue, setRenameValue] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -50,9 +50,20 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
   const title = session.getEpisodeTitle(episodeId) ?? ''
   const lastOne = episodeIds.length <= 1
 
+  // Switching episodes keeps the current view (script vs storyboard tab);
+  // the scene segment never carries over — a new episode's canvas starts on
+  // its first scene.
+  const goEpisode = (id: EpisodeId) => {
+    if (route.name === 'storyboard') {
+      navigate({ name: 'storyboard', episodeId: id, ...(route.tab ? { tab: route.tab } : {}) })
+    } else {
+      navigate({ name: 'script', episodeId: id })
+    }
+  }
+
   const create = () => {
     const id = createEpisode(session, { title: `第 ${episodeIds.length + 1} 集` })
-    navigate('script', id)
+    goEpisode(id)
   }
   const submitRename = () => {
     const value = renameValue.trim()
@@ -63,7 +74,7 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
     const fallback = episodeIds.find((id) => id !== episodeId)
     deleteEpisode(session, { episodeId })
     setConfirmDelete(false)
-    if (fallback) navigate('script', fallback)
+    if (fallback) goEpisode(fallback)
   }
 
   if (renaming) {
@@ -93,7 +104,7 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
         value={episodeId}
         onValueChange={(value) => {
           // Base UI types the value as nullable; episodes are never cleared.
-          if (value) navigate('script', value)
+          if (value) goEpisode(value)
         }}
       >
         <SelectTrigger aria-label="当前集" data-testid="episode-select" className="flex-1">

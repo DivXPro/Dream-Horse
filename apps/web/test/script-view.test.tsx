@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { fireEvent, screen } from '@testing-library/react'
+import { fireEvent, screen, within } from '@testing-library/react'
 import { ScriptView } from '../src/views/ScriptView.js'
 import { renderWithRuntime } from './helpers.js'
 
@@ -8,6 +8,7 @@ let capturedBlob: Blob | null = null
 let clickedAnchor: { href: string; download: string } | null = null
 
 beforeEach(() => {
+  location.hash = ''
   capturedBlob = null
   clickedAnchor = null
   URL.createObjectURL = vi.fn((blob: Blob) => {
@@ -30,13 +31,54 @@ test('sub-nav switches between 剧本 editor and 分镜 storyboard', async () =>
   expect(await screen.findByTestId('script-view')).toBeInTheDocument()
   expect(screen.queryByTestId('storyboard-view')).not.toBeInTheDocument()
 
-  // Switch to 分镜.
+  // Switch to 分镜: the route carries the sub-view.
   fireEvent.click(screen.getByRole('button', { name: '分镜' }))
   expect(await screen.findByTestId('storyboard-view')).toBeInTheDocument()
+  expect(location.hash).toBe('#/storyboard/episode_001/board')
 
   // Switch back to 剧本.
   fireEvent.click(screen.getByRole('button', { name: '剧本' }))
   expect(screen.queryByTestId('storyboard-view')).not.toBeInTheDocument()
+  expect(location.hash).toBe('#/script/episode_001')
+})
+
+test('a storyboard deep link renders the storyboard sub-view directly', async () => {
+  location.hash = '#/storyboard/episode_001/table'
+  renderWithRuntime(<ScriptView />)
+  expect(await screen.findByTestId('shot-table')).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: '格式' })).not.toBeInTheDocument()
+})
+
+test('outline selection mirrors the scene open in the canvas', async () => {
+  location.hash = '#/storyboard/episode_001/canvas/scene_002'
+  renderWithRuntime(<ScriptView />)
+  const outline = await screen.findByTestId('dl-outline')
+  expect(await screen.findByTestId('storyboard-canvas')).toBeInTheDocument()
+  expect(within(outline).getByRole('button', { name: /茶馆后门/ })).toHaveAttribute(
+    'aria-current',
+    'true',
+  )
+})
+
+test('clicking an outline scene on a storyboard route opens it in the canvas', async () => {
+  location.hash = '#/storyboard/episode_001/board'
+  renderWithRuntime(<ScriptView />)
+  const outline = await screen.findByTestId('dl-outline')
+  // Board has no current scene: nothing highlighted.
+  expect(outline.querySelector('[aria-current="true"]')).toBeNull()
+  // First outline item is scene_001; clicking it opens that scene in the canvas.
+  fireEvent.click(within(outline).getAllByRole('button')[0]!)
+  expect(location.hash).toBe('#/storyboard/episode_001/canvas/scene_001')
+  expect(await screen.findByTestId('storyboard-canvas')).toBeInTheDocument()
+})
+
+test('creating an episode on a storyboard route stays on the storyboard', async () => {
+  location.hash = '#/storyboard/episode_001/board'
+  renderWithRuntime(<ScriptView />)
+  expect(await screen.findByTestId('storyboard-view')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '新建集' }))
+  expect(location.hash).toMatch(/^#\/storyboard\/episode_/)
+  expect(location.hash).toMatch(/\/board$/)
 })
 
 test('格式 panel only shows on the 剧本 sub-view', async () => {
