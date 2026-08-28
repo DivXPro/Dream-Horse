@@ -182,9 +182,9 @@ export function CanvasShotCard({
             <DropdownMenuItem onClick={() => fileInputRef.current?.click()}>
               上传图片
             </DropdownMenuItem>
-            <DropdownMenuItem disabled={!shot.assetId} onClick={removeImage}>
-              移除图片
-            </DropdownMenuItem>
+            {shot.assetId && (
+              <DropdownMenuItem onClick={removeImage}>移除图片</DropdownMenuItem>
+            )}
             <DropdownMenuItem variant="destructive" onClick={() => setConfirmOpen(true)}>
               删除卡片
             </DropdownMenuItem>

@@ -134,7 +134,7 @@ test('更多 menu: 上传图片 picks a file via the hidden input', async () => 
   expect(pick).toHaveBeenCalledTimes(1)
 })
 
-test('更多 menu: 移除图片 clears the asset, disabled without an image', async () => {
+test('更多 menu: 移除图片 only shows when the shot has an image', async () => {
   const onUpdate = vi.fn()
   const withImage = { ...shot, assetId: 'asset_1' }
   const { rerender } = render(
@@ -165,11 +165,9 @@ test('更多 menu: 移除图片 clears the asset, disabled without an image', as
     />,
   )
   fireEvent.click(screen.getByRole('button', { name: '更多' }))
-  // Base UI marks a disabled menu item via aria-disabled, not the attribute.
-  expect(await screen.findByRole('menuitem', { name: '移除图片' })).toHaveAttribute(
-    'aria-disabled',
-    'true',
-  )
+  // No image → the item is hidden entirely, not just disabled.
+  expect(await screen.findByRole('menuitem', { name: '上传图片' })).toBeInTheDocument()
+  expect(screen.queryByRole('menuitem', { name: '移除图片' })).not.toBeInTheDocument()
 })
 
 test('更多 menu: 删除卡片 asks for confirmation then deletes', async () => {
