@@ -23,7 +23,7 @@ const renderCard = (over: Partial<Parameters<typeof ShotCard>[0]> = {}) =>
 test('the board card is just the image area with the number badge', () => {
   renderCard()
   // Number badge on the image area — the only content.
-  const imageArea = screen.getByTestId('shot-image')
+  const imageArea = screen.getByTestId('image-area')
   expect(within(imageArea).getByText('SHOT 01-01')).toBeInTheDocument()
   // No description, no camera-param pills.
   expect(screen.queryByText('50mm 固定中近景。')).not.toBeInTheDocument()
@@ -45,6 +45,6 @@ test('renders the image when imageUrl is given', () => {
 test('clicking the card opens it', () => {
   const onOpen = vi.fn()
   renderCard({ onOpen })
-  fireEvent.click(screen.getByTestId('shot-image'))
+  fireEvent.click(screen.getByTestId('image-area'))
   expect(onOpen).toHaveBeenCalledTimes(1)
 })

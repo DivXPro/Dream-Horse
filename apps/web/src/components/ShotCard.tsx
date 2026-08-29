@@ -1,5 +1,5 @@
 import type { Shot } from '@dreamloom/script-core'
-import { ImageOff } from 'lucide-react'
+import { ImageArea } from './ImageArea.js'
 
 export type ShotCardProps = {
   shot: Shot
@@ -27,22 +27,16 @@ export function ShotCard({ shot, number, imageUrl, onOpen }: ShotCardProps) {
       }`}
       onClick={() => onOpen?.()}
     >
-      <div
-        data-testid="shot-image"
-        className="relative flex h-full min-h-36 items-center justify-center bg-muted"
-      >
-        <span className="absolute left-2 top-2 rounded-md bg-background/85 px-1.5 py-0.5 text-xs font-semibold tracking-wide">
-          {label}
-        </span>
-        {imageUrl ? (
-          <img src={imageUrl} alt={label} className="h-full w-full object-cover" />
-        ) : (
-          <span className="flex flex-col items-center gap-1 text-xs text-muted-foreground">
-            <ImageOff className="size-5" />
-            尚无分镜图
+      <ImageArea
+        imageUrl={imageUrl}
+        alt={label}
+        className="h-full min-h-36"
+        badge={
+          <span className="absolute left-2 top-2 rounded-md bg-background/85 px-1.5 py-0.5 text-xs font-semibold tracking-wide">
+            {label}
           </span>
-        )}
-      </div>
+        }
+      />
     </div>
   )
 }

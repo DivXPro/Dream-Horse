@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Shot } from '@dreamloom/script-core'
-import { ImageOff, ImagePlus, MoreHorizontal, Settings2, Sparkles } from 'lucide-react'
+import { ImagePlus, MoreHorizontal, Settings2, Sparkles } from 'lucide-react'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -20,6 +20,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Textarea } from '@/components/ui/textarea'
+import { ImageArea } from './ImageArea.js'
 import { ShotSettingsPopover } from './ShotSettingsPopover.js'
 
 export type CanvasShotCardProps = {
@@ -121,25 +122,22 @@ export function CanvasShotCard({
       </div>
 
       {/* image area */}
-      <div className="relative m-3 mb-0 flex h-44 items-center justify-center overflow-hidden rounded-lg border border-dashed border-border bg-muted">
-        {imageUrl ? (
-          <img src={imageUrl} alt={`SHOT ${number}`} className="h-full w-full object-cover" />
-        ) : (
-          <span className="flex flex-col items-center gap-1 text-xs text-muted-foreground">
-            <ImageOff className="size-5" />
-            尚无分镜图
-          </span>
-        )}
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label="上传图片"
-          className="absolute bottom-1.5 left-1.5 bg-background/80"
-          onClick={() => fileInputRef.current?.click()}
-        >
-          <ImagePlus />
-        </Button>
-      </div>
+      <ImageArea
+        imageUrl={imageUrl}
+        alt={`SHOT ${number}`}
+        className="m-3 mb-0 h-44 overflow-hidden rounded-lg border border-dashed border-border"
+        actions={
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label="上传图片"
+            className="absolute bottom-1.5 left-1.5 bg-background/80"
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <ImagePlus />
+          </Button>
+        }
+      />
 
       {/* tags */}
       <div className="flex flex-wrap items-center gap-1.5 px-3 pt-2">
