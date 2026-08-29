@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { expect, test, vi } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { ImageArea } from '../src/components/ImageArea.js'
 
 const renderArea = (over: Partial<Parameters<typeof ImageArea>[0]> = {}) =>
@@ -57,7 +57,7 @@ test('preview button is hover-only: hidden until the area is hovered', () => {
   )
 })
 
-test('lightbox has download and close buttons beside the image; img/toolbar clicks do not close', () => {
+test('lightbox has download and close buttons beside the image; img/toolbar clicks do not close', async () => {
   renderArea({ imageUrl: '/api/assets/asset_1' })
   fireEvent.click(screen.getByRole('button', { name: '预览图片' }))
   const overlay = screen.getByTestId('image-preview-overlay')
@@ -72,7 +72,47 @@ test('lightbox has download and close buttons beside the image; img/toolbar clic
   expect(screen.getByTestId('image-preview-overlay')).toBeInTheDocument()
 
   fireEvent.click(within(overlay).getByRole('button', { name: '关闭预览' }))
-  expect(screen.queryByTestId('image-preview-overlay')).not.toBeInTheDocument()
+  await waitFor(() =>
+    expect(screen.queryByTestId('image-preview-overlay')).not.toBeInTheDocument(),
+  )
+})
+
+test('closing transitions out: image shrinks back to the card rect, overlay fades', async () => {
+  const rect = (x: number, y: number, width: number, height: number) =>
+    ({
+      x, y, width, height,
+      top: y, left: x, right: x + width, bottom: y + height,
+      toJSON: () => ({}),
+    }) as DOMRect
+  const spy = vi
+    .spyOn(HTMLImageElement.prototype, 'getBoundingClientRect')
+    .mockImplementation(function (this: HTMLImageElement) {
+      return this.closest('[data-testid="image-preview-overlay"]')
+        ? rect(300, 160, 800, 450) // lightbox target
+        : rect(40, 80, 320, 180) // card image
+    })
+
+  renderArea({ imageUrl: '/api/assets/asset_1' })
+  fireEvent.click(screen.getByRole('button', { name: '预览图片' }))
+  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+
+  const overlay = screen.getByTestId('image-preview-overlay')
+  const overlayImg = within(overlay).getByRole('img', { name: 'SHOT 01' })
+  fireEvent.click(within(overlay).getByRole('button', { name: '关闭预览' }))
+
+  // Still mounted, but transitioning back: transform heads to the card rect…
+  expect(overlayImg.style.transform).toContain('translate(')
+  expect(overlayImg.style.transform).toContain('scale(')
+  expect(overlayImg.style.transition).toContain('transform')
+  // …and the backdrop fades out.
+  expect(overlay).toHaveStyle({ opacity: '0' })
+
+  // Unmounts only after the transition has had time to play.
+  await waitFor(() =>
+    expect(screen.queryByTestId('image-preview-overlay')).not.toBeInTheDocument(),
+  )
+  spy.mockRestore()
 })
 
 test('preview expands from the card image position (FLIP)', async () => {
@@ -108,7 +148,7 @@ test('preview expands from the card image position (FLIP)', async () => {
   spy.mockRestore()
 })
 
-test('preview opens a lightbox overlay; overlay click and Escape close it', () => {
+test('preview opens a lightbox overlay; overlay click and Escape close it', async () => {
   const onClick = vi.fn()
   renderArea({ imageUrl: '/api/assets/asset_1', onClick })
   fireEvent.click(screen.getByRole('button', { name: '预览图片' }))
@@ -122,9 +162,13 @@ test('preview opens a lightbox overlay; overlay click and Escape close it', () =
   )
 
   fireEvent.click(overlay)
-  expect(screen.queryByTestId('image-preview-overlay')).not.toBeInTheDocument()
+  await waitFor(() =>
+    expect(screen.queryByTestId('image-preview-overlay')).not.toBeInTheDocument(),
+  )
 
   fireEvent.click(screen.getByRole('button', { name: '预览图片' }))
   fireEvent.keyDown(document, { key: 'Escape' })
-  expect(screen.queryByTestId('image-preview-overlay')).not.toBeInTheDocument()
+  await waitFor(() =>
+    expect(screen.queryByTestId('image-preview-overlay')).not.toBeInTheDocument(),
+  )
 })

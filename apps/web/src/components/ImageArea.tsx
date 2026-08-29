@@ -38,24 +38,35 @@ export function ImageArea({
   actions,
 }: ImageAreaProps) {
   const [previewOpen, setPreviewOpen] = useState(false)
+  const [closing, setClosing] = useState(false)
   const imageRef = useRef<HTMLImageElement>(null)
   const overlayImgRef = useRef<HTMLImageElement>(null)
   const originRectRef = useRef<DOMRect | null>(null)
 
   const openPreview = () => {
+    if (closing) return
     originRectRef.current = imageRef.current?.getBoundingClientRect() ?? null
     setPreviewOpen(true)
+  }
+
+  // Close is a transition, not an unmount: recapture the card image's rect
+  // (the canvas may have panned since open) and let the effect below play it.
+  const requestClose = () => {
+    if (closing) return
+    const fresh = imageRef.current?.getBoundingClientRect()
+    if (fresh && fresh.width && fresh.height) originRectRef.current = fresh
+    setClosing(true)
   }
 
   // Escape closes the lightbox.
   useEffect(() => {
     if (!previewOpen) return
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setPreviewOpen(false)
+      if (event.key === 'Escape') requestClose()
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [previewOpen])
+  }, [previewOpen, closing])
 
   // FLIP: on open, pin the lightbox image back onto the card image's rect,
   // then release it to its centered layout with a transform transition. The
@@ -98,6 +109,31 @@ export function ImageArea({
     return () => cancelAnimationFrame(frame)
   }, [previewOpen])
 
+  // Exit FLIP + fade: send the image back to the card rect, fade the
+  // backdrop (style opacity on the overlay below), unmount after playing.
+  useEffect(() => {
+    if (!closing) return
+    const el = overlayImgRef.current
+    const origin = originRectRef.current
+    if (el && origin && origin.width && origin.height) {
+      const target = el.getBoundingClientRect()
+      if (target.width && target.height) {
+        const dx = origin.x + origin.width / 2 - (target.x + target.width / 2)
+        const dy = origin.y + origin.height / 2 - (target.y + target.height / 2)
+        const sx = origin.width / target.width
+        const sy = origin.height / target.height
+        el.style.transition = 'transform 200ms cubic-bezier(0.4, 0, 1, 1)'
+        el.style.transformOrigin = 'center'
+        el.style.transform = `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`
+      }
+    }
+    const timer = window.setTimeout(() => {
+      setPreviewOpen(false)
+      setClosing(false)
+    }, 210)
+    return () => clearTimeout(timer)
+  }, [closing])
+
   return (
     <div
       data-testid="image-area"
@@ -137,8 +173,11 @@ export function ImageArea({
             aria-modal="true"
             aria-label={`${alt}预览`}
             data-testid="image-preview-overlay"
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-8 animate-in fade-in duration-200"
-            onClick={() => setPreviewOpen(false)}
+            className={`fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-8 transition-opacity duration-200 ${
+              closing ? '' : 'animate-in fade-in'
+            }`}
+            style={{ opacity: closing ? 0 : undefined }}
+            onClick={requestClose}
           >
             <div
               className="flex max-h-full max-w-full items-start gap-3"
@@ -165,7 +204,7 @@ export function ImageArea({
                   size="icon-sm"
                   aria-label="关闭预览"
                   className="bg-background/10 text-white hover:bg-background/25 hover:text-white"
-                  onClick={() => setPreviewOpen(false)}
+                  onClick={requestClose}
                 >
                   <X />
                 </Button>
