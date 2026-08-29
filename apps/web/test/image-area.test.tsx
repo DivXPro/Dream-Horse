@@ -48,6 +48,66 @@ test('preview button only appears when an image exists', () => {
   expect(screen.getByRole('button', { name: '预览图片' })).toBeInTheDocument()
 })
 
+test('preview button is hover-only: hidden until the area is hovered', () => {
+  renderArea({ imageUrl: '/api/assets/asset_1' })
+  expect(screen.getByTestId('image-area')).toHaveClass('group')
+  expect(screen.getByRole('button', { name: '预览图片' })).toHaveClass(
+    'opacity-0',
+    'group-hover:opacity-100',
+  )
+})
+
+test('lightbox has download and close buttons beside the image; img/toolbar clicks do not close', () => {
+  renderArea({ imageUrl: '/api/assets/asset_1' })
+  fireEvent.click(screen.getByRole('button', { name: '预览图片' }))
+  const overlay = screen.getByTestId('image-preview-overlay')
+
+  const download = within(overlay).getByRole('link', { name: '下载图片' })
+  expect(download).toHaveAttribute('href', '/api/assets/asset_1')
+  expect(download).toHaveAttribute('download')
+
+  // Clicks on the image itself or the toolbar never dismiss the preview.
+  fireEvent.click(within(overlay).getByRole('img', { name: 'SHOT 01' }))
+  fireEvent.click(download)
+  expect(screen.getByTestId('image-preview-overlay')).toBeInTheDocument()
+
+  fireEvent.click(within(overlay).getByRole('button', { name: '关闭预览' }))
+  expect(screen.queryByTestId('image-preview-overlay')).not.toBeInTheDocument()
+})
+
+test('preview expands from the card image position (FLIP)', async () => {
+  const rect = (x: number, y: number, width: number, height: number) =>
+    ({
+      x, y, width, height,
+      top: y, left: x, right: x + width, bottom: y + height,
+      toJSON: () => ({}),
+    }) as DOMRect
+  const spy = vi
+    .spyOn(HTMLImageElement.prototype, 'getBoundingClientRect')
+    .mockImplementation(function (this: HTMLImageElement) {
+      return this.closest('[data-testid="image-preview-overlay"]')
+        ? rect(300, 160, 800, 450) // lightbox target
+        : rect(40, 80, 320, 180) // card image
+    })
+
+  renderArea({ imageUrl: '/api/assets/asset_1' })
+  fireEvent.click(screen.getByRole('button', { name: '预览图片' }))
+  const overlayImg = within(screen.getByTestId('image-preview-overlay')).getByRole('img', {
+    name: 'SHOT 01',
+  })
+
+  // First frame: translated + scaled back onto the card image's rect…
+  expect(overlayImg.style.transform).toContain('translate(')
+  expect(overlayImg.style.transform).toContain('scale(')
+
+  // …then transitioned to identity on the next frame.
+  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+  expect(overlayImg.style.transform).toBe('')
+  expect(overlayImg.style.transition).toContain('transform')
+  spy.mockRestore()
+})
+
 test('preview opens a lightbox overlay; overlay click and Escape close it', () => {
   const onClick = vi.fn()
   renderArea({ imageUrl: '/api/assets/asset_1', onClick })

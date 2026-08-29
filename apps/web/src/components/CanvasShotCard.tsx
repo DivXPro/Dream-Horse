@@ -121,21 +121,24 @@ export function CanvasShotCard({
         </ShotSettingsPopover>
       </div>
 
-      {/* image area */}
+      {/* image area: upload icon only while empty — with an image, replace
+          via the ⋯ menu and preview via the hover-only button */}
       <ImageArea
         imageUrl={imageUrl}
         alt={`SHOT ${number}`}
         className="m-3 mb-0 h-44 overflow-hidden rounded-lg border border-dashed border-border"
         actions={
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label="上传图片"
-            className="absolute bottom-1.5 left-1.5 bg-background/80"
-            onClick={() => fileInputRef.current?.click()}
-          >
-            <ImagePlus />
-          </Button>
+          imageUrl ? undefined : (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label="上传图片"
+              className="absolute bottom-1.5 left-1.5 bg-background/80"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <ImagePlus />
+            </Button>
+          )
         }
       />
 

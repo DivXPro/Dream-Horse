@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Expand, ImageOff } from 'lucide-react'
+import { Download, Expand, ImageOff, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
 export type ImageAreaProps = {
@@ -21,8 +21,10 @@ export type ImageAreaProps = {
 /**
  * Generic image area: placeholder when empty, cover image when set, optional
  * overlay slots for a badge and action buttons. With an image present, a
- * preview icon button opens the image in a full-screen lightbox (overlay
- * click or Escape closes; the preview never counts as an area click). The
+ * hover-only preview icon button opens the image in a full-screen lightbox
+ * that FLIP-animates out of the card image's on-screen rect (overlay click,
+ * the 关闭 button, or Escape closes; the preview never counts as an area
+ * click). Download and close buttons sit beside the previewed image. The
  * lightbox portals to document.body so it escapes the canvas's transformed
  * plane. Used by the shot cards today; built for any image+placeholder UI.
  */
@@ -36,6 +38,14 @@ export function ImageArea({
   actions,
 }: ImageAreaProps) {
   const [previewOpen, setPreviewOpen] = useState(false)
+  const imageRef = useRef<HTMLImageElement>(null)
+  const overlayImgRef = useRef<HTMLImageElement>(null)
+  const originRectRef = useRef<DOMRect | null>(null)
+
+  const openPreview = () => {
+    originRectRef.current = imageRef.current?.getBoundingClientRect() ?? null
+    setPreviewOpen(true)
+  }
 
   // Escape closes the lightbox.
   useEffect(() => {
@@ -47,15 +57,56 @@ export function ImageArea({
     return () => document.removeEventListener('keydown', onKey)
   }, [previewOpen])
 
+  // FLIP: on open, pin the lightbox image back onto the card image's rect,
+  // then release it to its centered layout with a transform transition. The
+  // image starts hidden until the start transform is on — the overlay <img>
+  // lays out at 0×0 until its resource decodes, so we wait frames for a
+  // measurable rect instead of flashing the full-size image first.
+  useLayoutEffect(() => {
+    if (!previewOpen) return
+    const el = overlayImgRef.current
+    const origin = originRectRef.current
+    if (!el || !origin || !origin.width || !origin.height) return
+
+    el.style.visibility = 'hidden'
+    let frame = 0
+    let attempts = 0
+    const start = () => {
+      const target = el.getBoundingClientRect()
+      if ((!target.width || !target.height) && attempts++ < 30) {
+        frame = requestAnimationFrame(start)
+        return
+      }
+      if (!target.width || !target.height) {
+        el.style.visibility = ''
+        return
+      }
+      const dx = origin.x + origin.width / 2 - (target.x + target.width / 2)
+      const dy = origin.y + origin.height / 2 - (target.y + target.height / 2)
+      const sx = origin.width / target.width
+      const sy = origin.height / target.height
+      el.style.transition = 'none'
+      el.style.transformOrigin = 'center'
+      el.style.transform = `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`
+      el.style.visibility = ''
+      frame = requestAnimationFrame(() => {
+        el.style.transition = 'transform 260ms cubic-bezier(0.32, 0.72, 0, 1)'
+        el.style.transform = ''
+      })
+    }
+    start()
+    return () => cancelAnimationFrame(frame)
+  }, [previewOpen])
+
   return (
     <div
       data-testid="image-area"
-      className={`relative flex items-center justify-center bg-muted ${className ?? ''}`}
+      className={`group relative flex items-center justify-center bg-muted ${className ?? ''}`}
       onClick={onClick}
     >
       {badge}
       {imageUrl ? (
-        <img src={imageUrl} alt={alt} className="h-full w-full object-cover" />
+        <img ref={imageRef} src={imageUrl} alt={alt} className="h-full w-full object-cover" />
       ) : (
         <span className="flex flex-col items-center gap-1 text-xs text-muted-foreground">
           <ImageOff className="size-5" />
@@ -68,10 +119,10 @@ export function ImageArea({
           variant="ghost"
           size="icon-xs"
           aria-label="预览图片"
-          className="absolute right-1.5 top-1.5 bg-background/80"
+          className="absolute right-1.5 top-1.5 bg-background/80 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
           onClick={(event) => {
             event.stopPropagation()
-            setPreviewOpen(true)
+            openPreview()
           }}
         >
           <Expand />
@@ -86,14 +137,40 @@ export function ImageArea({
             aria-modal="true"
             aria-label={`${alt}预览`}
             data-testid="image-preview-overlay"
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-8"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-8 animate-in fade-in duration-200"
             onClick={() => setPreviewOpen(false)}
           >
-            <img
-              src={imageUrl}
-              alt={alt}
-              className="max-h-full max-w-full rounded-md object-contain"
-            />
+            <div
+              className="flex max-h-full max-w-full items-start gap-3"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <img
+                ref={overlayImgRef}
+                src={imageUrl}
+                alt={alt}
+                className="max-h-[calc(100vh-4rem)] max-w-[calc(100vw-8rem)] rounded-md object-contain"
+              />
+              <div className="flex shrink-0 flex-col gap-2">
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="下载图片"
+                  className="bg-background/10 text-white hover:bg-background/25 hover:text-white"
+                  render={<a href={imageUrl} download />}
+                >
+                  <Download />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="关闭预览"
+                  className="bg-background/10 text-white hover:bg-background/25 hover:text-white"
+                  onClick={() => setPreviewOpen(false)}
+                >
+                  <X />
+                </Button>
+              </div>
+            </div>
           </div>,
           document.body,
         )}

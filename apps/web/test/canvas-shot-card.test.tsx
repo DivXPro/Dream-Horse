@@ -93,6 +93,26 @@ test('choosing a file uploads straight onto the card', () => {
   expect(onUpload).toHaveBeenCalledTimes(1)
 })
 
+test('the upload icon hides once an image is set (replace via the ⋯ menu)', () => {
+  const { rerender } = renderCard()
+  expect(screen.getByRole('button', { name: '上传图片' })).toBeInTheDocument()
+
+  rerender(
+    <CanvasShotCard
+      shot={{ ...shot, assetId: 'asset_1' }}
+      number="01"
+      imageUrl="/api/assets/asset_1"
+      onUpdate={() => {}}
+      onDelete={() => {}}
+      onUpload={() => {}}
+      onDragHandleDown={() => {}}
+    />,
+  )
+  expect(screen.queryByRole('button', { name: '上传图片' })).not.toBeInTheDocument()
+  // …but the preview button takes its place.
+  expect(screen.getByRole('button', { name: '预览图片' })).toBeInTheDocument()
+})
+
 test('header strip drags the card, but the settings icon does not start a drag', () => {
   const onDragHandleDown = vi.fn()
   renderCard({ onDragHandleDown })
