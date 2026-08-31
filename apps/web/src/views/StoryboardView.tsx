@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createId } from '@dreamloom/script-core'
-import { Maximize2, MoveRight, Plus, Sparkles } from 'lucide-react'
+import { Maximize2, Plus, Sparkles } from 'lucide-react'
 import type { EpisodeId, SceneId, ShotId } from '@dreamloom/script-core'
 import type { SceneProjection } from '@dreamloom/script-core'
 import { useScriptProjection } from '@dreamloom/script-react'
@@ -21,7 +21,7 @@ function shortIntExt(intExt: SceneProjection['intExt']): string {
 
 /**
  * The storyboard sub-view: scenes stacked vertically as framed panels, each
- * panel's shots in a horizontal scrollable row joined by order connectors.
+ * panel's shots in a horizontal scrollable row.
  * Layout follows Laper's board — a clapper-stripe-topped header holding the
  * scene's SCENE/I/E/LOCATION/D·N label grid and the only two header actions
  * (打开 jumps to the canvas, 自动分镜 is a disabled AI placeholder) — rotated
@@ -140,29 +140,15 @@ export function StoryboardView({
                   </div>
 
                   <div className="flex min-w-0 flex-1 gap-3 overflow-x-auto bg-muted/20 p-3">
-                    {shots.flatMap((shot, index) => [
+                    {shots.map((shot, index) => (
                       <ShotCard
                         key={shot.id}
                         shot={shot}
                         number={shotNumber(scene.order, index)}
                         imageUrl={shot.assetId ? assetStore.url(shot.assetId) : null}
                         {...(onOpenShot ? { onOpen: () => onOpenShot(scene.sceneId, shot.id) } : {})}
-                      />,
-                      // Order connector between adjacent shots — never before
-                      // the trailing add card.
-                      ...(index < shots.length - 1
-                        ? [
-                            <div
-                              key={`${shot.id}-connector`}
-                              aria-hidden
-                              data-testid="shot-connector"
-                              className="flex shrink-0 items-center text-muted-foreground/50"
-                            >
-                              <MoveRight className="size-4" />
-                            </div>,
-                          ]
-                        : []),
-                    ])}
+                      />
+                    ))}
                     <button
                       type="button"
                       data-testid={`add-shot-${scene.sceneId}`}

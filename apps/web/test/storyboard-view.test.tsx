@@ -107,16 +107,12 @@ test('clicking a shot card opens the canvas focused on that shot', async () => {
   expect(onOpenShot).toHaveBeenCalledWith('scene_001', a.id)
 })
 
-test('adjacent cards are joined by an order connector', async () => {
+test('adjacent cards have no order connector', async () => {
   const { runtime } = renderWithRuntime(<StoryboardView episodeId="episode_001" />)
   seedShot(runtime, { sceneId: 'scene_001', order: 0 })
   seedShot(runtime, { sceneId: 'scene_001', order: 1 })
-  seedShot(runtime, { sceneId: 'scene_001', order: 2 })
-  seedShot(runtime, { sceneId: 'scene_002', order: 0 })
   const strip = await screen.findByTestId('scene-strip-scene_001')
-  // Three shots → two connectors; the trailing add card gets none.
-  expect(within(strip).getAllByTestId('shot-connector')).toHaveLength(2)
-  expect(within(screen.getByTestId('scene-strip-scene_002')).queryByTestId('shot-connector')).toBeNull()
+  expect(within(strip).queryByTestId('shot-connector')).toBeNull()
 })
 
 test('shows empty hint when episode has no scenes', async () => {
