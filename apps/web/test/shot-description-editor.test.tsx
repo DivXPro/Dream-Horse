@@ -26,6 +26,20 @@ test('renders initial text and a character mention tag', async () => {
   })
 })
 
+test('shows the placeholder when description is empty', () => {
+  render(
+    <ShotDescriptionEditor
+      description=""
+      mentions={[]}
+      dictionary={dictionary}
+      onCommit={() => {}}
+    />,
+  )
+  const paragraph = screen.getByRole('textbox').querySelector('p')!
+  expect(paragraph).toHaveAttribute('data-placeholder', '填写镜头描述…')
+  expect(paragraph).toHaveClass('is-editor-empty')
+})
+
 test('typing @ opens the character picker and Enter inserts a mention', async () => {
   const onCommit = vi.fn()
   render(

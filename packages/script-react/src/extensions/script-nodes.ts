@@ -131,7 +131,7 @@ export const SceneHeading = Node.create({
     ]
   },
   addNodeView() {
-    const storage = this.editor.extensionStorage as Record<
+    const storage = this.editor.extensionStorage as unknown as Record<
       string,
       { session?: WorkspaceSession; dictionary?: EntityDictionary }
     >
@@ -180,7 +180,7 @@ export const CharacterCue = Node.create({
     ]
   },
   addNodeView() {
-    const storage = this.editor.extensionStorage as Record<
+    const storage = this.editor.extensionStorage as unknown as Record<
       string,
       { session?: WorkspaceSession; dictionary?: EntityDictionary }
     >
@@ -234,7 +234,7 @@ export const Transition = Node.create({
     ]
   },
   addNodeView() {
-    const storage = this.editor.extensionStorage as Record<
+    const storage = this.editor.extensionStorage as unknown as Record<
       string,
       { session?: WorkspaceSession; dictionary?: EntityDictionary }
     >

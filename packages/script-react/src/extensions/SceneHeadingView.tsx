@@ -99,7 +99,7 @@ function resolveFields(node: PMNode, dictionary?: EntityDictionary) {
  * (caret/input must work inside a blurred heading) with its text transparent.
  */
 export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
-  const bridge = (editor.extensionStorage as Record<string, SessionBridge>)[
+  const bridge = (editor.extensionStorage as unknown as Record<string, SessionBridge>)[
     'scriptSessionBridge'
   ]
   const session = bridge?.session

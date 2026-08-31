@@ -179,7 +179,7 @@ export const BlockConvertExtension = Extension.create({
         ({ editor, tr, state, dispatch }: CommandProps) => {
           if (!dispatch) return true
           const dictionary = (
-            editor.extensionStorage as Record<string, { dictionary?: EntityDictionary }>
+            editor.extensionStorage as unknown as Record<string, { dictionary?: EntityDictionary }>
           ).scriptSessionBridge?.dictionary
           const { from, to } = state.selection
           const blocks = blocksInRange(state.doc, from, to)

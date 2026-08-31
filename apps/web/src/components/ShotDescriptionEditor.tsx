@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { useEditor, EditorContent } from '@tiptap/react'
 import { Node as TiptapNode } from '@tiptap/core'
 import type { JSONContent } from '@tiptap/core'
+import { Placeholder } from '@tiptap/extensions'
 import { CharacterMention, CharacterMentionSuggestion } from '@dreamloom/script-react'
 import type { EntityDictionary, InlineMention } from '@dreamloom/script-core'
 
@@ -81,6 +82,10 @@ export function ShotDescriptionEditor({
       PlainText,
       CharacterMention,
       CharacterMentionSuggestion,
+      Placeholder.configure({
+        placeholder: '填写镜头描述…',
+        showOnlyWhenEditable: false,
+      }),
     ],
     content: buildContent(description, mentions),
     editorProps: {
@@ -101,7 +106,7 @@ export function ShotDescriptionEditor({
   // dictionary on this well-known extension-storage key.
   useEffect(() => {
     if (!editor) return
-    ;(editor.extensionStorage as Record<string, unknown>).scriptSessionBridge = { dictionary }
+    ;(editor.extensionStorage as unknown as Record<string, unknown>).scriptSessionBridge = { dictionary }
   }, [editor, dictionary])
 
   return <EditorContent editor={editor} />

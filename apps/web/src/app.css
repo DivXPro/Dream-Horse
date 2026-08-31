@@ -137,7 +137,7 @@
 }
 
 .shot-description-editor p.is-editor-empty:first-child::before {
-  content: '填写镜头描述…';
+  content: attr(data-placeholder);
   color: var(--muted-foreground);
   float: left;
   height: 0;

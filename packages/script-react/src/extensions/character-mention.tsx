@@ -18,7 +18,7 @@ type SessionBridge = {
 }
 
 function bridge(editor: NodeViewProps['editor']): SessionBridge | undefined {
-  return (editor.extensionStorage as Record<string, SessionBridge>).scriptSessionBridge
+  return (editor.extensionStorage as unknown as Record<string, SessionBridge>).scriptSessionBridge
 }
 
 // ─── Hover character card (externally injected) ──────────────────────────────
@@ -326,7 +326,7 @@ export const CharacterMentionSuggestion = Extension.create({
         },
         items: ({ query }) => {
           const dictionary = (
-            editor.extensionStorage as Record<string, SessionBridge>
+            editor.extensionStorage as unknown as Record<string, SessionBridge>
           ).scriptSessionBridge?.dictionary
           if (!dictionary) return []
           const q = query.trim().toLowerCase()
