@@ -100,20 +100,27 @@ export function StoryboardCanvasView({
   }, [focusShotId])
 
   // Wheel zoom must be non-passive to preventDefault (page scroll).
+  // Trackpad mapping matches Laper/Figma: two-finger drag pans, pinch zooms,
+  // and a plain mouse wheel still zooms.
   useEffect(() => {
     const el = planeRef.current
     if (!el) return
     const onWheel = (event: WheelEvent) => {
       event.preventDefault()
       const rect = el.getBoundingClientRect()
-      setViewport((view) =>
-        zoomAt(
-          view,
-          event.clientX - rect.left,
-          event.clientY - rect.top,
-          event.deltaY > 0 ? 0.9 : 1.1,
-        ),
-      )
+      setViewport((view) => {
+        const isZoom =
+          event.ctrlKey || event.metaKey || event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL
+        if (isZoom) {
+          return zoomAt(
+            view,
+            event.clientX - rect.left,
+            event.clientY - rect.top,
+            Math.exp(-event.deltaY * 0.0015),
+          )
+        }
+        return panBy(view, -event.deltaX, -event.deltaY)
+      })
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
@@ -256,6 +263,7 @@ export function StoryboardCanvasView({
           }}
         >
           <div
+            data-testid="canvas-plane"
             className="absolute left-0 top-0"
             style={{
               transform: `translate(${viewport.panX}px, ${viewport.panY}px) scale(${viewport.zoom})`,

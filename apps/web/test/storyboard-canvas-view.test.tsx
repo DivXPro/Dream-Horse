@@ -183,3 +183,81 @@ test('本场剧本 panel lists the scene blocks', async () => {
   expect(panel).toBeInTheDocument()
   expect(within(panel).getByText('雨水顺着铁皮屋顶滴落，昏黄的灯泡下堆满旧货。')).toBeInTheDocument()
 })
+
+test('two-finger trackpad drag pans the canvas', async () => {
+  renderWithRuntime(
+    <StoryboardCanvasView
+      episodeId={'episode_001' as never}
+      sceneId={'scene_001' as never}
+      focusShotId={null}
+      onSceneChange={() => {}}
+    />,
+  )
+  await screen.findByTestId('storyboard-canvas')
+  const plane = screen.getByTestId('canvas-plane')
+
+  act(() => {
+    plane.dispatchEvent(
+      new WheelEvent('wheel', {
+        bubbles: true,
+        deltaX: 60,
+        deltaY: 40,
+        deltaMode: WheelEvent.DOM_DELTA_PIXEL,
+      }),
+    )
+  })
+
+  expect(plane.style.transform).toMatch(/translate\(-60px,\s*-40px\)/)
+  expect(plane.style.transform).toMatch(/scale\(1\)/)
+})
+
+test('trackpad pinch with ctrlKey zooms continuously', async () => {
+  renderWithRuntime(
+    <StoryboardCanvasView
+      episodeId={'episode_001' as never}
+      sceneId={'scene_001' as never}
+      focusShotId={null}
+      onSceneChange={() => {}}
+    />,
+  )
+  await screen.findByTestId('storyboard-canvas')
+  const plane = screen.getByTestId('canvas-plane')
+
+  act(() => {
+    plane.dispatchEvent(
+      new WheelEvent('wheel', {
+        bubbles: true,
+        deltaY: 10,
+        deltaMode: WheelEvent.DOM_DELTA_PIXEL,
+        ctrlKey: true,
+      }),
+    )
+  })
+
+  expect(plane.style.transform).toMatch(/scale\(0\.98[0-9]*\)/)
+})
+
+test('mouse wheel with line delta zooms continuously', async () => {
+  renderWithRuntime(
+    <StoryboardCanvasView
+      episodeId={'episode_001' as never}
+      sceneId={'scene_001' as never}
+      focusShotId={null}
+      onSceneChange={() => {}}
+    />,
+  )
+  await screen.findByTestId('storyboard-canvas')
+  const plane = screen.getByTestId('canvas-plane')
+
+  act(() => {
+    plane.dispatchEvent(
+      new WheelEvent('wheel', {
+        bubbles: true,
+        deltaY: 1,
+        deltaMode: WheelEvent.DOM_DELTA_LINE,
+      }),
+    )
+  })
+
+  expect(plane.style.transform).toMatch(/scale\(0\.99[0-9]*\)/)
+})
