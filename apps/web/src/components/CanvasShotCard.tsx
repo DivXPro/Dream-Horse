@@ -149,13 +149,15 @@ export function CanvasShotCard({
           data-testid="shot-body-container"
           className="rounded-lg border border-input bg-transparent px-2.5 py-2 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50"
         >
-          <div className="flex flex-wrap items-center gap-1.5">
-            {tags.map((tag, index) => (
-              <Badge key={index} variant="secondary">
-                {tag}
-              </Badge>
-            ))}
-          </div>
+          {tags.length > 0 && (
+            <div className="mb-2 flex flex-wrap items-center gap-1.5">
+              {tags.map((tag, index) => (
+                <Badge key={index} variant="secondary">
+                  {tag}
+                </Badge>
+              ))}
+            </div>
+          )}
           <ShotDescriptionEditor
             description={shot.description}
             mentions={shot.mentions ?? []}
