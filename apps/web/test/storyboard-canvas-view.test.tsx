@@ -128,7 +128,15 @@ test('consecutive shots are joined by order connectors', async () => {
 
   await screen.findByTestId('storyboard-canvas')
   // Three shots → two bezier connectors.
-  expect(screen.getAllByTestId('canvas-connector')).toHaveLength(2)
+  const connectors = screen.getAllByTestId('canvas-connector')
+  expect(connectors).toHaveLength(2)
+  // No arrowheads — the dashed stroke carries the flow animation instead.
+  for (const connector of connectors) {
+    expect(connector).not.toHaveAttribute('marker-end')
+    expect(connector).toHaveAttribute('stroke-dasharray')
+    expect(connector).toHaveClass('canvas-connector-flow')
+  }
+  expect(document.querySelector('marker')).toBeNull()
 })
 
 test('整理画布 clears persisted coordinates back to the grid', async () => {

@@ -288,29 +288,14 @@ export function StoryboardCanvasView({
             }}
           >
             {/* order connectors: right edge of each shot → left edge of the
-                next, painted under the cards */}
+                next, painted under the cards. No arrowheads — a dashed stroke
+                whose dash offset marches along the path reads as flow in the
+                shot order (keyframes in app.css). */}
             {positions.length > 1 && (
               <svg
                 aria-hidden
                 className="pointer-events-none absolute left-0 top-0 overflow-visible"
               >
-                <defs>
-                  <marker
-                    id="canvas-connector-arrow"
-                    viewBox="0 0 8 8"
-                    refX="7"
-                    refY="4"
-                    markerWidth="7"
-                    markerHeight="7"
-                    orient="auto-start-reverse"
-                  >
-                    <path
-                      d="M 0 0.75 L 7.5 4 L 0 7.25 z"
-                      fill="var(--muted-foreground)"
-                      fillOpacity={0.55}
-                    />
-                  </marker>
-                </defs>
                 {positions.slice(0, -1).map((from, index) => {
                   const to = positions[index + 1]!
                   const fromX = from.x + CARD_WIDTH
@@ -322,12 +307,14 @@ export function StoryboardCanvasView({
                     <path
                       key={shots[index]!.id}
                       data-testid="canvas-connector"
+                      className="canvas-connector-flow"
                       d={`M ${fromX} ${fromY} C ${fromX + dx} ${fromY}, ${toX - dx} ${toY}, ${toX} ${toY}`}
                       fill="none"
                       stroke="var(--muted-foreground)"
                       strokeOpacity={0.55}
                       strokeWidth={2}
-                      markerEnd="url(#canvas-connector-arrow)"
+                      strokeLinecap="round"
+                      strokeDasharray="2 10"
                     />
                   )
                 })}
