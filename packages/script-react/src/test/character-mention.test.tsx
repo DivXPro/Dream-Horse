@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { act } from 'react'
-import type { Editor } from '@tiptap/core'
+import { Editor, Node as TiptapNode } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
 import {
   createMemoryEntityDictionary,
@@ -9,6 +9,10 @@ import {
   seedFeatureFilmEntities,
 } from '@dreamloom/script-core'
 import { createScriptEditor } from '../index.js'
+import {
+  CharacterMention,
+  CharacterMentionSuggestion,
+} from '../extensions/character-mention.js'
 import type { CharacterCardProps } from '../extensions/character-mention.js'
 import { registerScriptComponents } from '../component-registry.js'
 
@@ -46,6 +50,20 @@ function cursorToBlockEnd(editor: Editor, type: string) {
   const node = editor.state.doc.nodeAt(pos)!
   editor.commands.setTextSelection(pos + node.nodeSize - 1)
 }
+
+// Minimal doc/paragraph/text nodes — the plain-Tiptap host schema the
+// ShotDescriptionEditor will use. Defined inline because @tiptap/core does not
+// export Document/Paragraph/Text and the extension-* packages are not direct
+// dependencies of this package.
+const PlainDocument = TiptapNode.create({ name: 'doc', topNode: true, content: 'block+' })
+const PlainParagraph = TiptapNode.create({
+  name: 'paragraph',
+  group: 'block',
+  content: 'inline*',
+  parseHTML: () => [{ tag: 'p' }],
+  renderHTML: () => ['p', 0],
+})
+const PlainText = TiptapNode.create({ name: 'text', group: 'inline' })
 
 const popup = () => document.body.querySelector('.dl-mention-popup') as HTMLElement | null
 const popupTexts = () =>
@@ -220,6 +238,31 @@ describe('character mention (@)', () => {
     const { editor } = createEditor()
     expect(editor.schema.nodes.sceneHeading!.spec.content).toBe('text*')
     expect(editor.schema.nodes.characterCue!.spec.content).toBe('text*')
+    editor.destroy()
+  })
+
+  it('opens the popup on @ in a paragraph block', async () => {
+    const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: [
+        PlainDocument,
+        PlainParagraph,
+        PlainText,
+        CharacterMention,
+        CharacterMentionSuggestion,
+      ],
+    })
+    // Bridge the dictionary into extension storage so the suggestion can read it
+    ;(editor.extensionStorage as Record<string, unknown>).scriptSessionBridge = { dictionary }
+    await nextTick()
+
+    editor.commands.setTextSelection(1)
+    act(() => {
+      editor.commands.insertContent('@林')
+    })
+    await nextTick()
+    expect(popup()).not.toBeNull()
     editor.destroy()
   })
 })

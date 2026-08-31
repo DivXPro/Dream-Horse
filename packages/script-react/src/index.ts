@@ -45,6 +45,10 @@ export type {
   CharacterCardComponent,
   CharacterCardProps,
 } from './extensions/character-mention.js'
+export {
+  CharacterMention,
+  CharacterMentionSuggestion,
+} from './extensions/character-mention.js'
 export type { PickerComponents } from './extensions/heading-editor/pickers.js'
 export { OptionSelect } from './extensions/heading-editor/OptionSelect.js'
 export type {
