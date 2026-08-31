@@ -90,25 +90,23 @@ export function StoryboardView({
                     />
                     {/* Divider lives on the content wrapper so the stripe
                         spans the full width of the head zone above it. Info
-                        content is centered; pt-2 (vs pb-3) compensates for
-                        the half-leading above the first row's micro labels
-                        so the whitespace reads equal top and bottom. */}
-                    <div className="flex h-40 flex-col justify-center gap-3 border-r border-border px-3 pb-3 pt-2">
+                        content is vertically centered in the zone. */}
+                    <div className="flex h-36 flex-col justify-center gap-3 border-r border-border px-3">
                       <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
                         <div>
-                          <dt className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                          <dt className="text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
                             SCENE
                           </dt>
                           <dd className="text-sm font-semibold">{pad(scene.order + 1)}</dd>
                         </div>
                         <div>
-                          <dt className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                          <dt className="text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
                             I/E
                           </dt>
                           <dd className="text-sm font-semibold">{shortIntExt(scene.intExt)}</dd>
                         </div>
                         <div>
-                          <dt className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                          <dt className="text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
                             LOCATION
                           </dt>
                           <dd className="text-sm font-semibold">
@@ -116,7 +114,7 @@ export function StoryboardView({
                           </dd>
                         </div>
                         <div>
-                          <dt className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                          <dt className="text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
                             D/N
                           </dt>
                           <dd className="text-sm font-semibold">{scene.timeOfDay}</dd>
