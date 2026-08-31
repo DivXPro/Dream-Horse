@@ -66,6 +66,29 @@ describe('shot schema', () => {
     expect(minimal.assetId).toBeUndefined()
   })
 
+  it('shot schema accepts optional character mentions', () => {
+    const shot = ShotSchema.parse({
+      id: 'shot_1',
+      episodeId: 'episode_001',
+      sceneId: 'scene_001',
+      order: 0,
+      description: '雨水顺着铁皮屋顶滴落',
+      mentions: [{ characterId: 'character_001', index: 2 }],
+      createdAt: 0,
+    })
+    expect(shot.mentions).toEqual([{ characterId: 'character_001', index: 2 }])
+
+    const minimal = ShotSchema.parse({
+      id: 'shot_2',
+      episodeId: 'episode_001',
+      sceneId: 'scene_001',
+      order: 1,
+      description: '',
+      createdAt: 0,
+    })
+    expect(minimal.mentions).toBeUndefined()
+  })
+
   it('workspace snapshot parses with and without shots (backward compat)', () => {
     const bare = WorkspaceSnapshotSchema.parse(seedFeatureFilm())
     expect(bare.shots).toBeUndefined()

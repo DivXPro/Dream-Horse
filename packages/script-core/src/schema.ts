@@ -323,6 +323,8 @@ export const ShotSchema = z.object({
   lens: z.string().optional(),
   durationMs: z.number().optional(),
   description: z.string(),
+  /** Inline character mentions: offsets into `description` (UTF-16). */
+  mentions: z.array(InlineMentionSchema).optional(),
   assetId: z.string().optional(),
   canvasX: z.number().optional(),
   canvasY: z.number().optional(),
