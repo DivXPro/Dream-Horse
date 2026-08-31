@@ -27,3 +27,6 @@ test-results/
 
 # Server data (local dev / e2e)
 apps/server/data/
+
+# Superpowers SDD scratch
+.superpowers/
