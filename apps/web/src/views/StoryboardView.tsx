@@ -82,15 +82,17 @@ export function StoryboardView({
                   >
                     <div
                       aria-hidden
-                      className="h-8 rounded-t-md opacity-40"
+                      className="h-12 rounded-t-md opacity-40"
                       style={{
                         backgroundImage:
                           'repeating-linear-gradient(-45deg, var(--foreground) 0 10px, transparent 10px 20px)',
                       }}
                     />
                     {/* Divider lives on the content wrapper so the stripe
-                        spans the full width of the head zone above it. */}
-                    <div className="flex h-48 flex-col justify-between gap-3 border-r border-border p-3">
+                        spans the full width of the head zone above it. Info
+                        content is centered so the whitespace above and below
+                        it stays equal. */}
+                    <div className="flex h-40 flex-col justify-center gap-3 border-r border-border p-3">
                       <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
                         <div>
                           <dt className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
