@@ -129,6 +129,21 @@
     }
 }
 
+.shot-description-editor {
+  outline: none;
+  min-height: 5rem;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.shot-description-editor p.is-editor-empty:first-child::before {
+  content: '填写镜头描述…';
+  color: var(--muted-foreground);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+
 /* The writing view renders the scene outline in its own sidebar column, so
    the outline embedded inside ScriptEditor is hidden in this layout. */
 .dl-script-view .dl-script-editor > .dl-outline {
