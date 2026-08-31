@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Editor } from '@tiptap/core'
+import { Plus } from 'lucide-react'
 import {
   ScriptEditor,
   ScriptOutline,
@@ -8,9 +9,10 @@ import {
 } from '@dreamloom/script-react'
 import { exportWorkspaceSnapshot, setPreferredFormat } from '@dreamloom/script-core'
 import type { EpisodeId, SceneId, ScriptFormat } from '@dreamloom/script-core'
+import { Button } from '@/components/ui/button'
 import { useAppRuntime } from '../runtime.js'
 import { useHashRoute } from '../router.js'
-import { EpisodeSwitcher } from '../components/EpisodeSwitcher.js'
+import { EpisodeSwitcher, createEpisodeAndGo, useGoEpisode } from '../components/EpisodeSwitcher.js'
 import { ScriptInfoPanel } from '../components/ScriptInfoPanel.js'
 import { StoryboardPage } from './StoryboardPage.js'
 
@@ -29,6 +31,7 @@ const SUB_NAV = [
 export function ScriptView() {
   const { session, entityStore } = useAppRuntime()
   const { route, navigate } = useHashRoute()
+  const goEpisode = useGoEpisode()
   const subView = route.name === 'storyboard' ? 'storyboard' : 'script'
   const [format, setFormat] = useState<ScriptFormat>(() => session.getPreferredFormat())
   const [editor, setEditor] = useState<Editor | null>(null)
@@ -97,8 +100,20 @@ export function ScriptView() {
   return (
     <div className="dl-script-view flex h-full" data-testid="script-view">
       <aside className="flex w-64 shrink-0 flex-col border-r border-border">
-        <div className="border-b border-border px-4 py-3">
+        {/* h-13 keeps this header flush with the storyboard page's tab bar
+            (same height in StoryboardPage) so both top panels align. */}
+        <div className="flex h-13 shrink-0 items-center justify-between border-b border-border pl-4 pr-2">
           <h1 className="text-sm font-semibold">DreamLoom</h1>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            aria-label="新建集"
+            data-testid="episode-create"
+            onClick={() => createEpisodeAndGo(session, goEpisode)}
+          >
+            <Plus />
+          </Button>
         </div>
         <EpisodeSwitcher episodeId={episodeId} />
         <nav className="flex flex-col gap-0.5 border-b border-border px-2 py-2">

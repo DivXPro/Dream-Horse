@@ -1,16 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { MoreHorizontal, Plus } from 'lucide-react'
+import { MoreHorizontal } from 'lucide-react'
 import { createEpisode, deleteEpisode, renameEpisode } from '@dreamloom/script-core'
-import type { EpisodeId } from '@dreamloom/script-core'
+import type { EpisodeId, WorkspaceSession } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -27,18 +20,44 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { cn } from '@/lib/utils'
 import { useAppRuntime } from '../runtime.js'
 import { useHashRoute } from '../router.js'
 
 /**
- * Episode management for the writing view: switch (Select), create, rename
- * (inline Input), delete (AlertDialog; disabled on the last episode — the
- * command layer rejects it too). Selection lives in the hash route, so a
- * reload lands on the same episode.
+ * Episode navigation that keeps the current sub-view: switching or creating an
+ * episode preserves the storyboard tab when on a storyboard route; the scene
+ * segment never carries over — a new episode's canvas starts on its first
+ * scene. Shared by the sidebar episode list and the header's 新建集 button.
+ */
+export function useGoEpisode() {
+  const { route, navigate } = useHashRoute()
+  return (id: EpisodeId) => {
+    if (route.name === 'storyboard') {
+      navigate({ name: 'storyboard', episodeId: id, ...(route.tab ? { tab: route.tab } : {}) })
+    } else {
+      navigate({ name: 'script', episodeId: id })
+    }
+  }
+}
+
+/** 新建一集并跳过去;标题按当前集数顺延(第 N 集)。 */
+export function createEpisodeAndGo(session: WorkspaceSession, goEpisode: (id: EpisodeId) => void) {
+  const id = createEpisode(session, { title: `第 ${session.getEpisodeIds().length + 1} 集` })
+  goEpisode(id)
+}
+
+/**
+ * The episode list: one row per episode, the current one highlighted with the
+ * same accent fill the scene outline uses for its current scene. Row-level
+ * operations (rename via inline Input, delete via AlertDialog — disabled on
+ * the last episode, the command layer rejects it too) live in a menu on the
+ * selected row; creating an episode lives in the sidebar header. Selection
+ * lives in the hash route, so a reload lands on the same episode.
  */
 export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
   const { session } = useAppRuntime()
-  const { route, navigate } = useHashRoute()
+  const goEpisode = useGoEpisode()
   const [renaming, setRenaming] = useState(false)
   const [renameValue, setRenameValue] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -50,21 +69,6 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
   const title = session.getEpisodeTitle(episodeId) ?? ''
   const lastOne = episodeIds.length <= 1
 
-  // Switching episodes keeps the current view (script vs storyboard tab);
-  // the scene segment never carries over — a new episode's canvas starts on
-  // its first scene.
-  const goEpisode = (id: EpisodeId) => {
-    if (route.name === 'storyboard') {
-      navigate({ name: 'storyboard', episodeId: id, ...(route.tab ? { tab: route.tab } : {}) })
-    } else {
-      navigate({ name: 'script', episodeId: id })
-    }
-  }
-
-  const create = () => {
-    const id = createEpisode(session, { title: `第 ${episodeIds.length + 1} 集` })
-    goEpisode(id)
-  }
   const submitRename = () => {
     const value = renameValue.trim()
     if (value) renameEpisode(session, { episodeId, title: value })
@@ -79,7 +83,7 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
 
   if (renaming) {
     return (
-      <div className="flex items-center gap-1 px-2 py-1.5" data-testid="episode-switcher">
+      <div className="flex items-center gap-1 border-b border-border px-2 py-2" data-testid="episode-switcher">
         <Input
           aria-label="集标题"
           data-testid="episode-rename-input"
@@ -99,69 +103,72 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
   }
 
   return (
-    <div className="flex items-center gap-1 px-2 py-1.5" data-testid="episode-switcher">
-      <Select
-        value={episodeId}
-        onValueChange={(value) => {
-          // Base UI types the value as nullable; episodes are never cleared.
-          if (value) goEpisode(value)
-        }}
-      >
-        <SelectTrigger aria-label="当前集" data-testid="episode-select" className="flex-1">
-          <SelectValue>{title}</SelectValue>
-        </SelectTrigger>
-        <SelectContent>
-          {episodeIds.map((id) => (
-            <SelectItem key={id} value={id}>
-              {session.getEpisodeTitle(id) ?? id}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        aria-label="新建集"
-        data-testid="episode-create"
-        onClick={create}
-      >
-        <Plus />
-      </Button>
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              aria-label="集操作"
-              data-testid="episode-menu"
-            />
-          }
-        >
-          <MoreHorizontal />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent>
-          <DropdownMenuItem
-            data-testid="episode-rename-item"
-            onClick={() => {
-              setRenameValue(title)
-              setRenaming(true)
-            }}
-          >
-            重命名
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            data-testid="episode-delete-item"
-            variant="destructive"
-            disabled={lastOne}
-            onClick={() => setConfirmDelete(true)}
-          >
-            删除本集
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+    <div className="border-b border-border px-2 py-2" data-testid="episode-switcher">
+      <ul className="flex flex-col gap-0.5" aria-label="集列表">
+        {episodeIds.map((id) => {
+          const current = id === episodeId
+          return (
+            <li key={id} className="flex items-center gap-1">
+              <button
+                type="button"
+                aria-current={current ? 'page' : undefined}
+                data-testid={`episode-item-${id}`}
+                onClick={() => goEpisode(id)}
+                className={cn(
+                  'min-w-0 flex-1 rounded-md px-2 py-1.5 text-left text-sm',
+                  current
+                    ? 'bg-accent font-medium text-accent-foreground'
+                    : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                )}
+              >
+                <span className="block truncate">{session.getEpisodeTitle(id) ?? id}</span>
+              </button>
+              {/* The menu stays mounted on every row (only the current row's
+                  trigger is visible/in the a11y tree): remounting a fresh
+                  Base UI menu on the newly selected row swallows its first
+                  item click, and a reserved trigger slot keeps row widths
+                  stable. */}
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      aria-label="集操作"
+                      aria-hidden={current ? undefined : true}
+                      tabIndex={current ? undefined : -1}
+                      data-testid="episode-menu"
+                      className={current ? undefined : 'invisible'}
+                    />
+                  }
+                >
+                  <MoreHorizontal />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent>
+                  <DropdownMenuItem
+                    data-testid="episode-rename-item"
+                    onClick={() => {
+                      setRenameValue(title)
+                      setRenaming(true)
+                    }}
+                  >
+                    重命名
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    data-testid="episode-delete-item"
+                    variant="destructive"
+                    disabled={lastOne}
+                    onClick={() => setConfirmDelete(true)}
+                  >
+                    删除本集
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </li>
+          )
+        })}
+      </ul>
       <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
         <AlertDialogContent data-testid="episode-delete-dialog">
           <AlertDialogHeader>

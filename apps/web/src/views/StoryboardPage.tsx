@@ -49,7 +49,9 @@ export function StoryboardPage({ episodeId }: { episodeId: EpisodeId }) {
 
   return (
     <div className="flex h-full flex-col" data-testid="storyboard-page">
-      <div className="flex justify-center border-b border-border py-2">
+      {/* h-13 matches the sidebar header (ScriptView) so the two top panels
+          sit at the same height. */}
+      <div className="flex h-13 shrink-0 items-center justify-center border-b border-border">
         <div className="inline-flex rounded-full bg-muted p-1">
           {TABS.map((item) => (
             <button

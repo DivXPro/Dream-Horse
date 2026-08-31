@@ -44,9 +44,21 @@
   margin-top: 0.25rem;
 }
 
-/* 大纲当前场指示:跟随光标所在场(aria-current 同步设置)。 */
+/* 大纲行:整行可点,内边距与侧栏其他列表行(集列表)一致。 */
+.dl-outline button {
+  display: block;
+  width: 100%;
+  padding: 0.375rem 0.5rem;
+  border-radius: 6px;
+  text-align: left;
+}
+
+/* 大纲当前场指示:accent 填充,与侧栏选中集的样式一致(aria-current 同步设置)。
+   宿主(apps/web)提供 --accent 令牌;没有令牌的环境退化为中性灰填充。 */
 .dl-outline button.dl-outline-current {
   font-weight: 600;
+  background-color: var(--accent, rgba(127, 127, 127, 0.14));
+  color: var(--accent-foreground, inherit);
 }
 
 /* 场景锚点(大纲/抽屉定位):目标块钉到滚动容器上沿时留一点呼吸位。 */

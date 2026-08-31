@@ -61,13 +61,6 @@ test('无参 #/script 落在第一集,未知集 id 回退第一集', async () =>
   expect((await screen.findAllByText('旧货码头')).length).toBeGreaterThan(0)
 })
 
-// Base UI Select 的选项在 jsdom 下需要 pointer 序列才会提交(click 不够)。
-function chooseOption(option: HTMLElement) {
-  fireEvent.pointerDown(option)
-  fireEvent.pointerUp(option)
-  fireEvent.click(option)
-}
-
 test('集切换器:新建集并切换,删除后回退第一集,最后一集删除禁用', async () => {
   render(<App />)
   expect(await screen.findByTestId('episode-switcher')).toBeInTheDocument()
@@ -80,15 +73,17 @@ test('集切换器:新建集并切换,删除后回退第一集,最后一集删�
   )
   fireEvent.click(screen.getByRole('button', { name: '集操作' }))
 
-  // 新建集:导航到新集 hash。
+  // 新建集(侧栏顶部面板):导航到新集 hash。
   fireEvent.click(screen.getByRole('button', { name: '新建集' }))
   expect(location.hash).toMatch(/^#\/script\/episode_/)
   expect(location.hash).not.toBe('#/script/episode_001')
 
-  // 切换回第一集。
-  fireEvent.click(screen.getByTestId('episode-select'))
-  chooseOption(await screen.findByRole('option', { name: '暗河' }))
+  // 集名称以列表行呈现;点击行切换回第一集,该行带选中态。
+  const firstEpisode = screen.getByRole('button', { name: '暗河' })
+  fireEvent.click(firstEpisode)
   expect(location.hash).toBe('#/script/episode_001')
+  expect(firstEpisode).toHaveAttribute('aria-current', 'page')
+  expect(firstEpisode).toHaveClass('bg-accent')
 
   // 两集时删除可用。
   fireEvent.click(screen.getByRole('button', { name: '集操作' }))
@@ -99,8 +94,7 @@ test('集切换器:新建集并切换,删除后回退第一集,最后一集删�
   fireEvent.click(screen.getByRole('button', { name: '集操作' }))
 
   // 切到新建的「第 2 集」并删除,回退第一集。
-  fireEvent.click(screen.getByTestId('episode-select'))
-  chooseOption(await screen.findByRole('option', { name: '第 2 集' }))
+  fireEvent.click(screen.getByRole('button', { name: '第 2 集' }))
   expect(location.hash).toMatch(/^#\/script\/episode_/)
   fireEvent.click(screen.getByRole('button', { name: '集操作' }))
   fireEvent.click(await screen.findByRole('menuitem', { name: '删除本集' }))
@@ -134,5 +128,8 @@ test('集切换器:重命名当前集', async () => {
   expect(input).toHaveValue('暗河')
   fireEvent.change(input, { target: { value: '暗河·上' } })
   fireEvent.keyDown(input, { key: 'Enter' })
-  expect(await screen.findByTestId('episode-select')).toHaveTextContent('暗河·上')
+  expect(await screen.findByRole('button', { name: '暗河·上' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
 })
