@@ -90,9 +90,10 @@ export function StoryboardView({
                     />
                     {/* Divider lives on the content wrapper so the stripe
                         spans the full width of the head zone above it. Info
-                        content is centered so the whitespace above and below
-                        it stays equal. */}
-                    <div className="flex h-40 flex-col justify-center gap-3 border-r border-border p-3">
+                        content is centered; pt-2 (vs pb-3) compensates for
+                        the half-leading above the first row's micro labels
+                        so the whitespace reads equal top and bottom. */}
+                    <div className="flex h-40 flex-col justify-center gap-3 border-r border-border px-3 pb-3 pt-2">
                       <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
                         <div>
                           <dt className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
