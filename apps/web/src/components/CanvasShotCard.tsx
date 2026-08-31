@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import type { Shot } from '@dreamloom/script-core'
 import { ImagePlus, MoreHorizontal, Settings2, Sparkles } from 'lucide-react'
 import {
@@ -19,9 +19,10 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { Textarea } from '@/components/ui/textarea'
 import { ImageArea } from './ImageArea.js'
+import { ShotDescriptionEditor } from './ShotDescriptionEditor.js'
 import { ShotSettingsPopover } from './ShotSettingsPopover.js'
+import { useAppRuntime } from '../runtime.js'
 
 export type CanvasShotCardProps = {
   shot: Shot
@@ -41,11 +42,13 @@ export type CanvasShotCardProps = {
 
 /**
  * A shot card on the storyboard canvas — the editing counterpart of the
- * board's read-only ShotCard. The description is an always-visible textarea
- * (five-row minimum, blur/⌘Enter commits, Escape reverts); camera settings
- * live in a popover anchored to the strip's top-right icon; the footer's 更多
- * menu holds 上传图片 / 移除图片 / 删除卡片 next to the (disabled) AI 生成
- * button. Presentational: every action is a callback.
+ * board's read-only ShotCard. The drag strip carries the SHOT number; the
+ * body is one bordered container holding the camera tags above a
+ * ShotDescriptionEditor (Tiptap, blur commits text + character mentions).
+ * Camera settings live in a popover anchored to the strip's top-right icon;
+ * the footer's 更多 menu holds 上传图片 / 移除图片 / 删除卡片 next to the
+ * (disabled) AI 生成 button. The entityStore dictionary comes from
+ * AppRuntimeContext; every other action is a callback.
  */
 export function CanvasShotCard({
   shot,
@@ -57,24 +60,22 @@ export function CanvasShotCard({
   onUpload,
   onDragHandleDown,
 }: CanvasShotCardProps) {
+  const { entityStore } = useAppRuntime()
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const [draft, setDraft] = useState(shot.description)
   const [confirmOpen, setConfirmOpen] = useState(false)
-
-  // Follow external description changes (e.g. a CRDT sync) when they happen;
-  // local typing never changes shot.description until the blur commit.
-  useEffect(() => {
-    setDraft(shot.description)
-  }, [shot.description])
 
   const tags = [shot.framing, shot.angle, shot.movement, shot.lens].filter(
     (value): value is string => typeof value === 'string' && value !== '',
   )
 
-  const commitEdit = () => {
-    const text = draft.trim()
-    if (text !== shot.description) onUpdate({ ...shot, description: text })
-  }
+  // Stable identity: the editor's blur handler must not capture a stale
+  // closure over shot/onUpdate.
+  const commitDescription = useCallback(
+    (text: string, mentions: NonNullable<Shot['mentions']>) => {
+      onUpdate({ ...shot, description: text, mentions })
+    },
+    [onUpdate, shot],
+  )
 
   const removeImage = () => {
     const next = { ...shot }
@@ -102,13 +103,13 @@ export function CanvasShotCard({
         }}
       />
 
-      {/* drag strip: 分镜 label + settings icon */}
+      {/* drag strip: SHOT number + settings icon */}
       <div
         data-testid="canvas-card-handle"
         className="flex cursor-grab items-center justify-between px-3 pt-1.5 active:cursor-grabbing"
         onPointerDown={onDragHandleDown}
       >
-        <span className="text-xs text-muted-foreground">分镜</span>
+        <Badge>SHOT {number}</Badge>
         <ShotSettingsPopover shot={shot} onSave={onUpdate}>
           <Button
             variant="ghost"
@@ -142,31 +143,26 @@ export function CanvasShotCard({
         }
       />
 
-      {/* tags */}
-      <div className="flex flex-wrap items-center gap-1.5 px-3 pt-2">
-        <Badge>SHOT {number}</Badge>
-        {tags.map((tag, index) => (
-          <Badge key={index} variant="secondary">
-            {tag}
-          </Badge>
-        ))}
-      </div>
-
-      {/* description: always a textarea, no edit mode */}
+      {/* body: tags + description editor in one bordered container */}
       <div className="px-3 pt-2">
-        <Textarea
-          data-testid="shot-description"
-          value={draft}
-          rows={5}
-          placeholder="填写镜头描述…"
-          className="text-sm"
-          onChange={(event) => setDraft(event.target.value)}
-          onBlur={commitEdit}
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') setDraft(shot.description)
-            if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) commitEdit()
-          }}
-        />
+        <div
+          data-testid="shot-body-container"
+          className="rounded-lg border border-input bg-transparent px-2.5 py-2 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50"
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
+            {tags.map((tag, index) => (
+              <Badge key={index} variant="secondary">
+                {tag}
+              </Badge>
+            ))}
+          </div>
+          <ShotDescriptionEditor
+            description={shot.description}
+            mentions={shot.mentions ?? []}
+            dictionary={entityStore}
+            onCommit={commitDescription}
+          />
+        </div>
       </div>
 
       {/* footer: AI placeholder + 更多 menu */}

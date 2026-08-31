@@ -2,6 +2,8 @@ import '@testing-library/jest-dom/vitest'
 import { expect, test, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { CanvasShotCard } from '../src/components/CanvasShotCard.js'
+import { AppRuntimeContext } from '../src/runtime.js'
+import { createTestRuntime } from './helpers.js'
 import type { Shot } from '@dreamloom/script-core'
 
 const shot: Shot = {
@@ -17,72 +19,63 @@ const shot: Shot = {
   createdAt: 0,
 }
 
-const renderCard = (over: Partial<Parameters<typeof CanvasShotCard>[0]> = {}) =>
-  render(
-    <CanvasShotCard
-      shot={shot}
-      number="01"
-      imageUrl={null}
-      onUpdate={() => {}}
-      onDelete={() => {}}
-      onUpload={() => {}}
-      onDragHandleDown={() => {}}
-      {...over}
-    />,
-  )
+type CardProps = Partial<Parameters<typeof CanvasShotCard>[0]>
 
-test('drag strip holds the 分镜 label and the settings icon — no 镜头 text', () => {
+const renderCard = (over: CardProps = {}) => {
+  // CanvasShotCard reads entityStore via useAppRuntime(), so the card is
+  // always rendered under a provider; rerender keeps the same wrapper.
+  const runtime = createTestRuntime()
+  const element = (props: CardProps) => (
+    <AppRuntimeContext.Provider value={runtime}>
+      <CanvasShotCard
+        shot={shot}
+        number="01"
+        imageUrl={null}
+        onUpdate={() => {}}
+        onDelete={() => {}}
+        onUpload={() => {}}
+        onDragHandleDown={() => {}}
+        {...props}
+      />
+    </AppRuntimeContext.Provider>
+  )
+  const result = render(element(over))
+  return { ...result, rerender: (props: CardProps = {}) => result.rerender(element(props)) }
+}
+
+test('drag strip shows SHOT number instead of 分镜', () => {
   renderCard()
   const handle = screen.getByTestId('canvas-card-handle')
-  expect(within(handle).getByText('分镜')).toBeInTheDocument()
+  expect(within(handle).getByText('SHOT 01')).toBeInTheDocument()
+  expect(within(handle).queryByText('分镜')).not.toBeInTheDocument()
+})
+
+test('tags and description live inside the same bordered container', () => {
+  renderCard()
+  const container = screen.getByTestId('shot-body-container')
+  expect(container).toBeInTheDocument()
+  expect(within(container).getByText('中近景 (MCU)')).toBeInTheDocument()
+  expect(within(container).getByRole('textbox')).toBeInTheDocument()
+})
+
+test('drag strip holds the settings icon — no 镜头 text; 生成 stays disabled', () => {
+  renderCard()
+  const handle = screen.getByTestId('canvas-card-handle')
   expect(within(handle).getByRole('button', { name: '镜头设置' })).toBeInTheDocument()
   expect(within(handle).queryByText('镜头')).not.toBeInTheDocument()
-  expect(screen.getByText('SHOT 01')).toBeInTheDocument()
-  expect(screen.getByText('中近景 (MCU)')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: '生成' })).toBeDisabled()
 })
 
-test('the description is an always-visible textarea with a five-row minimum', () => {
+test('the description editor shows the current description', () => {
   renderCard()
-  // No click needed — the textbox is the description itself.
-  const textarea = screen.getByRole('textbox')
-  expect(textarea).toHaveAttribute('rows', '5')
-  expect(textarea).toHaveValue('旧描述')
+  expect(screen.getByRole('textbox')).toHaveTextContent('旧描述')
 })
 
-test('blur commits the trimmed description', () => {
-  const onUpdate = vi.fn()
-  renderCard({ onUpdate })
-  const textarea = screen.getByRole('textbox')
-  fireEvent.change(textarea, { target: { value: '  新描述  ' } })
-  fireEvent.blur(textarea)
-  expect(onUpdate).toHaveBeenCalledWith({ ...shot, description: '新描述' })
-})
-
-test('Escape reverts the draft without saving', () => {
-  const onUpdate = vi.fn()
-  renderCard({ onUpdate })
-  const textarea = screen.getByRole('textbox')
-  fireEvent.change(textarea, { target: { value: '改了一半' } })
-  fireEvent.keyDown(textarea, { key: 'Escape' })
-  expect(onUpdate).not.toHaveBeenCalled()
-  expect(textarea).toHaveValue('旧描述')
-})
-
-test('unchanged description does not save on blur', () => {
+test('blur commits description and mentions through onUpdate', () => {
   const onUpdate = vi.fn()
   renderCard({ onUpdate })
   fireEvent.blur(screen.getByRole('textbox'))
-  expect(onUpdate).not.toHaveBeenCalled()
-})
-
-test('Cmd/Ctrl+Enter commits the edit', () => {
-  const onUpdate = vi.fn()
-  renderCard({ onUpdate })
-  const textarea = screen.getByRole('textbox')
-  fireEvent.change(textarea, { target: { value: '  Cmd+Enter 保存  ' } })
-  fireEvent.keyDown(textarea, { key: 'Enter', metaKey: true })
-  expect(onUpdate).toHaveBeenCalledWith({ ...shot, description: 'Cmd+Enter 保存' })
+  expect(onUpdate).toHaveBeenCalledWith({ ...shot, description: '旧描述', mentions: [] })
 })
 
 test('choosing a file uploads straight onto the card', () => {
@@ -97,17 +90,7 @@ test('the upload icon hides once an image is set (replace via the ⋯ menu)', ()
   const { rerender } = renderCard()
   expect(screen.getByRole('button', { name: '上传图片' })).toBeInTheDocument()
 
-  rerender(
-    <CanvasShotCard
-      shot={{ ...shot, assetId: 'asset_1' }}
-      number="01"
-      imageUrl="/api/assets/asset_1"
-      onUpdate={() => {}}
-      onDelete={() => {}}
-      onUpload={() => {}}
-      onDragHandleDown={() => {}}
-    />,
-  )
+  rerender({ shot: { ...shot, assetId: 'asset_1' }, imageUrl: '/api/assets/asset_1' })
   expect(screen.queryByRole('button', { name: '上传图片' })).not.toBeInTheDocument()
   // …but the preview button takes its place.
   expect(screen.getByRole('button', { name: '预览图片' })).toBeInTheDocument()
@@ -186,33 +169,13 @@ test('更多 menu: 上传图片 picks a file via the hidden input', async () => 
 test('更多 menu: 移除图片 only shows when the shot has an image', async () => {
   const onUpdate = vi.fn()
   const withImage = { ...shot, assetId: 'asset_1' }
-  const { rerender } = render(
-    <CanvasShotCard
-      shot={withImage}
-      number="01"
-      imageUrl="/api/assets/asset_1"
-      onUpdate={onUpdate}
-      onDelete={() => {}}
-      onUpload={() => {}}
-      onDragHandleDown={() => {}}
-    />,
-  )
+  const { rerender } = renderCard({ shot: withImage, imageUrl: '/api/assets/asset_1', onUpdate })
   fireEvent.click(screen.getByRole('button', { name: '更多' }))
   fireEvent.click(await screen.findByRole('menuitem', { name: '移除图片' }))
   expect(onUpdate).toHaveBeenCalledTimes(1)
   expect((onUpdate.mock.calls[0]![0] as Shot).assetId).toBeUndefined()
 
-  rerender(
-    <CanvasShotCard
-      shot={{ ...shot }}
-      number="01"
-      imageUrl={null}
-      onUpdate={onUpdate}
-      onDelete={() => {}}
-      onUpload={() => {}}
-      onDragHandleDown={() => {}}
-    />,
-  )
+  rerender({ onUpdate })
   fireEvent.click(screen.getByRole('button', { name: '更多' }))
   // No image → the item is hidden entirely, not just disabled.
   expect(await screen.findByRole('menuitem', { name: '上传图片' })).toBeInTheDocument()
