@@ -159,3 +159,163 @@ test('a mention after a newline counts the newline as one character', async () =
   fireEvent.blur(editor)
   expect(onCommit).toHaveBeenCalledWith('行一\n出现', [{ characterId: 'character_001', index: 3 }])
 })
+
+// ─── trailing-mention caret host (ZWSP guard) ───────────────────────────────
+// Chromium paints a collapsed caret at a block-end atom boundary inside the
+// tag's border; the guard appends a zero-width space text node behind a
+// paragraph-final mention so the caret always lands in real text.
+
+/** Place the DOM caret and let ProseMirror read it back (jsdom shim). */
+function placeCaret(node: Node, offset: number) {
+  const range = document.createRange()
+  range.setStart(node, offset)
+  range.collapse(true)
+  const selection = window.getSelection()!
+  selection.removeAllRanges()
+  selection.addRange(range)
+  document.dispatchEvent(new Event('selectionchange'))
+}
+
+/** Last text node inside a block (ProseMirror may append a <br> after a trailing space). */
+function lastTextNode(block: Element): Node {
+  const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
+  let last: Node | null = null
+  while (walker.nextNode()) last = walker.currentNode
+  if (!last) throw new Error('no text node found')
+  return last
+}
+
+test('a trailing mention gets a zero-width caret host behind the tag', async () => {
+  render(
+    <ShotDescriptionEditor
+      description="找"
+      mentions={[{ characterId: 'character_001', index: 1 }]}
+      dictionary={dictionary}
+      onCommit={() => {}}
+    />,
+  )
+  const editor = screen.getByRole('textbox')
+  const paragraph = editor.querySelector('p')!
+  await waitFor(() => {
+    expect(paragraph.textContent).toBe('找林萧\uFEFF')
+  })
+})
+
+test('a mention with text after it gets no caret host', async () => {
+  render(
+    <ShotDescriptionEditor
+      description="甲乙"
+      mentions={[{ characterId: 'character_001', index: 1 }]}
+      dictionary={dictionary}
+      onCommit={() => {}}
+    />,
+  )
+  const editor = screen.getByRole('textbox')
+  const paragraph = editor.querySelector('p')!
+  await waitFor(() => {
+    expect(paragraph.textContent).toBe('甲林萧乙')
+  })
+  expect(paragraph.textContent).not.toContain('\uFEFF')
+})
+
+test('blur commit strips the caret host and keeps the mention offset', async () => {
+  const onCommit = vi.fn()
+  render(
+    <ShotDescriptionEditor
+      description="找"
+      mentions={[{ characterId: 'character_001', index: 1 }]}
+      dictionary={dictionary}
+      onCommit={onCommit}
+    />,
+  )
+  const editor = screen.getByRole('textbox')
+  await waitFor(() => {
+    expect(editor.querySelector('p')!.textContent).toContain('\uFEFF')
+  })
+  editor.focus()
+  fireEvent.blur(editor)
+  expect(onCommit).toHaveBeenCalledWith('找', [{ characterId: 'character_001', index: 1 }])
+})
+
+test('typing behind a trailing mention drops the caret host', async () => {
+  render(
+    <ShotDescriptionEditor
+      description="找"
+      mentions={[{ characterId: 'character_001', index: 1 }]}
+      dictionary={dictionary}
+      onCommit={() => {}}
+    />,
+  )
+  const editor = screen.getByRole('textbox')
+  const paragraph = editor.querySelector('p')!
+  await waitFor(() => {
+    expect(paragraph.textContent).toBe('找林萧\uFEFF')
+  })
+  // jsdom cannot type into a contenteditable: append the character to the host
+  // text node, place the caret after it, and let the DOM observer read it back.
+  const hostNode = paragraph.lastChild!
+  hostNode.textContent = '\uFEFFx'
+  placeCaret(hostNode, 2)
+  fireEvent.input(editor)
+  await waitFor(() => {
+    expect(paragraph.textContent).toBe('找林萧x')
+  })
+})
+
+test('Backspace right behind a trailing mention deletes the tag and its host', async () => {
+  const onCommit = vi.fn()
+  render(
+    <ShotDescriptionEditor
+      description="找"
+      mentions={[{ characterId: 'character_001', index: 1 }]}
+      dictionary={dictionary}
+      onCommit={onCommit}
+    />,
+  )
+  const editor = screen.getByRole('textbox')
+  const paragraph = editor.querySelector('p')!
+  await waitFor(() => {
+    expect(paragraph.textContent).toBe('找林萧\uFEFF')
+  })
+  editor.focus()
+  // Caret after the host (paragraph end), then Backspace.
+  placeCaret(paragraph.lastChild!, 1)
+  fireEvent.keyDown(editor, { key: 'Backspace' })
+  await waitFor(() => {
+    expect(editor.querySelector('.dl-character-mention')).toBeNull()
+  })
+  expect(paragraph.textContent).toBe('找')
+  fireEvent.blur(editor)
+  expect(onCommit).toHaveBeenLastCalledWith('找', [])
+})
+
+test('backspacing the trailing space behind a mention moves the caret past the new host', async () => {
+  render(
+    <ShotDescriptionEditor
+      description="找 "
+      mentions={[{ characterId: 'character_001', index: 1 }]}
+      dictionary={dictionary}
+      onCommit={() => {}}
+    />,
+  )
+  const editor = screen.getByRole('textbox')
+  const paragraph = editor.querySelector('p')!
+  await waitFor(() => {
+    expect(paragraph.textContent).toBe('找林萧 ')
+  })
+  editor.focus()
+  // jsdom has no native editing: Backspace does not delete a character by
+  // itself. Simulate the DOM mutation a browser would produce (space gone,
+  // caret right behind the tag) and let ProseMirror's observer read it back —
+  // the guard should insert the host and move the caret into it (after the tag).
+  const spaceNode = lastTextNode(paragraph)
+  spaceNode.textContent = ''
+  placeCaret(spaceNode, 0)
+  fireEvent.input(editor)
+  await waitFor(() => {
+    expect(paragraph.textContent).toBe('找林萧\uFEFF')
+  })
+  const selection = window.getSelection()!
+  expect(selection.anchorNode).toBe(paragraph.lastChild)
+  expect(selection.anchorOffset).toBe(1)
+})

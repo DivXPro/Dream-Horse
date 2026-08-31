@@ -1,7 +1,9 @@
 import { useEffect } from 'react'
 import { useEditor, EditorContent } from '@tiptap/react'
-import { Node as TiptapNode } from '@tiptap/core'
+import { Extension, Node as TiptapNode } from '@tiptap/core'
 import type { JSONContent } from '@tiptap/core'
+import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
+import type { EditorState, Transaction } from '@tiptap/pm/state'
 import { Placeholder } from '@tiptap/extensions'
 import { CharacterMention, CharacterMentionSuggestion, mentionSuggestionPluginKey } from '@dreamloom/script-react'
 import type { EntityDictionary, InlineMention } from '@dreamloom/script-core'
@@ -38,6 +40,126 @@ export type ShotDescriptionEditorProps = {
   onCommit(text: string, mentions: InlineMention[]): void
 }
 
+// ─── 段末 mention 光标守护 ──────────────────────────────────────────────────
+//
+// Chromium 在"块末尾紧跟不可编辑内联原子"的位置画不出正确光标——没有可编辑
+// 文本节点托管时，光标参照物是 tag 自身的盒子，画进 tag 边线内。给每个段落
+// 末尾的 mention 原子补一个零宽空格（ZWSP）文本节点，光标就始终落在真实文
+// 本里（与选人命令追加尾随空格是同一机制）。宿主字符在提交时被剥离，绝不进
+// 入存储的 description。
+const CARET_HOST = '\uFEFF'
+
+/**
+ * 计算一份修复事务（无修复返回 null）：
+ * - 段落末尾是 mention 原子 → 在其后插入宿主 ZWSP；
+ * - 任何不满足"紧跟 mention 且是段落最后一个子节点、独占一个文本节点"的
+ *   ZWSP（被越过的、孤立的、粘贴进来的）→ 逐个字符移除。
+ * 该函数是幂等的，appendTransaction 因此对自身产生的修复事务直接返回 null。
+ */
+function computeCaretHostFix(state: EditorState): Transaction | null {
+  const removals: Array<{ from: number; to: number }> = []
+  const insertions: number[] = []
+  state.doc.descendants((node, pos) => {
+    if (!node.isTextblock) return true
+    const contentStart = pos + 1
+    node.forEach((child, offset, index) => {
+      if (!child.isText || !child.text?.includes(CARET_HOST)) return
+      const valid =
+        index === node.childCount - 1 &&
+        child.text === CARET_HOST &&
+        node.child(index - 1).type.name === 'characterMention'
+      if (valid) return
+      const text = child.text ?? ''
+      for (let i = 0; i < text.length; i++) {
+        if (text[i] === CARET_HOST) {
+          removals.push({ from: contentStart + offset + i, to: contentStart + offset + i + 1 })
+        }
+      }
+    })
+    if (node.lastChild?.type.name === 'characterMention') {
+      insertions.push(contentStart + node.content.size)
+    }
+    return true
+  })
+  if (!removals.length && !insertions.length) return null
+
+  const tr = state.tr
+  // 坐标都基于传入的 state；从高到低应用，保证后续坐标仍然有效。
+  const ops = [
+    ...removals.map((range) => ({
+      position: range.from,
+      apply: () => tr.delete(range.from, range.to),
+    })),
+    ...insertions.map((position) => ({
+      position,
+      apply: () => tr.insertText(CARET_HOST, position),
+    })),
+  ].sort((a, b) => b.position - a.position)
+  for (const op of ops) op.apply()
+
+  // 光标恰好位于插入点（例如用户退格删掉了 tag 后面的空格）时，把光标移到
+  // 宿主字符之后——否则它仍然画在 tag 边线里。
+  if (state.selection.empty && insertions.includes(state.selection.anchor)) {
+    tr.setSelection(TextSelection.create(tr.doc, tr.mapping.map(state.selection.anchor, 1)))
+  }
+  tr.setMeta('addToHistory', false)
+  return tr
+}
+
+const TrailingMentionCaretGuard = Extension.create({
+  name: 'trailingMentionCaretGuard',
+  // 高优先级：Backspace 快捷键要先于 core keymap 处理。
+  priority: 1000,
+
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        key: new PluginKey('trailingMentionCaretGuard'),
+        appendTransaction: (transactions, _oldState, state) => {
+          if (!transactions.some((tr) => tr.docChanged)) return null
+          return computeCaretHostFix(state)
+        },
+      }),
+    ]
+  },
+
+  onCreate() {
+    // appendTransaction 只在事务时触发；初始内容（buildContent 播种）也要修。
+    const tr = computeCaretHostFix(this.editor.state)
+    if (tr) this.editor.view.dispatch(tr)
+  },
+
+  addKeyboardShortcuts() {
+    return {
+      // 光标紧跟在带宿主的段末 mention 之后时，Backspace 一次删除整个 tag
+      // 连同宿主（原子式删除），避免"第一次退格看似没反应"。
+      Backspace: ({ editor }) => {
+        const { state } = editor
+        const { selection } = state
+        if (!selection.empty) return false
+        const { $from } = selection
+        if (state.doc.textBetween($from.pos - 1, $from.pos, '\0', '\0') !== CARET_HOST) {
+          return false
+        }
+        // 找到终点恰好是宿主字符起点的 mention 原子。
+        let atomOffset = -1
+        $from.parent.forEach((child, offset) => {
+          if (
+            offset + child.nodeSize === $from.parentOffset - 1 &&
+            child.type.name === 'characterMention'
+          ) {
+            atomOffset = offset
+          }
+        })
+        if (atomOffset < 0) return false
+        const from = $from.start() + atomOffset
+        editor.view.dispatch(state.tr.delete(from, $from.pos))
+        return true
+      },
+    }
+  },
+})
+
 function buildContent(description: string, mentions: InlineMention[]): JSONContent {
   const sorted = [...mentions].sort((a, b) => a.index - b.index)
   const content: JSONContent[] = []
@@ -73,7 +195,8 @@ function extractContent(doc: JSONContent): { text: string; mentions: InlineMenti
   let text = ''
   const walk = (node: JSONContent) => {
     if (node.type === 'text') {
-      text += node.text ?? ''
+      // 剥离光标宿主 ZWSP——它只为光标存在，永远不是内容。
+      text += (node.text ?? '').replaceAll(CARET_HOST, '')
     } else if (node.type === 'hardBreak') {
       // A '\n' counts as a normal text character; atoms contribute zero.
       text += '\n'
@@ -112,6 +235,7 @@ export function ShotDescriptionEditor({
       PlainHardBreak,
       CharacterMention,
       CharacterMentionSuggestion,
+      TrailingMentionCaretGuard,
       Placeholder.configure({
         placeholder: '填写镜头描述…',
         showOnlyWhenEditable: false,
