@@ -78,3 +78,84 @@ test('typing @ opens the character picker and Enter inserts a mention', async ()
   })
   expect(document.body.querySelector('.dl-mention-popup')).toBeNull()
 })
+
+test('a multi-line description renders with a br and round-trips on blur', () => {
+  const onCommit = vi.fn()
+  render(
+    <ShotDescriptionEditor
+      description={'第一行\n第二行'}
+      mentions={[]}
+      dictionary={dictionary}
+      onCommit={onCommit}
+    />,
+  )
+  const editor = screen.getByRole('textbox')
+  expect(editor.querySelector('br')).not.toBeNull()
+  expect(screen.getByText('第一行', { exact: false })).toBeInTheDocument()
+  expect(screen.getByText('第二行', { exact: false })).toBeInTheDocument()
+
+  editor.focus()
+  fireEvent.blur(editor)
+  expect(onCommit).toHaveBeenCalledWith('第一行\n第二行', [])
+})
+
+test('Shift+Enter inserts a line break at the caret', () => {
+  const onCommit = vi.fn()
+  render(
+    <ShotDescriptionEditor description="AB" mentions={[]} dictionary={dictionary} onCommit={onCommit} />,
+  )
+  const editor = screen.getByRole('textbox')
+  editor.focus()
+  // Caret between A and B.
+  const paragraph = editor.querySelector('p')!
+  const range = document.createRange()
+  range.setStart(paragraph.firstChild!, 1)
+  range.collapse(true)
+  const selection = window.getSelection()!
+  selection.removeAllRanges()
+  selection.addRange(range)
+  // jsdom does not fire selectionchange itself; let ProseMirror's DOM
+  // observer read the caret back into the editor state.
+  document.dispatchEvent(new Event('selectionchange'))
+
+  fireEvent.keyDown(editor, { key: 'Enter', shiftKey: true })
+  expect(editor.querySelector('br')).not.toBeNull()
+
+  fireEvent.blur(editor)
+  expect(onCommit).toHaveBeenLastCalledWith('A\nB', [])
+})
+
+test('plain Enter blurs the editor and commits the unmodified text', () => {
+  const onCommit = vi.fn()
+  render(
+    <ShotDescriptionEditor description="AB" mentions={[]} dictionary={dictionary} onCommit={onCommit} />,
+  )
+  const editor = screen.getByRole('textbox')
+  editor.focus()
+  expect(document.activeElement).toBe(editor)
+
+  fireEvent.keyDown(editor, { key: 'Enter' })
+
+  expect(document.activeElement).not.toBe(editor)
+  expect(onCommit).toHaveBeenCalledWith('AB', [])
+})
+
+test('a mention after a newline counts the newline as one character', async () => {
+  const onCommit = vi.fn()
+  render(
+    <ShotDescriptionEditor
+      description={'行一\n出现'}
+      mentions={[{ characterId: 'character_001', index: 3 }]}
+      dictionary={dictionary}
+      onCommit={onCommit}
+    />,
+  )
+  // The mention atom resolves its name asynchronously (node view portal).
+  await waitFor(() => {
+    expect(screen.getByText('林萧')).toBeInTheDocument()
+  })
+  const editor = screen.getByRole('textbox')
+  editor.focus()
+  fireEvent.blur(editor)
+  expect(onCommit).toHaveBeenCalledWith('行一\n出现', [{ characterId: 'character_001', index: 3 }])
+})

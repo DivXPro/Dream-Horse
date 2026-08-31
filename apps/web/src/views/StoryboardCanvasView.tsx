@@ -100,8 +100,16 @@ export function StoryboardCanvasView({
   }, [focusShotId])
 
   // Wheel zoom must be non-passive to preventDefault (page scroll).
-  // Trackpad mapping matches Laper/Figma: two-finger drag pans, pinch zooms,
-  // and a plain mouse wheel still zooms.
+  // Trackpad mapping matches Laper/Figma: two-finger drag pans, pinch zooms.
+  // A mouse wheel zooms too — but "wheel vs trackpad scroll" cannot be told
+  // apart reliably outside Firefox, hence the heuristic below:
+  //  - ctrlKey/metaKey pixel deltas are a trackpad pinch → continuous zoom.
+  //  - Line/page deltaMode (Firefox mouse wheel) → one discrete zoom notch.
+  //  - Pixel mode with deltaX === 0 and |deltaY| >= 50 is a wheel notch in
+  //    Chrome/Safari/Edge → discrete zoom step. A trackpad fling can briefly
+  //    cross the 50px threshold mid-gesture (accepted tradeoff: one stray
+  //    notch); Safari trackpad pinch (GestureEvent, no ctrlKey wheel) is
+  //    unsupported.
   useEffect(() => {
     const el = planeRef.current
     if (!el) return
@@ -109,14 +117,23 @@ export function StoryboardCanvasView({
       event.preventDefault()
       const rect = el.getBoundingClientRect()
       setViewport((view) => {
-        const isZoom =
-          event.ctrlKey || event.metaKey || event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL
-        if (isZoom) {
+        if (event.ctrlKey || event.metaKey) {
           return zoomAt(
             view,
             event.clientX - rect.left,
             event.clientY - rect.top,
             Math.exp(-event.deltaY * 0.0015),
+          )
+        }
+        const isWheelNotch =
+          event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL ||
+          (event.deltaX === 0 && Math.abs(event.deltaY) >= 50)
+        if (isWheelNotch) {
+          return zoomAt(
+            view,
+            event.clientX - rect.left,
+            event.clientY - rect.top,
+            Math.exp(-Math.sign(event.deltaY) * 0.2),
           )
         }
         return panBy(view, -event.deltaX, -event.deltaY)

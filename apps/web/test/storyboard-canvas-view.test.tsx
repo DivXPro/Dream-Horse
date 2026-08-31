@@ -237,7 +237,7 @@ test('trackpad pinch with ctrlKey zooms continuously', async () => {
   expect(plane.style.transform).toMatch(/scale\(0\.98[0-9]*\)/)
 })
 
-test('mouse wheel with line delta zooms continuously', async () => {
+test('mouse wheel with line delta zooms in discrete steps', async () => {
   renderWithRuntime(
     <StoryboardCanvasView
       episodeId={'episode_001' as never}
@@ -253,11 +253,38 @@ test('mouse wheel with line delta zooms continuously', async () => {
     plane.dispatchEvent(
       new WheelEvent('wheel', {
         bubbles: true,
-        deltaY: 1,
+        deltaY: 3,
         deltaMode: WheelEvent.DOM_DELTA_LINE,
       }),
     )
   })
 
-  expect(plane.style.transform).toMatch(/scale\(0\.99[0-9]*\)/)
+  // One discrete notch: exp(-0.2) ≈ 0.82 regardless of the line-unit count.
+  expect(plane.style.transform).toMatch(/scale\(0\.81[0-9]*\)/)
+})
+
+test('a large purely-vertical pixel delta (Chrome/Safari wheel notch) zooms in discrete steps', async () => {
+  renderWithRuntime(
+    <StoryboardCanvasView
+      episodeId={'episode_001' as never}
+      sceneId={'scene_001' as never}
+      focusShotId={null}
+      onSceneChange={() => {}}
+    />,
+  )
+  await screen.findByTestId('storyboard-canvas')
+  const plane = screen.getByTestId('canvas-plane')
+
+  act(() => {
+    plane.dispatchEvent(
+      new WheelEvent('wheel', {
+        bubbles: true,
+        deltaX: 0,
+        deltaY: 120,
+        deltaMode: WheelEvent.DOM_DELTA_PIXEL,
+      }),
+    )
+  })
+
+  expect(plane.style.transform).toMatch(/scale\(0\.81[0-9]*\)/)
 })

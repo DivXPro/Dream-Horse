@@ -48,6 +48,7 @@ export type {
 export {
   CharacterMention,
   CharacterMentionSuggestion,
+  mentionSuggestionPluginKey,
 } from './extensions/character-mention.js'
 export type { PickerComponents } from './extensions/heading-editor/pickers.js'
 export { OptionSelect } from './extensions/heading-editor/OptionSelect.js'
