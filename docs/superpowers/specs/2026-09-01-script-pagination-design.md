@@ -39,15 +39,17 @@
 
 ## 分页参数(PaginationConfig)
 
-新增按格式两套的分页配置,与 `ScriptFormatConfig` 同层存放(schema.ts 扩展):
+新增按格式两套的分页配置,作为 script-react 分页模块的**代码常量**(纯表现
+层,不入 CRDT schema,避免持久化迁移面):
 
-- 好莱坞:US Letter 比例(8.5×11in)、等宽 Courier 类字体、内容区约 55 行;
+- 好莱坞:US Letter 比例(8.5×11in ≈ 816×1056px @96dpi)、等宽 Courier 类
+  字体(分页模式下覆盖 `--dl-font-family`)、页边距 1in/左 1.5in;
   元素槽位(对白/角色名/括注宽度缩进)沿用现有 `dl-format-hollywood` CSS。
-- 亚洲:A4 比例(210×297mm)、现行字体;每页行数在实现时以实测标定后写入
-  配置默认值。
+- 亚洲:A4 比例(210×297mm ≈ 794×1123px)、现行字体,页边距 1in。
 
-配置字段(初稿):`pageWidth, pageHeight, marginTop/Bottom/Left/Right`(
-以 CSS px 计,按 96dpi 换算),行高由编辑器实测。
+配置字段(初稿):`pageWidth, pageHeight, marginTop/Bottom/Left/Right,
+pageGap`,以 CSS px 计;`contentHeight` 由 pageHeight 与上下边距派生。
+行高由编辑器实测。
 
 ## 断页算法(纯函数,可单测)
 
@@ -77,11 +79,15 @@ editor update / resize
 
 ## 页面外观(纸张容器)
 
-- 纸面:微暖白(亮色主题)/ 深灰纸面(暗色主题),随主题令牌切换;
+- 纸面:`.dl-paper` 在分页模式下限定页宽、居中,微暖白(亮色主题)/
+  深灰纸面(暗色主题),随主题令牌切换;
 - 厚度:双层 box-shadow(近处柔影 + 远处弥散)+ 1px 浅边;
 - 纸纹:内联 SVG feTurbulence 噪声 data-URI,透明度 2–3%,平铺;
-- 页缝露出工作台底色(略深于纸),页码压在每页右下角;
-- 纸张背景为绝对定位层,按断点数据绘制 page 矩形,编辑内容浮于其上。
+- 页缝由 widget 装饰承载:其高度 = 页下边距 + 工作台色间隙 + 页上边距,
+  自上而下画出"页底阴影 → 间隙(含页码,右下角)→ 下一页页顶阴影";
+  页码为阿拉伯数字;
+- 不引入独立的绝对定位背景层——装饰 widget 与文档流天然同步,少一个
+  同步面。
 
 ## 模式切换
 
