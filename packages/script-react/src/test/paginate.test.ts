@@ -14,7 +14,7 @@ describe('computePageBreaks', () => {
     expect(computePageBreaks([800, 100, 64, 800], 864)).toEqual([1, 3])
   })
 
-  it('treats an exact fit as fitting (no break)', () => {
+  it('no break at the exact fit', () => {
     expect(computePageBreaks([400, 464, 100], 864)).toEqual([2])
   })
 

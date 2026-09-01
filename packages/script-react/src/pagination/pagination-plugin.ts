@@ -4,7 +4,9 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { EditorState } from '@tiptap/pm/state'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import type { EditorView } from '@tiptap/pm/view'
+import type { ScriptFormat } from '@dreamloom/script-core'
 import { computePageBreaks } from './paginate.js'
+import { PAGINATION_CONFIGS } from './pagination-config.js'
 import type { PaginationConfig } from './pagination-config.js'
 
 export const scriptPaginationPluginKey = new PluginKey<PaginationPluginState>('scriptPagination')
@@ -28,6 +30,12 @@ type ScriptPaginationStorage = {
    * no longer in the doc are pruned each pass.
    */
   heightCache: Map<PMNode, number>
+  /**
+   * Active page geometry. Swapped by setPaginationFormat when the script
+   * format changes; the break computation and seam widgets read this, never
+   * a construction-time constant.
+   */
+  config: PaginationConfig
 }
 
 declare module '@tiptap/core' {
@@ -35,6 +43,13 @@ declare module '@tiptap/core' {
     scriptPagination: {
       /** Toggle the paged preview: page-gap decorations on/off. */
       setPaginationEnabled: (enabled: boolean) => ReturnType
+      /**
+       * Switch the page geometry to the given script format. Busts the
+       * per-node height cache and forces a full re-measure: a format switch
+       * rewraps text (page width + font overrides), so every cached block
+       * height is potentially stale even though node refs are unchanged.
+       */
+      setPaginationFormat: (format: ScriptFormat) => ReturnType
     }
   }
 }
@@ -140,12 +155,17 @@ function measureBlocks(view: EditorView, cache: Map<PMNode, number>): number[] {
  * decorations. The document itself is never touched — and while the preview
  * is off, normal mode pays nothing: no measurement, no transactions.
  */
-export function ScriptPagination(config: PaginationConfig) {
+export function ScriptPagination(format: ScriptFormat) {
   return Extension.create<Record<string, never>, ScriptPaginationStorage>({
     name: 'scriptPagination',
 
     addStorage() {
-      return { enabled: false, heights: [], heightCache: new Map() }
+      return {
+        enabled: false,
+        heights: [],
+        heightCache: new Map(),
+        config: PAGINATION_CONFIGS[format],
+      }
     },
 
     addCommands() {
@@ -156,6 +176,21 @@ export function ScriptPagination(config: PaginationConfig) {
             // Dry run (editor.can()): report runnable without flipping the flag.
             if (!dispatch) return true
             this.storage.enabled = enabled
+            tr.setMeta(scriptPaginationPluginKey, { refresh: true })
+            return true
+          },
+        setPaginationFormat:
+          (next: ScriptFormat) =>
+          ({ tr, dispatch }) => {
+            // Dry run (editor.can()): report runnable without touching storage.
+            if (!dispatch) return true
+            const config = PAGINATION_CONFIGS[next]
+            if (config === this.storage.config) return true
+            this.storage.config = config
+            // 版式变了(页宽/字体覆盖会重排文本),所有缓存块高都可能失效:
+            // 清空缓存与已测高度,下一轮测量全量重测并重新计算断点。
+            this.storage.heightCache.clear()
+            this.storage.heights = []
             tr.setMeta(scriptPaginationPluginKey, { refresh: true })
             return true
           },
@@ -177,9 +212,9 @@ export function ScriptPagination(config: PaginationConfig) {
               }
               const refresh = tr.getMeta(scriptPaginationPluginKey) !== undefined
               if (!refresh && !tr.docChanged) return value
-              const breaks = computePageBreaks(storage.heights, config.contentHeight)
+              const breaks = computePageBreaks(storage.heights, storage.config.contentHeight)
               if (breaks.join() === value.breaks.join() && !refresh) return value
-              return { breaks, decorations: buildDecorations(state, breaks, config) }
+              return { breaks, decorations: buildDecorations(state, breaks, storage.config) }
             },
           },
           props: {
@@ -196,6 +231,9 @@ export function ScriptPagination(config: PaginationConfig) {
               if (!storage.enabled) return
               clearTimeout(timer)
               timer = setTimeout(() => {
+                // A timer armed just before disable must not fire a residual
+                // measurement — re-check the flag inside the callback.
+                if (!storage.enabled) return
                 const heights = measureBlocks(view, storage.heightCache)
                 if (heights.join() === storage.heights.join()) return
                 storage.heights = heights

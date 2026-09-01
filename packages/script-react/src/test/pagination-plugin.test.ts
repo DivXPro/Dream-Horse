@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createWorkspaceSession, seedFeatureFilm } from '@dreamloom/script-core'
+import type { ScriptFormat } from '@dreamloom/script-core'
 import { createScriptEditor } from '../index.js'
 import { scriptPaginationPluginKey } from '../pagination/pagination-plugin.js'
 import type { Editor } from '@tiptap/core'
@@ -9,11 +10,11 @@ afterEach(() => {
   editors.splice(0).forEach((editor) => editor.destroy())
 })
 
-const createEditor = () => {
+const createEditor = (format: ScriptFormat = 'hollywood') => {
   const editor = createScriptEditor({
     session: createWorkspaceSession(seedFeatureFilm()),
     episodeId: 'episode_001',
-    format: 'hollywood',
+    format,
     element: document.createElement('div'),
   })
   editors.push(editor)
@@ -25,11 +26,14 @@ const paginationStorage = (editor: Editor) =>
     enabled: boolean
     heights: number[]
     heightCache: Map<unknown, number>
+    config: { contentHeight: number }
   }
 
-/** jsdom 无布局:给每个顶层块打桩递增高度。 */
+/** jsdom 无布局:给每个顶层块打桩递增高度(页缝 widget 也是 view.dom 子节点,跳过)。 */
 function stubBlockHeights(editor: Editor, heights: number[]) {
-  const children = Array.from(editor.view.dom.children) as HTMLElement[]
+  const children = (Array.from(editor.view.dom.children) as HTMLElement[]).filter(
+    (child) => !child.classList.contains('dl-page-gap'),
+  )
   let top = 0
   children.forEach((child, index) => {
     const height = heights[index] ?? 0
@@ -136,6 +140,89 @@ describe('script pagination plugin', () => {
     editor.commands.setPaginationEnabled(false)
     await vi.advanceTimersByTimeAsync(200)
     expect(editor.view.dom.querySelectorAll('.dl-page-gap')).toHaveLength(0)
+    vi.useRealTimers()
+  })
+
+  it('starts with the page geometry matching the initial format', () => {
+    expect(paginationStorage(createEditor('hollywood')).config.contentHeight).toBe(864)
+    expect(paginationStorage(createEditor('asian')).config.contentHeight).toBe(931)
+  })
+
+  it('swaps the page geometry and force re-measures when the format changes while paged', async () => {
+    vi.useFakeTimers()
+    const editor = createEditor()
+    await vi.advanceTimersByTimeAsync(0)
+    const count = editor.state.doc.childCount
+    // 每块 450px:好莱坞页(864)一页一块全断;亚洲页(931)一页两块(450×2=900)。
+    stubBlockHeights(editor, Array.from({ length: count }, () => 450))
+    editor.commands.setPaginationEnabled(true)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(paginationStorage(editor).config.contentHeight).toBe(864)
+    expect(scriptPaginationPluginKey.getState(editor.state)?.breaks).toEqual(
+      Array.from({ length: count - 1 }, (_, i) => i + 1),
+    )
+
+    editor.commands.setPaginationFormat('asian')
+    // 切换立即换配置并清空缓存与已测高度(强制全量重测,jsdom 下看机制不看像素)。
+    expect(paginationStorage(editor).config.contentHeight).toBe(931)
+    expect(paginationStorage(editor).heightCache.size).toBe(0)
+    await vi.advanceTimersByTimeAsync(400)
+    // 重测后缓存重新填满,断点按新页高重算(每页两块 → 断在偶数索引)。
+    expect(paginationStorage(editor).heightCache.size).toBe(count)
+    expect(scriptPaginationPluginKey.getState(editor.state)?.breaks).toEqual(
+      Array.from({ length: count - 1 }, (_, i) => i + 1).filter((i) => i % 2 === 0),
+    )
+    vi.useRealTimers()
+  })
+
+  it('keeps the height cache when the format is unchanged (no-op swap)', async () => {
+    vi.useFakeTimers()
+    const editor = createEditor()
+    await vi.advanceTimersByTimeAsync(0)
+    const count = editor.state.doc.childCount
+    stubBlockHeights(editor, Array.from({ length: count }, () => 400))
+    editor.commands.setPaginationEnabled(true)
+    await vi.advanceTimersByTimeAsync(200)
+    const cachedNodes = Array.from(paginationStorage(editor).heightCache.keys())
+    expect(cachedNodes).toHaveLength(count)
+    // Dry run 不动存储;同格式切换不清缓存、不触发重测。
+    expect(editor.can().setPaginationFormat('asian')).toBe(true)
+    expect(paginationStorage(editor).config.contentHeight).toBe(864)
+    editor.commands.setPaginationFormat('hollywood')
+    await vi.advanceTimersByTimeAsync(400)
+    expect(Array.from(paginationStorage(editor).heightCache.keys())).toEqual(cachedNodes)
+    expect(paginationStorage(editor).heights).toEqual(Array.from({ length: count }, () => 400))
+    vi.useRealTimers()
+  })
+
+  it('invalidates the cached height of an edited block and re-measures it', async () => {
+    vi.useFakeTimers()
+    const editor = createEditor()
+    await vi.advanceTimersByTimeAsync(0)
+    const count = editor.state.doc.childCount
+    stubBlockHeights(editor, Array.from({ length: count }, () => 400))
+    editor.commands.setPaginationEnabled(true)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(paginationStorage(editor).heights[1]).toBe(400)
+    // 记录各块节点引用,随后编辑块 1(action 块)的文本。
+    const nodesBefore: unknown[] = []
+    let blockPos = 0
+    editor.state.doc.forEach((node, pos, index) => {
+      nodesBefore.push(node)
+      if (index === 1) blockPos = pos
+    })
+    editor.commands.insertContentAt(blockPos + 1, '更多文字。')
+    // 编辑后块 1 长高了:重新打桩(页缝 widget 已在 DOM 中,stub 已跳过它们)。
+    stubBlockHeights(editor, Array.from({ length: count }, (_, i) => (i === 1 ? 800 : 400)))
+    await vi.advanceTimersByTimeAsync(400)
+    const storage = paginationStorage(editor)
+    // 变更块按新引用重测;旧节点引用已被清出缓存。
+    expect(storage.heights[1]).toBe(800)
+    expect(storage.heightCache.has(nodesBefore[1])).toBe(false)
+    // 未编辑块节点引用不变,仍命中缓存(高度复用 400)。
+    nodesBefore.forEach((node, index) => {
+      if (index !== 1) expect(storage.heightCache.get(node)).toBe(400)
+    })
     vi.useRealTimers()
   })
 })

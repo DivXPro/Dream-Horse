@@ -46,11 +46,14 @@ export type UseScriptEditorResult = {
 export function useScriptEditor(options: UseScriptEditorOptions): UseScriptEditorResult {
   const { session, episodeId, format, editable, entityDictionary } = options
 
+  // format 只决定扩展的初始版式(分页几何);之后的切换由下方 effect 原地同步,
+  // 不重建编辑器,所以 format 刻意不进 deps。
   const extensions = useMemo(
     () => [
       ...ScriptNodes,
-      ...createScriptExtensions({ session, episodeId, dictionary: entityDictionary }),
+      ...createScriptExtensions({ session, episodeId, format, dictionary: entityDictionary }),
     ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [session, episodeId, entityDictionary],
   )
 
@@ -66,6 +69,8 @@ export function useScriptEditor(options: UseScriptEditorOptions): UseScriptEdito
 
   useEffect(() => {
     editor?.commands.setScriptFormat(format)
+    // 分页几何跟随版式:换页宽/页高配置并强制全量重测(缓存块高已失效)。
+    editor?.commands.setPaginationFormat(format)
   }, [editor, format])
 
   useEffect(() => {

@@ -21,7 +21,6 @@ import { BlockDragHandleExtension } from './block-drag-handle.js'
 import { BlockConvertExtension } from './block-convert.js'
 import { BlockPlaceholderExtension } from './block-placeholder.js'
 import { ScriptPagination } from '../pagination/pagination-plugin.js'
-import { PAGINATION_CONFIGS } from '../pagination/pagination-config.js'
 
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
@@ -202,7 +201,7 @@ export function createScriptExtensions(options: {
     BlockConvertExtension,
     BlockPlaceholderExtension,
     LoroBridgeExtension(options.session, options.episodeId),
-    ScriptPagination(PAGINATION_CONFIGS[options.format ?? 'hollywood']),
+    ScriptPagination(options.format ?? 'hollywood'),
     // The @ mention suggestion needs the dictionary to list characters.
     ...(options.dictionary ? [CharacterMentionSuggestion] : []),
   ]

@@ -20,4 +20,17 @@ describe('ScriptEditor paged prop', () => {
     const root = await screen.findByTestId('dl-script-editor')
     expect(root).not.toHaveClass('dl-script-paged')
   })
+
+  it('flips the paged class when the paged prop toggles on rerender', async () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    const { rerender } = render(
+      <ScriptEditor session={session} episodeId="episode_001" format="hollywood" paged />,
+    )
+    const root = await screen.findByTestId('dl-script-editor')
+    expect(root).toHaveClass('dl-script-paged')
+    rerender(<ScriptEditor session={session} episodeId="episode_001" format="hollywood" />)
+    expect(root).not.toHaveClass('dl-script-paged')
+    rerender(<ScriptEditor session={session} episodeId="episode_001" format="hollywood" paged />)
+    expect(root).toHaveClass('dl-script-paged')
+  })
 })

@@ -11,6 +11,8 @@ export function computePageBreaks(blockHeights: number[], contentHeight: number)
   const breaks: number[] = []
   let used = 0
   blockHeights.forEach((height, index) => {
+    // `used > 0` keeps a zero-height run from emitting a break for an empty
+    // page: only a page that already holds content can overflow.
     if (index > 0 && used > 0 && used + height > contentHeight) {
       breaks.push(index)
       used = 0
