@@ -16,8 +16,10 @@
    `paper` entry of registerScriptComponents. */
 .dl-paper {
   /* Room for the block drag handle: the grip sits in this left padding (the
-     gutter), INSIDE the pane, so hovering the gutter reveals it. */
-  padding-left: 30px;
+     gutter), INSIDE the pane, so hovering the gutter reveals it. The gutter
+     var is referenced by .dl-page-gap's negative margins so seams span the
+     full sheet width. */
+  padding-left: var(--dl-paper-gutter, 30px);
 }
 
 .dl-toolbar {
@@ -749,15 +751,20 @@
   --dl-page-margin-left: 144px;
 }
 
-/* 页缝:不可编辑 widget,高度 = 下边距 + 间隙 + 上边距;三段纸色/工作台色。 */
+/* 页缝:不可编辑 widget,高度 = 下边距 + 间隙 + 上边距。负 margin 抵消
+   ProseMirror 左右 padding 和纸面 gutter,让缝横贯整张纸;纸色带上叠与
+   纸面相同的噪声纹理,避免纯色带比纸面"更白"。 */
 .dl-page-gap {
   height: calc(
     var(--dl-page-margin-bottom) + var(--dl-page-gap) + var(--dl-page-margin-top)
   );
-  margin-left: calc(-1 * var(--dl-page-margin-left, 96px));
+  margin-left: calc(
+    -1 * (var(--dl-page-margin-left, 96px) + var(--dl-paper-gutter, 30px))
+  );
   margin-right: calc(-1 * var(--dl-page-margin-right, 96px));
   position: relative;
-  background:
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.03 0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E"),
     linear-gradient(
       to bottom,
       var(--dl-paper-bg) 0,
