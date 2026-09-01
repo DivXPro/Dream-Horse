@@ -48,12 +48,14 @@ export function createEpisodeAndGo(session: WorkspaceSession, goEpisode: (id: Ep
 }
 
 /**
- * The episode list: one row per episode, the current one highlighted with the
- * same accent fill the scene outline uses for its current scene. Row-level
- * operations (rename via inline Input, delete via AlertDialog — disabled on
- * the last episode, the command layer rejects it too) live in a menu on the
- * selected row; creating an episode lives in the sidebar header. Selection
- * lives in the hash route, so a reload lands on the same episode.
+ * The episode list: one row per episode, the current one in the darkest ink
+ * (the scene outline uses the same color-depth cue). Row-level operations
+ * (rename, delete via AlertDialog — disabled on the last episode, the command
+ * layer rejects it too) live in a menu on the selected row; creating an
+ * episode lives in the sidebar header. Renaming is inline: the row's name
+ * becomes an input (the other rows stay put), Enter or blur commits, Escape
+ * cancels. Selection lives in the hash route, so a reload lands on the same
+ * episode.
  */
 export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
   const { session } = useAppRuntime()
@@ -81,27 +83,6 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
     if (fallback) goEpisode(fallback)
   }
 
-  if (renaming) {
-    return (
-      <div className="flex items-center gap-1 border-b border-border px-2 py-2" data-testid="episode-switcher">
-        <Input
-          aria-label="集标题"
-          data-testid="episode-rename-input"
-          value={renameValue}
-          autoFocus
-          onChange={(event) => setRenameValue(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') submitRename()
-            if (event.key === 'Escape') setRenaming(false)
-          }}
-        />
-        <Button type="button" size="sm" onClick={submitRename}>
-          确定
-        </Button>
-      </div>
-    )
-  }
-
   return (
     <div className="border-b border-border px-2 py-2" data-testid="episode-switcher">
       <ul className="flex flex-col gap-0.5" aria-label="集列表">
@@ -109,21 +90,39 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
           const current = id === episodeId
           return (
             <li key={id} className="flex items-center gap-1">
-              <button
-                type="button"
-                aria-current={current ? 'page' : undefined}
-                data-testid={`episode-item-${id}`}
-                onClick={() => goEpisode(id)}
-                className={cn(
-                  'min-w-0 flex-1 rounded-md px-2 py-1.5 text-left text-sm',
-                  // 选中态只用颜色深浅区分:当前集最深,其余淡色。
-                  current
-                    ? 'text-foreground'
-                    : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                <span className="block truncate">{session.getEpisodeTitle(id) ?? id}</span>
-              </button>
+              {renaming && current ? (
+                /* 行内重命名:输入框顶替当前行,其他行不动;回车/失焦提交,
+                   Esc 取消。 */
+                <Input
+                  aria-label="集标题"
+                  data-testid="episode-rename-input"
+                  value={renameValue}
+                  autoFocus
+                  className="h-8 min-w-0 flex-1 px-2 text-sm"
+                  onChange={(event) => setRenameValue(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') submitRename()
+                    if (event.key === 'Escape') setRenaming(false)
+                  }}
+                  onBlur={submitRename}
+                />
+              ) : (
+                <button
+                  type="button"
+                  aria-current={current ? 'page' : undefined}
+                  data-testid={`episode-item-${id}`}
+                  onClick={() => goEpisode(id)}
+                  className={cn(
+                    'min-w-0 flex-1 rounded-md px-2 py-1.5 text-left text-sm',
+                    // 选中态只用颜色深浅区分:当前集最深,其余淡色。
+                    current
+                      ? 'text-foreground'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  <span className="block truncate">{session.getEpisodeTitle(id) ?? id}</span>
+                </button>
+              )}
               {/* The menu stays mounted on every row (only the current row's
                   trigger is visible/in the a11y tree): remounting a fresh
                   Base UI menu on the newly selected row swallows its first

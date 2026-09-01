@@ -119,17 +119,34 @@ test('人物徽章按全剧汇总(跨集合计)', async () => {
   expect(card).toHaveTextContent('2句')
 })
 
-test('集切换器:重命名当前集', async () => {
+test('集切换器:行内重命名当前集,其他集保持可见,回车或失焦确认', async () => {
   render(<App />)
   expect(await screen.findByTestId('episode-switcher')).toBeInTheDocument()
+  // 造出第二集,重命名时另一集的行不应消失。
+  fireEvent.click(screen.getByRole('button', { name: '新建集' }))
+  expect(await screen.findByRole('button', { name: '暗河' })).toBeInTheDocument()
+
   fireEvent.click(screen.getByRole('button', { name: '集操作' }))
   fireEvent.click(await screen.findByRole('menuitem', { name: '重命名' }))
   const input = await screen.findByLabelText('集标题')
-  expect(input).toHaveValue('暗河')
-  fireEvent.change(input, { target: { value: '暗河·上' } })
-  fireEvent.keyDown(input, { key: 'Enter' })
-  expect(await screen.findByRole('button', { name: '暗河·上' })).toHaveAttribute(
+  expect(input).toHaveValue('第 2 集')
+  // 重命名是行内的:其他集的行仍在,且没有确认按钮。
+  expect(screen.getByRole('button', { name: '暗河' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '确定' })).not.toBeInTheDocument()
+
+  // 失焦(点击输入框外部)即确认。
+  fireEvent.change(input, { target: { value: '暗河·下' } })
+  fireEvent.blur(input)
+  expect(await screen.findByRole('button', { name: '暗河·下' })).toHaveAttribute(
     'aria-current',
     'page',
   )
+
+  // 回车同样确认。
+  fireEvent.click(screen.getByRole('button', { name: '集操作' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '重命名' }))
+  const input2 = await screen.findByLabelText('集标题')
+  fireEvent.change(input2, { target: { value: '暗河·终' } })
+  fireEvent.keyDown(input2, { key: 'Enter' })
+  expect(await screen.findByRole('button', { name: '暗河·终' })).toBeInTheDocument()
 })
