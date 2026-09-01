@@ -86,11 +86,11 @@
 .dl-editor-pane .ProseMirror {
   /* Text style is injectable: the ScriptEditor `editorStyle` prop (or any
      ancestor) sets these CSS variables; the fallbacks keep the default look.
-     Fallbacks are measured on laper.ai's live editor (slate-editor): Courier
-     stack with CJK serif fallbacks, 16px/1.8, near-black #171a19. */
+     默认宋体优先(CJK 与西文同用宋体,不用黑体);好莱坞分页模式经
+     --dl-font-family 覆盖为 Courier 等宽栈(见本文件下方规则)。 */
   font-family: var(
     --dl-font-family,
-    'Courier New', Courier, 'Noto Serif SC', 'Songti SC', 'Songti TC', SimSun, serif
+    'Songti SC', 'Songti TC', 'Noto Serif SC', SimSun, 'Courier New', Courier, serif
   );
   font-size: var(--dl-font-size, 16px);
   line-height: var(--dl-line-height, 1.8);
