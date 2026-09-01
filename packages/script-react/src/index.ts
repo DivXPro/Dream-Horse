@@ -67,6 +67,12 @@ export {
   createScriptExtensions,
   findCurrentScene,
 } from './extensions/script-commands.js'
+export { PAGINATION_CONFIGS } from './pagination/pagination-config.js'
+export type { PaginationConfig } from './pagination/pagination-config.js'
+export {
+  ScriptPagination,
+  scriptPaginationPluginKey,
+} from './pagination/pagination-plugin.js'
 export { DefaultCharacterCard } from './components/DefaultCharacterCard.js'
 export { FormatPanel } from './components/FormatPanel.js'
 export type {
