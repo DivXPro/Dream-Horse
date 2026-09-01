@@ -2,6 +2,8 @@ import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { EditorState } from '@tiptap/pm/state'
+import type { Node as PMNode } from '@tiptap/pm/model'
+import type { EditorView } from '@tiptap/pm/view'
 import { computePageBreaks } from './paginate.js'
 import type { PaginationConfig } from './pagination-config.js'
 
@@ -13,6 +15,19 @@ type PaginationPluginState = {
   /** Indexes of blocks that start a new page (see paginate.ts). */
   breaks: number[]
   decorations: DecorationSet
+}
+
+type ScriptPaginationStorage = {
+  enabled: boolean
+  /** Ordered heights for the current doc, fed to computePageBreaks. */
+  heights: number[]
+  /**
+   * Per-node-reference height cache: PM reuses node objects for untouched
+   * parts of the doc, so only blocks whose node object changed get
+   * re-measured; unchanged refs reuse the cached height. Entries for nodes
+   * no longer in the doc are pruned each pass.
+   */
+  heightCache: Map<PMNode, number>
 }
 
 declare module '@tiptap/core' {
@@ -55,32 +70,93 @@ function buildDecorations(state: EditorState, breaks: number[], config: Paginati
   return DecorationSet.create(state.doc, widgets)
 }
 
+const computedMargin = (el: HTMLElement, prop: 'marginTop' | 'marginBottom') => {
+  const value = Number.parseFloat(
+    el.ownerDocument.defaultView?.getComputedStyle(el)[prop] ?? '',
+  )
+  return Number.isNaN(value) ? 0 : value
+}
+
+/**
+ * Footprint of any `.dl-page-gap` widgets rendered BETWEEN two sibling block
+ * elements. PM draws the side:-1 widgets as direct children of view.dom, so
+ * the offsetTop delta of two adjacent blocks includes the seam height in a
+ * real browser; subtract it to keep block heights pure (jsdom: all 0).
+ */
+function gapFootprintBetween(from: HTMLElement, to: HTMLElement): number {
+  let sum = 0
+  let el = from.nextElementSibling
+  while (el !== null && el !== to) {
+    if (el.classList.contains('dl-page-gap')) {
+      const gap = el as HTMLElement
+      sum += gap.offsetHeight + computedMargin(gap, 'marginTop') + computedMargin(gap, 'marginBottom')
+    }
+    el = el.nextElementSibling
+  }
+  return sum
+}
+
+/**
+ * Measure top-level block heights in doc order. Block DOMs are resolved via
+ * `view.nodeDOM(pos)`, so `.dl-page-gap` widgets (which belong to no document
+ * node) can never be mistaken for blocks.
+ *
+ * 测量约定:块高用“相邻块 offsetTop 差”测量(天然含块间 margin,避免
+ * margin-collapsing 误差),再减去两块之间页缝 widget 的占位;最后一块没有
+ * 后继,用 `offsetHeight + marginBottom`(getComputedStyle)。jsdom 下这些值
+ * 全为 0,测试用 `Object.defineProperty` 打桩。
+ */
+function measureBlocks(view: EditorView, cache: Map<PMNode, number>): number[] {
+  const blocks: { node: PMNode; dom: HTMLElement | null }[] = []
+  view.state.doc.forEach((node, pos) => {
+    const dom = view.nodeDOM(pos)
+    blocks.push({ node, dom: dom instanceof HTMLElement ? dom : null })
+  })
+  const heights = blocks.map(({ node, dom }, index) => {
+    const cached = cache.get(node)
+    if (cached !== undefined) return cached // 节点引用未变:复用缓存,不重测
+    if (!dom) return 0
+    const next = blocks[index + 1]
+    let height: number
+    if (next?.dom) {
+      height = next.dom.offsetTop - dom.offsetTop - gapFootprintBetween(dom, next.dom)
+    } else {
+      // 最后一块(或后继无 DOM):offsetHeight + marginBottom。
+      height = dom.offsetHeight + computedMargin(dom, 'marginBottom')
+    }
+    cache.set(node, height)
+    return height
+  })
+  // 只保留当前文档的节点, prune 已删除块的缓存项。
+  cache.clear()
+  blocks.forEach(({ node }, index) => cache.set(node, heights[index] ?? 0))
+  return heights
+}
+
 /**
  * Editable paged preview: measures top-level block heights from the DOM,
- * caches them in extension storage, recomputes break points with the pure
- * `computePageBreaks`, and renders the seams as widget decorations. The
- * document itself is never touched — normal mode is one flag away.
- *
- * 测量约定:顶层块高度用“相邻块 offsetTop 差”测量(天然含块间 margin,
- * 避免 margin-collapsing 误差);最后一块没有后继,用 `offsetHeight +
- * marginBottom`(getComputedStyle)。jsdom 下这些值全为 0,测试用
- * `Object.defineProperty` 打桩。
+ * caches them per node reference in extension storage, recomputes break
+ * points with the pure `computePageBreaks`, and renders the seams as widget
+ * decorations. The document itself is never touched — and while the preview
+ * is off, normal mode pays nothing: no measurement, no transactions.
  */
 export function ScriptPagination(config: PaginationConfig) {
-  return Extension.create<Record<string, never>, { enabled: boolean; heights: number[] }>({
+  return Extension.create<Record<string, never>, ScriptPaginationStorage>({
     name: 'scriptPagination',
 
     addStorage() {
-      return { enabled: false, heights: [] }
+      return { enabled: false, heights: [], heightCache: new Map() }
     },
 
     addCommands() {
       return {
         setPaginationEnabled:
           (enabled: boolean) =>
-          ({ editor, tr, dispatch }) => {
+          ({ tr, dispatch }) => {
+            // Dry run (editor.can()): report runnable without flipping the flag.
+            if (!dispatch) return true
             this.storage.enabled = enabled
-            if (dispatch) tr.setMeta(scriptPaginationPluginKey, { refresh: true })
+            tr.setMeta(scriptPaginationPluginKey, { refresh: true })
             return true
           },
       }
@@ -115,20 +191,12 @@ export function ScriptPagination(config: PaginationConfig) {
           // refresh 事务(事务不再改 doc,循环有界)。
           view() {
             let timer: ReturnType<typeof setTimeout> | undefined
-            const schedule = (view: import('@tiptap/pm/view').EditorView) => {
+            const schedule = (view: EditorView) => {
+              // 普通模式零开销:不测量、不 dispatch。
+              if (!storage.enabled) return
               clearTimeout(timer)
               timer = setTimeout(() => {
-                const children = Array.from(view.dom.children) as HTMLElement[]
-                const heights = children.map((child, index) => {
-                  const next = children[index + 1]
-                  // 相邻块 offsetTop 差天然含块间 margin;最后一块退回
-                  // offsetHeight + marginBottom(无后继可相减)。
-                  if (next) return next.offsetTop - child.offsetTop
-                  const marginBottom = Number.parseFloat(
-                    view.dom.ownerDocument.defaultView?.getComputedStyle(child).marginBottom ?? '',
-                  )
-                  return child.offsetHeight + (Number.isNaN(marginBottom) ? 0 : marginBottom)
-                })
+                const heights = measureBlocks(view, storage.heightCache)
                 if (heights.join() === storage.heights.join()) return
                 storage.heights = heights
                 view.dispatch(view.state.tr.setMeta(scriptPaginationPluginKey, { refresh: true }))
