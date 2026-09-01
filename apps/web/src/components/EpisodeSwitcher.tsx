@@ -116,9 +116,10 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
                 onClick={() => goEpisode(id)}
                 className={cn(
                   'min-w-0 flex-1 rounded-md px-2 py-1.5 text-left text-sm',
+                  // 选中态只用颜色深浅区分:当前集最深,其余淡色。
                   current
-                    ? 'bg-accent font-medium text-accent-foreground'
-                    : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                    ? 'text-foreground'
+                    : 'text-muted-foreground hover:text-foreground',
                 )}
               >
                 <span className="block truncate">{session.getEpisodeTitle(id) ?? id}</span>

@@ -78,12 +78,12 @@ test('集切换器:新建集并切换,删除后回退第一集,最后一集删�
   expect(location.hash).toMatch(/^#\/script\/episode_/)
   expect(location.hash).not.toBe('#/script/episode_001')
 
-  // 集名称以列表行呈现;点击行切换回第一集,该行带选中态。
+  // 集名称以列表行呈现;点击行切换回第一集,该行带选中态(深色文字)。
   const firstEpisode = screen.getByRole('button', { name: '暗河' })
   fireEvent.click(firstEpisode)
   expect(location.hash).toBe('#/script/episode_001')
   expect(firstEpisode).toHaveAttribute('aria-current', 'page')
-  expect(firstEpisode).toHaveClass('bg-accent')
+  expect(firstEpisode).toHaveClass('text-foreground')
 
   // 两集时删除可用。
   fireEvent.click(screen.getByRole('button', { name: '集操作' }))
