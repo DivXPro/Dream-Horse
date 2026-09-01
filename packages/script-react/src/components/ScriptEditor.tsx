@@ -75,6 +75,8 @@ export type ScriptEditorProps = {
   entityDictionary?: EntityDictionary
   /** Block text style injection (fonts, sizes, colors) — see ScriptEditorTextStyle. */
   editorStyle?: ScriptEditorTextStyle
+  /** Paged preview: page seams + paper sheet styling. Default: continuous. */
+  paged?: boolean
   /**
    * UI customization (character hover card, structured-editor pickers, drag
    * ghost) is intentionally NOT a prop: register it once app-wide via
@@ -96,6 +98,7 @@ export function ScriptEditor(props: ScriptEditorProps) {
     editorRef,
     entityDictionary,
     editorStyle,
+    paged = false,
   } = props
   const editable = useWriteLease(lease)
   // Registered paper style (background color/image/pattern) applies to the
@@ -125,6 +128,12 @@ export function ScriptEditor(props: ScriptEditorProps) {
     if (editorRef) editorRef.current = editor
   }, [editorRef, editor])
 
+  // Paged preview: keep the pagination extension's enabled flag in step with
+  // the React paged prop (page seams render as widget decorations).
+  useEffect(() => {
+    editor?.commands.setPaginationEnabled(paged)
+  }, [editor, paged])
+
   // Free-text parsing: on every content change, parse the current block and
   // report non-authoritative suggestions. Acceptance is an explicit command.
   useEffect(() => {
@@ -149,7 +158,7 @@ export function ScriptEditor(props: ScriptEditorProps) {
 
   return (
     <div
-      className={`dl-script-editor ${formatClassName(format)}`}
+      className={`dl-script-editor ${formatClassName(format)}${paged ? ' dl-script-paged' : ''}`}
       style={textStyleToCssVars(editorStyle)}
       data-testid="dl-script-editor"
     >
