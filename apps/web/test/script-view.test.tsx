@@ -114,15 +114,17 @@ test('写作区渲染场次列表与格式切换，导出产生下载', async ()
   expect(text).toContain('旧货码头')
 })
 
-test('剧本顶栏在普通/分页模式间切换,路由带 view=paged', async () => {
+test('右侧栏在普通/分页模式间切换,路由带 view=paged', async () => {
   renderWithRuntime(<ScriptView />)
   expect(await screen.findByTestId('script-view')).toBeInTheDocument()
   const editor = await screen.findByTestId('dl-script-editor')
   expect(editor).not.toHaveClass('dl-script-paged')
+  expect(screen.getByRole('button', { name: '普通' })).toHaveAttribute('aria-pressed', 'true')
 
   fireEvent.click(screen.getByRole('button', { name: '分页' }))
   expect(location.hash).toContain('view=paged')
   expect(await screen.findByTestId('dl-script-editor')).toHaveClass('dl-script-paged')
+  expect(screen.getByRole('button', { name: '分页' })).toHaveAttribute('aria-pressed', 'true')
 
   fireEvent.click(screen.getByRole('button', { name: '普通' }))
   expect(location.hash).not.toContain('view=paged')

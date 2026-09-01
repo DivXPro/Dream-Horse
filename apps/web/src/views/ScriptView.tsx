@@ -23,8 +23,8 @@ const SUB_NAV = [
 
 /**
  * The writing view: a scene-outline sidebar, the embedded script editor (or
- * the storyboard pages), and the right info panel (format switch, stats,
- * export — script sub-view only). Prop-less by contract — everything comes
+ * the storyboard pages), and the right info panel (view-mode switch, format
+ * switch, stats, export — script sub-view only). Prop-less by contract — everything comes
  * from AppRuntimeContext. The sub-view is route-driven: #/script/<episodeId>
  * for the editor, #/storyboard/<episodeId>/<tab>/<sceneId?> for storyboard.
  */
@@ -96,6 +96,16 @@ export function ScriptView() {
   const changeFormat = (next: ScriptFormat) => {
     setPreferredFormat(session, next)
     setFormat(next)
+  }
+
+  // 模式写入 hash route(刷新/深链保持);切模式保留场景锚点。
+  const changePaged = (next: boolean) => {
+    navigate({
+      name: 'script',
+      episodeId,
+      ...(route.name === 'script' && route.sceneId ? { sceneId: route.sceneId } : {}),
+      ...(next ? { view: 'paged' as const } : {}),
+    })
   }
 
   return (
@@ -172,35 +182,6 @@ export function ScriptView() {
       <section className="min-w-0 flex-1 overflow-hidden">
         {subView === 'script' ? (
           <div className="flex h-full flex-col">
-            {/* h-13 与侧栏顶栏、分镜标签栏等高对齐。 */}
-            <div className="flex h-13 shrink-0 items-center justify-center border-b border-border">
-              <div className="inline-flex rounded-full bg-muted p-1">
-                {([
-                  { key: 'normal', label: '普通' },
-                  { key: 'paged', label: '分页' },
-                ] as const).map((item) => (
-                  <button
-                    key={item.key}
-                    type="button"
-                    className={`rounded-full px-3 py-1 text-sm transition-colors ${
-                      (item.key === 'paged') === paged
-                        ? 'bg-background font-medium text-foreground shadow-sm'
-                        : 'text-muted-foreground hover:text-foreground'
-                    }`}
-                    onClick={() =>
-                      navigate({
-                        name: 'script',
-                        episodeId,
-                        ...(route.name === 'script' && route.sceneId ? { sceneId: route.sceneId } : {}),
-                        ...(item.key === 'paged' ? { view: 'paged' as const } : {}),
-                      })
-                    }
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-            </div>
             <div className="min-h-0 flex-1 overflow-auto">
               <div className="p-4">
                 <ScriptEditor
@@ -222,6 +203,8 @@ export function ScriptView() {
         <ScriptInfoPanel
           format={format}
           onFormatChange={changeFormat}
+          paged={paged}
+          onPagedChange={changePaged}
           projection={projection}
           charCount={charCount}
           episodeId={episodeId}
