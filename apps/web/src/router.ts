@@ -47,7 +47,7 @@ function buildHash(route: AppRoute): string {
         ? `#/script/${encodeURIComponent(route.episodeId)}${
             route.sceneId ? `/${encodeURIComponent(route.sceneId)}` : ''
           }${route.view === 'paged' ? '?view=paged' : ''}`
-        : '#/script'
+        : `#/script${route.view === 'paged' ? '?view=paged' : ''}`
     case 'storyboard': {
       if (!route.episodeId) return '#/storyboard'
       const tab = route.tab ?? 'board'

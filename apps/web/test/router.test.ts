@@ -24,3 +24,14 @@ test('script route keeps sceneId alongside the paged query', () => {
     view: 'paged',
   })
 })
+
+test('episode-less script route round-trips the paged view flag', () => {
+  location.hash = '#/script?view=paged'
+  const { result } = renderHook(() => useHashRoute())
+  expect(result.current.route).toEqual({ name: 'script', view: 'paged' })
+
+  act(() => {
+    result.current.navigate({ name: 'script', view: 'paged' })
+  })
+  expect(location.hash).toBe('#/script?view=paged')
+})

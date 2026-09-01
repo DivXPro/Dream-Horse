@@ -63,7 +63,7 @@ export function ScriptView() {
   )
   const projection = useScriptProjection(session, entityStore, episodeId)
   const paged = route.name === 'script' && route.view === 'paged'
-  // 场景锚点深链(#/script/<eepisodeId>/<sceneId>,来自实体抽屉的出场场次):
+  // 场景锚点深链(#/script/<episodeId>/<sceneId>,来自实体抽屉的出场场次):
   // 编辑器文档就绪后定位一次。hash 保留 sceneId 以便刷新/收藏;lastLocateKey
   // 防止投影每次更新都重新定位抢走滚动位置。
   const lastLocateKey = useRef<string | null>(null)
