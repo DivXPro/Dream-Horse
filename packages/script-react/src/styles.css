@@ -707,8 +707,10 @@
    下一页页顶空白。 */
 
 .dl-script-editor {
-  --dl-paper-bg: var(--card, #fafaf8);
-  --dl-desk-bg: var(--muted, #e8e8e6);
+  /* 工作台色融进系统背景(不突兀);纸面用微暖白与纯白的系统背景区分开,
+     靠阴影+纸纹浮起来。 */
+  --dl-paper-bg: #fafaf8;
+  --dl-desk-bg: var(--background, #ffffff);
   --dl-page-shadow:
     0 1px 2px rgba(0, 0, 0, 0.08),
     0 8px 24px rgba(0, 0, 0, 0.10);
@@ -797,10 +799,12 @@
   color: var(--muted-foreground, #6b7370);
 }
 
-/* 暗色主题(宿主 .dark)下的纸面/工作台色。 */
+/* 暗色主题(宿主 .dark)下:工作台融进系统背景,纸面比背景浅一档浮起;
+   文字色跟随宿主前景令牌(默认 near-black 在深色纸面上不可读)。 */
 .dark .dl-script-editor {
   --dl-paper-bg: var(--card, #232323);
-  --dl-desk-bg: var(--muted, #161616);
+  --dl-desk-bg: var(--background, #161616);
+  --dl-text-color: var(--foreground, #ededeb);
   --dl-page-shadow:
     0 1px 2px rgba(0, 0, 0, 0.4),
     0 8px 24px rgba(0, 0, 0, 0.5);
