@@ -34,7 +34,7 @@ describe('computePageBreaks', () => {
 
 describe('PAGINATION_CONFIGS', () => {
   it('derives contentHeight from page height and vertical margins', () => {
-    expect(PAGINATION_CONFIGS.hollywood.contentHeight).toBe(1056 - 96 - 96)
-    expect(PAGINATION_CONFIGS.asian.contentHeight).toBe(1123 - 96 - 96)
+    expect(PAGINATION_CONFIGS.hollywood.contentHeight).toBe(1056 - 32 - 32)
+    expect(PAGINATION_CONFIGS.asian.contentHeight).toBe(1123 - 32 - 32)
   })
 })

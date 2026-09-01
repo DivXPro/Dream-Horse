@@ -698,21 +698,25 @@
   margin: 0;
 }
 
-/* ─── 分页预览(纸张容器) ───────────────────────────────────────────────
+/* ─── 纸张容器(普通/分页共用) ─────────────────────────────────────────
    纸张:页宽居中、微暖白(亮)/深灰(暗)、双层阴影;纸纹为内联 SVG 噪声,
-   不用外部图片。页缝 widget(.dl-page-gap)自上而下画:页底空白+阴影 →
-   工作台色间隙(页码)→ 下一页页顶空白。 */
+   不用外部图片。普通模式是一张连续的长纸;分页模式由页缝 widget
+   (.dl-page-gap)把纸裁开:页底空白 → 工作台色间隙(分割线+居中页码)→
+   下一页页顶空白。 */
 
-.dl-script-paged {
+.dl-script-editor {
   --dl-paper-bg: var(--card, #fafaf8);
   --dl-desk-bg: var(--muted, #e8e8e6);
   --dl-page-shadow:
     0 1px 2px rgba(0, 0, 0, 0.08),
     0 8px 24px rgba(0, 0, 0, 0.10);
+  /* 上下页边距(与 pagination-config.ts 的 marginTop/Bottom 一致)。 */
+  --dl-page-margin-top: 32px;
+  --dl-page-margin-bottom: 32px;
   background-color: var(--dl-desk-bg);
 }
 
-.dl-script-paged .dl-paper {
+.dl-script-editor .dl-paper {
   position: relative;
   width: var(--dl-page-width, 816px);
   margin: 0 auto;
@@ -721,24 +725,31 @@
   box-shadow: var(--dl-page-shadow);
 }
 
-/* 页几何按格式设定(与 pagination-config.ts 常量一致)。 */
-.dl-script-paged.dl-format-hollywood {
+/* 页宽按格式设定(与 pagination-config.ts 常量一致)。 */
+.dl-script-editor.dl-format-hollywood {
   --dl-page-width: 816px;
-  --dl-font-family: 'Courier New', Courier, monospace;
 }
-.dl-script-paged.dl-format-asian {
+.dl-script-editor.dl-format-asian {
   --dl-page-width: 794px;
 }
 
-.dl-script-paged .dl-paper .ProseMirror {
+/* 好莱坞的等宽字体覆盖只在分页(排版预览)模式生效,普通模式保持默认字体。 */
+.dl-script-paged.dl-format-hollywood {
+  --dl-font-family: 'Courier New', Courier, monospace;
+}
+
+.dl-script-editor .dl-paper .ProseMirror {
   padding-left: var(--dl-page-margin-left, 96px);
   padding-right: var(--dl-page-margin-right, 96px);
+  /* 纸面头尾的页边距;分页模式下中间各页的页眉/页脚由页缝 widget 提供。 */
+  padding-top: var(--dl-page-margin-top);
+  padding-bottom: var(--dl-page-margin-bottom);
 }
-.dl-script-paged.dl-format-hollywood .dl-paper .ProseMirror {
+.dl-script-editor.dl-format-hollywood .dl-paper .ProseMirror {
   --dl-page-margin-left: 144px;
 }
 
-/* 页缝:不可编辑 widget,高度 = 下边距 + 间隙 + 上边距。 */
+/* 页缝:不可编辑 widget,高度 = 下边距 + 间隙 + 上边距;三段纸色/工作台色。 */
 .dl-page-gap {
   height: calc(
     var(--dl-page-margin-bottom) + var(--dl-page-gap) + var(--dl-page-margin-top)
@@ -757,16 +768,30 @@
     );
 }
 
+/* 分割线:工作台间隙正中央的一条细线,横贯纸面标记"裁开处"。 */
+.dl-page-gap::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(var(--dl-page-margin-bottom) + var(--dl-page-gap) / 2);
+  border-top: 1px solid var(--border, #d6d6d2);
+}
+
+/* 页码骑在分割线中央(水平垂直居中),工作台色衬底把线段断开。 */
 .dl-page-number {
   position: absolute;
-  right: 24px;
-  top: calc(var(--dl-page-margin-bottom) + (var(--dl-page-gap) - 1em) / 2);
+  left: 50%;
+  top: calc(var(--dl-page-margin-bottom) + var(--dl-page-gap) / 2);
+  transform: translate(-50%, -50%);
+  padding: 0 0.5em;
+  background: var(--dl-desk-bg);
   font-size: 0.75rem;
   color: var(--muted-foreground, #6b7370);
 }
 
 /* 暗色主题(宿主 .dark)下的纸面/工作台色。 */
-.dark .dl-script-paged {
+.dark .dl-script-editor {
   --dl-paper-bg: var(--card, #232323);
   --dl-desk-bg: var(--muted, #161616);
   --dl-page-shadow:

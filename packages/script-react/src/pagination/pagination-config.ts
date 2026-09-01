@@ -23,22 +23,23 @@ const make = (input: PaginationConfigInput): PaginationConfig => ({
 
 /** Per-format page geometry: US Letter for hollywood, A4 for asian. */
 export const PAGINATION_CONFIGS: Record<ScriptFormat, PaginationConfig> = {
-  // US Letter 8.5×11in; 1in margins, 1.5in left (binding).
+  // US Letter 8.5×11in; 32px top/bottom margins (屏幕预览从 1in 收紧),
+  // 1.5in left (binding), 1in right.
   hollywood: make({
     pageWidth: 816,
     pageHeight: 1056,
-    marginTop: 96,
-    marginBottom: 96,
+    marginTop: 32,
+    marginBottom: 32,
     marginLeft: 144,
     marginRight: 96,
     pageGap: 32,
   }),
-  // A4 210×297mm; uniform 1in margins.
+  // A4 210×297mm; 32px top/bottom, 1in left/right.
   asian: make({
     pageWidth: 794,
     pageHeight: 1123,
-    marginTop: 96,
-    marginBottom: 96,
+    marginTop: 32,
+    marginBottom: 32,
     marginLeft: 96,
     marginRight: 96,
     pageGap: 32,

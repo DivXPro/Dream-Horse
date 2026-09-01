@@ -79,7 +79,7 @@ describe('script pagination plugin', () => {
     const editor = createEditor()
     await vi.advanceTimersByTimeAsync(0) // 等 Loro 同步填充文档
     const count = editor.state.doc.childCount
-    // 每块 400px,页内容 864px → 每页两块,断点 = 2,4,6…
+    // 每块 400px,页内容 992px → 每页两块,断点 = 2,4,6…
     stubBlockHeights(editor, Array.from({ length: count }, () => 400))
     editor.commands.setPaginationEnabled(true)
     await vi.advanceTimersByTimeAsync(200)
@@ -144,8 +144,8 @@ describe('script pagination plugin', () => {
   })
 
   it('starts with the page geometry matching the initial format', () => {
-    expect(paginationStorage(createEditor('hollywood')).config.contentHeight).toBe(864)
-    expect(paginationStorage(createEditor('asian')).config.contentHeight).toBe(931)
+    expect(paginationStorage(createEditor('hollywood')).config.contentHeight).toBe(992)
+    expect(paginationStorage(createEditor('asian')).config.contentHeight).toBe(1059)
   })
 
   it('swaps the page geometry and force re-measures when the format changes while paged', async () => {
@@ -153,18 +153,18 @@ describe('script pagination plugin', () => {
     const editor = createEditor()
     await vi.advanceTimersByTimeAsync(0)
     const count = editor.state.doc.childCount
-    // 每块 450px:好莱坞页(864)一页一块全断;亚洲页(931)一页两块(450×2=900)。
-    stubBlockHeights(editor, Array.from({ length: count }, () => 450))
+    // 每块 500px:好莱坞页(992)一页一块全断;亚洲页(1059)一页两块(500×2=1000)。
+    stubBlockHeights(editor, Array.from({ length: count }, () => 500))
     editor.commands.setPaginationEnabled(true)
     await vi.advanceTimersByTimeAsync(200)
-    expect(paginationStorage(editor).config.contentHeight).toBe(864)
+    expect(paginationStorage(editor).config.contentHeight).toBe(992)
     expect(scriptPaginationPluginKey.getState(editor.state)?.breaks).toEqual(
       Array.from({ length: count - 1 }, (_, i) => i + 1),
     )
 
     editor.commands.setPaginationFormat('asian')
     // 切换立即换配置并清空缓存与已测高度(强制全量重测,jsdom 下看机制不看像素)。
-    expect(paginationStorage(editor).config.contentHeight).toBe(931)
+    expect(paginationStorage(editor).config.contentHeight).toBe(1059)
     expect(paginationStorage(editor).heightCache.size).toBe(0)
     await vi.advanceTimersByTimeAsync(400)
     // 重测后缓存重新填满,断点按新页高重算(每页两块 → 断在偶数索引)。
@@ -187,7 +187,7 @@ describe('script pagination plugin', () => {
     expect(cachedNodes).toHaveLength(count)
     // Dry run 不动存储;同格式切换不清缓存、不触发重测。
     expect(editor.can().setPaginationFormat('asian')).toBe(true)
-    expect(paginationStorage(editor).config.contentHeight).toBe(864)
+    expect(paginationStorage(editor).config.contentHeight).toBe(992)
     editor.commands.setPaginationFormat('hollywood')
     await vi.advanceTimersByTimeAsync(400)
     expect(Array.from(paginationStorage(editor).heightCache.keys())).toEqual(cachedNodes)
