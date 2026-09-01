@@ -62,7 +62,8 @@ export function ScriptView() {
     [editor],
   )
   const projection = useScriptProjection(session, entityStore, episodeId)
-  // 场景锚点深链(#/script/<episodeId>/<sceneId>,来自实体抽屉的出场场次):
+  const paged = route.name === 'script' && route.view === 'paged'
+  // 场景锚点深链(#/script/<eepisodeId>/<sceneId>,来自实体抽屉的出场场次):
   // 编辑器文档就绪后定位一次。hash 保留 sceneId 以便刷新/收藏;lastLocateKey
   // 防止投影每次更新都重新定位抢走滚动位置。
   const lastLocateKey = useRef<string | null>(null)
@@ -168,16 +169,50 @@ export function ScriptView() {
           )}
         </div>
       </aside>
-      <section className="min-w-0 flex-1 overflow-auto">
+      <section className="min-w-0 flex-1 overflow-hidden">
         {subView === 'script' ? (
-          <div className="p-4">
-            <ScriptEditor
-              session={session}
-              episodeId={episodeId}
-              format={format}
-              entityDictionary={entityStore}
-              editorRef={editorRef}
-            />
+          <div className="flex h-full flex-col">
+            {/* h-13 与侧栏顶栏、分镜标签栏等高对齐。 */}
+            <div className="flex h-13 shrink-0 items-center justify-center border-b border-border">
+              <div className="inline-flex rounded-full bg-muted p-1">
+                {([
+                  { key: 'normal', label: '普通' },
+                  { key: 'paged', label: '分页' },
+                ] as const).map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    className={`rounded-full px-3 py-1 text-sm transition-colors ${
+                      (item.key === 'paged') === paged
+                        ? 'bg-background font-medium text-foreground shadow-sm'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                    onClick={() =>
+                      navigate({
+                        name: 'script',
+                        episodeId,
+                        ...(route.name === 'script' && route.sceneId ? { sceneId: route.sceneId } : {}),
+                        ...(item.key === 'paged' ? { view: 'paged' as const } : {}),
+                      })
+                    }
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="min-h-0 flex-1 overflow-auto">
+              <div className="p-4">
+                <ScriptEditor
+                  session={session}
+                  episodeId={episodeId}
+                  format={format}
+                  entityDictionary={entityStore}
+                  editorRef={editorRef}
+                  paged={paged}
+                />
+              </div>
+            </div>
           </div>
         ) : (
           <StoryboardPage episodeId={episodeId} />

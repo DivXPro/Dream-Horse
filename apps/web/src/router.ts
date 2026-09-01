@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 export type StoryboardTab = 'board' | 'canvas' | 'table'
 
 export type AppRoute =
-  | { name: 'script'; episodeId?: string; sceneId?: string }
+  | { name: 'script'; episodeId?: string; sceneId?: string; view?: 'paged' }
   | { name: 'storyboard'; episodeId?: string; tab?: StoryboardTab; sceneId?: string }
   | { name: 'characters' }
   | { name: 'locations' }
@@ -11,9 +11,13 @@ export type AppRoute =
 const STORYBOARD_TABS: readonly StoryboardTab[] = ['board', 'canvas', 'table']
 
 function parseHash(): AppRoute {
-  if (location.hash.startsWith('#/characters')) return { name: 'characters' }
-  if (location.hash.startsWith('#/locations')) return { name: 'locations' }
-  const storyboard = /^#\/storyboard(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(location.hash)
+  const parts = location.hash.split('?')
+  const path = parts[0]!
+  const query = parts[1]
+  const paged = new URLSearchParams(query ?? '').get('view') === 'paged'
+  if (path.startsWith('#/characters')) return { name: 'characters' }
+  if (path.startsWith('#/locations')) return { name: 'locations' }
+  const storyboard = /^#\/storyboard(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(path)
   if (storyboard) {
     const tab = STORYBOARD_TABS.find((item) => item === storyboard[2]) ?? 'board'
     return {
@@ -24,15 +28,16 @@ function parseHash(): AppRoute {
       ...(tab === 'canvas' && storyboard[3] ? { sceneId: decodeURIComponent(storyboard[3]) } : {}),
     }
   }
-  const match = /^#\/script\/([^/]+)(?:\/([^/]+))?$/.exec(location.hash)
+  const match = /^#\/script\/([^/]+)(?:\/([^/]+))?$/.exec(path)
   if (match?.[1]) {
     return {
       name: 'script',
       episodeId: decodeURIComponent(match[1]),
       ...(match[2] ? { sceneId: decodeURIComponent(match[2]) } : {}),
+      ...(paged ? { view: 'paged' as const } : {}),
     }
   }
-  return { name: 'script' }
+  return { name: 'script', ...(paged ? { view: 'paged' as const } : {}) }
 }
 
 function buildHash(route: AppRoute): string {
@@ -41,7 +46,7 @@ function buildHash(route: AppRoute): string {
       return route.episodeId
         ? `#/script/${encodeURIComponent(route.episodeId)}${
             route.sceneId ? `/${encodeURIComponent(route.sceneId)}` : ''
-          }`
+          }${route.view === 'paged' ? '?view=paged' : ''}`
         : '#/script'
     case 'storyboard': {
       if (!route.episodeId) return '#/storyboard'
