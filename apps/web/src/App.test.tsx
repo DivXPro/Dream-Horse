@@ -130,9 +130,10 @@ test('集切换器:行内重命名当前集,其他集保持可见,回车或失�
   fireEvent.click(await screen.findByRole('menuitem', { name: '重命名' }))
   const input = await screen.findByLabelText('集标题')
   expect(input).toHaveValue('第 2 集')
-  // 重命名是行内的:其他集的行仍在,且没有确认按钮。
+  // 重命名是行内的:其他集的行仍在,没有确认按钮,行尾的操作菜单也隐藏。
   expect(screen.getByRole('button', { name: '暗河' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: '确定' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '集操作' })).not.toBeInTheDocument()
 
   // 失焦(点击输入框外部)即确认。
   fireEvent.change(input, { target: { value: '暗河·下' } })

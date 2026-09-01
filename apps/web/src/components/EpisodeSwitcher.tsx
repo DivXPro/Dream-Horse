@@ -123,11 +123,11 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
                   <span className="block truncate">{session.getEpisodeTitle(id) ?? id}</span>
                 </button>
               )}
-              {/* The menu stays mounted on every row (only the current row's
-                  trigger is visible/in the a11y tree): remounting a fresh
+              {/* The menu stays mounted on every row: remounting a fresh
                   Base UI menu on the newly selected row swallows its first
                   item click, and a reserved trigger slot keeps row widths
-                  stable. */}
+                  stable. Only the current row's trigger is visible — and it
+                  too hides while the row is being renamed inline. */}
               <DropdownMenu>
                 <DropdownMenuTrigger
                   render={
@@ -136,10 +136,10 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
                       size="sm"
                       variant="ghost"
                       aria-label="集操作"
-                      aria-hidden={current ? undefined : true}
-                      tabIndex={current ? undefined : -1}
+                      aria-hidden={current && !renaming ? undefined : true}
+                      tabIndex={current && !renaming ? undefined : -1}
                       data-testid="episode-menu"
-                      className={current ? undefined : 'invisible'}
+                      className={current && !renaming ? undefined : 'invisible'}
                     />
                   }
                 >
