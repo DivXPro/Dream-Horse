@@ -1,0 +1,46 @@
+import { and, count, eq, or } from 'drizzle-orm'
+import type { Db } from '../db/index.js'
+import { assets, characters, locations } from '../db/schema.js'
+import type { ObjectStorage } from './types.js'
+
+/**
+ * Whether any character/location still references `assetId`. Checks are
+ * global (not workspace-scoped) because asset ids are unique across the app —
+ * a cross-workspace reference is still a live reference we must respect.
+ */
+export async function assetIsReferenced(db: Db, assetId: string): Promise<boolean> {
+  const characterHits = await db
+    .select({ n: count() })
+    .from(characters)
+    .where(
+      or(eq(characters.avatarAssetId, assetId), eq(characters.stylingAssetId, assetId)),
+    )
+  const locationHits = await db
+    .select({ n: count() })
+    .from(locations)
+    .where(eq(locations.imageAssetId, assetId))
+  return (characterHits[0]?.n ?? 0) + (locationHits[0]?.n ?? 0) > 0
+}
+
+/**
+ * Reap an asset once nothing references it. Returns a no-op for null ids and
+ * for ids that were never uploaded (no `assets` row) — entity tests PUT
+ * characters with placeholder asset ids that must not 500. Storage deletion
+ * is best-effort: swallowing it keeps a failed blob cleanup from turning an
+ * otherwise-successful entity write into a 5xx (the client's write-through
+ * store would then roll back its cache while the row has already changed).
+ */
+export function createAssetReaper(db: Db, storage: ObjectStorage) {
+  return async function reapAssetIfOrphan(assetId: string | null | undefined): Promise<void> {
+    if (!assetId) return
+    const rows = await db.select({ id: assets.id }).from(assets).where(eq(assets.id, assetId))
+    if (rows.length === 0) return
+    if (await assetIsReferenced(db, assetId)) return
+    await db.delete(assets).where(and(eq(assets.id, assetId)))
+    try {
+      await storage.delete(assetId)
+    } catch {
+      // Leftover blob is unreachable via the API — GET/DELETE key off the row.
+    }
+  }
+}

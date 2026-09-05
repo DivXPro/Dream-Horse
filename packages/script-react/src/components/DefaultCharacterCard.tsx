@@ -1,4 +1,4 @@
-import { characterGenderLabel } from '@dreamloom/script-core'
+import { characterColorHex, characterGenderLabel } from '@dreamloom/script-core'
 import type { CharacterCardProps } from '../extensions/character-mention.js'
 
 /**
@@ -14,6 +14,7 @@ export function DefaultCharacterCard({
   dictionary,
 }: CharacterCardProps) {
   const character = dictionary?.getCharacter(characterId)
+  const colorHex = character ? characterColorHex(character.color) : undefined
   const profile: [string, string][] = []
   if (character?.gender !== undefined)
     profile.push(['性别', characterGenderLabel(character.gender)])
@@ -22,7 +23,12 @@ export function DefaultCharacterCard({
   if (character?.appearance) profile.push(['形象', character.appearance])
   return (
     <div className="dl-character-card" data-testid="dl-character-card">
-      <div className="dl-character-card-name">{name}</div>
+      <div className="dl-character-card-name">
+        {colorHex !== undefined && (
+          <span className="dl-character-card-dot" style={{ backgroundColor: colorHex }} />
+        )}
+        {name}
+      </div>
       {character?.bio && <p className="dl-character-card-bio">{character.bio}</p>}
       {profile.length > 0 && (
         <dl className="dl-character-card-attrs">

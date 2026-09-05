@@ -124,6 +124,35 @@ test('档案字段与颜色保存；无出场角色删除退化为普通确认',
   expect(runtime.entityStore.getCharacters()).toHaveLength(1)
 })
 
+test('服化道描述与定妆照暂存到保存时一并提交', async () => {
+  const { runtime } = renderWithRuntime(<CharactersView />)
+  fireEvent.click((await screen.findAllByRole('button', { name: '编辑' }))[0]!)
+  await screen.findByLabelText('服化道描述')
+
+  // 填写描述 + 上传定妆照:两者都只进本地 state,保存前不进 store
+  fireEvent.change(screen.getByLabelText('服化道描述'), {
+    target: { value: '墨绿旗袍、珍珠耳坠、复古波浪发' },
+  })
+  const file = new File(['png-bytes'], 'look.png', { type: 'image/png' })
+  fireEvent.change(screen.getByTestId('styling-drawer-input'), { target: { files: [file] } })
+  await screen.findByTestId('styling-preview')
+  expect(
+    runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')?.stylingNote,
+  ).toBeUndefined()
+
+  fireEvent.click(screen.getByRole('button', { name: '保存' }))
+  await waitFor(() => {
+    const linxiao = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')
+    expect(linxiao?.stylingNote).toBe('墨绿旗袍、珍珠耳坠、复古波浪发')
+    expect(linxiao?.stylingAssetId).toBe('asset_test')
+  })
+
+  // 重开抽屉:服化道区载入现值,描述回填、定妆照有预览
+  fireEvent.click(within(await screen.findByTestId('entity-card-character_001')).getByRole('button', { name: '编辑' }))
+  expect(await screen.findByLabelText('服化道描述')).toHaveValue('墨绿旗袍、珍珠耳坠、复古波浪发')
+  expect(screen.getByTestId('styling-preview')).toHaveAttribute('src', '/api/assets/asset_test')
+})
+
 test('点击抽屉遮罩区可关闭抽屉（取消编辑）', async () => {
   renderWithRuntime(<CharactersView />)
   fireEvent.click((await screen.findAllByRole('button', { name: '编辑' }))[0]!)

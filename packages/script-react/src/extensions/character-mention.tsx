@@ -4,12 +4,13 @@ import { NodeViewWrapper } from '@tiptap/react'
 import type { NodeViewProps } from '@tiptap/react'
 import { ReactNodeViewRenderer } from '@tiptap/react'
 import { useEffect, useRef, useState } from 'react'
-import type { ComponentType } from 'react'
+import type { CSSProperties, ComponentType } from 'react'
 import { createPortal } from 'react-dom'
 import { useScriptComponents } from '../component-registry.js'
 import { DefaultCharacterCard } from '../components/DefaultCharacterCard.js'
 import { Suggestion, exitSuggestion } from '@tiptap/suggestion'
 import type { SuggestionKeyDownProps, SuggestionProps } from '@tiptap/suggestion'
+import { characterColorHex } from '@dreamloom/script-core'
 import type { Character, CharacterId, EntityDictionary } from '@dreamloom/script-core'
 
 type SessionBridge = {
@@ -52,7 +53,10 @@ function CharacterMentionView({ node, editor }: NodeViewProps) {
   const [, setTick] = useState(0)
   useEffect(() => dictionary?.subscribe(() => setTick((tick) => tick + 1)), [dictionary])
   const characterId = node.attrs.characterId as CharacterId
-  const name = dictionary?.getCharacter(characterId)?.name ?? '未知角色'
+  const character = dictionary?.getCharacter(characterId)
+  const name = character?.name ?? '未知角色'
+  // 角色在信息页选的颜色就是 tag 主色(通过 CSS 变量驱动,见 styles.css)。
+  const colorHex = character ? characterColorHex(character.color) : undefined
 
   const wrapperRef = useRef<HTMLSpanElement | null>(null)
   const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -109,6 +113,9 @@ function CharacterMentionView({ node, editor }: NodeViewProps) {
       ref={wrapperRef}
       className="dl-character-mention"
       data-mention-character-id={characterId}
+      style={
+        colorHex !== undefined ? ({ '--dl-mention-color': colorHex } as CSSProperties) : undefined
+      }
       onMouseEnter={Card ? scheduleOpen : undefined}
       onMouseLeave={Card ? scheduleClose : undefined}
     >

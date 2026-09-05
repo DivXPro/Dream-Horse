@@ -3,6 +3,7 @@ import { and, asc, eq } from 'drizzle-orm'
 import { CharacterSchema, LocationSchema } from '@dreamloom/script-core'
 import type { Character, EntityRelation, Location } from '@dreamloom/script-core'
 import { characterRelations, characters, locationRelations, locations } from '../db/schema.js'
+import { createAssetReaper } from '../storage/reap.js'
 
 function invalidBody(reply: FastifyReply, message: string) {
   return reply.code(400).send({ error: { code: 'INVALID_BODY', message } })
@@ -18,6 +19,8 @@ function characterToDto(row: CharacterRow): Character {
     name: row.name,
     color: row.color,
     ...(row.avatarAssetId != null ? { avatarAssetId: row.avatarAssetId } : {}),
+    ...(row.stylingNote != null ? { stylingNote: row.stylingNote } : {}),
+    ...(row.stylingAssetId != null ? { stylingAssetId: row.stylingAssetId } : {}),
     ...(row.bio != null ? { bio: row.bio } : {}),
     ...(row.appearance != null ? { appearance: row.appearance } : {}),
     ...(row.age != null ? { age: row.age } : {}),
@@ -96,6 +99,7 @@ function isEntityRelationDto(body: unknown): body is EntityRelation {
 
 export function entityRoutes(app: FastifyInstance) {
   const db = app.db
+  const reaper = createAssetReaper(db, app.storage)
 
   // NOTE: relation routes are registered BEFORE /characters/:id and
   // /locations/:id so the static `relations` segment can never be shadowed.
@@ -158,6 +162,14 @@ export function entityRoutes(app: FastifyInstance) {
     const parsed = CharacterSchema.safeParse(request.body)
     if (!parsed.success) return invalidBody(reply, 'invalid character body')
     const c = parsed.data
+    // Fetch the pre-existing row first (the upsert below can't tell us what
+    // this update is replacing) so we can reap any asset it orphans.
+    const prior = (
+      await db
+        .select()
+        .from(characters)
+        .where(and(eq(characters.id, id), eq(characters.workspaceId, workspaceId)))
+    )[0]
     const values = {
       id,
       workspaceId,
@@ -169,6 +181,8 @@ export function entityRoutes(app: FastifyInstance) {
       gender: c.gender ?? null,
       occupation: c.occupation ?? null,
       avatarAssetId: c.avatarAssetId ?? null,
+      stylingNote: c.stylingNote ?? null,
+      stylingAssetId: c.stylingAssetId ?? null,
       createdAt: c.createdAt,
       updatedAt: c.createdAt,
     }
@@ -179,15 +193,31 @@ export function entityRoutes(app: FastifyInstance) {
         target: characters.id,
         set: { ...values, updatedAt: Date.now() },
       })
+    // Reap is a no-op when the row still references the same asset (or when
+    // the id was never uploaded). New entities have no prior row.
+    if (prior) {
+      await reaper(prior.avatarAssetId)
+      await reaper(prior.stylingAssetId)
+    }
     return reply.code(204).send()
   })
 
   // DELETE /api/workspaces/:workspaceId/characters/:id
   app.delete('/api/workspaces/:workspaceId/characters/:id', async (request, reply) => {
     const { workspaceId, id } = request.params as { workspaceId: string; id: string }
+    const prior = (
+      await db
+        .select()
+        .from(characters)
+        .where(and(eq(characters.id, id), eq(characters.workspaceId, workspaceId)))
+    )[0]
     await db
       .delete(characters)
       .where(and(eq(characters.workspaceId, workspaceId), eq(characters.id, id)))
+    if (prior) {
+      await reaper(prior.avatarAssetId)
+      await reaper(prior.stylingAssetId)
+    }
     return reply.code(204).send()
   })
 
@@ -249,6 +279,12 @@ export function entityRoutes(app: FastifyInstance) {
     const parsed = LocationSchema.safeParse(request.body)
     if (!parsed.success) return invalidBody(reply, 'invalid location body')
     const l = parsed.data
+    const prior = (
+      await db
+        .select()
+        .from(locations)
+        .where(and(eq(locations.id, id), eq(locations.workspaceId, workspaceId)))
+    )[0]
     const values = {
       id,
       workspaceId,
@@ -266,15 +302,27 @@ export function entityRoutes(app: FastifyInstance) {
         target: locations.id,
         set: { ...values, updatedAt: Date.now() },
       })
+    if (prior) {
+      await reaper(prior.imageAssetId)
+    }
     return reply.code(204).send()
   })
 
   // DELETE /api/workspaces/:workspaceId/locations/:id
   app.delete('/api/workspaces/:workspaceId/locations/:id', async (request, reply) => {
     const { workspaceId, id } = request.params as { workspaceId: string; id: string }
+    const prior = (
+      await db
+        .select()
+        .from(locations)
+        .where(and(eq(locations.id, id), eq(locations.workspaceId, workspaceId)))
+    )[0]
     await db
       .delete(locations)
       .where(and(eq(locations.workspaceId, workspaceId), eq(locations.id, id)))
+    if (prior) {
+      await reaper(prior.imageAssetId)
+    }
     return reply.code(204).send()
   })
 }

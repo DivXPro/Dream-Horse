@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Plus } from 'lucide-react'
+import { Atom, Clapperboard, MapPin, Plus, Users } from 'lucide-react'
 import { computeWorkspaceEntityStats, createId } from '@dreamloom/script-core'
 import type { Location, LocationId } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
@@ -14,7 +14,7 @@ const DESCRIPTION_FALLBACK = '暂无场地描述…'
 
 /**
  * Locations overview: a field-mapped sibling of CharactersView. Locations have
- * no color, so cards use the grid's dashed placeholder variant; badges come
+ * no color, so cards use the grid's dashed placeholder variant; stats come
  * from locationStats (N场/N人). Prop-less by contract — everything comes from
  * AppRuntimeContext. The 关系图谱 tab renders RelationGraph with neutral
  * (zinc) nodes over orphaned-safe edges; node click reuses the editingId
@@ -56,9 +56,9 @@ export function LocationsView() {
             location.description !== undefined && location.description !== ''
               ? location.description
               : DESCRIPTION_FALLBACK,
-          badges: [
-            `${locationStats?.sceneCount ?? 0}场`,
-            `${locationStats?.characterCount ?? 0}人`,
+          stats: [
+            { icon: Clapperboard, text: `${locationStats?.sceneCount ?? 0}场` },
+            { icon: Users, text: `${locationStats?.characterCount ?? 0}人` },
           ],
           placeholderVariant: 'dashed',
           ...(location.imageAssetId !== undefined
@@ -108,10 +108,20 @@ export function LocationsView() {
 
   return (
     <Tabs defaultValue="overview" className="flex h-full flex-col" data-testid="locations-view">
-      <div className="flex items-center justify-between border-b border-border px-6 py-3">
-        <TabsList>
-          <TabsTrigger value="overview">总览</TabsTrigger>
-          <TabsTrigger value="relations">关系图谱</TabsTrigger>
+      <div className="relative flex items-center justify-between border-b border-border px-6 py-3">
+        <h1 className="flex items-baseline gap-2 text-base font-semibold">
+          场地
+          <span className="text-sm font-normal text-muted-foreground">{locations.length}</span>
+        </h1>
+        <TabsList className="absolute left-1/2 -translate-x-1/2 rounded-full border border-border/60 p-0.5">
+          <TabsTrigger value="overview" className="rounded-full px-3 text-xs">
+            <MapPin data-icon="inline-start" />
+            总览
+          </TabsTrigger>
+          <TabsTrigger value="relations" className="rounded-full px-3 text-xs">
+            <Atom data-icon="inline-start" />
+            关系图谱
+          </TabsTrigger>
         </TabsList>
         <Button size="sm" onClick={createLocation}>
           <Plus data-icon="inline-start" />

@@ -6,11 +6,19 @@ import type { Db } from './db/index.js'
 import { workspaceRoutes } from './routes/workspace.js'
 import { entityRoutes } from './routes/entities.js'
 import { assetRoutes } from './routes/assets.js'
+import { DEFAULT_PRESIGN_TTL_SECONDS } from './storage/index.js'
+import type { ObjectStorage } from './storage/types.js'
 
 export type BuildServerOptions = {
   dbPath: string
-  assetsDir: string
+  assetStorage: ObjectStorage
   migrationsFolder?: string
+  /**
+   * Presigned GET URL lifetime in seconds when the storage backend signs
+   * (S3); local disk never signs, so this is inert there. Defaults to
+   * {@link DEFAULT_PRESIGN_TTL_SECONDS}.
+   */
+  presignTtlSeconds?: number
   /**
    * Multipart upload cap in bytes (default 20 MiB — @fastify/multipart's
    * built-in default is 1 MiB, too small for avatars/location images).
@@ -22,7 +30,8 @@ export type BuildServerOptions = {
 declare module 'fastify' {
   interface FastifyInstance {
     db: Db
-    assetsDir: string
+    storage: ObjectStorage
+    presignTtlSeconds: number
   }
 }
 
@@ -37,7 +46,8 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
     limits: { fileSize: opts.maxUploadBytes ?? DEFAULT_MAX_UPLOAD_BYTES },
   })
   app.decorate('db', db)
-  app.decorate('assetsDir', opts.assetsDir)
+  app.decorate('storage', opts.assetStorage)
+  app.decorate('presignTtlSeconds', opts.presignTtlSeconds ?? DEFAULT_PRESIGN_TTL_SECONDS)
   app.get('/api/health', async () => ({ ok: true }))
   await app.register(workspaceRoutes)
   await app.register(entityRoutes)

@@ -1,12 +1,11 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { and, eq } from 'drizzle-orm'
 import { imageSize } from 'image-size'
 import { createId } from '@dreamloom/script-core'
 import { assets } from '../db/schema.js'
+import { assetIsReferenced } from '../storage/reap.js'
 
-const ASSET_TYPES = ['character_avatar', 'location_image', 'storyboard_shot'] as const
+const ASSET_TYPES = ['character_avatar', 'character_styling', 'location_image', 'storyboard_shot'] as const
 type AssetType = (typeof ASSET_TYPES)[number]
 
 function isAssetType(value: unknown): value is AssetType {
@@ -21,15 +20,20 @@ function notFound(reply: FastifyReply, message: string) {
   return reply.code(404).send({ error: { code: 'NOT_FOUND', message } })
 }
 
+function conflict(reply: FastifyReply, code: string, message: string) {
+  return reply.code(409).send({ error: { code, message } })
+}
+
 export function assetRoutes(app: FastifyInstance) {
   const db = app.db
+  const storage = app.storage
 
-  // POST /api/workspaces/:workspaceId/assets?type=character_avatar|location_image|storyboard_shot
+  // POST /api/workspaces/:workspaceId/assets?type=character_avatar|character_styling|location_image|storyboard_shot
   app.post('/api/workspaces/:workspaceId/assets', async (request, reply) => {
     const { workspaceId } = request.params as { workspaceId: string }
     const { type } = request.query as { type?: string }
     if (!isAssetType(type)) {
-      return badRequest(reply, 'INVALID_TYPE', 'type must be character_avatar, location_image or storyboard_shot')
+      return badRequest(reply, 'INVALID_TYPE', 'type must be character_avatar, character_styling, location_image or storyboard_shot')
     }
     const file = await request.file()
     if (!file) return badRequest(reply, 'MISSING_FILE', 'multipart request must contain a file')
@@ -59,16 +63,13 @@ export function assetRoutes(app: FastifyInstance) {
     }
 
     const assetId = createId('asset')
-    // storagePath is the absolute on-disk path: <assetsDir>/<assetId>.
-    mkdirSync(app.assetsDir, { recursive: true })
-    const storagePath = join(app.assetsDir, assetId)
-    writeFileSync(storagePath, buffer)
+    // The storage object key is the asset id itself.
+    await storage.put(assetId, buffer, file.mimetype)
 
     await db.insert(assets).values({
       id: assetId,
       workspaceId,
       type,
-      storagePath,
       mimeType: file.mimetype,
       width,
       height,
@@ -86,12 +87,37 @@ export function assetRoutes(app: FastifyInstance) {
       .where(and(eq(assets.id, id), eq(assets.workspaceId, workspaceId)))
     const row = rows[0]
     if (!row) return notFound(reply, 'asset not found')
-    let data: Buffer
-    try {
-      data = readFileSync(row.storagePath)
-    } catch {
-      return notFound(reply, 'asset file missing on disk')
-    }
+    // Backends that can sign (S3) redirect straight to the object so the
+    // browser fetches bytes directly; local disk cannot, so proxy them.
+    const url = await storage.presignedGetUrl(row.id, app.presignTtlSeconds)
+    if (url) return reply.redirect(url)
+    const data = await storage.get(row.id)
+    if (data === null) return notFound(reply, 'asset file missing on disk')
     return reply.header('content-type', row.mimeType).send(data)
+  })
+
+  // DELETE /api/workspaces/:workspaceId/assets/:id
+  app.delete('/api/workspaces/:workspaceId/assets/:id', async (request, reply) => {
+    const { workspaceId, id } = request.params as { workspaceId: string; id: string }
+    const rows = await db
+      .select()
+      .from(assets)
+      .where(and(eq(assets.id, id), eq(assets.workspaceId, workspaceId)))
+    const row = rows[0]
+    if (!row) return notFound(reply, 'asset not found')
+    // storyboard_shot assets are referenced only from inside the workspace
+    // Loro snapshot, which the server cannot query — refuse rather than break
+    // a doc that still points at them.
+    if (row.type === 'storyboard_shot') {
+      return conflict(reply, 'ASSET_IN_USE', 'storyboard shot assets are owned by the workspace document and cannot be deleted here')
+    }
+    if (await assetIsReferenced(db, row.id)) {
+      return conflict(reply, 'ASSET_IN_USE', 'asset is still referenced by a character or location')
+    }
+    // Row first, object second: on a storage failure we leave an orphan blob
+    // that no route can reach (they all key off the row), never a dangling row.
+    await db.delete(assets).where(and(eq(assets.id, id), eq(assets.workspaceId, workspaceId)))
+    await storage.delete(row.id)
+    return reply.code(204).send()
   })
 }

@@ -1,15 +1,20 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
+import { eq } from 'drizzle-orm'
 import type { FastifyInstance } from 'fastify'
 import { buildServer } from '../src/server.js'
+import { assets } from '../src/db/schema.js'
+import { createLocalObjectStorage } from '../src/storage/local.js'
 
 let app: FastifyInstance
 let assetsDir: string
+let storage: ReturnType<typeof createLocalObjectStorage>
 beforeAll(async () => {
   assetsDir = mkdtempSync(join(tmpdir(), 'dreamloom-test-assets-'))
-  app = await buildServer({ dbPath: ':memory:', assetsDir })
+  storage = createLocalObjectStorage(assetsDir)
+  app = await buildServer({ dbPath: ':memory:', assetStorage: storage })
 })
 afterAll(async () => {
   await app.close()
@@ -51,6 +56,28 @@ test('character round-trip via HTTP', async () => {
   const res = await app.inject({ method: 'GET', url: '/api/workspaces/w1/characters' })
   expect(res.statusCode).toBe(200)
   expect(res.json()).toEqual({ characters: [character] })
+})
+
+test('character 服化道字段 round-trip via HTTP', async () => {
+  // 独立 workspace,避免影响其他用例对 characters 列表的断言。
+  const withStyling = {
+    ...character,
+    id: 'char_styling',
+    stylingNote: '旧风衣、圆顶礼帽、皮质手套',
+    stylingAssetId: 'asset_styling_1',
+  }
+  expect(
+    (
+      await app.inject({
+        method: 'PUT',
+        url: '/api/workspaces/w-styling/characters/char_styling',
+        payload: withStyling,
+      })
+    ).statusCode,
+  ).toBe(204)
+  const res = await app.inject({ method: 'GET', url: '/api/workspaces/w-styling/characters' })
+  expect(res.statusCode).toBe(200)
+  expect(res.json()).toEqual({ characters: [withStyling] })
 })
 
 test('PUT /characters/:id upserts (overwrites existing row)', async () => {
@@ -236,4 +263,109 @@ test('entities are isolated per workspace', async () => {
   expect(rels.json()).toEqual({ relations: [] })
   const locs = await app.inject({ method: 'GET', url: '/api/workspaces/w-other/locations' })
   expect(locs.json()).toEqual({ locations: [] })
+})
+
+// ─── orphan asset reaping ────────────────────────────────────────────────────
+// Seed real asset rows + objects through the storage/db directly (the HTTP
+// POST path is exercised in asset-routes.test.ts) so entity edits can reap.
+
+type AssetTypeSql = 'character_avatar' | 'character_styling' | 'location_image' | 'storyboard_shot'
+
+async function seedAsset(id: string, type: AssetTypeSql, workspaceId = 'w-reap') {
+  await app.storage.put(id, Buffer.from('img-bytes'), 'image/png')
+  await app.db.insert(assets).values({
+    id,
+    workspaceId,
+    type,
+    mimeType: 'image/png',
+    createdAt: Date.now(),
+  })
+}
+
+async function assetRow(id: string) {
+  return (await app.db.select().from(assets).where(eq(assets.id, id)))[0]
+}
+
+function putCharacter(workspaceId: string, body: Record<string, unknown>) {
+  return app.inject({ method: 'PUT', url: `/api/workspaces/${workspaceId}/characters/${body.id}`, payload: body })
+}
+
+function putLocation(workspaceId: string, body: Record<string, unknown>) {
+  return app.inject({ method: 'PUT', url: `/api/workspaces/${workspaceId}/locations/${body.id}`, payload: body })
+}
+
+test('replacing a character avatar reaps the old asset', async () => {
+  await seedAsset('reap_a', 'character_avatar')
+  await seedAsset('reap_b', 'character_avatar')
+  await putCharacter('w-reap', { id: 'c_avatar', name: 'X', color: 'slate', avatarAssetId: 'reap_a', createdAt: 1 })
+  await putCharacter('w-reap', { id: 'c_avatar', name: 'X', color: 'slate', avatarAssetId: 'reap_b', createdAt: 1 })
+  expect(await assetRow('reap_a')).toBeUndefined()
+  expect(existsSync(join(assetsDir, 'reap_a'))).toBe(false)
+  expect(await assetRow('reap_b')).toBeDefined()
+  expect(existsSync(join(assetsDir, 'reap_b'))).toBe(true)
+})
+
+test('updating a character styling asset reaps the old one', async () => {
+  await seedAsset('reap_style_a', 'character_styling')
+  await seedAsset('reap_style_b', 'character_styling')
+  await putCharacter('w-reap', {
+    id: 'c_style',
+    name: 'X',
+    color: 'slate',
+    stylingAssetId: 'reap_style_a',
+    createdAt: 1,
+  })
+  await putCharacter('w-reap', {
+    id: 'c_style',
+    name: 'X',
+    color: 'slate',
+    stylingAssetId: 'reap_style_b',
+    createdAt: 1,
+  })
+  expect(await assetRow('reap_style_a')).toBeUndefined()
+  expect(await assetRow('reap_style_b')).toBeDefined()
+})
+
+test('an asset shared by two characters is kept until the last reference is gone', async () => {
+  await seedAsset('reap_shared', 'character_avatar')
+  await putCharacter('w-reap', { id: 's1', name: 'X', color: 'slate', avatarAssetId: 'reap_shared', createdAt: 1 })
+  await putCharacter('w-reap', { id: 's2', name: 'Y', color: 'slate', avatarAssetId: 'reap_shared', createdAt: 1 })
+  // s1 drops it — s2 still references it, so it survives.
+  await putCharacter('w-reap', { id: 's1', name: 'X', color: 'slate', createdAt: 1 })
+  expect(await assetRow('reap_shared')).toBeDefined()
+  // s2 drops it too — nothing left, reaped.
+  await putCharacter('w-reap', { id: 's2', name: 'Y', color: 'slate', createdAt: 1 })
+  expect(await assetRow('reap_shared')).toBeUndefined()
+  expect(existsSync(join(assetsDir, 'reap_shared'))).toBe(false)
+})
+
+test('deleting a character reaps its avatar asset', async () => {
+  await seedAsset('reap_char', 'character_avatar')
+  await putCharacter('w-reap', { id: 'c_gone', name: 'X', color: 'slate', avatarAssetId: 'reap_char', createdAt: 1 })
+  const del = await app.inject({ method: 'DELETE', url: '/api/workspaces/w-reap/characters/c_gone' })
+  expect(del.statusCode).toBe(204)
+  expect(await assetRow('reap_char')).toBeUndefined()
+  expect(existsSync(join(assetsDir, 'reap_char'))).toBe(false)
+})
+
+test('deleting a location reaps its image asset', async () => {
+  await seedAsset('reap_loc', 'location_image')
+  await putLocation('w-reap', { id: 'loc_gone', name: '码头', imageAssetId: 'reap_loc', createdAt: 1 })
+  const del = await app.inject({ method: 'DELETE', url: '/api/workspaces/w-reap/locations/loc_gone' })
+  expect(del.statusCode).toBe(204)
+  expect(await assetRow('reap_loc')).toBeUndefined()
+  expect(existsSync(join(assetsDir, 'reap_loc'))).toBe(false)
+})
+
+test('an entity referencing a never-uploaded asset id still PUTs cleanly', async () => {
+  const countBefore = (await app.db.select().from(assets)).length
+  const put = await putCharacter('w-reap', {
+    id: 'c_phantom',
+    name: 'X',
+    color: 'slate',
+    avatarAssetId: 'never_uploaded',
+    createdAt: 1,
+  })
+  expect(put.statusCode).toBe(204)
+  expect((await app.db.select().from(assets)).length).toBe(countBefore)
 })

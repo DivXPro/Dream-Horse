@@ -54,7 +54,55 @@ test('上传头像走 assetStore.upload 并更新角色卡片图片', async () =
   expect(within(laozhouCard).getByRole('button', { name: '上传老周形象' })).toBeInTheDocument()
 })
 
-test('关系图谱 tab 渲染图谱与空态提示，编辑按钮打开编辑抽屉', async () => {
+test('卡片服化道 tab:切换展示描述,上传定妆照更新 stylingAssetId', async () => {
+  const { runtime } = renderWithRuntime(<CharactersView />)
+  await screen.findByText('林萧')
+
+  const card = screen.getByTestId('entity-card-character_001')
+  // 默认「形象」tab:统计与上传形象;切到「服化道」显示描述兜底
+  const lookTab = within(card).getByRole('tab', { name: '服化道' })
+  fireEvent.click(lookTab)
+  expect(within(card).getByText('暂无服化道描述…')).toBeInTheDocument()
+  expect(within(card).getByText('尚无定妆照')).toBeInTheDocument()
+  // 服化道 tab 下不显示场/句统计
+  expect(within(card).queryByText('2场')).not.toBeInTheDocument()
+  // 服化道 tab 只有图片操作:无「编辑」,「生图」为置灰占位
+  expect(within(card).queryByRole('button', { name: '编辑' })).not.toBeInTheDocument()
+  expect(within(card).getByRole('button', { name: '生图' })).toBeDisabled()
+  expect(within(card).getByRole('button', { name: '上传林萧定妆照' })).toBeInTheDocument()
+
+  const uploadSpy = vi.spyOn(runtime.assetStore, 'upload')
+  const file = new File(['png-bytes'], 'look.png', { type: 'image/png' })
+  fireEvent.change(screen.getByTestId('styling-input-character_001'), {
+    target: { files: [file] },
+  })
+  await waitFor(() => {
+    const linxiao = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')
+    expect(linxiao?.stylingAssetId).toBe('asset_test')
+  })
+  expect(uploadSpy).toHaveBeenCalledWith(file, 'character_styling')
+  // 定妆照立即出现在服化道 tab 的媒体区,操作变为「替换/删除」
+  expect(await within(card).findByRole('img', { name: '林萧定妆照' })).toHaveAttribute(
+    'src',
+    '/api/assets/asset_test',
+  )
+  expect(within(card).getByRole('button', { name: '替换林萧定妆照' })).toBeInTheDocument()
+
+  // 删除定妆照:清掉 stylingAssetId,回到「上传」
+  fireEvent.click(within(card).getByRole('button', { name: '删除林萧定妆照' }))
+  await waitFor(() => {
+    const linxiao = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')
+    expect(linxiao?.stylingAssetId).toBeUndefined()
+  })
+  expect(within(card).getByRole('button', { name: '上传林萧定妆照' })).toBeInTheDocument()
+
+  // 切回形象 tab 恢复统计与编辑
+  fireEvent.click(within(card).getByRole('tab', { name: '形象' }))
+  expect(within(card).getByText('2场')).toBeInTheDocument()
+  expect(within(card).getByRole('button', { name: '编辑' })).toBeInTheDocument()
+})
+
+test('关系图谱 tab 渲染图谱与空态提示,编辑按钮打开编辑抽屉', async () => {
   renderWithRuntime(<CharactersView />)
   await screen.findByText('林萧')
   fireEvent.click(screen.getByRole('tab', { name: '关系图谱' }))

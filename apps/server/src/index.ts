@@ -1,14 +1,22 @@
 import { mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { buildServer } from './server.js'
+import { createObjectStorageFromEnv } from './storage/index.js'
 
+// The data dir always holds the sqlite db; the local storage backend just
+// happens to default its object directory into it.
 const dataDir = resolve(process.env['DATA_DIR'] ?? './data')
 mkdirSync(dataDir, { recursive: true })
-mkdirSync(join(dataDir, 'assets'), { recursive: true })
+
+const { storage, presignTtlSeconds } = createObjectStorageFromEnv({
+  env: process.env,
+  defaultLocalDir: join(dataDir, 'assets'),
+})
 
 const app = await buildServer({
   dbPath: join(dataDir, 'app.db'),
-  assetsDir: join(dataDir, 'assets'),
+  assetStorage: storage,
+  presignTtlSeconds,
 })
 
 try {

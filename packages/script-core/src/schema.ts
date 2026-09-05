@@ -239,17 +239,31 @@ export type ScriptNode = z.infer<typeof ScriptNodeSchema>
  */
 export const CHARACTER_COLOR_PRESETS = [
   { name: 'amber', hex: '#f5c518' },
+  { name: 'tangerine', hex: '#ea580c' },
+  { name: 'clay', hex: '#c2703d' },
+  { name: 'crimson', hex: '#b91c1c' },
+  { name: 'rose', hex: '#e11d48' },
+  { name: 'pink', hex: '#ec4899' },
+  { name: 'plum', hex: '#a21caf' },
+  { name: 'violet', hex: '#8b5cf6' },
+  { name: 'indigo', hex: '#4f46e5' },
+  { name: 'ocean', hex: '#0369a1' },
+  { name: 'sky', hex: '#0ea5e9' },
+  { name: 'teal', hex: '#0d9488' },
+  { name: 'forest', hex: '#15803d' },
+  { name: 'moss', hex: '#4d7c0f' },
   { name: 'sage', hex: '#87a96b' },
   { name: 'slate', hex: '#64748b' },
-  { name: 'rose', hex: '#e11d48' },
-  { name: 'sky', hex: '#0ea5e9' },
-  { name: 'violet', hex: '#8b5cf6' },
-  { name: 'clay', hex: '#c2703d' },
-  { name: 'moss', hex: '#4d7c0f' },
+  { name: 'charcoal', hex: '#334155' },
 ] as const
 export type CharacterColorPreset = (typeof CHARACTER_COLOR_PRESETS)[number]
 
 export const DEFAULT_CHARACTER_COLOR = 'slate'
+
+/** Resolve a stored `Character.color` preset name to its hex. Unknown names
+ *  (legacy data) return undefined — callers decide the fallback. */
+export const characterColorHex = (colorName: string): string | undefined =>
+  CHARACTER_COLOR_PRESETS.find((preset) => preset.name === colorName)?.hex
 
 /**
  * Fixed gender options for characters. `value` is what `Character.gender`
@@ -275,6 +289,10 @@ export const CharacterSchema = z.object({
   bio: z.string().optional(),
   /** 形象描述 — physical appearance, as opposed to bio (人物小传). */
   appearance: z.string().optional(),
+  /** 服化道描述 — 妆造/服装/配饰/整体造型风格(Laper「服化道提示词」). */
+  stylingNote: z.string().optional(),
+  /** 定妆照/服化道参考图 asset id. */
+  stylingAssetId: z.string().optional(),
   age: z.number().optional(),
   gender: z.enum(['male', 'female', 'other']).optional(),
   /** 职业/身份. */

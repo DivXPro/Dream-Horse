@@ -9,7 +9,7 @@ import type { Character, Location, Prop } from '../schema.js'
 export interface AssetStore {
   upload(
     file: Blob,
-    type: 'character_avatar' | 'location_image' | 'storyboard_shot',
+    type: 'character_avatar' | 'character_styling' | 'location_image' | 'storyboard_shot',
   ): Promise<{ assetId: string }>
   url(assetId: string): string
 }

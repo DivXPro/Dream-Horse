@@ -4,12 +4,15 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { buildServer } from '../src/server.js'
+import { createLocalObjectStorage } from '../src/storage/local.js'
 
 let app: FastifyInstance
 let assetsDir: string
+let storage: ReturnType<typeof createLocalObjectStorage>
 beforeAll(async () => {
   assetsDir = mkdtempSync(join(tmpdir(), 'dreamloom-test-assets-'))
-  app = await buildServer({ dbPath: ':memory:', assetsDir })
+  storage = createLocalObjectStorage(assetsDir)
+  app = await buildServer({ dbPath: ':memory:', assetStorage: storage })
 })
 afterAll(async () => {
   await app.close()

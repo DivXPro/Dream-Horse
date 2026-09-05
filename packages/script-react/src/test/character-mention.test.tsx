@@ -211,6 +211,42 @@ describe('character mention (@)', () => {
     editor.destroy()
   })
 
+  it('drives the tag color from the character palette pick and re-renders on recolor', async () => {
+    const { dictionary, editor } = createEditor()
+    await nextTick()
+
+    cursorToBlockEnd(editor, 'action')
+    act(() => {
+      editor.commands.insertContent('@林')
+    })
+    await nextTick()
+    act(() => {
+      pressKey(editor, 'Enter')
+    })
+    await nextTick()
+
+    // 林萧 is amber (#f5c518): the node view exposes it as --dl-mention-color,
+    // and styles.css derives border/text/background from the variable.
+    const tag = () => editor.view.dom.querySelector('.dl-character-mention') as HTMLElement
+    expect(tag().style.getPropertyValue('--dl-mention-color')).toBe('#f5c518')
+
+    act(() => {
+      dictionary.upsertCharacter({ id: 'character_001', name: '林萧', color: 'ocean', createdAt: Date.now() })
+    })
+    await nextTick()
+    expect(tag().style.getPropertyValue('--dl-mention-color')).toBe('#0369a1')
+
+    // Unknown character: no variable, the CSS green fallback takes over.
+    act(() => {
+      editor.commands.insertContent({ type: 'characterMention', attrs: { characterId: 'character_ghost' } })
+    })
+    await nextTick()
+    const tags = editor.view.dom.querySelectorAll('.dl-character-mention')
+    const ghost = tags[tags.length - 1] as HTMLElement
+    expect(ghost.style.getPropertyValue('--dl-mention-color')).toBe('')
+    editor.destroy()
+  })
+
   it('re-renders the tag when the character is renamed in the dictionary', async () => {
     const { dictionary, editor } = createEditor()
     await nextTick()

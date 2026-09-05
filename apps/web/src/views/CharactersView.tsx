@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Plus } from 'lucide-react'
+import { Atom, Clapperboard, MessageSquare, Plus, UserRound } from 'lucide-react'
 import {
-  CHARACTER_COLOR_PRESETS,
-  DEFAULT_CHARACTER_COLOR,
+  characterColorHex,
+  characterGenderLabel,
   computeWorkspaceEntityStats,
-  createId,
 } from '@dreamloom/script-core'
 import type { Character, CharacterId } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
@@ -19,11 +18,22 @@ const BIO_FALLBACK = '暂无人物小传…'
 const FALLBACK_HEX = '#64748b'
 
 function presetHex(colorName: string): string {
-  return CHARACTER_COLOR_PRESETS.find((preset) => preset.name === colorName)?.hex ?? FALLBACK_HEX
+  return characterColorHex(colorName) ?? FALLBACK_HEX
+}
+
+/** Laper 式档案行:性别 · 年龄 · 职业,叠在卡片色块的名字下方。 */
+function profileMeta(character: Character): string | undefined {
+  const parts = [
+    character.gender !== undefined ? characterGenderLabel(character.gender) : undefined,
+    character.age !== undefined ? `${character.age}岁` : undefined,
+    character.occupation,
+  ].filter((part) => part !== undefined && part !== '')
+  return parts.length > 0 ? parts.join(' · ') : undefined
 }
 
 /**
- * Characters overview: stat-badged card grid, palette-assigned creation, and
+ * Characters overview: Laper-style cards (media block with overlaid
+ * name/profile, icon stats, excerpt), palette-assigned creation, and
  * end-to-end avatar upload. Prop-less by contract — everything comes from
  * AppRuntimeContext. The 关系图谱 tab renders RelationGraph over orphaned-safe
  * edges (relations outlive their entities, so dangling endpoints are filtered
@@ -60,13 +70,24 @@ export function CharactersView() {
     () =>
       characters.map((character) => {
         const characterStats = stats.characters.get(character.id)
+        const meta = profileMeta(character)
         return {
           id: character.id,
           name: character.name,
+          ...(meta !== undefined ? { meta } : {}),
           subtitle:
             character.bio !== undefined && character.bio !== '' ? character.bio : BIO_FALLBACK,
-          badges: [`${characterStats?.sceneCount ?? 0}场`, `${characterStats?.lineCount ?? 0}句`],
+          stats: [
+            { icon: Clapperboard, text: `${characterStats?.sceneCount ?? 0}场` },
+            { icon: MessageSquare, text: `${characterStats?.lineCount ?? 0}句` },
+          ],
           placeholderColor: presetHex(character.color),
+          look: {
+            ...(character.stylingNote !== undefined ? { note: character.stylingNote } : {}),
+            ...(character.stylingAssetId !== undefined
+              ? { imageUrl: assetStore.url(character.stylingAssetId) }
+              : {}),
+          },
           ...(character.avatarAssetId !== undefined
             ? { imageUrl: assetStore.url(character.avatarAssetId) }
             : {}),
@@ -113,6 +134,23 @@ export function CharactersView() {
     })()
   }
 
+  const uploadStyling = (item: EntityCardItem, file: File) => {
+    void (async () => {
+      const { assetId } = await assetStore.upload(file, 'character_styling')
+      const character = entityStore.getCharacter(item.id as CharacterId)
+      if (!character) return
+      entityStore.upsertCharacter({ ...character, stylingAssetId: assetId })
+    })()
+  }
+
+  const deleteStyling = (item: EntityCardItem) => {
+    const character = entityStore.getCharacter(item.id as CharacterId)
+    if (!character) return
+    const next = { ...character }
+    delete next.stylingAssetId
+    entityStore.upsertCharacter(next)
+  }
+
   const handleDrawerClose = () => {
     setEditingId(null)
     setCreating(false)
@@ -120,10 +158,20 @@ export function CharactersView() {
 
   return (
     <Tabs defaultValue="overview" className="flex h-full flex-col" data-testid="characters-view">
-      <div className="flex items-center justify-between border-b border-border px-6 py-3">
-        <TabsList>
-          <TabsTrigger value="overview">总览</TabsTrigger>
-          <TabsTrigger value="relations">关系图谱</TabsTrigger>
+      <div className="relative flex items-center justify-between border-b border-border px-6 py-3">
+        <h1 className="flex items-baseline gap-2 text-base font-semibold">
+          角色
+          <span className="text-sm font-normal text-muted-foreground">{characters.length}</span>
+        </h1>
+        <TabsList className="absolute left-1/2 -translate-x-1/2 rounded-full border border-border/60 p-0.5">
+          <TabsTrigger value="overview" className="rounded-full px-3 text-xs">
+            <UserRound data-icon="inline-start" />
+            总览
+          </TabsTrigger>
+          <TabsTrigger value="relations" className="rounded-full px-3 text-xs">
+            <Atom data-icon="inline-start" />
+            关系图谱
+          </TabsTrigger>
         </TabsList>
         <Button size="sm" onClick={createCharacter}>
           <Plus data-icon="inline-start" />
@@ -131,7 +179,13 @@ export function CharactersView() {
         </Button>
       </div>
       <TabsContent value="overview" className="flex-1 overflow-auto p-6">
-        <EntityCardGrid items={items} onEdit={(item) => setEditingId(item.id)} onUpload={uploadAvatar} />
+        <EntityCardGrid
+          items={items}
+          onEdit={(item) => setEditingId(item.id)}
+          onUpload={uploadAvatar}
+          onUploadLook={uploadStyling}
+          onDeleteLook={deleteStyling}
+        />
       </TabsContent>
       <TabsContent value="relations" className="relative flex-1 overflow-hidden p-6">
         <RelationGraph nodes={graphNodes} edges={graphEdges} onNodeClick={setEditingId} />

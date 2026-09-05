@@ -4,12 +4,15 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { buildServer } from '../src/server.js'
+import { createLocalObjectStorage } from '../src/storage/local.js'
 
 let app: FastifyInstance
 let assetsDir: string
+let storage: ReturnType<typeof createLocalObjectStorage>
 beforeAll(async () => {
   assetsDir = mkdtempSync(join(tmpdir(), 'dreamloom-test-assets-'))
-  app = await buildServer({ dbPath: ':memory:', assetsDir })
+  storage = createLocalObjectStorage(assetsDir)
+  app = await buildServer({ dbPath: ':memory:', assetStorage: storage })
 })
 afterAll(async () => {
   await app.close()
@@ -26,9 +29,9 @@ test('buildServer is idempotent against the same db file (migrations re-run safe
   const dir = mkdtempSync(join(tmpdir(), 'dreamloom-test-db-'))
   try {
     const dbPath = join(dir, 'app.db')
-    const first = await buildServer({ dbPath, assetsDir })
+    const first = await buildServer({ dbPath, assetStorage: storage })
     await first.close()
-    const second = await buildServer({ dbPath, assetsDir })
+    const second = await buildServer({ dbPath, assetStorage: storage })
     const res = await second.inject({ method: 'GET', url: '/api/health' })
     expect(res.statusCode).toBe(200)
     await second.close()

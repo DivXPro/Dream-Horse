@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { buildServer } from '@dreamloom/server/src/server.js'
+import { createLocalObjectStorage } from '@dreamloom/server/src/storage/local.js'
 import { describeEntityStoreContract } from './contracts/entity-store.contract.js'
 import { createHttpAssetStore, createHttpEntityStore } from '../src/storage/http-entity-store.js'
 
@@ -12,7 +13,7 @@ let app: Awaited<ReturnType<typeof buildServer>>
 
 beforeAll(async () => {
   assetsDir = mkdtempSync(join(tmpdir(), 'dreamloom-http-entity-store-assets-'))
-  app = await buildServer({ dbPath: ':memory:', assetsDir })
+  app = await buildServer({ dbPath: ':memory:', assetStorage: createLocalObjectStorage(assetsDir) })
   await app.listen({ port: 0, host: '127.0.0.1' })
   const address = app.server.address()
   if (typeof address === 'string' || !address) throw new Error('no address')

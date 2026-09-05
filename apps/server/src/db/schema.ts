@@ -40,6 +40,8 @@ export const characters = sqliteTable('characters', {
   occupation: text('occupation'),
   color: text('color').notNull(),
   avatarAssetId: text('avatarAssetId'),
+  stylingNote: text('stylingNote'),
+  stylingAssetId: text('stylingAssetId'),
   createdAt: integer('createdAt').notNull(),
   updatedAt: integer('updatedAt').notNull(),
 })
@@ -76,8 +78,10 @@ export const locationRelations = sqliteTable('location_relations', {
 export const assets = sqliteTable('assets', {
   id: text('id').primaryKey(),
   workspaceId: text('workspaceId').notNull(),
-  type: text('type', { enum: ['character_avatar', 'location_image', 'storyboard_shot'] }).notNull(),
-  storagePath: text('storagePath').notNull(),
+  type: text('type', {
+    enum: ['character_avatar', 'character_styling', 'location_image', 'storyboard_shot'],
+  }).notNull(),
+  // The storage object key is the asset id itself (see src/storage/).
   mimeType: text('mimeType').notNull(),
   width: integer('width'),
   height: integer('height'),

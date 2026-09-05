@@ -7,6 +7,7 @@ import { eq } from 'drizzle-orm'
 import type { FastifyInstance } from 'fastify'
 import { buildServer } from '../src/server.js'
 import { assets } from '../src/db/schema.js'
+import { createLocalObjectStorage } from '../src/storage/local.js'
 
 // 1x1 transparent PNG (generated in setup, never committed as a binary).
 const TINY_PNG_BASE64 =
@@ -17,6 +18,7 @@ const tinyPngPath = join(fixturesDir, 'tiny.png')
 
 let app: FastifyInstance
 let assetsDir: string
+let storage: ReturnType<typeof createLocalObjectStorage>
 let tinyPng: Buffer
 
 beforeAll(async () => {
@@ -24,7 +26,8 @@ beforeAll(async () => {
   mkdirSync(fixturesDir, { recursive: true })
   writeFileSync(tinyPngPath, tinyPng)
   assetsDir = mkdtempSync(join(tmpdir(), 'dreamloom-test-assets-'))
-  app = await buildServer({ dbPath: ':memory:', assetsDir })
+  storage = createLocalObjectStorage(assetsDir)
+  app = await buildServer({ dbPath: ':memory:', assetStorage: storage })
 })
 
 afterAll(async () => {
@@ -73,8 +76,10 @@ test('POST upload returns assetId, mines 1x1 dimensions, stores row and file', a
     width: 1,
     height: 1,
   })
-  expect(existsSync(row.storagePath)).toBe(true)
-  expect(readFileSync(row.storagePath).equals(tinyPng)).toBe(true)
+  // Storage key is the asset id; local backend writes to <dir>/<id>.
+  const storedPath = join(assetsDir, assetId)
+  expect(existsSync(storedPath)).toBe(true)
+  expect(readFileSync(storedPath).equals(tinyPng)).toBe(true)
 })
 
 test('GET returns the uploaded bytes with the stored content-type', async () => {
@@ -132,9 +137,10 @@ test('assets are isolated per workspace (cross-workspace GET returns 404)', asyn
 
 test('POST over the multipart limit returns 413 with the standard error envelope', async () => {
   // Tiny test-local limit keeps the oversize payload cheap (4 KiB cap, 8 KiB body).
+  const limitedDir = mkdtempSync(join(tmpdir(), 'dreamloom-test-assets-limited-'))
   const limited = await buildServer({
     dbPath: ':memory:',
-    assetsDir: mkdtempSync(join(tmpdir(), 'dreamloom-test-assets-limited-')),
+    assetStorage: createLocalObjectStorage(limitedDir),
     maxUploadBytes: 4 * 1024,
   })
   try {
@@ -150,7 +156,7 @@ test('POST over the multipart limit returns 413 with the standard error envelope
     expect(res.json().error.code).toBe('FILE_TOO_LARGE')
   } finally {
     await limited.close()
-    rmSync(limited.assetsDir, { recursive: true, force: true })
+    rmSync(limitedDir, { recursive: true, force: true })
   }
 })
 
@@ -159,4 +165,77 @@ test('POST accepts storyboard_shot type', async () => {
   expect(res.statusCode).toBe(200)
   const { assetId } = res.json()
   expect(typeof assetId).toBe('string')
+})
+
+// ─── DELETE /assets lifecycle ───────────────────────────────────────────────
+
+async function assetRows(assetId: string) {
+  return app.db.select().from(assets).where(eq(assets.id, assetId))
+}
+
+function characterBody(id: string, avatarAssetId: string) {
+  return { id, name: '陈默', color: 'slate', avatarAssetId, createdAt: 1000 }
+}
+
+test('DELETE removes an unreferenced asset (row + object)', async () => {
+  const { assetId } = (await upload('w-del', 'character_avatar')).json()
+  const res = await app.inject({ method: 'DELETE', url: `/api/workspaces/w-del/assets/${assetId}` })
+  expect(res.statusCode).toBe(204)
+  expect(await assetRows(assetId)).toHaveLength(0)
+  expect(existsSync(join(assetsDir, assetId))).toBe(false)
+})
+
+test('DELETE of an unknown asset returns 404', async () => {
+  const res = await app.inject({ method: 'DELETE', url: '/api/workspaces/w-del/assets/asset_nope' })
+  expect(res.statusCode).toBe(404)
+  expect(res.json().error.code).toBe('NOT_FOUND')
+})
+
+test('DELETE of an asset still referenced by a character returns 409', async () => {
+  const { assetId } = (await upload('w-del', 'character_avatar')).json()
+  const put = await app.inject({
+    method: 'PUT',
+    url: '/api/workspaces/w-del/characters/del_char',
+    payload: characterBody('del_char', assetId),
+  })
+  expect(put.statusCode).toBe(204)
+  const res = await app.inject({ method: 'DELETE', url: `/api/workspaces/w-del/assets/${assetId}` })
+  expect(res.statusCode).toBe(409)
+  expect(res.json().error.code).toBe('ASSET_IN_USE')
+})
+
+test('deleting the referencing character reaps the asset; DELETE then 404s', async () => {
+  const { assetId } = (await upload('w-del', 'character_avatar')).json()
+  await app.inject({
+    method: 'PUT',
+    url: '/api/workspaces/w-del/characters/del_char2',
+    payload: characterBody('del_char2', assetId),
+  })
+  const delChar = await app.inject({
+    method: 'DELETE',
+    url: '/api/workspaces/w-del/characters/del_char2',
+  })
+  expect(delChar.statusCode).toBe(204)
+  // Orphan reaper removed row + file when the character went away.
+  expect(await assetRows(assetId)).toHaveLength(0)
+  expect(existsSync(join(assetsDir, assetId))).toBe(false)
+  const delAsset = await app.inject({
+    method: 'DELETE',
+    url: `/api/workspaces/w-del/assets/${assetId}`,
+  })
+  expect(delAsset.statusCode).toBe(404)
+})
+
+test('DELETE of a storyboard_shot is refused even when unreferenced', async () => {
+  const { assetId } = (await upload('w-del', 'storyboard_shot')).json()
+  const res = await app.inject({ method: 'DELETE', url: `/api/workspaces/w-del/assets/${assetId}` })
+  expect(res.statusCode).toBe(409)
+  expect(res.json().error.code).toBe('ASSET_IN_USE')
+})
+
+test('DELETE is workspace-scoped (cross-workspace 404)', async () => {
+  const { assetId } = (await upload('w-del', 'character_avatar')).json()
+  const res = await app.inject({ method: 'DELETE', url: `/api/workspaces/w-other/assets/${assetId}` })
+  expect(res.statusCode).toBe(404)
+  expect(await assetRows(assetId)).toHaveLength(1)
 })

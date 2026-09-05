@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { buildServer } from '@dreamloom/server/src/server.js'
+import { createLocalObjectStorage } from '@dreamloom/server/src/storage/local.js'
 import { bootApp } from '../src/boot.js'
 
 /**
@@ -22,7 +23,7 @@ beforeAll(async () => {
   dataDir = mkdtempSync(join(tmpdir(), 'dreamloom-boot-test-'))
   app = await buildServer({
     dbPath: join(dataDir, 'app.db'),
-    assetsDir: join(dataDir, 'assets'),
+    assetStorage: createLocalObjectStorage(join(dataDir, 'assets')),
   })
   await app.listen({ port: 0, host: '127.0.0.1' })
   const address = app.server.address()
