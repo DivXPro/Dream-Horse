@@ -1,0 +1,47 @@
+import type { FastifyInstance, FastifyReply } from 'fastify'
+import { ImageGenError, isImageGenError } from '../imagegen/errors.js'
+import { ImageGenService } from '../imagegen/service.js'
+
+function errorEnvelope(reply: FastifyReply, err: ImageGenError) {
+  switch (err.code) {
+    case 'PROVIDER_NOT_CONFIGURED':
+      return reply.code(400).send({ error: { code: 'PROVIDER_NOT_CONFIGURED', message: err.message } })
+    case 'INVALID_REQUEST':
+      return reply.code(400).send({ error: { code: 'INVALID_BODY', message: err.message } })
+    default:
+      return reply.code(502).send({ error: { code: err.code, message: err.message } })
+  }
+}
+
+export function imageGenRoutes(app: FastifyInstance) {
+  const service = new ImageGenService({ db: app.db, storage: app.storage, config: app.imageGen })
+
+  // POST /api/workspaces/:workspaceId/image-gen/jobs
+  app.post('/api/workspaces/:workspaceId/image-gen/jobs', async (request, reply) => {
+    const { workspaceId } = request.params as { workspaceId: string }
+    try {
+      const job = await service.createJob(workspaceId, request.body)
+      return { job }
+    } catch (err) {
+      if (isImageGenError(err)) return errorEnvelope(reply, err)
+      throw err
+    }
+  })
+
+  // GET /api/workspaces/:workspaceId/image-gen/jobs?limit=
+  // (registered before /:id — static-vs-param ordering convention)
+  app.get('/api/workspaces/:workspaceId/image-gen/jobs', async (request) => {
+    const { workspaceId } = request.params as { workspaceId: string }
+    const { limit } = request.query as { limit?: string }
+    const n = Math.min(Math.max(Number(limit) || 20, 1), 100)
+    return { jobs: await service.listJobs(workspaceId, n) }
+  })
+
+  // GET /api/workspaces/:workspaceId/image-gen/jobs/:id
+  app.get('/api/workspaces/:workspaceId/image-gen/jobs/:id', async (request, reply) => {
+    const { workspaceId, id } = request.params as { workspaceId: string; id: string }
+    const job = await service.getJob(workspaceId, id)
+    if (!job) return reply.code(404).send({ error: { code: 'JOB_NOT_FOUND', message: 'image generation job not found' } })
+    return { job }
+  })
+}

@@ -1,16 +1,8 @@
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { and, eq } from 'drizzle-orm'
-import { imageSize } from 'image-size'
-import { createId } from '@dreamloom/script-core'
 import { assets } from '../db/schema.js'
 import { assetIsReferenced } from '../storage/reap.js'
-
-const ASSET_TYPES = ['character_avatar', 'character_styling', 'location_image', 'storyboard_shot'] as const
-type AssetType = (typeof ASSET_TYPES)[number]
-
-function isAssetType(value: unknown): value is AssetType {
-  return typeof value === 'string' && (ASSET_TYPES as readonly string[]).includes(value)
-}
+import { isAssetType, storeAsset } from '../storage/assets.js'
 
 function badRequest(reply: FastifyReply, code: string, message: string) {
   return reply.code(400).send({ error: { code, message } })
@@ -52,28 +44,11 @@ export function assetRoutes(app: FastifyInstance) {
       throw error
     }
 
-    let width: number | null = null
-    let height: number | null = null
-    try {
-      const size = imageSize(new Uint8Array(buffer))
-      width = size.width ?? null
-      height = size.height ?? null
-    } catch {
-      // Not a decodable image; store without dimensions.
-    }
-
-    const assetId = createId('asset')
-    // The storage object key is the asset id itself.
-    await storage.put(assetId, buffer, file.mimetype)
-
-    await db.insert(assets).values({
-      id: assetId,
+    const { assetId } = await storeAsset({ db, storage }, {
       workspaceId,
       type,
+      buffer,
       mimeType: file.mimetype,
-      width,
-      height,
-      createdAt: Date.now(),
     })
     return { assetId }
   })

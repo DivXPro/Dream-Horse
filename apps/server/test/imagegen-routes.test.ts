@@ -1,0 +1,296 @@
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import type { FastifyInstance } from 'fastify'
+import { buildServer } from '../src/server.js'
+import { createLocalObjectStorage } from '../src/storage/local.js'
+import { isAssetType } from '../src/storage/assets.js'
+import type { ImageGenProvider } from '../src/imagegen/types.js'
+import { ImageGenError } from '../src/imagegen/errors.js'
+
+// 1x1 transparent PNG
+const TINY_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64',
+)
+
+function fakeSyncProvider(id = 'fake'): ImageGenProvider {
+  return {
+    id,
+    capabilities: {
+      modes: ['text_to_image', 'image_to_image', 'edit'],
+      sizeHandling: 'arbitrary',
+      maxReferences: 4,
+      supports: { seed: false, negativePrompt: false, watermark: false, mask: true, series: false },
+      execution: 'sync',
+    },
+    async generate() {
+      return {
+        kind: 'completed',
+        images: [
+          { data: TINY_PNG, mimeType: 'image/png' },
+          { data: TINY_PNG, mimeType: 'image/png' },
+        ],
+      }
+    },
+  }
+}
+
+/** Async fake: first poll pending, second poll completed. */
+function fakeAsyncProvider(id = 'fake-async') {
+  let polls = 0
+  const provider: ImageGenProvider & { polls: () => number } = {
+    id,
+    polls: () => polls,
+    capabilities: {
+      modes: ['text_to_image'],
+      sizeHandling: 'arbitrary',
+      maxReferences: 0,
+      supports: { seed: false, negativePrompt: false, watermark: false, mask: false, series: false },
+      execution: 'async',
+    },
+    async generate() {
+      return { kind: 'pending', providerTaskId: 'task_1' }
+    },
+    async checkTask(taskId: string) {
+      polls += 1
+      if (polls === 1) return { kind: 'pending', providerTaskId: taskId }
+      return { kind: 'completed', images: [{ data: TINY_PNG, mimeType: 'image/png' }] }
+    },
+  }
+  return provider
+}
+
+function fakeFailingProvider(id = 'fake-fail'): ImageGenProvider {
+  return {
+    id,
+    capabilities: {
+      modes: ['text_to_image'],
+      sizeHandling: 'arbitrary',
+      maxReferences: 0,
+      supports: { seed: false, negativePrompt: false, watermark: false, mask: false, series: false },
+      execution: 'sync',
+    },
+    async generate() {
+      throw new ImageGenError('PROVIDER_ERROR', 'provider exploded')
+    },
+  }
+}
+
+async function seedReferenceAsset(app: FastifyInstance, workspaceId: string): Promise<string> {
+  const boundary = '----dreamloom-ref-boundary'
+  const body = Buffer.concat([
+    Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="ref.png"\r\nContent-Type: image/png\r\n\r\n`,
+    ),
+    TINY_PNG,
+    Buffer.from(`\r\n--${boundary}--\r\n`),
+  ])
+  const res = await app.inject({
+    method: 'POST',
+    url: `/api/workspaces/${workspaceId}/assets?type=character_avatar`,
+    headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+    payload: body,
+  })
+  return res.json().assetId
+}
+
+const jobBody = {
+  prompt: '一只橘猫',
+  targetAssetType: 'character_avatar',
+  size: { width: 1024, height: 1024 },
+}
+
+describe('image-gen routes', () => {
+  let app: FastifyInstance
+  let dir: string
+  const asyncProvider = fakeAsyncProvider()
+
+  beforeAll(async () => {
+    const providers = new Map<string, ImageGenProvider>([
+      ['fake', fakeSyncProvider()],
+      ['fake-async', asyncProvider],
+      ['fake-fail', fakeFailingProvider()],
+    ])
+    dir = mkdtempSync(join(tmpdir(), 'dreamloom-imagegen-test-'))
+    app = await buildServer({
+      dbPath: ':memory:',
+      assetStorage: createLocalObjectStorage(dir),
+      imageGen: { providers, defaultProvider: 'fake' },
+    })
+  })
+  afterAll(async () => {
+    await app.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  test('sync provider: POST → succeeded with assetIds fetchable via GET /assets', async () => {
+    const res = await app.inject({ method: 'POST', url: '/api/workspaces/w1/image-gen/jobs', payload: jobBody })
+    expect(res.statusCode).toBe(200)
+    const { job } = res.json()
+    expect(job).toMatchObject({ provider: 'fake', status: 'succeeded', error: null })
+    expect(job.assetIds).toHaveLength(2)
+    // Bytes round-trip through the existing asset GET route.
+    const img = await app.inject({ method: 'GET', url: `/api/workspaces/w1/assets/${job.assetIds[0]}` })
+    expect(img.statusCode).toBe(200)
+    expect(img.headers['content-type']).toBe('image/png')
+    expect(img.rawPayload.equals(TINY_PNG)).toBe(true)
+    // And the object is on disk (local backend).
+    expect(existsSync(join(dir, job.assetIds[0]))).toBe(true)
+  })
+
+  test('async provider: POST → running, first GET pending, second GET finalized', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w1/image-gen/jobs',
+      payload: { ...jobBody, provider: 'fake-async' },
+    })
+    expect(res.statusCode).toBe(200)
+    const { job } = res.json()
+    expect(job.status).toBe('running')
+    expect(job.assetIds).toBeNull()
+
+    const g1 = await app.inject({ method: 'GET', url: `/api/workspaces/w1/image-gen/jobs/${job.id}` })
+    expect(g1.json().job.status).toBe('running')
+    const g2 = await app.inject({ method: 'GET', url: `/api/workspaces/w1/image-gen/jobs/${job.id}` })
+    expect(g2.json().job.status).toBe('succeeded')
+    expect(g2.json().job.assetIds).toHaveLength(1)
+    // Terminal reads do not re-poll.
+    const g3 = await app.inject({ method: 'GET', url: `/api/workspaces/w1/image-gen/jobs/${job.id}` })
+    expect(g3.json().job.status).toBe('succeeded')
+    expect(asyncProvider.polls()).toBe(2)
+  })
+
+  test('provider throw lands as job failed with PROVIDER_ERROR', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w1/image-gen/jobs',
+      payload: { ...jobBody, provider: 'fake-fail' },
+    })
+    expect(res.statusCode).toBe(200)
+    expect(res.json().job).toMatchObject({
+      status: 'failed',
+      error: { code: 'PROVIDER_ERROR', message: 'provider exploded' },
+    })
+  })
+
+  test('missing prompt → INVALID_BODY', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w1/image-gen/jobs',
+      payload: { targetAssetType: 'character_avatar' },
+    })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error.code).toBe('INVALID_BODY')
+  })
+
+  test('bad targetAssetType → INVALID_BODY', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w1/image-gen/jobs',
+      payload: { ...jobBody, targetAssetType: 'bogus' },
+    })
+    expect(res.statusCode).toBe(400)
+  })
+
+  test('unknown provider → INVALID_BODY naming it', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w1/image-gen/jobs',
+      payload: { ...jobBody, provider: 'midjourney' },
+    })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error.message).toContain('midjourney')
+  })
+
+  test('reference assets resolve into provider input', async () => {
+    let seenRefs = 0
+    const probing: ImageGenProvider = {
+      ...fakeSyncProvider('probe'),
+      async generate(request) {
+        seenRefs = request.references.length
+        expect(request.references[0]!.data.equals(TINY_PNG)).toBe(true)
+        return { kind: 'completed', images: [{ data: TINY_PNG, mimeType: 'image/png' }] }
+      },
+    }
+    const probeDir = mkdtempSync(join(tmpdir(), 'dreamloom-imagegen-probe-'))
+    const probeApp = await buildServer({
+      dbPath: ':memory:',
+      assetStorage: createLocalObjectStorage(probeDir),
+      imageGen: { providers: new Map([['probe', probing]]), defaultProvider: 'probe' },
+    })
+    try {
+      const refId = await seedReferenceAsset(probeApp, 'wp')
+      const res = await probeApp.inject({
+        method: 'POST',
+        url: '/api/workspaces/wp/image-gen/jobs',
+        payload: { ...jobBody, mode: 'image_to_image', referenceAssetIds: [refId] },
+      })
+      expect(res.statusCode).toBe(200)
+      expect(seenRefs).toBe(1)
+    } finally {
+      await probeApp.close()
+      rmSync(probeDir, { recursive: true, force: true })
+    }
+  })
+
+  test('unknown reference asset → INVALID_BODY 400', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w1/image-gen/jobs',
+      payload: { ...jobBody, referenceAssetIds: ['asset_nope'] },
+    })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error.message).toContain('asset_nope')
+  })
+
+  test('jobs are workspace-isolated and listed newest-first', async () => {
+    await app.inject({ method: 'POST', url: '/api/workspaces/w-list/image-gen/jobs', payload: jobBody })
+    await app.inject({ method: 'POST', url: '/api/workspaces/w-list/image-gen/jobs', payload: jobBody })
+    const list = await app.inject({ method: 'GET', url: '/api/workspaces/w-list/image-gen/jobs' })
+    expect(list.statusCode).toBe(200)
+    const jobs = list.json().jobs
+    expect(jobs.length).toBeGreaterThanOrEqual(2)
+    expect(jobs[0].createdAt).toBeGreaterThanOrEqual(jobs[1].createdAt)
+    const other = await app.inject({ method: 'GET', url: '/api/workspaces/w-nothing/image-gen/jobs' })
+    expect(other.json().jobs).toEqual([])
+    const foreign = await app.inject({ method: 'GET', url: `/api/workspaces/w-nothing/image-gen/jobs/${jobs[0].id}` })
+    expect(foreign.statusCode).toBe(404)
+    expect(foreign.json().error.code).toBe('JOB_NOT_FOUND')
+  })
+
+  test('empty registry → PROVIDER_NOT_CONFIGURED', async () => {
+    const bareDir = mkdtempSync(join(tmpdir(), 'dreamloom-imagegen-bare-'))
+    const bare = await buildServer({
+      dbPath: ':memory:',
+      assetStorage: createLocalObjectStorage(bareDir),
+    })
+    try {
+      const res = await bare.inject({ method: 'POST', url: '/api/workspaces/w1/image-gen/jobs', payload: jobBody })
+      expect(res.statusCode).toBe(400)
+      expect(res.json().error.code).toBe('PROVIDER_NOT_CONFIGURED')
+    } finally {
+      await bare.close()
+      rmSync(bareDir, { recursive: true, force: true })
+    }
+  })
+
+  test('mode unsupported by provider → INVALID_BODY', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w1/image-gen/jobs',
+      payload: { ...jobBody, provider: 'fake-async', mode: 'edit' },
+    })
+    expect(res.statusCode).toBe(400)
+  })
+})
+
+describe('storeAsset shared helper', () => {
+  test('isAssetType guards the four known types', () => {
+    expect(isAssetType('character_avatar')).toBe(true)
+    expect(isAssetType('storyboard_shot')).toBe(true)
+    expect(isAssetType('bogus')).toBe(false)
+    expect(isAssetType(42)).toBe(false)
+  })
+})

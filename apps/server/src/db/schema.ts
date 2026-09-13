@@ -1,4 +1,4 @@
-import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 
 export const workspaceSnapshot = sqliteTable('workspace_snapshot', {
   workspaceId: text('workspaceId').primaryKey(),
@@ -87,3 +87,25 @@ export const assets = sqliteTable('assets', {
   height: integer('height'),
   createdAt: integer('createdAt').notNull(),
 })
+
+export const IMAGE_GEN_JOB_STATUSES = ['queued', 'running', 'succeeded', 'failed'] as const
+export type ImageGenJobStatus = (typeof IMAGE_GEN_JOB_STATUSES)[number]
+
+export const imageGenJobs = sqliteTable(
+  'image_gen_jobs',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspaceId').notNull(),
+    provider: text('provider').notNull(),
+    model: text('model'),
+    status: text('status', { enum: IMAGE_GEN_JOB_STATUSES }).notNull(),
+    requestJson: text('requestJson', { mode: 'json' }).notNull(),
+    assetIdsJson: text('assetIdsJson', { mode: 'json' }),
+    providerTaskId: text('providerTaskId'),
+    errorCode: text('errorCode'),
+    errorMessage: text('errorMessage'),
+    createdAt: integer('createdAt').notNull(),
+    updatedAt: integer('updatedAt').notNull(),
+  },
+  (t) => [index('image_gen_jobs_ws_created_idx').on(t.workspaceId, t.createdAt)],
+)

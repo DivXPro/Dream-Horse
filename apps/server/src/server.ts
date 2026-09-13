@@ -6,8 +6,10 @@ import type { Db } from './db/index.js'
 import { workspaceRoutes } from './routes/workspace.js'
 import { entityRoutes } from './routes/entities.js'
 import { assetRoutes } from './routes/assets.js'
+import { imageGenRoutes } from './routes/imagegen.js'
 import { DEFAULT_PRESIGN_TTL_SECONDS } from './storage/index.js'
 import type { ObjectStorage } from './storage/types.js'
+import type { ImageGenEnvConfig } from './imagegen/index.js'
 
 export type BuildServerOptions = {
   dbPath: string
@@ -19,6 +21,8 @@ export type BuildServerOptions = {
    * {@link DEFAULT_PRESIGN_TTL_SECONDS}.
    */
   presignTtlSeconds?: number
+  /** Image-gen provider registry; defaults to an empty, unconfigured registry. */
+  imageGen?: ImageGenEnvConfig
   /**
    * Multipart upload cap in bytes (default 20 MiB — @fastify/multipart's
    * built-in default is 1 MiB, too small for avatars/location images).
@@ -32,6 +36,7 @@ declare module 'fastify' {
     db: Db
     storage: ObjectStorage
     presignTtlSeconds: number
+    imageGen: ImageGenEnvConfig
   }
 }
 
@@ -48,9 +53,11 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   app.decorate('db', db)
   app.decorate('storage', opts.assetStorage)
   app.decorate('presignTtlSeconds', opts.presignTtlSeconds ?? DEFAULT_PRESIGN_TTL_SECONDS)
+  app.decorate('imageGen', opts.imageGen ?? { providers: new Map() })
   app.get('/api/health', async () => ({ ok: true }))
   await app.register(workspaceRoutes)
   await app.register(entityRoutes)
   await app.register(assetRoutes)
+  await app.register(imageGenRoutes)
   return app
 }
