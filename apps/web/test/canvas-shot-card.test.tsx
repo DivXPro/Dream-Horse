@@ -1,10 +1,11 @@
 import '@testing-library/jest-dom/vitest'
 import { expect, test, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { CanvasShotCard } from '../src/components/CanvasShotCard.js'
+import { CanvasShotCard, type ShotVideoGen } from '../src/components/CanvasShotCard.js'
 import { AppRuntimeContext } from '../src/runtime.js'
 import { createTestRuntime } from './helpers.js'
 import type { Shot } from '@dreamloom/script-core'
+import type { VideoGenProviderDto } from '../src/videogen/api.js'
 
 const shot: Shot = {
   id: 'shot_1',
@@ -189,4 +190,182 @@ test('更多 menu: 删除卡片 asks for confirmation then deletes', async () =>
   fireEvent.click(await screen.findByRole('menuitem', { name: '删除卡片' }))
   fireEvent.click(await screen.findByRole('button', { name: '确认删除' }))
   expect(onDelete).toHaveBeenCalledTimes(1)
+})
+
+// ── 生成视频 ────────────────────────────────────────────────────────────────
+
+const videoProviders: VideoGenProviderDto[] = [
+  {
+    id: 'seedance',
+    capabilities: {
+      modes: ['text_to_video', 'image_to_video'],
+      aspectRatios: ['16:9', '9:16'],
+      durationRange: [4, 15],
+      resolutions: ['480p', '720p', '1080p'],
+      maxFrames: 2,
+      frameInput: 'url',
+      supports: {
+        seed: true,
+        negativePrompt: false,
+        watermark: true,
+        audio: true,
+        cameraFixed: true,
+        lastFrame: true,
+      },
+      execution: 'async',
+    },
+  },
+]
+
+const videoGenFor = (over: Partial<ShotVideoGen> = {}): ShotVideoGen => ({
+  providers: videoProviders,
+  defaultProvider: 'seedance',
+  state: { activeJob: null, videoAssetId: null, failedJob: null },
+  generate: vi.fn(async () => {}),
+  ...over,
+})
+
+const shotWithImage: Shot = { ...shot, assetId: 'asset_1' }
+
+test('生成视频 is hidden when the card gets no videoGen prop', async () => {
+  renderCard()
+  fireEvent.click(screen.getByRole('button', { name: '更多' }))
+  expect(await screen.findByRole('menuitem', { name: '上传图片' })).toBeInTheDocument()
+  expect(screen.queryByRole('menuitem', { name: '生成视频' })).not.toBeInTheDocument()
+})
+
+test('生成视频 is disabled with a hint until the shot has an image', async () => {
+  renderCard({ videoGen: videoGenFor() })
+  fireEvent.click(screen.getByRole('button', { name: '更多' }))
+  const item = await screen.findByRole('menuitem', { name: '生成视频' })
+  expect(item).toHaveAttribute('aria-disabled', 'true')
+  expect(item).toHaveAttribute('title', '需先有分镜图（上传图片）')
+})
+
+test('生成视频 is disabled while a job is running or no provider is configured', async () => {
+  const running = videoGenFor({
+    state: {
+      activeJob: { id: 'vidjob_1' } as ShotVideoGen['state']['activeJob'],
+      videoAssetId: null,
+      failedJob: null,
+    },
+  })
+  const { rerender } = renderCard({
+    shot: shotWithImage,
+    imageUrl: '/api/assets/asset_1',
+    videoGen: running,
+  })
+  fireEvent.click(screen.getByRole('button', { name: '更多' }))
+  expect(await screen.findByRole('menuitem', { name: '生成视频' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  )
+  fireEvent.keyDown(document, { key: 'Escape' })
+
+  rerender({
+    shot: shotWithImage,
+    imageUrl: '/api/assets/asset_1',
+    videoGen: videoGenFor({ providers: [], defaultProvider: null }),
+  })
+  fireEvent.click(screen.getByRole('button', { name: '更多' }))
+  const item = await screen.findByRole('menuitem', { name: '生成视频' })
+  expect(item).toHaveAttribute('aria-disabled', 'true')
+  expect(item).toHaveAttribute('title', '未配置视频生成服务')
+})
+
+test('生成视频 opens a prefilled dialog; submit delegates to generate', async () => {
+  const generate = vi.fn(async () => {})
+  renderCard({
+    shot: shotWithImage,
+    imageUrl: '/api/assets/asset_1',
+    videoGen: videoGenFor({ generate }),
+  })
+  fireEvent.click(screen.getByRole('button', { name: '更多' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '生成视频' }))
+
+  const dialog = await screen.findByTestId('video-gen-dialog')
+  // Prompt is seeded with the movement prefix + description.
+  expect(within(dialog).getByLabelText('提示词')).toHaveValue('固定镜头：旧描述')
+  // A single provider → no provider select.
+  expect(within(dialog).queryByLabelText('生成服务')).not.toBeInTheDocument()
+
+  fireEvent.click(within(dialog).getByRole('button', { name: '开始生成' }))
+  await waitFor(() => expect(generate).toHaveBeenCalledTimes(1))
+  expect(generate).toHaveBeenCalledWith({
+    prompt: '固定镜头：旧描述',
+    durationSec: 5,
+    resolution: '720p',
+    aspectRatio: '16:9',
+    provider: 'seedance',
+  })
+  // Success closes the dialog.
+  await waitFor(() => expect(screen.queryByTestId('video-gen-dialog')).not.toBeInTheDocument())
+})
+
+test('a failed generate keeps the dialog open with the error message', async () => {
+  const generate = vi.fn(async () => {
+    throw new Error('provider exploded')
+  })
+  renderCard({
+    shot: shotWithImage,
+    imageUrl: '/api/assets/asset_1',
+    videoGen: videoGenFor({ generate }),
+  })
+  fireEvent.click(screen.getByRole('button', { name: '更多' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '生成视频' }))
+  const dialog = await screen.findByTestId('video-gen-dialog')
+  fireEvent.click(within(dialog).getByRole('button', { name: '开始生成' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('provider exploded')
+  expect(screen.getByTestId('video-gen-dialog')).toBeInTheDocument()
+})
+
+test('a running job veils the image area', () => {
+  renderCard({
+    shot: shotWithImage,
+    imageUrl: '/api/assets/asset_1',
+    videoGen: videoGenFor({
+      state: {
+        activeJob: { id: 'vidjob_1' } as ShotVideoGen['state']['activeJob'],
+        videoAssetId: null,
+        failedJob: null,
+      },
+    }),
+  })
+  expect(screen.getByTestId('shot-video-progress')).toBeInTheDocument()
+})
+
+test('a succeeded job renders an inline video player via assetStore.url', () => {
+  renderCard({
+    shot: shotWithImage,
+    imageUrl: '/api/assets/asset_1',
+    videoGen: videoGenFor({
+      state: { activeJob: null, videoAssetId: 'asset_v1', failedJob: null },
+    }),
+  })
+  const video = screen.getByTestId('shot-video')
+  // helpers.tsx assetStore.url(assetId) → `/api/assets/<id>`
+  expect(video).toHaveAttribute('src', '/api/assets/asset_v1')
+  expect(video).toHaveAttribute('controls')
+  expect(video).toHaveAttribute('preload', 'metadata')
+})
+
+test('a failed job shows an error strip whose 重试 reopens the dialog', async () => {
+  renderCard({
+    shot: shotWithImage,
+    imageUrl: '/api/assets/asset_1',
+    videoGen: videoGenFor({
+      state: {
+        activeJob: null,
+        videoAssetId: null,
+        failedJob: {
+          id: 'vidjob_1',
+          error: { code: 'PROVIDER_ERROR', message: 'boom' },
+        } as ShotVideoGen['state']['failedJob'],
+      },
+    }),
+  })
+  const strip = screen.getByTestId('shot-video-error')
+  expect(strip).toHaveTextContent('boom')
+  fireEvent.click(within(strip).getByRole('button', { name: '重试' }))
+  expect(await screen.findByTestId('video-gen-dialog')).toBeInTheDocument()
 })

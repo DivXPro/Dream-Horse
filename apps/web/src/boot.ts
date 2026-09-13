@@ -20,6 +20,7 @@ export type AppBoot = {
   entityStore: EntityStore
   assetStore: AssetStore
   persistence: PersistenceHandle
+  videoGen: { baseUrl: string; workspaceId: string; fetchFn: typeof fetch }
 }
 
 const API_BASE = '/api'
@@ -106,5 +107,11 @@ export async function bootApp(fetchFn: typeof fetch = fetch): Promise<AppBoot> {
   }
   const assetStore = createHttpAssetStore(API_BASE, WEB_WORKSPACE_ID, fetchFn)
 
-  return { session, entityStore, assetStore, persistence }
+  return {
+    session,
+    entityStore,
+    assetStore,
+    persistence,
+    videoGen: { baseUrl: API_BASE, workspaceId: WEB_WORKSPACE_ID, fetchFn },
+  }
 }

@@ -1,0 +1,161 @@
+/**
+ * Client for the server's video-generation job API
+ * (`<baseUrl>/workspaces/<workspaceId>/video-gen/...`). URL building follows
+ * the http-entity-store convention: baseUrl is the API root ('/api' in the
+ * browser, absolute in tests), workspaceId is path-encoded.
+ */
+
+export type VideoGenJobStatus = 'queued' | 'running' | 'succeeded' | 'failed'
+
+/** Persisted request fields the UI reads back (frame bytes never persist). */
+export type VideoGenJobRequest = {
+  prompt: string
+  mode: 'text_to_video' | 'image_to_video'
+  aspectRatio: string
+  durationSec: number
+  resolution: string
+  shotId?: string
+  firstFrameAssetId?: string
+  lastFrameAssetId?: string
+  seed?: number
+}
+
+export type VideoGenJobDto = {
+  id: string
+  workspaceId: string
+  provider: string
+  model: string | null
+  status: VideoGenJobStatus
+  request: VideoGenJobRequest
+  assetIds: string[] | null
+  error: { code: string; message: string } | null
+  createdAt: number
+  updatedAt: number
+}
+
+export type VideoGenProviderDto = {
+  id: string
+  capabilities: {
+    modes: Array<'text_to_video' | 'image_to_video'>
+    aspectRatios: string[]
+    durationRange: [number, number]
+    resolutions: string[]
+    maxFrames: 0 | 1 | 2
+    frameInput: 'bytes' | 'url'
+    supports: {
+      seed: boolean
+      negativePrompt: boolean
+      watermark: boolean
+      audio: boolean
+      cameraFixed: boolean
+      lastFrame: boolean
+    }
+    execution: 'async'
+  }
+}
+
+/** Body for createVideoJob — the fields the shot-card dialog produces. */
+export type CreateVideoJobBody = {
+  provider?: string
+  model?: string
+  prompt: string
+  mode?: 'text_to_video' | 'image_to_video'
+  shotId?: string
+  aspectRatio?: string
+  durationSec?: number
+  resolution?: string
+  firstFrameAssetId?: string
+  lastFrameAssetId?: string
+  seed?: number
+}
+
+/** API error carrying the server's error-envelope code. */
+export class VideoGenApiError extends Error {
+  constructor(
+    public code: string,
+    message: string,
+    public status: number,
+  ) {
+    super(message)
+    this.name = 'VideoGenApiError'
+  }
+}
+
+async function request<T>(
+  fetchFn: typeof fetch,
+  method: string,
+  url: string,
+  body?: unknown,
+): Promise<T> {
+  const init: RequestInit = { method }
+  if (body !== undefined) {
+    init.headers = { 'content-type': 'application/json' }
+    init.body = JSON.stringify(body)
+  }
+  const response = await fetchFn(url, init)
+  const payload = (await response.json().catch(() => null)) as
+    | ({ error?: { code?: string; message?: string } } & Record<string, unknown>)
+    | null
+  if (response.status < 200 || response.status >= 300) {
+    const code = payload?.error?.code ?? 'HTTP_ERROR'
+    const message = payload?.error?.message ?? `video-gen request failed with status ${response.status}`
+    throw new VideoGenApiError(code, message, response.status)
+  }
+  return payload as T
+}
+
+function base(baseUrl: string, workspaceId: string): string {
+  const root = baseUrl.replace(/\/+$/, '')
+  return `${root}/workspaces/${encodeURIComponent(workspaceId)}/video-gen`
+}
+
+export async function listVideoGenProviders(
+  baseUrl: string,
+  workspaceId: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<{ providers: VideoGenProviderDto[]; defaultProvider: string | null }> {
+  return request(fetchFn, 'GET', `${base(baseUrl, workspaceId)}/providers`)
+}
+
+export async function createVideoJob(
+  baseUrl: string,
+  workspaceId: string,
+  body: CreateVideoJobBody,
+  fetchFn: typeof fetch = fetch,
+): Promise<VideoGenJobDto> {
+  const payload = await request<{ job: VideoGenJobDto }>(
+    fetchFn,
+    'POST',
+    `${base(baseUrl, workspaceId)}/jobs`,
+    body,
+  )
+  return payload.job
+}
+
+export async function getVideoJob(
+  baseUrl: string,
+  workspaceId: string,
+  jobId: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<VideoGenJobDto> {
+  const payload = await request<{ job: VideoGenJobDto }>(
+    fetchFn,
+    'GET',
+    `${base(baseUrl, workspaceId)}/jobs/${encodeURIComponent(jobId)}`,
+  )
+  return payload.job
+}
+
+export async function listVideoJobs(
+  baseUrl: string,
+  workspaceId: string,
+  limit = 100,
+  fetchFn: typeof fetch = fetch,
+): Promise<VideoGenJobDto[]> {
+  const payload = await request<{ jobs: VideoGenJobDto[] }>(
+    fetchFn,
+    'GET',
+    `${base(baseUrl, workspaceId)}/jobs?limit=${limit}`,
+  )
+  return payload.jobs
+}

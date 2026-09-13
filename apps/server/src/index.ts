@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path'
 import { buildServer } from './server.js'
 import { createObjectStorageFromEnv } from './storage/index.js'
 import { createImageGenProvidersFromEnv } from './imagegen/index.js'
+import { createVideoGenProvidersFromEnv } from './videogen/index.js'
 
 // The data dir always holds the sqlite db; the local storage backend just
 // happens to default its object directory into it.
@@ -14,12 +15,14 @@ const { storage, presignTtlSeconds } = createObjectStorageFromEnv({
   defaultLocalDir: join(dataDir, 'assets'),
 })
 const imageGen = createImageGenProvidersFromEnv(process.env)
+const videoGen = createVideoGenProvidersFromEnv(process.env)
 
 const app = await buildServer({
   dbPath: join(dataDir, 'app.db'),
   assetStorage: storage,
   presignTtlSeconds,
   imageGen,
+  videoGen,
 })
 
 try {

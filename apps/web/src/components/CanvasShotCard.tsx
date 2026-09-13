@@ -22,7 +22,18 @@ import {
 import { ImageArea } from './ImageArea.js'
 import { ShotDescriptionEditor } from './ShotDescriptionEditor.js'
 import { ShotSettingsPopover } from './ShotSettingsPopover.js'
+import { VideoGenDialog, type VideoGenDialogInput } from './VideoGenDialog.js'
 import { useAppRuntime } from '../runtime.js'
+import type { VideoGenProviderDto } from '../videogen/api.js'
+import type { ShotVideoState } from '../videogen/useVideoGenJobs.js'
+
+/** Everything the card needs to offer 生成视频 (provided by the canvas view). */
+export type ShotVideoGen = {
+  providers: VideoGenProviderDto[]
+  defaultProvider: string | null
+  state: ShotVideoState
+  generate(input: VideoGenDialogInput): Promise<void>
+}
 
 export type CanvasShotCardProps = {
   shot: Shot
@@ -38,6 +49,8 @@ export type CanvasShotCardProps = {
   onUpload(file: File): void
   /** Pointer down on the top drag strip. The parent owns the drag. */
   onDragHandleDown(event: React.PointerEvent): void
+  /** Video-generation wiring; omit to hide the 生成视频 entry entirely. */
+  videoGen?: ShotVideoGen
 }
 
 /**
@@ -46,9 +59,11 @@ export type CanvasShotCardProps = {
  * body is one bordered container holding the camera tags above a
  * ShotDescriptionEditor (Tiptap, blur commits text + character mentions).
  * Camera settings live in a popover anchored to the strip's top-right icon;
- * the footer's 更多 menu holds 上传图片 / 移除图片 / 删除卡片 next to the
- * (disabled) AI 生成 button. The entityStore dictionary comes from
- * AppRuntimeContext; every other action is a callback.
+ * the footer's 更多 menu holds 上传图片 / 移除图片 / 生成视频 / 删除卡片 next
+ * to the (disabled) AI 生成 button. With the videoGen prop, a running video
+ * job veils the image area, a failure shows a retry strip, and the latest
+ * succeeded video plays inline under the footer. The entityStore and
+ * assetStore come from AppRuntimeContext; every other action is a callback.
  */
 export function CanvasShotCard({
   shot,
@@ -59,10 +74,21 @@ export function CanvasShotCard({
   onDelete,
   onUpload,
   onDragHandleDown,
+  videoGen,
 }: CanvasShotCardProps) {
-  const { entityStore } = useAppRuntime()
+  const { entityStore, assetStore } = useAppRuntime()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
+  const [videoOpen, setVideoOpen] = useState(false)
+
+  const videoState = videoGen?.state
+  const videoDisabledReason = !shot.assetId
+    ? '需先有分镜图（上传图片）'
+    : videoGen && videoGen.providers.length === 0
+      ? '未配置视频生成服务'
+      : videoState?.activeJob
+        ? '视频生成中…'
+        : null
 
   const tags = [shot.framing, shot.angle, shot.movement, shot.lens].filter(
     (value): value is string => typeof value === 'string' && value !== '',
@@ -123,13 +149,21 @@ export function CanvasShotCard({
       </div>
 
       {/* image area: upload icon only while empty — with an image, replace
-          via the ⋯ menu and preview via the hover-only button */}
+          via the ⋯ menu and preview via the hover-only button; a running
+          video job covers the area with a progress veil */}
       <ImageArea
         imageUrl={imageUrl}
         alt={`SHOT ${number}`}
         className="m-3 mb-0 h-44 overflow-hidden rounded-lg border border-dashed border-border"
         actions={
-          imageUrl ? undefined : (
+          videoState?.activeJob ? (
+            <div
+              data-testid="shot-video-progress"
+              className="absolute inset-0 grid place-items-center bg-background/70 text-xs text-muted-foreground"
+            >
+              视频生成中…
+            </div>
+          ) : imageUrl ? undefined : (
             <Button
               variant="ghost"
               size="icon-xs"
@@ -142,6 +176,21 @@ export function CanvasShotCard({
           )
         }
       />
+
+      {/* failed video job: message + retry (reopens the dialog) */}
+      {videoState?.failedJob && !videoState.activeJob && (
+        <div
+          data-testid="shot-video-error"
+          className="mx-3 mt-2 flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive"
+        >
+          <span className="line-clamp-2 flex-1">
+            {videoState.failedJob.error?.message ?? '视频生成失败'}
+          </span>
+          <Button variant="ghost" size="xs" onClick={() => setVideoOpen(true)}>
+            重试
+          </Button>
+        </div>
+      )}
 
       {/* body: tags + description editor in one bordered container */}
       <div className="px-3 pt-2">
@@ -184,12 +233,45 @@ export function CanvasShotCard({
             {shot.assetId && (
               <DropdownMenuItem onClick={removeImage}>移除图片</DropdownMenuItem>
             )}
+            {videoGen && (
+              <DropdownMenuItem
+                disabled={videoDisabledReason !== null}
+                title={videoDisabledReason ?? undefined}
+                onClick={() => setVideoOpen(true)}
+              >
+                生成视频
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem variant="destructive" onClick={() => setConfirmOpen(true)}>
               删除卡片
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+
+      {/* latest succeeded video: inline playback strip under the footer */}
+      {videoState?.videoAssetId && (
+        <div className="-mt-1 px-3 pb-3">
+          <video
+            data-testid="shot-video"
+            controls
+            preload="metadata"
+            src={assetStore.url(videoState.videoAssetId)}
+            className="w-full rounded-lg ring-1 ring-foreground/10"
+          />
+        </div>
+      )}
+
+      {videoGen && (
+        <VideoGenDialog
+          open={videoOpen}
+          onOpenChange={setVideoOpen}
+          shot={shot}
+          providers={videoGen.providers}
+          defaultProvider={videoGen.defaultProvider}
+          onGenerate={videoGen.generate}
+        />
+      )}
 
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent>

@@ -1,0 +1,83 @@
+import type { VideoGenResolution } from './types.js'
+
+/**
+ * Pure mapping helpers for video generation. The internal request carries
+ * canonical values (aspect-ratio string, seconds, '480p'..'4k'); each
+ * provider speaks its own vocabulary (std/pro modes, 480P/768P/2K tiers,
+ * discrete durationSeconds), so adapters map through these helpers.
+ */
+
+/** Clamp duration (seconds) into a provider's inclusive range. */
+export function clampDuration(sec: number, range: [number, number]): number {
+  return Math.min(range[1], Math.max(range[0], Math.round(sec)))
+}
+
+/**
+ * Snap a duration to the nearest of a discrete set (e.g. Veo's 4/6/8).
+ * Ties go to the higher option.
+ */
+export function nearestDuration(sec: number, options: number[]): number {
+  let best = options[0]!
+  let bestDist = Infinity
+  for (const o of options) {
+    const d = Math.abs(o - sec)
+    if (d <= bestDist) {
+      best = o
+      bestDist = d
+    }
+  }
+  return best
+}
+
+function ratioDistance(a: string, b: string): number {
+  const parse = (r: string) => {
+    const [w, h] = r.split(':').map(Number)
+    return Math.log((w ?? 1) / (h ?? 1))
+  }
+  return Math.abs(parse(a) - parse(b))
+}
+
+/** Nearest aspect-ratio string among a provider's allowed set. */
+export function nearestAspectRatio(ratio: string, allowed: string[]): string {
+  let best = allowed[0]!
+  let bestDist = Infinity
+  for (const r of allowed) {
+    const d = ratioDistance(ratio, r)
+    if (d < bestDist) {
+      best = r
+      bestDist = d
+    }
+  }
+  return best
+}
+
+/** Canonical '480p'..'4k' → provider-specific resolution vocabulary. */
+export const KLING_VIDEO_RESOLUTIONS: Record<string, 'std' | 'pro' | '4k'> = {
+  '480p': 'std',
+  '720p': 'std',
+  '1080p': 'pro',
+  '4k': '4k',
+}
+
+/** MiniMax H3 tiers: 480P/768P/2K (H3-Max drops 2K). */
+export const MINIMAX_VIDEO_RESOLUTIONS: Record<string, '480P' | '768P' | '2K'> = {
+  '480p': '480P',
+  '720p': '768P',
+  '1080p': '2K',
+  '4k': '2K',
+}
+
+/** Veo accepts 720p/1080p/4k; 480p snaps up to 720p. */
+export const VEO_RESOLUTIONS: Record<string, '720p' | '1080p' | '4k'> = {
+  '480p': '720p',
+  '720p': '720p',
+  '1080p': '1080p',
+  '4k': '4k',
+}
+
+export function mapResolution(
+  resolution: VideoGenResolution,
+  table: Record<string, string>,
+): string {
+  return table[resolution] ?? resolution
+}

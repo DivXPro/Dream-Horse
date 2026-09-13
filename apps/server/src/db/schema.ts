@@ -79,7 +79,7 @@ export const assets = sqliteTable('assets', {
   id: text('id').primaryKey(),
   workspaceId: text('workspaceId').notNull(),
   type: text('type', {
-    enum: ['character_avatar', 'character_styling', 'location_image', 'storyboard_shot'],
+    enum: ['character_avatar', 'character_styling', 'location_image', 'storyboard_shot', 'shot_video'],
   }).notNull(),
   // The storage object key is the asset id itself (see src/storage/).
   mimeType: text('mimeType').notNull(),
@@ -88,6 +88,27 @@ export const assets = sqliteTable('assets', {
   createdAt: integer('createdAt').notNull(),
 })
 
+export const VIDEO_GEN_JOB_STATUSES = ['queued', 'running', 'succeeded', 'failed'] as const
+export type VideoGenJobStatus = (typeof VIDEO_GEN_JOB_STATUSES)[number]
+
+export const videoGenJobs = sqliteTable(
+  'video_gen_jobs',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspaceId').notNull(),
+    provider: text('provider').notNull(),
+    model: text('model'),
+    status: text('status', { enum: VIDEO_GEN_JOB_STATUSES }).notNull(),
+    requestJson: text('requestJson', { mode: 'json' }).notNull(),
+    assetIdsJson: text('assetIdsJson', { mode: 'json' }),
+    providerTaskId: text('providerTaskId'),
+    errorCode: text('errorCode'),
+    errorMessage: text('errorMessage'),
+    createdAt: integer('createdAt').notNull(),
+    updatedAt: integer('updatedAt').notNull(),
+  },
+  (t) => [index('video_gen_jobs_ws_created_idx').on(t.workspaceId, t.createdAt)],
+)
 export const IMAGE_GEN_JOB_STATUSES = ['queued', 'running', 'succeeded', 'failed'] as const
 export type ImageGenJobStatus = (typeof IMAGE_GEN_JOB_STATUSES)[number]
 

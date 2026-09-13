@@ -1,0 +1,66 @@
+import { describe, expect, test } from 'vitest'
+import {
+  clampDuration,
+  KLING_VIDEO_RESOLUTIONS,
+  mapResolution,
+  MINIMAX_VIDEO_RESOLUTIONS,
+  nearestAspectRatio,
+  nearestDuration,
+  VEO_RESOLUTIONS,
+} from '../src/videogen/map.js'
+
+describe('clampDuration', () => {
+  test('clamps into the inclusive range', () => {
+    expect(clampDuration(1, [4, 15])).toBe(4)
+    expect(clampDuration(30, [4, 15])).toBe(15)
+    expect(clampDuration(7, [4, 15])).toBe(7)
+  })
+
+  test('rounds fractional seconds', () => {
+    expect(clampDuration(5.6, [3, 15])).toBe(6)
+  })
+})
+
+describe('nearestDuration', () => {
+  test('snaps to the discrete set (Veo 4/6/8)', () => {
+    expect(nearestDuration(3, [4, 6, 8])).toBe(4)
+    expect(nearestDuration(5, [4, 6, 8])).toBe(6)
+    expect(nearestDuration(7, [4, 6, 8])).toBe(8) // tie → higher
+    expect(nearestDuration(8, [4, 6, 8])).toBe(8)
+    expect(nearestDuration(60, [4, 6, 8])).toBe(8)
+  })
+})
+
+describe('nearestAspectRatio', () => {
+  test('picks the closest allowed ratio by log distance', () => {
+    expect(nearestAspectRatio('16:9', ['16:9', '9:16', '1:1'])).toBe('16:9')
+    expect(nearestAspectRatio('21:9', ['16:9', '9:16', '1:1'])).toBe('16:9')
+    expect(nearestAspectRatio('3:4', ['16:9', '9:16', '1:1'])).toBe('9:16')
+    expect(nearestAspectRatio('1:1', ['16:9', '9:16', '1:1'])).toBe('1:1')
+    expect(nearestAspectRatio('9:16', ['16:9', '9:16', '1:1'])).toBe('9:16')
+  })
+})
+
+describe('resolution mapping', () => {
+  test('kling maps canonical tiers to std/pro/4k', () => {
+    expect(mapResolution('720p', KLING_VIDEO_RESOLUTIONS)).toBe('std')
+    expect(mapResolution('1080p', KLING_VIDEO_RESOLUTIONS)).toBe('pro')
+    expect(mapResolution('4k', KLING_VIDEO_RESOLUTIONS)).toBe('4k')
+  })
+
+  test('minimax maps 1080p/4k up to 2K', () => {
+    expect(mapResolution('480p', MINIMAX_VIDEO_RESOLUTIONS)).toBe('480P')
+    expect(mapResolution('720p', MINIMAX_VIDEO_RESOLUTIONS)).toBe('768P')
+    expect(mapResolution('1080p', MINIMAX_VIDEO_RESOLUTIONS)).toBe('2K')
+    expect(mapResolution('4k', MINIMAX_VIDEO_RESOLUTIONS)).toBe('2K')
+  })
+
+  test('veo snaps 480p up to 720p', () => {
+    expect(mapResolution('480p', VEO_RESOLUTIONS)).toBe('720p')
+    expect(mapResolution('4k', VEO_RESOLUTIONS)).toBe('4k')
+  })
+
+  test('unknown keys pass through unchanged', () => {
+    expect(mapResolution('480p', {})).toBe('480p')
+  })
+})

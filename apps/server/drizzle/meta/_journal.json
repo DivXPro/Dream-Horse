@@ -36,6 +36,13 @@
       "when": 1788836593272,
       "tag": "0004_dark_shadow_king",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1789271946066,
+      "tag": "0005_lucky_changeling",
+      "breakpoints": true
     }
   ]
 }

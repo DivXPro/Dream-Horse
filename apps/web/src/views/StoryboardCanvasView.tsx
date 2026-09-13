@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { useAppRuntime } from '../runtime.js'
 import { CanvasShotCard } from '../components/CanvasShotCard.js'
 import { panBy, shotCanvasPosition, zoomAt, type Viewport } from '../components/canvas-viewport.js'
+import { useVideoGenJobs } from '../videogen/useVideoGenJobs.js'
 
 type DragState =
   | { kind: 'pan'; pointerId: number; lastX: number; lastY: number }
@@ -49,8 +50,10 @@ export function StoryboardCanvasView({
   focusShotId: ShotId | null
   onSceneChange(sceneId: SceneId): void
 }) {
-  const { session, entityStore, assetStore } = useAppRuntime()
+  const { session, entityStore, assetStore, videoGen } = useAppRuntime()
   const projection = useScriptProjection(session, entityStore, episodeId)
+  // Workspace-level video-gen jobs, indexed by shotId and handed per-card.
+  const videoGenJobs = useVideoGenJobs(videoGen ?? null)
 
   const [version, setVersion] = useState(0)
   useEffect(() => session.subscribe(() => setVersion((v) => v + 1)), [session])
@@ -339,6 +342,19 @@ export function StoryboardCanvasView({
                     onUpload={async (file) => {
                       const { assetId } = await assetStore.upload(file, 'storyboard_shot')
                       session.upsertShot({ ...shot, assetId })
+                    }}
+                    videoGen={{
+                      providers: videoGenJobs.providers,
+                      defaultProvider: videoGenJobs.defaultProvider,
+                      state: videoGenJobs.stateForShot(shot.id),
+                      generate: async (input) => {
+                        await videoGenJobs.createJob({
+                          ...input,
+                          mode: 'image_to_video',
+                          shotId: shot.id,
+                          ...(shot.assetId ? { firstFrameAssetId: shot.assetId } : {}),
+                        })
+                      },
                     }}
                     onDragHandleDown={(event) => {
                       if (event.button !== 0) return
