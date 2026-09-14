@@ -60,7 +60,7 @@ apps/server/src/agent/
     assets.ts      # 资产查询工具
     generation.ts  # 生图/生视频任务工具
     script.ts      # 剧本文档工具(仅 schema 声明)
-  prompt.ts        # PI system prompt 常量(为后续顾问模板化留口)
+  prompt.ts        # PI system prompt 组装:人设常量 + 从 agent-skills/ 读取技能文档
 ```
 
 `buildServer` 通过 `app.decorate` 注入 `agentLlm`(与 `imageGen`/`videoGen` 同模式)。
@@ -75,9 +75,19 @@ apps/server/src/agent/
 | `GET /api/workspaces/:id/agent/sessions/:sid/messages` | 历史消息(从 `agent_message.parts_json` 还原 UIMessage) |
 | `PUT /api/workspaces/:id/agent/sessions/:sid/messages` | 前端在流式完成后回写全量 messages(覆盖式,前端为真相来源) |
 
-### 3.3 System prompt
+### 3.3 System prompt 与技能文档(agent-skills)
 
-内置 PI 人设:「DreamLoom 的制片与创作助理」。内容包含:可用工具的行为约定(写操作直接执行,但执行后用一句话向用户说明做了什么;自动分镜必须先 `read_script` 再产出 shots;生成类任务返回 jobId 后告知用户可稍后查询)。prompt 为 `prompt.ts` 中的代码常量,首版不做模板化。
+System prompt 由两部分组装:代码中的 PI 人设常量 + 从磁盘读取的 markdown 技能文档。
+
+**技能文档**位于 `apps/server/agent-skills/`(用户可编辑的知识文档,中文书写):
+
+| 文件 | 内容 |
+| --- | --- |
+| `system-operation.md` | 如何操作本系统:视图地图(写作/人物/场地/制片)、实体与资产概念、jobs 异步模式、各工具的行为约定(写前确认参数、写后汇报动作、生成任务返回 jobId 的说明方式) |
+| `screenwriting.md` | 剧本编写原则:格式规范(场景标题/动作行/台词块,对齐系统数据模型)、结构与节拍、人物与对白写作指导 |
+| `storyboarding.md` | 自动分镜原则:景别体系、镜头时长、视觉连贯性、分镜 prompt 编写规范(对齐 shot 数据模型与生图/生视频 pipeline) |
+
+**加载方式**:`prompt.ts` 在首次构建 prompt 时读取三份文件,拼接为 `PI 人设 + 操作指南 + 剧本原则 + 分镜原则` 的完整 system prompt(读入后缓存)。文件缺失时跳过该节并 warn,不阻断启动。首版不做模板化。
 
 ## 4. 工具体系(PI 内置 tools)
 
@@ -186,7 +196,8 @@ apps/web/src/agent/
 
 1. server:LLM provider 抽象 + chat SSE 端点(echo/无工具先通流式)
 2. server:session/message 表 + CRUD 路由
-3. web:PiChat 悬浮气泡 + ChatPanel(先用脚本化假数据)/ 接通真实端点
-4. server:服务端 tools(entities → generation → assets/preferences)
-5. web:client-tools(文档读写)→ 自动分镜链路
-6. ToolCard 完善、错误态、测试补齐
+3. server:agent-skills 三份技能文档(system-operation / screenwriting / storyboarding)+ prompt.ts 组装
+4. web:PiChat 悬浮气泡 + ChatPanel(先用脚本化假数据)/ 接通真实端点
+5. server:服务端 tools(entities → generation → assets/preferences)
+6. web:client-tools(文档读写)→ 自动分镜链路
+7. ToolCard 完善、错误态、测试补齐
