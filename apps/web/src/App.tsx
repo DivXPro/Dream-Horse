@@ -42,6 +42,7 @@ export function App() {
         persistence: boot.persistence,
         videoGen: boot.videoGen,
         imageGen: boot.imageGen,
+        agent: boot.agent,
       }}
     >
       <AppShell />

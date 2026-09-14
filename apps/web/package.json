@@ -10,6 +10,7 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
+    "@ai-sdk/react": "^4.0.102",
     "@base-ui/react": "^1.7.0",
     "@dreamloom/script-core": "workspace:*",
     "@dreamloom/script-react": "workspace:*",
@@ -19,6 +20,7 @@
     "@tiptap/extensions": "3.29.2",
     "@tiptap/pm": "^3.0.0",
     "@tiptap/react": "^3.0.0",
+    "ai": "^7.0.99",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "d3-force": "^3.0.0",

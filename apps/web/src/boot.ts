@@ -22,6 +22,7 @@ export type AppBoot = {
   persistence: PersistenceHandle
   videoGen: { baseUrl: string; workspaceId: string; fetchFn: typeof fetch }
   imageGen: { baseUrl: string; workspaceId: string; fetchFn: typeof fetch }
+  agent: { baseUrl: string; workspaceId: string; fetchFn: typeof fetch }
 }
 
 const API_BASE = '/api'
@@ -115,5 +116,6 @@ export async function bootApp(fetchFn: typeof fetch = fetch): Promise<AppBoot> {
     persistence,
     videoGen: { baseUrl: API_BASE, workspaceId: WEB_WORKSPACE_ID, fetchFn },
     imageGen: { baseUrl: API_BASE, workspaceId: WEB_WORKSPACE_ID, fetchFn },
+    agent: { baseUrl: API_BASE, workspaceId: WEB_WORKSPACE_ID, fetchFn },
   }
 }
