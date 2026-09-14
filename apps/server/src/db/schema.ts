@@ -132,3 +132,32 @@ export const imageGenJobs = sqliteTable(
   },
   (t) => [index('image_gen_jobs_ws_created_idx').on(t.workspaceId, t.createdAt)],
 )
+
+export const agentSessions = sqliteTable(
+  'agent_sessions',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspaceId').notNull(),
+    title: text('title').notNull(),
+    provider: text('provider'),
+    model: text('model'),
+    createdAt: integer('createdAt').notNull(),
+    updatedAt: integer('updatedAt').notNull(),
+  },
+  (t) => [index('agent_sessions_ws_updated_idx').on(t.workspaceId, t.updatedAt)],
+)
+
+export const agentMessages = sqliteTable(
+  'agent_messages',
+  {
+    id: text('id').primaryKey(),
+    sessionId: text('sessionId')
+      .notNull()
+      .references(() => agentSessions.id, { onDelete: 'cascade' }),
+    role: text('role', { enum: ['user', 'assistant', 'system'] }).notNull(),
+    /** UIMessage parts 全量(文本 + tool 调用 + 结果),JSON 序列化。 */
+    partsJson: text('partsJson', { mode: 'json' }).notNull(),
+    createdAt: integer('createdAt').notNull(),
+  },
+  (t) => [index('agent_messages_session_idx').on(t.sessionId, t.createdAt)],
+)
