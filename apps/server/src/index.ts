@@ -4,6 +4,7 @@ import { buildServer } from './server.js'
 import { createObjectStorageFromEnv } from './storage/index.js'
 import { createImageGenProvidersFromEnv } from './imagegen/index.js'
 import { createVideoGenProvidersFromEnv } from './videogen/index.js'
+import { createAgentLlmProvidersFromEnv } from './agent/llm/index.js'
 
 // The data dir always holds the sqlite db; the local storage backend just
 // happens to default its object directory into it.
@@ -16,6 +17,7 @@ const { storage, presignTtlSeconds } = createObjectStorageFromEnv({
 })
 const imageGen = createImageGenProvidersFromEnv(process.env)
 const videoGen = createVideoGenProvidersFromEnv(process.env)
+const agentLlm = createAgentLlmProvidersFromEnv(process.env)
 
 const app = await buildServer({
   dbPath: join(dataDir, 'app.db'),
@@ -23,6 +25,7 @@ const app = await buildServer({
   presignTtlSeconds,
   imageGen,
   videoGen,
+  agentLlm,
 })
 
 try {
