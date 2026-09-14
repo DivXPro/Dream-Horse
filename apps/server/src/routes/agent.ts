@@ -3,6 +3,7 @@ import type { UIMessage } from 'ai'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { buildAgentSystemPrompt } from '../agent/prompt.js'
 import { AgentSessionsStore } from '../agent/sessions.js'
+import { buildAgentTools } from '../agent/tools/registry.js'
 
 function invalidBody(reply: FastifyReply, message: string) {
   return reply.code(400).send({ error: { code: 'INVALID_BODY', message } })
@@ -84,11 +85,23 @@ export function agentRoutes(app: FastifyInstance) {
         error: { code: 'PROVIDER_NOT_CONFIGURED', message: 'no agent LLM provider is configured (set MINIMAX_API_KEY or ANTHROPIC_API_KEY)' },
       })
     }
-    void workspaceId // tools scope by workspaceId from Task 5 on
+    let messages
+    try {
+      messages = await convertToModelMessages(body.messages)
+    } catch (err) {
+      return invalidBody(reply, err instanceof Error ? err.message : 'invalid messages')
+    }
     const result = streamText({
       model: provider.model(),
       system: buildAgentSystemPrompt(),
-      messages: await convertToModelMessages(body.messages),
+      messages,
+      tools: buildAgentTools({
+        workspaceId,
+        db: app.db,
+        storage: app.storage,
+        imageGen: app.imageGen,
+        videoGen: app.videoGen,
+      }),
       stopWhen: stepCountIs(10),
     })
     reply.hijack()
