@@ -7,6 +7,7 @@ import { assetTools } from './assets.js'
 import { entityTools } from './entities.js'
 import { generationTools } from './generation.js'
 import { preferenceTools } from './preferences.js'
+import { clientScriptToolDeclarations } from './script.js'
 
 export type AgentToolContext = {
   workspaceId: string
@@ -26,5 +27,6 @@ export function buildAgentTools(ctx: AgentToolContext): Record<string, Tool> {
     ...generationTools(ctx),
     ...assetTools(ctx),
     ...preferenceTools(ctx),
+    ...clientScriptToolDeclarations(),
   }
 }

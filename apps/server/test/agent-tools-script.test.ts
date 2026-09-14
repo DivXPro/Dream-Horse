@@ -1,0 +1,98 @@
+import { describe, expect, test } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { simulateReadableStream } from 'ai'
+import { MockLanguageModelV3 } from 'ai/test'
+import type { FastifyInstance } from 'fastify'
+import { afterAll, beforeAll } from 'vitest'
+import { buildServer } from '../src/server.js'
+import { createLocalObjectStorage } from '../src/storage/local.js'
+import { buildAgentTools } from '../src/agent/tools/registry.js'
+import type { AgentLlmProvider } from '../src/agent/llm/index.js'
+
+// chunk type of the mock's doStream result, derived from MockLanguageModelV3
+// itself (ai v7 does not re-export LanguageModelV3StreamPart)
+type V3StreamPart = Awaited<ReturnType<MockLanguageModelV3['doStream']>>['stream'] extends ReadableStream<infer P> ? P : never
+
+const WS = 'workspace_dreamloom'
+
+describe('script tool declarations', () => {
+  test('client script tools are declared without execute (client-executed)', () => {
+    const tools = buildAgentTools({
+      workspaceId: WS,
+      db: undefined as never,
+      storage: undefined as never,
+      imageGen: { providers: new Map() },
+      videoGen: { providers: new Map() },
+    })
+    for (const name of ['read_script', 'create_scene', 'create_character_cue', 'set_scene_status', 'move_block', 'get_shots_by_scene', 'create_storyboard_shots']) {
+      expect(tools[name], name).toBeDefined()
+      expect(tools[name]?.execute, `${name} must be client-executed`).toBeUndefined()
+    }
+  })
+})
+
+describe('chat tool orchestration', () => {
+  let app: FastifyInstance
+  let tmp: string
+
+  // First LLM call → tool-call list_characters; second call (with the tool
+  // result in the prompt) → plain text. Verifies the server-side tool loop.
+  function orchestratingProvider(): AgentLlmProvider {
+    return {
+      id: 'mock',
+      capabilities: { models: ['mock-1'], toolCalling: true },
+      model: () =>
+        new MockLanguageModelV3({
+          doStream: async (options) => {
+            const sawToolResult = options.prompt.some((m) => m.role === 'tool')
+            const finish = (unified: 'stop' | 'tool-calls') =>
+              ({
+                type: 'finish',
+                finishReason: { unified, raw: unified },
+                usage: {
+                  inputTokens: { total: 3, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+                  outputTokens: { total: 3, text: undefined, reasoning: undefined },
+                },
+              }) as const
+            const chunks: V3StreamPart[] = sawToolResult
+              ? [
+                  { type: 'text-start', id: 't1' },
+                  { type: 'text-delta', id: 't1', delta: '查询完成' },
+                  { type: 'text-end', id: 't1' },
+                  finish('stop'),
+                ]
+              : [{ type: 'tool-call', toolCallId: 'tc1', toolName: 'list_characters', input: '{}' }, finish('tool-calls')]
+            return { stream: simulateReadableStream({ chunks }) }
+          },
+        }),
+    }
+  }
+
+  beforeAll(async () => {
+    tmp = mkdtempSync(join(tmpdir(), 'pi-orch-'))
+    app = await buildServer({
+      dbPath: join(tmp, 'app.db'),
+      assetStorage: createLocalObjectStorage(join(tmp, 'assets')),
+      agentLlm: { providers: new Map([['mock', orchestratingProvider()]]), defaultProvider: 'mock' },
+    })
+  })
+  afterAll(async () => {
+    await app.close()
+    rmSync(tmp, { recursive: true, force: true })
+  })
+
+  test('server tool executes inside the loop and final text streams', async () => {
+    const created = await app.inject({ method: 'POST', url: `/api/workspaces/${WS}/agent/sessions`, payload: {} })
+    const { session } = created.json()
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/workspaces/${WS}/agent/chat`,
+      payload: { sessionId: session.id, messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: '有哪些人物?' }] }] },
+    })
+    expect(res.statusCode).toBe(200)
+    expect(res.body).toContain('list_characters')
+    expect(res.body).toContain('查询完成')
+  })
+})
