@@ -91,24 +91,27 @@ export function agentRoutes(app: FastifyInstance) {
     } catch (err) {
       return invalidBody(reply, err instanceof Error ? err.message : 'invalid messages')
     }
+    const tools = buildAgentTools({
+      workspaceId,
+      db: app.db,
+      storage: app.storage,
+      imageGen: app.imageGen,
+      videoGen: app.videoGen,
+    })
     const result = streamText({
       model: provider.model(),
       system: buildAgentSystemPrompt(),
       messages,
-      tools: buildAgentTools({
-        workspaceId,
-        db: app.db,
-        storage: app.storage,
-        imageGen: app.imageGen,
-        videoGen: app.videoGen,
-      }),
+      tools,
       stopWhen: stepCountIs(10),
     })
     reply.hijack()
     try {
       await pipeUIMessageStreamToResponse({
         response: reply.raw,
-        stream: toUIMessageStream({ stream: result.stream }),
+        // Passing `tools` lets the UI stream emit per-tool input deltas and
+        // keeps the door open for dynamic (client-streamed) tools.
+        stream: toUIMessageStream({ stream: result.stream, tools }),
       })
     } catch (err) {
       reply.raw.destroy(err instanceof Error ? err : undefined)

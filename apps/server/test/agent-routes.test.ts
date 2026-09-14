@@ -109,4 +109,56 @@ describe('agent routes', () => {
     expect(res.json().error.code).toBe('PROVIDER_NOT_CONFIGURED')
     await bare.close()
   })
+
+  test('client script tool call streams as tool-input-available without server execution', async () => {
+    // The LLM asks for read_script: it has no `execute`, so the server must
+    // pass the tool call through to the client as an input-available part —
+    // no tool output may be produced server-side.
+    const clientToolProvider = (): AgentLlmProvider => ({
+      id: 'mock',
+      capabilities: { models: ['mock-1'], toolCalling: true },
+      model: () =>
+        new MockLanguageModelV3({
+          doStream: async () => ({
+            stream: simulateReadableStream({
+              chunks: [
+                {
+                  type: 'tool-call',
+                  toolCallId: 'tc-read-1',
+                  toolName: 'read_script',
+                  input: '{"episodeId":"episode_001"}',
+                },
+                {
+                  type: 'finish',
+                  finishReason: { unified: 'tool-calls' as const, raw: 'tool-calls' },
+                  usage: {
+                    inputTokens: { total: 3, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+                    outputTokens: { total: 3, text: undefined, reasoning: undefined },
+                  },
+                },
+              ],
+            }),
+          }),
+        }),
+    })
+    const app2 = await buildServer({
+      dbPath: join(tmp, 'client-tool.db'),
+      assetStorage: createLocalObjectStorage(join(tmp, 'assets3')),
+      agentLlm: { providers: new Map([['mock', clientToolProvider()]]), defaultProvider: 'mock' },
+    })
+    const created = await app2.inject({ method: 'POST', url: `/api/workspaces/${WS}/agent/sessions`, payload: {} })
+    const { session } = created.json()
+    const res = await app2.inject({
+      method: 'POST',
+      url: `/api/workspaces/${WS}/agent/chat`,
+      payload: { sessionId: session.id, messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: '读一下剧本' }] }] },
+    })
+    expect(res.statusCode).toBe(200)
+    expect(res.headers['content-type']).toContain('text/event-stream')
+    expect(res.body).toContain('tool-input-available')
+    expect(res.body).toContain('read_script')
+    expect(res.body).not.toContain('tool-output')
+    expect(res.body).not.toContain('output-available')
+    await app2.close()
+  })
 })
