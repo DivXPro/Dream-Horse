@@ -79,6 +79,22 @@ describe('agent routes', () => {
     expect((await app.inject({ method: 'GET', url: `/api/workspaces/${WS}/agent/sessions/${session.id}/messages` })).statusCode).toBe(404)
   })
 
+  test('put messages accepts a body over the 1 MiB Fastify default', async () => {
+    // Long sessions re-send the whole transcript: >1 MiB must not 413.
+    const created = await app.inject({ method: 'POST', url: `/api/workspaces/${WS}/agent/sessions`, payload: {} })
+    const { session } = created.json()
+    const longText = '长文本'.repeat(600 * 1024) // ~1.8 MiB, well under the 10 MiB cap
+    const put = await app.inject({
+      method: 'PUT',
+      url: `/api/workspaces/${WS}/agent/sessions/${session.id}/messages`,
+      payload: { messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: longText }] }] },
+    })
+    expect(put.statusCode).toBe(204)
+    const got = await app.inject({ method: 'GET', url: `/api/workspaces/${WS}/agent/sessions/${session.id}/messages` })
+    expect(got.json().messages[0].parts[0].text).toBe(longText)
+    await app.inject({ method: 'DELETE', url: `/api/workspaces/${WS}/agent/sessions/${session.id}` })
+  })
+
   test('chat streams a UI message stream over SSE', async () => {
     const created = await app.inject({ method: 'POST', url: `/api/workspaces/${WS}/agent/sessions`, payload: {} })
     const { session } = created.json()

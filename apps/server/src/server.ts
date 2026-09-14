@@ -56,7 +56,9 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   const migrationsFolder =
     opts.migrationsFolder ?? new URL('../drizzle', import.meta.url).pathname
   const db = createDb(opts.dbPath, migrationsFolder)
-  const app = Fastify({ logger: false })
+  // bodyLimit 10 MiB: the agent chat client re-sends the full transcript on
+  // every turn, so long sessions easily exceed Fastify's 1 MiB default (413).
+  const app = Fastify({ logger: false, bodyLimit: 10 * 1024 * 1024 })
   await app.register(multipart, {
     limits: { fileSize: opts.maxUploadBytes ?? DEFAULT_MAX_UPLOAD_BYTES },
   })
