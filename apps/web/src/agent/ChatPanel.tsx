@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useChat } from '@ai-sdk/react'
 import { DefaultChatTransport } from 'ai'
 import type { UIMessage } from 'ai'
-import { Send, Square } from 'lucide-react'
+import { RotateCcw, Send, Square } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '../components/ui/button.js'
 import { useAppRuntime } from '../runtime.js'
 import { getAgentMessages, putAgentMessages } from './api.js'
@@ -112,7 +113,12 @@ function ChatSurface({
     },
     onFinish: async ({ messages }) => {
       const sid = await getSessionId().catch(() => null)
-      if (sid) await putAgentMessages(agent, sid, messages).catch(() => {})
+      // spec §7: 回写失败要可见——静默丢失会让用户以为已保存,下次成功回写覆盖。
+      if (sid) {
+        await putAgentMessages(agent, sid, messages).catch(() => {
+          toast.error('会话保存失败,下次成功回写将覆盖')
+        })
+      }
     },
     // ai v7 (unlike the v5-era brief) does NOT auto-resubmit after
     // addToolOutput: without this, the model never sees client-tool outputs
@@ -147,7 +153,19 @@ function ChatSurface({
     <>
       <MessageList messages={chat.messages} status={chat.status} />
       {chat.status === 'error' && (
-        <p className="px-3 py-1 text-xs text-destructive">连接中断,请重试发送。</p>
+        // spec §7: 内联错误 + 重试按钮(regenerate 重发最后一轮)。
+        <div className="flex items-center gap-2 px-3 py-1">
+          <p className="min-w-0 flex-1 text-xs text-destructive">连接中断,请重试。</p>
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label="重试"
+            onClick={() => void chat.regenerate()}
+          >
+            <RotateCcw className="size-3.5" />
+            重试
+          </Button>
+        </div>
       )}
       <div className="border-t border-border p-2">
         <div className="flex items-end gap-2">

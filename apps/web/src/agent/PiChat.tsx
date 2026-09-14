@@ -1,11 +1,28 @@
 import { useEffect, useMemo, useState } from 'react'
-import { MessageSquarePlus, Sparkles, Trash2, X } from 'lucide-react'
+import { Check, History, MessageSquarePlus, Sparkles, Trash2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '../components/ui/button.js'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '../components/ui/dropdown-menu.js'
 import { useAppRuntime } from '../runtime.js'
 import { listAgentProviders } from './api.js'
+import type { AgentSessionDto } from './api.js'
 import { useAgentSessions } from './sessions.js'
 import { ChatPanel } from './ChatPanel.js'
+
+/** spec §6.2: 顶栏「PI + 会话切换下拉 + 新会话」里的时间标注。 */
+function formatSessionTime(ts: number): string {
+  return new Date(ts).toLocaleString('zh-CN', {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
 
 /**
  * The global PI chat: a floating bubble (bottom-right) that expands into a
@@ -62,6 +79,45 @@ export function PiChat() {
           <header className="flex items-center gap-2 border-b border-border px-3 py-2">
             <Sparkles className="size-4 text-primary" />
             <span className="text-sm font-medium">PI</span>
+            {/* spec §6.2 会话切换下拉:标题 + 时间,当前项勾选。ChatPanel 按
+                key={activeId} remount,onSelect 切换天然生效。无历史会话时隐藏。 */}
+            {sessions.sessions.length > 0 && (
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label="切换会话"
+                      data-testid="pi-session-switcher"
+                    />
+                  }
+                >
+                  <History className="size-4" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="max-h-64 w-56 overflow-y-auto">
+                  {sessions.sessions.map((s: AgentSessionDto) => {
+                    const active = s.id === sessions.activeId
+                    return (
+                      <DropdownMenuItem
+                        key={s.id}
+                        data-testid={`pi-session-${s.id}`}
+                        aria-current={active ? 'true' : undefined}
+                        onClick={() => sessions.select(s.id)}
+                        className={cn('flex-col items-start gap-0 py-1.5', active && 'bg-accent')}
+                      >
+                        <span className="flex w-full items-center gap-1.5">
+                          <Check aria-hidden className={cn('size-3.5 shrink-0', !active && 'invisible')} />
+                          <span className="min-w-0 flex-1 truncate">{s.title}</span>
+                        </span>
+                        <span className="pl-5 text-xs text-muted-foreground">{formatSessionTime(s.updatedAt)}</span>
+                      </DropdownMenuItem>
+                    )
+                  })}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
             <div className="ml-auto flex items-center gap-1">
               <Button variant="ghost" size="icon" aria-label="新会话" onClick={() => void sessions.createNew()}>
                 <MessageSquarePlus className="size-4" />

@@ -8,6 +8,7 @@ import { CharactersView } from '../views/CharactersView.js'
 import { LocationsView } from '../views/LocationsView.js'
 import { ProductionView } from '../views/ProductionView.js'
 import { PiChat } from '../agent/PiChat.js'
+import { Toaster } from './ui/sonner.js'
 
 type RailItem = {
   // The rail only links top-level sections; storyboard stays inside 写作.
@@ -79,6 +80,7 @@ export function AppShell() {
         {route.name === 'production' && <ProductionView />}
       </main>
       <PiChat />
+      <Toaster />
     </div>
   )
 }
