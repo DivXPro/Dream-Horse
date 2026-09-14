@@ -1,10 +1,169 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useChat } from '@ai-sdk/react'
+import { DefaultChatTransport } from 'ai'
+import type { UIMessage } from 'ai'
+import { Send, Square } from 'lucide-react'
+import { Button } from '../components/ui/button.js'
+import { useAppRuntime } from '../runtime.js'
+import { getAgentMessages, putAgentMessages } from './api.js'
 import type { AgentClientConfig } from './api.js'
+import { dispatchClientToolCall } from './client-tools.js'
+import { MessageList } from './MessageList.js'
 
-/** Placeholder — Task 9 implements the real useChat panel. */
-export function ChatPanel(_props: {
+/**
+ * The live chat surface: useChat against the agent SSE endpoint, client-side
+ * script tools via onToolCall, overwrite write-back on every finished turn.
+ */
+export function ChatPanel({
+  agent,
+  sessionId,
+  ensureSession,
+}: {
   agent: AgentClientConfig
   sessionId: string | null
   ensureSession: () => Promise<{ id: string }>
 }) {
-  return <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">开始和 PI 对话吧</div>
+  const runtime = useAppRuntime()
+  const [initialMessages, setInitialMessages] = useState<UIMessage[] | null>(null)
+  const sessionIdRef = useRef<string | null>(sessionId)
+
+  useEffect(() => {
+    sessionIdRef.current = sessionId
+    if (!sessionId) {
+      setInitialMessages([])
+      return
+    }
+    let cancelled = false
+    getAgentMessages(agent, sessionId)
+      .then(({ messages }) => {
+        if (!cancelled) setInitialMessages(messages)
+      })
+      .catch(() => {
+        if (!cancelled) setInitialMessages([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [agent, sessionId])
+
+  if (initialMessages === null) {
+    return <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">加载会话…</div>
+  }
+  return (
+    <ChatSurface
+      agent={agent}
+      initialMessages={initialMessages}
+      runtime={runtime}
+      getSessionId={async () => {
+        if (sessionIdRef.current) return sessionIdRef.current
+        const session = await ensureSession()
+        sessionIdRef.current = session.id
+        return session.id
+      }}
+    />
+  )
+}
+
+function ChatSurface({
+  agent,
+  initialMessages,
+  runtime,
+  getSessionId,
+}: {
+  agent: AgentClientConfig
+  initialMessages: UIMessage[]
+  runtime: ReturnType<typeof useAppRuntime>
+  getSessionId: () => Promise<string>
+}) {
+  const [input, setInput] = useState('')
+  const chat = useChat({
+    messages: initialMessages,
+    transport: new DefaultChatTransport({
+      api: `${agent.baseUrl}/workspaces/${encodeURIComponent(agent.workspaceId)}/agent/chat`,
+      fetch: agent.fetchFn as typeof globalThis.fetch,
+      // ai v7: the return type is `{ body, headers?, credentials?, api? }` and
+      // this repo enables exactOptionalPropertyTypes, so spreading the input
+      // `...rest` (headers: HeadersInit | undefined) fails tsc — body alone suffices.
+      prepareSendMessagesRequest: async ({ body, messages }) => ({
+        body: { ...body, sessionId: await getSessionId(), messages },
+      }),
+    }),
+    onToolCall: async ({ toolCall }) => {
+      if (toolCall.dynamic) return
+      try {
+        const output = await dispatchClientToolCall(runtime, toolCall.toolName, toolCall.input)
+        chat.addToolOutput({ tool: toolCall.toolName, toolCallId: toolCall.toolCallId, output })
+      } catch (err) {
+        chat.addToolOutput({
+          tool: toolCall.toolName,
+          toolCallId: toolCall.toolCallId,
+          state: 'output-error',
+          errorText: err instanceof Error ? err.message : String(err),
+        })
+      }
+    },
+    onFinish: async ({ messages }) => {
+      const sid = await getSessionId().catch(() => null)
+      if (sid) await putAgentMessages(agent, sid, messages).catch(() => {})
+    },
+    // ai v7 (unlike the v5-era brief) does NOT auto-resubmit after
+    // addToolOutput: without this, the model never sees client-tool outputs
+    // and the turn ends at the tool call. Server-executed tools stream their
+    // outputs back as `output-available`, so only client tools (stuck in
+    // `input-available`) trigger the resubmit — no ping-pong on server tools.
+    sendAutomaticallyWhen: ({ messages }) => {
+      const last = messages[messages.length - 1]
+      if (!last || last.role !== 'assistant') return false
+      return last.parts.some(
+        (p) =>
+          p.type.startsWith('tool-') &&
+          'state' in p &&
+          p.state !== 'output-available' &&
+          p.state !== 'output-error',
+      )
+    },
+  })
+
+  const busy = chat.status === 'submitted' || chat.status === 'streaming'
+  const send = useCallback(() => {
+    const text = input.trim()
+    if (!text || busy) return
+    setInput('')
+    void chat.sendMessage({ text })
+  }, [input, busy, chat])
+
+  return (
+    <>
+      <MessageList messages={chat.messages} status={chat.status} />
+      {chat.status === 'error' && (
+        <p className="px-3 py-1 text-xs text-destructive">连接中断,请重试发送。</p>
+      )}
+      <div className="border-t border-border p-2">
+        <div className="flex items-end gap-2">
+          <textarea
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault()
+                send()
+              }
+            }}
+            rows={2}
+            placeholder="让 PI 帮你读剧本、改文档、自动分镜…"
+            className="min-w-0 flex-1 resize-none rounded-lg border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+          {busy ? (
+            <Button variant="outline" size="icon" aria-label="停止" onClick={() => void chat.stop()}>
+              <Square className="size-4" />
+            </Button>
+          ) : (
+            <Button size="icon" aria-label="发送" disabled={!input.trim()} onClick={send}>
+              <Send className="size-4" />
+            </Button>
+          )}
+        </div>
+      </div>
+    </>
+  )
 }
