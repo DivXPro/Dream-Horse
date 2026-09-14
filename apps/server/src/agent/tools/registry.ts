@@ -3,7 +3,10 @@ import type { Db } from '../../db/index.js'
 import type { ObjectStorage } from '../../storage/types.js'
 import type { ImageGenEnvConfig } from '../../imagegen/index.js'
 import type { VideoGenEnvConfig } from '../../videogen/index.js'
+import { assetTools } from './assets.js'
 import { entityTools } from './entities.js'
+import { generationTools } from './generation.js'
+import { preferenceTools } from './preferences.js'
 
 export type AgentToolContext = {
   workspaceId: string
@@ -20,5 +23,8 @@ export type AgentToolContext = {
 export function buildAgentTools(ctx: AgentToolContext): Record<string, Tool> {
   return {
     ...entityTools(ctx),
+    ...generationTools(ctx),
+    ...assetTools(ctx),
+    ...preferenceTools(ctx),
   }
 }
