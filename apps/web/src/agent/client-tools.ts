@@ -1,14 +1,165 @@
+import {
+  createCharacterAndAssignCue,
+  createId,
+  createScene,
+  moveBlock,
+  setSceneStatus,
+} from '@dreamloom/script-core'
+import type {
+  BlockId,
+  EpisodeId,
+  EntityDictionary,
+  IntExt,
+  SceneId,
+  SceneStatus,
+  Shot,
+  ShotId,
+} from '@dreamloom/script-core'
 import type { AppRuntime } from '../runtime.js'
+
+type Ctx = { session: AppRuntime['session']; dictionary: EntityDictionary }
+
+/**
+ * Names of the client-executed script tools (declared schema-only on the
+ * server in apps/server/src/agent/tools/script.ts). ChatPanel uses this set
+ * to tell client tools apart from server-executed ones: ai v7's onToolCall
+ * fires for BOTH, and only these names may be dispatched locally.
+ */
+export const CLIENT_TOOL_NAMES: ReadonlySet<string> = new Set([
+  'read_script',
+  'create_scene',
+  'create_character_cue',
+  'set_scene_status',
+  'move_block',
+  'get_shots_by_scene',
+  'create_storyboard_shots',
+])
+
+/** Structured projection of the script for the LLM (read_script output). */
+function readScript(ctx: Ctx, episodeId?: string) {
+  const episodeIds = (episodeId ? [episodeId as EpisodeId] : ctx.session.getEpisodeIds())
+    .filter((id) => ctx.session.getEpisodeTitle(id) !== undefined)
+  return {
+    episodes: episodeIds.map((id) => ({
+      episodeId: id,
+      title: ctx.session.getEpisodeTitle(id) ?? '',
+      scenes: projectScenes(ctx, id),
+    })),
+  }
+}
+
+type SceneDigest = {
+  sceneId: string
+  heading: string
+  status: string
+  blocks: { blockId: string; type: string; text: string }[]
+}
+
+function projectScenes(ctx: Ctx, episodeId: EpisodeId): SceneDigest[] {
+  const scenes: SceneDigest[] = []
+  for (const node of ctx.session.getEpisodeBlocks(episodeId)) {
+    if (node.type === 'sceneHeading') {
+      scenes.push({
+        sceneId: node.sceneId,
+        heading: `${node.intExt} ${node.text} ${node.timeOfDay}`.trim(),
+        status: node.status,
+        blocks: [],
+      })
+    } else {
+      scenes.at(-1)?.blocks.push({ blockId: node.blockId, type: node.type, text: node.text })
+    }
+  }
+  return scenes
+}
+
+type StoryboardShotInput = {
+  description: string
+  framing?: string
+  angle?: string
+  movement?: string
+  durationMs?: number
+}
+
+const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
+  read_script: (ctx, input: { episodeId?: string }) => readScript(ctx, input.episodeId),
+
+  create_scene: (ctx, input: { episodeId: string; afterSceneId?: string; intExt: IntExt; timeOfDay: string; text?: string }) => {
+    const result = createScene(ctx.session, {
+      episodeId: input.episodeId as EpisodeId,
+      ...(input.afterSceneId ? { afterSceneId: input.afterSceneId as SceneId } : {}),
+      heading: { intExt: input.intExt, timeOfDay: input.timeOfDay, ...(input.text ? { text: input.text } : {}) },
+    })
+    if (!result.ok) throw new Error(`create_scene failed: ${result.code}`)
+    return { sceneId: result.value }
+  },
+
+  create_character_cue: (ctx, input: { blockId: string; name: string }) => {
+    const result = createCharacterAndAssignCue(ctx.session, ctx.dictionary, {
+      blockId: input.blockId as BlockId,
+      name: input.name,
+    })
+    if (!result.ok) throw new Error(`create_character_cue failed: ${result.code}`)
+    return { characterId: result.value }
+  },
+
+  set_scene_status: (ctx, input: { sceneId: string; status: SceneStatus }) => {
+    const result = setSceneStatus(ctx.session, { sceneId: input.sceneId as SceneId, status: input.status })
+    if (!result.ok) throw new Error(`set_scene_status failed: ${result.code}`)
+    return { sceneId: input.sceneId, status: input.status }
+  },
+
+  move_block: (ctx, input: { blockId: string; fromSceneId: string; toSceneId: string; afterBlockId?: string }) => {
+    const result = moveBlock(ctx.session, {
+      blockId: input.blockId as BlockId,
+      fromSceneId: input.fromSceneId as SceneId,
+      toSceneId: input.toSceneId as SceneId,
+      ...(input.afterBlockId ? { afterBlockId: input.afterBlockId as BlockId } : {}),
+    })
+    if (!result.ok) throw new Error(`move_block failed: ${result.code}`)
+    return { moved: true }
+  },
+
+  get_shots_by_scene: (ctx, input: { sceneId: string }) => ({
+    shots: ctx.session.getShotsByScene(input.sceneId as SceneId),
+  }),
+
+  create_storyboard_shots: (ctx, input: { episodeId: string; sceneId: string; shots: StoryboardShotInput[] }) => {
+    const sceneId = input.sceneId as SceneId
+    if (!ctx.session.getScene(sceneId)) throw new Error(`create_storyboard_shots failed: scene not found`)
+    let order = ctx.session.getShotsByScene(sceneId).length
+    const shotIds: string[] = []
+    for (const s of input.shots) {
+      const shot: Shot = {
+        id: createId('shot') as ShotId,
+        episodeId: input.episodeId as EpisodeId,
+        sceneId,
+        order: order++,
+        description: s.description,
+        ...(s.framing ? { framing: s.framing } : {}),
+        ...(s.angle ? { angle: s.angle } : {}),
+        ...(s.movement ? { movement: s.movement } : {}),
+        ...(s.durationMs !== undefined ? { durationMs: s.durationMs } : {}),
+        createdAt: Date.now(),
+      }
+      ctx.session.upsertShot(shot)
+      shotIds.push(shot.id)
+    }
+    return { shotIds }
+  },
+}
 
 /**
  * Execute a client-side (script document) tool against the live workspace.
- * Task 10 implements the executors; unknown tools reject so the LLM gets an
- * error output instead of a hang.
+ * All document writes go through WorkspaceSession/commands, so they appear in
+ * the editor instantly and join the Loro undo stack.
  */
 export async function dispatchClientToolCall(
-  _runtime: AppRuntime,
+  runtime: AppRuntime,
   toolName: string,
-  _input: unknown,
+  input: unknown,
 ): Promise<unknown> {
-  throw new Error(`unknown client tool: ${toolName}`)
+  if (!CLIENT_TOOL_NAMES.has(toolName)) throw new Error(`unknown client tool: ${toolName}`)
+  const executor = executors[toolName]
+  if (!executor) throw new Error(`unknown client tool: ${toolName}`)
+  return executor({ session: runtime.session, dictionary: runtime.entityStore }, input as never)
 }

@@ -7,7 +7,7 @@ import { Button } from '../components/ui/button.js'
 import { useAppRuntime } from '../runtime.js'
 import { getAgentMessages, putAgentMessages } from './api.js'
 import type { AgentClientConfig } from './api.js'
-import { dispatchClientToolCall } from './client-tools.js'
+import { CLIENT_TOOL_NAMES, dispatchClientToolCall } from './client-tools.js'
 import { MessageList } from './MessageList.js'
 
 /**
@@ -76,6 +76,10 @@ function ChatSurface({
   getSessionId: () => Promise<string>
 }) {
   const [input, setInput] = useState('')
+  // Tool calls we dispatched locally during this chat's lifetime. ai v7's
+  // onToolCall fires for server-executed tools too, so membership in this set
+  // (not the tool part's state alone) is what marks a tool call as ours.
+  const dispatchedClientToolCallIds = useRef<Set<string>>(new Set())
   const chat = useChat({
     messages: initialMessages,
     transport: new DefaultChatTransport({
@@ -89,7 +93,11 @@ function ChatSurface({
       }),
     }),
     onToolCall: async ({ toolCall }) => {
-      if (toolCall.dynamic) return
+      // ai v7 invokes onToolCall for server-executed tools as well (there is
+      // no dynamic-only filter): only client script tools may be dispatched
+      // here — anything else is left alone so its part stays untouched.
+      if (toolCall.dynamic || !CLIENT_TOOL_NAMES.has(toolCall.toolName)) return
+      dispatchedClientToolCallIds.current.add(toolCall.toolCallId)
       try {
         const output = await dispatchClientToolCall(runtime, toolCall.toolName, toolCall.input)
         chat.addToolOutput({ tool: toolCall.toolName, toolCallId: toolCall.toolCallId, output })
@@ -108,9 +116,12 @@ function ChatSurface({
     },
     // ai v7 (unlike the v5-era brief) does NOT auto-resubmit after
     // addToolOutput: without this, the model never sees client-tool outputs
-    // and the turn ends at the tool call. Server-executed tools stream their
-    // outputs back as `output-available`, so only client tools (stuck in
-    // `input-available`) trigger the resubmit — no ping-pong on server tools.
+    // and the turn ends at the tool call. The only resend point is after the
+    // stream finishes, so the predicate must match parts already in a
+    // terminal state. Scoping it to tool calls WE dispatched (instead of the
+    // SDK's lastAssistantMessageIsCompleteWithToolCalls) avoids a redundant
+    // resubmit for server-executed tools, whose outputs the server-side
+    // streamText loop already handled within one response.
     sendAutomaticallyWhen: ({ messages }) => {
       const last = messages[messages.length - 1]
       if (!last || last.role !== 'assistant') return false
@@ -118,8 +129,8 @@ function ChatSurface({
         (p) =>
           p.type.startsWith('tool-') &&
           'state' in p &&
-          p.state !== 'output-available' &&
-          p.state !== 'output-error',
+          (p.state === 'output-available' || p.state === 'output-error') &&
+          dispatchedClientToolCallIds.current.has(p.toolCallId),
       )
     },
   })
@@ -144,7 +155,7 @@ function ChatSurface({
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault()
                 send()
               }
