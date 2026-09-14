@@ -45,6 +45,88 @@ type PersistedRequest = Omit<ImageGenRequest, 'references' | 'mask' | 'reference
   targetAssetType: AssetType
   referenceAssetIds: string[]
   maskAssetId?: string
+  /** Web-side index key (characterId / locationId / sceneId) for job lookup. */
+  refId?: string
+  /** Structured materials for the 分镜定稿/堪景 chains (audit + composition). */
+  brief?: ImageBrief
+  /** The final prompt actually sent to the provider (after composition). */
+  composedPrompt?: string
+}
+
+/**
+ * Structured materials for image jobs — the roll storyboard (分镜定稿图) and
+ * scouting chains assemble these web-side, the server composes the prompt.
+ */
+export type ImageBrief = {
+  artStyle?: string
+  location?: string
+  characters?: string[]
+  shots?: string[]
+}
+
+const BRIEF_NAME_MAX = 100
+const BRIEF_LONG_MAX = 500
+const BRIEF_CHARACTERS_MAX = 8
+const BRIEF_SHOTS_MAX = 24
+
+function briefString(value: unknown, field: string, max: number): string | undefined {
+  if (value === undefined || value === null) return undefined
+  if (typeof value !== 'string' || value.length > max) {
+    throw new ImageGenError('INVALID_REQUEST', `brief.${field} must be a string of at most ${max} chars`)
+  }
+  return value
+}
+
+function parseImageBrief(value: unknown): ImageBrief {
+  if (typeof value !== 'object' || value === null) {
+    throw new ImageGenError('INVALID_REQUEST', 'brief must be an object')
+  }
+  const b = value as Record<string, unknown>
+  const artStyle = briefString(b['artStyle'], 'artStyle', BRIEF_NAME_MAX)
+  const location = briefString(b['location'], 'location', BRIEF_NAME_MAX)
+  const rawCharacters = b['characters']
+  let characters: string[] | undefined
+  if (rawCharacters !== undefined && rawCharacters !== null) {
+    if (!Array.isArray(rawCharacters) || rawCharacters.length > BRIEF_CHARACTERS_MAX) {
+      throw new ImageGenError('INVALID_REQUEST', `brief.characters must be an array of at most ${BRIEF_CHARACTERS_MAX}`)
+    }
+    characters = rawCharacters.map((entry, index) => {
+      const name = briefString(entry, `characters[${index}]`, BRIEF_NAME_MAX)
+      if (!name) throw new ImageGenError('INVALID_REQUEST', `brief.characters[${index}] must be a non-empty string`)
+      return name
+    })
+  }
+  const rawShots = b['shots']
+  let shots: string[] | undefined
+  if (rawShots !== undefined && rawShots !== null) {
+    if (!Array.isArray(rawShots) || rawShots.length > BRIEF_SHOTS_MAX) {
+      throw new ImageGenError('INVALID_REQUEST', `brief.shots must be an array of at most ${BRIEF_SHOTS_MAX}`)
+    }
+    shots = rawShots.map((entry, index) => {
+      const text = briefString(entry, `shots[${index}]`, BRIEF_LONG_MAX)
+      if (!text) throw new ImageGenError('INVALID_REQUEST', `brief.shots[${index}] must be a non-empty string`)
+      return text
+    })
+  }
+  return {
+    ...(artStyle !== undefined ? { artStyle } : {}),
+    ...(location !== undefined ? { location } : {}),
+    ...(characters !== undefined ? { characters } : {}),
+    ...(shots !== undefined ? { shots } : {}),
+  }
+}
+
+/** Deterministic image-brief assembly: 风格 → 场景 → 角色 → 各镜一行 → 内容. */
+export function composeImageBrief(brief: ImageBrief, prompt: string): string {
+  const lines: string[] = []
+  if (brief.artStyle) lines.push(`美术风格:${brief.artStyle}`)
+  if (brief.location) lines.push(`场景:${brief.location}`)
+  if (brief.characters && brief.characters.length > 0) lines.push(`角色:${brief.characters.join('、')}`)
+  brief.shots?.forEach((shot, index) => {
+    lines.push(`镜头${index + 1}:${shot}`)
+  })
+  lines.push(`内容:${prompt.trim()}`)
+  return lines.join('\n')
 }
 
 const MODES: ImageGenMode[] = ['text_to_image', 'image_to_image', 'edit']
@@ -108,6 +190,13 @@ export class ImageGenService {
     const quality = typeof b['quality'] === 'string' ? (b['quality'] as ImageGenRequest['quality']) : undefined
     const negativePrompt = typeof b['negativePrompt'] === 'string' ? b['negativePrompt'] : undefined
     const options = (typeof b['options'] === 'object' && b['options'] !== null ? b['options'] : {}) as ImageGenRequest['options']
+    const refId = typeof b['refId'] === 'string' && b['refId'].length <= 100 ? (b['refId'] as string) : undefined
+    if (b['refId'] !== undefined && refId === undefined) {
+      throw new ImageGenError('INVALID_REQUEST', 'refId must be a string of at most 100 chars')
+    }
+    const brief = b['brief'] !== undefined && b['brief'] !== null ? parseImageBrief(b['brief']) : undefined
+    const rawPrompt = b['prompt'] as string
+    const composedPrompt = brief ? composeImageBrief(brief, rawPrompt) : undefined
 
     const provider = this.providerFor(typeof b['provider'] === 'string' ? b['provider'] : undefined)
     const model = typeof b['model'] === 'string' ? b['model'] : undefined
@@ -146,7 +235,7 @@ export class ImageGenService {
 
     const persisted: PersistedRequest = {
       ...(model ? { model } : {}),
-      prompt: b['prompt'] as string,
+      prompt: rawPrompt,
       ...(negativePrompt ? { negativePrompt } : {}),
       mode,
       size: { width, height },
@@ -157,11 +246,14 @@ export class ImageGenService {
       ...(quality ? { quality } : {}),
       n,
       options,
+      ...(refId ? { refId } : {}),
+      ...(brief ? { brief } : {}),
+      ...(composedPrompt !== undefined ? { composedPrompt } : {}),
     }
 
     const request: ImageGenRequest = {
       ...(model ? { model } : {}),
-      prompt: b['prompt'] as string,
+      prompt: composedPrompt ?? rawPrompt,
       ...(negativePrompt ? { negativePrompt } : {}),
       mode,
       size: { width, height },

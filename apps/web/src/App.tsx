@@ -40,6 +40,8 @@ export function App() {
         entityStore: boot.entityStore,
         assetStore: boot.assetStore,
         persistence: boot.persistence,
+        videoGen: boot.videoGen,
+        imageGen: boot.imageGen,
       }}
     >
       <AppShell />

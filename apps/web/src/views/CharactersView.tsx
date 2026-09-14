@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Atom, Clapperboard, MessageSquare, Plus, UserRound } from 'lucide-react'
 import {
   characterColorHex,
@@ -11,8 +11,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { EntityCardGrid } from '../components/EntityCardGrid.js'
 import type { EntityCardItem } from '../components/EntityCardGrid.js'
 import { EntityEditDrawer } from '../components/EntityEditDrawer.js'
+import { ImageGenDialog } from '../components/ImageGenDialog.js'
 import { RelationGraph } from '../components/RelationGraph.js'
 import { useAppRuntime } from '../runtime.js'
+import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 
 const BIO_FALLBACK = '暂无人物小传…'
 const FALLBACK_HEX = '#64748b'
@@ -32,6 +34,33 @@ function profileMeta(character: Character): string | undefined {
 }
 
 /**
+ * refId conventions for the character image chains: the avatar (形象图) chain
+ * indexes jobs by the bare characterId; the 定妆照 (三视图) chain appends a
+ * suffix so the two chains never share job state on one card.
+ */
+const stylingRefId = (characterId: string) => `${characterId}:styling`
+
+/** 形象图提示词预填:外貌描写优先,兜底名字 + 通用句式。 */
+function avatarPrompt(character: Character): string {
+  return character.appearance !== undefined && character.appearance.trim() !== ''
+    ? character.appearance
+    : `${character.name}的人物形象照`
+}
+
+/** 定妆照提示词预填:三视图模板 + 外貌 + 服化道描述。 */
+function stylingPrompt(character: Character): string {
+  return [
+    `${character.name}三视图定妆照(正面、侧面、背面),全身立绘,纯色背景`,
+    character.appearance,
+    character.stylingNote !== undefined && character.stylingNote !== ''
+      ? `服化道:${character.stylingNote}`
+      : undefined,
+  ]
+    .filter((part) => part !== undefined)
+    .join(',')
+}
+
+/**
  * Characters overview: Laper-style cards (media block with overlaid
  * name/profile, icon stats, excerpt), palette-assigned creation, and
  * end-to-end avatar upload. Prop-less by contract — everything comes from
@@ -40,9 +69,18 @@ function profileMeta(character: Character): string | undefined {
  * here); node click reuses the editingId drawer wiring.
  */
 export function CharactersView() {
-  const { session, entityStore, assetStore } = useAppRuntime()
+  const { session, entityStore, assetStore, imageGen } = useAppRuntime()
   const [editingId, setEditingId] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
+  const [genTarget, setGenTarget] = useState<{ kind: 'avatar' | 'styling'; id: CharacterId } | null>(
+    null,
+  )
+  const imageGenJobs = useImageGenJobs(imageGen ?? null)
+  const { stateForRef } = imageGenJobs
+  // Jobs started by this view session (refId → jobId): their results always
+  // auto-apply; older/other-tab jobs only fill an empty slot (never overwrite
+  // an uploaded or previously applied image).
+  const startedGenJobs = useRef(new Map<string, string>())
 
   // Version-counter subscription (same pattern as useScriptProjection): any
   // entity-store or session write bumps the version, and the derived
@@ -66,6 +104,35 @@ export function CharactersView() {
     [session, version],
   )
 
+  // Apply finished generations to the character records. A generation fills
+  // an empty slot automatically; it only REPLACES an existing image when the
+  // job was started from this view (startedGenJobs), so uploads and images
+  // applied elsewhere are never clobbered by a stale job list.
+  useEffect(() => {
+    for (const character of characters) {
+      const avatar = stateForRef(character.id)
+      const styling = stateForRef(stylingRefId(character.id))
+      let next = character
+      if (
+        avatar.assetId !== null &&
+        (character.avatarAssetId === undefined ||
+          startedGenJobs.current.get(character.id) === avatar.succeededJobId) &&
+        character.avatarAssetId !== avatar.assetId
+      ) {
+        next = { ...next, avatarAssetId: avatar.assetId }
+      }
+      if (
+        styling.assetId !== null &&
+        (character.stylingAssetId === undefined ||
+          startedGenJobs.current.get(stylingRefId(character.id)) === styling.succeededJobId) &&
+        character.stylingAssetId !== styling.assetId
+      ) {
+        next = { ...next, stylingAssetId: styling.assetId }
+      }
+      if (next !== character) entityStore.upsertCharacter(next)
+    }
+  }, [characters, stateForRef, entityStore])
+
   const items = useMemo<EntityCardItem[]>(
     () =>
       characters.map((character) => {
@@ -87,13 +154,35 @@ export function CharactersView() {
             ...(character.stylingAssetId !== undefined
               ? { imageUrl: assetStore.url(character.stylingAssetId) }
               : {}),
+            // 定妆照链(三视图):需要先形象图作为参考图。
+            ...(imageGen !== undefined
+              ? {
+                  gen: {
+                    state: stateForRef(stylingRefId(character.id)),
+                    onGenerate: () =>
+                      setGenTarget({ kind: 'styling', id: character.id }),
+                    ...(character.avatarAssetId === undefined
+                      ? { disabledHint: '先生成或上传形象图' }
+                      : {}),
+                  },
+                }
+              : {}),
           },
           ...(character.avatarAssetId !== undefined
             ? { imageUrl: assetStore.url(character.avatarAssetId) }
             : {}),
+          // 形象图链。
+          ...(imageGen !== undefined
+            ? {
+                gen: {
+                  state: stateForRef(character.id),
+                  onGenerate: () => setGenTarget({ kind: 'avatar', id: character.id }),
+                },
+              }
+            : {}),
         }
       }),
-    [characters, stats, assetStore],
+    [characters, stats, assetStore, imageGen, stateForRef],
   )
 
   const graphNodes = useMemo(
@@ -156,6 +245,37 @@ export function CharactersView() {
     setCreating(false)
   }
 
+  const genCharacter = genTarget !== null ? entityStore.getCharacter(genTarget.id) : undefined
+
+  /** Submit the 生图 dialog: avatar chain is text-to-image; the 定妆照 chain
+   * sends the avatar as reference (image-to-image 三视图). */
+  const submitGen = async (prompt: string) => {
+    if (genTarget === null) return
+    const character = entityStore.getCharacter(genTarget.id)
+    if (!character) return
+    if (genTarget.kind === 'avatar') {
+      const job = await imageGenJobs.createJob({
+        prompt,
+        targetAssetType: 'character_avatar',
+        refId: genTarget.id,
+        size: { width: 1024, height: 1024 },
+      })
+      startedGenJobs.current.set(genTarget.id, job.id)
+    } else {
+      if (character.avatarAssetId === undefined) return
+      const refId = stylingRefId(genTarget.id)
+      const job = await imageGenJobs.createJob({
+        prompt,
+        mode: 'image_to_image',
+        targetAssetType: 'character_styling',
+        refId,
+        referenceAssetIds: [character.avatarAssetId],
+        size: { width: 1024, height: 1024 },
+      })
+      startedGenJobs.current.set(refId, job.id)
+    }
+  }
+
   return (
     <Tabs defaultValue="overview" className="flex h-full flex-col" data-testid="characters-view">
       <div className="relative flex items-center justify-between border-b border-border px-6 py-3">
@@ -213,6 +333,24 @@ export function CharactersView() {
           onOpenChange={(open) => {
             if (!open) handleDrawerClose()
           }}
+        />
+      )}
+      {genTarget !== null && genCharacter !== undefined && (
+        <ImageGenDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setGenTarget(null)
+          }}
+          title={genTarget.kind === 'avatar' ? `生成${genCharacter.name}形象图` : `生成${genCharacter.name}定妆照`}
+          description={
+            genTarget.kind === 'styling'
+              ? '以形象图为参考图,生成正面/侧面/背面三视图定妆照。'
+              : undefined
+          }
+          defaultPrompt={
+            genTarget.kind === 'avatar' ? avatarPrompt(genCharacter) : stylingPrompt(genCharacter)
+          }
+          onSubmit={submitGen}
         />
       )}
     </Tabs>

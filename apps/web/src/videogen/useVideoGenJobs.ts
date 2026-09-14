@@ -21,9 +21,43 @@ export type ShotVideoState = {
   videoAssetId: string | null
   /** Latest failed job, only when newer than the last success (retry strip). */
   failedJob: VideoGenJobDto | null
+  /** The composed prompt of the latest succeeded job (最终提示词 display). */
+  latestComposedPrompt: string | null
 }
 
-const EMPTY_STATE: ShotVideoState = { activeJob: null, videoAssetId: null, failedJob: null }
+const EMPTY_STATE: ShotVideoState = {
+  activeJob: null,
+  videoAssetId: null,
+  failedJob: null,
+  latestComposedPrompt: null,
+}
+
+/** One 历史版本 entry: a succeeded roll-level job's playable result. */
+export type SceneVideoVersion = {
+  jobId: string
+  videoAssetId: string
+  lastFrameAssetId: string | null
+  createdAt: number
+}
+
+/** Per-scene (胶卷) view of the job list — what a RollCard renders. */
+export type SceneVideoState = {
+  /** Latest running roll job — drives the 拍摄中 overlay. */
+  activeJob: VideoGenJobDto | null
+  /** Latest failed job, only when newer than the last success. */
+  failedJob: VideoGenJobDto | null
+  /** All succeeded jobs for the scene, newest first (历史版本). */
+  versions: SceneVideoVersion[]
+  /** Newest succeeded job's last frame — 尾帧接力 source for the NEXT roll. */
+  latestLastFrameAssetId: string | null
+}
+
+const EMPTY_SCENE_STATE: SceneVideoState = {
+  activeJob: null,
+  failedJob: null,
+  versions: [],
+  latestLastFrameAssetId: null,
+}
 
 export type VideoGenClientConfig = {
   baseUrl: string
@@ -124,6 +158,7 @@ export function useVideoGenJobs(config: VideoGenClientConfig | null) {
         activeJob,
         videoAssetId: succeeded?.assetIds?.[0] ?? null,
         failedJob,
+        latestComposedPrompt: succeeded?.request?.composedPrompt ?? null,
       })
     }
     return map
@@ -134,5 +169,46 @@ export function useVideoGenJobs(config: VideoGenClientConfig | null) {
     [byShot],
   )
 
-  return { providers, defaultProvider, stateForShot, createJob, refresh }
+  // Roll-level grouping (制片): jobs carry request.sceneId instead of shotId.
+  const byScene = useMemo(() => {
+    const grouped = new Map<string, VideoGenJobDto[]>()
+    for (const job of jobs) {
+      const sceneId = job.request?.sceneId
+      if (!sceneId) continue
+      const list = grouped.get(sceneId)
+      if (list) list.push(job)
+      else grouped.set(sceneId, [job])
+    }
+    const map = new Map<string, SceneVideoState>()
+    for (const [sceneId, list] of grouped) {
+      const activeJob = list.find((job) => job.status === 'running') ?? null
+      const succeededJobs = list.filter((job) => job.status === 'succeeded' && job.assetIds?.length)
+      const latestFailed = list.find((job) => job.status === 'failed') ?? null
+      const latestSucceeded = succeededJobs[0] ?? null
+      // A failure older than the latest success is stale — don't surface it.
+      const failedJob =
+        latestFailed && (!latestSucceeded || latestFailed.createdAt > latestSucceeded.createdAt)
+          ? latestFailed
+          : null
+      map.set(sceneId, {
+        activeJob,
+        failedJob,
+        versions: succeededJobs.map((job) => ({
+          jobId: job.id,
+          videoAssetId: job.assetIds![0]!,
+          lastFrameAssetId: job.lastFrameAssetId,
+          createdAt: job.createdAt,
+        })),
+        latestLastFrameAssetId: latestSucceeded?.lastFrameAssetId ?? null,
+      })
+    }
+    return map
+  }, [jobs])
+
+  const stateForScene = useCallback(
+    (sceneId: string): SceneVideoState => byScene.get(sceneId) ?? EMPTY_SCENE_STATE,
+    [byScene],
+  )
+
+  return { providers, defaultProvider, stateForShot, stateForScene, createJob, refresh }
 }

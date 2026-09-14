@@ -284,12 +284,102 @@ describe('image-gen routes', () => {
     })
     expect(res.statusCode).toBe(400)
   })
+
+  test('GET providers advertises configured providers and capabilities', async () => {
+    const res = await app.inject({ method: 'GET', url: '/api/workspaces/w1/image-gen/providers' })
+    expect(res.statusCode).toBe(200)
+    const { providers, defaultProvider } = res.json()
+    expect(defaultProvider).toBe('fake')
+    expect(providers.map((p: { id: string }) => p.id)).toEqual(['fake', 'fake-async', 'fake-fail'])
+    expect(providers[0].capabilities).toMatchObject({
+      modes: ['text_to_image', 'image_to_image', 'edit'],
+      maxReferences: 4,
+    })
+  })
+
+  test('refId + brief persist; the provider receives the composed prompt', async () => {
+    let seenPrompt: string | null = null
+    const recording: ImageGenProvider = {
+      id: 'rec',
+      capabilities: { ...fakeSyncProvider('rec').capabilities },
+      async generate(request) {
+        seenPrompt = request.prompt
+        return { kind: 'completed', images: [{ data: TINY_PNG, mimeType: 'image/png' }] }
+      },
+    }
+    const recDir = mkdtempSync(join(tmpdir(), 'dreamloom-imagegen-rec-'))
+    const recApp = await buildServer({
+      dbPath: ':memory:',
+      assetStorage: createLocalObjectStorage(recDir),
+      imageGen: { providers: new Map([['rec', recording]]), defaultProvider: 'rec' },
+    })
+    const brief = {
+      artStyle: '黑色电影',
+      location: '旧货码头',
+      characters: ['林萧', '周正'],
+      shots: ['海浪拍打码头', '灯塔亮起'],
+    }
+    try {
+      const res = await recApp.inject({
+        method: 'POST',
+        url: '/api/workspaces/wr/image-gen/jobs',
+        payload: { ...jobBody, targetAssetType: 'storyboard_shot', prompt: '整卷分镜定稿', refId: 'scene_1', brief },
+      })
+      expect(res.statusCode).toBe(200)
+      const { job } = res.json()
+      expect(job.request.refId).toBe('scene_1')
+      expect(job.request.brief).toEqual(brief)
+      expect(job.request.prompt).toBe('整卷分镜定稿')
+      expect(job.request.composedPrompt).toBe(seenPrompt)
+      expect(seenPrompt).toContain('美术风格:黑色电影')
+      expect(seenPrompt).toContain('场景:旧货码头')
+      expect(seenPrompt).toContain('角色:林萧、周正')
+      expect(seenPrompt).toContain('镜头1:海浪拍打码头')
+      expect(seenPrompt).toContain('镜头2:灯塔亮起')
+      expect(seenPrompt).toContain('内容:整卷分镜定稿')
+    } finally {
+      await recApp.close()
+      rmSync(recDir, { recursive: true, force: true })
+    }
+  })
+
+  test('no-brief job keeps the raw prompt and records no composition', async () => {
+    const res = await app.inject({ method: 'POST', url: '/api/workspaces/w1/image-gen/jobs', payload: jobBody })
+    expect(res.statusCode).toBe(200)
+    const { request } = res.json().job
+    expect(request.prompt).toBe(jobBody.prompt)
+    expect(request.refId).toBeUndefined()
+    expect(request.brief).toBeUndefined()
+    expect(request.composedPrompt).toBeUndefined()
+  })
+
+  test('invalid refId / brief → INVALID_BODY', async () => {
+    const r1 = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w1/image-gen/jobs',
+      payload: { ...jobBody, refId: 'r'.repeat(101) },
+    })
+    expect(r1.statusCode).toBe(400)
+    const r2 = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w1/image-gen/jobs',
+      payload: { ...jobBody, brief: { shots: Array.from({ length: 25 }, (_, i) => `s${i}`) } },
+    })
+    expect(r2.statusCode).toBe(400)
+    const r3 = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w1/image-gen/jobs',
+      payload: { ...jobBody, brief: 'not-an-object' },
+    })
+    expect(r3.statusCode).toBe(400)
+  })
 })
 
 describe('storeAsset shared helper', () => {
-  test('isAssetType guards the four known types', () => {
+  test('isAssetType guards the known types', () => {
     expect(isAssetType('character_avatar')).toBe(true)
     expect(isAssetType('storyboard_shot')).toBe(true)
+    expect(isAssetType('video_last_frame')).toBe(true)
     expect(isAssetType('bogus')).toBe(false)
     expect(isAssetType(42)).toBe(false)
   })

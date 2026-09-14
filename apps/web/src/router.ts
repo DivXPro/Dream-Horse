@@ -7,6 +7,7 @@ export type AppRoute =
   | { name: 'storyboard'; episodeId?: string; tab?: StoryboardTab; sceneId?: string }
   | { name: 'characters' }
   | { name: 'locations' }
+  | { name: 'production'; episodeId?: string }
 
 const STORYBOARD_TABS: readonly StoryboardTab[] = ['board', 'canvas', 'table']
 
@@ -17,6 +18,13 @@ function parseHash(): AppRoute {
   const paged = new URLSearchParams(query ?? '').get('view') === 'paged'
   if (path.startsWith('#/characters')) return { name: 'characters' }
   if (path.startsWith('#/locations')) return { name: 'locations' }
+  const production = /^#\/production(?:\/([^/]+))?$/.exec(path)
+  if (production) {
+    return {
+      name: 'production',
+      ...(production[1] ? { episodeId: decodeURIComponent(production[1]) } : {}),
+    }
+  }
   const storyboard = /^#\/storyboard(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(path)
   if (storyboard) {
     const tab = STORYBOARD_TABS.find((item) => item === storyboard[2]) ?? 'board'
@@ -54,6 +62,8 @@ function buildHash(route: AppRoute): string {
       const scene = tab === 'canvas' && route.sceneId ? `/${encodeURIComponent(route.sceneId)}` : ''
       return `#/storyboard/${encodeURIComponent(route.episodeId)}/${tab}${scene}`
     }
+    case 'production':
+      return route.episodeId ? `#/production/${encodeURIComponent(route.episodeId)}` : '#/production'
     default:
       return `#/${route.name}`
   }

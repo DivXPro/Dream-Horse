@@ -1,0 +1,188 @@
+/**
+ * Client for the server's image-generation job API
+ * (`<baseUrl>/workspaces/<workspaceId>/image-gen/...`). Mirrors the video-gen
+ * client: baseUrl is the API root ('/api' in the browser, absolute in tests),
+ * workspaceId is path-encoded.
+ */
+
+export type ImageGenJobStatus = 'queued' | 'running' | 'succeeded' | 'failed'
+
+/** Image job targets (the asset types an image job can produce). */
+export type ImageGenTargetType =
+  | 'character_avatar'
+  | 'character_styling'
+  | 'location_image'
+  | 'storyboard_shot'
+
+/**
+ * Structured materials for the 分镜定稿/堪景 chains — assembled web-side, the
+ * server composes the final prompt from them (and persists both for audit).
+ */
+export type ImageBrief = {
+  artStyle?: string
+  location?: string
+  characters?: string[]
+  shots?: string[]
+}
+
+/** Persisted request fields the UI reads back (reference bytes never persist). */
+export type ImageGenJobRequest = {
+  prompt: string
+  mode: 'text_to_image' | 'image_to_image' | 'edit'
+  size: { width: number; height: number }
+  targetAssetType: ImageGenTargetType
+  referenceAssetIds: string[]
+  maskAssetId?: string
+  seed?: number
+  quality?: 'low' | 'medium' | 'high'
+  n: number
+  options: { watermark?: boolean; enhancePrompt?: boolean; series?: boolean }
+  /** Index key (characterId / locationId / sceneId) for job lookup. */
+  refId?: string
+  /** Structured materials submitted with the job. */
+  brief?: ImageBrief
+  /** The final prompt the server composed and the provider received. */
+  composedPrompt?: string
+}
+
+export type ImageGenJobDto = {
+  id: string
+  workspaceId: string
+  provider: string
+  model: string | null
+  status: ImageGenJobStatus
+  request: ImageGenJobRequest
+  assetIds: string[] | null
+  error: { code: string; message: string } | null
+  createdAt: number
+  updatedAt: number
+}
+
+export type ImageGenProviderDto = {
+  id: string
+  capabilities: {
+    modes: Array<'text_to_image' | 'image_to_image' | 'edit'>
+    sizeHandling: 'arbitrary' | 'enum-ratios' | 'tiers'
+    maxReferences: number
+    supports: {
+      seed: boolean
+      negativePrompt: boolean
+      watermark: boolean
+      mask: boolean
+      series: boolean
+    }
+    execution: 'sync' | 'async'
+  }
+}
+
+/** Body for createImageJob — what the entity cards and roll storyboard produce. */
+export type CreateImageJobBody = {
+  provider?: string
+  model?: string
+  prompt: string
+  mode?: 'text_to_image' | 'image_to_image' | 'edit'
+  size?: { width: number; height: number }
+  targetAssetType: ImageGenTargetType
+  referenceAssetIds?: string[]
+  maskAssetId?: string
+  n?: number
+  seed?: number
+  quality?: 'low' | 'medium' | 'high'
+  negativePrompt?: string
+  options?: { watermark?: boolean; enhancePrompt?: boolean; series?: boolean }
+  /** Index key so the UI can find this job later (characterId/locationId/sceneId). */
+  refId?: string
+  /** Structured materials — the server composes the final prompt from it. */
+  brief?: ImageBrief
+}
+
+/** API error carrying the server's error-envelope code. */
+export class ImageGenApiError extends Error {
+  constructor(
+    public code: string,
+    message: string,
+    public status: number,
+  ) {
+    super(message)
+    this.name = 'ImageGenApiError'
+  }
+}
+
+async function request<T>(
+  fetchFn: typeof fetch,
+  method: string,
+  url: string,
+  body?: unknown,
+): Promise<T> {
+  const init: RequestInit = { method }
+  if (body !== undefined) {
+    init.headers = { 'content-type': 'application/json' }
+    init.body = JSON.stringify(body)
+  }
+  const response = await fetchFn(url, init)
+  const payload = (await response.json().catch(() => null)) as
+    | ({ error?: { code?: string; message?: string } } & Record<string, unknown>)
+    | null
+  if (response.status < 200 || response.status >= 300) {
+    const code = payload?.error?.code ?? 'HTTP_ERROR'
+    const message = payload?.error?.message ?? `image-gen request failed with status ${response.status}`
+    throw new ImageGenApiError(code, message, response.status)
+  }
+  return payload as T
+}
+
+function base(baseUrl: string, workspaceId: string): string {
+  const root = baseUrl.replace(/\/+$/, '')
+  return `${root}/workspaces/${encodeURIComponent(workspaceId)}/image-gen`
+}
+
+export async function listImageGenProviders(
+  baseUrl: string,
+  workspaceId: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<{ providers: ImageGenProviderDto[]; defaultProvider: string | null }> {
+  return request(fetchFn, 'GET', `${base(baseUrl, workspaceId)}/providers`)
+}
+
+export async function createImageJob(
+  baseUrl: string,
+  workspaceId: string,
+  body: CreateImageJobBody,
+  fetchFn: typeof fetch = fetch,
+): Promise<ImageGenJobDto> {
+  const payload = await request<{ job: ImageGenJobDto }>(
+    fetchFn,
+    'POST',
+    `${base(baseUrl, workspaceId)}/jobs`,
+    body,
+  )
+  return payload.job
+}
+
+export async function getImageJob(
+  baseUrl: string,
+  workspaceId: string,
+  jobId: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<ImageGenJobDto> {
+  const payload = await request<{ job: ImageGenJobDto }>(
+    fetchFn,
+    'GET',
+    `${base(baseUrl, workspaceId)}/jobs/${encodeURIComponent(jobId)}`,
+  )
+  return payload.job
+}
+
+export async function listImageJobs(
+  baseUrl: string,
+  workspaceId: string,
+  limit = 100,
+  fetchFn: typeof fetch = fetch,
+): Promise<ImageGenJobDto[]> {
+  const payload = await request<{ jobs: ImageGenJobDto[] }>(
+    fetchFn,
+    'GET',
+    `${base(baseUrl, workspaceId)}/jobs?limit=${limit}`,
+  )
+  return payload.jobs
+}

@@ -6,6 +6,7 @@ import { AppRuntimeContext } from '../src/runtime.js'
 import { createTestRuntime } from './helpers.js'
 import type { Shot } from '@dreamloom/script-core'
 import type { VideoGenProviderDto } from '../src/videogen/api.js'
+import type { VideoBrief } from '../src/videogen/brief.js'
 
 const shot: Shot = {
   id: 'shot_1',
@@ -217,10 +218,13 @@ const videoProviders: VideoGenProviderDto[] = [
   },
 ]
 
+const emptyBrief: VideoBrief = { shotDescription: '', camera: {}, characters: [], location: null }
+
 const videoGenFor = (over: Partial<ShotVideoGen> = {}): ShotVideoGen => ({
   providers: videoProviders,
   defaultProvider: 'seedance',
-  state: { activeJob: null, videoAssetId: null, failedJob: null },
+  state: { activeJob: null, videoAssetId: null, failedJob: null, latestComposedPrompt: null },
+  brief: emptyBrief,
   generate: vi.fn(async () => {}),
   ...over,
 })
@@ -234,20 +238,25 @@ test('生成视频 is hidden when the card gets no videoGen prop', async () => {
   expect(screen.queryByRole('menuitem', { name: '生成视频' })).not.toBeInTheDocument()
 })
 
-test('生成视频 is disabled with a hint until the shot has an image', async () => {
+test('生成视频 is never gated: opens the dialog even without an image (文生视频)', async () => {
   renderCard({ videoGen: videoGenFor() })
   fireEvent.click(screen.getByRole('button', { name: '更多' }))
   const item = await screen.findByRole('menuitem', { name: '生成视频' })
-  expect(item).toHaveAttribute('aria-disabled', 'true')
-  expect(item).toHaveAttribute('title', '需先有分镜图（上传图片）')
+  expect(item).not.toHaveAttribute('aria-disabled', 'true')
+  fireEvent.click(item)
+  const dialog = await screen.findByTestId('video-gen-dialog')
+  // No storyboard image → the dialog announces the text-to-video fallback.
+  expect(within(dialog).getByText(/文生视频/)).toBeInTheDocument()
+  expect(within(dialog).getByLabelText('提示词')).toHaveValue('固定镜头：旧描述')
 })
 
-test('生成视频 is disabled while a job is running or no provider is configured', async () => {
+test('生成视频 stays clickable while a job runs and with no providers configured', async () => {
   const running = videoGenFor({
     state: {
       activeJob: { id: 'vidjob_1' } as ShotVideoGen['state']['activeJob'],
       videoAssetId: null,
       failedJob: null,
+      latestComposedPrompt: null,
     },
   })
   const { rerender } = renderCard({
@@ -256,7 +265,7 @@ test('生成视频 is disabled while a job is running or no provider is configur
     videoGen: running,
   })
   fireEvent.click(screen.getByRole('button', { name: '更多' }))
-  expect(await screen.findByRole('menuitem', { name: '生成视频' })).toHaveAttribute(
+  expect(await screen.findByRole('menuitem', { name: '生成视频' })).not.toHaveAttribute(
     'aria-disabled',
     'true',
   )
@@ -268,9 +277,11 @@ test('生成视频 is disabled while a job is running or no provider is configur
     videoGen: videoGenFor({ providers: [], defaultProvider: null }),
   })
   fireEvent.click(screen.getByRole('button', { name: '更多' }))
+  // Empty providers still opens the dialog; submission surfaces the
+  // server's PROVIDER_NOT_CONFIGURED error inline.
   const item = await screen.findByRole('menuitem', { name: '生成视频' })
-  expect(item).toHaveAttribute('aria-disabled', 'true')
-  expect(item).toHaveAttribute('title', '未配置视频生成服务')
+  fireEvent.click(item)
+  expect(await screen.findByTestId('video-gen-dialog')).toBeInTheDocument()
 })
 
 test('生成视频 opens a prefilled dialog; submit delegates to generate', async () => {
@@ -328,6 +339,7 @@ test('a running job veils the image area', () => {
         activeJob: { id: 'vidjob_1' } as ShotVideoGen['state']['activeJob'],
         videoAssetId: null,
         failedJob: null,
+        latestComposedPrompt: null,
       },
     }),
   })
@@ -339,7 +351,7 @@ test('a succeeded job renders an inline video player via assetStore.url', () => 
     shot: shotWithImage,
     imageUrl: '/api/assets/asset_1',
     videoGen: videoGenFor({
-      state: { activeJob: null, videoAssetId: 'asset_v1', failedJob: null },
+      state: { activeJob: null, videoAssetId: 'asset_v1', failedJob: null, latestComposedPrompt: null },
     }),
   })
   const video = screen.getByTestId('shot-video')
@@ -357,6 +369,7 @@ test('a failed job shows an error strip whose 重试 reopens the dialog', async 
       state: {
         activeJob: null,
         videoAssetId: null,
+        latestComposedPrompt: null,
         failedJob: {
           id: 'vidjob_1',
           error: { code: 'PROVIDER_ERROR', message: 'boom' },
@@ -368,4 +381,78 @@ test('a failed job shows an error strip whose 重试 reopens the dialog', async 
   expect(strip).toHaveTextContent('boom')
   fireEvent.click(within(strip).getByRole('button', { name: '重试' }))
   expect(await screen.findByTestId('video-gen-dialog')).toBeInTheDocument()
+})
+
+test('the dialog lists the brief materials: frame, location, characters, camera', async () => {
+  renderCard({
+    shot: shotWithImage,
+    imageUrl: '/api/assets/asset_1',
+    videoGen: videoGenFor({
+      brief: {
+        shotDescription: '旧描述',
+        camera: { framing: '中近景 (MCU)', movement: '固定' },
+        characters: [
+          { name: '林晚', appearance: '短发', avatarAssetId: 'asset_avatar_1' },
+          { name: '周正' },
+        ],
+        location: { name: '会议室' },
+      },
+    }),
+  })
+  fireEvent.click(screen.getByRole('button', { name: '更多' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '生成视频' }))
+  const dialog = await screen.findByTestId('video-gen-dialog')
+  const materials = within(dialog).getByTestId('video-gen-materials')
+  expect(within(materials).getByText('分镜图·首帧')).toBeInTheDocument()
+  expect(within(materials).getByText('场景·会议室')).toBeInTheDocument()
+  expect(within(materials).getByText('林晚')).toBeInTheDocument()
+  expect(within(materials).getByText('周正')).toBeInTheDocument()
+  // The character chip carries the avatar through assetStore.url.
+  const avatar = within(materials).getByRole('img')
+  expect(avatar).toHaveAttribute('src', '/api/assets/asset_avatar_1')
+  expect(within(materials).getByText('中近景 (MCU)')).toBeInTheDocument()
+  expect(within(materials).getByText('固定')).toBeInTheDocument()
+})
+
+test('the dialog shows the empty-materials hint when the brief has nothing', async () => {
+  // shot (no assetId) + emptyBrief: no frame, no location, no characters.
+  // Camera chips still render from... nothing — the fixture shot's camera
+  // terms are NOT part of an empty brief, so the hint must appear.
+  renderCard({ videoGen: videoGenFor() })
+  fireEvent.click(screen.getByRole('button', { name: '更多' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '生成视频' }))
+  const dialog = await screen.findByTestId('video-gen-dialog')
+  const materials = within(dialog).getByTestId('video-gen-materials')
+  expect(within(materials).getByText(/未关联角色、场景或镜头参数/)).toBeInTheDocument()
+})
+
+test('a succeeded job with a composed prompt shows the expandable 最终提示词', () => {
+  renderCard({
+    shot: shotWithImage,
+    imageUrl: '/api/assets/asset_1',
+    videoGen: videoGenFor({
+      state: {
+        activeJob: null,
+        videoAssetId: 'asset_v1',
+        failedJob: null,
+        latestComposedPrompt: '场景:会议室\n角色:林晚\n内容:她摔下文件',
+      },
+    }),
+  })
+  const details = screen.getByTestId('shot-composed-prompt')
+  expect(within(details).getByText('最终提示词')).toBeInTheDocument()
+  expect(details).toHaveTextContent('场景:会议室')
+  expect(details).toHaveTextContent('内容:她摔下文件')
+})
+
+test('no composed prompt (v1 job) → no 最终提示词 strip', () => {
+  renderCard({
+    shot: shotWithImage,
+    imageUrl: '/api/assets/asset_1',
+    videoGen: videoGenFor({
+      state: { activeJob: null, videoAssetId: 'asset_v1', failedJob: null, latestComposedPrompt: null },
+    }),
+  })
+  expect(screen.getByTestId('shot-video')).toBeInTheDocument()
+  expect(screen.queryByTestId('shot-composed-prompt')).not.toBeInTheDocument()
 })

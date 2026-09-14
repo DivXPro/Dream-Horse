@@ -1,22 +1,23 @@
 import { useSyncExternalStore } from 'react'
-import { MapPin, PenLine, Users } from 'lucide-react'
+import { Clapperboard, MapPin, PenLine, Users } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useHashRoute } from '../router.js'
 import { useAppRuntime } from '../runtime.js'
 import { ScriptView } from '../views/ScriptView.js'
 import { CharactersView } from '../views/CharactersView.js'
 import { LocationsView } from '../views/LocationsView.js'
+import { ProductionView } from '../views/ProductionView.js'
 
 type RailItem = {
   // The rail only links top-level sections; storyboard stays inside 写作.
-  name: 'script' | 'characters' | 'locations'
+  name: 'script' | 'characters' | 'locations' | 'production'
   label: string
   icon: typeof PenLine
   count?: number
 }
 
 /**
- * The app shell: a left icon rail （写作/人物/场地） plus the routed main view.
+ * The app shell: a left icon rail （写作/人物/场地/制片） plus the routed main view.
  * Entity badge counts subscribe to the entity store so writes update live.
  */
 export function AppShell() {
@@ -35,6 +36,7 @@ export function AppShell() {
     { name: 'script', label: '写作', icon: PenLine },
     { name: 'characters', label: '人物', icon: Users, count: characterCount },
     { name: 'locations', label: '场地', icon: MapPin, count: locationCount },
+    { name: 'production', label: '制片', icon: Clapperboard },
   ]
 
   return (
@@ -73,6 +75,7 @@ export function AppShell() {
         {(route.name === 'script' || route.name === 'storyboard') && <ScriptView />}
         {route.name === 'characters' && <CharactersView />}
         {route.name === 'locations' && <LocationsView />}
+        {route.name === 'production' && <ProductionView />}
       </main>
     </div>
   )

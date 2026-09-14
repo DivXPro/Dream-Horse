@@ -4,7 +4,7 @@ import type { Db } from '../db/index.js'
 import { assets } from '../db/schema.js'
 import type { ObjectStorage } from './types.js'
 
-export const ASSET_TYPES = ['character_avatar', 'character_styling', 'location_image', 'storyboard_shot', 'shot_video'] as const
+export const ASSET_TYPES = ['character_avatar', 'character_styling', 'location_image', 'storyboard_shot', 'shot_video', 'video_last_frame'] as const
 export type AssetType = (typeof ASSET_TYPES)[number]
 
 export function isAssetType(value: unknown): value is AssetType {

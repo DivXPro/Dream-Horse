@@ -365,6 +365,34 @@ export type Scene = {
 
 // ─── Workspace snapshot ──────────────────────────────────────────────────────
 
+/**
+ * Per-scene production state (制片胶卷): the roll is derived from the scene,
+ * this record carries only what generation produces — the finalized roll
+ * storyboard image, the selected video version, and the continuity mode.
+ */
+export const SceneProductionSchema = z.object({
+  sceneId: SceneIdSchema,
+  /** 分镜图定稿 — the roll-level storyboard image used as the video's first frame. */
+  storyboardAssetId: z.string().optional(),
+  /** 历史版本里选中的成片 asset id. */
+  videoSelectedAssetId: z.string().optional(),
+  /** 接力设置:尾帧接力 = previous roll's last frame as this roll's first frame. */
+  continuity: z.enum(['natural', 'lastFrame']).optional(),
+})
+export type SceneProduction = z.infer<typeof SceneProductionSchema>
+
+/** Film-level production settings (美术风格/清晰度/制作水平/胶卷时长预算). */
+export const ProductionSettingsSchema = z.object({
+  artStyle: z.string().optional(),
+  resolution: z.enum(['480p', '720p', '1080p']).optional(),
+  productionLevel: z.enum(['classic', 'ultra']).optional(),
+  /** 胶卷总时长预算(秒);各镜头时长之和必须正好等于它。 */
+  budgetSec: z.number().int().min(1).max(60),
+})
+export type ProductionSettings = z.infer<typeof ProductionSettingsSchema>
+
+export const DEFAULT_PRODUCTION_SETTINGS: ProductionSettings = { budgetSec: 15 }
+
 export const EpisodeSnapshotSchema = z.object({
   episodeId: EpisodeIdSchema,
   title: z.string(),
@@ -376,5 +404,7 @@ export const WorkspaceSnapshotSchema = z.object({
   workspaceId: WorkspaceIdSchema,
   episodes: z.record(EpisodeIdSchema, EpisodeSnapshotSchema),
   shots: z.record(ShotIdSchema, ShotSchema).optional(),
+  production: z.record(SceneIdSchema, SceneProductionSchema).optional(),
+  productionSettings: ProductionSettingsSchema.optional(),
 })
 export type WorkspaceSnapshot = z.infer<typeof WorkspaceSnapshotSchema>

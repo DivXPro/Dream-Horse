@@ -25,6 +25,7 @@ import { ShotSettingsPopover } from './ShotSettingsPopover.js'
 import { VideoGenDialog, type VideoGenDialogInput } from './VideoGenDialog.js'
 import { useAppRuntime } from '../runtime.js'
 import type { VideoGenProviderDto } from '../videogen/api.js'
+import type { VideoBrief } from '../videogen/brief.js'
 import type { ShotVideoState } from '../videogen/useVideoGenJobs.js'
 
 /** Everything the card needs to offer 生成视频 (provided by the canvas view). */
@@ -32,6 +33,8 @@ export type ShotVideoGen = {
   providers: VideoGenProviderDto[]
   defaultProvider: string | null
   state: ShotVideoState
+  /** Structured materials (characters/location/camera) shown in the dialog. */
+  brief: VideoBrief
   generate(input: VideoGenDialogInput): Promise<void>
 }
 
@@ -82,13 +85,6 @@ export function CanvasShotCard({
   const [videoOpen, setVideoOpen] = useState(false)
 
   const videoState = videoGen?.state
-  const videoDisabledReason = !shot.assetId
-    ? '需先有分镜图（上传图片）'
-    : videoGen && videoGen.providers.length === 0
-      ? '未配置视频生成服务'
-      : videoState?.activeJob
-        ? '视频生成中…'
-        : null
 
   const tags = [shot.framing, shot.angle, shot.movement, shot.lens].filter(
     (value): value is string => typeof value === 'string' && value !== '',
@@ -234,11 +230,9 @@ export function CanvasShotCard({
               <DropdownMenuItem onClick={removeImage}>移除图片</DropdownMenuItem>
             )}
             {videoGen && (
-              <DropdownMenuItem
-                disabled={videoDisabledReason !== null}
-                title={videoDisabledReason ?? undefined}
-                onClick={() => setVideoOpen(true)}
-              >
+              // Never gated: missing image degrades to text-to-video, missing
+              // providers surface as the server's error inside the dialog.
+              <DropdownMenuItem onClick={() => setVideoOpen(true)}>
                 生成视频
               </DropdownMenuItem>
             )}
@@ -249,7 +243,8 @@ export function CanvasShotCard({
         </DropdownMenu>
       </div>
 
-      {/* latest succeeded video: inline playback strip under the footer */}
+      {/* latest succeeded video: inline playback strip under the footer,
+          plus the composed final prompt (auditable, copyable) */}
       {videoState?.videoAssetId && (
         <div className="-mt-1 px-3 pb-3">
           <video
@@ -259,6 +254,17 @@ export function CanvasShotCard({
             src={assetStore.url(videoState.videoAssetId)}
             className="w-full rounded-lg ring-1 ring-foreground/10"
           />
+          {videoState.latestComposedPrompt && (
+            <details
+              data-testid="shot-composed-prompt"
+              className="mt-1.5 rounded-lg bg-muted/50 px-2.5 py-1.5 text-xs text-muted-foreground"
+            >
+              <summary className="cursor-pointer select-none">最终提示词</summary>
+              <p className="mt-1.5 whitespace-pre-wrap break-words leading-relaxed">
+                {videoState.latestComposedPrompt}
+              </p>
+            </details>
+          )}
         </div>
       )}
 
@@ -267,6 +273,7 @@ export function CanvasShotCard({
           open={videoOpen}
           onOpenChange={setVideoOpen}
           shot={shot}
+          brief={videoGen.brief}
           providers={videoGen.providers}
           defaultProvider={videoGen.defaultProvider}
           onGenerate={videoGen.generate}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Atom, Clapperboard, MapPin, Plus, Users } from 'lucide-react'
 import { computeWorkspaceEntityStats, createId } from '@dreamloom/script-core'
 import type { Location, LocationId } from '@dreamloom/script-core'
@@ -7,10 +7,25 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { EntityCardGrid } from '../components/EntityCardGrid.js'
 import type { EntityCardItem } from '../components/EntityCardGrid.js'
 import { EntityEditDrawer } from '../components/EntityEditDrawer.js'
+import { ImageGenDialog } from '../components/ImageGenDialog.js'
 import { RelationGraph } from '../components/RelationGraph.js'
 import { useAppRuntime } from '../runtime.js'
+import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 
 const DESCRIPTION_FALLBACK = '暂无场地描述…'
+
+/** 堪景图提示词预填:场地名 + 描述 + 影片美术风格(有则带上)。 */
+function locationPrompt(location: Location, artStyle: string | undefined): string {
+  return [
+    `${location.name}场景堪景图`,
+    location.description !== undefined && location.description !== ''
+      ? location.description
+      : undefined,
+    artStyle !== undefined && artStyle !== '' ? `${artStyle}风格` : undefined,
+  ]
+    .filter((part) => part !== undefined)
+    .join(',')
+}
 
 /**
  * Locations overview: a field-mapped sibling of CharactersView. Locations have
@@ -21,8 +36,14 @@ const DESCRIPTION_FALLBACK = '暂无场地描述…'
  * drawer wiring (kind='location').
  */
 export function LocationsView() {
-  const { session, entityStore, assetStore } = useAppRuntime()
+  const { session, entityStore, assetStore, imageGen } = useAppRuntime()
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [genTargetId, setGenTargetId] = useState<LocationId | null>(null)
+  const imageGenJobs = useImageGenJobs(imageGen ?? null)
+  const { stateForRef } = imageGenJobs
+  // Jobs started by this view session (locationId → jobId): their results
+  // always auto-apply; older jobs only fill an empty slot (see CharactersView).
+  const startedGenJobs = useRef(new Map<string, string>())
 
   // Version-counter subscription (same pattern as CharactersView): any
   // entity-store or session write bumps the version, and the derived
@@ -45,6 +66,22 @@ export function LocationsView() {
     [session, version],
   )
 
+  // Apply finished 堪景图 generations (same auto-apply rule as CharactersView:
+  // fill empty slots freely, replace only for jobs started here).
+  useEffect(() => {
+    for (const location of locations) {
+      const state = stateForRef(location.id)
+      if (
+        state.assetId !== null &&
+        (location.imageAssetId === undefined ||
+          startedGenJobs.current.get(location.id) === state.succeededJobId) &&
+        location.imageAssetId !== state.assetId
+      ) {
+        entityStore.upsertLocation({ ...location, imageAssetId: state.assetId })
+      }
+    }
+  }, [locations, stateForRef, entityStore])
+
   const items = useMemo<EntityCardItem[]>(
     () =>
       locations.map((location) => {
@@ -64,9 +101,18 @@ export function LocationsView() {
           ...(location.imageAssetId !== undefined
             ? { imageUrl: assetStore.url(location.imageAssetId) }
             : {}),
+          // 堪景图链(refId = locationId)。
+          ...(imageGen !== undefined
+            ? {
+                gen: {
+                  state: stateForRef(location.id),
+                  onGenerate: () => setGenTargetId(location.id),
+                },
+              }
+            : {}),
         }
       }),
-    [locations, stats, assetStore],
+    [locations, stats, assetStore, imageGen, stateForRef],
   )
 
   const graphNodes = useMemo(
@@ -104,6 +150,19 @@ export function LocationsView() {
       if (!location) return
       entityStore.upsertLocation({ ...location, imageAssetId: assetId })
     })()
+  }
+
+  const genLocation = genTargetId !== null ? entityStore.getLocation(genTargetId) : undefined
+
+  const submitGen = async (prompt: string) => {
+    if (genTargetId === null) return
+    const job = await imageGenJobs.createJob({
+      prompt,
+      targetAssetType: 'location_image',
+      refId: genTargetId,
+      size: { width: 1024, height: 1024 },
+    })
+    startedGenJobs.current.set(genTargetId, job.id)
   }
 
   return (
@@ -147,6 +206,17 @@ export function LocationsView() {
           onOpenChange={(open) => {
             if (!open) setEditingId(null)
           }}
+        />
+      )}
+      {genTargetId !== null && genLocation !== undefined && (
+        <ImageGenDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setGenTargetId(null)
+          }}
+          title={`生成${genLocation.name}堪景图`}
+          defaultPrompt={locationPrompt(genLocation, session.getProductionSettings().artStyle)}
+          onSubmit={submitGen}
         />
       )}
     </Tabs>

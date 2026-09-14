@@ -1,6 +1,6 @@
 import { LoroDoc, LoroList, LoroMap, LoroText, UndoManager, VersionVector } from 'loro-crdt'
 import type { ContainerID } from 'loro-crdt'
-import { DEFAULT_FORMAT_CONFIG, ScriptFormatConfigSchema, createId } from './schema.js'
+import { DEFAULT_FORMAT_CONFIG, DEFAULT_PRODUCTION_SETTINGS, ScriptFormatConfigSchema, ProductionSettingsSchema, createId } from './schema.js'
 import type {
   BlockId,
   CharacterId,
@@ -9,8 +9,10 @@ import type {
   InlineMention,
   IntExt,
   LocationId,
+  ProductionSettings,
   Scene,
   SceneId,
+  SceneProduction,
   SceneStatus,
   ScriptBlockType,
   ScriptFormat,
@@ -240,10 +242,19 @@ export class WorkspaceSession {
       ? (shotsRaw.toJSON() as Record<string, Shot>)
       : undefined
 
+    const productionRaw = workspace.get('production') as LoroMap | undefined
+    const productionRecord = productionRaw
+      ? (productionRaw.toJSON() as Record<string, SceneProduction>)
+      : undefined
+
     return {
       workspaceId: workspaceId as WorkspaceId,
       episodes: episodesRecord,
       ...(shotsRecord && Object.keys(shotsRecord).length > 0 ? { shots: shotsRecord } : {}),
+      ...(productionRecord && Object.keys(productionRecord).length > 0
+        ? { production: productionRecord }
+        : {}),
+      productionSettings: this.getProductionSettings(),
     }
   }
 
@@ -439,6 +450,43 @@ export class WorkspaceSession {
     this.transaction(() => {
       settings.set('formatConfig', { ...config })
     }, 'setFormatConfig')
+  }
+
+  // ── production (制片) ──────────────────────────────────────────────────
+
+  /** Per-scene roll state; every scene implicitly has one (empty until used). */
+  getSceneProduction(sceneId: SceneId): SceneProduction {
+    const workspace = this.doc.getMap(WORKSPACE_KEY)
+    const production = workspace.get('production') as LoroMap | undefined
+    const raw = production?.get(sceneId) as Omit<SceneProduction, 'sceneId'> | undefined
+    return { sceneId, ...(raw ?? {}) }
+  }
+
+  patchSceneProduction(sceneId: SceneId, patch: Partial<Omit<SceneProduction, 'sceneId'>>): void {
+    const workspace = this.doc.getMap(WORKSPACE_KEY)
+    const production = workspace.ensureMergeableMap('production')
+    this.transaction(() => {
+      const current = this.getSceneProduction(sceneId)
+      production.set(sceneId, { ...current, ...patch, sceneId })
+    }, 'patchSceneProduction')
+  }
+
+  getProductionSettings(): ProductionSettings {
+    const workspace = this.doc.getMap(WORKSPACE_KEY)
+    const settings = workspace.get('settings') as LoroMap | undefined
+    const stored = settings?.get('production') as Record<string, unknown> | undefined
+    const parsed = ProductionSettingsSchema.safeParse(stored)
+    return parsed.success
+      ? { ...DEFAULT_PRODUCTION_SETTINGS, ...parsed.data }
+      : { ...DEFAULT_PRODUCTION_SETTINGS }
+  }
+
+  setProductionSettings(settings: ProductionSettings): void {
+    const workspace = this.doc.getMap(WORKSPACE_KEY)
+    const container = workspace.ensureMergeableMap('settings')
+    this.transaction(() => {
+      container.set('production', { ...settings })
+    }, 'setProductionSettings')
   }
 
   getWorkspaceStats(dictionary: EntityDictionary): WorkspaceStats {
@@ -689,6 +737,17 @@ export class WorkspaceSession {
       for (const [shotId, shot] of Object.entries(snapshot.shots)) {
         shots.set(shotId, { ...shot })
       }
+    }
+
+    if (snapshot.production) {
+      const production = workspace.ensureMergeableMap('production')
+      for (const [sceneId, record] of Object.entries(snapshot.production)) {
+        production.set(sceneId, { ...record, sceneId })
+      }
+    }
+
+    if (snapshot.productionSettings) {
+      settings.set('production', { ...snapshot.productionSettings })
     }
 
     this.doc.commit({ message: 'seed-workspace', origin: SEED_ORIGIN })

@@ -8,6 +8,7 @@ import { useAppRuntime } from '../runtime.js'
 import { CanvasShotCard } from '../components/CanvasShotCard.js'
 import { panBy, shotCanvasPosition, zoomAt, type Viewport } from '../components/canvas-viewport.js'
 import { useVideoGenJobs } from '../videogen/useVideoGenJobs.js'
+import { assembleVideoBrief } from '../videogen/brief.js'
 
 type DragState =
   | { kind: 'pan'; pointerId: number; lastX: number; lastY: number }
@@ -347,12 +348,18 @@ export function StoryboardCanvasView({
                       providers: videoGenJobs.providers,
                       defaultProvider: videoGenJobs.defaultProvider,
                       state: videoGenJobs.stateForShot(shot.id),
+                      // Structured materials for the server-side composer:
+                      // mentions → characters, scene heading → location.
+                      brief: assembleVideoBrief(shot, scene.locationId, entityStore),
                       generate: async (input) => {
+                        // With a storyboard image the shot goes image-to-video
+                        // (first frame); without one it degrades to text-to-video.
                         await videoGenJobs.createJob({
                           ...input,
-                          mode: 'image_to_video',
+                          mode: shot.assetId ? 'image_to_video' : 'text_to_video',
                           shotId: shot.id,
                           ...(shot.assetId ? { firstFrameAssetId: shot.assetId } : {}),
+                          brief: assembleVideoBrief(shot, scene.locationId, entityStore),
                         })
                       },
                     }}

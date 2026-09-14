@@ -107,7 +107,7 @@ describe('video-gen routes', () => {
     app = await buildServer({
       dbPath: ':memory:',
       assetStorage: createLocalObjectStorage(dir),
-      videoGen: { providers, defaultProvider: 'fake-vid' },
+      videoGen: { providers, defaultProvider: 'fake-vid', frameExtractor: async () => null },
     })
   })
   afterAll(async () => {
@@ -237,6 +237,7 @@ describe('video-gen routes', () => {
         providers: new Map([['probe', probing]]),
         defaultProvider: 'probe',
         publicBaseUrl: 'https://my.host',
+        frameExtractor: async () => null,
       },
     })
     try {
@@ -316,5 +317,223 @@ describe('video-gen routes', () => {
     })
     expect(res.statusCode).toBe(400)
     expect(res.json().error.message).toContain('last frame')
+  })
+
+  test('brief composes the prompt server-side and persists audit fields', async () => {
+    let seenPrompt: string | null = null
+    const recording: VideoGenProvider = {
+      id: 'rec',
+      capabilities: { ...fakeAsyncProvider().capabilities },
+      async generate(request) {
+        seenPrompt = request.prompt
+        return { kind: 'pending', providerTaskId: 'rec_1' }
+      },
+      async checkTask() {
+        return { kind: 'completed', videos: [{ data: TINY_MP4, mimeType: 'video/mp4' }] }
+      },
+    }
+    const recDir = mkdtempSync(join(tmpdir(), 'dreamloom-videogen-rec-'))
+    const recApp = await buildServer({
+      dbPath: ':memory:',
+      assetStorage: createLocalObjectStorage(recDir),
+      // No composer in the hand-built config → service falls back to template.
+      videoGen: { providers: new Map([['rec', recording]]), defaultProvider: 'rec', frameExtractor: async () => null },
+    })
+    const brief = {
+      shotDescription: '林晚把文件摔在桌上',
+      camera: { movement: '推', framing: '中景' },
+      characters: [{ name: '林晚', appearance: '短发,黑色西装' }],
+      location: { name: '会议室', description: '落地玻璃窗' },
+    }
+    try {
+      const res = await recApp.inject({
+        method: 'POST',
+        url: '/api/workspaces/wr/video-gen/jobs',
+        payload: { ...jobBody, prompt: '她摔下文件', brief },
+      })
+      expect(res.statusCode).toBe(200)
+      // The provider received the composed prompt, not the raw one.
+      expect(seenPrompt).toContain('场景:会议室,落地玻璃窗')
+      expect(seenPrompt).toContain('角色:林晚,短发,黑色西装')
+      expect(seenPrompt).toContain('镜头:推镜头,中景')
+      expect(seenPrompt).toContain('内容:她摔下文件')
+      const job = res.json().job
+      // Raw prompt is kept; composed result + engine are recorded for audit.
+      expect(job.request.prompt).toBe('她摔下文件')
+      expect(job.request.composedPrompt).toBe(seenPrompt)
+      expect(job.request.composerEngine).toBe('template')
+      expect(job.request.brief).toMatchObject({ shotDescription: '林晚把文件摔在桌上' })
+    } finally {
+      await recApp.close()
+      rmSync(recDir, { recursive: true, force: true })
+    }
+  })
+
+  test('no-brief job sends the raw prompt and records no composition fields', async () => {
+    const res = await app.inject({ method: 'POST', url: '/api/workspaces/w1/video-gen/jobs', payload: jobBody })
+    expect(res.statusCode).toBe(200)
+    const { request } = res.json().job
+    expect(request.prompt).toBe(jobBody.prompt)
+    expect(request.composedPrompt).toBeUndefined()
+    expect(request.composerEngine).toBeUndefined()
+    expect(request.brief).toBeUndefined()
+  })
+
+  test('invalid brief → INVALID_BODY', async () => {
+    const tooMany = {
+      shotDescription: 'x',
+      characters: Array.from({ length: 9 }, (_, i) => ({ name: `c${i}` })),
+    }
+    const r1 = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w1/video-gen/jobs',
+      payload: { ...jobBody, brief: tooMany },
+    })
+    expect(r1.statusCode).toBe(400)
+    const r2 = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w1/video-gen/jobs',
+      payload: { ...jobBody, brief: { shotDescription: 'x', characters: [{ name: 'n'.repeat(101) }] } },
+    })
+    expect(r2.statusCode).toBe(400)
+    const r3 = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w1/video-gen/jobs',
+      payload: { ...jobBody, brief: 'not-an-object' },
+    })
+    expect(r3.statusCode).toBe(400)
+  })
+
+  test('roll job: sceneId/timeline/artStyle persist and compose into the prompt', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w-roll/video-gen/jobs',
+      payload: {
+        ...jobBody,
+        sceneId: 'scene_1',
+        artStyle: '黑色电影',
+        productionLevel: 'classic',
+        durationSec: 15,
+        timeline: [
+          { text: '海浪拍打码头', durationSec: 5, shotId: 'shot_1' },
+          { text: '灯塔亮起', durationSec: 10 },
+        ],
+      },
+    })
+    expect(res.statusCode).toBe(200)
+    const { job } = res.json()
+    expect(job.request.sceneId).toBe('scene_1')
+    expect(job.request.artStyle).toBe('黑色电影')
+    expect(job.request.productionLevel).toBe('classic')
+    expect(job.request.timeline).toEqual([
+      { text: '海浪拍打码头', durationSec: 5, shotId: 'shot_1' },
+      { text: '灯塔亮起', durationSec: 10 },
+    ])
+    // No brief shipped → a minimal brief is synthesized so the template still
+    // emits the 美术风格 + 镜头表 lines (main app falls back to the template).
+    expect(job.request.composedPrompt).toContain('美术风格:黑色电影')
+    expect(job.request.composedPrompt).toContain('镜头表:2 个镜头,共 15 秒。')
+    expect(job.request.composedPrompt).toContain('1. 5s 海浪拍打码头')
+    expect(job.request.composedPrompt).toContain('2. 10s 灯塔亮起')
+    expect(job.request.composerEngine).toBe('template')
+  })
+
+  test('roll job validation: bad timeline / productionLevel / sceneId → 400', async () => {
+    const tooLong = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w1/video-gen/jobs',
+      payload: {
+        ...jobBody,
+        timeline: Array.from({ length: 25 }, (_, i) => ({ text: `镜${i}`, durationSec: 1 })),
+      },
+    })
+    expect(tooLong.statusCode).toBe(400)
+    const badDuration = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w1/video-gen/jobs',
+      payload: { ...jobBody, timeline: [{ text: 'x', durationSec: 0 }] },
+    })
+    expect(badDuration.statusCode).toBe(400)
+    const badLevel = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w1/video-gen/jobs',
+      payload: { ...jobBody, productionLevel: 'deluxe' },
+    })
+    expect(badLevel.statusCode).toBe(400)
+    expect(badLevel.json().error.message).toContain('productionLevel')
+    const badScene = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w1/video-gen/jobs',
+      payload: { ...jobBody, sceneId: 's'.repeat(101) },
+    })
+    expect(badScene.statusCode).toBe(400)
+  })
+
+  test('productionLevel ultra picks the env-overridden tier model; classic stays default', async () => {
+    process.env['VIDEO_GEN_ULTRA_MODEL_FAKE_VID'] = 'fake-ultra-v1'
+    try {
+      const ultra = await app.inject({
+        method: 'POST',
+        url: '/api/workspaces/w-tier/video-gen/jobs',
+        payload: { ...jobBody, productionLevel: 'ultra' },
+      })
+      expect(ultra.statusCode).toBe(200)
+      expect(ultra.json().job.model).toBe('fake-ultra-v1')
+      expect(ultra.json().job.request.model).toBe('fake-ultra-v1')
+
+      const classic = await app.inject({
+        method: 'POST',
+        url: '/api/workspaces/w-tier/video-gen/jobs',
+        payload: { ...jobBody, productionLevel: 'classic' },
+      })
+      expect(classic.json().job.model).toBeNull()
+
+      // An explicit model always wins over the tier mapping.
+      const explicit = await app.inject({
+        method: 'POST',
+        url: '/api/workspaces/w-tier/video-gen/jobs',
+        payload: { ...jobBody, productionLevel: 'ultra', model: 'hand-picked' },
+      })
+      expect(explicit.json().job.model).toBe('hand-picked')
+    } finally {
+      delete process.env['VIDEO_GEN_ULTRA_MODEL_FAKE_VID']
+    }
+  })
+
+  test('finalize extracts the last frame into a video_last_frame asset', async () => {
+    const frameApp = await buildServer({
+      dbPath: ':memory:',
+      assetStorage: createLocalObjectStorage(mkdtempSync(join(tmpdir(), 'dreamloom-videogen-frame-'))),
+      videoGen: {
+        providers: new Map([['fake-vid', fakeAsyncProvider()]]),
+        defaultProvider: 'fake-vid',
+        frameExtractor: async () => TINY_PNG,
+      },
+    })
+    try {
+      const res = await frameApp.inject({ method: 'POST', url: '/api/workspaces/wf/video-gen/jobs', payload: jobBody })
+      const jobId = res.json().job.id as string
+      await frameApp.inject({ method: 'GET', url: `/api/workspaces/wf/video-gen/jobs/${jobId}` })
+      const done = await frameApp.inject({ method: 'GET', url: `/api/workspaces/wf/video-gen/jobs/${jobId}` })
+      const job = done.json().job
+      expect(job.status).toBe('succeeded')
+      expect(typeof job.lastFrameAssetId).toBe('string')
+      const frame = await frameApp.inject({ method: 'GET', url: `/api/workspaces/wf/assets/${job.lastFrameAssetId}` })
+      expect(frame.statusCode).toBe(200)
+      expect(frame.headers['content-type']).toBe('image/jpeg')
+      expect(frame.rawPayload.equals(TINY_PNG)).toBe(true)
+    } finally {
+      await frameApp.close()
+    }
+  })
+
+  test('finalize degrades when the extractor yields nothing', async () => {
+    // The shared app's extractor returns null — the video still finalizes.
+    const res = await app.inject({ method: 'POST', url: '/api/workspaces/w-degrade/video-gen/jobs', payload: jobBody })
+    const jobId = res.json().job.id as string
+    await app.inject({ method: 'GET', url: `/api/workspaces/w-degrade/video-gen/jobs/${jobId}` })
+    const done = await app.inject({ method: 'GET', url: `/api/workspaces/w-degrade/video-gen/jobs/${jobId}` })
+    expect(done.json().job.status).toBe('succeeded')
+    expect(done.json().job.lastFrameAssetId).toBeNull()
   })
 })

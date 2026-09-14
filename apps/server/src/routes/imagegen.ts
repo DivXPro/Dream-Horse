@@ -16,6 +16,16 @@ function errorEnvelope(reply: FastifyReply, err: ImageGenError) {
 export function imageGenRoutes(app: FastifyInstance) {
   const service = new ImageGenService({ db: app.db, storage: app.storage, config: app.imageGen })
 
+  // GET /api/workspaces/:workspaceId/image-gen/providers
+  // Capability advertisement for the UI (same shape as the video-gen route).
+  app.get('/api/workspaces/:workspaceId/image-gen/providers', async () => ({
+    providers: [...app.imageGen.providers.values()].map((p) => ({
+      id: p.id,
+      capabilities: p.capabilities,
+    })),
+    defaultProvider: app.imageGen.defaultProvider ?? null,
+  }))
+
   // POST /api/workspaces/:workspaceId/image-gen/jobs
   app.post('/api/workspaces/:workspaceId/image-gen/jobs', async (request, reply) => {
     const { workspaceId } = request.params as { workspaceId: string }

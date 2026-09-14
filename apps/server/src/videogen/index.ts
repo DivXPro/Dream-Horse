@@ -1,3 +1,5 @@
+import { createVideoGenComposerFromEnv, type PromptComposer } from './compose.js'
+import { extractLastFrame } from './frames.js'
 import { createKlingVideoProvider } from './providers/kling.js'
 import { createMiniMaxVideoProvider } from './providers/minimax.js'
 import { createSeedanceVideoProvider } from './providers/seedance.js'
@@ -10,6 +12,19 @@ export type VideoGenEnvConfig = {
   defaultProvider?: string
   /** Public base URL of this server; needed by URL-only frame providers. */
   publicBaseUrl?: string
+  /**
+   * Prompt-composition agent layer: when a job carries a structured `brief`,
+   * the composer synthesizes the final prompt from it (template default;
+   * MiniMax chat when its key is configured). Hand-built configs may omit it
+   * — the service then falls back to the template composer.
+   */
+  composer?: PromptComposer
+  /**
+   * 尾帧接力: extracts the last frame of a finished video (env-built configs
+   * default to ffmpeg via {@link extractLastFrame}; the service falls back to
+   * the same when omitted). Injectable so tests never spawn ffmpeg.
+   */
+  frameExtractor?: (video: Buffer) => Promise<Buffer | null>
 }
 
 /**
@@ -26,10 +41,18 @@ export type VideoGenEnvConfig = {
  *   DASHSCOPE_API_KEY  (+ DASHSCOPE_BASE_URL)   — 可灵 via 阿里云百炼
  *   GOOGLE_API_KEY     (+ GOOGLE_VIDEO_BASE_URL) — Gemini API (Veo 3.1)
  *   MINIMAX_API_KEY    (+ MINIMAX_BASE_URL)     — MiniMax Hailuo H3
+ *   MINIMAX_API_KEY    (+ MINIMAX_BASE_URL)     — MiniMax Hailuo H3
+ *
+ * Prompt composition (the agent layer, Laper-style):
+ *   VIDEO_GEN_COMPOSER = template            — force offline template
+ *   MINIMAX_TEXT_MODEL = MiniMax-M2          — chat model for composition
+ *   With MINIMAX_API_KEY set (and composer not forced to template), briefs
+ *   are composed by MiniMax chat with automatic fallback to the template.
  */
 export function createVideoGenProvidersFromEnv(
   env: Record<string, string | undefined>,
 ): VideoGenEnvConfig {
+  const composer = createVideoGenComposerFromEnv(env)
   const providers = new Map<string, VideoGenProvider>()
 
   if (env['ARK_API_KEY']) {
@@ -66,11 +89,13 @@ export function createVideoGenProvidersFromEnv(
         `VIDEO_GEN_DEFAULT_PROVIDER "${defaultProvider}" has no API key configured (or is not a known provider)`,
       )
     }
-    return { providers, defaultProvider, ...(publicBaseUrl ? { publicBaseUrl } : {}) }
+    return { providers, defaultProvider, composer, frameExtractor: extractLastFrame, ...(publicBaseUrl ? { publicBaseUrl } : {}) }
   }
   const first = providers.keys().next().value
   return {
     providers,
+    composer,
+    frameExtractor: extractLastFrame,
     ...(first ? { defaultProvider: first } : {}),
     ...(publicBaseUrl ? { publicBaseUrl } : {}),
   }

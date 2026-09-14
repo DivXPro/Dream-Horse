@@ -5,6 +5,8 @@
  * browser, absolute in tests), workspaceId is path-encoded.
  */
 
+import type { VideoBrief } from './brief'
+
 export type VideoGenJobStatus = 'queued' | 'running' | 'succeeded' | 'failed'
 
 /** Persisted request fields the UI reads back (frame bytes never persist). */
@@ -18,6 +20,20 @@ export type VideoGenJobRequest = {
   firstFrameAssetId?: string
   lastFrameAssetId?: string
   seed?: number
+  /** Structured materials submitted with the job (v2). */
+  brief?: VideoBrief
+  /** The final prompt the composer produced and the provider received. */
+  composedPrompt?: string
+  /** Which composer produced composedPrompt ('template' | 'minimax-chat'). */
+  composerEngine?: string
+  /** 制片胶卷: the scene this roll-level job belongs to. */
+  sceneId?: string
+  /** 文字分镜 timeline driving the roll video. */
+  timeline?: { text: string; durationSec: number; shotId?: string }[]
+  /** 美术风格 (production-level). */
+  artStyle?: string
+  /** 制作水平 — selects the provider's model tier server-side. */
+  productionLevel?: 'classic' | 'ultra'
 }
 
 export type VideoGenJobDto = {
@@ -28,6 +44,9 @@ export type VideoGenJobDto = {
   status: VideoGenJobStatus
   request: VideoGenJobRequest
   assetIds: string[] | null
+  /** 尾帧接力: frame extracted from the latest succeeded video (null when the
+   * extractor was unavailable or the job predates the feature). */
+  lastFrameAssetId: string | null
   error: { code: string; message: string } | null
   createdAt: number
   updatedAt: number
@@ -67,6 +86,13 @@ export type CreateVideoJobBody = {
   firstFrameAssetId?: string
   lastFrameAssetId?: string
   seed?: number
+  /** Structured materials (v2) — the server composes the final prompt from it. */
+  brief?: VideoBrief
+  /** 制片胶卷 roll-level fields (the production view's 开机拍摄). */
+  sceneId?: string
+  timeline?: { text: string; durationSec: number; shotId?: string }[]
+  artStyle?: string
+  productionLevel?: 'classic' | 'ultra'
 }
 
 /** API error carrying the server's error-envelope code. */

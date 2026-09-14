@@ -1,0 +1,204 @@
+/**
+ * Prompt composition — the agent layer of video generation (Laper-style: the
+ * client ships structured materials, the server synthesizes the final prompt).
+ *
+ * `TemplateComposer` is the deterministic offline default; when a MiniMax key
+ * is configured, `MiniMaxChatComposer` hands the materials + template draft to
+ * the chat model (摄影指导 persona) and falls back to the draft on ANY failure
+ * — composition must never block the generation pipeline.
+ */
+
+/** Structured materials assembled client-side from the CRDT workspace. */
+export type VideoBriefCharacter = {
+  name: string
+  appearance?: string
+  bio?: string
+  stylingNote?: string
+  gender?: string
+  age?: number
+  occupation?: string
+  avatarAssetId?: string
+  stylingAssetId?: string
+}
+
+/** One entry of the roll's shot timeline (文字分镜). */
+export type VideoBriefShot = {
+  text: string
+  durationSec: number
+  shotId?: string
+}
+
+export type VideoBrief = {
+  /** The shot's action description (user-editable in the dialog). */
+  shotDescription: string
+  camera: { framing?: string; angle?: string; movement?: string; lens?: string }
+  /** @-mentioned characters, in mention order. */
+  characters: VideoBriefCharacter[]
+  /** The scene's location entity, when the heading names a known one. */
+  location: { name: string; description?: string; imageAssetId?: string } | null
+  /** 美术风格 (production-level). */
+  artStyle?: string
+  /** Roll-level shot timeline; present for 胶卷级 jobs, absent for per-shot. */
+  shots?: VideoBriefShot[]
+}
+
+export type ComposeInput = {
+  brief?: VideoBrief | undefined
+  /** The user's (possibly edited) prompt text — the 内容 line. */
+  prompt: string
+  durationSec: number
+  aspectRatio: string
+}
+
+export type ComposeResult = {
+  prompt: string
+  /** 'template' | 'minimax-chat' — recorded on the job for audit. */
+  engine: string
+}
+
+export interface PromptComposer {
+  id: string
+  compose(input: ComposeInput): Promise<ComposeResult>
+}
+
+/** Hard cap so composed prompts stay inside every provider's prompt limit. */
+const COMPOSED_PROMPT_MAX = 2000
+
+function clampPrompt(text: string): string {
+  const trimmed = text.trim()
+  return trimmed.length <= COMPOSED_PROMPT_MAX
+    ? trimmed
+    : `${trimmed.slice(0, COMPOSED_PROMPT_MAX - 1)}…`
+}
+
+/** Deterministic material assembly: 风格 → 场景 → 角色 → 镜头语言/时间轴 → 内容 → 画幅/时长. */
+export function templateCompose(input: ComposeInput): ComposeResult {
+  const { brief, prompt, durationSec, aspectRatio } = input
+  const lines: string[] = []
+  if (brief?.artStyle) lines.push(`美术风格:${brief.artStyle}`)
+  if (brief?.location) {
+    const { name, description } = brief.location
+    lines.push(`场景:${name}${description ? `,${description}` : ''}`)
+  }
+  for (const character of brief?.characters ?? []) {
+    const parts = [
+      character.name,
+      character.appearance,
+      character.stylingNote ? `造型:${character.stylingNote}` : '',
+      character.occupation,
+    ].filter((part): part is string => typeof part === 'string' && part !== '')
+    lines.push(`角色:${parts.join(',')}`)
+  }
+  const camera = brief?.camera
+  const cameraTerms = [
+    camera?.movement ? `${camera.movement}镜头` : '',
+    camera?.framing,
+    camera?.angle,
+    camera?.lens,
+  ].filter((term): term is string => typeof term === 'string' && term !== '')
+  if (cameraTerms.length > 0) lines.push(`镜头:${cameraTerms.join(',')}`)
+  // Roll-level timeline: 镜头表 with per-shot beats (胶卷级整条视频).
+  if (brief?.shots && brief.shots.length > 0) {
+    const total = brief.shots.reduce((sum, shot) => sum + shot.durationSec, 0)
+    lines.push(`镜头表:${brief.shots.length} 个镜头,共 ${total} 秒。`)
+    brief.shots.forEach((shot, index) => {
+      lines.push(`${index + 1}. ${shot.durationSec}s ${shot.text}`)
+    })
+  }
+  lines.push(`内容:${prompt.trim()}`)
+  lines.push(`画幅 ${aspectRatio},时长约 ${durationSec} 秒。`)
+  return { prompt: clampPrompt(lines.join('\n')), engine: 'template' }
+}
+
+export const templateComposer: PromptComposer = {
+  id: 'template',
+  compose: async (input) => templateCompose(input),
+}
+
+const CHAT_PATH = '/v1/chat/completions'
+const DEFAULT_CHAT_BASE = 'https://api.minimaxi.com'
+const DEFAULT_TEXT_MODEL = 'MiniMax-M2'
+const CHAT_TIMEOUT_MS = 30_000
+
+const SYSTEM_PROMPT =
+  '你是影视摄影指导。把给定的分镜材料(美术风格、场景、角色、镜头参数或镜头时间轴、内容草稿)统合成一段连贯、具象、适合视频生成模型的中文提示词。要求:保留全部角色姓名与外观要点,保留运镜/景别/机位/焦距信息;有镜头时间轴时按顺序铺陈各镜头并带时长,不新增角色或事件;输出纯文本一段,不超过400字,不要任何解释。'
+
+export type MiniMaxChatComposerConfig = {
+  apiKey: string
+  baseUrl?: string
+  model?: string
+  fetchFn?: typeof fetch
+  timeoutMs?: number
+}
+
+/**
+ * OpenAI-compatible chat composition via MiniMax (domestic base by default).
+ * Falls back to the template draft on transport failure, non-2xx, malformed
+ * payload, or empty content — `engine` stays 'template' in all those cases.
+ */
+export function createMiniMaxChatComposer(config: MiniMaxChatComposerConfig): PromptComposer {
+  const fetchFn = config.fetchFn ?? fetch
+  const base = (config.baseUrl ?? DEFAULT_CHAT_BASE).replace(/\/+$/, '')
+  const model = config.model ?? DEFAULT_TEXT_MODEL
+  return {
+    id: 'minimax-chat',
+    async compose(input) {
+      const draft = templateCompose(input)
+      try {
+        const response = await fetchFn(`${base}${CHAT_PATH}`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            authorization: `Bearer ${config.apiKey}`,
+          },
+          body: JSON.stringify({
+            model,
+            messages: [
+              { role: 'system', content: SYSTEM_PROMPT },
+              {
+                role: 'user',
+                content: JSON.stringify({
+                  材料: input.brief ?? null,
+                  画幅: input.aspectRatio,
+                  时长秒: input.durationSec,
+                  草稿: draft.prompt,
+                }),
+              },
+            ],
+            max_tokens: 800,
+            temperature: 0.7,
+          }),
+          signal: AbortSignal.timeout(config.timeoutMs ?? CHAT_TIMEOUT_MS),
+        })
+        if (!response.ok) return draft
+        const payload = (await response.json()) as {
+          choices?: { message?: { content?: unknown } }[]
+        }
+        const content = payload.choices?.[0]?.message?.content
+        if (typeof content !== 'string' || content.trim() === '') return draft
+        return { prompt: clampPrompt(content), engine: 'minimax-chat' }
+      } catch {
+        return draft
+      }
+    },
+  }
+}
+
+/**
+ * Composer selection: VIDEO_GEN_COMPOSER=template forces the offline path;
+ * otherwise a configured MiniMax key upgrades to chat composition. Default
+ * (no key) is the template composer.
+ */
+export function createVideoGenComposerFromEnv(
+  env: Record<string, string | undefined>,
+): PromptComposer {
+  if (env['VIDEO_GEN_COMPOSER'] === 'template') return templateComposer
+  if (env['MINIMAX_API_KEY']) {
+    return createMiniMaxChatComposer({
+      apiKey: env['MINIMAX_API_KEY'],
+      ...(env['MINIMAX_BASE_URL'] ? { baseUrl: env['MINIMAX_BASE_URL'] } : {}),
+      ...(env['MINIMAX_TEXT_MODEL'] ? { model: env['MINIMAX_TEXT_MODEL'] } : {}),
+    })
+  }
+  return templateComposer
+}

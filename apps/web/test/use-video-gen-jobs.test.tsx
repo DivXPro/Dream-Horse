@@ -88,6 +88,7 @@ describe('useVideoGenJobs', () => {
       activeJob: null,
       videoAssetId: null,
       failedJob: null,
+      latestComposedPrompt: null,
     })
     await expect(result.current.createJob({ prompt: 'x' })).rejects.toThrow('not configured')
     void fetchFn
@@ -116,12 +117,14 @@ describe('useVideoGenJobs', () => {
       activeJob: expect.objectContaining({ id: 'j_run' }),
       videoAssetId: 'asset_v1',
       failedJob: null,
+      latestComposedPrompt: null,
     })
     expect(result.current.stateForShot('shot_2').videoAssetId).toBe('asset_other')
     expect(result.current.stateForShot('shot_3')).toEqual({
       activeJob: null,
       videoAssetId: null,
       failedJob: null,
+      latestComposedPrompt: null,
     })
   })
 
@@ -201,5 +204,30 @@ describe('useVideoGenJobs', () => {
     const post = calls.find((c) => c.init.method === 'POST')
     expect(post?.url).toBe('/api/workspaces/ws/video-gen/jobs')
     expect(result.current.stateForShot('shot_1').activeJob?.id).toBe('vidjob_new')
+  })
+
+  test('latestComposedPrompt comes from the latest succeeded job', async () => {
+    const jobs = [
+      job({
+        id: 'j_ok_new',
+        status: 'succeeded',
+        assetIds: ['asset_v2'],
+        createdAt: 20,
+        request: { ...job({}).request, composedPrompt: '场景:会议室\n内容:她摔下文件', composerEngine: 'minimax-chat' },
+      }),
+      job({
+        id: 'j_ok_old',
+        status: 'succeeded',
+        assetIds: ['asset_v1'],
+        createdAt: 10,
+        request: { ...job({}).request, composedPrompt: '旧的提示词' },
+      }),
+    ]
+    const { fetchFn } = fakeApi(() => jobs)
+    const { result } = renderHook(() => useVideoGenJobs(config(fetchFn)))
+    await act(async () => {})
+    expect(result.current.stateForShot('shot_1').latestComposedPrompt).toBe(
+      '场景:会议室\n内容:她摔下文件',
+    )
   })
 })

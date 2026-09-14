@@ -1,0 +1,214 @@
+import { describe, expect, it } from 'vitest'
+import {
+  createMiniMaxChatComposer,
+  createVideoGenComposerFromEnv,
+  templateCompose,
+  templateComposer,
+  type VideoBrief,
+} from '../src/videogen/compose.js'
+
+const fullBrief: VideoBrief = {
+  shotDescription: '林晚冲进会议室,把文件摔在桌上',
+  camera: { framing: '中景', angle: '平视', movement: '推', lens: '35mm' },
+  characters: [
+    {
+      name: '林晚',
+      appearance: '短发,黑色西装',
+      bio: '科技公司创始人',
+      stylingNote: '冷色调妆容',
+      gender: '女',
+      age: 32,
+      occupation: 'CEO',
+      avatarAssetId: 'asset_avatar_1',
+      stylingAssetId: 'asset_look_1',
+    },
+    { name: '周正', appearance: '高瘦,戴眼镜' },
+  ],
+  location: { name: '会议室', description: '落地玻璃窗,长桌', imageAssetId: 'asset_loc_1' },
+}
+
+describe('templateCompose', () => {
+  it('assembles 场景 → 角色 → 镜头 → 内容 → 画幅/时长 in order', () => {
+    const { prompt, engine } = templateCompose({
+      brief: fullBrief,
+      prompt: '林晚冲进会议室,把文件摔在桌上',
+      durationSec: 5,
+      aspectRatio: '16:9',
+    })
+    expect(engine).toBe('template')
+    const lines = prompt.split('\n')
+    expect(lines[0]).toBe('场景:会议室,落地玻璃窗,长桌')
+    expect(lines[1]).toBe('角色:林晚,短发,黑色西装,造型:冷色调妆容,CEO')
+    expect(lines[2]).toBe('角色:周正,高瘦,戴眼镜')
+    expect(lines[3]).toBe('镜头:推镜头,中景,平视,35mm')
+    expect(lines[4]).toBe('内容:林晚冲进会议室,把文件摔在桌上')
+    expect(lines[5]).toBe('画幅 16:9,时长约 5 秒。')
+  })
+
+  it('degrades gracefully when materials are missing', () => {
+    const { prompt } = templateCompose({
+      brief: { shotDescription: 'x', camera: {}, characters: [], location: null },
+      prompt: '只有一句话',
+      durationSec: 3,
+      aspectRatio: '9:16',
+    })
+    expect(prompt).toBe('内容:只有一句话\n画幅 9:16,时长约 3 秒。')
+  })
+
+  it('works without a brief at all', () => {
+    const { prompt } = templateCompose({ prompt: 'raw', durationSec: 5, aspectRatio: '16:9' })
+    expect(prompt).toBe('内容:raw\n画幅 16:9,时长约 5 秒。')
+  })
+
+  it('clamps over-long prompts to the cap', () => {
+    const huge = '长'.repeat(5000)
+    const { prompt } = templateCompose({
+      brief: { shotDescription: huge, camera: {}, characters: [], location: null },
+      prompt: huge,
+      durationSec: 5,
+      aspectRatio: '16:9',
+    })
+    expect(prompt.length).toBeLessThanOrEqual(2000)
+    expect(prompt.endsWith('…')).toBe(true)
+  })
+
+  it('templateComposer is the async wrapper with id template', async () => {
+    expect(templateComposer.id).toBe('template')
+    const result = await templateComposer.compose({ prompt: 'p', durationSec: 1, aspectRatio: '1:1' })
+    expect(result.engine).toBe('template')
+  })
+
+  it('leads with 美术风格 and emits the roll timeline as 镜头表 beats', () => {
+    const { prompt } = templateCompose({
+      brief: {
+        ...fullBrief,
+        artStyle: '黑色电影',
+        shots: [
+          { text: '海浪拍打码头', durationSec: 5 },
+          { text: '林晚回头,风衣被吹起', durationSec: 10, shotId: 'shot_2' },
+        ],
+      },
+      prompt: '一卷码头戏',
+      durationSec: 15,
+      aspectRatio: '16:9',
+    })
+    const lines = prompt.split('\n')
+    expect(lines[0]).toBe('美术风格:黑色电影')
+    expect(lines[1]).toBe('场景:会议室,落地玻璃窗,长桌')
+    expect(lines[4]).toBe('镜头:推镜头,中景,平视,35mm')
+    expect(lines[5]).toBe('镜头表:2 个镜头,共 15 秒。')
+    expect(lines[6]).toBe('1. 5s 海浪拍打码头')
+    expect(lines[7]).toBe('2. 10s 林晚回头,风衣被吹起')
+    expect(lines[8]).toBe('内容:一卷码头戏')
+  })
+
+  it('omits 美术风格/镜头表 lines for per-shot briefs', () => {
+    const { prompt } = templateCompose({
+      brief: fullBrief,
+      prompt: '单镜头',
+      durationSec: 5,
+      aspectRatio: '16:9',
+    })
+    expect(prompt).not.toContain('美术风格')
+    expect(prompt).not.toContain('镜头表')
+  })
+})
+
+describe('createMiniMaxChatComposer', () => {
+  const input = { brief: fullBrief, prompt: '林晚摔文件', durationSec: 5, aspectRatio: '16:9' }
+
+  function okFetch(content: string): typeof fetch {
+    return (async () =>
+      new Response(JSON.stringify({ choices: [{ message: { content } }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })) as typeof fetch
+  }
+
+  it('posts an OpenAI-compatible chat request with materials + draft', async () => {
+    let seen: { url: string; init: RequestInit } | null = null
+    const fetchFn = (async (url: unknown, init?: RequestInit) => {
+      seen = { url: String(url), init: init! }
+      return new Response(JSON.stringify({ choices: [{ message: { content: '统合后的提示词' } }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }) as unknown as typeof fetch
+    const composer = createMiniMaxChatComposer({ apiKey: 'k', fetchFn })
+    const result = await composer.compose(input)
+    expect(result).toEqual({ prompt: '统合后的提示词', engine: 'minimax-chat' })
+    expect(seen!.url).toBe('https://api.minimaxi.com/v1/chat/completions')
+    const headers = seen!.init.headers as Record<string, string>
+    expect(headers['authorization']).toBe('Bearer k')
+    const body = JSON.parse(String(seen!.init.body)) as {
+      model: string
+      messages: { role: string; content: string }[]
+    }
+    expect(body.model).toBe('MiniMax-M2')
+    expect(body.messages[0]!.role).toBe('system')
+    const userPayload = JSON.parse(body.messages[1]!.content) as Record<string, unknown>
+    expect(userPayload['材料']).toMatchObject({ shotDescription: fullBrief.shotDescription })
+    expect(userPayload['画幅']).toBe('16:9')
+    expect(userPayload['时长秒']).toBe(5)
+    expect(typeof userPayload['草稿']).toBe('string')
+  })
+
+  it('honors baseUrl/model overrides', async () => {
+    let seenUrl = ''
+    const fetchFn = (async (url: unknown) => {
+      seenUrl = String(url)
+      return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), { status: 200 })
+    }) as unknown as typeof fetch
+    const composer = createMiniMaxChatComposer({
+      apiKey: 'k',
+      baseUrl: 'https://api.minimax.io/',
+      model: 'abab6.5s-chat',
+      fetchFn,
+    })
+    await composer.compose(input)
+    expect(seenUrl).toBe('https://api.minimax.io/v1/chat/completions')
+  })
+
+  it('falls back to the template draft on non-2xx', async () => {
+    const composer = createMiniMaxChatComposer({
+      apiKey: 'k',
+      fetchFn: (async () => new Response('boom', { status: 500 })) as unknown as typeof fetch,
+    })
+    const result = await composer.compose(input)
+    expect(result.engine).toBe('template')
+    expect(result.prompt).toContain('场景:会议室')
+  })
+
+  it('falls back on transport failure and on empty content', async () => {
+    const throwing = createMiniMaxChatComposer({
+      apiKey: 'k',
+      fetchFn: (async () => {
+        throw new Error('network down')
+      }) as unknown as typeof fetch,
+    })
+    expect((await throwing.compose(input)).engine).toBe('template')
+
+    const empty = createMiniMaxChatComposer({ apiKey: 'k', fetchFn: okFetch('   ') })
+    expect((await empty.compose(input)).engine).toBe('template')
+
+    const malformed = createMiniMaxChatComposer({
+      apiKey: 'k',
+      fetchFn: (async () => new Response(JSON.stringify({ choices: [] }), { status: 200 })) as unknown as typeof fetch,
+    })
+    expect((await malformed.compose(input)).engine).toBe('template')
+  })
+})
+
+describe('createVideoGenComposerFromEnv', () => {
+  it('defaults to template with no key', () => {
+    expect(createVideoGenComposerFromEnv({}).id).toBe('template')
+  })
+  it('upgrades to minimax-chat when MINIMAX_API_KEY is set', () => {
+    expect(createVideoGenComposerFromEnv({ MINIMAX_API_KEY: 'k' }).id).toBe('minimax-chat')
+  })
+  it('VIDEO_GEN_COMPOSER=template forces the template even with a key', () => {
+    expect(
+      createVideoGenComposerFromEnv({ MINIMAX_API_KEY: 'k', VIDEO_GEN_COMPOSER: 'template' }).id,
+    ).toBe('template')
+  })
+})

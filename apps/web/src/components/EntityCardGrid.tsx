@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react'
 import type { LucideIcon } from 'lucide-react'
-import { ImageUp, Shirt, Sparkles, Trash2, User } from 'lucide-react'
+import { ImageUp, Loader2, Shirt, Sparkles, Trash2, User } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
+import type { RefImageState } from '../imagegen/useImageGenJobs.js'
 
 /** Icon-labelled stat shown under the card media (e.g. Clapperboard + "2场"). */
 export type EntityCardStat = {
@@ -12,13 +13,28 @@ export type EntityCardStat = {
 }
 
 /**
+ * AI 生图 facet: wires the card's 生图 button to an image-gen job chain.
+ * Absent → the button renders as the disabled 「即将上线」 placeholder.
+ */
+export type EntityCardGen = {
+  /** Current job state for this card (drives 生成中 / 失败重试). */
+  state: RefImageState
+  /** Start a generation (view opens its prompt dialog). */
+  onGenerate: () => void
+  /** When set, the button renders disabled with this as the reason (title). */
+  disabledHint?: string
+}
+
+/**
  * 服化道 facet (Laper 卡片「高级」tab): 定妆照/参考图 + 服化道描述摘录.
  * Present only on character cards; when set (and the grid gets
- * `onUploadLook`), the card renders 形象/服化道 mini-tabs.
+ * `onUploadLook`), the card renders 形象/服化道 mini-tabs. `gen` wires the
+ * 定妆照 生图 button (三视图 chain — typically requires the avatar first).
  */
 export type EntityCardLook = {
   imageUrl?: string
   note?: string
+  gen?: EntityCardGen
 }
 
 /**
@@ -48,6 +64,8 @@ export type EntityCardItem = {
   placeholderVariant?: 'gradient' | 'dashed'
   imageUrl?: string
   look?: EntityCardLook
+  /** Main-image 生图 chain (角色形象 / 场景堪景图). */
+  gen?: EntityCardGen
 }
 
 export type EntityCardGridProps = {
@@ -61,6 +79,59 @@ export type EntityCardGridProps = {
 }
 
 const LOOK_NOTE_FALLBACK = '暂无服化道描述…'
+
+/** 生图 button: wired when the item carries a gen facet, placeholder otherwise. */
+function GenButton({
+  gen,
+  label,
+  className,
+  testId,
+}: {
+  gen?: EntityCardGen | undefined
+  label: string
+  className?: string
+  testId: string
+}) {
+  const running = gen?.state.activeJob != null
+  const disabled = gen === undefined || running || gen.disabledHint !== undefined
+  const title = gen === undefined ? 'AI 生图即将上线' : running ? undefined : gen.disabledHint
+  return (
+    <Button
+      variant="outline"
+      size="xs"
+      className={cn('rounded-full', className)}
+      disabled={disabled}
+      {...(title !== undefined ? { title } : {})}
+      data-testid={testId}
+      onClick={gen !== undefined && !disabled ? gen.onGenerate : undefined}
+    >
+      {running ? (
+        <Loader2 data-icon="inline-start" className="animate-spin" />
+      ) : (
+        <Sparkles data-icon="inline-start" />
+      )}
+      {running ? '生成中' : label}
+    </Button>
+  )
+}
+
+/** Inline failure strip with retry (mirrors the shot card's video error row). */
+function GenError({ gen, testId }: { gen: EntityCardGen; testId: string }) {
+  if (!gen.state.failedJob || gen.state.activeJob) return null
+  return (
+    <div
+      data-testid={testId}
+      className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive"
+    >
+      <span className="line-clamp-2 flex-1">
+        {gen.state.failedJob.error?.message ?? '生图失败'}
+      </span>
+      <Button variant="ghost" size="xs" onClick={gen.onGenerate}>
+        重试
+      </Button>
+    </div>
+  )
+}
 
 function EntityCard({
   item,
@@ -81,6 +152,8 @@ function EntityCard({
   const [tab, setTab] = useState<'main' | 'look'>('main')
   const lookActive = hasLook && tab === 'look'
   const hasImage = (lookActive ? item.look?.imageUrl : item.imageUrl) !== undefined
+  /** The active tab's 生图链 (look tab: 定妆照; main tab: 形象/堪景图). */
+  const activeGen = lookActive ? item.look?.gen : item.gen
   // Laper 式双色渐变:角色色 → 加深 68%,底部足够深,白字无需黑纱。
   const gradientColor = item.placeholderColor ?? '#64748b'
   const gradient = `linear-gradient(${gradientColor} 0%, color-mix(in srgb, ${gradientColor} 68%, black) 100%)`
@@ -233,6 +306,10 @@ function EntityCard({
               )}
             </>
           )}
+          {/* 生图失败行:跟随当前 tab 的生成链(形象/定妆照/堪景图) */}
+          {activeGen !== undefined && (
+            <GenError gen={activeGen} testId={`entity-card-gen-error-${item.id}`} />
+          )}
         </CardContent>
         <CardFooter className={cn('gap-2', lookActive && 'flex-col items-stretch')}>
           {lookActive ? (
@@ -277,16 +354,12 @@ function EntityCard({
                   </Button>
                 )}
               </div>
-              <Button
-                variant="outline"
-                size="xs"
-                className="w-full rounded-full"
-                disabled
-                title="AI 生图即将上线"
-              >
-                <Sparkles data-icon="inline-start" />
-                生图
-              </Button>
+              <GenButton
+                gen={item.look?.gen}
+                label="生图"
+                className="w-full"
+                testId={`gen-look-${item.id}`}
+              />
             </>
           ) : (
             <>
@@ -308,6 +381,12 @@ function EntityCard({
                 <ImageUp data-icon="inline-start" />
                 上传
               </Button>
+              <GenButton
+                gen={item.gen}
+                label="生图"
+                className="flex-1"
+                testId={`gen-image-${item.id}`}
+              />
             </>
           )}
           <input

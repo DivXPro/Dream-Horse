@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Shot } from '@dreamloom/script-core'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -13,7 +14,9 @@ import {
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { useAppRuntime } from '../runtime.js'
 import type { VideoGenProviderDto } from '../videogen/api.js'
+import type { VideoBrief } from '../videogen/brief.js'
 
 export type VideoGenDialogInput = {
   prompt: string
@@ -32,17 +35,20 @@ const PROVIDER_LABELS: Record<string, string> = {
 }
 
 /**
- * The 生成视频 form: prompt (seeded from the shot's description + camera
- * movement), duration, resolution and aspect ratio — option lists come from
- * the selected provider's advertised capabilities, and the provider select
- * only appears when more than one is configured. Submission delegates to
- * `onGenerate`; the dialog stays open with the server's error message when it
- * fails.
+ * The 生成视频 form: a materials list (the structured brief the server-side
+ * composer weaves into the final prompt — characters, location, camera terms,
+ * storyboard frame), then the prompt (seeded from the shot's description +
+ * camera movement), duration, resolution and aspect ratio — option lists come
+ * from the selected provider's advertised capabilities, and the provider
+ * select only appears when more than one is configured. Submission delegates
+ * to `onGenerate`; the dialog stays open with the server's error message when
+ * it fails.
  */
 export function VideoGenDialog({
   open,
   onOpenChange,
   shot,
+  brief,
   providers,
   defaultProvider,
   onGenerate,
@@ -50,10 +56,12 @@ export function VideoGenDialog({
   open: boolean
   onOpenChange(open: boolean): void
   shot: Shot
+  brief: VideoBrief
   providers: VideoGenProviderDto[]
   defaultProvider: string | null
   onGenerate(input: VideoGenDialogInput): Promise<void>
 }) {
+  const { assetStore } = useAppRuntime()
   const [prompt, setPrompt] = useState('')
   const [durationSec, setDurationSec] = useState(5)
   const [resolutionRaw, setResolutionRaw] = useState('720p')
@@ -91,6 +99,14 @@ export function VideoGenDialog({
     : (ratioOptions[0] ?? '16:9')
   const durationRange = caps?.durationRange
 
+  // Materials the composer will use (Laper-style: the client ships structure,
+  // the server writes the final prompt). Camera chips mirror the card's tags.
+  const cameraTerms = [brief.camera.framing, brief.camera.angle, brief.camera.movement, brief.camera.lens].filter(
+    (term): term is string => typeof term === 'string' && term !== '',
+  )
+  const hasMaterials =
+    Boolean(shot.assetId) || brief.location !== null || brief.characters.length > 0 || cameraTerms.length > 0
+
   const submit = async () => {
     if (submitting || prompt.trim() === '') return
     setSubmitting(true)
@@ -117,10 +133,46 @@ export function VideoGenDialog({
       <DialogContent data-testid="video-gen-dialog">
         <DialogHeader>
           <DialogTitle>生成视频</DialogTitle>
-          <DialogDescription>以当前分镜图为首帧，生成该镜头的视频。</DialogDescription>
+          <DialogDescription>
+            {shot.assetId
+              ? '以当前分镜图为首帧，生成该镜头的视频。'
+              : '尚无分镜图，将按文本描述直接生成（文生视频）。'}
+          </DialogDescription>
         </DialogHeader>
 
         <div className="flex flex-col gap-3">
+          {/* materials the server-side composer weaves into the final prompt */}
+          <div data-testid="video-gen-materials" className="flex flex-col gap-1.5">
+            <span className="text-xs text-muted-foreground">材料清单</span>
+            {hasMaterials ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {shot.assetId && <Badge variant="secondary">分镜图·首帧</Badge>}
+                {brief.location && <Badge variant="secondary">场景·{brief.location.name}</Badge>}
+                {brief.characters.map((character) => (
+                  <Badge key={character.name} variant="secondary" className="gap-1">
+                    {character.avatarAssetId && (
+                      <img
+                        src={assetStore.url(character.avatarAssetId)}
+                        alt={character.name}
+                        className="h-4 w-4 rounded-full object-cover"
+                      />
+                    )}
+                    {character.name}
+                  </Badge>
+                ))}
+                {cameraTerms.map((term) => (
+                  <Badge key={term} variant="outline">
+                    {term}
+                  </Badge>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                未关联角色、场景或镜头参数，将直接使用下方提示词生成。
+              </p>
+            )}
+          </div>
+
           <label className="flex flex-col gap-1.5">
             <span className="text-xs text-muted-foreground">提示词</span>
             <Textarea

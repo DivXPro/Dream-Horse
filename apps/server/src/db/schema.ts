@@ -79,7 +79,7 @@ export const assets = sqliteTable('assets', {
   id: text('id').primaryKey(),
   workspaceId: text('workspaceId').notNull(),
   type: text('type', {
-    enum: ['character_avatar', 'character_styling', 'location_image', 'storyboard_shot', 'shot_video'],
+    enum: ['character_avatar', 'character_styling', 'location_image', 'storyboard_shot', 'shot_video', 'video_last_frame'],
   }).notNull(),
   // The storage object key is the asset id itself (see src/storage/).
   mimeType: text('mimeType').notNull(),
@@ -101,6 +101,8 @@ export const videoGenJobs = sqliteTable(
     status: text('status', { enum: VIDEO_GEN_JOB_STATUSES }).notNull(),
     requestJson: text('requestJson', { mode: 'json' }).notNull(),
     assetIdsJson: text('assetIdsJson', { mode: 'json' }),
+    /** 尾帧接力: last frame extracted from the first finalized video asset. */
+    lastFrameAssetId: text('lastFrameAssetId'),
     providerTaskId: text('providerTaskId'),
     errorCode: text('errorCode'),
     errorMessage: text('errorMessage'),
