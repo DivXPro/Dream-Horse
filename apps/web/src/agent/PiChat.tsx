@@ -74,7 +74,7 @@ export function PiChat() {
       {open && (
         <div
           data-testid="pi-panel"
-          className="fixed bottom-20 right-4 z-50 flex h-[60vh] w-[400px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-xl"
+          className="fixed bottom-4 right-16 z-50 flex h-[60vh] w-[400px] max-w-[calc(100vw-5rem)] flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-xl"
         >
           <header className="flex items-center gap-2 border-b border-border px-3 py-2">
             <Sparkles className="size-4 text-primary" />
