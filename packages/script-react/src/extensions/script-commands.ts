@@ -119,6 +119,16 @@ export const ScriptCommandsExtension = (options: {
 }) =>
   Extension.create({
     name: 'scriptCommands',
+    addKeyboardShortcuts() {
+      // `Mod-` resolves to Cmd on macOS and Ctrl elsewhere
+      // (prosemirror-keymap), covering both platforms' habits:
+      // Cmd/Ctrl+Z undo; Cmd+Shift+Z (Mac) and Ctrl+Y (PC) redo.
+      return {
+        'Mod-z': () => this.editor.commands.undo(),
+        'Mod-y': () => this.editor.commands.redo(),
+        'Mod-Shift-z': () => this.editor.commands.redo(),
+      }
+    },
     addCommands() {
       return {
         insertAction:
