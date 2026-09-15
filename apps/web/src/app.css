@@ -169,3 +169,28 @@
     animation: none;
   }
 }
+
+/* PI Agent 思考指示器——matrix-dot-loader(transitions.dev P33)同款配方:
+   4×4 的 2px 点阵共享一个 1200ms 颜色脉冲,逐点 animation-delay 错相。
+   采用 centre-pulse 变体:内圈 4 点先亮,外圈 12 点滞后 192ms 跟进。
+   颜色用 muted-foreground 混合,light/dark 主题自动适配。 */
+.pi-thinking-dot {
+  background-color: color-mix(in oklab, var(--muted-foreground) 30%, transparent);
+  animation: pi-thinking-pulse 1.2s ease-in-out infinite;
+  animation-delay: calc(var(--d, 0) * 1ms);
+}
+
+@keyframes pi-thinking-pulse {
+  0%, 45%, 100% {
+    background-color: color-mix(in oklab, var(--muted-foreground) 30%, transparent);
+  }
+  15% {
+    background-color: color-mix(in oklab, var(--muted-foreground) 85%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pi-thinking-dot {
+    animation: none;
+  }
+}

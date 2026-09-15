@@ -4,6 +4,7 @@ import type { UIMessage } from 'ai'
 import { cn } from '@/lib/utils'
 import { ToolCard } from './ToolCard.js'
 import type { ToolPart } from './ToolCard.js'
+import { ThinkingDots } from './ThinkingDots.js'
 
 type ChatStatus = 'submitted' | 'streaming' | 'ready' | 'error'
 
@@ -60,9 +61,7 @@ export function MessageList({ messages, status }: { messages: UIMessage[]; statu
           </div>
         )
       })}
-      {(status === 'submitted' || status === 'streaming') && (
-        <p className="text-xs text-muted-foreground">PI 正在思考…</p>
-      )}
+      {(status === 'submitted' || status === 'streaming') && <ThinkingDots />}
     </div>
   )
 }

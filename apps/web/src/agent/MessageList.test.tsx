@@ -31,6 +31,20 @@ describe('MessageList', () => {
     expect(screen.getByText('读取剧本')).toBeDefined()
   })
 
+  test('streaming status shows the 16-dot matrix thinking loader', () => {
+    const messages: UIMessage[] = []
+    const { container } = render(<MessageList messages={messages} status="streaming" />)
+    const loader = screen.getByRole('status', { name: 'PI 正在思考' })
+    expect(loader.querySelectorAll('.pi-thinking-dot')).toHaveLength(16)
+    // 内圈 4 点(索引 5,6,9,10)先亮,外圈延迟 192ms 跟进
+    const inner = [5, 6, 9, 10]
+    const dots = [...loader.querySelectorAll<HTMLSpanElement>('.pi-thinking-dot')]
+    dots.forEach((dot, i) => {
+      expect(dot.style.getPropertyValue('--d')).toBe(inner.includes(i) ? '0' : '192')
+    })
+    expect(container.querySelector('[data-role]')).toBeNull()
+  })
+
   test('assistant markdown renders GFM tables as real table elements', () => {
     const messages: UIMessage[] = [
       {
