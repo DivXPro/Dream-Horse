@@ -33,7 +33,10 @@ function agentUrl(cfg: AgentClientConfig, path: string): string {
 }
 
 async function request<T>(cfg: AgentClientConfig, path: string, init?: RequestInit): Promise<T> {
-  const res = await cfg.fetchFn(agentUrl(cfg, path), init)
+  // Call fetchFn as a free function, never as `cfg.fetchFn(...)`: the real
+  // `window.fetch` throws "Illegal invocation" when `this` is not the window.
+  const { fetchFn } = cfg
+  const res = await fetchFn(agentUrl(cfg, path), init)
   if (!res.ok) {
     let message = `request failed: ${res.status}`
     try {
