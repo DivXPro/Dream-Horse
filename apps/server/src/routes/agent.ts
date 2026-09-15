@@ -82,7 +82,7 @@ export function agentRoutes(app: FastifyInstance) {
     const provider = providerId ? app.agentLlm.providers.get(providerId) : undefined
     if (!provider) {
       return reply.code(400).send({
-        error: { code: 'PROVIDER_NOT_CONFIGURED', message: 'no agent LLM provider is configured (set MINIMAX_API_KEY or ANTHROPIC_API_KEY)' },
+        error: { code: 'PROVIDER_NOT_CONFIGURED', message: 'no agent LLM provider is configured (set DEEPSEEK_API_KEY, MINIMAX_API_KEY or ANTHROPIC_API_KEY)' },
       })
     }
     let messages
