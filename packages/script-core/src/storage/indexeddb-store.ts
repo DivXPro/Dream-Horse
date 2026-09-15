@@ -1,6 +1,7 @@
 import Dexie from 'dexie'
 import type { Table } from 'dexie'
 import { WorkspaceSnapshotSchema } from '../schema.js'
+import { createId } from '../schema.js'
 import { createWorkspaceSession, WorkspaceSession } from '../workspace.js'
 import type { RestoreWarning } from '../workspace.js'
 import { shouldCompact } from './compactor.js'
@@ -252,11 +253,15 @@ export async function restoreWorkspace(
   const snapshot = await store.readSnapshot(workspaceId)
   const updates = await store.readUpdates(workspaceId)
 
-  const session = snapshot
-    ? createWorkspaceSession(parseSnapshot(snapshot.snapshotBytes))
+  const parsed = snapshot ? parseSnapshot(snapshot.snapshotBytes) : undefined
+  const session = parsed
+    ? createWorkspaceSession(parsed.snapshot)
     : createWorkspaceSession()
 
-  const warnings: RestoreWarning[] = []
+  const warnings: RestoreWarning[] = (parsed?.repairs ?? []).map((message) => ({
+    code: 'SNAPSHOT_REPAIRED',
+    message,
+  }))
   for (const update of updates) {
     try {
       session.importUpdate(update.bytes)
@@ -272,7 +277,54 @@ export async function restoreWorkspace(
   return session
 }
 
-function parseSnapshot(bytes: Uint8Array): ReturnType<typeof WorkspaceSnapshotSchema.parse> {
+function parseSnapshot(bytes: Uint8Array): {
+  snapshot: ReturnType<typeof WorkspaceSnapshotSchema.parse>
+  repairs: string[]
+} {
   const text = new TextDecoder().decode(bytes)
-  return WorkspaceSnapshotSchema.parse(JSON.parse(text))
+  const parsed: unknown = JSON.parse(text)
+  const first = WorkspaceSnapshotSchema.safeParse(parsed)
+  if (first.success) return { snapshot: first.data, repairs: [] }
+
+  // 历史坏写入曾落盘过缺稳定 id 的 sceneHeading(见线上 workspace_dreamloom
+  // 事故):能修则修——给缺 blockId/sceneId 的块补发新 id 后重新校验;
+  // 修不了的损坏原样抛出,绝不静默吞掉。
+  const repairs: string[] = []
+  repairSceneHeadingIds(parsed, repairs)
+  const second = WorkspaceSnapshotSchema.safeParse(parsed)
+  if (!second.success) throw first.error
+  return { snapshot: second.data, repairs }
+}
+
+/**
+ * 给缺 `blockId`/`sceneId` 的 sceneHeading 块补发稳定 id,每修一块记一条
+ * 人类可读 note。只动这两类 id 字段,其余字段保持原样。
+ */
+function repairSceneHeadingIds(parsed: unknown, repairs: string[]): void {
+  if (typeof parsed !== 'object' || parsed === null) return
+  const episodes = (parsed as { episodes?: unknown }).episodes
+  if (typeof episodes !== 'object' || episodes === null) return
+  for (const [episodeId, episode] of Object.entries(episodes)) {
+    const blocks = (episode as { blocks?: unknown }).blocks
+    if (!Array.isArray(blocks)) continue
+    blocks.forEach((block, index) => {
+      if (typeof block !== 'object' || block === null) return
+      const node = block as Record<string, unknown>
+      if (node['type'] !== 'sceneHeading') return
+      const missing: string[] = []
+      if (typeof node['blockId'] !== 'string' || node['blockId'] === '') {
+        node['blockId'] = createId('block')
+        missing.push('blockId')
+      }
+      if (typeof node['sceneId'] !== 'string') {
+        node['sceneId'] = createId('scene')
+        missing.push('sceneId')
+      }
+      if (missing.length > 0) {
+        repairs.push(
+          `第 ${index + 1} 块(${episodeId})sceneHeading 缺 ${missing.join(' 与 ')},已补发新 id`,
+        )
+      }
+    })
+  }
 }

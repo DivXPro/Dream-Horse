@@ -51,14 +51,21 @@ const ROOT_NODE_NAME = 'script'
 const SEED_ORIGIN = 'sys:seed'
 
 /**
- * Recorded by `restoreWorkspace` when a stored update cannot be applied.
- * The last valid snapshot still opens; only the malformed update is skipped.
+ * Recorded by `restoreWorkspace` when a stored update cannot be applied, or
+ * when the snapshot itself had to be repaired to open. The last valid
+ * snapshot still opens; only the malformed update is skipped / the repaired
+ * blocks are reported.
  */
-export type RestoreWarning = {
-  code: 'INVALID_UPDATE'
-  sequence: number
-  message: string
-}
+export type RestoreWarning =
+  | {
+      code: 'INVALID_UPDATE'
+      sequence: number
+      message: string
+    }
+  | {
+      code: 'SNAPSHOT_REPAIRED'
+      message: string
+    }
 // Fixed peer used while seeding so two replicas built from the same snapshot
 // produce the identical Loro container graph. Subsequent session ops switch to
 // a unique peer, so concurrent edits still merge cleanly.
@@ -232,7 +239,9 @@ export class WorkspaceSession {
         episodesRecord[episodeId] = {
           episodeId: meta.episodeId,
           title: meta.title,
-          blocks: decodeScriptTree(script),
+          // 导出即持久化的第一步:严格校验,sceneHeading 缺稳定 id 当场炸,
+          // 而不是把坏块静默固化进快照、留给下次启动的 zod 校验爆炸。
+          blocks: decodeScriptTree(script, true),
         }
       }
     }
@@ -898,20 +907,20 @@ function writeNodeContent(node: LoroMap, block: ScriptNode): void {
   }
 }
 
-function decodeScriptTree(script: LoroMap): ScriptNode[] {
+function decodeScriptTree(script: LoroMap, strict = false): ScriptNode[] {
   const children = script.get('children') as LoroList | undefined
   if (!children) return []
   const nodes: ScriptNode[] = []
   for (let i = 0; i < children.length; i++) {
     const child = children.get(i)
     if (child instanceof LoroMap) {
-      nodes.push(decodeNode(child))
+      nodes.push(decodeNode(child, strict))
     }
   }
   return nodes
 }
 
-function decodeNode(node: LoroMap): ScriptNode {
+function decodeNode(node: LoroMap, strict = false): ScriptNode {
   const type = node.get('nodeName') as ScriptNode['type']
   const attrs = node.get('attributes') as LoroMap | undefined
   const text = getNodeText(node)
@@ -921,17 +930,27 @@ function decodeNode(node: LoroMap): ScriptNode {
   const mentions = getNodeMentions(node)
   const withMentions = mentions.length > 0 ? { mentions } : {}
   switch (type) {
-    case 'sceneHeading':
+    case 'sceneHeading': {
+      const sceneId = attrs?.get('sceneId') as SceneId | undefined
+      if (strict && (blockId === '' || sceneId === undefined)) {
+        // 写入不变量:sceneHeading 必须带稳定 id(经 insertSceneHeading 或
+        // 编辑器 defaultAttrsForType/block-convert 创建)。缺 id 说明有写入
+        // 路径绕过了受控创建——在导出(持久化)时当场失败,别静默落盘。
+        throw new Error(
+          `sceneHeading 缺少稳定 id(blockId=${JSON.stringify(blockId)}, sceneId=${JSON.stringify(sceneId)}):所有创建路径都必须经 insertSceneHeading / defaultAttrsForType`,
+        )
+      }
       return {
         type,
         blockId,
-        sceneId: attrs?.get('sceneId') as SceneId,
+        sceneId: sceneId as SceneId,
         intExt: (attrs?.get('intExt') as IntExt) ?? 'INT',
         locationId: (attrs?.get('locationId') as LocationId | undefined) ?? null,
         timeOfDay: (attrs?.get('timeOfDay') as string | undefined) ?? '',
         status: (attrs?.get('status') as SceneStatus | undefined) ?? 'draft',
         text,
       }
+    }
     case 'action':
       return { type, blockId, text, ...withMentions }
     case 'characterCue':

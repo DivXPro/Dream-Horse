@@ -1,5 +1,7 @@
 import 'fake-indexeddb/auto'
 import { describe, expect, it } from 'vitest'
+import { LoroList, LoroMap } from 'loro-crdt'
+import type { LoroDoc } from 'loro-crdt'
 import {
   COMPACTION_UPDATE_COUNT,
   attachPersistence,
@@ -29,6 +31,37 @@ function failOnce(store: WorkspaceStore): WorkspaceStore {
       }
       return store.appendUpdates(workspaceId, updates)
     },
+  }
+}
+
+/** 只服务 restoreWorkspace 的最小内存 store:返回给定快照,无 updates。 */
+function memorySnapshotStore(snapshotBytes: Uint8Array | undefined): WorkspaceStore {
+  const row = snapshotBytes
+    ? {
+        workspaceId: 'workspace_fixture',
+        snapshotBytes,
+        frontier: '[]',
+        version: new Uint8Array([1]),
+        createdAt: 0,
+      }
+    : undefined
+  const unsupported = () => Promise.reject(new Error('not implemented in memorySnapshotStore'))
+  return {
+    dbName: 'memory',
+    deleteDatabase: unsupported,
+    writeSnapshot: unsupported,
+    readSnapshot: () => Promise.resolve(row),
+    appendUpdates: unsupported,
+    readUpdates: () => Promise.resolve([]),
+    deleteAllUpdates: unsupported,
+    updateCount: () => Promise.resolve(0),
+    updateBytes: () => Promise.resolve(0),
+    maxSequence: () => Promise.resolve(0),
+    putSuggestion: unsupported,
+    getSuggestions: () => Promise.resolve([]),
+    deleteSuggestion: unsupported,
+    putPreference: unsupported,
+    getPreference: () => Promise.resolve(undefined),
   }
 }
 
@@ -121,5 +154,68 @@ describe('indexeddb persistence', () => {
     expect(restored.restoreWarnings[0]?.code).toBe('INVALID_UPDATE')
     expect(dictionary.getLocations().map((item) => item.name)).toContain('完好地点')
     expect(restored.getScene('scene_001')?.locationId).toBe(locationId)
+  })
+
+  it('repairs a snapshot sceneHeading that lost its stable ids, and reports it', async () => {
+    // 模拟历史上的坏写入:首块换成缺 blockId/sceneId 的 sceneHeading
+    // (与线上 workspace_dreamloom 第 2 集的事故块同形)。
+    const session = createWorkspaceSession(seedFeatureFilm())
+    const doc = session.exportSnapshot() as unknown as {
+      episodes: Record<string, { blocks: Record<string, unknown>[] }>
+    }
+    const blockCount = doc.episodes['episode_001']!.blocks.length
+    doc.episodes['episode_001']!.blocks[0] = {
+      type: 'sceneHeading',
+      intExt: 'INT',
+      locationId: null,
+      timeOfDay: '',
+      status: 'draft',
+      text: '',
+    }
+    const store = memorySnapshotStore(
+      new TextEncoder().encode(JSON.stringify(doc)),
+    )
+
+    const restored = await restoreWorkspace(store, 'workspace_fixture')
+    // 会话照常打开:坏块被补上稳定 id,其余块原样保留。
+    const blocks = restored.getEpisodeBlocks('episode_001')
+    expect(blocks).toHaveLength(blockCount)
+    const heading = blocks[0]!
+    expect(heading.type).toBe('sceneHeading')
+    if (heading.type !== 'sceneHeading') throw new Error('expected a sceneHeading block')
+    expect(heading.blockId).toMatch(/^block_[a-z0-9]{12}$/)
+    expect(heading.sceneId).toMatch(/^scene_[a-z0-9]{12}$/)
+    // 修复有告警留痕,不静默。
+    expect(restored.restoreWarnings.some((w) => w.code === 'SNAPSHOT_REPAIRED')).toBe(true)
+  })
+
+  it('still refuses a snapshot that repair cannot make valid', async () => {
+    // 非 id 类损坏(未知块类型)修不了:必须照旧拒绝,不能静默吞掉。
+    const session = createWorkspaceSession(seedFeatureFilm())
+    const doc = session.exportSnapshot() as unknown as {
+      episodes: Record<string, { blocks: Record<string, unknown>[] }>
+    }
+    doc.episodes['episode_001']!.blocks[0] = { type: 'alien', blockId: 'block_x', text: '?' }
+    const store = memorySnapshotStore(
+      new TextEncoder().encode(JSON.stringify(doc)),
+    )
+
+    await expect(restoreWorkspace(store, 'workspace_fixture')).rejects.toThrow()
+  })
+
+  it('exportSnapshot fails loudly when a sceneHeading lacks stable ids', async () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    // 绕过所有受控写入路径,直接向 Loro 文档塞一个无 attributes 的
+    // sceneHeading 节点——历史上某个写入路径曾产出过这种块。
+    const binding = session.getEditorBinding('episode_001')
+    const doc = binding.doc as LoroDoc
+    const script = doc.getContainerById(binding.containerId) as LoroMap
+    const children = script.get('children') as LoroList
+    const node = children.insertContainer(children.length, new LoroMap()).getAttached()!
+    node.set('nodeName', 'sceneHeading')
+
+    // 导出(持久化 flush 的第一步)必须当场报错,而不是把坏块静默固化进快照、
+    // 留给下次启动的 zod 校验爆炸。
+    expect(() => session.exportSnapshot()).toThrow(/sceneHeading/)
   })
 })
