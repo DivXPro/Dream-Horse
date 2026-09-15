@@ -19,10 +19,13 @@ export function ChatPanel({
   agent,
   sessionId,
   ensureSession,
+  activateSession,
 }: {
   agent: AgentClientConfig
   sessionId: string | null
   ensureSession: () => Promise<{ id: string }>
+  /** Activate a session materialized by ensureSession (switches the panel key in PiChat). */
+  activateSession: (sessionId: string) => void
 }) {
   const runtime = useAppRuntime()
   const [initialMessages, setInitialMessages] = useState<UIMessage[] | null>(null)
@@ -55,6 +58,7 @@ export function ChatPanel({
       agent={agent}
       initialMessages={initialMessages}
       runtime={runtime}
+      activateSession={activateSession}
       getSessionId={async () => {
         if (sessionIdRef.current) return sessionIdRef.current
         const session = await ensureSession()
@@ -70,11 +74,13 @@ function ChatSurface({
   initialMessages,
   runtime,
   getSessionId,
+  activateSession,
 }: {
   agent: AgentClientConfig
   initialMessages: UIMessage[]
   runtime: ReturnType<typeof useAppRuntime>
   getSessionId: () => Promise<string>
+  activateSession: (sessionId: string) => void
 }) {
   const [input, setInput] = useState('')
   // Tool calls we dispatched locally during this chat's lifetime. ai v7's
@@ -115,9 +121,16 @@ function ChatSurface({
       const sid = await getSessionId().catch(() => null)
       // spec §7: 回写失败要可见——静默丢失会让用户以为已保存,下次成功回写覆盖。
       if (sid) {
-        await putAgentMessages(agent, sid, messages).catch(() => {
-          toast.error('会话保存失败,下次成功回写将覆盖')
-        })
+        const saved = await putAgentMessages(agent, sid, messages).then(
+          () => true,
+          () => {
+            toast.error('会话保存失败,下次成功回写将覆盖')
+            return false
+          },
+        )
+        // 首回合物化的会话在保存成功后才激活:激活会切换 PiChat 的面板 key
+        // 触发 remount,保存失败时 remount 会丢掉尚未落库的消息。
+        if (saved) activateSession(sid)
       }
     },
     // ai v7 (unlike the v5-era brief) does NOT auto-resubmit after

@@ -24,6 +24,18 @@ export function useAgentSessions(cfg: AgentClientConfig) {
     return session
   }, [cfg])
 
+  // Materialize a session WITHOUT activating it. ChatPanel calls this when the
+  // first message of a fresh chat is sent; setActiveId here would change the
+  // panel's key in PiChat, remount it mid-stream and abort the request.
+  // Activation happens via `activate` after the turn is safely persisted.
+  const materialize = useCallback(async () => {
+    const { session } = await createAgentSession(cfg)
+    setSessions((prev) => [session, ...prev])
+    return session
+  }, [cfg])
+
+  const activate = useCallback((sessionId: string) => setActiveId(sessionId), [])
+
   const remove = useCallback(
     async (sessionId: string) => {
       await deleteAgentSession(cfg, sessionId)
@@ -36,5 +48,5 @@ export function useAgentSessions(cfg: AgentClientConfig) {
     [cfg],
   )
 
-  return { sessions, activeId, select: setActiveId, createNew, remove, reload }
+  return { sessions, activeId, select: setActiveId, createNew, materialize, activate, remove, reload }
 }

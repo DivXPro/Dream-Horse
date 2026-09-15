@@ -48,16 +48,18 @@ function sseChatResponse(): Response {
 
 function renderPanel(fetchFn: typeof fetch, sessionId: string | null = 's1') {
   const ensureSession = vi.fn(async () => ({ id: 's1' }))
+  const activateSession = vi.fn()
   render(
     <AppRuntimeContext.Provider value={makeRuntime(fetchFn)}>
       <ChatPanel
         agent={{ baseUrl: '/api', workspaceId: 'workspace_dreamloom', fetchFn }}
         sessionId={sessionId}
         ensureSession={ensureSession}
+        activateSession={activateSession}
       />
     </AppRuntimeContext.Provider>,
   )
-  return ensureSession
+  return { ensureSession, activateSession }
 }
 
 function typeAndSend(text: string) {
@@ -103,5 +105,38 @@ describe('ChatPanel', () => {
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith('会话保存失败,下次成功回写将覆盖'),
     )
+  })
+
+  test('首回合保存成功后激活物化的会话,回写失败则不激活', async () => {
+    // 成功路径:流式回合结束且 PUT 204 → activateSession('s1')。
+    const okFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/agent/chat')) return sseChatResponse()
+      if (url.includes('/messages') && init?.method === 'PUT') return new Response(null, { status: 204 })
+      if (url.includes('/messages')) return jsonResponse({ messages: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+    const ok = renderPanel(okFetch, null)
+    await screen.findByText(/我是 PI/)
+    typeAndSend('hi')
+    await screen.findByText('你好')
+    await waitFor(() => expect(ok.activateSession).toHaveBeenCalledWith('s1'))
+
+    cleanup()
+
+    // 失败路径:PUT 500 → toast + 不激活(留在当前面板,下回合重试回写)。
+    const failFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/agent/chat')) return sseChatResponse()
+      if (url.includes('/messages') && init?.method === 'PUT') return new Response('nope', { status: 500 })
+      if (url.includes('/messages')) return jsonResponse({ messages: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+    const fail = renderPanel(failFetch, null)
+    await screen.findByText(/我是 PI/)
+    typeAndSend('hi')
+    await screen.findByText('你好')
+    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+    expect(fail.activateSession).not.toHaveBeenCalled()
   })
 })

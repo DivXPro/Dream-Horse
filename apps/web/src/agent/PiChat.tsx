@@ -146,7 +146,8 @@ export function PiChat() {
               key={sessions.activeId ?? 'new'}
               agent={agent}
               sessionId={sessions.activeId}
-              ensureSession={sessions.createNew}
+              ensureSession={sessions.materialize}
+              activateSession={sessions.activate}
             />
           ) : (
             <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">加载中…</div>
