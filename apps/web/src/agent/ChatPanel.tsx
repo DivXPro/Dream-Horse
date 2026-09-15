@@ -205,7 +205,7 @@ function ChatSurface({
             }}
             rows={2}
             placeholder="让 PI 帮你读剧本、改文档、自动分镜…"
-            className="w-full resize-none rounded-lg border border-input bg-background px-3 py-2 pr-12 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="block w-full resize-none rounded-lg border border-input bg-background px-3 py-2 pr-12 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
           <div className="absolute bottom-1.5 right-1.5">
             {busy ? (
