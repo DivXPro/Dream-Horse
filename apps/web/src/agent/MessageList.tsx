@@ -1,10 +1,23 @@
 import Markdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import type { UIMessage } from 'ai'
 import { cn } from '@/lib/utils'
 import { ToolCard } from './ToolCard.js'
 import type { ToolPart } from './ToolCard.js'
 
 type ChatStatus = 'submitted' | 'streaming' | 'ready' | 'error'
+
+// No @tailwindcss/typography in this repo — style markdown elements inline.
+// remark-gfm covers tables/strikethrough/task lists, which the models emit often.
+const markdownClass = cn(
+  '[&_p]:my-1 [&_ul]:my-1 [&_ol]:my-1 [&_ul]:list-disc [&_ul]:pl-4 [&_ol]:list-decimal [&_ol]:pl-4',
+  '[&_table]:my-2 [&_table]:w-full [&_table]:border-collapse [&_table]:text-xs',
+  '[&_th]:border [&_th]:border-border [&_th]:bg-background [&_th]:px-2 [&_th]:py-1 [&_th]:text-left',
+  '[&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1',
+  '[&_code]:rounded [&_code]:bg-background [&_code]:px-1 [&_code]:text-xs',
+  '[&_pre]:my-1 [&_pre]:overflow-x-auto [&_pre]:rounded [&_pre]:bg-background [&_pre]:p-2',
+  '[&_h1]:mt-2 [&_h1]:font-semibold [&_h2]:mt-2 [&_h2]:font-semibold [&_h3]:mt-1 [&_h3]:font-semibold',
+)
 
 /** The scrollable transcript: user right / PI left, tool calls inline. */
 export function MessageList({ messages, status }: { messages: UIMessage[]; status: ChatStatus }) {
@@ -26,8 +39,8 @@ export function MessageList({ messages, status }: { messages: UIMessage[]; statu
             {m.parts.map((part, i) => {
               if (part.type === 'text') {
                 return m.role === 'assistant' ? (
-                  <div key={i} className="prose-sm [&_p]:my-1 [&_ul]:my-1">
-                    <Markdown>{part.text}</Markdown>
+                  <div key={i} className={markdownClass}>
+                    <Markdown remarkPlugins={[remarkGfm]}>{part.text}</Markdown>
                   </div>
                 ) : (
                   <p key={i} className="whitespace-pre-wrap">{part.text}</p>

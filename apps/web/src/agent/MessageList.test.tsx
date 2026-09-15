@@ -30,4 +30,21 @@ describe('MessageList', () => {
     render(<MessageList messages={messages} status="streaming" />)
     expect(screen.getByText('读取剧本')).toBeDefined()
   })
+
+  test('assistant markdown renders GFM tables as real table elements', () => {
+    const messages: UIMessage[] = [
+      {
+        id: 'm1',
+        role: 'assistant',
+        parts: [
+          { type: 'text', text: '| 人物 | 备注 |\n| --- | --- |\n| 林萧 | 复古风 |' },
+        ],
+      },
+    ]
+    const { container } = render(<MessageList messages={messages} status="ready" />)
+    const table = container.querySelector('table')
+    expect(table).not.toBeNull()
+    expect(table?.querySelector('th')?.textContent).toBe('人物')
+    expect(table?.querySelector('td')?.textContent).toBe('林萧')
+  })
 })
