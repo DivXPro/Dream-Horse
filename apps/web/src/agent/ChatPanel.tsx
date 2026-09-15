@@ -193,7 +193,7 @@ function ChatSurface({
         </div>
       )}
       <div className="border-t border-border p-2">
-        <div className="flex items-end gap-2">
+        <div className="relative">
           <textarea
             value={input}
             onChange={(e) => setInput(e.target.value)}
@@ -205,17 +205,19 @@ function ChatSurface({
             }}
             rows={2}
             placeholder="让 PI 帮你读剧本、改文档、自动分镜…"
-            className="min-w-0 flex-1 resize-none rounded-lg border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="w-full resize-none rounded-lg border border-input bg-background px-3 py-2 pr-12 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
-          {busy ? (
-            <Button variant="outline" size="icon" aria-label="停止" onClick={() => void chat.stop()}>
-              <Square className="size-4" />
-            </Button>
-          ) : (
-            <Button size="icon" aria-label="发送" disabled={!input.trim()} onClick={send}>
-              <Send className="size-4" />
-            </Button>
-          )}
+          <div className="absolute bottom-1.5 right-1.5">
+            {busy ? (
+              <Button variant="outline" size="icon" aria-label="停止" onClick={() => void chat.stop()}>
+                <Square className="size-4" />
+              </Button>
+            ) : (
+              <Button size="icon" aria-label="发送" disabled={!input.trim()} onClick={send}>
+                <Send className="size-4" />
+              </Button>
+            )}
+          </div>
         </div>
       </div>
     </>
