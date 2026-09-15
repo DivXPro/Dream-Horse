@@ -114,6 +114,14 @@ export function agentRoutes(app: FastifyInstance) {
       messages,
       tools,
       stopWhen: stepCountIs(10),
+      // DeepSeek 等 thinking 模型偶发流式中断(连接被重置/5xx):
+      // 初始请求失败后重试,流已开始后的 provider 错误自动续传重试,
+      // 避免前端频繁出现「连接中断,请重试」。
+      maxRetries: 2,
+      streamRetries: 2,
+      onError: (event) => {
+        console.error('[agent] chat stream error (will retry if attempts remain):', event.error)
+      },
     })
     reply.hijack()
     try {
@@ -124,6 +132,9 @@ export function agentRoutes(app: FastifyInstance) {
         stream: toUIMessageStream({ stream: result.stream, tools }),
       })
     } catch (err) {
+      // 重试耗尽后仍失败:记录真实原因(便于排查 provider 问题)再断开,
+      // 前端 useChat 因流无 finish 块而进入 error 态,显示重试按钮。
+      console.error('[agent] chat stream failed after retries:', err)
       reply.raw.destroy(err instanceof Error ? err : undefined)
     }
   })
