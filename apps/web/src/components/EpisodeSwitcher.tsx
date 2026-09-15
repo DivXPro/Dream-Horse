@@ -51,8 +51,9 @@ export function createEpisodeAndGo(session: WorkspaceSession, goEpisode: (id: Ep
  * The episode list: one row per episode, the current one in the darkest ink
  * (the scene outline uses the same color-depth cue). Row-level operations
  * (rename, delete via AlertDialog — disabled on the last episode, the command
- * layer rejects it too) live in a menu on the selected row; creating an
- * episode lives in the sidebar header. Renaming is inline: the row's name
+ * layer rejects it too) live in a menu on each row: hover any row to reveal
+ * its trigger, no selection needed; the actions apply to that row. Creating
+ * an episode lives in the sidebar header. Renaming is inline: the row's name
  * becomes an input (the other rows stay put), Enter or blur commits, Escape
  * cancels. Selection lives in the hash route, so a reload lands on the same
  * episode.
@@ -60,26 +61,29 @@ export function createEpisodeAndGo(session: WorkspaceSession, goEpisode: (id: Ep
 export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
   const { session } = useAppRuntime()
   const goEpisode = useGoEpisode()
-  const [renaming, setRenaming] = useState(false)
+  // 行级操作按行作用:hover 任意行即可唤出该行菜单(不必先选中),因此
+  // 重命名/删除的目标集记录在状态里,而不是隐含的「当前选中集」。
+  const [renamingId, setRenamingId] = useState<EpisodeId | null>(null)
   const [renameValue, setRenameValue] = useState('')
-  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deletingId, setDeletingId] = useState<EpisodeId | null>(null)
   const [version, setVersion] = useState(0)
   useEffect(() => session.subscribe(() => setVersion((v) => v + 1)), [session])
 
   // version is the invalidation signal for session-derived data.
   const episodeIds = useMemo(() => session.getEpisodeIds(), [session, version])
-  const title = session.getEpisodeTitle(episodeId) ?? ''
   const lastOne = episodeIds.length <= 1
+  const deletingTitle = deletingId !== null ? (session.getEpisodeTitle(deletingId) ?? '') : ''
 
   const submitRename = () => {
     const value = renameValue.trim()
-    if (value) renameEpisode(session, { episodeId, title: value })
-    setRenaming(false)
+    if (value && renamingId !== null) renameEpisode(session, { episodeId: renamingId, title: value })
+    setRenamingId(null)
   }
   const remove = () => {
-    const fallback = episodeIds.find((id) => id !== episodeId)
-    deleteEpisode(session, { episodeId })
-    setConfirmDelete(false)
+    if (deletingId === null) return
+    const fallback = episodeIds.find((id) => id !== deletingId)
+    deleteEpisode(session, { episodeId: deletingId })
+    setDeletingId(null)
     if (fallback) goEpisode(fallback)
   }
 
@@ -89,8 +93,8 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
         {episodeIds.map((id) => {
           const current = id === episodeId
           return (
-            <li key={id} className="flex items-center gap-1">
-              {renaming && current ? (
+            <li key={id} className="group flex items-center gap-1">
+              {renamingId === id ? (
                 /* 行内重命名:输入框顶替当前行,其他行不动;回车/失焦提交,
                    Esc 取消。 */
                 <Input
@@ -98,11 +102,11 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
                   data-testid="episode-rename-input"
                   value={renameValue}
                   autoFocus
-                  className="h-8 min-w-0 flex-1 px-2 text-sm"
+                  className="h-8 min-w-0 flex-1 px-2 text-sm w-full"
                   onChange={(event) => setRenameValue(event.target.value)}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter') submitRename()
-                    if (event.key === 'Escape') setRenaming(false)
+                    if (event.key === 'Escape') setRenamingId(null)
                   }}
                   onBlur={submitRename}
                 />
@@ -112,6 +116,10 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
                   aria-current={current ? 'page' : undefined}
                   data-testid={`episode-item-${id}`}
                   onClick={() => goEpisode(id)}
+                  onDoubleClick={() => {
+                    setRenameValue(session.getEpisodeTitle(id) ?? '')
+                    setRenamingId(id)
+                  }}
                   className={cn(
                     'min-w-0 flex-1 rounded-md px-2 py-1.5 text-left text-sm',
                     // 选中态只用颜色深浅区分:当前集最深,其余淡色。
@@ -120,14 +128,20 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
                       : 'text-muted-foreground hover:text-foreground',
                   )}
                 >
-                  <span className="block truncate">{session.getEpisodeTitle(id) ?? id}</span>
+                  {/* 集名超长时 hover 左滚呈现全名(见 app.css .episode-title-clip):
+                      外层裁剪容器,内层不换行文本条。 */}
+                  <span className="episode-title-clip block overflow-hidden">
+                    <span className="episode-title-text inline-block whitespace-nowrap">
+                      {session.getEpisodeTitle(id) ?? id}
+                    </span>
+                  </span>
                 </button>
               )}
               {/* The menu stays mounted on every row: remounting a fresh
                   Base UI menu on the newly selected row swallows its first
                   item click, and a reserved trigger slot keeps row widths
-                  stable. Only the current row's trigger is visible — and it
-                  too hides while the row is being renamed inline. */}
+                  stable. 选中行常显;其余行 hover 该行即显示(opacity 过渡),
+                  行内重命名期间该行菜单隐藏。菜单操作按行作用。 */}
               <DropdownMenu>
                 <DropdownMenuTrigger
                   render={
@@ -136,10 +150,16 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
                       size="sm"
                       variant="ghost"
                       aria-label="集操作"
-                      aria-hidden={current && !renaming ? undefined : true}
-                      tabIndex={current && !renaming ? undefined : -1}
                       data-testid="episode-menu"
-                      className={current && !renaming ? undefined : 'invisible'}
+                      className={
+                        renamingId === id
+                          ? // 行内重命名:按钮位完全让位(display:none),输入框通栏占满整行。
+                            'hidden'
+                          : current
+                            ? undefined
+                            : 'opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100'
+                      }
+                      {...(renamingId === id ? { 'aria-hidden': true, tabIndex: -1 } : {})}
                     />
                   }
                 >
@@ -149,8 +169,8 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
                   <DropdownMenuItem
                     data-testid="episode-rename-item"
                     onClick={() => {
-                      setRenameValue(title)
-                      setRenaming(true)
+                      setRenameValue(session.getEpisodeTitle(id) ?? '')
+                      setRenamingId(id)
                     }}
                   >
                     重命名
@@ -159,7 +179,7 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
                     data-testid="episode-delete-item"
                     variant="destructive"
                     disabled={lastOne}
-                    onClick={() => setConfirmDelete(true)}
+                    onClick={() => setDeletingId(id)}
                   >
                     删除本集
                   </DropdownMenuItem>
@@ -169,10 +189,10 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
           )
         })}
       </ul>
-      <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+      <AlertDialog open={deletingId !== null} onOpenChange={(open) => { if (!open) setDeletingId(null) }}>
         <AlertDialogContent data-testid="episode-delete-dialog">
           <AlertDialogHeader>
-            <AlertDialogTitle>删除「{title}」?</AlertDialogTitle>
+            <AlertDialogTitle>删除「{deletingTitle}」?</AlertDialogTitle>
             <AlertDialogDescription>
               该集的全部场次与内容将被删除,且不可恢复。人物与场地不受影响。
             </AlertDialogDescription>

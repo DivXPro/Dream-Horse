@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import {
   createMemoryEntityStore,
   createWorkspaceSession,
@@ -28,6 +28,13 @@ vi.mock('./boot.js', () => ({
 beforeEach(() => {
   location.hash = ''
 })
+
+/** 当前选中集行的 ⋯ 菜单触发按钮(每行都有,需按选中行限定)。 */
+function currentEpisodeMenu() {
+  const list = screen.getByRole('list', { name: '集列表' })
+  const currentRow = within(list).getByRole('button', { current: 'page' }).closest('li')!
+  return within(currentRow).getByRole('button', { name: '集操作' })
+}
 
 test('渲染图标轨道三项并默认进入写作区', async () => {
   render(<App />)
@@ -66,12 +73,12 @@ test('集切换器:新建集并切换,删除后回退第一集,最后一集删�
   expect(await screen.findByTestId('episode-switcher')).toBeInTheDocument()
 
   // fixture 只有一集:删除禁用。
-  fireEvent.click(screen.getByRole('button', { name: '集操作' }))
+  fireEvent.click(currentEpisodeMenu())
   expect(await screen.findByRole('menuitem', { name: '删除本集' })).toHaveAttribute(
     'aria-disabled',
     'true',
   )
-  fireEvent.click(screen.getByRole('button', { name: '集操作' }))
+  fireEvent.click(currentEpisodeMenu())
 
   // 新建集(侧栏顶部面板):导航到新集 hash。
   fireEvent.click(screen.getByRole('button', { name: '新建集' }))
@@ -79,30 +86,32 @@ test('集切换器:新建集并切换,删除后回退第一集,最后一集删�
   expect(location.hash).not.toBe('#/script/episode_001')
 
   // 集名称以列表行呈现;点击行切换回第一集,该行带选中态(深色文字)。
+  // App 层路由经 hashchange 事件(macrotask)刷新:等待选中态落地再操作菜单。
   const firstEpisode = screen.getByRole('button', { name: '暗河' })
   fireEvent.click(firstEpisode)
   expect(location.hash).toBe('#/script/episode_001')
-  expect(firstEpisode).toHaveAttribute('aria-current', 'page')
+  await screen.findByRole('button', { name: '暗河', current: 'page' })
   expect(firstEpisode).toHaveClass('text-foreground')
 
   // 两集时删除可用。
-  fireEvent.click(screen.getByRole('button', { name: '集操作' }))
+  fireEvent.click(currentEpisodeMenu())
   expect(await screen.findByRole('menuitem', { name: '删除本集' })).not.toHaveAttribute(
     'aria-disabled',
     'true',
   )
-  fireEvent.click(screen.getByRole('button', { name: '集操作' }))
+  fireEvent.click(currentEpisodeMenu())
 
   // 切到新建的「第 2 集」并删除,回退第一集。
   fireEvent.click(screen.getByRole('button', { name: '第 2 集' }))
   expect(location.hash).toMatch(/^#\/script\/episode_/)
-  fireEvent.click(screen.getByRole('button', { name: '集操作' }))
+  await screen.findByRole('button', { name: '第 2 集', current: 'page' })
+  fireEvent.click(currentEpisodeMenu())
   fireEvent.click(await screen.findByRole('menuitem', { name: '删除本集' }))
   fireEvent.click(await screen.findByRole('button', { name: '删除' }))
   expect(location.hash).toBe('#/script/episode_001')
 
   // 回到单集:删除再次禁用。
-  fireEvent.click(screen.getByRole('button', { name: '集操作' }))
+  fireEvent.click(currentEpisodeMenu())
   expect(await screen.findByRole('menuitem', { name: '删除本集' })).toHaveAttribute(
     'aria-disabled',
     'true',
@@ -125,15 +134,19 @@ test('集切换器:行内重命名当前集,其他集保持可见,回车或失�
   // 造出第二集,重命名时另一集的行不应消失。
   fireEvent.click(screen.getByRole('button', { name: '新建集' }))
   expect(await screen.findByRole('button', { name: '暗河' })).toBeInTheDocument()
+  // 等待 App 层路由(hashchange macrotask)把选中态落到新集。
+  await screen.findByRole('button', { name: '第 2 集', current: 'page' })
 
-  fireEvent.click(screen.getByRole('button', { name: '集操作' }))
+  fireEvent.click(currentEpisodeMenu())
   fireEvent.click(await screen.findByRole('menuitem', { name: '重命名' }))
   const input = await screen.findByLabelText('集标题')
   expect(input).toHaveValue('第 2 集')
   // 重命名是行内的:其他集的行仍在,没有确认按钮,行尾的操作菜单也隐藏。
   expect(screen.getByRole('button', { name: '暗河' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: '确定' })).not.toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: '集操作' })).not.toBeInTheDocument()
+  expect(
+    within(input.closest('li')!).queryByRole('button', { name: '集操作' }),
+  ).not.toBeInTheDocument()
 
   // 失焦(点击输入框外部)即确认。
   fireEvent.change(input, { target: { value: '暗河·下' } })
@@ -144,7 +157,7 @@ test('集切换器:行内重命名当前集,其他集保持可见,回车或失�
   )
 
   // 回车同样确认。
-  fireEvent.click(screen.getByRole('button', { name: '集操作' }))
+  fireEvent.click(currentEpisodeMenu())
   fireEvent.click(await screen.findByRole('menuitem', { name: '重命名' }))
   const input2 = await screen.findByLabelText('集标题')
   fireEvent.change(input2, { target: { value: '暗河·终' } })
