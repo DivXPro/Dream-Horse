@@ -742,18 +742,23 @@
 .dl-script-editor .dl-paper {
   position: relative;
   width: var(--dl-page-width, 816px);
+  /* 纸面至少一页高:文字少时也是完整一页而不是短短一截。页高与
+     pagination-config.ts 的 pageHeight 一致。 */
+  min-height: var(--dl-page-height, 1056px);
   margin: 0 auto;
   background-color: var(--dl-paper-bg);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.03 0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E");
   box-shadow: var(--dl-page-shadow);
 }
 
-/* 页宽按格式设定(与 pagination-config.ts 常量一致)。 */
+/* 页宽/页高按格式设定(与 pagination-config.ts 常量一致)。 */
 .dl-script-editor.dl-format-hollywood {
   --dl-page-width: 816px;
+  --dl-page-height: 1056px;
 }
 .dl-script-editor.dl-format-asian {
   --dl-page-width: 794px;
+  --dl-page-height: 1123px;
 }
 
 /* 好莱坞的等宽字体覆盖只在分页(排版预览)模式生效,普通模式保持默认字体。 */
