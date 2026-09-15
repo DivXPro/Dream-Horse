@@ -6,6 +6,8 @@ import type {
   LocationId,
   SceneId,
   SceneStatus,
+  ScriptNode,
+  TransitionKind,
 } from './schema.js'
 import { DEFAULT_CHARACTER_COLOR, createId } from './schema.js'
 import type { EntityDictionary } from './entity-dictionary.js'
@@ -129,6 +131,109 @@ export function moveBlock(
     session.moveBlockNode(input.blockId, input.toSceneId, input.afterBlockId)
   }, 'moveBlock')
   return { ok: true, value: undefined }
+}
+
+/**
+ * Content block accepted by `appendBlocks`. `characterCue` takes a character
+ * NAME (not an id): the command resolves it against the dictionary, creating
+ * the character when absent, and links the cue's `characterId` reference.
+ * A `transition` takes a standard `kind` when one maps, otherwise raw `text`.
+ */
+export type AppendBlockInput =
+  | { type: 'action'; text: string }
+  | { type: 'characterCue'; character: string }
+  | { type: 'parenthetical'; text: string }
+  | { type: 'dialogue'; text: string }
+  | { type: 'transition'; kind?: TransitionKind; text?: string }
+
+export type AppendBlocksResult = {
+  blockIds: BlockId[]
+  characters: { characterId: CharacterId; name: string; created: boolean }[]
+}
+
+/**
+ * Append a batch of content blocks to a scene in one observable Loro change
+ * (one undo step). Used by the agent's plain-text script import: the LLM
+ * emits document-level blocks and this command lands them with stable ids.
+ * Dictionary writes (new cue characters) happen FIRST — if validation fails,
+ * nothing is written to either store.
+ */
+export function appendBlocks(
+  session: WorkspaceSession,
+  dictionary: EntityDictionary,
+  input: { sceneId: SceneId; afterBlockId?: BlockId; blocks: AppendBlockInput[] },
+): CommandResult<AppendBlocksResult> {
+  const scene = session.getScene(input.sceneId)
+  if (!scene) return { ok: false, code: 'NOT_FOUND' }
+  if (input.blocks.length === 0) return { ok: false, code: 'INVALID_INPUT' }
+
+  // afterBlockId must sit inside the target scene's block range.
+  const nodes = session.getEpisodeBlocks(scene.episodeId)
+  const headingIndex = nodes.findIndex(
+    (n) => n.type === 'sceneHeading' && n.sceneId === input.sceneId,
+  )
+  const nextHeading = nodes.findIndex((n, i) => i > headingIndex && n.type === 'sceneHeading')
+  const rangeEnd = nextHeading === -1 ? nodes.length : nextHeading
+  if (input.afterBlockId) {
+    const at = nodes.findIndex((n) => n.blockId === input.afterBlockId)
+    if (at === -1) return { ok: false, code: 'NOT_FOUND' }
+    if (at < headingIndex || at >= rangeEnd) return { ok: false, code: 'INVALID_INPUT' }
+  }
+
+  // Validate and materialize every block before any write.
+  const content: ScriptNode[] = []
+  const characters: AppendBlocksResult['characters'] = []
+  for (const block of input.blocks) {
+    const blockId = createId('block') as BlockId
+    switch (block.type) {
+      case 'characterCue': {
+        const name = block.character.trim()
+        if (!name) return { ok: false, code: 'INVALID_INPUT' }
+        let character = dictionary.getCharacters().find((c) => c.name === name)
+        let created = false
+        if (!character) {
+          character = {
+            id: createId('character') as CharacterId,
+            name,
+            color: DEFAULT_CHARACTER_COLOR,
+            createdAt: Date.now(),
+          }
+          dictionary.upsertCharacter(character)
+          created = true
+        }
+        characters.push({ characterId: character.id, name, created })
+        content.push({ type: 'characterCue', blockId, characterId: character.id, text: name })
+        break
+      }
+      case 'transition': {
+        if (block.kind) {
+          content.push({ type: 'transition', blockId, kind: block.kind, text: '' })
+        } else {
+          const text = block.text?.trim() ?? ''
+          if (!text) return { ok: false, code: 'INVALID_INPUT' }
+          content.push({ type: 'transition', blockId, kind: null, text })
+        }
+        break
+      }
+      default: {
+        const text = block.text.trim()
+        if (!text) return { ok: false, code: 'INVALID_INPUT' }
+        content.push({ type: block.type, blockId, text })
+      }
+    }
+  }
+
+  const result: AppendBlocksResult = { blockIds: [], characters }
+  session.transaction(() => {
+    session.insertContentBlocks({
+      episodeId: scene.episodeId,
+      sceneId: input.sceneId,
+      afterBlockId: input.afterBlockId,
+      nodes: content,
+    })
+    result.blockIds = content.map((n) => n.blockId)
+  }, 'appendBlocks')
+  return { ok: true, value: result }
 }
 
 export function setSceneStatus(

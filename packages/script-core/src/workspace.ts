@@ -672,6 +672,45 @@ export class WorkspaceSession {
   }
 
   /**
+   * Insert fully-formed content nodes into a scene: after `afterBlockId`, or at
+   * the scene's end (just before the next scene heading) by default. The nodes
+   * carry their own stable `blockId`s (assigned by the calling command). Call
+   * inside `transaction()`.
+   */
+  insertContentBlocks(input: {
+    episodeId: EpisodeId
+    sceneId: SceneId
+    afterBlockId: BlockId | undefined
+    nodes: ScriptNode[]
+  }): void {
+    const children = getScriptChildren(getScriptMap(this.doc, input.episodeId))
+    const headingIndex = findSceneHeadingIndex(this.doc, input.episodeId, input.sceneId)
+    if (headingIndex === undefined) throw new Error(`scene ${input.sceneId} heading missing`)
+
+    let insertPos = children.length
+    if (input.afterBlockId) {
+      const found = findBlockNode(this.doc, input.afterBlockId)
+      if (!found || found.episodeId !== input.episodeId) {
+        throw new Error(`block ${input.afterBlockId} not found in episode`)
+      }
+      insertPos = found.index + 1
+    } else {
+      for (let i = headingIndex + 1; i < children.length; i++) {
+        const child = children.get(i)
+        if (child instanceof LoroMap && child.get('nodeName') === 'sceneHeading') {
+          insertPos = i
+          break
+        }
+      }
+    }
+
+    for (const node of input.nodes) {
+      const container = children.insertContainer(insertPos++, new LoroMap()).getAttached()!
+      writeNode(container, node)
+    }
+  }
+
+  /**
    * Move a non-heading block into another scene in the same episode. The block
    * keeps its stable `blockId` and attributes; its container is recreated at
    * the target position (this is not a `LoroMovableList` move).

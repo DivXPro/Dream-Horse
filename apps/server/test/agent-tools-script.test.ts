@@ -26,7 +26,7 @@ describe('script tool declarations', () => {
       imageGen: { providers: new Map() },
       videoGen: { providers: new Map() },
     })
-    for (const name of ['read_script', 'create_scene', 'create_character_cue', 'set_scene_status', 'move_block', 'get_shots_by_scene', 'create_storyboard_shots']) {
+    for (const name of ['read_script', 'create_scene', 'append_blocks', 'create_character_cue', 'set_scene_status', 'move_block', 'get_shots_by_scene', 'create_storyboard_shots']) {
       expect(tools[name], name).toBeDefined()
       expect(tools[name]?.execute, `${name} must be client-executed`).toBeUndefined()
     }

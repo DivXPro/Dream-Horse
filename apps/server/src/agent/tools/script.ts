@@ -44,6 +44,47 @@ export function clientScriptToolDeclarations() {
       }),
     }),
 
+    append_blocks: clientTool({
+      description:
+        '向场景批量追加正文块(动作行/角色cue/括号提示/台词/转场),缺省追加到场景末尾。导入纯文本剧本或续写场景内容时使用;characterCue 给人物名即可,字典中不存在的人物会自动创建并关联。',
+      inputSchema: z.object({
+        sceneId: z.string(),
+        afterBlockId: z.string().optional().describe('插入到该块之后;缺省追加到场景末尾'),
+        blocks: z
+          .array(
+            z.discriminatedUnion('type', [
+              z.object({ type: z.literal('action'), text: z.string().min(1) }),
+              z.object({
+                type: z.literal('characterCue'),
+                character: z.string().min(1).describe('人物名;不存在则自动创建人物并关联'),
+              }),
+              z.object({ type: z.literal('parenthetical'), text: z.string().min(1) }),
+              z.object({ type: z.literal('dialogue'), text: z.string().min(1) }),
+              z.object({
+                type: z.literal('transition'),
+                kind: z
+                  .enum([
+                    'cut-to',
+                    'dissolve-to',
+                    'fade-in',
+                    'fade-out',
+                    'fade-to-black',
+                    'jump-cut',
+                    'wipe',
+                    'match-cut',
+                    'smash-cut',
+                  ])
+                  .optional()
+                  .describe('标准转场;无法映射时用 text 存原文'),
+                text: z.string().optional(),
+              }),
+            ]),
+          )
+          .min(1)
+          .max(50),
+      }),
+    }),
+
     create_character_cue: clientTool({
       description: '新建人物并指派到指定的角色 cue 块(台词归属)',
       inputSchema: z.object({

@@ -1,4 +1,5 @@
 import {
+  appendBlocks,
   createCharacterAndAssignCue,
   createId,
   createScene,
@@ -6,6 +7,7 @@ import {
   setSceneStatus,
 } from '@dreamloom/script-core'
 import type {
+  AppendBlockInput,
   BlockId,
   EpisodeId,
   EntityDictionary,
@@ -28,6 +30,7 @@ type Ctx = { session: AppRuntime['session']; dictionary: EntityDictionary }
 export const CLIENT_TOOL_NAMES: ReadonlySet<string> = new Set([
   'read_script',
   'create_scene',
+  'append_blocks',
   'create_character_cue',
   'set_scene_status',
   'move_block',
@@ -100,6 +103,16 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
     })
     if (!result.ok) throw new Error(`create_character_cue failed: ${result.code}`)
     return { characterId: result.value }
+  },
+
+  append_blocks: (ctx, input: { sceneId: string; afterBlockId?: string; blocks: AppendBlockInput[] }) => {
+    const result = appendBlocks(ctx.session, ctx.dictionary, {
+      sceneId: input.sceneId as SceneId,
+      ...(input.afterBlockId ? { afterBlockId: input.afterBlockId as BlockId } : {}),
+      blocks: input.blocks,
+    })
+    if (!result.ok) throw new Error(`append_blocks failed: ${result.code}`)
+    return result.value
   },
 
   set_scene_status: (ctx, input: { sceneId: string; status: SceneStatus }) => {

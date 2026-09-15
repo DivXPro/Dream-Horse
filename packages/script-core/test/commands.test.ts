@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  appendBlocks,
   createLocationAndAssignToScene,
   createMemoryEntityDictionary,
   createScene,
@@ -8,6 +9,7 @@ import {
   seedFeatureFilm,
   undo,
 } from '../src/index.js'
+import type { Character, CharacterId } from '../src/index.js'
 
 describe('workspace commands', () => {
   it('creates a location and scene reference in one observable change', () => {
@@ -84,5 +86,174 @@ describe('workspace commands', () => {
     // Entities are external: each dictionary is independent, references merge via Loro.
     expect(dictionaryA.getLocations().map((item) => item.name)).toContain('港口')
     expect(dictionaryB.getLocations().map((item) => item.name)).toContain('茶馆后门')
+  })
+})
+
+describe('appendBlocks', () => {
+  it('appends content blocks at the end of a scene, before the next scene heading', () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    const dictionary = createMemoryEntityDictionary()
+
+    const result = appendBlocks(session, dictionary, {
+      sceneId: 'scene_001',
+      blocks: [
+        { type: 'action', text: '雨敲打着窗。' },
+        { type: 'characterCue', character: '老周' },
+        { type: 'parenthetical', text: '压低声音' },
+        { type: 'dialogue', text: '东西我带来了。' },
+        { type: 'transition', kind: 'cut-to' },
+      ],
+    })
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.value.blockIds).toHaveLength(5)
+    expect(result.value.characters).toHaveLength(1)
+    expect(result.value.characters[0]!.name).toBe('老周')
+    expect(result.value.characters[0]!.created).toBe(true)
+
+    // scene_001 owns block_002..block_004; block_005 is scene_002's heading.
+    const nodes = session.getEpisodeBlocks('episode_001')
+    const ids = nodes.map((n) => n.blockId)
+    const nextHeading = ids.indexOf('block_005')
+    expect(ids.slice(nextHeading - 5, nextHeading)).toEqual(result.value.blockIds)
+
+    const appended = nodes.slice(nextHeading - 5, nextHeading)
+    expect(appended.map((n) => n.type)).toEqual([
+      'action',
+      'characterCue',
+      'parenthetical',
+      'dialogue',
+      'transition',
+    ])
+    const cue = appended[1]!
+    expect(cue.type === 'characterCue' && cue.characterId).toBe(
+      result.value.characters[0]!.characterId,
+    )
+    expect(cue.text).toBe('老周')
+    const transition = appended[4]!
+    expect(transition.type === 'transition' && transition.kind).toBe('cut-to')
+
+    // The new character landed in the dictionary.
+    const characterId = result.value.characters[0]!.characterId as CharacterId
+    expect(dictionary.getCharacter(characterId)?.name).toBe('老周')
+  })
+
+  it('reuses an existing dictionary character matched by name', () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    const existing: Character = {
+      id: 'character_001' as CharacterId,
+      name: '老周',
+      color: 'slate',
+      createdAt: 1,
+    }
+    const dictionary = createMemoryEntityDictionary({ characters: { character_001: existing } })
+
+    const result = appendBlocks(session, dictionary, {
+      sceneId: 'scene_001',
+      blocks: [
+        { type: 'characterCue', character: '老周' },
+        { type: 'dialogue', text: '又见面了。' },
+      ],
+    })
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.value.characters).toEqual([
+      { characterId: 'character_001', name: '老周', created: false },
+    ])
+    expect(dictionary.getCharacters()).toHaveLength(1)
+  })
+
+  it('inserts after afterBlockId instead of the scene end', () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    const dictionary = createMemoryEntityDictionary()
+
+    const result = appendBlocks(session, dictionary, {
+      sceneId: 'scene_001',
+      afterBlockId: 'block_002',
+      blocks: [{ type: 'action', text: '插在第一段之后。' }],
+    })
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    const ids = session.getEpisodeBlocks('episode_001').map((n) => n.blockId)
+    expect(ids.indexOf(result.value.blockIds[0]!)).toBe(ids.indexOf('block_002') + 1)
+  })
+
+  it('rejects an afterBlockId outside the target scene', () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    const dictionary = createMemoryEntityDictionary()
+    // block_006 belongs to scene_002.
+    const result = appendBlocks(session, dictionary, {
+      sceneId: 'scene_001',
+      afterBlockId: 'block_006',
+      blocks: [{ type: 'action', text: 'x' }],
+    })
+    expect(result).toEqual({ ok: false, code: 'INVALID_INPUT' })
+  })
+
+  it('rejects a missing scene, empty batch, and blank text', () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    const dictionary = createMemoryEntityDictionary()
+
+    expect(
+      appendBlocks(session, dictionary, {
+        sceneId: 'scene_nope' as never,
+        blocks: [{ type: 'action', text: 'x' }],
+      }),
+    ).toEqual({ ok: false, code: 'NOT_FOUND' })
+
+    expect(
+      appendBlocks(session, dictionary, { sceneId: 'scene_001', blocks: [] }),
+    ).toEqual({ ok: false, code: 'INVALID_INPUT' })
+
+    expect(
+      appendBlocks(session, dictionary, {
+        sceneId: 'scene_001',
+        blocks: [{ type: 'dialogue', text: '   ' }],
+      }),
+    ).toEqual({ ok: false, code: 'INVALID_INPUT' })
+
+    expect(
+      appendBlocks(session, dictionary, {
+        sceneId: 'scene_001',
+        blocks: [{ type: 'characterCue', character: ' ' }],
+      }),
+    ).toEqual({ ok: false, code: 'INVALID_INPUT' })
+
+    // A transition needs a kind or raw text.
+    expect(
+      appendBlocks(session, dictionary, {
+        sceneId: 'scene_001',
+        blocks: [{ type: 'transition' }],
+      }),
+    ).toEqual({ ok: false, code: 'INVALID_INPUT' })
+  })
+
+  it('undoes the whole batch as a single step', () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    const dictionary = createMemoryEntityDictionary()
+    const before = session.getEpisodeBlocks('episode_001').length
+
+    const result = appendBlocks(session, dictionary, {
+      sceneId: 'scene_001',
+      blocks: [
+        { type: 'action', text: '甲。' },
+        { type: 'action', text: '乙。' },
+        { type: 'action', text: '丙。' },
+      ],
+    })
+    expect(result.ok).toBe(true)
+    expect(session.getEpisodeBlocks('episode_001')).toHaveLength(before + 3)
+
+    expect(undo(session)).toBe(true)
+    expect(session.getEpisodeBlocks('episode_001')).toHaveLength(before)
+
+    expect(redo(session)).toBe(true)
+    const ids = session.getEpisodeBlocks('episode_001').map((n) => n.blockId)
+    for (const blockId of result.ok ? result.value.blockIds : []) {
+      expect(ids).toContain(blockId)
+    }
   })
 })

@@ -8,6 +8,7 @@ export {
 export type { EditorBinding } from './workspace.js'
 export {
   CommandError,
+  appendBlocks,
   createCharacterAndAssignCue,
   createEpisode,
   createLocationAndAssignToScene,
@@ -19,7 +20,7 @@ export {
   setSceneStatus,
   undo,
 } from './commands.js'
-export type { CommandResult } from './commands.js'
+export type { AppendBlockInput, AppendBlocksResult, CommandResult } from './commands.js'
 export {
   getEpisodeProjection,
   getSceneProjection,
