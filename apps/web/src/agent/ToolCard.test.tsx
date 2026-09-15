@@ -26,4 +26,15 @@ describe('ToolCard', () => {
     render(<ToolCard part={{ ...base, type: 'tool-create_image_job', state: 'output-error', input: {}, errorText: 'provider down' }} />)
     expect(screen.getByText(/provider down/)).toBeDefined()
   })
+
+  test('unknown output shape never renders raw JSON (only a friendly confirmation)', () => {
+    render(
+      <ToolCard
+        part={{ ...base, type: 'tool-get_character', state: 'output-available', input: {}, output: { character: { id: 'c1', name: '老周', notes: 'some long raw payload that must stay hidden' } } }}
+      />,
+    )
+    expect(screen.getByText('已保存:老周')).toBeDefined()
+    expect(screen.queryByText(/raw payload/)).toBeNull()
+    expect(screen.queryByText(/\{/)).toBeNull()
+  })
 })

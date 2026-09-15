@@ -86,7 +86,7 @@ function ChatSurface({
   runtime: ReturnType<typeof useAppRuntime>
   getSessionId: () => Promise<string>
   activateSession: (sessionId: string) => void
-  contextText?: string
+  contextText?: string | undefined
 }) {
   const [input, setInput] = useState('')
   // Tool calls we dispatched locally during this chat's lifetime. ai v7's

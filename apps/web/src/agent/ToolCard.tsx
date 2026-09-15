@@ -47,12 +47,24 @@ function summarize(output: unknown): string {
     const o = output as Record<string, unknown>
     if (Array.isArray(o['characters'])) return `共 ${o['characters'].length} 个人物${o['characters'][0] ? `:${(o['characters'][0] as { name?: string }).name ?? ''} 等` : ''}`
     if (Array.isArray(o['locations'])) return `共 ${o['locations'].length} 个场地`
+    if (Array.isArray(o['assets'])) return `共 ${o['assets'].length} 个资产`
+    if (Array.isArray(o['preferences'])) return `已读取 ${o['preferences'].length} 条偏好`
     if (typeof o['jobId'] === 'string') return `任务已提交:${o['jobId']}${typeof o['status'] === 'string' ? `(${o['status']})` : ''}`
+    if (o['found'] === true) return `任务状态:${typeof o['status'] === 'string' ? o['status'] : '已找到'}`
+    if (o['found'] === false) return '未找到该任务'
     if (Array.isArray(o['shotIds'])) return `已写入 ${o['shotIds'].length} 个分镜`
     if (o['deleted'] === true) return '已删除'
+    if (o['deleted'] === false) return '未找到,未删除'
+    // 单个实体(人物/场地/偏好条目等):尽量带出名称,否则只确认完成——
+    // 刻意不展示原始 JSON,工具返回数据面向模型而非用户。
+    const entity = o['character'] ?? o['location']
+    if (entity && typeof entity === 'object') {
+      const name = (entity as { name?: string }).name
+      if (typeof name === 'string' && name) return `已保存:${name}`
+    }
+    if (typeof o['key'] === 'string') return `已写入 ${o['key']}`
   }
-  const text = JSON.stringify(output)
-  return text.length > 80 ? `${text.slice(0, 80)}…` : text
+  return '完成'
 }
 
 export function ToolCard({ part }: { part: ToolPart }) {

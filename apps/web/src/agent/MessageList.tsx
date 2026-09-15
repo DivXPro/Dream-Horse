@@ -28,22 +28,18 @@ export function MessageList({ messages, status }: { messages: UIMessage[]; statu
           我是 PI,可以帮你读剧本、改文档、自动分镜、发起生图/生视频任务。
         </p>
       )}
-      {messages.map((m) => (
-        <div key={m.id} data-role={m.role} className={cn('flex', m.role === 'user' ? 'justify-end' : 'justify-start')}>
-          <div
-            className={cn(
-              'max-w-[85%] rounded-xl px-3 py-2 text-sm',
-              m.role === 'user' ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground',
-            )}
-          >
+      {messages.map((m) => {
+        const isUser = m.role === 'user'
+        const body = (
+          <>
             {m.parts.map((part, i) => {
               if (part.type === 'text') {
-                return m.role === 'assistant' ? (
-                  <div key={i} className={markdownClass}>
+                return isUser ? (
+                  <p key={i} className="whitespace-pre-wrap">{part.text}</p>
+                ) : (
+                  <div key={i} className={cn('text-sm', markdownClass)}>
                     <Markdown remarkPlugins={[remarkGfm]}>{part.text}</Markdown>
                   </div>
-                ) : (
-                  <p key={i} className="whitespace-pre-wrap">{part.text}</p>
                 )
               }
               if (part.type.startsWith('tool-')) {
@@ -51,9 +47,19 @@ export function MessageList({ messages, status }: { messages: UIMessage[]; statu
               }
               return null
             })}
+          </>
+        )
+        // assistant 回复全宽、无气泡;user 保持右侧气泡。
+        return isUser ? (
+          <div key={m.id} data-role={m.role} className="flex justify-end">
+            <div className="max-w-[85%] rounded-xl bg-primary px-3 py-2 text-sm text-primary-foreground">{body}</div>
           </div>
-        </div>
-      ))}
+        ) : (
+          <div key={m.id} data-role={m.role}>
+            {body}
+          </div>
+        )
+      })}
       {(status === 'submitted' || status === 'streaming') && (
         <p className="text-xs text-muted-foreground">PI 正在思考…</p>
       )}
