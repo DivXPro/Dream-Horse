@@ -31,6 +31,13 @@ type SessionBridge = {
 type HeadingField = 'intExt' | 'location' | 'timeOfDay'
 
 /**
+ * Movement (px) beyond which a press-release counts as a drag-selection, not
+ * a click. Used by the overlay hit zones: a drag must not collapse the fresh
+ * text selection into a caret.
+ */
+const CLICK_DRAG_SLOP_PX = 4
+
+/**
  * Derive a scene's display number from the live document + format config. A
  * scene whose I/O and location are identical to the previous scene is a
  * continuous scene: with `skipIO` it takes no new number. The current scene is
@@ -106,6 +113,7 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
   const dictionary = bridge?.dictionary
 
   const wrapperRef = useRef<HTMLDivElement | null>(null)
+  const overlayPressRef = useRef<{ x: number; y: number } | null>(null)
   const [editingField, setEditingField] = useState<HeadingField | null>(null)
 
   // Auto-open sequence for a freshly created heading (see auto-edit.ts): the
@@ -211,8 +219,27 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
     autoQueueRef.current = null
     appliedRef.current = false
     closeHandledRef.current = false
+    // Reclaim DOM focus BEFORE the segment button is swapped for its editor
+    // control: since the button is mousedown-focusable now (its preventDefault
+    // was dropped so the overlay's text stays mouse-selectable), letting it
+    // die focused would drop focus to <body> and trip the focusout handler,
+    // instantly clearing the editing state it is about to set. The focusout
+    // this call fires is batched away by the setEditingField below.
+    editor.view.focus()
     placeCaretInside()
     setEditingField(field)
+  }
+
+  /** Segment/tail click entry: a press that dragged (text selection) is not
+   *  a click — the fresh selection must survive; otherwise the gesture opens
+   *  the field editor (segment) or places the caret (tail). */
+  const wasDrag = (event: { clientX: number; clientY: number }): boolean => {
+    const press = overlayPressRef.current
+    overlayPressRef.current = null
+    return (
+      press !== null &&
+      Math.hypot(event.clientX - press.x, event.clientY - press.y) > CLICK_DRAG_SLOP_PX
+    )
   }
 
   // Re-render when the session changes (preferred format, format config, scene
@@ -316,7 +343,17 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
           className="dl-scene-heading-content"
           style={{ color: 'transparent' }}
         />
-        <div className="dl-scene-heading-formatted" contentEditable={false}>
+        <div
+          className="dl-scene-heading-formatted"
+          contentEditable={false}
+          onMouseDownCapture={(event) => {
+            // Recorded for every press inside the overlay (capture): a drag
+            // releasing on a different child clicks through to that child
+            // (or a common ancestor), and the start point is what tells a
+            // drag-selection apart from a caret-placing/field-opening click.
+            overlayPressRef.current = { x: event.clientX, y: event.clientY }
+          }}
+        >
           {(() => {
             // Placeholder segments: a field with no real value yet renders as
             // a placeholder chip (always-on background, mirroring the
@@ -337,8 +374,10 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
                     ? 'dl-heading-segment dl-heading-segment-placeholder'
                     : 'dl-heading-segment'
                 }
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => openField(field)}
+                onClick={(event) => {
+                  if (wasDrag(event)) return
+                  openField(field)
+                }}
               >
                 {text}
               </button>
@@ -412,11 +451,14 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
               the caret at the end of the raw heading text — text input itself
               is swallowed (see script-tab-cycle's sceneHeadingReadonlyText
               plugin), the caret exists for block-level keys: Backspace
-              deletes the block, Enter appends an action below. */}
+              deletes the block, Enter appends an action below. Caret placement
+              is gated on the press being a click (no drag), so the overlay's
+              text stays mouse-selectable; a drag that releases here keeps the
+              selection instead of collapsing it into a caret. */}
           <span
             className="dl-heading-tail"
-            onMouseDown={(event) => {
-              event.preventDefault()
+            onClick={(event) => {
+              if (wasDrag(event)) return
               const pos = getPos()
               if (pos === undefined) return
               // `editor.view.focus()` is synchronous; the `.focus()` command

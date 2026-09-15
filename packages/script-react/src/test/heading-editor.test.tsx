@@ -303,12 +303,36 @@ describe('SceneHeadingView segments', () => {
     const nodeSize = editor.state.doc.nodeAt(headingPos)!.nodeSize
     const tail = heading.querySelector('.dl-heading-tail')!
     expect(tail).not.toBeNull()
+    // Caret placement moved from mousedown to click: the overlay's text is
+    // mouse-selectable now, and a bare mousedown may become a drag-selection.
     act(() => {
       fireEvent.mouseDown(tail)
+      fireEvent.click(tail)
     })
     await nextTick()
 
     expect(editor.state.selection.from).toBe(headingPos + nodeSize - 1)
+    editor.destroy()
+  })
+
+  it('keeps the selection when a drag releases on the tail instead of placing a caret', async () => {
+    const { editor, heading } = await mountHeadingView()
+
+    const headingPos = findFirstNodePos(editor, 'sceneHeading')
+    const nodeSize = editor.state.doc.nodeAt(headingPos)!.nodeSize
+    const before = editor.state.selection.from
+    const tail = heading.querySelector('.dl-heading-tail')!
+    // Press on a segment, drag across the overlay, release on the tail: the
+    // gesture reads as a drag (moved past the slop), so no caret is placed.
+    const segment = heading.querySelector('.dl-heading-segment')!
+    act(() => {
+      fireEvent.mouseDown(segment, { clientX: 0, clientY: 0 })
+      fireEvent.click(tail, { clientX: 40, clientY: 0 })
+    })
+    await nextTick()
+
+    expect(editor.state.selection.from).toBe(before)
+    expect(editor.state.selection.from).not.toBe(headingPos + nodeSize - 1)
     editor.destroy()
   })
 

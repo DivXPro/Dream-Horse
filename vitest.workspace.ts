@@ -25,7 +25,7 @@ export default defineWorkspace([
       name: 'script-react',
       environment: 'jsdom',
       globals: true,
-      setupFiles: ['@testing-library/jest-dom/vitest'],
+      setupFiles: ['./src/test/setup.ts'],
       include: ['src/**/*.test.{ts,tsx}'],
       exclude: ['**/playground/**'],
     },

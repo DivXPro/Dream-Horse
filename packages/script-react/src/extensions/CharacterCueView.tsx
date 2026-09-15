@@ -13,6 +13,13 @@ type SessionBridge = {
 }
 
 /**
+ * Movement (px) beyond which a press-release counts as a drag-selection, not
+ * a click. Used by the overlay hit zones: a drag must not collapse the fresh
+ * text selection into a caret.
+ */
+const CLICK_DRAG_SLOP_PX = 4
+
+/**
  * React node view for the character-cue block, mirroring the scene-heading
  * pattern: the character name renders as a single segment with a placeholder
  * chip ("角色") while the cue is blank; clicking the segment swaps only that
@@ -31,6 +38,7 @@ export function CharacterCueView({ node, getPos, editor }: NodeViewProps) {
   const dictionary = bridge?.dictionary
 
   const wrapperRef = useRef<HTMLDivElement | null>(null)
+  const overlayPressRef = useRef<{ x: number; y: number } | null>(null)
   const [editing, setEditing] = useState(false)
 
   // Leaving the editor (or this node view) ends the editing session; focus
@@ -130,14 +138,30 @@ export function CharacterCueView({ node, getPos, editor }: NodeViewProps) {
           off the transparent raw text (where the caret lives). Instead the
           overlay itself takes clicks in its empty areas and places the caret
           at the end of the raw cue text — typing appends, and Backspace
-          (see script-tab-cycle) deletes the block.
+          (see script-tab-cycle) deletes the block. Caret placement is gated
+          on the press being a click (no drag), so the overlay's text stays
+          mouse-selectable; a drag releasing here keeps the selection.
         */}
         <span
           className="dl-cue-formatted"
           contentEditable={false}
-          onMouseDown={(event) => {
+          onMouseDownCapture={(event) => {
+            // Recorded for every press inside the overlay (capture): a drag
+            // that starts on the name segment and releases on empty area
+            // clicks through to the overlay, and without the start point it
+            // would be misread as a caret-placing click.
+            overlayPressRef.current = { x: event.clientX, y: event.clientY }
+          }}
+          onClick={(event) => {
             if (event.target !== event.currentTarget) return
-            event.preventDefault()
+            const press = overlayPressRef.current
+            overlayPressRef.current = null
+            if (
+              press &&
+              Math.hypot(event.clientX - press.x, event.clientY - press.y) > CLICK_DRAG_SLOP_PX
+            ) {
+              return
+            }
             const pos = getPos()
             if (pos === undefined) return
             // `editor.view.focus()` is synchronous; the `.focus()` command
@@ -164,12 +188,29 @@ export function CharacterCueView({ node, getPos, editor }: NodeViewProps) {
                   ? 'dl-heading-segment dl-heading-segment-placeholder'
                   : 'dl-heading-segment'
               }
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => {
+              onClick={(event) => {
                 // Move the document selection into this cue (DOM focus stays
                 // with the picker): a Tab from inside the open popup must
                 // cycle THIS block, not wherever the caret happened to be.
+                // Focus is reclaimed synchronously BEFORE the segment button
+                // is swapped for the editor control: the button is
+                // mousedown-focusable now (its preventDefault was dropped so
+                // the overlay's text stays mouse-selectable), and letting it
+                // die focused would drop focus to <body> and trip the
+                // focusout handler, instantly clearing the editing state.
+                // A press that dragged (text selection) is not a click: keep
+                // the fresh selection instead of opening the picker.
+                const press = overlayPressRef.current
+                overlayPressRef.current = null
+                if (
+                  press &&
+                  Math.hypot(event.clientX - press.x, event.clientY - press.y) >
+                    CLICK_DRAG_SLOP_PX
+                ) {
+                  return
+                }
                 const pos = getPos()
+                editor.view.focus()
                 if (pos !== undefined) editor.commands.setTextSelection(pos + 1)
                 setEditing(true)
               }}

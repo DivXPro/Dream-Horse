@@ -166,6 +166,14 @@
   margin: 1.5em 0 0.67em;
   font-weight: 700;
 }
+/* 场次的 1.5em 上间距只为隔开上一场:全文第一个块就是场次标题时,上方
+   没有需要区隔的内容,间距与其他块保持一致(0)。场次标题经 React node
+   view 渲染,外层有 .react-renderer 包装,自身永远是包装里的第一个孩子,
+   所以要选“编辑区根的第一个孩子(或其内的)场次块”。 */
+.dl-editor-pane .ProseMirror > :first-child[data-block-type='scene-heading'],
+.dl-editor-pane .ProseMirror > :first-child > [data-block-type='scene-heading'] {
+  margin-top: 0;
+}
 .dl-format-asian [data-block-type='action'],
 .dl-format-asian [data-block-type='dialogue'] {
   position: relative;
@@ -424,6 +432,26 @@
   border-radius: 2px;
 }
 .dl-scene-heading .dl-heading-sep {
+  /* Separators stay selectable so a drag-selection across a heading copies the
+     text the way it reads ("INT. 仓库 - 夜"); only true presentation artifacts
+     (scene number, CONT'D marker) opt out of selection. */
+}
+/* Overlay text is mouse-selectable: the formatted layer is what the user
+   reads, so a drag starting on it must produce a real DOM selection whose
+   copied text matches the visible layout. Buttons and the option-select
+   triggers need the explicit opt-in — form controls default to
+   non-selectable. Segment clicks still open the field editors (caret
+   placement and click handlers skip non-collapsed selections). */
+.dl-scene-heading-formatted,
+.dl-cue-formatted,
+.dl-scene-heading-formatted .dl-heading-segment,
+.dl-cue-formatted .dl-heading-segment,
+.dl-scene-heading-formatted .dl-option-select-trigger,
+.dl-cue-formatted .dl-option-select-trigger {
+  user-select: text;
+}
+/* …but the artifacts inside them stay excluded. */
+.dl-cue-formatted .dl-cue-contd {
   user-select: none;
 }
 /* Tail hit zone for placing a caret at the end of the raw block text. */
