@@ -154,17 +154,17 @@ export function PiChat() {
           )}
         </div>
       )}
-      <button
-        type="button"
-        aria-label="PI"
-        onClick={() => setOpen((v) => !v)}
-        className={cn(
-          'fixed bottom-4 right-4 z-50 flex size-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition-transform hover:scale-105',
-          open && 'scale-95',
-        )}
-      >
-        <Sparkles className="size-5" />
-      </button>
+      {/* 面板展开时收起浮动入口,避免两个 PI 入口同屏。 */}
+      {!open && (
+        <button
+          type="button"
+          aria-label="PI"
+          onClick={() => setOpen(true)}
+          className="fixed bottom-4 right-4 z-50 flex size-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition-transform hover:scale-105"
+        >
+          <Sparkles className="size-5" />
+        </button>
+      )}
     </>
   )
 }

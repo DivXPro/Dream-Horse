@@ -36,7 +36,7 @@ function chatFetch(sessions: AgentSessionDto[]) {
 }
 
 describe('PiChat', () => {
-  test('bubble toggles the panel', async () => {
+  test('bubble opens the panel and hides while it is open', async () => {
     const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url.includes('/agent/providers')) return jsonResponse({ providers: [{ id: 'mock', capabilities: { models: ['m'], toolCalling: true } }], defaultProvider: 'mock' })
@@ -51,10 +51,14 @@ describe('PiChat', () => {
     expect(screen.queryByTestId('pi-panel')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /PI/ }))
     expect(screen.getByTestId('pi-panel')).toBeDefined()
+    // 面板展开时浮动入口隐藏,避免两个 PI 入口同屏。
+    expect(screen.queryByRole('button', { name: 'PI' })).toBeNull()
     // 无历史会话时不渲染会话切换下拉,顶栏不破。
     expect(screen.queryByRole('button', { name: '切换会话' })).toBeNull()
     fireEvent.keyDown(document, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByTestId('pi-panel')).toBeNull())
+    // 面板关闭后浮动入口恢复。
+    expect(screen.getByRole('button', { name: 'PI' })).toBeDefined()
   })
 
   test('会话切换下拉列出历史会话,选择后切换 active 会话', async () => {
