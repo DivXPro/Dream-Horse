@@ -139,4 +139,34 @@ describe('ChatPanel', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalled())
     expect(fail.activateSession).not.toHaveBeenCalled()
   })
+
+  test('contextText 随 chat 请求体提交(用户当前操作状态)', async () => {
+    let chatBody: Record<string, unknown> | null = null
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/agent/chat')) {
+        chatBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+        return sseChatResponse()
+      }
+      if (url.includes('/messages')) return jsonResponse({ messages: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+    render(
+      <AppRuntimeContext.Provider value={makeRuntime(fetchFn)}>
+        <ChatPanel
+          agent={{ baseUrl: '/api', workspaceId: 'workspace_dreamloom', fetchFn }}
+          sessionId="s1"
+          ensureSession={vi.fn(async () => ({ id: 's1' }))}
+          activateSession={vi.fn()}
+          contextText="用户正在「写作」视图,编辑剧本《暗河》"
+        />
+      </AppRuntimeContext.Provider>,
+    )
+    await screen.findByText(/我是 PI/)
+    typeAndSend('hi')
+    await screen.findByText('你好')
+    await waitFor(() =>
+      expect(chatBody?.context).toBe('用户正在「写作」视图,编辑剧本《暗河》'),
+    )
+  })
 })

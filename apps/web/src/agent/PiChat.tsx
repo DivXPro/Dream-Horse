@@ -9,8 +9,10 @@ import {
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu.js'
 import { useAppRuntime } from '../runtime.js'
+import { useHashRoute } from '../router.js'
 import { listAgentProviders } from './api.js'
 import type { AgentSessionDto } from './api.js'
+import { buildAgentContext } from './context.js'
 import { useAgentSessions } from './sessions.js'
 import { ChatPanel } from './ChatPanel.js'
 
@@ -30,9 +32,13 @@ function formatSessionTime(ts: number): string {
  */
 export function PiChat() {
   const runtime = useAppRuntime()
+  const { route } = useHashRoute()
   const [open, setOpen] = useState(false)
   const [configured, setConfigured] = useState<boolean | null>(null)
   const agent = runtime.agent
+  // 用户当前操作状态(编辑哪个剧本/场景、哪个视图),随每次 chat 请求作为
+  // 背景提示提交,让 agent 无需反问「哪一集」。
+  const contextText = useMemo(() => buildAgentContext(runtime, route), [runtime, route])
   const sessions = useAgentSessions(
     useMemo(
       () =>
@@ -146,6 +152,7 @@ export function PiChat() {
               sessionId={sessions.activeId}
               ensureSession={sessions.materialize}
               activateSession={sessions.activate}
+              contextText={contextText}
             />
           ) : (
             <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">加载中…</div>

@@ -20,12 +20,15 @@ export function ChatPanel({
   sessionId,
   ensureSession,
   activateSession,
+  contextText,
 }: {
   agent: AgentClientConfig
   sessionId: string | null
   ensureSession: () => Promise<{ id: string }>
   /** Activate a session materialized by ensureSession (switches the panel key in PiChat). */
   activateSession: (sessionId: string) => void
+  /** 用户当前操作状态(背景提示),随每次请求提交给服务端拼入 system prompt。 */
+  contextText?: string
 }) {
   const runtime = useAppRuntime()
   const [initialMessages, setInitialMessages] = useState<UIMessage[] | null>(null)
@@ -59,6 +62,7 @@ export function ChatPanel({
       initialMessages={initialMessages}
       runtime={runtime}
       activateSession={activateSession}
+      contextText={contextText}
       getSessionId={async () => {
         if (sessionIdRef.current) return sessionIdRef.current
         const session = await ensureSession()
@@ -75,12 +79,14 @@ function ChatSurface({
   runtime,
   getSessionId,
   activateSession,
+  contextText,
 }: {
   agent: AgentClientConfig
   initialMessages: UIMessage[]
   runtime: ReturnType<typeof useAppRuntime>
   getSessionId: () => Promise<string>
   activateSession: (sessionId: string) => void
+  contextText?: string
 }) {
   const [input, setInput] = useState('')
   // Tool calls we dispatched locally during this chat's lifetime. ai v7's
@@ -96,7 +102,13 @@ function ChatSurface({
       // this repo enables exactOptionalPropertyTypes, so spreading the input
       // `...rest` (headers: HeadersInit | undefined) fails tsc — body alone suffices.
       prepareSendMessagesRequest: async ({ body, messages }) => ({
-        body: { ...body, sessionId: await getSessionId(), messages },
+        body: {
+          ...body,
+          sessionId: await getSessionId(),
+          messages,
+          // 用户当前操作状态(编辑哪个剧本/场景/视图),服务端拼入 system prompt。
+          ...(contextText ? { context: contextText } : {}),
+        },
       }),
     }),
     onToolCall: async ({ toolCall }) => {

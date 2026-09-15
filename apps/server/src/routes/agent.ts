@@ -72,11 +72,19 @@ export function agentRoutes(app: FastifyInstance) {
 
   // POST /api/workspaces/:workspaceId/agent/chat
   // The system's first streaming endpoint: AI SDK UI message stream (SSE).
+  // body.context (optional, ≤2000 chars): 前端上报的用户当前操作状态
+  // (正在编辑哪个剧本/场景/视图),拼入 system prompt 的「用户当前状态」节。
   app.post('/api/workspaces/:workspaceId/agent/chat', async (request, reply) => {
     const { workspaceId } = request.params as { workspaceId: string }
-    const body = request.body as { sessionId?: string; messages?: UIMessage[] }
+    const body = request.body as { sessionId?: string; messages?: UIMessage[]; context?: unknown }
     if (!body || typeof body.sessionId !== 'string' || !Array.isArray(body.messages)) {
       return invalidBody(reply, 'sessionId and messages are required')
+    }
+    let context: string | undefined
+    if (body.context !== undefined) {
+      if (typeof body.context !== 'string') return invalidBody(reply, 'context must be a string')
+      const trimmed = body.context.trim()
+      context = trimmed ? trimmed.slice(0, 2000) : undefined
     }
     const providerId = app.agentLlm.defaultProvider
     const provider = providerId ? app.agentLlm.providers.get(providerId) : undefined
@@ -100,7 +108,9 @@ export function agentRoutes(app: FastifyInstance) {
     })
     const result = streamText({
       model: provider.model(),
-      system: buildAgentSystemPrompt(),
+      system: context
+        ? `${buildAgentSystemPrompt()}\n\n## 用户当前状态(随每次请求更新,仅供参考,无需复述)\n\n${context}`
+        : buildAgentSystemPrompt(),
       messages,
       tools,
       stopWhen: stepCountIs(10),

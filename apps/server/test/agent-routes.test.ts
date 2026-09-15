@@ -109,6 +109,80 @@ describe('agent routes', () => {
     expect(res.body).toContain('你好,我是 PI')
   })
 
+  test('chat merges the client-sent context into the system prompt', async () => {
+    let capturedSystem = ''
+    const capturing: AgentLlmProvider = {
+      id: 'mock',
+      capabilities: { models: ['mock-1'], toolCalling: true },
+      model: () =>
+        new MockLanguageModelV3({
+          doStream: async (options) => {
+            const content: unknown = options.prompt.find((m) => m.role === 'system')?.content
+            capturedSystem =
+              typeof content === 'string'
+                ? content
+                : Array.isArray(content)
+                  ? content.map((p) => (p as { text?: string }).text ?? '').join('')
+                  : ''
+            return {
+              stream: simulateReadableStream({
+                chunks: [
+                  { type: 'text-start', id: 't1' },
+                  { type: 'text-delta', id: 't1', delta: 'ok' },
+                  { type: 'text-end', id: 't1' },
+                  {
+                    type: 'finish',
+                    finishReason: { unified: 'stop' as const, raw: 'stop' },
+                    usage: {
+                      inputTokens: { total: 3, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+                      outputTokens: { total: 3, text: undefined, reasoning: undefined },
+                    },
+                  },
+                ],
+              }),
+            }
+          },
+        }),
+    }
+    const local = await buildServer({
+      dbPath: join(tmp, 'ctx.db'),
+      assetStorage: createLocalObjectStorage(join(tmp, 'assets-ctx')),
+      agentLlm: { providers: new Map([['mock', capturing]]), defaultProvider: 'mock' },
+    })
+    try {
+      const created = await local.inject({ method: 'POST', url: `/api/workspaces/${WS}/agent/sessions`, payload: {} })
+      const { session } = created.json()
+      const messages = [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: 'hi' }] }]
+
+      const withCtx = await local.inject({
+        method: 'POST',
+        url: `/api/workspaces/${WS}/agent/chat`,
+        payload: { sessionId: session.id, messages, context: '用户正在「写作」视图,编辑剧本《暗河》' },
+      })
+      expect(withCtx.statusCode).toBe(200)
+      expect(capturedSystem).toContain('用户当前状态')
+      expect(capturedSystem).toContain('《暗河》')
+      expect(capturedSystem).toContain('系统操作指南') // 技能文档仍在
+
+      const withoutCtx = await local.inject({
+        method: 'POST',
+        url: `/api/workspaces/${WS}/agent/chat`,
+        payload: { sessionId: session.id, messages },
+      })
+      expect(withoutCtx.statusCode).toBe(200)
+      expect(capturedSystem).not.toContain('用户当前状态')
+
+      const badCtx = await local.inject({
+        method: 'POST',
+        url: `/api/workspaces/${WS}/agent/chat`,
+        payload: { sessionId: session.id, messages, context: 123 },
+      })
+      expect(badCtx.statusCode).toBe(400)
+    } finally {
+      await local.close()
+    }
+  })
+
   test('chat without any provider configured replies PROVIDER_NOT_CONFIGURED', async () => {
     const bare = await buildServer({
       dbPath: join(tmp, 'bare.db'),
