@@ -99,7 +99,7 @@ test('写作区渲染场次列表与格式切换，导出产生下载', async ()
   expect(await screen.findByText('内景. 旧货码头 - 夜')).toBeInTheDocument() // fixture 场标
   // 场次侧栏大纲渲染
   expect(screen.getByTestId('script-outline-sidebar')).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: '亚洲' }))
+  fireEvent.click(screen.getByRole('tab', { name: '亚洲' }))
   expect(screen.getByTestId('persistence-status')).toBeInTheDocument() // 保存状态仍在
   fireEvent.click(screen.getByRole('button', { name: '导出 .txt' }))
   expect(URL.createObjectURL).toHaveBeenCalledTimes(1)
@@ -119,14 +119,14 @@ test('右侧栏在普通/分页模式间切换,路由带 view=paged', async () =
   expect(await screen.findByTestId('script-view')).toBeInTheDocument()
   const editor = await screen.findByTestId('dl-script-editor')
   expect(editor).not.toHaveClass('dl-script-paged')
-  expect(screen.getByRole('button', { name: '普通' })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByRole('tab', { name: '普通' })).toHaveAttribute('aria-selected', 'true')
 
-  fireEvent.click(screen.getByRole('button', { name: '分页' }))
+  fireEvent.click(screen.getByRole('tab', { name: '分页' }))
   expect(location.hash).toContain('view=paged')
   expect(await screen.findByTestId('dl-script-editor')).toHaveClass('dl-script-paged')
-  expect(screen.getByRole('button', { name: '分页' })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByRole('tab', { name: '分页' })).toHaveAttribute('aria-selected', 'true')
 
-  fireEvent.click(screen.getByRole('button', { name: '普通' }))
+  fireEvent.click(screen.getByRole('tab', { name: '普通' }))
   expect(location.hash).not.toContain('view=paged')
 })
 

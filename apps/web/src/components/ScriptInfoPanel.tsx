@@ -3,6 +3,7 @@ import { renderEpisodeText, useScriptFormatConfig } from '@dreamloom/script-reac
 import { exportWorkspaceSnapshot } from '@dreamloom/script-core'
 import type { EpisodeId, EpisodeProjection, ScriptFormat } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useAppRuntime } from '../runtime.js'
 
 export type ScriptInfoPanelProps = {
@@ -15,33 +16,22 @@ export type ScriptInfoPanelProps = {
   episodeId: EpisodeId
 }
 
-/** 分段胶囊 tab:选中项白底带影,未选中淡色文字;选中态经 aria-pressed 暴露。 */
+/** 分段胶囊 tab:基于 shadcn Tabs(Base UI 原语),选中白底带影,未选中淡色文字;选中态经 aria-selected 暴露。 */
 function SegmentedTabs<T extends string>(props: {
   options: readonly { key: T; label: string }[]
   value: T
   onChange: (key: T) => void
 }) {
   return (
-    <div className="inline-flex rounded-full bg-muted p-1">
-      {props.options.map((item) => {
-        const active = item.key === props.value
-        return (
-          <button
-            key={item.key}
-            type="button"
-            aria-pressed={active}
-            className={`rounded-full px-3 py-1 text-sm transition-colors ${
-              active
-                ? 'bg-background font-medium text-foreground shadow-sm'
-                : 'text-muted-foreground hover:text-foreground'
-            }`}
-            onClick={() => props.onChange(item.key)}
-          >
+    <Tabs value={props.value} onValueChange={(key) => props.onChange(key as T)}>
+      <TabsList className="rounded-full">
+        {props.options.map((item) => (
+          <TabsTrigger key={item.key} value={item.key} className="rounded-full px-3 py-1 text-sm">
             {item.label}
-          </button>
-        )
-      })}
-    </div>
+          </TabsTrigger>
+        ))}
+      </TabsList>
+    </Tabs>
   )
 }
 

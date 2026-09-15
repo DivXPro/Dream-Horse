@@ -11,7 +11,7 @@ type ChatStatus = 'submitted' | 'streaming' | 'ready' | 'error'
 // No @tailwindcss/typography in this repo — style markdown elements inline.
 // remark-gfm covers tables/strikethrough/task lists, which the models emit often.
 const markdownClass = cn(
-  '[&_p]:my-1 [&_ul]:my-1 [&_ol]:my-1 [&_ul]:list-disc [&_ul]:pl-4 [&_ol]:list-decimal [&_ol]:pl-4',
+  '[&_p]:my-2 [&_ul]:my-2 [&_ol]:my-2 [&_ul]:list-disc [&_ul]:pl-4 [&_ol]:list-decimal [&_ol]:pl-4 [&_li]:mt-1 [&_li_p]:my-0.5',
   '[&_table]:my-2 [&_table]:w-full [&_table]:border-collapse [&_table]:text-xs',
   '[&_th]:border [&_th]:border-border [&_th]:bg-background [&_th]:px-2 [&_th]:py-1 [&_th]:text-left',
   '[&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1',

@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { beforeAll, expect, test } from 'vitest'
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { CharactersView } from '../src/views/CharactersView.js'
 import { renderWithRuntime } from './helpers.js'
 
@@ -124,33 +124,37 @@ test('档案字段与颜色保存；无出场角色删除退化为普通确认',
   expect(runtime.entityStore.getCharacters()).toHaveLength(1)
 })
 
-test('服化道描述与定妆照暂存到保存时一并提交', async () => {
+test('抽屉已分离服化道:不再渲染服化道区,保存不覆盖卡片编辑的服化道字段', async () => {
   const { runtime } = renderWithRuntime(<CharactersView />)
-  fireEvent.click((await screen.findAllByRole('button', { name: '编辑' }))[0]!)
-  await screen.findByLabelText('服化道描述')
-
-  // 填写描述 + 上传定妆照:两者都只进本地 state,保存前不进 store
-  fireEvent.change(screen.getByLabelText('服化道描述'), {
-    target: { value: '墨绿旗袍、珍珠耳坠、复古波浪发' },
+  await screen.findByText('林萧')
+  // 模拟卡片直接编辑的服化道数据(描述 + 定妆照)。
+  act(() => {
+    const linxiao = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')!
+    runtime.entityStore.upsertCharacter({
+      ...linxiao,
+      stylingNote: '墨绿旗袍、珍珠耳坠、复古波浪发',
+      stylingAssetId: 'asset_test',
+    })
   })
-  const file = new File(['png-bytes'], 'look.png', { type: 'image/png' })
-  fireEvent.change(screen.getByTestId('styling-drawer-input'), { target: { files: [file] } })
-  await screen.findByTestId('styling-preview')
-  expect(
-    runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')?.stylingNote,
-  ).toBeUndefined()
 
+  fireEvent.click(within(screen.getByTestId('entity-card-character_001')).getByRole('button', { name: '编辑' }))
+  const drawer = await screen.findByTestId('entity-edit-drawer')
+  await screen.findByLabelText('角色名称')
+  // 抽屉中没有任何服化道编辑入口(卡片自身的「服化道」tab 不受影响)。
+  expect(within(drawer).queryByLabelText('服化道描述')).not.toBeInTheDocument()
+  expect(within(drawer).queryByTestId('styling-drawer-input')).not.toBeInTheDocument()
+  expect(within(drawer).queryByTestId('styling-preview')).not.toBeInTheDocument()
+  expect(within(drawer).queryByText('服化道')).not.toBeInTheDocument()
+
+  // 改名字并保存:服化道字段原样保留(不被表单清空/覆盖)。
+  fireEvent.change(screen.getByLabelText('角色名称'), { target: { value: '林萧(改)' } })
   fireEvent.click(screen.getByRole('button', { name: '保存' }))
   await waitFor(() => {
     const linxiao = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')
+    expect(linxiao?.name).toBe('林萧(改)')
     expect(linxiao?.stylingNote).toBe('墨绿旗袍、珍珠耳坠、复古波浪发')
     expect(linxiao?.stylingAssetId).toBe('asset_test')
   })
-
-  // 重开抽屉:服化道区载入现值,描述回填、定妆照有预览
-  fireEvent.click(within(await screen.findByTestId('entity-card-character_001')).getByRole('button', { name: '编辑' }))
-  expect(await screen.findByLabelText('服化道描述')).toHaveValue('墨绿旗袍、珍珠耳坠、复古波浪发')
-  expect(screen.getByTestId('styling-preview')).toHaveAttribute('src', '/api/assets/asset_test')
 })
 
 test('点击抽屉遮罩区可关闭抽屉（取消编辑）', async () => {

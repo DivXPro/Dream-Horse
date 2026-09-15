@@ -54,15 +54,47 @@ test('上传头像走 assetStore.upload 并更新角色卡片图片', async () =
   expect(within(laozhouCard).getByRole('button', { name: '上传老周形象' })).toBeInTheDocument()
 })
 
+test('卡片形象图可全屏预览并关闭(与分镜卡片同一交互)', async () => {
+  renderWithRuntime(<CharactersView />)
+  await screen.findByText('林萧')
+  const file = new File(['png-bytes'], 'linxiao.png', { type: 'image/png' })
+  fireEvent.change(screen.getByTestId('avatar-input-character_001'), {
+    target: { files: [file] },
+  })
+  await screen.findByRole('img', { name: '林萧' })
+  // hover 预览按钮(ImageArea 提供)→ 打开全屏 lightbox
+  fireEvent.click(screen.getByRole('button', { name: '预览图片' }))
+  expect(await screen.findByTestId('image-preview-overlay')).toBeInTheDocument()
+  expect(screen.getByRole('dialog', { name: '林萧预览' })).toBeInTheDocument()
+  // 关闭预览 → lightbox 卸载
+  fireEvent.click(screen.getByRole('button', { name: '关闭预览' }))
+  await waitFor(() => expect(screen.queryByTestId('image-preview-overlay')).not.toBeInTheDocument())
+})
+
+test('服化道 tab 定妆照也可全屏预览', async () => {
+  renderWithRuntime(<CharactersView />)
+  await screen.findByText('林萧')
+  const card = screen.getByTestId('entity-card-character_001')
+  fireEvent.click(within(card).getByRole('tab', { name: '服化道' }))
+  const file = new File(['png-bytes'], 'look.png', { type: 'image/png' })
+  fireEvent.change(screen.getByTestId('styling-input-character_001'), {
+    target: { files: [file] },
+  })
+  await within(card).findByRole('img', { name: '林萧定妆照' })
+  fireEvent.click(within(card).getByRole('button', { name: '预览图片' }))
+  expect(await screen.findByTestId('image-preview-overlay')).toBeInTheDocument()
+  expect(screen.getByRole('dialog', { name: '林萧定妆照预览' })).toBeInTheDocument()
+})
+
 test('卡片服化道 tab:切换展示描述,上传定妆照更新 stylingAssetId', async () => {
   const { runtime } = renderWithRuntime(<CharactersView />)
   await screen.findByText('林萧')
 
   const card = screen.getByTestId('entity-card-character_001')
-  // 默认「形象」tab:统计与上传形象;切到「服化道」显示描述兜底
+  // 默认「形象」tab:统计与上传形象;切到「服化道」显示描述输入框(placeholder 兜底)
   const lookTab = within(card).getByRole('tab', { name: '服化道' })
   fireEvent.click(lookTab)
-  expect(within(card).getByText('暂无服化道描述…')).toBeInTheDocument()
+  expect(within(card).getByPlaceholderText('描述妆造、服装、配饰、整体造型风格…')).toBeInTheDocument()
   expect(within(card).getByText('尚无定妆照')).toBeInTheDocument()
   // 服化道 tab 下不显示场/句统计
   expect(within(card).queryByText('2场')).not.toBeInTheDocument()
@@ -109,6 +141,40 @@ test('卡片服化道 tab:切换展示描述,上传定妆照更新 stylingAssetI
   fireEvent.click(within(card).getByRole('tab', { name: '形象' }))
   expect(within(card).getByText('2场')).toBeInTheDocument()
   expect(within(card).getByRole('button', { name: '编辑' })).toBeInTheDocument()
+})
+
+test('卡片服化道描述直接输入:停顿自动保存,清空后删除字段', async () => {
+  const { runtime } = renderWithRuntime(<CharactersView />)
+  await screen.findByText('林萧')
+  const upsertSpy = vi.spyOn(runtime.entityStore, 'upsertCharacter')
+
+  const card = screen.getByTestId('entity-card-character_001')
+  fireEvent.click(within(card).getByRole('tab', { name: '服化道' }))
+  const noteInput = within(card).getByLabelText('服化道描述')
+  expect(noteInput).toHaveValue('')
+
+  // 输入后停顿(debounce)自动保存,无需任何保存按钮。
+  fireEvent.change(noteInput, { target: { value: '青色长衫,袖口绣云纹' } })
+  await waitFor(() => {
+    const linxiao = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')
+    expect(linxiao?.stylingNote).toBe('青色长衫,袖口绣云纹')
+  })
+  expect(upsertSpy).toHaveBeenCalled()
+
+  // 停顿期间的再次输入只触发一次最终保存。
+  upsertSpy.mockClear()
+  fireEvent.change(noteInput, { target: { value: '青色长衫,袖口绣云纹,腰悬玉佩' } })
+  await waitFor(() => {
+    const linxiao = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')
+    expect(linxiao?.stylingNote).toBe('青色长衫,袖口绣云纹,腰悬玉佩')
+  })
+
+  // 清空 → 字段删除(与抽屉保存语义一致)。
+  fireEvent.change(noteInput, { target: { value: '' } })
+  await waitFor(() => {
+    const linxiao = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')
+    expect(linxiao?.stylingNote).toBeUndefined()
+  })
 })
 
 test('关系图谱 tab 渲染图谱与空态提示,编辑按钮打开编辑抽屉', async () => {

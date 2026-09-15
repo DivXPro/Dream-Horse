@@ -1,13 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Check, History, MessageSquarePlus, Sparkles, Trash2, X } from 'lucide-react'
+import { Menu, MessageSquarePlus, Sparkles, Trash2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '../components/ui/button.js'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '../components/ui/dropdown-menu.js'
+import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js'
 import { useAppRuntime } from '../runtime.js'
 import { useHashRoute } from '../router.js'
 import { listAgentProviders } from './api.js'
@@ -34,6 +29,7 @@ export function PiChat() {
   const runtime = useAppRuntime()
   const { route } = useHashRoute()
   const [open, setOpen] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
   const [configured, setConfigured] = useState<boolean | null>(null)
   const agent = runtime.agent
   // 用户当前操作状态(编辑哪个剧本/场景、哪个视图),随每次 chat 请求作为
@@ -69,75 +65,140 @@ export function PiChat() {
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false)
+      // Escape 先收历史侧栏,再关整个面板。
+      if (e.key !== 'Escape') return
+      if (historyOpen) setHistoryOpen(false)
+      else setOpen(false)
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
+  }, [open, historyOpen])
+
+  // 面板关闭时历史侧栏一并复位,下次打开从收起态开始。
+  useEffect(() => {
+    if (!open) setHistoryOpen(false)
   }, [open])
 
   return (
     <>
       {open && (
+        <div className="fixed bottom-4 right-4 z-50 h-[60vh] w-[400px] max-w-[calc(100vw-2rem)]">
+        {/* 历史会话侧栏:从 chat 框左侧滑出的一层,高度与框体一致(inset-y-0)。
+            右缘向 chat 底下探入 24px(-mr-6):面板的圆角缺口被侧栏填平,
+            面板 z-10 盖住探入部分,滑出时呈一体延伸感。 */}
+        {historyOpen && (
+          <div
+            data-testid="pi-session-list"
+            className="absolute inset-y-0 right-full -mr-6 z-0 flex w-60 flex-col gap-0.5 overflow-y-auto rounded-l-xl border border-border bg-card py-1.5 pl-1.5 pr-7 text-card-foreground shadow-xl animate-in fade-in-0 slide-in-from-right-4"
+          >
+            {sessions.sessions.length === 0 ? (
+              <p className="px-2 py-6 text-center text-xs text-muted-foreground">暂无历史会话</p>
+            ) : (
+              sessions.sessions.map((s: AgentSessionDto) => {
+                const active = s.id === sessions.activeId
+                return (
+                  <div
+                    key={s.id}
+                    data-testid={`pi-session-${s.id}`}
+                    aria-current={active ? 'true' : undefined}
+                    onClick={() => {
+                      sessions.select(s.id)
+                      setHistoryOpen(false)
+                    }}
+                    className={cn(
+                      'group relative flex cursor-pointer flex-col gap-0 rounded-md px-1.5 py-1.5 text-sm select-none',
+                      active ? 'bg-accent' : 'hover:bg-accent/60',
+                    )}
+                  >
+                    <span className="flex w-full items-center gap-1.5">
+                      <span className="min-w-0 flex-1 truncate">{s.title}</span>
+                    </span>
+                    <span className="text-xs text-muted-foreground">{formatSessionTime(s.updatedAt)}</span>
+                    {/* 删除仅移除该项,列表保持展开;hover 到该项时才显示,
+                        绝对定位垂直居中、贴右缘(该项已右缩,不会被面板压住)。 */}
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={`删除会话 ${s.title}`}
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100"
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        void sessions.remove(s.id)
+                      }}
+                    >
+                      <Trash2 className="size-3.5" />
+                    </Button>
+                  </div>
+                )
+              })
+            )}
+          </div>
+        )}
         <div
           data-testid="pi-panel"
-          className="fixed bottom-4 right-4 z-50 flex h-[60vh] w-[400px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-xl"
+          className="relative z-10 flex h-full w-full flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-xl"
         >
           <header className="flex items-center gap-2 border-b border-border px-3 py-2">
-            {/* spec §6.2 会话切换下拉:标题 + 时间,当前项勾选。ChatPanel 按
-                key={activeId} remount,onSelect 切换天然生效。无历史会话时隐藏。 */}
-            {sessions.sessions.length > 0 && (
-              <DropdownMenu>
-                <DropdownMenuTrigger
+            {/* 历史侧栏开关:三横条 ↔ 关闭 图标随 historyOpen 切换。 */}
+            <Tooltip delay={400}>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="会话历史"
+                    aria-expanded={historyOpen}
+                    onClick={() => setHistoryOpen((value) => !value)}
+                  />
+                }
+              >
+                {/* 历史侧栏开关:三横条 ↔ 关闭,icon-swap 交叉模糊(250ms 对称)。
+                    两图标同时挂载,离开时淡出+2px 模糊,进入时还原。 */}
+                <span className="relative flex size-4 items-center justify-center">
+                  <Menu
+                    aria-hidden
+                    className={cn(
+                      'absolute transition-all duration-[250ms] ease-in-out',
+                      historyOpen ? 'opacity-0 blur-[2px]' : 'opacity-100 blur-0',
+                    )}
+                  />
+                  <X
+                    aria-hidden
+                    className={cn(
+                      'absolute transition-all duration-[250ms] ease-in-out',
+                      historyOpen ? 'opacity-100 blur-0' : 'opacity-0 blur-[2px]',
+                    )}
+                  />
+                </span>
+              </TooltipTrigger>
+              <TooltipContent>会话历史</TooltipContent>
+            </Tooltip>
+            <div className="ml-auto flex items-center gap-1">
+              <Tooltip delay={400}>
+                <TooltipTrigger
                   render={
                     <Button
-                      type="button"
                       variant="ghost"
                       size="icon"
-                      aria-label="切换会话"
-                      data-testid="pi-session-switcher"
+                      aria-label="新会话"
+                      onClick={() => void sessions.createNew()}
                     />
                   }
                 >
-                  <History className="size-4" />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="max-h-64 w-56 overflow-y-auto">
-                  {sessions.sessions.map((s: AgentSessionDto) => {
-                    const active = s.id === sessions.activeId
-                    return (
-                      <DropdownMenuItem
-                        key={s.id}
-                        data-testid={`pi-session-${s.id}`}
-                        aria-current={active ? 'true' : undefined}
-                        onClick={() => sessions.select(s.id)}
-                        className={cn('flex-col items-start gap-0 py-1.5', active && 'bg-accent')}
-                      >
-                        <span className="flex w-full items-center gap-1.5">
-                          <Check aria-hidden className={cn('size-3.5 shrink-0', !active && 'invisible')} />
-                          <span className="min-w-0 flex-1 truncate">{s.title}</span>
-                        </span>
-                        <span className="pl-5 text-xs text-muted-foreground">{formatSessionTime(s.updatedAt)}</span>
-                      </DropdownMenuItem>
-                    )
-                  })}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
-            <div className="ml-auto flex items-center gap-1">
-              <Button variant="ghost" size="icon" aria-label="新会话" onClick={() => void sessions.createNew()}>
-                <MessageSquarePlus className="size-4" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="删除当前会话"
-                disabled={!sessions.activeId}
-                onClick={() => sessions.activeId && void sessions.remove(sessions.activeId)}
-              >
-                <Trash2 className="size-4" />
-              </Button>
-              <Button variant="ghost" size="icon" aria-label="关闭" onClick={() => setOpen(false)}>
-                <X className="size-4" />
-              </Button>
+                  <MessageSquarePlus className="size-4" />
+                </TooltipTrigger>
+                <TooltipContent>新会话</TooltipContent>
+              </Tooltip>
+              <Tooltip delay={400}>
+                <TooltipTrigger
+                  render={
+                    <Button variant="ghost" size="icon" aria-label="关闭" onClick={() => setOpen(false)} />
+                  }
+                >
+                  <X className="size-4" />
+                </TooltipTrigger>
+                <TooltipContent>关闭</TooltipContent>
+              </Tooltip>
             </div>
           </header>
           {configured === false ? (
@@ -157,6 +218,7 @@ export function PiChat() {
           ) : (
             <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">加载中…</div>
           )}
+        </div>
         </div>
       )}
       {/* 面板展开时收起浮动入口,避免两个 PI 入口同屏。 */}

@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ImageUp } from 'lucide-react'
 import {
   CHARACTER_COLOR_PRESETS,
   CHARACTER_GENDER_OPTIONS,
@@ -140,7 +139,7 @@ export function EntityEditDrawer({
   open,
   onOpenChange,
 }: EntityEditDrawerProps) {
-  const { session, entityStore, assetStore } = useAppRuntime()
+  const { session, entityStore } = useAppRuntime()
   const config = KIND_CONFIG[kind]
   const newIdRef = useRef(entityId ?? createId(kind === 'character' ? 'character' : 'location'))
 
@@ -177,11 +176,6 @@ export function EntityEditDrawer({
   const [age, setAge] = useState('')
   const [occupation, setOccupation] = useState('')
   const [appearance, setAppearance] = useState('')
-  // 服化道:描述随表单在保存时提交;定妆照上传只暂存 assetId,同样保存时提交。
-  const [stylingNote, setStylingNote] = useState('')
-  const [stylingAssetId, setStylingAssetId] = useState<string | null>(null)
-  const stylingInputRef = useRef<HTMLInputElement>(null)
-  const [stylingUploading, setStylingUploading] = useState(false)
 
   // ── Relation composer state ───────────────────────────────────────────────
   const [relationTo, setRelationTo] = useState<string | null>(null)
@@ -211,8 +205,6 @@ export function EntityEditDrawer({
       setAge(character?.age !== undefined ? String(character.age) : '')
       setOccupation(character?.occupation ?? '')
       setAppearance(character?.appearance ?? '')
-      setStylingNote(character?.stylingNote ?? '')
-      setStylingAssetId(character?.stylingAssetId ?? null)
     } else {
       const location = isNew ? undefined : entityStore.getLocation(entityId as LocationId)
       setName(location?.name ?? '')
@@ -274,10 +266,6 @@ export function EntityEditDrawer({
       else next.occupation = occupation.trim()
       if (appearance.trim() === '') delete next.appearance
       else next.appearance = appearance
-      if (stylingNote.trim() === '') delete next.stylingNote
-      else next.stylingNote = stylingNote
-      if (stylingAssetId === null) delete next.stylingAssetId
-      else next.stylingAssetId = stylingAssetId
       entityStore.upsertCharacter(next)
       onOpenChange(false)
     } else {
@@ -411,7 +399,7 @@ export function EntityEditDrawer({
                           value={gender}
                           onValueChange={(value) => setGender(value as CharacterGender)}
                         >
-                          <SelectTrigger aria-label="性别">
+                          <SelectTrigger aria-label="性别" className="w-full max-w-56">
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent alignItemWithTrigger={false}>
@@ -429,6 +417,7 @@ export function EntityEditDrawer({
                         </label>
                         <Input
                           id="entity-age-input"
+                          className="w-full max-w-56"
                           type="number"
                           min={0}
                           value={age}
@@ -482,70 +471,6 @@ export function EntityEditDrawer({
                     value={appearance}
                     onChange={(event) => setAppearance(event.target.value)}
                   />
-                </CardContent>
-              </Card>
-            )}
-
-            {/* ── 服化道区块(character,对齐 Laper 的「高级/服化道」) ── */}
-            {config.hasProfile && (
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-sm">服化道</CardTitle>
-                  <CardDescription className="text-xs">
-                    妆造、服装、配饰、整体造型风格
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="flex flex-col gap-4">
-                  <Textarea
-                    id="entity-styling-note-input"
-                    aria-label="服化道描述"
-                    placeholder="描述妆造、服装、配饰、整体造型风格…"
-                    value={stylingNote}
-                    onChange={(event) => setStylingNote(event.target.value)}
-                  />
-                  <div className="flex flex-col gap-1.5">
-                    <span className="text-sm font-medium">定妆照</span>
-                    {stylingAssetId !== null ? (
-                      <img
-                        src={assetStore.url(stylingAssetId)}
-                        alt="定妆照"
-                        className="aspect-video w-full rounded-md object-cover"
-                        data-testid="styling-preview"
-                      />
-                    ) : (
-                      <div className="flex aspect-video w-full items-center justify-center rounded-md border-2 border-dashed border-border bg-muted/40 text-xs text-muted-foreground">
-                        尚无定妆照
-                      </div>
-                    )}
-                    <div>
-                      <Button
-                        variant="outline"
-                        size="xs"
-                        disabled={stylingUploading}
-                        onClick={() => stylingInputRef.current?.click()}
-                      >
-                        <ImageUp data-icon="inline-start" />
-                        {stylingAssetId !== null ? '更换定妆照' : '上传定妆照'}
-                      </Button>
-                      <input
-                        ref={stylingInputRef}
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        data-testid="styling-drawer-input"
-                        onChange={(event) => {
-                          const file = event.target.files?.[0]
-                          event.target.value = ''
-                          if (!file) return
-                          setStylingUploading(true)
-                          void assetStore
-                            .upload(file, 'character_styling')
-                            .then(({ assetId }) => setStylingAssetId(assetId))
-                            .finally(() => setStylingUploading(false))
-                        }}
-                      />
-                    </div>
-                  </div>
                 </CardContent>
               </Card>
             )}

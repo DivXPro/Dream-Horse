@@ -1,9 +1,10 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { ImageUp, Loader2, Shirt, Sparkles, Trash2, User } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
+import { ImageArea } from './ImageArea.js'
 import type { RefImageState } from '../imagegen/useImageGenJobs.js'
 
 /** Icon-labelled stat shown under the card media (e.g. Clapperboard + "2场"). */
@@ -34,6 +35,11 @@ export type EntityCardGen = {
 export type EntityCardLook = {
   imageUrl?: string
   note?: string
+  /**
+   * 服化道描述直接编辑:输入停顿 debounce 后回调,失焦立即保存。
+   * 缺省时服化道描述退回只读摘录。
+   */
+  onNoteChange?: (note: string) => void
   gen?: EntityCardGen
 }
 
@@ -79,6 +85,76 @@ export type EntityCardGridProps = {
 }
 
 const LOOK_NOTE_FALLBACK = '暂无服化道描述…'
+const LOOK_NOTE_PLACEHOLDER = '描述妆造、服装、配饰、整体造型风格…'
+/** 输入停顿多久后自动保存服化道描述。 */
+const LOOK_NOTE_SAVE_DEBOUNCE_MS = 500
+
+/**
+ * 服化道描述输入框:本地草稿 + 停顿自动保存(debounce)+ 失焦立即保存。
+ * 外部值变化(如抽屉编辑同一字段)时回填草稿;提交仅在草稿与现值不同
+ * 时发生,空串由调用方决定删除字段。
+ */
+function LookNoteEditor({
+  note,
+  testId,
+  onNoteChange,
+}: {
+  note: string | undefined
+  testId: string
+  onNoteChange: (note: string) => void
+}) {
+  const [draft, setDraft] = useState(note ?? '')
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const draftRef = useRef(draft)
+  draftRef.current = draft
+
+  // 外部值变化(初始载入 / 抽屉等处编辑)→ 回填草稿。
+  useEffect(() => {
+    setDraft(note ?? '')
+  }, [note])
+
+  // 卸载时清掉未触发的定时器(失焦 flush 已覆盖正常路径)。
+  useEffect(
+    () => () => {
+      if (timerRef.current !== null) clearTimeout(timerRef.current)
+    },
+    [],
+  )
+
+  const commit = (value: string) => {
+    if (value === (note ?? '')) return
+    onNoteChange(value)
+  }
+  const schedule = (value: string) => {
+    if (timerRef.current !== null) clearTimeout(timerRef.current)
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null
+      commit(value)
+    }, LOOK_NOTE_SAVE_DEBOUNCE_MS)
+  }
+
+  return (
+    <textarea
+      data-testid={testId}
+      aria-label="服化道描述"
+      className="min-h-15 w-full resize-none rounded-lg border border-border/60 bg-transparent p-2 text-[13px] leading-5 text-foreground placeholder:text-muted-foreground/70"
+      placeholder={LOOK_NOTE_PLACEHOLDER}
+      value={draft}
+      onChange={(event) => {
+        const value = event.target.value
+        setDraft(value)
+        schedule(value)
+      }}
+      onBlur={() => {
+        if (timerRef.current !== null) {
+          clearTimeout(timerRef.current)
+          timerRef.current = null
+        }
+        commit(draftRef.current)
+      }}
+    />
+  )
+}
 
 /** 生图 button: wired when the item carries a gen facet, placeholder otherwise. */
 function GenButton({
@@ -219,10 +295,11 @@ function EntityCard({
           <div className="relative aspect-square w-full overflow-hidden rounded-2xl">
             {lookActive ? (
               item.look?.imageUrl !== undefined ? (
-                <img
-                  src={item.look.imageUrl}
+                /* 与分镜卡片同一 ImageArea:hover 出现预览钮,FLIP 全屏 lightbox。 */
+                <ImageArea
+                  imageUrl={item.look.imageUrl}
                   alt={`${item.name}定妆照`}
-                  className="h-full w-full object-cover"
+                  className="absolute inset-0"
                 />
               ) : (
                 <div
@@ -234,8 +311,8 @@ function EntityCard({
                   <span className="text-xs text-white/70">尚无定妆照</span>
                 </div>
               )
-            ) : item.imageUrl ? (
-              <img src={item.imageUrl} alt={item.name} className="h-full w-full object-cover" />
+            ) : item.imageUrl !== undefined ? (
+              <ImageArea imageUrl={item.imageUrl} alt={item.name} className="absolute inset-0" />
             ) : item.placeholderVariant === 'dashed' ? (
               <div
                 data-placeholder-variant="dashed"
@@ -276,14 +353,22 @@ function EntityCard({
           {lookActive ? (
             <div className="flex flex-col gap-1">
               <span className="text-[11px] font-medium text-muted-foreground">服化道描述</span>
-              <p
-                data-testid={`entity-card-look-note-${item.id}`}
-                className="line-clamp-3 min-h-15 rounded-lg border border-border/60 p-2 text-[13px] leading-5 text-muted-foreground"
-              >
-                {item.look?.note !== undefined && item.look.note !== ''
-                  ? item.look.note
-                  : LOOK_NOTE_FALLBACK}
-              </p>
+              {item.look?.onNoteChange !== undefined ? (
+                <LookNoteEditor
+                  note={item.look.note}
+                  testId={`entity-card-look-note-${item.id}`}
+                  onNoteChange={item.look.onNoteChange}
+                />
+              ) : (
+                <p
+                  data-testid={`entity-card-look-note-${item.id}`}
+                  className="line-clamp-3 min-h-15 rounded-lg border border-border/60 p-2 text-[13px] leading-5 text-muted-foreground"
+                >
+                  {item.look?.note !== undefined && item.look.note !== ''
+                    ? item.look.note
+                    : LOOK_NOTE_FALLBACK}
+                </p>
+              )}
             </div>
           ) : (
             <>

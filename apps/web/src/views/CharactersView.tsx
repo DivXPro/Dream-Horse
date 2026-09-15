@@ -151,6 +151,13 @@ export function CharactersView() {
           placeholderColor: presetHex(character.color),
           look: {
             ...(character.stylingNote !== undefined ? { note: character.stylingNote } : {}),
+            // 卡片上直接编辑服化道描述:停顿自动保存,语义与抽屉一致(空串删字段)。
+            onNoteChange: (note) => {
+              const next = { ...character }
+              if (note.trim() === '') delete next.stylingNote
+              else next.stylingNote = note
+              entityStore.upsertCharacter(next)
+            },
             ...(character.stylingAssetId !== undefined
               ? { imageUrl: assetStore.url(character.stylingAssetId) }
               : {}),

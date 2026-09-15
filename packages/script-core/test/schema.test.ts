@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
+  CHARACTER_COLOR_PRESETS,
   CharacterSchema,
   LocationSchema,
   ShotSchema,
   WorkspaceSnapshotSchema,
+  characterColorHex,
   createId,
   seedFeatureFilm,
 } from '../src/index.js'
@@ -35,6 +37,22 @@ describe('script schema', () => {
     const ok = LocationSchema.safeParse({ id: 'l1', name: '码头', imageAssetId: 'a1', groupName: '码头区', createdAt: 0 })
     expect(ok.success).toBe(true)
     expect(LocationSchema.safeParse({ id: 'l1', name: '码头', groupId: 'g1', createdAt: 0 }).success).toBe(false)
+  })
+})
+
+describe('角色颜色色板', () => {
+  it('预设名字与 hex 唯一,且每个预设都能解析出自己的颜色', () => {
+    const names = CHARACTER_COLOR_PRESETS.map((p) => p.name)
+    const hexes = CHARACTER_COLOR_PRESETS.map((p) => p.hex)
+    expect(new Set(names).size).toBe(names.length)
+    expect(new Set(hexes).size).toBe(hexes.length)
+    for (const preset of CHARACTER_COLOR_PRESETS) {
+      expect(characterColorHex(preset.name)).toBe(preset.hex)
+    }
+  })
+
+  it('色板总数为 28——角色编辑抽屉每排 14 个,正好撑满两排', () => {
+    expect(CHARACTER_COLOR_PRESETS).toHaveLength(28)
   })
 })
 
