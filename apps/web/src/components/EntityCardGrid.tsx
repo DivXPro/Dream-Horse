@@ -99,7 +99,7 @@ function GenButton({
     <Button
       variant="outline"
       size="xs"
-      className={cn('rounded-full', className)}
+      className={cn(className)}
       disabled={disabled}
       {...(title !== undefined ? { title } : {})}
       data-testid={testId}
@@ -311,53 +311,52 @@ function EntityCard({
             <GenError gen={activeGen} testId={`entity-card-gen-error-${item.id}`} />
           )}
         </CardContent>
-        <CardFooter className={cn('gap-2', lookActive && 'flex-col items-stretch')}>
+        <CardFooter className="gap-2">
           {lookActive ? (
             <>
-              {/* 服化道 tab:仅图片操作——无定妆照「上传」,有定妆照「替换/删除」;生图暂为置灰占位 */}
-              <div className="flex gap-2">
-                {item.look?.imageUrl !== undefined ? (
-                  <>
-                    <Button
-                      variant="outline"
-                      size="xs"
-                      className="flex-1 rounded-full"
-                      aria-label={`替换${item.name}定妆照`}
-                      onClick={() => lookInputRef.current?.click()}
-                    >
-                      <ImageUp data-icon="inline-start" />
-                      替换
-                    </Button>
-                    {onDeleteLook !== undefined && (
-                      <Button
-                        variant="outline"
-                        size="xs"
-                        className="flex-1 rounded-full"
-                        aria-label={`删除${item.name}定妆照`}
-                        onClick={() => onDeleteLook(item)}
-                      >
-                        <Trash2 data-icon="inline-start" />
-                        删除
-                      </Button>
-                    )}
-                  </>
-                ) : (
+              {/* 服化道 tab:仅图片操作——无定妆照「上传」,有定妆照「替换/删除」,
+                  与生图按钮横向同排、均分卡宽。 */}
+              {item.look?.imageUrl !== undefined ? (
+                <>
                   <Button
                     variant="outline"
                     size="xs"
-                    className="flex-1 rounded-full"
-                    aria-label={`上传${item.name}定妆照`}
+                    className="flex-1"
+                    aria-label={`替换${item.name}定妆照`}
                     onClick={() => lookInputRef.current?.click()}
                   >
                     <ImageUp data-icon="inline-start" />
-                    上传
+                    替换
                   </Button>
-                )}
-              </div>
+                  {onDeleteLook !== undefined && (
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      className="flex-1"
+                      aria-label={`删除${item.name}定妆照`}
+                      onClick={() => onDeleteLook(item)}
+                    >
+                      <Trash2 data-icon="inline-start" />
+                      删除
+                    </Button>
+                  )}
+                </>
+              ) : (
+                <Button
+                  variant="outline"
+                  size="xs"
+                  className="flex-1"
+                  aria-label={`上传${item.name}定妆照`}
+                  onClick={() => lookInputRef.current?.click()}
+                >
+                  <ImageUp data-icon="inline-start" />
+                  上传
+                </Button>
+              )}
               <GenButton
                 gen={item.look?.gen}
                 label="生图"
-                className="w-full"
+                className="flex-1"
                 testId={`gen-look-${item.id}`}
               />
             </>
@@ -366,7 +365,7 @@ function EntityCard({
               <Button
                 variant="outline"
                 size="xs"
-                className="flex-1 rounded-full"
+                className="flex-1"
                 onClick={() => onEdit(item)}
               >
                 编辑
@@ -374,7 +373,7 @@ function EntityCard({
               <Button
                 variant="outline"
                 size="xs"
-                className="flex-1 rounded-full"
+                className="flex-1"
                 aria-label={`上传${item.name}形象`}
                 onClick={() => fileInputRef.current?.click()}
               >

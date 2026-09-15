@@ -51,9 +51,11 @@
 :root {
     --background: oklch(1 0 0);
     --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
+    /* 面板/容器不用纯白:取白色与 muted 灰之间的 off-white,
+       让卡片、抽屉、弹层在 light 主题下与页面底色有轻微层次。 */
+    --card: oklch(0.99 0 0);
     --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
+    --popover: oklch(0.99 0 0);
     --popover-foreground: oklch(0.145 0 0);
     --primary: oklch(0.205 0 0);
     --primary-foreground: oklch(0.985 0 0);

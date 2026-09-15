@@ -70,6 +70,11 @@ test('卡片服化道 tab:切换展示描述,上传定妆照更新 stylingAssetI
   expect(within(card).queryByRole('button', { name: '编辑' })).not.toBeInTheDocument()
   expect(within(card).getByRole('button', { name: '生图' })).toBeDisabled()
   expect(within(card).getByRole('button', { name: '上传林萧定妆照' })).toBeInTheDocument()
+  // 上传/生图 横向同排(共享同一个 flex 行容器,均分宽度)
+  const lookGenButton = within(card).getByTestId('gen-look-character_001')
+  const lookRow = lookGenButton.parentElement!
+  expect(lookRow).not.toHaveClass('flex-col')
+  expect(within(lookRow as HTMLElement).getByRole('button', { name: '上传林萧定妆照' })).toBeInTheDocument()
 
   const uploadSpy = vi.spyOn(runtime.assetStore, 'upload')
   const file = new File(['png-bytes'], 'look.png', { type: 'image/png' })
@@ -87,6 +92,10 @@ test('卡片服化道 tab:切换展示描述,上传定妆照更新 stylingAssetI
     '/api/assets/asset_test',
   )
   expect(within(card).getByRole('button', { name: '替换林萧定妆照' })).toBeInTheDocument()
+  // 有定妆照时:替换/删除/生图 三个按钮也在同一横向行内
+  const lookRowWithImage = within(card).getByTestId('gen-look-character_001').parentElement!
+  expect(within(lookRowWithImage as HTMLElement).getByRole('button', { name: '替换林萧定妆照' })).toBeInTheDocument()
+  expect(within(lookRowWithImage as HTMLElement).getByRole('button', { name: '删除林萧定妆照' })).toBeInTheDocument()
 
   // 删除定妆照:清掉 stylingAssetId,回到「上传」
   fireEvent.click(within(card).getByRole('button', { name: '删除林萧定妆照' }))
