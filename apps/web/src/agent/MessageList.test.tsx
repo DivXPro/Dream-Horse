@@ -45,6 +45,36 @@ describe('MessageList', () => {
     expect(container.querySelector('[data-role]')).toBeNull()
   })
 
+  test('long user text folds with an expand toggle, short text stays plain', async () => {
+    const { fireEvent } = await import('@testing-library/react')
+    const longText = '这段文本很长。'.repeat(30) // 210 字,超过折叠阈值
+    const shortText = '帮我分镜'
+    const messages: UIMessage[] = [
+      { id: 'm1', role: 'user', parts: [{ type: 'text', text: longText }] },
+      { id: 'm2', role: 'user', parts: [{ type: 'text', text: shortText }] },
+    ]
+    const { container } = render(<MessageList messages={messages} status="ready" />)
+
+    // 长文本默认折叠:line-clamp 类 + 「展开」切换按钮
+    const longP = screen.getByText(longText)
+    expect(longP.closest('p')).toHaveClass('line-clamp-3')
+    const toggle = screen.getByRole('button', { name: '展开' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+
+    // 短文本保持原有渲染,无折叠、无切换按钮
+    const shortP = screen.getByText(shortText)
+    expect(shortP.closest('p')).not.toHaveClass('line-clamp-3')
+    expect(shortP.closest('[data-role="user"]')?.querySelector('button')).toBeNull()
+
+    // 点击展开 → 去掉 clamp、文案变「收起」;再点收起 → 恢复折叠
+    fireEvent.click(toggle)
+    expect(longP.closest('p')).not.toHaveClass('line-clamp-3')
+    expect(screen.getByRole('button', { name: '收起' })).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.click(screen.getByRole('button', { name: '收起' }))
+    expect(container.querySelector('p.line-clamp-3')).not.toBeNull()
+    expect(screen.getByRole('button', { name: '展开' })).toHaveAttribute('aria-expanded', 'false')
+  })
+
   test('assistant markdown renders GFM tables as real table elements', () => {
     const messages: UIMessage[] = [
       {
