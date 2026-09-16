@@ -7,8 +7,6 @@ import { Button } from '@/components/ui/button'
 import { useAppRuntime } from '../runtime.js'
 import { CanvasShotCard } from '../components/CanvasShotCard.js'
 import { panBy, shotCanvasPosition, zoomAt, type Viewport } from '../components/canvas-viewport.js'
-import { useVideoGenJobs } from '../videogen/useVideoGenJobs.js'
-import { assembleVideoBrief } from '../videogen/brief.js'
 
 type DragState =
   | { kind: 'pan'; pointerId: number; lastX: number; lastY: number }
@@ -51,10 +49,8 @@ export function StoryboardCanvasView({
   focusShotId: ShotId | null
   onSceneChange(sceneId: SceneId): void
 }) {
-  const { session, entityStore, assetStore, videoGen } = useAppRuntime()
+  const { session, entityStore, assetStore } = useAppRuntime()
   const projection = useScriptProjection(session, entityStore, episodeId)
-  // Workspace-level video-gen jobs, indexed by shotId and handed per-card.
-  const videoGenJobs = useVideoGenJobs(videoGen ?? null)
 
   const [version, setVersion] = useState(0)
   useEffect(() => session.subscribe(() => setVersion((v) => v + 1)), [session])
@@ -343,25 +339,6 @@ export function StoryboardCanvasView({
                     onUpload={async (file) => {
                       const { assetId } = await assetStore.upload(file, 'storyboard_shot')
                       session.upsertShot({ ...shot, assetId })
-                    }}
-                    videoGen={{
-                      providers: videoGenJobs.providers,
-                      defaultProvider: videoGenJobs.defaultProvider,
-                      state: videoGenJobs.stateForShot(shot.id),
-                      // Structured materials for the server-side composer:
-                      // mentions → characters, scene heading → location.
-                      brief: assembleVideoBrief(shot, scene.locationId, entityStore),
-                      generate: async (input) => {
-                        // With a storyboard image the shot goes image-to-video
-                        // (first frame); without one it degrades to text-to-video.
-                        await videoGenJobs.createJob({
-                          ...input,
-                          mode: shot.assetId ? 'image_to_video' : 'text_to_video',
-                          shotId: shot.id,
-                          ...(shot.assetId ? { firstFrameAssetId: shot.assetId } : {}),
-                          brief: assembleVideoBrief(shot, scene.locationId, entityStore),
-                        })
-                      },
                     }}
                     onDragHandleDown={(event) => {
                       if (event.button !== 0) return
