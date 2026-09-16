@@ -14,6 +14,7 @@ export type ScriptInfoPanelProps = {
   projection: EpisodeProjection
   charCount: number
   episodeId: EpisodeId
+  className?: string
 }
 
 /** 分段胶囊 tab:基于 shadcn Tabs(Base UI 原语),选中白底带影,未选中淡色文字;选中态经 aria-selected 暴露。 */
@@ -21,10 +22,11 @@ function SegmentedTabs<T extends string>(props: {
   options: readonly { key: T; label: string }[]
   value: T
   onChange: (key: T) => void
+  className?: string
 }) {
   return (
     <Tabs value={props.value} onValueChange={(key) => props.onChange(key as T)}>
-      <TabsList className="rounded-full">
+      <TabsList className={`rounded-full ${props.className}`}>
         {props.options.map((item) => (
           <TabsTrigger key={item.key} value={item.key} className="rounded-full px-3 py-1 text-sm">
             {item.label}
@@ -81,6 +83,7 @@ export function ScriptInfoPanel(props: ScriptInfoPanelProps) {
       <section>
         <h2 className="mb-2 text-sm font-semibold">视图</h2>
         <SegmentedTabs
+          className='w-full'
           options={[
             { key: 'normal', label: '普通' },
             { key: 'paged', label: '分页' },
@@ -93,6 +96,7 @@ export function ScriptInfoPanel(props: ScriptInfoPanelProps) {
       <section>
         <h2 className="mb-2 text-sm font-semibold">格式</h2>
         <SegmentedTabs
+        className='w-full'
           options={[
             { key: 'hollywood', label: '好莱坞' },
             { key: 'asian', label: '亚洲' },

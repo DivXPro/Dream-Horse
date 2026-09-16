@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { EpisodeId, SceneId, ShotId } from '@dreamloom/script-core'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useHashRoute } from '../router.js'
 import type { StoryboardTab } from '../router.js'
 import { StoryboardView } from './StoryboardView.js'
@@ -52,22 +53,15 @@ export function StoryboardPage({ episodeId }: { episodeId: EpisodeId }) {
       {/* h-13 matches the sidebar header (ScriptView) so the two top panels
           sit at the same height. */}
       <div className="flex h-13 shrink-0 items-center justify-center border-b border-border">
-        <div className="inline-flex rounded-full bg-muted p-1">
-          {TABS.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              className={`rounded-full px-3 py-1 text-sm transition-colors ${
-                tab === item.key
-                  ? 'bg-background font-medium text-foreground shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
-              onClick={() => goTab(item.key)}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
+        <Tabs value={tab} onValueChange={(key) => goTab(key as StoryboardTab)}>
+          <TabsList className="rounded-full">
+            {TABS.map((item) => (
+              <TabsTrigger key={item.key} value={item.key} className="rounded-full px-3 py-1 text-sm">
+                {item.label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
       </div>
       <div className="min-h-0 flex-1">
         {tab === 'board' && (
