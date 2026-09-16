@@ -22,6 +22,24 @@ function menuButtonOf(rowEl: HTMLElement) {
   return within(li).getByTestId('episode-menu')
 }
 
+test('选中行的 accent 底色覆盖整行(含右侧 ⋯ 按钮位),非选中行 hover 底色同理', async () => {
+  const { episode2 } = renderSwitcher()
+  const row1 = await screen.findByTestId('episode-item-episode_001')
+  const li1 = row1.closest('li')!
+
+  // 选中底色在行容器上:整行连续覆盖右侧 ⋯ 按钮,标题按钮不再单独成色块
+  expect(li1).toHaveClass('bg-accent', 'text-accent-foreground')
+  expect(within(li1).getByTestId('episode-menu')).toBeInTheDocument()
+  expect(row1).not.toHaveClass('bg-accent')
+  expect(row1).toHaveClass('font-medium')
+
+  // 非选中行:hover 底色也在行容器上(覆盖 ⋯ 位),标题文字随行 hover 加深
+  const row2 = await screen.findByTestId(`episode-item-${episode2}`)
+  expect(row2.closest('li')).toHaveClass('hover:bg-muted')
+  expect(row2).not.toHaveClass('hover:bg-muted')
+  expect(row2).toHaveClass('group-hover:text-foreground')
+})
+
 test('每行的 ⋯ 菜单常挂载:选中行常显,其余行 hover 显隐(opacity 由 group-hover 控制)', async () => {
   const { episode2 } = renderSwitcher()
   const row1 = await screen.findByTestId('episode-item-episode_001')

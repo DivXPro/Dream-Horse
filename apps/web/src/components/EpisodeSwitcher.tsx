@@ -93,7 +93,17 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
         {episodeIds.map((id) => {
           const current = id === episodeId
           return (
-            <li key={id} className="group flex items-center gap-1">
+            <li
+              key={id}
+              className={cn(
+                'group flex items-center gap-1 rounded-md',
+                // 选中/hover 底色放在行容器上:整行连续覆盖右侧 ⋯ 按钮位
+                // (参照「剧本/分镜」子导航的整行色块);行内重命名时不衬底,
+                // 避免输入框透出 accent 底色。
+                renamingId !== id &&
+                  (current ? 'bg-accent text-accent-foreground' : 'hover:bg-muted'),
+              )}
+            >
               {renamingId === id ? (
                 /* 行内重命名:输入框顶替当前行,其他行不动;回车/失焦提交,
                    Esc 取消。 */
@@ -122,10 +132,9 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
                   }}
                   className={cn(
                     'min-w-0 flex-1 rounded-md px-2 py-1.5 text-left text-sm',
-                    // 选中态只用颜色深浅区分:当前集最深,其余淡色。
-                    current
-                      ? 'text-foreground'
-                      : 'text-muted-foreground hover:text-foreground',
+                    // 底色在行容器上;按钮只管文字:选中中等字重,未选中随行
+                    // hover 加深(悬在 ⋯ 位上同样生效)。
+                    current ? 'font-medium' : 'text-muted-foreground group-hover:text-foreground',
                   )}
                 >
                   {/* 集名超长时 hover 左滚呈现全名(见 app.css .episode-title-clip):
