@@ -1,9 +1,103 @@
 import '@testing-library/jest-dom/vitest'
 import { expect, test, vi } from 'vitest'
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { DEFAULT_CHARACTER_COLOR } from '@dreamloom/script-core'
 import { CharactersView } from '../src/views/CharactersView.js'
-import { renderWithRuntime } from './helpers.js'
+import { AppRuntimeContext } from '../src/runtime.js'
+import { createTestRuntime, renderWithRuntime } from './helpers.js'
+
+/** 带 imageGen 客户端的 runtime:POST /jobs 记录 body 并返回一个 running 任务。 */
+function renderCharactersWithImageGen(fetchFn: typeof fetch) {
+  const runtime = {
+    ...createTestRuntime(),
+    imageGen: { baseUrl: '/api', workspaceId: 'workspace_dreamloom', fetchFn },
+  }
+  return {
+    runtime,
+    ...render(
+      <AppRuntimeContext.Provider value={runtime}>
+        <CharactersView />
+      </AppRuntimeContext.Provider>,
+    ),
+  }
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+}
+
+function makeImageGenFetch(posted: Record<string, unknown>[]) {
+  return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url.includes('/image-gen/providers')) {
+      return jsonResponse({ providers: [], defaultProvider: null })
+    }
+    if (url.includes('/image-gen/jobs') && init?.method === 'POST') {
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>
+      posted.push(body)
+      return jsonResponse({
+        job: {
+          id: 'job_1',
+          workspaceId: 'workspace_dreamloom',
+          provider: 'mock',
+          model: null,
+          status: 'running',
+          request: body,
+          assetIds: null,
+          error: null,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        },
+      })
+    }
+    if (url.includes('/image-gen/jobs')) return jsonResponse({ jobs: [] })
+    return jsonResponse({}, 404)
+  }) as unknown as typeof fetch
+}
+
+test('形象生图点击直接生成:人物形象提示词、不弹窗、按钮渲染进行中的进度', async () => {
+  const posted: Record<string, unknown>[] = []
+  renderCharactersWithImageGen(makeImageGenFetch(posted))
+  await screen.findByText('林萧')
+  const card = screen.getByTestId('entity-card-character_001')
+  fireEvent.click(within(card).getByRole('button', { name: '生图' }))
+  // 直接以人物形象提示词创建任务,没有任何弹窗。
+  await waitFor(() => expect(posted).toHaveLength(1))
+  expect(posted[0]).toMatchObject({
+    prompt: '林萧的人物形象照',
+    targetAssetType: 'character_avatar',
+    refId: 'character_001',
+  })
+  expect(screen.queryByRole('dialog')).toBeNull()
+  // 任务进行中:按钮内有持续进行的虚拟进度渲染层(不反映真实百分比)。
+  expect(await within(card).findByTestId('gen-progress')).toBeInTheDocument()
+})
+
+test('服化道生图:有形象图后直接以三视图提示词生成,不弹窗', async () => {
+  const posted: Record<string, unknown>[] = []
+  const { runtime } = renderCharactersWithImageGen(makeImageGenFetch(posted))
+  await screen.findByText('林萧')
+  const card = screen.getByTestId('entity-card-character_001')
+  // 先上传形象图(定妆照链以形象图为参考图)。
+  fireEvent.change(screen.getByTestId('avatar-input-character_001'), {
+    target: { files: [new File(['x'], 'a.png', { type: 'image/png' })] },
+  })
+  await waitFor(() => {
+    expect(runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')?.avatarAssetId).toBe(
+      'asset_test',
+    )
+  })
+  fireEvent.click(within(card).getByRole('tab', { name: '服化道' }))
+  fireEvent.click(within(card).getByRole('button', { name: '生图' }))
+  await waitFor(() => expect(posted).toHaveLength(1))
+  expect(posted[0]).toMatchObject({
+    mode: 'image_to_image',
+    targetAssetType: 'character_styling',
+    referenceAssetIds: ['asset_test'],
+  })
+  expect(String(posted[0].prompt)).toContain('林萧三视图定妆照')
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
 
 test('总览展示角色卡片与统计徽章，新建角色保存后出现在列表', async () => {
   const { runtime, container } = renderWithRuntime(<CharactersView />)

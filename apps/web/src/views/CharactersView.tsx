@@ -11,7 +11,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { EntityCardGrid } from '../components/EntityCardGrid.js'
 import type { EntityCardItem } from '../components/EntityCardGrid.js'
 import { EntityEditDrawer } from '../components/EntityEditDrawer.js'
-import { ImageGenDialog } from '../components/ImageGenDialog.js'
 import { RelationGraph } from '../components/RelationGraph.js'
 import { useAppRuntime } from '../runtime.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
@@ -72,9 +71,6 @@ export function CharactersView() {
   const { session, entityStore, assetStore, imageGen } = useAppRuntime()
   const [editingId, setEditingId] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
-  const [genTarget, setGenTarget] = useState<{ kind: 'avatar' | 'styling'; id: CharacterId } | null>(
-    null,
-  )
   const imageGenJobs = useImageGenJobs(imageGen ?? null)
   const { stateForRef } = imageGenJobs
   // Jobs started by this view session (refId → jobId): their results always
@@ -161,13 +157,13 @@ export function CharactersView() {
             ...(character.stylingAssetId !== undefined
               ? { imageUrl: assetStore.url(character.stylingAssetId) }
               : {}),
-            // 定妆照链(三视图):需要先形象图作为参考图。
+            // 定妆照链(三视图):需要先形象图作为参考图。点击直接生成,不弹窗。
             ...(imageGen !== undefined
               ? {
                   gen: {
                     state: stateForRef(stylingRefId(character.id)),
-                    onGenerate: () =>
-                      setGenTarget({ kind: 'styling', id: character.id }),
+                    // 定妆照链(三视图):需要先形象图作为参考图。
+                    onGenerate: () => void generateStyling(character).catch(() => {}),
                     ...(character.avatarAssetId === undefined
                       ? { disabledHint: '先生成或上传形象图' }
                       : {}),
@@ -178,12 +174,12 @@ export function CharactersView() {
           ...(character.avatarAssetId !== undefined
             ? { imageUrl: assetStore.url(character.avatarAssetId) }
             : {}),
-          // 形象图链。
+          // 形象图链:点击直接以人物形象提示词生成,不弹窗。
           ...(imageGen !== undefined
             ? {
                 gen: {
                   state: stateForRef(character.id),
-                  onGenerate: () => setGenTarget({ kind: 'avatar', id: character.id }),
+                  onGenerate: () => void generateAvatar(character).catch(() => {}),
                 },
               }
             : {}),
@@ -221,22 +217,18 @@ export function CharactersView() {
     setEditingId(null)
   }
 
-  const uploadAvatar = (item: EntityCardItem, file: File) => {
-    void (async () => {
-      const { assetId } = await assetStore.upload(file, 'character_avatar')
-      const character = entityStore.getCharacter(item.id as CharacterId)
-      if (!character) return
-      entityStore.upsertCharacter({ ...character, avatarAssetId: assetId })
-    })()
+  const uploadAvatar = async (item: EntityCardItem, file: File) => {
+    const { assetId } = await assetStore.upload(file, 'character_avatar')
+    const character = entityStore.getCharacter(item.id as CharacterId)
+    if (!character) return
+    entityStore.upsertCharacter({ ...character, avatarAssetId: assetId })
   }
 
-  const uploadStyling = (item: EntityCardItem, file: File) => {
-    void (async () => {
-      const { assetId } = await assetStore.upload(file, 'character_styling')
-      const character = entityStore.getCharacter(item.id as CharacterId)
-      if (!character) return
-      entityStore.upsertCharacter({ ...character, stylingAssetId: assetId })
-    })()
+  const uploadStyling = async (item: EntityCardItem, file: File) => {
+    const { assetId } = await assetStore.upload(file, 'character_styling')
+    const character = entityStore.getCharacter(item.id as CharacterId)
+    if (!character) return
+    entityStore.upsertCharacter({ ...character, stylingAssetId: assetId })
   }
 
   const deleteStyling = (item: EntityCardItem) => {
@@ -252,35 +244,31 @@ export function CharactersView() {
     setCreating(false)
   }
 
-  const genCharacter = genTarget !== null ? entityStore.getCharacter(genTarget.id) : undefined
+  /** 形象图链:点击直接以人物形象提示词生图(text-to-image),无弹窗。 */
+  const generateAvatar = async (character: Character) => {
+    if (imageGen === undefined) return
+    const job = await imageGenJobs.createJob({
+      prompt: avatarPrompt(character),
+      targetAssetType: 'character_avatar',
+      refId: character.id,
+      size: { width: 1024, height: 1024 },
+    })
+    startedGenJobs.current.set(character.id, job.id)
+  }
 
-  /** Submit the 生图 dialog: avatar chain is text-to-image; the 定妆照 chain
-   * sends the avatar as reference (image-to-image 三视图). */
-  const submitGen = async (prompt: string) => {
-    if (genTarget === null) return
-    const character = entityStore.getCharacter(genTarget.id)
-    if (!character) return
-    if (genTarget.kind === 'avatar') {
-      const job = await imageGenJobs.createJob({
-        prompt,
-        targetAssetType: 'character_avatar',
-        refId: genTarget.id,
-        size: { width: 1024, height: 1024 },
-      })
-      startedGenJobs.current.set(genTarget.id, job.id)
-    } else {
-      if (character.avatarAssetId === undefined) return
-      const refId = stylingRefId(genTarget.id)
-      const job = await imageGenJobs.createJob({
-        prompt,
-        mode: 'image_to_image',
-        targetAssetType: 'character_styling',
-        refId,
-        referenceAssetIds: [character.avatarAssetId],
-        size: { width: 1024, height: 1024 },
-      })
-      startedGenJobs.current.set(refId, job.id)
-    }
+  /** 定妆照链:以形象图为参考图生成三视图(image-to-image),无弹窗。 */
+  const generateStyling = async (character: Character) => {
+    if (imageGen === undefined || character.avatarAssetId === undefined) return
+    const refId = stylingRefId(character.id)
+    const job = await imageGenJobs.createJob({
+      prompt: stylingPrompt(character),
+      mode: 'image_to_image',
+      targetAssetType: 'character_styling',
+      refId,
+      referenceAssetIds: [character.avatarAssetId],
+      size: { width: 1024, height: 1024 },
+    })
+    startedGenJobs.current.set(refId, job.id)
   }
 
   return (
@@ -340,24 +328,6 @@ export function CharactersView() {
           onOpenChange={(open) => {
             if (!open) handleDrawerClose()
           }}
-        />
-      )}
-      {genTarget !== null && genCharacter !== undefined && (
-        <ImageGenDialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setGenTarget(null)
-          }}
-          title={genTarget.kind === 'avatar' ? `生成${genCharacter.name}形象图` : `生成${genCharacter.name}定妆照`}
-          description={
-            genTarget.kind === 'styling'
-              ? '以形象图为参考图,生成正面/侧面/背面三视图定妆照。'
-              : undefined
-          }
-          defaultPrompt={
-            genTarget.kind === 'avatar' ? avatarPrompt(genCharacter) : stylingPrompt(genCharacter)
-          }
-          onSubmit={submitGen}
         />
       )}
     </Tabs>
