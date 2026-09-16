@@ -93,7 +93,9 @@ export function buildConvertedNode(
 ): PMNode | null {
   if (node.type.name === target) return null
   const schema = node.type.schema
-  const blockId = node.attrs.blockId as string | null
+  // 源块可能没有 blockId(粘贴/拖入的块走 schema 默认 null):转换必须补发,
+  // 否则产出缺稳定 id 的结构化块(线上事故:sceneHeading 无 blockId,导出即炸)。
+  const blockId = (node.attrs.blockId as string | null) ?? createId('block')
   const targetType = schema.nodes[target]
   if (!targetType) return null
 

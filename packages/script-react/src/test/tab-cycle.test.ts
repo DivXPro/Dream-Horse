@@ -86,6 +86,36 @@ describe('Tab 切换剧本元素类型', () => {
     editor.destroy()
   })
 
+  it('converting a blockId-less block (paste/drop) to sceneHeading mints a fresh blockId', async () => {
+    // 粘贴/拖入产生的块不带 attrs,schema 默认 blockId=null;直接透传会产出
+    // 缺稳定 id 的 sceneHeading(线上事故同款:导出时当场炸)。
+    const session = createWorkspaceSession(seedFeatureFilm())
+    const editor = createScriptEditor({
+      session,
+      episodeId: 'episode_001',
+      format: 'hollywood',
+      element: document.createElement('div'),
+    })
+    await nextTick()
+
+    editor.commands.insertContentAt(0, {
+      type: 'transition',
+      content: [{ type: 'text', text: '切至：' }],
+    })
+    await nextTick()
+    editor.commands.setTextSelection(1)
+    editor.commands.cycleBlockType() // transition → sceneHeading
+    await nextTick()
+
+    const node = editor.state.doc.child(0)
+    expect(node.type.name).toBe('sceneHeading')
+    expect(node.attrs.blockId).toMatch(/^block_[a-z0-9]{12}$/)
+    expect(node.attrs.sceneId).toMatch(/^scene_[a-z0-9]{12}$/)
+    // 回归锚点:这种块曾让 exportSnapshot(持久化第一步)直接抛错。
+    expect(() => session.exportSnapshot()).not.toThrow()
+    editor.destroy()
+  })
+
   it('converts a sceneHeading to action in place, dropping the derived text (scene removed)', async () => {
     const editor = createEditor()
     await nextTick()

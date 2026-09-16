@@ -227,7 +227,9 @@ export const ScriptTabCycleExtension = () =>
               const target: ScriptBlockType =
                 this.storage.wn === 'characterCue' ? 'transition' : 'characterCue'
               this.storage.wn = null
-              const blockId = node.attrs.blockId as string
+              // 源块可能没有 blockId(粘贴/拖入的块走 schema 默认 null):转换
+              // 必须补发,否则产出缺稳定 id 的结构化块,导出时直接炸。
+              const blockId = (node.attrs.blockId as string | null) ?? createId('block')
               return chain()
                 .setNode(target, defaultAttrsForType(target, blockId))
                 .command(({ tr }) => {
@@ -243,7 +245,8 @@ export const ScriptTabCycleExtension = () =>
 
             if (target === 'action') this.storage.wn = type
 
-            const blockId = node.attrs.blockId as string
+            // 同上:无 blockId 的源块(粘贴/拖入)转换前补发。
+            const blockId = (node.attrs.blockId as string | null) ?? createId('block')
             return chain()
               .command(({ tr, state }) => {
                 const pos = $from.before(1)

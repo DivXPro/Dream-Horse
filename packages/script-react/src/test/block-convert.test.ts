@@ -95,6 +95,30 @@ describe('block format conversion', () => {
     editor.destroy()
   })
 
+  it('converting a blockId-less block (paste/drop) to sceneHeading mints a fresh blockId', async () => {
+    const { session, editor } = createEditor()
+    await nextTick()
+    // 粘贴/拖入产生的块不带 attrs,schema 默认 blockId=null;直接透传会产出
+    // 缺稳定 id 的 sceneHeading(线上事故同款:导出时当场炸)。
+    editor.commands.insertContentAt(0, {
+      type: 'action',
+      content: [{ type: 'text', text: '手写的一行戏' }],
+    })
+    await nextTick()
+
+    selectBlocks(editor, 0, 0)
+    editor.commands.convertBlocksToFormat('sceneHeading')
+    await nextTick()
+
+    const converted = editor.state.doc.child(0)
+    expect(converted.type.name).toBe('sceneHeading')
+    expect(converted.attrs.blockId).toMatch(/^block_[a-z0-9]{12}$/)
+    expect(converted.attrs.sceneId).toMatch(/^scene_[a-z0-9]{12}$/)
+    // 回归锚点:这种块曾让 exportSnapshot(持久化第一步)直接抛错。
+    expect(() => session.exportSnapshot()).not.toThrow()
+    editor.destroy()
+  })
+
   it('sceneHeading → action keeps the raw text and drops structured attrs', async () => {
     const { editor } = createEditor()
     await nextTick()
