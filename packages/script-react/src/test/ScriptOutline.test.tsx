@@ -1,0 +1,60 @@
+import { describe, expect, it } from 'vitest'
+import { render, screen, within } from '@testing-library/react'
+import {
+  createMemoryEntityDictionary,
+  createWorkspaceSession,
+  getEpisodeProjection,
+  seedFeatureFilm,
+  seedFeatureFilmEntities,
+} from '@dreamloom/script-core'
+import { ScriptOutline } from '../index.js'
+
+function renderOutline(format: 'hollywood' | 'asian' = 'hollywood') {
+  const session = createWorkspaceSession(seedFeatureFilm())
+  const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
+  const projection = getEpisodeProjection(session, dictionary, 'episode_001')
+  render(
+    <ScriptOutline session={session} projection={projection} editor={null} format={format} />,
+  )
+  return { outline: screen.getByTestId('dl-outline'), session, dictionary }
+}
+
+describe('ScriptOutline 固定亚洲格式', () => {
+  it('renders number + location with a muted time/IO meta, regardless of editor format', () => {
+    // 即使编辑器格式是好莱坞,大纲也固定按亚洲格式渲染
+    const { outline } = renderOutline('hollywood')
+    const first = within(outline).getAllByRole('button')[0]!
+    // 序列号(数字+点)+ 亚洲顺序:地点在前,日夜/场内外在后
+    expect(first.textContent).toBe('1. 旧货码头 夜 内')
+    // 场内外、日夜用更浅色的 meta 呈现;地点保持正常色
+    const meta = first.querySelector('.dl-outline-meta')
+    expect(meta).not.toBeNull()
+    expect(meta!.textContent).toBe('夜 内')
+    expect(meta!.textContent).not.toContain('旧货码头')
+  })
+
+  it('numbers every scene and renders 外/日 meta for scene 2 in asian format too', () => {
+    const { outline } = renderOutline('asian')
+    const buttons = within(outline).getAllByRole('button')
+    expect(buttons[1]!.textContent).toBe('2. 茶馆后门 日 外')
+    expect(buttons[2]!.textContent).toMatch(/^3\. /)
+  })
+
+  it('falls back to the raw heading text when it does not parse', () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
+    // 自由文本场标题(无 内景./INT. 等标记),解析不出结构化字段
+    session.insertSceneHeading({
+      episodeId: 'episode_001',
+      afterSceneId: 'scene_003',
+      heading: { intExt: 'INT', timeOfDay: '', text: '自由书写的场景' },
+    })
+    const projection = getEpisodeProjection(session, dictionary, 'episode_001')
+    render(
+      <ScriptOutline session={session} projection={projection} editor={null} format="asian" />,
+    )
+    const last = within(screen.getByTestId('dl-outline')).getAllByRole('button').at(-1)!
+    expect(last.textContent).toContain('自由书写的场景')
+    expect(last.querySelector('.dl-outline-meta')).toBeNull()
+  })
+})

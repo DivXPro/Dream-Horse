@@ -3,10 +3,11 @@ import { useEditorState } from '@tiptap/react'
 import type {
   EpisodeProjection,
   SceneId,
+  SceneProjection,
   ScriptFormat,
   WorkspaceSession,
 } from '@dreamloom/script-core'
-import { deriveSceneNumber, renderSceneHeading } from '../editor/format.js'
+import { deriveSceneNumber, parseHeadingFields, shortIntExt } from '../editor/format.js'
 import type { SceneRef } from '../editor/format.js'
 import { locateScene } from '../editor/locate-scene.js'
 import { findCurrentScene } from '../extensions/script-commands.js'
@@ -25,13 +26,13 @@ export function ScriptOutline({
   session,
   projection,
   editor,
-  format,
   selectedSceneId,
   onSelectScene,
 }: {
   session: WorkspaceSession
   projection: EpisodeProjection
   editor: Editor | null
+  /** 保留给调用方对称传参;大纲是导航列表,固定亚洲格式渲染,不随它切换。 */
   format: ScriptFormat
   selectedSceneId?: SceneId | null
   onSelectScene?: (sceneId: SceneId) => void
@@ -41,26 +42,23 @@ export function ScriptOutline({
     return (
       <OutlineSceneList
         projection={projection}
-        format={format}
         config={config}
         currentSceneId={selectedSceneId ?? null}
         {...(onSelectScene ? { onSelect: onSelectScene } : {})}
       />
     )
   }
-  return <CaretOutline editor={editor} projection={projection} format={format} config={config} />
+  return <CaretOutline editor={editor} projection={projection} config={config} />
 }
 
 /** Editor-backed outline: current item follows the caret, clicks locate. */
 function CaretOutline({
   editor,
   projection,
-  format,
   config,
 }: {
   editor: Editor
   projection: EpisodeProjection
-  format: ScriptFormat
   config: ReturnType<typeof useScriptFormatConfig>
 }) {
   const currentSceneId = useEditorState({
@@ -70,7 +68,6 @@ function CaretOutline({
   return (
     <OutlineSceneList
       projection={projection}
-      format={format}
       config={config}
       currentSceneId={currentSceneId}
       onSelect={(sceneId) => locateScene(editor, sceneId)}
@@ -80,13 +77,11 @@ function CaretOutline({
 
 function OutlineSceneList({
   projection,
-  format,
   config,
   currentSceneId,
   onSelect,
 }: {
   projection: EpisodeProjection
-  format: ScriptFormat
   config: ReturnType<typeof useScriptFormatConfig>
   currentSceneId: SceneId | null
   onSelect?: (sceneId: SceneId) => void
@@ -103,6 +98,7 @@ function OutlineSceneList({
     <ul className="dl-outline" data-testid="dl-outline">
       {projection.scenes.map((scene) => {
         const current = scene.sceneId === currentSceneId
+        const number = numbers.get(scene.sceneId) ?? null
         return (
           <li key={scene.sceneId}>
             <button
@@ -111,24 +107,41 @@ function OutlineSceneList({
               aria-current={current ? 'true' : undefined}
               onClick={onSelect ? () => onSelect(scene.sceneId) : undefined}
             >
-              {renderSceneHeading(
-                scene.headingText,
-                {
-                  blockId: scene.headingBlockId,
-                  sceneId: scene.sceneId,
-                  intExt: scene.intExt,
-                  locationId: scene.locationId,
-                  timeOfDay: scene.timeOfDay,
-                  status: scene.status,
-                },
-                format,
-                config,
-                numbers.get(scene.sceneId) ?? null,
+              {number !== null && (
+                <>
+                  <span className="dl-outline-num">{number}.</span>{' '}
+                </>
               )}
+              <OutlineHeading scene={scene} omittedText={config.omittedText} />
             </button>
           </li>
         )
       })}
     </ul>
+  )
+}
+
+/**
+ * 大纲行的场标题:固定亚洲格式「地点 日夜 内/外」,不随编辑器格式切换
+ * (format prop 保留给编辑器正文,大纲是导航列表,统一版式更易扫读);
+ * 日夜与场内外用 .dl-outline-meta 浅色呈现。解析不出字段时回退原文。
+ */
+function OutlineHeading({
+  scene,
+  omittedText,
+}: {
+  scene: SceneProjection
+  omittedText: string
+}) {
+  if (scene.status === 'omitted') return <>{omittedText}</>
+  const fields = parseHeadingFields(scene.headingText)
+  if (!fields) return <>{scene.headingText}</>
+  return (
+    <>
+      {fields.location}{' '}
+      <span className="dl-outline-meta">
+        {fields.timeOfDay} {shortIntExt(scene.intExt)}
+      </span>
+    </>
   )
 }

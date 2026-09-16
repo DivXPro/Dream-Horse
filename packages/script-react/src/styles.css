@@ -58,10 +58,22 @@
   color: var(--muted-foreground, var(--dl-muted-color, #6b7370));
 }
 
-/* 大纲当前场指示:只用颜色深浅区分——当前场最深色,与侧栏选中集的样式
-   一致(aria-current 同步设置)。宿主(apps/web)提供前景令牌。 */
+/* 大纲选中态参照宿主「剧本/分镜」子导航:accent 底色高亮 + 中等字重;
+   未选中行 hover 时 muted 底色。宿主(apps/web)提供 accent/muted 令牌。 */
+.dl-outline button:not(.dl-outline-current):hover {
+  background-color: var(--muted, #e8eae9);
+}
+
 .dl-outline button.dl-outline-current {
-  color: var(--foreground, #171a19);
+  color: var(--accent-foreground, #171a19);
+  background-color: var(--accent, #e8eae9);
+  font-weight: 500;
+}
+
+/* 大纲行的元信息(日夜、场内外):用透明度做出比行色更浅一层的效果,
+   当前/非当前两态与明暗主题下都成立。 */
+.dl-outline .dl-outline-meta {
+  opacity: 0.6;
 }
 
 /* 场景锚点(大纲/抽屉定位):目标块钉到滚动容器上沿时留一点呼吸位。 */
