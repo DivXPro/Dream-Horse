@@ -175,6 +175,18 @@
   }
 }
 
+/* 卡片媒体区「生成/上传中」占位(beui.dev image-generation 同款语义):
+   dl-media-busy-surface 用 backdrop 把底下旧图压糊(beui 的
+   blur(3px) saturate(0.85)),DitherField 的 dither 点阵 canvas 叠在
+   上面;遮罩 wrapper 的 opacity 过渡让完成时图片锐利显现。 */
+.dl-media-busy-surface {
+  /* backdrop-filter 的采样区域不吃祖先 overflow/border-radius 的裁剪,
+     圆角处会把媒体区外的卡片底色混进来;继承遮罩容器的圆角,把
+     backdrop 裁剪回圆角形状内。 */
+  border-radius: inherit;
+  backdrop-filter: blur(3px) saturate(0.85);
+}
+
 /* 剧集列表:集名超过列表可视宽度时,hover 名称向左滚动呈现全名。
    外层 .episode-title-clip 是 inline-size container,动画终点
    translateX(min(0, 100cqw - 100%)):文本比容器短时位移为 0(不动),
@@ -223,6 +235,74 @@
 
 @media (prefers-reduced-motion: reduce) {
   .pi-thinking-dot {
+    animation: none;
+  }
+}
+
+/* PI 输入条的金属发送按钮(spectrum Metal Prompt Bar 的 liquid-metal 近似):
+   conic 渐变银环 + @property 注册的角度变量慢速流转,高光绕环转动;不支持
+   @property 的浏览器退化为静态金属环。内嵌深色圆盘承载箭头图标。
+   disabled 时降不透明度并停动画;reduced-motion 同样停动画。 */
+@property --dl-metal-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+
+.dl-metal-send {
+  display: inline-flex;
+  border-radius: 9999px;
+  padding: 2px;
+  background: conic-gradient(
+    from var(--dl-metal-angle, 0deg),
+    #8f99a5, #e9eef3, #ffffff, #a7b1bc, #7b8591, #e3e9ef, #ffffff, #96a1ad, #8f99a5
+  );
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.18),
+    0 6px 16px -6px rgb(0 0 0 / 0.28);
+  animation: dl-metal-send-spin 7s linear infinite;
+  cursor: pointer;
+}
+
+.dark .dl-metal-send {
+  background: conic-gradient(
+    from var(--dl-metal-angle, 0deg),
+    #6b7683, #c9d3dd, #f4f7fa, #8b96a3, #59636f, #d5dde6, #f4f7fa, #7a8592, #6b7683
+  );
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.5),
+    0 6px 18px -6px rgb(140 160 190 / 0.35);
+}
+
+.dl-metal-send-disc {
+  display: grid;
+  place-items: center;
+  /* 环 2px padding + 32px 圆盘 = 总 36px(size-9)。 */
+  width: 2rem;
+  height: 2rem;
+  border-radius: inherit;
+  background: linear-gradient(180deg, #3f4750, #151a20);
+  color: #f8fafc;
+}
+
+.dl-metal-send:not(:disabled):hover {
+  filter: brightness(1.06);
+}
+
+.dl-metal-send:disabled {
+  opacity: 0.55;
+  animation: none;
+  cursor: default;
+}
+
+@keyframes dl-metal-send-spin {
+  to {
+    --dl-metal-angle: 360deg;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dl-metal-send {
     animation: none;
   }
 }

@@ -1,0 +1,134 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, test, vi } from 'vitest'
+import type { EntityCardItem } from '../src/components/EntityCardGrid.js'
+import { EntityCardGrid } from '../src/components/EntityCardGrid.js'
+import type { RefImageState } from '../src/imagegen/useImageGenJobs.js'
+
+afterEach(cleanup)
+
+const IDLE: RefImageState = {
+  activeJob: null,
+  assetId: null,
+  succeededJobId: null,
+  failedJob: null,
+}
+const RUNNING: RefImageState = {
+  ...IDLE,
+  activeJob: {
+    id: 'imgjob_1',
+    workspaceId: 'w',
+    provider: 'p',
+    model: null,
+    status: 'running',
+    request: {
+      prompt: 'p',
+      mode: 'text_to_image',
+      size: { width: 1024, height: 1024 },
+      targetAssetType: 'character_avatar',
+      referenceAssetIds: [],
+      n: 1,
+      options: {},
+      refId: 'character_1',
+    },
+    assetIds: null,
+    error: null,
+    createdAt: 1,
+    updatedAt: 1,
+  },
+}
+
+function makeItem(overrides: Partial<EntityCardItem> = {}): EntityCardItem {
+  return {
+    id: 'character_1',
+    name: '老周',
+    stats: [],
+    placeholderColor: '#888',
+    gen: { state: IDLE, onGenerate: () => {} },
+    ...overrides,
+  }
+}
+
+function fileInputFor(id: string) {
+  return document.querySelector(`[data-testid="avatar-input-${id}"]`) as HTMLInputElement
+}
+
+const png = new File(['x'], 'a.png', { type: 'image/png' })
+
+describe('EntityCardGrid 生图/上传互斥', () => {
+  test('上传进行中:生图按钮禁用;上传完成后恢复;媒体区有呼吸遮罩', async () => {
+    let resolveUpload!: () => void
+    const onUpload = vi.fn(
+      () =>
+        new Promise<void>((res) => {
+          resolveUpload = res
+        }),
+    )
+    const item = makeItem()
+    const { container } = render(<EntityCardGrid items={[item]} onEdit={() => {}} onUpload={onUpload} />)
+
+    const gen = screen.getByTestId('gen-image-character_1') as HTMLButtonElement
+    expect(gen.disabled).toBe(false)
+    expect(container.querySelector('[data-testid="media-busy"]')?.getAttribute('data-busy')).toBe('false')
+
+    fireEvent.change(fileInputFor('character_1'), { target: { files: [png] } })
+    // 上传在途:生图禁用、上传按钮显示忙碌、媒体区呼吸遮罩出现
+    await waitFor(() => expect(gen.disabled).toBe(true))
+    expect(gen.title).toBe('上传中,暂不能生图')
+    expect(onUpload).toHaveBeenCalledTimes(1)
+    expect(container.querySelector('[data-testid="media-busy"]')?.getAttribute('data-busy')).toBe('true')
+
+    resolveUpload()
+    await waitFor(() => expect(gen.disabled).toBe(false))
+    expect(container.querySelector('[data-testid="media-busy"]')?.getAttribute('data-busy')).toBe('false')
+  })
+
+  test('上传失败也复位按钮,不再阻塞生图', async () => {
+    let rejectUpload!: (err: Error) => void
+    const onUpload = vi.fn(
+      () =>
+        new Promise<void>((_, rej) => {
+          rejectUpload = rej
+        }),
+    )
+    render(<EntityCardGrid items={[makeItem()]} onEdit={() => {}} onUpload={onUpload} />)
+    const gen = screen.getByTestId('gen-image-character_1') as HTMLButtonElement
+
+    fireEvent.change(fileInputFor('character_1'), { target: { files: [png] } })
+    await waitFor(() => expect(gen.disabled).toBe(true))
+    rejectUpload(new Error('boom'))
+    await waitFor(() => expect(gen.disabled).toBe(false))
+  })
+
+  test('生图运行中:上传按钮禁用(带原因提示);媒体区有呼吸遮罩', () => {
+    const onUpload = vi.fn()
+    const { container } = render(<EntityCardGrid items={[makeItem({ gen: { state: RUNNING, onGenerate: () => {} } })]} onEdit={() => {}} onUpload={onUpload} />)
+
+    const upload = screen.getByRole('button', { name: '上传老周形象' }) as HTMLButtonElement
+    expect(upload.disabled).toBe(true)
+    expect(upload.title).toBe('生成中,暂不能上传')
+    expect(container.querySelector('[data-testid="media-busy"]')?.getAttribute('data-busy')).toBe('true')
+
+    fireEvent.change(fileInputFor('character_1'), { target: { files: [png] } })
+    expect(onUpload).not.toHaveBeenCalled()
+  })
+
+  test('服化道链运行同样阻塞形象 tab 的上传(卡级互斥)', () => {
+    render(
+      <EntityCardGrid
+        items={[
+          makeItem({
+            look: {
+              gen: { state: RUNNING, onGenerate: () => {} },
+            },
+          }),
+        ]}
+        onEdit={() => {}}
+        onUpload={() => {}}
+        onUploadLook={() => {}}
+      />,
+    )
+    const upload = screen.getByRole('button', { name: '上传老周形象' }) as HTMLButtonElement
+    expect(upload.disabled).toBe(true)
+    expect(upload.title).toBe('生成中,暂不能上传')
+  })
+})

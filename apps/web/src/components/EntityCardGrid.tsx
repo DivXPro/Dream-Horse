@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
 import { ImageArea } from './ImageArea.js'
+import { DitherField } from './DitherField.js'
 import type { RefImageState } from '../imagegen/useImageGenJobs.js'
 
 /** Icon-labelled stat shown under the card media (e.g. Clapperboard + "2场"). */
@@ -77,9 +78,9 @@ export type EntityCardItem = {
 export type EntityCardGridProps = {
   items: EntityCardItem[]
   onEdit: (item: EntityCardItem) => void
-  onUpload: (item: EntityCardItem, file: File) => void
+  onUpload: (item: EntityCardItem, file: File) => void | Promise<void>
   /** Upload in the 服化道 tab (定妆照). Required for the tabs to render. */
-  onUploadLook?: (item: EntityCardItem, file: File) => void
+  onUploadLook?: (item: EntityCardItem, file: File) => void | Promise<void>
   /** Delete the 定妆照 in the 服化道 tab. */
   onDeleteLook?: (item: EntityCardItem) => void
 }
@@ -156,37 +157,52 @@ function LookNoteEditor({
   )
 }
 
-/** 生图 button: wired when the item carries a gen facet, placeholder otherwise. */
+/** 生图 button: wired when the item carries a gen facet, placeholder otherwise.
+ *  任务进行中,按钮背景渲染一条持续扫动的虚拟进度带(不反映真实百分比)。
+ *  `busyTitle` 在生成未运行但被其他操作(上传)占用时禁用并给出原因。 */
 function GenButton({
   gen,
   label,
   className,
   testId,
+  busyTitle,
 }: {
   gen?: EntityCardGen | undefined
   label: string
   className?: string
   testId: string
+  busyTitle?: string
 }) {
   const running = gen?.state.activeJob != null
-  const disabled = gen === undefined || running || gen.disabledHint !== undefined
-  const title = gen === undefined ? 'AI 生图即将上线' : running ? undefined : gen.disabledHint
+  const busy = busyTitle !== undefined
+  const disabled = gen === undefined || running || busy || gen.disabledHint !== undefined
+  const title =
+    gen === undefined ? 'AI 生图即将上线' : running ? undefined : busy ? busyTitle : gen.disabledHint
   return (
     <Button
       variant="outline"
       size="xs"
-      className={cn(className)}
+      className={cn('relative overflow-hidden', className)}
       disabled={disabled}
       {...(title !== undefined ? { title } : {})}
       data-testid={testId}
       onClick={gen !== undefined && !disabled ? gen.onGenerate : undefined}
     >
-      {running ? (
-        <Loader2 data-icon="inline-start" className="animate-spin" />
-      ) : (
-        <Sparkles data-icon="inline-start" />
+      {running && (
+        <span
+          aria-hidden
+          data-testid="gen-progress"
+          className="absolute inset-y-0 left-0 w-1/3 animate-[dl-gen-progress_1.4s_linear_infinite] bg-primary/20"
+        />
       )}
-      {running ? '生成中' : label}
+      <span className="relative z-10 inline-flex items-center gap-1">
+        {running ? (
+          <Loader2 data-icon="inline-start" className="animate-spin" />
+        ) : (
+          <Sparkles data-icon="inline-start" />
+        )}
+        {running ? '生成中' : label}
+      </span>
     </Button>
   )
 }
@@ -227,6 +243,23 @@ function EntityCard({
   const hasLook = item.look !== undefined && onUploadLook !== undefined
   const [tab, setTab] = useState<'main' | 'look'>('main')
   const lookActive = hasLook && tab === 'look'
+  // 上传与生图互斥:卡内任一链在跑/在传时,另一侧禁用。
+  const [uploading, setUploading] = useState<null | 'main' | 'look'>(null)
+  const genRunning = item.gen?.state.activeJob != null || item.look?.gen?.state.activeJob != null
+  const uploadRunning = uploading !== null
+
+  const runUpload = async (which: 'main' | 'look', file: File) => {
+    if (uploadRunning || genRunning) return
+    setUploading(which)
+    try {
+      if (which === 'main') await onUpload(item, file)
+      else await onUploadLook?.(item, file)
+    } catch {
+      // 失败也复位按钮;错误呈现由视图层负责。
+    } finally {
+      setUploading(null)
+    }
+  }
   const hasImage = (lookActive ? item.look?.imageUrl : item.imageUrl) !== undefined
   /** The active tab's 生图链 (look tab: 定妆照; main tab: 形象/堪景图). */
   const activeGen = lookActive ? item.look?.gen : item.gen
@@ -330,6 +363,25 @@ function EntityCard({
               </div>
             )}
             {/* 名字叠在色块/图片上(角色);虚线占位(场地)的名字在卡身 */}
+            {/* 生成/上传中:beui.dev image-generation 同款 dither 点阵占位
+                (见 DitherField),底层旧图 backdrop 失焦。wrapper 常驻、
+                data-busy 翻转 + opacity 过渡 → 完成时遮罩淡出、图片锐利
+                显现(beui 的 blur-to-sharp reveal);DOM 序在内容之后、
+                名字之前 → 名字不被遮盖。 */}
+            <div
+              data-testid="media-busy"
+              data-busy={genRunning || uploadRunning ? 'true' : 'false'}
+              aria-hidden
+              className={cn(
+                'pointer-events-none absolute inset-0 overflow-hidden rounded-2xl transition-opacity duration-500 ease-out',
+                genRunning || uploadRunning ? 'opacity-100' : 'opacity-0',
+              )}
+            >
+              <div className="dl-media-busy-surface absolute inset-0 bg-muted/85" />
+              {(genRunning || uploadRunning) && (
+                <DitherField className="absolute inset-0 h-full w-full text-foreground/70" />
+              )}
+            </div>
             {item.placeholderVariant !== 'dashed' && (
               <>
                 {/* 上传的照片明暗不可控,底部轻压暗保证白字可读;渐变占位本身够深 */}
@@ -400,7 +452,7 @@ function EntityCard({
           {lookActive ? (
             <>
               {/* 服化道 tab:仅图片操作——无定妆照「上传」,有定妆照「替换/删除」,
-                  与生图按钮横向同排、均分卡宽。 */}
+                  与生图按钮横向同排、均分卡宽。生图运行中上传类按钮禁用(互斥)。 */}
               {item.look?.imageUrl !== undefined ? (
                 <>
                   <Button
@@ -408,10 +460,16 @@ function EntityCard({
                     size="xs"
                     className="flex-1"
                     aria-label={`替换${item.name}定妆照`}
+                    disabled={genRunning || uploading === 'look'}
+                    {...(genRunning ? { title: '生成中,暂不能上传' } : {})}
                     onClick={() => lookInputRef.current?.click()}
                   >
-                    <ImageUp data-icon="inline-start" />
-                    替换
+                    {uploading === 'look' ? (
+                      <Loader2 data-icon="inline-start" className="animate-spin" />
+                    ) : (
+                      <ImageUp data-icon="inline-start" />
+                    )}
+                    {uploading === 'look' ? '替换中' : '替换'}
                   </Button>
                   {onDeleteLook !== undefined && (
                     <Button
@@ -432,10 +490,16 @@ function EntityCard({
                   size="xs"
                   className="flex-1"
                   aria-label={`上传${item.name}定妆照`}
+                  disabled={genRunning || uploading === 'look'}
+                  {...(genRunning ? { title: '生成中,暂不能上传' } : {})}
                   onClick={() => lookInputRef.current?.click()}
                 >
-                  <ImageUp data-icon="inline-start" />
-                  上传
+                  {uploading === 'look' ? (
+                    <Loader2 data-icon="inline-start" className="animate-spin" />
+                  ) : (
+                    <ImageUp data-icon="inline-start" />
+                  )}
+                  {uploading === 'look' ? '上传中' : '上传'}
                 </Button>
               )}
               <GenButton
@@ -443,6 +507,7 @@ function EntityCard({
                 label="生图"
                 className="flex-1"
                 testId={`gen-look-${item.id}`}
+                {...(uploadRunning ? { busyTitle: '上传中,暂不能生图' } : {})}
               />
             </>
           ) : (
@@ -460,16 +525,23 @@ function EntityCard({
                 size="xs"
                 className="flex-1"
                 aria-label={`上传${item.name}形象`}
+                disabled={genRunning || uploading === 'main'}
+                {...(genRunning ? { title: '生成中,暂不能上传' } : {})}
                 onClick={() => fileInputRef.current?.click()}
               >
-                <ImageUp data-icon="inline-start" />
-                上传
+                {uploading === 'main' ? (
+                  <Loader2 data-icon="inline-start" className="animate-spin" />
+                ) : (
+                  <ImageUp data-icon="inline-start" />
+                )}
+                {uploading === 'main' ? '上传中' : '上传'}
               </Button>
               <GenButton
                 gen={item.gen}
                 label="生图"
                 className="flex-1"
                 testId={`gen-image-${item.id}`}
+                {...(uploadRunning ? { busyTitle: '上传中,暂不能生图' } : {})}
               />
             </>
           )}
@@ -481,7 +553,7 @@ function EntityCard({
             data-testid={`avatar-input-${item.id}`}
             onChange={(event) => {
               const file = event.target.files?.[0]
-              if (file) onUpload(item, file)
+              if (file) void runUpload('main', file)
               event.target.value = ''
             }}
           />
@@ -494,7 +566,7 @@ function EntityCard({
               data-testid={`styling-input-${item.id}`}
               onChange={(event) => {
                 const file = event.target.files?.[0]
-                if (file) onUploadLook(item, file)
+                if (file) void runUpload('look', file)
                 event.target.value = ''
               }}
             />
