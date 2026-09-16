@@ -276,6 +276,20 @@ export const DEFAULT_CHARACTER_COLOR = 'slate'
 export const characterColorHex = (colorName: string): string | undefined =>
   CHARACTER_COLOR_PRESETS.find((preset) => preset.name === colorName)?.hex
 
+/** Pick a character color preset name at random, preferring presets not
+ *  already in `usedColors` so a workspace of characters stays distinguishable.
+ *  When every preset is taken, falls back to a uniformly random preset.
+ *  `random` is injectable for deterministic tests. */
+export function pickCharacterColor(
+  usedColors: readonly string[],
+  random: () => number = Math.random,
+): string {
+  const used = new Set(usedColors)
+  const fresh = CHARACTER_COLOR_PRESETS.filter((preset) => !used.has(preset.name))
+  const pool = fresh.length > 0 ? fresh : [...CHARACTER_COLOR_PRESETS]
+  return pool[Math.min(pool.length - 1, Math.floor(random() * pool.length))]!.name
+}
+
 /**
  * Fixed gender options for characters. `value` is what `Character.gender`
  * stores; `label` is the UI presentation. Gender is a closed set on purpose —

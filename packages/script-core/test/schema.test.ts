@@ -7,6 +7,7 @@ import {
   WorkspaceSnapshotSchema,
   characterColorHex,
   createId,
+  pickCharacterColor,
   seedFeatureFilm,
 } from '../src/index.js'
 
@@ -53,6 +54,21 @@ describe('角色颜色色板', () => {
 
   it('色板总数为 28——角色编辑抽屉每排 14 个,正好撑满两排', () => {
     expect(CHARACTER_COLOR_PRESETS).toHaveLength(28)
+  })
+
+  it('pickCharacterColor 优先选未占用色,全部占用时回落随机色', () => {
+    const presetNames = CHARACTER_COLOR_PRESETS.map((p) => p.name)
+    // 已占用 27 个 → 必定选剩下的那个
+    const onlyFresh = presetNames.filter((n) => n !== 'olive')
+    expect(pickCharacterColor(onlyFresh, () => 0)).toBe('olive')
+    // 全部占用 → 从整个色板随机(用 rng 定位)
+    expect(pickCharacterColor(presetNames, () => 0.5)).toBe(
+      CHARACTER_COLOR_PRESETS[Math.floor(0.5 * CHARACTER_COLOR_PRESETS.length)]!.name,
+    )
+    // 返回值永远是合法预设名
+    for (const r of [0, 0.25, 0.5, 0.75, 0.999]) {
+      expect(presetNames).toContain(pickCharacterColor([], () => r))
+    }
   })
 })
 

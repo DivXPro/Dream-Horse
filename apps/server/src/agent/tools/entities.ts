@@ -2,7 +2,7 @@ import { and, asc, eq } from 'drizzle-orm'
 import { tool } from 'ai'
 import type { Tool } from 'ai'
 import { z } from 'zod'
-import { CharacterSchema, LocationSchema, createId } from '@dreamloom/script-core'
+import { CharacterSchema, LocationSchema, createId, pickCharacterColor } from '@dreamloom/script-core'
 import type { Character, Location } from '@dreamloom/script-core'
 import { characterRelations, characters, locationRelations, locations } from '../../db/schema.js'
 import { createAssetReaper } from '../../storage/reap.js'
@@ -56,16 +56,26 @@ export function entityTools(ctx: AgentToolContext): Record<string, Tool> {
     }),
 
     upsert_character: tool({
-      description: '新建或更新人物。新建时不传 id;更新时传 id 与要覆盖的字段。颜色未给时自动分配。',
+      description:
+        '新建或更新人物。新建时不传 id;更新时传 id 与要覆盖的字段。颜色用预设色名(amber/gold/tangerine/copper/clay/brown/crimson/cherry/rose/pink/magenta/plum/violet/purple/indigo/azure/ocean/cerulean/sky/cyan/teal/emerald/forest/moss/sage/olive/slate/charcoal);省略时自动随机分配一个未占用的颜色。',
       inputSchema: characterInputSchema,
       execute: async (rawInput) => {
         const input = characterInputSchema.parse(rawInput)
         const id = input.id ?? createId('character')
         const prior = (await db.select().from(characters).where(and(eq(characters.id, id), eq(characters.workspaceId, workspaceId))))[0]
+        // 新建且未给色:随机分配一个未被工作区占用的预设色,人物卡颜色可区分。
+        const color =
+          input.color ??
+          prior?.color ??
+          pickCharacterColor(
+            (await db.select({ color: characters.color }).from(characters).where(eq(characters.workspaceId, workspaceId))).map(
+              (row) => row.color,
+            ),
+          )
         const character: Character = CharacterSchema.parse({
           id,
           name: input.name,
-          color: input.color ?? prior?.color ?? '#8b5cf6',
+          color,
           ...(input.bio !== undefined ? { bio: input.bio } : prior?.bio != null ? { bio: prior.bio } : {}),
           ...(input.appearance !== undefined ? { appearance: input.appearance } : prior?.appearance != null ? { appearance: prior.appearance } : {}),
           ...(input.age !== undefined ? { age: input.age } : prior?.age != null ? { age: prior.age } : {}),

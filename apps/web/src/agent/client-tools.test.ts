@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { createMemoryEntityStore, createWorkspaceSession, seedFeatureFilm } from '@dreamloom/script-core'
+import { CHARACTER_COLOR_PRESETS, createMemoryEntityStore, createWorkspaceSession, seedFeatureFilm } from '@dreamloom/script-core'
 import type { AppRuntime } from '../runtime.js'
 import { CLIENT_TOOL_NAMES, dispatchClientToolCall } from './client-tools.js'
 
@@ -34,12 +34,16 @@ describe('client script tools', () => {
       episodeId,
       intExt: 'INT',
       timeOfDay: '夜',
-      text: '仓库',
+      location: '仓库',
     })) as { sceneId: string }
     expect(created.sceneId.length).toBeGreaterThan(0)
     const after = (await dispatchClientToolCall(runtime, 'read_script', { episodeId })) as { episodes: { scenes: { heading: string }[] }[] }
     expect(after.episodes[0]!.scenes.length).toBe(count + 1)
     expect(after.episodes[0]!.scenes.at(-1)!.heading).toContain('仓库')
+    // 地点落进场地字典并关联到场景(导入纯文本剧本后地点段不为空)。
+    const location = runtime.entityStore.getLocations().find((l) => l.name === '仓库')
+    expect(location).toBeDefined()
+    expect(runtime.session.getScene(created.sceneId as never)?.locationId).toBe(location!.id)
   })
 
   test('create_storyboard_shots batch-writes shots readable via get_shots_by_scene', async () => {
@@ -67,6 +71,34 @@ describe('client script tools', () => {
     const { sceneId } = read.episodes[0]!.scenes[0]!
     await dispatchClientToolCall(runtime, 'set_scene_status', { sceneId, status: 'final' })
     expect(runtime.session.getScene(sceneId as never)?.status).toBe('final')
+  })
+
+  test('create_character_cue auto-assigns an unused preset color when omitted', async () => {
+    const runtime = makeRuntime()
+    const read = (await dispatchClientToolCall(runtime, 'read_script', {})) as {
+      episodes: { scenes: { sceneId: string; blocks: { blockId: string; type: string }[] }[] }[]
+    }
+    const { sceneId } = read.episodes[0]!.scenes[0]!
+    const appended = (await dispatchClientToolCall(runtime, 'append_blocks', {
+      sceneId,
+      blocks: [{ type: 'action', text: '占位' }],
+    })) as { blockIds: string[] }
+    const blockId = appended.blockIds[0]!
+
+    const presetNames = new Set<string>(CHARACTER_COLOR_PRESETS.map((p) => p.name))
+    const auto = (await dispatchClientToolCall(runtime, 'create_character_cue', { blockId, name: '随机色人' })) as {
+      characterId: string
+    }
+    const autoColor = runtime.entityStore.getCharacters().find((c) => c.id === auto.characterId)?.color
+    expect(autoColor).toBeDefined()
+    expect(presetNames.has(autoColor!)).toBe(true)
+
+    const explicit = (await dispatchClientToolCall(runtime, 'create_character_cue', {
+      blockId,
+      name: '指定色人',
+      color: 'teal',
+    })) as { characterId: string }
+    expect(runtime.entityStore.getCharacters().find((c) => c.id === explicit.characterId)?.color).toBe('teal')
   })
 
   test('unknown tool rejects with a clear error', async () => {

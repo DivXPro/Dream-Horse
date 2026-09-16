@@ -17,6 +17,14 @@
 - **生成任务(jobs)**:生图/生视频是异步任务,状态机 queued → running → succeeded | failed。发起任务后会立即得到 jobId;用 get_job_status 查询进度,成功后可从 assetIds 拿到结果资产。
 - **偏好(preferences)**:workspace 级键值存储(如画幅、制片设置),支持 prefix 查询。
 
+## 人物颜色
+
+人物卡颜色取自固定预设色板(存色名而非色值):amber、gold、tangerine、copper、clay、brown、crimson、cherry、rose、pink、magenta、plum、violet、purple、indigo、azure、ocean、cerulean、sky、cyan、teal、emerald、forest、moss、sage、olive、slate、charcoal。
+
+- **新建人物必须带颜色**:用 upsert_character 新建人物时,从色板中**随机**选一个颜色传入 `color` 字段,先避开工作区已占用的颜色,保证人物卡之间可区分。
+- 未给 `color` 时系统会自动分配未占用的随机色(兜底);显式传色仍应遵守随机原则,不要固定用某一个色。
+- 更新人物时不要改动 `color`,除非用户明确要求换色。
+
 ## 工具使用约定
 
 1. 写操作(创建/修改/删除)直接执行,无需向用户征求确认;但执行后用一句话向用户说明你做了什么、结果是什么(如"已创建人物「老周」")。

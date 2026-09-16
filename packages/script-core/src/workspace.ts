@@ -219,12 +219,47 @@ export class WorkspaceSession {
     return this.doc.export({ mode: 'update', from: VersionVector.decode(versionBytes) })
   }
 
-  importUpdate(update: Uint8Array): void {
+  importUpdate(update: Uint8Array): string[] {
     this.doc.import(update)
+    return this.repairMissingSceneHeadingIds()
   }
 
-  importBatch(updates: Uint8Array[]): void {
+  importBatch(updates: Uint8Array[]): string[] {
     this.doc.importBatch(updates)
+    return this.repairMissingSceneHeadingIds()
+  }
+
+  /**
+   * 同步/恢复导入的数据可能携带历史坏块(某个写入路径曾产出缺稳定 id 的
+   * sceneHeading;坏块活在 CRDT 历史里,改不掉、会随同步继续分发)。导入后
+   * 自愈:只补缺失字段——已有 sceneId 必须原样保留,重铸会让挂在它下面的
+   * shots/制片数据变孤儿。返回每条修复的人类可读记录,供恢复流程留痕。
+   */
+  private repairMissingSceneHeadingIds(): string[] {
+    const notes: string[] = []
+    for (const episodeId of this.getEpisodeIds()) {
+      const script = getScriptMap(this.doc, episodeId)
+      const children = script.get('children') as LoroList | undefined
+      if (!children) continue
+      for (let i = 0; i < children.length; i++) {
+        const child = children.get(i)
+        if (!(child instanceof LoroMap) || child.get('nodeName') !== 'sceneHeading') continue
+        const attrs = child.get('attributes') as LoroMap | undefined
+        const missing: string[] = []
+        const blockId = attrs?.get('blockId')
+        const sceneId = attrs?.get('sceneId')
+        if (typeof blockId !== 'string' || blockId === '') missing.push('blockId')
+        if (typeof sceneId !== 'string' || sceneId === '') missing.push('sceneId')
+        if (missing.length === 0) continue
+        const target = attrs ?? getNodeAttrs(child)
+        if (missing.includes('blockId')) target.set('blockId', createId('block'))
+        if (missing.includes('sceneId')) target.set('sceneId', createId('scene'))
+        notes.push(
+          `第 ${i + 1} 块(${episodeId})sceneHeading 缺 ${missing.join(' 与 ')},已补发新 id`,
+        )
+      }
+    }
+    return notes
   }
 
   exportSnapshot(): WorkspaceSnapshot {
@@ -656,7 +691,7 @@ export class WorkspaceSession {
   insertSceneHeading(input: {
     episodeId: EpisodeId
     afterSceneId: SceneId | undefined
-    heading: { intExt: IntExt; timeOfDay: string; text?: string }
+    heading: { intExt: IntExt; timeOfDay: string; text?: string; locationId?: LocationId | null }
   }): { blockId: BlockId; sceneId: SceneId } {
     const blockId = `block_${randomSuffix()}` as BlockId
     const sceneId = `scene_${randomSuffix()}` as SceneId
@@ -676,6 +711,7 @@ export class WorkspaceSession {
     attrs.set('sceneId', sceneId)
     attrs.set('intExt', input.heading.intExt)
     attrs.set('timeOfDay', input.heading.timeOfDay)
+    if (input.heading.locationId) attrs.set('locationId', input.heading.locationId)
     setNodeText(node, input.heading.text ?? '')
     return { blockId, sceneId }
   }

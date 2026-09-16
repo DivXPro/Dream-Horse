@@ -1,7 +1,7 @@
 import { createCharacterAndAssignCue, createScene } from '../commands.js'
 import type { CommandResult } from '../commands.js'
 import type { EntityDictionary } from '../entity-dictionary.js'
-import { createId } from '../schema.js'
+import { createId, pickCharacterColor } from '../schema.js'
 import type { IntExt, PropId } from '../schema.js'
 import type { WorkspaceSession } from '../workspace.js'
 import type { WorkspaceStore } from '../storage/indexeddb-store.js'
@@ -176,6 +176,7 @@ export async function acceptSuggestion(
       result = createCharacterAndAssignCue(session, dictionary, {
         blockId: suggestion.blockId,
         name: suggestion.payload.name,
+        color: pickCharacterColor(dictionary.getCharacters().map((c) => c.color)),
       })
       break
     case 'createProp': {

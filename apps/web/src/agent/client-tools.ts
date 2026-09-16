@@ -4,6 +4,7 @@ import {
   createId,
   createScene,
   moveBlock,
+  pickCharacterColor,
   setSceneStatus,
 } from '@dreamloom/script-core'
 import type {
@@ -86,20 +87,22 @@ type StoryboardShotInput = {
 const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
   read_script: (ctx, input: { episodeId?: string }) => readScript(ctx, input.episodeId),
 
-  create_scene: (ctx, input: { episodeId: string; afterSceneId?: string; intExt: IntExt; timeOfDay: string; text?: string }) => {
+  create_scene: (ctx, input: { episodeId: string; afterSceneId?: string; intExt: IntExt; timeOfDay: string; location?: string }) => {
     const result = createScene(ctx.session, {
       episodeId: input.episodeId as EpisodeId,
       ...(input.afterSceneId ? { afterSceneId: input.afterSceneId as SceneId } : {}),
-      heading: { intExt: input.intExt, timeOfDay: input.timeOfDay, ...(input.text ? { text: input.text } : {}) },
-    })
+      heading: { intExt: input.intExt, timeOfDay: input.timeOfDay, ...(input.location ? { location: input.location } : {}) },
+    }, ctx.dictionary)
     if (!result.ok) throw new Error(`create_scene failed: ${result.code}`)
     return { sceneId: result.value }
   },
 
-  create_character_cue: (ctx, input: { blockId: string; name: string }) => {
+  create_character_cue: (ctx, input: { blockId: string; name: string; color?: string }) => {
     const result = createCharacterAndAssignCue(ctx.session, ctx.dictionary, {
       blockId: input.blockId as BlockId,
       name: input.name,
+      // 未指定时随机分配一个未被占用的预设色,保证人物卡颜色可区分。
+      color: input.color ?? pickCharacterColor(ctx.dictionary.getCharacters().map((c) => c.color)),
     })
     if (!result.ok) throw new Error(`create_character_cue failed: ${result.code}`)
     return { characterId: result.value }

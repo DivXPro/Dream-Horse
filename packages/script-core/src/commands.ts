@@ -9,7 +9,7 @@ import type {
   ScriptNode,
   TransitionKind,
 } from './schema.js'
-import { DEFAULT_CHARACTER_COLOR, createId } from './schema.js'
+import { DEFAULT_CHARACTER_COLOR, createId, pickCharacterColor } from './schema.js'
 import type { EntityDictionary } from './entity-dictionary.js'
 import type { WorkspaceSession } from './workspace.js'
 
@@ -60,7 +60,7 @@ export function createLocationAndAssignToScene(
 export function createCharacterAndAssignCue(
   session: WorkspaceSession,
   dictionary: EntityDictionary,
-  input: { blockId: BlockId; name: string },
+  input: { blockId: BlockId; name: string; color?: string },
 ): CommandResult<CharacterId> {
   const name = input.name.trim()
   if (!name) {
@@ -72,7 +72,13 @@ export function createCharacterAndAssignCue(
   }
 
   const characterId = createId('character') as CharacterId
-  dictionary.upsertCharacter({ id: characterId, name, color: DEFAULT_CHARACTER_COLOR, createdAt: Date.now() })
+  // color 由调用方决定(PI/导入器传随机未占用预设名);缺省回落默认色。
+  dictionary.upsertCharacter({
+    id: characterId,
+    name,
+    color: input.color ?? DEFAULT_CHARACTER_COLOR,
+    createdAt: Date.now(),
+  })
   session.transaction(() => {
     // Assign the cue reference only when the target block is a character cue.
     if (block === 'characterCue') {
@@ -85,14 +91,20 @@ export function createCharacterAndAssignCue(
 /**
  * Insert a new scene after an existing scene in an episode and register its
  * stable `sceneId` in one observable Loro change.
+ *
+ * `heading.location`(配合 `dictionary`)把场景关联到场地字典:精确名匹配
+ * 已有场地则复用,否则新建(字典写入先于文档写入);标题文本重写为规范的
+ * 可解析形式(`内. 仓库 - 夜`),与编辑器里手动编辑标题的落盘形态一致。
+ * 只给 `heading.text` 时保留旧行为:文本原样落盘、不关联场地。
  */
 export function createScene(
   session: WorkspaceSession,
   input: {
     episodeId: EpisodeId
     afterSceneId?: SceneId
-    heading: { intExt: IntExt; timeOfDay: string; text?: string }
+    heading: { intExt: IntExt; timeOfDay: string; text?: string; location?: string }
   },
+  dictionary?: EntityDictionary,
 ): CommandResult<SceneId> {
   if (!session.getEpisodeIds().includes(input.episodeId)) {
     return { ok: false, code: 'NOT_FOUND' }
@@ -101,15 +113,38 @@ export function createScene(
     return { ok: false, code: 'NOT_FOUND' }
   }
 
+  let locationId: LocationId | null = null
+  let text = input.heading.text ?? ''
+  const locationName = input.heading.location?.trim() ?? ''
+  if (locationName && dictionary) {
+    const existing = dictionary.getLocations().find((l) => l.name === locationName)
+    if (existing) {
+      locationId = existing.id
+    } else {
+      locationId = createId('location') as LocationId
+      dictionary.upsertLocation({ id: locationId, name: locationName, createdAt: Date.now() })
+    }
+    text = `${INT_EXT_SHORT_MARKER[input.heading.intExt]}. ${locationName} - ${input.heading.timeOfDay}`
+  } else if (locationName) {
+    text = locationName
+  }
+
   let result: SceneId = '' as SceneId
   session.transaction(() => {
     result = session.insertSceneHeading({
       episodeId: input.episodeId,
       afterSceneId: input.afterSceneId,
-      heading: input.heading,
+      heading: { intExt: input.heading.intExt, timeOfDay: input.heading.timeOfDay, text, locationId },
     }).sceneId
   }, 'createScene')
   return { ok: true, value: result }
+}
+
+/** 规范标题文本用的短内外景标记(与 script-react 的 shortIntExt 一致)。 */
+const INT_EXT_SHORT_MARKER: Record<IntExt, string> = {
+  INT: '内',
+  EXT: '外',
+  INT_EXT: '内外',
 }
 
 /**
@@ -195,7 +230,8 @@ export function appendBlocks(
           character = {
             id: createId('character') as CharacterId,
             name,
-            color: DEFAULT_CHARACTER_COLOR,
+            // 导入/写入路径批量建人:随机分配未占用的预设色,人物卡可区分。
+            color: pickCharacterColor(dictionary.getCharacters().map((c) => c.color)),
             createdAt: Date.now(),
           }
           dictionary.upsertCharacter(character)

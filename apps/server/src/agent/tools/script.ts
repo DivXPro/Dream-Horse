@@ -34,13 +34,13 @@ export function clientScriptToolDeclarations() {
     }),
 
     create_scene: clientTool({
-      description: '在指定剧集中创建新场景(场景标题块 + 空动作行)',
+      description: '在指定剧集中创建新场景(场景标题块 + 空动作行);location 给地点名即可,字典中不存在的场地会自动创建并关联',
       inputSchema: z.object({
         episodeId: z.string(),
         afterSceneId: z.string().optional().describe('插入到该场景之后;缺省追加到末尾'),
         intExt: z.enum(['INT', 'EXT', 'INT_EXT']),
         timeOfDay: z.string().describe('如:日、夜、晨、昏'),
-        text: z.string().optional().describe('场景标题的地点/补充文本'),
+        location: z.string().optional().describe('地点名;不存在则自动创建场地并关联'),
       }),
     }),
 
@@ -90,6 +90,10 @@ export function clientScriptToolDeclarations() {
       inputSchema: z.object({
         blockId: z.string().describe('目标 characterCue 块 id'),
         name: z.string().min(1),
+        color: z
+          .string()
+          .optional()
+          .describe('人物卡颜色(预设色名);省略时自动随机分配一个未占用的颜色'),
       }),
     }),
 

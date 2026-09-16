@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
+  CHARACTER_COLOR_PRESETS,
   appendBlocks,
+  createCharacterAndAssignCue,
   createLocationAndAssignToScene,
   createMemoryEntityDictionary,
   createScene,
@@ -9,7 +11,7 @@ import {
   seedFeatureFilm,
   undo,
 } from '../src/index.js'
-import type { Character, CharacterId } from '../src/index.js'
+import type { Character, CharacterId, LocationId } from '../src/index.js'
 
 describe('workspace commands', () => {
   it('creates a location and scene reference in one observable change', () => {
@@ -86,6 +88,61 @@ describe('workspace commands', () => {
     // Entities are external: each dictionary is independent, references merge via Loro.
     expect(dictionaryA.getLocations().map((item) => item.name)).toContain('港口')
     expect(dictionaryB.getLocations().map((item) => item.name)).toContain('茶馆后门')
+  })
+})
+
+describe('createScene location resolution', () => {
+  it('links the scene to a freshly created location and writes canonical heading text', () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    const dictionary = createMemoryEntityDictionary()
+
+    const result = createScene(session, {
+      episodeId: 'episode_001',
+      heading: { intExt: 'EXT', timeOfDay: '夜', location: '同福客栈门外' },
+    }, dictionary)
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    const scene = session.getScene(result.value)
+    expect(scene?.locationId).toBeTruthy()
+    expect(dictionary.getLocation(scene!.locationId!)?.name).toBe('同福客栈门外')
+    const heading = session
+      .getEpisodeBlocks('episode_001')
+      .find((n) => n.type === 'sceneHeading' && n.sceneId === result.value)
+    expect(heading?.text).toBe('外. 同福客栈门外 - 夜')
+  })
+
+  it('reuses an existing dictionary location matched by exact name', () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    const dictionary = createMemoryEntityDictionary()
+    dictionary.upsertLocation({ id: 'location_x' as LocationId, name: '大堂', createdAt: Date.now() })
+
+    const result = createScene(session, {
+      episodeId: 'episode_001',
+      heading: { intExt: 'INT', timeOfDay: '日', location: '大堂' },
+    }, dictionary)
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(session.getScene(result.value)?.locationId).toBe('location_x')
+    expect(dictionary.getLocations().filter((l) => l.name === '大堂')).toHaveLength(1)
+  })
+
+  it('keeps legacy bare-text behavior when only text is given', () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+
+    const result = createScene(session, {
+      episodeId: 'episode_001',
+      heading: { intExt: 'INT', timeOfDay: '夜', text: '内景. 河畔旧宅 - 夜' },
+    })
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(session.getScene(result.value)?.locationId).toBeFalsy()
+    const heading = session
+      .getEpisodeBlocks('episode_001')
+      .find((n) => n.type === 'sceneHeading' && n.sceneId === result.value)
+    expect(heading?.text).toBe('内景. 河畔旧宅 - 夜')
   })
 })
 
@@ -254,6 +311,63 @@ describe('appendBlocks', () => {
     const ids = session.getEpisodeBlocks('episode_001').map((n) => n.blockId)
     for (const blockId of result.ok ? result.value.blockIds : []) {
       expect(ids).toContain(blockId)
+    }
+  })
+})
+
+describe('createCharacterAndAssignCue color', () => {
+  it('stores the explicit color and falls back to the default preset', () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    const dictionary = createMemoryEntityDictionary()
+    const appended = appendBlocks(session, dictionary, {
+      sceneId: 'scene_001',
+      blocks: [{ type: 'action', text: '占位' }],
+    })
+    expect(appended.ok).toBe(true)
+    if (!appended.ok) return
+    const blockId = appended.value.blockIds[0]!
+
+    const withColor = createCharacterAndAssignCue(session, dictionary, {
+      blockId,
+      name: '显色人',
+      color: 'crimson',
+    })
+    expect(withColor.ok).toBe(true)
+    if (withColor.ok) {
+      expect(dictionary.getCharacter(withColor.value)?.color).toBe('crimson')
+    }
+
+    const withoutColor = createCharacterAndAssignCue(session, dictionary, {
+      blockId,
+      name: '默认人',
+    })
+    expect(withoutColor.ok).toBe(true)
+    if (withoutColor.ok) {
+      expect(dictionary.getCharacter(withoutColor.value)?.color).toBe('slate')
+    }
+  })
+})
+
+describe('appendBlocks auto-created character color', () => {
+  it('assigns a valid preset color instead of the old fixed default', () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    const dictionary = createMemoryEntityDictionary()
+    const result = appendBlocks(session, dictionary, {
+      sceneId: 'scene_001',
+      blocks: [
+        { type: 'characterCue', character: '甲' },
+        { type: 'dialogue', text: '一' },
+        { type: 'characterCue', character: '乙' },
+        { type: 'dialogue', text: '二' },
+      ],
+    })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    const presetNames = new Set<string>(CHARACTER_COLOR_PRESETS.map((p) => p.name))
+    for (const entry of result.value.characters) {
+      const color = dictionary.getCharacter(entry.characterId)?.color
+      expect(color).toBeDefined()
+      expect(presetNames.has(color!)).toBe(true)
     }
   })
 })
