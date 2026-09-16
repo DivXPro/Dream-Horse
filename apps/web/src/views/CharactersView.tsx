@@ -194,8 +194,12 @@ export function CharactersView() {
         id: character.id,
         name: character.name,
         color: presetHex(character.color),
+        // 节点卡有形象图铺图,无图回落人物色(组件侧兜底)。
+        ...(character.avatarAssetId !== undefined
+          ? { imageUrl: assetStore.url(character.avatarAssetId) }
+          : {}),
       })),
-    [characters],
+    [characters, assetStore],
   )
   const graphEdges = useMemo(() => {
     // 关系可以因实体删除而孤儿化（不级联删除）——这里过滤掉悬空端点。
@@ -304,11 +308,6 @@ export function CharactersView() {
       </TabsContent>
       <TabsContent value="relations" className="relative flex-1 overflow-hidden p-6">
         <RelationGraph nodes={graphNodes} edges={graphEdges} onNodeClick={setEditingId} />
-        {graphEdges.length === 0 && (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-            <p className="text-sm text-muted-foreground">暂无关系，去编辑角色添加</p>
-          </div>
-        )}
       </TabsContent>
       {editingId !== null && (
         <EntityEditDrawer

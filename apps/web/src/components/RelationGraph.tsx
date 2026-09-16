@@ -6,16 +6,45 @@ import { panViewBox, zoomViewBox } from './graph-viewport.js'
 import type { Point, ViewBox } from './graph-viewport.js'
 
 export type RelationGraphProps = {
-  nodes: { id: string; name: string; color?: string }[]
+  nodes: { id: string; name: string; color?: string; imageUrl?: string }[]
   edges: { id: string; fromId: string; toId: string; label: string }[]
   onNodeClick(id: string): void
 }
 
 const VIEW_WIDTH = 800
 const VIEW_HEIGHT = 600
-const NODE_WIDTH = 96
-const NODE_HEIGHT = 36
+// 竖版小卡片(高:宽 = 4:3):有形象图铺图,无图铺人物色;底部渐变遮罩上压人名。
+const NODE_WIDTH = 72
+const NODE_HEIGHT = 96
 const NODE_SIZE = { width: NODE_WIDTH, height: NODE_HEIGHT }
+/** 人名基线距卡片下沿的距离(svg units)。 */
+const NAME_BOTTOM_PAD = 7
+
+/**
+ * iOS 图标的「圆角」是 n≈4.552 的超椭圆(squircle):整条轮廓连续弯曲,
+ * 没有真正的直边,角比对角圆弧更饱满——SVG 的 rx 只能给圆弧,做不到。
+ * 这里用 4 段三次贝塞尔拟合整圈超椭圆(每象限一段),控制系数 k≈0.9568
+ * 时曲线在 45° 处恰好过超椭圆对角点 0.8588(圆弧只有 0.7071)。
+ * 返回整圈闭合 path(绝对坐标,2 位小数)。
+ */
+const SQUIRCLE_K = 0.9568
+export function squirclePath(x: number, y: number, width: number, height: number): string {
+  const a = width / 2
+  const b = height / 2
+  const cx = x + a
+  const cy = y + b
+  const ka = a * SQUIRCLE_K
+  const kb = b * SQUIRCLE_K
+  const n = (v: number) => Math.round(v * 100) / 100
+  return [
+    `M ${n(cx)} ${n(cy - b)}`,
+    `C ${n(cx + ka)} ${n(cy - b)} ${n(cx + a)} ${n(cy - kb)} ${n(cx + a)} ${n(cy)}`,
+    `C ${n(cx + a)} ${n(cy + kb)} ${n(cx + ka)} ${n(cy + b)} ${n(cx)} ${n(cy + b)}`,
+    `C ${n(cx - ka)} ${n(cy + b)} ${n(cx - a)} ${n(cy + kb)} ${n(cx - a)} ${n(cy)}`,
+    `C ${n(cx - a)} ${n(cy - kb)} ${n(cx - ka)} ${n(cy - b)} ${n(cx)} ${n(cy - b)}`,
+    'Z',
+  ].join(' ')
+}
 /** Size of the directed-edge arrow marker (svg units). */
 const ARROW_SIZE = 8
 /** Neutral node color when the entity carries no palette color (locations). */
@@ -318,10 +347,20 @@ export function RelationGraph({ nodes, edges, onNodeClick }: RelationGraphProps)
           >
             <path d="M 0 0 L 10 5 L 0 10 z" fill="#a1a1aa" />
           </marker>
+          {/* 卡片底部的加黑渐变:上半透明,落端 60% 黑,压出人名对比度。 */}
+          <linearGradient id="relation-node-shade" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#000000" stopOpacity={0} />
+            <stop offset="45%" stopColor="#000000" stopOpacity={0} />
+            <stop offset="100%" stopColor="#000000" stopOpacity={0.6} />
+          </linearGradient>
         </defs>
         {nodes.map((node) => {
           const point = positions.get(node.id)
           if (!point) return null
+          const cardX = point.x - NODE_WIDTH / 2
+          const cardY = point.y - NODE_HEIGHT / 2
+          // 底色/渐变遮罩/形象图裁剪共用同一条超椭圆轮廓。
+          const cardPath = squirclePath(cardX, cardY, NODE_WIDTH, NODE_HEIGHT)
           return (
             <g
               key={node.id}
@@ -330,20 +369,35 @@ export function RelationGraph({ nodes, edges, onNodeClick }: RelationGraphProps)
               onPointerDown={(event) => onNodePointerDown(event, node.id)}
               onClick={() => onNodeClickGuard(node.id)}
             >
-              <rect
-                x={point.x - NODE_WIDTH / 2}
-                y={point.y - NODE_HEIGHT / 2}
-                width={NODE_WIDTH}
-                height={NODE_HEIGHT}
-                rx={8}
-                fill={node.color ?? DEFAULT_NODE_COLOR}
+              {/* 底色:人物色;有形象图时也作为图片加载前的垫底。 */}
+              <path d={cardPath} fill={node.color ?? DEFAULT_NODE_COLOR} />
+              {node.imageUrl !== undefined && (
+                <>
+                  <clipPath id={`relation-clip-${node.id}`}>
+                    <path d={cardPath} />
+                  </clipPath>
+                  <image
+                    href={node.imageUrl}
+                    x={cardX}
+                    y={cardY}
+                    width={NODE_WIDTH}
+                    height={NODE_HEIGHT}
+                    preserveAspectRatio="xMidYMid slice"
+                    clipPath={`url(#relation-clip-${node.id})`}
+                  />
+                </>
+              )}
+              <path
+                d={cardPath}
+                fill="url(#relation-node-shade)"
+                style={{ pointerEvents: 'none' }}
               />
               <text
                 x={point.x}
-                y={point.y}
+                y={point.y + NODE_HEIGHT / 2 - NAME_BOTTOM_PAD}
                 textAnchor="middle"
-                dominantBaseline="central"
-                fontSize={13}
+                fontSize={12}
+                fontWeight={500}
                 fill="#ffffff"
                 style={{ pointerEvents: 'none', userSelect: 'none' }}
               >

@@ -271,15 +271,14 @@ test('卡片服化道描述直接输入:停顿自动保存,清空后删除字段
   })
 })
 
-test('关系图谱 tab 渲染图谱与空态提示,编辑按钮打开编辑抽屉', async () => {
+test('关系图谱 tab 渲染图谱,编辑按钮打开编辑抽屉', async () => {
   renderWithRuntime(<CharactersView />)
   await screen.findByText('林萧')
   fireEvent.click(screen.getByRole('tab', { name: '关系图谱' }))
   const graph = await screen.findByTestId('relation-graph')
-  // 无关系时节点仍渲染 + 中央提示
+  // 无关系时节点仍渲染。
   expect(within(graph).getByText('林萧')).toBeInTheDocument()
   expect(within(graph).getByText('老周')).toBeInTheDocument()
-  expect(screen.getByText('暂无关系，去编辑角色添加')).toBeInTheDocument()
 
   fireEvent.click(screen.getByRole('tab', { name: '总览' }))
   const card = await screen.findByTestId('entity-card-character_001')
@@ -287,6 +286,24 @@ test('关系图谱 tab 渲染图谱与空态提示,编辑按钮打开编辑抽�
   fireEvent.click(within(card).getByRole('button', { name: '编辑' }))
   expect(await screen.findByTestId('entity-edit-drawer')).toBeInTheDocument()
   expect(screen.getByLabelText('角色名称')).toHaveValue('林萧')
+})
+
+test('关系图谱节点卡:有形象图的角色显示形象图,无图角色显示颜色底', async () => {
+  const { runtime } = renderWithRuntime(<CharactersView />)
+  await screen.findByText('林萧')
+  act(() => {
+    const linxiao = runtime.entityStore.getCharacter('character_001' as never)!
+    runtime.entityStore.upsertCharacter({ ...linxiao, avatarAssetId: 'asset_face' })
+  })
+  fireEvent.click(screen.getByRole('tab', { name: '关系图谱' }))
+  const graph = await screen.findByTestId('relation-graph')
+
+  // 林萧有形象图:节点卡渲染 image 指向资产地址。
+  const withAvatar = within(graph).getByTestId('relation-node-character_001')
+  expect(withAvatar.querySelector('image')?.getAttribute('href')).toBe('/api/assets/asset_face')
+  // 老周无形象图:不渲染 image,保留颜色底。
+  const withoutAvatar = within(graph).getByTestId('relation-node-character_002')
+  expect(withoutAvatar.querySelector('image')).toBeNull()
 })
 
 test('关系图谱过滤孤儿关系；点击节点打开对应编辑抽屉', async () => {
@@ -313,8 +330,6 @@ test('关系图谱过滤孤儿关系；点击节点打开对应编辑抽屉', as
   const graph = await screen.findByTestId('relation-graph')
   expect(within(graph).getByText('旧识')).toBeInTheDocument()
   expect(within(graph).queryByText('幽灵')).not.toBeInTheDocument()
-  // 有边时空态提示不出现
-  expect(screen.queryByText('暂无关系，去编辑角色添加')).not.toBeInTheDocument()
 
   fireEvent.click(within(graph).getByText('老周'))
   expect(await screen.findByTestId('entity-edit-drawer')).toBeInTheDocument()
