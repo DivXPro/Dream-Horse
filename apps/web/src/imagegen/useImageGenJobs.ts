@@ -12,6 +12,8 @@ import {
 const POLL_MS = 2000
 /** Jobs fetched per refresh; the list endpoint clamps to 100 server-side. */
 const LIST_LIMIT = 100
+/** 本地乐观占位任务 id 前缀:createJob 提交期间代表「正在生成」。 */
+const OPTIMISTIC_PREFIX = 'optimistic-'
 
 /** Per-refId view of the job list (what an entity card / roll step renders). */
 export type RefImageState = {
@@ -61,7 +63,13 @@ export function useImageGenJobs(config: ImageGenClientConfig | null) {
     const c = configRef.current
     if (!c) return
     try {
-      setJobs(await listImageJobs(c.baseUrl, c.workspaceId, LIST_LIMIT, c.fetchFn ?? fetch))
+      const serverJobs = await listImageJobs(c.baseUrl, c.workspaceId, LIST_LIMIT, c.fetchFn ?? fetch)
+      // 服务端列表不含仍在提交中的乐观占位——合并保留,否则首次轮询
+      // 会把进度条抹掉。
+      setJobs((prev) => [
+        ...serverJobs,
+        ...prev.filter((job) => job.id.startsWith(OPTIMISTIC_PREFIX)),
+      ])
     } catch {
       // Polling is best-effort: a transient failure keeps the last snapshot.
     }
@@ -102,9 +110,31 @@ export function useImageGenJobs(config: ImageGenClientConfig | null) {
   const createJob = useCallback(async (body: CreateImageJobBody): Promise<ImageGenJobDto> => {
     const c = configRef.current
     if (!c) throw new Error('image generation is not configured')
-    const job = await createImageJob(c.baseUrl, c.workspaceId, body, c.fetchFn ?? fetch)
-    setJobs((prev) => [job, ...prev.filter((item) => item.id !== job.id)])
-    return job
+    // 同步执行的 provider(minimax 等)在 POST 内跑完整个生成,返回时任务已
+    // 是终态——没有占位的话 activeJob 恒为空,进度条一次都渲染不出来(用
+    // 户看到「点了没反应,刷新后图才出现」)。先插一个本地 running 占位驱
+    // 动进度条与按钮禁用;POST 返回后用真实任务替换,失败则撤掉占位。
+    const optimistic: ImageGenJobDto = {
+      id: `${OPTIMISTIC_PREFIX}${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      workspaceId: c.workspaceId,
+      provider: '',
+      model: null,
+      status: 'running',
+      request: body as ImageGenJobDto['request'],
+      assetIds: null,
+      error: null,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    }
+    setJobs((prev) => [optimistic, ...prev])
+    try {
+      const job = await createImageJob(c.baseUrl, c.workspaceId, body, c.fetchFn ?? fetch)
+      setJobs((prev) => [job, ...prev.filter((item) => item.id !== optimistic.id && item.id !== job.id)])
+      return job
+    } catch (err) {
+      setJobs((prev) => prev.filter((item) => item.id !== optimistic.id))
+      throw err
+    }
   }, [])
 
   // Jobs arrive newest-first; group by refId and pick the meaningful ones.
