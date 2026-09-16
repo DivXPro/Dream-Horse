@@ -143,13 +143,11 @@ export function LocationsView() {
     entityStore.upsertLocation(location)
   }
 
-  const uploadImage = (item: EntityCardItem, file: File) => {
-    void (async () => {
-      const { assetId } = await assetStore.upload(file, 'location_image')
-      const location = entityStore.getLocation(item.id as LocationId)
-      if (!location) return
-      entityStore.upsertLocation({ ...location, imageAssetId: assetId })
-    })()
+  const uploadImage = async (item: EntityCardItem, file: File) => {
+    const { assetId } = await assetStore.upload(file, 'location_image')
+    const location = entityStore.getLocation(item.id as LocationId)
+    if (!location) return
+    entityStore.upsertLocation({ ...location, imageAssetId: assetId })
   }
 
   const genLocation = genTargetId !== null ? entityStore.getLocation(genTargetId) : undefined
