@@ -34,8 +34,11 @@ function failOnce(store: WorkspaceStore): WorkspaceStore {
   }
 }
 
-/** 只服务 restoreWorkspace 的最小内存 store:返回给定快照,无 updates。 */
-function memorySnapshotStore(snapshotBytes: Uint8Array | undefined): WorkspaceStore {
+/** 只服务 restoreWorkspace 的最小内存 store:返回给定快照与 updates。 */
+function memorySnapshotStore(
+  snapshotBytes: Uint8Array | undefined,
+  updates: UpdateRow[] = [],
+): WorkspaceStore {
   const row = snapshotBytes
     ? {
         workspaceId: 'workspace_fixture',
@@ -52,7 +55,7 @@ function memorySnapshotStore(snapshotBytes: Uint8Array | undefined): WorkspaceSt
     writeSnapshot: unsupported,
     readSnapshot: () => Promise.resolve(row),
     appendUpdates: unsupported,
-    readUpdates: () => Promise.resolve([]),
+    readUpdates: () => Promise.resolve(updates),
     deleteAllUpdates: unsupported,
     updateCount: () => Promise.resolve(0),
     updateBytes: () => Promise.resolve(0),
@@ -62,6 +65,26 @@ function memorySnapshotStore(snapshotBytes: Uint8Array | undefined): WorkspaceSt
     deleteSuggestion: unsupported,
     putPreference: unsupported,
     getPreference: () => Promise.resolve(undefined),
+  }
+}
+
+/**
+ * 绕过所有受控写入路径,直接向 Loro 文档塞一个坏 sceneHeading 节点
+ * (历史上某个写入路径曾产出过这种块,且坏块会随 CRDT 历史永远存在)。
+ */
+function insertRawSceneHeading(
+  session: ReturnType<typeof createWorkspaceSession>,
+  attrs?: Record<string, string>,
+): void {
+  const binding = session.getEditorBinding('episode_001')
+  const doc = binding.doc as LoroDoc
+  const script = doc.getContainerById(binding.containerId) as LoroMap
+  const children = script.get('children') as LoroList
+  const node = children.insertContainer(children.length, new LoroMap()).getAttached()!
+  node.set('nodeName', 'sceneHeading')
+  if (attrs) {
+    const attrMap = node.getOrCreateContainer('attributes', new LoroMap())
+    for (const [key, value] of Object.entries(attrs)) attrMap.set(key, value)
   }
 }
 
@@ -207,15 +230,31 @@ describe('indexeddb persistence', () => {
     const session = createWorkspaceSession(seedFeatureFilm())
     // 绕过所有受控写入路径,直接向 Loro 文档塞一个无 attributes 的
     // sceneHeading 节点——历史上某个写入路径曾产出过这种块。
-    const binding = session.getEditorBinding('episode_001')
-    const doc = binding.doc as LoroDoc
-    const script = doc.getContainerById(binding.containerId) as LoroMap
-    const children = script.get('children') as LoroList
-    const node = children.insertContainer(children.length, new LoroMap()).getAttached()!
-    node.set('nodeName', 'sceneHeading')
+    insertRawSceneHeading(session)
 
     // 导出(持久化 flush 的第一步)必须当场报错,而不是把坏块静默固化进快照、
     // 留给下次启动的 zod 校验爆炸。
     expect(() => session.exportSnapshot()).toThrow(/sceneHeading/)
+  })
+
+  it('heals a sceneHeading carried by stored updates and reports SNAPSHOT_REPAIRED', async () => {
+    // 快照干净、坏块活在后续 update 里(线上 workspace_dreamloom 事故同形):
+    // CRDT 历史改不掉,恢复时必须自愈,否则严格导出校验让应用每次启动都炸。
+    const clean = createWorkspaceSession(seedFeatureFilm())
+    const snapshotBytes = new TextEncoder().encode(JSON.stringify(clean.exportSnapshot()))
+    const source = createWorkspaceSession(seedFeatureFilm())
+    insertRawSceneHeading(source, { sceneId: 'scene_b5l6zqhwozil' })
+    const store = memorySnapshotStore(snapshotBytes, [
+      { workspaceId: 'workspace_fixture', sequence: 1, bytes: source.exportUpdate(), createdAt: 0 },
+    ])
+
+    const restored = await restoreWorkspace(store, 'workspace_fixture')
+    const heading = restored
+      .getEpisodeBlocks('episode_001')
+      .find((b) => b.type === 'sceneHeading' && b.sceneId === 'scene_b5l6zqhwozil')
+    // 只补缺失的 blockId:已有 sceneId 必须保留,重铸会让其下的 shots 变孤儿。
+    expect(heading?.blockId).toMatch(/^block_[a-z0-9]{12}$/)
+    expect(restored.restoreWarnings.some((w) => w.code === 'SNAPSHOT_REPAIRED')).toBe(true)
+    expect(() => restored.exportSnapshot()).not.toThrow()
   })
 })

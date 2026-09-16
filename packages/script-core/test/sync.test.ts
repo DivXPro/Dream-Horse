@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { LoroList, LoroMap } from 'loro-crdt'
+import type { LoroDoc } from 'loro-crdt'
 import {
   InMemoryUpdateBus,
   LeaseManager,
@@ -41,6 +43,62 @@ describe('sync boundary', () => {
     const unsubscribe = transport.onUpdate(() => {})
     expect(unsubscribe).toBeTypeOf('function')
     transport.disconnect()
+  })
+})
+
+describe('update-carried repair', () => {
+  /** 绕过受控写入路径,直接造一个坏 sceneHeading 节点(缺稳定 id)。 */
+  function insertRawSceneHeading(
+    session: ReturnType<typeof createWorkspaceSession>,
+    attrs?: Record<string, string>,
+  ): void {
+    const binding = session.getEditorBinding('episode_001')
+    const doc = binding.doc as LoroDoc
+    const script = doc.getContainerById(binding.containerId) as LoroMap
+    const children = script.get('children') as LoroList
+    const node = children.insertContainer(children.length, new LoroMap()).getAttached()!
+    node.set('nodeName', 'sceneHeading')
+    if (attrs) {
+      const attrMap = node.getOrCreateContainer('attributes', new LoroMap())
+      for (const [key, value] of Object.entries(attrs)) attrMap.set(key, value)
+    }
+  }
+
+  it('heals a sceneHeading missing blockId arriving via an update, preserving its sceneId', () => {
+    // 线上事故同形:坏块活在 CRDT 历史里随同步分发,接收方导入后必须自愈,
+    // 否则严格导出校验让每个副本都炸。
+    const source = createWorkspaceSession(seedFeatureFilm())
+    insertRawSceneHeading(source, { sceneId: 'scene_b5l6zqhwozil' })
+    const update = source.exportUpdate()
+
+    const replica = createWorkspaceSession(seedFeatureFilm())
+    const notes = replica.importUpdate(update)
+
+    const first = replica
+      .getEpisodeBlocks('episode_001')
+      .find((b) => b.type === 'sceneHeading' && b.sceneId === 'scene_b5l6zqhwozil')
+    if (first?.type !== 'sceneHeading') throw new Error('expected the synced sceneHeading')
+    expect(first.blockId).toMatch(/^block_[a-z0-9]{12}$/)
+    // 已有 sceneId 必须保留:重铸会让挂在它下面的 shots/制片数据变孤儿。
+    expect(first.sceneId).toBe('scene_b5l6zqhwozil')
+    expect(notes.some((note) => note.includes('blockId'))).toBe(true)
+    expect(() => replica.exportSnapshot()).not.toThrow()
+  })
+
+  it('heals a sceneHeading without any attributes arriving via an update', () => {
+    const source = createWorkspaceSession(seedFeatureFilm())
+    insertRawSceneHeading(source)
+    const update = source.exportUpdate()
+
+    const replica = createWorkspaceSession(seedFeatureFilm())
+    replica.importUpdate(update)
+
+    const blocks = replica.getEpisodeBlocks('episode_001')
+    const last = blocks[blocks.length - 1]!
+    if (last.type !== 'sceneHeading') throw new Error('expected the synced sceneHeading')
+    expect(last.blockId).toMatch(/^block_[a-z0-9]{12}$/)
+    expect(last.sceneId).toMatch(/^scene_[a-z0-9]{12}$/)
+    expect(() => replica.exportSnapshot()).not.toThrow()
   })
 })
 

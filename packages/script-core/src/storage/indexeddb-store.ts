@@ -264,7 +264,11 @@ export async function restoreWorkspace(
   }))
   for (const update of updates) {
     try {
-      session.importUpdate(update.bytes)
+      // 导入自愈的坏块(历史写入路径产出的缺 id sceneHeading 活在 CRDT
+      // 历史里)同样留痕:与快照修复同一类警告。
+      for (const message of session.importUpdate(update.bytes)) {
+        warnings.push({ code: 'SNAPSHOT_REPAIRED', message })
+      }
     } catch (error) {
       warnings.push({
         code: 'INVALID_UPDATE',
