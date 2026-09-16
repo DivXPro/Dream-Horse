@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useChat } from '@ai-sdk/react'
 import { DefaultChatTransport } from 'ai'
 import type { UIMessage } from 'ai'
-import { RotateCcw, Send, Square } from 'lucide-react'
+import { ArrowUp, Paperclip, RotateCcw, Square } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../components/ui/button.js'
 import { useAppRuntime } from '../runtime.js'
@@ -174,6 +174,16 @@ function ChatSurface({
     void chat.sendMessage({ text })
   }, [input, busy, chat])
 
+  // 输入条随内容自动长高,封顶 6 行(与 Metal Prompt Bar 的 maxRows 一致)。
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    const el = textareaRef.current
+    if (!el) return
+    el.style.height = '0px'
+    const line = parseFloat(getComputedStyle(el).lineHeight) || 24
+    el.style.height = `${Math.min(el.scrollHeight, line * 6)}px`
+  }, [input])
+
   return (
     <>
       <MessageList messages={chat.messages} status={chat.status} />
@@ -192,9 +202,16 @@ function ChatSurface({
           </Button>
         </div>
       )}
+      {/* 输入区:spectrum Metal Prompt Bar 样式——圆角卡片容器,内部自动长高
+          的 textarea + 底行(左侧附件,右侧金属环发送按钮)。金属环为纯 CSS
+          近似(见 app.css .dl-metal-send),不引入 WebGL 依赖。 */}
       <div className="border-t border-border p-2">
-        <div className="relative">
+        <div
+          data-testid="pi-composer"
+          className="rounded-[22px] border border-border bg-card p-3 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_32px_-12px_rgba(0,0,0,0.12)]"
+        >
           <textarea
+            ref={textareaRef}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
@@ -203,19 +220,40 @@ function ChatSurface({
                 send()
               }
             }}
-            rows={2}
+            rows={1}
             placeholder="让 PI 帮你读剧本、改文档、自动分镜…"
-            className="block w-full resize-none rounded-lg border border-input bg-background px-3 py-2 pr-12 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="block w-full resize-none bg-transparent px-1 pt-1 text-[15px] leading-6 outline-none placeholder:text-muted-foreground"
           />
-          <div className="absolute bottom-1.5 right-1.5">
+          <div className="mt-1 flex items-center justify-between">
+            <button
+              type="button"
+              aria-label="附件"
+              onClick={() => toast.info('附件功能即将上线')}
+              className="flex size-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <Paperclip className="size-4" />
+            </button>
             {busy ? (
-              <Button variant="outline" size="icon" aria-label="停止" onClick={() => void chat.stop()}>
+              <button
+                type="button"
+                aria-label="停止"
+                onClick={() => void chat.stop()}
+                className="flex size-9 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
                 <Square className="size-4" />
-              </Button>
+              </button>
             ) : (
-              <Button size="icon" aria-label="发送" disabled={!input.trim()} onClick={send}>
-                <Send className="size-4" />
-              </Button>
+              <button
+                type="button"
+                aria-label="发送"
+                disabled={!input.trim()}
+                onClick={send}
+                className="dl-metal-send"
+              >
+                <span className="dl-metal-send-disc">
+                  <ArrowUp className="size-4" />
+                </span>
+              </button>
             )}
           </div>
         </div>

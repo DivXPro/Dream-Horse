@@ -8,7 +8,7 @@ import { AppRuntimeContext } from '../runtime.js'
 import type { AppRuntime } from '../runtime.js'
 
 vi.mock('sonner', () => ({
-  toast: { error: vi.fn(), success: vi.fn() },
+  toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
 }))
 
 afterEach(cleanup)
@@ -140,8 +140,35 @@ describe('ChatPanel', () => {
     expect(fail.activateSession).not.toHaveBeenCalled()
   })
 
-  test('contextText 随 chat 请求体提交(用户当前操作状态)', async () => {
-    let chatBody: Record<string, unknown> | null = null
+  test('输入区为 Metal Prompt Bar 布局:左侧附件按钮,右侧金属发送按钮', async () => {
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/messages')) return jsonResponse({ messages: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+    renderPanel(fetchFn)
+    await screen.findByText(/我是 PI/)
+
+    // 整体为一张圆角卡片容器(spectrum metal-prompt-bar 的 22px 卡片)。
+    const composer = screen.getByTestId('pi-composer')
+    expect(composer).toHaveClass('rounded-[22px]')
+
+    // 左侧:仅附件一个按钮(chips 位),点击给「即将上线」提示;
+    // 它在 DOM 上先于发送按钮(左→右顺序)。
+    const attach = screen.getByRole('button', { name: '附件' })
+    expect(attach.compareDocumentPosition(screen.getByRole('button', { name: '发送' })) &
+      Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    fireEvent.click(attach)
+    expect(toast.info).toHaveBeenCalledWith('附件功能即将上线')
+
+    // 右侧:金属质感发送按钮(类钩子 + 图标),空输入禁用;发送语义不变。
+    const send = screen.getByRole('button', { name: '发送' })
+    expect(send).toHaveClass('dl-metal-send')
+    expect(send.querySelector('svg')).not.toBeNull()
+    expect(send).toBeDisabled()
+  })
+
+  test('contextText 随 chat 请求体提交(用户当前操作状态)', async () => {    let chatBody: Record<string, unknown> | null = null
     const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
       if (url.includes('/agent/chat')) {
