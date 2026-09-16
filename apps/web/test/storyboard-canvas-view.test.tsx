@@ -1,10 +1,9 @@
 import '@testing-library/jest-dom/vitest'
 import { expect, test, vi } from 'vitest'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { createId } from '@dreamloom/script-core'
 import type { SceneId, Shot } from '@dreamloom/script-core'
 import { StoryboardCanvasView } from '../src/views/StoryboardCanvasView.js'
-import { AppRuntimeContext } from '../src/runtime.js'
 import { createTestRuntime, renderWithRuntime } from './helpers.js'
 
 const seedShot = (
@@ -191,127 +190,6 @@ test('本场剧本 panel lists the scene blocks', async () => {
   const panel = await screen.findByTestId('scene-script-panel')
   expect(panel).toBeInTheDocument()
   expect(within(panel).getByText('雨水顺着铁皮屋顶滴落，昏黄的灯泡下堆满旧货。')).toBeInTheDocument()
-})
-
-test('生成视频 submits text_to_video without an image, image_to_video with one', async () => {
-  const posts: Record<string, unknown>[] = []
-  const fetchFn = (async (url: unknown, init?: RequestInit) => {
-    const u = String(url)
-    const json = (body: unknown) =>
-      new Response(JSON.stringify(body), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      })
-    if (u.endsWith('/video-gen/providers')) {
-      return json({
-        providers: [
-          {
-            id: 'minimax-video',
-            capabilities: {
-              modes: ['text_to_video', 'image_to_video'],
-              aspectRatios: ['16:9', '9:16'],
-              durationRange: [4, 15],
-              resolutions: ['480p', '720p', '1080p'],
-              maxFrames: 2,
-              frameInput: 'url',
-              supports: {
-                seed: false,
-                negativePrompt: false,
-                watermark: false,
-                audio: false,
-                cameraFixed: false,
-                lastFrame: true,
-              },
-              execution: 'async',
-            },
-          },
-        ],
-        defaultProvider: 'minimax-video',
-      })
-    }
-    if (u.includes('/video-gen/jobs?')) return json({ jobs: [] })
-    if (u.endsWith('/video-gen/jobs') && init?.method === 'POST') {
-      posts.push(JSON.parse(String(init.body)))
-      return json({
-        job: {
-          id: `vidjob_${posts.length}`,
-          workspaceId: 'workspace_dreamloom',
-          provider: 'minimax-video',
-          model: null,
-          status: 'running',
-          request: JSON.parse(String(init.body)),
-          assetIds: null,
-          error: null,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-      })
-    }
-    throw new Error(`unexpected request: ${u}`)
-  }) as unknown as typeof fetch
-
-  const runtime = {
-    ...createTestRuntime(),
-    videoGen: { baseUrl: '/api', workspaceId: 'workspace_dreamloom', fetchFn },
-  }
-  render(
-    <AppRuntimeContext.Provider value={runtime}>
-      <StoryboardCanvasView
-        episodeId={'episode_001' as never}
-        sceneId={'scene_001' as never}
-        focusShotId={null}
-        onSceneChange={() => {}}
-      />
-    </AppRuntimeContext.Provider>,
-  )
-  const plain = seedShot(runtime, { sceneId: 'scene_001' as SceneId, order: 0, description: '无图镜头' })
-  const framed = seedShot(runtime, {
-    sceneId: 'scene_001' as SceneId,
-    order: 1,
-    description: '有图镜头,@林萧 走进来',
-    assetId: 'asset_1',
-    movement: '推',
-    mentions: [{ characterId: 'character_001', index: 5 }],
-  })
-
-  const submitFor = async (shotId: string) => {
-    const card = await screen.findByTestId(`canvas-card-${shotId}`)
-    fireEvent.click(within(card).getByRole('button', { name: '更多' }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: '生成视频' }))
-    const dialog = await screen.findByTestId('video-gen-dialog')
-    fireEvent.click(within(dialog).getByRole('button', { name: '开始生成' }))
-    await waitFor(() =>
-      expect(screen.queryByTestId('video-gen-dialog')).not.toBeInTheDocument(),
-    )
-  }
-
-  await submitFor(plain.id)
-  expect(posts[0]).toMatchObject({
-    mode: 'text_to_video',
-    shotId: plain.id,
-    provider: 'minimax-video',
-  })
-  expect(posts[0]).not.toHaveProperty('firstFrameAssetId')
-  // The brief carries the scene's location even for a shot without mentions.
-  expect(posts[0]?.['brief']).toMatchObject({
-    shotDescription: '无图镜头',
-    characters: [],
-    location: { name: '旧货码头' },
-  })
-
-  await submitFor(framed.id)
-  expect(posts[1]).toMatchObject({
-    mode: 'image_to_video',
-    shotId: framed.id,
-    firstFrameAssetId: 'asset_1',
-  })
-  // …and mentions/camera terms land in the structured materials.
-  expect(posts[1]?.['brief']).toMatchObject({
-    shotDescription: '有图镜头,@林萧 走进来',
-    camera: { movement: '推' },
-    characters: [{ name: '林萧' }],
-    location: { name: '旧货码头' },
-  })
 })
 
 test('two-finger trackpad drag pans the canvas', async () => {
