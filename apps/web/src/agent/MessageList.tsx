@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { ChevronDown, ChevronUp } from 'lucide-react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { UIMessage } from 'ai'
@@ -24,27 +25,35 @@ const markdownClass = cn(
   '[&_h1]:mt-2 [&_h1]:font-semibold [&_h2]:mt-2 [&_h2]:font-semibold [&_h3]:mt-1 [&_h3]:font-semibold',
 )
 
-/** 用户消息超过该字数时折叠为 3 行,气泡内提供展开/收起。 */
+/** 用户消息超过该字数时折叠为 5 行,气泡内提供展开/收起。 */
 const FOLD_TEXT_THRESHOLD = 200
 
-/** 用户文本:短文本原样渲染;长文本默认 line-clamp-3 折叠,可展开。 */
+/** 折叠预览把硬换行合并成流动文本:空行也占 line-clamp 的行数预算,不合并
+    的话截断省略号会落在某一行行首,那一行就只剩省略号没有字。 */
+const previewText = (text: string): string => text.replace(/\s*\n\s*/g, ' ')
+
+/** 用户文本:短文本原样渲染;长文本默认 line-clamp-5 折叠,箭头开关在末行之下。 */
 function UserText({ text }: { text: string }) {
   const [expanded, setExpanded] = useState(false)
   const foldable = text.length > FOLD_TEXT_THRESHOLD
   if (!foldable) return <p className="whitespace-pre-wrap">{text}</p>
   return (
     <>
-      <p className={cn('whitespace-pre-wrap', !expanded && 'line-clamp-3')}>{text}</p>
+      <p className={cn('whitespace-pre-wrap', !expanded && 'line-clamp-5')}>
+        {expanded ? text : previewText(text)}
+      </p>
+      {/* 上下箭头开关在最后一行文字下面独占一行:文本列满宽,不为按钮留白。 */}
       <button
         type="button"
+        aria-label={expanded ? '收起' : '展开'}
         aria-expanded={expanded}
         onClick={(event) => {
           event.stopPropagation()
           setExpanded((value) => !value)
         }}
-        className="mt-1 block text-xs opacity-70 underline-offset-2 hover:underline"
+        className="mt-0.5 flex h-5 w-5 items-center justify-center opacity-70 hover:opacity-100"
       >
-        {expanded ? '收起' : '展开'}
+        {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
       </button>
     </>
   )
@@ -53,19 +62,42 @@ function UserText({ text }: { text: string }) {
 /** The scrollable transcript: user right / PI left, tool calls inline. */
 export function MessageList({ messages, status }: { messages: UIMessage[]; status: ChatStatus }) {
   const scrollRef = useRef<HTMLDivElement>(null)
+  // 跟随滚动意向:用户向上翻阅读历史时暂停自动滚动,避免流式增量把视图
+  // 拽回底部(旧逻辑按“此刻是否贴近底部”判断,流式期间用户刚滚出 120px
+  // 缓冲区就被拽回,表现为滚动卡住)。恢复跟随的时机:用户滚回底部附近,
+  // 或发出新消息。
+  const stickRef = useRef(true)
+  const lastScrollTopRef = useRef(0)
+  const messageCountRef = useRef(0)
 
-  // 新消息/流式增量到达时滚到底部;用户上翻阅读历史时不打扰——
-  // 只有本就贴近底部(120px 内)才跟随。
   useEffect(() => {
     const el = scrollRef.current
     if (!el) return
-    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 120
-    if (nearBottom) el.scrollTop = el.scrollHeight
+    const last = messages[messages.length - 1]
+    if (messages.length > messageCountRef.current && last?.role === 'user') {
+      stickRef.current = true
+    }
+    messageCountRef.current = messages.length
+    if (stickRef.current) el.scrollTop = el.scrollHeight
   }, [messages])
+
+  const handleScroll = () => {
+    const el = scrollRef.current
+    if (!el) return
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 120
+    if (nearBottom) {
+      stickRef.current = true
+    } else if (el.scrollTop < lastScrollTopRef.current) {
+      // 向上滚且不贴近底部 = 用户主动离开;程序化的回底部只会向下滚。
+      stickRef.current = false
+    }
+    lastScrollTopRef.current = el.scrollTop
+  }
 
   return (
     <div
       ref={scrollRef}
+      onScroll={handleScroll}
       className="flex-1 space-y-3 overflow-y-auto overflow-x-hidden px-3 py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       {messages.length === 0 && (
