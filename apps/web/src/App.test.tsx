@@ -125,10 +125,9 @@ test('人物徽章按全剧汇总(跨集合计)', async () => {
   render(<App />)
   fireEvent.click(await screen.findByRole('button', { name: /^人物/ }))
   const card = (await screen.findAllByText('林萧'))[0]!.closest('[data-testid^="entity-card-"]')!
-  // fixture 基线:林萧 2场 2句(全部在第 1 集)。此用例锁定汇总口径入口已被
+  // fixture 基线:林萧 2 场 2 句(全部在第 1 集),徽章为纯数字。此用例锁定汇总口径入口已被
   // 切换——具体跨集增量由 core 的 computeWorkspaceEntityStats 测试保证。
-  expect(card).toHaveTextContent('2场')
-  expect(card).toHaveTextContent('2句')
+  expect(card).toHaveTextContent('2')
 })
 
 test('集切换器:行内重命名当前集,其他集保持可见,回车或失焦确认', async () => {

@@ -140,9 +140,10 @@ export function CharactersView() {
           ...(meta !== undefined ? { meta } : {}),
           subtitle:
             character.bio !== undefined && character.bio !== '' ? character.bio : BIO_FALLBACK,
+          // 纯数字统计:场/句的单位由图标(场记板/对白气泡)表达,不再带单位词。
           stats: [
-            { icon: Clapperboard, text: `${characterStats?.sceneCount ?? 0}场` },
-            { icon: MessageSquare, text: `${characterStats?.lineCount ?? 0}句` },
+            { icon: Clapperboard, text: `${characterStats?.sceneCount ?? 0}` },
+            { icon: MessageSquare, text: `${characterStats?.lineCount ?? 0}` },
           ],
           placeholderColor: presetHex(character.color),
           look: {

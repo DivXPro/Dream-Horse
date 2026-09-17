@@ -103,11 +103,11 @@ test('总览展示角色卡片与统计徽章，新建角色保存后出现在�
   const { runtime, container } = renderWithRuntime(<CharactersView />)
   expect(await screen.findByText('林萧')).toBeInTheDocument()
   expect(screen.getByText('老周')).toBeInTheDocument()
-  // 统计徽章：林萧 2 场 2 句；无 cue 的老周显示 0 场 0 句。
-  expect(screen.getByText('2场')).toBeInTheDocument()
-  expect(screen.getByText('2句')).toBeInTheDocument()
-  expect(screen.getByText('0场')).toBeInTheDocument()
-  expect(screen.getByText('0句')).toBeInTheDocument()
+  // 统计徽章(纯数字,单位由图标表达):林萧 2 场 2 句;无 cue 的老周 0 场 0 句。
+  const linxiaoCard = screen.getByTestId('entity-card-character_001')
+  expect(within(linxiaoCard).getAllByText('2')).toHaveLength(2)
+  const laozhouCard = screen.getByTestId('entity-card-character_002')
+  expect(within(laozhouCard).getAllByText('0')).toHaveLength(2)
   // 简介兜底文案
   expect(screen.getAllByText('暂无人物小传…').length).toBeGreaterThan(0)
 
@@ -191,7 +191,7 @@ test('卡片服化道 tab:切换展示描述,上传定妆照更新 stylingAssetI
   expect(within(card).getByPlaceholderText('描述妆造、服装、配饰、整体造型风格…')).toBeInTheDocument()
   expect(within(card).getByText('尚无定妆照')).toBeInTheDocument()
   // 服化道 tab 下不显示场/句统计
-  expect(within(card).queryByText('2场')).not.toBeInTheDocument()
+  expect(within(card).queryByText('2')).not.toBeInTheDocument()
   // 服化道 tab 只有图片操作:无「编辑」,「生图」为置灰占位
   expect(within(card).queryByRole('button', { name: '编辑' })).not.toBeInTheDocument()
   expect(within(card).getByRole('button', { name: '生图' })).toBeDisabled()
@@ -233,7 +233,7 @@ test('卡片服化道 tab:切换展示描述,上传定妆照更新 stylingAssetI
 
   // 切回形象 tab 恢复统计与编辑
   fireEvent.click(within(card).getByRole('tab', { name: '形象' }))
-  expect(within(card).getByText('2场')).toBeInTheDocument()
+  expect(within(card).getAllByText('2')).toHaveLength(2)
   expect(within(card).getByRole('button', { name: '编辑' })).toBeInTheDocument()
 })
 

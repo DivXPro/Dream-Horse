@@ -30,7 +30,7 @@ function locationPrompt(location: Location, artStyle: string | undefined): strin
 /**
  * Locations overview: a field-mapped sibling of CharactersView. Locations have
  * no color, so cards use the grid's dashed placeholder variant; stats come
- * from locationStats (N场/N人). Prop-less by contract — everything comes from
+ * from locationStats (场数/人数,纯数字徽章). Prop-less by contract — everything comes from
  * AppRuntimeContext. The 关系图谱 tab renders RelationGraph with neutral
  * (zinc) nodes over orphaned-safe edges; node click reuses the editingId
  * drawer wiring (kind='location').
@@ -93,9 +93,10 @@ export function LocationsView() {
             location.description !== undefined && location.description !== ''
               ? location.description
               : DESCRIPTION_FALLBACK,
+          // 纯数字统计:场/人的单位由图标(场记板/人物)表达,不再带单位词。
           stats: [
-            { icon: Clapperboard, text: `${locationStats?.sceneCount ?? 0}场` },
-            { icon: Users, text: `${locationStats?.characterCount ?? 0}人` },
+            { icon: Clapperboard, text: `${locationStats?.sceneCount ?? 0}` },
+            { icon: Users, text: `${locationStats?.characterCount ?? 0}` },
           ],
           placeholderVariant: 'dashed',
           ...(location.imageAssetId !== undefined

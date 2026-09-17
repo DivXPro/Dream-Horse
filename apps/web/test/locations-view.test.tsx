@@ -4,15 +4,17 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { LocationsView } from '../src/views/LocationsView.js'
 import { renderWithRuntime } from './helpers.js'
 
-test('总览展示场地卡片与 N场/N人 徽章，新建场地出现在列表', async () => {
+test('总览展示场地卡片与统计徽章，新建场地出现在列表', async () => {
   const { runtime, container } = renderWithRuntime(<LocationsView />)
   expect(await screen.findByText('旧货码头')).toBeInTheDocument()
   expect(screen.getByText('茶馆后门')).toBeInTheDocument()
-  // 统计徽章：旧货码头 2 场 1 人；茶馆后门 1 场 0 人。
-  expect(screen.getByText('2场')).toBeInTheDocument()
-  expect(screen.getByText('1人')).toBeInTheDocument()
-  expect(screen.getByText('1场')).toBeInTheDocument()
-  expect(screen.getByText('0人')).toBeInTheDocument()
+  // 统计徽章(纯数字,单位由图标表达):旧货码头 2 场 1 人;茶馆后门 1 场 0 人。
+  const dockCard = screen.getByTestId('entity-card-location_001')
+  expect(within(dockCard).getAllByText('2')).toHaveLength(1)
+  expect(within(dockCard).getAllByText('1')).toHaveLength(1)
+  const teaCard = screen.getByTestId('entity-card-location_002')
+  expect(within(teaCard).getAllByText('1')).toHaveLength(1)
+  expect(within(teaCard).getAllByText('0')).toHaveLength(1)
   // 描述兜底文案
   expect(screen.getAllByText('暂无场地描述…').length).toBeGreaterThan(0)
   // 场地无颜色：占位区用虚线边框而非渐变。
