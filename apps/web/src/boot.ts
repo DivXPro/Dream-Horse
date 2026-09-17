@@ -14,6 +14,7 @@ import type {
   PersistenceHandle,
   WorkspaceSession,
 } from '@dreamloom/script-core'
+import { appConfig } from './config.js'
 
 export type AppBoot = {
   session: WorkspaceSession
@@ -25,8 +26,9 @@ export type AppBoot = {
   agent: { baseUrl: string; workspaceId: string; fetchFn: typeof fetch }
 }
 
-const API_BASE = '/api'
-const WEB_WORKSPACE_ID = 'workspace_dreamloom'
+// 配置收口于 src/config.ts(SaaS 形态经 VITE_* 覆盖)。
+const API_BASE = appConfig.apiBase
+const WEB_WORKSPACE_ID = appConfig.workspaceId
 // Dexie database used by the pre-HTTP app; dropped once on boot.
 const LEGACY_DB = 'dreamloom-web'
 /**

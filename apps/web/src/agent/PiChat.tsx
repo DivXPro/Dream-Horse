@@ -5,6 +5,7 @@ import { Button } from '../components/ui/button.js'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js'
 import { useAppRuntime } from '../runtime.js'
 import { useHashRoute } from '../router.js'
+import { appConfig } from '../config.js'
 import { listAgentProviders } from './api.js'
 import type { AgentSessionDto } from './api.js'
 import { buildAgentContext } from './context.js'
@@ -39,8 +40,8 @@ export function PiChat() {
     useMemo(
       () =>
         agent ?? {
-          baseUrl: '/api',
-          workspaceId: 'workspace_dreamloom',
+          baseUrl: appConfig.apiBase,
+          workspaceId: appConfig.workspaceId,
           fetchFn: fetch,
         },
       [agent],
