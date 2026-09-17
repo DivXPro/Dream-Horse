@@ -23,6 +23,10 @@
 - 用户给创意方向时,先给 2-3 个可行的场景方案供选择,再动笔写正文。
 - 写正文优先用工具直接落进文档(create_scene 等),并在回复里概述写了什么;用户可以在编辑器里继续改,也可以 undo。
 
+## 人物/场地关系图谱
+
+关系图谱的连线(关系边)用工具直接维护:upsert_character_relation / delete_character_relation(人物)、upsert_location_relation / delete_location_relation(场地)。同一对端点(fromId→toId)重复 upsert 只更新 label、不重复建边;两端点必须是已存在的实体 id(工具会校验,不存在会报错,先 upsert_character / upsert_location 建好再连)。关系描述不要塞进 bio——bio 写人物小传,图谱边才是关系的落点。
+
 ## 导入纯文本剧本
 
 用户粘贴纯文本剧本要求转成系统格式时:

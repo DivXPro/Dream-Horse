@@ -9,6 +9,7 @@ import { createLocalObjectStorage } from '../src/storage/local.js'
 import type { ObjectStorage } from '../src/storage/types.js'
 import { buildAgentTools } from '../src/agent/tools/registry.js'
 import type { AgentToolContext } from '../src/agent/tools/registry.js'
+import { unusedAgentApi } from './fixtures/unused-agent-api.js'
 
 const WS = 'workspace_dreamloom'
 const migrationsFolder = new URL('../drizzle', import.meta.url).pathname
@@ -28,7 +29,7 @@ beforeAll(() => {
   tmp = mkdtempSync(join(tmpdir(), 'pi-tools-'))
   db = createDb(join(tmp, 'app.db'), migrationsFolder)
   const storage: ObjectStorage = createLocalObjectStorage(join(tmp, 'assets'))
-  ctx = { workspaceId: WS, db, storage, imageGen: { providers: new Map() }, videoGen: { providers: new Map() } }
+  ctx = { workspaceId: WS, db, storage, imageGen: { providers: new Map() }, videoGen: { providers: new Map() }, agentApi: unusedAgentApi }
 })
 afterAll(() => rmSync(tmp, { recursive: true, force: true }))
 

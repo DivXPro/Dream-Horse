@@ -4,6 +4,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify'
 import { buildAgentSystemPrompt } from '../agent/prompt.js'
 import { AgentSessionsStore } from '../agent/sessions.js'
 import { buildAgentTools } from '../agent/tools/registry.js'
+import { createInjectAgentApi } from '../agent/tools/api.js'
 
 function invalidBody(reply: FastifyReply, message: string) {
   return reply.code(400).send({ error: { code: 'INVALID_BODY', message } })
@@ -105,6 +106,7 @@ export function agentRoutes(app: FastifyInstance) {
       storage: app.storage,
       imageGen: app.imageGen,
       videoGen: app.videoGen,
+      agentApi: createInjectAgentApi(app, workspaceId),
     })
     const result = streamText({
       model: provider.model(),

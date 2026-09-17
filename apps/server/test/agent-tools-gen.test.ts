@@ -7,6 +7,7 @@ import { createLocalObjectStorage } from '../src/storage/local.js'
 import { buildAgentTools } from '../src/agent/tools/registry.js'
 import type { AgentToolContext } from '../src/agent/tools/registry.js'
 import type { ImageGenProvider } from '../src/imagegen/types.js'
+import { unusedAgentApi } from './fixtures/unused-agent-api.js'
 
 const WS = 'workspace_dreamloom'
 const migrationsFolder = new URL('../drizzle', import.meta.url).pathname
@@ -50,6 +51,7 @@ beforeAll(() => {
     storage: createLocalObjectStorage(join(tmp, 'assets')),
     imageGen: { providers: new Map([['fake', fakeImageProvider()]]), defaultProvider: 'fake' },
     videoGen: { providers: new Map() },
+    agentApi: unusedAgentApi,
   }
 })
 afterAll(() => rmSync(tmp, { recursive: true, force: true }))

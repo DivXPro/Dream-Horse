@@ -1,0 +1,65 @@
+import type { FastifyInstance, InjectOptions } from 'fastify'
+import type { Character, EntityRelation, Location } from '@dreamloom/script-core'
+
+export type ApiResult<T> = { ok: true; value: T } | { ok: false; status: number; message: string }
+
+/**
+ * The application-API port for agent tools. Tools consume ONLY this surface —
+ * they never touch the database, so validation/serialization stay in one
+ * place (the route layer) and tenant context (workspaceId, later user
+ * identity headers) travels through the API path.
+ *
+ * Today's adapter is `createInjectAgentApi`: in-process via fastify inject —
+ * zero network overhead while app and agent run in one process. When the two
+ * split into separate services (SaaS), an HTTP adapter against the same
+ * routes replaces it behind this interface and the tool code stays unchanged.
+ */
+export interface AgentApi {
+  listCharacters(): Promise<ApiResult<Character[]>>
+  listLocations(): Promise<ApiResult<Location[]>>
+  listCharacterRelations(): Promise<ApiResult<EntityRelation[]>>
+  listLocationRelations(): Promise<ApiResult<EntityRelation[]>>
+  upsertCharacterRelation(relation: EntityRelation): Promise<ApiResult<null>>
+  deleteCharacterRelation(id: string): Promise<ApiResult<null>>
+  upsertLocationRelation(relation: EntityRelation): Promise<ApiResult<null>>
+  deleteLocationRelation(id: string): Promise<ApiResult<null>>
+}
+
+function mapOk<T, U>(r: ApiResult<T>, f: (v: T) => U): ApiResult<U> {
+  return r.ok ? { ok: true, value: f(r.value) } : r
+}
+
+/** In-process adapter: hits the real entity routes through app.inject(). */
+export function createInjectAgentApi(app: FastifyInstance, workspaceId: string): AgentApi {
+  const base = `/api/workspaces/${encodeURIComponent(workspaceId)}`
+
+  async function call<T>(method: 'GET' | 'PUT' | 'DELETE', path: string, payload?: unknown): Promise<ApiResult<T>> {
+    const init: InjectOptions = { method, url: `${base}${path}` }
+    if (payload !== undefined) init.payload = payload as NonNullable<InjectOptions['payload']>
+    const res = await app.inject(init)
+    if (res.statusCode >= 400) {
+      return { ok: false, status: res.statusCode, message: res.body }
+    }
+    // 204 has no body; JSON routes parse theirs.
+    return { ok: true, value: (res.statusCode === 204 ? null : res.json()) as T }
+  }
+
+  return {
+    listCharacters: async () =>
+      mapOk(await call<{ characters: Character[] }>('GET', '/characters'), (v) => v.characters),
+    listLocations: async () =>
+      mapOk(await call<{ locations: Location[] }>('GET', '/locations'), (v) => v.locations),
+    listCharacterRelations: async () =>
+      mapOk(await call<{ relations: EntityRelation[] }>('GET', '/characters/relations'), (v) => v.relations),
+    listLocationRelations: async () =>
+      mapOk(await call<{ relations: EntityRelation[] }>('GET', '/locations/relations'), (v) => v.relations),
+    upsertCharacterRelation: (relation) =>
+      call('PUT', `/characters/relations/${encodeURIComponent(relation.id)}`, relation),
+    deleteCharacterRelation: (id) =>
+      call('DELETE', `/characters/relations/${encodeURIComponent(id)}`),
+    upsertLocationRelation: (relation) =>
+      call('PUT', `/locations/relations/${encodeURIComponent(relation.id)}`, relation),
+    deleteLocationRelation: (id) =>
+      call('DELETE', `/locations/relations/${encodeURIComponent(id)}`),
+  }
+}

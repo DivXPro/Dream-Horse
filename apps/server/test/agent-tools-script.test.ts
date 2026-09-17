@@ -10,6 +10,7 @@ import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { buildAgentTools } from '../src/agent/tools/registry.js'
 import type { AgentLlmProvider } from '../src/agent/llm/index.js'
+import { unusedAgentApi } from './fixtures/unused-agent-api.js'
 
 // chunk type of the mock's doStream result, derived from MockLanguageModelV3
 // itself (ai v7 does not re-export LanguageModelV3StreamPart)
@@ -25,6 +26,7 @@ describe('script tool declarations', () => {
       storage: undefined as never,
       imageGen: { providers: new Map() },
       videoGen: { providers: new Map() },
+      agentApi: unusedAgentApi,
     })
     for (const name of ['read_script', 'create_scene', 'append_blocks', 'create_character_cue', 'set_scene_status', 'move_block', 'get_shots_by_scene', 'create_storyboard_shots']) {
       expect(tools[name], name).toBeDefined()

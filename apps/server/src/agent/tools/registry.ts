@@ -3,10 +3,12 @@ import type { Db } from '../../db/index.js'
 import type { ObjectStorage } from '../../storage/types.js'
 import type { ImageGenEnvConfig } from '../../imagegen/index.js'
 import type { VideoGenEnvConfig } from '../../videogen/index.js'
+import type { AgentApi } from './api.js'
 import { assetTools } from './assets.js'
 import { entityTools } from './entities.js'
 import { generationTools } from './generation.js'
 import { preferenceTools } from './preferences.js'
+import { relationTools } from './relations.js'
 import { clientScriptToolDeclarations } from './script.js'
 
 export type AgentToolContext = {
@@ -15,6 +17,9 @@ export type AgentToolContext = {
   storage: ObjectStorage
   imageGen: ImageGenEnvConfig
   videoGen: VideoGenEnvConfig
+  /** 应用 API 端口:新工具一律经它做业务操作(不直写库);
+   *  见 agent/tools/api.ts——今天是 inject 适配器,拆分服务时换 HTTP 适配器。 */
+  agentApi: AgentApi
 }
 
 /**
@@ -27,6 +32,7 @@ export function buildAgentTools(ctx: AgentToolContext): Record<string, Tool> {
     ...generationTools(ctx),
     ...assetTools(ctx),
     ...preferenceTools(ctx),
+    ...relationTools(ctx),
     ...clientScriptToolDeclarations(),
   }
 }
