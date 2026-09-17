@@ -1,10 +1,11 @@
-import { and, desc, eq } from 'drizzle-orm'
+import { and, desc, eq, isNotNull } from 'drizzle-orm'
 import { createId } from '@dreamloom/script-core'
 import type { Db } from '../db/index.js'
 import { imageGenJobs, assets } from '../db/schema.js'
 import type { AssetType } from '../storage/assets.js'
 import { isAssetType, storeAsset } from '../storage/assets.js'
 import type { ObjectStorage } from '../storage/types.js'
+import type { GenJobAdvancer } from '../genjobs.js'
 import { ImageGenError, isImageGenError } from './errors.js'
 import type { ImageGenEnvConfig } from './index.js'
 import type { ImageGenMode, ImageGenRequest, ImageGenResult } from './types.js'
@@ -136,10 +137,11 @@ const MODES: ImageGenMode[] = ['text_to_image', 'image_to_image', 'edit']
  *
  * v1 has NO background poller: async jobs (Kling) only advance when a job is
  * read (lazy poll inside {@link syncJobIfNeeded}). A job nobody reads stays
- * `running` — acceptable for a desktop-adjacent local server; revisit with a
- * timer or SSE when the UI needs push progress.
+ * `running` — acceptable for a desktop-adjacent local server. The request-free
+ * path is {@link advanceRunningJobs}(GenJobAdvancer 接缝):SaaS 多实例时由
+ * 外置 worker 经 createGenJobSweep 定时驱动(见 src/genjobs.ts)。
  */
-export class ImageGenService {
+export class ImageGenService implements GenJobAdvancer {
   constructor(
     private deps: { db: Db; storage: ObjectStorage; config: ImageGenEnvConfig },
   ) {}
@@ -316,6 +318,19 @@ export class ImageGenService {
       .limit(limit)
     const synced = await Promise.all(rows.map((row) => this.syncJobIfNeeded(row)))
     return synced.map(toDto)
+  }
+
+  /**
+   * GenJobAdvancer:推进全部 running 任务一步(请求外路径,worker/定时器驱动)。
+   * 与懒轮询共用 syncJobIfNeeded 的单步语义与并发守卫;返回本轮推进数。
+   */
+  async advanceRunningJobs(): Promise<number> {
+    const rows = await this.deps.db
+      .select()
+      .from(imageGenJobs)
+      .where(and(eq(imageGenJobs.status, 'running'), isNotNull(imageGenJobs.providerTaskId)))
+    await Promise.all(rows.map((row) => this.syncJobIfNeeded(row)))
+    return rows.length
   }
 
   /**
