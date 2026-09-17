@@ -17,12 +17,21 @@ export type ApiResult<T> = { ok: true; value: T } | { ok: false; status: number;
 export interface AgentApi {
   listCharacters(): Promise<ApiResult<Character[]>>
   listLocations(): Promise<ApiResult<Location[]>>
+  upsertCharacter(character: Character): Promise<ApiResult<null>>
+  deleteCharacter(id: string): Promise<ApiResult<null>>
+  upsertLocation(location: Location): Promise<ApiResult<null>>
+  deleteLocation(id: string): Promise<ApiResult<null>>
   listCharacterRelations(): Promise<ApiResult<EntityRelation[]>>
   listLocationRelations(): Promise<ApiResult<EntityRelation[]>>
   upsertCharacterRelation(relation: EntityRelation): Promise<ApiResult<null>>
   deleteCharacterRelation(id: string): Promise<ApiResult<null>>
   upsertLocationRelation(relation: EntityRelation): Promise<ApiResult<null>>
   deleteLocationRelation(id: string): Promise<ApiResult<null>>
+}
+
+/** 工具返回给模型的统一错误文案(模型拿着它自我纠正)。 */
+export function errText(r: { status: number; message: string }): string {
+  return `应用 API 返回 ${r.status}:${r.message}`
 }
 
 function mapOk<T, U>(r: ApiResult<T>, f: (v: T) => U): ApiResult<U> {
@@ -49,6 +58,12 @@ export function createInjectAgentApi(app: FastifyInstance, workspaceId: string):
       mapOk(await call<{ characters: Character[] }>('GET', '/characters'), (v) => v.characters),
     listLocations: async () =>
       mapOk(await call<{ locations: Location[] }>('GET', '/locations'), (v) => v.locations),
+    upsertCharacter: (character) =>
+      call('PUT', `/characters/${encodeURIComponent(character.id)}`, character),
+    deleteCharacter: (id) => call('DELETE', `/characters/${encodeURIComponent(id)}`),
+    upsertLocation: (location) =>
+      call('PUT', `/locations/${encodeURIComponent(location.id)}`, location),
+    deleteLocation: (id) => call('DELETE', `/locations/${encodeURIComponent(id)}`),
     listCharacterRelations: async () =>
       mapOk(await call<{ relations: EntityRelation[] }>('GET', '/characters/relations'), (v) => v.relations),
     listLocationRelations: async () =>

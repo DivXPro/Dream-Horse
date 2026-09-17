@@ -2,18 +2,19 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import type { FastifyInstance } from 'fastify'
 import { CHARACTER_COLOR_PRESETS } from '@dreamloom/script-core'
-import { createDb } from '../src/db/index.js'
-import type { Db } from '../src/db/index.js'
+import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
-import type { ObjectStorage } from '../src/storage/types.js'
 import { buildAgentTools } from '../src/agent/tools/registry.js'
 import type { AgentToolContext } from '../src/agent/tools/registry.js'
-import { unusedAgentApi } from './fixtures/unused-agent-api.js'
+import { createInjectAgentApi } from '../src/agent/tools/api.js'
+import { unusedDb } from './fixtures/unused-db.js'
 
+// 集成测试:工具经真实 buildServer + inject AgentApi 落库;ctx.db 置为
+// 访问即抛错的守卫,从测试侧坐实「工具不直写库」。
 const WS = 'workspace_dreamloom'
-const migrationsFolder = new URL('../drizzle', import.meta.url).pathname
-let db: Db
+let app: FastifyInstance
 let ctx: AgentToolContext
 let tmp: string
 
@@ -25,13 +26,25 @@ async function callTool(name: string, input: unknown) {
   return tool.execute(input as never, { toolCallId: 't', messages: [], context: {} })
 }
 
-beforeAll(() => {
+beforeAll(async () => {
   tmp = mkdtempSync(join(tmpdir(), 'pi-tools-'))
-  db = createDb(join(tmp, 'app.db'), migrationsFolder)
-  const storage: ObjectStorage = createLocalObjectStorage(join(tmp, 'assets'))
-  ctx = { workspaceId: WS, db, storage, imageGen: { providers: new Map() }, videoGen: { providers: new Map() }, agentApi: unusedAgentApi }
+  app = await buildServer({
+    dbPath: join(tmp, 'app.db'),
+    assetStorage: createLocalObjectStorage(join(tmp, 'assets')),
+  })
+  ctx = {
+    workspaceId: WS,
+    db: unusedDb,
+    storage: app.storage,
+    imageGen: { providers: new Map() },
+    videoGen: { providers: new Map() },
+    agentApi: createInjectAgentApi(app, WS),
+  }
 })
-afterAll(() => rmSync(tmp, { recursive: true, force: true }))
+afterAll(async () => {
+  await app.close()
+  rmSync(tmp, { recursive: true, force: true })
+})
 
 describe('entity tools', () => {
   test('upsert_character creates then updates; list/get reflect it', async () => {
@@ -39,8 +52,8 @@ describe('entity tools', () => {
     expect(created.character.name).toBe('老周')
     const updated = (await callTool('upsert_character', { id: created.character.id, name: '老周', bio: '码头守夜人' })) as { character: { bio?: string } }
     expect(updated.character.bio).toBe('码头守夜人')
-    const list = (await callTool('list_characters', {})) as { characters: unknown[] }
-    expect(list.characters).toHaveLength(1)
+    const list = (await callTool('list_characters', {})) as { characters: { id: string }[] }
+    expect(list.characters.map((c) => c.id)).toContain(created.character.id)
     const got = (await callTool('get_character', { id: created.character.id })) as { character: { name: string } | null }
     expect(got.character?.name).toBe('老周')
   })
@@ -63,16 +76,23 @@ describe('entity tools', () => {
     await expect(callTool('upsert_character', { name: '' })).rejects.toThrow()
   })
 
-  test('delete_character removes the row', async () => {
+  test('delete_character removes the row; deleting a missing id reports deleted:false', async () => {
     const created = (await callTool('upsert_character', { name: '临时' })) as { character: { id: string } }
-    await callTool('delete_character', { id: created.character.id })
+    const gone = (await callTool('delete_character', { id: created.character.id })) as { deleted: boolean }
+    expect(gone.deleted).toBe(true)
     const list = (await callTool('list_characters', {})) as { characters: { id: string }[] }
     expect(list.characters.map((c) => c.id)).not.toContain(created.character.id)
+    const again = (await callTool('delete_character', { id: created.character.id })) as { deleted: boolean }
+    expect(again.deleted).toBe(false)
   })
 
   test('locations round-trip', async () => {
-    await callTool('upsert_location', { name: '旧货码头', description: '废弃渔港', groupName: '外景' })
-    const list = (await callTool('list_locations', {})) as { locations: { name: string }[] }
-    expect(list.locations.map((l) => l.name)).toContain('旧货码头')
+    const created = (await callTool('upsert_location', { name: '旧货码头', description: '废弃渔港', groupName: '外景' })) as {
+      location: { id: string }
+    }
+    const list = (await callTool('list_locations', {})) as { locations: { id: string; name: string }[] }
+    expect(list.locations.map((l) => l.id)).toContain(created.location.id)
+    const gone = (await callTool('delete_location', { id: created.location.id })) as { deleted: boolean }
+    expect(gone.deleted).toBe(true)
   })
 })

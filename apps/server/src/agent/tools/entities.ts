@@ -1,11 +1,9 @@
-import { and, asc, eq } from 'drizzle-orm'
 import { tool } from 'ai'
 import type { Tool } from 'ai'
 import { z } from 'zod'
 import { CharacterSchema, LocationSchema, createId, pickCharacterColor } from '@dreamloom/script-core'
 import type { Character, Location } from '@dreamloom/script-core'
-import { characterRelations, characters, locationRelations, locations } from '../../db/schema.js'
-import { createAssetReaper } from '../../storage/reap.js'
+import { errText } from './api.js'
 import type { AgentToolContext } from './registry.js'
 
 const genderEnum = z.enum(['male', 'female', 'other'])
@@ -28,21 +26,24 @@ const locationInputSchema = z.object({
   groupName: z.string().optional(),
 })
 
+/**
+ * 实体工具:一切读写经 AgentApi(应用 API 端口),不直写库。
+ * 业务逻辑(局部更新合并、颜色自动分配)留在工具层;
+ * 持久化、孤儿资产清理由实体路由统一负责。
+ */
 export function entityTools(ctx: AgentToolContext): Record<string, Tool> {
-  const { db, workspaceId } = ctx
-  const reaper = createAssetReaper(db, ctx.storage)
+  const api = ctx.agentApi
 
   return {
     list_characters: tool({
       description: '列出工作区全部人物(含关系图谱边)',
       inputSchema: z.object({}),
       execute: async () => {
-        const rows = await db.select().from(characters).where(eq(characters.workspaceId, workspaceId)).orderBy(asc(characters.createdAt))
-        const rels = await db
-          .select({ id: characterRelations.id, fromId: characterRelations.fromCharacterId, toId: characterRelations.toCharacterId, label: characterRelations.label })
-          .from(characterRelations)
-          .where(eq(characterRelations.workspaceId, workspaceId))
-        return { characters: rows, relations: rels }
+        const characters = await api.listCharacters()
+        if (!characters.ok) return { error: errText(characters) }
+        const relations = await api.listCharacterRelations()
+        if (!relations.ok) return { error: errText(relations) }
+        return { characters: characters.value, relations: relations.value }
       },
     }),
 
@@ -50,8 +51,10 @@ export function entityTools(ctx: AgentToolContext): Record<string, Tool> {
       description: '按 id 查询单个人物详情',
       inputSchema: z.object({ id: z.string() }),
       execute: async ({ id }) => {
-        const row = (await db.select().from(characters).where(and(eq(characters.id, id), eq(characters.workspaceId, workspaceId))))[0]
-        return { character: row ?? null }
+        // 工作区实体量小(几十),走列表端点按 id 找,不为它单开路由。
+        const characters = await api.listCharacters()
+        if (!characters.ok) return { error: errText(characters) }
+        return { character: characters.value.find((c) => c.id === id) ?? null }
       },
     }),
 
@@ -61,17 +64,15 @@ export function entityTools(ctx: AgentToolContext): Record<string, Tool> {
       inputSchema: characterInputSchema,
       execute: async (rawInput) => {
         const input = characterInputSchema.parse(rawInput)
+        const characters = await api.listCharacters()
+        if (!characters.ok) return { error: errText(characters) }
         const id = input.id ?? createId('character')
-        const prior = (await db.select().from(characters).where(and(eq(characters.id, id), eq(characters.workspaceId, workspaceId))))[0]
+        const prior = characters.value.find((c) => c.id === id)
         // 新建且未给色:随机分配一个未被工作区占用的预设色,人物卡颜色可区分。
         const color =
           input.color ??
           prior?.color ??
-          pickCharacterColor(
-            (await db.select({ color: characters.color }).from(characters).where(eq(characters.workspaceId, workspaceId))).map(
-              (row) => row.color,
-            ),
-          )
+          pickCharacterColor(characters.value.map((c) => c.color))
         const character: Character = CharacterSchema.parse({
           id,
           name: input.name,
@@ -86,23 +87,8 @@ export function entityTools(ctx: AgentToolContext): Record<string, Tool> {
           ...(prior?.stylingAssetId != null ? { stylingAssetId: prior.stylingAssetId } : {}),
           createdAt: prior?.createdAt ?? Date.now(),
         })
-        const values = {
-          id,
-          workspaceId,
-          name: character.name,
-          color: character.color,
-          bio: character.bio ?? null,
-          appearance: character.appearance ?? null,
-          age: character.age ?? null,
-          gender: character.gender ?? null,
-          occupation: character.occupation ?? null,
-          avatarAssetId: character.avatarAssetId ?? null,
-          stylingNote: character.stylingNote ?? null,
-          stylingAssetId: character.stylingAssetId ?? null,
-          createdAt: character.createdAt,
-          updatedAt: Date.now(),
-        }
-        await db.insert(characters).values(values).onConflictDoUpdate({ target: characters.id, set: values })
+        const written = await api.upsertCharacter(character)
+        if (!written.ok) return { error: errText(written) }
         return { character }
       },
     }),
@@ -111,11 +97,12 @@ export function entityTools(ctx: AgentToolContext): Record<string, Tool> {
       description: '删除人物并清理其孤儿形象资产',
       inputSchema: z.object({ id: z.string() }),
       execute: async ({ id }) => {
-        const prior = (await db.select().from(characters).where(and(eq(characters.id, id), eq(characters.workspaceId, workspaceId))))[0]
-        if (!prior) return { deleted: false }
-        await db.delete(characters).where(and(eq(characters.workspaceId, workspaceId), eq(characters.id, id)))
-        await reaper(prior.avatarAssetId)
-        await reaper(prior.stylingAssetId)
+        const characters = await api.listCharacters()
+        if (!characters.ok) return { error: errText(characters) }
+        if (!characters.value.some((c) => c.id === id)) return { deleted: false }
+        // 孤儿形象资产(头像/服化道)由 DELETE 路由统一清理。
+        const res = await api.deleteCharacter(id)
+        if (!res.ok) return { error: errText(res) }
         return { deleted: true }
       },
     }),
@@ -124,12 +111,11 @@ export function entityTools(ctx: AgentToolContext): Record<string, Tool> {
       description: '列出工作区全部场地(含关系图谱边)',
       inputSchema: z.object({}),
       execute: async () => {
-        const rows = await db.select().from(locations).where(eq(locations.workspaceId, workspaceId)).orderBy(asc(locations.createdAt))
-        const rels = await db
-          .select({ id: locationRelations.id, fromId: locationRelations.fromLocationId, toId: locationRelations.toLocationId, label: locationRelations.label })
-          .from(locationRelations)
-          .where(eq(locationRelations.workspaceId, workspaceId))
-        return { locations: rows, relations: rels }
+        const locations = await api.listLocations()
+        if (!locations.ok) return { error: errText(locations) }
+        const relations = await api.listLocationRelations()
+        if (!relations.ok) return { error: errText(relations) }
+        return { locations: locations.value, relations: relations.value }
       },
     }),
 
@@ -138,8 +124,10 @@ export function entityTools(ctx: AgentToolContext): Record<string, Tool> {
       inputSchema: locationInputSchema,
       execute: async (rawInput) => {
         const input = locationInputSchema.parse(rawInput)
+        const locations = await api.listLocations()
+        if (!locations.ok) return { error: errText(locations) }
         const id = input.id ?? createId('location')
-        const prior = (await db.select().from(locations).where(and(eq(locations.id, id), eq(locations.workspaceId, workspaceId))))[0]
+        const prior = locations.value.find((l) => l.id === id)
         const location: Location = LocationSchema.parse({
           id,
           name: input.name,
@@ -148,17 +136,8 @@ export function entityTools(ctx: AgentToolContext): Record<string, Tool> {
           ...(prior?.imageAssetId != null ? { imageAssetId: prior.imageAssetId } : {}),
           createdAt: prior?.createdAt ?? Date.now(),
         })
-        const values = {
-          id,
-          workspaceId,
-          name: location.name,
-          description: location.description ?? null,
-          groupName: location.groupName ?? null,
-          imageAssetId: location.imageAssetId ?? null,
-          createdAt: location.createdAt,
-          updatedAt: Date.now(),
-        }
-        await db.insert(locations).values(values).onConflictDoUpdate({ target: locations.id, set: values })
+        const written = await api.upsertLocation(location)
+        if (!written.ok) return { error: errText(written) }
         return { location }
       },
     }),
@@ -167,10 +146,11 @@ export function entityTools(ctx: AgentToolContext): Record<string, Tool> {
       description: '删除场地并清理其孤儿图片资产',
       inputSchema: z.object({ id: z.string() }),
       execute: async ({ id }) => {
-        const prior = (await db.select().from(locations).where(and(eq(locations.id, id), eq(locations.workspaceId, workspaceId))))[0]
-        if (!prior) return { deleted: false }
-        await db.delete(locations).where(and(eq(locations.workspaceId, workspaceId), eq(locations.id, id)))
-        await reaper(prior.imageAssetId)
+        const locations = await api.listLocations()
+        if (!locations.ok) return { error: errText(locations) }
+        if (!locations.value.some((l) => l.id === id)) return { deleted: false }
+        const res = await api.deleteLocation(id)
+        if (!res.ok) return { error: errText(res) }
         return { deleted: true }
       },
     }),

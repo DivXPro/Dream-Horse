@@ -3,6 +3,7 @@ import type { Tool } from 'ai'
 import { z } from 'zod'
 import { createId } from '@dreamloom/script-core'
 import type { EntityRelation } from '@dreamloom/script-core'
+import { errText } from './api.js'
 import type { AgentApi, ApiResult } from './api.js'
 import type { AgentToolContext } from './registry.js'
 
@@ -20,10 +21,6 @@ type RelationChannel = {
   listRelations: () => Promise<ApiResult<EntityRelation[]>>
   upsert: (relation: EntityRelation) => Promise<ApiResult<null>>
   remove: (id: string) => Promise<ApiResult<null>>
-}
-
-function errText(r: { status: number; message: string }): string {
-  return `应用 API 返回 ${r.status}:${r.message}`
 }
 
 function relationWriteTools(channel: RelationChannel): { upsert: Tool; remove: Tool } {
