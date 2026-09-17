@@ -19,3 +19,19 @@
 - 动效数值对齐 motion-token 规范(transitions-polish skill):tooltip 150ms 淡入 + 0.98 微缩放、
   icon swap 250ms ease-in-out 对称、open/close 不对称(open 慢 close 快)等;hover 意图延迟用组件的
   `delay` prop(Base UI 里 `delay` 属于 Provider 层)。
+
+## 双形态兼容(单机 ↔ SaaS)
+
+系统以单机版为基础开发,但一切代码必须保留升级为 SaaS 的兼容(完整分析见
+`docs/standalone-saas-compatibility.md`):
+
+- **DB 只走 drizzle 可移植子集**:不新增裸 SQL;不用 `.run()`(sqlite 专属终结符);
+  冲突写入保持 Postgres 兼容——SaaS 目标库定为 Postgres(MySQL 方言不支持 `onConflictDoUpdate`)。
+  调用点全量 `await`,不依赖 better-sqlite3 的同步语义;`createDb` 演进为按连接串前缀分流驱动。
+- **写操作收口在路由层**:server 侧 agent 工具一律经 `AgentApi` 端口
+  (`apps/server/src/agent/tools/api.ts`,当前为 inject 适配器)调用业务路由,禁止 drizzle 直写库。
+  `tools/entities.ts` 的既有工具是待迁移的旧模式,不要仿照。
+- **新表/新列必带 `workspaceId`**(用户体系落地后同样带 `userId`);单机版落固定
+  tenant/user,不为单机省掉隔离列。
+- **环境差异只走 env + 适配器**:存储(`ObjectStorage` local/S3)、DB、LLM key 全部由
+  环境变量决定,代码里不出现「单机/SaaS」判断分支。
