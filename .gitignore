@@ -30,3 +30,6 @@ apps/server/data/
 
 # Superpowers SDD scratch
 .superpowers/
+
+# Playwright MCP browser scratch
+.playwright-mcp/
