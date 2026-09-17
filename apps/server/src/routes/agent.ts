@@ -4,6 +4,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify'
 import { buildAgentSystemPrompt } from '../agent/prompt.js'
 import { AgentSessionsStore } from '../agent/sessions.js'
 import { buildAgentTools } from '../agent/tools/registry.js'
+import { requireTenant } from '../tenancy.js'
 import { createInjectAgentApi } from '../agent/tools/api.js'
 
 function invalidBody(reply: FastifyReply, message: string) {
@@ -24,17 +25,17 @@ export function agentRoutes(app: FastifyInstance) {
 
   // GET /api/workspaces/:workspaceId/agent/sessions
   app.get('/api/workspaces/:workspaceId/agent/sessions', async (request) => {
-    const { workspaceId } = request.params as { workspaceId: string }
-    return { sessions: await sessions.list(workspaceId) }
+    const tenant = requireTenant(request)
+    return { sessions: await sessions.list(tenant.workspaceId, tenant.userId) }
   })
 
   // POST /api/workspaces/:workspaceId/agent/sessions
   app.post('/api/workspaces/:workspaceId/agent/sessions', async (request) => {
-    const { workspaceId } = request.params as { workspaceId: string }
+    const tenant = requireTenant(request)
     const providerId = app.agentLlm.defaultProvider
     const provider = providerId ? app.agentLlm.providers.get(providerId) : undefined
     return {
-      session: await sessions.create(workspaceId, {
+      session: await sessions.create(tenant.workspaceId, tenant.userId, {
         ...(providerId ? { provider: providerId } : {}),
         ...(provider ? { model: provider.capabilities.models[0] } : {}),
       }),
@@ -43,15 +44,17 @@ export function agentRoutes(app: FastifyInstance) {
 
   // DELETE /api/workspaces/:workspaceId/agent/sessions/:sessionId
   app.delete('/api/workspaces/:workspaceId/agent/sessions/:sessionId', async (request, reply) => {
-    const { workspaceId, sessionId } = request.params as { workspaceId: string; sessionId: string }
-    await sessions.remove(workspaceId, sessionId)
+    const tenant = requireTenant(request)
+    const { sessionId } = request.params as { sessionId: string }
+    await sessions.remove(tenant.workspaceId, tenant.userId, sessionId)
     return reply.code(204).send()
   })
 
   // GET /api/workspaces/:workspaceId/agent/sessions/:sessionId/messages
   app.get('/api/workspaces/:workspaceId/agent/sessions/:sessionId/messages', async (request, reply) => {
-    const { workspaceId, sessionId } = request.params as { workspaceId: string; sessionId: string }
-    const messages = await sessions.getMessages(workspaceId, sessionId)
+    const tenant = requireTenant(request)
+    const { sessionId } = request.params as { sessionId: string }
+    const messages = await sessions.getMessages(tenant.workspaceId, tenant.userId, sessionId)
     if (messages === null) {
       return reply.code(404).send({ error: { code: 'SESSION_NOT_FOUND', message: 'agent session not found' } })
     }
@@ -61,10 +64,11 @@ export function agentRoutes(app: FastifyInstance) {
   // PUT /api/workspaces/:workspaceId/agent/sessions/:sessionId/messages
   // Overwrite-style write-back from the web client (it owns the live transcript).
   app.put('/api/workspaces/:workspaceId/agent/sessions/:sessionId/messages', async (request, reply) => {
-    const { workspaceId, sessionId } = request.params as { workspaceId: string; sessionId: string }
+    const tenant = requireTenant(request)
+    const { sessionId } = request.params as { sessionId: string }
     const body = request.body as { messages?: UIMessage[] }
     if (!body || !Array.isArray(body.messages)) return invalidBody(reply, 'messages array is required')
-    const ok = await sessions.putMessages(workspaceId, sessionId, body.messages)
+    const ok = await sessions.putMessages(tenant.workspaceId, tenant.userId, sessionId, body.messages)
     if (!ok) {
       return reply.code(404).send({ error: { code: 'SESSION_NOT_FOUND', message: 'agent session not found' } })
     }
@@ -76,7 +80,7 @@ export function agentRoutes(app: FastifyInstance) {
   // body.context (optional, ≤2000 chars): 前端上报的用户当前操作状态
   // (正在编辑哪个剧本/场景/视图),拼入 system prompt 的「用户当前状态」节。
   app.post('/api/workspaces/:workspaceId/agent/chat', async (request, reply) => {
-    const { workspaceId } = request.params as { workspaceId: string }
+    const { workspaceId } = requireTenant(request)
     const body = request.body as { sessionId?: string; messages?: UIMessage[]; context?: unknown }
     if (!body || typeof body.sessionId !== 'string' || !Array.isArray(body.messages)) {
       return invalidBody(reply, 'sessionId and messages are required')

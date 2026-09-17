@@ -1,12 +1,19 @@
 import { describe, expect, test } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { eq } from 'drizzle-orm'
 import type { UIMessage } from 'ai'
 import { createDb } from '../src/db/index.js'
-import { agentMessages } from '../src/db/schema.js'
+import { agentMessages, users } from '../src/db/schema.js'
 import { AgentSessionsStore } from '../src/agent/sessions.js'
+import { LOCAL_USER_ID } from '../src/identity.js'
+import { buildServer } from '../src/server.js'
+import { createLocalObjectStorage } from '../src/storage/local.js'
 
 const migrationsFolder = new URL('../drizzle', import.meta.url).pathname
 const WS = 'workspace_dreamloom'
+const USER = LOCAL_USER_ID
 
 function makeStore() {
   const db = createDb(':memory:', migrationsFolder)
@@ -20,9 +27,9 @@ function userMessage(id: string, text: string): UIMessage {
 describe('AgentSessionsStore', () => {
   test('create + list orders by updatedAt desc', async () => {
     const { store } = makeStore()
-    const a = await store.create(WS, { provider: 'minimax', model: 'MiniMax-M2' })
-    const b = await store.create(WS)
-    const sessions = await store.list(WS)
+    const a = await store.create(WS, USER, { provider: 'minimax', model: 'MiniMax-M2' })
+    const b = await store.create(WS, USER)
+    const sessions = await store.list(WS, USER)
     expect(sessions.map((s) => s.id)).toEqual([b.id, a.id])
     expect(a.title).toBe('')
     expect(a.provider).toBe('minimax')
@@ -30,43 +37,72 @@ describe('AgentSessionsStore', () => {
 
   test('putMessages round-trips UIMessages and auto-titles from first user text', async () => {
     const { store } = makeStore()
-    const s = await store.create(WS)
-    const ok = await store.putMessages(WS, s.id, [
+    const s = await store.create(WS, USER)
+    const ok = await store.putMessages(WS, USER, s.id, [
       userMessage('m1', '帮我把第二集自动分镜,这是一个很长很长的用户需求描述超过三十个字的输入'),
       { id: 'm2', role: 'assistant', parts: [{ type: 'text', text: '好的' }] },
     ])
     expect(ok).toBe(true)
-    const messages = await store.getMessages(WS, s.id)
+    const messages = await store.getMessages(WS, USER, s.id)
     expect(messages).toHaveLength(2)
     expect(messages?.[0]?.parts[0]).toEqual({ type: 'text', text: expect.stringContaining('自动分镜') })
-    const titled = (await store.list(WS))[0]
+    const titled = (await store.list(WS, USER))[0]
     expect(titled?.title.length).toBeGreaterThan(0)
     expect(titled?.title.length).toBeLessThanOrEqual(30)
   })
 
   test('putMessages overwrites previous messages', async () => {
     const { store } = makeStore()
-    const s = await store.create(WS)
-    await store.putMessages(WS, s.id, [userMessage('m1', '第一句')])
-    await store.putMessages(WS, s.id, [userMessage('m2', '覆盖后')])
-    expect(await store.getMessages(WS, s.id)).toHaveLength(1)
+    const s = await store.create(WS, USER)
+    await store.putMessages(WS, USER, s.id, [userMessage('m1', '第一句')])
+    await store.putMessages(WS, USER, s.id, [userMessage('m2', '覆盖后')])
+    expect(await store.getMessages(WS, USER, s.id)).toHaveLength(1)
   })
 
   test('putMessages on a missing session returns false; getMessages returns null', async () => {
     const { store } = makeStore()
-    expect(await store.putMessages(WS, 'nope', [userMessage('m1', 'x')])).toBe(false)
-    expect(await store.getMessages(WS, 'nope')).toBeNull()
+    expect(await store.putMessages(WS, USER, 'nope', [userMessage('m1', 'x')])).toBe(false)
+    expect(await store.getMessages(WS, USER, 'nope')).toBeNull()
   })
 
   test('remove cascades messages', async () => {
     const { db, store } = makeStore()
-    const s = await store.create(WS)
-    await store.putMessages(WS, s.id, [userMessage('m1', 'x')])
-    await store.remove(WS, s.id)
-    expect(await store.getMessages(WS, s.id)).toBeNull()
+    const s = await store.create(WS, USER)
+    await store.putMessages(WS, USER, s.id, [userMessage('m1', 'x')])
+    await store.remove(WS, USER, s.id)
+    expect(await store.getMessages(WS, USER, s.id)).toBeNull()
     // getMessages short-circuits on the missing session row, so probe the
     // messages table directly to prove the FK cascade actually fired.
     const rows = await db.select().from(agentMessages).where(eq(agentMessages.sessionId, s.id))
     expect(rows).toHaveLength(0)
+  })
+
+  test('会话按 userId 隔离:他用户的会话不可见、不可读写、不可删', async () => {
+    const { store } = makeStore()
+    const mine = await store.create(WS, USER)
+    const foreign = await store.create(WS, 'user_other')
+
+    expect((await store.list(WS, USER)).map((s) => s.id)).toEqual([mine.id])
+    expect((await store.list(WS, 'user_other')).map((s) => s.id)).toEqual([foreign.id])
+
+    expect(await store.getMessages(WS, USER, foreign.id)).toBeNull()
+    expect(await store.putMessages(WS, USER, foreign.id, [userMessage('m1', 'x')])).toBe(false)
+    await store.remove(WS, USER, foreign.id)
+    expect((await store.list(WS, 'user_other')).map((s) => s.id)).toEqual([foreign.id])
+  })
+
+  test('users 表播种固定本地用户(单机形态的隐式身份)', async () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'pi-users-seed-'))
+    const app = await buildServer({
+      dbPath: ':memory:',
+      assetStorage: createLocalObjectStorage(join(tmp, 'assets')),
+    })
+    try {
+      const rows = await app.db.select().from(users)
+      expect(rows).toEqual([expect.objectContaining({ id: LOCAL_USER_ID })])
+    } finally {
+      await app.close()
+      rmSync(tmp, { recursive: true, force: true })
+    }
   })
 })

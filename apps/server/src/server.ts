@@ -3,6 +3,8 @@ import type { FastifyInstance } from 'fastify'
 import multipart from '@fastify/multipart'
 import { createDb } from './db/index.js'
 import type { Db } from './db/index.js'
+import { ensureLocalUser } from './identity.js'
+import { ensureDefaultWorkspace, registerTenancyHook } from './tenancy.js'
 import { workspaceRoutes } from './routes/workspace.js'
 import { entityRoutes } from './routes/entities.js'
 import { assetRoutes } from './routes/assets.js'
@@ -56,6 +58,9 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   const migrationsFolder =
     opts.migrationsFolder ?? new URL('../drizzle', import.meta.url).pathname
   const db = createDb(opts.dbPath, migrationsFolder)
+  // 单机形态的隐式身份与默认工作区:播种固定行(幂等),归属列全部落它们。
+  await ensureLocalUser(db)
+  await ensureDefaultWorkspace(db)
   // bodyLimit 10 MiB: the agent chat client re-sends the full transcript on
   // every turn, so long sessions easily exceed Fastify's 1 MiB default (413).
   const app = Fastify({ logger: false, bodyLimit: 10 * 1024 * 1024 })
@@ -69,6 +74,9 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   app.decorate('videoGen', opts.videoGen ?? { providers: new Map() })
   app.decorate('agentLlm', opts.agentLlm ?? { providers: new Map() })
   app.get('/api/health', async () => ({ ok: true }))
+  // 工作区注册校验 + 身份挂载(对所有 /api/workspaces/:workspaceId 路由,
+  // 含 AgentApi 的 inject 调用);须在业务路由注册之前挂上。
+  registerTenancyHook(app, db)
   await app.register(workspaceRoutes)
   await app.register(entityRoutes)
   await app.register(assetRoutes)

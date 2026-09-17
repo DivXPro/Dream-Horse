@@ -8,6 +8,9 @@ import { createLocalObjectStorage } from '../src/storage/local.js'
 import { isAssetType } from '../src/storage/assets.js'
 import type { ImageGenProvider } from '../src/imagegen/types.js'
 import { ImageGenError } from '../src/imagegen/errors.js'
+import { registerTestWorkspaces } from './fixtures/register-workspaces.js'
+
+const WORKSPACE_IDS = ['w-list', 'w-nothing', 'w1', 'wp', 'wr']
 
 // 1x1 transparent PNG
 const TINY_PNG = Buffer.from(
@@ -119,6 +122,7 @@ describe('image-gen routes', () => {
       assetStorage: createLocalObjectStorage(dir),
       imageGen: { providers, defaultProvider: 'fake' },
     })
+    await registerTestWorkspaces(app, WORKSPACE_IDS)
   })
   afterAll(async () => {
     await app.close()
@@ -220,6 +224,7 @@ describe('image-gen routes', () => {
       assetStorage: createLocalObjectStorage(probeDir),
       imageGen: { providers: new Map([['probe', probing]]), defaultProvider: 'probe' },
     })
+    await registerTestWorkspaces(probeApp, WORKSPACE_IDS)
     try {
       const refId = await seedReferenceAsset(probeApp, 'wp')
       const res = await probeApp.inject({
@@ -266,6 +271,7 @@ describe('image-gen routes', () => {
       dbPath: ':memory:',
       assetStorage: createLocalObjectStorage(bareDir),
     })
+    await registerTestWorkspaces(bare, WORKSPACE_IDS)
     try {
       const res = await bare.inject({ method: 'POST', url: '/api/workspaces/w1/image-gen/jobs', payload: jobBody })
       expect(res.statusCode).toBe(400)
@@ -313,6 +319,7 @@ describe('image-gen routes', () => {
       assetStorage: createLocalObjectStorage(recDir),
       imageGen: { providers: new Map([['rec', recording]]), defaultProvider: 'rec' },
     })
+    await registerTestWorkspaces(recApp, WORKSPACE_IDS)
     const brief = {
       artStyle: '黑色电影',
       location: '旧货码头',

@@ -8,6 +8,7 @@ import type { FastifyInstance } from 'fastify'
 import { buildServer } from '../src/server.js'
 import { assets } from '../src/db/schema.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
+import { registerTestWorkspaces } from './fixtures/register-workspaces.js'
 
 // 1x1 transparent PNG (generated in setup, never committed as a binary).
 const TINY_PNG_BASE64 =
@@ -28,6 +29,7 @@ beforeAll(async () => {
   assetsDir = mkdtempSync(join(tmpdir(), 'dreamloom-test-assets-'))
   storage = createLocalObjectStorage(assetsDir)
   app = await buildServer({ dbPath: ':memory:', assetStorage: storage })
+  await registerTestWorkspaces(app, ['w1', 'w-del', 'w-iso', 'w-other'])
 })
 
 afterAll(async () => {
@@ -143,6 +145,7 @@ test('POST over the multipart limit returns 413 with the standard error envelope
     assetStorage: createLocalObjectStorage(limitedDir),
     maxUploadBytes: 4 * 1024,
   })
+  await registerTestWorkspaces(limited, ['w1'])
   try {
     const oversize = Buffer.alloc(8 * 1024, 0xab)
     const { body, contentType } = multipartPayload('big.bin', 'application/octet-stream', oversize)

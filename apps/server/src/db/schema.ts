@@ -1,4 +1,20 @@
 import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { LOCAL_USER_ID } from '../identity.js'
+
+/** 用户表:单机版只有一行固定本地用户(种子见 src/identity.ts)。 */
+export const users = sqliteTable('users', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  createdAt: integer('createdAt').notNull(),
+})
+
+/** 工作区注册表:单机版只有一行默认工作区(种子见 src/tenancy.ts);
+ *  :workspaceId 路由参数经 tenancy 钩子校验注册后才放行。 */
+export const workspaces = sqliteTable('workspaces', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  createdAt: integer('createdAt').notNull(),
+})
 
 export const workspaceSnapshot = sqliteTable('workspace_snapshot', {
   workspaceId: text('workspaceId').primaryKey(),
@@ -138,6 +154,9 @@ export const agentSessions = sqliteTable(
   {
     id: text('id').primaryKey(),
     workspaceId: text('workspaceId').notNull(),
+    // 归属用户:单机版恒为固定本地用户(见 src/identity.ts);不加 FK——
+    // sqlite 外键开启时不允许 ADD COLUMN 带 REFERENCES 的非 NULL 默认值。
+    userId: text('userId').notNull().default(LOCAL_USER_ID),
     title: text('title').notNull(),
     provider: text('provider'),
     model: text('model'),

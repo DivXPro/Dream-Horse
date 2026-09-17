@@ -7,6 +7,7 @@ import type { FastifyInstance } from 'fastify'
 import { buildServer } from '../src/server.js'
 import { assets } from '../src/db/schema.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
+import { registerTestWorkspaces } from './fixtures/register-workspaces.js'
 
 let app: FastifyInstance
 let assetsDir: string
@@ -15,6 +16,7 @@ beforeAll(async () => {
   assetsDir = mkdtempSync(join(tmpdir(), 'dreamloom-test-assets-'))
   storage = createLocalObjectStorage(assetsDir)
   app = await buildServer({ dbPath: ':memory:', assetStorage: storage })
+  await registerTestWorkspaces(app, ['w1', 'w-iso', 'w-other', 'w-pk', 'w-reap', 'w-styling'])
 })
 afterAll(async () => {
   await app.close()

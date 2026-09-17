@@ -51,12 +51,14 @@ export class AgentSessionsStore {
 
   async create(
     workspaceId: string,
+    userId: string,
     opts: { provider?: string; model?: string } = {},
   ): Promise<AgentSessionDto> {
     const now = this.now()
     const row: SessionRow = {
       id: createId('pisession'),
       workspaceId,
+      userId,
       title: '',
       provider: opts.provider ?? null,
       model: opts.model ?? null,
@@ -67,24 +69,30 @@ export class AgentSessionsStore {
     return toDto(row)
   }
 
-  async list(workspaceId: string): Promise<AgentSessionDto[]> {
+  async list(workspaceId: string, userId: string): Promise<AgentSessionDto[]> {
     const rows = await this.db
       .select()
       .from(agentSessions)
-      .where(eq(agentSessions.workspaceId, workspaceId))
+      .where(and(eq(agentSessions.workspaceId, workspaceId), eq(agentSessions.userId, userId)))
       .orderBy(desc(agentSessions.updatedAt))
     return rows.map(toDto)
   }
 
-  async remove(workspaceId: string, sessionId: string): Promise<void> {
+  async remove(workspaceId: string, userId: string, sessionId: string): Promise<void> {
     await this.db
       .delete(agentSessions)
-      .where(and(eq(agentSessions.workspaceId, workspaceId), eq(agentSessions.id, sessionId)))
+      .where(
+        and(
+          eq(agentSessions.workspaceId, workspaceId),
+          eq(agentSessions.userId, userId),
+          eq(agentSessions.id, sessionId),
+        ),
+      )
   }
 
-  /** null when the session does not exist in this workspace. */
-  async getMessages(workspaceId: string, sessionId: string): Promise<UIMessage[] | null> {
-    const session = await this.getRow(workspaceId, sessionId)
+  /** null when the session does not exist for this user in this workspace. */
+  async getMessages(workspaceId: string, userId: string, sessionId: string): Promise<UIMessage[] | null> {
+    const session = await this.getRow(workspaceId, userId, sessionId)
     if (!session) return null
     const rows = await this.db
       .select()
@@ -103,40 +111,48 @@ export class AgentSessionsStore {
    * session's messages (AI SDK `onFinish`). Returns false when the session
    * does not exist. Auto-titles an untitled session from the first user text.
    */
-  async putMessages(workspaceId: string, sessionId: string, messages: UIMessage[]): Promise<boolean> {
-    const session = await this.getRow(workspaceId, sessionId)
+  async putMessages(workspaceId: string, userId: string, sessionId: string, messages: UIMessage[]): Promise<boolean> {
+    const session = await this.getRow(workspaceId, userId, sessionId)
     if (!session) return false
     const now = this.now()
-    this.db.transaction((tx) => {
-      tx.delete(agentMessages).where(eq(agentMessages.sessionId, sessionId)).run()
-      for (const [i, m] of messages.entries()) {
-        tx.insert(agentMessages)
-          .values({
-            id: m.id,
-            sessionId,
-            role: m.role as 'user' | 'assistant' | 'system',
-            partsJson: m.parts,
-            createdAt: now + i, // preserve order on identical-ms writes
-          })
-          .run()
-      }
-      tx.update(agentSessions)
-        .set({
-          ...(session.title === '' ? { title: deriveTitle(messages) } : {}),
-          updatedAt: now,
-        })
-        .where(eq(agentSessions.id, sessionId))
-        .run()
-    })
+    // 顺序写(无显式事务):drizzle 的事务回调在 better-sqlite3 下必须同步、
+    // 在 Postgres 下必须异步,无可移植形态,故摊平为逐条 await + 单语句批量插入。
+    // 崩溃窗口自愈:客户端持有全量 transcript,下次 onFinish 写回即覆盖修复;
+    // SaaS 落地时如需强原子性,在 Postgres 适配层包回异步事务。
+    await this.db.delete(agentMessages).where(eq(agentMessages.sessionId, sessionId))
+    if (messages.length > 0) {
+      await this.db.insert(agentMessages).values(
+        messages.map((m, i) => ({
+          id: m.id,
+          sessionId,
+          role: m.role as 'user' | 'assistant' | 'system',
+          partsJson: m.parts,
+          createdAt: now + i, // preserve order on identical-ms writes
+        })),
+      )
+    }
+    await this.db
+      .update(agentSessions)
+      .set({
+        ...(session.title === '' ? { title: deriveTitle(messages) } : {}),
+        updatedAt: now,
+      })
+      .where(eq(agentSessions.id, sessionId))
     return true
   }
 
-  private async getRow(workspaceId: string, sessionId: string): Promise<SessionRow | undefined> {
+  private async getRow(workspaceId: string, userId: string, sessionId: string): Promise<SessionRow | undefined> {
     return (
       await this.db
         .select()
         .from(agentSessions)
-        .where(and(eq(agentSessions.workspaceId, workspaceId), eq(agentSessions.id, sessionId)))
+        .where(
+          and(
+            eq(agentSessions.workspaceId, workspaceId),
+            eq(agentSessions.userId, userId),
+            eq(agentSessions.id, sessionId),
+          ),
+        )
     )[0]
   }
 }

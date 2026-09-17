@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify'
 import { buildServer } from '../src/server.js'
 import { DEFAULT_PRESIGN_TTL_SECONDS } from '../src/storage/index.js'
 import type { ObjectStorage } from '../src/storage/types.js'
+import { registerTestWorkspaces } from './fixtures/register-workspaces.js'
 
 const TINY_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
@@ -63,6 +64,7 @@ describe('GET /assets redirects to a presigned URL when the backend signs', () =
     const fake = fakePresigningStorage('https://cdn.example')
     requestedTtls = fake.requestedTtls
     app = await buildServer({ dbPath: ':memory:', assetStorage: fake.storage })
+    await registerTestWorkspaces(app, ['w-redir', 'w-other'])
   })
   afterAll(async () => {
     await app.close()
@@ -91,6 +93,7 @@ describe('presign TTL is configurable', () => {
     const fake = fakePresigningStorage('https://cdn.example')
     requestedTtls = fake.requestedTtls
     app = await buildServer({ dbPath: ':memory:', assetStorage: fake.storage, presignTtlSeconds: 60 })
+    await registerTestWorkspaces(app, ['w-redir', 'w-other'])
   })
   afterAll(async () => {
     await app.close()

@@ -28,13 +28,14 @@
 - `onConflictDoUpdate` **9 处**(实体 upsert、快照写入都在用)——drizzle 的 MySQL 方言不支持此 API(MySQL 只有 `ON DUPLICATE KEY UPDATE`,需逐处改写);Postgres 原生支持,零改动
 - sqlite 与 Postgres 的 SQL 语义亲缘近(都有 RETURNING、严格事务);MySQL 在 JSON 类型、布尔、事务隔离默认级别上差异面大
 - 迁移的实际工作量集中在:schema 定义层 90 处 `text()`/`integer()` sqlite 列型改写、`createDb` 解绑 better-sqlite3、5 处 `.run()`(sqlite 专属终结符)改写;另有 2 处裸 `` sql`...` ``(均为标准 `LIKE ... ESCAPE`,恰好可移植)
+- **2026-09 已清零(落实时的新发现)**:`.run()`/`.get()`/`.all()` 共 8 处全部改为 `await` / `(await …)[0]`。关键障碍:drizzle 的事务回调在 better-sqlite3 下**必须同步**、在 Postgres 下**必须异步**,无可移植形态。两处多语句写(sessions.putMessages、POST /updates)因此摊平为顺序 await + 单语句批量插入;崩溃窗口自愈或安全,SaaS 落地时在 Postgres 适配层包回异步事务。`createDb` 已工厂化:`postgres://` 前缀明确抛「未实现」
 
 除非有运维硬约束,**SaaS 数据库定为 Postgres**。
 
 ## 开发期纪律(成本最低点)
 
 1. DB 访问只走 drizzle 可移植子集:不新增裸 SQL,不用 `.run()`,冲突/返回子句保持 pg 兼容写法
-2. `createDb` 工厂化(可提前做,几十行):按连接串前缀分流——`file:` → better-sqlite3,`postgres://` → pg 驱动。调用点已全量 `await`,同步驱动换异步对业务透明
+2. `createDb` 工厂化(**已落地**,src/db/index.ts):按连接串前缀分流——sqlite 路径/`:memory:` → better-sqlite3,`postgres://` → 抛「未实现」(SaaS 落地时在此接 pg 驱动)。调用点已全量 `await`,同步驱动换异步对业务透明
 3. 新表/新列永远带 `workspaceId`,用户体系落地后加 `userId`;单机版落固定 tenant/user。**数据模型缺"人"这一维是日后回填最痛的债**
 4. 一切写入收口在路由层:SaaS 的鉴权、配额、审计将来全挂这一层;多一条直写库的路径,将来就多一个漏口
 5. 配置全走 env,默认值即单机形态
@@ -51,7 +52,7 @@
 ## 演进路径
 
 - **Phase 1(单体多用户)**:认证 + 各表/会话挂 userId + 前端登录与工作区切换。sqlite 也能扛,先解锁"多人各自用"
-- **Phase 2(多实例)**:Postgres 移植与双方言 CI、生成任务外置 worker、WS 实时同步
+- **Phase 2(多实例)**:Postgres 移植与双方言 CI、生成任务外置 worker(**接缝已落地**:两个 gen service 实现 `GenJobAdvancer.advanceRunningJobs()` 请求外推进,`createGenJobSweep`(src/genjobs.ts)即 worker 的定时驱动,届时只剩写 worker 入口进程)、WS 实时同步
 - **Phase 3(商业化)**:配额/计费/审计
 
 以上 Phase 内容现在一律不做——接口已留好,届时是"实现另一个适配器"而不是"重构"。

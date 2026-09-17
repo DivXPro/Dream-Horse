@@ -60,11 +60,12 @@ export function workspaceRoutes(app: FastifyInstance) {
   // GET /api/workspaces/:workspaceId/snapshot
   app.get('/api/workspaces/:workspaceId/snapshot', async (request, reply) => {
     const { workspaceId } = request.params as { workspaceId: string }
-    const row = await db
-      .select()
-      .from(workspaceSnapshot)
-      .where(eq(workspaceSnapshot.workspaceId, workspaceId))
-      .get()
+    const row = (
+      await db
+        .select()
+        .from(workspaceSnapshot)
+        .where(eq(workspaceSnapshot.workspaceId, workspaceId))
+    )[0]
     if (!row) return notFound(reply, 'snapshot not found')
     const dto: SnapshotDto = {
       workspaceId: row.workspaceId,
@@ -131,38 +132,42 @@ export function workspaceRoutes(app: FastifyInstance) {
     const { workspaceId } = request.params as { workspaceId: string }
     const updates = parseUpdatesBody(request.body)
     if (!updates) return badRequest(reply, 'invalid updates body')
-    const sequences = db.transaction((tx) => {
-      const row = tx
+    // 顺序写(无显式事务):drizzle 事务回调在 better-sqlite3 下必须同步、
+    // Postgres 下必须异步,无可移植形态,故摊平。多行插入是单条 SQL,批内原子;
+    // 崩溃窗口=整批未写(安全),并发同 max 竞态在单机单推送端下不存在,
+    // SaaS 落地时在 Postgres 适配层包回异步事务。
+    const row = (
+      await db
         .select({ maxSequence: max(workspaceUpdates.sequence) })
         .from(workspaceUpdates)
         .where(eq(workspaceUpdates.workspaceId, workspaceId))
-        .get()
-      let next = (row?.maxSequence ?? 0) + 1
-      const assigned: number[] = []
-      for (const u of updates) {
-        tx.insert(workspaceUpdates)
-          .values({ workspaceId, sequence: next, bytes: u.bytes, createdAt: u.createdAt })
-          .run()
-        assigned.push(next)
-        next += 1
-      }
-      return assigned
-    })
+    )[0]
+    const base = (row?.maxSequence ?? 0) + 1
+    await db.insert(workspaceUpdates).values(
+      updates.map((u, i) => ({
+        workspaceId,
+        sequence: base + i,
+        bytes: u.bytes,
+        createdAt: u.createdAt,
+      })),
+    )
+    const sequences = updates.map((_, i) => base + i)
     return { sequences }
   })
 
   // GET /api/workspaces/:workspaceId/updates/meta
   app.get('/api/workspaces/:workspaceId/updates/meta', async (request) => {
     const { workspaceId } = request.params as { workspaceId: string }
-    const row = await db
-      .select({
-        count: sql<number>`count(*)`,
-        bytes: sql<number>`coalesce(sum(length(${workspaceUpdates.bytes}) * 3 / 4 - (CASE WHEN substr(${workspaceUpdates.bytes}, -2) = '==' THEN 2 WHEN substr(${workspaceUpdates.bytes}, -1) = '=' THEN 1 ELSE 0 END)), 0)`,
-        maxSequence: sql<number>`coalesce(${max(workspaceUpdates.sequence)}, 0)`,
-      })
-      .from(workspaceUpdates)
-      .where(eq(workspaceUpdates.workspaceId, workspaceId))
-      .get()
+    const row = (
+      await db
+        .select({
+          count: sql<number>`count(*)`,
+          bytes: sql<number>`coalesce(sum(length(${workspaceUpdates.bytes}) * 3 / 4 - (CASE WHEN substr(${workspaceUpdates.bytes}, -2) = '==' THEN 2 WHEN substr(${workspaceUpdates.bytes}, -1) = '=' THEN 1 ELSE 0 END)), 0)`,
+          maxSequence: sql<number>`coalesce(${max(workspaceUpdates.sequence)}, 0)`,
+        })
+        .from(workspaceUpdates)
+        .where(eq(workspaceUpdates.workspaceId, workspaceId))
+    )[0]
     return {
       count: row?.count ?? 0,
       bytes: Math.floor(row?.bytes ?? 0),
@@ -198,11 +203,12 @@ export function workspaceRoutes(app: FastifyInstance) {
   // GET /api/workspaces/:workspaceId/preferences/:key
   app.get('/api/workspaces/:workspaceId/preferences/:key', async (request, reply) => {
     const { workspaceId, key } = request.params as { workspaceId: string; key: string }
-    const row = await db
-      .select()
-      .from(localPreferences)
-      .where(and(eq(localPreferences.workspaceId, workspaceId), eq(localPreferences.key, key)))
-      .get()
+    const row = (
+      await db
+        .select()
+        .from(localPreferences)
+        .where(and(eq(localPreferences.workspaceId, workspaceId), eq(localPreferences.key, key)))
+    )[0]
     if (!row) return notFound(reply, 'preference not found')
     return { value: row.value }
   })

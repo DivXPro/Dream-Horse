@@ -3,7 +3,18 @@ import { drizzle } from 'drizzle-orm/better-sqlite3'
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator'
 import * as schema from './schema.js'
 
+/**
+ * 数据库工厂:按连接串 scheme 分派方言——单机形态是 sqlite 文件/:memory:,
+ * SaaS 形态换成 postgres://(目标 Postgres:MySQL 没有 drizzle 的
+ * onConflictDoUpdate,见 docs/standalone-saas-compatibility.md)。
+ * 环境差异只许收口在这里,业务代码一律用 drizzle 可移植子集
+ * (await 查询;禁 .run()/.get()/.all() 这类 better-sqlite3 同步专有 API)。
+ */
 export function createDb(dbPath: string, migrationsFolder: string) {
+  if (dbPath.startsWith('postgres://') || dbPath.startsWith('postgresql://')) {
+    // SaaS 形态落地时在此接入 drizzle-orm/node-postgres + 对应 migrator。
+    throw new Error(`postgres 方言尚未实现,无法连接: ${dbPath.replace(/\/\/[^@]*@/, '//***@')}`)
+  }
   const sqlite = new Database(dbPath)
   sqlite.pragma('journal_mode = WAL')
   // better-sqlite3 默认关闭外键;声明了 ON DELETE cascade 的表(如 agent_messages)依赖它。

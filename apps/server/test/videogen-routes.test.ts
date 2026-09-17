@@ -8,6 +8,9 @@ import { createLocalObjectStorage } from '../src/storage/local.js'
 import { isAssetType } from '../src/storage/assets.js'
 import type { VideoGenProvider } from '../src/videogen/types.js'
 import { VideoGenError } from '../src/videogen/errors.js'
+import { registerTestWorkspaces } from './fixtures/register-workspaces.js'
+
+const WORKSPACE_IDS = ['w-degrade', 'w-list', 'w-nothing', 'w-roll', 'w-tier', 'w1', 'wf', 'wp', 'wr']
 
 // Tiny mp4-ish payload (content doesn't matter; the service stores bytes as-is)
 const TINY_MP4 = Buffer.from('00000018667479706d703432', 'hex')
@@ -109,6 +112,7 @@ describe('video-gen routes', () => {
       assetStorage: createLocalObjectStorage(dir),
       videoGen: { providers, defaultProvider: 'fake-vid', frameExtractor: async () => null },
     })
+    await registerTestWorkspaces(app, WORKSPACE_IDS)
   })
   afterAll(async () => {
     await app.close()
@@ -240,6 +244,7 @@ describe('video-gen routes', () => {
         frameExtractor: async () => null,
       },
     })
+    await registerTestWorkspaces(probeApp, WORKSPACE_IDS)
     try {
       const frameId = await seedFrameAsset(probeApp, 'wp')
       const res = await probeApp.inject({
@@ -295,6 +300,7 @@ describe('video-gen routes', () => {
       dbPath: ':memory:',
       assetStorage: createLocalObjectStorage(bareDir),
     })
+    await registerTestWorkspaces(bare, WORKSPACE_IDS)
     try {
       const res = await bare.inject({ method: 'POST', url: '/api/workspaces/w1/video-gen/jobs', payload: jobBody })
       expect(res.statusCode).toBe(400)
@@ -339,6 +345,7 @@ describe('video-gen routes', () => {
       // No composer in the hand-built config → service falls back to template.
       videoGen: { providers: new Map([['rec', recording]]), defaultProvider: 'rec', frameExtractor: async () => null },
     })
+    await registerTestWorkspaces(recApp, WORKSPACE_IDS)
     const brief = {
       shotDescription: '林晚把文件摔在桌上',
       camera: { movement: '推', framing: '中景' },
@@ -510,6 +517,7 @@ describe('video-gen routes', () => {
         frameExtractor: async () => TINY_PNG,
       },
     })
+    await registerTestWorkspaces(frameApp, WORKSPACE_IDS)
     try {
       const res = await frameApp.inject({ method: 'POST', url: '/api/workspaces/wf/video-gen/jobs', payload: jobBody })
       const jobId = res.json().job.id as string
