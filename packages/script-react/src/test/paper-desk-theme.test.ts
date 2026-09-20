@@ -51,4 +51,15 @@ describe('工作台背景色接线', () => {
     expect(dark).toMatch(/--dl-desk-bg:\s*var\(--background/)
     expect(dark).toMatch(/--dl-paper-bg:\s*var\(--card/)
   })
+
+  test('纸纹统一:噪声纹理定义一次,纸面/页缝/页码衬底共享同一变量', () => {
+    // 纯色块贴在纹理纸面上会显得更亮更白(页缝当年同款问题)——
+    // 凡是盖在纸面上的色块都必须叠同一份纸纹。
+    const noiseDefs = css.match(/--dl-paper-noise:\s*url\(/g) ?? []
+    expect(noiseDefs).toHaveLength(1)
+    for (const selector of ['.dl-script-editor .dl-paper {', '.dl-page-gap {', '.dl-page-number {']) {
+      const block = blocksOf(selector)[0]
+      expect(block, selector).toContain('var(--dl-paper-noise)')
+    }
+  })
 })

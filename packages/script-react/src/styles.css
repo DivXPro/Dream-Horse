@@ -771,6 +771,9 @@
      暗色主题的工作台对比在 .dark 块单独保留)。 */
   --dl-paper-bg: #fafaf8;
   --dl-desk-bg: var(--dl-paper-bg);
+  /* 纸纹统一收口:纸面、页缝色带、页码衬底共享同一份噪声纹理——
+     纯色块贴在纹理纸面上会显得更亮更白。 */
+  --dl-paper-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.03 0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E");
   --dl-page-shadow:
     0 1px 2px rgba(0, 0, 0, 0.08),
     0 8px 24px rgba(0, 0, 0, 0.10);
@@ -788,7 +791,7 @@
   min-height: var(--dl-page-height, 1056px);
   margin: 0 auto;
   background-color: var(--dl-paper-bg);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.03 0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-image: var(--dl-paper-noise);
   box-shadow: var(--dl-page-shadow);
 }
 
@@ -831,7 +834,7 @@
   margin-right: calc(-1 * var(--dl-page-margin-right, 96px));
   position: relative;
   background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.03 0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E"),
+    var(--dl-paper-noise),
     linear-gradient(
       to bottom,
       var(--dl-paper-bg) 0,
@@ -859,7 +862,8 @@
   top: calc(var(--dl-page-margin-bottom) + var(--dl-page-gap) / 2);
   transform: translate(-50%, -50%);
   padding: 0 0.5em;
-  background: var(--dl-desk-bg);
+  background-color: var(--dl-desk-bg);
+  background-image: var(--dl-paper-noise);
   font-size: 0.75rem;
   color: var(--muted-foreground, #6b7370);
 }
