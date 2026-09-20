@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Atom, Clapperboard, MapPin, Plus, Users } from 'lucide-react'
 import { computeWorkspaceEntityStats, createId } from '@dreamloom/script-core'
 import type { Location, LocationId } from '@dreamloom/script-core'
@@ -41,9 +41,6 @@ export function LocationsView() {
   const [genTargetId, setGenTargetId] = useState<LocationId | null>(null)
   const imageGenJobs = useImageGenJobs(imageGen ?? null)
   const { stateForRef } = imageGenJobs
-  // Jobs started by this view session (locationId → jobId): their results
-  // always auto-apply; older jobs only fill an empty slot (see CharactersView).
-  const startedGenJobs = useRef(new Map<string, string>())
 
   // Version-counter subscription (same pattern as CharactersView): any
   // entity-store or session write bumps the version, and the derived
@@ -66,21 +63,7 @@ export function LocationsView() {
     [session, version],
   )
 
-  // Apply finished 堪景图 generations (same auto-apply rule as CharactersView:
-  // fill empty slots freely, replace only for jobs started here).
-  useEffect(() => {
-    for (const location of locations) {
-      const state = stateForRef(location.id)
-      if (
-        state.assetId !== null &&
-        (location.imageAssetId === undefined ||
-          startedGenJobs.current.get(location.id) === state.succeededJobId) &&
-        location.imageAssetId !== state.assetId
-      ) {
-        entityStore.upsertLocation({ ...location, imageAssetId: state.assetId })
-      }
-    }
-  }, [locations, stateForRef, entityStore])
+  // 堪景图回填在服务端完成(job binding),SSE 刷新后新图自然出现;本视图只渲染字段。
 
   const items = useMemo<EntityCardItem[]>(
     () =>
@@ -155,13 +138,14 @@ export function LocationsView() {
 
   const submitGen = async (prompt: string) => {
     if (genTargetId === null) return
-    const job = await imageGenJobs.createJob({
+    // binding:完成时服务端自动回填 imageAssetId(并回收旧图)。
+    await imageGenJobs.createJob({
       prompt,
       targetAssetType: 'location_image',
       refId: genTargetId,
+      binding: { entity: 'location', entityId: genTargetId, field: 'imageAssetId' },
       size: { width: 1024, height: 1024 },
     })
-    startedGenJobs.current.set(genTargetId, job.id)
   }
 
   return (

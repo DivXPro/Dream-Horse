@@ -110,6 +110,7 @@ export function agentRoutes(app: FastifyInstance) {
       storage: app.storage,
       imageGen: app.imageGen,
       videoGen: app.videoGen,
+      events: app.events,
       agentApi: createInjectAgentApi(app, workspaceId),
     })
     const result = streamText({

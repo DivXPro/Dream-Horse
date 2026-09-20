@@ -1,5 +1,6 @@
 import type { Tool } from 'ai'
 import type { Db } from '../../db/index.js'
+import type { EventBus } from '../../realtime/event-bus.js'
 import type { ObjectStorage } from '../../storage/types.js'
 import type { ImageGenEnvConfig } from '../../imagegen/index.js'
 import type { VideoGenEnvConfig } from '../../videogen/index.js'
@@ -17,6 +18,9 @@ export type AgentToolContext = {
   storage: ObjectStorage
   imageGen: ImageGenEnvConfig
   videoGen: VideoGenEnvConfig
+  /** 实体变更广播总线:生成类工具构造的 service 经它在回填后通知客户端。
+   *  可选——不触碰生成链路的工具测试可省略;生产装配点(agent.ts)必传。 */
+  events?: EventBus
   /** 应用 API 端口:新工具一律经它做业务操作(不直写库);
    *  见 agent/tools/api.ts——今天是 inject 适配器,拆分服务时换 HTTP 适配器。 */
   agentApi: AgentApi

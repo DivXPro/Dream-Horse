@@ -1,0 +1,87 @@
+import { and, eq } from 'drizzle-orm'
+import type { Db } from '../db/index.js'
+import { characters, locations } from '../db/schema.js'
+import { LOCAL_USER_ID } from '../identity.js'
+import type { EventBus } from '../realtime/event-bus.js'
+import { createAssetReaper } from '../storage/reap.js'
+import type { ObjectStorage } from '../storage/types.js'
+import { ImageGenError } from './errors.js'
+
+/**
+ * 实体图片回填绑定:声明「这个生图 job 的产物属于哪个实体的哪个图片字段」。
+ * 随 job 请求持久化,finalizeJob 时由服务端自动回填——回填责任不再落在
+ * 发起方的前端内存里(web 视图、Agent 工具、未来 worker 均由此收口)。
+ */
+export type EntityImageBinding =
+  | { entity: 'character'; entityId: string; field: 'avatarAssetId' | 'stylingAssetId' }
+  | { entity: 'location'; entityId: string; field: 'imageAssetId' }
+
+const CHARACTER_FIELDS = new Set(['avatarAssetId', 'stylingAssetId'])
+
+/**
+ * 校验并规范化 job 请求里的 binding;非法结构抛 INVALID_REQUEST。
+ * undefined 输入(无绑定,如分镜图 job)返回 undefined。
+ */
+export function parseEntityImageBinding(value: unknown): EntityImageBinding | undefined {
+  if (value === undefined || value === null) return undefined
+  if (typeof value !== 'object') {
+    throw new ImageGenError('INVALID_REQUEST', 'binding must be an object')
+  }
+  const b = value as Record<string, unknown>
+  const entityId = b['entityId']
+  if (typeof entityId !== 'string' || entityId.length < 1 || entityId.length > 100) {
+    throw new ImageGenError('INVALID_REQUEST', 'binding.entityId must be a string of 1..100 chars')
+  }
+  if (b['entity'] === 'character' && typeof b['field'] === 'string' && CHARACTER_FIELDS.has(b['field'])) {
+    return { entity: 'character', entityId, field: b['field'] as 'avatarAssetId' | 'stylingAssetId' }
+  }
+  if (b['entity'] === 'location' && b['field'] === 'imageAssetId') {
+    return { entity: 'location', entityId, field: 'imageAssetId' }
+  }
+  throw new ImageGenError(
+    'INVALID_REQUEST',
+    'binding must be {entity:"character", field:"avatarAssetId"|"stylingAssetId"} or {entity:"location", field:"imageAssetId"}',
+  )
+}
+
+/**
+ * finalizeJob 的回填动作:把新 asset 写入实体图片字段、回收被替换的旧图、
+ * 广播 entities.changed(所有在线客户端经 SSE 刷新)。绑定目标在 job 运行
+ * 期间被删除时静默跳过(资产已落库,可在资产列表找回)。
+ */
+export function createEntityImageBindingApplier(deps: {
+  db: Db
+  storage: ObjectStorage
+  events: EventBus
+}): (workspaceId: string, binding: EntityImageBinding, assetId: string) => Promise<void> {
+  const { db, storage, events } = deps
+  const reaper = createAssetReaper(db, storage)
+  return async (workspaceId, binding, assetId) => {
+    if (binding.entity === 'character') {
+      const where = and(eq(characters.id, binding.entityId), eq(characters.workspaceId, workspaceId))
+      const row = (await db.select().from(characters).where(where))[0]
+      if (!row) return
+      const previous = binding.field === 'avatarAssetId' ? row.avatarAssetId : row.stylingAssetId
+      await db.update(characters).set({ [binding.field]: assetId, updatedAt: Date.now() }).where(where)
+      await reaper(previous)
+      events.publish({
+        type: 'entities.changed',
+        workspaceId,
+        kinds: ['characters'],
+        sourceUserId: LOCAL_USER_ID,
+      })
+      return
+    }
+    const where = and(eq(locations.id, binding.entityId), eq(locations.workspaceId, workspaceId))
+    const row = (await db.select().from(locations).where(where))[0]
+    if (!row) return
+    await db.update(locations).set({ imageAssetId: assetId, updatedAt: Date.now() }).where(where)
+    await reaper(row.imageAssetId)
+    events.publish({
+      type: 'entities.changed',
+      workspaceId,
+      kinds: ['locations'],
+      sourceUserId: LOCAL_USER_ID,
+    })
+  }
+}

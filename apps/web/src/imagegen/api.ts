@@ -15,6 +15,14 @@ export type ImageGenTargetType =
   | 'storyboard_shot'
 
 /**
+ * 实体图片回填绑定:job 完成时由服务端把产物写入该实体字段(并回收旧图、
+ * 广播变更)。回填责任在服务端,前端不再视发起视图回填。
+ */
+export type EntityImageBinding =
+  | { entity: 'character'; entityId: string; field: 'avatarAssetId' | 'stylingAssetId' }
+  | { entity: 'location'; entityId: string; field: 'imageAssetId' }
+
+/**
  * Structured materials for the 分镜定稿/堪景 chains — assembled web-side, the
  * server composes the final prompt from them (and persists both for audit).
  */
@@ -43,6 +51,8 @@ export type ImageGenJobRequest = {
   brief?: ImageBrief
   /** The final prompt the server composed and the provider received. */
   composedPrompt?: string
+  /** 完成时服务端回填的实体图片字段(若有)。 */
+  binding?: EntityImageBinding
 }
 
 export type ImageGenJobDto = {
@@ -94,6 +104,8 @@ export type CreateImageJobBody = {
   refId?: string
   /** Structured materials — the server composes the final prompt from it. */
   brief?: ImageBrief
+  /** 实体图片回填绑定;实体形象/场地图链路必传,分镜图不传。 */
+  binding?: EntityImageBinding
 }
 
 /** API error carrying the server's error-envelope code. */

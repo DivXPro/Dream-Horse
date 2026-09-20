@@ -2,10 +2,13 @@ import { and, desc, eq, isNotNull } from 'drizzle-orm'
 import { createId } from '@dreamloom/script-core'
 import type { Db } from '../db/index.js'
 import { imageGenJobs, assets } from '../db/schema.js'
+import type { EventBus } from '../realtime/event-bus.js'
 import type { AssetType } from '../storage/assets.js'
 import { isAssetType, storeAsset } from '../storage/assets.js'
 import type { ObjectStorage } from '../storage/types.js'
 import type { GenJobAdvancer } from '../genjobs.js'
+import { createEntityImageBindingApplier, parseEntityImageBinding } from './binding.js'
+import type { EntityImageBinding } from './binding.js'
 import { ImageGenError, isImageGenError } from './errors.js'
 import type { ImageGenEnvConfig } from './index.js'
 import type { ImageGenMode, ImageGenRequest, ImageGenResult } from './types.js'
@@ -52,6 +55,8 @@ type PersistedRequest = Omit<ImageGenRequest, 'references' | 'mask' | 'reference
   brief?: ImageBrief
   /** The final prompt actually sent to the provider (after composition). */
   composedPrompt?: string
+  /** 完成时由服务端回填的实体图片字段(见 binding.ts);分镜图等无绑定。 */
+  binding?: EntityImageBinding
 }
 
 /**
@@ -142,9 +147,16 @@ const MODES: ImageGenMode[] = ['text_to_image', 'image_to_image', 'edit']
  * 外置 worker 经 createGenJobSweep 定时驱动(见 src/genjobs.ts)。
  */
 export class ImageGenService implements GenJobAdvancer {
+  private applyBinding: ReturnType<typeof createEntityImageBindingApplier> | null
+
   constructor(
-    private deps: { db: Db; storage: ObjectStorage; config: ImageGenEnvConfig },
-  ) {}
+    private deps: { db: Db; storage: ObjectStorage; config: ImageGenEnvConfig; events?: EventBus },
+  ) {
+    // events 缺省时回填静默关闭(仅测试构造);生产两个装配点都须传入。
+    this.applyBinding = deps.events
+      ? createEntityImageBindingApplier({ db: deps.db, storage: deps.storage, events: deps.events })
+      : null
+  }
 
   private providerFor(name: string | undefined) {
     const id = name ?? this.deps.config.defaultProvider
@@ -197,6 +209,7 @@ export class ImageGenService implements GenJobAdvancer {
       throw new ImageGenError('INVALID_REQUEST', 'refId must be a string of at most 100 chars')
     }
     const brief = b['brief'] !== undefined && b['brief'] !== null ? parseImageBrief(b['brief']) : undefined
+    const binding = parseEntityImageBinding(b['binding'])
     const rawPrompt = b['prompt'] as string
     const composedPrompt = brief ? composeImageBrief(brief, rawPrompt) : undefined
 
@@ -251,6 +264,7 @@ export class ImageGenService implements GenJobAdvancer {
       ...(refId ? { refId } : {}),
       ...(brief ? { brief } : {}),
       ...(composedPrompt !== undefined ? { composedPrompt } : {}),
+      ...(binding ? { binding } : {}),
     }
 
     const request: ImageGenRequest = {
@@ -378,6 +392,17 @@ export class ImageGenService implements GenJobAdvancer {
       .update(imageGenJobs)
       .set({ status: 'succeeded', assetIdsJson: assetIds, updatedAt: Date.now() })
       .where(and(eq(imageGenJobs.id, jobId), eq(imageGenJobs.status, 'running')))
+    // 实体图片绑定:完成即回填(更新字段 + 回收旧图 + SSE 广播),与谁发起、
+    // 谁推进本 job 无关。回填失败不拖垮已成功的 job——资产已在库,可重试绑定。
+    const binding = (row.requestJson as PersistedRequest).binding
+    const firstAsset = assetIds[0]
+    if (binding && firstAsset && this.applyBinding) {
+      try {
+        await this.applyBinding(row.workspaceId, binding, firstAsset)
+      } catch (err) {
+        console.error('[imagegen] binding apply failed:', err)
+      }
+    }
   }
 
   private async getRow(workspaceId: string, jobId: string): Promise<JobRow | undefined> {

@@ -1,14 +1,24 @@
 import { tool } from 'ai'
 import type { Tool } from 'ai'
+import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
+import { characters, locations } from '../../db/schema.js'
 import { ImageGenService } from '../../imagegen/service.js'
 import { VideoGenService } from '../../videogen/service.js'
 import type { AgentToolContext } from './registry.js'
 
-const imageTargetEnum = z.enum(['character_avatar', 'character_styling', 'location_image', 'storyboard_shot'])
+const sizeInput = {
+  width: z.number().int().min(256).max(4096).optional(),
+  height: z.number().int().min(256).max(4096).optional(),
+}
 
 export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
-  const imageService = new ImageGenService({ db: ctx.db, storage: ctx.storage, config: ctx.imageGen })
+  const imageService = new ImageGenService({
+    db: ctx.db,
+    storage: ctx.storage,
+    config: ctx.imageGen,
+    ...(ctx.events ? { events: ctx.events } : {}),
+  })
   const videoService = new VideoGenService({ db: ctx.db, storage: ctx.storage, config: ctx.videoGen })
 
   return {
@@ -21,27 +31,94 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
       }),
     }),
 
-    create_image_job: tool({
-      description: '发起生图任务(异步 job)。prompt 必填;targetAssetType 决定产出资产类型;refId 用于按人物/场地/场景索引任务。',
+    // 实体形象图只许走业务工具(生图 + 服务端自动回填字段);裸 create_image_job
+    // 已被本工具取代——只生成文件不回填,会产生无人引用的孤儿资产。
+    generate_character_image: tool({
+      description:
+        '为角色生成或重新生成形象图(slot=avatar)或定妆照/三视图(slot=styling)。' +
+        '任务完成后服务端自动替换角色的对应图片字段并回收旧图,无需再调用任何回填/更新工具。' +
+        'styling 以既有形象图为参考(image-to-image),需角色已有形象图。',
       inputSchema: z.object({
+        characterId: z.string().min(1).max(100),
+        slot: z.enum(['avatar', 'styling']),
         prompt: z.string().min(1).max(4000),
-        targetAssetType: imageTargetEnum,
         provider: z.string().optional(),
         model: z.string().optional(),
-        refId: z.string().max(100).optional(),
-        width: z.number().int().min(256).max(4096).optional(),
-        height: z.number().int().min(256).max(4096).optional(),
+        ...sizeInput,
       }),
       execute: async (input) => {
+        const row = (
+          await ctx.db
+            .select({ id: characters.id, avatarAssetId: characters.avatarAssetId })
+            .from(characters)
+            .where(and(eq(characters.id, input.characterId), eq(characters.workspaceId, ctx.workspaceId)))
+        )[0]
+        if (!row) throw new Error(`character not found: ${input.characterId}(先用 list_characters 确认 id)`)
+        const isAvatar = input.slot === 'avatar'
+        if (!isAvatar && !row.avatarAssetId) {
+          throw new Error(`character ${input.characterId} 还没有形象图,请先生成或设置 avatar 再生成定妆照`)
+        }
         const job = await imageService.createJob(ctx.workspaceId, {
           prompt: input.prompt,
-          targetAssetType: input.targetAssetType,
+          targetAssetType: isAvatar ? 'character_avatar' : 'character_styling',
+          mode: isAvatar ? 'text_to_image' : 'image_to_image',
+          ...(isAvatar ? {} : { referenceAssetIds: [row.avatarAssetId] }),
           ...(input.provider ? { provider: input.provider } : {}),
           ...(input.model ? { model: input.model } : {}),
-          ...(input.refId ? { refId: input.refId } : {}),
+          refId: isAvatar ? input.characterId : `${input.characterId}:styling`,
+          binding: {
+            entity: 'character',
+            entityId: input.characterId,
+            field: isAvatar ? 'avatarAssetId' : 'stylingAssetId',
+          },
           size: { width: input.width ?? 1024, height: input.height ?? 1024 },
         })
-        return { jobId: job.id, status: job.status, assetIds: job.assetIds }
+        return {
+          jobId: job.id,
+          status: job.status,
+          applied: job.status === 'succeeded',
+          note: job.status === 'succeeded'
+            ? '图片已生成并自动替换到角色字段'
+            : '任务已提交,完成后服务端自动替换角色图片字段,无需再操作',
+        }
+      },
+    }),
+
+    generate_location_image: tool({
+      description:
+        '为场地生成或重新生成场景图。任务完成后服务端自动替换场地的 imageAssetId 并回收旧图,无需再调用任何回填/更新工具。',
+      inputSchema: z.object({
+        locationId: z.string().min(1).max(100),
+        prompt: z.string().min(1).max(4000),
+        provider: z.string().optional(),
+        model: z.string().optional(),
+        ...sizeInput,
+      }),
+      execute: async (input) => {
+        const row = (
+          await ctx.db
+            .select({ id: locations.id })
+            .from(locations)
+            .where(and(eq(locations.id, input.locationId), eq(locations.workspaceId, ctx.workspaceId)))
+        )[0]
+        if (!row) throw new Error(`location not found: ${input.locationId}(先用 list_locations 确认 id)`)
+        const job = await imageService.createJob(ctx.workspaceId, {
+          prompt: input.prompt,
+          targetAssetType: 'location_image',
+          ...(input.provider ? { provider: input.provider } : {}),
+          ...(input.model ? { model: input.model } : {}),
+          refId: input.locationId,
+          binding: { entity: 'location', entityId: input.locationId, field: 'imageAssetId' },
+          size: { width: input.width ?? 1024, height: input.height ?? 1024 },
+        })
+        return {
+          jobId: job.id,
+          status: job.status,
+          applied: job.status === 'succeeded',
+          note: job.status === 'succeeded'
+            ? '图片已生成并自动替换到场地字段'
+            : '任务已提交,完成后服务端自动替换场地图片字段,无需再操作',
+        }
       },
     }),
 

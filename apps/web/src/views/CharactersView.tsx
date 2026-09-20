@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Atom, Clapperboard, MessageSquare, Plus, UserRound } from 'lucide-react'
 import {
   characterColorHex,
@@ -73,10 +73,6 @@ export function CharactersView() {
   const [creating, setCreating] = useState(false)
   const imageGenJobs = useImageGenJobs(imageGen ?? null)
   const { stateForRef } = imageGenJobs
-  // Jobs started by this view session (refId → jobId): their results always
-  // auto-apply; older/other-tab jobs only fill an empty slot (never overwrite
-  // an uploaded or previously applied image).
-  const startedGenJobs = useRef(new Map<string, string>())
 
   // Version-counter subscription (same pattern as useScriptProjection): any
   // entity-store or session write bumps the version, and the derived
@@ -100,34 +96,8 @@ export function CharactersView() {
     [session, version],
   )
 
-  // Apply finished generations to the character records. A generation fills
-  // an empty slot automatically; it only REPLACES an existing image when the
-  // job was started from this view (startedGenJobs), so uploads and images
-  // applied elsewhere are never clobbered by a stale job list.
-  useEffect(() => {
-    for (const character of characters) {
-      const avatar = stateForRef(character.id)
-      const styling = stateForRef(stylingRefId(character.id))
-      let next = character
-      if (
-        avatar.assetId !== null &&
-        (character.avatarAssetId === undefined ||
-          startedGenJobs.current.get(character.id) === avatar.succeededJobId) &&
-        character.avatarAssetId !== avatar.assetId
-      ) {
-        next = { ...next, avatarAssetId: avatar.assetId }
-      }
-      if (
-        styling.assetId !== null &&
-        (character.stylingAssetId === undefined ||
-          startedGenJobs.current.get(stylingRefId(character.id)) === styling.succeededJobId) &&
-        character.stylingAssetId !== styling.assetId
-      ) {
-        next = { ...next, stylingAssetId: styling.assetId }
-      }
-      if (next !== character) entityStore.upsertCharacter(next)
-    }
-  }, [characters, stateForRef, entityStore])
+  // 生成结果的字段回填在服务端完成(job binding,见 imagegen/binding.ts),
+  // SSE 广播触发 entityStore.refresh 后新图自然出现;本视图只渲染字段。
 
   const items = useMemo<EntityCardItem[]>(
     () =>
@@ -249,31 +219,32 @@ export function CharactersView() {
     setCreating(false)
   }
 
-  /** 形象图链:点击直接以人物形象提示词生图(text-to-image),无弹窗。 */
+  /** 形象图链:点击直接以人物形象提示词生图(text-to-image),无弹窗。
+   *  binding 声明完成时服务端自动回填 avatarAssetId(并回收旧图)。 */
   const generateAvatar = async (character: Character) => {
     if (imageGen === undefined) return
-    const job = await imageGenJobs.createJob({
+    await imageGenJobs.createJob({
       prompt: avatarPrompt(character),
       targetAssetType: 'character_avatar',
       refId: character.id,
+      binding: { entity: 'character', entityId: character.id, field: 'avatarAssetId' },
       size: { width: 1024, height: 1024 },
     })
-    startedGenJobs.current.set(character.id, job.id)
   }
 
   /** 定妆照链:以形象图为参考图生成三视图(image-to-image),无弹窗。 */
   const generateStyling = async (character: Character) => {
     if (imageGen === undefined || character.avatarAssetId === undefined) return
     const refId = stylingRefId(character.id)
-    const job = await imageGenJobs.createJob({
+    await imageGenJobs.createJob({
       prompt: stylingPrompt(character),
       mode: 'image_to_image',
       targetAssetType: 'character_styling',
       refId,
       referenceAssetIds: [character.avatarAssetId],
+      binding: { entity: 'character', entityId: character.id, field: 'stylingAssetId' },
       size: { width: 1024, height: 1024 },
     })
-    startedGenJobs.current.set(refId, job.id)
   }
 
   return (

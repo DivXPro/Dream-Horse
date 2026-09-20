@@ -23,7 +23,7 @@ describe('ToolCard', () => {
   })
 
   test('error state renders in destructive color', () => {
-    render(<ToolCard part={{ ...base, type: 'tool-create_image_job', state: 'output-error', input: {}, errorText: 'provider down' }} />)
+    render(<ToolCard part={{ ...base, type: 'tool-generate_character_image', state: 'output-error', input: {}, errorText: 'provider down' }} />)
     expect(screen.getByText(/provider down/)).toBeDefined()
   })
 

@@ -1,0 +1,143 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { eq } from 'drizzle-orm'
+import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { createDb } from '../src/db/index.js'
+import type { Db } from '../src/db/index.js'
+import { assets, characters } from '../src/db/schema.js'
+import { createEventBus } from '../src/realtime/event-bus.js'
+import { parseEntityImageBinding } from '../src/imagegen/binding.js'
+import { ImageGenError } from '../src/imagegen/errors.js'
+import { ImageGenService } from '../src/imagegen/service.js'
+import type { ImageGenProvider } from '../src/imagegen/types.js'
+import { storeAsset } from '../src/storage/assets.js'
+import { createLocalObjectStorage } from '../src/storage/local.js'
+import type { ObjectStorage } from '../src/storage/types.js'
+
+const WS = 'workspace_dreamloom'
+const migrationsFolder = new URL('../drizzle', import.meta.url).pathname
+const TINY_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64',
+)
+
+function fakeProvider(): ImageGenProvider {
+  return {
+    id: 'fake',
+    capabilities: {
+      modes: ['text_to_image'],
+      sizeHandling: 'arbitrary',
+      maxReferences: 4,
+      supports: { seed: false, negativePrompt: false, watermark: false, mask: false, series: false },
+      execution: 'sync',
+    },
+    async generate() {
+      return { kind: 'completed', images: [{ data: TINY_PNG, mimeType: 'image/png' }] }
+    },
+  }
+}
+
+let db: Db
+let storage: ObjectStorage
+let service: ImageGenService
+let tmp: string
+
+beforeAll(() => {
+  tmp = mkdtempSync(join(tmpdir(), 'imagegen-binding-'))
+  db = createDb(join(tmp, 'app.db'), migrationsFolder)
+  storage = createLocalObjectStorage(join(tmp, 'assets'))
+  service = new ImageGenService({
+    db,
+    storage,
+    config: { providers: new Map([['fake', fakeProvider()]]), defaultProvider: 'fake' },
+    events: createEventBus(),
+  })
+})
+afterAll(() => rmSync(tmp, { recursive: true, force: true }))
+
+const insertCharacter = (id: string, avatarAssetId?: string) =>
+  db.insert(characters).values({
+    id,
+    workspaceId: WS,
+    name: '阿黎',
+    color: 'slate',
+    ...(avatarAssetId ? { avatarAssetId } : {}),
+    createdAt: 1,
+    updatedAt: 1,
+  })
+
+describe('parseEntityImageBinding', () => {
+  test('undefined input means no binding', () => {
+    expect(parseEntityImageBinding(undefined)).toBeUndefined()
+  })
+
+  test('accepts the character and location shapes', () => {
+    expect(parseEntityImageBinding({ entity: 'character', entityId: 'c1', field: 'avatarAssetId' })).toEqual({
+      entity: 'character',
+      entityId: 'c1',
+      field: 'avatarAssetId',
+    })
+    expect(parseEntityImageBinding({ entity: 'location', entityId: 'l1', field: 'imageAssetId' })).toEqual({
+      entity: 'location',
+      entityId: 'l1',
+      field: 'imageAssetId',
+    })
+  })
+
+  test('rejects mismatched entity/field pairs and bad entityIds', () => {
+    expect(() => parseEntityImageBinding({ entity: 'character', entityId: 'c1', field: 'imageAssetId' })).toThrow(ImageGenError)
+    expect(() => parseEntityImageBinding({ entity: 'location', entityId: 'l1', field: 'avatarAssetId' })).toThrow(ImageGenError)
+    expect(() => parseEntityImageBinding({ entity: 'character', entityId: '', field: 'avatarAssetId' })).toThrow(ImageGenError)
+    expect(() => parseEntityImageBinding('avatarAssetId')).toThrow(ImageGenError)
+  })
+
+  test('createJob rejects an invalid binding with INVALID_REQUEST', async () => {
+    await expect(
+      service.createJob(WS, { prompt: 'x', targetAssetType: 'character_avatar', binding: { entity: 'character' } }),
+    ).rejects.toThrow(/binding/)
+  })
+})
+
+describe('ImageGenService binding application', () => {
+  test('replacing an avatar reaps the orphaned old asset', async () => {
+    const { assetId: oldAssetId } = await storeAsset(
+      { db, storage },
+      { workspaceId: WS, type: 'character_avatar', buffer: TINY_PNG, mimeType: 'image/png' },
+    )
+    await insertCharacter('character_bind_1', oldAssetId)
+
+    const job = await service.createJob(WS, {
+      prompt: '新形象',
+      targetAssetType: 'character_avatar',
+      binding: { entity: 'character', entityId: 'character_bind_1', field: 'avatarAssetId' },
+    })
+    expect(job.status).toBe('succeeded')
+
+    const row = (await db.select().from(characters).where(eq(characters.id, 'character_bind_1')))[0]
+    expect(row?.avatarAssetId).toBe(job.assetIds?.[0])
+    expect(row?.avatarAssetId).not.toBe(oldAssetId)
+    // 旧图不再被任何实体引用 → 资产行被回收。
+    const oldRow = (await db.select().from(assets).where(eq(assets.id, oldAssetId)))[0]
+    expect(oldRow).toBeUndefined()
+  })
+
+  test('a binding whose entity was deleted mid-job is a safe no-op', async () => {
+    const job = await service.createJob(WS, {
+      prompt: '无主的图',
+      targetAssetType: 'character_avatar',
+      binding: { entity: 'character', entityId: 'character_gone', field: 'avatarAssetId' },
+    })
+    // Job still succeeds and keeps its asset; only the fill is skipped.
+    expect(job.status).toBe('succeeded')
+    expect(job.assetIds).toHaveLength(1)
+  })
+
+  test('jobs without a binding never touch entity rows', async () => {
+    await insertCharacter('character_bind_2')
+    const job = await service.createJob(WS, { prompt: '分镜图', targetAssetType: 'storyboard_shot' })
+    expect(job.status).toBe('succeeded')
+    const row = (await db.select().from(characters).where(eq(characters.id, 'character_bind_2')))[0]
+    expect(row?.avatarAssetId).toBeNull()
+  })
+})

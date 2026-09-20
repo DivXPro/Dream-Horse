@@ -1,8 +1,12 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { createDb } from '../src/db/index.js'
+import { characters, locations } from '../src/db/schema.js'
+import { createEventBus } from '../src/realtime/event-bus.js'
+import type { EventBus } from '../src/realtime/event-bus.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { buildAgentTools } from '../src/agent/tools/registry.js'
 import type { AgentToolContext } from '../src/agent/tools/registry.js'
@@ -20,7 +24,7 @@ function fakeImageProvider(): ImageGenProvider {
   return {
     id: 'fake',
     capabilities: {
-      modes: ['text_to_image'],
+      modes: ['text_to_image', 'image_to_image'],
       sizeHandling: 'arbitrary',
       maxReferences: 4,
       supports: { seed: false, negativePrompt: false, watermark: false, mask: false, series: false },
@@ -33,6 +37,8 @@ function fakeImageProvider(): ImageGenProvider {
 }
 
 let ctx: AgentToolContext
+let bus: EventBus
+let publishedKinds: string[][]
 let tmp: string
 
 async function callTool(name: string, input: unknown) {
@@ -45,16 +51,25 @@ async function callTool(name: string, input: unknown) {
 
 beforeAll(() => {
   tmp = mkdtempSync(join(tmpdir(), 'pi-gen-'))
+  bus = createEventBus()
+  publishedKinds = []
+  bus.subscribe(WS, (event) => publishedKinds.push(event.kinds))
   ctx = {
     workspaceId: WS,
     db: createDb(join(tmp, 'app.db'), migrationsFolder),
     storage: createLocalObjectStorage(join(tmp, 'assets')),
     imageGen: { providers: new Map([['fake', fakeImageProvider()]]), defaultProvider: 'fake' },
     videoGen: { providers: new Map() },
+    events: bus,
     agentApi: unusedAgentApi,
   }
 })
 afterAll(() => rmSync(tmp, { recursive: true, force: true }))
+
+const insertCharacter = (id: string) =>
+  ctx.db.insert(characters).values({ id, workspaceId: WS, name: '阿黎', color: 'slate', createdAt: 1, updatedAt: 1 })
+const insertLocation = (id: string) =>
+  ctx.db.insert(locations).values({ id, workspaceId: WS, name: '旧货码头', createdAt: 1, updatedAt: 1 })
 
 describe('generation / assets / preferences tools', () => {
   test('list_image_providers advertises capabilities', async () => {
@@ -63,23 +78,76 @@ describe('generation / assets / preferences tools', () => {
     expect(out.defaultProvider).toBe('fake')
   })
 
-  test('create_image_job runs to success; get_job_status reads it; list_assets sees the result', async () => {
-    const job = (await callTool('create_image_job', {
-      prompt: '码头夜景,雾中孤灯',
-      targetAssetType: 'location_image',
-    })) as { jobId: string; status: string }
-    expect(job.status).toBe('succeeded')
-    const status = (await callTool('get_job_status', { kind: 'image', jobId: job.jobId })) as { status: string; assetIds: string[] | null }
-    expect(status.status).toBe('succeeded')
-    expect(status.assetIds).toHaveLength(1)
-    const assets = (await callTool('list_assets', { type: 'location_image' })) as { assets: { id: string; url: string }[] }
-    expect(assets.assets.map((a) => a.id)).toContain(status.assetIds?.[0])
-    expect(assets.assets[0]?.url).toContain(`/api/workspaces/${WS}/assets/`)
+  test('raw create_image_job is no longer exposed to the agent', () => {
+    const tools = buildAgentTools(ctx)
+    expect(tools['create_image_job']).toBeUndefined()
   })
 
-  test('create_image_job without a configured provider surfaces a tool error', async () => {
+  test('generate_character_image(avatar) fills avatarAssetId on completion and broadcasts', async () => {
+    await insertCharacter('character_gen_1')
+    const out = (await callTool('generate_character_image', {
+      characterId: 'character_gen_1',
+      slot: 'avatar',
+      prompt: '码头边的少女,晨雾',
+    })) as { jobId: string; status: string; applied: boolean }
+    expect(out.status).toBe('succeeded')
+    expect(out.applied).toBe(true)
+
+    const row = (await ctx.db.select().from(characters).where(eq(characters.id, 'character_gen_1')))[0]
+    expect(row?.avatarAssetId).toMatch(/^asset_/)
+    expect(publishedKinds).toContainEqual(['characters'])
+  })
+
+  test('generate_character_image(styling) uses the avatar as reference and fills stylingAssetId', async () => {
+    // character_gen_1 got its avatar from the previous test.
+    const out = (await callTool('generate_character_image', {
+      characterId: 'character_gen_1',
+      slot: 'styling',
+      prompt: '三视图定妆照,纯色背景',
+    })) as { status: string; applied: boolean }
+    expect(out.status).toBe('succeeded')
+    expect(out.applied).toBe(true)
+    const row = (await ctx.db.select().from(characters).where(eq(characters.id, 'character_gen_1')))[0]
+    expect(row?.stylingAssetId).toMatch(/^asset_/)
+  })
+
+  test('generate_character_image(styling) without an avatar is rejected', async () => {
+    await insertCharacter('character_gen_2')
     await expect(
-      callTool('create_image_job', { prompt: 'x', targetAssetType: 'location_image', provider: 'nope' }),
+      callTool('generate_character_image', { characterId: 'character_gen_2', slot: 'styling', prompt: 'x' }),
+    ).rejects.toThrow(/形象图/)
+  })
+
+  test('generate_character_image with an unknown character is rejected', async () => {
+    await expect(
+      callTool('generate_character_image', { characterId: 'character_nope', slot: 'avatar', prompt: 'x' }),
+    ).rejects.toThrow(/not found/)
+  })
+
+  test('generate_location_image fills imageAssetId; get_job_status reads the job; list_assets sees the result', async () => {
+    await insertLocation('location_gen_1')
+    const out = (await callTool('generate_location_image', {
+      locationId: 'location_gen_1',
+      prompt: '码头夜景,雾中孤灯',
+    })) as { jobId: string; status: string; applied: boolean }
+    expect(out.status).toBe('succeeded')
+    expect(out.applied).toBe(true)
+
+    const row = (await ctx.db.select().from(locations).where(eq(locations.id, 'location_gen_1')))[0]
+    expect(row?.imageAssetId).toMatch(/^asset_/)
+    expect(publishedKinds).toContainEqual(['locations'])
+
+    const status = (await callTool('get_job_status', { kind: 'image', jobId: out.jobId })) as { status: string; assetIds: string[] | null }
+    expect(status.status).toBe('succeeded')
+    expect(status.assetIds?.[0]).toBe(row?.imageAssetId)
+    const assets = (await callTool('list_assets', { type: 'location_image' })) as { assets: { id: string; url: string }[] }
+    expect(assets.assets.map((a) => a.id)).toContain(row?.imageAssetId)
+  })
+
+  test('generate_location_image without a configured provider surfaces a tool error', async () => {
+    await insertLocation('location_gen_2')
+    await expect(
+      callTool('generate_location_image', { locationId: 'location_gen_2', prompt: 'x', provider: 'nope' }),
     ).rejects.toThrow(/provider/i)
   })
 

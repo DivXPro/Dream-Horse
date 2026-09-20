@@ -14,7 +14,7 @@ function errorEnvelope(reply: FastifyReply, err: ImageGenError) {
 }
 
 export function imageGenRoutes(app: FastifyInstance) {
-  const service = new ImageGenService({ db: app.db, storage: app.storage, config: app.imageGen })
+  const service = new ImageGenService({ db: app.db, storage: app.storage, config: app.imageGen, events: app.events })
 
   // GET /api/workspaces/:workspaceId/image-gen/providers
   // Capability advertisement for the UI (same shape as the video-gen route).
