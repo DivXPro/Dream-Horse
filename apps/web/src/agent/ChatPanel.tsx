@@ -233,28 +233,30 @@ function ChatSurface({
             >
               <Paperclip className="size-4" />
             </button>
-            {busy ? (
-              <button
-                type="button"
-                aria-label="停止"
-                onClick={() => void chat.stop()}
-                className="flex size-9 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              >
-                <Square className="size-4" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                aria-label="发送"
-                disabled={!input.trim()}
-                onClick={send}
-                className="dl-metal-send"
-              >
-                <span className="dl-metal-send-disc">
-                  <ArrowUp className="size-4" />
+            {/* 提交前后共用金属环样式,仅中间图标 ArrowUp ↔ Square 互换
+                (250ms ease-in-out 对称交叉淡入,对齐 motion-token icon swap)。 */}
+            <button
+              type="button"
+              aria-label={busy ? '停止' : '发送'}
+              disabled={!busy && !input.trim()}
+              onClick={busy ? () => void chat.stop() : send}
+              className="dl-metal-send"
+            >
+              <span className="dl-metal-send-disc">
+                <span className="grid size-4 place-items-center">
+                  <ArrowUp
+                    className={`col-start-1 row-start-1 size-4 transition-[opacity,scale] duration-250 ease-in-out ${
+                      busy ? 'scale-50 opacity-0' : 'scale-100 opacity-100'
+                    }`}
+                  />
+                  <Square
+                    className={`col-start-1 row-start-1 size-4 transition-[opacity,scale] duration-250 ease-in-out ${
+                      busy ? 'scale-100 opacity-100' : 'scale-50 opacity-0'
+                    }`}
+                  />
                 </span>
-              </button>
-            )}
+              </span>
+            </button>
           </div>
         </div>
       </div>
