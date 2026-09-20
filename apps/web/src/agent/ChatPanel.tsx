@@ -2,9 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useChat } from '@ai-sdk/react'
 import { DefaultChatTransport } from 'ai'
 import type { UIMessage } from 'ai'
-import { ArrowUp, Paperclip, RotateCcw, Square } from 'lucide-react'
+import { ArrowUp, Paperclip, Square } from 'lucide-react'
 import { toast } from 'sonner'
-import { Button } from '../components/ui/button.js'
 import { useAppRuntime } from '../runtime.js'
 import { getAgentMessages, putAgentMessages } from './api.js'
 import type { AgentClientConfig } from './api.js'
@@ -174,6 +173,19 @@ function ChatSurface({
     void chat.sendMessage({ text })
   }, [input, busy, chat])
 
+  // ChatGPT 式再编辑重发:截断该消息之后的全部分支,替换文本后重跑;
+  // onFinish 的回写会把新分支落库(旧分支自然被覆盖)。
+  const editMessage = useCallback(
+    (messageId: string, text: string) => {
+      const index = chat.messages.findIndex((m) => m.id === messageId)
+      const target = index >= 0 ? chat.messages[index] : undefined
+      if (!target || target.role !== 'user') return
+      chat.setMessages([...chat.messages.slice(0, index), { ...target, parts: [{ type: 'text', text }] }])
+      void chat.regenerate()
+    },
+    [chat],
+  )
+
   // 输入条随内容自动长高,封顶 6 行(与 Metal Prompt Bar 的 maxRows 一致)。
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
@@ -186,22 +198,12 @@ function ChatSurface({
 
   return (
     <>
-      <MessageList messages={chat.messages} status={chat.status} />
-      {chat.status === 'error' && (
-        // spec §7: 内联错误 + 重试按钮(regenerate 重发最后一轮)。
-        <div className="flex items-center gap-2 px-3 py-1">
-          <p className="min-w-0 flex-1 text-xs text-destructive">连接中断,请重试。</p>
-          <Button
-            variant="outline"
-            size="sm"
-            aria-label="重试"
-            onClick={() => void chat.regenerate()}
-          >
-            <RotateCcw className="size-3.5" />
-            重试
-          </Button>
-        </div>
-      )}
+      <MessageList
+        messages={chat.messages}
+        status={chat.status}
+        onRetry={() => void chat.regenerate()}
+        onEditMessage={editMessage}
+      />
       {/* 输入区:spectrum Metal Prompt Bar 样式——圆角卡片容器,内部自动长高
           的 textarea + 底行(左侧附件,右侧金属环发送按钮)。金属环为纯 CSS
           近似(见 app.css .dl-metal-send),不引入 WebGL 依赖。 */}

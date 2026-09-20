@@ -1,9 +1,78 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { UIMessage } from 'ai'
 import { MessageList } from './MessageList.js'
 
 afterEach(cleanup)
+
+const userMsg = (id: string, text: string): UIMessage => ({
+  id,
+  role: 'user',
+  parts: [{ type: 'text', text }],
+})
+
+describe('MessageList error & edit interactions', () => {
+  test('error status attaches the failure notice to the transcript end with a retry entry', () => {
+    const onRetry = vi.fn()
+    render(<MessageList messages={[userMsg('m1', 'hi')]} status="error" onRetry={onRetry} />)
+    expect(screen.getByText('连接中断,请重试。')).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    expect(onRetry).toHaveBeenCalledTimes(1)
+    // error 态不再显示思考点
+    expect(screen.queryByRole('status', { name: 'PI 正在思考' })).toBeNull()
+  })
+
+  test('pencil opens the inline editor with the full text; 发送 submits the edit', () => {
+    const onEdit = vi.fn()
+    render(
+      <MessageList
+        messages={[userMsg('m1', '帮我分镜'), { id: 'm2', role: 'assistant', parts: [{ type: 'text', text: '好的' }] }]}
+        status="ready"
+        onEditMessage={onEdit}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '编辑消息' }))
+    const textarea = screen.getByLabelText('编辑消息内容')
+    expect(textarea).toHaveValue('帮我分镜')
+    // 气泡被编辑器取代
+    expect(screen.queryByRole('button', { name: '编辑消息' })).toBeNull()
+
+    fireEvent.change(textarea, { target: { value: '改成自动分镜' } })
+    fireEvent.click(screen.getByRole('button', { name: '发送' }))
+    expect(onEdit).toHaveBeenCalledWith('m1', '改成自动分镜')
+    // 编辑器关闭,回到气泡渲染
+    expect(screen.queryByLabelText('编辑消息内容')).toBeNull()
+  })
+
+  test('取消与 Escape 都放弃编辑且不触发回调', () => {
+    const onEdit = vi.fn()
+    render(<MessageList messages={[userMsg('m1', '原文')]} status="ready" onEditMessage={onEdit} />)
+    fireEvent.click(screen.getByRole('button', { name: '编辑消息' }))
+    fireEvent.change(screen.getByLabelText('编辑消息内容'), { target: { value: '改过的' } })
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    expect(onEdit).not.toHaveBeenCalled()
+    expect(screen.queryByLabelText('编辑消息内容')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '编辑消息' }))
+    fireEvent.keyDown(screen.getByLabelText('编辑消息内容'), { key: 'Escape' })
+    expect(onEdit).not.toHaveBeenCalled()
+    expect(screen.queryByLabelText('编辑消息内容')).toBeNull()
+  })
+
+  test('busy (submitted/streaming) hides the edit entry', () => {
+    render(<MessageList messages={[userMsg('m1', 'hi')]} status="streaming" onEditMessage={vi.fn()} />)
+    expect(screen.queryByRole('button', { name: '编辑消息' })).toBeNull()
+  })
+
+  test('blank edit cannot be submitted', () => {
+    const onEdit = vi.fn()
+    render(<MessageList messages={[userMsg('m1', '原文')]} status="ready" onEditMessage={onEdit} />)
+    fireEvent.click(screen.getByRole('button', { name: '编辑消息' }))
+    fireEvent.change(screen.getByLabelText('编辑消息内容'), { target: { value: '   ' } })
+    expect(screen.getByRole('button', { name: '发送' })).toBeDisabled()
+    expect(onEdit).not.toHaveBeenCalled()
+  })
+})
 
 describe('MessageList', () => {
   test('user messages align right, assistant renders markdown text', () => {

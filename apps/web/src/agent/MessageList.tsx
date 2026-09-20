@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, ChevronUp } from 'lucide-react'
+import { ChevronDown, ChevronUp, Pencil, RotateCcw, TriangleAlert } from 'lucide-react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { UIMessage } from 'ai'
 import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
 import { ToolCard } from './ToolCard.js'
 import type { ToolPart } from './ToolCard.js'
 import { ThinkingDots } from './ThinkingDots.js'
@@ -59,8 +60,92 @@ function UserText({ text }: { text: string }) {
   )
 }
 
+/** 提取用户消息的全部文本(编辑器的初始内容)。 */
+function userTextOf(message: UIMessage): string {
+  return message.parts
+    .filter((part) => part.type === 'text')
+    .map((part) => part.text)
+    .join('\n')
+}
+
+/**
+ * ChatGPT 式行内再编辑:气泡原位换成编辑框,「发送」截断该消息之后的内容
+ * 重跑(由 onSubmit 落到 useChat),「取消」还原。Enter 发送、Shift+Enter
+ * 换行、Esc 取消;编辑态永远展示全文(不做长文折叠)。
+ */
+function UserMessageEditor({
+  initialText,
+  onSubmit,
+  onCancel,
+}: {
+  initialText: string
+  onSubmit: (text: string) => void
+  onCancel: () => void
+}) {
+  const [text, setText] = useState(initialText)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+
+  // 自动长高,封顶 10 行(编辑框比输入条宽容些)。
+  useEffect(() => {
+    const el = textareaRef.current
+    if (!el) return
+    el.style.height = '0px'
+    const line = parseFloat(getComputedStyle(el).lineHeight) || 20
+    el.style.height = `${Math.min(el.scrollHeight, line * 10)}px`
+  }, [text])
+
+  const submit = () => {
+    const trimmed = text.trim()
+    if (trimmed) onSubmit(trimmed)
+  }
+
+  return (
+    <div className="w-full rounded-xl border border-border bg-card p-3 shadow-sm">
+      <textarea
+        ref={textareaRef}
+        autoFocus
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault()
+            submit()
+          } else if (e.key === 'Escape') {
+            onCancel()
+          }
+        }}
+        rows={1}
+        aria-label="编辑消息内容"
+        className="block w-full resize-none bg-transparent text-sm leading-6 outline-none"
+      />
+      <div className="mt-2 flex justify-end gap-2">
+        <Button type="button" variant="outline" size="sm" onClick={onCancel}>
+          取消
+        </Button>
+        <Button type="button" size="sm" disabled={!text.trim()} onClick={submit}>
+          发送
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 /** The scrollable transcript: user right / PI left, tool calls inline. */
-export function MessageList({ messages, status }: { messages: UIMessage[]; status: ChatStatus }) {
+export function MessageList({
+  messages,
+  status,
+  onRetry,
+  onEditMessage,
+}: {
+  messages: UIMessage[]
+  status: ChatStatus
+  /** 失败轮次末尾的重试入口(ChatGPT 式,附着在消息流而非输入条)。 */
+  onRetry?: () => void
+  /** 用户消息再编辑重发:截断该消息之后的内容,以新文本重跑。 */
+  onEditMessage?: (messageId: string, text: string) => void
+}) {
+  const busy = status === 'submitted' || status === 'streaming'
+  const [editingId, setEditingId] = useState<string | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   // 跟随滚动意向:用户向上翻阅读历史时暂停自动滚动,避免流式增量把视图
   // 拽回底部(旧逻辑按“此刻是否贴近底部”判断,流式期间用户刚滚出 120px
@@ -128,8 +213,32 @@ export function MessageList({ messages, status }: { messages: UIMessage[]; statu
         )
         // assistant 回复全宽、无气泡;user 保持右侧气泡。
         return isUser ? (
-          <div key={m.id} data-role={m.role} className="flex justify-end">
-            <div className="max-w-[85%] rounded-xl bg-primary px-3 py-2 text-sm text-primary-foreground">{body}</div>
+          <div key={m.id} data-role={m.role} className="group flex flex-col items-end">
+            {editingId === m.id ? (
+              <UserMessageEditor
+                initialText={userTextOf(m)}
+                onSubmit={(text) => {
+                  setEditingId(null)
+                  onEditMessage?.(m.id, text)
+                }}
+                onCancel={() => setEditingId(null)}
+              />
+            ) : (
+              <>
+                <div className="max-w-[85%] rounded-xl bg-primary px-3 py-2 text-sm text-primary-foreground">{body}</div>
+                {/* ChatGPT 式 hover 操作行:铅笔进编辑;150ms 淡入(motion-token)。 */}
+                {onEditMessage !== undefined && !busy && (
+                  <button
+                    type="button"
+                    aria-label="编辑消息"
+                    onClick={() => setEditingId(m.id)}
+                    className="mt-0.5 flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity duration-150 hover:bg-muted hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
+                  >
+                    <Pencil className="size-3.5" />
+                  </button>
+                )}
+              </>
+            )}
           </div>
         ) : (
           <div key={m.id} data-role={m.role}>
@@ -138,6 +247,19 @@ export function MessageList({ messages, status }: { messages: UIMessage[]; statu
         )
       })}
       {(status === 'submitted' || status === 'streaming') && <ThinkingDots />}
+      {/* 失败附着在消息流末尾(ChatGPT 式),重试即 regenerate 失败轮次。 */}
+      {status === 'error' && (
+        <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2">
+          <TriangleAlert className="size-4 shrink-0 text-destructive" />
+          <p className="min-w-0 flex-1 text-xs text-destructive">连接中断,请重试。</p>
+          {onRetry !== undefined && (
+            <Button type="button" variant="outline" size="sm" aria-label="重试" onClick={onRetry}>
+              <RotateCcw className="size-3.5" />
+              重试
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   )
 }

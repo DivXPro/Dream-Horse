@@ -1,7 +1,7 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { createUIMessageStreamResponse } from 'ai'
-import type { UIMessageChunk } from 'ai'
+import type { UIMessage, UIMessageChunk } from 'ai'
 import { toast } from 'sonner'
 import { ChatPanel } from './ChatPanel.js'
 import { AppRuntimeContext } from '../runtime.js'
@@ -88,6 +88,40 @@ describe('ChatPanel', () => {
     fireEvent.click(retry)
     await screen.findByText('你好')
     expect(chatCalls).toBe(2)
+  })
+
+  test('再编辑用户消息:截断后续分支,以新文本重新请求', async () => {
+    const chatBodies: Record<string, unknown>[] = []
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/agent/chat')) {
+        chatBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
+        return sseChatResponse()
+      }
+      if (url.includes('/messages')) return jsonResponse({ messages: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+    renderPanel(fetchFn)
+    await screen.findByText(/我是 PI/)
+    typeAndSend('hi')
+    await screen.findByText('你好')
+    expect(chatBodies).toHaveLength(1)
+
+    // hover 操作行 → 行内编辑 → 发送:ChatGPT 式截断重跑。
+    fireEvent.click(screen.getByRole('button', { name: '编辑消息' }))
+    const editorRoot = screen.getByLabelText('编辑消息内容').closest('div')!
+    fireEvent.change(screen.getByLabelText('编辑消息内容'), { target: { value: 'hello' } })
+    // 编辑器内的「发送」与输入条的金属发送按钮同名,限定作用域点编辑器内的。
+    fireEvent.click(within(editorRoot).getByRole('button', { name: '发送' }))
+
+    await waitFor(() => expect(chatBodies).toHaveLength(2))
+    const messages = chatBodies[1]?.messages as UIMessage[]
+    // 该消息之后的 assistant 回复被截断,只带编辑后的用户消息重发。
+    expect(messages).toHaveLength(1)
+    expect(messages[0]?.role).toBe('user')
+    expect(messages[0]?.parts[0]).toEqual({ type: 'text', text: 'hello' })
+    // 消息流里旧文本被替换
+    await waitFor(() => expect(screen.queryByText('hi')).toBeNull())
   })
 
   test('onFinish 回写失败时 toast 提示', async () => {
