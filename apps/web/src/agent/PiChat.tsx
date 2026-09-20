@@ -7,20 +7,9 @@ import { useAppRuntime } from '../runtime.js'
 import { useHashRoute } from '../router.js'
 import { appConfig } from '../config.js'
 import { listAgentProviders } from './api.js'
-import type { AgentSessionDto } from './api.js'
 import { buildAgentContext } from './context.js'
-import { useAgentSessions } from './sessions.js'
+import { groupSessionsByRecency, useAgentSessions } from './sessions.js'
 import { ChatPanel } from './ChatPanel.js'
-
-/** spec §6.2: 顶栏「PI + 会话切换下拉 + 新会话」里的时间标注。 */
-function formatSessionTime(ts: number): string {
-  return new Date(ts).toLocaleString('zh-CN', {
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
 
 /**
  * The global PI chat: a floating bubble (bottom-right) that expands into a
@@ -47,6 +36,10 @@ export function PiChat() {
       [agent],
     ),
   )
+
+  // 历史列表按相对时间成组(今天/昨天/7 天内/30 天内/更早按月),条目不再
+  // 显示具体时间——DeepSeek chat list 的惯例。
+  const sessionGroups = useMemo(() => groupSessionsByRecency(sessions.sessions), [sessions.sessions])
 
   useEffect(() => {
     if (!open || !agent) return
@@ -86,55 +79,67 @@ export function PiChat() {
         <div className="fixed bottom-4 right-4 z-50 h-[60vh] w-[400px] max-w-[calc(100vw-2rem)]">
         {/* 历史会话侧栏:从 chat 框左侧滑出的一层,高度与框体一致(inset-y-0)。
             右缘向 chat 底下探入 24px(-mr-6):面板的圆角缺口被侧栏填平,
-            面板 z-10 盖住探入部分,滑出时呈一体延伸感。 */}
-        {historyOpen && (
-          <div
-            data-testid="pi-session-list"
-            className="absolute inset-y-0 right-full -mr-6 z-0 flex w-60 flex-col gap-0.5 overflow-y-auto rounded-l-xl border border-border bg-card py-1.5 pl-1.5 pr-7 text-card-foreground shadow-xl animate-in fade-in-0 slide-in-from-right-4"
-          >
-            {sessions.sessions.length === 0 ? (
-              <p className="px-2 py-6 text-center text-xs text-muted-foreground">暂无历史会话</p>
-            ) : (
-              sessions.sessions.map((s: AgentSessionDto) => {
-                const active = s.id === sessions.activeId
-                return (
-                  <div
-                    key={s.id}
-                    data-testid={`pi-session-${s.id}`}
-                    aria-current={active ? 'true' : undefined}
-                    onClick={() => {
-                      sessions.select(s.id)
-                      setHistoryOpen(false)
-                    }}
-                    className={cn(
-                      'group relative flex cursor-pointer flex-col gap-0 rounded-md px-1.5 py-1.5 text-sm select-none',
-                      active ? 'bg-accent' : 'hover:bg-accent/60',
-                    )}
-                  >
-                    <span className="flex w-full items-center gap-1.5">
-                      <span className="min-w-0 flex-1 truncate">{s.title}</span>
-                    </span>
-                    <span className="text-xs text-muted-foreground">{formatSessionTime(s.updatedAt)}</span>
-                    {/* 删除仅移除该项,列表保持展开;hover 到该项时才显示,
-                        绝对定位垂直居中、贴右缘(该项已右缩,不会被面板压住)。 */}
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      aria-label={`删除会话 ${s.title}`}
-                      className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100"
-                      onClick={(event) => {
-                        event.stopPropagation()
-                        void sessions.remove(s.id)
+            面板 z-10 盖住探入部分,滑出时呈一体延伸感。
+            面板打开期间常驻挂载,开闭都走纯滑动过渡(无淡入淡出):收起时
+            translate-x-full 完全藏到面板底下(面板宽 400px > 侧栏 240px,
+            z-10 盖住),开 500ms ease-out、收 300ms ease-in(不对称,开慢收快),
+            滑入滑出清晰可辨;关闭态 pointer-events-none + aria-hidden + inert。 */}
+        <div
+          data-testid="pi-session-list"
+          data-state={historyOpen ? 'open' : 'closed'}
+          aria-hidden={!historyOpen}
+          inert={!historyOpen}
+          className={cn(
+            'absolute inset-y-0 right-full -mr-6 z-0 flex w-60 flex-col gap-0.5 overflow-y-auto rounded-l-xl border border-border bg-card py-1.5 pl-1.5 pr-7 text-card-foreground shadow-xl transition-transform',
+            historyOpen
+              ? 'translate-x-0 duration-500 ease-out'
+              : 'pointer-events-none translate-x-full duration-300 ease-in',
+          )}
+        >
+          {sessionGroups.length === 0 ? (
+            <p className="px-2 py-6 text-center text-xs text-muted-foreground">暂无历史会话</p>
+          ) : (
+            sessionGroups.map((group) => (
+              <div key={group.label} className="flex flex-col gap-0.5">
+                <p className="px-1.5 pb-0.5 pt-2 text-xs text-muted-foreground">{group.label}</p>
+                {group.sessions.map((s) => {
+                  const active = s.id === sessions.activeId
+                  return (
+                    <div
+                      key={s.id}
+                      data-testid={`pi-session-${s.id}`}
+                      aria-current={active ? 'true' : undefined}
+                      onClick={() => {
+                        sessions.select(s.id)
+                        setHistoryOpen(false)
                       }}
+                      className={cn(
+                        'group flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1.5 text-sm select-none',
+                        active ? 'bg-accent' : 'hover:bg-accent/60',
+                      )}
                     >
-                      <Trash2 className="size-3.5" />
-                    </Button>
-                  </div>
-                )
-              })
-            )}
-          </div>
-        )}
+                      <span className="min-w-0 flex-1 truncate">{s.title}</span>
+                      {/* 删除按钮在文档流内占独立位宽(shrink-0,不可见时也占位),
+                          不再绝对定位压标题——标题 truncate 以它为边界。 */}
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label={`删除会话 ${s.title}`}
+                        className="shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100"
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          void sessions.remove(s.id)
+                        }}
+                      >
+                        <Trash2 className="size-3.5" />
+                      </Button>
+                    </div>
+                  )
+                })}
+              </div>
+            ))
+          )}
+        </div>
         <div
           data-testid="pi-panel"
           className="relative z-10 flex h-full w-full flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-xl"
