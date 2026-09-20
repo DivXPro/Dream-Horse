@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { buildServer } from '@dreamloom/server/src/server.js'
 import { createLocalObjectStorage } from '@dreamloom/server/src/storage/local.js'
+import { registerWorkspace } from '@dreamloom/server/src/tenancy.js'
 import { describeEntityStoreContract } from './contracts/entity-store.contract.js'
 import { createHttpAssetStore, createHttpEntityStore } from '../src/storage/http-entity-store.js'
 
@@ -30,7 +31,10 @@ afterAll(async () => {
 // write-through upserts — cache updates are synchronous, so the seeded reads
 // below stay implementation-agnostic (no direct route calls here).
 describeEntityStoreContract('http', async (seed) => {
-  const store = createHttpEntityStore(baseUrl, `w-${crypto.randomUUID()}`)
+  // tenancy 钩子对未注册工作区一律 404,每个用例的独立工作区先注册。
+  const workspaceId = `w-${crypto.randomUUID()}`
+  await registerWorkspace(app.db, workspaceId)
+  const store = createHttpEntityStore(baseUrl, workspaceId)
   await store.ready
   for (const character of Object.values(seed?.characters ?? {})) store.upsertCharacter(character)
   for (const location of Object.values(seed?.locations ?? {})) store.upsertLocation(location)
@@ -44,7 +48,9 @@ const TINY_PNG_BASE64 =
 
 describe('HttpAssetStore', () => {
   test('upload posts multipart form data and returns the server asset id', async () => {
-    const store = createHttpAssetStore(baseUrl, `w-${crypto.randomUUID()}`)
+    const workspaceId = `w-${crypto.randomUUID()}`
+    await registerWorkspace(app.db, workspaceId)
+    const store = createHttpAssetStore(baseUrl, workspaceId)
     const bytes = Buffer.from(TINY_PNG_BASE64, 'base64')
     const { assetId } = await store.upload(new Blob([bytes], { type: 'image/png' }), 'character_avatar')
     expect(typeof assetId).toBe('string')
@@ -61,5 +67,81 @@ describe('HttpAssetStore', () => {
     const failingFetch: typeof fetch = async () => new Response('nope', { status: 500 })
     const store = createHttpAssetStore(baseUrl, `w-${crypto.randomUUID()}`, failingFetch)
     await expect(store.upload(new Blob(['x']), 'location_image')).rejects.toThrow(/500/)
+  })
+})
+
+// refresh() is the sync path for server-side writes that bypass the store
+// (agent tools, other clients): these cases write DIRECTLY via the entity
+// routes, then assert the store converges on refresh.
+describe('HttpEntityStore refresh', () => {
+  async function makeWorkspace() {
+    const workspaceId = `w-${crypto.randomUUID()}`
+    await registerWorkspace(app.db, workspaceId)
+    const store = createHttpEntityStore(baseUrl, workspaceId)
+    await store.ready
+    return { workspaceId, store }
+  }
+
+  async function putDirect(workspaceId: string, kind: 'characters' | 'locations', entity: { id: string }) {
+    const response = await fetch(`${baseUrl}/workspaces/${workspaceId}/${kind}/${entity.id}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(entity),
+    })
+    expect(response.status).toBe(204)
+  }
+
+  async function deleteDirect(workspaceId: string, kind: 'characters' | 'locations', id: string) {
+    const response = await fetch(`${baseUrl}/workspaces/${workspaceId}/${kind}/${id}`, {
+      method: 'DELETE',
+    })
+    expect(response.status).toBe(204)
+  }
+
+  const character = (id: string) => ({ id, name: '阿黎', color: 'slate', createdAt: 1 })
+  const location = (id: string) => ({ id, name: '天台', createdAt: 1 })
+
+  test('refresh() picks up characters written directly via the routes', async () => {
+    const { workspaceId, store } = await makeWorkspace()
+    expect(store.getCharacter('character_r1')).toBeUndefined()
+    await putDirect(workspaceId, 'characters', character('character_r1'))
+    await store.refresh()
+    expect(store.getCharacter('character_r1')?.name).toBe('阿黎')
+  })
+
+  test('refresh(kinds) only reloads the requested kinds', async () => {
+    const { workspaceId, store } = await makeWorkspace()
+    await putDirect(workspaceId, 'characters', character('character_r2'))
+    await putDirect(workspaceId, 'locations', location('location_r2'))
+
+    await store.refresh(['characters'])
+    expect(store.getCharacter('character_r2')).toBeDefined()
+    expect(store.getLocation('location_r2')).toBeUndefined()
+
+    await store.refresh(['locations'])
+    expect(store.getLocation('location_r2')?.name).toBe('天台')
+  })
+
+  test('refresh propagates deletions (replace, not merge)', async () => {
+    const { workspaceId, store } = await makeWorkspace()
+    await putDirect(workspaceId, 'characters', character('character_r3'))
+    await store.refresh(['characters'])
+    expect(store.getCharacter('character_r3')).toBeDefined()
+
+    await deleteDirect(workspaceId, 'characters', 'character_r3')
+    await store.refresh(['characters'])
+    expect(store.getCharacter('character_r3')).toBeUndefined()
+  })
+
+  test('refresh notifies subscribers once even when several kinds reload', async () => {
+    const { workspaceId, store } = await makeWorkspace()
+    await putDirect(workspaceId, 'characters', character('character_r4'))
+    await putDirect(workspaceId, 'locations', location('location_r4'))
+    let calls = 0
+    store.subscribe(() => {
+      calls += 1
+    })
+    await store.refresh(['characters', 'locations'])
+    expect(calls).toBe(1)
   })
 })

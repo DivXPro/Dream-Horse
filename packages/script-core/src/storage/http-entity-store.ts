@@ -1,4 +1,4 @@
-import type { EntityRelation, EntityStore } from '../entity-store.js'
+import type { EntityRefreshKind, EntityRelation, EntityStore } from '../entity-store.js'
 import type { Character, Location, Prop } from '../schema.js'
 
 /**
@@ -32,6 +32,11 @@ type RelationListDto = { relations: EntityRelation[] }
  *
  * Props have no server route (they live in the document, not the entity
  * tables), so they are kept cache-only here.
+ *
+ * `refresh(kinds)` re-fetches the given lists (default: all four) and replaces
+ * the local cache with the server's state, notifying subscribers once — the
+ * sync path for writes that bypass this store (agent tools, other clients),
+ * typically driven by the server's SSE `entities.changed` broadcast.
  */
 export function createHttpEntityStore(
   baseUrl: string,
@@ -75,23 +80,53 @@ export function createHttpEntityStore(
     return (await response.json()) as T
   }
 
-  const ready = (async () => {
-    const [characterList, locationList, characterRelationList, locationRelationList] =
-      await Promise.all([
-        getJson<CharacterListDto>('/characters'),
-        getJson<LocationListDto>('/locations'),
-        getJson<RelationListDto>('/characters/relations'),
-        getJson<RelationListDto>('/locations/relations'),
-      ])
-    for (const character of characterList.characters) characters.set(character.id, character)
-    for (const location of locationList.locations) locations.set(location.id, location)
-    for (const relation of characterRelationList.relations) {
-      characterRelations.set(relation.id, relation)
+  // Per-kind reloaders: refetch one list from the server and REPLACE the
+  // whole local map (the server is the source of truth — a replace also
+  // propagates deletions). Shared by the initial load and refresh().
+  function replaceMap<T extends { id: string }>(map: Map<string, T>, items: T[]): void {
+    map.clear()
+    for (const item of items) map.set(item.id, item)
+  }
+  const loaders: Record<EntityRefreshKind, () => Promise<void>> = {
+    characters: async () => {
+      const dto = await getJson<CharacterListDto>('/characters')
+      replaceMap(characters, dto.characters)
+    },
+    locations: async () => {
+      const dto = await getJson<LocationListDto>('/locations')
+      replaceMap(locations, dto.locations)
+    },
+    characterRelations: async () => {
+      const dto = await getJson<RelationListDto>('/characters/relations')
+      replaceMap(characterRelations, dto.relations)
+    },
+    locationRelations: async () => {
+      const dto = await getJson<RelationListDto>('/locations/relations')
+      replaceMap(locationRelations, dto.relations)
+    },
+  }
+  const ALL_KINDS = Object.keys(loaders) as EntityRefreshKind[]
+
+  const ready = Promise.all(ALL_KINDS.map((kind) => loaders[kind]())).then(() => undefined)
+
+  // Refreshes serialize: a slow refresh must never overlap the next one, or an
+  // older response could land after a newer one and resurrect stale entries.
+  // A failed refresh does not poison the chain — the next one still runs.
+  let refreshChain: Promise<void> = Promise.resolve()
+
+  function refresh(kinds?: readonly EntityRefreshKind[]): Promise<void> {
+    const targets = kinds && kinds.length > 0 ? kinds : ALL_KINDS
+    const run = async () => {
+      await ready
+      await Promise.all(targets.map((kind) => loaders[kind]()))
+      // Single notify after all targets land: subscribers re-render once per
+      // refresh, not once per list.
+      notify()
     }
-    for (const relation of locationRelationList.relations) {
-      locationRelations.set(relation.id, relation)
-    }
-  })()
+    const result = refreshChain.catch(() => {}).then(run)
+    refreshChain = result.catch(() => {})
+    return result
+  }
 
   // Write-through helper: apply `next` (undefined = delete) to the cache and
   // notify synchronously, fire-and-forget the HTTP write, and on failure
@@ -166,6 +201,7 @@ export function createHttpEntityStore(
       writeThrough(locationRelations, id, undefined, () =>
         send('DELETE', relationPath('locations', id)),
       ),
+    refresh,
     subscribe: (listener) => {
       listeners.add(listener)
       return () => listeners.delete(listener)

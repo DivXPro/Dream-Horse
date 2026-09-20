@@ -1,8 +1,22 @@
 import { useEffect, useState } from 'react'
 import { bootApp } from './boot.js'
 import type { AppBoot } from './boot.js'
-import { AppRuntimeContext } from './runtime.js'
+import { appConfig } from './config.js'
+import { AppRuntimeContext, useAppRuntime } from './runtime.js'
 import { AppShell } from './components/AppShell.js'
+import { useEntityEvents } from './realtime/useEntityEvents.js'
+
+const EVENTS_URL = `${appConfig.apiBase}/workspaces/${encodeURIComponent(appConfig.workspaceId)}/events`
+
+/**
+ * 订阅服务端实体变更广播(SSE),Agent/其他客户端的写入触发实体 store
+ * 按类别 refresh;挂在 provider 内以便复用 runtime 里的 entityStore。
+ */
+function EntityEventsBridge() {
+  const { entityStore } = useAppRuntime()
+  useEntityEvents(entityStore, EVENTS_URL)
+  return null
+}
 
 /**
  * App entry: boots the HTTP-backed workspace (session + entity/asset stores +
@@ -45,6 +59,7 @@ export function App() {
         agent: boot.agent,
       }}
     >
+      <EntityEventsBridge />
       <AppShell />
     </AppRuntimeContext.Provider>
   )

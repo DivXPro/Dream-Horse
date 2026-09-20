@@ -151,6 +151,16 @@ export function describeEntityStoreContract(
       }
     })
 
+    test('refresh resolves, with and without explicit kinds', async () => {
+      const { store, close } = await makeStore()
+      try {
+        await store.refresh()
+        await store.refresh(['characters', 'locationRelations'])
+      } finally {
+        await close()
+      }
+    })
+
     test('onWriteError returns an unsubscribe function', async () => {
       const { store, close } = await makeStore()
       try {

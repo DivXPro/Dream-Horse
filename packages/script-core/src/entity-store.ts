@@ -9,6 +9,9 @@ export type EntityRelation = {
   createdAt: number
 }
 
+/** 可被 refresh 重拉的数据类别;与服务端 entities.changed 事件的 kinds 对齐。 */
+export type EntityRefreshKind = 'characters' | 'locations' | 'characterRelations' | 'locationRelations'
+
 export interface EntityStore extends EntityDictionary {
   readonly ready: Promise<void>
   deleteCharacter(id: CharacterId): void
@@ -19,6 +22,12 @@ export interface EntityStore extends EntityDictionary {
   deleteCharacterRelation(id: string): void
   upsertLocationRelation(relation: EntityRelation): void
   deleteLocationRelation(id: string): void
+  /**
+   * 从服务端重拉指定类别(缺省全部),以服务端数据整体替换本地缓存并通知
+   * 订阅者——用于服务端旁路写入(Agent 工具、其他客户端)后的同步。
+   * 内存实现无服务端可拉,为 resolved no-op。
+   */
+  refresh(kinds?: readonly EntityRefreshKind[]): Promise<void>
   /** 异步写回失败时回调（write-through 模式）；内存实现永不触发 */
   onWriteError(listener: (error: unknown) => void): () => void
 }
@@ -52,6 +61,7 @@ export function createMemoryEntityStore(seed?: Partial<EntitySeed>): EntityStore
     deleteCharacterRelation: (id) => { if (characterRelations.delete(id)) notify() },
     upsertLocationRelation: (relation) => { locationRelations.set(relation.id, relation); notify() },
     deleteLocationRelation: (id) => { if (locationRelations.delete(id)) notify() },
+    refresh: async () => {},
     subscribe: (listener) => {
       listeners.add(listener)
       return () => listeners.delete(listener)

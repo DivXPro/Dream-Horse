@@ -1,0 +1,137 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { buildServer } from '../src/server.js'
+import { createLocalObjectStorage } from '../src/storage/local.js'
+import { DEFAULT_WORKSPACE_ID } from '../src/tenancy.js'
+
+let baseUrl = ''
+let assetsDir = ''
+let app: Awaited<ReturnType<typeof buildServer>>
+
+beforeAll(async () => {
+  assetsDir = mkdtempSync(join(tmpdir(), 'dreamloom-events-assets-'))
+  app = await buildServer({ dbPath: ':memory:', assetStorage: createLocalObjectStorage(assetsDir) })
+  await app.listen({ port: 0, host: '127.0.0.1' })
+  const address = app.server.address()
+  if (typeof address === 'string' || !address) throw new Error('no address')
+  baseUrl = `http://127.0.0.1:${address.port}/api`
+})
+
+afterAll(async () => {
+  await app.close()
+  rmSync(assetsDir, { recursive: true, force: true })
+})
+
+/**
+ * Reads an SSE response body until `predicate` matches the accumulated text.
+ * Rejects on timeout so a missing event fails the test instead of hanging it.
+ */
+async function readSseUntil(
+  response: Response,
+  predicate: (text: string) => boolean,
+  timeoutMs = 5000,
+): Promise<string> {
+  if (!response.body) throw new Error('no response body')
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let text = ''
+  const deadline = Date.now() + timeoutMs
+  try {
+    while (Date.now() < deadline) {
+      const remaining = deadline - Date.now()
+      const chunk = await Promise.race([
+        reader.read(),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('sse read timeout')), remaining),
+        ),
+      ])
+      if (chunk.done) break
+      text += decoder.decode(chunk.value, { stream: true })
+      if (predicate(text)) return text
+    }
+  } finally {
+    await reader.cancel().catch(() => {})
+  }
+  throw new Error(`event not received within ${timeoutMs}ms; got: ${JSON.stringify(text)}`)
+}
+
+const putCharacter = (id: string) =>
+  app.inject({
+    method: 'PUT',
+    url: `/api/workspaces/${DEFAULT_WORKSPACE_ID}/characters/${id}`,
+    payload: { id, name: '阿黎', color: 'slate', createdAt: 1 },
+  })
+
+describe('GET /api/workspaces/:workspaceId/events', () => {
+  test('streams an entities.changed event when a character is upserted', async () => {
+    const response = await fetch(`${baseUrl}/workspaces/${DEFAULT_WORKSPACE_ID}/events`)
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toBe('text/event-stream')
+
+    const reading = readSseUntil(response, (text) => text.includes('"characters"'))
+    // Give the subscription a beat to register before the write lands.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    const write = await putCharacter('character_sse_1')
+    expect(write.statusCode).toBe(204)
+
+    const text = await reading
+    const dataLine = text.split('\n').find((line) => line.startsWith('data: '))
+    expect(dataLine).toBeDefined()
+    const event = JSON.parse(dataLine!.slice('data: '.length)) as Record<string, unknown>
+    expect(event.type).toBe('entities.changed')
+    expect(event.workspaceId).toBe(DEFAULT_WORKSPACE_ID)
+    expect(event.kinds).toEqual(['characters'])
+    expect(typeof event.sourceUserId).toBe('string')
+  })
+
+  test('streams relation and asset events with their own kinds', async () => {
+    const response = await fetch(`${baseUrl}/workspaces/${DEFAULT_WORKSPACE_ID}/events`)
+    const reading = readSseUntil(response, (text) => text.includes('"characterRelations"'))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+
+    const write = await app.inject({
+      method: 'PUT',
+      url: `/api/workspaces/${DEFAULT_WORKSPACE_ID}/characters/relations/rel_sse_1`,
+      payload: {
+        id: 'rel_sse_1',
+        fromId: 'character_sse_1',
+        toId: 'character_sse_2',
+        label: '旧友',
+        createdAt: 5,
+      },
+    })
+    expect(write.statusCode).toBe(204)
+
+    const text = await reading
+    const dataLine = text.split('\n').find((line) => line.startsWith('data: '))
+    const event = JSON.parse(dataLine!.slice('data: '.length)) as Record<string, unknown>
+    expect(event.kinds).toEqual(['characterRelations'])
+  })
+
+  test('unknown workspace is rejected by the tenancy hook with 404', async () => {
+    const response = await fetch(`${baseUrl}/workspaces/ws_never_registered/events`)
+    expect(response.status).toBe(404)
+    await response.body?.cancel()
+  })
+
+  test('disconnecting unsubscribes without breaking later publishes', async () => {
+    const response = await fetch(`${baseUrl}/workspaces/${DEFAULT_WORKSPACE_ID}/events`)
+    // readSseUntil cancels the reader on return, closing the connection.
+    await readSseUntil(response, (text) => text.includes(': connected'))
+    // The connection is gone; a later write must not throw server-side and a
+    // fresh subscriber must still receive its event.
+    const second = await fetch(`${baseUrl}/workspaces/${DEFAULT_WORKSPACE_ID}/events`)
+    const reading = readSseUntil(second, (text) => text.includes('"locations"'))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    const write = await app.inject({
+      method: 'PUT',
+      url: `/api/workspaces/${DEFAULT_WORKSPACE_ID}/locations/location_sse_1`,
+      payload: { id: 'location_sse_1', name: '天台', createdAt: 1 },
+    })
+    expect(write.statusCode).toBe(204)
+    const text = await reading
+    expect(text).toContain('"locations"')
+  })
+})

@@ -1,9 +1,11 @@
-import type { FastifyInstance, FastifyReply } from 'fastify'
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { and, asc, eq } from 'drizzle-orm'
 import { CharacterSchema, LocationSchema } from '@dreamloom/script-core'
 import type { Character, EntityRelation, Location } from '@dreamloom/script-core'
 import { characterRelations, characters, locationRelations, locations } from '../db/schema.js'
 import { createAssetReaper } from '../storage/reap.js'
+import type { EntityChangeKind } from '../realtime/event-bus.js'
+import { requireTenant } from '../tenancy.js'
 
 function invalidBody(reply: FastifyReply, message: string) {
   return reply.code(400).send({ error: { code: 'INVALID_BODY', message } })
@@ -101,6 +103,17 @@ export function entityRoutes(app: FastifyInstance) {
   const db = app.db
   const reaper = createAssetReaper(db, app.storage)
 
+  // 写成功后广播「哪些类别脏了」;Agent 工具经 inject 走同批路由,一并覆盖。
+  const publishChanged = (request: FastifyRequest, kinds: EntityChangeKind[]) => {
+    const tenant = requireTenant(request)
+    app.events.publish({
+      type: 'entities.changed',
+      workspaceId: tenant.workspaceId,
+      kinds,
+      sourceUserId: tenant.userId,
+    })
+  }
+
   // NOTE: relation routes are registered BEFORE /characters/:id and
   // /locations/:id so the static `relations` segment can never be shadowed.
 
@@ -133,6 +146,7 @@ export function entityRoutes(app: FastifyInstance) {
         target: characterRelations.id,
         set: { ...row, id },
       })
+    publishChanged(request, ['characterRelations'])
     return reply.code(204).send()
   })
 
@@ -142,6 +156,7 @@ export function entityRoutes(app: FastifyInstance) {
     await db
       .delete(characterRelations)
       .where(and(eq(characterRelations.workspaceId, workspaceId), eq(characterRelations.id, id)))
+    publishChanged(request, ['characterRelations'])
     return reply.code(204).send()
   })
 
@@ -199,6 +214,7 @@ export function entityRoutes(app: FastifyInstance) {
       await reaper(prior.avatarAssetId)
       await reaper(prior.stylingAssetId)
     }
+    publishChanged(request, ['characters'])
     return reply.code(204).send()
   })
 
@@ -218,6 +234,7 @@ export function entityRoutes(app: FastifyInstance) {
       await reaper(prior.avatarAssetId)
       await reaper(prior.stylingAssetId)
     }
+    publishChanged(request, ['characters'])
     return reply.code(204).send()
   })
 
@@ -250,6 +267,7 @@ export function entityRoutes(app: FastifyInstance) {
         target: locationRelations.id,
         set: { ...row, id },
       })
+    publishChanged(request, ['locationRelations'])
     return reply.code(204).send()
   })
 
@@ -259,6 +277,7 @@ export function entityRoutes(app: FastifyInstance) {
     await db
       .delete(locationRelations)
       .where(and(eq(locationRelations.workspaceId, workspaceId), eq(locationRelations.id, id)))
+    publishChanged(request, ['locationRelations'])
     return reply.code(204).send()
   })
 
@@ -305,6 +324,7 @@ export function entityRoutes(app: FastifyInstance) {
     if (prior) {
       await reaper(prior.imageAssetId)
     }
+    publishChanged(request, ['locations'])
     return reply.code(204).send()
   })
 
@@ -323,6 +343,7 @@ export function entityRoutes(app: FastifyInstance) {
     if (prior) {
       await reaper(prior.imageAssetId)
     }
+    publishChanged(request, ['locations'])
     return reply.code(204).send()
   })
 }

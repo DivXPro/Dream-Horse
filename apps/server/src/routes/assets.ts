@@ -1,8 +1,9 @@
-import type { FastifyInstance, FastifyReply } from 'fastify'
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { and, eq } from 'drizzle-orm'
 import { assets } from '../db/schema.js'
 import { assetIsReferenced } from '../storage/reap.js'
 import { isAssetType, storeAsset } from '../storage/assets.js'
+import { requireTenant } from '../tenancy.js'
 
 function badRequest(reply: FastifyReply, code: string, message: string) {
   return reply.code(400).send({ error: { code, message } })
@@ -19,6 +20,16 @@ function conflict(reply: FastifyReply, code: string, message: string) {
 export function assetRoutes(app: FastifyInstance) {
   const db = app.db
   const storage = app.storage
+
+  const publishChanged = (request: FastifyRequest) => {
+    const tenant = requireTenant(request)
+    app.events.publish({
+      type: 'entities.changed',
+      workspaceId: tenant.workspaceId,
+      kinds: ['assets'],
+      sourceUserId: tenant.userId,
+    })
+  }
 
   // POST /api/workspaces/:workspaceId/assets?type=character_avatar|character_styling|location_image|storyboard_shot
   app.post('/api/workspaces/:workspaceId/assets', async (request, reply) => {
@@ -50,6 +61,7 @@ export function assetRoutes(app: FastifyInstance) {
       buffer,
       mimeType: file.mimetype,
     })
+    publishChanged(request)
     return { assetId }
   })
 
@@ -93,6 +105,7 @@ export function assetRoutes(app: FastifyInstance) {
     // that no route can reach (they all key off the row), never a dangling row.
     await db.delete(assets).where(and(eq(assets.id, id), eq(assets.workspaceId, workspaceId)))
     await storage.delete(row.id)
+    publishChanged(request)
     return reply.code(204).send()
   })
 }

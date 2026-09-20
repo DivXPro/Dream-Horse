@@ -11,6 +11,9 @@ import { assetRoutes } from './routes/assets.js'
 import { imageGenRoutes } from './routes/imagegen.js'
 import { videoGenRoutes } from './routes/videogen.js'
 import { agentRoutes } from './routes/agent.js'
+import { eventRoutes } from './routes/events.js'
+import { createEventBus } from './realtime/event-bus.js'
+import type { EventBus } from './realtime/event-bus.js'
 import { DEFAULT_PRESIGN_TTL_SECONDS } from './storage/index.js'
 import type { ObjectStorage } from './storage/types.js'
 import type { ImageGenEnvConfig } from './imagegen/index.js'
@@ -49,6 +52,7 @@ declare module 'fastify' {
     imageGen: ImageGenEnvConfig
     videoGen: VideoGenEnvConfig
     agentLlm: AgentLlmEnvConfig
+    events: EventBus
   }
 }
 
@@ -73,6 +77,7 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   app.decorate('imageGen', opts.imageGen ?? { providers: new Map() })
   app.decorate('videoGen', opts.videoGen ?? { providers: new Map() })
   app.decorate('agentLlm', opts.agentLlm ?? { providers: new Map() })
+  app.decorate('events', createEventBus())
   app.get('/api/health', async () => ({ ok: true }))
   // 工作区注册校验 + 身份挂载(对所有 /api/workspaces/:workspaceId 路由,
   // 含 AgentApi 的 inject 调用);须在业务路由注册之前挂上。
@@ -80,6 +85,7 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   await app.register(workspaceRoutes)
   await app.register(entityRoutes)
   await app.register(assetRoutes)
+  await app.register(eventRoutes)
   await app.register(imageGenRoutes)
   await app.register(videoGenRoutes)
   await app.register(agentRoutes)

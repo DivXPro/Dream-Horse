@@ -91,4 +91,4 @@ export type { EntityDictionary, EntitySeed } from './entity-dictionary.js'
 export {
   createMemoryEntityStore,
 } from './entity-store.js'
-export type { EntityRelation, EntityStore } from './entity-store.js'
+export type { EntityRefreshKind, EntityRelation, EntityStore } from './entity-store.js'
