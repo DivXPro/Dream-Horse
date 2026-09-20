@@ -1,0 +1,54 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { describe, expect, test } from 'vitest'
+
+/**
+ * 纸面/工作台配色契约(2026-09 用户定稿):
+ * 浅色主题下工作台与纸面同色——分页模式的页缝、纸外区域与纸面保持一致的
+ * 暖白,不出现白色断层;暗色主题保留自己的工作台对比,不受牵连。
+ * 该接线只在 styles.css 生效,故直接对样式表文本断言。
+ */
+// vitest workspace 从仓库根跑;也兼容从包目录直跑。
+const cssPath = [
+  'packages/script-react/src/styles.css',
+  'src/styles.css',
+].map((p) => resolve(process.cwd(), p)).find(existsSync)
+if (!cssPath) throw new Error('styles.css not found')
+const css = readFileSync(cssPath, 'utf8')
+
+/** 取出所有匹配选择器的声明块;样式表每层一对花括号,粗糙但够用。 */
+function blocksOf(selector: string): string[] {
+  const blocks: string[] = []
+  let from = 0
+  for (;;) {
+    const start = css.indexOf(selector, from)
+    if (start === -1) break
+    const open = css.indexOf('{', start)
+    const close = css.indexOf('}', open)
+    blocks.push(css.slice(open, close))
+    from = close
+  }
+  return blocks
+}
+
+/** 声明浅色纸面色的那个块(即浅色主题块)。 */
+function lightThemeBlock(): string {
+  const block = blocksOf('.dl-script-editor {').find((b) => b.includes('--dl-paper-bg:'))
+  if (!block) throw new Error('light theme block not found')
+  return block
+}
+
+describe('工作台背景色接线', () => {
+  test('浅色主题:工作台色跟随纸面色(分页区域不变白)', () => {
+    const light = lightThemeBlock()
+    expect(light).toMatch(/--dl-desk-bg:\s*var\(--dl-paper-bg\)/)
+    // 不允许出现把浅色工作台钉死为系统底色的写法(白色断层回归来源)
+    expect(light).not.toMatch(/--dl-desk-bg:\s*var\(--background/)
+  })
+
+  test('暗色主题:保留自己的工作台色(纸面浅一档浮起)', () => {
+    const dark = blocksOf('.dark .dl-script-editor')[0]
+    expect(dark).toMatch(/--dl-desk-bg:\s*var\(--background/)
+    expect(dark).toMatch(/--dl-paper-bg:\s*var\(--card/)
+  })
+})
