@@ -92,3 +92,5 @@ export {
   createMemoryEntityStore,
 } from './entity-store.js'
 export type { EntityRefreshKind, EntityRelation, EntityStore } from './entity-store.js'
+export { parseMentionMarkers } from './mention-markers.js'
+export type { MentionMarkerParse } from './mention-markers.js'

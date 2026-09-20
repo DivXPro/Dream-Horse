@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'vitest'
-import { CHARACTER_COLOR_PRESETS, createMemoryEntityStore, createWorkspaceSession, seedFeatureFilm } from '@dreamloom/script-core'
+import { CHARACTER_COLOR_PRESETS, createMemoryEntityStore, createWorkspaceSession, seedFeatureFilm, seedFeatureFilmEntities } from '@dreamloom/script-core'
 import type { AppRuntime } from '../runtime.js'
 import { CLIENT_TOOL_NAMES, dispatchClientToolCall } from './client-tools.js'
 
-function makeRuntime(): AppRuntime {
+function makeRuntime(withEntities = false): AppRuntime {
   return {
     session: createWorkspaceSession({ ...seedFeatureFilm(), workspaceId: 'workspace_dreamloom' }),
-    entityStore: createMemoryEntityStore(),
+    entityStore: createMemoryEntityStore(withEntities ? seedFeatureFilmEntities() : undefined),
     assetStore: undefined as never,
     persistence: undefined as never,
   }
@@ -110,6 +110,75 @@ describe('client script tools', () => {
     ).rejects.toThrow(/delete_storyboard_shot failed/)
   })
 
+  test('分镜描述里的 @真名 转成人物 mention,未知名字报错(先建后用)', async () => {
+    const runtime = makeRuntime(true)
+    const read = (await dispatchClientToolCall(runtime, 'read_script', {})) as { episodes: { episodeId: string; scenes: { sceneId: string }[] }[] }
+    const { episodeId } = read.episodes[0]!
+    const { sceneId } = read.episodes[0]!.scenes[0]!
+
+    const created = (await dispatchClientToolCall(runtime, 'create_storyboard_shots', {
+      episodeId,
+      sceneId,
+      shots: [{ description: '@老周 提灯穿过集装箱迷宫' }],
+    })) as { shotIds: string[] }
+    const shot = runtime.session.getShot(created.shotIds[0]! as never)!
+    // 标记从文本剥离,mention 是零宽原子(名字渲染时由字典解析)。
+    expect(shot.description).toBe(' 提灯穿过集装箱迷宫')
+    expect(shot.mentions).toEqual([{ characterId: 'character_002', index: 0 }])
+
+    await expect(
+      dispatchClientToolCall(runtime, 'create_storyboard_shots', {
+        episodeId,
+        sceneId,
+        shots: [{ description: '@无名氏 推门而入' }],
+      }),
+    ).rejects.toThrow(/不在人物字典中/)
+  })
+
+  test('update_storyboard_shot 传 description 时重解析 mentions', async () => {
+    const runtime = makeRuntime(true)
+    const read = (await dispatchClientToolCall(runtime, 'read_script', {})) as { episodes: { episodeId: string; scenes: { sceneId: string }[] }[] }
+    const { episodeId } = read.episodes[0]!
+    const { sceneId } = read.episodes[0]!.scenes[0]!
+    const created = (await dispatchClientToolCall(runtime, 'create_storyboard_shots', {
+      episodeId,
+      sceneId,
+      shots: [{ description: '码头全景' }],
+    })) as { shotIds: string[] }
+
+    await dispatchClientToolCall(runtime, 'update_storyboard_shot', {
+      shotId: created.shotIds[0]!,
+      description: '@林萧 转身走进雾里',
+      lens: '35',
+    })
+    const shot = runtime.session.getShot(created.shotIds[0]! as never)!
+    expect(shot.description).toBe(' 转身走进雾里')
+    expect(shot.mentions).toEqual([{ characterId: 'character_001', index: 0 }])
+    expect(shot.lens).toBe('35')
+  })
+
+  test('delete_storyboard_shots 批量清空场景分镜,报数以回执为准', async () => {
+    const runtime = makeRuntime()
+    const read = (await dispatchClientToolCall(runtime, 'read_script', {})) as { episodes: { episodeId: string; scenes: { sceneId: string }[] }[] }
+    const { episodeId } = read.episodes[0]!
+    const { sceneId } = read.episodes[0]!.scenes[0]!
+    await dispatchClientToolCall(runtime, 'create_storyboard_shots', {
+      episodeId,
+      sceneId,
+      shots: [{ description: '镜头一' }, { description: '镜头二' }, { description: '镜头三' }],
+    })
+
+    const out = (await dispatchClientToolCall(runtime, 'delete_storyboard_shots', { sceneId })) as { deleted: number }
+    expect(out.deleted).toBe(3)
+    expect(runtime.session.getShotsByScene(sceneId as never)).toEqual([])
+    // 空场景是合法 no-op;不存在的场景报错。
+    const again = (await dispatchClientToolCall(runtime, 'delete_storyboard_shots', { sceneId })) as { deleted: number }
+    expect(again.deleted).toBe(0)
+    await expect(
+      dispatchClientToolCall(runtime, 'delete_storyboard_shots', { sceneId: 'scene_nope' }),
+    ).rejects.toThrow(/delete_storyboard_shots failed/)
+  })
+
   test('set_scene_status updates the scene heading status', async () => {
     const runtime = makeRuntime()
     const read = (await dispatchClientToolCall(runtime, 'read_script', {})) as { episodes: { scenes: { sceneId: string }[] }[] }
@@ -193,7 +262,7 @@ describe('client script tools', () => {
     ).rejects.toThrow(/append_blocks failed/)
   })
 
-  test('CLIENT_TOOL_NAMES covers exactly the ten client script tools', () => {
+  test('CLIENT_TOOL_NAMES covers exactly the eleven client script tools', () => {
     expect([...CLIENT_TOOL_NAMES].sort()).toEqual(
       [
         'append_blocks',
@@ -201,6 +270,7 @@ describe('client script tools', () => {
         'create_scene',
         'create_storyboard_shots',
         'delete_storyboard_shot',
+        'delete_storyboard_shots',
         'get_shots_by_scene',
         'move_block',
         'read_script',

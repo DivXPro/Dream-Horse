@@ -4,6 +4,7 @@ import {
   createId,
   createScene,
   moveBlock,
+  parseMentionMarkers,
   pickCharacterColor,
   setSceneStatus,
 } from '@dreamloom/script-core'
@@ -12,6 +13,7 @@ import type {
   BlockId,
   EpisodeId,
   EntityDictionary,
+  InlineMention,
   IntExt,
   SceneId,
   SceneStatus,
@@ -39,7 +41,23 @@ export const CLIENT_TOOL_NAMES: ReadonlySet<string> = new Set([
   'create_storyboard_shots',
   'update_storyboard_shot',
   'delete_storyboard_shot',
+  'delete_storyboard_shots',
 ])
+
+/**
+ * Shot descriptions carry `@真名` markers for character mentions. Parse them
+ * into zero-width mention atoms; unknown names are rejected (先建后用) so the
+ * agent creates the character first instead of writing a dangling reference.
+ */
+function parseShotDescription(ctx: Ctx, description: string): { text: string; mentions: InlineMention[] } {
+  const parsed = parseMentionMarkers(description, ctx.dictionary.getCharacters())
+  if (parsed.unknownNames.length > 0) {
+    throw new Error(
+      `分镜描述里 @${parsed.unknownNames.join('、@')} 不在人物字典中——先用 append_blocks / create_character_cue 或 upsert_character 建好人物再写(先建后用)`,
+    )
+  }
+  return { text: parsed.text, mentions: parsed.mentions }
+}
 
 /** Structured projection of the script for the LLM (read_script output). */
 function readScript(ctx: Ctx, episodeId?: string) {
@@ -83,6 +101,7 @@ type StoryboardShotInput = {
   framing?: string
   angle?: string
   movement?: string
+  lens?: string
   durationMs?: number
 }
 
@@ -147,15 +166,18 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
     let order = ctx.session.getShotsByScene(sceneId).length
     const shotIds: string[] = []
     for (const s of input.shots) {
+      const parsed = parseShotDescription(ctx, s.description)
       const shot: Shot = {
         id: createId('shot') as ShotId,
         episodeId: input.episodeId as EpisodeId,
         sceneId,
         order: order++,
-        description: s.description,
+        description: parsed.text,
+        ...(parsed.mentions.length > 0 ? { mentions: parsed.mentions } : {}),
         ...(s.framing ? { framing: s.framing } : {}),
         ...(s.angle ? { angle: s.angle } : {}),
         ...(s.movement ? { movement: s.movement } : {}),
+        ...(s.lens ? { lens: s.lens } : {}),
         ...(s.durationMs !== undefined ? { durationMs: s.durationMs } : {}),
         createdAt: Date.now(),
       }
@@ -167,17 +189,20 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
 
   update_storyboard_shot: (
     ctx,
-    input: { shotId: string; description?: string; framing?: string; angle?: string; movement?: string; durationMs?: number },
+    input: { shotId: string; description?: string; framing?: string; angle?: string; movement?: string; lens?: string; durationMs?: number },
   ) => {
     const shot = ctx.session.getShot(input.shotId as ShotId)
     if (!shot) throw new Error(`update_storyboard_shot failed: shot not found(先用 get_shots_by_scene 确认 shotId)`)
-    // 局部更新:assetId/mentions/canvas 坐标等未传字段原样保留——重建会丢镜头图。
+    // 局部更新:assetId/canvas 坐标等未传字段原样保留——重建会丢镜头图。
+    // 传了 description 就重解析 @人物 标记并整体替换 mentions。
+    const parsed = input.description !== undefined ? parseShotDescription(ctx, input.description) : undefined
     ctx.session.upsertShot({
       ...shot,
-      ...(input.description !== undefined ? { description: input.description } : {}),
+      ...(parsed ? { description: parsed.text, mentions: parsed.mentions } : {}),
       ...(input.framing !== undefined ? { framing: input.framing } : {}),
       ...(input.angle !== undefined ? { angle: input.angle } : {}),
       ...(input.movement !== undefined ? { movement: input.movement } : {}),
+      ...(input.lens !== undefined ? { lens: input.lens } : {}),
       ...(input.durationMs !== undefined ? { durationMs: input.durationMs } : {}),
     })
     return { updated: true }
@@ -189,6 +214,15 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
     // session.deleteShot 会重排同场景剩余镜头的 order。
     ctx.session.deleteShot(shot.id)
     return { deleted: true }
+  },
+
+  delete_storyboard_shots: (ctx, input: { sceneId: string }) => {
+    const sceneId = input.sceneId as SceneId
+    if (!ctx.session.getScene(sceneId)) throw new Error(`delete_storyboard_shots failed: scene not found`)
+    // 批量清空:一次工具调用删整场,报数以本回执的 deleted 为准。
+    const shots = ctx.session.getShotsByScene(sceneId)
+    for (const shot of shots) ctx.session.deleteShot(shot.id)
+    return { deleted: shots.length }
   },
 }
 

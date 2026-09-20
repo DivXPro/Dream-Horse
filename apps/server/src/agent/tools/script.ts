@@ -126,10 +126,11 @@ export function clientScriptToolDeclarations() {
         episodeId: z.string(),
         sceneId: z.string(),
         shots: z.array(z.object({
-          description: z.string().min(1),
+          description: z.string().min(1).describe('可拍的画面描述;人物用 @真名 标记(人物须已在字典中),引用台词用弯引号'),
           framing: z.string().optional().describe('景别:远景/全景/中景/近景/特写'),
-          angle: z.string().optional().describe('角度:平视/俯拍/仰拍等'),
+          angle: z.string().optional().describe('角度:平视/俯拍/仰拍'),
           movement: z.string().optional().describe('运动:固定/推/拉/摇/移/跟/手持'),
+          lens: z.string().optional().describe('焦段:14/24mm 交代空间调度,35/50mm 贴近人眼,85mm 以上聚焦情绪'),
           durationMs: z.number().int().min(500).max(30000).optional(),
         })).min(1).max(12),
       }),
@@ -139,17 +140,23 @@ export function clientScriptToolDeclarations() {
       description: '局部更新一个既有分镜的文本/配置,只传要改的字段。调整分镜用此工具,不要删除重建(重建会丢镜头图)。',
       inputSchema: z.object({
         shotId: z.string(),
-        description: z.string().min(1).optional(),
+        description: z.string().min(1).optional().describe('可拍的画面描述;人物用 @真名 标记,引用台词用弯引号'),
         framing: z.string().optional().describe('景别:远景/全景/中景/近景/特写'),
-        angle: z.string().optional().describe('角度:平视/俯拍/仰拍等'),
+        angle: z.string().optional().describe('角度:平视/俯拍/仰拍'),
         movement: z.string().optional().describe('运动:固定/推/拉/摇/移/跟/手持'),
+        lens: z.string().optional().describe('焦段:14/24mm 交代空间调度,35/50mm 贴近人眼,85mm 以上聚焦情绪'),
         durationMs: z.number().int().min(500).max(30000).optional(),
       }),
     }),
 
     delete_storyboard_shot: clientTool({
-      description: '删除一个分镜(同场景其余镜头序号自动重排)。整场景重分时先逐个删除旧镜头,再用 create_storyboard_shots 写入。',
+      description: '删除一个分镜(同场景其余镜头序号自动重排)。仅用于清掉空占位或单个废镜头;整场景清理用 delete_storyboard_shots。',
       inputSchema: z.object({ shotId: z.string() }),
+    }),
+
+    delete_storyboard_shots: clientTool({
+      description: '清空一个场景的全部既有分镜(批量;整场景重分时用,不要用 delete_storyboard_shot 循环删)。sceneId 必须真实存在。',
+      inputSchema: z.object({ sceneId: z.string() }),
     }),
   }
 }

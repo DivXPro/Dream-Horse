@@ -24,6 +24,7 @@ const TOOL_LABELS: Record<string, string> = {
   list_image_providers: '查询生图能力',
   generate_character_image: '生成角色形象',
   generate_location_image: '生成场地图片',
+  generate_storyboard_image: '生成分镜画面',
   list_video_providers: '查询视频能力',
   create_video_job: '发起视频任务',
   get_job_status: '查询任务进度',
@@ -38,6 +39,7 @@ const TOOL_LABELS: Record<string, string> = {
   create_storyboard_shots: '写入分镜',
   update_storyboard_shot: '更新分镜',
   delete_storyboard_shot: '删除分镜',
+  delete_storyboard_shots: '清空分镜',
 }
 
 function toolNameOf(type: string): string {
