@@ -65,6 +65,51 @@ describe('client script tools', () => {
     expect(shots.shots[0]!.framing).toBe('远景')
   })
 
+  test('update_storyboard_shot 局部更新,未传字段原样保留', async () => {
+    const runtime = makeRuntime()
+    const read = (await dispatchClientToolCall(runtime, 'read_script', {})) as { episodes: { episodeId: string; scenes: { sceneId: string }[] }[] }
+    const { episodeId } = read.episodes[0]!
+    const { sceneId } = read.episodes[0]!.scenes[0]!
+    const created = (await dispatchClientToolCall(runtime, 'create_storyboard_shots', {
+      episodeId,
+      sceneId,
+      shots: [{ description: '码头全景', framing: '远景', durationMs: 4000 }],
+    })) as { shotIds: string[] }
+    const shotId = created.shotIds[0]!
+
+    await dispatchClientToolCall(runtime, 'update_storyboard_shot', { shotId, framing: '特写' })
+    const shot = runtime.session.getShot(shotId as never)!
+    expect(shot.framing).toBe('特写')
+    // 未传的 description/durationMs 保持不变(局部更新,不是重建)。
+    expect(shot.description).toBe('码头全景')
+    expect(shot.durationMs).toBe(4000)
+
+    await expect(
+      dispatchClientToolCall(runtime, 'update_storyboard_shot', { shotId: 'shot_nope', framing: '近景' }),
+    ).rejects.toThrow(/update_storyboard_shot failed/)
+  })
+
+  test('delete_storyboard_shot 删除后同场景序号重排', async () => {
+    const runtime = makeRuntime()
+    const read = (await dispatchClientToolCall(runtime, 'read_script', {})) as { episodes: { episodeId: string; scenes: { sceneId: string }[] }[] }
+    const { episodeId } = read.episodes[0]!
+    const { sceneId } = read.episodes[0]!.scenes[0]!
+    const created = (await dispatchClientToolCall(runtime, 'create_storyboard_shots', {
+      episodeId,
+      sceneId,
+      shots: [{ description: '镜头一' }, { description: '镜头二' }, { description: '镜头三' }],
+    })) as { shotIds: string[] }
+
+    await dispatchClientToolCall(runtime, 'delete_storyboard_shot', { shotId: created.shotIds[0]! })
+    const rest = runtime.session.getShotsByScene(sceneId as never)
+    expect(rest.map((s) => s.description)).toEqual(['镜头二', '镜头三'])
+    expect(rest.map((s) => s.order)).toEqual([0, 1])
+
+    await expect(
+      dispatchClientToolCall(runtime, 'delete_storyboard_shot', { shotId: 'shot_nope' }),
+    ).rejects.toThrow(/delete_storyboard_shot failed/)
+  })
+
   test('set_scene_status updates the scene heading status', async () => {
     const runtime = makeRuntime()
     const read = (await dispatchClientToolCall(runtime, 'read_script', {})) as { episodes: { scenes: { sceneId: string }[] }[] }
@@ -148,17 +193,19 @@ describe('client script tools', () => {
     ).rejects.toThrow(/append_blocks failed/)
   })
 
-  test('CLIENT_TOOL_NAMES covers exactly the eight client script tools', () => {
+  test('CLIENT_TOOL_NAMES covers exactly the ten client script tools', () => {
     expect([...CLIENT_TOOL_NAMES].sort()).toEqual(
       [
         'append_blocks',
         'create_character_cue',
         'create_scene',
         'create_storyboard_shots',
+        'delete_storyboard_shot',
         'get_shots_by_scene',
         'move_block',
         'read_script',
         'set_scene_status',
+        'update_storyboard_shot',
       ].sort(),
     )
   })

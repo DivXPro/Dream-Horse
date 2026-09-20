@@ -37,6 +37,8 @@ export const CLIENT_TOOL_NAMES: ReadonlySet<string> = new Set([
   'move_block',
   'get_shots_by_scene',
   'create_storyboard_shots',
+  'update_storyboard_shot',
+  'delete_storyboard_shot',
 ])
 
 /** Structured projection of the script for the LLM (read_script output). */
@@ -161,6 +163,32 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
       shotIds.push(shot.id)
     }
     return { shotIds }
+  },
+
+  update_storyboard_shot: (
+    ctx,
+    input: { shotId: string; description?: string; framing?: string; angle?: string; movement?: string; durationMs?: number },
+  ) => {
+    const shot = ctx.session.getShot(input.shotId as ShotId)
+    if (!shot) throw new Error(`update_storyboard_shot failed: shot not found(先用 get_shots_by_scene 确认 shotId)`)
+    // 局部更新:assetId/mentions/canvas 坐标等未传字段原样保留——重建会丢镜头图。
+    ctx.session.upsertShot({
+      ...shot,
+      ...(input.description !== undefined ? { description: input.description } : {}),
+      ...(input.framing !== undefined ? { framing: input.framing } : {}),
+      ...(input.angle !== undefined ? { angle: input.angle } : {}),
+      ...(input.movement !== undefined ? { movement: input.movement } : {}),
+      ...(input.durationMs !== undefined ? { durationMs: input.durationMs } : {}),
+    })
+    return { updated: true }
+  },
+
+  delete_storyboard_shot: (ctx, input: { shotId: string }) => {
+    const shot = ctx.session.getShot(input.shotId as ShotId)
+    if (!shot) throw new Error(`delete_storyboard_shot failed: shot not found(先用 get_shots_by_scene 确认 shotId)`)
+    // session.deleteShot 会重排同场景剩余镜头的 order。
+    ctx.session.deleteShot(shot.id)
+    return { deleted: true }
   },
 }
 

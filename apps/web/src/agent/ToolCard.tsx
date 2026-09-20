@@ -36,6 +36,8 @@ const TOOL_LABELS: Record<string, string> = {
   move_block: '移动剧本块',
   get_shots_by_scene: '查看分镜',
   create_storyboard_shots: '写入分镜',
+  update_storyboard_shot: '更新分镜',
+  delete_storyboard_shot: '删除分镜',
 }
 
 function toolNameOf(type: string): string {

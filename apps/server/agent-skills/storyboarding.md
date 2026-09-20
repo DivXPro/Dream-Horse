@@ -19,7 +19,8 @@
 - 人物用剧本里的名字(系统会维护引用);外貌特征参考人物字典,不要杜撰与字典矛盾的特征。
 - 不写摄影机之外的信息(如"他很伤心"→ 写"他垂下眼,手指反复摩挲杯沿")。
 
-## 分镜之后
+## 写入与调整
 
-- 写入分镜用 create_storyboard_shots,一次调用批量写入一个场景的全部镜头。
-- 用户确认分镜后,可以提议用 create_image_job(targetAssetType=storyboard_shot, refId=sceneId)批量生成分镜图;生成是异步任务,提交后告知 jobId。
+- 写入分镜用 create_storyboard_shots,一次调用批量写入一个场景的全部镜头;它是**追加**语义。
+- 写入前先 get_shots_by_scene 查该场景已有镜头:空场景直接写入;已有镜头时不要盲目再写(会重复追加)——局部调整(改描述/景别/时长)用 update_storyboard_shot,只传要改的字段;整场景重分则先逐个 delete_storyboard_shot 清掉旧镜头,再批量写入新分镜。
+- 分镜图/分镜视频不在 agent 工具范围内(裸 create_image_job 已下线,没有替代品):用户确认分镜后,引导其到「制片」视图按场景生成分镜图与视频,不要自行发起生成。

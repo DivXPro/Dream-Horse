@@ -121,7 +121,7 @@ export function clientScriptToolDeclarations() {
     }),
 
     create_storyboard_shots: clientTool({
-      description: '自动分镜:为一个场景批量写入分镜。每个镜头一个信息点;description 必须具体可视化,是后续生图的 prompt 基础。',
+      description: '自动分镜:为一个场景批量写入分镜。每个镜头一个信息点;description 必须具体可视化,是后续生图的 prompt 基础。追加语义——场景已有分镜时先 get_shots_by_scene 确认,避免重复写入。',
       inputSchema: z.object({
         episodeId: z.string(),
         sceneId: z.string(),
@@ -133,6 +133,23 @@ export function clientScriptToolDeclarations() {
           durationMs: z.number().int().min(500).max(30000).optional(),
         })).min(1).max(12),
       }),
+    }),
+
+    update_storyboard_shot: clientTool({
+      description: '局部更新一个既有分镜的文本/配置,只传要改的字段。调整分镜用此工具,不要删除重建(重建会丢镜头图)。',
+      inputSchema: z.object({
+        shotId: z.string(),
+        description: z.string().min(1).optional(),
+        framing: z.string().optional().describe('景别:远景/全景/中景/近景/特写'),
+        angle: z.string().optional().describe('角度:平视/俯拍/仰拍等'),
+        movement: z.string().optional().describe('运动:固定/推/拉/摇/移/跟/手持'),
+        durationMs: z.number().int().min(500).max(30000).optional(),
+      }),
+    }),
+
+    delete_storyboard_shot: clientTool({
+      description: '删除一个分镜(同场景其余镜头序号自动重排)。整场景重分时先逐个删除旧镜头,再用 create_storyboard_shots 写入。',
+      inputSchema: z.object({ shotId: z.string() }),
     }),
   }
 }
