@@ -399,6 +399,8 @@ export const ProductionShotSchema = z.object({
   order: z.number().int().min(0),
   /** 制片视角分镜文本,独立编辑。 */
   text: z.string(),
+  /** Inline character mentions: offsets into `text` (UTF-16),与剧本分镜同一约定。 */
+  mentions: z.array(InlineMentionSchema).optional(),
   /** 用于视频时间轴。 */
   durationMs: z.number().optional(),
   /** 该分镜的分镜图。 */

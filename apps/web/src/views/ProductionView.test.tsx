@@ -304,7 +304,9 @@ describe('ProductionView 场次导航与泳道', () => {
     renderView(session, entityStore)
 
     const node = await screen.findByTestId(`flow-shot-${first.id}`)
-    expect(within(node).getByDisplayValue('林萧把灯放在柜台上')).toBeInTheDocument()
+    // ShotDescriptionEditor 是 contenteditable(Tiptap),断言文本内容而非表单值。
+    expect(node).toHaveTextContent('林萧把灯放在柜台上')
+    expect(within(node).getByRole('textbox')).toBeInTheDocument()
 
     fireEvent.click(
       within(screen.getByTestId('flow-add-shot')).getByRole('button', { name: /空白分镜/ }),

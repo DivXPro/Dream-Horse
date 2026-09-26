@@ -107,6 +107,19 @@ describe('workspace production rolls', () => {
     expect(bare.rollId).toBeUndefined()
   })
 
+  it('production shot schema accepts inline character mentions (offsets into text)', () => {
+    const parsed = ProductionShotSchema.parse(
+      makeProductionShot({
+        id: 'pshot_a',
+        sceneId: 'scene_001',
+        order: 0,
+        text: '林萧走过码头',
+        mentions: [{ characterId: 'char_1', index: 0 }],
+      }),
+    )
+    expect(parsed.mentions).toEqual([{ characterId: 'char_1', index: 0 }])
+  })
+
   it('getProductionShotsByRoll returns only that roll, sorted by order', () => {
     const session = createWorkspaceSession(seedFeatureFilm())
     session.upsertProductionShot(

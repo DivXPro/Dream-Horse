@@ -13,7 +13,7 @@ import {
   User,
 } from 'lucide-react'
 import { createId, ROLL_BUDGET_OPTIONS } from '@dreamloom/script-core'
-import type { ProductionShot, Shot } from '@dreamloom/script-core'
+import type { InlineMention, ProductionShot, Shot } from '@dreamloom/script-core'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import {
@@ -43,9 +43,9 @@ import {
   SelectTrigger,
 } from '@/components/ui/select'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Textarea } from '@/components/ui/textarea'
 import { ImageArea } from '../components/ImageArea.js'
 import { ImageGenDialog } from '../components/ImageGenDialog.js'
+import { ShotDescriptionEditor } from '../components/ShotDescriptionEditor.js'
 import { collectStoryboardReferences } from '../imagegen/references.js'
 import {
   SEGMENT_MIN_SEC,
@@ -103,18 +103,24 @@ function NodeShell({
 const nodeChrome =
   'rounded-lg border border-border/60 bg-background/60 px-2.5 py-2 text-xs'
 
-/** 分镜节点:文本(可编辑)+ 自己的分镜图 + 时长(≥1s 夹紧)+ 移动到胶卷。 */
+/** 分镜节点:文本(可编辑、@角色 mention)+ 自己的分镜图 + 时长展示 + 移动到胶卷。 */
 export function ShotFlowNode({ data }: { data: { shot: ProductionShot; index: number } }) {
   const { shot } = data
   const flow = useProductionFlow()
-  const { session, assetStore, settings, location, characters, imageGen, scene, allRolls } = flow
+  const { session, entityStore, assetStore, settings, location, characters, imageGen, scene, allRolls } = flow
   const imageState = imageGen?.stateForRef(shot.id)
   const [genOpen, setGenOpen] = useState(false)
 
-  const commitText = (text: string) => {
+  const commitText = (text: string, mentions: InlineMention[]) => {
     const latest = session.getProductionShot(shot.id)
-    if (!latest || latest.text === text) return
-    session.upsertProductionShot({ ...latest, text })
+    if (!latest) return
+    if (
+      latest.text === text &&
+      JSON.stringify(latest.mentions ?? []) === JSON.stringify(mentions)
+    ) {
+      return
+    }
+    session.upsertProductionShot({ ...latest, text, mentions })
   }
 
   const durationSec = (shot.durationMs ?? 0) / 1000
@@ -161,13 +167,15 @@ export function ShotFlowNode({ data }: { data: { shot: ProductionShot; index: nu
     <>
       <Handle type="target" position={Position.Left} className="opacity-0" />
       <NodeShell title={`分镜 ${data.index}`} tone="shot" testId={`flow-shot-${shot.id}`}>
-        <Textarea
-          aria-label={`分镜 ${data.index} 文本`}
-          className="min-h-14 resize-none border-border/60 text-xs"
-          defaultValue={shot.text}
-          placeholder="镜头画面描述…"
-          onBlur={(event) => commitText(event.target.value)}
-        />
+        {/* nodrag:在文本里划选/点 @ 弹窗不能触发节点拖拽。 */}
+        <div className="nodrag flow-shot-editor rounded-md border border-border/60 px-2 py-1.5">
+          <ShotDescriptionEditor
+            description={shot.text}
+            mentions={shot.mentions ?? []}
+            dictionary={entityStore}
+            onCommit={commitText}
+          />
+        </div>
         <div className="flex items-center gap-1.5">
           {/* 时长统一在开拍节点的 RollTimeline 设置,这里只读展示;色点与时间轴分段同色。 */}
           <span

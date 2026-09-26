@@ -151,6 +151,11 @@
   min-height: 2rem;
 }
 
+/* 制片 flow 分镜节点:对齐原 textarea 的 min-h-14。 */
+.flow-shot-editor .shot-description-editor {
+  min-height: 3.5rem;
+}
+
 /* The writing view renders the scene outline in its own sidebar column, so
    the outline embedded inside ScriptEditor is hidden in this layout. */
 .dl-script-view .dl-script-editor > .dl-outline {
