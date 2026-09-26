@@ -53,14 +53,18 @@ function toDto(row: JobRow): JobDto {
 /** Normalized request fields persisted on the job row (frame bytes stay out). */
 type PersistedRequest = Omit<VideoGenRequest, 'firstFrame' | 'lastFrame' | 'frameUrls'> & {
   shotId?: string
-  /** 制片胶卷: scene the roll belongs to; groups jobs into one roll's versions. */
+  /** 制片胶卷: scene the roll belongs to. */
   sceneId?: string
+  /** 制片胶卷: roll the job was shot from; groups jobs into one roll's versions. */
+  rollId?: string
   firstFrameAssetId?: string
   lastFrameAssetId?: string
   /** Structured materials the web client assembled from the workspace. */
   brief?: VideoBrief
   /** Roll-level shot timeline (mirrored into the composed prompt). */
-  timeline?: { text: string; durationSec: number; shotId?: string }[]
+  timeline?: { text: string; durationSec: number; shotId?: string; keyframeAssetId?: string }[]
+  /** 手动关键帧降级:provider 不支持多关键帧拼接,只按首帧 + 文本时间轴生成。 */
+  keyframeDegraded?: boolean
   /** Roll-level art style preset/free text. */
   artStyle?: string
   /** 制作水平: which model tier the roll was shot at. */
@@ -278,7 +282,11 @@ export class VideoGenService implements GenJobAdvancer {
     if (b['sceneId'] !== undefined && sceneId === undefined) {
       throw new VideoGenError('INVALID_REQUEST', 'sceneId must be a string of at most 100 chars')
     }
-    const firstFrameAssetId = typeof b['firstFrameAssetId'] === 'string' ? (b['firstFrameAssetId'] as string) : undefined
+    const rollId = typeof b['rollId'] === 'string' && b['rollId'].length <= 100 ? (b['rollId'] as string) : undefined
+    if (b['rollId'] !== undefined && rollId === undefined) {
+      throw new VideoGenError('INVALID_REQUEST', 'rollId must be a string of at most 100 chars')
+    }
+    const firstFrameAssetIdRaw = typeof b['firstFrameAssetId'] === 'string' ? (b['firstFrameAssetId'] as string) : undefined
     const lastFrameAssetId = typeof b['lastFrameAssetId'] === 'string' ? (b['lastFrameAssetId'] as string) : undefined
     const seed = typeof b['seed'] === 'number' ? (b['seed'] as number) : undefined
     const options = (typeof b['options'] === 'object' && b['options'] !== null ? b['options'] : {}) as VideoGenRequest['options']
@@ -295,7 +303,7 @@ export class VideoGenService implements GenJobAdvancer {
       throw new VideoGenError('INVALID_REQUEST', `productionLevel must be one of ${PRODUCTION_LEVELS.join(', ')}`)
     }
     const rawTimeline = b['timeline']
-    let timeline: { text: string; durationSec: number; shotId?: string }[] | undefined
+    let timeline: { text: string; durationSec: number; shotId?: string; keyframeAssetId?: string }[] | undefined
     if (rawTimeline !== undefined && rawTimeline !== null) {
       if (!Array.isArray(rawTimeline) || rawTimeline.length < 1 || rawTimeline.length > BRIEF_SHOTS_MAX) {
         throw new VideoGenError('INVALID_REQUEST', `timeline must be an array of 1..${BRIEF_SHOTS_MAX} shots`)
@@ -312,7 +320,11 @@ export class VideoGenService implements GenJobAdvancer {
           throw new VideoGenError('INVALID_REQUEST', `timeline[${index}].durationSec must be within (0, 60]`)
         }
         const entryShotId = typeof t['shotId'] === 'string' && t['shotId'].length <= 100 ? t['shotId'] : undefined
-        return { text: t['text'], durationSec: t['durationSec'], ...(entryShotId ? { shotId: entryShotId } : {}) }
+        if (t['keyframeAssetId'] !== undefined && (typeof t['keyframeAssetId'] !== 'string' || t['keyframeAssetId'].length < 1 || t['keyframeAssetId'].length > 100)) {
+          throw new VideoGenError('INVALID_REQUEST', `timeline[${index}].keyframeAssetId must be a string of 1..100 chars`)
+        }
+        const keyframeAssetId = t['keyframeAssetId'] as string | undefined
+        return { text: t['text'], durationSec: t['durationSec'], ...(entryShotId ? { shotId: entryShotId } : {}), ...(keyframeAssetId ? { keyframeAssetId } : {}) }
       })
     }
 
@@ -328,6 +340,19 @@ export class VideoGenService implements GenJobAdvancer {
 
     if (!provider.capabilities.modes.includes(mode)) {
       throw new VideoGenError('INVALID_REQUEST', `provider "${provider.id}" does not support mode "${mode}"`)
+    }
+    // 手动关键帧:provider 不支持多关键帧拼接时降级——首个关键帧作首帧
+    // (text_to_video 下无法带帧则整体丢弃),其余关键帧只随 timeline 落库,
+    // keyframeDegraded 标记供 UI 明示。
+    let firstFrameAssetId = firstFrameAssetIdRaw
+    let keyframeDegraded = false
+    if (timeline?.some((entry) => entry.keyframeAssetId !== undefined)) {
+      if (!provider.capabilities.supports.keyframes) {
+        keyframeDegraded = true
+        if (firstFrameAssetId === undefined && mode === 'image_to_video') {
+          firstFrameAssetId = timeline.find((entry) => entry.keyframeAssetId !== undefined)?.keyframeAssetId
+        }
+      }
     }
     const frameCount = (firstFrameAssetId ? 1 : 0) + (lastFrameAssetId ? 1 : 0)
     if (frameCount > provider.capabilities.maxFrames) {
@@ -401,12 +426,14 @@ export class VideoGenService implements GenJobAdvancer {
       resolution,
       ...(shotId ? { shotId } : {}),
       ...(sceneId ? { sceneId } : {}),
+      ...(rollId ? { rollId } : {}),
       ...(firstFrameAssetId ? { firstFrameAssetId } : {}),
       ...(lastFrameAssetId ? { lastFrameAssetId } : {}),
       ...(seed !== undefined ? { seed } : {}),
       options,
       ...(brief ? { brief } : {}),
       ...(timeline ? { timeline } : {}),
+      ...(keyframeDegraded ? { keyframeDegraded } : {}),
       ...(artStyleBody ? { artStyle: artStyleBody } : {}),
       ...(productionLevel ? { productionLevel } : {}),
       ...(composedPrompt !== undefined ? { composedPrompt } : {}),

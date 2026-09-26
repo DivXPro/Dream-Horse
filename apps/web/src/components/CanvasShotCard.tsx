@@ -20,10 +20,12 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { ImageArea } from './ImageArea.js'
+import { ImageGenDialog } from './ImageGenDialog.js'
 import { ShotDescriptionEditor } from './ShotDescriptionEditor.js'
 import { ShotSettingsPopover } from './ShotSettingsPopover.js'
 import { VideoGenDialog, type VideoGenDialogInput } from './VideoGenDialog.js'
 import { useAppRuntime } from '../runtime.js'
+import type { RefImageState } from '../imagegen/useImageGenJobs.js'
 import type { VideoGenProviderDto } from '../videogen/api.js'
 import type { VideoBrief } from '../videogen/brief.js'
 import type { ShotVideoState } from '../videogen/useVideoGenJobs.js'
@@ -36,6 +38,14 @@ export type ShotVideoGen = {
   /** Structured materials (characters/location/camera) shown in the dialog. */
   brief: VideoBrief
   generate(input: VideoGenDialogInput): Promise<void>
+}
+
+/** Everything the card needs to offer AI 生成镜头图 (provided by the canvas view). */
+export type ShotImageGen = {
+  state: RefImageState
+  /** Prompt prefill (description with mention names re-inserted); editable in the dialog. */
+  defaultPrompt: string
+  generate(prompt: string): Promise<void>
 }
 
 export type CanvasShotCardProps = {
@@ -52,6 +62,8 @@ export type CanvasShotCardProps = {
   onUpload(file: File): void
   /** Pointer down on the top drag strip. The parent owns the drag. */
   onDragHandleDown(event: React.PointerEvent): void
+  /** Image-generation wiring; omit to keep the 生成 button disabled. */
+  imageGen?: ShotImageGen
   /** Video-generation wiring; omit to hide the 生成视频 entry entirely. */
   videoGen?: ShotVideoGen
 }
@@ -77,14 +89,17 @@ export function CanvasShotCard({
   onDelete,
   onUpload,
   onDragHandleDown,
+  imageGen,
   videoGen,
 }: CanvasShotCardProps) {
   const { entityStore, assetStore } = useAppRuntime()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [videoOpen, setVideoOpen] = useState(false)
+  const [imageOpen, setImageOpen] = useState(false)
 
   const videoState = videoGen?.state
+  const imageState = imageGen?.state
 
   const tags = [shot.framing, shot.angle, shot.movement, shot.lens].filter(
     (value): value is string => typeof value === 'string' && value !== '',
@@ -159,6 +174,13 @@ export function CanvasShotCard({
             >
               视频生成中…
             </div>
+          ) : imageState?.activeJob ? (
+            <div
+              data-testid="shot-image-progress"
+              className="absolute inset-0 grid place-items-center bg-background/70 text-xs text-muted-foreground"
+            >
+              画面生成中…
+            </div>
           ) : imageUrl ? undefined : (
             <Button
               variant="ghost"
@@ -172,6 +194,21 @@ export function CanvasShotCard({
           )
         }
       />
+
+      {/* failed image job: message + retry (reopens the dialog) */}
+      {imageState?.failedJob && !imageState.activeJob && (
+        <div
+          data-testid="shot-image-error"
+          className="mx-3 mt-2 flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive"
+        >
+          <span className="line-clamp-2 flex-1">
+            {imageState.failedJob.error?.message ?? '画面生成失败'}
+          </span>
+          <Button variant="ghost" size="xs" onClick={() => setImageOpen(true)}>
+            重试
+          </Button>
+        </div>
+      )}
 
       {/* failed video job: message + retry (reopens the dialog) */}
       {videoState?.failedJob && !videoState.activeJob && (
@@ -212,11 +249,19 @@ export function CanvasShotCard({
         </div>
       </div>
 
-      {/* footer: AI placeholder + 更多 menu */}
+      {/* footer: AI 生成 + 更多 menu */}
       <div className="mt-2 flex items-center gap-2 px-3 pb-3">
-        <Button variant="outline" size="sm" className="flex-1" disabled title="AI 生成即将上线">
+        <Button
+          variant="outline"
+          size="sm"
+          className="flex-1"
+          disabled={!imageGen || imageState?.activeJob != null}
+          title={imageGen ? '以场地与出场人物图片为参考生成镜头画面' : 'AI 生成即将上线'}
+          data-testid="shot-image-gen"
+          onClick={() => setImageOpen(true)}
+        >
           <Sparkles data-icon="inline-start" />
-          生成
+          {imageState?.activeJob != null ? '生成中…' : '生成'}
         </Button>
         <DropdownMenu>
           <DropdownMenuTrigger render={<Button variant="outline" size="icon-sm" aria-label="更多" />}>
@@ -266,6 +311,18 @@ export function CanvasShotCard({
             </details>
           )}
         </div>
+      )}
+
+      {imageGen && (
+        <ImageGenDialog
+          open={imageOpen}
+          onOpenChange={setImageOpen}
+          title={`生成 SHOT ${number} 画面`}
+          description="以堪景图与出场人物形象/定妆照为参考;完成后自动填到本镜头。"
+          defaultPrompt={imageGen.defaultPrompt}
+          submitLabel="生成画面"
+          onSubmit={imageGen.generate}
+        />
       )}
 
       {videoGen && (

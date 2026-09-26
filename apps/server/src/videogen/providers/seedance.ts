@@ -14,7 +14,7 @@ const CAPABILITIES: VideoGenCapabilities = {
   resolutions: ['480p', '720p', '1080p', '4k'],
   maxFrames: 2,
   frameInput: 'url',
-  supports: { seed: true, negativePrompt: false, watermark: true, audio: true, cameraFixed: true, lastFrame: true },
+  supports: { seed: true, negativePrompt: false, watermark: true, audio: true, cameraFixed: true, lastFrame: true, keyframes: false },
   execution: 'async',
 }
 

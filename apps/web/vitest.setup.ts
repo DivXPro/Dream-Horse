@@ -28,3 +28,14 @@ if (typeof window !== 'undefined' && !window.matchMedia) {
     dispatchEvent: () => false,
   })) as typeof window.matchMedia
 }
+
+// jsdom lacks ResizeObserver, which the motion sliders (and future beUI
+// components) measure themselves with. A no-op stub keeps them renderable;
+// layout-dependent behaviour is not exercised in tests anyway.
+if (typeof globalThis.ResizeObserver === 'undefined') {
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver
+}

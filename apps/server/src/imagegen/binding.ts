@@ -11,16 +11,22 @@ import { ImageGenError } from './errors.js'
  * 实体图片回填绑定:声明「这个生图 job 的产物属于哪个实体的哪个图片字段」。
  * 随 job 请求持久化,finalizeJob 时由服务端自动回填——回填责任不再落在
  * 发起方的前端内存里(web 视图、Agent 工具、未来 worker 均由此收口)。
+ *
+ * shot 变体是特例:分镜数据在客户端 CRDT 里,服务端写不了,只广播
+ * entities.changed(['assets']) 唤醒客户端,由客户端回填 shot.assetId。
+ * productionShot 同理(制片分镜也在客户端 CRDT,回填 imageAssetId)。
  */
 export type EntityImageBinding =
   | { entity: 'character'; entityId: string; field: 'avatarAssetId' | 'stylingAssetId' }
   | { entity: 'location'; entityId: string; field: 'imageAssetId' }
+  | { entity: 'shot'; entityId: string; sceneId: string }
+  | { entity: 'productionShot'; entityId: string; sceneId: string }
 
 const CHARACTER_FIELDS = new Set(['avatarAssetId', 'stylingAssetId'])
 
 /**
  * 校验并规范化 job 请求里的 binding;非法结构抛 INVALID_REQUEST。
- * undefined 输入(无绑定,如分镜图 job)返回 undefined。
+ * undefined 输入(无绑定)返回 undefined。
  */
 export function parseEntityImageBinding(value: unknown): EntityImageBinding | undefined {
   if (value === undefined || value === null) return undefined
@@ -38,9 +44,23 @@ export function parseEntityImageBinding(value: unknown): EntityImageBinding | un
   if (b['entity'] === 'location' && b['field'] === 'imageAssetId') {
     return { entity: 'location', entityId, field: 'imageAssetId' }
   }
+  if (b['entity'] === 'shot') {
+    const sceneId = b['sceneId']
+    if (typeof sceneId !== 'string' || sceneId.length < 1 || sceneId.length > 100) {
+      throw new ImageGenError('INVALID_REQUEST', 'binding.sceneId must be a string of 1..100 chars')
+    }
+    return { entity: 'shot', entityId, sceneId }
+  }
+  if (b['entity'] === 'productionShot') {
+    const sceneId = b['sceneId']
+    if (typeof sceneId !== 'string' || sceneId.length < 1 || sceneId.length > 100) {
+      throw new ImageGenError('INVALID_REQUEST', 'binding.sceneId must be a string of 1..100 chars')
+    }
+    return { entity: 'productionShot', entityId, sceneId }
+  }
   throw new ImageGenError(
     'INVALID_REQUEST',
-    'binding must be {entity:"character", field:"avatarAssetId"|"stylingAssetId"} or {entity:"location", field:"imageAssetId"}',
+    'binding must be {entity:"character", field:"avatarAssetId"|"stylingAssetId"}, {entity:"location", field:"imageAssetId"}, {entity:"shot", sceneId} or {entity:"productionShot", sceneId}',
   )
 }
 
@@ -57,6 +77,17 @@ export function createEntityImageBindingApplier(deps: {
   const { db, storage, events } = deps
   const reaper = createAssetReaper(db, storage)
   return async (workspaceId, binding, assetId) => {
+    if (binding.entity === 'shot' || binding.entity === 'productionShot') {
+      // 分镜/制片分镜在客户端 CRDT,服务端写不了对应字段:广播 assets 事件唤醒
+      // 各客户端的回填监听(useShotBindingBackfill),由客户端写 CRDT。
+      events.publish({
+        type: 'entities.changed',
+        workspaceId,
+        kinds: ['assets'],
+        sourceUserId: LOCAL_USER_ID,
+      })
+      return
+    }
     if (binding.entity === 'character') {
       const where = and(eq(characters.id, binding.entityId), eq(characters.workspaceId, workspaceId))
       const row = (await db.select().from(characters).where(where))[0]

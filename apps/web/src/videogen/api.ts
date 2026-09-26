@@ -28,12 +28,16 @@ export type VideoGenJobRequest = {
   composerEngine?: string
   /** 制片胶卷: the scene this roll-level job belongs to. */
   sceneId?: string
+  /** 制片胶卷: the roll this job was shot from (多胶卷分组键). */
+  rollId?: string
   /** 文字分镜 timeline driving the roll video. */
-  timeline?: { text: string; durationSec: number; shotId?: string }[]
+  timeline?: { text: string; durationSec: number; shotId?: string; keyframeAssetId?: string }[]
   /** 美术风格 (production-level). */
   artStyle?: string
   /** 制作水平 — selects the provider's model tier server-side. */
   productionLevel?: 'classic' | 'ultra'
+  /** 手动关键帧降级:provider 不支持多关键帧,实际按首帧 + 文本时间轴生成。 */
+  keyframeDegraded?: boolean
 }
 
 export type VideoGenJobDto = {
@@ -68,6 +72,8 @@ export type VideoGenProviderDto = {
       audio: boolean
       cameraFixed: boolean
       lastFrame: boolean
+      /** 多关键帧拼接(见 server VideoGenCapabilities.supports.keyframes)。 */
+      keyframes: boolean
     }
     execution: 'async'
   }
@@ -90,7 +96,8 @@ export type CreateVideoJobBody = {
   brief?: VideoBrief
   /** 制片胶卷 roll-level fields (the production view's 开机拍摄). */
   sceneId?: string
-  timeline?: { text: string; durationSec: number; shotId?: string }[]
+  rollId?: string
+  timeline?: { text: string; durationSec: number; shotId?: string; keyframeAssetId?: string }[]
   artStyle?: string
   productionLevel?: 'classic' | 'ultra'
 }

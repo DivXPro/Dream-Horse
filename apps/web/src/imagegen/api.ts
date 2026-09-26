@@ -13,24 +13,32 @@ export type ImageGenTargetType =
   | 'character_styling'
   | 'location_image'
   | 'storyboard_shot'
+  | 'production_shot'
 
 /**
- * 实体图片回填绑定:job 完成时由服务端把产物写入该实体字段(并回收旧图、
- * 广播变更)。回填责任在服务端,前端不再视发起视图回填。
+ * 图片回填绑定:job 完成时产物归属的字段。character/location 由服务端
+ * 回填(并回收旧图、广播变更);shot 在客户端 CRDT,服务端只广播 assets
+ * 事件,由客户端回填监听(useShotBindingBackfill)写入 shot.assetId;
+ * productionShot 同理(写入 productionShot.imageAssetId)。
  */
 export type EntityImageBinding =
   | { entity: 'character'; entityId: string; field: 'avatarAssetId' | 'stylingAssetId' }
   | { entity: 'location'; entityId: string; field: 'imageAssetId' }
+  | { entity: 'shot'; entityId: string; sceneId: string }
+  | { entity: 'productionShot'; entityId: string; sceneId: string }
 
 /**
  * Structured materials for the 分镜定稿/堪景 chains — assembled web-side, the
  * server composes the final prompt from them (and persists both for audit).
+ * references 与 referenceAssetIds 同序:每张参考图一句说明,让模型把图和
+ * 角色/场地名字对上号。
  */
 export type ImageBrief = {
   artStyle?: string
   location?: string
   characters?: string[]
   shots?: string[]
+  references?: string[]
 }
 
 /** Persisted request fields the UI reads back (reference bytes never persist). */
@@ -104,7 +112,7 @@ export type CreateImageJobBody = {
   refId?: string
   /** Structured materials — the server composes the final prompt from it. */
   brief?: ImageBrief
-  /** 实体图片回填绑定;实体形象/场地图链路必传,分镜图不传。 */
+  /** 图片回填绑定;实体形象/场地图/镜头图链路必传。 */
   binding?: EntityImageBinding
 }
 

@@ -1,0 +1,59 @@
+import type { Character, EntityDictionary, Location, Shot } from '@dreamloom/script-core'
+
+/**
+ * 分镜类生图的参考图收集:场地图优先,其后按出场顺序每角色形象图 → 定妆照;
+ * labels 与 ids 严格同序(brief.references 的「参考图N」说明按此对齐)。
+ * 超过 maxReferences 的候选按优先级丢弃(openai 只收 3 张,seedream/imagen 14)。
+ */
+export function collectStoryboardReferences(
+  location: Location | null,
+  characters: readonly Character[],
+  maxReferences: number = Number.POSITIVE_INFINITY,
+): { ids: string[]; labels: string[] } {
+  const ids: string[] = []
+  const labels: string[] = []
+  const push = (assetId: string | undefined, label: string) => {
+    if (assetId === undefined || ids.length >= maxReferences) return
+    ids.push(assetId)
+    labels.push(label)
+  }
+  if (location) push(location.imageAssetId, `场地「${location.name}」堪景图`)
+  for (const character of characters) {
+    push(character.avatarAssetId, `角色「${character.name}」形象图`)
+    push(character.stylingAssetId, `角色「${character.name}」定妆照`)
+  }
+  return { ids, labels }
+}
+
+/** 镜头的出场人物:按 mention 在描述里的出现顺序去重。 */
+export function shotMentionedCharacters(shot: Shot, dictionary: EntityDictionary): Character[] {
+  const seen = new Set<string>()
+  const ordered = [...(shot.mentions ?? [])].sort((a, b) => a.index - b.index)
+  const characters: Character[] = []
+  for (const mention of ordered) {
+    if (seen.has(mention.characterId)) continue
+    seen.add(mention.characterId)
+    const character = dictionary.getCharacters().find((c) => c.id === mention.characterId)
+    if (character) characters.push(character)
+  }
+  return characters
+}
+
+/**
+ * 镜头的生图 prompt 文本:description 里的 @人物 是零宽 mention(名字不在
+ * 文本中),直接把 description 提交给生图模型会「缺主语」——按 mention 偏移
+ * 把人物真名插回去。已删除的人物跳过(名字由参考图说明兜底)。
+ */
+export function shotPromptText(shot: Shot, dictionary: EntityDictionary): string {
+  const mentions = [...(shot.mentions ?? [])].sort((a, b) => a.index - b.index)
+  if (mentions.length === 0) return shot.description
+  let out = ''
+  let cursor = 0
+  for (const mention of mentions) {
+    out += shot.description.slice(cursor, mention.index)
+    out += dictionary.getCharacters().find((c) => c.id === mention.characterId)?.name ?? ''
+    cursor = mention.index
+  }
+  out += shot.description.slice(cursor)
+  return out
+}

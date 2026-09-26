@@ -61,7 +61,7 @@ function fakeAsyncVideoProvider(): VideoGenProvider {
       resolutions: ['720p'],
       maxFrames: 0,
       frameInput: 'url',
-      supports: { seed: false, negativePrompt: false, watermark: false, audio: false, cameraFixed: false, lastFrame: false },
+      supports: { seed: false, negativePrompt: false, watermark: false, audio: false, cameraFixed: false, lastFrame: false, keyframes: false },
       execution: 'async',
     },
     async generate() {

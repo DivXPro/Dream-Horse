@@ -1,0 +1,71 @@
+import { createContext, useContext } from 'react'
+import type {
+  AssetStore,
+  Character,
+  EntityStore,
+  Location,
+  ProductionRoll,
+  ProductionSettings,
+  ProductionShot,
+  SceneProduction,
+  SceneProjection,
+  Shot,
+  WorkspaceSession,
+} from '@dreamloom/script-core'
+import type { CreateImageJobBody, ImageGenJobDto } from '../imagegen/api.js'
+import type { RefImageState } from '../imagegen/useImageGenJobs.js'
+import type { CreateVideoJobBody, VideoGenJobDto } from '../videogen/api.js'
+import type { SceneVideoState } from '../videogen/useVideoGenJobs.js'
+
+/** 一卷的画布数据:胶卷 + 卷内分镜 + 视频任务状态 + 接力上下文。 */
+export type RollFlowModel = {
+  roll: ProductionRoll
+  /** 场内顺序(1 起),用于默认名「胶卷 N」。 */
+  index: number
+  /** 卷内制片分镜(order 排序)。 */
+  shots: ProductionShot[]
+  /** 本卷的视频任务视图(版本/进行中/尾帧,旧 job 归到各场第一卷)。 */
+  video: SceneVideoState
+  /** 尾帧接力素材:全局序列(场 order, 卷 order)上一卷的最新尾帧。 */
+  prevLastFrameAssetId: string | null
+  /** 全剧第一卷(无上一卷,接力禁用)。 */
+  isFirstRoll: boolean
+}
+
+/** Everything a flow node needs; provided once by ProductionView. */
+export type ProductionFlowContextValue = {
+  session: WorkspaceSession
+  entityStore: EntityStore
+  assetStore: AssetStore
+  settings: ProductionSettings
+  scene: SceneProjection
+  location: Location | null
+  /** 出场人物(本场剧本分镜 mentions 并集,按出场顺序去重)。 */
+  characters: Character[]
+  /** 本场所有胶卷(场内 order 排序),供分镜「移动到胶卷」菜单枚举。 */
+  allRolls: { roll: ProductionRoll; index: number }[]
+  /** 当前选中胶卷的画布数据;画布只画这一卷。 */
+  currentRoll: RollFlowModel
+  /** 本场剧本分镜(添加制片分镜时引用,仅溯源)。 */
+  scriptShots: Shot[]
+  production: SceneProduction
+  imageGen?:
+    | {
+        stateForRef(refId: string): RefImageState
+        createJob(body: CreateImageJobBody): Promise<ImageGenJobDto>
+      }
+    | undefined
+  videoGen?:
+    | {
+        createJob(body: CreateVideoJobBody): Promise<VideoGenJobDto>
+      }
+    | undefined
+}
+
+export const ProductionFlowContext = createContext<ProductionFlowContextValue | null>(null)
+
+export function useProductionFlow(): ProductionFlowContextValue {
+  const value = useContext(ProductionFlowContext)
+  if (!value) throw new Error('useProductionFlow must be used inside ProductionFlowContext')
+  return value
+}

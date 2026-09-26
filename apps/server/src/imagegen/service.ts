@@ -68,12 +68,18 @@ export type ImageBrief = {
   location?: string
   characters?: string[]
   shots?: string[]
+  /**
+   * 参考图说明:与 referenceAssetIds 同序的标签(「场地「旧货码头」堪景图」
+   * 「角色「老周」形象图」),装配进提示词让模型把参考图和名字对上号。
+   */
+  references?: string[]
 }
 
 const BRIEF_NAME_MAX = 100
 const BRIEF_LONG_MAX = 500
 const BRIEF_CHARACTERS_MAX = 8
 const BRIEF_SHOTS_MAX = 24
+const BRIEF_REFERENCES_MAX = 16
 
 function briefString(value: unknown, field: string, max: number): string | undefined {
   if (value === undefined || value === null) return undefined
@@ -114,20 +120,36 @@ function parseImageBrief(value: unknown): ImageBrief {
       return text
     })
   }
+  const rawReferences = b['references']
+  let references: string[] | undefined
+  if (rawReferences !== undefined && rawReferences !== null) {
+    if (!Array.isArray(rawReferences) || rawReferences.length > BRIEF_REFERENCES_MAX) {
+      throw new ImageGenError('INVALID_REQUEST', `brief.references must be an array of at most ${BRIEF_REFERENCES_MAX}`)
+    }
+    references = rawReferences.map((entry, index) => {
+      const label = briefString(entry, `references[${index}]`, BRIEF_NAME_MAX)
+      if (!label) throw new ImageGenError('INVALID_REQUEST', `brief.references[${index}] must be a non-empty string`)
+      return label
+    })
+  }
   return {
     ...(artStyle !== undefined ? { artStyle } : {}),
     ...(location !== undefined ? { location } : {}),
     ...(characters !== undefined ? { characters } : {}),
     ...(shots !== undefined ? { shots } : {}),
+    ...(references !== undefined ? { references } : {}),
   }
 }
 
-/** Deterministic image-brief assembly: 风格 → 场景 → 角色 → 各镜一行 → 内容. */
+/** Deterministic image-brief assembly: 风格 → 场景 → 角色 → 参考图说明 → 各镜一行 → 内容. */
 export function composeImageBrief(brief: ImageBrief, prompt: string): string {
   const lines: string[] = []
   if (brief.artStyle) lines.push(`美术风格:${brief.artStyle}`)
   if (brief.location) lines.push(`场景:${brief.location}`)
   if (brief.characters && brief.characters.length > 0) lines.push(`角色:${brief.characters.join('、')}`)
+  brief.references?.forEach((label, index) => {
+    lines.push(`参考图${index + 1}:${label}`)
+  })
   brief.shots?.forEach((shot, index) => {
     lines.push(`镜头${index + 1}:${shot}`)
   })
@@ -178,7 +200,7 @@ export class ImageGenService implements GenJobAdvancer {
       throw new ImageGenError('INVALID_REQUEST', 'prompt is required (1..4000 chars)')
     }
     if (!isAssetType(b['targetAssetType'])) {
-      throw new ImageGenError('INVALID_REQUEST', 'targetAssetType must be character_avatar, character_styling, location_image or storyboard_shot')
+      throw new ImageGenError('INVALID_REQUEST', 'targetAssetType must be character_avatar, character_styling, location_image, storyboard_shot or production_shot')
     }
     const targetAssetType = b['targetAssetType'] as AssetType
 

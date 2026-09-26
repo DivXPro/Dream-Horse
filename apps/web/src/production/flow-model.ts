@@ -1,0 +1,212 @@
+import { ROLL_MAX_SEC } from '@dreamloom/script-core'
+import type { Character, Location, ProductionRoll, ProductionShot } from '@dreamloom/script-core'
+
+/**
+ * The scene flow model (pure): node/edge derivation for the production flow
+ * canvas, plus the shoot node's readiness/duration/timeline logic. Kept free
+ * of React Flow types so it is unit-testable without a DOM.
+ *
+ * 布局(参考 Laper,输出方向左→右):一个画布只画**当前选中胶卷**——
+ * 地点/人物参考列在最左(场级共享),分镜并列主列在中,开拍/成片节点
+ * 在右聚合输出;胶卷的选择与管理在画布上方的胶卷卡条(RollStrip)。
+ */
+
+export type FlowNodeKind = 'shot' | 'addShot' | 'location' | 'character' | 'shoot'
+
+export type FlowNodeModel = {
+  /** React Flow node id: `shot:<id>` / `addShot` / `location:<id>` / `character:<id>` / `shoot`. */
+  id: string
+  kind: FlowNodeKind
+  x: number
+  y: number
+  shot?: ProductionShot
+  character?: Character
+}
+
+export type FlowEdgeModel = {
+  id: string
+  source: string
+  target: string
+  /** reference = 参考图关系(虚线弱样式);main = 分镜汇入开拍的主线(箭头)。 */
+  kind: 'reference' | 'main'
+}
+
+/** 参考列 x(最左);分镜主列在有参考时右移。 */
+const REF_X = 0
+const SHOT_X_WITH_REFS = 380
+/** 开拍节点相对分镜列的横向偏移。 */
+const SHOOT_DX = 540
+/** 分镜行的纵向步长(添加节点跟在最后)。 */
+const SHOT_ROW_DY = 360
+/** 参考列内的纵向步长。 */
+const LOCATION_ROW_DY = 260
+const CHARACTER_ROW_DY = 240
+
+export type SceneFlowInput = {
+  location: Location | null
+  characters: Character[]
+  /** 当前选中胶卷的分镜(卷内 order 排序)。 */
+  shots: ProductionShot[]
+  /** Persisted positions for non-shot nodes (SceneProduction.nodePositions). */
+  overrides?: Record<string, { x: number; y: number }> | undefined
+}
+
+export function buildSceneFlow(input: SceneFlowInput): {
+  nodes: FlowNodeModel[]
+  edges: FlowEdgeModel[]
+} {
+  const nodes: FlowNodeModel[] = []
+  const edges: FlowEdgeModel[] = []
+  const overrides = input.overrides ?? {}
+
+  // 参考列(场级共享):地点 + 出场人物,固定最左。
+  const refNodes: FlowNodeModel[] = []
+  if (input.location) {
+    refNodes.push({
+      id: `location:${input.location.id}`,
+      kind: 'location',
+      x: overrides[`location:${input.location.id}`]?.x ?? REF_X,
+      y: overrides[`location:${input.location.id}`]?.y ?? 0,
+    })
+  }
+  for (const [index, character] of input.characters.entries()) {
+    refNodes.push({
+      id: `character:${character.id}`,
+      kind: 'character',
+      x: overrides[`character:${character.id}`]?.x ?? REF_X,
+      y:
+        overrides[`character:${character.id}`]?.y ??
+        (input.location ? LOCATION_ROW_DY : 0) + index * CHARACTER_ROW_DY,
+      character,
+    })
+  }
+  nodes.push(...refNodes)
+
+  const shotX = refNodes.length > 0 ? SHOT_X_WITH_REFS : REF_X
+
+  // 主列:本卷分镜纵向并列,持久化坐标优先;添加节点跟在最后。
+  for (const [index, shot] of input.shots.entries()) {
+    nodes.push({
+      id: `shot:${shot.id}`,
+      kind: 'shot',
+      x: shot.canvasX ?? shotX,
+      y: shot.canvasY ?? index * SHOT_ROW_DY,
+      shot,
+    })
+  }
+  nodes.push({
+    id: 'addShot',
+    kind: 'addShot',
+    x: shotX,
+    y: input.shots.length * SHOT_ROW_DY,
+  })
+
+  // 最右:本卷开拍/成片。
+  nodes.push({
+    id: 'shoot',
+    kind: 'shoot',
+    x: overrides['shoot']?.x ?? shotX + SHOOT_DX,
+    y: overrides['shoot']?.y ?? 0,
+  })
+
+  // 连线:参考 → 各分镜(虚线);各分镜 → 开拍(箭头)。
+  for (const ref of refNodes) {
+    for (const shot of input.shots) {
+      edges.push({
+        id: `${ref.id}->shot:${shot.id}`,
+        source: ref.id,
+        target: `shot:${shot.id}`,
+        kind: 'reference',
+      })
+    }
+  }
+  for (const shot of input.shots) {
+    edges.push({
+      id: `shot:${shot.id}->shoot`,
+      source: `shot:${shot.id}`,
+      target: 'shoot',
+      kind: 'main',
+    })
+  }
+
+  return { nodes, edges }
+}
+
+/** 每段分镜的最小时长(秒):输入小于它时夹紧,不满足进开拍就绪清单。 */
+export const SEGMENT_MIN_SEC = 1
+
+/**
+ * 开拍前置检查(每卷):顺序即展示顺序;返回空数组 = 可以开拍。
+ * 时长约束:每段 ≥1s 且 Σ ≤ 卷预算(budgetSec,缺省 ROLL_MAX_SEC)。
+ */
+export function missingShootPrerequisites(input: {
+  locationBound: boolean
+  characters: Character[]
+  shots: ProductionShot[]
+  budgetSec?: number
+}): string[] {
+  const budgetSec = input.budgetSec ?? ROLL_MAX_SEC
+  const missing: string[] = []
+  if (!input.locationBound) missing.push('绑定场景地点')
+  const missingAvatars = input.characters.filter((c) => c.avatarAssetId === undefined)
+  if (missingAvatars.length > 0) {
+    missing.push(`出场人物缺形象图:${missingAvatars.map((c) => c.name).join('、')}`)
+  }
+  if (input.shots.length === 0) {
+    missing.push('至少一个制片分镜')
+  }
+  if (!input.shots.some((shot) => shot.imageAssetId !== undefined)) {
+    missing.push('至少一个分镜有分镜图')
+  }
+  if (input.shots.some((shot) => (shot.durationMs ?? 0) < SEGMENT_MIN_SEC * 1000)) {
+    missing.push(`存在不足 ${SEGMENT_MIN_SEC}s 的分镜段`)
+  }
+  if (rollTotalSec(input.shots) > budgetSec) {
+    missing.push(`胶卷总时长超出 ${budgetSec}s 上限`)
+  }
+  return missing
+}
+
+/** 一卷的总时长预算(秒):自定义 budgetSec 优先,缺省 ROLL_MAX_SEC。 */
+export function rollBudgetSec(roll: ProductionRoll): number {
+  return roll.budgetSec ?? ROLL_MAX_SEC
+}
+
+/** 一卷的总时长(秒)= Σ卷内分镜时长。 */
+export function rollTotalSec(shots: ProductionShot[]): number {
+  return shots.reduce((sum, shot) => sum + (shot.durationMs ?? 0), 0) / 1000
+}
+
+/** 胶卷展示名:自定义名优先,缺省「胶卷 N」(index 1 起)。 */
+export function rollDisplayName(roll: ProductionRoll, index: number): string {
+  const name = roll.name?.trim()
+  return name !== undefined && name !== '' ? name : `胶卷 ${index}`
+}
+
+/** 视频时长 = Σ制片分镜时长;无分镜或全 0 时回落预算。 */
+export function videoDurationSec(shots: ProductionShot[], budgetSec: number): number {
+  const totalMs = shots.reduce((sum, shot) => sum + (shot.durationMs ?? 0), 0)
+  return totalMs > 0 ? totalMs / 1000 : budgetSec
+}
+
+/** 首帧素材:第一个有分镜图的制片分镜。 */
+export function firstFrameShot(shots: ProductionShot[]): ProductionShot | undefined {
+  return shots.find((shot) => shot.imageAssetId !== undefined)
+}
+
+/** 视频时间轴:各制片分镜的文本 + 时长(顺序即分镜 order)。
+ *  手动关键帧模式下,有图分镜把自己的分镜图作为该段关键帧(keyframeAssetId),
+ *  无图段退化为纯文本 + 时长。 */
+export function videoTimeline(
+  shots: ProductionShot[],
+  opts?: { keyframes?: boolean },
+): { text: string; durationSec: number; shotId: string; keyframeAssetId?: string }[] {
+  return shots.map((shot) => ({
+    text: shot.text,
+    durationSec: (shot.durationMs ?? 0) / 1000,
+    shotId: shot.id,
+    ...(opts?.keyframes === true && shot.imageAssetId !== undefined
+      ? { keyframeAssetId: shot.imageAssetId }
+      : {}),
+  }))
+}

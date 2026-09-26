@@ -36,8 +36,14 @@ describe('workspace production (制片)', () => {
     })
 
     const reloaded = createWorkspaceSession(snapshot)
-    expect(reloaded.getSceneProduction('scene_001').videoSelectedAssetId).toBe('asset_v_2')
-    expect(reloaded.getSceneProduction('scene_001').continuity).toBe('lastFrame')
+    // 加载迁移:已下沉字段从场级记录清除,带到按场合成的那一卷。
+    const cleaned = reloaded.getSceneProduction('scene_001')
+    expect(cleaned.videoSelectedAssetId).toBeUndefined()
+    expect(cleaned.continuity).toBeUndefined()
+    expect(cleaned.storyboardAssetId).toBe('asset_sb_1')
+    const roll = reloaded.getProductionRollsByScene('scene_001')[0]!
+    expect(roll.videoSelectedAssetId).toBe('asset_v_2')
+    expect(roll.continuity).toBe('lastFrame')
     // An untouched scene stays implicit (no record).
     expect(snapshot.production?.['scene_003']).toBeUndefined()
     expect(reloaded.getSceneProduction('scene_003')).toEqual({ sceneId: 'scene_003' })

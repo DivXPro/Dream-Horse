@@ -22,6 +22,9 @@ export interface VideoGenCapabilities {
     audio: boolean
     cameraFixed: boolean
     lastFrame: boolean
+    /** 多关键帧拼接:provider 能按 timeline 每段的关键帧图生成。不支持的
+     *  provider 由服务端降级为「首帧 + 文本时间轴」(见 service.createJob)。 */
+    keyframes: boolean
   }
   execution: 'async'
 }

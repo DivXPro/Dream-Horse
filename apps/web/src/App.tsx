@@ -5,16 +5,19 @@ import { appConfig } from './config.js'
 import { AppRuntimeContext, useAppRuntime } from './runtime.js'
 import { AppShell } from './components/AppShell.js'
 import { useEntityEvents } from './realtime/useEntityEvents.js'
+import { useShotBindingBackfill } from './imagegen/useShotBindingBackfill.js'
 
 const EVENTS_URL = `${appConfig.apiBase}/workspaces/${encodeURIComponent(appConfig.workspaceId)}/events`
 
 /**
- * 订阅服务端实体变更广播(SSE),Agent/其他客户端的写入触发实体 store
- * 按类别 refresh;挂在 provider 内以便复用 runtime 里的 entityStore。
+ * 订阅服务端实体变更广播(SSE):Agent/其他客户端的实体写入触发 entityStore
+ * 按类别 refresh;带 shot 绑定的生图任务完成时回填 shot.assetId(CRDT 只有
+ * 客户端能写)。挂在 provider 内以便复用 runtime。
  */
 function EntityEventsBridge() {
-  const { entityStore } = useAppRuntime()
+  const { entityStore, session, imageGen } = useAppRuntime()
   useEntityEvents(entityStore, EVENTS_URL)
+  useShotBindingBackfill(session, imageGen, EVENTS_URL)
   return null
 }
 

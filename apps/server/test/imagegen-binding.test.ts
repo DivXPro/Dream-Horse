@@ -41,17 +41,19 @@ function fakeProvider(): ImageGenProvider {
 let db: Db
 let storage: ObjectStorage
 let service: ImageGenService
+let bus: ReturnType<typeof createEventBus>
 let tmp: string
 
 beforeAll(() => {
   tmp = mkdtempSync(join(tmpdir(), 'imagegen-binding-'))
   db = createDb(join(tmp, 'app.db'), migrationsFolder)
   storage = createLocalObjectStorage(join(tmp, 'assets'))
+  bus = createEventBus()
   service = new ImageGenService({
     db,
     storage,
     config: { providers: new Map([['fake', fakeProvider()]]), defaultProvider: 'fake' },
-    events: createEventBus(),
+    events: bus,
   })
 })
 afterAll(() => rmSync(tmp, { recursive: true, force: true }))
@@ -83,6 +85,25 @@ describe('parseEntityImageBinding', () => {
       entityId: 'l1',
       field: 'imageAssetId',
     })
+  })
+
+  test('accepts the shot shape (entityId=shotId + sceneId)', () => {
+    expect(parseEntityImageBinding({ entity: 'shot', entityId: 'shot_1', sceneId: 'scene_1' })).toEqual({
+      entity: 'shot',
+      entityId: 'shot_1',
+      sceneId: 'scene_1',
+    })
+    expect(() => parseEntityImageBinding({ entity: 'shot', entityId: 'shot_1' })).toThrow(ImageGenError)
+    expect(() => parseEntityImageBinding({ entity: 'shot', entityId: 'shot_1', sceneId: '' })).toThrow(ImageGenError)
+  })
+
+  test('accepts the productionShot shape (entityId=productionShotId + sceneId)', () => {
+    expect(
+      parseEntityImageBinding({ entity: 'productionShot', entityId: 'pshot_1', sceneId: 'scene_1' }),
+    ).toEqual({ entity: 'productionShot', entityId: 'pshot_1', sceneId: 'scene_1' })
+    expect(() => parseEntityImageBinding({ entity: 'productionShot', entityId: 'pshot_1' })).toThrow(
+      ImageGenError,
+    )
   })
 
   test('rejects mismatched entity/field pairs and bad entityIds', () => {
@@ -139,5 +160,44 @@ describe('ImageGenService binding application', () => {
     expect(job.status).toBe('succeeded')
     const row = (await db.select().from(characters).where(eq(characters.id, 'character_bind_2')))[0]
     expect(row?.avatarAssetId).toBeNull()
+  })
+
+  test('a shot binding only broadcasts an assets change (the shot lives in the client CRDT)', async () => {
+    const kinds: string[][] = []
+    const unsubscribe = bus.subscribe(WS, (event) => kinds.push(event.kinds))
+    try {
+      const job = await service.createJob(WS, {
+        prompt: '提灯穿过集装箱迷宫',
+        targetAssetType: 'storyboard_shot',
+        binding: { entity: 'shot', entityId: 'shot_bind_1', sceneId: 'scene_bind_1' },
+      })
+      expect(job.status).toBe('succeeded')
+      expect(job.assetIds).toHaveLength(1)
+      // shot 数据在客户端 CRDT,服务端写不了 → 只广播 assets,由客户端回填。
+      expect(kinds).toContainEqual(['assets'])
+      expect(kinds.flat()).not.toContain('characters')
+      expect(kinds.flat()).not.toContain('locations')
+    } finally {
+      unsubscribe()
+    }
+  })
+
+  test('a productionShot binding only broadcasts an assets change (client CRDT)', async () => {
+    const kinds: string[][] = []
+    const unsubscribe = bus.subscribe(WS, (event) => kinds.push(event.kinds))
+    try {
+      const job = await service.createJob(WS, {
+        prompt: '便利店门口对峙',
+        targetAssetType: 'production_shot',
+        binding: { entity: 'productionShot', entityId: 'pshot_bind_1', sceneId: 'scene_bind_1' },
+      })
+      expect(job.status).toBe('succeeded')
+      expect(job.assetIds).toHaveLength(1)
+      expect(kinds).toContainEqual(['assets'])
+      expect(kinds.flat()).not.toContain('characters')
+      expect(kinds.flat()).not.toContain('locations')
+    } finally {
+      unsubscribe()
+    }
   })
 })

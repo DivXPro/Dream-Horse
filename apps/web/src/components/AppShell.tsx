@@ -9,6 +9,7 @@ import { LocationsView } from '../views/LocationsView.js'
 import { ProductionView } from '../views/ProductionView.js'
 import { PiChat } from '../agent/PiChat.js'
 import { Toaster } from './ui/sonner.js'
+import { ThemeToggle } from './ThemeToggle.js'
 
 type RailItem = {
   // The rail only links top-level sections; storyboard stays inside 写作.
@@ -72,6 +73,9 @@ export function AppShell() {
             </button>
           )
         })}
+        <div className="mt-auto">
+          <ThemeToggle />
+        </div>
       </nav>
       <main className="min-w-0 flex-1 overflow-auto">
         {(route.name === 'script' || route.name === 'storyboard') && <ScriptView />}

@@ -1,0 +1,114 @@
+import { describe, expect, test } from 'vitest'
+import { createMemoryEntityDictionary } from '@dreamloom/script-core'
+import type { Character, CharacterId, Location, LocationId, Shot } from '@dreamloom/script-core'
+import { collectStoryboardReferences, shotMentionedCharacters, shotPromptText } from './references.js'
+
+const character = (id: string, name: string, assets: { avatar?: string; styling?: string } = {}): Character => ({
+  id: id as CharacterId,
+  name,
+  color: 'slate',
+  ...(assets.avatar ? { avatarAssetId: assets.avatar } : {}),
+  ...(assets.styling ? { stylingAssetId: assets.styling } : {}),
+  createdAt: 1,
+})
+
+const location = (id: string, name: string, imageAssetId?: string): Location => ({
+  id: id as LocationId,
+  name,
+  ...(imageAssetId ? { imageAssetId } : {}),
+  createdAt: 1,
+})
+
+const shot = (description: string, mentions: Shot['mentions'] = []): Shot => ({
+  id: 'shot_1' as Shot['id'],
+  episodeId: 'episode_1' as Shot['episodeId'],
+  sceneId: 'scene_1' as Shot['sceneId'],
+  order: 0,
+  description,
+  mentions,
+  createdAt: 1,
+})
+
+describe('collectStoryboardReferences', () => {
+  test('场地优先,其后每角色形象图 → 定妆照,labels 与 ids 同序', () => {
+    const { ids, labels } = collectStoryboardReferences(location('loc_1', '旧货码头', 'asset_loc'), [
+      character('char_1', '老周', { avatar: 'asset_a1', styling: 'asset_s1' }),
+      character('char_2', '阿黎', { avatar: 'asset_a2' }),
+    ])
+    expect(ids).toEqual(['asset_loc', 'asset_a1', 'asset_s1', 'asset_a2'])
+    expect(labels).toEqual(['场地「旧货码头」堪景图', '角色「老周」形象图', '角色「老周」定妆照', '角色「阿黎」形象图'])
+  })
+
+  test('缺图/缺场地时跳过对应槽位', () => {
+    const { ids, labels } = collectStoryboardReferences(null, [character('char_1', '老周')])
+    expect(ids).toEqual([])
+    expect(labels).toEqual([])
+  })
+
+  test('超过 maxReferences 按优先级丢弃', () => {
+    const { ids, labels } = collectStoryboardReferences(
+      location('loc_1', '旧货码头', 'asset_loc'),
+      [
+        character('char_1', '老周', { avatar: 'asset_a1', styling: 'asset_s1' }),
+        character('char_2', '阿黎', { avatar: 'asset_a2', styling: 'asset_s2' }),
+      ],
+      3,
+    )
+    expect(ids).toEqual(['asset_loc', 'asset_a1', 'asset_s1'])
+    expect(labels).toHaveLength(3)
+  })
+})
+
+describe('shotMentionedCharacters', () => {
+  test('按 mention 在描述中的出现顺序去重', () => {
+    const dictionary = createMemoryEntityDictionary({
+      characters: {
+        char_1: character('char_1', '老周'),
+        char_2: character('char_2', '阿黎'),
+      },
+    })
+    const s = shot('甲乙丙', [
+      { characterId: 'char_2' as CharacterId, index: 2 },
+      { characterId: 'char_1' as CharacterId, index: 0 },
+      { characterId: 'char_2' as CharacterId, index: 1 },
+    ])
+    expect(shotMentionedCharacters(s, dictionary).map((c) => c.name)).toEqual(['老周', '阿黎'])
+  })
+
+  test('字典里已删除的人物跳过', () => {
+    const dictionary = createMemoryEntityDictionary({ characters: {} })
+    const s = shot('甲', [{ characterId: 'char_gone' as CharacterId, index: 0 }])
+    expect(shotMentionedCharacters(s, dictionary)).toEqual([])
+  })
+})
+
+describe('shotPromptText', () => {
+  test('按 mention 偏移把人物真名插回文本(零宽 mention 不占字符)', () => {
+    const dictionary = createMemoryEntityDictionary({
+      characters: { char_1: character('char_1', '老周') },
+    })
+    const s = shot('提灯穿过集装箱迷宫,回身望向码头。', [{ characterId: 'char_1' as CharacterId, index: 0 }])
+    expect(shotPromptText(s, dictionary)).toBe('老周提灯穿过集装箱迷宫,回身望向码头。')
+  })
+
+  test('多个 mention 按偏移顺序插入;无 mention 原样返回', () => {
+    const dictionary = createMemoryEntityDictionary({
+      characters: {
+        char_1: character('char_1', '老周'),
+        char_2: character('char_2', '阿黎'),
+      },
+    })
+    const s = shot('与对峙,海风卷起衣角。', [
+      { characterId: 'char_2' as CharacterId, index: 1 },
+      { characterId: 'char_1' as CharacterId, index: 0 },
+    ])
+    expect(shotPromptText(s, dictionary)).toBe('老周与阿黎对峙,海风卷起衣角。')
+    expect(shotPromptText(shot('空镜:雨中的霓虹招牌。'), dictionary)).toBe('空镜:雨中的霓虹招牌。')
+  })
+
+  test('已删除的人物插入空串(名字由参考图说明兜底)', () => {
+    const dictionary = createMemoryEntityDictionary({ characters: {} })
+    const s = shot('推门而入。', [{ characterId: 'char_gone' as CharacterId, index: 0 }])
+    expect(shotPromptText(s, dictionary)).toBe('推门而入。')
+  })
+})

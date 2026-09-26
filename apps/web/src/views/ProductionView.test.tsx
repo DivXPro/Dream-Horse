@@ -1,0 +1,831 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { ThemeProvider } from 'next-themes'
+import {
+  createId,
+  createMemoryEntityStore,
+  createWorkspaceSession,
+  seedFeatureFilm,
+  seedFeatureFilmEntities,
+} from '@dreamloom/script-core'
+import type {
+  EntityStore,
+  ProductionRoll,
+  ProductionShot,
+  SceneId,
+  Shot,
+  WorkspaceSession,
+} from '@dreamloom/script-core'
+import { ProductionView } from './ProductionView.js'
+import { AppRuntimeContext } from '../runtime.js'
+import type { AppRuntime } from '../runtime.js'
+import type { VideoGenJobDto } from '../videogen/api.js'
+
+vi.mock('sonner', () => ({
+  toast: { success: vi.fn(), info: vi.fn(), error: vi.fn() },
+}))
+
+// jsdom 里 React Flow 真身无法布局(需要 ResizeObserver/DOM 测量),
+// 用渲染节点组件的桩替代;节点组件本身仍走完整逻辑。
+vi.mock('@xyflow/react', () => ({
+  ReactFlow: ({ nodes, nodeTypes, colorMode }: never) => (
+    <div data-testid="react-flow" data-colormode={(colorMode as string) ?? 'system'}>
+      {(nodes as { id: string; type: string; data: unknown }[]).map((node) => {
+        const NodeComponent = (nodeTypes as Record<string, React.ComponentType<{ data: unknown }>>)[
+          node.type
+        ]!
+        return (
+          <div key={node.id} data-testid={`rf-node-${node.id}`}>
+            <NodeComponent data={node.data} />
+          </div>
+        )
+      })}
+    </div>
+  ),
+  Background: () => null,
+  MiniMap: () => null,
+  Controls: () => null,
+  Handle: () => null,
+  Position: { Left: 'left', Right: 'right' },
+  MarkerType: { ArrowClosed: 'arrowclosed' },
+  BackgroundVariant: { Dots: 'dots' },
+  applyNodeChanges: (changes: never, nodes: unknown[]) => nodes,
+}))
+
+afterEach(cleanup)
+
+beforeEach(() => {
+  location.hash = '#/production'
+})
+
+/** fixture 三场的标题。 */
+const SCENE_HEADINGS = ['内景. 旧货码头 - 夜', '外景. 茶馆后门 - 日', '内景. 旧货码头 - 黄昏']
+
+function makeWorld() {
+  const session = createWorkspaceSession({ ...seedFeatureFilm(), workspaceId: 'workspace_test' })
+  const entityStore = createMemoryEntityStore(seedFeatureFilmEntities())
+  // scene_001 的剧本分镜:@林萧,出场人物推导与「引用剧本分镜」都要它。
+  session.upsertShot({
+    id: createId('shot') as Shot['id'],
+    episodeId: 'episode_001' as Shot['episodeId'],
+    sceneId: 'scene_001' as Shot['sceneId'],
+    order: 0,
+    description: '林萧提着灯穿过码头',
+    mentions: [{ characterId: 'character_001' as never, index: 0 }],
+    createdAt: 1,
+  })
+  return { session, entityStore }
+}
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  })
+
+const VIDEO_PROVIDERS = {
+  providers: [
+    {
+      id: 'seedance',
+      capabilities: {
+        modes: ['text_to_video', 'image_to_video'],
+        aspectRatios: ['16:9'],
+        durationRange: [4, 15],
+        resolutions: ['480p', '720p', '1080p'],
+        maxFrames: 2,
+        frameInput: 'url',
+        supports: {
+          seed: true,
+          negativePrompt: false,
+          watermark: true,
+          audio: true,
+          cameraFixed: true,
+          lastFrame: true,
+          keyframes: false,
+        },
+        execution: 'async',
+      },
+    },
+  ],
+  defaultProvider: 'seedance',
+}
+
+/** Fake fetch covering both gen APIs; the POST echo carries the submitted body
+ * as `request` so the hook indexes the new job under its rollId/refId. */
+function fakeApi(videoJobsList: () => VideoGenJobDto[]) {
+  const calls: { url: string; body?: Record<string, unknown> }[] = []
+  const fetchFn = (async (url: unknown, init?: RequestInit) => {
+    const u = String(url)
+    const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined
+    calls.push({ url: u, ...(body !== undefined ? { body } : {}) })
+    if (u.includes('/video-gen/providers')) return json(VIDEO_PROVIDERS)
+    if (u.includes('/image-gen/providers')) return json({ providers: [], defaultProvider: null })
+    if (u.includes('/video-gen/jobs?')) return json({ jobs: videoJobsList() })
+    if (u.includes('/image-gen/jobs?')) return json({ jobs: [] })
+    if (u.includes('/video-gen/jobs') && init?.method === 'POST') {
+      // 模拟服务端降级:timeline 带关键帧时落 keyframeDegraded(provider 不支持多关键帧)。
+      const timeline = body?.['timeline']
+      const hasKeyframes =
+        Array.isArray(timeline) &&
+        timeline.some((entry) => typeof entry === 'object' && entry !== null && 'keyframeAssetId' in entry)
+      return json({
+        job: {
+          id: 'vjob_new',
+          workspaceId: 'ws',
+          provider: 'seedance',
+          model: null,
+          status: 'running',
+          request: hasKeyframes ? { ...body, keyframeDegraded: true } : body,
+          assetIds: null,
+          lastFrameAssetId: null,
+          error: null,
+          createdAt: 100,
+          updatedAt: 100,
+        },
+      })
+    }
+    throw new Error(`unexpected request: ${u}`)
+  }) as unknown as typeof fetch
+  return { fetchFn, calls }
+}
+
+function sceneJob(over: Partial<VideoGenJobDto>): VideoGenJobDto {
+  return {
+    id: 'vjob_x',
+    workspaceId: 'ws',
+    provider: 'seedance',
+    model: null,
+    status: 'succeeded',
+    request: {
+      prompt: 'p',
+      mode: 'image_to_video',
+      aspectRatio: '16:9',
+      durationSec: 15,
+      resolution: '720p',
+      sceneId: 'scene_001',
+    },
+    assetIds: ['asset_vid1'],
+    lastFrameAssetId: null,
+    error: null,
+    createdAt: 50,
+    updatedAt: 50,
+    ...over,
+  }
+}
+
+function renderView(
+  session: WorkspaceSession,
+  entityStore: EntityStore,
+  gen?: { fetchFn: typeof fetch },
+) {
+  const runtime: AppRuntime = {
+    session,
+    entityStore,
+    assetStore: {
+      upload: async () => ({ assetId: 'asset_test' }),
+      url: (assetId: string) => `/api/assets/${assetId}`,
+    },
+    persistence: {
+      flush: async () => {},
+      getStatus: () => ({ state: 'idle' }) as never,
+      dispose: () => {},
+    },
+    ...(gen
+      ? {
+          videoGen: { baseUrl: '/api', workspaceId: 'ws', fetchFn: gen.fetchFn },
+          imageGen: { baseUrl: '/api', workspaceId: 'ws', fetchFn: gen.fetchFn },
+        }
+      : {}),
+  }
+  return render(
+    <AppRuntimeContext.Provider value={runtime}>
+      <ProductionView />
+    </AppRuntimeContext.Provider>,
+  )
+}
+
+const addRoll = (
+  session: WorkspaceSession,
+  over: Partial<ProductionRoll> & Pick<ProductionRoll, 'sceneId'>,
+) => {
+  const roll: ProductionRoll = {
+    id: createId('proll') as ProductionRoll['id'],
+    episodeId: 'episode_001' as ProductionRoll['episodeId'],
+    order: 0,
+    createdAt: 1,
+    ...over,
+  }
+  session.upsertProductionRoll(roll)
+  return roll
+}
+
+const upsertProductionShot = (
+  session: WorkspaceSession,
+  over: Partial<ProductionShot> = {},
+) => {
+  const shot: ProductionShot = {
+    id: createId('pshot') as ProductionShot['id'],
+    episodeId: 'episode_001' as ProductionShot['episodeId'],
+    sceneId: 'scene_001' as ProductionShot['sceneId'],
+    order: 0,
+    text: '林萧把灯放在柜台上',
+    createdAt: 1,
+    ...over,
+  }
+  session.upsertProductionShot(shot)
+  return shot
+}
+
+describe('ProductionView 场次导航与泳道', () => {
+  test('导航列出所有未移除场次,默认打开第一场并回写路由', async () => {
+    const { session, entityStore } = makeWorld()
+    renderView(session, entityStore)
+
+    const rail = await screen.findByTestId('scene-rail')
+    expect(within(rail).getByText(SCENE_HEADINGS[0]!)).toBeInTheDocument()
+    expect(within(rail).getByText(SCENE_HEADINGS[1]!)).toBeInTheDocument()
+    expect(within(rail).getByText(SCENE_HEADINGS[2]!)).toBeInTheDocument()
+    expect(within(rail).getByTestId('scene-rail-item-scene_001')).toHaveAttribute(
+      'aria-current',
+      'true',
+    )
+    await waitFor(() => expect(location.hash).toBe('#/production/episode_001/scene_001'))
+  })
+
+  test('点击导航切换场次,flow 只渲染当前场次的节点', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    upsertProductionShot(session, { rollId: roll.id })
+    addRoll(session, { sceneId: 'scene_002' as SceneId })
+    renderView(session, entityStore)
+
+    fireEvent.click(await screen.findByTestId('scene-rail-item-scene_002'))
+    await waitFor(() => expect(location.hash).toBe('#/production/episode_001/scene_002'))
+    // scene_002 有空卷(无制片分镜、无出场人物);有地点(茶馆后门)。
+    expect(await screen.findByTestId('flow-location-location_002')).toBeInTheDocument()
+    expect(screen.queryByTestId(/rf-node-shot:/)).not.toBeInTheDocument()
+    expect(screen.queryByTestId(/rf-node-roll:/)).not.toBeInTheDocument()
+  })
+
+  test('胶卷卡条选中卷,画布只画该卷的分镜与开拍节点', async () => {
+    const { session, entityStore } = makeWorld()
+    const rollA = addRoll(session, { sceneId: 'scene_001' as SceneId, order: 0 })
+    const rollB = addRoll(session, { sceneId: 'scene_001' as SceneId, order: 1 })
+    const shotA = upsertProductionShot(session, { rollId: rollA.id, durationMs: 5000, text: 'A 卷分镜' })
+    const shotB = upsertProductionShot(session, { rollId: rollB.id, durationMs: 3000, text: 'B 卷分镜' })
+    renderView(session, entityStore)
+
+    // 卡条:两卷各一卡(默认名「胶卷 1/2」)+ 末尾「+ 添加胶卷」。
+    const strip = await screen.findByTestId('roll-strip')
+    expect(within(strip).getByTestId(`roll-select-${rollA.id}`)).toHaveTextContent('胶卷 1')
+    expect(within(strip).getByTestId(`roll-select-${rollB.id}`)).toHaveTextContent('胶卷 2')
+    expect(within(strip).getByTestId('production-add-roll')).toBeInTheDocument()
+    // 时长 badge:rollA Σ 5s,rollB Σ 3s。
+    expect(screen.getByTestId(`roll-duration-${rollA.id}`)).toHaveTextContent('Σ 5s / 15s')
+    expect(screen.getByTestId(`roll-duration-${rollB.id}`)).toHaveTextContent('Σ 3s / 15s')
+
+    // 默认选中第一卷:画布只有 A 卷的分镜;胶卷不在画布上(无 roll 节点)。
+    expect(await screen.findByTestId(`flow-shot-${shotA.id}`)).toBeInTheDocument()
+    expect(screen.queryByTestId(`flow-shot-${shotB.id}`)).not.toBeInTheDocument()
+    expect(screen.queryByTestId(/rf-node-roll:/)).not.toBeInTheDocument()
+
+    // 选中第二卷 → 画布换成 B 卷分镜;开拍节点数据跟随(testid 仍按卷)。
+    fireEvent.click(screen.getByTestId(`roll-select-${rollB.id}`))
+    expect(await screen.findByTestId(`flow-shot-${shotB.id}`)).toBeInTheDocument()
+    expect(screen.queryByTestId(`flow-shot-${shotA.id}`)).not.toBeInTheDocument()
+    expect(screen.getByTestId(`flow-shoot-${rollB.id}`)).toBeInTheDocument()
+    expect(screen.getByTestId(`roll-card-${rollB.id}`)).toHaveAttribute('aria-current', 'true')
+  })
+
+  test('分镜节点渲染文本与时长;「空白分镜」追加到当前卷末尾', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    const first = upsertProductionShot(session, { rollId: roll.id, order: 0 })
+    renderView(session, entityStore)
+
+    const node = await screen.findByTestId(`flow-shot-${first.id}`)
+    expect(within(node).getByDisplayValue('林萧把灯放在柜台上')).toBeInTheDocument()
+
+    fireEvent.click(
+      within(screen.getByTestId('flow-add-shot')).getByRole('button', { name: /空白分镜/ }),
+    )
+    const shots = session.getProductionShotsByRoll(roll.id)
+    expect(shots).toHaveLength(2)
+    expect(shots[1]!.order).toBe(1)
+    expect(shots[1]!.rollId).toBe(roll.id)
+  })
+
+  test('「引用剧本分镜」以剧本文本创建并记录 sourceShotId,归属当前卷', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    renderView(session, entityStore)
+
+    const addNode = await screen.findByTestId('flow-add-shot')
+    fireEvent.click(within(addNode).getByRole('button', { name: /林萧提着灯穿过码头/ }))
+    const shots = session.getProductionShotsByRoll(roll.id)
+    expect(shots).toHaveLength(1)
+    expect(shots[0]!.text).toBe('林萧提着灯穿过码头')
+    expect(shots[0]!.sourceShotId).toBe(session.getShotsByScene('scene_001' as SceneId)[0]!.id)
+  })
+
+  test('开拍节点时间轴:分界柄调整相邻两段(1s 夹紧),末尾柄夹住 15s 上限', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    const shotA = upsertProductionShot(session, { rollId: roll.id, order: 0, durationMs: 3000 })
+    const shotB = upsertProductionShot(session, { rollId: roll.id, order: 1, durationMs: 4000 })
+    renderView(session, entityStore)
+
+    const divider = await screen.findByTestId(`flow-timeline-${roll.id}-divider-0`)
+    // aria:now = 左段 3s,max = 3+4-1(右段至少留 1s)。
+    expect(divider).toHaveAttribute('aria-valuenow', '3')
+    expect(divider).toHaveAttribute('aria-valuemax', '6')
+
+    fireEvent.keyDown(divider, { key: 'ArrowRight' })
+    expect(session.getProductionShot(shotA.id)!.durationMs).toBe(4000)
+    expect(session.getProductionShot(shotB.id)!.durationMs).toBe(3000)
+
+    // End:右段压到 1s,左段吃满两段总长。
+    fireEvent.keyDown(screen.getByTestId(`flow-timeline-${roll.id}-divider-0`), { key: 'End' })
+    expect(session.getProductionShot(shotA.id)!.durationMs).toBe(6000)
+    expect(session.getProductionShot(shotB.id)!.durationMs).toBe(1000)
+
+    // 末尾柄:End 把整卷拉满 15s;到顶后继续向右不超长。
+    const end = screen.getByTestId(`flow-timeline-${roll.id}-end`)
+    expect(end).toHaveAttribute('aria-valuemax', '15')
+    fireEvent.keyDown(end, { key: 'End' })
+    expect(session.getProductionShot(shotB.id)!.durationMs).toBe(9000)
+    fireEvent.keyDown(screen.getByTestId(`flow-timeline-${roll.id}-end`), { key: 'ArrowRight' })
+    expect(session.getProductionShot(shotB.id)!.durationMs).toBe(9000)
+  })
+
+  test('总时长 tab 切换预算;Σ 达到预算后不能再新增分镜,调大预算恢复', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    upsertProductionShot(session, { rollId: roll.id, order: 0, durationMs: 3000 })
+    upsertProductionShot(session, { rollId: roll.id, order: 1, durationMs: 2000 })
+    renderView(session, entityStore)
+
+    // 默认预算 15s:Σ 5s 未达上限,可以新增;时间轴末尾柄上限是 15。
+    const addButton = () =>
+      within(screen.getByTestId('flow-add-shot')).getByRole('button', { name: /空白分镜/ })
+    expect(await screen.findByTestId(`flow-timeline-${roll.id}-end`)).toHaveAttribute(
+      'aria-valuemax',
+      '15',
+    )
+    expect(addButton()).toBeEnabled()
+
+    // 切到 5s 预算:roll 落库;Σ 5s 达到预算 → 新增禁用 + 提示;末尾柄上限变 5。
+    fireEvent.click(screen.getByTestId(`flow-shoot-budget-${roll.id}-5`))
+    expect(session.getProductionRoll(roll.id)!.budgetSec).toBe(5)
+    expect(addButton()).toBeDisabled()
+    expect(screen.getByTestId('flow-add-shot')).toHaveTextContent('已达 5s 总长上限')
+    expect(screen.getByTestId(`flow-timeline-${roll.id}-end`)).toHaveAttribute(
+      'aria-valuemax',
+      '5',
+    )
+    expect(screen.getByTestId(`roll-duration-${roll.id}`)).toHaveTextContent('Σ 5s / 5s')
+
+    // 调大到 10s:恢复可新增。
+    fireEvent.click(screen.getByTestId(`flow-shoot-budget-${roll.id}-10`))
+    expect(addButton()).toBeEnabled()
+    expect(screen.getByTestId(`roll-duration-${roll.id}`)).toHaveTextContent('Σ 5s / 10s')
+  })
+
+  test('预算小于 Σ 时进就绪清单禁拍,文案带预算值;小于 Σ 的选项禁用', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId, budgetSec: 5 })
+    upsertProductionShot(session, { rollId: roll.id, order: 0, durationMs: 6000, imageAssetId: 'asset_x' })
+    renderView(session, entityStore)
+
+    const missing = await screen.findByTestId(`flow-shoot-missing-${roll.id}`)
+    expect(missing).toHaveTextContent('胶卷总时长超出 5s 上限')
+    expect(screen.getByTestId(`roll-duration-${roll.id}`)).toHaveTextContent('超出上限')
+
+    // Σ 6s:5s 选项禁用(Base UI 用 aria-disabled;点击不改预算),8s/10s/15s 可选。
+    const tab5 = screen.getByTestId(`flow-shoot-budget-${roll.id}-5`)
+    expect(tab5).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(tab5)
+    expect(session.getProductionRoll(roll.id)!.budgetSec).toBe(5)
+    for (const option of [8, 10, 15]) {
+      expect(screen.getByTestId(`flow-shoot-budget-${roll.id}-${option}`)).not.toHaveAttribute(
+        'aria-disabled',
+        'true',
+      )
+    }
+    fireEvent.click(screen.getByTestId(`flow-shoot-budget-${roll.id}-8`))
+    expect(session.getProductionRoll(roll.id)!.budgetSec).toBe(8)
+  })
+
+  test('「移动到胶卷」把分镜移到另一卷尾部', async () => {
+    const { session, entityStore } = makeWorld()
+    const rollA = addRoll(session, { sceneId: 'scene_001' as SceneId, order: 0 })
+    const rollB = addRoll(session, { sceneId: 'scene_001' as SceneId, order: 1 })
+    const shot = upsertProductionShot(session, { rollId: rollA.id, order: 0 })
+    renderView(session, entityStore)
+
+    fireEvent.click(await screen.findByTestId(`flow-shot-menu-${shot.id}`))
+    fireEvent.click(await screen.findByText('移动到胶卷'))
+    fireEvent.click(await screen.findByTestId(`flow-shot-move-${shot.id}-${rollB.id}`))
+
+    expect(session.getProductionShotsByRoll(rollA.id)).toHaveLength(0)
+    const moved = session.getProductionShotsByRoll(rollB.id)
+    expect(moved.map((s) => s.id)).toEqual([shot.id])
+    expect(moved[0]!.order).toBe(0)
+  })
+})
+
+describe('ProductionView 胶卷管理(卡条)', () => {
+  test('「添加胶卷」在当前场次末尾追加一卷并选中它,空卷允许存在', async () => {
+    const { session, entityStore } = makeWorld()
+    const rollA = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    upsertProductionShot(session, { rollId: rollA.id })
+    renderView(session, entityStore)
+
+    fireEvent.click(await screen.findByTestId('production-add-roll'))
+    const rolls = session.getProductionRollsByScene('scene_001' as SceneId)
+    expect(rolls).toHaveLength(2)
+    expect(rolls[1]!.order).toBe(1)
+    // 新卷被选中:卡条高亮 + 画布显示空卷(无分镜)。
+    expect(await screen.findByTestId(`roll-card-${rolls[1]!.id}`)).toHaveAttribute(
+      'aria-current',
+      'true',
+    )
+    expect(screen.queryByTestId(/rf-node-shot:/)).not.toBeInTheDocument()
+    expect(screen.getByTestId(`roll-duration-${rolls[1]!.id}`)).toHaveTextContent('空卷')
+  })
+
+  test('无胶卷时画布显示空态提示', async () => {
+    const { session, entityStore } = makeWorld()
+    renderView(session, entityStore)
+    expect(await screen.findByTestId('production-no-roll')).toHaveTextContent('添加胶卷')
+    expect(screen.getByTestId('roll-strip')).toBeInTheDocument()
+  })
+
+  test('胶卷卡菜单重命名,空名回落默认名', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    renderView(session, entityStore)
+
+    fireEvent.click(await screen.findByTestId(`roll-menu-${roll.id}`))
+    fireEvent.click(await screen.findByTestId(`roll-rename-${roll.id}`))
+    const input = await screen.findByTestId(`roll-name-input-${roll.id}`)
+    fireEvent.change(input, { target: { value: '高潮段' } })
+    fireEvent.blur(input)
+    expect(session.getProductionRoll(roll.id)!.name).toBe('高潮段')
+    expect(await screen.findByTestId(`roll-select-${roll.id}`)).toHaveTextContent('高潮段')
+  })
+
+  test('空卷一键删除,卷 order 重排,选中回落到第一卷', async () => {
+    const { session, entityStore } = makeWorld()
+    const rollA = addRoll(session, { sceneId: 'scene_001' as SceneId, order: 0 })
+    const rollB = addRoll(session, { sceneId: 'scene_001' as SceneId, order: 1 })
+    upsertProductionShot(session, { rollId: rollA.id, text: 'A 卷分镜' })
+    renderView(session, entityStore)
+
+    // 选中 B 卷再删它。
+    fireEvent.click(await screen.findByTestId(`roll-select-${rollB.id}`))
+    fireEvent.click(await screen.findByTestId(`roll-menu-${rollB.id}`))
+    fireEvent.click(await screen.findByTestId(`roll-delete-${rollB.id}`))
+
+    // 空卷直接删,无二次确认;选中回落第一卷。
+    expect(screen.queryByTestId(`roll-confirm-${rollB.id}`)).not.toBeInTheDocument()
+    const rolls = session.getProductionRollsByScene('scene_001' as SceneId)
+    expect(rolls.map((r) => r.id)).toEqual([rollA.id])
+    expect(await screen.findByTestId(`roll-card-${rollA.id}`)).toHaveAttribute(
+      'aria-current',
+      'true',
+    )
+  })
+
+  test('非空卷删除需二次确认,确认后连分镜一起删', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    const shot = upsertProductionShot(session, { rollId: roll.id })
+    renderView(session, entityStore)
+
+    fireEvent.click(await screen.findByTestId(`roll-menu-${roll.id}`))
+    fireEvent.click(await screen.findByTestId(`roll-delete-${roll.id}`))
+
+    // 二次确认:「删除胶卷 1 及其 1 个分镜?」
+    const dialog = await screen.findByTestId(`roll-confirm-${roll.id}`)
+    expect(dialog).toHaveTextContent('删除胶卷 1及其 1 个分镜?')
+    fireEvent.click(within(dialog).getByTestId(`roll-confirm-delete-${roll.id}`))
+
+    expect(session.getProductionRoll(roll.id)).toBeUndefined()
+    expect(session.getProductionShot(shot.id)).toBeUndefined()
+    // 唯一一卷被删 → 画布空态。
+    expect(await screen.findByTestId('production-no-roll')).toBeInTheDocument()
+  })
+})
+
+describe('ProductionView 开拍链路(按卷)', () => {
+  const shootableWorld = () => {
+    const { session, entityStore } = makeWorld()
+    const character = entityStore.getCharacter('character_001')!
+    entityStore.upsertCharacter({ ...character, avatarAssetId: 'asset_avatar_1' })
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    return { session, entityStore, roll }
+  }
+
+  test('开拍就绪清单列出缺项;分镜有图有时长后显示可以开拍', async () => {
+    const { session, entityStore, roll } = shootableWorld()
+    upsertProductionShot(session, {
+      rollId: roll.id,
+      imageAssetId: 'asset_sb_1',
+      durationMs: 5000,
+    })
+    renderView(session, entityStore)
+
+    expect(await screen.findByTestId(`flow-shoot-ready-${roll.id}`)).toHaveTextContent(
+      '万事俱备,可以开拍',
+    )
+  })
+
+  test('未就绪时开拍按钮禁用并列出缺项(含时长约束)', async () => {
+    const { session, entityStore, roll } = shootableWorld()
+    // 无图、未设时长 → 「至少一个分镜有分镜图」+「存在不足 1s 的分镜段」。
+    upsertProductionShot(session, { rollId: roll.id })
+    renderView(session, entityStore)
+
+    const missing = await screen.findByTestId(`flow-shoot-missing-${roll.id}`)
+    expect(missing).toHaveTextContent('至少一个分镜有分镜图')
+    expect(missing).toHaveTextContent('存在不足 1s 的分镜段')
+    expect(screen.getByTestId(`flow-shoot-${roll.id}`)).toBeDisabled()
+  })
+
+  test('Σ 超过 15s 进就绪清单并禁拍;胶卷卡时长 badge 标红', async () => {
+    const { session, entityStore, roll } = shootableWorld()
+    upsertProductionShot(session, {
+      rollId: roll.id,
+      order: 0,
+      durationMs: 9000,
+      imageAssetId: 'asset_sb_1',
+    })
+    upsertProductionShot(session, { rollId: roll.id, order: 1, durationMs: 8000 })
+    renderView(session, entityStore)
+
+    const missing = await screen.findByTestId(`flow-shoot-missing-${roll.id}`)
+    expect(missing).toHaveTextContent('胶卷总时长超出 15s 上限')
+    expect(screen.getByTestId(`flow-shoot-${roll.id}`)).toBeDisabled()
+    expect(screen.getByTestId(`roll-duration-${roll.id}`)).toHaveTextContent('超出上限')
+  })
+
+  test('开拍提交卷级 POST:sceneId/rollId/timeline/首帧=首个有图分镜/brief', async () => {
+    const { session, entityStore, roll } = shootableWorld()
+    const first = upsertProductionShot(session, {
+      rollId: roll.id,
+      order: 0,
+      text: '开场',
+      durationMs: 7000,
+      imageAssetId: 'asset_sb_1',
+    })
+    upsertProductionShot(session, { rollId: roll.id, order: 1, text: '收尾', durationMs: 8000 })
+    const { fetchFn, calls } = fakeApi(() => [])
+    renderView(session, entityStore, { fetchFn })
+
+    expect(await screen.findByTestId(`flow-shoot-ready-${roll.id}`)).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId(`flow-shoot-${roll.id}`))
+
+    await waitFor(() => {
+      expect(calls.some((call) => call.url.includes('/video-gen/jobs') && call.body)).toBe(true)
+    })
+    const body = calls.find((call) => call.url.includes('/video-gen/jobs') && call.body)!.body!
+    expect(body).toMatchObject({
+      sceneId: 'scene_001',
+      rollId: roll.id,
+      mode: 'image_to_video',
+      durationSec: 15,
+      firstFrameAssetId: 'asset_sb_1',
+    })
+    // 时间轴:两个镜头,秒数与 durationMs 换算一致,带 shotId。
+    expect(body.timeline).toEqual([
+      { text: '开场', durationSec: 7, shotId: first.id },
+      { text: '收尾', durationSec: 8, shotId: expect.any(String) },
+    ])
+    // brief 时间轴 + 出场角色(并集)+ 场景地点。
+    const brief = body.brief as {
+      shots?: unknown[]
+      characters?: { name: string }[]
+      location?: { name: string } | null
+    }
+    expect(brief.shots).toHaveLength(2)
+    expect(brief.characters?.map((character) => character.name)).toEqual(['林萧'])
+    expect(brief.location?.name).toBe('旧货码头')
+    // 默认设置:不带 artStyle/productionLevel/resolution。
+    expect(body).not.toHaveProperty('artStyle')
+    expect(body).not.toHaveProperty('productionLevel')
+    expect(body).not.toHaveProperty('resolution')
+
+    // POST 回显进入任务列表 → 开拍节点进入「拍摄中」。
+    await screen.findByText('拍摄中…')
+  })
+
+  test('尾帧接力:同场第二卷以第一卷最近成片的尾帧为首帧', async () => {
+    const { session, entityStore, roll: rollA } = shootableWorld()
+    upsertProductionShot(session, {
+      rollId: rollA.id,
+      durationMs: 5000,
+      imageAssetId: 'asset_sb_1',
+    })
+    const rollB = addRoll(session, { sceneId: 'scene_001' as SceneId, order: 1 })
+    upsertProductionShot(session, {
+      rollId: rollB.id,
+      durationMs: 5000,
+      imageAssetId: 'asset_sb_2',
+    })
+    session.upsertProductionRoll({ ...rollB, continuity: 'lastFrame' })
+
+    // rollA 的已成片 job(带 rollId),尾帧 asset_lf1。
+    const done = sceneJob({
+      request: {
+        prompt: 'p',
+        mode: 'image_to_video',
+        aspectRatio: '16:9',
+        durationSec: 5,
+        resolution: '720p',
+        sceneId: 'scene_001',
+        rollId: rollA.id,
+      },
+      lastFrameAssetId: 'asset_lf1',
+    })
+    const { fetchFn, calls } = fakeApi(() => [done])
+    renderView(session, entityStore, { fetchFn })
+
+    // rollA 的成片区渲染选中版本(未显式选择时回落到最新成功版本)。
+    expect(await screen.findByTestId(`flow-video-${rollA.id}`)).toHaveAttribute(
+      'src',
+      '/api/assets/asset_vid1',
+    )
+    const shootA = screen.getByTestId(`flow-shoot-node-${rollA.id}`)
+    expect(within(shootA).getByText('历史版本(1)')).toBeInTheDocument()
+
+    // rollB 尾帧接力 → 选中 B 卷,首帧用 rollA 的尾帧而不是自己的分镜图。
+    fireEvent.click(screen.getByTestId(`roll-select-${rollB.id}`))
+    fireEvent.click(await screen.findByTestId(`flow-shoot-${rollB.id}`))
+    await waitFor(() => {
+      expect(
+        calls.some(
+          (call) => call.url.includes('/video-gen/jobs') && call.body?.rollId === rollB.id,
+        ),
+      ).toBe(true)
+    })
+    const post = calls.find((call) => call.body?.rollId === rollB.id)
+    expect(post!.body!.firstFrameAssetId).toBe('asset_lf1')
+  })
+
+  test('尾帧接力跨场次:下一场首卷接力上一场末卷;全剧第一卷禁用接力', async () => {
+    const { session, entityStore, roll: rollA } = shootableWorld()
+    upsertProductionShot(session, {
+      rollId: rollA.id,
+      durationMs: 5000,
+      imageAssetId: 'asset_sb_1',
+    })
+    // scene_002 也可拍:地点已绑定,无出场人物,一卷一个有图分镜。
+    const rollB = addRoll(session, { sceneId: 'scene_002' as SceneId })
+    upsertProductionShot(session, {
+      rollId: rollB.id,
+      sceneId: 'scene_002' as ProductionShot['sceneId'],
+      durationMs: 5000,
+      imageAssetId: 'asset_sb_2',
+    })
+    session.upsertProductionRoll({ ...rollB, continuity: 'lastFrame' })
+
+    const done = sceneJob({ lastFrameAssetId: 'asset_lf1' })
+    const { fetchFn, calls } = fakeApi(() => [done])
+    renderView(session, entityStore, { fetchFn })
+
+    // 全剧第一卷(rollA)的接力项禁用。
+    const shootA = await screen.findByTestId(`flow-shoot-continuity-${rollA.id}`)
+    expect(within(shootA.closest('[data-testid]') ?? document.body)).toBeTruthy()
+    fireEvent.mouseDown(shootA)
+    const lastFrameOption = await screen.findByRole('option', { name: '尾帧接力' })
+    expect(lastFrameOption).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+
+    // scene_002 首卷接力 scene_001 末卷(旧 job 无 rollId,归到场第一卷 rollA)。
+    fireEvent.click(screen.getByTestId('scene-rail-item-scene_002'))
+    expect(await screen.findByTestId(`flow-shoot-ready-${rollB.id}`)).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId(`flow-shoot-${rollB.id}`))
+    await waitFor(() => {
+      expect(
+        calls.some(
+          (call) => call.url.includes('/video-gen/jobs') && call.body?.rollId === rollB.id,
+        ),
+      ).toBe(true)
+    })
+    const post = calls.find((call) => call.body?.rollId === rollB.id)
+    expect(post!.body!.firstFrameAssetId).toBe('asset_lf1')
+  })
+
+  test('手动关键帧模式:timeline 每项带 keyframeAssetId;服务端降级后 UI 明示', async () => {
+    const { session, entityStore, roll } = shootableWorld()
+    const first = upsertProductionShot(session, {
+      rollId: roll.id,
+      order: 0,
+      durationMs: 5000,
+      imageAssetId: 'asset_sb_1',
+    })
+    // 无图分镜:手动模式下该段退化为纯文本 + 时长,不带 keyframeAssetId。
+    upsertProductionShot(session, { rollId: roll.id, order: 1, durationMs: 5000 })
+    session.upsertProductionRoll({ ...roll, keyframeMode: 'manual' })
+    const { fetchFn, calls } = fakeApi(() => [])
+    renderView(session, entityStore, { fetchFn })
+
+    expect(await screen.findByTestId(`flow-shoot-ready-${roll.id}`)).toBeInTheDocument()
+    expect(screen.getByTestId(`flow-shoot-keyframe-${roll.id}`)).toHaveTextContent('手动关键帧')
+    fireEvent.click(screen.getByTestId(`flow-shoot-${roll.id}`))
+
+    await waitFor(() => {
+      expect(calls.some((call) => call.url.includes('/video-gen/jobs') && call.body)).toBe(true)
+    })
+    const body = calls.find((call) => call.url.includes('/video-gen/jobs') && call.body)!.body!
+    expect(body.timeline).toEqual([
+      { text: '林萧把灯放在柜台上', durationSec: 5, shotId: first.id, keyframeAssetId: 'asset_sb_1' },
+      { text: '林萧把灯放在柜台上', durationSec: 5, shotId: expect.any(String) },
+    ])
+    // 服务端降级 → 开拍节点明示。
+    expect(await screen.findByTestId(`flow-shoot-keyframe-notice-${roll.id}`)).toHaveTextContent(
+      '已按首帧 + 文本时间轴生成',
+    )
+  })
+})
+
+describe('ProductionView 主题与场次移除/恢复', () => {
+  test('画布 colorMode 跟随应用主题(深色 → dark)', async () => {
+    const { session, entityStore } = makeWorld()
+    addRoll(session, { sceneId: 'scene_001' as SceneId })
+    render(
+      // next-themes 的 resolvedTheme 不看 forcedTheme,用 defaultTheme 驱动。
+      <ThemeProvider attribute="class" defaultTheme="dark">
+        <AppRuntimeContext.Provider
+          value={{
+            session,
+            entityStore,
+            assetStore: { upload: async () => ({ assetId: 'a' }), url: (id: string) => `/api/assets/${id}` },
+            persistence: {
+              flush: async () => {},
+              getStatus: () => ({ state: 'idle' }) as never,
+              dispose: () => {},
+            },
+          }}
+        >
+          <ProductionView />
+        </AppRuntimeContext.Provider>
+      </ThemeProvider>,
+    )
+    // next-themes 的 resolvedTheme 不看 forcedTheme,用 defaultTheme 驱动;
+    // 首帧即 dark(state 初始化同步读取),无需等待 effect。
+    expect(await screen.findByTestId('react-flow')).toHaveAttribute('data-colormode', 'dark')
+  })
+
+  test('未挂载 ThemeProvider 时回落 system', async () => {
+    const { session, entityStore } = makeWorld()
+    addRoll(session, { sceneId: 'scene_001' as SceneId })
+    renderView(session, entityStore)
+    expect(await screen.findByTestId('react-flow')).toHaveAttribute('data-colormode', 'system')
+  })
+
+  test('被标记 excludedFromProduction 的场次不进导航,出现在「已移除」列表', async () => {
+    const { session, entityStore } = makeWorld()
+    session.patchSceneProduction('scene_002' as SceneId, { excludedFromProduction: true })
+    renderView(session, entityStore)
+
+    const rail = await screen.findByTestId('scene-rail')
+    expect(within(rail).getByText(SCENE_HEADINGS[0]!)).toBeInTheDocument()
+    expect(within(rail).queryByText(SCENE_HEADINGS[1]!)).not.toBeInTheDocument()
+    expect(within(rail).getByText(SCENE_HEADINGS[2]!)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /已移除/ }))
+    expect(await screen.findByText(SCENE_HEADINGS[1]!)).toBeInTheDocument()
+  })
+
+  test('从「已移除」列表恢复后,场次回到导航', async () => {
+    const { session, entityStore } = makeWorld()
+    session.patchSceneProduction('scene_002' as SceneId, { excludedFromProduction: true })
+    renderView(session, entityStore)
+
+    fireEvent.click(screen.getByRole('button', { name: /已移除/ }))
+    const item = (await screen.findByText(SCENE_HEADINGS[1]!)).closest('li')!
+    fireEvent.click(within(item).getByRole('button', { name: '恢复' }))
+
+    const rail = await screen.findByTestId('scene-rail')
+    expect(within(rail).getByText(SCENE_HEADINGS[1]!)).toBeInTheDocument()
+    expect(session.getSceneProduction('scene_002' as SceneId).excludedFromProduction).toBeFalsy()
+  })
+
+  test('全部移除后空态之外仍有「已移除」入口,可恢复', async () => {
+    const { session, entityStore } = makeWorld()
+    for (const sceneId of ['scene_001', 'scene_002', 'scene_003']) {
+      session.patchSceneProduction(sceneId as SceneId, { excludedFromProduction: true })
+    }
+    renderView(session, entityStore)
+
+    expect(screen.queryByTestId('scene-rail')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /已移除/ }))
+    const item = (await screen.findByText(SCENE_HEADINGS[0]!)).closest('li')!
+    fireEvent.click(within(item).getByRole('button', { name: '恢复' }))
+
+    const rail = await screen.findByTestId('scene-rail')
+    expect(within(rail).getByText(SCENE_HEADINGS[0]!)).toBeInTheDocument()
+  })
+})

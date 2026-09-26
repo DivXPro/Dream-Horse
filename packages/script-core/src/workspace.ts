@@ -10,6 +10,10 @@ import type {
   IntExt,
   LocationId,
   ProductionSettings,
+  ProductionRoll,
+  ProductionRollId,
+  ProductionShot,
+  ProductionShotId,
   Scene,
   SceneId,
   SceneProduction,
@@ -92,6 +96,16 @@ function getScriptMap(doc: LoroDoc, episodeId: EpisodeId): LoroMap {
 /** The shared cross-peer map of all shots, keyed by ShotId. */
 function getShotsMap(doc: LoroDoc): LoroMap {
   return doc.getMap(WORKSPACE_KEY).ensureMergeableMap('shots')
+}
+
+/** The shared cross-peer map of all production shots, keyed by ProductionShotId. */
+function getProductionShotsMap(doc: LoroDoc): LoroMap {
+  return doc.getMap(WORKSPACE_KEY).ensureMergeableMap('productionShots')
+}
+
+/** The shared cross-peer map of all production rolls, keyed by ProductionRollId. */
+function getProductionRollsMap(doc: LoroDoc): LoroMap {
+  return doc.getMap(WORKSPACE_KEY).ensureMergeableMap('productionRolls')
 }
 
 function getScriptChildren(script: LoroMap): LoroList {
@@ -286,6 +300,16 @@ export class WorkspaceSession {
       ? (shotsRaw.toJSON() as Record<string, Shot>)
       : undefined
 
+    const productionShotsRaw = workspace.get('productionShots') as LoroMap | undefined
+    const productionShotsRecord = productionShotsRaw
+      ? (productionShotsRaw.toJSON() as Record<string, ProductionShot>)
+      : undefined
+
+    const productionRollsRaw = workspace.get('productionRolls') as LoroMap | undefined
+    const productionRollsRecord = productionRollsRaw
+      ? (productionRollsRaw.toJSON() as Record<string, ProductionRoll>)
+      : undefined
+
     const productionRaw = workspace.get('production') as LoroMap | undefined
     const productionRecord = productionRaw
       ? (productionRaw.toJSON() as Record<string, SceneProduction>)
@@ -295,6 +319,12 @@ export class WorkspaceSession {
       workspaceId: workspaceId as WorkspaceId,
       episodes: episodesRecord,
       ...(shotsRecord && Object.keys(shotsRecord).length > 0 ? { shots: shotsRecord } : {}),
+      ...(productionShotsRecord && Object.keys(productionShotsRecord).length > 0
+        ? { productionShots: productionShotsRecord }
+        : {}),
+      ...(productionRollsRecord && Object.keys(productionRollsRecord).length > 0
+        ? { productionRolls: productionRollsRecord }
+        : {}),
       ...(productionRecord && Object.keys(productionRecord).length > 0
         ? { production: productionRecord }
         : {}),
@@ -438,6 +468,120 @@ export class WorkspaceSession {
         }
       }
     }, 'resetSceneCanvas')
+  }
+
+  // ── production rolls (制片胶卷) ─────────────────────────────────────────
+
+  getProductionRoll(rollId: ProductionRollId): ProductionRoll | undefined {
+    const raw = getProductionRollsMap(this.doc).get(rollId) as ProductionRoll | undefined
+    return raw ? { ...raw } : undefined
+  }
+
+  /** Production rolls of one scene, sorted by `order`. */
+  getProductionRollsByScene(sceneId: SceneId): ProductionRoll[] {
+    const json = getProductionRollsMap(this.doc).toJSON() as Record<string, ProductionRoll>
+    return Object.values(json)
+      .filter((roll) => roll.sceneId === sceneId)
+      .map((roll) => ({ ...roll }))
+      .sort((a, b) => a.order - b.order)
+  }
+
+  upsertProductionRoll(roll: ProductionRoll): void {
+    this.transaction(() => {
+      getProductionRollsMap(this.doc).set(roll.id, { ...roll })
+    }, 'upsertProductionRoll')
+  }
+
+  /** Deletes the roll together with all of its shots; recompacts roll orders. */
+  deleteProductionRoll(rollId: ProductionRollId): void {
+    const roll = this.getProductionRoll(rollId)
+    this.transaction(() => {
+      const rollsMap = getProductionRollsMap(this.doc)
+      rollsMap.delete(rollId)
+      if (!roll) return
+      const shotsMap = getProductionShotsMap(this.doc)
+      for (const shot of this.getProductionShotsByRoll(rollId)) {
+        shotsMap.delete(shot.id)
+      }
+      const siblings = this.getProductionRollsByScene(roll.sceneId)
+      for (let i = 0; i < siblings.length; i++) {
+        const sibling = siblings[i]!
+        if (sibling.order !== i) {
+          rollsMap.set(sibling.id, { ...sibling, order: i })
+        }
+      }
+    }, 'deleteProductionRoll')
+  }
+
+  // ── production shots (制片分镜) ─────────────────────────────────────────
+
+  getProductionShot(shotId: ProductionShotId): ProductionShot | undefined {
+    const raw = getProductionShotsMap(this.doc).get(shotId) as ProductionShot | undefined
+    return raw ? { ...raw } : undefined
+  }
+
+  /** Production shots of one scene, sorted by `order`. */
+  getProductionShotsByScene(sceneId: SceneId): ProductionShot[] {
+    const json = getProductionShotsMap(this.doc).toJSON() as Record<string, ProductionShot>
+    return Object.values(json)
+      .filter((shot) => shot.sceneId === sceneId)
+      .map((shot) => ({ ...shot }))
+      .sort((a, b) => a.order - b.order)
+  }
+
+  /** Production shots of one roll, sorted by 卷内 `order`. */
+  getProductionShotsByRoll(rollId: ProductionRollId): ProductionShot[] {
+    const json = getProductionShotsMap(this.doc).toJSON() as Record<string, ProductionShot>
+    return Object.values(json)
+      .filter((shot) => shot.rollId === rollId)
+      .map((shot) => ({ ...shot }))
+      .sort((a, b) => a.order - b.order)
+  }
+
+  upsertProductionShot(shot: ProductionShot): void {
+    this.transaction(() => {
+      getProductionShotsMap(this.doc).set(shot.id, { ...shot })
+    }, 'upsertProductionShot')
+  }
+
+  deleteProductionShot(shotId: ProductionShotId): void {
+    const shot = this.getProductionShot(shotId)
+    this.transaction(() => {
+      const map = getProductionShotsMap(this.doc)
+      map.delete(shotId)
+      if (shot) {
+        // order 语义是卷内顺序:重排只看同卷兄弟;无 rollId 的旧数据退回场级。
+        const siblings = shot.rollId
+          ? this.getProductionShotsByRoll(shot.rollId)
+          : this.getProductionShotsByScene(shot.sceneId)
+        for (let i = 0; i < siblings.length; i++) {
+          const sibling = siblings[i]!
+          if (sibling.order !== i) {
+            map.set(sibling.id, { ...sibling, order: i })
+          }
+        }
+      }
+    }, 'deleteProductionShot')
+  }
+
+  /** 把分镜移到另一卷尾部(同场内跨道移动),源卷 order 重排。 */
+  moveProductionShotToRoll(shotId: ProductionShotId, targetRollId: ProductionRollId): void {
+    const shot = this.getProductionShot(shotId)
+    if (!shot || shot.rollId === targetRollId) return
+    this.transaction(() => {
+      const map = getProductionShotsMap(this.doc)
+      const targetSiblings = this.getProductionShotsByRoll(targetRollId)
+      map.set(shotId, { ...shot, rollId: targetRollId, order: targetSiblings.length })
+      if (shot.rollId) {
+        const sourceSiblings = this.getProductionShotsByRoll(shot.rollId)
+        for (let i = 0; i < sourceSiblings.length; i++) {
+          const sibling = sourceSiblings[i]!
+          if (sibling.order !== i) {
+            map.set(sibling.id, { ...sibling, order: i })
+          }
+        }
+      }
+    }, 'moveProductionShotToRoll')
   }
 
   getEpisodeIds(): EpisodeId[] {
@@ -823,6 +967,20 @@ export class WorkspaceSession {
       }
     }
 
+    if (snapshot.productionShots) {
+      const productionShots = workspace.ensureMergeableMap('productionShots')
+      for (const [shotId, shot] of Object.entries(snapshot.productionShots)) {
+        productionShots.set(shotId, { ...shot })
+      }
+    }
+
+    if (snapshot.productionRolls) {
+      const productionRolls = workspace.ensureMergeableMap('productionRolls')
+      for (const [rollId, roll] of Object.entries(snapshot.productionRolls)) {
+        productionRolls.set(rollId, { ...roll })
+      }
+    }
+
     if (snapshot.production) {
       const production = workspace.ensureMergeableMap('production')
       for (const [sceneId, record] of Object.entries(snapshot.production)) {
@@ -830,11 +988,79 @@ export class WorkspaceSession {
       }
     }
 
+    this.migrateLegacyProductionRolls()
+
     if (snapshot.productionSettings) {
       settings.set('production', { ...snapshot.productionSettings })
     }
 
     this.doc.commit({ message: 'seed-workspace', origin: SEED_ORIGIN })
+  }
+
+  /**
+   * 旧快照没有 productionRolls:按场景合成单卷,归入缺 rollId 的既有分镜,
+   * 并把 SceneProduction 已下沉的生成字段(keyframeMode/continuity/
+   * videoSelectedAssetId)带到合成卷后从场级记录清除。卷 id 由 sceneId
+   * 确定性推导,保证从同一快照种出的两个副本得到同一 Loro 图。
+   */
+  private migrateLegacyProductionRolls(): void {
+    const workspace = this.doc.getMap(WORKSPACE_KEY)
+    const shotsRaw = workspace.get('productionShots') as LoroMap | undefined
+    const productionRaw = workspace.get('production') as LoroMap | undefined
+    const shotsJson = (shotsRaw?.toJSON() ?? {}) as Record<string, ProductionShot>
+    const productionJson = (productionRaw?.toJSON() ?? {}) as Record<string, SceneProduction>
+    const rollsJson = getProductionRollsMap(this.doc).toJSON() as Record<string, ProductionRoll>
+
+    // 需要迁移的场景:有缺 rollId 的分镜,或场级记录里还留着已下沉的字段。
+    const legacyScenes = new Set<SceneId>()
+    for (const shot of Object.values(shotsJson)) {
+      if (shot.rollId === undefined) legacyScenes.add(shot.sceneId)
+    }
+    for (const record of Object.values(productionJson)) {
+      if (
+        record.keyframeMode !== undefined ||
+        record.continuity !== undefined ||
+        record.videoSelectedAssetId !== undefined
+      ) {
+        legacyScenes.add(record.sceneId)
+      }
+    }
+    if (legacyScenes.size === 0) return
+
+    const rollsMap = getProductionRollsMap(this.doc)
+    const scenesWithRoll = new Set(Object.values(rollsJson).map((roll) => roll.sceneId))
+    for (const sceneId of [...legacyScenes].sort()) {
+      const record = productionJson[sceneId]
+      // 已下沉字段无论是否合成新卷都要从场级清除,避免双数据源漂移。
+      if (record && productionRaw) {
+        const cleaned = { ...record }
+        delete cleaned.keyframeMode
+        delete cleaned.continuity
+        delete cleaned.videoSelectedAssetId
+        productionRaw.set(sceneId, cleaned)
+      }
+      if (scenesWithRoll.has(sceneId)) continue
+      const sceneShots = Object.values(shotsJson).filter((shot) => shot.sceneId === sceneId)
+      const episodeId = sceneShots[0]?.episodeId ?? this.getScene(sceneId)?.episodeId
+      if (!episodeId) continue
+      const rollId = `proll_mig_${sceneId}` as ProductionRollId
+      rollsMap.set(rollId, {
+        id: rollId,
+        episodeId,
+        sceneId,
+        order: 0,
+        ...(record?.keyframeMode ? { keyframeMode: record.keyframeMode } : {}),
+        ...(record?.continuity ? { continuity: record.continuity } : {}),
+        ...(record?.videoSelectedAssetId
+          ? { videoSelectedAssetId: record.videoSelectedAssetId }
+          : {}),
+        createdAt: 0,
+      })
+      const shotsMap = getProductionShotsMap(this.doc)
+      for (const shot of sceneShots) {
+        if (shot.rollId === undefined) shotsMap.set(shot.id, { ...shot, rollId })
+      }
+    }
   }
 }
 

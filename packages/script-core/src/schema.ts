@@ -31,6 +31,12 @@ export const PropIdSchema: z.ZodType<PropId> = z.string()
 export type ShotId = Brand<'ShotId'>
 export const ShotIdSchema: z.ZodType<ShotId> = z.string()
 
+export type ProductionShotId = Brand<'ProductionShotId'>
+export const ProductionShotIdSchema: z.ZodType<ProductionShotId> = z.string()
+
+export type ProductionRollId = Brand<'ProductionRollId'>
+export const ProductionRollIdSchema: z.ZodType<ProductionRollId> = z.string()
+
 const ID_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789'
 const ID_SUFFIX_LENGTH = 12
 
@@ -376,6 +382,67 @@ export const ShotSchema = z.object({
 export type Shot = z.infer<typeof ShotSchema>
 
 /**
+ * A production-side storyboard shot (制片分镜): fully independent from the
+ * script-side `Shot` — a different role's view of the scene. Created blank or
+ * referencing a script shot (`sourceShotId` is provenance only, never synced).
+ * Each production shot's text yields its own storyboard image
+ * (`imageAssetId`); canvas coordinates are optional and fall back to the
+ * flow's auto layout.
+ */
+export const ProductionShotSchema = z.object({
+  id: ProductionShotIdSchema,
+  episodeId: EpisodeIdSchema,
+  sceneId: SceneIdSchema,
+  /** 所属胶卷;旧快照缺省时由加载迁移按场合成单卷补齐。 */
+  rollId: ProductionRollIdSchema.optional(),
+  /** Display order within the roll (卷内顺序). */
+  order: z.number().int().min(0),
+  /** 制片视角分镜文本,独立编辑。 */
+  text: z.string(),
+  /** 用于视频时间轴。 */
+  durationMs: z.number().optional(),
+  /** 该分镜的分镜图。 */
+  imageAssetId: z.string().optional(),
+  canvasX: z.number().optional(),
+  canvasY: z.number().optional(),
+  /** 创建时引用的剧本分镜,仅溯源,不联动。 */
+  sourceShotId: ShotIdSchema.optional(),
+  createdAt: z.number(),
+})
+export type ProductionShot = z.infer<typeof ProductionShotSchema>
+
+/** 模型单次可生成的一段视频的上限(秒);一卷的分镜时长加总不得超过它。 */
+export const ROLL_MAX_SEC = 15
+
+/** 胶卷总时长的可选预设(秒),最大即 ROLL_MAX_SEC。 */
+export const ROLL_BUDGET_OPTIONS = [5, 8, 10, 15] as const
+
+/**
+ * A production roll (胶卷): one scene can hold several rolls; each roll is one
+ * video generation unit — its shots are the segment descriptions of a single
+ * generated video (Σ durations ≤ roll.budgetSec ≤ ROLL_MAX_SEC).
+ */
+export const ProductionRollSchema = z.object({
+  id: ProductionRollIdSchema,
+  episodeId: EpisodeIdSchema,
+  sceneId: SceneIdSchema,
+  /** Display order within the scene (场内顺序). */
+  order: z.number().int().min(0),
+  /** 自定义名称;缺省展示「胶卷 N」。 */
+  name: z.string().optional(),
+  /** 整卷总时长预算(秒),取值见 ROLL_BUDGET_OPTIONS;缺省 = ROLL_MAX_SEC。分镜时长加总不得超过它。 */
+  budgetSec: z.number().int().min(1).max(ROLL_MAX_SEC).optional(),
+  /** 首帧模式:firstShot = 首镜图作首帧(默认);manual = 手动关键帧拼接。 */
+  keyframeMode: z.enum(['firstShot', 'manual']).optional(),
+  /** 接力设置:尾帧接力 = previous roll's last frame as this roll's first frame. */
+  continuity: z.enum(['natural', 'lastFrame']).optional(),
+  /** 历史版本里选中的成片 asset id. */
+  videoSelectedAssetId: z.string().optional(),
+  createdAt: z.number(),
+})
+export type ProductionRoll = z.infer<typeof ProductionRollSchema>
+
+/**
  * A scene is a derived projection over `sceneHeading` block nodes; it is never
  * stored as an independently authoritative table.
  */
@@ -391,18 +458,27 @@ export type Scene = {
 // ─── Workspace snapshot ──────────────────────────────────────────────────────
 
 /**
- * Per-scene production state (制片胶卷): the roll is derived from the scene,
- * this record carries only what generation produces — the finalized roll
- * storyboard image, the selected video version, and the continuity mode.
+ * Per-scene production state: 场级保留 excludedFromProduction(软删除)与
+ * nodePositions(非分镜节点坐标)。keyframeMode/continuity/videoSelectedAssetId
+ * 已下沉到 ProductionRoll——字段保留仅为解析旧快照,加载迁移会把旧值带到
+ * 合成的那一卷并从这里清除;storyboardAssetId 封存不读。
  */
 export const SceneProductionSchema = z.object({
   sceneId: SceneIdSchema,
-  /** 分镜图定稿 — the roll-level storyboard image used as the video's first frame. */
+  /** 封存:旧胶卷级分镜图,不再读取。 */
   storyboardAssetId: z.string().optional(),
-  /** 历史版本里选中的成片 asset id. */
+  /** 旧字段,读取见 ProductionRoll.videoSelectedAssetId。 */
   videoSelectedAssetId: z.string().optional(),
-  /** 接力设置:尾帧接力 = previous roll's last frame as this roll's first frame. */
+  /** 旧字段,读取见 ProductionRoll.continuity。 */
   continuity: z.enum(['natural', 'lastFrame']).optional(),
+  /** 从制片中移除(软删除):胶卷带隐藏该场,剧本正文与制片数据保留,可恢复。 */
+  excludedFromProduction: z.boolean().optional(),
+  /** 旧字段,读取见 ProductionRoll.keyframeMode。 */
+  keyframeMode: z.enum(['firstShot', 'manual']).optional(),
+  /** 非分镜 flow 节点(地点/人物/开拍)的画布坐标,按 flow 节点 id 记录。 */
+  nodePositions: z
+    .record(z.string(), z.object({ x: z.number(), y: z.number() }))
+    .optional(),
 })
 export type SceneProduction = z.infer<typeof SceneProductionSchema>
 
@@ -429,6 +505,8 @@ export const WorkspaceSnapshotSchema = z.object({
   workspaceId: WorkspaceIdSchema,
   episodes: z.record(EpisodeIdSchema, EpisodeSnapshotSchema),
   shots: z.record(ShotIdSchema, ShotSchema).optional(),
+  productionShots: z.record(ProductionShotIdSchema, ProductionShotSchema).optional(),
+  productionRolls: z.record(ProductionRollIdSchema, ProductionRollSchema).optional(),
   production: z.record(SceneIdSchema, SceneProductionSchema).optional(),
   productionSettings: ProductionSettingsSchema.optional(),
 })

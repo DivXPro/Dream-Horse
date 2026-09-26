@@ -143,3 +143,26 @@ export function assembleRollBrief(
     shots: timeline,
   }
 }
+
+/**
+ * Build the brief for a production roll from 制片分镜 (independent of the
+ * script shots): characters are the scene-level cast passed in (first-
+ * occurrence order), location resolves from the caller, shots = the
+ * production timeline. Same server-composer contract as assembleRollBrief.
+ */
+export function assembleSceneRollBrief(input: {
+  scene: SceneProjection
+  characters: Character[]
+  location: Location | null
+  settings: ProductionSettings
+  timeline: VideoBriefShot[]
+}): VideoBrief {
+  return {
+    shotDescription: input.scene.headingText,
+    camera: {},
+    characters: input.characters.map(briefCharacter),
+    location: input.location ? briefLocation(input.location) : null,
+    ...(input.settings.artStyle ? { artStyle: input.settings.artStyle } : {}),
+    shots: input.timeline,
+  }
+}

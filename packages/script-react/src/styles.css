@@ -646,6 +646,11 @@
   white-space: nowrap;
 }
 
+/* 标签显示 @ 前缀(纯展示:textContent/复制语义仍是纯角色名)。 */
+.dl-character-mention::before {
+  content: '@';
+}
+
 /* 暗色纸面:文字向白色混,保持可读。 */
 .dark .dl-character-mention {
   color: color-mix(in srgb, var(--dl-mention-color) 62%, #f2f2ef);

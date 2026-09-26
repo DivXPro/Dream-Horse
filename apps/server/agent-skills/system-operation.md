@@ -15,7 +15,7 @@
 - **实体字典**:人物与场地是 workspace 级字典,剧本中的 cue/场景通过 id 引用它们。统计(出场数、台词数)来自引用而非文本猜测。
 - **资产(assets)**:生成的图片/视频文件,类型包括 character_avatar、character_styling、location_image、storyboard_shot、shot_video、video_last_frame。
 - **生成任务(jobs)**:生图/生视频是异步任务,状态机 queued → running → succeeded | failed。发起任务后会立即得到 jobId;用 get_job_status 查询进度,成功后可从 assetIds 拿到结果资产。
-- **实体形象图**:为角色/场地生成或重新生成图片,必须用 generate_character_image / generate_location_image。任务完成后服务端自动替换实体的图片字段并回收旧图——不要、也不需要再用 upsert_character / upsert_location 手动回填 assetId。
+- **实体形象图**:为角色/场地生成或重新生成图片,必须用 generate_character_image / generate_location_image。任务完成后服务端自动替换实体的图片字段并回收旧图——不要、也不需要再用 upsert_character / upsert_location 手动回填 assetId。角色定妆照(slot=styling)以形象图为参考图、自动携带形象描述文字,prompt 只需写服化道/造型要求;角色需已有形象图。
 - **分镜镜头图**:为某个镜头生成画面用 generate_storyboard_image(以场地与出场人物图片为参考);完成后自动回填镜头图片,同样不需要手动回填。场景级的分镜定稿图/分镜视频没有 agent 工具,引导用户去「制片」视图生成。
 - **偏好(preferences)**:workspace 级键值存储(如画幅、制片设置),支持 prefix 查询。
 

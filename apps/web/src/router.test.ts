@@ -167,3 +167,40 @@ describe('storyboard routes', () => {
     expect(location.hash).toBe('#/storyboard')
   })
 })
+
+describe('production routes', () => {
+  test('#/production/<episodeId> parses without a sceneId', () => {
+    location.hash = '#/production/episode_001'
+    const { result } = renderHook(() => useHashRoute())
+    expect(result.current.route).toEqual({ name: 'production', episodeId: 'episode_001' })
+  })
+
+  test('#/production/<episodeId>/<sceneId> parses both segments', () => {
+    location.hash = '#/production/episode_001/scene_002'
+    const { result } = renderHook(() => useHashRoute())
+    expect(result.current.route).toEqual({
+      name: 'production',
+      episodeId: 'episode_001',
+      sceneId: 'scene_002',
+    })
+  })
+
+  test('navigate with a sceneId writes the two-segment hash', () => {
+    const { result } = renderHook(() => useHashRoute())
+    act(() =>
+      result.current.navigate({
+        name: 'production',
+        episodeId: 'episode_abc',
+        sceneId: 'scene_xyz',
+      }),
+    )
+    expect(location.hash).toBe('#/production/episode_abc/scene_xyz')
+  })
+
+  test('navigate without a sceneId drops the scene segment', () => {
+    location.hash = '#/production/episode_abc/scene_xyz'
+    const { result } = renderHook(() => useHashRoute())
+    act(() => result.current.navigate({ name: 'production', episodeId: 'episode_abc' }))
+    expect(location.hash).toBe('#/production/episode_abc')
+  })
+})

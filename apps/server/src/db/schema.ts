@@ -95,7 +95,7 @@ export const assets = sqliteTable('assets', {
   id: text('id').primaryKey(),
   workspaceId: text('workspaceId').notNull(),
   type: text('type', {
-    enum: ['character_avatar', 'character_styling', 'location_image', 'storyboard_shot', 'shot_video', 'video_last_frame'],
+    enum: ['character_avatar', 'character_styling', 'location_image', 'storyboard_shot', 'production_shot', 'shot_video', 'video_last_frame'],
   }).notNull(),
   // The storage object key is the asset id itself (see src/storage/).
   mimeType: text('mimeType').notNull(),

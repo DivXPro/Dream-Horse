@@ -146,6 +146,11 @@
   pointer-events: none;
 }
 
+/* 胶卷卡的镜头行是紧凑列表,编辑器压到两行高即可。 */
+.roll-shot-editor .shot-description-editor {
+  min-height: 2rem;
+}
+
 /* The writing view renders the scene outline in its own sidebar column, so
    the outline embedded inside ScriptEditor is hidden in this layout. */
 .dl-script-view .dl-script-editor > .dl-outline {

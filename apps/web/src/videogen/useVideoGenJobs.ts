@@ -40,7 +40,7 @@ export type SceneVideoVersion = {
   createdAt: number
 }
 
-/** Per-scene (胶卷) view of the job list — what a RollCard renders. */
+/** Per-scene (胶卷) view of the job list — what the flow shoot node renders. */
 export type SceneVideoState = {
   /** Latest running roll job — drives the 拍摄中 overlay. */
   activeJob: VideoGenJobDto | null
@@ -169,7 +169,49 @@ export function useVideoGenJobs(config: VideoGenClientConfig | null) {
     [byShot],
   )
 
-  // Roll-level grouping (制片): jobs carry request.sceneId instead of shotId.
+  // Roll-level grouping (制片): jobs carry request.sceneId/rollId instead of
+  // shotId. New jobs group by rollId; legacy jobs (no rollId) group by sceneId
+  // and surface on that scene's FIRST roll (stateForRoll's legacySceneId).
+  const summarizeRollJobs = (list: VideoGenJobDto[]): SceneVideoState => {
+    const activeJob = list.find((job) => job.status === 'running') ?? null
+    const succeededJobs = list.filter((job) => job.status === 'succeeded' && job.assetIds?.length)
+    const latestFailed = list.find((job) => job.status === 'failed') ?? null
+    const latestSucceeded = succeededJobs[0] ?? null
+    // A failure older than the latest success is stale — don't surface it.
+    const failedJob =
+      latestFailed && (!latestSucceeded || latestFailed.createdAt > latestSucceeded.createdAt)
+        ? latestFailed
+        : null
+    return {
+      activeJob,
+      failedJob,
+      versions: succeededJobs.map((job) => ({
+        jobId: job.id,
+        videoAssetId: job.assetIds![0]!,
+        lastFrameAssetId: job.lastFrameAssetId,
+        createdAt: job.createdAt,
+      })),
+      latestLastFrameAssetId: latestSucceeded?.lastFrameAssetId ?? null,
+    }
+  }
+
+  const rollJobs = useMemo(() => {
+    const byRoll = new Map<string, VideoGenJobDto[]>()
+    const legacyByScene = new Map<string, VideoGenJobDto[]>()
+    for (const job of jobs) {
+      if (job.request?.rollId) {
+        const list = byRoll.get(job.request.rollId)
+        if (list) list.push(job)
+        else byRoll.set(job.request.rollId, [job])
+      } else if (job.request?.sceneId) {
+        const list = legacyByScene.get(job.request.sceneId)
+        if (list) list.push(job)
+        else legacyByScene.set(job.request.sceneId, [job])
+      }
+    }
+    return { byRoll, legacyByScene }
+  }, [jobs])
+
   const byScene = useMemo(() => {
     const grouped = new Map<string, VideoGenJobDto[]>()
     for (const job of jobs) {
@@ -181,26 +223,7 @@ export function useVideoGenJobs(config: VideoGenClientConfig | null) {
     }
     const map = new Map<string, SceneVideoState>()
     for (const [sceneId, list] of grouped) {
-      const activeJob = list.find((job) => job.status === 'running') ?? null
-      const succeededJobs = list.filter((job) => job.status === 'succeeded' && job.assetIds?.length)
-      const latestFailed = list.find((job) => job.status === 'failed') ?? null
-      const latestSucceeded = succeededJobs[0] ?? null
-      // A failure older than the latest success is stale — don't surface it.
-      const failedJob =
-        latestFailed && (!latestSucceeded || latestFailed.createdAt > latestSucceeded.createdAt)
-          ? latestFailed
-          : null
-      map.set(sceneId, {
-        activeJob,
-        failedJob,
-        versions: succeededJobs.map((job) => ({
-          jobId: job.id,
-          videoAssetId: job.assetIds![0]!,
-          lastFrameAssetId: job.lastFrameAssetId,
-          createdAt: job.createdAt,
-        })),
-        latestLastFrameAssetId: latestSucceeded?.lastFrameAssetId ?? null,
-      })
+      map.set(sceneId, summarizeRollJobs(list))
     }
     return map
   }, [jobs])
@@ -210,5 +233,21 @@ export function useVideoGenJobs(config: VideoGenClientConfig | null) {
     [byScene],
   )
 
-  return { providers, defaultProvider, stateForShot, stateForScene, createJob, refresh }
+  /**
+   * Per-roll view. `legacySceneId` should be passed only by the scene's first
+   * roll: jobs persisted before rollId existed group under their sceneId and
+   * are attributed to that roll.
+   */
+  const stateForRoll = useCallback(
+    (rollId: string, legacySceneId?: string): SceneVideoState => {
+      const own = rollJobs.byRoll.get(rollId) ?? []
+      const legacy = legacySceneId ? (rollJobs.legacyByScene.get(legacySceneId) ?? []) : []
+      if (own.length === 0 && legacy.length === 0) return EMPTY_SCENE_STATE
+      const merged = [...own, ...legacy].sort((a, b) => b.createdAt - a.createdAt)
+      return summarizeRollJobs(merged)
+    },
+    [rollJobs],
+  )
+
+  return { providers, defaultProvider, stateForShot, stateForScene, stateForRoll, createJob, refresh }
 }

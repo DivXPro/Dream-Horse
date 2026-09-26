@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, FileText, LayoutGrid, Plus } from 'lucide-react'
 import { createId } from '@dreamloom/script-core'
-import type { EpisodeId, SceneId, ShotId } from '@dreamloom/script-core'
+import type { EpisodeId, SceneId, Shot, ShotId } from '@dreamloom/script-core'
 import { useScriptProjection } from '@dreamloom/script-react'
 import { Button } from '@/components/ui/button'
 import { useAppRuntime } from '../runtime.js'
 import { CanvasShotCard } from '../components/CanvasShotCard.js'
 import { panBy, shotCanvasPosition, zoomAt, type Viewport } from '../components/canvas-viewport.js'
+import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
+import { collectStoryboardReferences, shotMentionedCharacters, shotPromptText } from '../imagegen/references.js'
 
 type DragState =
   | { kind: 'pan'; pointerId: number; lastX: number; lastY: number }
@@ -49,8 +51,9 @@ export function StoryboardCanvasView({
   focusShotId: ShotId | null
   onSceneChange(sceneId: SceneId): void
 }) {
-  const { session, entityStore, assetStore } = useAppRuntime()
+  const { session, entityStore, assetStore, imageGen } = useAppRuntime()
   const projection = useScriptProjection(session, entityStore, episodeId)
+  const imageJobs = useImageGenJobs(imageGen ?? null)
 
   const [version, setVersion] = useState(0)
   useEffect(() => session.subscribe(() => setVersion((v) => v + 1)), [session])
@@ -206,6 +209,29 @@ export function StoryboardCanvasView({
     .getEpisodeBlocks(episodeId)
     .filter((block) => scene.blockIds.includes(block.blockId))
 
+  // 镜头画面生成:参考图 = 场地堪景图 + 该镜头 @人物 的形象/定妆照;binding 为
+  // shot,完成后的回填统一走 App 级 useShotBindingBackfill(Agent 发起的同理)。
+  const generateShotImage = async (shot: Shot, prompt: string) => {
+    const location = scene.locationId
+      ? (entityStore.getLocations().find((item) => item.id === scene.locationId) ?? null)
+      : null
+    const characters = shotMentionedCharacters(shot, entityStore)
+    const { ids, labels } = collectStoryboardReferences(location, characters)
+    await imageJobs.createJob({
+      prompt,
+      ...(ids.length > 0 ? { mode: 'image_to_image' as const, referenceAssetIds: ids } : {}),
+      size: { width: 1920, height: 1080 },
+      targetAssetType: 'storyboard_shot',
+      refId: shot.id,
+      brief: {
+        ...(location ? { location: location.name } : {}),
+        ...(characters.length > 0 ? { characters: characters.map((c) => c.name) } : {}),
+        ...(labels.length > 0 ? { references: labels } : {}),
+      },
+      binding: { entity: 'shot', entityId: shot.id, sceneId: shot.sceneId },
+    })
+  }
+
   // Live positions (drag preview wins over persisted/derived) — shared by the
   // cards and the connector layer so a dragged card pulls its connectors.
   const positions = shots.map((shot, index) =>
@@ -340,6 +366,22 @@ export function StoryboardCanvasView({
                       const { assetId } = await assetStore.upload(file, 'storyboard_shot')
                       session.upsertShot({ ...shot, assetId })
                     }}
+                    {...(imageGen
+                      ? {
+                          imageGen: {
+                            state: imageJobs.stateForRef(shot.id),
+                            defaultPrompt: [
+                              shotPromptText(shot, entityStore),
+                              [shot.framing, shot.angle, shot.movement, shot.lens]
+                                .filter((tag): tag is string => typeof tag === 'string' && tag !== '')
+                                .join(','),
+                            ]
+                              .filter((part) => part !== '')
+                              .join(','),
+                            generate: (prompt) => generateShotImage(shot, prompt),
+                          },
+                        }
+                      : {})}
                     onDragHandleDown={(event) => {
                       if (event.button !== 0) return
                       dragRef.current = {

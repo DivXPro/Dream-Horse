@@ -33,7 +33,7 @@ function fakeAsyncProvider(id = 'fake-vid') {
       resolutions: ['480p', '720p', '1080p'],
       maxFrames: 2,
       frameInput: 'url',
-      supports: { seed: false, negativePrompt: false, watermark: false, audio: false, cameraFixed: false, lastFrame: true },
+      supports: { seed: false, negativePrompt: false, watermark: false, audio: false, cameraFixed: false, lastFrame: true, keyframes: false },
       execution: 'async',
     },
     async generate() {
@@ -58,7 +58,7 @@ function fakeFailingProvider(id = 'fake-vid-fail'): VideoGenProvider {
       resolutions: ['720p'],
       maxFrames: 1,
       frameInput: 'url',
-      supports: { seed: false, negativePrompt: false, watermark: false, audio: false, cameraFixed: false, lastFrame: false },
+      supports: { seed: false, negativePrompt: false, watermark: false, audio: false, cameraFixed: false, lastFrame: false, keyframes: false },
       execution: 'async',
     },
     async generate() {
@@ -430,6 +430,7 @@ describe('video-gen routes', () => {
     expect(res.statusCode).toBe(200)
     const { job } = res.json()
     expect(job.request.sceneId).toBe('scene_1')
+    expect(job.request.rollId).toBeUndefined()
     expect(job.request.artStyle).toBe('黑色电影')
     expect(job.request.productionLevel).toBe('classic')
     expect(job.request.timeline).toEqual([
@@ -443,6 +444,99 @@ describe('video-gen routes', () => {
     expect(job.request.composedPrompt).toContain('1. 5s 海浪拍打码头')
     expect(job.request.composedPrompt).toContain('2. 10s 灯塔亮起')
     expect(job.request.composerEngine).toBe('template')
+  })
+
+  test('roll job 手动关键帧:keyframeAssetId 落库;provider 不支持多关键帧时降级为首帧+文本时间轴', async () => {
+    // 两个关键帧素材(有图分镜的分镜图)。
+    const kf1 = await seedFrameAsset(app, 'w-roll')
+    const kf2 = await seedFrameAsset(app, 'w-roll')
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w-roll/video-gen/jobs',
+      payload: {
+        ...jobBody,
+        mode: 'image_to_video',
+        sceneId: 'scene_1',
+        durationSec: 10,
+        timeline: [
+          { text: '海浪拍打码头', durationSec: 5, shotId: 'shot_1', keyframeAssetId: kf1 },
+          { text: '灯塔亮起', durationSec: 5, shotId: 'shot_2', keyframeAssetId: kf2 },
+        ],
+      },
+    })
+    expect(res.statusCode).toBe(200)
+    const { job } = res.json()
+    // keyframeAssetId 随 timeline 落库(审计/ UI 明示)。
+    expect(job.request.timeline).toEqual([
+      { text: '海浪拍打码头', durationSec: 5, shotId: 'shot_1', keyframeAssetId: kf1 },
+      { text: '灯塔亮起', durationSec: 5, shotId: 'shot_2', keyframeAssetId: kf2 },
+    ])
+    // fake-vid 不支持多关键帧 → 降级:首个关键帧作首帧,其余仅留文本时间轴。
+    expect(job.request.firstFrameAssetId).toBe(kf1)
+    expect(job.request.lastFrameAssetId).toBeUndefined()
+    expect(job.request.keyframeDegraded).toBe(true)
+  })
+
+  test('roll job 手动关键帧:显式 firstFrameAssetId 优先于关键帧降级;无关键帧不标降级', async () => {
+    const kf1 = await seedFrameAsset(app, 'w-roll')
+    const explicit = await seedFrameAsset(app, 'w-roll')
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w-roll/video-gen/jobs',
+      payload: {
+        ...jobBody,
+        mode: 'image_to_video',
+        sceneId: 'scene_1',
+        firstFrameAssetId: explicit,
+        durationSec: 5,
+        timeline: [{ text: '海浪拍打码头', durationSec: 5, keyframeAssetId: kf1 }],
+      },
+    })
+    expect(res.statusCode).toBe(200)
+    const { job } = res.json()
+    expect(job.request.firstFrameAssetId).toBe(explicit)
+    expect(job.request.keyframeDegraded).toBe(true)
+
+    const plain = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w-roll/video-gen/jobs',
+      payload: { ...jobBody, sceneId: 'scene_1', timeline: [{ text: 'x', durationSec: 5 }] },
+    })
+    expect(plain.statusCode).toBe(200)
+    expect(plain.json().job.request.keyframeDegraded).toBeUndefined()
+  })
+
+  test('roll job 手动关键帧:坏 keyframeAssetId → 400', async () => {
+    const bad = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w1/video-gen/jobs',
+      payload: { ...jobBody, timeline: [{ text: 'x', durationSec: 5, keyframeAssetId: 42 }] },
+    })
+    expect(bad.statusCode).toBe(400)
+    expect(bad.json().error.message).toContain('keyframeAssetId')
+  })
+
+  test('roll job: rollId 透传落库;坏 rollId → 400', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w-roll/video-gen/jobs',
+      payload: {
+        ...jobBody,
+        sceneId: 'scene_1',
+        rollId: 'proll_1',
+        timeline: [{ text: '海浪拍打码头', durationSec: 5 }],
+      },
+    })
+    expect(res.statusCode).toBe(200)
+    expect(res.json().job.request.rollId).toBe('proll_1')
+
+    const bad = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w1/video-gen/jobs',
+      payload: { ...jobBody, rollId: 'r'.repeat(101) },
+    })
+    expect(bad.statusCode).toBe(400)
+    expect(bad.json().error.message).toContain('rollId')
   })
 
   test('roll job validation: bad timeline / productionLevel / sceneId → 400', async () => {

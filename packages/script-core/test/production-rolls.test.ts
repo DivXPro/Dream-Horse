@@ -1,0 +1,330 @@
+import { describe, expect, it } from 'vitest'
+import {
+  createWorkspaceSession,
+  exportWorkspaceSnapshot,
+  ProductionRollSchema,
+  ProductionShotSchema,
+  ROLL_BUDGET_OPTIONS,
+  ROLL_MAX_SEC,
+  seedFeatureFilm,
+} from '../src/index.js'
+import type {
+  ProductionRoll,
+  ProductionRollId,
+  ProductionShot,
+  ProductionShotId,
+  SceneId,
+  WorkspaceSnapshot,
+} from '../src/index.js'
+
+const makeRoll = (
+  over: Partial<ProductionRoll> & Pick<ProductionRoll, 'id' | 'sceneId' | 'order'>,
+): ProductionRoll => ({
+  episodeId: 'episode_001',
+  createdAt: 0,
+  ...over,
+})
+
+const makeProductionShot = (
+  over: Partial<ProductionShot> & Pick<ProductionShot, 'id' | 'sceneId' | 'order'>,
+): ProductionShot => ({
+  episodeId: 'episode_001',
+  text: '',
+  createdAt: 0,
+  ...over,
+})
+
+describe('workspace production rolls', () => {
+  it('round-trips rolls through the snapshot, sorted by order within a scene', () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    session.upsertProductionRoll(makeRoll({ id: 'proll_b', sceneId: 'scene_001', order: 1 }))
+    session.upsertProductionRoll(
+      makeRoll({ id: 'proll_a', sceneId: 'scene_001', order: 0, name: '开场卷' }),
+    )
+    session.upsertProductionRoll(makeRoll({ id: 'proll_c', sceneId: 'scene_002', order: 0 }))
+
+    const snapshot = exportWorkspaceSnapshot(session)
+    expect(Object.keys(snapshot.productionRolls ?? {}).sort()).toEqual([
+      'proll_a',
+      'proll_b',
+      'proll_c',
+    ])
+
+    const reloaded = createWorkspaceSession(snapshot)
+    expect(
+      reloaded.getProductionRollsByScene('scene_001' as SceneId).map((r) => r.id),
+    ).toEqual(['proll_a', 'proll_b'])
+    expect(reloaded.getProductionRoll('proll_a' as ProductionRollId)?.name).toBe('开场卷')
+  })
+
+  it('a fresh workspace has no rolls', () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    expect(session.getProductionRollsByScene('scene_001' as SceneId)).toEqual([])
+  })
+
+  it('schema accepts the roll-level generation fields', () => {
+    const parsed = ProductionRollSchema.parse(
+      makeRoll({
+        id: 'proll_a',
+        sceneId: 'scene_001',
+        order: 0,
+        keyframeMode: 'manual',
+        continuity: 'lastFrame',
+        videoSelectedAssetId: 'asset_1',
+      }),
+    )
+    expect(parsed.keyframeMode).toBe('manual')
+    expect(parsed.continuity).toBe('lastFrame')
+    expect(parsed.videoSelectedAssetId).toBe('asset_1')
+    expect(ROLL_MAX_SEC).toBe(15)
+  })
+
+  it('schema accepts budgetSec within ROLL_BUDGET_OPTIONS and rejects beyond ROLL_MAX_SEC', () => {
+    const parsed = ProductionRollSchema.parse(
+      makeRoll({ id: 'proll_a', sceneId: 'scene_001', order: 0, budgetSec: 8 }),
+    )
+    expect(parsed.budgetSec).toBe(8)
+    expect(makeRoll({ id: 'proll_a', sceneId: 'scene_001', order: 0 }).budgetSec).toBeUndefined()
+    expect(ROLL_BUDGET_OPTIONS).toEqual([5, 8, 10, 15])
+    expect(() =>
+      ProductionRollSchema.parse(makeRoll({ id: 'proll_a', sceneId: 'scene_001', order: 0, budgetSec: 20 })),
+    ).toThrow()
+  })
+
+  it('production shot schema accepts an optional rollId', () => {
+    const parsed = ProductionShotSchema.parse(
+      makeProductionShot({
+        id: 'pshot_a',
+        sceneId: 'scene_001',
+        order: 0,
+        rollId: 'proll_a' as ProductionRollId,
+      }),
+    )
+    expect(parsed.rollId).toBe('proll_a')
+    const bare = ProductionShotSchema.parse(
+      makeProductionShot({ id: 'pshot_b', sceneId: 'scene_001', order: 0 }),
+    )
+    expect(bare.rollId).toBeUndefined()
+  })
+
+  it('getProductionShotsByRoll returns only that roll, sorted by order', () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    session.upsertProductionShot(
+      makeProductionShot({
+        id: 'pshot_1',
+        sceneId: 'scene_001',
+        rollId: 'proll_a' as ProductionRollId,
+        order: 1,
+      }),
+    )
+    session.upsertProductionShot(
+      makeProductionShot({
+        id: 'pshot_2',
+        sceneId: 'scene_001',
+        rollId: 'proll_a' as ProductionRollId,
+        order: 0,
+      }),
+    )
+    session.upsertProductionShot(
+      makeProductionShot({
+        id: 'pshot_3',
+        sceneId: 'scene_001',
+        rollId: 'proll_b' as ProductionRollId,
+        order: 0,
+      }),
+    )
+    expect(
+      session.getProductionShotsByRoll('proll_a' as ProductionRollId).map((s) => s.id),
+    ).toEqual(['pshot_2', 'pshot_1'])
+  })
+
+  it('deleteProductionRoll removes the roll and its shots, and recompacts roll orders', () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    session.upsertProductionRoll(makeRoll({ id: 'proll_a', sceneId: 'scene_001', order: 0 }))
+    session.upsertProductionRoll(makeRoll({ id: 'proll_b', sceneId: 'scene_001', order: 1 }))
+    session.upsertProductionRoll(makeRoll({ id: 'proll_c', sceneId: 'scene_001', order: 2 }))
+    session.upsertProductionShot(
+      makeProductionShot({
+        id: 'pshot_a',
+        sceneId: 'scene_001',
+        rollId: 'proll_b' as ProductionRollId,
+        order: 0,
+      }),
+    )
+    session.upsertProductionShot(
+      makeProductionShot({
+        id: 'pshot_b',
+        sceneId: 'scene_001',
+        rollId: 'proll_a' as ProductionRollId,
+        order: 0,
+      }),
+    )
+
+    session.deleteProductionRoll('proll_b' as ProductionRollId)
+
+    expect(session.getProductionRoll('proll_b' as ProductionRollId)).toBeUndefined()
+    expect(session.getProductionShot('pshot_a' as ProductionShotId)).toBeUndefined()
+    expect(session.getProductionShot('pshot_b' as ProductionShotId)).toBeDefined()
+    expect(
+      session.getProductionRollsByScene('scene_001' as SceneId).map((r) => ({
+        id: r.id,
+        order: r.order,
+      })),
+    ).toEqual([
+      { id: 'proll_a', order: 0 },
+      { id: 'proll_c', order: 1 },
+    ])
+  })
+
+  it('deleteProductionShot recompacts orders within its roll only', () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    session.upsertProductionShot(
+      makeProductionShot({
+        id: 'pshot_a',
+        sceneId: 'scene_001',
+        rollId: 'proll_a' as ProductionRollId,
+        order: 0,
+      }),
+    )
+    session.upsertProductionShot(
+      makeProductionShot({
+        id: 'pshot_b',
+        sceneId: 'scene_001',
+        rollId: 'proll_a' as ProductionRollId,
+        order: 1,
+      }),
+    )
+    session.upsertProductionShot(
+      makeProductionShot({
+        id: 'pshot_x',
+        sceneId: 'scene_001',
+        rollId: 'proll_b' as ProductionRollId,
+        order: 0,
+      }),
+    )
+
+    session.deleteProductionShot('pshot_a' as ProductionShotId)
+
+    expect(
+      session.getProductionShotsByRoll('proll_a' as ProductionRollId).map((s) => ({
+        id: s.id,
+        order: s.order,
+      })),
+    ).toEqual([{ id: 'pshot_b', order: 0 }])
+    expect(
+      session.getProductionShotsByRoll('proll_b' as ProductionRollId).map((s) => s.order),
+    ).toEqual([0])
+  })
+
+  it('moveProductionShotToRoll appends to the target roll and recompacts the source', () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    session.upsertProductionShot(
+      makeProductionShot({
+        id: 'pshot_a',
+        sceneId: 'scene_001',
+        rollId: 'proll_a' as ProductionRollId,
+        order: 0,
+      }),
+    )
+    session.upsertProductionShot(
+      makeProductionShot({
+        id: 'pshot_b',
+        sceneId: 'scene_001',
+        rollId: 'proll_a' as ProductionRollId,
+        order: 1,
+      }),
+    )
+    session.upsertProductionShot(
+      makeProductionShot({
+        id: 'pshot_c',
+        sceneId: 'scene_001',
+        rollId: 'proll_b' as ProductionRollId,
+        order: 0,
+      }),
+    )
+
+    session.moveProductionShotToRoll('pshot_a' as ProductionShotId, 'proll_b' as ProductionRollId)
+
+    expect(
+      session.getProductionShotsByRoll('proll_a' as ProductionRollId).map((s) => ({
+        id: s.id,
+        order: s.order,
+      })),
+    ).toEqual([{ id: 'pshot_b', order: 0 }])
+    expect(
+      session.getProductionShotsByRoll('proll_b' as ProductionRollId).map((s) => ({
+        id: s.id,
+        order: s.order,
+      })),
+    ).toEqual([
+      { id: 'pshot_c', order: 0 },
+      { id: 'pshot_a', order: 1 },
+    ])
+  })
+
+  describe('legacy snapshot migration (合成单卷)', () => {
+    const legacySnapshot = (): WorkspaceSnapshot => {
+      const base = seedFeatureFilm()
+      return {
+        ...base,
+        productionShots: {
+          pshot_a: makeProductionShot({ id: 'pshot_a', sceneId: 'scene_001', order: 0 }),
+          pshot_b: makeProductionShot({ id: 'pshot_b', sceneId: 'scene_001', order: 1 }),
+          pshot_c: makeProductionShot({ id: 'pshot_c', sceneId: 'scene_002', order: 0 }),
+        },
+        production: {
+          scene_001: {
+            sceneId: 'scene_001' as SceneId,
+            keyframeMode: 'manual',
+            continuity: 'lastFrame',
+            videoSelectedAssetId: 'asset_9',
+            excludedFromProduction: true,
+          },
+        },
+      }
+    }
+
+    it('synthesizes one roll per scene and assigns the legacy shots to it', () => {
+      const session = createWorkspaceSession(legacySnapshot())
+
+      const rolls1 = session.getProductionRollsByScene('scene_001' as SceneId)
+      expect(rolls1).toHaveLength(1)
+      expect(rolls1[0]!.order).toBe(0)
+      expect(
+        session.getProductionShotsByRoll(rolls1[0]!.id).map((s) => s.id),
+      ).toEqual(['pshot_a', 'pshot_b'])
+
+      const rolls2 = session.getProductionRollsByScene('scene_002' as SceneId)
+      expect(rolls2).toHaveLength(1)
+      expect(session.getProductionShotsByRoll(rolls2[0]!.id).map((s) => s.id)).toEqual([
+        'pshot_c',
+      ])
+    })
+
+    it('carries SceneProduction generation fields onto the synthesized roll', () => {
+      const session = createWorkspaceSession(legacySnapshot())
+      const roll = session.getProductionRollsByScene('scene_001' as SceneId)[0]!
+      expect(roll.keyframeMode).toBe('manual')
+      expect(roll.continuity).toBe('lastFrame')
+      expect(roll.videoSelectedAssetId).toBe('asset_9')
+
+      // 场级保留字段不受影响,已下沉字段从 SceneProduction 清除。
+      const production = session.getSceneProduction('scene_001' as SceneId)
+      expect(production.excludedFromProduction).toBe(true)
+      expect(production.keyframeMode).toBeUndefined()
+      expect(production.continuity).toBeUndefined()
+      expect(production.videoSelectedAssetId).toBeUndefined()
+    })
+
+    it('migration is deterministic and survives a snapshot round-trip', () => {
+      const first = createWorkspaceSession(legacySnapshot())
+      const snapshot = exportWorkspaceSnapshot(first)
+      const second = createWorkspaceSession(snapshot)
+      expect(
+        second.getProductionRollsByScene('scene_001' as SceneId).map((r) => r.id),
+      ).toEqual(first.getProductionRollsByScene('scene_001' as SceneId).map((r) => r.id))
+      // 二次加载不重复合成。
+      expect(second.getProductionRollsByScene('scene_001' as SceneId)).toHaveLength(1)
+    })
+  })
+})

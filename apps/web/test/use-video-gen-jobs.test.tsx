@@ -230,4 +230,63 @@ describe('useVideoGenJobs', () => {
       '场景:会议室\n内容:她摔下文件',
     )
   })
+
+  test('stateForRoll groups by rollId; legacy sceneId jobs surface on the first roll only', async () => {
+    const rollRequest = (rollId: string, sceneId: string) => {
+      const { shotId: _shotId, ...rest } = job({}).request
+      return { ...rest, sceneId, rollId }
+    }
+    const legacyRequest = (sceneId: string) => {
+      const { shotId: _shotId, ...rest } = job({}).request
+      return { ...rest, sceneId }
+    }
+    const jobs = [
+      // 新 job:带 rollId,按卷分组。
+      job({
+        id: 'j_roll_b',
+        status: 'succeeded',
+        assetIds: ['asset_rb'],
+        createdAt: 40,
+        request: rollRequest('proll_b', 'scene_1'),
+      }),
+      job({
+        id: 'j_roll_a',
+        status: 'succeeded',
+        assetIds: ['asset_ra'],
+        lastFrameAssetId: 'asset_lf_a',
+        createdAt: 30,
+        request: rollRequest('proll_a', 'scene_1'),
+      }),
+      // 旧 job:无 rollId,归到该场第一卷(proll_a)。
+      job({
+        id: 'j_legacy',
+        status: 'succeeded',
+        assetIds: ['asset_legacy'],
+        lastFrameAssetId: 'asset_lf',
+        createdAt: 20,
+        request: legacyRequest('scene_1'),
+      }),
+    ]
+    const { fetchFn } = fakeApi(() => jobs)
+    const { result } = renderHook(() => useVideoGenJobs(config(fetchFn)))
+    await act(async () => {})
+
+    // 第一卷:自己的 job + 旧 sceneId job(新的在前)。
+    const first = result.current.stateForRoll('proll_a', 'scene_1')
+    expect(first.versions.map((v) => v.jobId)).toEqual(['j_roll_a', 'j_legacy'])
+    // 尾帧接力源 = 最新成功 job 的尾帧(j_roll_a,不是更旧的 legacy)。
+    expect(first.latestLastFrameAssetId).toBe('asset_lf_a')
+
+    // 第二卷(非首卷)不传 legacySceneId:只有自己的 job,不吃旧 job。
+    const second = result.current.stateForRoll('proll_b')
+    expect(second.versions.map((v) => v.jobId)).toEqual(['j_roll_b'])
+    expect(result.current.stateForRoll('proll_empty').versions).toEqual([])
+
+    // stateForScene 保持兼容:整场合并(新旧 job 都在)。
+    expect(result.current.stateForScene('scene_1').versions.map((v) => v.jobId)).toEqual([
+      'j_roll_b',
+      'j_roll_a',
+      'j_legacy',
+    ])
+  })
 })

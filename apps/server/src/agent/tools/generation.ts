@@ -37,11 +37,11 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
       description:
         '为角色生成或重新生成形象图(slot=avatar)或定妆照/三视图(slot=styling)。' +
         '任务完成后服务端自动替换角色的对应图片字段并回收旧图,无需再调用任何回填/更新工具。' +
-        'styling 以既有形象图为参考(image-to-image),需角色已有形象图。',
+        'styling 以既有形象图为参考图、并自动携带角色的形象描述文字(image-to-image),需角色已有形象图。',
       inputSchema: z.object({
         characterId: z.string().min(1).max(100),
         slot: z.enum(['avatar', 'styling']),
-        prompt: z.string().min(1).max(4000),
+        prompt: z.string().min(1).max(4000).describe('画面提示词;styling 只需写服化道/造型要求,形象特征由系统自动携带'),
         provider: z.string().optional(),
         model: z.string().optional(),
         ...sizeInput,
@@ -49,7 +49,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
       execute: async (input) => {
         const row = (
           await ctx.db
-            .select({ id: characters.id, avatarAssetId: characters.avatarAssetId })
+            .select({ id: characters.id, avatarAssetId: characters.avatarAssetId, appearance: characters.appearance })
             .from(characters)
             .where(and(eq(characters.id, input.characterId), eq(characters.workspaceId, ctx.workspaceId)))
         )[0]
@@ -58,8 +58,15 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
         if (!isAvatar && !row.avatarAssetId) {
           throw new Error(`character ${input.characterId} 还没有形象图,请先生成或设置 avatar 再生成定妆照`)
         }
+        // 服化道生成的双参考:形象图(image reference)+ 形象描述文字(前置进
+        // prompt)——定妆照换造型但不能变脸/换体型,形象特征必须锚定。
+        const appearance = row.appearance?.trim()
+        const prompt = !isAvatar && appearance ? `形象描述:${appearance}\n${input.prompt}` : input.prompt
+        if (prompt.length > 4000) {
+          throw new Error(`形象描述 + prompt 超过 4000 字上限(当前 ${prompt.length}),请精简 prompt 或角色的形象描述`)
+        }
         const job = await imageService.createJob(ctx.workspaceId, {
-          prompt: input.prompt,
+          prompt,
           targetAssetType: isAvatar ? 'character_avatar' : 'character_styling',
           mode: isAvatar ? 'text_to_image' : 'image_to_image',
           ...(isAvatar ? {} : { referenceAssetIds: [row.avatarAssetId] }),
@@ -118,6 +125,90 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
           note: job.status === 'succeeded'
             ? '图片已生成并自动替换到场地字段'
             : '任务已提交,完成后服务端自动替换场地图片字段,无需再操作',
+        }
+      },
+    }),
+
+    // 分镜镜头图:参考图(场地 + 出场人物形象/定妆)由服务端按实体 id 解析,
+    // 不是纯文本提交;参考说明写进 brief,让模型把参考图和名字对上号。
+    generate_storyboard_image: tool({
+      description:
+        '为一个分镜镜头生成画面图:以场地堪景图与出场人物形象/定妆照为参考(image_to_image),不是纯文本生成。' +
+        'characterIds 取自镜头描述的 @人物 引用(get_shots_by_scene 回执的 mentions),locationId 取自场景绑定;' +
+        '完成后自动回填该镜头的图片,无需再调用任何回填工具。',
+      inputSchema: z.object({
+        shotId: z.string().min(1).max(100),
+        sceneId: z.string().min(1).max(100),
+        prompt: z.string().min(1).max(4000).describe('画面描述:把镜头描述里的人物真名写全(mentions 是零宽引用,文本里可能缺主语)'),
+        characterIds: z.array(z.string().min(1).max(100)).max(8).describe('出场人物 id,按 mentions 顺序'),
+        locationId: z.string().min(1).max(100).optional(),
+        provider: z.string().optional(),
+        model: z.string().optional(),
+        ...sizeInput,
+      }),
+      execute: async (input) => {
+        const location = input.locationId
+          ? ((
+              await ctx.db
+                .select()
+                .from(locations)
+                .where(and(eq(locations.id, input.locationId), eq(locations.workspaceId, ctx.workspaceId)))
+            )[0] ?? null)
+          : null
+        if (input.locationId && !location) {
+          throw new Error(`location not found: ${input.locationId}(先用 list_locations 确认 id)`)
+        }
+        const cast: (typeof characters.$inferSelect)[] = []
+        for (const characterId of input.characterIds) {
+          const row = (
+            await ctx.db
+              .select()
+              .from(characters)
+              .where(and(eq(characters.id, characterId), eq(characters.workspaceId, ctx.workspaceId)))
+          )[0]
+          if (!row) throw new Error(`character not found: ${characterId}(先用 list_characters 确认 id)`)
+          cast.push(row)
+        }
+        // 参考收集与 web 同优先级:场地 → 各角色形象 → 定妆;超出 provider
+        // 参考上限的按优先级截断(说明标签同步截断,保持同序)。
+        const providerId = input.provider ?? ctx.imageGen.defaultProvider
+        const maxRefs = providerId
+          ? (ctx.imageGen.providers.get(providerId)?.capabilities.maxReferences ?? Number.POSITIVE_INFINITY)
+          : Number.POSITIVE_INFINITY
+        const referenceAssetIds: string[] = []
+        const labels: string[] = []
+        const push = (assetId: string | null, label: string) => {
+          if (!assetId || referenceAssetIds.length >= maxRefs) return
+          referenceAssetIds.push(assetId)
+          labels.push(label)
+        }
+        if (location) push(location.imageAssetId, `场地「${location.name}」堪景图`)
+        for (const character of cast) {
+          push(character.avatarAssetId, `角色「${character.name}」形象图`)
+          push(character.stylingAssetId, `角色「${character.name}」定妆照`)
+        }
+        const job = await imageService.createJob(ctx.workspaceId, {
+          prompt: input.prompt,
+          targetAssetType: 'storyboard_shot',
+          ...(referenceAssetIds.length > 0 ? { mode: 'image_to_image' as const, referenceAssetIds } : {}),
+          ...(input.provider ? { provider: input.provider } : {}),
+          ...(input.model ? { model: input.model } : {}),
+          refId: input.shotId,
+          binding: { entity: 'shot', entityId: input.shotId, sceneId: input.sceneId },
+          brief: {
+            ...(location ? { location: location.name } : {}),
+            ...(cast.length > 0 ? { characters: cast.map((c) => c.name) } : {}),
+            ...(labels.length > 0 ? { references: labels } : {}),
+          },
+          size: { width: input.width ?? 1920, height: input.height ?? 1080 },
+        })
+        return {
+          jobId: job.id,
+          status: job.status,
+          applied: job.status === 'succeeded',
+          note: job.status === 'succeeded'
+            ? '画面已生成并回填到镜头'
+            : '任务已提交,完成后自动回填镜头图片(打开分镜视图即可看到),无需再操作',
         }
       },
     }),

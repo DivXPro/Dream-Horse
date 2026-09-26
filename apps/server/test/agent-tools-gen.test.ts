@@ -4,9 +4,10 @@ import { join } from 'node:path'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { createDb } from '../src/db/index.js'
-import { characters, locations } from '../src/db/schema.js'
+import { characters, imageGenJobs, locations } from '../src/db/schema.js'
 import { createEventBus } from '../src/realtime/event-bus.js'
 import type { EventBus } from '../src/realtime/event-bus.js'
+import { storeAsset } from '../src/storage/assets.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { buildAgentTools } from '../src/agent/tools/registry.js'
 import type { AgentToolContext } from '../src/agent/tools/registry.js'
@@ -98,17 +99,27 @@ describe('generation / assets / preferences tools', () => {
     expect(publishedKinds).toContainEqual(['characters'])
   })
 
-  test('generate_character_image(styling) uses the avatar as reference and fills stylingAssetId', async () => {
-    // character_gen_1 got its avatar from the previous test.
+  test('generate_character_image(styling) uses the avatar as reference, carries the appearance text, and fills stylingAssetId', async () => {
+    // character_gen_1 got its avatar from the previous test; 服化道生成以
+    // 形象图为参考图 + 形象描述文字为文本参考(定妆换造型不换脸)。
+    await ctx.db
+      .update(characters)
+      .set({ appearance: '清瘦少年,眉眼锋利,短寸黑发' })
+      .where(eq(characters.id, 'character_gen_1'))
     const out = (await callTool('generate_character_image', {
       characterId: 'character_gen_1',
       slot: 'styling',
       prompt: '三视图定妆照,纯色背景',
-    })) as { status: string; applied: boolean }
+    })) as { jobId: string; status: string; applied: boolean }
     expect(out.status).toBe('succeeded')
     expect(out.applied).toBe(true)
     const row = (await ctx.db.select().from(characters).where(eq(characters.id, 'character_gen_1')))[0]
     expect(row?.stylingAssetId).toMatch(/^asset_/)
+
+    const job = (await ctx.db.select().from(imageGenJobs)).find((r) => r.id === out.jobId)
+    const request = job?.requestJson as { prompt: string; referenceAssetIds: string[] }
+    expect(request.prompt).toBe('形象描述:清瘦少年,眉眼锋利,短寸黑发\n三视图定妆照,纯色背景')
+    expect(request.referenceAssetIds).toEqual([row?.avatarAssetId])
   })
 
   test('generate_character_image(styling) without an avatar is rejected', async () => {
@@ -149,6 +160,78 @@ describe('generation / assets / preferences tools', () => {
     await expect(
       callTool('generate_location_image', { locationId: 'location_gen_2', prompt: 'x', provider: 'nope' }),
     ).rejects.toThrow(/provider/i)
+  })
+
+  test('generate_storyboard_image resolves reference images with a legend and binds the shot', async () => {
+    // 参考资产必须真实存在(createJob 校验):场地堪景图 + 角色形象/定妆。
+    const storage = { db: ctx.db, storage: ctx.storage }
+    const locImg = await storeAsset(storage, { workspaceId: WS, type: 'location_image', buffer: TINY_PNG, mimeType: 'image/png' })
+    const avatar = await storeAsset(storage, { workspaceId: WS, type: 'character_avatar', buffer: TINY_PNG, mimeType: 'image/png' })
+    const styling = await storeAsset(storage, { workspaceId: WS, type: 'character_styling', buffer: TINY_PNG, mimeType: 'image/png' })
+    await ctx.db.insert(locations).values({ id: 'location_sb_1', workspaceId: WS, name: '旧货码头', imageAssetId: locImg.assetId, createdAt: 1, updatedAt: 1 })
+    await ctx.db.insert(characters).values({
+      id: 'character_sb_1', workspaceId: WS, name: '老周', color: 'sage',
+      avatarAssetId: avatar.assetId, stylingAssetId: styling.assetId, createdAt: 1, updatedAt: 1,
+    })
+
+    const out = (await callTool('generate_storyboard_image', {
+      shotId: 'shot_sb_1',
+      sceneId: 'scene_sb_1',
+      prompt: '老周提灯穿过集装箱迷宫',
+      characterIds: ['character_sb_1'],
+      locationId: 'location_sb_1',
+    })) as { jobId: string; status: string; applied: boolean }
+    expect(out.status).toBe('succeeded')
+
+    const status = (await callTool('get_job_status', { kind: 'image', jobId: out.jobId })) as { status: string }
+    expect(status.status).toBe('succeeded')
+    const job = (await ctx.db.select().from(imageGenJobs)).find((row) => row.id === out.jobId)
+    const request = job?.requestJson as {
+      refId: string
+      referenceAssetIds: string[]
+      binding: unknown
+      composedPrompt: string
+    }
+    // 参考图按 场地 → 形象 → 定妆 顺序提交,说明标签同序。
+    expect(request.refId).toBe('shot_sb_1')
+    expect(request.referenceAssetIds).toEqual([locImg.assetId, avatar.assetId, styling.assetId])
+    expect(request.binding).toEqual({ entity: 'shot', entityId: 'shot_sb_1', sceneId: 'scene_sb_1' })
+    expect(request.composedPrompt).toContain('参考图1:场地「旧货码头」堪景图')
+    expect(request.composedPrompt).toContain('参考图2:角色「老周」形象图')
+    expect(request.composedPrompt).toContain('参考图3:角色「老周」定妆照')
+    // shot 在客户端 CRDT,服务端只广播 assets 事件(回填由客户端监听完成)。
+    expect(publishedKinds).toContainEqual(['assets'])
+  })
+
+  test('generate_storyboard_image rejects an unknown character', async () => {
+    await expect(
+      callTool('generate_storyboard_image', {
+        shotId: 'shot_x', sceneId: 'scene_x', prompt: 'x', characterIds: ['character_nope'],
+      }),
+    ).rejects.toThrow(/not found/)
+  })
+
+  test('generate_storyboard_image truncates references to the provider cap, legend stays aligned', async () => {
+    const storage = { db: ctx.db, storage: ctx.storage }
+    const locImg = await storeAsset(storage, { workspaceId: WS, type: 'location_image', buffer: TINY_PNG, mimeType: 'image/png' })
+    const a1 = await storeAsset(storage, { workspaceId: WS, type: 'character_avatar', buffer: TINY_PNG, mimeType: 'image/png' })
+    const s1 = await storeAsset(storage, { workspaceId: WS, type: 'character_styling', buffer: TINY_PNG, mimeType: 'image/png' })
+    const a2 = await storeAsset(storage, { workspaceId: WS, type: 'character_avatar', buffer: TINY_PNG, mimeType: 'image/png' })
+    const s2 = await storeAsset(storage, { workspaceId: WS, type: 'character_styling', buffer: TINY_PNG, mimeType: 'image/png' })
+    await ctx.db.insert(locations).values({ id: 'location_sb_2', workspaceId: WS, name: '茶馆', imageAssetId: locImg.assetId, createdAt: 1, updatedAt: 1 })
+    await ctx.db.insert(characters).values({ id: 'character_sb_2', workspaceId: WS, name: '甲', color: 'amber', avatarAssetId: a1.assetId, stylingAssetId: s1.assetId, createdAt: 1, updatedAt: 1 })
+    await ctx.db.insert(characters).values({ id: 'character_sb_3', workspaceId: WS, name: '乙', color: 'teal', avatarAssetId: a2.assetId, stylingAssetId: s2.assetId, createdAt: 1, updatedAt: 1 })
+
+    const out = (await callTool('generate_storyboard_image', {
+      shotId: 'shot_sb_2', sceneId: 'scene_sb_2', prompt: '甲乙对坐',
+      characterIds: ['character_sb_2', 'character_sb_3'], locationId: 'location_sb_2',
+    })) as { jobId: string }
+    const job = (await ctx.db.select().from(imageGenJobs)).find((row) => row.id === out.jobId)
+    const request = job?.requestJson as { referenceAssetIds: string[]; composedPrompt: string }
+    // fake provider 上限 4:场地 + 甲(形象+定妆) + 乙形象,乙定妆被截断。
+    expect(request.referenceAssetIds).toEqual([locImg.assetId, a1.assetId, s1.assetId, a2.assetId])
+    expect(request.composedPrompt).toContain('参考图4:角色「乙」形象图')
+    expect(request.composedPrompt).not.toContain('参考图5')
   })
 
   test('preferences set/get round-trip with prefix filter', async () => {
