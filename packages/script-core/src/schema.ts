@@ -324,6 +324,8 @@ export const CharacterSchema = z.object({
   stylingNote: z.string().optional(),
   /** 定妆照/服化道参考图 asset id. */
   stylingAssetId: z.string().optional(),
+  /** 三视图 asset id — 以定妆照为参考图派生,与 stylingAssetId 配对保留。 */
+  stylingThreeViewAssetId: z.string().optional(),
   age: z.number().optional(),
   gender: z.enum(['male', 'female', 'other']).optional(),
   /** 职业/身份. */

@@ -71,6 +71,13 @@
       "when": 1789620974774,
       "tag": "0009_tricky_ted_forrester",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1792743476794,
+      "tag": "0010_breezy_carlie_cooper",
+      "breakpoints": true
     }
   ]
 }

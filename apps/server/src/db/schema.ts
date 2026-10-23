@@ -58,6 +58,7 @@ export const characters = sqliteTable('characters', {
   avatarAssetId: text('avatarAssetId'),
   stylingNote: text('stylingNote'),
   stylingAssetId: text('stylingAssetId'),
+  stylingThreeViewAssetId: text('stylingThreeViewAssetId'),
   createdAt: integer('createdAt').notNull(),
   updatedAt: integer('updatedAt').notNull(),
 })

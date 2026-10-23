@@ -34,8 +34,9 @@ function profileMeta(character: Character): string | undefined {
 
 /**
  * refId conventions for the character image chains: the avatar (形象图) chain
- * indexes jobs by the bare characterId; the 定妆照 (三视图) chain appends a
- * suffix so the two chains never share job state on one card.
+ * indexes jobs by the bare characterId; the 定妆照 chain (single view and its
+ * 三视图 follow-up share one job slot) appends a suffix so the two chains
+ * never share job state on one card.
  */
 const stylingRefId = (characterId: string) => `${characterId}:styling`
 
@@ -46,10 +47,12 @@ function avatarPrompt(character: Character): string {
     : `${character.name}的人物形象照`
 }
 
-/** 定妆照提示词预填:三视图模板 + 外貌 + 服化道描述。 */
-function stylingPrompt(character: Character): string {
+/** 定妆照提示词预填:单人(锁定造型)/ 三视图(追加转绘)两种句式,再拼外貌 + 服化道描述。 */
+function stylingPrompt(character: Character, threeView: boolean): string {
   return [
-    `${character.name}三视图定妆照(正面、侧面、背面),全身立绘,纯色背景`,
+    threeView
+      ? `${character.name}三视图定妆照(正面、侧面、背面),全身立绘,纯色背景`
+      : `${character.name}单人定妆照,全身立绘,正面,纯色背景`,
     character.appearance,
     character.stylingNote !== undefined && character.stylingNote !== ''
       ? `服化道:${character.stylingNote}`
@@ -128,18 +131,33 @@ export function CharactersView() {
             ...(character.stylingAssetId !== undefined
               ? { imageUrl: assetStore.url(character.stylingAssetId) }
               : {}),
-            // 定妆照链(三视图):需要先形象图作为参考图。点击直接生成,不弹窗。
+            ...(character.stylingThreeViewAssetId !== undefined
+              ? { threeViewImageUrl: assetStore.url(character.stylingThreeViewAssetId) }
+              : {}),
+            // 定妆照链:需要先形象图作为参考图。点击直接生成单人定妆照,不弹窗。
             ...(imageGen !== undefined
               ? {
                   gen: {
                     state: stateForRef(stylingRefId(character.id)),
-                    // 定妆照链(三视图):需要先形象图作为参考图。
+                    // 定妆照链:需要先形象图作为参考图。
                     onGenerate: () => void generateStyling(character).catch(() => {}),
                     ...(character.avatarAssetId === undefined
                       ? { disabledHint: '先生成或上传形象图' }
                       : {}),
                   },
                 }
+              : {}),
+            // 三视图追加生成:已有定妆照后以它为参考图派生,配对保留。
+            ...(imageGen !== undefined && character.stylingAssetId !== undefined
+              ? {
+                  threeViewGen: {
+                    state: stateForRef(stylingRefId(character.id)),
+                    onGenerate: () => void generateThreeView(character).catch(() => {}),
+                  },
+                }
+              : {}),
+            ...(character.stylingThreeViewAssetId !== undefined
+              ? { onThreeViewDelete: () => deleteThreeView(character) }
               : {}),
           },
           ...(character.avatarAssetId !== undefined
@@ -206,11 +224,22 @@ export function CharactersView() {
     entityStore.upsertCharacter({ ...character, stylingAssetId: assetId })
   }
 
+  /** 删除定妆照:配对的三视图一并删除(母图没了,派生图失去依据)。 */
   const deleteStyling = (item: EntityCardItem) => {
     const character = entityStore.getCharacter(item.id as CharacterId)
     if (!character) return
     const next = { ...character }
     delete next.stylingAssetId
+    delete next.stylingThreeViewAssetId
+    entityStore.upsertCharacter(next)
+  }
+
+  /** 删除三视图:只清派生图,单人定妆照(母图)保留,可随时重抽。 */
+  const deleteThreeView = (character: Character) => {
+    const current = entityStore.getCharacter(character.id)
+    if (!current) return
+    const next = { ...current }
+    delete next.stylingThreeViewAssetId
     entityStore.upsertCharacter(next)
   }
 
@@ -232,17 +261,36 @@ export function CharactersView() {
     })
   }
 
-  /** 定妆照链:以形象图为参考图生成三视图(image-to-image),无弹窗。 */
+  /** 定妆照链:以形象图为参考图生成单人定妆照(image-to-image),无弹窗。
+   *  先锁定服装造型,用户确认后可再追加生成三视图(见 generateThreeView)。
+   *  binding 声明完成时服务端自动回填 stylingAssetId。 */
   const generateStyling = async (character: Character) => {
     if (imageGen === undefined || character.avatarAssetId === undefined) return
     const refId = stylingRefId(character.id)
     await imageGenJobs.createJob({
-      prompt: stylingPrompt(character),
+      prompt: stylingPrompt(character, false),
       mode: 'image_to_image',
       targetAssetType: 'character_styling',
       refId,
       referenceAssetIds: [character.avatarAssetId],
       binding: { entity: 'character', entityId: character.id, field: 'stylingAssetId' },
+      size: { width: 1024, height: 1024 },
+    })
+  }
+
+  /** 三视图追加生成:以当前定妆照为参考图派生三视图(正面/侧面/背面),
+   *  回填独立的 stylingThreeViewAssetId —— 与单人定妆照配对保留,不顶替。
+   *  造型已在单人定妆照里锁定,模型只需转绘视角,一致性优于直接发明。 */
+  const generateThreeView = async (character: Character) => {
+    if (imageGen === undefined || character.stylingAssetId === undefined) return
+    const refId = stylingRefId(character.id)
+    await imageGenJobs.createJob({
+      prompt: stylingPrompt(character, true),
+      mode: 'image_to_image',
+      targetAssetType: 'character_styling',
+      refId,
+      referenceAssetIds: [character.stylingAssetId],
+      binding: { entity: 'character', entityId: character.id, field: 'stylingThreeViewAssetId' },
       size: { width: 1024, height: 1024 },
     })
   }

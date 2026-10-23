@@ -23,6 +23,9 @@ function characterToDto(row: CharacterRow): Character {
     ...(row.avatarAssetId != null ? { avatarAssetId: row.avatarAssetId } : {}),
     ...(row.stylingNote != null ? { stylingNote: row.stylingNote } : {}),
     ...(row.stylingAssetId != null ? { stylingAssetId: row.stylingAssetId } : {}),
+    ...(row.stylingThreeViewAssetId != null
+      ? { stylingThreeViewAssetId: row.stylingThreeViewAssetId }
+      : {}),
     ...(row.bio != null ? { bio: row.bio } : {}),
     ...(row.appearance != null ? { appearance: row.appearance } : {}),
     ...(row.age != null ? { age: row.age } : {}),
@@ -198,6 +201,7 @@ export function entityRoutes(app: FastifyInstance) {
       avatarAssetId: c.avatarAssetId ?? null,
       stylingNote: c.stylingNote ?? null,
       stylingAssetId: c.stylingAssetId ?? null,
+      stylingThreeViewAssetId: c.stylingThreeViewAssetId ?? null,
       createdAt: c.createdAt,
       updatedAt: c.createdAt,
     }
@@ -213,6 +217,7 @@ export function entityRoutes(app: FastifyInstance) {
     if (prior) {
       await reaper(prior.avatarAssetId)
       await reaper(prior.stylingAssetId)
+      await reaper(prior.stylingThreeViewAssetId)
     }
     publishChanged(request, ['characters'])
     return reply.code(204).send()
@@ -233,6 +238,7 @@ export function entityRoutes(app: FastifyInstance) {
     if (prior) {
       await reaper(prior.avatarAssetId)
       await reaper(prior.stylingAssetId)
+      await reaper(prior.stylingThreeViewAssetId)
     }
     publishChanged(request, ['characters'])
     return reply.code(204).send()

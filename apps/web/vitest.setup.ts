@@ -39,3 +39,10 @@ if (typeof globalThis.ResizeObserver === 'undefined') {
     disconnect() {}
   } as unknown as typeof ResizeObserver
 }
+
+// jsdom lacks PointerEvent. Base UI's switch/checkbox/radio re-dispatch a
+// constructed PointerEvent('click') onto their hidden input on toggle;
+// without this alias the handler throws and the toggle never happens.
+if (typeof window !== 'undefined' && typeof window.PointerEvent === 'undefined') {
+  window.PointerEvent = window.MouseEvent as unknown as typeof PointerEvent
+}

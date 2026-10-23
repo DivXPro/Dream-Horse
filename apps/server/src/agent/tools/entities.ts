@@ -85,6 +85,9 @@ export function entityTools(ctx: AgentToolContext): Record<string, Tool> {
           ...(prior?.avatarAssetId != null ? { avatarAssetId: prior.avatarAssetId } : {}),
           ...(prior?.stylingNote != null ? { stylingNote: prior.stylingNote } : {}),
           ...(prior?.stylingAssetId != null ? { stylingAssetId: prior.stylingAssetId } : {}),
+          ...(prior?.stylingThreeViewAssetId != null
+            ? { stylingThreeViewAssetId: prior.stylingThreeViewAssetId }
+            : {}),
           createdAt: prior?.createdAt ?? Date.now(),
         })
         const written = await api.upsertCharacter(character)

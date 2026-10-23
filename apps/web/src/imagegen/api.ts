@@ -22,7 +22,11 @@ export type ImageGenTargetType =
  * productionShot 同理(写入 productionShot.imageAssetId)。
  */
 export type EntityImageBinding =
-  | { entity: 'character'; entityId: string; field: 'avatarAssetId' | 'stylingAssetId' }
+  | {
+      entity: 'character'
+      entityId: string
+      field: 'avatarAssetId' | 'stylingAssetId' | 'stylingThreeViewAssetId'
+    }
   | { entity: 'location'; entityId: string; field: 'imageAssetId' }
   | { entity: 'shot'; entityId: string; sceneId: string }
   | { entity: 'productionShot'; entityId: string; sceneId: string }

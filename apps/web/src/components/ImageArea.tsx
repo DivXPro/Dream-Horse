@@ -155,7 +155,7 @@ export function ImageArea({
           variant="ghost"
           size="icon-xs"
           aria-label="预览图片"
-          className="absolute right-1.5 top-1.5 bg-background/80 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+          className="absolute right-2 top-2 bg-background/80 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
           onClick={(event) => {
             event.stopPropagation()
             openPreview()

@@ -73,7 +73,7 @@ test('形象生图点击直接生成:人物形象提示词、不弹窗、按钮�
   expect(await within(card).findByTestId('gen-progress')).toBeInTheDocument()
 })
 
-test('服化道生图:有形象图后直接以三视图提示词生成,不弹窗', async () => {
+test('服化道生图:有形象图后直接以单人定妆照提示词生成,不弹窗', async () => {
   const posted: Record<string, unknown>[] = []
   const { runtime } = renderCharactersWithImageGen(makeImageGenFetch(posted))
   await screen.findByText('林萧')
@@ -95,8 +95,126 @@ test('服化道生图:有形象图后直接以三视图提示词生成,不弹窗
     targetAssetType: 'character_styling',
     referenceAssetIds: ['asset_test'],
   })
+  expect(String(posted[0].prompt)).toContain('林萧单人定妆照')
+  expect(String(posted[0].prompt)).not.toContain('三视图')
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+test('服化道三视图:有定妆照后 hover 浮层追加生成,以定妆照为参考图、三视图提示词', async () => {
+  const posted: Record<string, unknown>[] = []
+  const { runtime } = renderCharactersWithImageGen(makeImageGenFetch(posted))
+  await screen.findByText('林萧')
+  const card = screen.getByTestId('entity-card-character_001')
+  fireEvent.click(within(card).getByRole('tab', { name: '服化道' }))
+  // 无定妆照时无三视图操作。
+  expect(within(card).queryByRole('button', { name: '生成三视图' })).toBeNull()
+  // 上传定妆照(等价于先生成单人定妆照锁定造型)。
+  fireEvent.change(screen.getByTestId('styling-input-character_001'), {
+    target: { files: [new File(['x'], 'look.png', { type: 'image/png' })] },
+  })
+  await waitFor(() => {
+    expect(runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')?.stylingAssetId).toBe(
+      'asset_test',
+    )
+  })
+  // 点击后先弹二次确认;取消不发请求。
+  fireEvent.click(within(card).getByRole('button', { name: '生成三视图' }))
+  const dialog = await screen.findByRole('alertdialog')
+  fireEvent.click(within(dialog).getByRole('button', { name: '取消' }))
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+  expect(posted).toHaveLength(0)
+  // 确认后才发起生成。
+  fireEvent.click(within(card).getByRole('button', { name: '生成三视图' }))
+  fireEvent.click(
+    within(await screen.findByRole('alertdialog')).getByRole('button', { name: '生成' }),
+  )
+  await waitFor(() => expect(posted).toHaveLength(1))
+  expect(posted[0]).toMatchObject({
+    mode: 'image_to_image',
+    targetAssetType: 'character_styling',
+    // 以当前定妆照为参考图,回填独立字段(与单人定妆照配对,不顶替)。
+    referenceAssetIds: ['asset_test'],
+    binding: { entity: 'character', entityId: 'character_001', field: 'stylingThreeViewAssetId' },
+  })
   expect(String(posted[0].prompt)).toContain('林萧三视图定妆照')
   expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+test('服化道配对:三视图与单人定妆照并存切换,删除定妆照时配对清除', async () => {
+  const { runtime } = renderWithRuntime(<CharactersView />)
+  await screen.findByText('林萧')
+  // 构造配对:单人定妆照 + 三视图。
+  const linxiao = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')!
+  act(() =>
+    runtime.entityStore.upsertCharacter({
+      ...linxiao,
+      stylingAssetId: 'asset_styling',
+      stylingThreeViewAssetId: 'asset_three_view',
+    }),
+  )
+  const card = screen.getByTestId('entity-card-character_001')
+  fireEvent.click(within(card).getByRole('tab', { name: '服化道' }))
+  // 默认展示三视图(刚派生出的图),可切回单人定妆照。
+  expect(await within(card).findByRole('img', { name: '林萧三视图' })).toHaveAttribute(
+    'src',
+    '/api/assets/asset_three_view',
+  )
+  fireEvent.click(within(card).getByTestId('look-view-styling-character_001'))
+  expect(within(card).getByRole('img', { name: '林萧定妆照' })).toHaveAttribute(
+    'src',
+    '/api/assets/asset_styling',
+  )
+  // 删除定妆照:配对的三视图一并清除。
+  fireEvent.click(within(card).getByRole('button', { name: '删除林萧定妆照' }))
+  await waitFor(() => {
+    const next = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')
+    expect(next?.stylingAssetId).toBeUndefined()
+    expect(next?.stylingThreeViewAssetId).toBeUndefined()
+  })
+})
+
+test('服化道三视图 hover 操作:重抽走生成链,删除只清三视图并退回定妆照视图', async () => {
+  const posted: Record<string, unknown>[] = []
+  const { runtime } = renderCharactersWithImageGen(makeImageGenFetch(posted))
+  await screen.findByText('林萧')
+  const linxiao = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')!
+  act(() =>
+    runtime.entityStore.upsertCharacter({
+      ...linxiao,
+      stylingAssetId: 'asset_styling',
+      stylingThreeViewAssetId: 'asset_three_view',
+    }),
+  )
+  const card = screen.getByTestId('entity-card-character_001')
+  fireEvent.click(within(card).getByRole('tab', { name: '服化道' }))
+  // 三视图视图:hover 浮层提供 重抽/删除。
+  await within(card).findByRole('img', { name: '林萧三视图' })
+  fireEvent.click(within(card).getByRole('button', { name: '删除三视图' }))
+  await waitFor(() => {
+    const next = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')
+    // 只清三视图,单人定妆照保留。
+    expect(next?.stylingThreeViewAssetId).toBeUndefined()
+    expect(next?.stylingAssetId).toBe('asset_styling')
+  })
+  // 视图自动退回定妆照;hover 浮层变回「生成三视图」。
+  expect(await within(card).findByRole('img', { name: '林萧定妆照' })).toBeInTheDocument()
+  expect(within(card).getByRole('button', { name: '生成三视图' })).toBeInTheDocument()
+  // 重建三视图后,重抽走同一条生成链(以当前定妆照为参考图)。
+  const current = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')!
+  act(() =>
+    runtime.entityStore.upsertCharacter({ ...current, stylingThreeViewAssetId: 'asset_three_view' }),
+  )
+  await within(card).findByRole('img', { name: '林萧三视图' })
+  fireEvent.click(within(card).getByRole('button', { name: '重抽三视图' }))
+  // 重抽同样需要二次确认,文案说明现有三视图会被替换。
+  fireEvent.click(
+    within(await screen.findByRole('alertdialog')).getByRole('button', { name: '确认重抽' }),
+  )
+  await waitFor(() => expect(posted).toHaveLength(1))
+  expect(posted[0]).toMatchObject({
+    referenceAssetIds: ['asset_styling'],
+    binding: { entity: 'character', entityId: 'character_001', field: 'stylingThreeViewAssetId' },
+  })
 })
 
 test('总览展示角色卡片与统计徽章，新建角色保存后出现在列表', async () => {

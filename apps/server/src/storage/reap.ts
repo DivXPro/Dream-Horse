@@ -13,7 +13,11 @@ export async function assetIsReferenced(db: Db, assetId: string): Promise<boolea
     .select({ n: count() })
     .from(characters)
     .where(
-      or(eq(characters.avatarAssetId, assetId), eq(characters.stylingAssetId, assetId)),
+      or(
+        eq(characters.avatarAssetId, assetId),
+        eq(characters.stylingAssetId, assetId),
+        eq(characters.stylingThreeViewAssetId, assetId),
+      ),
     )
   const locationHits = await db
     .select({ n: count() })

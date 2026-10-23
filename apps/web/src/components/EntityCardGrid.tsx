@@ -1,9 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import type { LucideIcon } from 'lucide-react'
-import { ImageUp, Loader2, Shirt, Sparkles, Trash2, User } from 'lucide-react'
+import { ImageUp, Loader2, RefreshCw, Shirt, Sparkles, Trash2, User, Users } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ImageArea } from './ImageArea.js'
 import { DitherField } from './DitherField.js'
 import type { RefImageState } from '../imagegen/useImageGenJobs.js'
@@ -31,10 +42,15 @@ export type EntityCardGen = {
  * 服化道 facet (Laper 卡片「高级」tab): 定妆照/参考图 + 服化道描述摘录.
  * Present only on character cards; when set (and the grid gets
  * `onUploadLook`), the card renders 形象/服化道 mini-tabs. `gen` wires the
- * 定妆照 生图 button (三视图 chain — typically requires the avatar first).
+ * 定妆照 生图 button (typically requires the avatar first). The 三视图 pair
+ * (`threeViewImageUrl` + `threeViewGen` + `onThreeViewDelete`) is managed
+ * from the media area: a 定妆照|三视图 switcher plus hover-only action
+ * buttons (生成/重抽/删除三视图).
  */
 export type EntityCardLook = {
   imageUrl?: string
+  /** 三视图 asset 的 URL — 与 imageUrl(单人定妆照)配对展示。 */
+  threeViewImageUrl?: string
   note?: string
   /**
    * 服化道描述直接编辑:输入停顿 debounce 后回调,失焦立即保存。
@@ -42,6 +58,10 @@ export type EntityCardLook = {
    */
   onNoteChange?: (note: string) => void
   gen?: EntityCardGen
+  /** 三视图生成/重抽(以当前定妆照为参考图);仅已有定妆照时提供。 */
+  threeViewGen?: EntityCardGen
+  /** 删除三视图(单人定妆照保留);仅已有三视图时提供。 */
+  onThreeViewDelete?: () => void
 }
 
 /**
@@ -260,9 +280,92 @@ function EntityCard({
       setUploading(null)
     }
   }
-  const hasImage = (lookActive ? item.look?.imageUrl : item.imageUrl) !== undefined
   /** The active tab's 生图链 (look tab: 定妆照; main tab: 形象/堪景图). */
   const activeGen = lookActive ? item.look?.gen : item.gen
+  // 配对展示:三视图与单人定妆照并存;三视图生成完成(从无到有)后自动
+  // 切到三视图,被删除时退回单人定妆照。
+  const hasThreeView = item.look?.threeViewImageUrl !== undefined
+  const [lookView, setLookView] = useState<'styling' | 'threeView'>('styling')
+  useEffect(() => {
+    setLookView(hasThreeView ? 'threeView' : 'styling')
+  }, [hasThreeView])
+  const lookImageUrl =
+    lookView === 'threeView' && hasThreeView ? item.look?.threeViewImageUrl : item.look?.imageUrl
+  const lookImageAlt = `${item.name}${lookView === 'threeView' && hasThreeView ? '三视图' : '定妆照'}`
+  const hasImage = (lookActive ? lookImageUrl : item.imageUrl) !== undefined
+  // 三视图生成/重抽需二次确认(重抽会替换现有三视图)。
+  const [threeViewConfirm, setThreeViewConfirm] = useState(false)
+  // 配对切换 pill(左上,hover 显现):与总览/关系图谱同一 Tabs 组件(自带
+  // 滑动高亮 pill),样式维持黑底半透;经 ImageArea 的 badge 槽渲染,与预
+  // 览钮/三视图操作组共用 group-hover 显隐;focus-within 兜底键盘可达。
+  const lookViewSwitcher =
+    lookActive && hasThreeView ? (
+      <Tabs
+        value={lookView}
+        onValueChange={(value) => setLookView(value as 'styling' | 'threeView')}
+      >
+        <TabsList
+          aria-label={`${item.name}定妆照视图`}
+          className="absolute top-2 left-2 z-10 rounded-full bg-black/45 p-0.5 text-white opacity-0 backdrop-blur-sm transition-opacity focus-within:opacity-100 group-hover:opacity-100"
+        >
+          {(
+            [
+              ['styling', '定妆照'],
+              ['threeView', '三视图'],
+            ] as const
+          ).map(([value, label]) => (
+            <TabsTrigger
+              key={value}
+              value={value}
+              data-testid={`look-view-${value}-${item.id}`}
+              className="rounded-full px-2 py-0.5 text-[11px] text-white/80 hover:text-white data-active:text-black"
+            >
+              {label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
+    ) : undefined
+  // 三视图 hover 操作组(媒体区右下,hover 显现,纯图标钮):定妆照视图给
+  // 「生成/重抽三视图」,三视图视图追加「删除」。生成或上传进行中不渲
+  // 染——busy 遮罩盖住媒体区,操作无意义。z-10 叠在底部名字层之上,否则
+  // 名字层(整行 inset-x-0)会挡住点击;right/bottom-2 与左上切换 pill
+  // 及右上预览钮保持相同的 8px 内距。
+  const viewingThreeView = lookView === 'threeView' && hasThreeView
+  const lookHoverActions = (() => {
+    if (!lookActive || item.look?.threeViewGen === undefined || item.look.imageUrl === undefined) {
+      return undefined
+    }
+    if (genRunning || uploadRunning) return undefined
+    return (
+      <div className="absolute right-2 bottom-2 z-10 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+        {viewingThreeView && item.look?.onThreeViewDelete !== undefined && (
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label="删除三视图"
+            title="删除三视图(定妆照保留)"
+            className="bg-background/80"
+            data-testid={`delete-three-view-${item.id}`}
+            onClick={item.look.onThreeViewDelete}
+          >
+            <Trash2 />
+          </Button>
+        )}
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          aria-label={hasThreeView ? '重抽三视图' : '生成三视图'}
+          title={hasThreeView ? '以当前定妆照重抽三视图' : '以定妆照生成三视图'}
+          className="bg-background/80"
+          data-testid={`gen-three-view-${item.id}`}
+          onClick={() => setThreeViewConfirm(true)}
+        >
+          {hasThreeView ? <RefreshCw /> : <Users />}
+        </Button>
+      </div>
+    )
+  })()
   // Laper 式双色渐变:角色色 → 加深 68%,底部足够深,白字无需黑纱。
   const gradientColor = item.placeholderColor ?? '#64748b'
   const gradient = `linear-gradient(${gradientColor} 0%, color-mix(in srgb, ${gradientColor} 68%, black) 100%)`
@@ -327,12 +430,15 @@ function EntityCard({
         <div className="p-2">
           <div className="relative aspect-square w-full overflow-hidden rounded-2xl">
             {lookActive ? (
-              item.look?.imageUrl !== undefined ? (
-                /* 与分镜卡片同一 ImageArea:hover 出现预览钮,FLIP 全屏 lightbox。 */
+              lookImageUrl !== undefined ? (
+                /* 与分镜卡片同一 ImageArea:hover 出现预览钮,FLIP 全屏 lightbox;
+                   配对切换 pill(badge 槽)与三视图操作组(actions 槽)同在 hover 浮层。 */
                 <ImageArea
-                  imageUrl={item.look.imageUrl}
-                  alt={`${item.name}定妆照`}
+                  imageUrl={lookImageUrl}
+                  alt={lookImageAlt}
                   className="absolute inset-0"
+                  {...(lookViewSwitcher !== undefined ? { badge: lookViewSwitcher } : {})}
+                  {...(lookHoverActions !== undefined ? { actions: lookHoverActions } : {})}
                 />
               ) : (
                 <div
@@ -388,7 +494,8 @@ function EntityCard({
                 {hasImage && (
                   <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/45 to-transparent" />
                 )}
-                <div className="absolute inset-x-0 bottom-0 flex flex-col gap-0.5 p-3.5">
+                {/* 纯文本,不拦截指针:hover/点击留给图片与浮层按钮 */}
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col gap-0.5 p-3.5">
                   <span className="truncate text-base font-semibold text-white">{item.name}</span>
                   {item.meta !== undefined && !lookActive && (
                     <span className="truncate text-xs text-white/80">{item.meta}</span>
@@ -426,9 +533,9 @@ function EntityCard({
             <>
               {/* 统计徽章(Laper):带边框的小 pill */}
               <div className="flex items-center gap-1.5">
-                {item.stats.map((stat) => (
+                {item.stats.map((stat, index) => (
                   <span
-                    key={stat.text}
+                    key={`${stat.text}-${index}`}
                     className="inline-flex items-center gap-1 rounded-full border border-border/60 px-1.5 py-0.5 text-[11px] text-muted-foreground"
                   >
                     <stat.icon className="size-3" />
@@ -573,6 +680,29 @@ function EntityCard({
           )}
         </CardFooter>
       </Card>
+      {/* 三视图生成/重抽的二次确认:生成消耗一次生图调用;重抽会替换现有
+          三视图(旧图回收)。 */}
+      <AlertDialog open={threeViewConfirm} onOpenChange={setThreeViewConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{hasThreeView ? '重抽三视图' : '生成三视图'}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {hasThreeView
+                ? '以当前定妆照重新生成三视图(正面、侧面、背面),现有三视图会被替换。'
+                : '以当前定妆照为参考图,生成正面、侧面、背面三视图。'}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction
+              data-testid={`confirm-three-view-${item.id}`}
+              onClick={() => item.look?.threeViewGen?.onGenerate()}
+            >
+              {hasThreeView ? '确认重抽' : '生成'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }
