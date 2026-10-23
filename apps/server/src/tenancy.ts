@@ -16,10 +16,15 @@ export async function ensureDefaultWorkspace(db: Db): Promise<void> {
 }
 
 /** 注册一个工作区(幂等)。SaaS 形态下由建工作区路由/开通流程调用。 */
-export async function registerWorkspace(db: Db, id: string, name = id): Promise<void> {
+export async function registerWorkspace(
+  db: Db,
+  id: string,
+  name = id,
+  userId = LOCAL_USER_ID,
+): Promise<void> {
   const existing = await db.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.id, id))
   if (existing.length > 0) return
-  await db.insert(workspaces).values({ id, name, createdAt: Date.now() })
+  await db.insert(workspaces).values({ id, userId, name, createdAt: Date.now() })
 }
 
 /** 当前请求的租户上下文:已校验的工作区 + 当前身份(单机=固定本地用户)。 */

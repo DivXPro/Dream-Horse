@@ -1,6 +1,9 @@
 import type { FastifyInstance, FastifyReply } from 'fastify'
-import { and, asc, eq, gt, max, sql } from 'drizzle-orm'
-import { localPreferences, workspaceSnapshot, workspaceUpdates } from '../db/schema.js'
+import { randomUUID } from 'node:crypto'
+import { and, asc, desc, eq, gt, max, sql } from 'drizzle-orm'
+import { LOCAL_USER_ID } from '../identity.js'
+import { localPreferences, workspaceSnapshot, workspaceUpdates, workspaces } from '../db/schema.js'
+import { registerWorkspace } from '../tenancy.js'
 
 function escapeLikePattern(value: string): string {
   return value.replace(/[\\%_]/g, (ch) => `\\${ch}`)
@@ -56,6 +59,31 @@ function parseUpdatesBody(body: unknown): { bytes: string; createdAt: number }[]
 
 export function workspaceRoutes(app: FastifyInstance) {
   const db = app.db
+
+  // GET /api/workspaces: list the current user's workspace catalog.
+  app.get('/api/workspaces', async () => {
+    const rows = await db
+      .select({ id: workspaces.id, name: workspaces.name, createdAt: workspaces.createdAt })
+      .from(workspaces)
+      .where(eq(workspaces.userId, LOCAL_USER_ID))
+      .orderBy(desc(workspaces.createdAt))
+    return { workspaces: rows }
+  })
+
+  // POST /api/workspaces: create a script workspace without fixture data.
+  app.post('/api/workspaces', async (request, reply) => {
+    const body = request.body
+    if (typeof body !== 'object' || body === null || !('name' in body)) {
+      return badRequest(reply, 'name is required')
+    }
+    const name = (body as { name: unknown }).name
+    if (typeof name !== 'string' || name.trim().length === 0 || name.trim().length > 120) {
+      return badRequest(reply, 'name must be between 1 and 120 characters')
+    }
+    const workspace = { id: `workspace_${randomUUID()}`, name: name.trim(), createdAt: Date.now() }
+    await registerWorkspace(db, workspace.id, workspace.name, LOCAL_USER_ID)
+    return reply.code(201).send(workspace)
+  })
 
   // GET /api/workspaces/:workspaceId/snapshot
   app.get('/api/workspaces/:workspaceId/snapshot', async (request, reply) => {

@@ -1,5 +1,6 @@
 import {
   attachPersistence,
+  createEpisode,
   createHttpAssetStore,
   createHttpEntityStore,
   createHttpWorkspaceStore,
@@ -17,6 +18,7 @@ import type {
 import { appConfig } from './config.js'
 
 export type AppBoot = {
+  workspaceId: string
   session: WorkspaceSession
   entityStore: EntityStore
   assetStore: AssetStore
@@ -40,14 +42,17 @@ const LEGACY_DB = 'dreamloom-web'
 const FLUSH_DEBOUNCE_MS = 500
 
 /**
- * Boots the app against the DreamLoom server: restores the workspace session
- * from the HTTP store (seeding the feature-film fixture on first run), warms
- * the entity store cache, and exposes the asset store.
+ * Boots one DreamLoom workspace against the server: restores its session,
+ * seeds the feature-film fixture only for the configured default workspace,
+ * warms the entity store cache, and exposes the asset store.
  *
  * `fetchFn` is injectable for integration tests (node fetch needs absolute
  * URLs); the browser default is the ambient fetch.
  */
-export async function bootApp(fetchFn: typeof fetch = fetch): Promise<AppBoot> {
+export async function bootApp(
+  fetchFn: typeof fetch = fetch,
+  workspaceId = WEB_WORKSPACE_ID,
+): Promise<AppBoot> {
   if (typeof indexedDB !== 'undefined') {
     try {
       indexedDB.deleteDatabase(LEGACY_DB)
@@ -56,14 +61,18 @@ export async function bootApp(fetchFn: typeof fetch = fetch): Promise<AppBoot> {
     }
   }
 
-  const store = createHttpWorkspaceStore(API_BASE, WEB_WORKSPACE_ID, fetchFn)
-  const snapshot = await store.readSnapshot(WEB_WORKSPACE_ID)
+  const store = createHttpWorkspaceStore(API_BASE, workspaceId, fetchFn)
+  const snapshot = await store.readSnapshot(workspaceId)
+  const isDefaultWorkspace = workspaceId === WEB_WORKSPACE_ID
   const session = snapshot
-    ? await restoreWorkspace(store, WEB_WORKSPACE_ID)
-    : createWorkspaceSession({ ...seedFeatureFilm(), workspaceId: WEB_WORKSPACE_ID })
+    ? await restoreWorkspace(store, workspaceId)
+    : isDefaultWorkspace
+      ? createWorkspaceSession({ ...seedFeatureFilm(), workspaceId })
+      : createWorkspaceSession({ workspaceId, episodes: {} })
+  if (!snapshot && !isDefaultWorkspace) createEpisode(session, { title: '第 1 集' })
   const persistence = attachPersistence(session, store)
   if (!snapshot) {
-    // First boot: persist the seed as the baseline snapshot.
+    // First boot: persist the initial document as the baseline snapshot.
     await persistence.flush()
   }
 
@@ -82,19 +91,13 @@ export async function bootApp(fetchFn: typeof fetch = fetch): Promise<AppBoot> {
     }, FLUSH_DEBOUNCE_MS)
   })
 
-  const entityStore = createHttpEntityStore(API_BASE, WEB_WORKSPACE_ID, fetchFn)
+  const entityStore = createHttpEntityStore(API_BASE, workspaceId, fetchFn)
   await entityStore.ready
-  // Entity seeding is SELF-HEALING rather than first-boot-only: the upserts
-  // are write-through fire-and-forget (the store exposes no pending-writes
-  // handle), so a crash between the awaited doc flush and the entity writes
-  // would otherwise leave a seeded document pointing at a permanently empty
-  // dictionary — and a snapshot-existing boot would never reseed. Reseeding
-  // whenever BOTH tables are empty closes that window on every boot. A user
-  // deleting every last character/location gets the fixture back on reload —
-  // accepted for fixture data.
+  // The configured fixture workspace reseeds its dictionary when both tables
+  // are empty. User-created workspaces remain intentionally blank.
   const dictionaryEmpty =
     entityStore.getCharacters().length === 0 && entityStore.getLocations().length === 0
-  if (dictionaryEmpty) {
+  if (dictionaryEmpty && isDefaultWorkspace) {
     // Seed the entity tables (林萧/老周/旧货码头/…) alongside the document —
     // the server holds no fixture knowledge, and the seeded doc's
     // cue/location references need dictionary entries to resolve against.
@@ -109,15 +112,16 @@ export async function bootApp(fetchFn: typeof fetch = fetch): Promise<AppBoot> {
       entityStore.upsertProp(prop)
     }
   }
-  const assetStore = createHttpAssetStore(API_BASE, WEB_WORKSPACE_ID, fetchFn)
+  const assetStore = createHttpAssetStore(API_BASE, workspaceId, fetchFn)
 
   return {
+    workspaceId,
     session,
     entityStore,
     assetStore,
     persistence,
-    videoGen: { baseUrl: API_BASE, workspaceId: WEB_WORKSPACE_ID, fetchFn },
-    imageGen: { baseUrl: API_BASE, workspaceId: WEB_WORKSPACE_ID, fetchFn },
-    agent: { baseUrl: API_BASE, workspaceId: WEB_WORKSPACE_ID, fetchFn },
+    videoGen: { baseUrl: API_BASE, workspaceId, fetchFn },
+    imageGen: { baseUrl: API_BASE, workspaceId, fetchFn },
+    agent: { baseUrl: API_BASE, workspaceId, fetchFn },
   }
 }
