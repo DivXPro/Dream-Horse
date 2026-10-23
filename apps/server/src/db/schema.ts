@@ -12,9 +12,10 @@ export const users = sqliteTable('users', {
  *  :workspaceId 路由参数经 tenancy 钩子校验注册后才放行。 */
 export const workspaces = sqliteTable('workspaces', {
   id: text('id').primaryKey(),
+  userId: text('userId').notNull().default(LOCAL_USER_ID),
   name: text('name').notNull(),
   createdAt: integer('createdAt').notNull(),
-})
+}, (t) => [index('workspaces_user_idx').on(t.userId)])
 
 export const workspaceSnapshot = sqliteTable('workspace_snapshot', {
   workspaceId: text('workspaceId').primaryKey(),

@@ -8,6 +8,8 @@ import type { AgentClientConfig } from './agent/api.js'
  * Runtime services shared by every view (Tasks 12-16 consume this).
  */
 export type AppRuntime = {
+  workspaceId?: string
+  selectWorkspace?: (workspaceId: string) => void
   session: WorkspaceSession
   entityStore: EntityStore
   assetStore: AssetStore

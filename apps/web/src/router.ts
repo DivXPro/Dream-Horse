@@ -3,6 +3,8 @@ import { useCallback, useEffect, useState } from 'react'
 export type StoryboardTab = 'board' | 'canvas' | 'table'
 
 export type AppRoute =
+  | { name: 'portal' }
+  | { name: 'portal-scripts' }
   | { name: 'script'; episodeId?: string; sceneId?: string; view?: 'paged' }
   | { name: 'storyboard'; episodeId?: string; tab?: StoryboardTab; sceneId?: string }
   | { name: 'characters' }
@@ -13,9 +15,11 @@ const STORYBOARD_TABS: readonly StoryboardTab[] = ['board', 'canvas', 'table']
 
 function parseHash(): AppRoute {
   const parts = location.hash.split('?')
-  const path = parts[0]!
+  const path = parts[0] || '#/'
   const query = parts[1]
   const paged = new URLSearchParams(query ?? '').get('view') === 'paged'
+  if (path === '#/portal/scripts') return { name: 'portal-scripts' }
+  if (path === '#/portal' || path === '#/' || path === '#') return { name: 'portal' }
   if (path.startsWith('#/characters')) return { name: 'characters' }
   if (path.startsWith('#/locations')) return { name: 'locations' }
   const production = /^#\/production(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(path)
@@ -51,6 +55,10 @@ function parseHash(): AppRoute {
 
 function buildHash(route: AppRoute): string {
   switch (route.name) {
+    case 'portal':
+      return '#/portal'
+    case 'portal-scripts':
+      return '#/portal/scripts'
     case 'script':
       return route.episodeId
         ? `#/script/${encodeURIComponent(route.episodeId)}${

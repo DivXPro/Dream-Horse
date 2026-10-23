@@ -114,7 +114,7 @@ export function ScriptView() {
         {/* h-13 keeps this header flush with the storyboard page's tab bar
             (same height in StoryboardPage) so both top panels align. */}
         <div className="flex h-13 shrink-0 items-center justify-between border-b border-border pl-4 pr-2">
-          <h1 className="text-sm font-semibold">DreamLoom</h1>
+          <h1 className="text-sm font-semibold">剧集与场景</h1>
           <Button
             type="button"
             size="sm"
