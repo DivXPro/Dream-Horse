@@ -52,6 +52,14 @@ test('点击人物切换到人物区', async () => {
   expect(location.hash).toBe('#/scripts/workspace_dreamloom/characters')
 })
 
+test('顶部剧本选择器打开后显示切换标题和菜单项', async () => {
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: '选择剧本' }))
+  expect(await screen.findByText('切换剧本')).toBeInTheDocument()
+  expect(screen.getByRole('menuitem', { name: '新建剧本' })).toBeInTheDocument()
+  expect(screen.getByRole('menuitem', { name: '查看所有剧本' })).toBeInTheDocument()
+})
+
 test('显式 workspace 路径进入第一集', async () => {
   location.hash = '#/scripts/workspace_dreamloom'
   render(<App />)

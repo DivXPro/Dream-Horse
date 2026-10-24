@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
@@ -203,13 +204,15 @@ export function AppShell({ onSelectWorkspace }: { onSelectWorkspace?: (workspace
                   }
                 />
                 <DropdownMenuContent align="start" className="w-64">
-                  <DropdownMenuLabel>切换剧本</DropdownMenuLabel>
-                  {workspaces.map((workspace) => (
-                    <DropdownMenuItem key={workspace.id} onClick={() => openWorkspace(workspace.id)}>
-                      <span className="min-w-0 flex-1 truncate">{workspace.name}</span>
-                      {workspace.id === workspaceId && <Check className="size-4" />}
-                    </DropdownMenuItem>
-                  ))}
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel>切换剧本</DropdownMenuLabel>
+                    {workspaces.map((workspace) => (
+                      <DropdownMenuItem key={workspace.id} onClick={() => openWorkspace(workspace.id)}>
+                        <span className="min-w-0 flex-1 truncate">{workspace.name}</span>
+                        {workspace.id === workspaceId && <Check className="size-4" />}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuGroup>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onClick={() => setCreateOpen(true)}>
                     <Plus /> 新建剧本
