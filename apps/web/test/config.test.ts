@@ -2,8 +2,8 @@ import { describe, expect, test } from 'vitest'
 import { appConfig } from '../src/config.js'
 
 describe('appConfig 单一配置源', () => {
-  test('单机默认值:本地 /api + 默认工作区', () => {
+  test('API 基址通过配置提供，workspace ID 由工作台 URL 指定', () => {
     expect(appConfig.apiBase).toBe('/api')
-    expect(appConfig.workspaceId).toBe('workspace_dreamloom')
+    expect(appConfig).not.toHaveProperty('workspaceId')
   })
 })

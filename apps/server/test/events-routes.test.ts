@@ -4,15 +4,17 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
-import { DEFAULT_WORKSPACE_ID } from '../src/tenancy.js'
 
 let baseUrl = ''
 let assetsDir = ''
 let app: Awaited<ReturnType<typeof buildServer>>
+let workspaceId = ''
 
 beforeAll(async () => {
   assetsDir = mkdtempSync(join(tmpdir(), 'dreamloom-events-assets-'))
   app = await buildServer({ dbPath: ':memory:', assetStorage: createLocalObjectStorage(assetsDir) })
+  const created = await app.inject({ method: 'POST', url: '/api/workspaces', payload: { name: '事件测试剧本' } })
+  workspaceId = created.json<{ id: string }>().id
   await app.listen({ port: 0, host: '127.0.0.1' })
   const address = app.server.address()
   if (typeof address === 'string' || !address) throw new Error('no address')
@@ -60,13 +62,13 @@ async function readSseUntil(
 const putCharacter = (id: string) =>
   app.inject({
     method: 'PUT',
-    url: `/api/workspaces/${DEFAULT_WORKSPACE_ID}/characters/${id}`,
+    url: `/api/workspaces/${workspaceId}/characters/${id}`,
     payload: { id, name: '阿黎', color: 'slate', createdAt: 1 },
   })
 
 describe('GET /api/workspaces/:workspaceId/events', () => {
   test('streams an entities.changed event when a character is upserted', async () => {
-    const response = await fetch(`${baseUrl}/workspaces/${DEFAULT_WORKSPACE_ID}/events`)
+    const response = await fetch(`${baseUrl}/workspaces/${workspaceId}/events`)
     expect(response.status).toBe(200)
     expect(response.headers.get('content-type')).toBe('text/event-stream')
 
@@ -81,19 +83,19 @@ describe('GET /api/workspaces/:workspaceId/events', () => {
     expect(dataLine).toBeDefined()
     const event = JSON.parse(dataLine!.slice('data: '.length)) as Record<string, unknown>
     expect(event.type).toBe('entities.changed')
-    expect(event.workspaceId).toBe(DEFAULT_WORKSPACE_ID)
+    expect(event.workspaceId).toBe(workspaceId)
     expect(event.kinds).toEqual(['characters'])
     expect(typeof event.sourceUserId).toBe('string')
   })
 
   test('streams relation and asset events with their own kinds', async () => {
-    const response = await fetch(`${baseUrl}/workspaces/${DEFAULT_WORKSPACE_ID}/events`)
+    const response = await fetch(`${baseUrl}/workspaces/${workspaceId}/events`)
     const reading = readSseUntil(response, (text) => text.includes('"characterRelations"'))
     await new Promise((resolve) => setTimeout(resolve, 50))
 
     const write = await app.inject({
       method: 'PUT',
-      url: `/api/workspaces/${DEFAULT_WORKSPACE_ID}/characters/relations/rel_sse_1`,
+      url: `/api/workspaces/${workspaceId}/characters/relations/rel_sse_1`,
       payload: {
         id: 'rel_sse_1',
         fromId: 'character_sse_1',
@@ -117,17 +119,17 @@ describe('GET /api/workspaces/:workspaceId/events', () => {
   })
 
   test('disconnecting unsubscribes without breaking later publishes', async () => {
-    const response = await fetch(`${baseUrl}/workspaces/${DEFAULT_WORKSPACE_ID}/events`)
+    const response = await fetch(`${baseUrl}/workspaces/${workspaceId}/events`)
     // readSseUntil cancels the reader on return, closing the connection.
     await readSseUntil(response, (text) => text.includes(': connected'))
     // The connection is gone; a later write must not throw server-side and a
     // fresh subscriber must still receive its event.
-    const second = await fetch(`${baseUrl}/workspaces/${DEFAULT_WORKSPACE_ID}/events`)
+    const second = await fetch(`${baseUrl}/workspaces/${workspaceId}/events`)
     const reading = readSseUntil(second, (text) => text.includes('"locations"'))
     await new Promise((resolve) => setTimeout(resolve, 50))
     const write = await app.inject({
       method: 'PUT',
-      url: `/api/workspaces/${DEFAULT_WORKSPACE_ID}/locations/location_sse_1`,
+      url: `/api/workspaces/${workspaceId}/locations/location_sse_1`,
       payload: { id: 'location_sse_1', name: '天台', createdAt: 1 },
     })
     expect(write.statusCode).toBe(204)

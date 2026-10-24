@@ -2,9 +2,9 @@
 
 > **For agentic workers:** This plan is executed inline in the current Codex task. The user explicitly asked to create a branch and try this change.
 
-**Goal:** Add a Portal shell that owns global navigation, convert script modules into a horizontal menu, and support creating and switching independent scripts.
+**Goal:** Add a script catalog, convert script modules into a horizontal menu, and support creating and switching independent scripts.
 
-**Architecture:** A server workspace directory lists and creates workspace records using the existing `workspaces` registry. The web app loads the selected workspace into its existing runtime, exposes Portal routes, and keeps the selected workspace in local storage. The Portal shell owns the persistent left rail; script module routes render a horizontal module nav above existing views.
+**Architecture:** A server workspace directory lists and creates workspace records using the existing `workspaces` registry. The web app loads a workspace only when its explicit ID appears in the URL. Root and `#/scripts` are catalog routes; every editor route is scoped beneath `#/scripts/:workspaceId`. The left rail owns catalog navigation, and script module routes render a horizontal module nav above existing views.
 
 **Tech Stack:** React 19, TypeScript, hash router, Fastify, Drizzle ORM, SQLite migrations, shadcn Base UI, Tailwind CSS v4.
 
@@ -27,8 +27,8 @@
 - `apps/server/src/routes/workspace.ts`: list and create workspace catalog entries.
 - `apps/web/src/workspaces/api.ts`: typed workspace catalog client.
 - `apps/web/src/boot.ts`, `App.tsx`, `runtime.ts`, `realtime/useEntityEvents.ts`: boot/refresh runtime against the selected workspace.
-- `apps/web/src/router.ts`: Portal routes while keeping current editor route parsing.
-- `apps/web/src/components/AppShell.tsx`: Portal-owned sidebar and horizontal workspace module nav.
+- `apps/web/src/router.ts`: catalog routes and explicitly workspace-scoped editor routes.
+- `apps/web/src/components/AppShell.tsx`: catalog sidebar and horizontal workspace module nav.
 - `apps/web/src/views/PortalView.tsx`: overview and all-script library with create flow.
 - `apps/web/src/app.css`: small responsive navigation styles only if utility classes are insufficient.
 
@@ -48,17 +48,17 @@
 - Let `App` restore the selected workspace from local storage and re-boot runtime when selection changes.
 - Build event URLs from the active runtime workspace ID.
 
-### Task 3: Portal route and shell
+### Task 3: Catalog routes and shell
 
-- Add Portal overview and all-scripts hash routes; an empty hash resolves to Portal.
-- Add a persistent Portal sidebar with overview, all scripts, new script, script creation, settings, and theme control.
+- Add overview and all-scripts hash routes; an empty hash resolves to the overview.
+- Add a persistent catalog sidebar with overview, all scripts, new script, and theme control. Do not add a separate tools section.
 - Keep current editor routes backward compatible.
 - Render a horizontal `写作 / 人物 / 场地 / 制片` menu on workspace routes and keep episode/scene outline inside the writing view.
 - Place the current script selector in the workspace top bar.
 
-### Task 4: Portal works and switch flow
+### Task 4: Script catalog and switch flow
 
-- Add a Portal view that lists workspace titles and dates and opens each workspace.
+- Add a catalog view that lists workspace titles and dates; opening an item navigates to its explicit workspace ID.
 - Add a create dialog from both the sidebar and list toolbar; create, select, and navigate directly to writing.
 - Add a recent-work switch menu in the editor header, with links to new script and all scripts.
 - Preserve current workspace selection after reload.
@@ -68,4 +68,4 @@
 
 - Review route transitions, blank-workspace initialization, and data ownership boundaries.
 - Inspect the git diff and `git status`; do not run tests or builds unless the user requests verification.
-- Keep all changes on `codex/portal-navigation` and report the branch name and unverified risks.
+- Do not create a default workspace or workspace-free editor route. Keep script creation and switching inside the catalog.

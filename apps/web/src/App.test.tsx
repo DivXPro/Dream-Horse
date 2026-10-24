@@ -11,6 +11,7 @@ import { App } from './App.js'
 
 vi.mock('./boot.js', () => ({
   bootApp: async () => ({
+    workspaceId: 'workspace_dreamloom',
     session: createWorkspaceSession({ ...seedFeatureFilm(), workspaceId: 'workspace_dreamloom' }),
     entityStore: createMemoryEntityStore(seedFeatureFilmEntities()),
     assetStore: {
@@ -26,7 +27,7 @@ vi.mock('./boot.js', () => ({
 }))
 
 beforeEach(() => {
-  location.hash = ''
+  location.hash = '#/scripts/workspace_dreamloom'
 })
 
 /** 当前选中集行的 ⋯ 菜单触发按钮(每行都有,需按选中行限定)。 */
@@ -48,11 +49,11 @@ test('点击人物切换到人物区', async () => {
   fireEvent.click(await screen.findByRole('button', { name: /^人物/ }))
   expect(await screen.findByTestId('characters-view')).toBeInTheDocument()
   expect(await screen.findByText('林萧')).toBeInTheDocument()
-  expect(location.hash).toBe('#/characters')
+  expect(location.hash).toBe('#/scripts/workspace_dreamloom/characters')
 })
 
-test('无参 #/script 落在第一集', async () => {
-  location.hash = '#/script'
+test('显式 workspace 路径进入第一集', async () => {
+  location.hash = '#/scripts/workspace_dreamloom'
   render(<App />)
   // fixture 第一集标题 暗河,场景大纲渲染即视为命中第一集。
   expect(await screen.findByTestId('script-view')).toBeInTheDocument()
@@ -60,8 +61,8 @@ test('无参 #/script 落在第一集', async () => {
   expect((await screen.findAllByText('旧货码头')).length).toBeGreaterThan(0)
 })
 
-test('无参 #/script 落在第一集,未知集 id 回退第一集', async () => {
-  location.hash = '#/script/episode_404'
+test('未知 episode id 回退第一集并保留 workspace ID', async () => {
+  location.hash = '#/scripts/workspace_dreamloom/episodes/episode_404'
   render(<App />)
   // fixture 第一集标题 暗河,场景大纲渲染即视为回退成功。
   expect(await screen.findByTestId('script-view')).toBeInTheDocument()
@@ -82,15 +83,15 @@ test('集切换器:新建集并切换,删除后回退第一集,最后一集删�
 
   // 新建集(侧栏顶部面板):导航到新集 hash。
   fireEvent.click(screen.getByRole('button', { name: '新建集' }))
-  expect(location.hash).toMatch(/^#\/script\/episode_/)
-  expect(location.hash).not.toBe('#/script/episode_001')
+  expect(location.hash).toMatch(/^#\/scripts\/workspace_dreamloom\/episodes\/episode_/)
+  expect(location.hash).not.toBe('#/scripts/workspace_dreamloom/episodes/episode_001')
 
   // 集名称以列表行呈现;点击行切换回第一集,该行带选中态(参照「剧本/分镜」
   // 子导航:accent 底色高亮)。App 层路由经 hashchange 事件(macrotask)刷新:
   // 等待选中态落地再操作菜单。
   const firstEpisode = screen.getByRole('button', { name: '暗河' })
   fireEvent.click(firstEpisode)
-  expect(location.hash).toBe('#/script/episode_001')
+  expect(location.hash).toBe('#/scripts/workspace_dreamloom/episodes/episode_001')
   await screen.findByRole('button', { name: '暗河', current: 'page' })
   // 选中底色在行容器上,覆盖右侧 ⋯ 按钮位;标题按钮带中等字重。
   expect(firstEpisode.closest('li')).toHaveClass('bg-accent', 'text-accent-foreground')
@@ -106,12 +107,12 @@ test('集切换器:新建集并切换,删除后回退第一集,最后一集删�
 
   // 切到新建的「第 2 集」并删除,回退第一集。
   fireEvent.click(screen.getByRole('button', { name: '第 2 集' }))
-  expect(location.hash).toMatch(/^#\/script\/episode_/)
+  expect(location.hash).toMatch(/^#\/scripts\/workspace_dreamloom\/episodes\/episode_/)
   await screen.findByRole('button', { name: '第 2 集', current: 'page' })
   fireEvent.click(currentEpisodeMenu())
   fireEvent.click(await screen.findByRole('menuitem', { name: '删除本集' }))
   fireEvent.click(await screen.findByRole('button', { name: '删除' }))
-  expect(location.hash).toBe('#/script/episode_001')
+  expect(location.hash).toBe('#/scripts/workspace_dreamloom/episodes/episode_001')
 
   // 回到单集:删除再次禁用。
   fireEvent.click(currentEpisodeMenu())

@@ -14,6 +14,7 @@ afterEach(cleanup)
 
 function makeRuntime(fetchFn: typeof fetch): AppRuntime {
   return {
+    workspaceId: 'workspace_dreamloom',
     session: undefined as never,
     entityStore: undefined as never,
     assetStore: undefined as never,

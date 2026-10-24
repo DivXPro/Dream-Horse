@@ -4,7 +4,7 @@ import multipart from '@fastify/multipart'
 import { createDb } from './db/index.js'
 import type { Db } from './db/index.js'
 import { ensureLocalUser } from './identity.js'
-import { ensureDefaultWorkspace, registerTenancyHook } from './tenancy.js'
+import { registerTenancyHook } from './tenancy.js'
 import { workspaceRoutes } from './routes/workspace.js'
 import { entityRoutes } from './routes/entities.js'
 import { assetRoutes } from './routes/assets.js'
@@ -62,9 +62,8 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   const migrationsFolder =
     opts.migrationsFolder ?? new URL('../drizzle', import.meta.url).pathname
   const db = createDb(opts.dbPath, migrationsFolder)
-  // 单机形态的隐式身份与默认工作区:播种固定行(幂等),归属列全部落它们。
+  // 单机形态的隐式身份:所有工作区归属列落固定本地用户。
   await ensureLocalUser(db)
-  await ensureDefaultWorkspace(db)
   // bodyLimit 10 MiB: the agent chat client re-sends the full transcript on
   // every turn, so long sessions easily exceed Fastify's 1 MiB default (413).
   const app = Fastify({ logger: false, bodyLimit: 10 * 1024 * 1024 })

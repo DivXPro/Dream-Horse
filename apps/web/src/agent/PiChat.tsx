@@ -30,7 +30,7 @@ export function PiChat() {
       () =>
         agent ?? {
           baseUrl: appConfig.apiBase,
-          workspaceId: appConfig.workspaceId,
+          workspaceId: runtime.workspaceId ?? '',
           fetchFn: fetch,
         },
       [agent],

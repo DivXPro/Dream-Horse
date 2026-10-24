@@ -1,37 +1,27 @@
 import '@testing-library/jest-dom/vitest'
-import { expect, test } from 'vitest'
+import { beforeEach, expect, test } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 import { useHashRoute } from '../src/router.js'
 
-test('script route round-trips the paged view flag', () => {
-  location.hash = '#/script/episode_001?view=paged'
-  const { result } = renderHook(() => useHashRoute())
-  expect(result.current.route).toEqual({ name: 'script', episodeId: 'episode_001', view: 'paged' })
-
-  act(() => {
-    result.current.navigate({ name: 'script', episodeId: 'episode_001', view: 'paged' })
-  })
-  expect(location.hash).toBe('#/script/episode_001?view=paged')
+beforeEach(() => {
+  location.hash = ''
 })
 
-test('script route keeps sceneId alongside the paged query', () => {
-  location.hash = '#/script/episode_001/scene_002?view=paged'
+test('a script route is scoped by an explicit workspace ID', () => {
+  location.hash = '#/scripts/workspace_abc/episodes/episode_001?view=paged'
   const { result } = renderHook(() => useHashRoute())
   expect(result.current.route).toEqual({
     name: 'script',
+    workspaceId: 'workspace_abc',
     episodeId: 'episode_001',
-    sceneId: 'scene_002',
     view: 'paged',
   })
+  act(() => result.current.navigate({ name: 'script', episodeId: 'episode_001', view: 'paged' }))
+  expect(location.hash).toBe('#/scripts/workspace_abc/episodes/episode_001?view=paged')
 })
 
-test('episode-less script route round-trips the paged view flag', () => {
-  location.hash = '#/script?view=paged'
+test('an unscoped script navigation falls back to the all scripts catalog', () => {
   const { result } = renderHook(() => useHashRoute())
-  expect(result.current.route).toEqual({ name: 'script', view: 'paged' })
-
-  act(() => {
-    result.current.navigate({ name: 'script', view: 'paged' })
-  })
-  expect(location.hash).toBe('#/script?view=paged')
+  act(() => result.current.navigate({ name: 'script', view: 'paged' }))
+  expect(location.hash).toBe('#/scripts')
 })

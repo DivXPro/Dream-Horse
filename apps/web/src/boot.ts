@@ -6,8 +6,6 @@ import {
   createHttpWorkspaceStore,
   createWorkspaceSession,
   restoreWorkspace,
-  seedFeatureFilm,
-  seedFeatureFilmEntities,
 } from '@dreamloom/script-core'
 import type {
   AssetStore,
@@ -30,7 +28,6 @@ export type AppBoot = {
 
 // 配置收口于 src/config.ts(SaaS 形态经 VITE_* 覆盖)。
 const API_BASE = appConfig.apiBase
-const WEB_WORKSPACE_ID = appConfig.workspaceId
 // Dexie database used by the pre-HTTP app; dropped once on boot.
 const LEGACY_DB = 'dreamloom-web'
 /**
@@ -42,16 +39,14 @@ const LEGACY_DB = 'dreamloom-web'
 const FLUSH_DEBOUNCE_MS = 500
 
 /**
- * Boots one DreamLoom workspace against the server: restores its session,
- * seeds the feature-film fixture only for the configured default workspace,
- * warms the entity store cache, and exposes the asset store.
+ * Boots the explicitly selected DreamLoom workspace against the server.
  *
  * `fetchFn` is injectable for integration tests (node fetch needs absolute
  * URLs); the browser default is the ambient fetch.
  */
 export async function bootApp(
+  workspaceId: string,
   fetchFn: typeof fetch = fetch,
-  workspaceId = WEB_WORKSPACE_ID,
 ): Promise<AppBoot> {
   if (typeof indexedDB !== 'undefined') {
     try {
@@ -63,13 +58,10 @@ export async function bootApp(
 
   const store = createHttpWorkspaceStore(API_BASE, workspaceId, fetchFn)
   const snapshot = await store.readSnapshot(workspaceId)
-  const isDefaultWorkspace = workspaceId === WEB_WORKSPACE_ID
   const session = snapshot
     ? await restoreWorkspace(store, workspaceId)
-    : isDefaultWorkspace
-      ? createWorkspaceSession({ ...seedFeatureFilm(), workspaceId })
-      : createWorkspaceSession({ workspaceId, episodes: {} })
-  if (!snapshot && !isDefaultWorkspace) createEpisode(session, { title: '第 1 集' })
+    : createWorkspaceSession({ workspaceId, episodes: {} })
+  if (!snapshot) createEpisode(session, { title: '第 1 集' })
   const persistence = attachPersistence(session, store)
   if (!snapshot) {
     // First boot: persist the initial document as the baseline snapshot.
@@ -93,25 +85,6 @@ export async function bootApp(
 
   const entityStore = createHttpEntityStore(API_BASE, workspaceId, fetchFn)
   await entityStore.ready
-  // The configured fixture workspace reseeds its dictionary when both tables
-  // are empty. User-created workspaces remain intentionally blank.
-  const dictionaryEmpty =
-    entityStore.getCharacters().length === 0 && entityStore.getLocations().length === 0
-  if (dictionaryEmpty && isDefaultWorkspace) {
-    // Seed the entity tables (林萧/老周/旧货码头/…) alongside the document —
-    // the server holds no fixture knowledge, and the seeded doc's
-    // cue/location references need dictionary entries to resolve against.
-    const entities = seedFeatureFilmEntities()
-    for (const character of Object.values(entities.characters)) {
-      entityStore.upsertCharacter(character)
-    }
-    for (const location of Object.values(entities.locations)) {
-      entityStore.upsertLocation(location)
-    }
-    for (const prop of Object.values(entities.props)) {
-      entityStore.upsertProp(prop)
-    }
-  }
   const assetStore = createHttpAssetStore(API_BASE, workspaceId, fetchFn)
 
   return {

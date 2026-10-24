@@ -55,7 +55,7 @@ vi.mock('@xyflow/react', () => ({
 afterEach(cleanup)
 
 beforeEach(() => {
-  location.hash = '#/production'
+  location.hash = '#/scripts/workspace_test/production'
 })
 
 /** fixture 三场的标题。 */
@@ -179,6 +179,7 @@ function renderView(
   gen?: { fetchFn: typeof fetch },
 ) {
   const runtime: AppRuntime = {
+    workspaceId: 'workspace_test',
     session,
     entityStore,
     assetStore: {
@@ -249,7 +250,7 @@ describe('ProductionView 场次导航与泳道', () => {
       'aria-current',
       'true',
     )
-    await waitFor(() => expect(location.hash).toBe('#/production/episode_001/scene_001'))
+    await waitFor(() => expect(location.hash).toBe('#/scripts/workspace_test/production/episode_001/scene_001'))
   })
 
   test('点击导航切换场次,flow 只渲染当前场次的节点', async () => {
@@ -260,7 +261,7 @@ describe('ProductionView 场次导航与泳道', () => {
     renderView(session, entityStore)
 
     fireEvent.click(await screen.findByTestId('scene-rail-item-scene_002'))
-    await waitFor(() => expect(location.hash).toBe('#/production/episode_001/scene_002'))
+    await waitFor(() => expect(location.hash).toBe('#/scripts/workspace_test/production/episode_001/scene_002'))
     // scene_002 有空卷(无制片分镜、无出场人物);有地点(茶馆后门)。
     expect(await screen.findByTestId('flow-location-location_002')).toBeInTheDocument()
     expect(screen.queryByTestId(/rf-node-shot:/)).not.toBeInTheDocument()

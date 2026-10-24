@@ -8,6 +8,7 @@ import { MockLanguageModelV3 } from 'ai/test'
 import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import type { AgentLlmProvider } from '../src/agent/llm/index.js'
+import { registerTestWorkspaces } from './fixtures/register-workspaces.js'
 
 const WS = 'workspace_dreamloom'
 let app: FastifyInstance
@@ -47,6 +48,7 @@ beforeAll(async () => {
     assetStorage: createLocalObjectStorage(join(tmp, 'assets')),
     agentLlm: { providers: new Map([['mock', mockProvider()]]), defaultProvider: 'mock' },
   })
+  await registerTestWorkspaces(app, [WS])
 })
 afterAll(async () => {
   await app.close()
@@ -149,6 +151,7 @@ describe('agent routes', () => {
       assetStorage: createLocalObjectStorage(join(tmp, 'assets-ctx')),
       agentLlm: { providers: new Map([['mock', capturing]]), defaultProvider: 'mock' },
     })
+    await registerTestWorkspaces(local, [WS])
     try {
       const created = await local.inject({ method: 'POST', url: `/api/workspaces/${WS}/agent/sessions`, payload: {} })
       const { session } = created.json()
@@ -188,6 +191,7 @@ describe('agent routes', () => {
       dbPath: join(tmp, 'bare.db'),
       assetStorage: createLocalObjectStorage(join(tmp, 'assets2')),
     })
+    await registerTestWorkspaces(bare, [WS])
     const created = await bare.inject({ method: 'POST', url: `/api/workspaces/${WS}/agent/sessions`, payload: {} })
     const { session } = created.json()
     const res = await bare.inject({
@@ -236,6 +240,7 @@ describe('agent routes', () => {
       assetStorage: createLocalObjectStorage(join(tmp, 'assets3')),
       agentLlm: { providers: new Map([['mock', clientToolProvider()]]), defaultProvider: 'mock' },
     })
+    await registerTestWorkspaces(app2, [WS])
     const created = await app2.inject({ method: 'POST', url: `/api/workspaces/${WS}/agent/sessions`, payload: {} })
     const { session } = created.json()
     const res = await app2.inject({

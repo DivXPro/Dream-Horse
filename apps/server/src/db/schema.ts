@@ -8,8 +8,7 @@ export const users = sqliteTable('users', {
   createdAt: integer('createdAt').notNull(),
 })
 
-/** 工作区注册表:单机版只有一行默认工作区(种子见 src/tenancy.ts);
- *  :workspaceId 路由参数经 tenancy 钩子校验注册后才放行。 */
+/** 工作区注册表; :workspaceId 路由参数经 tenancy 钩子校验注册后才放行。 */
 export const workspaces = sqliteTable('workspaces', {
   id: text('id').primaryKey(),
   userId: text('userId').notNull().default(LOCAL_USER_ID),

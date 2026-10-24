@@ -1,19 +1,18 @@
-import { useCallback, useEffect, useSyncExternalStore, useState } from 'react'
+import { useCallback, useContext, useEffect, useSyncExternalStore, useState } from 'react'
 import {
-  ArrowLeft,
+  Box,
   BookOpenText,
   Check,
   ChevronDown,
   Clapperboard,
   FolderOpen,
-  House,
+  Images,
   MapPin,
   PenLine,
   Plus,
   Users,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { appConfig } from '../config.js'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -25,7 +24,7 @@ import {
 import { cn } from '@/lib/utils'
 import { useHashRoute } from '../router.js'
 import type { AppRoute } from '../router.js'
-import { useAppRuntime } from '../runtime.js'
+import { AppRuntimeContext } from '../runtime.js'
 import { listWorkspaces } from '../workspaces/api.js'
 import type { WorkspaceSummary } from '../workspaces/api.js'
 import { ScriptView } from '../views/ScriptView.js'
@@ -45,27 +44,23 @@ const modules = [
   { route: { name: 'production' }, label: '制片', icon: Clapperboard },
 ] as const
 
-function isWorkspaceRoute(name: string): boolean {
-  return name === 'script' || name === 'storyboard' || name === 'characters' || name === 'locations' || name === 'production'
-}
+const emptySubscribe = () => () => {}
 
 function formatCreatedAt(createdAt: number): string {
   return new Intl.DateTimeFormat('zh-CN', { month: 'short', day: 'numeric' }).format(createdAt)
 }
 
-/** Portal owns the global sidebar; script features live in a horizontal workspace menu. */
-export function AppShell() {
+/** Catalog navigation stays in the sidebar; workspace modules stay horizontal. */
+export function AppShell({ onSelectWorkspace }: { onSelectWorkspace?: (workspaceId: string) => void }) {
   const { route, navigate } = useHashRoute()
-  const {
-    entityStore,
-    workspaceId = appConfig.workspaceId,
-    selectWorkspace = () => {},
-  } = useAppRuntime()
+  const runtime = useContext(AppRuntimeContext)
+  const entityStore = runtime?.entityStore
+  const workspaceId = runtime?.workspaceId
   const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([])
   const [catalogLoading, setCatalogLoading] = useState(false)
   const [catalogError, setCatalogError] = useState<string | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
-  const isPortal = route.name === 'portal' || route.name === 'portal-scripts'
+  const isPortal = route.name === 'home' || route.name === 'scripts' || route.name === 'media' || route.name === 'scenes3d'
   const currentWorkspace = workspaces.find((item) => item.id === workspaceId)
 
   const refreshWorkspaces = useCallback(async () => {
@@ -85,24 +80,26 @@ export function AppShell() {
   }, [refreshWorkspaces])
 
   const characterCount = useSyncExternalStore(
-    entityStore.subscribe,
-    () => entityStore.getCharacters().length,
+    entityStore?.subscribe ?? emptySubscribe,
+    () => entityStore?.getCharacters().length ?? 0,
   )
   const locationCount = useSyncExternalStore(
-    entityStore.subscribe,
-    () => entityStore.getLocations().length,
+    entityStore?.subscribe ?? emptySubscribe,
+    () => entityStore?.getLocations().length ?? 0,
   )
 
   const openWorkspace = (id: string) => {
     if (!id) return
-    selectWorkspace(id)
-    navigate({ name: 'script' })
+    onSelectWorkspace?.(id)
+    runtime?.selectWorkspace?.(id)
+    navigate({ name: 'script', workspaceId: id })
   }
 
   const onCreated = (workspace: WorkspaceSummary) => {
     setWorkspaces((current) => [workspace, ...current.filter((item) => item.id !== workspace.id)])
-    selectWorkspace(workspace.id)
-    navigate({ name: 'script' })
+    onSelectWorkspace?.(workspace.id)
+    runtime?.selectWorkspace?.(workspace.id)
+    navigate({ name: 'script', workspaceId: workspace.id })
   }
 
   const moduleItems = modules.map((item) => ({
@@ -117,69 +114,60 @@ export function AppShell() {
 
   return (
     <div className="flex h-screen bg-background text-foreground">
-      <aside className="flex w-14 shrink-0 flex-col border-r border-border bg-sidebar px-1.5 py-3 sm:w-52 sm:px-2.5">
+      <aside className="flex w-14 shrink-0 flex-col items-center border-r border-border bg-sidebar px-1.5 py-3">
         <button
           type="button"
-          onClick={() => navigate({ name: 'portal' })}
-          className="mb-5 flex h-9 items-center gap-2 rounded-md px-2 text-left text-sm font-semibold hover:bg-sidebar-accent"
-          aria-label="DreamLoom Portal"
+          onClick={() => navigate({ name: 'scripts' })}
+          className="mb-5 flex size-10 items-center justify-center rounded-lg text-left text-sm font-semibold hover:bg-sidebar-accent"
+          aria-label="DreamLoom"
+          title="DreamLoom"
         >
           <BookOpenText className="size-4 shrink-0" />
-          <span className="hidden sm:inline">DreamLoom</span>
         </button>
 
-        <div className="mb-3 hidden rounded-md border border-sidebar-border px-2 py-1.5 text-xs text-sidebar-foreground sm:block">
-          个人空间
-        </div>
-        <p className="hidden px-2 pb-1 text-[11px] font-medium text-muted-foreground sm:block">空间</p>
-        <button
-          type="button"
-          aria-current={route.name === 'portal' ? 'page' : undefined}
-          onClick={() => navigate({ name: 'portal' })}
-          className={cn(
-            'flex h-9 items-center gap-2 rounded-md px-2 text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-foreground',
-            route.name === 'portal' && 'bg-sidebar-accent text-sidebar-accent-foreground',
-          )}
-          title="总览"
-        >
-          <House className="size-4 shrink-0" /> <span className="hidden sm:inline">总览</span>
-        </button>
-        <button
-          type="button"
-          aria-current={route.name === 'portal-scripts' ? 'page' : undefined}
-          onClick={() => navigate({ name: 'portal-scripts' })}
-          className={cn(
-            'flex h-9 items-center gap-2 rounded-md px-2 text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-foreground',
-            route.name === 'portal-scripts' && 'bg-sidebar-accent text-sidebar-accent-foreground',
-          )}
-          title="所有剧本"
-        >
-          <FolderOpen className="size-4 shrink-0" /> <span className="hidden sm:inline">所有剧本</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setCreateOpen(true)}
-          className="flex h-9 items-center gap-2 rounded-md px-2 text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
-          title="新建剧本"
-        >
-          <Plus className="size-4 shrink-0" /> <span className="hidden sm:inline">新建剧本</span>
-        </button>
+        <nav aria-label="工作区" className="flex w-full flex-col items-center gap-1">
+          <button
+            type="button"
+            aria-label="影视剧本"
+            aria-current={route.name === 'home' || route.name === 'scripts' || !isPortal ? 'page' : undefined}
+            onClick={() => navigate({ name: 'scripts' })}
+            className={cn(
+              'flex size-10 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground',
+              (route.name === 'home' || route.name === 'scripts' || !isPortal) && 'bg-sidebar-accent text-sidebar-accent-foreground',
+            )}
+            title="影视剧本"
+          >
+            <Clapperboard className="size-4" />
+          </button>
+          <button
+            type="button"
+            aria-label="媒体集"
+            aria-current={route.name === 'media' ? 'page' : undefined}
+            onClick={() => navigate({ name: 'media' })}
+            className={cn(
+              'flex size-10 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground',
+              route.name === 'media' && 'bg-sidebar-accent text-sidebar-accent-foreground',
+            )}
+            title="媒体集"
+          >
+            <Images className="size-4" />
+          </button>
+          <button
+            type="button"
+            aria-label="3D 场景"
+            aria-current={route.name === 'scenes3d' ? 'page' : undefined}
+            onClick={() => navigate({ name: 'scenes3d' })}
+            className={cn(
+              'flex size-10 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground',
+              route.name === 'scenes3d' && 'bg-sidebar-accent text-sidebar-accent-foreground',
+            )}
+            title="3D 场景"
+          >
+            <Box className="size-4" />
+          </button>
+        </nav>
 
-        <p className="mt-5 hidden px-2 pb-1 text-[11px] font-medium text-muted-foreground sm:block">功能</p>
-        <button
-          type="button"
-          aria-current={isWorkspaceRoute(route.name) ? 'page' : undefined}
-          onClick={() => navigate({ name: 'script' })}
-          className={cn(
-            'flex h-9 items-center gap-2 rounded-md px-2 text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-foreground',
-            isWorkspaceRoute(route.name) && 'bg-sidebar-accent text-sidebar-accent-foreground',
-          )}
-          title="剧本创作"
-        >
-          <PenLine className="size-4 shrink-0" /> <span className="hidden sm:inline">剧本创作</span>
-        </button>
-
-        <div className="mt-auto flex justify-center border-t border-sidebar-border pt-3 sm:justify-end sm:px-1">
+        <div className="mt-auto flex w-full justify-center border-t border-sidebar-border pt-3">
           <ThemeToggle />
         </div>
       </aside>
@@ -187,20 +175,21 @@ export function AppShell() {
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {isPortal ? (
           <PortalView
-            mode={route.name === 'portal-scripts' ? 'scripts' : 'overview'}
+            mode={route.name === 'media' ? 'media' : route.name === 'scenes3d' ? 'scenes3d' : 'scripts'}
             workspaces={workspaces}
             loading={catalogLoading}
             error={catalogError}
             onOpenWorkspace={openWorkspace}
             onNewScript={() => setCreateOpen(true)}
+            onBackToScripts={() => navigate({ name: 'scripts' })}
             onRetry={() => void refreshWorkspaces()}
           />
         ) : (
           <>
             <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3 sm:px-5">
-              <Button variant="ghost" size="sm" onClick={() => navigate({ name: 'portal' })}>
-                <ArrowLeft data-icon="inline-start" />
-                <span className="hidden sm:inline">Portal</span>
+              <Button variant="ghost" size="sm" onClick={() => navigate({ name: 'scripts' })}>
+                <FolderOpen data-icon="inline-start" />
+                <span className="hidden sm:inline">所有剧本</span>
               </Button>
               <span className="text-muted-foreground">/</span>
               <span className="text-sm font-medium">剧本创作</span>
@@ -225,7 +214,7 @@ export function AppShell() {
                   <DropdownMenuItem onClick={() => setCreateOpen(true)}>
                     <Plus /> 新建剧本
                   </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => navigate({ name: 'portal-scripts' })}>
+                  <DropdownMenuItem onClick={() => navigate({ name: 'scripts' })}>
                     <FolderOpen /> 查看所有剧本
                   </DropdownMenuItem>
                 </DropdownMenuContent>
@@ -234,7 +223,7 @@ export function AppShell() {
                 {currentWorkspace ? `创建于 ${formatCreatedAt(currentWorkspace.createdAt)}` : ''}
               </span>
             </header>
-            <nav aria-label="剧本功能" className="flex h-11 shrink-0 items-center gap-1 overflow-x-auto border-b border-border px-3 sm:px-5">
+            <nav aria-label="剧本模块导航" className="flex h-11 shrink-0 items-center gap-1 overflow-x-auto border-b border-border px-3 sm:px-5">
               {moduleItems.map((item) => {
                 const active =
                   item.route.name === 'script'
@@ -270,7 +259,7 @@ export function AppShell() {
       </div>
 
       <CreateScriptDialog open={createOpen} onOpenChange={setCreateOpen} onCreated={onCreated} />
-      <PiChat />
+      {runtime && <PiChat />}
       <Toaster />
     </div>
   )

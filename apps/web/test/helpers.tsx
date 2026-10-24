@@ -12,6 +12,7 @@ import type { AppRuntime } from '../src/runtime.js'
 /** In-memory runtime seeded with the shared feature-film fixture. */
 export function createTestRuntime(): AppRuntime {
   return {
+    workspaceId: 'workspace_dreamloom',
     session: createWorkspaceSession({ ...seedFeatureFilm(), workspaceId: 'workspace_dreamloom' }),
     entityStore: createMemoryEntityStore(seedFeatureFilmEntities()),
     assetStore: {

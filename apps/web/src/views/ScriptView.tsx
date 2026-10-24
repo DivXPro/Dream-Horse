@@ -25,8 +25,8 @@ const SUB_NAV = [
  * The writing view: a scene-outline sidebar, the embedded script editor (or
  * the storyboard pages), and the right info panel (view-mode switch, format
  * switch, stats, export — script sub-view only). Prop-less by contract — everything comes
- * from AppRuntimeContext. The sub-view is route-driven: #/script/<episodeId>
- * for the editor, #/storyboard/<episodeId>/<tab>/<sceneId?> for storyboard.
+ * from AppRuntimeContext. The editor and storyboard sub-view are route-driven
+ * beneath the selected workspace path.
  */
 export function ScriptView() {
   const { session, entityStore } = useAppRuntime()
@@ -63,7 +63,7 @@ export function ScriptView() {
   )
   const projection = useScriptProjection(session, entityStore, episodeId)
   const paged = route.name === 'script' && route.view === 'paged'
-  // 场景锚点深链(#/script/<episodeId>/<sceneId>,来自实体抽屉的出场场次):
+  // 场景锚点深链(#/scripts/<workspaceId>/episodes/<episodeId>/<sceneId>):
   // 编辑器文档就绪后定位一次。hash 保留 sceneId 以便刷新/收藏;lastLocateKey
   // 防止投影每次更新都重新定位抢走滚动位置。
   const lastLocateKey = useRef<string | null>(null)

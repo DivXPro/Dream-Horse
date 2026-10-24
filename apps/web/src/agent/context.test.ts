@@ -6,6 +6,7 @@ import { buildAgentContext } from './context.js'
 
 function makeRuntime(): AppRuntime {
   return {
+    workspaceId: 'workspace_dreamloom',
     session: createWorkspaceSession(seedFeatureFilm()),
     entityStore: undefined as never,
     assetStore: undefined as never,

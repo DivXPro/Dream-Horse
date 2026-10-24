@@ -5,6 +5,7 @@ import { CLIENT_TOOL_NAMES, dispatchClientToolCall } from './client-tools.js'
 
 function makeRuntime(withEntities = false): AppRuntime {
   return {
+    workspaceId: 'workspace_dreamloom',
     session: createWorkspaceSession({ ...seedFeatureFilm(), workspaceId: 'workspace_dreamloom' }),
     entityStore: createMemoryEntityStore(withEntities ? seedFeatureFilmEntities() : undefined),
     assetStore: undefined as never,

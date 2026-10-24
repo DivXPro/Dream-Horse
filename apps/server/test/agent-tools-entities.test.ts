@@ -10,6 +10,7 @@ import { buildAgentTools } from '../src/agent/tools/registry.js'
 import type { AgentToolContext } from '../src/agent/tools/registry.js'
 import { createInjectAgentApi } from '../src/agent/tools/api.js'
 import { unusedDb } from './fixtures/unused-db.js'
+import { registerTestWorkspaces } from './fixtures/register-workspaces.js'
 
 // 集成测试:工具经真实 buildServer + inject AgentApi 落库;ctx.db 置为
 // 访问即抛错的守卫,从测试侧坐实「工具不直写库」。
@@ -32,6 +33,7 @@ beforeAll(async () => {
     dbPath: join(tmp, 'app.db'),
     assetStorage: createLocalObjectStorage(join(tmp, 'assets')),
   })
+  await registerTestWorkspaces(app, [WS])
   ctx = {
     workspaceId: WS,
     db: unusedDb,

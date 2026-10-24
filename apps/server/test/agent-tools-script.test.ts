@@ -11,6 +11,7 @@ import { createLocalObjectStorage } from '../src/storage/local.js'
 import { buildAgentTools } from '../src/agent/tools/registry.js'
 import type { AgentLlmProvider } from '../src/agent/llm/index.js'
 import { unusedAgentApi } from './fixtures/unused-agent-api.js'
+import { registerTestWorkspaces } from './fixtures/register-workspaces.js'
 
 // chunk type of the mock's doStream result, derived from MockLanguageModelV3
 // itself (ai v7 does not re-export LanguageModelV3StreamPart)
@@ -79,6 +80,7 @@ describe('chat tool orchestration', () => {
       assetStorage: createLocalObjectStorage(join(tmp, 'assets')),
       agentLlm: { providers: new Map([['mock', orchestratingProvider()]]), defaultProvider: 'mock' },
     })
+    await registerTestWorkspaces(app, [WS])
   })
   afterAll(async () => {
     await app.close()

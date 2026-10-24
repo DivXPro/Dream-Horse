@@ -3,11 +3,10 @@ import { bootApp } from './boot.js'
 import type { AppBoot } from './boot.js'
 import { appConfig } from './config.js'
 import { AppRuntimeContext, useAppRuntime } from './runtime.js'
+import { workspaceIdFromHash } from './router.js'
 import { AppShell } from './components/AppShell.js'
 import { useEntityEvents } from './realtime/useEntityEvents.js'
 import { useShotBindingBackfill } from './imagegen/useShotBindingBackfill.js'
-
-const LAST_WORKSPACE_KEY = 'dreamloom:last-workspace'
 
 /**
  * 订阅服务端实体变更广播(SSE):Agent/其他客户端的实体写入触发 entityStore
@@ -16,7 +15,9 @@ const LAST_WORKSPACE_KEY = 'dreamloom:last-workspace'
  */
 function EntityEventsBridge() {
   const { entityStore, session, imageGen, workspaceId } = useAppRuntime()
-  const eventsUrl = `${appConfig.apiBase}/workspaces/${encodeURIComponent(workspaceId ?? appConfig.workspaceId)}/events`
+  const eventsUrl = workspaceId
+    ? `${appConfig.apiBase}/workspaces/${encodeURIComponent(workspaceId)}/events`
+    : ''
   useEntityEvents(entityStore, eventsUrl)
   useShotBindingBackfill(session, imageGen, eventsUrl)
   return null
@@ -29,12 +30,25 @@ function EntityEventsBridge() {
 export function App() {
   const [boot, setBoot] = useState<AppBoot | null>(null)
   const [bootError, setBootError] = useState<unknown>(null)
-  const [workspaceId, setWorkspaceId] = useState(
-    () => localStorage.getItem(LAST_WORKSPACE_KEY) ?? appConfig.workspaceId,
-  )
+  const [workspaceId, setWorkspaceId] = useState<string | null>(() => workspaceIdFromHash())
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const path = location.hash.split('?')[0] ?? ''
+      const nextWorkspaceId = workspaceIdFromHash()
+      if (!nextWorkspaceId && !['', '#', '#/', '#/scripts'].includes(path)) {
+        location.hash = '#/scripts'
+        setWorkspaceId(null)
+        return
+      }
+      setWorkspaceId(nextWorkspaceId)
+    }
+    onHashChange()
+    addEventListener('hashchange', onHashChange)
+    return () => removeEventListener('hashchange', onHashChange)
+  }, [])
 
   const selectWorkspace = useCallback((nextWorkspaceId: string) => {
-    localStorage.setItem(LAST_WORKSPACE_KEY, nextWorkspaceId)
     setWorkspaceId(nextWorkspaceId)
   }, [])
 
@@ -42,7 +56,8 @@ export function App() {
     let disposed = false
     setBoot(null)
     setBootError(null)
-    void bootApp(fetch, workspaceId).then(
+    if (!workspaceId) return () => { disposed = true }
+    void bootApp(workspaceId, fetch).then(
       (value) => {
         if (!disposed) setBoot(value)
       },
@@ -55,6 +70,8 @@ export function App() {
     }
   }, [workspaceId])
 
+  if (!workspaceId) return <AppShell onSelectWorkspace={selectWorkspace} />
+
   if (bootError) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 p-6 text-center">
@@ -63,16 +80,16 @@ export function App() {
           type="button"
           className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
           onClick={() => {
-            location.hash = '#/portal'
-            selectWorkspace(appConfig.workspaceId)
+            location.hash = '#/scripts'
+            setWorkspaceId(null)
           }}
         >
-          返回 Portal
+          返回所有剧本
         </button>
       </div>
     )
   }
-  if (!boot) {
+  if (!boot || boot.workspaceId !== workspaceId) {
     return <div className="p-6 text-muted-foreground">加载中…</div>
   }
   return (

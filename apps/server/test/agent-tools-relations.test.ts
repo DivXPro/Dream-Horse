@@ -9,6 +9,7 @@ import { buildAgentTools } from '../src/agent/tools/registry.js'
 import type { AgentToolContext } from '../src/agent/tools/registry.js'
 import type { AgentApi } from '../src/agent/tools/api.js'
 import { createInjectAgentApi } from '../src/agent/tools/api.js'
+import { registerTestWorkspaces } from './fixtures/register-workspaces.js'
 
 const WS = 'workspace_dreamloom'
 
@@ -50,6 +51,7 @@ async function characterRelations() {
 beforeAll(async () => {
   tmp = mkdtempSync(join(tmpdir(), 'pi-rel-tools-'))
   app = await buildServer({ dbPath: ':memory:', assetStorage: createLocalObjectStorage(join(tmp, 'assets')) })
+  await registerTestWorkspaces(app, [WS])
   ctx = {
     workspaceId: WS,
     db: app.db,

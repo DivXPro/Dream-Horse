@@ -4,17 +4,6 @@ import type { Db } from './db/index.js'
 import { workspaces } from './db/schema.js'
 import { LOCAL_USER_ID } from './identity.js'
 
-/**
- * 单机形态的默认工作区;web 端 boot.ts 的 WEB_WORKSPACE_ID 与此一致。
- * SaaS 形态下工作区由注册/成员关系产生,这里是注册表的种子行。
- */
-export const DEFAULT_WORKSPACE_ID = 'workspace_dreamloom'
-
-/** 播种默认工作区(幂等);buildServer 启动时调用。 */
-export async function ensureDefaultWorkspace(db: Db): Promise<void> {
-  await registerWorkspace(db, DEFAULT_WORKSPACE_ID, '默认工作区')
-}
-
 /** 注册一个工作区(幂等)。SaaS 形态下由建工作区路由/开通流程调用。 */
 export async function registerWorkspace(
   db: Db,
