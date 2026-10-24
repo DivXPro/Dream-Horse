@@ -31,5 +31,8 @@ apps/server/data/
 # Superpowers SDD scratch
 .superpowers/
 
+# Isolated feature worktrees
+.worktrees/
+
 # Playwright MCP browser scratch
 .playwright-mcp/
