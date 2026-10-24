@@ -35,3 +35,20 @@ export async function createWorkspace(
   }
   return (await response.json()) as WorkspaceSummary
 }
+
+export async function renameWorkspace(
+  id: string,
+  name: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<WorkspaceSummary> {
+  const response = await fetchFn(apiUrl(`/workspaces/${encodeURIComponent(id)}`), {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name }),
+  })
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null
+    throw new Error(body?.error?.message ?? '剧本重命名失败')
+  }
+  return (await response.json()) as WorkspaceSummary
+}

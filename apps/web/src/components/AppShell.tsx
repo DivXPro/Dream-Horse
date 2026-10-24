@@ -104,6 +104,10 @@ export function AppShell({ onSelectWorkspace }: { onSelectWorkspace?: (workspace
     navigate({ name: 'script', workspaceId: workspace.id })
   }
 
+  const onWorkspaceRenamed = (updated: WorkspaceSummary) => {
+    setWorkspaces((current) => current.map((item) => item.id === updated.id ? updated : item))
+  }
+
   const moduleItems = modules.map((item) => ({
     ...item,
     count:
@@ -185,6 +189,7 @@ export function AppShell({ onSelectWorkspace }: { onSelectWorkspace?: (workspace
             onNewScript={() => setCreateOpen(true)}
             onBackToScripts={() => navigate({ name: 'scripts' })}
             onRetry={() => void refreshWorkspaces()}
+            onWorkspaceRenamed={onWorkspaceRenamed}
           />
         ) : (
           <>

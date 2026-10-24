@@ -1,8 +1,10 @@
-import { ArrowLeft, ArrowUpRight, Box, BookOpenText, Images, Plus, Search, Sparkles } from 'lucide-react'
+import { ArrowLeft, Box, BookOpenText, Images, MoreHorizontal, Plus, Search, Sparkles } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import type { WorkspaceSummary } from '../workspaces/api.js'
+import { RenameScriptDialog } from '../components/RenameScriptDialog.js'
 
 type PortalViewProps = {
   mode: 'scripts' | 'media' | 'scenes3d'
@@ -13,6 +15,7 @@ type PortalViewProps = {
   onNewScript: () => void
   onBackToScripts: () => void
   onRetry: () => void
+  onWorkspaceRenamed: (workspace: WorkspaceSummary) => void
 }
 
 function formatCreatedAt(createdAt: number): string {
@@ -28,8 +31,10 @@ export function PortalView({
   onNewScript,
   onBackToScripts,
   onRetry,
+  onWorkspaceRenamed,
 }: PortalViewProps) {
   const [query, setQuery] = useState('')
+  const [renameTarget, setRenameTarget] = useState<WorkspaceSummary | null>(null)
   const filtered = useMemo(() => {
     const value = query.trim().toLocaleLowerCase()
     if (!value) return workspaces
@@ -126,28 +131,35 @@ export function PortalView({
                 {!query && <Button className="mt-4" onClick={onNewScript}><Plus data-icon="inline-start" /> 新建剧本</Button>}
               </div>
             ) : (
-              <div className="divide-y rounded-xl border bg-card px-4">
+              <div role="list" aria-label="剧本卡片列表" className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
                 {scripts.map((workspace) => (
-                  <button
-                    type="button"
-                    key={workspace.id}
-                    onClick={() => onOpenWorkspace(workspace.id)}
-                    className="flex w-full items-center gap-3 py-3 text-left"
-                  >
-                    <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-muted text-xs font-semibold text-muted-foreground">剧</span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium">{workspace.name}</span>
-                      <span className="mt-0.5 block text-xs text-muted-foreground">创建于 {formatCreatedAt(workspace.createdAt)}</span>
-                    </span>
-                    <span className="text-xs text-muted-foreground">打开</span>
-                    <ArrowUpRight className="size-4 text-muted-foreground" />
-                  </button>
+                  <article key={workspace.id} role="listitem" className="relative aspect-[3/4] overflow-hidden rounded-l-sm rounded-r-lg border bg-gradient-to-br from-card to-muted shadow-md transition-transform hover:-translate-y-0.5 hover:shadow-lg">
+                    <button type="button" aria-label={`打开剧本 ${workspace.name}`} onClick={() => onOpenWorkspace(workspace.id)} className="flex h-full w-full flex-col p-5 text-left">
+                      <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1.5 bg-primary/25" />
+                      <BookOpenText aria-hidden="true" className="size-6 text-muted-foreground" />
+                      <span className="my-auto line-clamp-3 text-lg font-semibold tracking-wide">{workspace.name}</span>
+                      <span className="text-xs text-muted-foreground">创建于 {formatCreatedAt(workspace.createdAt)}</span>
+                    </button>
+                    <div className="absolute top-2 right-2">
+                      <DropdownMenu>
+                        <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={`剧本 ${workspace.name} 操作`}><MoreHorizontal /></Button>} />
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem onClick={() => setRenameTarget(workspace)}>重命名</DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </div>
+                  </article>
                 ))}
               </div>
             )}
           </section>
         )}
       </div>
+      <RenameScriptDialog
+        workspace={renameTarget}
+        onOpenChange={(open) => { if (!open) setRenameTarget(null) }}
+        onRenamed={onWorkspaceRenamed}
+      />
     </div>
   )
 }
