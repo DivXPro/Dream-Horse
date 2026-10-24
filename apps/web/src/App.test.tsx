@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import {
   createMemoryEntityStore,
   createWorkspaceSession,
@@ -58,6 +58,19 @@ test('顶部剧本选择器打开后显示切换标题和菜单项', async () =>
   expect(await screen.findByText('切换剧本')).toBeInTheDocument()
   expect(screen.getByRole('menuitem', { name: '新建剧本' })).toBeInTheDocument()
   expect(screen.getByRole('menuitem', { name: '查看所有剧本' })).toBeInTheDocument()
+})
+
+test('顶部仅显示返回图标，点击回到剧本目录', async () => {
+  render(<App />)
+  expect(await screen.findByRole('button', { name: '选择剧本' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '所有剧本', exact: true })).not.toBeInTheDocument()
+  expect(screen.queryByText('剧本创作')).not.toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: '返回所有剧本' }))
+  expect(location.hash).toBe('#/scripts')
+  await waitFor(() => {
+    expect(screen.getByRole('heading', { name: '所有剧本', level: 1 })).toBeInTheDocument()
+  })
 })
 
 test('显式 workspace 路径进入第一集', async () => {

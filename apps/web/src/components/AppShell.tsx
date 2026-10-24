@@ -1,5 +1,6 @@
 import { useCallback, useContext, useEffect, useSyncExternalStore, useState } from 'react'
 import {
+  ArrowLeft,
   Box,
   BookOpenText,
   Check,
@@ -187,70 +188,77 @@ export function AppShell({ onSelectWorkspace }: { onSelectWorkspace?: (workspace
           />
         ) : (
           <>
-            <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3 sm:px-5">
-              <Button variant="ghost" size="sm" onClick={() => navigate({ name: 'scripts' })}>
-                <FolderOpen data-icon="inline-start" />
-                <span className="hidden sm:inline">所有剧本</span>
-              </Button>
-              <span className="text-muted-foreground">/</span>
-              <span className="text-sm font-medium">剧本创作</span>
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={
-                    <Button variant="outline" size="sm" className="ml-1 max-w-52 justify-between">
-                      <span className="truncate">{currentWorkspace?.name ?? '选择剧本'}</span>
-                      <ChevronDown data-icon="inline-end" />
-                    </Button>
-                  }
-                />
-                <DropdownMenuContent align="start" className="w-64">
-                  <DropdownMenuGroup>
-                    <DropdownMenuLabel>切换剧本</DropdownMenuLabel>
-                    {workspaces.map((workspace) => (
-                      <DropdownMenuItem key={workspace.id} onClick={() => openWorkspace(workspace.id)}>
-                        <span className="min-w-0 flex-1 truncate">{workspace.name}</span>
-                        {workspace.id === workspaceId && <Check className="size-4" />}
-                      </DropdownMenuItem>
-                    ))}
-                  </DropdownMenuGroup>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={() => setCreateOpen(true)}>
-                    <Plus /> 新建剧本
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => navigate({ name: 'scripts' })}>
-                    <FolderOpen /> 查看所有剧本
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-              <span className="ml-auto hidden truncate text-xs text-muted-foreground sm:block">
-                {currentWorkspace ? `创建于 ${formatCreatedAt(currentWorkspace.createdAt)}` : ''}
-              </span>
+            <header className="shrink-0 border-b border-border">
+              <div className="flex h-12 items-center gap-2 px-3 sm:px-5">
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="返回所有剧本"
+                  onClick={() => navigate({ name: 'scripts' })}
+                >
+                  <ArrowLeft />
+                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    render={
+                      <Button variant="outline" size="sm" className="ml-1 max-w-52 justify-between">
+                        <span className="truncate">{currentWorkspace?.name ?? '选择剧本'}</span>
+                        <ChevronDown data-icon="inline-end" />
+                      </Button>
+                    }
+                  />
+                  <DropdownMenuContent align="start" className="w-64">
+                    <DropdownMenuGroup>
+                      <DropdownMenuLabel>切换剧本</DropdownMenuLabel>
+                      {workspaces.map((workspace) => (
+                        <DropdownMenuItem key={workspace.id} onClick={() => openWorkspace(workspace.id)}>
+                          <span className="min-w-0 flex-1 truncate">{workspace.name}</span>
+                          {workspace.id === workspaceId && <Check className="size-4" />}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuGroup>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onClick={() => setCreateOpen(true)}>
+                      <Plus /> 新建剧本
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => navigate({ name: 'scripts' })}>
+                      <FolderOpen /> 查看所有剧本
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                <span className="ml-auto hidden truncate text-xs text-muted-foreground sm:block">
+                  {currentWorkspace ? `创建于 ${formatCreatedAt(currentWorkspace.createdAt)}` : ''}
+                </span>
+              </div>
+              <nav
+                aria-label="剧本模块导航"
+                className="flex h-11 items-center gap-1 overflow-x-auto px-3 sm:px-5"
+              >
+                {moduleItems.map((item) => {
+                  const active =
+                    item.route.name === 'script'
+                      ? route.name === 'script' || route.name === 'storyboard'
+                      : route.name === item.route.name
+                  const Icon = item.icon
+                  return (
+                    <button
+                      key={item.route.name}
+                      type="button"
+                      aria-current={active ? 'page' : undefined}
+                      onClick={() => navigate(item.route as AppRoute)}
+                      className={cn(
+                        'relative flex h-full shrink-0 items-center gap-1.5 px-3 text-sm text-muted-foreground after:absolute after:right-3 after:bottom-0 after:left-3 after:h-0.5 after:rounded-full after:bg-transparent hover:text-foreground',
+                        active && 'font-medium text-foreground after:bg-foreground',
+                      )}
+                    >
+                      <Icon className="size-4" />
+                      {item.label}
+                      {item.count !== undefined && <span className="text-xs text-muted-foreground">{item.count}</span>}
+                    </button>
+                  )
+                })}
+              </nav>
             </header>
-            <nav aria-label="剧本模块导航" className="flex h-11 shrink-0 items-center gap-1 overflow-x-auto border-b border-border px-3 sm:px-5">
-              {moduleItems.map((item) => {
-                const active =
-                  item.route.name === 'script'
-                    ? route.name === 'script' || route.name === 'storyboard'
-                    : route.name === item.route.name
-                const Icon = item.icon
-                return (
-                  <button
-                    key={item.route.name}
-                    type="button"
-                    aria-current={active ? 'page' : undefined}
-                    onClick={() => navigate(item.route as AppRoute)}
-                    className={cn(
-                      'relative flex h-full shrink-0 items-center gap-1.5 px-3 text-sm text-muted-foreground after:absolute after:right-3 after:bottom-0 after:left-3 after:h-0.5 after:rounded-full after:bg-transparent hover:text-foreground',
-                      active && 'font-medium text-foreground after:bg-foreground',
-                    )}
-                  >
-                    <Icon className="size-4" />
-                    {item.label}
-                    {item.count !== undefined && <span className="text-xs text-muted-foreground">{item.count}</span>}
-                  </button>
-                )
-              })}
-            </nav>
             <main className="min-h-0 flex-1 overflow-hidden">
               {(route.name === 'script' || route.name === 'storyboard') && <ScriptView />}
               {route.name === 'characters' && <CharactersView />}
