@@ -85,6 +85,25 @@ export function workspaceRoutes(app: FastifyInstance) {
     return reply.code(201).send(workspace)
   })
 
+  app.patch('/api/workspaces/:workspaceId', async (request, reply) => {
+    const { workspaceId } = request.params as { workspaceId: string }
+    const body = request.body
+    if (typeof body !== 'object' || body === null || !('name' in body)) {
+      return badRequest(reply, 'name is required')
+    }
+    const name = (body as { name: unknown }).name
+    if (typeof name !== 'string' || name.trim().length === 0 || name.trim().length > 120) {
+      return badRequest(reply, 'name must be between 1 and 120 characters')
+    }
+    const rows = await db
+      .update(workspaces)
+      .set({ name: name.trim() })
+      .where(and(eq(workspaces.id, workspaceId), eq(workspaces.userId, LOCAL_USER_ID)))
+      .returning({ id: workspaces.id, name: workspaces.name, createdAt: workspaces.createdAt })
+    if (!rows[0]) return notFound(reply, 'workspace not found')
+    return rows[0]
+  })
+
   // GET /api/workspaces/:workspaceId/snapshot
   app.get('/api/workspaces/:workspaceId/snapshot', async (request, reply) => {
     const { workspaceId } = request.params as { workspaceId: string }

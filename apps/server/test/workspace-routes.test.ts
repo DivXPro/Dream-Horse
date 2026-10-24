@@ -251,3 +251,30 @@ test('DELETE /preferences/:key removes the key', async () => {
   })
   expect(res.statusCode).toBe(404)
 })
+
+test('PATCH /api/workspaces/:workspaceId renames and persists the workspace', async () => {
+  const before = await app.inject({ method: 'GET', url: '/api/workspaces' })
+  const createdAt = before.json().workspaces.find((item: { id: string }) => item.id === 'w1').createdAt
+  const res = await app.inject({
+    method: 'PATCH',
+    url: '/api/workspaces/w1',
+    payload: { name: '  雨夜便利店  ' },
+  })
+  expect(res.statusCode).toBe(200)
+  expect(res.json()).toEqual({ id: 'w1', name: '雨夜便利店', createdAt })
+  const after = await app.inject({ method: 'GET', url: '/api/workspaces' })
+  expect(after.json().workspaces.find((item: { id: string }) => item.id === 'w1').name).toBe('雨夜便利店')
+})
+
+test('PATCH /api/workspaces/:workspaceId rejects invalid names', async () => {
+  for (const name of ['', '   ', 'x'.repeat(121)]) {
+    const res = await app.inject({ method: 'PATCH', url: '/api/workspaces/w1', payload: { name } })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error.code).toBe('BAD_REQUEST')
+  }
+})
+
+test('PATCH /api/workspaces/:workspaceId returns 404 for an unknown workspace', async () => {
+  const res = await app.inject({ method: 'PATCH', url: '/api/workspaces/unknown', payload: { name: '新名称' } })
+  expect(res.statusCode).toBe(404)
+})
