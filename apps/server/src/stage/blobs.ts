@@ -1,11 +1,13 @@
 import { createHash } from 'node:crypto'
 import { and, eq, notExists } from 'drizzle-orm'
+import type { SQLWrapper } from 'drizzle-orm'
 import { collectStageLibraryReferences, createId } from '@dreamloom/script-core'
 import type { Db } from '../db/index.js'
 import {
   scene3dBlobGrants,
   scene3dBlobRefs,
   scene3dBlobs,
+  scene3dCloneGroups,
   scene3dLibraryEntries,
   scene3dSceneLibraryEntries,
   scene3dScenes,
@@ -15,6 +17,13 @@ import { LOCAL_USER_ID } from '../identity.js'
 import type { ObjectStorage } from '../storage/types.js'
 
 export type StageDb = Pick<Db, 'select' | 'insert' | 'update' | 'delete'>
+
+export function stageCloneVisible(db: StageDb, cloneGroupId: SQLWrapper) {
+  return notExists(db.select().from(scene3dCloneGroups).where(and(
+    eq(scene3dCloneGroups.id, cloneGroupId),
+    eq(scene3dCloneGroups.state, 'pending'),
+  )))
+}
 
 export async function storeStageBlob(
   { db, storage }: { db: StageDb; storage: ObjectStorage },
@@ -61,12 +70,14 @@ export async function listVisibleStageBlobIds(
       workspaceId: scene3dLibraryEntries.workspaceId,
       scope: scene3dLibraryEntries.scope,
       blobRefs: scene3dLibraryEntries.blobRefsJson,
-    }).from(scene3dLibraryEntries),
+    }).from(scene3dLibraryEntries).where(
+      stageCloneVisible(db, scene3dLibraryEntries.cloneGroupId),
+    ),
     db.select({
       workspaceId: scene3dScenes.workspaceId,
       scope: scene3dScenes.scope,
       blobRefs: scene3dScenes.blobRefsJson,
-    }).from(scene3dScenes),
+    }).from(scene3dScenes).where(stageCloneVisible(db, scene3dScenes.cloneGroupId)),
   ])
   for (const entry of entries) {
     if (entry.workspaceId !== workspaceId && entry.scope !== 'global') continue
@@ -137,8 +148,10 @@ function buildCommittedCacheRows(
 
 export async function createStageReferenceCacheSnapshot(db: StageDb) {
   const [entries, scenes, blobs] = await Promise.all([
-    db.select().from(scene3dLibraryEntries),
-    db.select().from(scene3dScenes),
+    db.select().from(scene3dLibraryEntries).where(
+      stageCloneVisible(db, scene3dLibraryEntries.cloneGroupId),
+    ),
+    db.select().from(scene3dScenes).where(stageCloneVisible(db, scene3dScenes.cloneGroupId)),
     db.select({ id: scene3dBlobs.id }).from(scene3dBlobs),
   ])
   return buildCommittedCacheRows(entries, scenes, new Set(blobs.map((blob) => blob.id)))
@@ -188,8 +201,14 @@ async function insertDependencies(
 
 async function recoverLegacyAuthority(db: StageDb) {
   const [entries, scenes] = await Promise.all([
-    db.select().from(scene3dLibraryEntries).where(eq(scene3dLibraryEntries.referenceOperationId, '')),
-    db.select().from(scene3dScenes).where(eq(scene3dScenes.referenceOperationId, '')),
+    db.select().from(scene3dLibraryEntries).where(and(
+      eq(scene3dLibraryEntries.referenceOperationId, ''),
+      stageCloneVisible(db, scene3dLibraryEntries.cloneGroupId),
+    )),
+    db.select().from(scene3dScenes).where(and(
+      eq(scene3dScenes.referenceOperationId, ''),
+      stageCloneVisible(db, scene3dScenes.cloneGroupId),
+    )),
   ])
   for (const entry of entries) {
     await db.update(scene3dLibraryEntries).set({ referenceOperationId: createId('stageop') }).where(and(
@@ -258,8 +277,12 @@ export async function reconcileStageReferenceCaches(
 
   const [currentBlobs, currentEntries, currentScenes] = await Promise.all([
     db.select({ id: scene3dBlobs.id }).from(scene3dBlobs),
-    db.select({ id: scene3dLibraryEntries.id }).from(scene3dLibraryEntries),
-    db.select({ id: scene3dScenes.id }).from(scene3dScenes),
+    db.select({ id: scene3dLibraryEntries.id }).from(scene3dLibraryEntries).where(
+      stageCloneVisible(db, scene3dLibraryEntries.cloneGroupId),
+    ),
+    db.select({ id: scene3dScenes.id }).from(scene3dScenes).where(
+      stageCloneVisible(db, scene3dScenes.cloneGroupId),
+    ),
   ])
   const blobIds = new Set(currentBlobs.map((row) => row.id))
   const entryIds = new Set(currentEntries.map((row) => row.id))
@@ -272,8 +295,12 @@ export async function reconcileStageReferenceCaches(
 
 export async function listAuthoritativeStageBlobIds(db: StageDb) {
   const [entries, scenes] = await Promise.all([
-    db.select({ blobRefs: scene3dLibraryEntries.blobRefsJson }).from(scene3dLibraryEntries),
-    db.select({ blobRefs: scene3dScenes.blobRefsJson }).from(scene3dScenes),
+    db.select({ blobRefs: scene3dLibraryEntries.blobRefsJson }).from(scene3dLibraryEntries).where(
+      stageCloneVisible(db, scene3dLibraryEntries.cloneGroupId),
+    ),
+    db.select({ blobRefs: scene3dScenes.blobRefsJson }).from(scene3dScenes).where(
+      stageCloneVisible(db, scene3dScenes.cloneGroupId),
+    ),
   ])
   const blobIds = new Set<string>()
   for (const row of [...entries, ...scenes]) {

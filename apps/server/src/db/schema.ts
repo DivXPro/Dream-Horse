@@ -183,6 +183,15 @@ export const agentMessages = sqliteTable(
   (t) => [index('agent_messages_session_idx').on(t.sessionId, t.createdAt)],
 )
 
+export const scene3dCloneGroups = sqliteTable('scene3d_clone_groups', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspaceId').notNull(),
+  userId: text('userId').notNull().default(LOCAL_USER_ID),
+  state: text('state', { enum: ['pending', 'committed'] }).notNull().default('pending'),
+  createdAt: integer('createdAt').notNull(),
+  committedAt: integer('committedAt'),
+})
+
 export const scene3dScenes = sqliteTable(
   'scene3d_scenes',
   {
@@ -202,11 +211,15 @@ export const scene3dScenes = sqliteTable(
     libraryEntryIdsJson: text('libraryEntryIdsJson', { mode: 'json' })
       .$type<string[]>()
       .notNull(),
+    cloneGroupId: text('cloneGroupId').references(() => scene3dCloneGroups.id, { onDelete: 'cascade' }),
     revision: integer('revision').notNull().default(1),
     createdAt: integer('createdAt').notNull(),
     updatedAt: integer('updatedAt').notNull(),
   },
-  (t) => [index('scene3d_scenes_ws_scope_idx').on(t.workspaceId, t.scope)],
+  (t) => [
+    index('scene3d_scenes_ws_scope_idx').on(t.workspaceId, t.scope),
+    index('scene3d_scenes_clone_group_idx').on(t.cloneGroupId),
+  ],
 )
 
 export const scene3dLibraryEntries = sqliteTable(
@@ -225,10 +238,14 @@ export const scene3dLibraryEntries = sqliteTable(
       .notNull()
       .default([]),
     referenceOperationId: text('referenceOperationId').notNull().default(''),
+    cloneGroupId: text('cloneGroupId').references(() => scene3dCloneGroups.id, { onDelete: 'cascade' }),
     createdAt: integer('createdAt').notNull(),
     updatedAt: integer('updatedAt').notNull(),
   },
-  (t) => [index('scene3d_library_entries_ws_scope_idx').on(t.workspaceId, t.scope)],
+  (t) => [
+    index('scene3d_library_entries_ws_scope_idx').on(t.workspaceId, t.scope),
+    index('scene3d_library_entries_clone_group_idx').on(t.cloneGroupId),
+  ],
 )
 
 export const scene3dBlobs = sqliteTable('scene3d_blobs', {
@@ -266,9 +283,13 @@ export const scene3dWriteOperations = sqliteTable(
     ownerType: text('ownerType', { enum: ['scene', 'library_entry'] }).notNull(),
     ownerId: text('ownerId').notNull(),
     state: text('state', { enum: ['pending', 'committed'] }).notNull().default('pending'),
+    cloneGroupId: text('cloneGroupId').references(() => scene3dCloneGroups.id, { onDelete: 'cascade' }),
     createdAt: integer('createdAt').notNull(),
   },
-  (t) => [index('scene3d_write_operations_owner_idx').on(t.ownerType, t.ownerId)],
+  (t) => [
+    index('scene3d_write_operations_owner_idx').on(t.ownerType, t.ownerId),
+    index('scene3d_write_operations_clone_group_idx').on(t.cloneGroupId),
+  ],
 )
 
 export const scene3dBlobRefs = sqliteTable(

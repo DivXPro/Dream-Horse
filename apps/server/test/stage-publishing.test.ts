@@ -379,3 +379,56 @@ test('publishing and imports enforce source existence, tenancy and scope', async
   })
   expect(unknownEntry.statusCode).toBe(404)
 })
+
+test('single-entry publishing rejects missing blob refs before creating rows', async () => {
+  const blobId = await upload('w-model', Buffer.from('missing-model-blob-source'))
+  const original = entry('missing-model-blob-entry', 'model', blobId)
+  await putEntry('w-model', original, [{ blobId, role: 'model' }])
+  await app.db.update(scene3dLibraryEntries).set({
+    blobRefsJson: [{ blobId: 'missing-model-blob', role: 'model' }],
+  }).where(eq(scene3dLibraryEntries.id, original.id))
+
+  const response = await app.inject({
+    method: 'POST',
+    url: `/api/workspaces/w-model/stage-library/entries/${original.id}/publish`,
+  })
+  expect(response.statusCode).toBe(422)
+  expect(response.json().error).toMatchObject({
+    code: 'STAGE_DEPENDENCY_MISSING',
+    missing: ['missing-model-blob'],
+  })
+  expect(await app.db.select().from(scene3dLibraryEntries).where(
+    eq(scene3dLibraryEntries.sourceEntryId, original.id),
+  )).toHaveLength(0)
+})
+
+test('scene publishing rejects missing scene and dependency-entry blobs before creating rows', async () => {
+  const modelBlob = await upload('w-scene', Buffer.from('missing-dependency-blob-model'))
+  const textureBlob = await upload('w-scene', Buffer.from('missing-dependency-blob-texture'))
+  const model = entry('missing-dependency-blob-entry', 'model', modelBlob)
+  await putEntry('w-scene', model, [{ blobId: modelBlob, role: 'model' }])
+  const scene = await createScene('w-scene', 'Missing blob dependencies')
+  await saveScene(scene, { placement: model.id, texture: textureBlob })
+  await app.db.update(scene3dLibraryEntries).set({
+    blobRefsJson: [{ blobId: 'missing-scene-model-blob', role: 'model' }],
+  }).where(eq(scene3dLibraryEntries.id, model.id))
+  await app.db.update(scene3dScenes).set({
+    blobRefsJson: [{ blobId: 'missing-scene-texture-blob', role: 'texture' }],
+  }).where(eq(scene3dScenes.id, scene.id))
+
+  const response = await app.inject({
+    method: 'POST',
+    url: `/api/workspaces/w-scene/scenes3d/${scene.id}/publish`,
+  })
+  expect(response.statusCode).toBe(422)
+  expect(response.json().error).toMatchObject({
+    code: 'STAGE_DEPENDENCY_MISSING',
+    missing: ['missing-scene-texture-blob', 'missing-scene-model-blob'],
+  })
+  expect(await app.db.select().from(scene3dScenes).where(
+    eq(scene3dScenes.sourceSceneId, scene.id),
+  )).toHaveLength(0)
+  expect(await app.db.select().from(scene3dLibraryEntries).where(
+    eq(scene3dLibraryEntries.sourceEntryId, model.id),
+  )).toHaveLength(0)
+})

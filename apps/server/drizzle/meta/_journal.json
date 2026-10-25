@@ -134,6 +134,20 @@
       "when": 1792918048487,
       "tag": "0018_mature_firestar",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1792920267429,
+      "tag": "0019_thin_toro",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1792921126532,
+      "tag": "0020_curly_sheva_callister",
+      "breakpoints": true
     }
   ]
 }

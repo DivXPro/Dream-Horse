@@ -17,6 +17,7 @@ import {
 import {
   listVisibleStageBlobIds,
   reapStageBlobs,
+  stageCloneVisible,
 } from '../stage/blobs.js'
 import { importStageScene, publishStageScene } from '../stage/publishing.js'
 
@@ -110,7 +111,11 @@ export function stageRoutes(app: FastifyInstance) {
     const rows = await db
       .select()
       .from(scene3dScenes)
-      .where(and(eq(scene3dScenes.workspaceId, workspaceId), eq(scene3dScenes.scope, 'workspace')))
+      .where(and(
+        eq(scene3dScenes.workspaceId, workspaceId),
+        eq(scene3dScenes.scope, 'workspace'),
+        stageCloneVisible(db, scene3dScenes.cloneGroupId),
+      ))
       .orderBy(asc(scene3dScenes.createdAt))
     return { scenes: rows.map(sceneToSummary) }
   })
@@ -151,6 +156,7 @@ export function stageRoutes(app: FastifyInstance) {
           eq(scene3dScenes.id, sceneId),
           eq(scene3dScenes.workspaceId, workspaceId),
           eq(scene3dScenes.scope, 'workspace'),
+          stageCloneVisible(db, scene3dScenes.cloneGroupId),
         ))
     )[0]
     if (!row) return notFound(reply, 'scene not found')
@@ -160,7 +166,10 @@ export function stageRoutes(app: FastifyInstance) {
   app.get('/api/scenes3d/:sceneId', async (request, reply) => {
     const { sceneId } = request.params as { sceneId: string }
     const row = (
-      await db.select().from(scene3dScenes).where(eq(scene3dScenes.id, sceneId))
+      await db.select().from(scene3dScenes).where(and(
+        eq(scene3dScenes.id, sceneId),
+        stageCloneVisible(db, scene3dScenes.cloneGroupId),
+      ))
     )[0]
     if (!row) return notFound(reply, 'scene not found')
     return { scene: sceneToSummary(row) }
@@ -185,6 +194,7 @@ export function stageRoutes(app: FastifyInstance) {
           eq(scene3dScenes.id, sceneId),
           eq(scene3dScenes.workspaceId, workspaceId),
           eq(scene3dScenes.scope, 'workspace'),
+          stageCloneVisible(db, scene3dScenes.cloneGroupId),
         ))
     )[0]
     if (!scene) return notFound(reply, 'scene not found')
@@ -192,9 +202,12 @@ export function stageRoutes(app: FastifyInstance) {
     const currentEntries = await db
       .select({ id: scene3dLibraryEntries.id })
       .from(scene3dLibraryEntries)
-      .where(or(
-        eq(scene3dLibraryEntries.workspaceId, workspaceId),
-        eq(scene3dLibraryEntries.scope, 'global'),
+      .where(and(
+        or(
+          eq(scene3dLibraryEntries.workspaceId, workspaceId),
+          eq(scene3dLibraryEntries.scope, 'global'),
+        ),
+        stageCloneVisible(db, scene3dLibraryEntries.cloneGroupId),
       ))
     const candidateIds = [
       ...new Set([
@@ -275,6 +288,7 @@ export function stageRoutes(app: FastifyInstance) {
         eq(scene3dScenes.workspaceId, workspaceId),
         eq(scene3dScenes.revision, expectedRevision as number),
         eq(scene3dScenes.scope, 'workspace'),
+        stageCloneVisible(db, scene3dScenes.cloneGroupId),
       ))
       .returning()
     if (!rows[0]) {
@@ -334,6 +348,7 @@ export function stageRoutes(app: FastifyInstance) {
         eq(scene3dScenes.id, sceneId),
         eq(scene3dScenes.workspaceId, workspaceId),
         eq(scene3dScenes.scope, 'workspace'),
+        stageCloneVisible(db, scene3dScenes.cloneGroupId),
       ))
       .returning({ id: scene3dScenes.id })
     if (!rows[0]) return notFound(reply, 'scene not found')

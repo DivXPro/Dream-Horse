@@ -17,6 +17,7 @@ import {
   listVisibleStageBlobIds,
   reapStageBlobs,
   reconcileStageReferenceCaches,
+  stageCloneVisible,
   storeStageBlob,
 } from '../stage/blobs.js'
 import { importStageLibraryEntry, publishStageLibraryEntry } from '../stage/publishing.js'
@@ -114,10 +115,13 @@ export function stageLibraryRoutes(app: FastifyInstance) {
     if (kind !== undefined && !ENTRY_KINDS.has(kind)) {
       return badRequest(reply, 'kind must be model, pose or animation')
     }
-    const conditions = [or(
-      eq(scene3dLibraryEntries.workspaceId, workspaceId),
-      eq(scene3dLibraryEntries.scope, 'global'),
-    )]
+    const conditions = [
+      or(
+        eq(scene3dLibraryEntries.workspaceId, workspaceId),
+        eq(scene3dLibraryEntries.scope, 'global'),
+      ),
+      stageCloneVisible(db, scene3dLibraryEntries.cloneGroupId),
+    ]
     if (kind !== undefined) {
       conditions.push(eq(scene3dLibraryEntries.kind, kind as 'model' | 'pose' | 'animation'))
     }
@@ -141,6 +145,7 @@ export function stageLibraryRoutes(app: FastifyInstance) {
             eq(scene3dLibraryEntries.workspaceId, workspaceId),
             eq(scene3dLibraryEntries.scope, 'global'),
           ),
+          stageCloneVisible(db, scene3dLibraryEntries.cloneGroupId),
         ))
     )[0]
     if (!row) return notFound(reply, 'library entry not found')
@@ -152,8 +157,17 @@ export function stageLibraryRoutes(app: FastifyInstance) {
     const parsed = parseEntryBody(request.body, entryId)
     if (!parsed) return badRequest(reply, 'entry and blobRefs are invalid')
     const existing = (
-      await db.select().from(scene3dLibraryEntries).where(eq(scene3dLibraryEntries.id, entryId))
+      await db.select().from(scene3dLibraryEntries).where(and(
+        eq(scene3dLibraryEntries.id, entryId),
+        stageCloneVisible(db, scene3dLibraryEntries.cloneGroupId),
+      ))
     )[0]
+    if (!existing) {
+      const hidden = await db.select({ id: scene3dLibraryEntries.id }).from(scene3dLibraryEntries).where(
+        eq(scene3dLibraryEntries.id, entryId),
+      )
+      if (hidden[0]) return notFound(reply, 'library entry not found')
+    }
     if (existing?.scope === 'global') {
       return conflict(reply, 'GLOBAL_ENTRY_READONLY', 'global library entries are read-only')
     }
@@ -254,7 +268,10 @@ export function stageLibraryRoutes(app: FastifyInstance) {
   app.delete('/api/workspaces/:workspaceId/stage-library/entries/:entryId', async (request, reply) => {
     const { workspaceId, entryId } = request.params as { workspaceId: string; entryId: string }
     const existing = (
-      await db.select().from(scene3dLibraryEntries).where(eq(scene3dLibraryEntries.id, entryId))
+      await db.select().from(scene3dLibraryEntries).where(and(
+        eq(scene3dLibraryEntries.id, entryId),
+        stageCloneVisible(db, scene3dLibraryEntries.cloneGroupId),
+      ))
     )[0]
     if (existing?.scope === 'global') {
       return conflict(reply, 'GLOBAL_ENTRY_READONLY', 'global library entries are read-only')
@@ -269,6 +286,7 @@ export function stageLibraryRoutes(app: FastifyInstance) {
       .where(and(
         eq(scene3dScenes.workspaceId, workspaceId),
         eq(scene3dScenes.scope, 'workspace'),
+        stageCloneVisible(db, scene3dScenes.cloneGroupId),
       ))
     if (scenes.some((scene) => scene.libraryEntryIds.includes(entryId))) {
       return conflict(reply, 'ASSET_IN_USE', 'library entry is still referenced by a scene')
@@ -283,6 +301,7 @@ export function stageLibraryRoutes(app: FastifyInstance) {
     const removed = await db.delete(scene3dLibraryEntries).where(and(
       eq(scene3dLibraryEntries.id, entryId),
       eq(scene3dLibraryEntries.workspaceId, workspaceId),
+      stageCloneVisible(db, scene3dLibraryEntries.cloneGroupId),
       notExists(db.select().from(scene3dSceneLibraryEntries).where(
         eq(scene3dSceneLibraryEntries.entryId, entryId),
       )),
