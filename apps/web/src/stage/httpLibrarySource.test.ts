@@ -1,0 +1,133 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { expect, test } from 'vitest'
+import { runLibrarySourceContractTests } from '@dreamerbird/camera-studio/contract-tests'
+import { buildServer } from '../../../server/src/server.js'
+import { createLocalObjectStorage } from '../../../server/src/storage/local.js'
+import { registerWorkspace } from '../../../server/src/tenancy.js'
+import { createHttpLibrarySource } from './httpLibrarySource.js'
+
+type FastifyInstance = Awaited<ReturnType<typeof buildServer>>
+
+async function fileBytes(file: File): Promise<ArrayBuffer> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result as ArrayBuffer)
+    reader.onerror = () => reject(reader.error)
+    reader.readAsArrayBuffer(file)
+  })
+}
+
+async function multipartBody(form: FormData) {
+  const boundary = '----dreamloom-stage-test-boundary'
+  const chunks: Buffer[] = []
+  for (const [name, value] of form.entries()) {
+    chunks.push(Buffer.from(`--${boundary}\r\n`))
+    if (typeof value === 'string') {
+      chunks.push(Buffer.from(`Content-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`))
+    } else {
+      chunks.push(Buffer.from(
+        `Content-Disposition: form-data; name="${name}"; filename="${value.name}"\r\n` +
+          `Content-Type: ${value.type || 'application/octet-stream'}\r\n\r\n`,
+      ))
+      chunks.push(Buffer.from(await fileBytes(value)), Buffer.from('\r\n'))
+    }
+  }
+  chunks.push(Buffer.from(`--${boundary}--\r\n`))
+  return {
+    payload: Buffer.concat(chunks),
+    contentType: `multipart/form-data; boundary=${boundary}`,
+  }
+}
+
+function createStageTestFetch(app: FastifyInstance): typeof fetch {
+  return async (input, init) => {
+    const headers = { ...init?.headers } as Record<string, string>
+    let payload = init?.body
+    if (init?.body instanceof FormData) {
+      const multipart = await multipartBody(init.body)
+      payload = multipart.payload
+      headers['content-type'] = multipart.contentType
+    }
+    const response = (await app.inject({
+      method: init?.method ?? 'GET',
+      url: String(input),
+      headers,
+      payload,
+    } as never)) as unknown as {
+      statusCode: number
+      rawPayload: Buffer
+      headers: Record<string, string>
+    }
+    return new Response(response.statusCode === 204 ? null : new Uint8Array(response.rawPayload), {
+      status: response.statusCode,
+      headers: response.headers as Record<string, string>,
+    })
+  }
+}
+
+runLibrarySourceContractTests(async () => {
+  const assetsDir = mkdtempSync(join(tmpdir(), 'dreamloom-http-library-'))
+  const app = await buildServer({
+    dbPath: ':memory:',
+    assetStorage: createLocalObjectStorage(assetsDir),
+    migrationsFolder: resolve(process.cwd(), '../server/drizzle'),
+  })
+  await registerWorkspace(app.db, 'w1')
+  return {
+    source: createHttpLibrarySource({
+      baseUrl: '',
+      workspaceId: 'w1',
+      fetchFn: createStageTestFetch(app),
+    }),
+    async cleanup() {
+      await app.close()
+      rmSync(assetsDir, { recursive: true, force: true })
+    },
+  }
+})
+
+test('persists only model and thumbnail blob references', async () => {
+  const assetsDir = mkdtempSync(join(tmpdir(), 'dreamloom-http-library-refs-'))
+  const app = await buildServer({
+    dbPath: ':memory:',
+    assetStorage: createLocalObjectStorage(assetsDir),
+    migrationsFolder: resolve(process.cwd(), '../server/drizzle'),
+  })
+  await registerWorkspace(app.db, 'w1')
+  const source = createHttpLibrarySource({
+    baseUrl: '',
+    workspaceId: 'w1',
+    fetchFn: createStageTestFetch(app),
+  })
+  try {
+    const progress: number[] = []
+    const blobId = await source.putBlob(new Blob(['model']), {
+      onProgress: (ratio) => progress.push(ratio),
+    })
+    const thumbnailId = await source.putBlob(new Blob(['thumbnail']))
+    await source.putEntry({
+      id: 'model-with-refs',
+      kind: 'model',
+      name: 'Model',
+      rig: 'static',
+      blobId,
+      thumbnailId,
+      contentHash: blobId,
+      boneCount: 0,
+      vertexCount: 0,
+      createdAt: 1,
+      ...{ metadata: { blobId: 'unrelated-field' } },
+    })
+    expect(progress).toEqual([1])
+    await expect(source.deleteBlob(blobId)).rejects.toMatchObject({ code: 'conflict' })
+    await expect(source.deleteBlob(thumbnailId)).rejects.toMatchObject({ code: 'conflict' })
+    await source.deleteEntry('model-with-refs')
+    await expect(source.deleteBlob(blobId)).rejects.toMatchObject({ code: 'not-found' })
+    await expect(source.deleteBlob(thumbnailId)).rejects.toMatchObject({ code: 'not-found' })
+  } finally {
+    await app.close()
+    rmSync(assetsDir, { recursive: true, force: true })
+  }
+})

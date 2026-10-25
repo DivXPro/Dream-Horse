@@ -199,6 +199,9 @@ importers:
         specifier: ^1.4.0
         version: 1.4.0
     devDependencies:
+      '@dreamerbird/camera-studio':
+        specifier: link:/Users/huhui/Projects/theatre/packages/camera-studio
+        version: link:../../../../../theatre/packages/camera-studio
       '@dreamloom/server':
         specifier: workspace:*
         version: link:../server

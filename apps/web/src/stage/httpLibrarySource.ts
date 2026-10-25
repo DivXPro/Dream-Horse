@@ -1,0 +1,85 @@
+import type {
+  LibraryEntry,
+  RigAlias,
+  WritableLibrarySource,
+} from '@dreamerbird/camera-studio'
+import type { StageBlobRef } from '@dreamloom/script-core'
+import { stageFetch } from './api.js'
+
+export type HttpLibrarySourceOptions = {
+  baseUrl: string
+  workspaceId: string
+  fetchFn?: typeof fetch
+}
+
+function entryBlobRefs(entry: LibraryEntry): StageBlobRef[] {
+  const refs: StageBlobRef[] = []
+  if ('blobId' in entry && typeof entry.blobId === 'string') {
+    refs.push({ blobId: entry.blobId, role: entry.kind === 'animation' ? 'animation' : 'model' })
+  }
+  if ('thumbnailId' in entry && typeof entry.thumbnailId === 'string') {
+    refs.push({ blobId: entry.thumbnailId, role: 'thumbnail' })
+  }
+  return refs
+}
+
+export function createHttpLibrarySource({
+  baseUrl,
+  workspaceId,
+  fetchFn = fetch,
+}: HttpLibrarySourceOptions): WritableLibrarySource {
+  const root = `${baseUrl}/api/workspaces/${encodeURIComponent(workspaceId)}/stage-library`
+  return {
+    id: `dreamloom:${workspaceId}`,
+    capabilities: { writable: true, permanentUrls: false },
+    async listEntries(kind) {
+      const query = kind ? `?kind=${kind}` : ''
+      const body = await stageFetch<{ entries: LibraryEntry[] }>(fetchFn, `${root}/entries${query}`)
+      return body.entries
+    },
+    async getEntry(id) {
+      const response = await fetchFn(`${root}/entries/${encodeURIComponent(id)}`)
+      if (response.status === 404) return undefined
+      const body = await stageFetch<{ entry: LibraryEntry }>(fetchFn, response)
+      return body.entry
+    },
+    async putEntry(entry) {
+      await stageFetch(fetchFn, `${root}/entries/${encodeURIComponent(entry.id)}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ entry, blobRefs: entryBlobRefs(entry) }),
+      })
+    },
+    async deleteEntry(id) {
+      await stageFetch(fetchFn, `${root}/entries/${encodeURIComponent(id)}`, { method: 'DELETE' })
+    },
+    async putBlob(data, opts) {
+      const form = new FormData()
+      form.set('file', data, 'stage-asset.bin')
+      const response = await stageFetch<{ blobId: string }>(fetchFn, `${root}/blobs`, {
+        method: 'POST',
+        body: form,
+        ...(opts?.signal ? { signal: opts.signal } : {}),
+      })
+      opts?.onProgress?.(1)
+      return response.blobId
+    },
+    async deleteBlob(blobId) {
+      await stageFetch(fetchFn, `${root}/blobs/${encodeURIComponent(blobId)}`, { method: 'DELETE' })
+    },
+    async getBlobUrl(blobId) {
+      return `${root}/blobs/${encodeURIComponent(blobId)}`
+    },
+    async getRigAliases() {
+      const body = await stageFetch<{ aliases: RigAlias[] }>(fetchFn, `${root}/rig-aliases`)
+      return body.aliases
+    },
+    async putRigAlias(alias) {
+      await stageFetch(fetchFn, `${root}/rig-aliases/${encodeURIComponent(alias.rig)}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(alias),
+      })
+    },
+  }
+}
