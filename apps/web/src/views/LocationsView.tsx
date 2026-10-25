@@ -133,7 +133,10 @@ export function LocationsView() {
                   onGenerate: () => setGenTargetId(location.id),
                   onRetry: () => {
                     const failedJob = stateForRef(location.id).failedJob
-                    if (failedJob?.request.binding?.field === 'multiViewAssetId') {
+                    if (
+                      failedJob?.request.binding?.entity === 'location' &&
+                      failedJob.request.binding.field === 'multiViewAssetId'
+                    ) {
                       void generateMultiView(location).catch(() => {})
                     } else {
                       setGenTargetId(location.id)
