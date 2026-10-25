@@ -181,3 +181,70 @@ export const agentMessages = sqliteTable(
   },
   (t) => [index('agent_messages_session_idx').on(t.sessionId, t.createdAt)],
 )
+
+export const scene3dScenes = sqliteTable(
+  'scene3d_scenes',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspaceId').notNull(),
+    userId: text('userId').notNull().default(LOCAL_USER_ID),
+    name: text('name').notNull(),
+    scope: text('scope', { enum: ['workspace', 'global'] }).notNull(),
+    sourceSceneId: text('sourceSceneId'),
+    stateJson: text('stateJson', { mode: 'json' }),
+    stateVersion: integer('stateVersion').notNull().default(1),
+    libraryEntryIdsJson: text('libraryEntryIdsJson', { mode: 'json' })
+      .$type<string[]>()
+      .notNull(),
+    revision: integer('revision').notNull().default(1),
+    createdAt: integer('createdAt').notNull(),
+    updatedAt: integer('updatedAt').notNull(),
+  },
+  (t) => [index('scene3d_scenes_ws_scope_idx').on(t.workspaceId, t.scope)],
+)
+
+export const scene3dLibraryEntries = sqliteTable(
+  'scene3d_library_entries',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspaceId').notNull(),
+    userId: text('userId').notNull().default(LOCAL_USER_ID),
+    kind: text('kind', { enum: ['model', 'pose', 'animation'] }).notNull(),
+    name: text('name').notNull(),
+    scope: text('scope', { enum: ['workspace', 'global'] }).notNull(),
+    sourceEntryId: text('sourceEntryId'),
+    entryJson: text('entryJson', { mode: 'json' }).notNull(),
+    createdAt: integer('createdAt').notNull(),
+    updatedAt: integer('updatedAt').notNull(),
+  },
+  (t) => [index('scene3d_library_entries_ws_scope_idx').on(t.workspaceId, t.scope)],
+)
+
+export const scene3dBlobs = sqliteTable('scene3d_blobs', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspaceId').notNull(),
+  userId: text('userId').notNull().default(LOCAL_USER_ID),
+  sha256: text('sha256').notNull(),
+  mimeType: text('mimeType').notNull(),
+  sizeBytes: integer('sizeBytes').notNull(),
+  storageKey: text('storageKey').notNull(),
+  createdAt: integer('createdAt').notNull(),
+})
+
+export const scene3dBlobRefs = sqliteTable(
+  'scene3d_blob_refs',
+  {
+    workspaceId: text('workspaceId').notNull(),
+    userId: text('userId').notNull().default(LOCAL_USER_ID),
+    ownerType: text('ownerType', { enum: ['scene', 'library_entry'] }).notNull(),
+    ownerId: text('ownerId').notNull(),
+    blobId: text('blobId').notNull(),
+    role: text('role', { enum: ['model', 'animation', 'thumbnail', 'texture'] }).notNull(),
+    createdAt: integer('createdAt').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.ownerType, t.ownerId, t.blobId, t.role] }),
+    index('scene3d_blob_refs_owner_idx').on(t.ownerType, t.ownerId),
+    index('scene3d_blob_refs_blob_idx').on(t.blobId),
+  ],
+)

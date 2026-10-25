@@ -6,6 +6,7 @@ import type { Db } from './db/index.js'
 import { ensureLocalUser } from './identity.js'
 import { registerTenancyHook } from './tenancy.js'
 import { workspaceRoutes } from './routes/workspace.js'
+import { stageRoutes } from './routes/stage.js'
 import { entityRoutes } from './routes/entities.js'
 import { assetRoutes } from './routes/assets.js'
 import { imageGenRoutes } from './routes/imagegen.js'
@@ -82,6 +83,7 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   // 含 AgentApi 的 inject 调用);须在业务路由注册之前挂上。
   registerTenancyHook(app, db)
   await app.register(workspaceRoutes)
+  await app.register(stageRoutes)
   await app.register(entityRoutes)
   await app.register(assetRoutes)
   await app.register(eventRoutes)

@@ -1,0 +1,190 @@
+import type { FastifyInstance, FastifyReply } from 'fastify'
+import { and, asc, eq, or } from 'drizzle-orm'
+import {
+  STAGE_STATE_VERSION,
+  collectStageLibraryReferences,
+  createId,
+} from '@dreamloom/script-core'
+import type { StageSceneDocument, StageSceneSummary } from '@dreamloom/script-core'
+import { LOCAL_USER_ID } from '../identity.js'
+import { scene3dLibraryEntries, scene3dScenes } from '../db/schema.js'
+
+function badRequest(reply: FastifyReply, message: string) {
+  return reply.code(400).send({ error: { code: 'BAD_REQUEST', message } })
+}
+
+function notFound(reply: FastifyReply, message: string) {
+  return reply.code(404).send({ error: { code: 'NOT_FOUND', message } })
+}
+
+function conflict(reply: FastifyReply, code: string, message: string) {
+  return reply.code(409).send({ error: { code, message } })
+}
+
+type SceneRow = typeof scene3dScenes.$inferSelect
+
+function sceneToSummary(row: SceneRow): StageSceneSummary {
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    name: row.name,
+    scope: row.scope,
+    ...(row.sourceSceneId === null ? {} : { sourceSceneId: row.sourceSceneId }),
+    revision: row.revision,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  }
+}
+
+function sceneToDocument(row: SceneRow): StageSceneDocument {
+  return {
+    ...sceneToSummary(row),
+    state: row.stateJson,
+    stateVersion: STAGE_STATE_VERSION,
+    libraryEntryIds: row.libraryEntryIdsJson,
+  }
+}
+
+function parseName(body: unknown): string | null {
+  if (typeof body !== 'object' || body === null || !('name' in body)) return null
+  const { name } = body as { name: unknown }
+  if (typeof name !== 'string') return null
+  const trimmed = name.trim()
+  return trimmed.length >= 1 && trimmed.length <= 120 ? trimmed : null
+}
+
+export function stageRoutes(app: FastifyInstance) {
+  const db = app.db
+
+  app.get('/api/workspaces/:workspaceId/scenes3d', async (request) => {
+    const { workspaceId } = request.params as { workspaceId: string }
+    const rows = await db
+      .select()
+      .from(scene3dScenes)
+      .where(and(eq(scene3dScenes.workspaceId, workspaceId), eq(scene3dScenes.scope, 'workspace')))
+      .orderBy(asc(scene3dScenes.createdAt))
+    return { scenes: rows.map(sceneToSummary) }
+  })
+
+  app.post('/api/workspaces/:workspaceId/scenes3d', async (request, reply) => {
+    const { workspaceId } = request.params as { workspaceId: string }
+    const name = parseName(request.body)
+    if (name === null) return badRequest(reply, 'name must be between 1 and 120 characters')
+    const now = Date.now()
+    const rows = await db
+      .insert(scene3dScenes)
+      .values({
+        id: createId('stage'),
+        workspaceId,
+        userId: LOCAL_USER_ID,
+        name,
+        scope: 'workspace',
+        stateJson: null,
+        stateVersion: STAGE_STATE_VERSION,
+        libraryEntryIdsJson: [],
+        revision: 1,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning()
+    const scene = rows[0]
+    if (!scene) throw new Error('scene insert returned no row')
+    return reply.code(201).send({ scene: sceneToDocument(scene) })
+  })
+
+  app.get('/api/workspaces/:workspaceId/scenes3d/:sceneId', async (request, reply) => {
+    const { workspaceId, sceneId } = request.params as { workspaceId: string; sceneId: string }
+    const row = (
+      await db
+        .select()
+        .from(scene3dScenes)
+        .where(and(
+          eq(scene3dScenes.id, sceneId),
+          eq(scene3dScenes.workspaceId, workspaceId),
+          eq(scene3dScenes.scope, 'workspace'),
+        ))
+    )[0]
+    if (!row) return notFound(reply, 'scene not found')
+    return { scene: sceneToDocument(row) }
+  })
+
+  app.get('/api/scenes3d/:sceneId', async (request, reply) => {
+    const { sceneId } = request.params as { sceneId: string }
+    const row = (
+      await db.select().from(scene3dScenes).where(eq(scene3dScenes.id, sceneId))
+    )[0]
+    if (!row) return notFound(reply, 'scene not found')
+    return { scene: sceneToSummary(row) }
+  })
+
+  app.put('/api/workspaces/:workspaceId/scenes3d/:sceneId', async (request, reply) => {
+    const { workspaceId, sceneId } = request.params as { workspaceId: string; sceneId: string }
+    const body = request.body
+    const name = parseName(body)
+    if (name === null) return badRequest(reply, 'name must be between 1 and 120 characters')
+    if (typeof body !== 'object' || body === null || !('state' in body) || !('expectedRevision' in body)) {
+      return badRequest(reply, 'state and expectedRevision are required')
+    }
+    const { state, expectedRevision } = body as { state: unknown; expectedRevision: unknown }
+    if (!Number.isInteger(expectedRevision)) return badRequest(reply, 'expectedRevision must be an integer')
+
+    const scene = (
+      await db
+        .select()
+        .from(scene3dScenes)
+        .where(and(
+          eq(scene3dScenes.id, sceneId),
+          eq(scene3dScenes.workspaceId, workspaceId),
+          eq(scene3dScenes.scope, 'workspace'),
+        ))
+    )[0]
+    if (!scene) return notFound(reply, 'scene not found')
+
+    const currentEntries = await db
+      .select({ id: scene3dLibraryEntries.id })
+      .from(scene3dLibraryEntries)
+      .where(or(
+        eq(scene3dLibraryEntries.workspaceId, workspaceId),
+        eq(scene3dLibraryEntries.scope, 'global'),
+      ))
+    const candidateIds = [
+      ...new Set([
+        ...currentEntries.map((entry) => entry.id),
+        ...scene.libraryEntryIdsJson,
+      ]),
+    ]
+    const libraryEntryIds = [...collectStageLibraryReferences(state, candidateIds)]
+    const rows = await db
+      .update(scene3dScenes)
+      .set({
+        name,
+        stateJson: state,
+        libraryEntryIdsJson: libraryEntryIds,
+        revision: scene.revision + 1,
+        updatedAt: Date.now(),
+      })
+      .where(and(
+        eq(scene3dScenes.id, sceneId),
+        eq(scene3dScenes.workspaceId, workspaceId),
+        eq(scene3dScenes.revision, expectedRevision as number),
+        eq(scene3dScenes.scope, 'workspace'),
+      ))
+      .returning()
+    if (!rows[0]) return conflict(reply, 'REVISION_CONFLICT', 'scene was modified elsewhere')
+    return { scene: sceneToDocument(rows[0]) }
+  })
+
+  app.delete('/api/workspaces/:workspaceId/scenes3d/:sceneId', async (request, reply) => {
+    const { workspaceId, sceneId } = request.params as { workspaceId: string; sceneId: string }
+    const rows = await db
+      .delete(scene3dScenes)
+      .where(and(
+        eq(scene3dScenes.id, sceneId),
+        eq(scene3dScenes.workspaceId, workspaceId),
+        eq(scene3dScenes.scope, 'workspace'),
+      ))
+      .returning({ id: scene3dScenes.id })
+    if (!rows[0]) return notFound(reply, 'scene not found')
+    return reply.code(204).send()
+  })
+}
