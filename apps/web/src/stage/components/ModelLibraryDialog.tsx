@@ -110,8 +110,12 @@ export function ModelLibraryDialog({
     await onRefresh()
   })
 
-  const place = (entry: ModelEntry) => run(`place:${entry.id}`, async () => {
-    await api.models.create({ assetId: entry.id, position: origin })
+  const place = (entry: ModelEntry, global: boolean) => run(`place:${entry.id}`, async () => {
+    const assetId = global
+      ? (await importStageLibraryEntry({ baseUrl, workspaceId }, entry.id)).id
+      : entry.id
+    await api.models.create({ assetId, position: origin })
+    if (global) await onRefresh()
   })
 
   const rename = (entry: ModelEntry) => run(`rename:${entry.id}`, async () => {
@@ -155,7 +159,7 @@ export function ModelLibraryDialog({
         </div>
       </div>
       <div className="mt-3 flex flex-wrap gap-1.5">
-        <Button size="xs" variant="outline" disabled={busy} onClick={() => void place(entry)}>放置 {entry.name}</Button>
+        <Button size="xs" variant="outline" disabled={busy} onClick={() => void place(entry, global)}>放置 {entry.name}</Button>
         {global ? (
           <Button size="xs" variant="secondary" disabled={busy} onClick={() => void importGlobal(entry)}>
             <Download />导入 {entry.name}

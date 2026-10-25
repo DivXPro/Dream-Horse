@@ -277,6 +277,49 @@ describe('ModelLibraryDialog', () => {
     ))
   })
 
+  test('places a global entry only after import returns its workspace ID', async () => {
+    const api = createApi()
+    const importCompletion = deferred<ModelEntry>()
+    vi.mocked(importStageLibraryEntry).mockReturnValue(importCompletion.promise)
+    const storage = createStorage()
+    render(
+      <ModelLibraryDialog
+        open
+        onOpenChange={vi.fn()}
+        api={api}
+        assets={[workspaceModel]}
+        storage={storage}
+        globalStorage={storage}
+        baseUrl=""
+        workspaceId="w1"
+        onRefresh={vi.fn().mockResolvedValue(undefined)}
+      />,
+    )
+    fireEvent.click(screen.getByRole('tab', { name: '全局' }))
+    const panel = await screen.findByRole('tabpanel')
+    fireEvent.click(await within(panel).findByRole('button', { name: '放置 公共椅子' }))
+
+    await act(async () => {})
+    expect(importStageLibraryEntry).toHaveBeenCalledWith(
+      { baseUrl: '', workspaceId: 'w1' },
+      'model_global',
+    )
+    expect(api.models.create).not.toHaveBeenCalled()
+
+    const imported = { ...globalModel, id: 'model_workspace_global' }
+    await act(async () => {
+      importCompletion.resolve(imported)
+      await importCompletion.promise
+    })
+    await waitFor(() => expect(api.models.create).toHaveBeenCalledWith({
+      assetId: 'model_workspace_global',
+      position: { x: 0, y: 0, z: 0 },
+    }))
+    expect(vi.mocked(importStageLibraryEntry).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(api.models.create).mock.invocationCallOrder[0]!,
+    )
+  })
+
   test('surfaces import failures and re-enables actions', async () => {
     const api = createApi()
     vi.mocked(api.assets.importModels).mockRejectedValue(new Error('导入失败'))
