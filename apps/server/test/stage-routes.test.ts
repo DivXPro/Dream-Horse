@@ -253,3 +253,23 @@ test('retains missing library dependencies until the state stops referencing the
   expect(third.statusCode).toBe(200)
   expect(third.json().scene.libraryEntryIds).toEqual(['entry_pose'])
 })
+
+test('lists published scenes through the global catalog without registering a global tenant', async () => {
+  const scene = await createScene('w1', '公共场景')
+  const published = await app.inject({
+    method: 'POST',
+    url: `/api/workspaces/w1/scenes3d/${scene.id}/publish`,
+  })
+  expect(published.statusCode).toBe(201)
+
+  const list = await app.inject({ method: 'GET', url: '/api/workspaces/global/scenes3d' })
+  expect(list.statusCode).toBe(200)
+  expect(list.json().scenes).toEqual([
+    expect.objectContaining({
+      id: published.json().scene.id,
+      name: '公共场景',
+      scope: 'global',
+      workspaceId: 'global',
+    }),
+  ])
+})

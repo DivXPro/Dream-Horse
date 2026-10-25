@@ -6,7 +6,9 @@ export type AppRoute =
   | { name: 'home' }
   | { name: 'scripts' }
   | { name: 'media' }
-  | { name: 'scenes3d' }
+  | { name: 'stageGlobal' }
+  | { name: 'stageWorkspace'; workspaceId?: string }
+  | { name: 'stageEditor'; sceneId: string }
   | { name: 'script'; workspaceId?: string; episodeId?: string; sceneId?: string; view?: 'paged' }
   | { name: 'storyboard'; workspaceId?: string; episodeId?: string; tab?: StoryboardTab; sceneId?: string }
   | { name: 'characters'; workspaceId?: string }
@@ -14,10 +16,12 @@ export type AppRoute =
   | { name: 'production'; workspaceId?: string; episodeId?: string; sceneId?: string }
 
 const STORYBOARD_TABS: readonly StoryboardTab[] = ['board', 'canvas', 'table']
-const WORKSPACE_ROUTE_NAMES = new Set(['script', 'storyboard', 'characters', 'locations', 'production'])
+const WORKSPACE_ROUTE_NAMES = new Set(['script', 'storyboard', 'characters', 'locations', 'production', 'stageWorkspace'])
 
 export function workspaceIdFromHash(hash = location.hash): string | null {
-  const match = /^#\/scripts\/([^/?#]+)/.exec(hash.split('?')[0] ?? '')
+  const path = hash.split('?')[0] ?? ''
+  const match = /^#\/scripts\/([^/?#]+)/.exec(path)
+    ?? /^#\/workspaces\/([^/?#]+)\/stage$/.exec(path)
   return match?.[1] ? decodeURIComponent(match[1]) : null
 }
 
@@ -28,7 +32,11 @@ function parseHash(): AppRoute {
   const paged = new URLSearchParams(query ?? '').get('view') === 'paged'
   if (path === '#/scripts') return { name: 'scripts' }
   if (path === '#/media') return { name: 'media' }
-  if (path === '#/3d') return { name: 'scenes3d' }
+  if (path === '#/stage' || path === '#/3d') return { name: 'stageGlobal' }
+  const stageWorkspace = /^#\/workspaces\/([^/]+)\/stage$/.exec(path)
+  if (stageWorkspace?.[1]) return { name: 'stageWorkspace', workspaceId: decodeURIComponent(stageWorkspace[1]) }
+  const stageEditor = /^#\/stage\/([^/]+)$/.exec(path)
+  if (stageEditor?.[1]) return { name: 'stageEditor', sceneId: decodeURIComponent(stageEditor[1]) }
   if (path === '#/' || path === '#' || path === '') return { name: 'home' }
 
   const scriptIndex = /^#\/scripts\/([^/]+)(?:\/(.*))?$/.exec(path)
@@ -75,9 +83,11 @@ function buildHash(route: AppRoute): string {
   if (route.name === 'home') return '#/'
   if (route.name === 'scripts') return '#/scripts'
   if (route.name === 'media') return '#/media'
-  if (route.name === 'scenes3d') return '#/3d'
+  if (route.name === 'stageGlobal') return '#/stage'
+  if (route.name === 'stageEditor') return `#/stage/${encodeURIComponent(route.sceneId)}`
   const workspaceId = route.workspaceId
   if (!workspaceId) return '#/scripts'
+  if (route.name === 'stageWorkspace') return `#/workspaces/${encodeURIComponent(workspaceId)}/stage`
   const base = `#/scripts/${encodeURIComponent(workspaceId)}`
   switch (route.name) {
     case 'script':
@@ -116,7 +126,8 @@ export function useHashRoute() {
     const workspaceId =
       next.name === 'home' || next.name === 'scripts'
         ? undefined
-        : next.workspaceId ?? ('workspaceId' in route ? route.workspaceId : undefined)
+        : ('workspaceId' in next ? next.workspaceId : undefined)
+          ?? ('workspaceId' in route ? route.workspaceId : undefined)
     const target = WORKSPACE_ROUTE_NAMES.has(next.name) && workspaceId ? { ...next, workspaceId } : next
     location.hash = buildHash(target)
     setRoute(parseHash())

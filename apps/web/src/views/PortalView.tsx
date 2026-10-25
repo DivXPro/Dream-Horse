@@ -1,4 +1,4 @@
-import { ArrowLeft, Box, BookOpenText, Images, MoreHorizontal, Plus, Search, Sparkles } from 'lucide-react'
+import { ArrowLeft, BookOpenText, Images, MoreHorizontal, Plus, Search, Sparkles } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -7,7 +7,7 @@ import type { WorkspaceSummary } from '../workspaces/api.js'
 import { RenameScriptDialog } from '../components/RenameScriptDialog.js'
 
 type PortalViewProps = {
-  mode: 'scripts' | 'media' | 'scenes3d'
+  mode: 'scripts' | 'media'
   workspaces: WorkspaceSummary[]
   loading: boolean
   error: string | null
@@ -60,7 +60,7 @@ export function PortalView({
           </div>
         ) : null}
 
-        {mode === 'media' || mode === 'scenes3d' ? (
+        {mode === 'media' ? (
           <section className="relative flex min-h-[calc(100vh-4.5rem)] items-center justify-center overflow-hidden px-3 py-8 sm:px-8">
             <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
               <div className="absolute top-[18%] left-1/2 size-[28rem] -translate-x-1/2 rounded-full bg-primary/[0.06] blur-3xl" />
@@ -69,25 +69,17 @@ export function PortalView({
             <div className="relative w-full max-w-3xl overflow-hidden rounded-3xl border bg-card/85 px-6 py-14 text-center shadow-sm backdrop-blur-sm sm:px-12 sm:py-20">
               <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/40 to-transparent" />
               <div className="mx-auto flex size-16 items-center justify-center rounded-2xl border bg-background shadow-sm">
-                {mode === 'media' ? (
-                  <Images className="size-7 text-primary" />
-                ) : (
-                  <Box className="size-7 text-primary" />
-                )}
+                <Images className="size-7 text-primary" />
               </div>
               <div className="mt-7 inline-flex items-center gap-2 rounded-full border bg-muted/60 px-3 py-1 text-[11px] font-medium tracking-[0.16em] text-muted-foreground uppercase">
                 <Sparkles className="size-3.5 text-primary" /> Coming soon
               </div>
-              <h1 className="mt-5 text-3xl font-semibold tracking-tight sm:text-4xl">
-                {mode === 'media' ? '媒体集即将上线' : '3D 场景即将上线'}
-              </h1>
+              <h1 className="mt-5 text-3xl font-semibold tracking-tight sm:text-4xl">媒体集即将上线</h1>
               <p className="mx-auto mt-4 max-w-lg text-sm leading-6 text-muted-foreground sm:text-base">
-                {mode === 'media'
-                  ? '图片、视频与音频素材的统一整理空间正在准备中，之后可以在这里管理创作所需的媒体资产。'
-                  : '可复用的三维空间与场景搭建工具正在准备中，之后可以在这里规划布景并预览场景。'}
+                图片、视频与音频素材的统一整理空间正在准备中，之后可以在这里管理创作所需的媒体资产。
               </p>
               <div className="mt-7 flex flex-wrap items-center justify-center gap-2">
-                {(mode === 'media' ? ['图片', '视频', '音频'] : ['空间搭建', '场景资产', '预览']).map((item) => (
+                {['图片', '视频', '音频'].map((item) => (
                   <span key={item} className="rounded-full border bg-background/70 px-3 py-1.5 text-xs text-muted-foreground">
                     {item}
                   </span>

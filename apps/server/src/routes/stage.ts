@@ -113,7 +113,7 @@ export function stageRoutes(app: FastifyInstance) {
       .from(scene3dScenes)
       .where(and(
         eq(scene3dScenes.workspaceId, workspaceId),
-        eq(scene3dScenes.scope, 'workspace'),
+        eq(scene3dScenes.scope, workspaceId === 'global' ? 'global' : 'workspace'),
         stageCloneVisible(db, scene3dScenes.cloneGroupId),
       ))
       .orderBy(asc(scene3dScenes.createdAt))

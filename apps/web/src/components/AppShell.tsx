@@ -34,6 +34,8 @@ import { CharactersView } from '../views/CharactersView.js'
 import { LocationsView } from '../views/LocationsView.js'
 import { ProductionView } from '../views/ProductionView.js'
 import { PortalView } from '../views/PortalView.js'
+import { StageGlobalView } from '../views/StageGlobalView.js'
+import { WorkspaceStageView } from '../views/WorkspaceStageView.js'
 import { CreateScriptDialog } from './CreateScriptDialog.js'
 import { PiChat } from '../agent/PiChat.js'
 import { Toaster } from './ui/sonner.js'
@@ -44,6 +46,7 @@ const modules = [
   { route: { name: 'characters' }, label: '人物', icon: Users },
   { route: { name: 'locations' }, label: '场地', icon: MapPin },
   { route: { name: 'production' }, label: '制片', icon: Clapperboard },
+  { route: { name: 'stageWorkspace' }, label: '3D 场景', icon: Box },
 ] as const
 
 const emptySubscribe = () => () => {}
@@ -62,7 +65,7 @@ export function AppShell({ onSelectWorkspace }: { onSelectWorkspace?: (workspace
   const [catalogLoading, setCatalogLoading] = useState(false)
   const [catalogError, setCatalogError] = useState<string | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
-  const isPortal = route.name === 'home' || route.name === 'scripts' || route.name === 'media' || route.name === 'scenes3d'
+  const isPortal = route.name === 'home' || route.name === 'scripts' || route.name === 'media' || route.name === 'stageGlobal'
   const currentWorkspace = workspaces.find((item) => item.id === workspaceId)
 
   const refreshWorkspaces = useCallback(async () => {
@@ -161,11 +164,11 @@ export function AppShell({ onSelectWorkspace }: { onSelectWorkspace?: (workspace
           <button
             type="button"
             aria-label="3D 场景"
-            aria-current={route.name === 'scenes3d' ? 'page' : undefined}
-            onClick={() => navigate({ name: 'scenes3d' })}
+            aria-current={route.name === 'stageGlobal' || route.name === 'stageEditor' ? 'page' : undefined}
+            onClick={() => navigate({ name: 'stageGlobal' })}
             className={cn(
               'flex size-10 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground',
-              route.name === 'scenes3d' && 'bg-sidebar-accent text-sidebar-accent-foreground',
+              (route.name === 'stageGlobal' || route.name === 'stageEditor') && 'bg-sidebar-accent text-sidebar-accent-foreground',
             )}
             title="3D 场景"
           >
@@ -180,17 +183,30 @@ export function AppShell({ onSelectWorkspace }: { onSelectWorkspace?: (workspace
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {isPortal ? (
-          <PortalView
-            mode={route.name === 'media' ? 'media' : route.name === 'scenes3d' ? 'scenes3d' : 'scripts'}
-            workspaces={workspaces}
-            loading={catalogLoading}
-            error={catalogError}
-            onOpenWorkspace={openWorkspace}
-            onNewScript={() => setCreateOpen(true)}
-            onBackToScripts={() => navigate({ name: 'scripts' })}
-            onRetry={() => void refreshWorkspaces()}
-            onWorkspaceRenamed={onWorkspaceRenamed}
-          />
+          route.name === 'stageGlobal' ? (
+            <StageGlobalView workspaces={workspaces} />
+          ) : (
+            <PortalView
+              mode={route.name === 'media' ? 'media' : 'scripts'}
+              workspaces={workspaces}
+              loading={catalogLoading}
+              error={catalogError}
+              onOpenWorkspace={openWorkspace}
+              onNewScript={() => setCreateOpen(true)}
+              onBackToScripts={() => navigate({ name: 'scripts' })}
+              onRetry={() => void refreshWorkspaces()}
+              onWorkspaceRenamed={onWorkspaceRenamed}
+            />
+          )
+        ) : route.name === 'stageEditor' ? (
+          <main className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-6">
+            <div className="max-w-md rounded-xl border bg-card p-8 text-center shadow-sm">
+              <Box className="mx-auto size-8 text-muted-foreground" />
+              <h1 className="mt-4 text-xl font-semibold">3D 场景编辑器</h1>
+              <p className="mt-2 text-sm text-muted-foreground">场景 {route.sceneId} 的编辑器将在后续任务中接入。</p>
+              <Button variant="outline" className="mt-5" onClick={() => navigate({ name: 'stageGlobal' })}>返回全局场景库</Button>
+            </div>
+          </main>
         ) : (
           <>
             <header className="shrink-0 border-b border-border">
@@ -269,6 +285,7 @@ export function AppShell({ onSelectWorkspace }: { onSelectWorkspace?: (workspace
               {route.name === 'characters' && <CharactersView />}
               {route.name === 'locations' && <LocationsView />}
               {route.name === 'production' && <ProductionView />}
+              {route.name === 'stageWorkspace' && <WorkspaceStageView workspaceId={route.workspaceId ?? workspaceId ?? ''} />}
             </main>
           </>
         )}

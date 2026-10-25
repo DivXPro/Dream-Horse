@@ -762,6 +762,7 @@ describe('ProductionView 主题与场次移除/恢复', () => {
       <ThemeProvider attribute="class" defaultTheme="dark">
         <AppRuntimeContext.Provider
           value={{
+            workspaceId: 'workspace_test',
             session,
             entityStore,
             assetStore: { upload: async () => ({ assetId: 'a' }), url: (id: string) => `/api/assets/${id}` },

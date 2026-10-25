@@ -42,6 +42,15 @@ test('渲染图标轨道三项并默认进入写作区', async () => {
   expect(await screen.findByRole('button', { name: '写作' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: /^人物/ })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: /^场地/ })).toBeInTheDocument()
+  expect(within(screen.getByRole('navigation', { name: '剧本模块导航' })).getByRole('button', { name: '3D 场景' })).toBeInTheDocument()
+})
+
+test('旧 #/3d 地址重定向到全局 3D 场景目录', async () => {
+  location.hash = '#/3d'
+  render(<App />)
+  await waitFor(() => expect(location.hash).toBe('#/stage'))
+  expect(await screen.findByRole('heading', { name: '全局 3D 场景库' })).toBeInTheDocument()
+  expect(screen.queryByText('3D 场景即将上线')).not.toBeInTheDocument()
 })
 
 test('点击人物切换到人物区', async () => {
@@ -63,7 +72,7 @@ test('顶部剧本选择器打开后显示切换标题和菜单项', async () =>
 test('顶部仅显示返回图标，点击回到剧本目录', async () => {
   render(<App />)
   expect(await screen.findByRole('button', { name: '选择剧本' })).toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: '所有剧本', exact: true })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '所有剧本' })).not.toBeInTheDocument()
   expect(screen.queryByText('剧本创作')).not.toBeInTheDocument()
 
   fireEvent.click(screen.getByRole('button', { name: '返回所有剧本' }))

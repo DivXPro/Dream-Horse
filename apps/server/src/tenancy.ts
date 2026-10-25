@@ -36,7 +36,8 @@ export function requireTenant(request: FastifyRequest): Tenant {
 
 /**
  * 统一的工作区校验 + 身份挂载钩子(preHandler,对 inject 调用同样生效):
- * 未注册的 :workspaceId 一律 404 WORKSPACE_NOT_FOUND;合法请求挂载 tenant,
+ * 未注册的 :workspaceId 返回 404 WORKSPACE_NOT_FOUND;合法请求挂载 tenant。
+ * 唯一例外是 global Stage 资源的只读 GET;全局写入仍只走显式发布/导入路由。
  * 路由经 requireTenant 取用——SaaS 形态的认证、成员校验、配额、审计都挂这里。
  */
 export function registerTenancyHook(app: FastifyInstance, db: Db): void {
@@ -44,6 +45,13 @@ export function registerTenancyHook(app: FastifyInstance, db: Db): void {
   app.addHook('preHandler', async (request, reply) => {
     const workspaceId = (request.params as { workspaceId?: string }).workspaceId
     if (workspaceId === undefined) return
+    const isGlobalStageRead = workspaceId === 'global'
+      && request.method === 'GET'
+      && /^\/api\/workspaces\/global\/(?:scenes3d|stage-library)(?:\/|$)/.test(request.url)
+    if (isGlobalStageRead) {
+      request.tenant = { workspaceId, userId: LOCAL_USER_ID }
+      return
+    }
     const found = await db
       .select({ id: workspaces.id })
       .from(workspaces)

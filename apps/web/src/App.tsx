@@ -35,8 +35,15 @@ export function App() {
   useEffect(() => {
     const onHashChange = () => {
       const path = location.hash.split('?')[0] ?? ''
+      if (path === '#/3d') {
+        location.hash = '#/stage'
+        setWorkspaceId(null)
+        return
+      }
       const nextWorkspaceId = workspaceIdFromHash()
-      if (!nextWorkspaceId && !['', '#', '#/', '#/scripts'].includes(path)) {
+      const isWorkspaceFreeRoute = ['', '#', '#/', '#/scripts', '#/media', '#/stage'].includes(path)
+        || /^#\/stage\/[^/]+$/.test(path)
+      if (!nextWorkspaceId && !isWorkspaceFreeRoute) {
         location.hash = '#/scripts'
         setWorkspaceId(null)
         return

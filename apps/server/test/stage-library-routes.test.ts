@@ -151,6 +151,12 @@ test('global entries are readable from any workspace but cannot be overwritten',
   })
   expect(listed.statusCode).toBe(200)
   expect(listed.json().entries).toContainEqual(entry)
+  const globalCatalog = await app.inject({
+    method: 'GET',
+    url: '/api/workspaces/global/stage-library/entries?kind=animation',
+  })
+  expect(globalCatalog.statusCode).toBe(200)
+  expect(globalCatalog.json().entries).toContainEqual(entry)
   const read = await app.inject({
     method: 'GET',
     url: '/api/workspaces/w2/stage-library/entries/entry-global',
