@@ -154,7 +154,7 @@ Agent 构造 Location 时，在保留 `imageAssetId` 后增加：
 
 - [ ] **Step 5: 重跑 Task 1 测试**
 
-Run: Step 2 的两条命令。  
+Run: Step 2 的两条命令。
 Expected: 全部 PASS，且旧场地行为不变。
 
 ---
@@ -201,7 +201,7 @@ test('replacing a location multi-view keeps its main image and reaps only the ol
 
 - [ ] **Step 2: 运行 binding 测试并确认失败**
 
-Run: `pnpm --filter @dreamloom/server exec vitest run test/imagegen-binding.test.ts`  
+Run: `pnpm --filter @dreamloom/server exec vitest run test/imagegen-binding.test.ts`
 Expected: `multiViewAssetId` binding 被 `parseEntityImageBinding` 拒绝。
 
 - [ ] **Step 3: 扩展两端类型与 server 校验**
@@ -288,7 +288,7 @@ expect(String(posted[0].prompt)).toContain('全景、正面、侧面、俯视')
 
 - [ ] **Step 2: 运行 Web 测试并确认失败**
 
-Run: `pnpm --filter @dreamloom/web exec vitest run test/locations-view.test.tsx`  
+Run: `pnpm --filter @dreamloom/web exec vitest run test/locations-view.test.tsx`
 Expected: 找不到 `生成多视角`，且 Location 类型尚无派生字段的断言失败。
 
 - [ ] **Step 3: 实现聚焦的 EntityMultiViewImage 组件**

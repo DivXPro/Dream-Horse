@@ -113,6 +113,77 @@ test('场地多视角默认展示并可切换主图与多视角', async () => {
   )
 })
 
+test('挂载时只有主图，派生图出现后自动切到多视角', async () => {
+  const fetchFn = makeImageGenFetch([])
+  const runtime = {
+    ...createTestRuntime(),
+    imageGen: { baseUrl: '/api', workspaceId: 'workspace_dreamloom', fetchFn },
+  }
+  const location = runtime.entityStore.getLocation('location_001')!
+  runtime.entityStore.upsertLocation({ ...location, imageAssetId: 'asset_main' })
+  render(
+    <AppRuntimeContext.Provider value={runtime}>
+      <LocationsView />
+    </AppRuntimeContext.Provider>,
+  )
+  const card = await screen.findByTestId('entity-card-location_001')
+  expect(await within(card).findByRole('img', { name: '旧货码头' })).toHaveAttribute(
+    'src',
+    '/api/assets/asset_main',
+  )
+
+  act(() => {
+    const current = runtime.entityStore.getLocation('location_001')!
+    runtime.entityStore.upsertLocation({ ...current, multiViewAssetId: 'asset_multi' })
+  })
+  expect(await within(card).findByRole('img', { name: '旧货码头多视角' })).toHaveAttribute(
+    'src',
+    '/api/assets/asset_multi',
+  )
+})
+
+test('多视角任务失败后重试直接重发派生链，不打开主图弹窗或改写主图', async () => {
+  const posted: Record<string, unknown>[] = []
+  const failedJob = {
+    id: 'job_failed_multi',
+    workspaceId: 'workspace_dreamloom',
+    provider: 'mock',
+    model: null,
+    status: 'failed',
+    request: {
+      prompt: '旧货码头场景多视角堪景图',
+      mode: 'image_to_image',
+      targetAssetType: 'location_image',
+      refId: 'location_001',
+      referenceAssetIds: ['asset_main'],
+      size: { width: 1024, height: 1024 },
+      n: 1,
+      options: {},
+      binding: { entity: 'location', entityId: 'location_001', field: 'multiViewAssetId' },
+    },
+    assetIds: null,
+    error: { code: 'GENERATION_FAILED', message: '多视角生成失败' },
+    createdAt: 1,
+    updatedAt: 1,
+  }
+  const { runtime } = renderLocationsWithImageGen(makeImageGenFetch(posted, [failedJob]))
+  await screen.findByText('旧货码头')
+  const location = runtime.entityStore.getLocation('location_001')!
+  act(() => {
+    runtime.entityStore.upsertLocation({ ...location, imageAssetId: 'asset_main' })
+  })
+  const card = screen.getByTestId('entity-card-location_001')
+  fireEvent.click(await within(card).findByRole('button', { name: '重试' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  await waitFor(() => expect(posted).toHaveLength(1))
+  expect(posted[0]).toMatchObject({
+    referenceAssetIds: ['asset_main'],
+    binding: { entity: 'location', entityId: 'location_001', field: 'multiViewAssetId' },
+  })
+  expect(runtime.entityStore.getLocation('location_001')?.imageAssetId).toBe('asset_main')
+  expect(posted).toHaveLength(1)
+})
+
 test('重抽多视角需确认，取消不发请求，确认后以主图重生成派生字段', async () => {
   const posted: Record<string, unknown>[] = []
   const { runtime } = renderLocationsWithImageGen(makeImageGenFetch(posted))

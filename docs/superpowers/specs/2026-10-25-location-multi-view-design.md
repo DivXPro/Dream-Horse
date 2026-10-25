@@ -1,7 +1,7 @@
 # 场地多视角合成图设计
 
-日期：2026-10-25  
-分支：`feature/scene-multi-view`  
+日期：2026-10-25
+分支：`feature/scene-multi-view`
 基线：`main` 的 `6ff3466`
 
 ## 目标

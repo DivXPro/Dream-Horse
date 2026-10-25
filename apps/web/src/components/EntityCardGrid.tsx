@@ -35,6 +35,8 @@ export type EntityCardGen = {
   state: RefImageState
   /** Start a generation (view opens its prompt dialog). */
   onGenerate: () => void
+  /** Retry a failed job through its originating generation chain. */
+  onRetry?: () => void
   /** When set, the button renders disabled with this as the reason (title). */
   disabledHint?: string
 }
@@ -246,7 +248,7 @@ function GenError({ gen, testId }: { gen: EntityCardGen; testId: string }) {
       <span className="line-clamp-2 flex-1">
         {gen.state.failedJob.error?.message ?? '生图失败'}
       </span>
-      <Button variant="ghost" size="xs" onClick={gen.onGenerate}>
+      <Button variant="ghost" size="xs" onClick={gen.onRetry ?? gen.onGenerate}>
         重试
       </Button>
     </div>
