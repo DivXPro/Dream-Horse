@@ -40,6 +40,13 @@ describe('buildAgentContext', () => {
     expect(buildAgentContext(rt, { name: 'locations' })).toContain('「场地」视图')
   })
 
+  test('世界观视图:说明正在维护可读取和修改的设定条目', () => {
+    const route: AppRoute = { name: 'worldview', workspaceId: 'workspace_dreamloom' }
+    const ctx = buildAgentContext(rt, route)
+    expect(ctx).toContain('「世界观」视图')
+    expect(ctx).toBe('用户正在「世界观」视图维护世界观设定(可读取、修改条目)')
+  })
+
   test('分镜视图:剧集 + 表格页签', () => {
     const route: AppRoute = { name: 'storyboard', episodeId: 'episode_001', tab: 'table' }
     const ctx = buildAgentContext(rt, route)

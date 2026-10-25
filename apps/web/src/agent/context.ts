@@ -15,6 +15,7 @@ const VIEW_LABELS: Record<AppRoute['name'], string> = {
   storyboard: '分镜',
   characters: '人物',
   locations: '场地',
+  worldview: '世界观',
   production: '制片',
 }
 
@@ -37,6 +38,7 @@ const FALLBACK: Record<AppRoute['name'], string> = {
   storyboard: '用户正在「分镜」视图,尚未选择剧集',
   characters: '用户正在「人物」视图浏览人物库(可维护人物、关系与形象)',
   locations: '用户正在「场地」视图浏览场地库(可维护场地与场景图)',
+  worldview: '用户正在「世界观」视图维护世界观设定(可读取、修改条目)',
   production: '用户正在「制片」视图',
 }
 
