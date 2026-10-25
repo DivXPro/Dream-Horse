@@ -4,7 +4,7 @@ import type {
   WritableLibrarySource,
 } from '@dreamerbird/camera-studio'
 import type { StageBlobRef } from '@dreamloom/script-core'
-import { stageFetch } from './api.js'
+import { stageFetch, stageFetchResponse } from './api.js'
 
 export type HttpLibrarySourceOptions = {
   baseUrl: string
@@ -38,7 +38,7 @@ export function createHttpLibrarySource({
       return body.entries
     },
     async getEntry(id) {
-      const response = await fetchFn(`${root}/entries/${encodeURIComponent(id)}`)
+      const response = await stageFetchResponse(fetchFn, `${root}/entries/${encodeURIComponent(id)}`)
       if (response.status === 404) return undefined
       const body = await stageFetch<{ entry: LibraryEntry }>(fetchFn, response)
       return body.entry

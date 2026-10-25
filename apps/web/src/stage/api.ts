@@ -1,20 +1,12 @@
-import type { LibraryErrorCode } from '@dreamerbird/camera-studio'
+import { LibraryError } from '@dreamerbird/camera-studio/library-source'
+import type { LibraryErrorCode } from '@dreamerbird/camera-studio/library-source'
 import type {
   StageLibraryEntry,
   StageSceneDocument,
   StageSceneSummary,
 } from '@dreamloom/script-core'
 
-export class LibraryError extends Error {
-  constructor(
-    readonly code: LibraryErrorCode,
-    message: string,
-    readonly cause?: unknown,
-  ) {
-    super(message)
-    this.name = 'LibraryError'
-  }
-}
+export { LibraryError } from '@dreamerbird/camera-studio/library-source'
 
 export type StageApiOptions = {
   baseUrl: string
@@ -50,21 +42,26 @@ async function responseError(response: Response): Promise<LibraryError> {
   )
 }
 
+export async function stageFetchResponse(
+  fetchFn: typeof fetch,
+  input: RequestInfo | URL,
+  init?: RequestInit,
+): Promise<Response> {
+  try {
+    return await fetchFn(input, init)
+  } catch (cause) {
+    throw new LibraryError('network', 'Stage request failed', cause)
+  }
+}
+
 export async function stageFetch<T>(
   fetchFn: typeof fetch,
   input: RequestInfo | URL | Response,
   init?: RequestInit,
 ): Promise<T> {
-  let response: Response
-  if (input instanceof Response) {
-    response = input
-  } else {
-    try {
-      response = await fetchFn(input, init)
-    } catch (cause) {
-      throw new LibraryError('network', 'Stage request failed', cause)
-    }
-  }
+  const response = input instanceof Response
+    ? input
+    : await stageFetchResponse(fetchFn, input, init)
   if (!response.ok) throw await responseError(response)
   if (response.status === 204) return undefined as T
   return response.json() as Promise<T>

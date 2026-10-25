@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { expect, test } from 'vitest'
 import { runLibrarySourceContractTests } from '@dreamerbird/camera-studio/contract-tests'
+import { LibraryError as CameraStudioLibraryError } from '@dreamerbird/camera-studio/library-source'
 import { buildServer } from '../../../server/src/server.js'
 import { createLocalObjectStorage } from '../../../server/src/storage/local.js'
 import { registerWorkspace } from '../../../server/src/tenancy.js'
@@ -130,4 +131,16 @@ test('persists only model and thumbnail blob references', async () => {
     await app.close()
     rmSync(assetsDir, { recursive: true, force: true })
   }
+})
+
+test('normalizes rejected getEntry requests as network errors', async () => {
+  const cause = new TypeError('offline')
+  const source = createHttpLibrarySource({
+    baseUrl: '',
+    workspaceId: 'w1',
+    fetchFn: (async () => { throw cause }) as typeof fetch,
+  })
+  const error = await source.getEntry('missing').catch((value: unknown) => value)
+  expect(error).toBeInstanceOf(CameraStudioLibraryError)
+  expect(error).toMatchObject({ name: 'LibraryError', code: 'network', cause })
 })

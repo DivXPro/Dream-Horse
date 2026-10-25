@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
+import { LibraryError as CameraStudioLibraryError } from '@dreamerbird/camera-studio/library-source'
 import { buildServer } from '../../../server/src/server.js'
 import { createLocalObjectStorage } from '../../../server/src/storage/local.js'
 import { registerWorkspace } from '../../../server/src/tenancy.js'
@@ -130,7 +131,7 @@ test('JSON error envelopes preserve structured causes and map conflicts', async 
     state: {},
     expectedRevision: 0,
   }).catch((value: unknown) => value)
-  expect(error).toBeInstanceOf(LibraryError)
+  expect(error).toBeInstanceOf(CameraStudioLibraryError)
   expect(error).toMatchObject({
     code: 'conflict',
     message: 'scene was modified elsewhere',
