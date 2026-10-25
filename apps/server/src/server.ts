@@ -7,6 +7,7 @@ import { ensureLocalUser } from './identity.js'
 import { registerTenancyHook } from './tenancy.js'
 import { workspaceRoutes } from './routes/workspace.js'
 import { stageRoutes } from './routes/stage.js'
+import { stageLibraryRoutes } from './routes/stageLibrary.js'
 import { entityRoutes } from './routes/entities.js'
 import { assetRoutes } from './routes/assets.js'
 import { imageGenRoutes } from './routes/imagegen.js'
@@ -84,6 +85,7 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   registerTenancyHook(app, db)
   await app.register(workspaceRoutes)
   await app.register(stageRoutes)
+  await app.register(stageLibraryRoutes)
   await app.register(entityRoutes)
   await app.register(assetRoutes)
   await app.register(eventRoutes)

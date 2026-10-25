@@ -1,0 +1,349 @@
+import { createHash } from 'node:crypto'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { and, eq } from 'drizzle-orm'
+import type { FastifyInstance } from 'fastify'
+import type { StageBlobRef, StageLibraryEntry } from '@dreamloom/script-core'
+import { buildServer } from '../src/server.js'
+import {
+  scene3dBlobRefs,
+  scene3dBlobs,
+  scene3dLibraryEntries,
+} from '../src/db/schema.js'
+import { createLocalObjectStorage } from '../src/storage/local.js'
+import type { ObjectStorage } from '../src/storage/types.js'
+import { registerTestWorkspaces } from './fixtures/register-workspaces.js'
+
+let app: FastifyInstance
+let storage: ObjectStorage
+let assetsDir: string
+
+beforeAll(async () => {
+  assetsDir = mkdtempSync(join(tmpdir(), 'dreamloom-test-stage-library-'))
+  storage = createLocalObjectStorage(assetsDir)
+  app = await buildServer({ dbPath: ':memory:', assetStorage: storage })
+  await registerTestWorkspaces(app, ['w1', 'w2', 'w-life', 'w-scene'])
+})
+
+afterAll(async () => {
+  await app.close()
+  rmSync(assetsDir, { recursive: true, force: true })
+})
+
+function multipartPayload(data: Buffer) {
+  const boundary = '----dreamloom-stage-library-test-boundary'
+  const body = Buffer.concat([
+    Buffer.from(
+      `--${boundary}\r\n` +
+        'Content-Disposition: form-data; name="file"; filename="stage.bin"\r\n' +
+        'Content-Type: application/octet-stream\r\n\r\n',
+    ),
+    data,
+    Buffer.from(`\r\n--${boundary}--\r\n`),
+  ])
+  return { body, contentType: `multipart/form-data; boundary=${boundary}` }
+}
+
+async function upload(workspaceId: string, data: Buffer) {
+  const { body, contentType } = multipartPayload(data)
+  const response = await app.inject({
+    method: 'POST',
+    url: `/api/workspaces/${workspaceId}/stage-library/blobs`,
+    headers: { 'content-type': contentType },
+    payload: body,
+  })
+  expect(response.statusCode).toBe(200)
+  return response.json().blobId as string
+}
+
+function libraryEntry(id: string, overrides: Record<string, unknown> = {}): StageLibraryEntry {
+  return {
+    id,
+    kind: 'model',
+    name: `Entry ${id}`,
+    blobId: `blob-for-${id}`,
+    thumbnailId: `thumbnail-for-${id}`,
+    metadata: { nested: true },
+    ...overrides,
+  }
+}
+
+async function putEntry(
+  workspaceId: string,
+  entry: StageLibraryEntry,
+  blobRefs: StageBlobRef[] = [],
+) {
+  return app.inject({
+    method: 'PUT',
+    url: `/api/workspaces/${workspaceId}/stage-library/entries/${entry.id}`,
+    payload: { entry, blobRefs },
+  })
+}
+
+async function createScene(workspaceId: string, name: string) {
+  const response = await app.inject({
+    method: 'POST',
+    url: `/api/workspaces/${workspaceId}/scenes3d`,
+    payload: { name },
+  })
+  expect(response.statusCode).toBe(201)
+  return response.json().scene
+}
+
+test('identical bytes dedupe to one content-addressed row and object', async () => {
+  const bytes = Buffer.from('stage-dedupe-bytes')
+  const expectedId = createHash('sha256').update(bytes).digest('hex')
+  const first = await upload('w1', bytes)
+  const second = await upload('w1', bytes)
+
+  expect(first).toBe(expectedId)
+  expect(second).toBe(first)
+  expect(await app.db.select().from(scene3dBlobs).where(eq(scene3dBlobs.id, first))).toHaveLength(1)
+  expect((await storage.get(`stage/${first}`))?.equals(bytes)).toBe(true)
+})
+
+test('entry round-trip preserves the complete LibraryEntry and filters by kind', async () => {
+  const entry = libraryEntry('entry-round-trip')
+  const written = await putEntry('w1', entry)
+  expect(written.statusCode).toBe(204)
+
+  const read = await app.inject({
+    method: 'GET',
+    url: '/api/workspaces/w1/stage-library/entries/entry-round-trip',
+  })
+  expect(read.statusCode).toBe(200)
+  expect(read.json().entry).toEqual(entry)
+
+  const models = await app.inject({
+    method: 'GET',
+    url: '/api/workspaces/w1/stage-library/entries?kind=model',
+  })
+  expect(models.statusCode).toBe(200)
+  expect(models.json().entries).toContainEqual(entry)
+  const poses = await app.inject({
+    method: 'GET',
+    url: '/api/workspaces/w1/stage-library/entries?kind=pose',
+  })
+  expect(poses.json().entries).not.toContainEqual(entry)
+})
+
+test('global entries are readable from any workspace but cannot be overwritten', async () => {
+  const entry = libraryEntry('entry-global', { kind: 'animation' })
+  const now = Date.now()
+  await app.db.insert(scene3dLibraryEntries).values({
+    id: entry.id,
+    workspaceId: 'global',
+    kind: entry.kind,
+    name: entry.name,
+    scope: 'global',
+    entryJson: entry,
+    createdAt: now,
+    updatedAt: now,
+  })
+
+  const listed = await app.inject({
+    method: 'GET',
+    url: '/api/workspaces/w2/stage-library/entries?kind=animation',
+  })
+  expect(listed.statusCode).toBe(200)
+  expect(listed.json().entries).toContainEqual(entry)
+  const read = await app.inject({
+    method: 'GET',
+    url: '/api/workspaces/w2/stage-library/entries/entry-global',
+  })
+  expect(read.statusCode).toBe(200)
+  expect(read.json().entry).toEqual(entry)
+
+  const overwritten = await putEntry('w2', libraryEntry(entry.id, { name: 'Overwrite' }))
+  expect(overwritten.statusCode).toBe(409)
+  expect(overwritten.json().error.code).toBe('GLOBAL_ENTRY_READONLY')
+  const after = await app.inject({
+    method: 'GET',
+    url: '/api/workspaces/w2/stage-library/entries/entry-global',
+  })
+  expect(after.json().entry).toEqual(entry)
+})
+
+test('private blob GET is reference-scoped and returns 404 across workspaces', async () => {
+  const blobId = await upload('w1', Buffer.from('private-stage-model'))
+  const entry = libraryEntry('entry-private', { blobId })
+  expect((await putEntry('w1', entry, [{ blobId, role: 'model' }])).statusCode).toBe(204)
+
+  const own = await app.inject({
+    method: 'GET',
+    url: `/api/workspaces/w1/stage-library/blobs/${blobId}`,
+  })
+  expect(own.statusCode).toBe(200)
+  expect(own.rawPayload.equals(Buffer.from('private-stage-model'))).toBe(true)
+  expect(own.headers['content-type']).toBe('application/octet-stream')
+
+  const other = await app.inject({
+    method: 'GET',
+    url: `/api/workspaces/w2/stage-library/blobs/${blobId}`,
+  })
+  expect(other.statusCode).toBe(404)
+})
+
+test('a globally referenced blob is readable from another workspace', async () => {
+  const blobId = await upload('w1', Buffer.from('global-stage-model'))
+  const entry = libraryEntry('entry-global-blob', { blobId })
+  const now = Date.now()
+  await app.db.insert(scene3dLibraryEntries).values({
+    id: entry.id,
+    workspaceId: 'global',
+    kind: entry.kind,
+    name: entry.name,
+    scope: 'global',
+    entryJson: entry,
+    createdAt: now,
+    updatedAt: now,
+  })
+  await app.db.insert(scene3dBlobRefs).values({
+    workspaceId: 'global',
+    ownerType: 'library_entry',
+    ownerId: entry.id,
+    blobId,
+    role: 'model',
+    createdAt: now,
+  })
+
+  const response = await app.inject({
+    method: 'GET',
+    url: `/api/workspaces/w2/stage-library/blobs/${blobId}`,
+  })
+  expect(response.statusCode).toBe(200)
+  expect(response.rawPayload.equals(Buffer.from('global-stage-model'))).toBe(true)
+})
+
+test('rig aliases round-trip and replace aliases for the same rig', async () => {
+  const empty = await app.inject({
+    method: 'GET',
+    url: '/api/workspaces/w2/stage-library/rig-aliases',
+  })
+  expect(empty.statusCode).toBe(200)
+  expect(empty.json()).toEqual({ aliases: [] })
+
+  const humanoid = { rig: 'humanoid', bones: { Root: 'Hips', Head: 'head' } }
+  const quadruped = { rig: 'quadruped', bones: { Root: 'pelvis' } }
+  for (const alias of [humanoid, quadruped]) {
+    const response = await app.inject({
+      method: 'PUT',
+      url: `/api/workspaces/w2/stage-library/rig-aliases/${alias.rig}`,
+      payload: alias,
+    })
+    expect(response.statusCode).toBe(204)
+  }
+  const replacement = { rig: 'humanoid', bones: { Root: 'hips' } }
+  expect((await app.inject({
+    method: 'PUT',
+    url: '/api/workspaces/w2/stage-library/rig-aliases/humanoid',
+    payload: replacement,
+  })).statusCode).toBe(204)
+
+  const read = await app.inject({
+    method: 'GET',
+    url: '/api/workspaces/w2/stage-library/rig-aliases',
+  })
+  expect(read.statusCode).toBe(200)
+  expect(read.json().aliases).toHaveLength(2)
+  expect(read.json().aliases).toContainEqual(replacement)
+  expect(read.json().aliases).toContainEqual(quadruped)
+})
+
+test('entry deletion preserves shared blobs and reaps the final reference', async () => {
+  const blobId = await upload('w-life', Buffer.from('shared-life-cycle'))
+  const first = libraryEntry('entry-life-a', { blobId })
+  const second = libraryEntry('entry-life-b', { blobId })
+  expect((await putEntry('w-life', first, [{ blobId, role: 'model' }])).statusCode).toBe(204)
+  expect((await putEntry('w-life', second, [{ blobId, role: 'model' }])).statusCode).toBe(204)
+
+  const inUse = await app.inject({
+    method: 'DELETE',
+    url: `/api/workspaces/w-life/stage-library/blobs/${blobId}`,
+  })
+  expect(inUse.statusCode).toBe(409)
+  expect(inUse.json().error.code).toBe('ASSET_IN_USE')
+
+  expect((await app.inject({
+    method: 'DELETE',
+    url: '/api/workspaces/w-life/stage-library/entries/entry-life-a',
+  })).statusCode).toBe(204)
+  expect(await app.db.select().from(scene3dBlobs).where(eq(scene3dBlobs.id, blobId))).toHaveLength(1)
+  expect(await storage.get(`stage/${blobId}`)).not.toBeNull()
+
+  expect((await app.inject({
+    method: 'DELETE',
+    url: '/api/workspaces/w-life/stage-library/entries/entry-life-b',
+  })).statusCode).toBe(204)
+  expect(await app.db.select().from(scene3dBlobs).where(eq(scene3dBlobs.id, blobId))).toHaveLength(0)
+  expect(await storage.get(`stage/${blobId}`)).toBeNull()
+})
+
+test('scene PUT derives only visible texture references and reaps removed references', async () => {
+  const ownBlobId = await upload('w-scene', Buffer.from('scene-texture'))
+  const privateBlobId = await upload('w2', Buffer.from('other-workspace-texture'))
+  const scene = await createScene('w-scene', 'Texture references')
+  const state = {
+    direct: ownBlobId,
+    nested: JSON.stringify({ texture: ownBlobId, private: privateBlobId }),
+  }
+  const saved = await app.inject({
+    method: 'PUT',
+    url: `/api/workspaces/w-scene/scenes3d/${scene.id}`,
+    payload: { name: scene.name, state, expectedRevision: 1 },
+  })
+  expect(saved.statusCode).toBe(200)
+
+  const refs = await app.db
+    .select()
+    .from(scene3dBlobRefs)
+    .where(and(
+      eq(scene3dBlobRefs.ownerType, 'scene'),
+      eq(scene3dBlobRefs.ownerId, scene.id),
+    ))
+  expect(refs).toHaveLength(1)
+  expect(refs[0]).toMatchObject({
+    workspaceId: 'w-scene',
+    blobId: ownBlobId,
+    role: 'texture',
+  })
+
+  const cleared = await app.inject({
+    method: 'PUT',
+    url: `/api/workspaces/w-scene/scenes3d/${scene.id}`,
+    payload: { name: scene.name, state: null, expectedRevision: 2 },
+  })
+  expect(cleared.statusCode).toBe(200)
+  expect(await app.db.select().from(scene3dBlobs).where(eq(scene3dBlobs.id, ownBlobId))).toHaveLength(0)
+  expect(await storage.get(`stage/${ownBlobId}`)).toBeNull()
+  expect(await app.db.select().from(scene3dBlobs).where(eq(scene3dBlobs.id, privateBlobId))).toHaveLength(1)
+})
+
+test('entry DELETE refuses to break a scene dependency', async () => {
+  const entry = libraryEntry('entry-scene-dependency')
+  expect((await putEntry('w-scene', entry)).statusCode).toBe(204)
+  const scene = await createScene('w-scene', 'Library dependency')
+  const saved = await app.inject({
+    method: 'PUT',
+    url: `/api/workspaces/w-scene/scenes3d/${scene.id}`,
+    payload: {
+      name: scene.name,
+      state: { placement: entry.id },
+      expectedRevision: 1,
+    },
+  })
+  expect(saved.statusCode).toBe(200)
+
+  const deleted = await app.inject({
+    method: 'DELETE',
+    url: `/api/workspaces/w-scene/stage-library/entries/${entry.id}`,
+  })
+  expect(deleted.statusCode).toBe(409)
+  expect(deleted.json().error.code).toBe('ASSET_IN_USE')
+  expect((await app.inject({
+    method: 'GET',
+    url: `/api/workspaces/w-scene/stage-library/entries/${entry.id}`,
+  })).statusCode).toBe(200)
+})

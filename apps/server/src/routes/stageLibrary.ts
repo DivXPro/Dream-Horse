@@ -1,0 +1,313 @@
+import type { FastifyInstance, FastifyReply } from 'fastify'
+import { and, asc, eq, or } from 'drizzle-orm'
+import type { StageBlobRef, StageLibraryEntry } from '@dreamloom/script-core'
+import {
+  localPreferences,
+  scene3dBlobRefs,
+  scene3dBlobs,
+  scene3dLibraryEntries,
+  scene3dScenes,
+} from '../db/schema.js'
+import { LOCAL_USER_ID } from '../identity.js'
+import {
+  listVisibleStageBlobIds,
+  reapStageBlobs,
+  storeStageBlob,
+} from '../stage/blobs.js'
+
+const RIG_ALIASES_KEY = 'stage.rigAliases'
+const BLOB_ROLES = new Set(['model', 'animation', 'thumbnail', 'texture'])
+const ENTRY_KINDS = new Set(['model', 'pose', 'animation'])
+
+function badRequest(reply: FastifyReply, message: string, code = 'BAD_REQUEST') {
+  return reply.code(400).send({ error: { code, message } })
+}
+
+function notFound(reply: FastifyReply, message: string) {
+  return reply.code(404).send({ error: { code: 'NOT_FOUND', message } })
+}
+
+function conflict(reply: FastifyReply, code: string, message: string) {
+  return reply.code(409).send({ error: { code, message } })
+}
+
+function parseEntryBody(body: unknown, entryId: string) {
+  if (typeof body !== 'object' || body === null || !('entry' in body) || !('blobRefs' in body)) {
+    return null
+  }
+  const { entry, blobRefs } = body as { entry: unknown; blobRefs: unknown }
+  if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return null
+  const candidate = entry as Record<string, unknown>
+  if (
+    candidate.id !== entryId
+    || typeof candidate.name !== 'string'
+    || typeof candidate.kind !== 'string'
+    || !ENTRY_KINDS.has(candidate.kind)
+    || !Array.isArray(blobRefs)
+  ) return null
+  const refs = blobRefs as unknown[]
+  if (!refs.every((ref) => {
+    if (typeof ref !== 'object' || ref === null) return false
+    const { blobId, role } = ref as Record<string, unknown>
+    return typeof blobId === 'string' && typeof role === 'string' && BLOB_ROLES.has(role)
+  })) return null
+  return { entry: entry as StageLibraryEntry, blobRefs: refs as StageBlobRef[] }
+}
+
+function parseRigAlias(body: unknown, rig: string) {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return null
+  if ((body as Record<string, unknown>).rig !== rig) return null
+  return body as Record<string, unknown>
+}
+
+export function stageLibraryRoutes(app: FastifyInstance) {
+  const db = app.db
+  const storage = app.storage
+
+  app.get('/api/workspaces/:workspaceId/stage-library/entries', async (request, reply) => {
+    const { workspaceId } = request.params as { workspaceId: string }
+    const { kind } = request.query as { kind?: string }
+    if (kind !== undefined && !ENTRY_KINDS.has(kind)) {
+      return badRequest(reply, 'kind must be model, pose or animation')
+    }
+    const conditions = [or(
+      eq(scene3dLibraryEntries.workspaceId, workspaceId),
+      eq(scene3dLibraryEntries.scope, 'global'),
+    )]
+    if (kind !== undefined) {
+      conditions.push(eq(scene3dLibraryEntries.kind, kind as 'model' | 'pose' | 'animation'))
+    }
+    const rows = await db
+      .select({ entry: scene3dLibraryEntries.entryJson })
+      .from(scene3dLibraryEntries)
+      .where(and(...conditions))
+      .orderBy(asc(scene3dLibraryEntries.name), asc(scene3dLibraryEntries.id))
+    return { entries: rows.map((row) => row.entry) }
+  })
+
+  app.get('/api/workspaces/:workspaceId/stage-library/entries/:entryId', async (request, reply) => {
+    const { workspaceId, entryId } = request.params as { workspaceId: string; entryId: string }
+    const row = (
+      await db
+        .select({ entry: scene3dLibraryEntries.entryJson })
+        .from(scene3dLibraryEntries)
+        .where(and(
+          eq(scene3dLibraryEntries.id, entryId),
+          or(
+            eq(scene3dLibraryEntries.workspaceId, workspaceId),
+            eq(scene3dLibraryEntries.scope, 'global'),
+          ),
+        ))
+    )[0]
+    if (!row) return notFound(reply, 'library entry not found')
+    return row
+  })
+
+  app.put('/api/workspaces/:workspaceId/stage-library/entries/:entryId', async (request, reply) => {
+    const { workspaceId, entryId } = request.params as { workspaceId: string; entryId: string }
+    const parsed = parseEntryBody(request.body, entryId)
+    if (!parsed) return badRequest(reply, 'entry and blobRefs are invalid')
+    const existing = (
+      await db.select().from(scene3dLibraryEntries).where(eq(scene3dLibraryEntries.id, entryId))
+    )[0]
+    if (existing?.scope === 'global') {
+      return conflict(reply, 'GLOBAL_ENTRY_READONLY', 'global library entries are read-only')
+    }
+    if (existing && existing.workspaceId !== workspaceId) {
+      return notFound(reply, 'library entry not found')
+    }
+
+    const uniqueBlobIds = [...new Set(parsed.blobRefs.map((ref) => ref.blobId))]
+    const visibleBlobIds = await listVisibleStageBlobIds(db, workspaceId, true)
+    if (uniqueBlobIds.some((blobId) => !visibleBlobIds.has(blobId))) {
+      return badRequest(reply, 'blob reference is missing or not visible', 'INVALID_BLOB_REFERENCE')
+    }
+    const previousRefs = await db
+      .select({ blobId: scene3dBlobRefs.blobId })
+      .from(scene3dBlobRefs)
+      .where(and(
+        eq(scene3dBlobRefs.ownerType, 'library_entry'),
+        eq(scene3dBlobRefs.ownerId, entryId),
+      ))
+    const now = Date.now()
+    await db.transaction((tx) => {
+      tx.insert(scene3dLibraryEntries).values({
+        id: entryId,
+        workspaceId,
+        userId: LOCAL_USER_ID,
+        kind: parsed.entry.kind,
+        name: parsed.entry.name,
+        scope: 'workspace',
+        entryJson: parsed.entry,
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
+      }).onConflictDoUpdate({
+        target: scene3dLibraryEntries.id,
+        set: {
+          kind: parsed.entry.kind,
+          name: parsed.entry.name,
+          entryJson: parsed.entry,
+          updatedAt: now,
+        },
+      }).run()
+      tx.delete(scene3dBlobRefs).where(and(
+        eq(scene3dBlobRefs.ownerType, 'library_entry'),
+        eq(scene3dBlobRefs.ownerId, entryId),
+      )).run()
+      const refs = new Map(parsed.blobRefs.map((ref) => [`${ref.blobId}:${ref.role}`, ref]))
+      if (refs.size > 0) {
+        tx.insert(scene3dBlobRefs).values([...refs.values()].map((ref) => ({
+          workspaceId,
+          userId: LOCAL_USER_ID,
+          ownerType: 'library_entry' as const,
+          ownerId: entryId,
+          blobId: ref.blobId,
+          role: ref.role,
+          createdAt: now,
+        }))).run()
+      }
+    })
+    await reapStageBlobs(db, storage, previousRefs.map((ref) => ref.blobId))
+    return reply.code(204).send()
+  })
+
+  app.delete('/api/workspaces/:workspaceId/stage-library/entries/:entryId', async (request, reply) => {
+    const { workspaceId, entryId } = request.params as { workspaceId: string; entryId: string }
+    const existing = (
+      await db.select().from(scene3dLibraryEntries).where(eq(scene3dLibraryEntries.id, entryId))
+    )[0]
+    if (existing?.scope === 'global') {
+      return conflict(reply, 'GLOBAL_ENTRY_READONLY', 'global library entries are read-only')
+    }
+    if (!existing || existing.workspaceId !== workspaceId) {
+      return notFound(reply, 'library entry not found')
+    }
+    const scenes = await db
+      .select({ libraryEntryIds: scene3dScenes.libraryEntryIdsJson })
+      .from(scene3dScenes)
+      .where(and(
+        eq(scene3dScenes.workspaceId, workspaceId),
+        eq(scene3dScenes.scope, 'workspace'),
+      ))
+    if (scenes.some((scene) => scene.libraryEntryIds.includes(entryId))) {
+      return conflict(reply, 'ASSET_IN_USE', 'library entry is still referenced by a scene')
+    }
+    const previousRefs = await db
+      .select({ blobId: scene3dBlobRefs.blobId })
+      .from(scene3dBlobRefs)
+      .where(and(
+        eq(scene3dBlobRefs.ownerType, 'library_entry'),
+        eq(scene3dBlobRefs.ownerId, entryId),
+      ))
+    await db.transaction((tx) => {
+      tx.delete(scene3dLibraryEntries).where(and(
+        eq(scene3dLibraryEntries.id, entryId),
+        eq(scene3dLibraryEntries.workspaceId, workspaceId),
+      )).run()
+      tx.delete(scene3dBlobRefs).where(and(
+        eq(scene3dBlobRefs.ownerType, 'library_entry'),
+        eq(scene3dBlobRefs.ownerId, entryId),
+      )).run()
+    })
+    await reapStageBlobs(db, storage, previousRefs.map((ref) => ref.blobId))
+    return reply.code(204).send()
+  })
+
+  app.post('/api/workspaces/:workspaceId/stage-library/blobs', async (request, reply) => {
+    const { workspaceId } = request.params as { workspaceId: string }
+    const file = await request.file()
+    if (!file) return badRequest(reply, 'multipart request must contain a file', 'MISSING_FILE')
+    let buffer: Buffer
+    try {
+      buffer = await file.toBuffer()
+    } catch (error) {
+      if ((error as { statusCode?: number }).statusCode === 413) {
+        return reply.code(413).send({
+          error: { code: 'FILE_TOO_LARGE', message: 'upload exceeds the file size limit' },
+        })
+      }
+      throw error
+    }
+    return storeStageBlob({ db, storage }, {
+      workspaceId,
+      buffer,
+      mimeType: file.mimetype,
+    })
+  })
+
+  app.get('/api/workspaces/:workspaceId/stage-library/blobs/:blobId', async (request, reply) => {
+    const { workspaceId, blobId } = request.params as { workspaceId: string; blobId: string }
+    const visible = await listVisibleStageBlobIds(db, workspaceId)
+    if (!visible.has(blobId)) return notFound(reply, 'stage blob not found')
+    const row = (
+      await db.select().from(scene3dBlobs).where(eq(scene3dBlobs.id, blobId))
+    )[0]
+    if (!row) return notFound(reply, 'stage blob not found')
+    const url = await storage.presignedGetUrl(row.storageKey, app.presignTtlSeconds)
+    if (url) return reply.redirect(url)
+    const data = await storage.get(row.storageKey)
+    if (data === null) return notFound(reply, 'stage blob file missing on disk')
+    return reply.header('content-type', row.mimeType).send(data)
+  })
+
+  app.delete('/api/workspaces/:workspaceId/stage-library/blobs/:blobId', async (request, reply) => {
+    const { workspaceId, blobId } = request.params as { workspaceId: string; blobId: string }
+    const row = (
+      await db.select().from(scene3dBlobs).where(and(
+        eq(scene3dBlobs.id, blobId),
+        eq(scene3dBlobs.workspaceId, workspaceId),
+      ))
+    )[0]
+    if (!row) return notFound(reply, 'stage blob not found')
+    const refs = await db
+      .select({ blobId: scene3dBlobRefs.blobId })
+      .from(scene3dBlobRefs)
+      .where(eq(scene3dBlobRefs.blobId, blobId))
+    if (refs.length > 0) {
+      return conflict(reply, 'ASSET_IN_USE', 'stage blob is still referenced')
+    }
+    await db.delete(scene3dBlobs).where(and(
+      eq(scene3dBlobs.id, blobId),
+      eq(scene3dBlobs.workspaceId, workspaceId),
+    ))
+    await storage.delete(row.storageKey)
+    return reply.code(204).send()
+  })
+
+  app.get('/api/workspaces/:workspaceId/stage-library/rig-aliases', async (request) => {
+    const { workspaceId } = request.params as { workspaceId: string }
+    const row = (
+      await db.select({ value: localPreferences.value }).from(localPreferences).where(and(
+        eq(localPreferences.workspaceId, workspaceId),
+        eq(localPreferences.key, RIG_ALIASES_KEY),
+      ))
+    )[0]
+    return { aliases: Array.isArray(row?.value) ? row.value : [] }
+  })
+
+  app.put('/api/workspaces/:workspaceId/stage-library/rig-aliases/:rig', async (request, reply) => {
+    const { workspaceId, rig } = request.params as { workspaceId: string; rig: string }
+    const alias = parseRigAlias(request.body, rig)
+    if (!alias) return badRequest(reply, 'alias rig must match the route parameter')
+    const row = (
+      await db.select({ value: localPreferences.value }).from(localPreferences).where(and(
+        eq(localPreferences.workspaceId, workspaceId),
+        eq(localPreferences.key, RIG_ALIASES_KEY),
+      ))
+    )[0]
+    const current = Array.isArray(row?.value) ? row.value : []
+    const aliases = current.filter((item) => (
+      typeof item !== 'object' || item === null || (item as Record<string, unknown>).rig !== rig
+    ))
+    aliases.push(alias)
+    await db.insert(localPreferences).values({
+      workspaceId,
+      key: RIG_ALIASES_KEY,
+      value: aliases,
+    }).onConflictDoUpdate({
+      target: [localPreferences.workspaceId, localPreferences.key],
+      set: { value: aliases },
+    })
+    return reply.code(204).send()
+  })
+}

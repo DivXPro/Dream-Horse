@@ -1,9 +1,9 @@
 /**
  * Pluggable binary-object backend for the server's asset files.
  *
- * Keys are the `assets.id` values themselves — a backend may prepend its own
- * prefix (S3) or map the key straight onto a directory (local), but callers
- * always pass the bare asset id.
+ * Keys are caller-selected object identifiers such as an asset id or a
+ * content-addressed Stage key. A backend may prepend its own prefix (S3) or
+ * map the key onto a directory tree (local).
  */
 export interface ObjectStorage {
   /** Persist bytes under `key`. */

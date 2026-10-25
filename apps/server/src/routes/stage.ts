@@ -7,7 +7,8 @@ import {
 } from '@dreamloom/script-core'
 import type { StageSceneDocument, StageSceneSummary } from '@dreamloom/script-core'
 import { LOCAL_USER_ID } from '../identity.js'
-import { scene3dLibraryEntries, scene3dScenes } from '../db/schema.js'
+import { scene3dBlobRefs, scene3dLibraryEntries, scene3dScenes } from '../db/schema.js'
+import { listVisibleStageBlobIds, reapStageBlobs } from '../stage/blobs.js'
 
 function badRequest(reply: FastifyReply, message: string) {
   return reply.code(400).send({ error: { code: 'BAD_REQUEST', message } })
@@ -154,37 +155,86 @@ export function stageRoutes(app: FastifyInstance) {
       ]),
     ]
     const libraryEntryIds = [...collectStageLibraryReferences(state, candidateIds)]
-    const rows = await db
-      .update(scene3dScenes)
-      .set({
-        name,
-        stateJson: state,
-        libraryEntryIdsJson: libraryEntryIds,
-        revision: scene.revision + 1,
-        updatedAt: Date.now(),
-      })
+    const visibleBlobIds = await listVisibleStageBlobIds(db, workspaceId, true)
+    const textureBlobIds = [...collectStageLibraryReferences(state, [...visibleBlobIds])]
+    const previousRefs = await db
+      .select({ blobId: scene3dBlobRefs.blobId })
+      .from(scene3dBlobRefs)
       .where(and(
-        eq(scene3dScenes.id, sceneId),
-        eq(scene3dScenes.workspaceId, workspaceId),
-        eq(scene3dScenes.revision, expectedRevision as number),
-        eq(scene3dScenes.scope, 'workspace'),
+        eq(scene3dBlobRefs.ownerType, 'scene'),
+        eq(scene3dBlobRefs.ownerId, sceneId),
       ))
-      .returning()
+    const rows = await db.transaction((tx) => {
+      const updated = tx
+        .update(scene3dScenes)
+        .set({
+          name,
+          stateJson: state,
+          libraryEntryIdsJson: libraryEntryIds,
+          revision: scene.revision + 1,
+          updatedAt: Date.now(),
+        })
+        .where(and(
+          eq(scene3dScenes.id, sceneId),
+          eq(scene3dScenes.workspaceId, workspaceId),
+          eq(scene3dScenes.revision, expectedRevision as number),
+          eq(scene3dScenes.scope, 'workspace'),
+        ))
+        .returning()
+        .all()
+      if (!updated[0]) return updated
+      tx.delete(scene3dBlobRefs).where(and(
+        eq(scene3dBlobRefs.ownerType, 'scene'),
+        eq(scene3dBlobRefs.ownerId, sceneId),
+      )).run()
+      // better-sqlite3 transactions are synchronous; async callbacks are rejected.
+      if (textureBlobIds.length > 0) {
+        tx.insert(scene3dBlobRefs).values(textureBlobIds.map((blobId) => ({
+          workspaceId,
+          userId: LOCAL_USER_ID,
+          ownerType: 'scene' as const,
+          ownerId: sceneId,
+          blobId,
+          role: 'texture' as const,
+          createdAt: Date.now(),
+        }))).run()
+      }
+      return updated
+    })
     if (!rows[0]) return conflict(reply, 'REVISION_CONFLICT', 'scene was modified elsewhere')
+    await reapStageBlobs(db, app.storage, previousRefs.map((ref) => ref.blobId))
     return { scene: sceneToDocument(rows[0]) }
   })
 
   app.delete('/api/workspaces/:workspaceId/scenes3d/:sceneId', async (request, reply) => {
     const { workspaceId, sceneId } = request.params as { workspaceId: string; sceneId: string }
-    const rows = await db
-      .delete(scene3dScenes)
+    const previousRefs = await db
+      .select({ blobId: scene3dBlobRefs.blobId })
+      .from(scene3dBlobRefs)
       .where(and(
-        eq(scene3dScenes.id, sceneId),
-        eq(scene3dScenes.workspaceId, workspaceId),
-        eq(scene3dScenes.scope, 'workspace'),
+        eq(scene3dBlobRefs.ownerType, 'scene'),
+        eq(scene3dBlobRefs.ownerId, sceneId),
       ))
-      .returning({ id: scene3dScenes.id })
+    const rows = await db.transaction((tx) => {
+      const deleted = tx
+        .delete(scene3dScenes)
+        .where(and(
+          eq(scene3dScenes.id, sceneId),
+          eq(scene3dScenes.workspaceId, workspaceId),
+          eq(scene3dScenes.scope, 'workspace'),
+        ))
+        .returning({ id: scene3dScenes.id })
+        .all()
+      if (deleted[0]) {
+        tx.delete(scene3dBlobRefs).where(and(
+          eq(scene3dBlobRefs.ownerType, 'scene'),
+          eq(scene3dBlobRefs.ownerId, sceneId),
+        )).run()
+      }
+      return deleted
+    })
     if (!rows[0]) return notFound(reply, 'scene not found')
+    await reapStageBlobs(db, app.storage, previousRefs.map((ref) => ref.blobId))
     return reply.code(204).send()
   })
 }
