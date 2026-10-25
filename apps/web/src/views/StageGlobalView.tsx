@@ -173,11 +173,13 @@ export function StageGlobalView({ workspaces, fetchFn }: StageGlobalViewProps) {
 
   const importModel = async (entry: StageLibraryEntry) => {
     if (!selectedWorkspaceId || pending) return
+    const workspaceId = selectedWorkspaceId
+    const requestId = workspaceModelsRequest.current
     setPending(true)
     setModelsError(null)
     try {
-      await importStageLibraryEntry(apiOptions(selectedWorkspaceId, fetchFn), entry.id)
-      await loadWorkspaceModels()
+      await importStageLibraryEntry(apiOptions(workspaceId, fetchFn), entry.id)
+      if (requestId === workspaceModelsRequest.current) await loadWorkspaceModels()
       toast.success(`已导入模型「${entry.name}」`)
     } catch (error) {
       setModelsError(errorMessage(error))

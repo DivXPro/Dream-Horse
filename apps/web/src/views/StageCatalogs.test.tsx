@@ -249,6 +249,39 @@ describe('StageGlobalView', () => {
     expect(await screen.findByRole('button', { name: '发布模型 新工作区模型' })).toBeInTheDocument()
   })
 
+  test('keeps the new workspace visible when an import from the previous workspace completes', async () => {
+    const importCompletion = deferred<{ id: string; kind: 'model'; name: string }>()
+    vi.mocked(importStageLibraryEntry).mockReturnValue(importCompletion.promise)
+    vi.mocked(createHttpLibrarySource).mockImplementation(({ workspaceId }) => ({
+      listEntries: vi.fn().mockResolvedValue([
+        workspaceId === 'global'
+          ? { id: 'global_model', kind: 'model', name: '公共椅子' }
+          : workspaceId === 'w1'
+            ? { id: 'w1_model', kind: 'model', name: '工作区一模型' }
+            : { id: 'w2_model', kind: 'model', name: '工作区二模型' },
+      ]),
+    }) as never)
+    render(<StageGlobalView workspaces={workspaces} />)
+
+    fireEvent.click(await screen.findByRole('tab', { name: '模型' }))
+    expect(await screen.findByRole('button', { name: '发布模型 工作区一模型' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '导入模型 公共椅子' }))
+    await waitFor(() => expect(importStageLibraryEntry).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: 'w1' }),
+      'global_model',
+    ))
+
+    fireEvent.click(screen.getByRole('combobox', { name: '模型工作区' }))
+    const option = await screen.findByRole('option', { name: '剧本二' })
+    fireEvent.pointerDown(option)
+    fireEvent.click(option)
+    expect(await screen.findByRole('button', { name: '发布模型 工作区二模型' })).toBeInTheDocument()
+
+    await act(async () => importCompletion.resolve({ id: 'imported_model', kind: 'model', name: '导入模型' }))
+    expect(screen.getByRole('button', { name: '发布模型 工作区二模型' })).toBeInTheDocument()
+    expect(screen.queryByText('正在加载工作区模型…')).not.toBeInTheDocument()
+  })
+
   test('ignores out-of-order responses and publishes against the entry source workspace', async () => {
     const first = deferred<Array<{ id: string; kind: string; name: string }>>()
     const second = deferred<Array<{ id: string; kind: string; name: string }>>()
