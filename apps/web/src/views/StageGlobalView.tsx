@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Box, Download, Package, Upload } from 'lucide-react'
 import { toast } from 'sonner'
 import type { StageLibraryEntry, StageSceneSummary } from '@dreamloom/script-core'
@@ -73,11 +73,19 @@ export function StageGlobalView({ workspaces, fetchFn }: StageGlobalViewProps) {
   const [tab, setTab] = useState<'scenes' | 'models'>('scenes')
   const [scenes, setScenes] = useState<StageSceneSummary[]>([])
   const [globalModels, setGlobalModels] = useState<StageLibraryEntry[]>([])
-  const [workspaceModels, setWorkspaceModels] = useState<StageLibraryEntry[]>([])
+  const [globalModelsLoaded, setGlobalModelsLoaded] = useState(false)
+  const [workspaceModels, setWorkspaceModels] = useState<{
+    workspaceId: string
+    entries: StageLibraryEntry[]
+  } | null>(null)
+  const workspaceModelsRequest = useRef(0)
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState(workspaces[0]?.id ?? '')
   const [importTarget, setImportTarget] = useState<StageSceneSummary | null>(null)
   const [importWorkspaceId, setImportWorkspaceId] = useState(workspaces[0]?.id ?? '')
-  const [publishTarget, setPublishTarget] = useState<StageLibraryEntry | null>(null)
+  const [publishTarget, setPublishTarget] = useState<{
+    entry: StageLibraryEntry
+    workspaceId: string
+  } | null>(null)
   const [loading, setLoading] = useState(true)
   const [modelsLoading, setModelsLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -108,10 +116,12 @@ export function StageGlobalView({ workspaces, fetchFn }: StageGlobalViewProps) {
 
   const loadGlobalModels = useCallback(async () => {
     setModelsLoading(true)
+    setGlobalModelsLoaded(false)
     setModelsError(null)
     try {
       const source = createHttpLibrarySource(apiOptions('global', fetchFn))
       setGlobalModels(await source.listEntries('model'))
+      setGlobalModelsLoaded(true)
     } catch (error) {
       setModelsError(errorMessage(error))
     } finally {
@@ -120,15 +130,17 @@ export function StageGlobalView({ workspaces, fetchFn }: StageGlobalViewProps) {
   }, [fetchFn])
 
   const loadWorkspaceModels = useCallback(async () => {
-    if (!selectedWorkspaceId) {
-      setWorkspaceModels([])
-      return
-    }
+    const workspaceId = selectedWorkspaceId
+    const requestId = ++workspaceModelsRequest.current
+    setWorkspaceModels(null)
+    if (!workspaceId) return
     try {
-      const source = createHttpLibrarySource(apiOptions(selectedWorkspaceId, fetchFn))
-      setWorkspaceModels(await source.listEntries('model'))
+      const source = createHttpLibrarySource(apiOptions(workspaceId, fetchFn))
+      const entries = await source.listEntries('model')
+      if (requestId !== workspaceModelsRequest.current) return
+      setWorkspaceModels({ workspaceId, entries })
     } catch (error) {
-      setModelsError(errorMessage(error))
+      if (requestId === workspaceModelsRequest.current) setModelsError(errorMessage(error))
     }
   }, [fetchFn, selectedWorkspaceId])
 
@@ -139,6 +151,9 @@ export function StageGlobalView({ workspaces, fetchFn }: StageGlobalViewProps) {
 
   useEffect(() => {
     void loadWorkspaceModels()
+    return () => {
+      workspaceModelsRequest.current += 1
+    }
   }, [loadWorkspaceModels])
 
   const importScene = async () => {
@@ -172,19 +187,29 @@ export function StageGlobalView({ workspaces, fetchFn }: StageGlobalViewProps) {
   }
 
   const publishModel = async () => {
-    if (!publishTarget || !selectedWorkspaceId || pending) return
+    if (!publishTarget || pending) return
+    const { entry, workspaceId } = publishTarget
     setPending(true)
     setOperationError(null)
     try {
-      await publishStageLibraryEntry(apiOptions(selectedWorkspaceId, fetchFn), publishTarget.id)
+      await publishStageLibraryEntry(apiOptions(workspaceId, fetchFn), entry.id)
       await loadGlobalModels()
-      toast.success(`已将模型「${publishTarget.name}」发布到全局`)
+      toast.success(`已将模型「${entry.name}」发布到全局`)
       setPublishTarget(null)
     } catch (error) {
       setOperationError(errorMessage(error))
     } finally {
       setPending(false)
     }
+  }
+
+  const changeModelWorkspace = (workspaceId: string) => {
+    if (workspaceId === selectedWorkspaceId) return
+    workspaceModelsRequest.current += 1
+    setSelectedWorkspaceId(workspaceId)
+    setWorkspaceModels(null)
+    setPublishTarget(null)
+    setModelsError(null)
   }
 
   const workspaceSelect = (value: string, onChange: (workspaceId: string) => void, id: string, label: string) => (
@@ -204,6 +229,12 @@ export function StageGlobalView({ workspaces, fetchFn }: StageGlobalViewProps) {
       </Select>
     </div>
   )
+
+  const workspaceModelsCurrent = globalModelsLoaded && workspaceModels?.workspaceId === selectedWorkspaceId
+  const globalModelIds = new Set(globalModels.map((entry) => entry.id))
+  const ownedWorkspaceModels = workspaceModelsCurrent && workspaceModels
+    ? workspaceModels.entries.filter((entry) => !globalModelIds.has(entry.id))
+    : []
 
   return (
     <div className="h-full overflow-auto">
@@ -259,7 +290,7 @@ export function StageGlobalView({ workspaces, fetchFn }: StageGlobalViewProps) {
 
           <TabsContent value="models" className="grid gap-6 pt-5">
             <div className="max-w-xs">
-              {workspaceSelect(selectedWorkspaceId, setSelectedWorkspaceId, modelSelectId, '模型工作区')}
+              {workspaceSelect(selectedWorkspaceId, changeModelWorkspace, modelSelectId, '模型工作区')}
             </div>
             {modelsError && (
               <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-4">
@@ -295,11 +326,15 @@ export function StageGlobalView({ workspaces, fetchFn }: StageGlobalViewProps) {
                 </section>
                 <section aria-labelledby="workspace-models-heading">
                   <h2 id="workspace-models-heading" className="mb-3 text-sm font-semibold">工作区模型</h2>
-                  {workspaceModels.length === 0 ? (
+                  {!workspaceModelsCurrent ? (
+                    modelsError ? null : (
+                      <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">正在加载工作区模型…</div>
+                    )
+                  ) : ownedWorkspaceModels.length === 0 ? (
                     <EmptyCatalog title="当前工作区还没有模型" description="在场景编辑器中导入模型后，可在这里发布。" />
                   ) : (
                     <div role="list" aria-label="工作区模型列表" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                      {workspaceModels.map((entry) => (
+                      {ownedWorkspaceModels.map((entry) => (
                         <article key={entry.id} role="listitem" className="rounded-xl border bg-card p-4">
                           <Package className="size-5 text-muted-foreground" />
                           <h3 className="mt-3 truncate font-medium">{entry.name}</h3>
@@ -311,7 +346,7 @@ export function StageGlobalView({ workspaces, fetchFn }: StageGlobalViewProps) {
                             aria-label={`发布模型 ${entry.name}`}
                             onClick={() => {
                               setOperationError(null)
-                              setPublishTarget(entry)
+                              setPublishTarget({ entry, workspaceId: selectedWorkspaceId })
                             }}
                           ><Upload data-icon="inline-start" />发布到全局</Button>
                         </article>
@@ -354,7 +389,7 @@ export function StageGlobalView({ workspaces, fetchFn }: StageGlobalViewProps) {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>发布模型到全局</AlertDialogTitle>
-            <AlertDialogDescription>将「{publishTarget?.name}」及其依赖发布为不可变全局快照。</AlertDialogDescription>
+            <AlertDialogDescription>将「{publishTarget?.entry.name}」及其依赖发布为不可变全局快照。</AlertDialogDescription>
           </AlertDialogHeader>
           {operationError && <p role="alert" className="text-sm text-destructive">{operationError}</p>}
           <AlertDialogFooter>
