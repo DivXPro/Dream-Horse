@@ -18,6 +18,7 @@ import {
   listVisibleStageBlobIds,
   reapStageBlobs,
 } from '../stage/blobs.js'
+import { importStageScene, publishStageScene } from '../stage/publishing.js'
 
 function badRequest(reply: FastifyReply, message: string) {
   return reply.code(400).send({ error: { code: 'BAD_REQUEST', message } })
@@ -63,8 +64,46 @@ function parseName(body: unknown): string | null {
   return trimmed.length >= 1 && trimmed.length <= 120 ? trimmed : null
 }
 
+function publishingError(
+  reply: FastifyReply,
+  result: { code: 'NOT_FOUND' | 'INVALID_SOURCE' | 'STAGE_DEPENDENCY_MISSING'; missing?: string[] },
+) {
+  if (result.code === 'NOT_FOUND') return notFound(reply, 'source scene not found')
+  if (result.code === 'INVALID_SOURCE') {
+    return conflict(reply, 'STAGE_INVALID_SOURCE', 'scene has the wrong scope or source')
+  }
+  return reply.code(422).send({
+    error: {
+      code: result.code,
+      message: 'scene library dependencies are missing',
+      missing: result.missing ?? [],
+    },
+  })
+}
+
 export function stageRoutes(app: FastifyInstance) {
   const db = app.db
+
+  app.post('/api/workspaces/:workspaceId/scenes3d/:sceneId/publish', async (request, reply) => {
+    const { workspaceId, sceneId } = request.params as { workspaceId: string; sceneId: string }
+    const result = await publishStageScene(db, workspaceId, sceneId)
+    if (!result.ok) return publishingError(reply, result)
+    return reply.code(201).send({ scene: sceneToDocument(result.value) })
+  })
+
+  app.post('/api/workspaces/:workspaceId/scenes3d/import', async (request, reply) => {
+    const { workspaceId } = request.params as { workspaceId: string }
+    const body = request.body
+    const sourceSceneId = typeof body === 'object' && body !== null && 'sourceSceneId' in body
+      ? (body as { sourceSceneId: unknown }).sourceSceneId
+      : null
+    if (typeof sourceSceneId !== 'string' || sourceSceneId.length === 0) {
+      return badRequest(reply, 'sourceSceneId is required')
+    }
+    const result = await importStageScene(db, workspaceId, sourceSceneId)
+    if (!result.ok) return publishingError(reply, result)
+    return reply.code(201).send({ scene: sceneToDocument(result.value) })
+  })
 
   app.get('/api/workspaces/:workspaceId/scenes3d', async (request) => {
     const { workspaceId } = request.params as { workspaceId: string }

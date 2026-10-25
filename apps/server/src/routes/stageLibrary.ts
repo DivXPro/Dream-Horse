@@ -19,6 +19,7 @@ import {
   reconcileStageReferenceCaches,
   storeStageBlob,
 } from '../stage/blobs.js'
+import { importStageLibraryEntry, publishStageLibraryEntry } from '../stage/publishing.js'
 
 const RIG_ALIASES_KEY = 'stage.rigAliases'
 const BLOB_ROLES = new Set(['model', 'animation', 'thumbnail', 'texture'])
@@ -65,9 +66,47 @@ function parseRigAlias(body: unknown, rig: string) {
   return body as Record<string, unknown>
 }
 
+function publishingError(
+  reply: FastifyReply,
+  result: { code: 'NOT_FOUND' | 'INVALID_SOURCE' | 'STAGE_DEPENDENCY_MISSING'; missing?: string[] },
+) {
+  if (result.code === 'NOT_FOUND') return notFound(reply, 'source library entry not found')
+  if (result.code === 'INVALID_SOURCE') {
+    return conflict(reply, 'STAGE_INVALID_SOURCE', 'library entry has the wrong scope or source')
+  }
+  return reply.code(422).send({
+    error: {
+      code: result.code,
+      message: 'library entry dependencies are missing',
+      missing: result.missing ?? [],
+    },
+  })
+}
+
 export function stageLibraryRoutes(app: FastifyInstance) {
   const db = app.db
   const storage = app.storage
+
+  app.post('/api/workspaces/:workspaceId/stage-library/entries/:entryId/publish', async (request, reply) => {
+    const { workspaceId, entryId } = request.params as { workspaceId: string; entryId: string }
+    const result = await publishStageLibraryEntry(db, workspaceId, entryId)
+    if (!result.ok) return publishingError(reply, result)
+    return reply.code(201).send({ entry: result.value.entryJson })
+  })
+
+  app.post('/api/workspaces/:workspaceId/stage-library/import', async (request, reply) => {
+    const { workspaceId } = request.params as { workspaceId: string }
+    const body = request.body
+    const sourceEntryId = typeof body === 'object' && body !== null && 'sourceEntryId' in body
+      ? (body as { sourceEntryId: unknown }).sourceEntryId
+      : null
+    if (typeof sourceEntryId !== 'string' || sourceEntryId.length === 0) {
+      return badRequest(reply, 'sourceEntryId is required')
+    }
+    const result = await importStageLibraryEntry(db, workspaceId, sourceEntryId)
+    if (!result.ok) return publishingError(reply, result)
+    return reply.code(201).send({ entry: result.value.entryJson })
+  })
 
   app.get('/api/workspaces/:workspaceId/stage-library/entries', async (request, reply) => {
     const { workspaceId } = request.params as { workspaceId: string }
