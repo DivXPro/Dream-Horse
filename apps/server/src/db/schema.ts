@@ -70,6 +70,7 @@ export const locations = sqliteTable('locations', {
   description: text('description'),
   groupName: text('groupName'),
   imageAssetId: text('imageAssetId'),
+  multiViewAssetId: text('multiViewAssetId'),
   createdAt: integer('createdAt').notNull(),
   updatedAt: integer('updatedAt').notNull(),
 })

@@ -42,6 +42,7 @@ const location = {
   description: '废弃的货运码头',
   groupName: '城市',
   imageAssetId: 'asset_2',
+  multiViewAssetId: 'asset_multi_view',
   createdAt: 2000,
 }
 
@@ -357,6 +358,34 @@ test('deleting a location reaps its image asset', async () => {
   expect(del.statusCode).toBe(204)
   expect(await assetRow('reap_loc')).toBeUndefined()
   expect(existsSync(join(assetsDir, 'reap_loc'))).toBe(false)
+})
+
+test('location multi-view replacement and deletion reap only orphaned assets', async () => {
+  await seedAsset('reap_loc_main', 'location_image')
+  await seedAsset('reap_loc_multi_a', 'location_image')
+  await seedAsset('reap_loc_multi_b', 'location_image')
+  const base = { id: 'loc_multi_reap', name: '码头', imageAssetId: 'reap_loc_main', createdAt: 1 }
+  await putLocation('w-reap', { ...base, multiViewAssetId: 'reap_loc_multi_a' })
+  await putLocation('w-reap', { ...base, multiViewAssetId: 'reap_loc_multi_b' })
+  expect(await assetRow('reap_loc_multi_a')).toBeUndefined()
+  expect(await assetRow('reap_loc_main')).toBeDefined()
+  await app.inject({ method: 'DELETE', url: '/api/workspaces/w-reap/locations/loc_multi_reap' })
+  expect(await assetRow('reap_loc_main')).toBeUndefined()
+  expect(await assetRow('reap_loc_multi_b')).toBeUndefined()
+})
+
+test('an asset shared by location image and multi-view survives until both references are cleared', async () => {
+  await seedAsset('reap_loc_shared', 'location_image')
+  const base = { id: 'loc_shared_reap', name: '码头', createdAt: 1 }
+  await putLocation('w-reap', {
+    ...base,
+    imageAssetId: 'reap_loc_shared',
+    multiViewAssetId: 'reap_loc_shared',
+  })
+  await putLocation('w-reap', { ...base, multiViewAssetId: 'reap_loc_shared' })
+  expect(await assetRow('reap_loc_shared')).toBeDefined()
+  await putLocation('w-reap', base)
+  expect(await assetRow('reap_loc_shared')).toBeUndefined()
 })
 
 test('an entity referencing a never-uploaded asset id still PUTs cleanly', async () => {
