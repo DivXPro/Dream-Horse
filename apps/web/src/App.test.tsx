@@ -8,11 +8,13 @@ import {
   seedFeatureFilmEntities,
 } from '@dreamloom/script-core'
 import { App } from './App.js'
+import { bootApp } from './boot.js'
+import { getStageSceneMetadata, LibraryError } from './stage/api.js'
 
 vi.mock('./boot.js', () => ({
-  bootApp: async () => ({
-    workspaceId: 'workspace_dreamloom',
-    session: createWorkspaceSession({ ...seedFeatureFilm(), workspaceId: 'workspace_dreamloom' }),
+  bootApp: vi.fn(async (workspaceId: string) => ({
+    workspaceId,
+    session: createWorkspaceSession({ ...seedFeatureFilm(), workspaceId }),
     entityStore: createMemoryEntityStore(seedFeatureFilmEntities()),
     assetStore: {
       upload: async () => ({ assetId: 'asset_test' }),
@@ -23,11 +25,18 @@ vi.mock('./boot.js', () => ({
       getStatus: () => ({ state: 'idle' }),
       dispose: () => {},
     },
-  }),
+  })),
+}))
+
+vi.mock('./stage/api.js', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./stage/api.js')>(),
+  getStageSceneMetadata: vi.fn(),
 }))
 
 beforeEach(() => {
   location.hash = '#/scripts/workspace_dreamloom'
+  vi.mocked(bootApp).mockClear()
+  vi.mocked(getStageSceneMetadata).mockReset()
 })
 
 /** 当前选中集行的 ⋯ 菜单触发按钮(每行都有,需按选中行限定)。 */
@@ -196,4 +205,39 @@ test('集切换器:行内重命名当前集,其他集保持可见,回车或失�
   fireEvent.change(input2, { target: { value: '暗河·终' } })
   fireEvent.keyDown(input2, { key: 'Enter' })
   expect(await screen.findByRole('button', { name: '暗河·终' })).toBeInTheDocument()
+})
+
+test('场景编辑器先通过元数据解析 workspace，再启动对应运行时', async () => {
+  location.hash = '#/stage/scene_1'
+  vi.mocked(getStageSceneMetadata).mockResolvedValue({
+    id: 'scene_1',
+    workspaceId: 'w1',
+    name: 'Scene One',
+    scope: 'workspace',
+    revision: 3,
+    createdAt: 100,
+    updatedAt: 200,
+  })
+  render(<App />)
+
+  await waitFor(() => expect(bootApp).toHaveBeenCalledWith('w1', fetch))
+  expect(getStageSceneMetadata).toHaveBeenCalledWith(
+    { baseUrl: '/api', workspaceId: 'global' },
+    'scene_1',
+  )
+  const metadataCall = vi.mocked(getStageSceneMetadata).mock.invocationCallOrder[0]!
+  const bootCall = vi.mocked(bootApp).mock.invocationCallOrder[0]!
+  expect(metadataCall).toBeLessThan(bootCall)
+})
+
+test('未知场景 ID 显示未找到错误而不是全局场景目录', async () => {
+  location.hash = '#/stage/scene_missing'
+  vi.mocked(getStageSceneMetadata).mockRejectedValue(
+    new LibraryError('not-found', 'scene not found', { status: 404 }),
+  )
+  render(<App />)
+
+  expect(await screen.findByRole('heading', { name: '3D 场景不存在' })).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: '全局 3D 场景库' })).not.toBeInTheDocument()
+  expect(bootApp).not.toHaveBeenCalled()
 })

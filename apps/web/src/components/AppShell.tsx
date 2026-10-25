@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useSyncExternalStore, useState } from 'react'
+import { lazy, Suspense, useCallback, useContext, useEffect, useSyncExternalStore, useState } from 'react'
 import {
   ArrowLeft,
   Box,
@@ -40,6 +40,11 @@ import { CreateScriptDialog } from './CreateScriptDialog.js'
 import { PiChat } from '../agent/PiChat.js'
 import { Toaster } from './ui/sonner.js'
 import { ThemeToggle } from './ThemeToggle.js'
+import { StageEditorErrorBoundary } from '../stage/StageEditorErrorBoundary.js'
+
+const StageEditorView = lazy(() => import('../views/StageEditorView.js').then((module) => ({
+  default: module.StageEditorView,
+})))
 
 const modules = [
   { route: { name: 'script' }, label: '写作', icon: PenLine },
@@ -199,14 +204,11 @@ export function AppShell({ onSelectWorkspace }: { onSelectWorkspace?: (workspace
             />
           )
         ) : route.name === 'stageEditor' ? (
-          <main className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-6">
-            <div className="max-w-md rounded-xl border bg-card p-8 text-center shadow-sm">
-              <Box className="mx-auto size-8 text-muted-foreground" />
-              <h1 className="mt-4 text-xl font-semibold">3D 场景编辑器</h1>
-              <p className="mt-2 text-sm text-muted-foreground">场景 {route.sceneId} 的编辑器将在后续任务中接入。</p>
-              <Button variant="outline" className="mt-5" onClick={() => navigate({ name: 'stageGlobal' })}>返回全局场景库</Button>
-            </div>
-          </main>
+          <StageEditorErrorBoundary key={route.sceneId}>
+            <Suspense fallback={<main className="p-6 text-muted-foreground">编辑器加载中…</main>}>
+              <StageEditorView sceneId={route.sceneId} />
+            </Suspense>
+          </StageEditorErrorBoundary>
         ) : (
           <>
             <header className="shrink-0 border-b border-border">
