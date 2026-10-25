@@ -56,4 +56,14 @@ describe('workspace module routes', () => {
     act(() => result.current.navigate({ name: 'production', episodeId: 'episode_001' }))
     expect(location.hash).toBe(`#/scripts/${WS}/production/episode_001`)
   })
+
+  test('worldview parses and keeps workspace ID when navigating from another module', () => {
+    location.hash = `#/scripts/${WS}/worldview`
+    const { result } = renderHook(() => useHashRoute())
+    expect(result.current.route).toEqual({ name: 'worldview', workspaceId: WS })
+    act(() => result.current.navigate({ name: 'characters' }))
+    expect(location.hash).toBe(`#/scripts/${WS}/characters`)
+    act(() => result.current.navigate({ name: 'worldview' }))
+    expect(location.hash).toBe(`#/scripts/${WS}/worldview`)
+  })
 })

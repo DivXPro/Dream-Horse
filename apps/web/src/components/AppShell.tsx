@@ -6,6 +6,7 @@ import {
   Check,
   ChevronDown,
   Clapperboard,
+  Earth,
   FolderOpen,
   Images,
   MapPin,
@@ -32,6 +33,7 @@ import type { WorkspaceSummary } from '../workspaces/api.js'
 import { ScriptView } from '../views/ScriptView.js'
 import { CharactersView } from '../views/CharactersView.js'
 import { LocationsView } from '../views/LocationsView.js'
+import { WorldviewView } from '../views/WorldviewView.js'
 import { ProductionView } from '../views/ProductionView.js'
 import { PortalView } from '../views/PortalView.js'
 import { CreateScriptDialog } from './CreateScriptDialog.js'
@@ -43,6 +45,7 @@ const modules = [
   { route: { name: 'script' }, label: '写作', icon: PenLine },
   { route: { name: 'characters' }, label: '人物', icon: Users },
   { route: { name: 'locations' }, label: '场地', icon: MapPin },
+  { route: { name: 'worldview' }, label: '世界观', icon: Earth },
   { route: { name: 'production' }, label: '制片', icon: Clapperboard },
 ] as const
 
@@ -89,6 +92,10 @@ export function AppShell({ onSelectWorkspace }: { onSelectWorkspace?: (workspace
     entityStore?.subscribe ?? emptySubscribe,
     () => entityStore?.getLocations().length ?? 0,
   )
+  const worldSettingCount = useSyncExternalStore(
+    entityStore?.subscribe ?? emptySubscribe,
+    () => entityStore?.getWorldSettings().length ?? 0,
+  )
 
   const openWorkspace = (id: string) => {
     if (!id) return
@@ -115,7 +122,9 @@ export function AppShell({ onSelectWorkspace }: { onSelectWorkspace?: (workspace
         ? characterCount
         : item.route.name === 'locations'
           ? locationCount
-          : undefined,
+          : item.route.name === 'worldview'
+            ? worldSettingCount
+            : undefined,
   }))
 
   return (
@@ -268,6 +277,7 @@ export function AppShell({ onSelectWorkspace }: { onSelectWorkspace?: (workspace
               {(route.name === 'script' || route.name === 'storyboard') && <ScriptView />}
               {route.name === 'characters' && <CharactersView />}
               {route.name === 'locations' && <LocationsView />}
+              {route.name === 'worldview' && <WorldviewView />}
               {route.name === 'production' && <ProductionView />}
             </main>
           </>
