@@ -214,6 +214,7 @@ export const scene3dLibraryEntries = sqliteTable(
     scope: text('scope', { enum: ['workspace', 'global'] }).notNull(),
     sourceEntryId: text('sourceEntryId'),
     entryJson: text('entryJson', { mode: 'json' }).notNull(),
+    referenceOperationId: text('referenceOperationId').notNull().default(''),
     createdAt: integer('createdAt').notNull(),
     updatedAt: integer('updatedAt').notNull(),
   },
@@ -231,6 +232,21 @@ export const scene3dBlobs = sqliteTable('scene3d_blobs', {
   createdAt: integer('createdAt').notNull(),
 })
 
+export const scene3dBlobGrants = sqliteTable(
+  'scene3d_blob_grants',
+  {
+    workspaceId: text('workspaceId').notNull(),
+    userId: text('userId').notNull().default(LOCAL_USER_ID),
+    blobId: text('blobId').notNull()
+      .references(() => scene3dBlobs.id, { onDelete: 'cascade' }),
+    createdAt: integer('createdAt').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.blobId] }),
+    index('scene3d_blob_grants_blob_idx').on(t.blobId),
+  ],
+)
+
 export const scene3dBlobRefs = sqliteTable(
   'scene3d_blob_refs',
   {
@@ -238,13 +254,34 @@ export const scene3dBlobRefs = sqliteTable(
     userId: text('userId').notNull().default(LOCAL_USER_ID),
     ownerType: text('ownerType', { enum: ['scene', 'library_entry'] }).notNull(),
     ownerId: text('ownerId').notNull(),
-    blobId: text('blobId').notNull(),
+    blobId: text('blobId').notNull()
+      .references(() => scene3dBlobs.id),
     role: text('role', { enum: ['model', 'animation', 'thumbnail', 'texture'] }).notNull(),
+    operationId: text('operationId').notNull().default(''),
     createdAt: integer('createdAt').notNull(),
   },
   (t) => [
-    primaryKey({ columns: [t.ownerType, t.ownerId, t.blobId, t.role] }),
+    primaryKey({ columns: [t.ownerType, t.ownerId, t.blobId, t.role, t.operationId] }),
     index('scene3d_blob_refs_owner_idx').on(t.ownerType, t.ownerId),
     index('scene3d_blob_refs_blob_idx').on(t.blobId),
+  ],
+)
+
+export const scene3dSceneLibraryEntries = sqliteTable(
+  'scene3d_scene_library_entries',
+  {
+    workspaceId: text('workspaceId').notNull(),
+    userId: text('userId').notNull().default(LOCAL_USER_ID),
+    sceneId: text('sceneId').notNull()
+      .references(() => scene3dScenes.id, { onDelete: 'cascade' }),
+    entryId: text('entryId').notNull()
+      .references(() => scene3dLibraryEntries.id, { onDelete: 'cascade' }),
+    operationId: text('operationId').notNull(),
+    createdAt: integer('createdAt').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.sceneId, t.entryId, t.operationId] }),
+    index('scene3d_scene_library_entries_scene_idx').on(t.sceneId),
+    index('scene3d_scene_library_entries_entry_idx').on(t.entryId),
   ],
 )

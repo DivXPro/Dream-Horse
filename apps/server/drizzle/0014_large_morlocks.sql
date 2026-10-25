@@ -1,0 +1,1 @@
+ALTER TABLE `scene3d_library_entries` ADD `referenceOperationId` text DEFAULT '' NOT NULL;

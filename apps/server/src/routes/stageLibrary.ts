@@ -1,11 +1,13 @@
 import type { FastifyInstance, FastifyReply } from 'fastify'
-import { and, asc, eq, or } from 'drizzle-orm'
+import { and, asc, eq, exists, ne, notExists, or } from 'drizzle-orm'
+import { createId } from '@dreamloom/script-core'
 import type { StageBlobRef, StageLibraryEntry } from '@dreamloom/script-core'
 import {
   localPreferences,
   scene3dBlobRefs,
   scene3dBlobs,
   scene3dLibraryEntries,
+  scene3dSceneLibraryEntries,
   scene3dScenes,
 } from '../db/schema.js'
 import { LOCAL_USER_ID } from '../identity.js'
@@ -130,43 +132,59 @@ export function stageLibraryRoutes(app: FastifyInstance) {
         eq(scene3dBlobRefs.ownerId, entryId),
       ))
     const now = Date.now()
-    await db.transaction((tx) => {
-      tx.insert(scene3dLibraryEntries).values({
-        id: entryId,
-        workspaceId,
-        userId: LOCAL_USER_ID,
+    const operationId = createId('stageop')
+    await db.insert(scene3dLibraryEntries).values({
+      id: entryId,
+      workspaceId,
+      userId: LOCAL_USER_ID,
+      kind: parsed.entry.kind,
+      name: parsed.entry.name,
+      scope: 'workspace',
+      entryJson: parsed.entry,
+      referenceOperationId: operationId,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    }).onConflictDoUpdate({
+      target: scene3dLibraryEntries.id,
+      set: {
         kind: parsed.entry.kind,
         name: parsed.entry.name,
-        scope: 'workspace',
         entryJson: parsed.entry,
-        createdAt: existing?.createdAt ?? now,
+        referenceOperationId: operationId,
         updatedAt: now,
-      }).onConflictDoUpdate({
-        target: scene3dLibraryEntries.id,
-        set: {
-          kind: parsed.entry.kind,
-          name: parsed.entry.name,
-          entryJson: parsed.entry,
-          updatedAt: now,
-        },
-      }).run()
-      tx.delete(scene3dBlobRefs).where(and(
-        eq(scene3dBlobRefs.ownerType, 'library_entry'),
-        eq(scene3dBlobRefs.ownerId, entryId),
-      )).run()
-      const refs = new Map(parsed.blobRefs.map((ref) => [`${ref.blobId}:${ref.role}`, ref]))
-      if (refs.size > 0) {
-        tx.insert(scene3dBlobRefs).values([...refs.values()].map((ref) => ({
-          workspaceId,
-          userId: LOCAL_USER_ID,
-          ownerType: 'library_entry' as const,
-          ownerId: entryId,
-          blobId: ref.blobId,
-          role: ref.role,
-          createdAt: now,
-        }))).run()
-      }
+      },
     })
+    const refs = new Map(parsed.blobRefs.map((ref) => [`${ref.blobId}:${ref.role}`, ref]))
+    if (refs.size > 0) {
+      await db.insert(scene3dBlobRefs).values([...refs.values()].map((ref) => ({
+        workspaceId,
+        userId: LOCAL_USER_ID,
+        ownerType: 'library_entry' as const,
+        ownerId: entryId,
+        blobId: ref.blobId,
+        role: ref.role,
+        operationId,
+        createdAt: now,
+      })))
+    }
+    await db.delete(scene3dBlobRefs).where(and(
+      eq(scene3dBlobRefs.ownerType, 'library_entry'),
+      eq(scene3dBlobRefs.ownerId, entryId),
+      eq(scene3dBlobRefs.operationId, operationId),
+      notExists(db.select().from(scene3dLibraryEntries).where(and(
+        eq(scene3dLibraryEntries.id, entryId),
+        eq(scene3dLibraryEntries.referenceOperationId, operationId),
+      ))),
+    ))
+    await db.delete(scene3dBlobRefs).where(and(
+      eq(scene3dBlobRefs.ownerType, 'library_entry'),
+      eq(scene3dBlobRefs.ownerId, entryId),
+      ne(scene3dBlobRefs.operationId, operationId),
+      exists(db.select().from(scene3dLibraryEntries).where(and(
+        eq(scene3dLibraryEntries.id, entryId),
+        eq(scene3dLibraryEntries.referenceOperationId, operationId),
+      ))),
+    ))
     await reapStageBlobs(db, storage, previousRefs.map((ref) => ref.blobId))
     return reply.code(204).send()
   })
@@ -199,16 +217,20 @@ export function stageLibraryRoutes(app: FastifyInstance) {
         eq(scene3dBlobRefs.ownerType, 'library_entry'),
         eq(scene3dBlobRefs.ownerId, entryId),
       ))
-    await db.transaction((tx) => {
-      tx.delete(scene3dLibraryEntries).where(and(
-        eq(scene3dLibraryEntries.id, entryId),
-        eq(scene3dLibraryEntries.workspaceId, workspaceId),
-      )).run()
-      tx.delete(scene3dBlobRefs).where(and(
-        eq(scene3dBlobRefs.ownerType, 'library_entry'),
-        eq(scene3dBlobRefs.ownerId, entryId),
-      )).run()
-    })
+    const removed = await db.delete(scene3dLibraryEntries).where(and(
+      eq(scene3dLibraryEntries.id, entryId),
+      eq(scene3dLibraryEntries.workspaceId, workspaceId),
+      notExists(db.select().from(scene3dSceneLibraryEntries).where(
+        eq(scene3dSceneLibraryEntries.entryId, entryId),
+      )),
+    )).returning({ id: scene3dLibraryEntries.id })
+    if (!removed[0]) {
+      return conflict(reply, 'ASSET_IN_USE', 'library entry is still referenced by a scene')
+    }
+    await db.delete(scene3dBlobRefs).where(and(
+      eq(scene3dBlobRefs.ownerType, 'library_entry'),
+      eq(scene3dBlobRefs.ownerId, entryId),
+    ))
     await reapStageBlobs(db, storage, previousRefs.map((ref) => ref.blobId))
     return reply.code(204).send()
   })
@@ -259,18 +281,15 @@ export function stageLibraryRoutes(app: FastifyInstance) {
       ))
     )[0]
     if (!row) return notFound(reply, 'stage blob not found')
-    const refs = await db
-      .select({ blobId: scene3dBlobRefs.blobId })
-      .from(scene3dBlobRefs)
-      .where(eq(scene3dBlobRefs.blobId, blobId))
-    if (refs.length > 0) {
-      return conflict(reply, 'ASSET_IN_USE', 'stage blob is still referenced')
-    }
-    await db.delete(scene3dBlobs).where(and(
+    const removed = await db.delete(scene3dBlobs).where(and(
       eq(scene3dBlobs.id, blobId),
       eq(scene3dBlobs.workspaceId, workspaceId),
-    ))
-    await storage.delete(row.storageKey)
+      notExists(db.select().from(scene3dBlobRefs).where(eq(scene3dBlobRefs.blobId, blobId))),
+    )).returning({ storageKey: scene3dBlobs.storageKey })
+    if (!removed[0]) {
+      return conflict(reply, 'ASSET_IN_USE', 'stage blob is still referenced')
+    }
+    await storage.delete(removed[0].storageKey)
     return reply.code(204).send()
   })
 

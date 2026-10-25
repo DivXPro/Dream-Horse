@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -346,4 +346,77 @@ test('entry DELETE refuses to break a scene dependency', async () => {
     method: 'GET',
     url: `/api/workspaces/w-scene/stage-library/entries/${entry.id}`,
   })).statusCode).toBe(200)
+})
+
+test('stage routes do not use SQLite-only query terminators', () => {
+  for (const file of ['stage.ts', 'stageLibrary.ts']) {
+    const source = readFileSync(new URL(`../src/routes/${file}`, import.meta.url), 'utf8')
+    expect(source).not.toMatch(/\.(?:run|all)\s*\(/)
+  }
+})
+
+test('cross-workspace dedupe grants the second uploader a private reference', async () => {
+  const bytes = Buffer.from('cross-workspace-dedupe-attach')
+  const first = await upload('w1', bytes)
+  const second = await upload('w2', bytes)
+  expect(second).toBe(first)
+
+  const entry = libraryEntry('entry-cross-workspace-dedupe', { blobId: second })
+  expect((await putEntry('w2', entry, [{ blobId: second, role: 'model' }])).statusCode).toBe(204)
+  const own = await app.inject({
+    method: 'GET',
+    url: `/api/workspaces/w2/stage-library/blobs/${second}`,
+  })
+  expect(own.statusCode).toBe(200)
+  expect(own.rawPayload.equals(bytes)).toBe(true)
+
+  const ungranted = await app.inject({
+    method: 'GET',
+    url: `/api/workspaces/w-life/stage-library/blobs/${second}`,
+  })
+  expect(ungranted.statusCode).toBe(404)
+})
+
+test('blob foreign keys prevent referenced rows from being deleted', async () => {
+  const blobId = await upload('w-life', Buffer.from('blob-delete-race-constraint'))
+  const entry = libraryEntry('entry-blob-delete-race', { blobId })
+  expect((await putEntry('w-life', entry, [{ blobId, role: 'model' }])).statusCode).toBe(204)
+
+  await expect(
+    app.db.delete(scene3dBlobs).where(eq(scene3dBlobs.id, blobId)),
+  ).rejects.toThrow()
+  expect(await app.db.select().from(scene3dBlobs).where(eq(scene3dBlobs.id, blobId))).toHaveLength(1)
+})
+
+test('normalized scene dependencies constrain deletion and reject missing entries', async () => {
+  const schema = await import('../src/db/schema.js')
+  const dependencies = (schema as Record<string, any>).scene3dSceneLibraryEntries
+  expect(dependencies).toBeDefined()
+  if (!dependencies) return
+
+  const entry = libraryEntry('entry-normalized-dependency')
+  expect((await putEntry('w-scene', entry)).statusCode).toBe(204)
+  const scene = await createScene('w-scene', 'Normalized dependency')
+  await app.db.insert(dependencies).values({
+    workspaceId: 'w-scene',
+    sceneId: scene.id,
+    entryId: entry.id,
+    operationId: 'test-operation',
+    createdAt: Date.now(),
+  })
+
+  const deleted = await app.inject({
+    method: 'DELETE',
+    url: `/api/workspaces/w-scene/stage-library/entries/${entry.id}`,
+  })
+  expect(deleted.statusCode).toBe(409)
+  expect(deleted.json().error.code).toBe('ASSET_IN_USE')
+
+  await expect(app.db.insert(dependencies).values({
+    workspaceId: 'w-scene',
+    sceneId: scene.id,
+    entryId: 'entry-does-not-exist',
+    operationId: 'test-missing-operation',
+    createdAt: Date.now(),
+  })).rejects.toThrow()
 })

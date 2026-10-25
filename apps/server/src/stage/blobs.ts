@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
-import { eq } from 'drizzle-orm'
+import { and, eq, notExists } from 'drizzle-orm'
 import type { Db } from '../db/index.js'
 import {
+  scene3dBlobGrants,
   scene3dBlobRefs,
   scene3dBlobs,
   scene3dLibraryEntries,
@@ -28,6 +29,12 @@ export async function storeStageBlob(
     storageKey,
     createdAt: Date.now(),
   }).onConflictDoNothing()
+  await db.insert(scene3dBlobGrants).values({
+    workspaceId,
+    userId: LOCAL_USER_ID,
+    blobId,
+    createdAt: Date.now(),
+  }).onConflictDoNothing()
   await storage.put(storageKey, buffer, mimeType)
   return { blobId }
 }
@@ -39,11 +46,11 @@ export async function listVisibleStageBlobIds(
 ) {
   const visible = new Set<string>()
   if (includeWorkspaceUploads) {
-    const uploads = await db
-      .select({ id: scene3dBlobs.id })
-      .from(scene3dBlobs)
-      .where(eq(scene3dBlobs.workspaceId, workspaceId))
-    uploads.forEach((blob) => visible.add(blob.id))
+    const grants = await db
+      .select({ blobId: scene3dBlobGrants.blobId })
+      .from(scene3dBlobGrants)
+      .where(eq(scene3dBlobGrants.workspaceId, workspaceId))
+    grants.forEach((grant) => visible.add(grant.blobId))
   }
 
   const [refs, globalEntries, globalScenes] = await Promise.all([
@@ -80,14 +87,12 @@ export async function reapStageBlobs(
   candidateIds: Iterable<string>,
 ) {
   for (const blobId of new Set(candidateIds)) {
-    const remaining = await db
-      .select({ blobId: scene3dBlobRefs.blobId })
-      .from(scene3dBlobRefs)
-      .where(eq(scene3dBlobRefs.blobId, blobId))
-    if (remaining.length > 0) continue
     const removed = await db
       .delete(scene3dBlobs)
-      .where(eq(scene3dBlobs.id, blobId))
+      .where(and(
+        eq(scene3dBlobs.id, blobId),
+        notExists(db.select().from(scene3dBlobRefs).where(eq(scene3dBlobRefs.blobId, blobId))),
+      ))
       .returning({ storageKey: scene3dBlobs.storageKey })
     if (removed[0]) await storage.delete(removed[0].storageKey)
   }
