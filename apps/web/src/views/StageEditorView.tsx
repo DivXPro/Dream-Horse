@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CameraScene, useCameraStudio } from '@dreamerbird/camera-studio'
+import { CameraScene, resetCameraStudio, useCameraStudio } from '@dreamerbird/camera-studio'
 import type { CameraStudioHandle } from '@dreamerbird/camera-studio'
 import type { StageSceneDocument } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
@@ -18,6 +18,8 @@ const saveLabels: Record<StageSaveStatus, string> = {
   conflict: '场景已在其他位置修改',
 }
 
+let sceneExit: Promise<void> = Promise.resolve()
+
 function LoadedStageEditor({ scene }: { scene: StageSceneDocument }) {
   const autosave = useStageAutosave(scene)
   const studioRef = useRef<CameraStudioHandle | null>(null)
@@ -27,17 +29,18 @@ function LoadedStageEditor({ scene }: { scene: StageSceneDocument }) {
   }), [scene.workspaceId])
 
   useEffect(() => {
-    const flush = () => {
+    const flush = (): Promise<void> => {
       const studio = studioRef.current
-      if (studio) void studio.flushState().then(autosave.flush).catch(() => {})
+      return studio ? studio.flushState().then(autosave.flush) : Promise.resolve()
     }
     const onVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') flush()
+      if (document.visibilityState === 'hidden') void flush().catch(() => {})
     }
     document.addEventListener('visibilitychange', onVisibilityChange)
     return () => {
       document.removeEventListener('visibilitychange', onVisibilityChange)
-      flush()
+      sceneExit = flush().then(() => resetCameraStudio())
+      void sceneExit.catch(() => {})
     }
   }, [autosave.flush])
 
@@ -76,6 +79,24 @@ function LoadedStageEditor({ scene }: { scene: StageSceneDocument }) {
   )
 }
 
+function SceneBootGate({ scene }: { scene: StageSceneDocument }) {
+  const [ready, setReady] = useState(false)
+  const [exitError, setExitError] = useState<unknown>(null)
+
+  useEffect(() => {
+    let active = true
+    void sceneExit.then(
+      () => { if (active) setReady(true) },
+      (error: unknown) => { if (active) setExitError(error) },
+    )
+    return () => { active = false }
+  }, [scene.id])
+
+  if (exitError) throw exitError
+  if (!ready) return <main className="p-6 text-muted-foreground">编辑器加载中…</main>
+  return <LoadedStageEditor scene={scene} />
+}
+
 export function StageEditorView({ sceneId }: { sceneId: string }) {
   const { workspaceId } = useAppRuntime()
   const [scene, setScene] = useState<StageSceneDocument | null>(null)
@@ -104,5 +125,5 @@ export function StageEditorView({ sceneId }: { sceneId: string }) {
     )
   }
   if (!scene) return <main className="p-6 text-muted-foreground">场景加载中…</main>
-  return <LoadedStageEditor key={scene.id} scene={scene} />
+  return <SceneBootGate key={scene.id} scene={scene} />
 }
