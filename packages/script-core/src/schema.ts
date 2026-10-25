@@ -17,6 +17,7 @@ export type BlockId = Brand<'BlockId'>
 export type EntityId = Brand<'EntityId'>
 export type CharacterId = Brand<'CharacterId'>
 export type LocationId = Brand<'LocationId'>
+export type WorldSettingId = Brand<'WorldSettingId'>
 export type PropId = Brand<'PropId'>
 
 export const WorkspaceIdSchema: z.ZodType<WorkspaceId> = z.string()
@@ -26,6 +27,7 @@ export const BlockIdSchema: z.ZodType<BlockId> = z.string()
 export const EntityIdSchema: z.ZodType<EntityId> = z.string()
 export const CharacterIdSchema: z.ZodType<CharacterId> = z.string()
 export const LocationIdSchema: z.ZodType<LocationId> = z.string()
+export const WorldSettingIdSchema: z.ZodType<WorldSettingId> = z.string()
 export const PropIdSchema: z.ZodType<PropId> = z.string()
 
 export type ShotId = Brand<'ShotId'>
@@ -345,6 +347,15 @@ export const LocationSchema = z
   })
   .strict()
 export type Location = z.infer<typeof LocationSchema>
+
+export const WorldSettingSchema = z.object({
+  id: WorldSettingIdSchema,
+  name: z.string().trim().min(1),
+  content: z.string(),
+  sortOrder: z.number().int().min(0),
+  createdAt: z.number(),
+}).strict()
+export type WorldSetting = z.infer<typeof WorldSettingSchema>
 
 export const PropSchema = z.object({
   id: PropIdSchema,
