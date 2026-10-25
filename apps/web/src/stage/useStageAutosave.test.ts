@@ -61,7 +61,7 @@ describe('useStageAutosave', () => {
     })
     expect(updateStageScene).toHaveBeenCalledTimes(1)
     expect(updateStageScene).toHaveBeenNthCalledWith(1,
-      { baseUrl: '/api', workspaceId: 'w1' },
+      { baseUrl: '', workspaceId: 'w1' },
       'scene_1',
       { name: 'Scene One', state: firstState, expectedRevision: 1 },
     )
@@ -78,7 +78,7 @@ describe('useStageAutosave', () => {
     })
     expect(updateStageScene).toHaveBeenCalledTimes(2)
     expect(updateStageScene).toHaveBeenNthCalledWith(2,
-      { baseUrl: '/api', workspaceId: 'w1' },
+      { baseUrl: '', workspaceId: 'w1' },
       'scene_1',
       { name: 'Scene One', state: newerState, expectedRevision: 2 },
     )
@@ -108,7 +108,7 @@ describe('useStageAutosave', () => {
     })
     expect(updateStageScene).toHaveBeenCalledTimes(2)
     expect(updateStageScene).toHaveBeenLastCalledWith(
-      { baseUrl: '/api', workspaceId: 'w1' },
+      { baseUrl: '', workspaceId: 'w1' },
       'scene_1',
       { name: 'Scene One', state: failedState, expectedRevision: 1 },
     )

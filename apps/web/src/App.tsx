@@ -75,7 +75,7 @@ export function App() {
     if (!workspaceId && !stageSceneId) return () => { disposed = true }
     void (async () => {
       const resolvedWorkspaceId = workspaceId ?? (await getStageSceneMetadata(
-        { baseUrl: appConfig.apiBase, workspaceId: 'global' },
+        { baseUrl: appConfig.apiBase.replace(/\/api\/?$/, ''), workspaceId: 'global' },
         stageSceneId!,
       )).workspaceId
       if (disposed) return undefined
@@ -124,7 +124,10 @@ export function App() {
   }
 
   const activeWorkspaceId = workspaceId ?? (stageSceneId ? boot?.workspaceId : null)
-  if (!activeWorkspaceId) return <AppShell onSelectWorkspace={selectWorkspace} />
+  if (!activeWorkspaceId) {
+    if (stageSceneId) return <div className="p-6 text-muted-foreground">加载中…</div>
+    return <AppShell onSelectWorkspace={selectWorkspace} />
+  }
   if (!boot || boot.workspaceId !== activeWorkspaceId) {
     return <div className="p-6 text-muted-foreground">加载中…</div>
   }

@@ -4,10 +4,31 @@ import topLevelAwait from 'vite-plugin-top-level-await'
 import wasm from 'vite-plugin-wasm'
 import { defineConfig } from 'vite'
 import { fileURLToPath } from 'node:url'
+import { createRequire } from 'node:module'
+
+const requireTheatre = createRequire(import.meta.url)
+const { version: theatreVersion } = requireTheatre(
+  '/Users/huhui/Projects/theatre/packages/core/package.json',
+) as { version: string }
+const definedGlobals = {
+  'global.Set': 'Set',
+  'process.env.BUILT_FOR_PLAYGROUND': JSON.stringify('false'),
+  'process.env.THEATRE_VERSION': JSON.stringify(theatreVersion),
+  'process.env.BACKEND_URL': JSON.stringify('https://app.theatrejs.com'),
+}
+const { getAliasesFromTsConfigForRollup } = requireTheatre(
+  '/Users/huhui/Projects/theatre/devEnv/getAliasesFromTsConfig.js',
+) as {
+  getAliasesFromTsConfigForRollup: () => Array<{ find: RegExp; replacement: string }>
+}
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), wasm(), topLevelAwait()],
   assetsInclude: ['**/*.glb', '**/*.gltf', '**/*.fbx'],
+  define: definedGlobals,
+  optimizeDeps: {
+    exclude: ['@dreamerbird/core', '@dreamerbird/studio'],
+  },
   build: {
     // vite-plugin-top-level-await cannot down-level the wasm glue below esnext.
     target: 'esnext',
@@ -15,7 +36,7 @@ export default defineConfig({
   server: {
     port: 5173,
     fs: {
-      allow: ['/Users/huhui/Projects/theatre'],
+      allow: [fileURLToPath(new URL('../..', import.meta.url)), '/Users/huhui/Projects/theatre'],
     },
     proxy: {
       '/api': 'http://127.0.0.1:8787',
@@ -25,37 +46,10 @@ export default defineConfig({
     dedupe: ['react', 'react-dom', 'three', '@react-three/fiber', '@dreamerbird/core'],
     alias: [
       {
-        find: /^@dreamerbird\/camera-studio$/,
-        replacement: '/Users/huhui/Projects/theatre/packages/camera-studio/src/index.ts',
+        find: /^@dreamerbird\/camera-studio\/library-source$/,
+        replacement: '/Users/huhui/Projects/theatre/packages/camera-studio/src/assetLibrary/source.ts',
       },
-      {
-        find: /^@dreamerbird\/core\/(.*)$/,
-        replacement: '/Users/huhui/Projects/theatre/packages/core/src/$1',
-      },
-      {
-        find: /^@dreamerbird\/core$/,
-        replacement: '/Users/huhui/Projects/theatre/packages/core/src/index.ts',
-      },
-      {
-        find: /^@dreamerbird\/studio\/(.*)$/,
-        replacement: '/Users/huhui/Projects/theatre/packages/studio/src/$1',
-      },
-      {
-        find: /^@dreamerbird\/utils\/(.*)$/,
-        replacement: '/Users/huhui/Projects/theatre/packages/utils/src/$1',
-      },
-      {
-        find: /^@dreamerbird\/utils$/,
-        replacement: '/Users/huhui/Projects/theatre/packages/utils/src/index.ts',
-      },
-      {
-        find: /^@dreamerbird\/dataverse$/,
-        replacement: '/Users/huhui/Projects/theatre/packages/dataverse/src/index.ts',
-      },
-      {
-        find: /^@dreamerbird\/react$/,
-        replacement: '/Users/huhui/Projects/theatre/packages/react/src/index.ts',
-      },
+      ...getAliasesFromTsConfigForRollup(),
       {
         find: /^@dreamloom\/script-core$/,
         replacement: fileURLToPath(

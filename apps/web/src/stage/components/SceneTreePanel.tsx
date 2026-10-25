@@ -49,7 +49,7 @@ export function SceneTreePanel({
               variant="ghost"
               size="sm"
               aria-pressed={selected}
-              disabled={pending}
+              disabled={pending || !object.mounted}
               onClick={() => void select(object.id)}
               className={cn('mb-0.5 w-full justify-start', selected && 'bg-accent text-accent-foreground')}
             >

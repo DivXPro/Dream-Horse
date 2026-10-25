@@ -17,7 +17,7 @@ test('抽屉出场场次:点击跳到对应场定位,刷新后深链仍生效', 
   // 矮视口保证剧本滚动容器溢出,定位才有滚动可言。
   await page.setViewportSize({ width: 1000, height: 400 })
 
-  await page.goto('/#/characters')
+  await page.goto('/#/scripts/workspace_dreamloom/characters')
   await expect(page.getByTestId('characters-view')).toBeVisible()
   const testCard = page
     .locator('[data-testid^="entity-card-"]')
@@ -33,19 +33,19 @@ test('抽屉出场场次:点击跳到对应场定位,刷新后深链仍生效', 
   const heading = page.locator('.dl-scene-heading').last()
 
   // 定位前的自然位置(滚动容器未滚动时应在视口下方或下沿)。
-  await page.goto('/#/script')
+  await page.goto('/#/scripts/workspace_dreamloom')
   await expect(page.getByTestId('script-view')).toBeVisible()
   await expect(heading).toBeVisible()
   const before = (await heading.boundingBox())!.y
 
-  await page.goto(`/#/characters`)
+  await page.goto(`/#/scripts/workspace_dreamloom/characters`)
   await expect(page.getByTestId('characters-view')).toBeVisible()
   await testCard.getByRole('button', { name: '编辑' }).click()
   await expect(drawer).toBeVisible()
   await drawer.locator('[data-testid^="scene-ref-"]').click()
 
   // hash 带上集+场两段,切到剧本视图。
-  await expect(page).toHaveURL(new RegExp(`#/script/episode_001/${sceneId}$`))
+  await expect(page).toHaveURL(new RegExp(`#/scripts/workspace_dreamloom/episodes/episode_001/${sceneId}$`))
   await expect(page.getByTestId('script-view')).toBeVisible()
 
   // 定位生效:滚动发生,该场进入视口上半个区域(较自然位置上移)。
@@ -61,7 +61,7 @@ test('抽屉出场场次:点击跳到对应场定位,刷新后深链仍生效', 
   // hash 保留 sceneId:刷新后深链重新定位,仍滚动到位 + 当前场。
   await page.reload()
   await expect(page.getByTestId('script-view')).toBeVisible()
-  await expect(page).toHaveURL(new RegExp(`#/script/episode_001/${sceneId}$`))
+  await expect(page).toHaveURL(new RegExp(`#/scripts/workspace_dreamloom/episodes/episode_001/${sceneId}$`))
   await expect
     .poll(async () => (await heading.boundingBox())?.y ?? 9999, { timeout: 10_000 })
     .toBeLessThan(400)

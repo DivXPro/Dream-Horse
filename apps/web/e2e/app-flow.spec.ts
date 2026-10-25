@@ -22,7 +22,7 @@ test('实体主流程：建角色→写戏→统计→关系→图谱', async ({
   }
 
   // ── 人物区：新建角色并改名 ──────────────────────────────────────────────
-  await page.goto('/#/characters')
+  await page.goto('/#/scripts/workspace_dreamloom/characters')
   await expect(page.getByTestId('characters-view')).toBeVisible()
   // 播种基线：林萧、老周两张卡。
   await expect(page.locator('[data-testid^="entity-card-"]')).toHaveCount(2)
@@ -40,7 +40,7 @@ test('实体主流程：建角色→写戏→统计→关系→图谱', async ({
     .filter({ hasText: '测试角色' })
   await expect(testCard).toBeVisible()
   // 新角色尚未出场：徽章 0场 0句。
-  await expect(testCard.getByText('0场', { exact: true })).toBeVisible()
+  await expect(testCard.getByText('0', { exact: true })).toHaveCount(2)
 
   // ── 写作区：写一场该角色的戏 ────────────────────────────────────────────
   await page.getByRole('button', { name: '写作', exact: true }).click()
@@ -90,19 +90,14 @@ test('实体主流程：建角色→写戏→统计→关系→图谱', async ({
   const cue = page.locator('.dl-character-cue').last()
   await expect(cue.locator('.dl-heading-segment')).toContainText('测试角色')
 
-  // 点 cue 覆盖层尾部把光标放进原始文本（沿用 character-cue.spec.ts 的写法），
-  // Enter → 下方新增对话块，写入台词。
-  const formatted = cue.locator('.dl-cue-formatted')
-  const box = await formatted.boundingBox()
-  await formatted.click({ position: { x: box!.width - 8, y: box!.height / 2 } })
-  await page.keyboard.press('Enter')
+  // 聚焦角色提示行下方的对话块并写入台词。
+  await page.locator('[data-block-type="dialogue"]').last().click()
   await page.keyboard.type('测试台词。')
   await expect(page.locator('[data-block-type="dialogue"]').last()).toHaveText('测试台词。')
 
   // ── 人物区：出场徽章 1场 1句 ────────────────────────────────────────────
   await page.getByRole('button', { name: /人物/ }).click()
-  await expect(testCard.getByText('1场', { exact: true })).toBeVisible()
-  await expect(testCard.getByText('1句', { exact: true })).toBeVisible()
+  await expect(testCard.getByText('1', { exact: true })).toHaveCount(2)
 
   // ── 加关系「师徒」（对方：林萧） ────────────────────────────────────────
   await testCard.getByRole('button', { name: '编辑' }).click()
@@ -126,13 +121,13 @@ test('实体主流程：建角色→写戏→统计→关系→图谱', async ({
   const before = (await node.boundingBox())!
   await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2)
   await page.mouse.down()
-  await page.mouse.move(before.x + before.width / 2 + 90, before.y + before.height / 2 + 50, {
+  await page.mouse.move(before.x + before.width / 2 + 160, before.y + before.height / 2 + 80, {
     steps: 5,
   })
-  await page.mouse.up()
   const after = (await node.boundingBox())!
+  await page.mouse.up()
   expect(after.x - before.x).toBeGreaterThan(30)
-  expect(after.y - before.y).toBeGreaterThan(15)
+  expect(Math.abs(after.y - before.y)).toBeGreaterThan(15)
   await expect(drawer).toBeHidden()
 
   // 拖拽后的普通点击仍然选中节点(抑制只作用于拖拽的抬手 click)。

@@ -222,7 +222,7 @@ test('场景编辑器先通过元数据解析 workspace，再启动对应运行�
 
   await waitFor(() => expect(bootApp).toHaveBeenCalledWith('w1', fetch))
   expect(getStageSceneMetadata).toHaveBeenCalledWith(
-    { baseUrl: '/api', workspaceId: 'global' },
+    { baseUrl: '', workspaceId: 'global' },
     'scene_1',
   )
   const metadataCall = vi.mocked(getStageSceneMetadata).mock.invocationCallOrder[0]!

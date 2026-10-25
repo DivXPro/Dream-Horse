@@ -31,7 +31,7 @@ export function useStageAutosave(scene: StageSceneDocument) {
       setStatus('saving')
       try {
         const next = await updateStageScene(
-          { baseUrl: appConfig.apiBase, workspaceId: scene.workspaceId },
+          { baseUrl: appConfig.apiBase.replace(/\/api\/?$/, ''), workspaceId: scene.workspaceId },
           scene.id,
           { name: scene.name, state: content, expectedRevision: revision.current },
         )

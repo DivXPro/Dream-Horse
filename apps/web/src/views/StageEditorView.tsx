@@ -70,7 +70,7 @@ function LoadedStageEditor({ scene }: { scene: StageSceneDocument }) {
       panels: { outline: false, details: false },
     },
   })
-  const snapshot = useCameraStudioSnapshot(studio.api)
+  const snapshot = useCameraStudioSnapshot(studio.ready ? studio.api : undefined)
   studioRef.current = studio
 
   if (studio.error) throw studio.error
@@ -158,7 +158,7 @@ export function StageEditorView({ sceneId }: { sceneId: string }) {
     let disposed = false
     setScene(null)
     setError(null)
-    void getStageScene({ baseUrl: appConfig.apiBase, workspaceId }, sceneId).then(
+    void getStageScene({ baseUrl: appConfig.apiBase.replace(/\/api\/?$/, ''), workspaceId }, sceneId).then(
       (value) => { if (!disposed) setScene(value) },
       (cause: unknown) => { if (!disposed) setError(cause) },
     )

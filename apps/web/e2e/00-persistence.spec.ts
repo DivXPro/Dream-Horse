@@ -20,7 +20,7 @@ test('编辑内容经防抖 flush 落库，刷新后仍在', async ({ page, requ
     return ((await res.json()) as { count: number }).count
   }
 
-  await page.goto('/#/script')
+  await page.goto('/#/scripts/workspace_dreamloom')
   await expect(page.getByTestId('script-view')).toBeVisible()
 
   // 基线：编辑前的 update 条数（首个 spec → 通常为 0）。

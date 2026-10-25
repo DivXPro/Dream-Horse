@@ -19,7 +19,7 @@ test('分集：新建/切换/持久/删除', async ({ page, request }) => {
     return ((await res.json()) as { count: number }).count
   }
 
-  await page.goto('/#/script')
+  await page.goto('/#/scripts/workspace_dreamloom')
   await expect(page.getByTestId('script-view')).toBeVisible()
   // 基线：第一集场次数与 updates 条数。
   const headings = page.locator('.dl-scene-heading')
@@ -31,7 +31,7 @@ test('分集：新建/切换/持久/删除', async ({ page, request }) => {
 
   // ── 新建集：hash 跳到新集，自带 1 个空场 ─────────────────────────────────
   await page.getByTestId('episode-create').click()
-  await expect(page).toHaveURL(/#\/script\/episode_/)
+  await expect(page).toHaveURL(/#\/scripts\/workspace_dreamloom\/episodes\/episode_/)
   await expect(headings).toHaveCount(1)
 
   // ── 在新集写一行动作（空块 placeholder 是 CSS ::before，不进文档文本）─────
@@ -42,17 +42,15 @@ test('分集：新建/切换/持久/删除', async ({ page, request }) => {
   )
 
   // ── 切回第一集：基线场次数，无新集内容 ──────────────────────────────────
-  await page.getByTestId('episode-select').click()
-  await page.getByRole('option', { name: '暗河' }).click()
-  await expect(page).toHaveURL(/#\/script\/episode_001$/)
+  await page.getByRole('button', { name: '暗河', exact: true }).click()
+  await expect(page).toHaveURL(/#\/scripts\/workspace_dreamloom\/episodes\/episode_001$/)
   await expect(headings).toHaveCount(baselineScenes)
   await expect(page.locator('[data-block-type="action"]').first()).not.toHaveText(
     '第二集的开场。',
   )
 
   // ── 切回新集：内容仍在（新建默认名「第 2 集」）────────────────────────────
-  await page.getByTestId('episode-select').click()
-  await page.getByRole('option', { name: '第 2 集' }).click()
+  await page.getByRole('button', { name: '第 2 集', exact: true }).click()
   await expect(page.locator('[data-block-type="action"]').first()).toHaveText(
     '第二集的开场。',
   )
@@ -72,10 +70,10 @@ test('分集：新建/切换/持久/删除', async ({ page, request }) => {
   )
 
   // ── 删除新集：确认后回退第一集 ────────────────────────────────────────────
-  await page.getByTestId('episode-menu').click()
+  await page.getByTestId('episode-menu').last().click()
   await page.getByRole('menuitem', { name: '删除本集' }).click()
   await expect(page.getByTestId('episode-delete-dialog')).toBeVisible()
   await page.getByTestId('episode-delete-confirm').click()
-  await expect(page).toHaveURL(/#\/script\/episode_001$/)
+  await expect(page).toHaveURL(/#\/scripts\/workspace_dreamloom\/episodes\/episode_001$/)
   await expect(headings).toHaveCount(baselineScenes)
 })

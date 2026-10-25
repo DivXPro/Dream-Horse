@@ -16,6 +16,7 @@ const E2E_DATA_DIR = '/tmp/dreamloom-e2e-data'
 
 export default defineConfig({
   testDir: './apps/web/e2e',
+  globalSetup: './apps/web/e2e/global-setup.ts',
   // All specs drive ONE browser session against ONE shared server-side
   // workspace (single DATA_DIR) — parallel workers would edit the same
   // document concurrently and race each other's block-level assertions.

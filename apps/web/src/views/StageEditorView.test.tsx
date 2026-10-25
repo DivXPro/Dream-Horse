@@ -148,7 +148,7 @@ test('A→B→A route remounts reset the singleton after pending flush and resto
     camera.history[2]!.state.onStateChange({ scene: 'A-current' })
   })
   expect(updateStageScene).toHaveBeenLastCalledWith(
-    { baseUrl: '/api', workspaceId: 'w1' },
+    { baseUrl: '', workspaceId: 'w1' },
     'scene_A',
     { name: 'Scene A', state: { scene: 'A-current' }, expectedRevision: 1 },
   )
@@ -177,7 +177,7 @@ test('scene A exit flush rejection still resets A and lets scene B boot with its
       camera.history[1]!.state.onStateChange({ scene: 'B-current' })
     })
     expect(updateStageScene).toHaveBeenLastCalledWith(
-      { baseUrl: '/api', workspaceId: 'w1' },
+      { baseUrl: '', workspaceId: 'w1' },
       'scene_B',
       { name: 'Scene B', state: { scene: 'B-current' }, expectedRevision: 4 },
     )
