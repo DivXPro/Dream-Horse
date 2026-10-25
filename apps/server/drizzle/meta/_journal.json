@@ -127,6 +127,13 @@
       "when": 1792915606840,
       "tag": "0017_big_marvel_zombies",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1792918048487,
+      "tag": "0018_mature_firestar",
+      "breakpoints": true
     }
   ]
 }

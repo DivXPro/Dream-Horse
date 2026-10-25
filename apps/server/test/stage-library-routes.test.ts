@@ -12,6 +12,7 @@ import {
   scene3dBlobs,
   scene3dLibraryEntries,
   scene3dScenes,
+  scene3dWriteOperations,
 } from '../src/db/schema.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import type { ObjectStorage } from '../src/storage/types.js'
@@ -202,12 +203,21 @@ test('a globally referenced blob is readable from another workspace', async () =
     createdAt: now,
     updatedAt: now,
   })
+  await app.db.insert(scene3dWriteOperations).values({
+    id: 'test-global-operation',
+    workspaceId: 'global',
+    ownerType: 'library_entry',
+    ownerId: entry.id,
+    state: 'committed',
+    createdAt: now,
+  })
   await app.db.insert(scene3dBlobRefs).values({
     workspaceId: 'global',
     ownerType: 'library_entry',
     ownerId: entry.id,
     blobId,
     role: 'model',
+    operationId: 'test-global-operation',
     createdAt: now,
   })
 
@@ -399,6 +409,22 @@ test('normalized scene dependencies constrain deletion and reject missing entrie
   const entry = libraryEntry('entry-normalized-dependency')
   expect((await putEntry('w-scene', entry)).statusCode).toBe(204)
   const scene = await createScene('w-scene', 'Normalized dependency')
+  await app.db.insert(scene3dWriteOperations).values([
+    {
+      id: 'test-operation',
+      workspaceId: 'w-scene',
+      ownerType: 'scene',
+      ownerId: scene.id,
+      createdAt: Date.now(),
+    },
+    {
+      id: 'test-missing-operation',
+      workspaceId: 'w-scene',
+      ownerType: 'scene',
+      ownerId: scene.id,
+      createdAt: Date.now(),
+    },
+  ])
   await app.db.insert(dependencies).values({
     workspaceId: 'w-scene',
     sceneId: scene.id,

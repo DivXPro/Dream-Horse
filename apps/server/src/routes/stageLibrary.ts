@@ -9,6 +9,7 @@ import {
   scene3dLibraryEntries,
   scene3dSceneLibraryEntries,
   scene3dScenes,
+  scene3dWriteOperations,
 } from '../db/schema.js'
 import { LOCAL_USER_ID } from '../identity.js'
 import {
@@ -136,19 +137,27 @@ export function stageLibraryRoutes(app: FastifyInstance) {
     const now = Date.now()
     const operationId = createId('stageop')
     const refs = new Map(parsed.blobRefs.map((ref) => [`${ref.blobId}:${ref.role}`, ref]))
-    if (refs.size > 0) {
-      await db.insert(scene3dBlobRefs).values([...refs.values()].map((ref) => ({
+    try {
+      await db.insert(scene3dWriteOperations).values({
+        id: operationId,
         workspaceId,
         userId: LOCAL_USER_ID,
-        ownerType: 'library_entry' as const,
+        ownerType: 'library_entry',
         ownerId: entryId,
-        blobId: ref.blobId,
-        role: ref.role,
-        operationId,
         createdAt: now,
-      })))
-    }
-    try {
+      })
+      if (refs.size > 0) {
+        await db.insert(scene3dBlobRefs).values([...refs.values()].map((ref) => ({
+          workspaceId,
+          userId: LOCAL_USER_ID,
+          ownerType: 'library_entry' as const,
+          ownerId: entryId,
+          blobId: ref.blobId,
+          role: ref.role,
+          operationId,
+          createdAt: now,
+        })))
+      }
       await db.insert(scene3dLibraryEntries).values({
         id: entryId,
         workspaceId,
@@ -178,8 +187,12 @@ export function stageLibraryRoutes(app: FastifyInstance) {
         eq(scene3dBlobRefs.ownerId, entryId),
         eq(scene3dBlobRefs.operationId, operationId),
       ))
+      await db.delete(scene3dWriteOperations).where(eq(scene3dWriteOperations.id, operationId))
       throw error
     }
+    await db.update(scene3dWriteOperations).set({ state: 'committed' }).where(
+      eq(scene3dWriteOperations.id, operationId),
+    )
     await db.update(scene3dBlobRefs).set({ cacheState: 'committed' }).where(and(
       eq(scene3dBlobRefs.ownerType, 'library_entry'),
       eq(scene3dBlobRefs.ownerId, entryId),
@@ -191,6 +204,9 @@ export function stageLibraryRoutes(app: FastifyInstance) {
         eq(scene3dBlobRefs.ownerId, entryId),
         eq(scene3dBlobRefs.operationId, existing.referenceOperationId),
       ))
+      await db.delete(scene3dWriteOperations).where(
+        eq(scene3dWriteOperations.id, existing.referenceOperationId),
+      )
     }
     await reapStageBlobs(db, storage, previousRefs.map((ref) => ref.blobId))
     return reply.code(204).send()
@@ -238,6 +254,10 @@ export function stageLibraryRoutes(app: FastifyInstance) {
     await db.delete(scene3dBlobRefs).where(and(
       eq(scene3dBlobRefs.ownerType, 'library_entry'),
       eq(scene3dBlobRefs.ownerId, entryId),
+    ))
+    await db.delete(scene3dWriteOperations).where(and(
+      eq(scene3dWriteOperations.ownerType, 'library_entry'),
+      eq(scene3dWriteOperations.ownerId, entryId),
     ))
     await reapStageBlobs(db, storage, previousRefs.map((ref) => ref.blobId))
     return reply.code(204).send()

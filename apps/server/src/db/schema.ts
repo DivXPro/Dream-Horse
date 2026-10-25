@@ -257,6 +257,20 @@ export const scene3dBlobGrants = sqliteTable(
   ],
 )
 
+export const scene3dWriteOperations = sqliteTable(
+  'scene3d_write_operations',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspaceId').notNull(),
+    userId: text('userId').notNull().default(LOCAL_USER_ID),
+    ownerType: text('ownerType', { enum: ['scene', 'library_entry'] }).notNull(),
+    ownerId: text('ownerId').notNull(),
+    state: text('state', { enum: ['pending', 'committed'] }).notNull().default('pending'),
+    createdAt: integer('createdAt').notNull(),
+  },
+  (t) => [index('scene3d_write_operations_owner_idx').on(t.ownerType, t.ownerId)],
+)
+
 export const scene3dBlobRefs = sqliteTable(
   'scene3d_blob_refs',
   {
@@ -267,7 +281,8 @@ export const scene3dBlobRefs = sqliteTable(
     blobId: text('blobId').notNull()
       .references(() => scene3dBlobs.id),
     role: text('role', { enum: ['model', 'animation', 'thumbnail', 'texture'] }).notNull(),
-    operationId: text('operationId').notNull().default(''),
+    operationId: text('operationId').notNull().default('')
+      .references(() => scene3dWriteOperations.id),
     cacheState: text('cacheState', { enum: ['pending', 'committed'] })
       .notNull()
       .default('pending'),
@@ -289,7 +304,8 @@ export const scene3dSceneLibraryEntries = sqliteTable(
       .references(() => scene3dScenes.id, { onDelete: 'cascade' }),
     entryId: text('entryId').notNull()
       .references(() => scene3dLibraryEntries.id, { onDelete: 'restrict' }),
-    operationId: text('operationId').notNull(),
+    operationId: text('operationId').notNull()
+      .references(() => scene3dWriteOperations.id),
     cacheState: text('cacheState', { enum: ['pending', 'committed'] })
       .notNull()
       .default('pending'),

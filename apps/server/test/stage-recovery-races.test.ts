@@ -14,7 +14,9 @@ import {
   scene3dBlobRefs,
   scene3dBlobs,
   scene3dLibraryEntries,
+  scene3dSceneLibraryEntries,
   scene3dScenes,
+  scene3dWriteOperations,
 } from '../src/db/schema.js'
 import { reconcileStageReferenceCaches } from '../src/stage/blobs.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
@@ -140,6 +142,72 @@ test('torn authority/cache reads cannot delete a newer writer or reap its live b
   expect(read.body).toBe('second-generation')
 })
 
+test('stale generation apply cannot resurrect refs or block valid blob and entry deletion', async () => {
+  const module = await import('../src/stage/blobs.js')
+  const createSnapshot = (module as Record<string, any>).createStageReferenceCacheSnapshot
+  expect(createSnapshot).toBeTypeOf('function')
+  if (!createSnapshot) return
+
+  const dir = mkdtempSync(join(tmpdir(), 'dreamloom-stage-stale-generation-'))
+  tempPaths.push(dir)
+  const app = await buildServer({ dbPath: ':memory:', assetStorage: createLocalObjectStorage(dir) })
+  apps.push(app)
+  await registerTestWorkspaces(app, ['w1'])
+  const first = await upload(app, Buffer.from('stale-generation-blob'))
+  const second = await upload(app, Buffer.from('current-generation-blob'))
+  await putEntry(app, first)
+  const created = await app.inject({
+    method: 'POST',
+    url: '/api/workspaces/w1/scenes3d',
+    payload: { name: 'Generation race' },
+  })
+  expect(created.statusCode).toBe(201)
+  const sceneId = created.json().scene.id as string
+  const sceneA = await app.inject({
+    method: 'PUT',
+    url: `/api/workspaces/w1/scenes3d/${sceneId}`,
+    payload: {
+      name: 'Generation race',
+      state: { entry: 'entry-stale-reconcile', texture: first },
+      expectedRevision: 1,
+    },
+  })
+  expect(sceneA.statusCode).toBe(200)
+  const snapshotA = await createSnapshot(app.db)
+
+  const sceneB = await app.inject({
+    method: 'PUT',
+    url: `/api/workspaces/w1/scenes3d/${sceneId}`,
+    payload: { name: 'Generation race', state: {}, expectedRevision: 2 },
+  })
+  expect(sceneB.statusCode).toBe(200)
+  await putEntry(app, second)
+  expect(await upload(app, Buffer.from('stale-generation-blob'))).toBe(first)
+
+  await reconcileStageReferenceCaches(app.db, true, snapshotA)
+
+  const staleRefs = await app.db.select().from(scene3dBlobRefs).where(
+    eq(scene3dBlobRefs.blobId, first),
+  )
+  const staleDependencies = await app.db.select().from(scene3dSceneLibraryEntries).where(and(
+    eq(scene3dSceneLibraryEntries.sceneId, sceneId),
+    eq(scene3dSceneLibraryEntries.entryId, 'entry-stale-reconcile'),
+  ))
+  expect(staleRefs).toEqual([])
+  expect(staleDependencies).toEqual([])
+
+  const deletedBlob = await app.inject({
+    method: 'DELETE',
+    url: `/api/workspaces/w1/stage-library/blobs/${first}`,
+  })
+  expect(deletedBlob.statusCode).toBe(204)
+  const deletedEntry = await app.inject({
+    method: 'DELETE',
+    url: '/api/workspaces/w1/stage-library/entries/entry-stale-reconcile',
+  })
+  expect(deletedEntry.statusCode).toBe(204)
+})
+
 test('a writer removes only its explicitly superseded reference operation', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'dreamloom-stage-operation-cleanup-'))
   tempPaths.push(dir)
@@ -186,6 +254,23 @@ test('startup recovery removes stale and pending rows and rebuilds current autho
   const pending = await upload(app, Buffer.from('startup-pending'))
   await putEntry(app, current)
   const now = Date.now()
+  await app.db.insert(scene3dWriteOperations).values([
+    {
+      id: 'stale-operation',
+      workspaceId: 'w1',
+      ownerType: 'library_entry',
+      ownerId: 'entry-stale-reconcile',
+      state: 'committed',
+      createdAt: now,
+    },
+    {
+      id: 'interrupted-operation',
+      workspaceId: 'w1',
+      ownerType: 'library_entry',
+      ownerId: 'entry-stale-reconcile',
+      createdAt: now,
+    },
+  ])
   await app.db.insert(scene3dBlobRefs).values([
     {
       workspaceId: 'w1',

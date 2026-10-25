@@ -9,6 +9,7 @@ import {
   scene3dLibraryEntries,
   scene3dSceneLibraryEntries,
   scene3dScenes,
+  scene3dWriteOperations,
 } from '../db/schema.js'
 import { LOCAL_USER_ID } from '../identity.js'
 import type { ObjectStorage } from '../storage/types.js'
@@ -85,8 +86,8 @@ function buildCommittedCacheRows(
 ) {
   const entryIds = new Set(entries.map((entry) => entry.id))
   const now = Date.now()
-  const blobRefs = new Map<string, typeof scene3dBlobRefs.$inferInsert>()
-  const dependencies = new Map<string, typeof scene3dSceneLibraryEntries.$inferInsert>()
+  const blobRefs = new Map<string, (typeof scene3dBlobRefs.$inferInsert & { operationId: string })>()
+  const dependencies = new Map<string, (typeof scene3dSceneLibraryEntries.$inferInsert & { operationId: string })>()
   for (const entry of entries) {
     for (const ref of entry.blobRefsJson) {
       if (!blobIds.has(ref.blobId)) continue
@@ -145,6 +146,46 @@ export async function createStageReferenceCacheSnapshot(db: StageDb) {
 
 type StageReferenceCacheSnapshot = Awaited<ReturnType<typeof createStageReferenceCacheSnapshot>>
 
+async function hasStageWriteOperation(db: StageDb, operationId: string) {
+  return (await db
+    .select({ id: scene3dWriteOperations.id })
+    .from(scene3dWriteOperations)
+    .where(eq(scene3dWriteOperations.id, operationId)))[0] !== undefined
+}
+
+async function insertBlobRefs(db: StageDb, rows: Array<(typeof scene3dBlobRefs.$inferInsert & { operationId: string })>) {
+  if (rows.length === 0) return
+  try {
+    await db.insert(scene3dBlobRefs).values(rows).onConflictDoNothing()
+  } catch {
+    for (const row of rows) {
+      try {
+        await db.insert(scene3dBlobRefs).values(row).onConflictDoNothing()
+      } catch (error) {
+        if (await hasStageWriteOperation(db, row.operationId)) throw error
+      }
+    }
+  }
+}
+
+async function insertDependencies(
+  db: StageDb,
+  rows: Array<(typeof scene3dSceneLibraryEntries.$inferInsert & { operationId: string })>,
+) {
+  if (rows.length === 0) return
+  try {
+    await db.insert(scene3dSceneLibraryEntries).values(rows).onConflictDoNothing()
+  } catch {
+    for (const row of rows) {
+      try {
+        await db.insert(scene3dSceneLibraryEntries).values(row).onConflictDoNothing()
+      } catch (error) {
+        if (await hasStageWriteOperation(db, row.operationId)) throw error
+      }
+    }
+  }
+}
+
 async function recoverLegacyAuthority(db: StageDb) {
   const [entries, scenes] = await Promise.all([
     db.select().from(scene3dLibraryEntries).where(eq(scene3dLibraryEntries.referenceOperationId, '')),
@@ -183,33 +224,50 @@ export async function reconcileStageReferenceCaches(
   if (!preservePending) {
     await db.delete(scene3dBlobRefs)
     await db.delete(scene3dSceneLibraryEntries)
-  } else {
-    const [currentBlobs, currentEntries, currentScenes] = await Promise.all([
-      db.select({ id: scene3dBlobs.id }).from(scene3dBlobs),
-      db.select({ id: scene3dLibraryEntries.id }).from(scene3dLibraryEntries),
-      db.select({ id: scene3dScenes.id }).from(scene3dScenes),
-    ])
-    const blobIds = new Set(currentBlobs.map((row) => row.id))
-    const entryIds = new Set(currentEntries.map((row) => row.id))
-    const sceneIds = new Set(currentScenes.map((row) => row.id))
-    const blobRefs = rows.blobRefs.filter((row) => blobIds.has(row.blobId))
-    const dependencies = rows.dependencies.filter((row) => (
-      entryIds.has(row.entryId) && sceneIds.has(row.sceneId)
-    ))
-    if (blobRefs.length > 0) {
-      await db.insert(scene3dBlobRefs).values(blobRefs).onConflictDoNothing()
+    await db.delete(scene3dWriteOperations)
+    const operations = new Map<string, typeof scene3dWriteOperations.$inferInsert>()
+    for (const row of rows.blobRefs) {
+      operations.set(row.operationId, {
+        id: row.operationId,
+        workspaceId: row.workspaceId,
+        userId: row.userId,
+        ownerType: row.ownerType,
+        ownerId: row.ownerId,
+        state: 'committed',
+        createdAt: row.createdAt,
+      })
     }
-    if (dependencies.length > 0) {
-      await db.insert(scene3dSceneLibraryEntries).values(dependencies).onConflictDoNothing()
+    for (const row of rows.dependencies) {
+      operations.set(row.operationId, {
+        id: row.operationId,
+        workspaceId: row.workspaceId,
+        userId: row.userId,
+        ownerType: 'scene',
+        ownerId: row.sceneId,
+        state: 'committed',
+        createdAt: row.createdAt,
+      })
     }
+    if (operations.size > 0) {
+      await db.insert(scene3dWriteOperations).values([...operations.values()])
+    }
+    await insertBlobRefs(db, rows.blobRefs)
+    await insertDependencies(db, rows.dependencies)
     return
   }
-  if (rows.blobRefs.length > 0) {
-    await db.insert(scene3dBlobRefs).values(rows.blobRefs).onConflictDoNothing()
-  }
-  if (rows.dependencies.length > 0) {
-    await db.insert(scene3dSceneLibraryEntries).values(rows.dependencies).onConflictDoNothing()
-  }
+
+  const [currentBlobs, currentEntries, currentScenes] = await Promise.all([
+    db.select({ id: scene3dBlobs.id }).from(scene3dBlobs),
+    db.select({ id: scene3dLibraryEntries.id }).from(scene3dLibraryEntries),
+    db.select({ id: scene3dScenes.id }).from(scene3dScenes),
+  ])
+  const blobIds = new Set(currentBlobs.map((row) => row.id))
+  const entryIds = new Set(currentEntries.map((row) => row.id))
+  const sceneIds = new Set(currentScenes.map((row) => row.id))
+  await insertBlobRefs(db, rows.blobRefs.filter((row) => blobIds.has(row.blobId)))
+  await insertDependencies(db, rows.dependencies.filter((row) => (
+    entryIds.has(row.entryId) && sceneIds.has(row.sceneId)
+  )))
 }
 
 export async function listAuthoritativeStageBlobIds(db: StageDb) {
