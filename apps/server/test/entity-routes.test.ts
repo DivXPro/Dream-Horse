@@ -45,6 +45,57 @@ const location = {
   createdAt: 2000,
 }
 
+const worldSetting = {
+  id: 'world_1',
+  name: '时代背景',
+  content: '架空的九十年代',
+  sortOrder: 0,
+  createdAt: 1000,
+}
+
+test('world settings round-trip, stable ordering and strict validation', async () => {
+  expect((await app.inject({
+    method: 'PUT', url: '/api/workspaces/w1/world-settings/world_2',
+    payload: { ...worldSetting, id: 'world_2', name: '社会制度', sortOrder: 1 },
+  })).statusCode).toBe(204)
+  expect((await app.inject({
+    method: 'PUT', url: '/api/workspaces/w1/world-settings/world_1', payload: worldSetting,
+  })).statusCode).toBe(204)
+  expect((await app.inject({
+    method: 'PUT', url: '/api/workspaces/w1/world-settings/world_1',
+    payload: { ...worldSetting, content: '修改后' },
+  })).statusCode).toBe(204)
+
+  const res = await app.inject({ method: 'GET', url: '/api/workspaces/w1/world-settings' })
+  expect(res.statusCode).toBe(200)
+  expect(res.json().worldSettings.map((s: { id: string }) => s.id)).toEqual(['world_1', 'world_2'])
+  expect(res.json().worldSettings[0].content).toBe('修改后')
+
+  const bad = await app.inject({
+    method: 'PUT', url: '/api/workspaces/w1/world-settings/world_bad',
+    payload: { ...worldSetting, id: 'world_bad', bogus: true },
+  })
+  expect(bad.statusCode).toBe(400)
+  expect(bad.json().error.code).toBe('INVALID_BODY')
+
+  expect((await app.inject({
+    method: 'DELETE', url: '/api/workspaces/w1/world-settings/world_2',
+  })).statusCode).toBe(204)
+})
+
+test('world setting id cannot be taken over from another workspace', async () => {
+  await app.inject({ method: 'PUT', url: '/api/workspaces/w-iso/world-settings/world_shared', payload: { ...worldSetting, id: 'world_shared' } })
+  const other = await app.inject({
+    method: 'PUT', url: '/api/workspaces/w-other/world-settings/world_shared',
+    payload: { ...worldSetting, id: 'world_shared', content: '越权修改' },
+  })
+  expect(other.statusCode).toBe(404)
+  const original = await app.inject({ method: 'GET', url: '/api/workspaces/w-iso/world-settings' })
+  expect(original.json().worldSettings[0].content).toBe('架空的九十年代')
+  const otherList = await app.inject({ method: 'GET', url: '/api/workspaces/w-other/world-settings' })
+  expect(otherList.json()).toEqual({ worldSettings: [] })
+})
+
 test('character round-trip via HTTP', async () => {
   expect(
     (

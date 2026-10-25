@@ -112,6 +112,23 @@ describe('GET /api/workspaces/:workspaceId/events', () => {
     expect(event.kinds).toEqual(['characterRelations'])
   })
 
+  test('streams worldSettings when a world setting is upserted', async () => {
+    const response = await fetch(`${baseUrl}/workspaces/${workspaceId}/events`)
+    const reading = readSseUntil(response, (text) => text.includes('"worldSettings"'))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    const write = await app.inject({
+      method: 'PUT',
+      url: `/api/workspaces/${workspaceId}/world-settings/world_sse_1`,
+      payload: { id: 'world_sse_1', name: '核心规则', content: '愿望必须等价交换', sortOrder: 0, createdAt: 1 },
+    })
+    expect(write.statusCode).toBe(204)
+    const text = await reading
+    const dataLine = text.split('\n').find((line) => line.startsWith('data: '))
+    const event = JSON.parse(dataLine!.slice('data: '.length)) as Record<string, unknown>
+    expect(event.type).toBe('entities.changed')
+    expect(event.kinds).toEqual(['worldSettings'])
+  })
+
   test('unknown workspace is rejected by the tenancy hook with 404', async () => {
     const response = await fetch(`${baseUrl}/workspaces/ws_never_registered/events`)
     expect(response.status).toBe(404)
