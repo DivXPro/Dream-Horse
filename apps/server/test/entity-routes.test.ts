@@ -5,7 +5,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { eq } from 'drizzle-orm'
 import type { FastifyInstance } from 'fastify'
 import { buildServer } from '../src/server.js'
-import { assets } from '../src/db/schema.js'
+import { assets, worldSettings } from '../src/db/schema.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { registerTestWorkspaces } from './fixtures/register-workspaces.js'
 
@@ -94,6 +94,46 @@ test('world setting id cannot be taken over from another workspace', async () =>
   expect(original.json().worldSettings[0].content).toBe('架空的九十年代')
   const otherList = await app.inject({ method: 'GET', url: '/api/workspaces/w-other/world-settings' })
   expect(otherList.json()).toEqual({ worldSettings: [] })
+})
+
+test('world setting upsert rejects a cross-workspace conflict immediately before insert', async () => {
+  const id = 'world_conflict_before_insert'
+  const db = app.db as any
+  const originalInsert = db.insert
+  const published: string[][] = []
+  const unsubscribe = app.events.subscribe('w-other', (event) => published.push(event.kinds))
+  db.insert = (table: unknown) => {
+    const builder = originalInsert.call(db, table)
+    if (table !== worldSettings) return builder
+    const originalValues = builder.values.bind(builder)
+    builder.values = (values: Record<string, unknown>) => {
+      const query = originalValues(values)
+      if (values.id !== id) return query
+      const originalThen = query.then.bind(query)
+      query.then = (...args: any[]) => originalInsert.call(db, worldSettings)
+        .values({ ...worldSetting, id, workspaceId: 'w-iso', content: '原工作区', updatedAt: 1 })
+        .onConflictDoNothing()
+        .then(() => originalThen(...args))
+      return query
+    }
+    return builder
+  }
+
+  try {
+    const other = await app.inject({
+      method: 'PUT', url: `/api/workspaces/w-other/world-settings/${id}`,
+      payload: { ...worldSetting, id, content: '并发越权修改' },
+    })
+    expect(other.statusCode).toBe(404)
+    const original = await app.inject({ method: 'GET', url: '/api/workspaces/w-iso/world-settings' })
+    expect(original.json().worldSettings.find((s: { id: string }) => s.id === id).content).toBe('原工作区')
+    const otherList = await app.inject({ method: 'GET', url: '/api/workspaces/w-other/world-settings' })
+    expect(otherList.json().worldSettings).toEqual([])
+    expect(published).toEqual([])
+  } finally {
+    unsubscribe()
+    db.insert = originalInsert
+  }
 })
 
 test('character round-trip via HTTP', async () => {

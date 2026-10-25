@@ -377,17 +377,16 @@ export function entityRoutes(app: FastifyInstance) {
     const { workspaceId, id } = request.params as { workspaceId: string; id: string }
     const parsed = WorldSettingSchema.safeParse(request.body)
     if (!parsed.success) return invalidBody(reply, 'invalid world setting body')
-    const prior = (await db.select({ workspaceId: worldSettings.workspaceId })
-      .from(worldSettings).where(eq(worldSettings.id, id)))[0]
-    if (prior && prior.workspaceId !== workspaceId) {
-      return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'world setting not found' } })
-    }
     const setting = parsed.data
     const values = { ...setting, id, workspaceId, updatedAt: Date.now() }
-    await db.insert(worldSettings).values(values).onConflictDoUpdate({
+    const written = await db.insert(worldSettings).values(values).onConflictDoUpdate({
       target: worldSettings.id,
-      set: { ...values, id },
-    })
+      set: { ...setting, id, updatedAt: values.updatedAt },
+      setWhere: eq(worldSettings.workspaceId, workspaceId),
+    }).returning({ id: worldSettings.id })
+    if (written.length === 0) {
+      return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'world setting not found' } })
+    }
     publishChanged(request, ['worldSettings'])
     return reply.code(204).send()
   })

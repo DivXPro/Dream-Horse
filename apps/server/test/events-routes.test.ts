@@ -129,6 +129,35 @@ describe('GET /api/workspaces/:workspaceId/events', () => {
     expect(event.kinds).toEqual(['worldSettings'])
   })
 
+  test('does not broadcast worldSettings for a rejected cross-workspace conflict', async () => {
+    const id = 'world_sse_rejected_conflict'
+    expect((await app.inject({
+      method: 'PUT', url: `/api/workspaces/${workspaceId}/world-settings/${id}`,
+      payload: { id, name: '核心规则', content: '原工作区', sortOrder: 0, createdAt: 1 },
+    })).statusCode).toBe(204)
+    const created = await app.inject({ method: 'POST', url: '/api/workspaces', payload: { name: '冲突事件测试剧本' } })
+    const otherWorkspaceId = created.json<{ id: string }>().id
+    const response = await fetch(`${baseUrl}/workspaces/${otherWorkspaceId}/events`)
+    const reading = readSseUntil(response, (text) => text.includes('"locations"'))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+
+    const rejected = await app.inject({
+      method: 'PUT', url: `/api/workspaces/${otherWorkspaceId}/world-settings/${id}`,
+      payload: { id, name: '核心规则', content: '越权修改', sortOrder: 0, createdAt: 1 },
+    })
+    expect(rejected.statusCode).toBe(404)
+    const flush = await app.inject({
+      method: 'PUT',
+      url: `/api/workspaces/${otherWorkspaceId}/locations/location_sse_conflict_flush`,
+      payload: { id: 'location_sse_conflict_flush', name: '冲刷事件', createdAt: 1 },
+    })
+    expect(flush.statusCode).toBe(204)
+    const text = await reading
+    const dataLine = text.split('\n').find((line) => line.startsWith('data: '))
+    const event = JSON.parse(dataLine!.slice('data: '.length)) as Record<string, unknown>
+    expect(event.kinds).toEqual(['locations'])
+  })
+
   test('unknown workspace is rejected by the tenancy hook with 404', async () => {
     const response = await fetch(`${baseUrl}/workspaces/ws_never_registered/events`)
     expect(response.status).toBe(404)
