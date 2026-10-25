@@ -16,7 +16,6 @@ import {
 import {
   listVisibleStageBlobIds,
   reapStageBlobs,
-  reconcileStageReferenceCaches,
 } from '../stage/blobs.js'
 
 function badRequest(reply: FastifyReply, message: string) {
@@ -240,16 +239,26 @@ export function stageRoutes(app: FastifyInstance) {
       ))
       return conflict(reply, 'REVISION_CONFLICT', 'scene was modified elsewhere')
     }
-    await reconcileStageReferenceCaches(db, true)
-    await db.delete(scene3dBlobRefs).where(and(
+    await db.update(scene3dBlobRefs).set({ cacheState: 'committed' }).where(and(
       eq(scene3dBlobRefs.ownerType, 'scene'),
       eq(scene3dBlobRefs.ownerId, sceneId),
       eq(scene3dBlobRefs.operationId, operationId),
     ))
-    await db.delete(scene3dSceneLibraryEntries).where(and(
+    await db.update(scene3dSceneLibraryEntries).set({ cacheState: 'committed' }).where(and(
       eq(scene3dSceneLibraryEntries.sceneId, sceneId),
       eq(scene3dSceneLibraryEntries.operationId, operationId),
     ))
+    if (scene.referenceOperationId !== operationId) {
+      await db.delete(scene3dBlobRefs).where(and(
+        eq(scene3dBlobRefs.ownerType, 'scene'),
+        eq(scene3dBlobRefs.ownerId, sceneId),
+        eq(scene3dBlobRefs.operationId, scene.referenceOperationId),
+      ))
+      await db.delete(scene3dSceneLibraryEntries).where(and(
+        eq(scene3dSceneLibraryEntries.sceneId, sceneId),
+        eq(scene3dSceneLibraryEntries.operationId, scene.referenceOperationId),
+      ))
+    }
     await reapStageBlobs(db, app.storage, previousRefs.map((ref) => ref.blobId))
     return { scene: sceneToDocument(rows[0]) }
   })

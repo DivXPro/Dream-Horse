@@ -135,15 +135,12 @@ function buildCommittedCacheRows(
 }
 
 export async function createStageReferenceCacheSnapshot(db: StageDb) {
-  const [entries, scenes, blobs, existingRefs, existingDependencies] = await Promise.all([
+  const [entries, scenes, blobs] = await Promise.all([
     db.select().from(scene3dLibraryEntries),
     db.select().from(scene3dScenes),
     db.select({ id: scene3dBlobs.id }).from(scene3dBlobs),
-    db.select().from(scene3dBlobRefs).where(eq(scene3dBlobRefs.cacheState, 'committed')),
-    db.select().from(scene3dSceneLibraryEntries).where(eq(scene3dSceneLibraryEntries.cacheState, 'committed')),
   ])
-  const rows = buildCommittedCacheRows(entries, scenes, new Set(blobs.map((blob) => blob.id)))
-  return { ...rows, existingRefs, existingDependencies }
+  return buildCommittedCacheRows(entries, scenes, new Set(blobs.map((blob) => blob.id)))
 }
 
 type StageReferenceCacheSnapshot = Awaited<ReturnType<typeof createStageReferenceCacheSnapshot>>
@@ -205,34 +202,6 @@ export async function reconcileStageReferenceCaches(
     if (dependencies.length > 0) {
       await db.insert(scene3dSceneLibraryEntries).values(dependencies).onConflictDoNothing()
     }
-    const refKeys = new Set(blobRefs.map((row) => (
-      `${row.ownerType}:${row.ownerId}:${row.blobId}:${row.role}:${row.operationId}`
-    )))
-    for (const row of rows.existingRefs) {
-      const key = `${row.ownerType}:${row.ownerId}:${row.blobId}:${row.role}:${row.operationId}`
-      if (refKeys.has(key)) continue
-      await db.delete(scene3dBlobRefs).where(and(
-        eq(scene3dBlobRefs.ownerType, row.ownerType),
-        eq(scene3dBlobRefs.ownerId, row.ownerId),
-        eq(scene3dBlobRefs.blobId, row.blobId),
-        eq(scene3dBlobRefs.role, row.role),
-        eq(scene3dBlobRefs.operationId, row.operationId),
-        eq(scene3dBlobRefs.cacheState, 'committed'),
-      ))
-    }
-    const dependencyKeys = new Set(dependencies.map((row) => (
-      `${row.sceneId}:${row.entryId}:${row.operationId}`
-    )))
-    for (const row of rows.existingDependencies) {
-      const key = `${row.sceneId}:${row.entryId}:${row.operationId}`
-      if (dependencyKeys.has(key)) continue
-      await db.delete(scene3dSceneLibraryEntries).where(and(
-        eq(scene3dSceneLibraryEntries.sceneId, row.sceneId),
-        eq(scene3dSceneLibraryEntries.entryId, row.entryId),
-        eq(scene3dSceneLibraryEntries.operationId, row.operationId),
-        eq(scene3dSceneLibraryEntries.cacheState, 'committed'),
-      ))
-    }
     return
   }
   if (rows.blobRefs.length > 0) {
@@ -243,13 +212,27 @@ export async function reconcileStageReferenceCaches(
   }
 }
 
+export async function listAuthoritativeStageBlobIds(db: StageDb) {
+  const [entries, scenes] = await Promise.all([
+    db.select({ blobRefs: scene3dLibraryEntries.blobRefsJson }).from(scene3dLibraryEntries),
+    db.select({ blobRefs: scene3dScenes.blobRefsJson }).from(scene3dScenes),
+  ])
+  const blobIds = new Set<string>()
+  for (const row of [...entries, ...scenes]) {
+    row.blobRefs.forEach((ref) => blobIds.add(ref.blobId))
+  }
+  return blobIds
+}
+
 export async function reapStageBlobs(
   db: StageDb,
   storage: ObjectStorage,
   candidateIds: Iterable<string>,
 ) {
   await reconcileStageReferenceCaches(db, true)
+  const authoritativeBlobIds = await listAuthoritativeStageBlobIds(db)
   for (const blobId of new Set(candidateIds)) {
+    if (authoritativeBlobIds.has(blobId)) continue
     const removed = await db
       .delete(scene3dBlobs)
       .where(and(

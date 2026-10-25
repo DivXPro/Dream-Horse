@@ -13,6 +13,7 @@ import {
   scene3dBlobGrants,
   scene3dBlobRefs,
   scene3dBlobs,
+  scene3dLibraryEntries,
   scene3dScenes,
 } from '../src/db/schema.js'
 import { reconcileStageReferenceCaches } from '../src/stage/blobs.js'
@@ -95,13 +96,13 @@ async function putEntry(app: FastifyInstance, blobId: string) {
   expect(response.statusCode).toBe(204)
 }
 
-test('stale reconciliation cannot delete a newer committed generation', async () => {
+test('torn authority/cache reads cannot delete a newer writer or reap its live blob', async () => {
   const module = await import('../src/stage/blobs.js')
   const createSnapshot = (module as Record<string, any>).createStageReferenceCacheSnapshot
   expect(createSnapshot).toBeTypeOf('function')
   if (!createSnapshot) return
 
-  const dir = mkdtempSync(join(tmpdir(), 'dreamloom-stage-stale-snapshot-'))
+  const dir = mkdtempSync(join(tmpdir(), 'dreamloom-stage-torn-snapshot-'))
   tempPaths.push(dir)
   const app = await buildServer({ dbPath: ':memory:', assetStorage: createLocalObjectStorage(dir) })
   apps.push(app)
@@ -110,15 +111,20 @@ test('stale reconciliation cannot delete a newer committed generation', async ()
   const second = await upload(app, Buffer.from('second-generation'))
   await putEntry(app, first)
 
-  const staleSnapshot = await createSnapshot(app.db)
+  const tornSnapshot = await createSnapshot(app.db)
   await putEntry(app, second)
-  await reconcileStageReferenceCaches(app.db, true, staleSnapshot)
+  tornSnapshot.existingRefs = await app.db.select().from(scene3dBlobRefs).where(
+    eq(scene3dBlobRefs.cacheState, 'committed'),
+  )
+  tornSnapshot.existingDependencies = []
+  await reconcileStageReferenceCaches(app.db, true, tornSnapshot)
 
   const cached = await app.db.select().from(scene3dBlobRefs).where(and(
     eq(scene3dBlobRefs.ownerType, 'library_entry'),
     eq(scene3dBlobRefs.ownerId, 'entry-stale-reconcile'),
+    eq(scene3dBlobRefs.blobId, second),
   ))
-  expect(cached.some((row) => row.blobId === second)).toBe(true)
+  expect(cached).toHaveLength(1)
 
   const deleted = await app.inject({
     method: 'DELETE',
@@ -126,6 +132,91 @@ test('stale reconciliation cannot delete a newer committed generation', async ()
   })
   expect(deleted.statusCode).toBe(409)
   expect(deleted.json().error.code).toBe('ASSET_IN_USE')
+  const read = await app.inject({
+    method: 'GET',
+    url: `/api/workspaces/w1/stage-library/blobs/${second}`,
+  })
+  expect(read.statusCode).toBe(200)
+  expect(read.body).toBe('second-generation')
+})
+
+test('a writer removes only its explicitly superseded reference operation', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dreamloom-stage-operation-cleanup-'))
+  tempPaths.push(dir)
+  const app = await buildServer({ dbPath: ':memory:', assetStorage: createLocalObjectStorage(dir) })
+  apps.push(app)
+  await registerTestWorkspaces(app, ['w1'])
+  const first = await upload(app, Buffer.from('superseded-operation'))
+  const second = await upload(app, Buffer.from('current-operation'))
+  await putEntry(app, first)
+  const firstOperation = (
+    await app.db.select().from(scene3dLibraryEntries).where(
+      eq(scene3dLibraryEntries.id, 'entry-stale-reconcile'),
+    )
+  )[0]?.referenceOperationId
+
+  await putEntry(app, second)
+  const current = (
+    await app.db.select().from(scene3dLibraryEntries).where(
+      eq(scene3dLibraryEntries.id, 'entry-stale-reconcile'),
+    )
+  )[0]
+  const cached = await app.db.select().from(scene3dBlobRefs).where(and(
+    eq(scene3dBlobRefs.ownerType, 'library_entry'),
+    eq(scene3dBlobRefs.ownerId, 'entry-stale-reconcile'),
+  ))
+  expect(firstOperation).not.toBe(current?.referenceOperationId)
+  expect(cached).toHaveLength(1)
+  expect(cached[0]).toMatchObject({
+    blobId: second,
+    operationId: current?.referenceOperationId,
+    cacheState: 'committed',
+  })
+  expect(cached.some((row) => row.operationId === firstOperation)).toBe(false)
+})
+
+test('startup recovery removes stale and pending rows and rebuilds current authority', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dreamloom-stage-startup-recovery-'))
+  tempPaths.push(dir)
+  const app = await buildServer({ dbPath: ':memory:', assetStorage: createLocalObjectStorage(dir) })
+  apps.push(app)
+  await registerTestWorkspaces(app, ['w1'])
+  const current = await upload(app, Buffer.from('startup-current'))
+  const stale = await upload(app, Buffer.from('startup-stale'))
+  const pending = await upload(app, Buffer.from('startup-pending'))
+  await putEntry(app, current)
+  const now = Date.now()
+  await app.db.insert(scene3dBlobRefs).values([
+    {
+      workspaceId: 'w1',
+      ownerType: 'library_entry',
+      ownerId: 'entry-stale-reconcile',
+      blobId: stale,
+      role: 'model',
+      operationId: 'stale-operation',
+      cacheState: 'committed',
+      createdAt: now,
+    },
+    {
+      workspaceId: 'w1',
+      ownerType: 'library_entry',
+      ownerId: 'entry-stale-reconcile',
+      blobId: pending,
+      role: 'model',
+      operationId: 'interrupted-operation',
+      cacheState: 'pending',
+      createdAt: now,
+    },
+  ])
+
+  await reconcileStageReferenceCaches(app.db)
+
+  const cached = await app.db.select().from(scene3dBlobRefs).where(and(
+    eq(scene3dBlobRefs.ownerType, 'library_entry'),
+    eq(scene3dBlobRefs.ownerId, 'entry-stale-reconcile'),
+  ))
+  expect(cached).toHaveLength(1)
+  expect(cached[0]).toMatchObject({ blobId: current, cacheState: 'committed' })
 })
 
 test('0016 does not promote stale cache and source recovery restores only committed State refs', async () => {

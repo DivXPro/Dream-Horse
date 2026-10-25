@@ -12,6 +12,7 @@ import {
 } from '../db/schema.js'
 import { LOCAL_USER_ID } from '../identity.js'
 import {
+  listAuthoritativeStageBlobIds,
   listVisibleStageBlobIds,
   reapStageBlobs,
   reconcileStageReferenceCaches,
@@ -179,12 +180,18 @@ export function stageLibraryRoutes(app: FastifyInstance) {
       ))
       throw error
     }
-    await reconcileStageReferenceCaches(db, true)
-    await db.delete(scene3dBlobRefs).where(and(
+    await db.update(scene3dBlobRefs).set({ cacheState: 'committed' }).where(and(
       eq(scene3dBlobRefs.ownerType, 'library_entry'),
       eq(scene3dBlobRefs.ownerId, entryId),
       eq(scene3dBlobRefs.operationId, operationId),
     ))
+    if (existing && existing.referenceOperationId !== operationId) {
+      await db.delete(scene3dBlobRefs).where(and(
+        eq(scene3dBlobRefs.ownerType, 'library_entry'),
+        eq(scene3dBlobRefs.ownerId, entryId),
+        eq(scene3dBlobRefs.operationId, existing.referenceOperationId),
+      ))
+    }
     await reapStageBlobs(db, storage, previousRefs.map((ref) => ref.blobId))
     return reply.code(204).send()
   })
@@ -283,6 +290,10 @@ export function stageLibraryRoutes(app: FastifyInstance) {
       ))
     )[0]
     if (!row) return notFound(reply, 'stage blob not found')
+    const authoritativeBlobIds = await listAuthoritativeStageBlobIds(db)
+    if (authoritativeBlobIds.has(blobId)) {
+      return conflict(reply, 'ASSET_IN_USE', 'stage blob is still referenced')
+    }
     const removed = await db.delete(scene3dBlobs).where(and(
       eq(scene3dBlobs.id, blobId),
       eq(scene3dBlobs.workspaceId, workspaceId),
