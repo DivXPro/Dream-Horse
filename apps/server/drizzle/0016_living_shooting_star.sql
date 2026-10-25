@@ -1,0 +1,2 @@
+ALTER TABLE `scene3d_scenes` ADD `blobRefsJson` text DEFAULT '[]' NOT NULL;--> statement-breakpoint
+UPDATE `scene3d_scenes` SET `blobRefsJson` = COALESCE((SELECT `json_group_array`(`json_object`('blobId', `scene3d_blob_refs`.`blobId`, 'role', `scene3d_blob_refs`.`role`)) FROM `scene3d_blob_refs` WHERE `scene3d_blob_refs`.`ownerType` = 'scene' AND `scene3d_blob_refs`.`ownerId` = `scene3d_scenes`.`id`), '[]');

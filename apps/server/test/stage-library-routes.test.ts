@@ -11,6 +11,7 @@ import {
   scene3dBlobRefs,
   scene3dBlobs,
   scene3dLibraryEntries,
+  scene3dScenes,
 } from '../src/db/schema.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import type { ObjectStorage } from '../src/storage/types.js'
@@ -197,6 +198,7 @@ test('a globally referenced blob is readable from another workspace', async () =
     name: entry.name,
     scope: 'global',
     entryJson: entry,
+    blobRefsJson: [{ blobId, role: 'model' }],
     createdAt: now,
     updatedAt: now,
   })
@@ -411,6 +413,9 @@ test('normalized scene dependencies constrain deletion and reject missing entrie
   })
   expect(deleted.statusCode).toBe(409)
   expect(deleted.json().error.code).toBe('ASSET_IN_USE')
+  await expect(
+    app.db.delete(scene3dLibraryEntries).where(eq(scene3dLibraryEntries.id, entry.id)),
+  ).rejects.toThrow()
 
   await expect(app.db.insert(dependencies).values({
     workspaceId: 'w-scene',
@@ -419,4 +424,97 @@ test('normalized scene dependencies constrain deletion and reject missing entrie
     operationId: 'test-missing-operation',
     createdAt: Date.now(),
   })).rejects.toThrow()
+})
+
+test('entry metadata and authoritative blob refs commit in one row before cache reads', async () => {
+  const blobId = await upload('w1', Buffer.from('authoritative-entry-ref'))
+  const entry = libraryEntry('entry-authoritative-ref', { blobId })
+  const blobRefs: StageBlobRef[] = [{ blobId, role: 'model' }]
+  expect((await putEntry('w1', entry, blobRefs)).statusCode).toBe(204)
+
+  const row = (
+    await app.db.select().from(scene3dLibraryEntries).where(eq(scene3dLibraryEntries.id, entry.id))
+  )[0]
+  expect(row).toMatchObject({ entryJson: entry, blobRefsJson: blobRefs })
+  await app.db.delete(scene3dBlobRefs).where(and(
+    eq(scene3dBlobRefs.ownerType, 'library_entry'),
+    eq(scene3dBlobRefs.ownerId, entry.id),
+  ))
+
+  const read = await app.inject({
+    method: 'GET',
+    url: `/api/workspaces/w1/stage-library/blobs/${blobId}`,
+  })
+  expect(read.statusCode).toBe(200)
+})
+
+test('scene State authorizes textures without a rebuilt reference cache', async () => {
+  const blobId = await upload('w-scene', Buffer.from('authoritative-scene-ref'))
+  const scene = await createScene('w-scene', 'Authoritative scene refs')
+  const saved = await app.inject({
+    method: 'PUT',
+    url: `/api/workspaces/w-scene/scenes3d/${scene.id}`,
+    payload: { name: scene.name, state: { texture: blobId }, expectedRevision: 1 },
+  })
+  expect(saved.statusCode).toBe(200)
+  const row = (
+    await app.db.select().from(scene3dScenes).where(eq(scene3dScenes.id, scene.id))
+  )[0]
+  expect(row).toMatchObject({
+    stateJson: { texture: blobId },
+    blobRefsJson: [{ blobId, role: 'texture' }],
+  })
+  await app.db.delete(scene3dBlobRefs).where(and(
+    eq(scene3dBlobRefs.ownerType, 'scene'),
+    eq(scene3dBlobRefs.ownerId, scene.id),
+  ))
+
+  const read = await app.inject({
+    method: 'GET',
+    url: `/api/workspaces/w-scene/stage-library/blobs/${blobId}`,
+  })
+  expect(read.statusCode).toBe(200)
+})
+
+test('explicit recovery rebuilds missing and stale caches without false deletion guards', async () => {
+  const module = await import('../src/stage/blobs.js')
+  const reconcile = (module as Record<string, any>).reconcileStageReferenceCaches
+  expect(reconcile).toBeTypeOf('function')
+  if (!reconcile) return
+
+  const staleBlobId = await upload('w1', Buffer.from('stale-entry-cache'))
+  const staleEntry = libraryEntry('entry-stale-cache', { blobId: staleBlobId })
+  expect((await putEntry('w1', staleEntry, [{ blobId: staleBlobId, role: 'model' }])).statusCode).toBe(204)
+  await app.db.update(scene3dLibraryEntries).set({
+    entryJson: { ...staleEntry, blobId: null },
+    blobRefsJson: [],
+  }).where(eq(scene3dLibraryEntries.id, staleEntry.id))
+  await reconcile(app.db)
+  expect((await app.inject({
+    method: 'DELETE',
+    url: `/api/workspaces/w1/stage-library/blobs/${staleBlobId}`,
+  })).statusCode).toBe(204)
+
+  const entry = libraryEntry('entry-recovered-scene-dependency')
+  expect((await putEntry('w-scene', entry)).statusCode).toBe(204)
+  const scene = await createScene('w-scene', 'Recovered dependency')
+  await app.db.update(scene3dScenes).set({
+    stateJson: { placement: entry.id },
+    libraryEntryIdsJson: [entry.id],
+  }).where(eq(scene3dScenes.id, scene.id))
+  await reconcile(app.db)
+  expect((await app.inject({
+    method: 'DELETE',
+    url: `/api/workspaces/w-scene/stage-library/entries/${entry.id}`,
+  })).statusCode).toBe(409)
+
+  await app.db.update(scene3dScenes).set({
+    stateJson: null,
+    libraryEntryIdsJson: [],
+  }).where(eq(scene3dScenes.id, scene.id))
+  await reconcile(app.db)
+  expect((await app.inject({
+    method: 'DELETE',
+    url: `/api/workspaces/w-scene/stage-library/entries/${entry.id}`,
+  })).statusCode).toBe(204)
 })

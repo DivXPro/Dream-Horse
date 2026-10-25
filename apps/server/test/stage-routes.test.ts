@@ -5,7 +5,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { eq } from 'drizzle-orm'
 import type { FastifyInstance } from 'fastify'
 import { buildServer } from '../src/server.js'
-import { scene3dLibraryEntries } from '../src/db/schema.js'
+import { scene3dLibraryEntries, scene3dSceneLibraryEntries } from '../src/db/schema.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { registerTestWorkspaces } from './fixtures/register-workspaces.js'
 
@@ -243,6 +243,7 @@ test('retains missing library dependencies until the state stops referencing the
   expect(first.statusCode).toBe(200)
   expect(first.json().scene.libraryEntryIds.sort()).toEqual(['entry_model', 'entry_pose'])
 
+  await app.db.delete(scene3dSceneLibraryEntries).where(eq(scene3dSceneLibraryEntries.entryId, 'entry_model'))
   await app.db.delete(scene3dLibraryEntries).where(eq(scene3dLibraryEntries.id, 'entry_model'))
   const second = await save(2, state)
   expect(second.statusCode).toBe(200)

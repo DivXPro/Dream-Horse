@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply } from 'fastify'
-import { and, asc, eq, exists, ne, notExists, or } from 'drizzle-orm'
+import { and, asc, eq, notExists, or } from 'drizzle-orm'
 import { createId } from '@dreamloom/script-core'
 import type { StageBlobRef, StageLibraryEntry } from '@dreamloom/script-core'
 import {
@@ -14,6 +14,7 @@ import { LOCAL_USER_ID } from '../identity.js'
 import {
   listVisibleStageBlobIds,
   reapStageBlobs,
+  reconcileStageReferenceCaches,
   storeStageBlob,
 } from '../stage/blobs.js'
 
@@ -133,27 +134,6 @@ export function stageLibraryRoutes(app: FastifyInstance) {
       ))
     const now = Date.now()
     const operationId = createId('stageop')
-    await db.insert(scene3dLibraryEntries).values({
-      id: entryId,
-      workspaceId,
-      userId: LOCAL_USER_ID,
-      kind: parsed.entry.kind,
-      name: parsed.entry.name,
-      scope: 'workspace',
-      entryJson: parsed.entry,
-      referenceOperationId: operationId,
-      createdAt: existing?.createdAt ?? now,
-      updatedAt: now,
-    }).onConflictDoUpdate({
-      target: scene3dLibraryEntries.id,
-      set: {
-        kind: parsed.entry.kind,
-        name: parsed.entry.name,
-        entryJson: parsed.entry,
-        referenceOperationId: operationId,
-        updatedAt: now,
-      },
-    })
     const refs = new Map(parsed.blobRefs.map((ref) => [`${ref.blobId}:${ref.role}`, ref]))
     if (refs.size > 0) {
       await db.insert(scene3dBlobRefs).values([...refs.values()].map((ref) => ({
@@ -167,23 +147,43 @@ export function stageLibraryRoutes(app: FastifyInstance) {
         createdAt: now,
       })))
     }
+    try {
+      await db.insert(scene3dLibraryEntries).values({
+        id: entryId,
+        workspaceId,
+        userId: LOCAL_USER_ID,
+        kind: parsed.entry.kind,
+        name: parsed.entry.name,
+        scope: 'workspace',
+        entryJson: parsed.entry,
+        blobRefsJson: parsed.blobRefs,
+        referenceOperationId: operationId,
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
+      }).onConflictDoUpdate({
+        target: scene3dLibraryEntries.id,
+        set: {
+          kind: parsed.entry.kind,
+          name: parsed.entry.name,
+          entryJson: parsed.entry,
+          blobRefsJson: parsed.blobRefs,
+          referenceOperationId: operationId,
+          updatedAt: now,
+        },
+      })
+    } catch (error) {
+      await db.delete(scene3dBlobRefs).where(and(
+        eq(scene3dBlobRefs.ownerType, 'library_entry'),
+        eq(scene3dBlobRefs.ownerId, entryId),
+        eq(scene3dBlobRefs.operationId, operationId),
+      ))
+      throw error
+    }
+    await reconcileStageReferenceCaches(db, true)
     await db.delete(scene3dBlobRefs).where(and(
       eq(scene3dBlobRefs.ownerType, 'library_entry'),
       eq(scene3dBlobRefs.ownerId, entryId),
       eq(scene3dBlobRefs.operationId, operationId),
-      notExists(db.select().from(scene3dLibraryEntries).where(and(
-        eq(scene3dLibraryEntries.id, entryId),
-        eq(scene3dLibraryEntries.referenceOperationId, operationId),
-      ))),
-    ))
-    await db.delete(scene3dBlobRefs).where(and(
-      eq(scene3dBlobRefs.ownerType, 'library_entry'),
-      eq(scene3dBlobRefs.ownerId, entryId),
-      ne(scene3dBlobRefs.operationId, operationId),
-      exists(db.select().from(scene3dLibraryEntries).where(and(
-        eq(scene3dLibraryEntries.id, entryId),
-        eq(scene3dLibraryEntries.referenceOperationId, operationId),
-      ))),
     ))
     await reapStageBlobs(db, storage, previousRefs.map((ref) => ref.blobId))
     return reply.code(204).send()
@@ -200,6 +200,7 @@ export function stageLibraryRoutes(app: FastifyInstance) {
     if (!existing || existing.workspaceId !== workspaceId) {
       return notFound(reply, 'library entry not found')
     }
+    await reconcileStageReferenceCaches(db, true)
     const scenes = await db
       .select({ libraryEntryIds: scene3dScenes.libraryEntryIdsJson })
       .from(scene3dScenes)
@@ -274,6 +275,7 @@ export function stageLibraryRoutes(app: FastifyInstance) {
 
   app.delete('/api/workspaces/:workspaceId/stage-library/blobs/:blobId', async (request, reply) => {
     const { workspaceId, blobId } = request.params as { workspaceId: string; blobId: string }
+    await reconcileStageReferenceCaches(db, true)
     const row = (
       await db.select().from(scene3dBlobs).where(and(
         eq(scene3dBlobs.id, blobId),

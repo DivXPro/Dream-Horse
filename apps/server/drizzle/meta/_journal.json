@@ -106,6 +106,20 @@
       "when": 1792913077850,
       "tag": "0014_large_morlocks",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "6",
+      "when": 1792914035116,
+      "tag": "0015_curly_human_robot",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1792914629436,
+      "tag": "0016_living_shooting_star",
+      "breakpoints": true
     }
   ]
 }

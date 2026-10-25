@@ -18,6 +18,7 @@ import { createEventBus } from './realtime/event-bus.js'
 import type { EventBus } from './realtime/event-bus.js'
 import { DEFAULT_PRESIGN_TTL_SECONDS } from './storage/index.js'
 import type { ObjectStorage } from './storage/types.js'
+import { reconcileStageReferenceCaches } from './stage/blobs.js'
 import type { ImageGenEnvConfig } from './imagegen/index.js'
 import type { VideoGenEnvConfig } from './videogen/index.js'
 import type { AgentLlmEnvConfig } from './agent/llm/index.js'
@@ -92,5 +93,6 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   await app.register(imageGenRoutes)
   await app.register(videoGenRoutes)
   await app.register(agentRoutes)
+  await reconcileStageReferenceCaches(db)
   return app
 }

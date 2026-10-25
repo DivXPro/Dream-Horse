@@ -1,4 +1,5 @@
 import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import type { StageBlobRef } from '@dreamloom/script-core'
 import { LOCAL_USER_ID } from '../identity.js'
 
 /** 用户表:单机版只有一行固定本地用户(种子见 src/identity.ts)。 */
@@ -193,6 +194,10 @@ export const scene3dScenes = sqliteTable(
     sourceSceneId: text('sourceSceneId'),
     stateJson: text('stateJson', { mode: 'json' }),
     stateVersion: integer('stateVersion').notNull().default(1),
+    blobRefsJson: text('blobRefsJson', { mode: 'json' })
+      .$type<StageBlobRef[]>()
+      .notNull()
+      .default([]),
     libraryEntryIdsJson: text('libraryEntryIdsJson', { mode: 'json' })
       .$type<string[]>()
       .notNull(),
@@ -214,6 +219,10 @@ export const scene3dLibraryEntries = sqliteTable(
     scope: text('scope', { enum: ['workspace', 'global'] }).notNull(),
     sourceEntryId: text('sourceEntryId'),
     entryJson: text('entryJson', { mode: 'json' }).notNull(),
+    blobRefsJson: text('blobRefsJson', { mode: 'json' })
+      .$type<StageBlobRef[]>()
+      .notNull()
+      .default([]),
     referenceOperationId: text('referenceOperationId').notNull().default(''),
     createdAt: integer('createdAt').notNull(),
     updatedAt: integer('updatedAt').notNull(),
@@ -275,7 +284,7 @@ export const scene3dSceneLibraryEntries = sqliteTable(
     sceneId: text('sceneId').notNull()
       .references(() => scene3dScenes.id, { onDelete: 'cascade' }),
     entryId: text('entryId').notNull()
-      .references(() => scene3dLibraryEntries.id, { onDelete: 'cascade' }),
+      .references(() => scene3dLibraryEntries.id, { onDelete: 'restrict' }),
     operationId: text('operationId').notNull(),
     createdAt: integer('createdAt').notNull(),
   },

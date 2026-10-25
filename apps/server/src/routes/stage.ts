@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply } from 'fastify'
-import { and, asc, eq, exists, ne, or } from 'drizzle-orm'
+import { and, asc, eq, or } from 'drizzle-orm'
 import {
   STAGE_STATE_VERSION,
   collectStageLibraryReferences,
@@ -13,7 +13,11 @@ import {
   scene3dSceneLibraryEntries,
   scene3dScenes,
 } from '../db/schema.js'
-import { listVisibleStageBlobIds, reapStageBlobs } from '../stage/blobs.js'
+import {
+  listVisibleStageBlobIds,
+  reapStageBlobs,
+  reconcileStageReferenceCaches,
+} from '../stage/blobs.js'
 
 function badRequest(reply: FastifyReply, message: string) {
   return reply.code(400).send({ error: { code: 'BAD_REQUEST', message } })
@@ -213,6 +217,7 @@ export function stageRoutes(app: FastifyInstance) {
         name,
         stateJson: state,
         libraryEntryIdsJson: libraryEntryIds,
+        blobRefsJson: textureBlobIds.map((blobId) => ({ blobId, role: 'texture' as const })),
         revision: scene.revision + 1,
         updatedAt: now,
       })
@@ -234,22 +239,15 @@ export function stageRoutes(app: FastifyInstance) {
       ))
       return conflict(reply, 'REVISION_CONFLICT', 'scene was modified elsewhere')
     }
+    await reconcileStageReferenceCaches(db, true)
     await db.delete(scene3dBlobRefs).where(and(
       eq(scene3dBlobRefs.ownerType, 'scene'),
       eq(scene3dBlobRefs.ownerId, sceneId),
-      ne(scene3dBlobRefs.operationId, operationId),
-      exists(db.select().from(scene3dScenes).where(and(
-        eq(scene3dScenes.id, sceneId),
-        eq(scene3dScenes.revision, scene.revision + 1),
-      ))),
+      eq(scene3dBlobRefs.operationId, operationId),
     ))
     await db.delete(scene3dSceneLibraryEntries).where(and(
       eq(scene3dSceneLibraryEntries.sceneId, sceneId),
-      ne(scene3dSceneLibraryEntries.operationId, operationId),
-      exists(db.select().from(scene3dScenes).where(and(
-        eq(scene3dScenes.id, sceneId),
-        eq(scene3dScenes.revision, scene.revision + 1),
-      ))),
+      eq(scene3dSceneLibraryEntries.operationId, operationId),
     ))
     await reapStageBlobs(db, app.storage, previousRefs.map((ref) => ref.blobId))
     return { scene: sceneToDocument(rows[0]) }
