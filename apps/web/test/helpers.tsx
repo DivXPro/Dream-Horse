@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react'
 import { render } from '@testing-library/react'
+import type { RenderResult } from '@testing-library/react'
 import {
   createMemoryEntityStore,
   createWorkspaceSession,
@@ -27,7 +28,7 @@ export function createTestRuntime(): AppRuntime {
   }
 }
 
-export function renderWithRuntime(ui: ReactElement) {
+export function renderWithRuntime(ui: ReactElement): RenderResult & { runtime: AppRuntime } {
   const runtime = createTestRuntime()
   return {
     runtime,

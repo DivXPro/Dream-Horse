@@ -47,6 +47,13 @@ describe('buildAgentContext', () => {
     expect(ctx).toBe('用户正在「世界观」视图维护世界观设定(可读取、修改条目)')
   })
 
+  test('非工作区视图:提供可读上下文', () => {
+    expect(buildAgentContext(rt, { name: 'home' })).toBe('用户正在「首页」')
+    expect(buildAgentContext(rt, { name: 'scripts' })).toBe('用户正在「剧本目录」')
+    expect(buildAgentContext(rt, { name: 'media' })).toBe('用户正在「媒体」视图')
+    expect(buildAgentContext(rt, { name: 'scenes3d' })).toBe('用户正在「3D 场景」视图')
+  })
+
   test('分镜视图:剧集 + 表格页签', () => {
     const route: AppRoute = { name: 'storyboard', episodeId: 'episode_001', tab: 'table' }
     const ctx = buildAgentContext(rt, route)

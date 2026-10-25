@@ -72,7 +72,7 @@ test('顶部剧本选择器打开后显示切换标题和菜单项', async () =>
 test('顶部仅显示返回图标，点击回到剧本目录', async () => {
   render(<App />)
   expect(await screen.findByRole('button', { name: '选择剧本' })).toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: '所有剧本', exact: true })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '所有剧本' })).not.toBeInTheDocument()
   expect(screen.queryByText('剧本创作')).not.toBeInTheDocument()
 
   fireEvent.click(screen.getByRole('button', { name: '返回所有剧本' }))

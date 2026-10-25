@@ -118,7 +118,7 @@ export function useHashRoute() {
   }, [])
   const navigate = useCallback((next: AppRoute) => {
     const workspaceId =
-      next.name === 'home' || next.name === 'scripts'
+      next.name === 'home' || next.name === 'scripts' || next.name === 'media' || next.name === 'scenes3d'
         ? undefined
         : next.workspaceId ?? ('workspaceId' in route ? route.workspaceId : undefined)
     const target = WORKSPACE_ROUTE_NAMES.has(next.name) && workspaceId ? { ...next, workspaceId } : next

@@ -11,6 +11,10 @@ import type { AppRuntime } from '../runtime.js'
  */
 
 const VIEW_LABELS: Record<AppRoute['name'], string> = {
+  home: '首页',
+  scripts: '剧本目录',
+  media: '媒体',
+  scenes3d: '3D 场景',
   script: '写作',
   storyboard: '分镜',
   characters: '人物',
@@ -34,6 +38,10 @@ function sceneHeadingText(runtime: AppRuntime, episodeId: string, sceneId: strin
 
 /** 无剧集上下文时的兜底文案,保证 agent 拿到的上下文永远可读。 */
 const FALLBACK: Record<AppRoute['name'], string> = {
+  home: '用户正在「首页」',
+  scripts: '用户正在「剧本目录」',
+  media: '用户正在「媒体」视图',
+  scenes3d: '用户正在「3D 场景」视图',
   script: '用户正在「写作」视图,尚未选择剧集',
   storyboard: '用户正在「分镜」视图,尚未选择剧集',
   characters: '用户正在「人物」视图浏览人物库(可维护人物、关系与形象)',
