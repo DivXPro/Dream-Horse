@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ImageArea } from './ImageArea.js'
+import { EntityMultiViewImage } from './EntityMultiViewImage.js'
 import { DitherField } from './DitherField.js'
 import type { RefImageState } from '../imagegen/useImageGenJobs.js'
 
@@ -36,6 +37,12 @@ export type EntityCardGen = {
   onGenerate: () => void
   /** When set, the button renders disabled with this as the reason (title). */
   disabledHint?: string
+}
+
+export type EntityCardMultiView = {
+  imageUrl?: string
+  onGenerate: () => void
+  onDelete?: () => void
 }
 
 /**
@@ -91,6 +98,7 @@ export type EntityCardItem = {
   placeholderVariant?: 'gradient' | 'dashed'
   imageUrl?: string
   look?: EntityCardLook
+  multiView?: EntityCardMultiView
   /** Main-image 生图 chain (角色形象 / 场景堪景图). */
   gen?: EntityCardGen
 }
@@ -451,7 +459,17 @@ function EntityCard({
                 </div>
               )
             ) : item.imageUrl !== undefined ? (
-              <ImageArea imageUrl={item.imageUrl} alt={item.name} className="absolute inset-0" />
+              item.multiView !== undefined ? (
+                <EntityMultiViewImage
+                  entityId={item.id}
+                  name={item.name}
+                  mainImageUrl={item.imageUrl}
+                  multiView={item.multiView}
+                  busy={genRunning || uploadRunning}
+                />
+              ) : (
+                <ImageArea imageUrl={item.imageUrl} alt={item.name} className="absolute inset-0" />
+              )
             ) : item.placeholderVariant === 'dashed' ? (
               <div
                 data-placeholder-variant="dashed"
