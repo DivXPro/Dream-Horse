@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test'
  * 新建角色 → 编辑改名 → 写作区写一场该角色的戏 → 人物区徽章 1场 →
  * 加关系「师徒」→ 图谱见边标签。
  *
- * 首启状态由 boot 播种（空 DATA_DIR → seedFeatureFilm 文档 + 实体表），
+ * 首启状态由 Playwright global setup 播种（空 DATA_DIR → seedFeatureFilm 文档 + 实体表），
  * 因此开局已有 林萧/老周 两张角色卡、3 场戏。编辑器交互 selector 沿用
  * packages/script-react/playground/e2e 的既有写法（.dl-option-popup /
  * .dl-option-item / .dl-heading-tail / .dl-cue-formatted / Tab 循环）。
@@ -121,13 +121,13 @@ test('实体主流程：建角色→写戏→统计→关系→图谱', async ({
   const before = (await node.boundingBox())!
   await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2)
   await page.mouse.down()
-  await page.mouse.move(before.x + before.width / 2 + 160, before.y + before.height / 2 + 80, {
+  await page.mouse.move(before.x + before.width / 2 + 160, before.y + before.height / 2 + 50, {
     steps: 5,
   })
-  const after = (await node.boundingBox())!
   await page.mouse.up()
+  const after = (await node.boundingBox())!
   expect(after.x - before.x).toBeGreaterThan(30)
-  expect(Math.abs(after.y - before.y)).toBeGreaterThan(15)
+  expect(after.y - before.y).toBeGreaterThan(15)
   await expect(drawer).toBeHidden()
 
   // 拖拽后的普通点击仍然选中节点(抑制只作用于拖拽的抬手 click)。
