@@ -198,6 +198,7 @@ export const scene3dScenes = sqliteTable(
       .$type<StageBlobRef[]>()
       .notNull()
       .default([]),
+    referenceOperationId: text('referenceOperationId').notNull().default(''),
     libraryEntryIdsJson: text('libraryEntryIdsJson', { mode: 'json' })
       .$type<string[]>()
       .notNull(),
@@ -267,6 +268,9 @@ export const scene3dBlobRefs = sqliteTable(
       .references(() => scene3dBlobs.id),
     role: text('role', { enum: ['model', 'animation', 'thumbnail', 'texture'] }).notNull(),
     operationId: text('operationId').notNull().default(''),
+    cacheState: text('cacheState', { enum: ['pending', 'committed'] })
+      .notNull()
+      .default('pending'),
     createdAt: integer('createdAt').notNull(),
   },
   (t) => [
@@ -286,6 +290,9 @@ export const scene3dSceneLibraryEntries = sqliteTable(
     entryId: text('entryId').notNull()
       .references(() => scene3dLibraryEntries.id, { onDelete: 'restrict' }),
     operationId: text('operationId').notNull(),
+    cacheState: text('cacheState', { enum: ['pending', 'committed'] })
+      .notNull()
+      .default('pending'),
     createdAt: integer('createdAt').notNull(),
   },
   (t) => [

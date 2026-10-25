@@ -218,6 +218,7 @@ export function stageRoutes(app: FastifyInstance) {
         stateJson: state,
         libraryEntryIdsJson: libraryEntryIds,
         blobRefsJson: textureBlobIds.map((blobId) => ({ blobId, role: 'texture' as const })),
+        referenceOperationId: operationId,
         revision: scene.revision + 1,
         updatedAt: now,
       })

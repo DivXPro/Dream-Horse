@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { and, eq, notExists } from 'drizzle-orm'
-import { collectStageLibraryReferences } from '@dreamloom/script-core'
+import { collectStageLibraryReferences, createId } from '@dreamloom/script-core'
 import type { Db } from '../db/index.js'
 import {
   scene3dBlobGrants,
@@ -78,13 +78,11 @@ export async function listVisibleStageBlobIds(
   return visible
 }
 
-async function committedCacheRows(db: StageDb) {
-  const [entries, scenes, blobs] = await Promise.all([
-    db.select().from(scene3dLibraryEntries),
-    db.select().from(scene3dScenes),
-    db.select({ id: scene3dBlobs.id }).from(scene3dBlobs),
-  ])
-  const blobIds = new Set(blobs.map((blob) => blob.id))
+function buildCommittedCacheRows(
+  entries: Array<typeof scene3dLibraryEntries.$inferSelect>,
+  scenes: Array<typeof scene3dScenes.$inferSelect>,
+  blobIds: ReadonlySet<string>,
+) {
   const entryIds = new Set(entries.map((entry) => entry.id))
   const now = Date.now()
   const blobRefs = new Map<string, typeof scene3dBlobRefs.$inferInsert>()
@@ -92,14 +90,15 @@ async function committedCacheRows(db: StageDb) {
   for (const entry of entries) {
     for (const ref of entry.blobRefsJson) {
       if (!blobIds.has(ref.blobId)) continue
-      blobRefs.set(`${entry.id}:${ref.blobId}:${ref.role}`, {
+      blobRefs.set(`${entry.id}:${ref.blobId}:${ref.role}:${entry.referenceOperationId}`, {
         workspaceId: entry.workspaceId,
         userId: entry.userId,
         ownerType: 'library_entry',
         ownerId: entry.id,
         blobId: ref.blobId,
         role: ref.role,
-        operationId: '',
+        operationId: entry.referenceOperationId,
+        cacheState: 'committed',
         createdAt: now,
       })
     }
@@ -107,25 +106,27 @@ async function committedCacheRows(db: StageDb) {
   for (const scene of scenes) {
     for (const ref of scene.blobRefsJson) {
       if (!blobIds.has(ref.blobId)) continue
-      blobRefs.set(`${scene.id}:${ref.blobId}:${ref.role}`, {
+      blobRefs.set(`${scene.id}:${ref.blobId}:${ref.role}:${scene.referenceOperationId}`, {
         workspaceId: scene.workspaceId,
         userId: scene.userId,
         ownerType: 'scene',
         ownerId: scene.id,
         blobId: ref.blobId,
         role: ref.role,
-        operationId: '',
+        operationId: scene.referenceOperationId,
+        cacheState: 'committed',
         createdAt: now,
       })
     }
     for (const entryId of new Set(scene.libraryEntryIdsJson)) {
       if (!entryIds.has(entryId)) continue
-      dependencies.set(`${scene.id}:${entryId}`, {
+      dependencies.set(`${scene.id}:${entryId}:${scene.referenceOperationId}`, {
         workspaceId: scene.workspaceId,
         userId: scene.userId,
         sceneId: scene.id,
         entryId,
-        operationId: '',
+        operationId: scene.referenceOperationId,
+        cacheState: 'committed',
         createdAt: now,
       })
     }
@@ -133,42 +134,103 @@ async function committedCacheRows(db: StageDb) {
   return { blobRefs: [...blobRefs.values()], dependencies: [...dependencies.values()] }
 }
 
-export async function reconcileStageReferenceCaches(db: StageDb, preservePending = false) {
-  const rows = await committedCacheRows(db)
+export async function createStageReferenceCacheSnapshot(db: StageDb) {
+  const [entries, scenes, blobs, existingRefs, existingDependencies] = await Promise.all([
+    db.select().from(scene3dLibraryEntries),
+    db.select().from(scene3dScenes),
+    db.select({ id: scene3dBlobs.id }).from(scene3dBlobs),
+    db.select().from(scene3dBlobRefs).where(eq(scene3dBlobRefs.cacheState, 'committed')),
+    db.select().from(scene3dSceneLibraryEntries).where(eq(scene3dSceneLibraryEntries.cacheState, 'committed')),
+  ])
+  const rows = buildCommittedCacheRows(entries, scenes, new Set(blobs.map((blob) => blob.id)))
+  return { ...rows, existingRefs, existingDependencies }
+}
+
+type StageReferenceCacheSnapshot = Awaited<ReturnType<typeof createStageReferenceCacheSnapshot>>
+
+async function recoverLegacyAuthority(db: StageDb) {
+  const [entries, scenes] = await Promise.all([
+    db.select().from(scene3dLibraryEntries).where(eq(scene3dLibraryEntries.referenceOperationId, '')),
+    db.select().from(scene3dScenes).where(eq(scene3dScenes.referenceOperationId, '')),
+  ])
+  for (const entry of entries) {
+    await db.update(scene3dLibraryEntries).set({ referenceOperationId: createId('stageop') }).where(and(
+      eq(scene3dLibraryEntries.id, entry.id),
+      eq(scene3dLibraryEntries.referenceOperationId, ''),
+    ))
+  }
+  for (const scene of scenes) {
+    let blobRefs = scene.blobRefsJson
+    if (blobRefs.length === 0 && scene.stateJson !== null) {
+      const visible = await listVisibleStageBlobIds(db, scene.workspaceId, true)
+      blobRefs = [...collectStageLibraryReferences(scene.stateJson, [...visible])]
+        .map((blobId) => ({ blobId, role: 'texture' as const }))
+    }
+    await db.update(scene3dScenes).set({
+      blobRefsJson: blobRefs,
+      referenceOperationId: createId('stageop'),
+    }).where(and(
+      eq(scene3dScenes.id, scene.id),
+      eq(scene3dScenes.referenceOperationId, ''),
+    ))
+  }
+}
+
+export async function reconcileStageReferenceCaches(
+  db: StageDb,
+  preservePending = false,
+  snapshot?: StageReferenceCacheSnapshot,
+) {
+  if (!preservePending && !snapshot) await recoverLegacyAuthority(db)
+  const rows = snapshot ?? await createStageReferenceCacheSnapshot(db)
   if (!preservePending) {
     await db.delete(scene3dBlobRefs)
     await db.delete(scene3dSceneLibraryEntries)
   } else {
-    const [existingRefs, existingDependencies] = await Promise.all([
-      db.select().from(scene3dBlobRefs).where(eq(scene3dBlobRefs.operationId, '')),
-      db.select().from(scene3dSceneLibraryEntries).where(eq(scene3dSceneLibraryEntries.operationId, '')),
+    const [currentBlobs, currentEntries, currentScenes] = await Promise.all([
+      db.select({ id: scene3dBlobs.id }).from(scene3dBlobs),
+      db.select({ id: scene3dLibraryEntries.id }).from(scene3dLibraryEntries),
+      db.select({ id: scene3dScenes.id }).from(scene3dScenes),
     ])
-    if (rows.blobRefs.length > 0) {
-      await db.insert(scene3dBlobRefs).values(rows.blobRefs).onConflictDoNothing()
+    const blobIds = new Set(currentBlobs.map((row) => row.id))
+    const entryIds = new Set(currentEntries.map((row) => row.id))
+    const sceneIds = new Set(currentScenes.map((row) => row.id))
+    const blobRefs = rows.blobRefs.filter((row) => blobIds.has(row.blobId))
+    const dependencies = rows.dependencies.filter((row) => (
+      entryIds.has(row.entryId) && sceneIds.has(row.sceneId)
+    ))
+    if (blobRefs.length > 0) {
+      await db.insert(scene3dBlobRefs).values(blobRefs).onConflictDoNothing()
     }
-    if (rows.dependencies.length > 0) {
-      await db.insert(scene3dSceneLibraryEntries).values(rows.dependencies).onConflictDoNothing()
+    if (dependencies.length > 0) {
+      await db.insert(scene3dSceneLibraryEntries).values(dependencies).onConflictDoNothing()
     }
-    const refKeys = new Set(rows.blobRefs.map((row) => (
-      `${row.ownerType}:${row.ownerId}:${row.blobId}:${row.role}`
+    const refKeys = new Set(blobRefs.map((row) => (
+      `${row.ownerType}:${row.ownerId}:${row.blobId}:${row.role}:${row.operationId}`
     )))
-    for (const row of existingRefs) {
-      if (refKeys.has(`${row.ownerType}:${row.ownerId}:${row.blobId}:${row.role}`)) continue
+    for (const row of rows.existingRefs) {
+      const key = `${row.ownerType}:${row.ownerId}:${row.blobId}:${row.role}:${row.operationId}`
+      if (refKeys.has(key)) continue
       await db.delete(scene3dBlobRefs).where(and(
         eq(scene3dBlobRefs.ownerType, row.ownerType),
         eq(scene3dBlobRefs.ownerId, row.ownerId),
         eq(scene3dBlobRefs.blobId, row.blobId),
         eq(scene3dBlobRefs.role, row.role),
-        eq(scene3dBlobRefs.operationId, ''),
+        eq(scene3dBlobRefs.operationId, row.operationId),
+        eq(scene3dBlobRefs.cacheState, 'committed'),
       ))
     }
-    const dependencyKeys = new Set(rows.dependencies.map((row) => `${row.sceneId}:${row.entryId}`))
-    for (const row of existingDependencies) {
-      if (dependencyKeys.has(`${row.sceneId}:${row.entryId}`)) continue
+    const dependencyKeys = new Set(dependencies.map((row) => (
+      `${row.sceneId}:${row.entryId}:${row.operationId}`
+    )))
+    for (const row of rows.existingDependencies) {
+      const key = `${row.sceneId}:${row.entryId}:${row.operationId}`
+      if (dependencyKeys.has(key)) continue
       await db.delete(scene3dSceneLibraryEntries).where(and(
         eq(scene3dSceneLibraryEntries.sceneId, row.sceneId),
         eq(scene3dSceneLibraryEntries.entryId, row.entryId),
-        eq(scene3dSceneLibraryEntries.operationId, ''),
+        eq(scene3dSceneLibraryEntries.operationId, row.operationId),
+        eq(scene3dSceneLibraryEntries.cacheState, 'committed'),
       ))
     }
     return
