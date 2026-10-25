@@ -1,5 +1,5 @@
 import type { EntityRefreshKind, EntityRelation, EntityStore } from '../entity-store.js'
-import type { Character, Location, Prop } from '../schema.js'
+import type { Character, Location, Prop, WorldSetting } from '../schema.js'
 
 /**
  * Asset store backed by the DreamLoom server's asset routes
@@ -17,6 +17,7 @@ export interface AssetStore {
 type CharacterListDto = { characters: Character[] }
 type LocationListDto = { locations: Location[] }
 type RelationListDto = { relations: EntityRelation[] }
+type WorldSettingListDto = { worldSettings: WorldSetting[] }
 
 /**
  * EntityStore backed by the DreamLoom server's entity routes
@@ -33,9 +34,9 @@ type RelationListDto = { relations: EntityRelation[] }
  * Props have no server route (they live in the document, not the entity
  * tables), so they are kept cache-only here.
  *
- * `refresh(kinds)` re-fetches the given lists (default: all four) and replaces
- * the local cache with the server's state, notifying subscribers once — the
- * sync path for writes that bypass this store (agent tools, other clients),
+ * `refresh(kinds)` re-fetches the given lists (default: all entity kinds) and
+ * replaces the local cache with the server's state, notifying subscribers once
+ * — the sync path for writes that bypass this store (agent tools, other clients),
  * typically driven by the server's SSE `entities.changed` broadcast.
  */
 export function createHttpEntityStore(
@@ -51,6 +52,7 @@ export function createHttpEntityStore(
   const props = new Map<string, Prop>()
   const characterRelations = new Map<string, EntityRelation>()
   const locationRelations = new Map<string, EntityRelation>()
+  const worldSettings = new Map<string, WorldSetting>()
   const listeners = new Set<() => void>()
   const errorListeners = new Set<(error: unknown) => void>()
   const notify = () => {
@@ -103,6 +105,10 @@ export function createHttpEntityStore(
     locationRelations: async () => {
       const dto = await getJson<RelationListDto>('/locations/relations')
       replaceMap(locationRelations, dto.relations)
+    },
+    worldSettings: async () => {
+      const dto = await getJson<WorldSettingListDto>('/world-settings')
+      replaceMap(worldSettings, dto.worldSettings)
     },
   }
   const ALL_KINDS = Object.keys(loaders) as EntityRefreshKind[]
@@ -183,6 +189,16 @@ export function createHttpEntityStore(
       writeThrough(characters, id, undefined, () => send('DELETE', entityPath('characters', id))),
     deleteLocation: (id) =>
       writeThrough(locations, id, undefined, () => send('DELETE', entityPath('locations', id))),
+    getWorldSettings: () => [...worldSettings.values()],
+    getWorldSetting: (id) => worldSettings.get(id),
+    upsertWorldSetting: (setting) =>
+      writeThrough(worldSettings, setting.id, setting, () =>
+        send('PUT', `/world-settings/${encodeURIComponent(setting.id)}`, setting),
+      ),
+    deleteWorldSetting: (id) =>
+      writeThrough(worldSettings, id, undefined, () =>
+        send('DELETE', `/world-settings/${encodeURIComponent(id)}`),
+      ),
     getCharacterRelations: () => [...characterRelations.values()],
     getLocationRelations: () => [...locationRelations.values()],
     upsertCharacterRelation: (relation) =>

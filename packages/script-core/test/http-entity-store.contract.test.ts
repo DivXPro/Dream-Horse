@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { buildServer } from '@dreamloom/server/src/server.js'
 import { createLocalObjectStorage } from '@dreamloom/server/src/storage/local.js'
 import { registerWorkspace } from '@dreamloom/server/src/tenancy.js'
@@ -100,6 +100,54 @@ describe('HttpEntityStore refresh', () => {
 
   const character = (id: string) => ({ id, name: '阿黎', color: 'slate', createdAt: 1 })
   const location = (id: string) => ({ id, name: '天台', createdAt: 1 })
+  const worldSetting = (id: string, sortOrder = 0) => ({
+    id, name: '核心规则', content: '魔法需要代价', sortOrder, createdAt: 1,
+  })
+
+  test('ready initially loads existing world settings', async () => {
+    const workspaceId = `w-${crypto.randomUUID()}`
+    await registerWorkspace(app.db, workspaceId)
+    const response = await fetch(`${baseUrl}/workspaces/${workspaceId}/world-settings/world_ready`, {
+      method: 'PUT', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(worldSetting('world_ready')),
+    })
+    expect(response.status).toBe(204)
+    const store = createHttpEntityStore(baseUrl, workspaceId)
+    await store.ready
+    expect(store.getWorldSetting('world_ready')?.name).toBe('核心规则')
+  })
+
+  test('refresh(worldSettings) picks up route writes and deletions', async () => {
+    const { workspaceId, store } = await makeWorkspace()
+    const response = await fetch(`${baseUrl}/workspaces/${workspaceId}/world-settings/world_r1`, {
+      method: 'PUT', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(worldSetting('world_r1')),
+    })
+    expect(response.status).toBe(204)
+    await store.refresh(['worldSettings'])
+    expect(store.getWorldSetting('world_r1')?.content).toBe('魔法需要代价')
+
+    await fetch(`${baseUrl}/workspaces/${workspaceId}/world-settings/world_r1`, { method: 'DELETE' })
+    await store.refresh(['worldSettings'])
+    expect(store.getWorldSetting('world_r1')).toBeUndefined()
+  })
+
+  test('failed world setting write rolls back and reports onWriteError', async () => {
+    const workspaceId = `w-${crypto.randomUUID()}`
+    await registerWorkspace(app.db, workspaceId)
+    const failingFetch: typeof fetch = (input, init) =>
+      init?.method === 'PUT' && String(input).includes('/world-settings/')
+        ? Promise.resolve(new Response('nope', { status: 500 }))
+        : fetch(input, init)
+    const store = createHttpEntityStore(baseUrl, workspaceId, failingFetch)
+    await store.ready
+    const errors: unknown[] = []
+    store.onWriteError((error) => { errors.push(error) })
+    store.upsertWorldSetting(worldSetting('world_fail'))
+    expect(store.getWorldSetting('world_fail')).toBeDefined()
+    await vi.waitFor(() => expect(errors).toHaveLength(1))
+    expect(store.getWorldSetting('world_fail')).toBeUndefined()
+  })
 
   test('refresh() picks up characters written directly via the routes', async () => {
     const { workspaceId, store } = await makeWorkspace()

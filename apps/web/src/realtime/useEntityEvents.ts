@@ -13,6 +13,7 @@ const KNOWN_KINDS = new Set<EntityRefreshKind>([
   'locations',
   'characterRelations',
   'locationRelations',
+  'worldSettings',
 ])
 
 type EntitiesChangedPayload = { type?: unknown; kinds?: unknown }
