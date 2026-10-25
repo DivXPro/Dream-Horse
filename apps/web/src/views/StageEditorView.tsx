@@ -7,8 +7,13 @@ import { appConfig } from '../config.js'
 import { useAppRuntime } from '../runtime.js'
 import { getStageScene } from '../stage/api.js'
 import { createHttpLibrarySource } from '../stage/httpLibrarySource.js'
+import { useCameraStudioSnapshot } from '../stage/useCameraStudioSnapshot.js'
 import { useStageAutosave } from '../stage/useStageAutosave.js'
 import type { StageSaveStatus } from '../stage/useStageAutosave.js'
+import { ModelLibraryDialog } from '../stage/components/ModelLibraryDialog.js'
+import { PrimitiveToolbar } from '../stage/components/PrimitiveToolbar.js'
+import { SceneTreePanel } from '../stage/components/SceneTreePanel.js'
+import { StageInspector } from '../stage/components/StageInspector.js'
 
 const saveLabels: Record<StageSaveStatus, string> = {
   saved: '已保存',
@@ -18,15 +23,21 @@ const saveLabels: Record<StageSaveStatus, string> = {
   conflict: '场景已在其他位置修改',
 }
 
+const libraryBaseUrl = appConfig.apiBase.replace(/\/api\/?$/, '')
 let sceneExit: Promise<void> = Promise.resolve()
 
 function LoadedStageEditor({ scene }: { scene: StageSceneDocument }) {
   const autosave = useStageAutosave(scene)
   const studioRef = useRef<CameraStudioHandle | null>(null)
+  const [libraryOpen, setLibraryOpen] = useState(false)
   const storage = useMemo(() => createHttpLibrarySource({
-    baseUrl: appConfig.apiBase,
+    baseUrl: libraryBaseUrl,
     workspaceId: scene.workspaceId,
   }), [scene.workspaceId])
+  const globalStorage = useMemo(() => createHttpLibrarySource({
+    baseUrl: libraryBaseUrl,
+    workspaceId: 'global',
+  }), [])
 
   useEffect(() => {
     const flush = (): Promise<void> => {
@@ -59,13 +70,18 @@ function LoadedStageEditor({ scene }: { scene: StageSceneDocument }) {
       panels: { outline: false, details: false },
     },
   })
+  const snapshot = useCameraStudioSnapshot(studio.api)
   studioRef.current = studio
 
   if (studio.error) throw studio.error
   return (
-    <main className="relative min-h-0 flex-1 overflow-hidden" data-stage-editor={scene.id}>
-      <div className="absolute top-2 right-2 z-10 flex items-center gap-2 rounded-md bg-background/90 px-3 py-1.5 text-xs shadow-sm">
-        <span role="status" data-save-status={autosave.status}>{saveLabels[autosave.status]}</span>
+    <main
+      className="stage-editor relative min-h-0 flex-1 overflow-hidden"
+      data-stage-editor={scene.id}
+      data-testid="stage-editor"
+    >
+      <div className="absolute top-2 right-2 z-30 flex items-center gap-2 rounded-md bg-background/90 px-3 py-1.5 text-xs shadow-sm">
+        <span role="status" data-testid="stage-save-status" data-save-status={autosave.status}>{saveLabels[autosave.status]}</span>
         {autosave.status === 'error' && (
           <Button size="sm" variant="outline" onClick={() => void autosave.retry().catch(() => {})}>重试</Button>
         )}
@@ -76,7 +92,41 @@ function LoadedStageEditor({ scene }: { scene: StageSceneDocument }) {
           <Button size="sm" variant="outline" onClick={() => void autosave.flush().catch(() => {})}>立即保存</Button>
         )}
       </div>
-      {studio.ready ? <CameraScene {...studio.sceneProps} /> : <div className="p-6 text-muted-foreground">编辑器加载中…</div>}
+      {studio.api ? (
+        <>
+          <div className="stage-editor-grid">
+            <aside className="min-h-0 overflow-hidden border-r bg-background">
+              <SceneTreePanel
+                api={studio.api}
+                objects={snapshot.objects}
+                selectedObjectIds={snapshot.selectedObjectIds}
+              />
+            </aside>
+            <section className="stage-editor-canvas" aria-label="3D 场景画布">
+              <div className="absolute top-2 left-2 z-20">
+                <PrimitiveToolbar api={studio.api} onOpenModelLibrary={() => setLibraryOpen(true)} />
+              </div>
+              {studio.ready ? <CameraScene {...studio.sceneProps} /> : <div className="p-6 text-muted-foreground">编辑器加载中…</div>}
+            </section>
+            <StageInspector api={studio.api} snapshot={snapshot} storage={storage} />
+          </div>
+          <ModelLibraryDialog
+            open={libraryOpen}
+            onOpenChange={setLibraryOpen}
+            api={studio.api}
+            assets={snapshot.assets}
+            storage={storage}
+            globalStorage={globalStorage}
+            baseUrl={libraryBaseUrl}
+            workspaceId={scene.workspaceId}
+            onRefresh={snapshot.refresh}
+          />
+        </>
+      ) : (
+        <section className="stage-editor-canvas h-full" aria-label="3D 场景画布">
+          {studio.ready ? <CameraScene {...studio.sceneProps} /> : <div className="p-6 text-muted-foreground">编辑器加载中…</div>}
+        </section>
+      )}
     </main>
   )
 }
