@@ -74,10 +74,20 @@ describe('HttpAssetStore', () => {
 // (agent tools, other clients): these cases write DIRECTLY via the entity
 // routes, then assert the store converges on refresh.
 describe('HttpEntityStore refresh', () => {
-  async function makeWorkspace() {
+  function deferred<T>() {
+    let resolve!: (value: T) => void
+    let reject!: (reason?: unknown) => void
+    const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+      resolve = resolvePromise
+      reject = rejectPromise
+    })
+    return { promise, resolve, reject }
+  }
+
+  async function makeWorkspace(fetchFn: typeof fetch = fetch) {
     const workspaceId = `w-${crypto.randomUUID()}`
     await registerWorkspace(app.db, workspaceId)
-    const store = createHttpEntityStore(baseUrl, workspaceId)
+    const store = createHttpEntityStore(baseUrl, workspaceId, fetchFn)
     await store.ready
     return { workspaceId, store }
   }
@@ -132,6 +142,19 @@ describe('HttpEntityStore refresh', () => {
     expect(store.getWorldSetting('world_r1')).toBeUndefined()
   })
 
+  async function makeExistingWorldSettingStore(id: string, fetchFn: typeof fetch) {
+    const workspaceId = `w-${crypto.randomUUID()}`
+    await registerWorkspace(app.db, workspaceId)
+    const response = await fetch(`${baseUrl}/workspaces/${workspaceId}/world-settings/${id}`, {
+      method: 'PUT', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...worldSetting(id), name: '原值' }),
+    })
+    expect(response.status).toBe(204)
+    const store = createHttpEntityStore(baseUrl, workspaceId, fetchFn)
+    await store.ready
+    return store
+  }
+
   test('failed world setting write rolls back and reports onWriteError', async () => {
     const workspaceId = `w-${crypto.randomUUID()}`
     await registerWorkspace(app.db, workspaceId)
@@ -147,6 +170,127 @@ describe('HttpEntityStore refresh', () => {
     expect(store.getWorldSetting('world_fail')).toBeDefined()
     await vi.waitFor(() => expect(errors).toHaveLength(1))
     expect(store.getWorldSetting('world_fail')).toBeUndefined()
+  })
+
+  test('refresh preserves an upsert made while its stale response is in flight', async () => {
+    const refreshStarted = deferred<void>()
+    const refreshResponse = deferred<Response>()
+    const putResponse = deferred<Response>()
+    let deferRefresh = false
+    const controlledFetch: typeof fetch = (input, init) => {
+      const url = String(input)
+      if (deferRefresh && url.endsWith('/world-settings')) {
+        refreshStarted.resolve()
+        return refreshResponse.promise
+      }
+      if (init?.method === 'PUT' && url.includes('/world-settings/world_refresh_race')) {
+        return putResponse.promise
+      }
+      return fetch(input, init)
+    }
+    const { store } = await makeWorkspace(controlledFetch)
+    deferRefresh = true
+    const refreshing = store.refresh(['worldSettings'])
+    await refreshStarted.promise
+
+    store.upsertWorldSetting({ ...worldSetting('world_refresh_race'), name: '新值' })
+    refreshResponse.resolve(new Response(JSON.stringify({ worldSettings: [] }), {
+      status: 200, headers: { 'content-type': 'application/json' },
+    }))
+    await refreshing
+
+    expect(store.getWorldSetting('world_refresh_race')?.name).toBe('新值')
+    putResponse.resolve(new Response(null, { status: 204 }))
+  })
+
+  test('an older failed PUT does not roll back a newer world setting value', async () => {
+    const firstPut = deferred<Response>()
+    const secondPut = deferred<Response>()
+    let putCount = 0
+    const controlledFetch: typeof fetch = (input, init) => {
+      if (init?.method === 'PUT' && String(input).includes('/world-settings/world_put_race')) {
+        putCount += 1
+        return putCount === 1 ? firstPut.promise : secondPut.promise
+      }
+      return fetch(input, init)
+    }
+    const { store } = await makeWorkspace(controlledFetch)
+    const errors: unknown[] = []
+    let notifications = 0
+    store.onWriteError((error) => { errors.push(error) })
+    store.subscribe(() => { notifications += 1 })
+
+    store.upsertWorldSetting({ ...worldSetting('world_put_race'), name: '旧写入' })
+    store.upsertWorldSetting({ ...worldSetting('world_put_race'), name: '新值' })
+    expect(notifications).toBe(2)
+    firstPut.resolve(new Response('nope', { status: 500 }))
+    await vi.waitFor(() => expect(errors).toHaveLength(1))
+
+    expect(store.getWorldSetting('world_put_race')?.name).toBe('新值')
+    expect(notifications).toBe(2)
+    secondPut.resolve(new Response(null, { status: 204 }))
+  })
+
+  test('an older failed DELETE does not restore over a newer world setting value', async () => {
+    const deleteResponse = deferred<Response>()
+    const putResponse = deferred<Response>()
+    const controlledFetch: typeof fetch = (input, init) => {
+      const url = String(input)
+      if (init?.method === 'DELETE' && url.includes('/world-settings/world_delete_race')) {
+        return deleteResponse.promise
+      }
+      if (init?.method === 'PUT' && url.includes('/world-settings/world_delete_race')) {
+        return putResponse.promise
+      }
+      return fetch(input, init)
+    }
+    const store = await makeExistingWorldSettingStore('world_delete_race', controlledFetch)
+    const errors: unknown[] = []
+    store.onWriteError((error) => { errors.push(error) })
+
+    store.deleteWorldSetting('world_delete_race')
+    store.upsertWorldSetting({ ...worldSetting('world_delete_race'), name: '新值' })
+    deleteResponse.resolve(new Response('nope', { status: 500 }))
+    await vi.waitFor(() => expect(errors).toHaveLength(1))
+
+    expect(store.getWorldSetting('world_delete_race')?.name).toBe('新值')
+    putResponse.resolve(new Response(null, { status: 204 }))
+  })
+
+  test('failed world setting update restores the existing value', async () => {
+    const putResponse = deferred<Response>()
+    const controlledFetch: typeof fetch = (input, init) =>
+      init?.method === 'PUT' && String(input).includes('/world-settings/world_update_fail')
+        ? putResponse.promise
+        : fetch(input, init)
+    const store = await makeExistingWorldSettingStore('world_update_fail', controlledFetch)
+    const errors: unknown[] = []
+    store.onWriteError((error) => { errors.push(error) })
+
+    store.upsertWorldSetting({ ...worldSetting('world_update_fail'), name: '更新值' })
+    expect(store.getWorldSetting('world_update_fail')?.name).toBe('更新值')
+    putResponse.resolve(new Response('nope', { status: 500 }))
+    await vi.waitFor(() => expect(errors).toHaveLength(1))
+
+    expect(store.getWorldSetting('world_update_fail')?.name).toBe('原值')
+  })
+
+  test('failed world setting DELETE restores the existing value', async () => {
+    const deleteResponse = deferred<Response>()
+    const controlledFetch: typeof fetch = (input, init) =>
+      init?.method === 'DELETE' && String(input).includes('/world-settings/world_delete_fail')
+        ? deleteResponse.promise
+        : fetch(input, init)
+    const store = await makeExistingWorldSettingStore('world_delete_fail', controlledFetch)
+    const errors: unknown[] = []
+    store.onWriteError((error) => { errors.push(error) })
+
+    store.deleteWorldSetting('world_delete_fail')
+    expect(store.getWorldSetting('world_delete_fail')).toBeUndefined()
+    deleteResponse.resolve(new Response('nope', { status: 500 }))
+    await vi.waitFor(() => expect(errors).toHaveLength(1))
+
+    expect(store.getWorldSetting('world_delete_fail')?.name).toBe('原值')
   })
 
   test('refresh() picks up characters written directly via the routes', async () => {
