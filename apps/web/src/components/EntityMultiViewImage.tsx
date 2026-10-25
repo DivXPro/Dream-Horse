@@ -110,7 +110,10 @@ export function EntityMultiViewImage({
             <AlertDialogCancel>取消</AlertDialogCancel>
             <AlertDialogAction
               data-testid={`confirm-multi-view-${entityId}`}
-              onClick={multiView.onGenerate}
+              onClick={() => {
+                setConfirmOpen(false)
+                multiView.onGenerate()
+              }}
             >
               确认重抽
             </AlertDialogAction>

@@ -144,6 +144,8 @@ test('重抽多视角需确认，取消不发请求，确认后以主图重生�
     referenceAssetIds: ['asset_main'],
     binding: { entity: 'location', entityId: 'location_001', field: 'multiViewAssetId' },
   })
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+  expect(posted).toHaveLength(1)
 })
 
 test('删除多视角保留主图并退回主图视图', async () => {
