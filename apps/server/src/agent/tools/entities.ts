@@ -1,8 +1,8 @@
 import { tool } from 'ai'
 import type { Tool } from 'ai'
 import { z } from 'zod'
-import { CharacterSchema, LocationSchema, createId, pickCharacterColor } from '@dreamloom/script-core'
-import type { Character, Location } from '@dreamloom/script-core'
+import { CharacterSchema, LocationSchema, WorldSettingSchema, createId, pickCharacterColor } from '@dreamloom/script-core'
+import type { Character, Location, WorldSetting } from '@dreamloom/script-core'
 import { errText } from './api.js'
 import type { AgentToolContext } from './registry.js'
 
@@ -24,6 +24,13 @@ const locationInputSchema = z.object({
   name: z.string().min(1),
   description: z.string().optional(),
   groupName: z.string().optional(),
+})
+
+const worldSettingInputSchema = z.object({
+  id: z.string().optional(),
+  name: z.string().trim().min(1),
+  content: z.string().optional(),
+  sortOrder: z.number().int().min(0).optional(),
 })
 
 /**
@@ -154,6 +161,62 @@ export function entityTools(ctx: AgentToolContext): Record<string, Tool> {
         if (!locations.value.some((l) => l.id === id)) return { deleted: false }
         const res = await api.deleteLocation(id)
         if (!res.ok) return { error: errText(res) }
+        return { deleted: true }
+      },
+    }),
+
+    list_world_settings: tool({
+      description: '列出工作区全部世界观设定，按用户排序返回',
+      inputSchema: z.object({}),
+      execute: async () => {
+        const result = await api.listWorldSettings()
+        if (!result.ok) return { error: errText(result) }
+        return { worldSettings: result.value }
+      },
+    }),
+
+    get_world_setting: tool({
+      description: '按 id 查询单条世界观设定',
+      inputSchema: z.object({ id: z.string() }),
+      execute: async ({ id }) => {
+        const result = await api.listWorldSettings()
+        if (!result.ok) return { error: errText(result) }
+        return { worldSetting: result.value.find((item) => item.id === id) ?? null }
+      },
+    }),
+
+    upsert_world_setting: tool({
+      description: '新建或更新世界观设定。新建不传 id；更新传 id、名称和要覆盖的内容或排序。',
+      inputSchema: worldSettingInputSchema,
+      execute: async (rawInput) => {
+        const input = worldSettingInputSchema.parse(rawInput)
+        const listed = await api.listWorldSettings()
+        if (!listed.ok) return { error: errText(listed) }
+        const id = input.id ?? createId('world')
+        const prior = listed.value.find((item) => item.id === id)
+        const maxOrder = listed.value.reduce((max, item) => Math.max(max, item.sortOrder), -1)
+        const worldSetting: WorldSetting = WorldSettingSchema.parse({
+          id,
+          name: input.name,
+          content: input.content ?? prior?.content ?? '',
+          sortOrder: input.sortOrder ?? prior?.sortOrder ?? maxOrder + 1,
+          createdAt: prior?.createdAt ?? Date.now(),
+        })
+        const written = await api.upsertWorldSetting(worldSetting)
+        if (!written.ok) return { error: errText(written) }
+        return { worldSetting }
+      },
+    }),
+
+    delete_world_setting: tool({
+      description: '删除一条世界观设定，不影响剧本正文',
+      inputSchema: z.object({ id: z.string() }),
+      execute: async ({ id }) => {
+        const listed = await api.listWorldSettings()
+        if (!listed.ok) return { error: errText(listed) }
+        if (!listed.value.some((item) => item.id === id)) return { deleted: false }
+        const result = await api.deleteWorldSetting(id)
+        if (!result.ok) return { error: errText(result) }
         return { deleted: true }
       },
     }),

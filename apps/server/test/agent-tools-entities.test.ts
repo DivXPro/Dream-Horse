@@ -97,4 +97,27 @@ describe('entity tools', () => {
     const gone = (await callTool('delete_location', { id: created.location.id })) as { deleted: boolean }
     expect(gone.deleted).toBe(true)
   })
+
+  test('world settings round-trip and partial update preserves content', async () => {
+    const created = (await callTool('upsert_world_setting', {
+      name: '力量体系', content: '共鸣术', sortOrder: 0,
+    })) as { worldSetting: { id: string; name: string; content: string } }
+    expect(created.worldSetting.name).toBe('力量体系')
+
+    const updated = (await callTool('upsert_world_setting', {
+      id: created.worldSetting.id, name: '力量体系', sortOrder: 3,
+    })) as { worldSetting: { content: string; sortOrder: number } }
+    expect(updated.worldSetting.content).toBe('共鸣术')
+    expect(updated.worldSetting.sortOrder).toBe(3)
+
+    const got = (await callTool('get_world_setting', { id: created.worldSetting.id })) as {
+      worldSetting: { name: string } | null
+    }
+    expect(got.worldSetting?.name).toBe('力量体系')
+    const list = (await callTool('list_world_settings', {})) as { worldSettings: { id: string }[] }
+    expect(list.worldSettings.map((item) => item.id)).toContain(created.worldSetting.id)
+
+    expect(((await callTool('delete_world_setting', { id: created.worldSetting.id })) as { deleted: boolean }).deleted).toBe(true)
+    expect(((await callTool('delete_world_setting', { id: created.worldSetting.id })) as { deleted: boolean }).deleted).toBe(false)
+  })
 })
