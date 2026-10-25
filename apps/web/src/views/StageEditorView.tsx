@@ -39,7 +39,9 @@ function LoadedStageEditor({ scene }: { scene: StageSceneDocument }) {
     document.addEventListener('visibilitychange', onVisibilityChange)
     return () => {
       document.removeEventListener('visibilitychange', onVisibilityChange)
-      sceneExit = flush().then(() => resetCameraStudio())
+      sceneExit = flush()
+        .catch((error: unknown) => { console.error('3D 场景切换前保存失败', error) })
+        .finally(() => resetCameraStudio())
       void sceneExit.catch(() => {})
     }
   }, [autosave.flush])

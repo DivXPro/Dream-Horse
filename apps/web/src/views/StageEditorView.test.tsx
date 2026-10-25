@@ -153,3 +153,36 @@ test('A→B→A route remounts reset the singleton after pending flush and resto
     { name: 'Scene A', state: { scene: 'A-current' }, expectedRevision: 1 },
   )
 })
+
+test('scene A exit flush rejection still resets A and lets scene B boot with its own callback', async () => {
+  const failure = new Error('save failed during exit')
+  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const view = render(editor('scene_A'))
+  try {
+    expect(await screen.findByTestId('camera-scene')).toHaveTextContent('stage:scene_A')
+    camera.flushState.mockRejectedValueOnce(failure)
+    view.rerender(editor('scene_B'))
+
+    await waitFor(() => expect(camera.history).toHaveLength(2))
+    expect(camera.reset).toHaveBeenCalledTimes(1)
+    expect(await screen.findByTestId('camera-scene')).toHaveTextContent('stage:scene_B')
+    expect(camera.history[1]).toMatchObject({
+      project: 'stage:scene_B',
+      state: { initialState: { scene: 'B' } },
+    })
+    expect(camera.history[1]!.state.onStateChange).not.toBe(camera.history[0]!.state.onStateChange)
+    expect(errorSpy).toHaveBeenCalledWith('3D 场景切换前保存失败', failure)
+
+    await act(async () => {
+      camera.history[1]!.state.onStateChange({ scene: 'B-current' })
+    })
+    expect(updateStageScene).toHaveBeenLastCalledWith(
+      { baseUrl: '/api', workspaceId: 'w1' },
+      'scene_B',
+      { name: 'Scene B', state: { scene: 'B-current' }, expectedRevision: 4 },
+    )
+  } finally {
+    view.unmount()
+    errorSpy.mockRestore()
+  }
+})
