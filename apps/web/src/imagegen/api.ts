@@ -27,7 +27,7 @@ export type EntityImageBinding =
       entityId: string
       field: 'avatarAssetId' | 'stylingAssetId' | 'stylingThreeViewAssetId'
     }
-  | { entity: 'location'; entityId: string; field: 'imageAssetId' }
+  | { entity: 'location'; entityId: string; field: 'imageAssetId' | 'multiViewAssetId' }
   | { entity: 'shot'; entityId: string; sceneId: string }
   | { entity: 'productionShot'; entityId: string; sceneId: string }
 
