@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, expect, test, vi } from 'vitest'
+import type { Prop, PropId } from '@dreamloom/script-core'
 import { AppShell } from './AppShell.js'
 import { AppRuntimeContext } from '../runtime.js'
 import { createTestRuntime } from '../../test/helpers.js'
@@ -29,4 +30,30 @@ test('rename updates the catalog and the workspace selector from the same state'
   fireEvent.click(screen.getByRole('button', { name: '保存' }))
   fireEvent.click(await screen.findByRole('button', { name: '打开剧本 新暗河' }))
   expect(await screen.findByRole('button', { name: '新暗河' })).toBeInTheDocument()
+})
+
+const PROP_WATCH: Prop = { id: 'prop_watch' as PropId, name: '旧怀表', category: '随身物品', createdAt: 0 }
+const PROP_TICKET: Prop = { id: 'prop_ticket' as PropId, name: '褪色戏票', createdAt: 0 }
+
+test('道具导航展示实时数量并打开道具库', async () => {
+  const runtime = createTestRuntime()
+  act(() => {
+    runtime.entityStore.deleteProp('prop_001' as PropId)
+    runtime.entityStore.upsertProp(PROP_WATCH)
+    runtime.entityStore.upsertProp(PROP_TICKET)
+  })
+  location.hash = '#/scripts/workspace_dreamloom'
+  render(<AppRuntimeContext.Provider value={runtime}><AppShell /></AppRuntimeContext.Provider>)
+
+  const propsButton = await screen.findByRole('button', { name: '道具 2' })
+  fireEvent.click(propsButton)
+  expect(await screen.findByTestId('props-view')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '道具 2' })).toHaveAttribute('aria-current', 'page')
+
+  // 新增/删除道具后数量实时更新，导航与视图不重挂。
+  act(() => runtime.entityStore.upsertProp({ id: 'prop_lantern' as PropId, name: '纸灯笼', createdAt: 0 }))
+  expect(screen.getByRole('button', { name: '道具 3' })).toBe(propsButton)
+  act(() => runtime.entityStore.deleteProp('prop_watch' as PropId))
+  expect(screen.getByRole('button', { name: '道具 2' })).toBe(propsButton)
+  expect(screen.getByTestId('props-view')).toBeInTheDocument()
 })
