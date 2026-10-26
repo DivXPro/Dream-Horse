@@ -11,6 +11,7 @@ const REFRESH_DEBOUNCE_MS = 300
 const KNOWN_KINDS = new Set<EntityRefreshKind>([
   'characters',
   'locations',
+  'props',
   'characterRelations',
   'locationRelations',
   'worldSettings',
