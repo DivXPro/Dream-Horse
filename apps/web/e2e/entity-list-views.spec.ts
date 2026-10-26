@@ -19,12 +19,12 @@ test('实体清单：场地清单建改删与道具清单表格', async ({ page,
   type PropDto = { id: string; name: string }
   const serverLocations = async (): Promise<LocationDto[]> => {
     const res = await request.get(locationsUrl)
-    if (!res.ok()) return []
+    if (!res.ok()) throw new Error(`GET ${locationsUrl} failed: ${res.status}`)
     return ((await res.json()) as { locations: LocationDto[] }).locations
   }
   const serverProps = async (): Promise<PropDto[]> => {
     const res = await request.get(propsUrl)
-    if (!res.ok()) return []
+    if (!res.ok()) throw new Error(`GET ${propsUrl} failed: ${res.status}`)
     return ((await res.json()) as { props: PropDto[] }).props
   }
 
