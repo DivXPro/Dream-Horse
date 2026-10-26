@@ -1,0 +1,39 @@
+import { useState } from 'react'
+import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
+import type { DragEndEvent, DragStartEvent } from '@dnd-kit/core'
+import { rectSortingStrategy, SortableContext, sortableKeyboardCoordinates } from '@dnd-kit/sortable'
+import { DragOverlay } from '@dnd-kit/core'
+import type { WorldSetting } from '@dreamloom/script-core'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { WorldSettingCard } from './WorldSettingCard.js'
+
+export function WorldSettingCardGrid({ settings, onReorder, onChange, onDelete }: {
+  settings: readonly WorldSetting[]
+  onReorder(activeId: string, overId: string): void
+  onChange(setting: WorldSetting): void
+  onDelete(setting: WorldSetting): void
+}) {
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  )
+  const start = ({ active }: DragStartEvent) => setActiveId(String(active.id))
+  const end = ({ active, over }: DragEndEvent) => {
+    setActiveId(null)
+    if (over && active.id !== over.id) onReorder(String(active.id), String(over.id))
+  }
+  const active = settings.find((item) => item.id === activeId)
+  return (
+    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={start} onDragEnd={end} onDragCancel={() => setActiveId(null)}>
+      <SortableContext items={settings.map((item) => item.id)} strategy={rectSortingStrategy}>
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-4">
+          {settings.map((setting) => <WorldSettingCard key={setting.id} setting={setting} onChange={onChange} onDelete={onDelete} />)}
+        </div>
+      </SortableContext>
+      <DragOverlay>
+        {active ? <Card className="shadow-xl"><CardHeader><CardTitle>{active.name}</CardTitle></CardHeader><CardContent>{active.content}</CardContent></Card> : null}
+      </DragOverlay>
+    </DndContext>
+  )
+}

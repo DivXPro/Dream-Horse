@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowDown, ArrowUp, Plus } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import type { WorldSetting } from '@dreamloom/script-core'
 import {
   AlertDialog,
@@ -14,15 +14,15 @@ import {
 import { Button } from '@/components/ui/button'
 import {
   Card,
-  CardContent,
   CardDescription,
   CardFooter,
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
+import { WorldSettingCardGrid } from '../components/WorldSettingCardGrid.js'
 import { WorldSettingEditSheet } from '../components/WorldSettingEditSheet.js'
 import { useAppRuntime } from '../runtime.js'
-import { moveWorldSetting, sortWorldSettings } from '../worldview/ordering.js'
+import { moveWorldSettingTo, sortWorldSettings } from '../worldview/ordering.js'
 import {
   createSettingsFromTemplate,
   WORLDVIEW_TEMPLATES,
@@ -37,7 +37,7 @@ export function WorldviewView() {
     () => sortWorldSettings(entityStore.getWorldSettings()),
     [entityStore, version],
   )
-  const [editor, setEditor] = useState<{ open: boolean; setting?: WorldSetting }>({ open: false })
+  const [createOpen, setCreateOpen] = useState(false)
   const [deleting, setDeleting] = useState<WorldSetting | null>(null)
 
   const applyTemplate = (template: WorldviewTemplate) => {
@@ -46,9 +46,9 @@ export function WorldviewView() {
     }
   }
 
-  const move = (id: string, direction: 'up' | 'down') => {
+  const reorder = (activeId: string, overId: string) => {
     const previous = entityStore.getWorldSettings()
-    const next = moveWorldSetting(previous, id, direction)
+    const next = moveWorldSettingTo(previous, activeId, overId)
     for (const setting of next) {
       const prior = previous.find((item) => item.id === setting.id)
       if (prior?.sortOrder !== setting.sortOrder) entityStore.upsertWorldSetting(setting)
@@ -68,7 +68,7 @@ export function WorldviewView() {
           世界观
           <span className="text-sm font-normal text-muted-foreground">{settings.length}</span>
         </h1>
-        <Button size="sm" onClick={() => setEditor({ open: true })}>
+        <Button size="sm" onClick={() => setCreateOpen(true)}>
           <Plus data-icon="inline-start" />
           新建设定
         </Button>
@@ -101,54 +101,18 @@ export function WorldviewView() {
               <p className="text-sm font-medium">还没有世界观设定</p>
               <p className="text-sm text-muted-foreground">新建设定，或从官方模板开始</p>
             </div>
-          ) : settings.map((setting, index) => (
-            <Card key={setting.id} data-testid={`world-setting-card-${setting.id}`}>
-              <CardHeader>
-                <CardTitle>{setting.name}</CardTitle>
-                <div className="col-start-2 row-span-2 row-start-1 flex items-center gap-1">
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="上移"
-                    disabled={index === 0}
-                    onClick={() => move(setting.id, 'up')}
-                  >
-                    <ArrowUp />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="下移"
-                    disabled={index === settings.length - 1}
-                    onClick={() => move(setting.id, 'down')}
-                  >
-                    <ArrowDown />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setEditor({ open: true, setting })}
-                  >
-                    编辑
-                  </Button>
-                  <Button variant="ghost" size="sm" onClick={() => setDeleting(setting)}>
-                    删除
-                  </Button>
-                </div>
-              </CardHeader>
-              <CardContent className="whitespace-pre-wrap text-muted-foreground">
-                {setting.content}
-              </CardContent>
-            </Card>
-          ))}
+          ) : (
+            <WorldSettingCardGrid
+              settings={settings}
+              onReorder={reorder}
+              onChange={(setting) => entityStore.upsertWorldSetting(setting)}
+              onDelete={setDeleting}
+            />
+          )}
         </section>
       </div>
 
-      <WorldSettingEditSheet
-        setting={editor.setting}
-        open={editor.open}
-        onOpenChange={(open) => setEditor((current) => ({ ...current, open }))}
-      />
+      <WorldSettingEditSheet open={createOpen} onOpenChange={setCreateOpen} />
 
       <AlertDialog
         open={deleting !== null}
