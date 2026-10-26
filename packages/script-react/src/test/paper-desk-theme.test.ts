@@ -69,4 +69,20 @@ describe('工作台背景色接线', () => {
       expect(blocksOf(selector)[0], selector).not.toContain('--dl-page-width:')
     }
   })
+
+  test('选择器复用宿主主题令牌并保留舒适的选项间距', () => {
+    const popup = blocksOf('.dl-option-popup {')[0]!
+    expect(popup).toContain('var(--popover, #fff)')
+    expect(popup).toContain('var(--popover-foreground, #2a2f2c)')
+    expect(popup).toContain('var(--border, #d8dcd9)')
+    expect(popup).toContain('var(--radius-lg, 6px)')
+    expect(popup).toContain('var(--shadow-md,')
+    expect(popup).toContain('var(--spacing, 0.25rem)')
+
+    const item = blocksOf('.dl-option-item {')[0]!
+    expect(item).toContain('calc(var(--spacing, 0.25rem) * 1.5)')
+    expect(item).toContain('var(--radius-md, 4px)')
+    expect(blocksOf('.dl-option-item[data-highlighted],')[0]).toContain('var(--accent,')
+    expect(blocksOf('.dl-option-search {')[0]).toContain('var(--border, #e4e8e5)')
+  })
 })

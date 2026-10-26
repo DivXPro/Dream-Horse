@@ -26,7 +26,7 @@ test('empty prose blocks render a placeholder that typing clears', async ({ page
   await expect(page.locator('[data-block-type="subtitle"]').last()).toHaveText('三年后。')
 })
 
-test('placeholder shows only while its block is focused and uses a lighter color', async ({
+test('placeholder follows focus and stays close to the paper color in both themes', async ({
   page,
 }) => {
   await page.goto('/?scenario=feature-film')
@@ -44,7 +44,10 @@ test('placeholder shows only while its block is focused and uses a lighter color
       return { visibility: style.visibility, color: style.color }
     })
   await subtitle.click()
-  expect(await placeholderStyle()).toEqual({ visibility: 'visible', color: 'rgb(184, 191, 187)' })
+  expect(await placeholderStyle()).toEqual({
+    visibility: 'visible',
+    color: 'color(srgb 0.713333 0.716863 0.710196)',
+  })
 
   await page.evaluate(() => {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
@@ -53,4 +56,7 @@ test('placeholder shows only while its block is focused and uses a lighter color
 
   await subtitle.click()
   expect((await placeholderStyle()).visibility).toBe('visible')
+
+  await page.evaluate(() => document.documentElement.classList.add('dark'))
+  expect((await placeholderStyle()).color).toBe('color(srgb 0.374902 0.374902 0.372549)')
 })

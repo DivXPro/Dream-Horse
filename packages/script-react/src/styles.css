@@ -413,13 +413,19 @@
 }
 .dl-block-empty::before {
   content: attr(data-placeholder);
-  color: var(--dl-placeholder-color, #b8bfbb);
+  color: var(
+    --dl-placeholder-color,
+    color-mix(in srgb, var(--dl-text-color, #171a19) 30%, var(--dl-paper-bg, #fafaf8))
+  );
   float: left;
   height: 0;
   pointer-events: none;
 }
 .dl-block-empty::after {
-  color: var(--dl-placeholder-color, #b8bfbb);
+  color: var(
+    --dl-placeholder-color,
+    color-mix(in srgb, var(--dl-text-color, #171a19) 30%, var(--dl-paper-bg, #fafaf8))
+  );
   float: left;
   height: 0;
 }
@@ -493,34 +499,33 @@
 }
 
 /* Option popups (Base UI Select/Combobox): a floating panel below the edited
-   segment; trigger/input keep the segment's plain-text look. No Portal — the
-   popup renders inside the node view wrapper, so focusout editing logic keeps
-   working. */
+   segment; trigger/input keep the segment's plain-text look. Theme tokens keep
+   the portaled popup consistent with the host in light and dark modes. */
 .dl-option-positioner {
   z-index: 20;
 }
 .dl-option-popup {
-  min-width: max(var(--anchor-width, 0px), 6rem);
+  min-width: max(var(--anchor-width, 0px), 8rem);
   max-height: min(18rem, var(--available-height, 18rem));
   overflow-y: auto;
-  background: #fff;
-  border: 1px solid #d8dcd9;
-  border-radius: 6px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
-  padding: 2px;
-  font-size: 13px;
+  background: var(--popover, #fff);
+  border: 1px solid var(--border, #d8dcd9);
+  border-radius: var(--radius-lg, 6px);
+  box-shadow: var(--shadow-md, 0 4px 16px rgba(0, 0, 0, 0.12));
+  padding: var(--spacing, 0.25rem);
+  font-size: 0.875rem;
   font-weight: normal;
   text-transform: none;
   letter-spacing: normal;
-  color: #2a2f2c;
+  color: var(--popover-foreground, #2a2f2c);
   outline: none;
 }
 .dl-option-list {
   outline: none;
 }
 .dl-option-item {
-  padding: 4px 8px;
-  border-radius: 4px;
+  padding: calc(var(--spacing, 0.25rem) * 1.5) calc(var(--spacing, 0.25rem) * 2);
+  border-radius: var(--radius-md, 4px);
   cursor: default;
   user-select: none;
   white-space: nowrap;
@@ -528,7 +533,8 @@
 }
 .dl-option-item[data-highlighted],
 .dl-option-item:focus {
-  background: rgba(107, 115, 112, 0.14);
+  background: var(--accent, rgba(107, 115, 112, 0.14));
+  color: var(--accent-foreground, inherit);
 }
 .dl-option-item[data-selected] {
   font-weight: 600;
@@ -539,25 +545,25 @@
   display: block;
   font-size: 0.8em;
   font-weight: 400;
-  color: var(--dl-muted-color, #6b7370);
+  color: var(--muted-foreground, var(--dl-muted-color, #6b7370));
 }
 .dl-option-empty {
-  padding: 4px 8px;
-  color: var(--dl-muted-color, #6b7370);
+  padding: calc(var(--spacing, 0.25rem) * 1.5) calc(var(--spacing, 0.25rem) * 2);
+  color: var(--muted-foreground, var(--dl-muted-color, #6b7370));
 }
 /* The entity picker's search input lives inside the popup, never inline in
    the rendered content. */
 .dl-option-search {
-  padding: 2px;
-  border-bottom: 1px solid #e4e8e5;
-  margin-bottom: 2px;
+  padding: calc(var(--spacing, 0.25rem) * 0.5);
+  border-bottom: 1px solid var(--border, #e4e8e5);
+  margin-bottom: calc(var(--spacing, 0.25rem) * 0.5);
 }
 .dl-entity-combobox-input {
   font: inherit;
-  font-size: 13px;
+  font-size: 0.875rem;
   border: none;
   background: none;
-  padding: 4px 6px;
+  padding: calc(var(--spacing, 0.25rem) * 1.5) calc(var(--spacing, 0.25rem) * 2);
   color: inherit;
   outline: none;
   width: 100%;
@@ -565,7 +571,7 @@
   min-width: 10rem;
 }
 .dl-entity-combobox-input::placeholder {
-  color: var(--dl-placeholder-color, #9aa29e);
+  color: var(--muted-foreground, var(--dl-placeholder-color, #9aa29e));
 }
 
 /* Block drag handle (laper-style): a six-dot grip in the left gutter of the
