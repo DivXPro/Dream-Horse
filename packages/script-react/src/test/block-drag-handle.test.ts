@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createWorkspaceSession, seedFeatureFilm } from '@dreamloom/script-core'
+import { TextSelection } from '@tiptap/pm/state'
 import { createScriptEditor } from '../index.js'
 import {
   BLOCK_FORMAT_MENU_EVENT,
   createGhostElement,
   moveBlockTransaction,
+  moveBlocksTransaction,
 } from '../extensions/block-drag-handle.js'
 import {
   getScriptComponents,
@@ -155,6 +157,120 @@ describe('block drag move', () => {
   })
 })
 
+describe('multi-block drag move', () => {
+  it('moves two adjacent blocks together after later content', async () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    const editor = createScriptEditor({
+      session,
+      episodeId: 'episode_001',
+      format: 'hollywood',
+      element: document.createElement('div'),
+    })
+    await nextTick()
+    const before = blockOrder(editor)
+    const blockIds = [editor.state.doc.child(0).attrs.blockId, editor.state.doc.child(1).attrs.blockId]
+    const start = blockPos(editor, 0)
+    const end = blockPos(editor, 2)
+
+    const tr = moveBlocksTransaction(editor.state, start, end, docEnd(editor))
+    editor.view.dispatch(tr!)
+
+    const after = blockOrder(editor)
+    expect(after.slice(-2)).toEqual(before.slice(0, 2))
+    expect(after[0]).toBe(before[2])
+    expect(editor.state.doc.child(editor.state.doc.childCount - 2).attrs.blockId).toBe(blockIds[0])
+    expect(editor.state.doc.child(editor.state.doc.childCount - 1).attrs.blockId).toBe(blockIds[1])
+    editor.destroy()
+  })
+
+  it('moves two adjacent blocks together before earlier content', async () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    const editor = createScriptEditor({
+      session,
+      episodeId: 'episode_001',
+      format: 'hollywood',
+      element: document.createElement('div'),
+    })
+    await nextTick()
+    const before = blockOrder(editor)
+    const lastIndex = editor.state.doc.childCount - 1
+    const start = blockPos(editor, lastIndex - 1)
+    const end = docEnd(editor)
+
+    const tr = moveBlocksTransaction(editor.state, start, end, 0)
+    editor.view.dispatch(tr!)
+
+    expect(blockOrder(editor).slice(0, 2)).toEqual(before.slice(-2))
+    expect(blockOrder(editor)[2]).toBe(before[0])
+    editor.destroy()
+  })
+
+  it('is a no-op when dropping anywhere within the dragged range', async () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    const editor = createScriptEditor({
+      session,
+      episodeId: 'episode_001',
+      format: 'hollywood',
+      element: document.createElement('div'),
+    })
+    await nextTick()
+    const start = blockPos(editor, 0)
+    const end = blockPos(editor, 2)
+
+    expect(moveBlocksTransaction(editor.state, start, end, start)).toBeNull()
+    expect(moveBlocksTransaction(editor.state, start, end, start + 1)).toBeNull()
+    expect(moveBlocksTransaction(editor.state, start, end, end)).toBeNull()
+    editor.destroy()
+  })
+})
+
+describe('selection-aware block dragging', () => {
+  it('drags every block covered by the selection from a handle inside it', async () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    const element = document.createElement('div')
+    document.body.appendChild(element)
+    const editor = createScriptEditor({
+      session,
+      episodeId: 'episode_001',
+      format: 'hollywood',
+      element,
+    })
+    await nextTick()
+    const before = blockOrder(editor)
+    const sourceText = [0, 1].map((index) => editor.view.nodeDOM(blockPos(editor, index))?.textContent)
+    editor.view.dispatch(editor.state.tr.setSelection(
+      TextSelection.create(editor.state.doc, blockPos(editor, 0) + 1, blockPos(editor, 1) + 1),
+    ))
+    const coords = vi.spyOn(editor.view, 'posAtCoords').mockReturnValue({ pos: 1, inside: 0 })
+    const handle = element.querySelector<HTMLButtonElement>('.dl-block-drag-handle')!
+    handle.dispatchEvent(new MouseEvent('mouseenter'))
+    const dataTransfer = {
+      effectAllowed: '',
+      dropEffect: '',
+      setData: vi.fn(),
+      setDragImage: vi.fn(),
+    }
+    const dragStart = new MouseEvent('dragstart')
+    Object.defineProperty(dragStart, 'dataTransfer', { value: dataTransfer })
+
+    handle.dispatchEvent(dragStart)
+
+    expect(element.querySelectorAll('.dl-block-drag-shade:not([hidden])')).toHaveLength(2)
+    const ghostBlocks = document.querySelectorAll('.dl-block-drag-ghost > *')
+    expect(Array.from(ghostBlocks, (block) => block.textContent)).toEqual(sourceText)
+    coords.mockReturnValue({ pos: blockPos(editor, 2) + 1, inside: 0 })
+    const drop = new MouseEvent('drop', { bubbles: true, clientY: 100 })
+    Object.defineProperty(drop, 'dataTransfer', { value: dataTransfer })
+    editor.view.dom.dispatchEvent(drop)
+
+    const after = blockOrder(editor)
+    expect(after[0]).toBe(before[2])
+    expect(after.slice(1, 3)).toEqual(before.slice(0, 2))
+    editor.destroy()
+    element.remove()
+  })
+})
+
 describe('drag ghost customization', () => {
   it('applies className and style overrides to the ghost card', () => {
     const source = document.createElement('p')
@@ -170,6 +286,18 @@ describe('drag ghost customization', () => {
     // The cloned block rides along inside the card.
     expect(ghost.textContent).toBe('一段动作')
     source.remove()
+  })
+
+  it('clones every dragged block into the ghost in document order', () => {
+    const first = document.createElement('p')
+    const second = document.createElement('p')
+    first.textContent = '第一段'
+    second.textContent = '第二段'
+
+    const ghost = createGhostElement([first, second])
+
+    expect(ghost.children).toHaveLength(2)
+    expect(ghost.textContent).toBe('第一段第二段')
   })
 
   it('registry: blockDrag pieces merge per key and unregister restores', () => {

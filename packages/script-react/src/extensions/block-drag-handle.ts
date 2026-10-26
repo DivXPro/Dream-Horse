@@ -11,8 +11,8 @@ export const BLOCK_FORMAT_MENU_EVENT = 'dl-block-format-menu'
 /**
  * Block drag handle, modeled on laper.ai: a six-dot grip appears in the left
  * gutter of the hovered top-level block; dragging it floats a ghost image of
- * the block (cloned DOM, blurred white card), dims the original, shows a 2px
- * insertion line at the drop target, and moves the block on drop.
+ * the selected blocks (cloned DOM, blurred white card), dims the originals,
+ * shows a 2px insertion line at the drop target, and moves the blocks on drop.
  *
  * All DOM (handle, drop line, ghost) lives OUTSIDE the ProseMirror content so
  * it never participates in rendering or document mutations.
@@ -31,7 +31,7 @@ const GRIP_SVG =
   '<path d="M16.5 20a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z"/>' +
   '</svg>'
 
-type DraggedBlock = { pos: number; nodeSize: number; dom: HTMLElement }
+type DraggedBlocks = { pos: number; end: number; doms: HTMLElement[] }
 
 /**
  * Customization for the drag ghost card, exposed as the `dragGhost` prop on
@@ -81,24 +81,44 @@ function applyChromeStyle(
 }
 
 /**
- * Build the ghost card floating with the cursor during a block drag: a clone
+ * Build the ghost card floating with the cursor during a block drag: clones
  * of the block DOM inside the default blurred white card, plus any custom
  * class/style overrides.
  */
 export function createGhostElement(
-  source: HTMLElement,
+  source: HTMLElement | HTMLElement[],
   options?: DragChromeStyle,
 ): HTMLDivElement {
-  const rect = source.getBoundingClientRect()
   const ghost = document.createElement('div')
   ghost.className = 'dl-block-drag-ghost'
   if (options?.className) ghost.classList.add(options.className)
-  const clone = source.cloneNode(true) as HTMLElement
-  clone.style.width = `${rect.width}px`
-  clone.style.margin = '0'
-  ghost.appendChild(clone)
+  for (const block of Array.isArray(source) ? source : [source]) {
+    const rect = block.getBoundingClientRect()
+    const clone = block.cloneNode(true) as HTMLElement
+    clone.style.width = `${rect.width}px`
+    clone.style.margin = '0'
+    ghost.appendChild(clone)
+  }
   if (options?.style) Object.assign(ghost.style, options.style)
   return ghost
+}
+
+/** Move a contiguous range of top-level blocks to a document block boundary. */
+export function moveBlocksTransaction(
+  state: EditorState,
+  dragPos: number,
+  dragEnd: number,
+  dropPos: number,
+): Transaction | null {
+  if (!state.doc.nodeAt(dragPos) || dragEnd > state.doc.content.size) return null
+  if (dropPos >= dragPos && dropPos <= dragEnd) return null
+  const slice = state.doc.slice(dragPos, dragEnd)
+  const tr = state.tr.delete(dragPos, dragEnd)
+  const insertPos = tr.mapping.map(dropPos, -1)
+  tr.insert(insertPos, slice.content)
+  const caret = Math.min(insertPos + 1, tr.doc.content.size - 1)
+  tr.setSelection(TextSelection.create(tr.doc, Math.max(1, caret)))
+  return tr
 }
 
 /**
@@ -113,19 +133,8 @@ export function moveBlockTransaction(
   dropPos: number,
 ): Transaction | null {
   const node = state.doc.nodeAt(dragPos)
-  if (!node || dragPos + node.nodeSize > state.doc.content.size) return null
-  const from = dragPos
-  const to = dragPos + node.nodeSize
-  if (dropPos > from && dropPos <= to) return null
-  if (dropPos === from) return null
-  const tr = state.tr.delete(from, to)
-  const insertPos = tr.mapping.map(dropPos, -1)
-  tr.insert(insertPos, node)
-  // Place the caret at the start of the moved block's content. All script
-  // blocks are textblocks, so insertPos + 1 is always a valid text position.
-  const caret = Math.min(insertPos + 1, tr.doc.content.size - 1)
-  tr.setSelection(TextSelection.create(tr.doc, Math.max(1, caret)))
-  return tr
+  if (!node) return null
+  return moveBlocksTransaction(state, dragPos, dragPos + node.nodeSize, dropPos)
 }
 
 /** Resolve the top-level block under the given client coordinates. */
@@ -172,10 +181,10 @@ class BlockDragHandleView {
   private readonly handle: HTMLButtonElement
   private readonly typeHandle: HTMLButtonElement
   private readonly dropLine: HTMLDivElement
-  private readonly shade: HTMLDivElement
+  private readonly shades: HTMLDivElement[] = []
   private hoveredPos: number | null = null
   private hoveredType: ScriptBlockType | null = null
-  private dragged: DraggedBlock | null = null
+  private dragged: DraggedBlocks | null = null
   private ghost: HTMLDivElement | null = null
   private hideTimer: ReturnType<typeof setTimeout> | null = null
   /**
@@ -210,15 +219,6 @@ class BlockDragHandleView {
     this.dropLine.className = 'dl-block-drop-line'
     this.dropLine.setAttribute('data-testid', 'dl-block-drop-line')
     this.dropLine.hidden = true
-
-    // Tinted overlay marking the dragged block in place. We must NOT set
-    // attributes on the block DOM itself: ProseMirror's mutation observer
-    // treats foreign attribute changes on plain (non-node-view) blocks as
-    // external edits and re-renders the block, wiping them.
-    this.shade = document.createElement('div')
-    this.shade.className = 'dl-block-drag-shade'
-    this.shade.setAttribute('data-testid', 'dl-block-drag-shade')
-    this.shade.hidden = true
 
     // The plugin view is constructed while tiptap/react still holds the
     // editor DOM in a DETACHED temporary wrapper; EditorContent re-parents
@@ -295,7 +295,6 @@ class BlockDragHandleView {
     parent.appendChild(this.typeHandle)
     parent.appendChild(this.handle)
     parent.appendChild(this.dropLine)
-    parent.appendChild(this.shade)
     this.container = parent
     applyChromeStyle(this.typeHandle, 'dl-block-type-handle', getScriptComponents().blockDrag?.typeHandle)
     const handleStyle = getScriptComponents().blockDrag?.handle
@@ -417,29 +416,56 @@ class BlockDragHandleView {
       if (!block) return
       blockPos = block.pos
     }
-    const node = this.editor.state.doc.nodeAt(blockPos)
-    const dom = this.editor.nodeDOM(blockPos)
-    if (!node || !(dom instanceof HTMLElement)) return
+    const state = this.editor.state
+    const node = state.doc.nodeAt(blockPos)
+    if (!node) return
+    let dragPos = blockPos
+    let dragEnd = blockPos + node.nodeSize
+    const { selection } = state
+    if (!selection.empty && selection.$from.depth >= 1 && selection.$to.depth >= 1) {
+      const selectedStart = selection.$from.before(1)
+      const selectedBlockEnd = selection.$to.before(1)
+      const selectedLast = state.doc.nodeAt(selectedBlockEnd)
+      const selectedEnd = selectedBlockEnd + (selectedLast?.nodeSize ?? 0)
+      if (
+        selectedStart !== selectedBlockEnd &&
+        blockPos >= selectedStart &&
+        dragEnd <= selectedEnd
+      ) {
+        dragPos = selectedStart
+        dragEnd = selectedEnd
+      }
+    }
+    const doms: HTMLElement[] = []
+    for (let pos = dragPos; pos < dragEnd;) {
+      const blockNode = state.doc.nodeAt(pos)
+      const dom = this.editor.nodeDOM(pos)
+      if (!blockNode || !(dom instanceof HTMLElement)) return
+      doms.push(dom)
+      pos += blockNode.nodeSize
+    }
     this.cancelHide()
-    this.dragged = { pos: blockPos, nodeSize: node.nodeSize, dom }
+    this.dragged = { pos: dragPos, end: dragEnd, doms }
 
     event.dataTransfer.effectAllowed = 'move'
     event.dataTransfer.setData('text/plain', 'dl-block-drag')
 
-    // Dim the source block first; the ghost below is best-effort.
+    // Overlays avoid foreign attribute changes that ProseMirror would treat
+    // as external edits to the source blocks.
     if (!this.container) return
-    applyChromeStyle(
-      this.shade,
-      'dl-block-drag-shade',
-      getScriptComponents().blockDrag?.shade,
-    )
-    const rect = dom.getBoundingClientRect()
     const containerRect = this.container.getBoundingClientRect()
-    this.shade.style.top = `${rect.top - containerRect.top}px`
-    this.shade.style.left = `${rect.left - containerRect.left}px`
-    this.shade.style.width = `${rect.width}px`
-    this.shade.style.height = `${rect.height}px`
-    this.shade.hidden = false
+    for (const dom of doms) {
+      const shade = document.createElement('div')
+      applyChromeStyle(shade, 'dl-block-drag-shade', getScriptComponents().blockDrag?.shade)
+      shade.setAttribute('data-testid', 'dl-block-drag-shade')
+      const rect = dom.getBoundingClientRect()
+      shade.style.top = `${rect.top - containerRect.top}px`
+      shade.style.left = `${rect.left - containerRect.left}px`
+      shade.style.width = `${rect.width}px`
+      shade.style.height = `${rect.height}px`
+      this.container.appendChild(shade)
+      this.shades.push(shade)
+    }
     // Hide the handle visually, but NOT via hideHandle(): removing
     // data-visible flips pointer-events to none, and Chromium cancels a
     // native drag whose source element becomes non-hit-testable mid-dragstart.
@@ -450,7 +476,7 @@ class BlockDragHandleView {
     // (read live, so late registration takes effect on the next drag).
     // `setDragImage` throws on synthetic drag events (tests), so it stays
     // optional.
-    const ghost = createGhostElement(dom, getScriptComponents().blockDrag?.ghost)
+    const ghost = createGhostElement(doms, getScriptComponents().blockDrag?.ghost)
     document.body.appendChild(ghost)
     this.ghost = ghost
     try {
@@ -512,9 +538,9 @@ class BlockDragHandleView {
       this.dropLine.hidden = true
       return
     }
-    // Dropping back into the dragged block's own span is a no-op; no line.
-    const { pos, nodeSize } = this.dragged
-    if (target.dropPos > pos && target.dropPos <= pos + nodeSize) {
+    // Dropping back into the dragged range is a no-op; no line.
+    const { pos, end } = this.dragged
+    if (target.dropPos > pos && target.dropPos <= end) {
       this.dropLine.hidden = true
       return
     }
@@ -541,7 +567,7 @@ class BlockDragHandleView {
     const dragged = this.dragged
     this.cleanupDrag()
     if (!target) return
-    const tr = moveBlockTransaction(this.editor.state, dragged.pos, target.dropPos)
+    const tr = moveBlocksTransaction(this.editor.state, dragged.pos, dragged.end, target.dropPos)
     if (tr) this.editor.dispatch(tr.scrollIntoView())
   }
 
@@ -552,7 +578,8 @@ class BlockDragHandleView {
   private cleanupDrag() {
     this.dragged = null
     this.dropLine.hidden = true
-    this.shade.hidden = true
+    for (const shade of this.shades) shade.remove()
+    this.shades.length = 0
     this.handle.style.opacity = ''
     this.hideHandle()
     if (this.ghost) {
@@ -581,7 +608,6 @@ class BlockDragHandleView {
     this.typeHandle.remove()
     this.handle.remove()
     this.dropLine.remove()
-    this.shade.remove()
   }
 }
 

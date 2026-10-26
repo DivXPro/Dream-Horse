@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { JSHandle, Locator, Page } from '@playwright/test'
+import type { Editor } from '@tiptap/core'
 
 /** Hover a block so the drag handle positions itself over it. */
 async function revealHandle(page: Page, block: Locator): Promise<Locator> {
@@ -205,4 +206,66 @@ test('hovering the gutter outside the text column reveals an operable handle', a
   await expect(headings.nth(1).locator('.dl-scene-heading-formatted')).toHaveText(
     '内. 旧货码头 - 夜',
   )
+})
+
+test('dragging inside a multi-block selection moves the whole selection without ghost borders', async ({
+  page,
+}) => {
+  await page.goto('/?scenario=feature-film')
+  const before = await page.evaluate(() => {
+    const editor = (window as unknown as { __dlGetEditor: () => Editor }).__dlGetEditor()
+    const ids = Array.from(
+      { length: editor.state.doc.childCount },
+      (_, index) => editor.state.doc.child(index).attrs.blockId as string,
+    )
+    editor.commands.setTextSelection({ from: 1, to: editor.state.doc.child(0).nodeSize + 1 })
+    return ids
+  })
+  const blocks = page.locator('.ProseMirror > *')
+  const handle = await revealHandle(page, blocks.nth(0))
+  const dataTransfer = await page.evaluateHandle(() => new DataTransfer())
+
+  await handle.dispatchEvent('dragstart', { dataTransfer })
+
+  await expect(page.getByTestId('dl-block-drag-shade')).toHaveCount(2)
+  const ghost = page.locator('.dl-block-drag-ghost')
+  await expect(ghost.locator(':scope > *')).toHaveCount(2)
+  await expect(ghost).toHaveCSS('border-top-width', '0px')
+  await expect(ghost.locator(':scope > *').first()).toHaveCSS('border-top-width', '0px')
+  await dragTo(page, handle, blocks.nth(2), 'bottom')
+
+  const after = await page.evaluate(() => {
+    const editor = (window as unknown as { __dlGetEditor: () => Editor }).__dlGetEditor()
+    return Array.from(
+      { length: editor.state.doc.childCount },
+      (_, index) => editor.state.doc.child(index).attrs.blockId as string,
+    )
+  })
+  expect(after.slice(0, 3)).toEqual([before[2], before[0], before[1]])
+})
+
+test('dragging outside a multi-block selection moves only the handled block', async ({ page }) => {
+  await page.goto('/?scenario=feature-film')
+  const before = await page.evaluate(() => {
+    const editor = (window as unknown as { __dlGetEditor: () => Editor }).__dlGetEditor()
+    const ids = Array.from(
+      { length: editor.state.doc.childCount },
+      (_, index) => editor.state.doc.child(index).attrs.blockId as string,
+    )
+    editor.commands.setTextSelection({ from: 1, to: editor.state.doc.child(0).nodeSize + 1 })
+    return ids
+  })
+  const blocks = page.locator('.ProseMirror > *')
+  const handle = await revealHandle(page, blocks.nth(2))
+
+  await dragTo(page, handle, blocks.nth(3), 'bottom')
+
+  const after = await page.evaluate(() => {
+    const editor = (window as unknown as { __dlGetEditor: () => Editor }).__dlGetEditor()
+    return Array.from(
+      { length: editor.state.doc.childCount },
+      (_, index) => editor.state.doc.child(index).attrs.blockId as string,
+    )
+  })
+  expect(after.slice(0, 4)).toEqual([before[0], before[1], before[3], before[2]])
 })
