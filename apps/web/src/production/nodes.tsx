@@ -294,68 +294,6 @@ export function ShotFlowNode({ data }: { data: { shot: ProductionShot; index: nu
   )
 }
 
-/** 添加分镜节点(当前卷分镜列尾部):空白新建,或引用本场剧本分镜创建(sourceShotId 仅溯源)。 */
-export function AddShotFlowNode() {
-  const { session, scene, scriptShots, currentRoll } = useProductionFlow()
-  const model = currentRoll
-  // 分镜时长加总达到卷预算后不能再新增(新段至少占 1s)。
-  const budgetSec = rollBudgetSec(model.roll)
-  const rollFull = rollTotalSec(model.shots) >= budgetSec - 1e-6
-
-  const addShot = (text: string, sourceShotId?: Shot['id']) => {
-    if (rollFull) return
-    session.upsertProductionShot({
-      id: createId('pshot') as ProductionShot['id'],
-      episodeId: scene.episodeId,
-      sceneId: scene.sceneId,
-      rollId: model.roll.id,
-      order: model.shots.length,
-      text,
-      ...(sourceShotId ? { sourceShotId } : {}),
-      createdAt: Date.now(),
-    })
-  }
-
-  return (
-    <div
-      data-testid="flow-add-shot"
-      className="flex w-72 flex-col gap-1.5 rounded-xl border border-dashed border-border bg-card/50 px-3 py-2.5"
-    >
-      <Button
-        variant="outline"
-        size="xs"
-        disabled={rollFull}
-        title={rollFull ? `已达 ${budgetSec}s 总长上限,先缩短现有分镜或调大总时长` : undefined}
-        onClick={() => addShot('')}
-      >
-        <Plus data-icon="inline-start" />
-        空白分镜
-      </Button>
-      {rollFull && (
-        <span className="text-[10px] text-muted-foreground">
-          已达 {budgetSec}s 总长上限,不能再新增分镜
-        </span>
-      )}
-      {scriptShots.length > 0 && (
-        <div className="flex flex-col gap-1">
-          <span className="text-[10px] text-muted-foreground">引用剧本分镜:</span>
-          {scriptShots.slice(0, 4).map((scriptShot, index) => (
-            <button
-              key={scriptShot.id}
-              type="button"
-              disabled={rollFull}
-              className="truncate rounded-md px-1.5 py-1 text-left text-[11px] text-muted-foreground hover:bg-muted/60 hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
-              onClick={() => addShot(scriptShot.description, scriptShot.id)}
-            >
-              {index + 1}. {scriptShot.description || '(空)'}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
-
 /** 地点参考节点:堪景图(分镜图生成的参考素材)。 */
 export function LocationFlowNode({ data }: { data: { locationId: string } }) {
   const flow = useProductionFlow()
@@ -520,10 +458,10 @@ export function CharacterFlowNode({ data }: { data: { characterId: string } }) {
 
 const CONTINUITY_LABEL = { natural: '独立生成', lastFrame: '尾帧接力' } as const
 
-/** 开拍/成片节点(当前选中卷):就绪清单 + 接力设置 + 开拍 + 成片播放与版本。 */
+/** 开拍/成片汇总节点(当前选中卷):添加分镜 + 时长轴 + 就绪清单 + 接力设置 + 开拍 + 成片播放与版本。 */
 export function ShootFlowNode() {
   const flow = useProductionFlow()
-  const { session, assetStore, settings, scene, characters, location, currentRoll, videoGen } = flow
+  const { session, assetStore, settings, scene, characters, location, currentRoll, scriptShots, videoGen } = flow
   const [shooting, setShooting] = useState(false)
   const [shootError, setShootError] = useState<string | null>(null)
   const [keyframeNotice, setKeyframeNotice] = useState(false)
@@ -534,6 +472,9 @@ export function ShootFlowNode() {
   const budgetSec = rollBudgetSec(roll)
   const totalSec = rollTotalSec(shots)
   const missing = missingShootPrerequisites({ locationBound, characters, shots, budgetSec })
+  // 新分镜至少占 SEGMENT_MIN_SEC:剩余装不下一段时不能再新增(时长按整秒
+  // 吸附,即现有分镜加总占满预算)。
+  const rollFull = budgetSec - totalSec < SEGMENT_MIN_SEC - 1e-6
   const continuity = roll.continuity ?? 'natural'
   const keyframeMode = roll.keyframeMode ?? 'firstShot'
   const lastFrameAvailable = prevLastFrameAssetId !== null
@@ -550,6 +491,23 @@ export function ShootFlowNode() {
   const patchRoll = (patch: Partial<Omit<typeof roll, 'id' | 'episodeId' | 'sceneId'>>) => {
     const latest = session.getProductionRoll(roll.id)
     if (latest) session.upsertProductionRoll({ ...latest, ...patch })
+  }
+
+  /** 新增分镜(空白或引用剧本,sourceShotId 仅溯源):默认占 SEGMENT_MIN_SEC,
+   *  时长轴立即生成对应段块,之后拖分界柄/末尾柄调整。 */
+  const addShot = (text: string, sourceShotId?: Shot['id']) => {
+    if (rollFull) return
+    session.upsertProductionShot({
+      id: createId('pshot') as ProductionShot['id'],
+      episodeId: scene.episodeId,
+      sceneId: scene.sceneId,
+      rollId: roll.id,
+      order: shots.length,
+      text,
+      durationMs: SEGMENT_MIN_SEC * 1000,
+      ...(sourceShotId ? { sourceShotId } : {}),
+      createdAt: Date.now(),
+    })
   }
 
   const shoot = async () => {
@@ -636,6 +594,53 @@ export function ShootFlowNode() {
           </Tabs>
         </div>
         <RollTimeline shots={shots} budgetSec={budgetSec} testId={`flow-timeline-${roll.id}`} />
+        {/* 添加分镜收口在汇总节点:新段立即上时长轴;占满预算后禁用。 */}
+        <div className="flex items-center gap-1.5" data-testid="flow-add-shot">
+          <Button
+            variant="outline"
+            size="xs"
+            disabled={rollFull}
+            title={
+              rollFull ? `已达 ${budgetSec}s 总长上限,先缩短现有分镜或调大总时长` : undefined
+            }
+            onClick={() => addShot('')}
+          >
+            <Plus data-icon="inline-start" />
+            空白分镜
+          </Button>
+          {scriptShots.length > 0 && (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    disabled={rollFull}
+                    data-testid={`flow-add-shot-script-${roll.id}`}
+                  />
+                }
+              >
+                引用剧本分镜
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                {scriptShots.map((scriptShot, index) => (
+                  <DropdownMenuItem
+                    key={scriptShot.id}
+                    data-testid={`flow-add-shot-script-${roll.id}-${scriptShot.id}`}
+                    onClick={() => addShot(scriptShot.description, scriptShot.id)}
+                  >
+                    {index + 1}. {scriptShot.description || '(空)'}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+          {rollFull && (
+            <span className="text-[10px] text-muted-foreground">
+              已达 {budgetSec}s 总长上限,不能再新增分镜
+            </span>
+          )}
+        </div>
         {canShoot ? (
           <p
             className="flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400"

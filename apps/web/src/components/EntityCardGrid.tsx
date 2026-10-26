@@ -744,7 +744,7 @@ export function EntityCardGrid({
 }: EntityCardGridProps) {
   return (
     <div
-      className="grid grid-cols-[repeat(auto-fill,minmax(240px,280px))] gap-5"
+      className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-5"
       data-testid="entity-grid"
     >
       {items.map((item) => (

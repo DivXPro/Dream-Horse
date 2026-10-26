@@ -44,7 +44,6 @@ import {
   type RollFlowModel,
 } from '../production/flow-context.js'
 import {
-  AddShotFlowNode,
   CharacterFlowNode,
   LocationFlowNode,
   ShootFlowNode,
@@ -71,7 +70,6 @@ const PRODUCTION_LEVELS = [
 
 const nodeTypes: NodeTypes = {
   shot: ShotFlowNode,
-  addShot: AddShotFlowNode,
   location: LocationFlowNode,
   character: CharacterFlowNode,
   shoot: ShootFlowNode,
@@ -276,7 +274,6 @@ export function ProductionView() {
       id: node.id,
       type: node.kind,
       position: { x: node.x, y: node.y },
-      draggable: node.kind !== 'addShot',
       data:
         node.kind === 'shot'
           ? {
@@ -307,7 +304,7 @@ export function ProductionView() {
   )
 
   // 拖动落盘:分镜写自己的 canvasX/Y,其余节点(开拍/参考)写
-  // SceneProduction.nodePositions;添加节点不可拖。
+  // SceneProduction.nodePositions。
   const onNodesChange = useCallback<OnNodesChange>((changes) => {
     setRfNodes((nodes) => applyNodeChanges(changes, nodes))
   }, [])
@@ -321,7 +318,6 @@ export function ProductionView() {
         if (shot) session.upsertProductionShot({ ...shot, ...position })
         return
       }
-      if (node.id === 'addShot') return
       const latest = session.getSceneProduction(currentInput.scene.sceneId)
       session.patchSceneProduction(currentInput.scene.sceneId, {
         nodePositions: { ...(latest.nodePositions ?? {}), [node.id]: position },

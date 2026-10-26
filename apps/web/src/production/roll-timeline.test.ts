@@ -2,15 +2,28 @@ import { describe, expect, it } from 'vitest'
 import { moveBoundary, trimLastSegment } from './roll-timeline.js'
 
 describe('moveBoundary', () => {
-  it('左段 += delta、右段 -= delta,两段总长不变', () => {
-    expect(moveBoundary([3, 4, 2], 0, 0.5)).toEqual([3.5, 3.5, 2])
-    expect(moveBoundary([3, 4, 2], 1, -1)).toEqual([3, 3, 3])
+  it('扩展左段先挪用剩余余额:总长变长,右段宽度不变', () => {
+    // Σ9 / 15,余额 6:delta 全部来自余额。
+    expect(moveBoundary([3, 4, 2], 0, 0.5)).toEqual([3.5, 4, 2])
+    expect(moveBoundary([3, 4, 2], 1, 2)).toEqual([3, 6, 2])
   })
 
-  it('任一段不得跌破 1s:delta 被夹紧', () => {
-    expect(moveBoundary([1.5, 4], 0, -2)).toEqual([1, 4.5])
-    // 右段只有 1.5s,最多让出 0.5s → delta=2 被夹到 0.5。
-    expect(moveBoundary([3, 1.5], 0, 2)).toEqual([3.5, 1])
+  it('余额耗尽后再压缩右段(右段最多压到 1s)', () => {
+    // Σ15 / 15,余额 0:delta=2,右段只有 2s 可让 1s → 夹到 1。
+    expect(moveBoundary([13, 2], 0, 2)).toEqual([14, 1])
+    // Σ14.5 / 15,余额 0.5:先挪用 0.5,再从右段扣 1。
+    expect(moveBoundary([12, 2.5], 0, 1.5)).toEqual([13.5, 1.5])
+  })
+
+  it('收缩左段把时长归还余额,右段不动', () => {
+    expect(moveBoundary([3, 4, 2], 1, -1)).toEqual([3, 3, 2])
+    // 左段不得跌破 1s:delta=-2 被夹到 -0.5,右段不变。
+    expect(moveBoundary([1.5, 4], 0, -2)).toEqual([1, 4])
+  })
+
+  it('自定义预算按它算余额', () => {
+    // Σ4 / 5,余额 1:delta=3 → 挪用 1 + 右段让 1,夹到 2。
+    expect(moveBoundary([2, 2], 0, 3, 1, 5)).toEqual([4, 1])
   })
 
   it('越界 index / 非法 delta 原样返回', () => {

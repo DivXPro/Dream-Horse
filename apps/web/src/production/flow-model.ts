@@ -11,10 +11,10 @@ import type { Character, Location, ProductionRoll, ProductionShot } from '@dream
  * 在右聚合输出;胶卷的选择与管理在画布上方的胶卷卡条(RollStrip)。
  */
 
-export type FlowNodeKind = 'shot' | 'addShot' | 'location' | 'character' | 'shoot'
+export type FlowNodeKind = 'shot' | 'location' | 'character' | 'shoot'
 
 export type FlowNodeModel = {
-  /** React Flow node id: `shot:<id>` / `addShot` / `location:<id>` / `character:<id>` / `shoot`. */
+  /** React Flow node id: `shot:<id>` / `location:<id>` / `character:<id>` / `shoot`. */
   id: string
   kind: FlowNodeKind
   x: number
@@ -36,7 +36,7 @@ const REF_X = 0
 const SHOT_X_WITH_REFS = 380
 /** 开拍节点相对分镜列的横向偏移。 */
 const SHOOT_DX = 540
-/** 分镜行的纵向步长(添加节点跟在最后)。 */
+/** 分镜行的纵向步长。 */
 const SHOT_ROW_DY = 360
 /** 参考列内的纵向步长。 */
 const LOCATION_ROW_DY = 260
@@ -84,7 +84,7 @@ export function buildSceneFlow(input: SceneFlowInput): {
 
   const shotX = refNodes.length > 0 ? SHOT_X_WITH_REFS : REF_X
 
-  // 主列:本卷分镜纵向并列,持久化坐标优先;添加节点跟在最后。
+  // 主列:本卷分镜纵向并列,持久化坐标优先;添加分镜收口在开拍汇总节点上。
   for (const [index, shot] of input.shots.entries()) {
     nodes.push({
       id: `shot:${shot.id}`,
@@ -94,12 +94,6 @@ export function buildSceneFlow(input: SceneFlowInput): {
       shot,
     })
   }
-  nodes.push({
-    id: 'addShot',
-    kind: 'addShot',
-    x: shotX,
-    y: input.shots.length * SHOT_ROW_DY,
-  })
 
   // 最右:本卷开拍/成片。
   nodes.push({

@@ -37,7 +37,7 @@ const location = (id: string): Location =>
   ({ id, name: '巷口便利店', createdAt: 1, updatedAt: 1 }) as Location
 
 describe('buildSceneFlow (单卷画布)', () => {
-  it('参考列在最左,分镜主列纵向并列,添加节点跟在最后,开拍在最右', () => {
+  it('参考列在最左,分镜主列纵向并列,开拍在最右', () => {
     const { nodes, edges } = buildSceneFlow({
       location: location('loc_1'),
       characters: [character('char_1'), character('char_2')],
@@ -47,11 +47,10 @@ describe('buildSceneFlow (单卷画布)', () => {
     const shots = nodes.filter((n) => n.kind === 'shot')
     const refs = nodes.filter((n) => n.kind === 'location' || n.kind === 'character')
 
-    // 参考列最左(x=0),分镜列右移且纵向并列,添加节点跟在分镜后。
+    // 参考列最左(x=0),分镜列右移且纵向并列。
     expect(refs.every((n) => n.x === 0)).toBe(true)
     expect(shots.map((n) => n.y)).toEqual([0, 360, 720])
     expect(shots.every((n) => n.x > 0)).toBe(true)
-    expect(byId.get('addShot')).toMatchObject({ kind: 'addShot', x: shots[0]!.x, y: 1080 })
     // 开拍在分镜列右侧。
     expect(byId.get('shoot')!.x).toBeGreaterThan(shots[0]!.x)
     expect(byId.get('shoot')!.y).toBe(0)
@@ -79,7 +78,7 @@ describe('buildSceneFlow (单卷画布)', () => {
     expect(edges).toEqual([{ id: 'shot:pshot_1->shoot', source: 'shot:pshot_1', target: 'shoot', kind: 'main' }])
 
     const empty = buildSceneFlow({ location: location('loc_1'), characters: [], shots: [] })
-    expect(empty.nodes.map((n) => n.kind).sort()).toEqual(['addShot', 'location', 'shoot'])
+    expect(empty.nodes.map((n) => n.kind).sort()).toEqual(['location', 'shoot'])
     expect(empty.edges).toEqual([])
   })
 

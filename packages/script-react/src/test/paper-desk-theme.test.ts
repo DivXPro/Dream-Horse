@@ -62,4 +62,11 @@ describe('工作台背景色接线', () => {
       expect(block, selector).toContain('var(--dl-paper-noise)')
     }
   })
+
+  test('格式切换:共享页宽固定为 816px,不允许按格式覆盖', () => {
+    expect(lightThemeBlock()).toMatch(/--dl-page-width:\s*816px/)
+    for (const selector of ['.dl-script-editor.dl-format-hollywood', '.dl-script-editor.dl-format-asian']) {
+      expect(blocksOf(selector)[0], selector).not.toContain('--dl-page-width:')
+    }
+  })
 })

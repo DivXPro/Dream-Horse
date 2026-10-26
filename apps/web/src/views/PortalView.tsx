@@ -1,8 +1,7 @@
-import { ArrowLeft, BookOpenText, Images, MoreHorizontal, Plus, Search, Sparkles } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { ArrowLeft, BookOpenText, Images, MoreHorizontal, Plus, Sparkles } from 'lucide-react'
+import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { Input } from '@/components/ui/input'
 import type { WorkspaceSummary } from '../workspaces/api.js'
 import { RenameScriptDialog } from '../components/RenameScriptDialog.js'
 
@@ -33,33 +32,11 @@ export function PortalView({
   onRetry,
   onWorkspaceRenamed,
 }: PortalViewProps) {
-  const [query, setQuery] = useState('')
   const [renameTarget, setRenameTarget] = useState<WorkspaceSummary | null>(null)
-  const filtered = useMemo(() => {
-    const value = query.trim().toLocaleLowerCase()
-    if (!value) return workspaces
-    return workspaces.filter((workspace) => workspace.name.toLocaleLowerCase().includes(value))
-  }, [query, workspaces])
-  const scripts = filtered
 
   return (
     <div className="min-h-full overflow-auto">
       <div className="mx-auto w-full max-w-5xl px-6 py-9 sm:px-10">
-        {mode === 'scripts' ? (
-          <div className="mb-8 flex items-end justify-between gap-4">
-            <div>
-              <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">DREAMLOOM</p>
-              <h1 className="mt-2 text-2xl font-semibold tracking-tight">所有剧本</h1>
-              <p className="mt-1 text-sm text-muted-foreground">
-                每部剧本独立管理自己的剧集、人物、场地与制片资料。
-              </p>
-            </div>
-            <Button onClick={onNewScript}>
-              <Plus data-icon="inline-start" /> 新建剧本
-            </Button>
-          </div>
-        ) : null}
-
         {mode === 'media' ? (
           <section className="relative flex min-h-[calc(100vh-4.5rem)] items-center justify-center overflow-hidden px-3 py-8 sm:px-8">
             <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
@@ -91,21 +68,7 @@ export function PortalView({
             </div>
           </section>
         ) : (
-          <section aria-labelledby="portal-scripts-heading">
-            <div className="mb-3 flex items-center justify-between gap-3">
-              <h2 id="portal-scripts-heading" className="text-sm font-semibold">所有剧本</h2>
-              <div className="relative w-64 max-w-[48vw]">
-                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  placeholder="搜索剧本"
-                  className="pl-8"
-                  aria-label="搜索剧本"
-                />
-              </div>
-            </div>
-
+          <section>
             {error ? (
               <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-5">
                 <p className="text-sm text-destructive">{error}</p>
@@ -113,18 +76,21 @@ export function PortalView({
               </div>
             ) : loading ? (
               <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">正在加载剧本…</div>
-            ) : scripts.length === 0 ? (
-              <div className="rounded-xl border border-dashed bg-card/50 px-5 py-12 text-center">
-                <BookOpenText className="mx-auto size-6 text-muted-foreground" />
-                <p className="mt-3 text-sm font-medium">{query ? '没有匹配的剧本' : '还没有剧本'}</p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {query ? '换一个名称试试。' : '新建一部剧本，开始你的创作。'}
-                </p>
-                {!query && <Button className="mt-4" onClick={onNewScript}><Plus data-icon="inline-start" /> 新建剧本</Button>}
-              </div>
             ) : (
               <div role="list" aria-label="剧本卡片列表" className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-                {scripts.map((workspace) => (
+                <article role="listitem">
+                  <button
+                    type="button"
+                    onClick={onNewScript}
+                    className="flex aspect-[3/4] w-full flex-col items-center justify-center gap-3 rounded-lg border border-dashed bg-card/30 text-muted-foreground transition-colors hover:border-primary/50 hover:bg-accent/50 hover:text-foreground"
+                  >
+                    <span className="flex size-11 items-center justify-center rounded-full border bg-background">
+                      <Plus aria-hidden="true" className="size-5" />
+                    </span>
+                    <span className="text-sm font-medium">新建剧本</span>
+                  </button>
+                </article>
+                {workspaces.map((workspace) => (
                   <article key={workspace.id} role="listitem" className="relative aspect-[3/4] overflow-hidden rounded-l-sm rounded-r-lg border bg-gradient-to-br from-card to-muted shadow-md transition-transform hover:-translate-y-0.5 hover:shadow-lg">
                     <button type="button" aria-label={`打开剧本 ${workspace.name}`} onClick={() => onOpenWorkspace(workspace.id)} className="flex h-full w-full flex-col p-5 text-left">
                       <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1.5 bg-primary/25" />

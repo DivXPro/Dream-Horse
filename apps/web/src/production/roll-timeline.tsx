@@ -40,20 +40,31 @@ const fmtSec = (sec: number) => Math.round(sec)
 
 const round6 = (value: number) => Number(value.toFixed(6))
 
-/** 段间分界拖动:左段 += delta、右段 -= delta(两段总长不变),任一段不得跌破 minSec。 */
+/**
+ * 段间分界拖动:扩展左段先挪用剩余时长余额(maxSec - Σ,整卷总长变长、
+ * 右段宽度不变),余额耗尽后再压缩右段;收缩左段把时长归还余额,右段不动。
+ * 左段不得跌破 minSec,右段最多被压到 minSec。
+ */
 export function moveBoundary(
   durations: number[],
   boundary: number,
   deltaSec: number,
   minSec = SEGMENT_MIN_SEC,
+  maxSec = ROLL_MAX_SEC,
 ): number[] {
   const left = durations[boundary]
   const right = durations[boundary + 1]
   if (left === undefined || right === undefined || !Number.isFinite(deltaSec)) return durations
-  const clamped = Math.min(right - minSec, Math.max(minSec - left, deltaSec))
+  const total = durations.reduce((sum, d) => sum + d, 0)
+  const remainder = Math.max(0, maxSec - total)
+  // 扩展上限 = 余额 + 右段可让出的部分;收缩上限 = 左段压到 minSec。
+  const clamped = Math.min(remainder + (right - minSec), Math.max(minSec - left, deltaSec))
+  const grow = Math.max(0, clamped)
+  // 挪用余额的部分不动右段;超出余额的部分从右段扣。
+  const fromRight = grow - Math.min(grow, remainder)
   const next = durations.slice()
   next[boundary] = round6(left + clamped)
-  next[boundary + 1] = round6(right - clamped)
+  next[boundary + 1] = round6(right - fromRight)
   return next
 }
 
@@ -80,7 +91,8 @@ type DragState = DragStart & { startX: number }
 
 /**
  * 整卷多段时长轴(Laper 式统一设置):bar 宽 = 卷总时长预算(budgetSec),
- * 每段一个分镜,段间分界柄拖动时左右两段此消彼长,末尾柄调整整卷总长。
+ * 每段一个分镜;段间分界柄扩展左段时先挪用剩余时长余额,余额耗尽再压缩
+ * 右段,收缩则归还余额;末尾柄调整整卷总长。
  * 拖动中走本地 draft 且不吸附(顺滑跟手),松手才吸附到 1s 刻度落库,
  * 避免每次 pointermove 都刷 CRDT。
  */
@@ -125,7 +137,7 @@ export function RollTimeline({
   const applyDrag = (state: DragState, clientX: number) => {
     const delta = pxToSec(clientX - state.startX)
     if (state.kind === 'boundary') {
-      return moveBoundary(state.base, state.index, delta)
+      return moveBoundary(state.base, state.index, delta, SEGMENT_MIN_SEC, budgetSec)
     }
     return trimLastSegment(state.base, (state.base[state.base.length - 1] ?? 0) + delta, SEGMENT_MIN_SEC, budgetSec)
   }
@@ -154,7 +166,7 @@ export function RollTimeline({
       snapSliderValue(moved, -budgetSec, budgetSec, TIMELINE_STEP_SEC)
     if (state.kind === 'boundary') {
       const moved = (draft[state.index] ?? 0) - (state.base[state.index] ?? 0)
-      commit(moveBoundary(state.base, state.index, snapDelta(moved)))
+      commit(moveBoundary(state.base, state.index, snapDelta(moved), SEGMENT_MIN_SEC, budgetSec))
     } else {
       const lastIndex = state.base.length - 1
       const moved = (draft[lastIndex] ?? 0) - (state.base[lastIndex] ?? 0)
@@ -165,19 +177,20 @@ export function RollTimeline({
   const onDividerKey = (index: number) => (event: KeyboardEvent<HTMLButtonElement>) => {
     const left = durations[index] ?? 0
     const right = durations[index + 1] ?? 0
+    const remainder = Math.max(0, budgetSec - total)
     const deltas: Record<string, number> = {
       ArrowLeft: -TIMELINE_STEP_SEC,
       ArrowDown: -TIMELINE_STEP_SEC,
       ArrowRight: TIMELINE_STEP_SEC,
       ArrowUp: TIMELINE_STEP_SEC,
-      // Home/End:左段压到最小 / 右段压到最小。
+      // Home/End:左段压到最小 / 左段吃到最满(挪用全部余额 + 右段压到最小)。
       Home: SEGMENT_MIN_SEC - left,
-      End: right - SEGMENT_MIN_SEC,
+      End: remainder + (right - SEGMENT_MIN_SEC),
     }
     const delta = deltas[event.key]
     if (delta === undefined) return
     event.preventDefault()
-    commit(moveBoundary(durations, index, delta))
+    commit(moveBoundary(durations, index, delta, SEGMENT_MIN_SEC, budgetSec))
   }
 
   const onEndKey = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -194,7 +207,7 @@ export function RollTimeline({
     const target = targets[event.key]
     if (target === undefined) return
     event.preventDefault()
-    commit(trimLastSegment(durations, target))
+    commit(trimLastSegment(durations, target, SEGMENT_MIN_SEC, budgetSec))
   }
 
   // 各段的累计起点(秒),用于绝对定位段块与分界柄。
@@ -246,7 +259,12 @@ export function RollTimeline({
             role="slider"
             aria-label={`分镜 ${index + 1} 与 ${index + 2} 的分界`}
             aria-valuemin={SEGMENT_MIN_SEC}
-            aria-valuemax={round6(leftDur + (durations[index + 1] ?? 0) - SEGMENT_MIN_SEC)}
+            aria-valuemax={round6(
+              leftDur +
+                Math.max(0, budgetSec - total) +
+                (durations[index + 1] ?? 0) -
+                SEGMENT_MIN_SEC,
+            )}
             aria-valuenow={fmtSec(leftDur)}
             aria-valuetext={`${fmtSec(leftDur)}s / ${fmtSec(durations[index + 1] ?? 0)}s`}
             className={cn(HANDLE_CLASS, activeHandle === `divider-${index}` ? HANDLE_ACTIVE : HANDLE_IDLE)}

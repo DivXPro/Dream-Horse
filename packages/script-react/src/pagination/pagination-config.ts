@@ -21,10 +21,9 @@ const make = (input: PaginationConfigInput): PaginationConfig => ({
   contentHeight: input.pageHeight - input.marginTop - input.marginBottom,
 })
 
-/** Per-format page geometry: US Letter for hollywood, A4 for asian. */
+/** Shared paper width with per-format page height and margins. */
 export const PAGINATION_CONFIGS: Record<ScriptFormat, PaginationConfig> = {
-  // US Letter 8.5×11in; 32px top/bottom margins (屏幕预览从 1in 收紧),
-  // 1.5in left (binding), 1in right.
+  // 32px top/bottom margins (屏幕预览从 1in 收紧), 1.5in left (binding), 1in right.
   hollywood: make({
     pageWidth: 816,
     pageHeight: 1056,
@@ -34,9 +33,9 @@ export const PAGINATION_CONFIGS: Record<ScriptFormat, PaginationConfig> = {
     marginRight: 96,
     pageGap: 32,
   }),
-  // A4 210×297mm; 32px top/bottom, 1in left/right.
+  // 32px top/bottom, 1in left/right.
   asian: make({
-    pageWidth: 794,
+    pageWidth: 816,
     pageHeight: 1123,
     marginTop: 32,
     marginBottom: 32,

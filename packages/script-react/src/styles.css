@@ -782,7 +782,8 @@
   --dl-page-shadow:
     0 1px 2px rgba(0, 0, 0, 0.08),
     0 8px 24px rgba(0, 0, 0, 0.10);
-  /* 上下页边距(与 pagination-config.ts 的 marginTop/Bottom 一致)。 */
+  /* 页宽格式共享,上下页边距与 pagination-config.ts 一致。 */
+  --dl-page-width: 816px;
   --dl-page-margin-top: 32px;
   --dl-page-margin-bottom: 32px;
   background-color: var(--dl-desk-bg);
@@ -800,13 +801,11 @@
   box-shadow: var(--dl-page-shadow);
 }
 
-/* 页宽/页高按格式设定(与 pagination-config.ts 常量一致)。 */
+/* 页高按格式设定(与 pagination-config.ts 常量一致)。 */
 .dl-script-editor.dl-format-hollywood {
-  --dl-page-width: 816px;
   --dl-page-height: 1056px;
 }
 .dl-script-editor.dl-format-asian {
-  --dl-page-width: 794px;
   --dl-page-height: 1123px;
 }
 

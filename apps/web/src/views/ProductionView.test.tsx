@@ -298,7 +298,7 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(screen.getByTestId(`roll-card-${rollB.id}`)).toHaveAttribute('aria-current', 'true')
   })
 
-  test('分镜节点渲染文本与时长;「空白分镜」追加到当前卷末尾', async () => {
+  test('分镜节点渲染文本与时长;「空白分镜」追加到当前卷末尾并带上 1s 时长块', async () => {
     const { session, entityStore } = makeWorld()
     const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
     const first = upsertProductionShot(session, { rollId: roll.id, order: 0 })
@@ -309,6 +309,7 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(node).toHaveTextContent('林萧把灯放在柜台上')
     expect(within(node).getByRole('textbox')).toBeInTheDocument()
 
+    // 添加入口在汇总(开拍)节点上。
     fireEvent.click(
       within(screen.getByTestId('flow-add-shot')).getByRole('button', { name: /空白分镜/ }),
     )
@@ -316,6 +317,9 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(shots).toHaveLength(2)
     expect(shots[1]!.order).toBe(1)
     expect(shots[1]!.rollId).toBe(roll.id)
+    // 新分镜默认 1s,时长控制组件立即生成对应段块(两段分界柄出现)。
+    expect(shots[1]!.durationMs).toBe(1000)
+    expect(await screen.findByTestId(`flow-timeline-${roll.id}-divider-0`)).toBeInTheDocument()
   })
 
   test('「引用剧本分镜」以剧本文本创建并记录 sourceShotId,归属当前卷', async () => {
@@ -324,14 +328,19 @@ describe('ProductionView 场次导航与泳道', () => {
     renderView(session, entityStore)
 
     const addNode = await screen.findByTestId('flow-add-shot')
-    fireEvent.click(within(addNode).getByRole('button', { name: /林萧提着灯穿过码头/ }))
+    fireEvent.click(within(addNode).getByTestId(`flow-add-shot-script-${roll.id}`))
+    const scriptShotId = session.getShotsByScene('scene_001' as SceneId)[0]!.id
+    fireEvent.click(
+      await screen.findByTestId(`flow-add-shot-script-${roll.id}-${scriptShotId}`),
+    )
     const shots = session.getProductionShotsByRoll(roll.id)
     expect(shots).toHaveLength(1)
     expect(shots[0]!.text).toBe('林萧提着灯穿过码头')
-    expect(shots[0]!.sourceShotId).toBe(session.getShotsByScene('scene_001' as SceneId)[0]!.id)
+    expect(shots[0]!.durationMs).toBe(1000)
+    expect(shots[0]!.sourceShotId).toBe(scriptShotId)
   })
 
-  test('开拍节点时间轴:分界柄调整相邻两段(1s 夹紧),末尾柄夹住 15s 上限', async () => {
+  test('开拍节点时间轴:分界柄扩展先挪用余额、耗尽再压右段,末尾柄夹住 15s 上限', async () => {
     const { session, entityStore } = makeWorld()
     const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
     const shotA = upsertProductionShot(session, { rollId: roll.id, order: 0, durationMs: 3000 })
@@ -339,26 +348,32 @@ describe('ProductionView 场次导航与泳道', () => {
     renderView(session, entityStore)
 
     const divider = await screen.findByTestId(`flow-timeline-${roll.id}-divider-0`)
-    // aria:now = 左段 3s,max = 3+4-1(右段至少留 1s)。
+    // aria:now = 左段 3s;max = 3 + 余额 8 + 右段可让 3 = 14。
     expect(divider).toHaveAttribute('aria-valuenow', '3')
-    expect(divider).toHaveAttribute('aria-valuemax', '6')
+    expect(divider).toHaveAttribute('aria-valuemax', '14')
 
+    // 扩展先挪用余额:左段 +1s,右段宽度不变。
     fireEvent.keyDown(divider, { key: 'ArrowRight' })
     expect(session.getProductionShot(shotA.id)!.durationMs).toBe(4000)
-    expect(session.getProductionShot(shotB.id)!.durationMs).toBe(3000)
+    expect(session.getProductionShot(shotB.id)!.durationMs).toBe(4000)
 
-    // End:右段压到 1s,左段吃满两段总长。
+    // End:挪用全部余额(7s)后再把右段压到 1s → 14 + 1 占满 15s。
     fireEvent.keyDown(screen.getByTestId(`flow-timeline-${roll.id}-divider-0`), { key: 'End' })
-    expect(session.getProductionShot(shotA.id)!.durationMs).toBe(6000)
+    expect(session.getProductionShot(shotA.id)!.durationMs).toBe(14000)
+    expect(session.getProductionShot(shotB.id)!.durationMs).toBe(1000)
+
+    // 收缩归还余额:左段 -1s,右段不动。
+    fireEvent.keyDown(screen.getByTestId(`flow-timeline-${roll.id}-divider-0`), { key: 'ArrowLeft' })
+    expect(session.getProductionShot(shotA.id)!.durationMs).toBe(13000)
     expect(session.getProductionShot(shotB.id)!.durationMs).toBe(1000)
 
     // 末尾柄:End 把整卷拉满 15s;到顶后继续向右不超长。
     const end = screen.getByTestId(`flow-timeline-${roll.id}-end`)
     expect(end).toHaveAttribute('aria-valuemax', '15')
     fireEvent.keyDown(end, { key: 'End' })
-    expect(session.getProductionShot(shotB.id)!.durationMs).toBe(9000)
+    expect(session.getProductionShot(shotB.id)!.durationMs).toBe(2000)
     fireEvent.keyDown(screen.getByTestId(`flow-timeline-${roll.id}-end`), { key: 'ArrowRight' })
-    expect(session.getProductionShot(shotB.id)!.durationMs).toBe(9000)
+    expect(session.getProductionShot(shotB.id)!.durationMs).toBe(2000)
   })
 
   test('总时长 tab 切换预算;Σ 达到预算后不能再新增分镜,调大预算恢复', async () => {

@@ -46,7 +46,7 @@ declare module '@tiptap/core' {
       /**
        * Switch the page geometry to the given script format. Busts the
        * per-node height cache and forces a full re-measure: a format switch
-       * rewraps text (page width + font overrides), so every cached block
+       * rewraps text (page margins + font overrides), so every cached block
        * height is potentially stale even though node refs are unchanged.
        */
       setPaginationFormat: (format: ScriptFormat) => ReturnType

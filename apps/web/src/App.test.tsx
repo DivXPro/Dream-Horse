@@ -62,6 +62,15 @@ test('旧 #/3d 地址重定向到全局 3D 场景目录', async () => {
   expect(screen.queryByText('3D 场景即将上线')).not.toBeInTheDocument()
 })
 
+test('从工作区点击媒体集后停留在对应门户', async () => {
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: '媒体集' }))
+
+  await waitFor(() => expect(location.hash).toBe('#/media'))
+  expect(await screen.findByRole('heading', { name: '媒体集即将上线', level: 1 })).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: '所有剧本', level: 1 })).not.toBeInTheDocument()
+})
+
 test('点击人物切换到人物区', async () => {
   render(<App />)
   fireEvent.click(await screen.findByRole('button', { name: /^人物/ }))
@@ -96,8 +105,9 @@ test('顶部仅显示返回图标，点击回到剧本目录', async () => {
   fireEvent.click(screen.getByRole('button', { name: '返回所有剧本' }))
   expect(location.hash).toBe('#/scripts')
   await waitFor(() => {
-    expect(screen.getByRole('heading', { name: '所有剧本', level: 1 })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '返回所有剧本' })).not.toBeInTheDocument()
   })
+  expect(screen.queryByRole('heading', { name: '所有剧本' })).not.toBeInTheDocument()
 })
 
 test('显式 workspace 路径进入第一集', async () => {

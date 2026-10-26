@@ -124,17 +124,17 @@ importers:
         specifier: ^1.7.0
         version: 1.7.0(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@dreamerbird/camera-studio':
-        specifier: link:/Users/huhui/Projects/theatre/packages/camera-studio
-        version: link:../../../../../theatre/packages/camera-studio
+        specifier: link:../../../theatre/packages/camera-studio
+        version: link:../../../theatre/packages/camera-studio
       '@dreamerbird/core':
-        specifier: link:/Users/huhui/Projects/theatre/packages/core
-        version: link:../../../../../theatre/packages/core
+        specifier: link:../../../theatre/packages/core
+        version: link:../../../theatre/packages/core
       '@dreamerbird/r3f':
-        specifier: link:/Users/huhui/Projects/theatre/packages/r3f
-        version: link:../../../../../theatre/packages/r3f
+        specifier: link:../../../theatre/packages/r3f
+        version: link:../../../theatre/packages/r3f
       '@dreamerbird/studio':
-        specifier: link:/Users/huhui/Projects/theatre/packages/studio
-        version: link:../../../../../theatre/packages/studio
+        specifier: link:../../../theatre/packages/studio
+        version: link:../../../theatre/packages/studio
       '@dreamloom/script-core':
         specifier: workspace:*
         version: link:../../packages/script-core

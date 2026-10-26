@@ -37,4 +37,9 @@ describe('PAGINATION_CONFIGS', () => {
     expect(PAGINATION_CONFIGS.hollywood.contentHeight).toBe(1056 - 32 - 32)
     expect(PAGINATION_CONFIGS.asian.contentHeight).toBe(1123 - 32 - 32)
   })
+
+  it('keeps the paper width unchanged between formats', () => {
+    expect(PAGINATION_CONFIGS.hollywood.pageWidth).toBe(816)
+    expect(PAGINATION_CONFIGS.asian.pageWidth).toBe(816)
+  })
 })
