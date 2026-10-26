@@ -55,7 +55,7 @@ updatedAt       integer not null
 
 `EntityStore` 增加世界观读取、单条查询、upsert、delete，并将 `worldSettings` 加入 `EntityRefreshKind`。内存实现用于测试和本地运行时；HTTP 实现增加独立 Map、loader 和 `/world-settings` 路由适配。
 
-写入沿用现有 write-through 语义：先同步更新本地缓存并通知订阅者，再后台持久化；失败恢复先前值、再次通知并触发 `onWriteError`。`refresh(['worldSettings'])` 以服务端列表整体替换缓存，从而传播其他来源的更新和删除。
+写入沿用现有 write-through 语义：先同步更新本地缓存并通知订阅者，再后台持久化；同一 ID 的服务端写入串行执行，最新写入失败后通过 `refresh(['worldSettings'])` 与服务端重新对齐、再次通知并触发 `onWriteError`，版本快照保护刷新期间产生的较新写入。`refresh(['worldSettings'])` 以服务端列表整体替换无本地未确认写入的缓存，从而传播其他来源的更新和删除。
 
 世界观不加入 `EntityDictionary`，不修改剧本 CRDT，也不新增 TipTap mention 或剧本块引用。
 

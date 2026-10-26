@@ -25,9 +25,9 @@ type WorldSettingListDto = { worldSettings: WorldSetting[] }
  *
  * Write-through semantics (pinned by the EntityStore contract): upserts and
  * deletes mutate the local cache and notify subscribers SYNCHRONOUSLY, then
- * persist to the server in the background. If the latest write for an entry
- * fails, the cache is rolled back to the previous entry, subscribers are
- * notified again, and the error is delivered to `onWriteError` listeners.
+ * persist to the server in the background. World setting writes serialize per
+ * id; if the latest write fails, the cache is reconciled from the server,
+ * subscribers are notified again, and the error is delivered to `onWriteError` listeners.
  * Deleting an id that is not in the cache is a no-op (no notify, no HTTP write),
  * matching the memory implementation.
  *
@@ -55,6 +55,7 @@ export function createHttpEntityStore(
   const worldSettings = new Map<string, WorldSetting>()
   const worldSettingVersions = new Map<string, number>()
   const pendingWorldSettingWrites = new Map<string, number>()
+  const worldSettingWriteChains = new Map<string, Promise<void>>()
   const listeners = new Set<() => void>()
   const errorListeners = new Set<(error: unknown) => void>()
   const notify = () => {
@@ -178,28 +179,40 @@ export function createHttpEntityStore(
     next: WorldSetting | undefined,
     persist: () => Promise<void>,
   ): void {
-    const previous = worldSettings.get(id)
-    if (next === undefined && previous === undefined) return
+    if (next === undefined && !worldSettings.has(id)) return
     const version = (worldSettingVersions.get(id) ?? 0) + 1
     worldSettingVersions.set(id, version)
     pendingWorldSettingWrites.set(id, (pendingWorldSettingWrites.get(id) ?? 0) + 1)
     if (next === undefined) worldSettings.delete(id)
     else worldSettings.set(id, next)
     notify()
-    void persist()
-      .catch((error: unknown) => {
+
+    let pendingReleased = false
+    const releasePending = () => {
+      if (pendingReleased) return
+      pendingReleased = true
+      const pending = (pendingWorldSettingWrites.get(id) ?? 1) - 1
+      if (pending === 0) pendingWorldSettingWrites.delete(id)
+      else pendingWorldSettingWrites.set(id, pending)
+    }
+    const previousWrite = worldSettingWriteChains.get(id) ?? Promise.resolve()
+    const write = previousWrite.catch(() => {}).then(persist)
+      .catch(async (error: unknown) => {
         if (worldSettingVersions.get(id) === version) {
-          if (previous === undefined) worldSettings.delete(id)
-          else worldSettings.set(id, previous)
-          notify()
+          releasePending()
+          worldSettingVersions.delete(id)
+          try {
+            await refresh(['worldSettings'])
+          } catch {}
         }
         notifyWriteError(error)
       })
-      .finally(() => {
-        const pending = (pendingWorldSettingWrites.get(id) ?? 1) - 1
-        if (pending === 0) pendingWorldSettingWrites.delete(id)
-        else pendingWorldSettingWrites.set(id, pending)
-      })
+      .finally(releasePending)
+    worldSettingWriteChains.set(id, write)
+    const cleanup = () => {
+      if (worldSettingWriteChains.get(id) === write) worldSettingWriteChains.delete(id)
+    }
+    void write.then(cleanup, cleanup)
   }
 
   const entityPath = (kind: 'characters' | 'locations', id: string): string =>

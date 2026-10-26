@@ -105,10 +105,18 @@ describe('entity tools', () => {
     expect(created.worldSetting.name).toBe('力量体系')
 
     const updated = (await callTool('upsert_world_setting', {
-      id: created.worldSetting.id, name: '力量体系', sortOrder: 3,
-    })) as { worldSetting: { content: string; sortOrder: number } }
+      id: created.worldSetting.id, sortOrder: 3,
+    })) as { worldSetting: { name: string; content: string; sortOrder: number } }
+    expect(updated.worldSetting.name).toBe('力量体系')
     expect(updated.worldSetting.content).toBe('共鸣术')
     expect(updated.worldSetting.sortOrder).toBe(3)
+
+    const contentUpdated = (await callTool('upsert_world_setting', {
+      id: created.worldSetting.id, content: '灵能共鸣',
+    })) as { worldSetting: { name: string; content: string; sortOrder: number } }
+    expect(contentUpdated.worldSetting).toMatchObject({
+      name: '力量体系', content: '灵能共鸣', sortOrder: 3,
+    })
 
     const got = (await callTool('get_world_setting', { id: created.worldSetting.id })) as {
       worldSetting: { name: string } | null
@@ -119,5 +127,10 @@ describe('entity tools', () => {
 
     expect(((await callTool('delete_world_setting', { id: created.worldSetting.id })) as { deleted: boolean }).deleted).toBe(true)
     expect(((await callTool('delete_world_setting', { id: created.worldSetting.id })) as { deleted: boolean }).deleted).toBe(false)
+  })
+
+  test('upsert_world_setting still requires a non-empty name when creating', async () => {
+    await expect(callTool('upsert_world_setting', { content: '缺少名称' })).rejects.toThrow()
+    await expect(callTool('upsert_world_setting', { name: '  ' })).rejects.toThrow()
   })
 })

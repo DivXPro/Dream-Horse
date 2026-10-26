@@ -369,7 +369,7 @@ export function entityRoutes(app: FastifyInstance) {
     const { workspaceId } = request.params as { workspaceId: string }
     const rows = await db.select().from(worldSettings)
       .where(eq(worldSettings.workspaceId, workspaceId))
-      .orderBy(asc(worldSettings.sortOrder), asc(worldSettings.createdAt))
+      .orderBy(asc(worldSettings.sortOrder), asc(worldSettings.createdAt), asc(worldSettings.id))
     return { worldSettings: rows.map(worldSettingToDto) }
   })
 

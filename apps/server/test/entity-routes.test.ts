@@ -83,6 +83,18 @@ test('world settings round-trip, stable ordering and strict validation', async (
   })).statusCode).toBe(204)
 })
 
+test('world settings with identical sort keys use id as the deterministic tiebreaker', async () => {
+  for (const id of ['world_tie_b', 'world_tie_a']) {
+    expect((await app.inject({
+      method: 'PUT', url: `/api/workspaces/w-pk/world-settings/${id}`,
+      payload: { ...worldSetting, id, sortOrder: 7, createdAt: 7000 },
+    })).statusCode).toBe(204)
+  }
+  const res = await app.inject({ method: 'GET', url: '/api/workspaces/w-pk/world-settings' })
+  expect(res.statusCode).toBe(200)
+  expect(res.json().worldSettings.map((s: { id: string }) => s.id)).toEqual(['world_tie_a', 'world_tie_b'])
+})
+
 test('world setting id cannot be taken over from another workspace', async () => {
   await app.inject({ method: 'PUT', url: '/api/workspaces/w-iso/world-settings/world_shared', payload: { ...worldSetting, id: 'world_shared' } })
   const other = await app.inject({

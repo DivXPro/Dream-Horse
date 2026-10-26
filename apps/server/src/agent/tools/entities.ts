@@ -28,7 +28,7 @@ const locationInputSchema = z.object({
 
 const worldSettingInputSchema = z.object({
   id: z.string().optional(),
-  name: z.string().trim().min(1),
+  name: z.string().trim().min(1).optional(),
   content: z.string().optional(),
   sortOrder: z.number().int().min(0).optional(),
 })
@@ -186,7 +186,7 @@ export function entityTools(ctx: AgentToolContext): Record<string, Tool> {
     }),
 
     upsert_world_setting: tool({
-      description: '新建或更新世界观设定。新建不传 id；更新传 id、名称和要覆盖的内容或排序。',
+      description: '新建或更新世界观设定。新建不传 id 且必须传名称；更新传 id 和要覆盖的字段。',
       inputSchema: worldSettingInputSchema,
       execute: async (rawInput) => {
         const input = worldSettingInputSchema.parse(rawInput)
@@ -197,7 +197,7 @@ export function entityTools(ctx: AgentToolContext): Record<string, Tool> {
         const maxOrder = listed.value.reduce((max, item) => Math.max(max, item.sortOrder), -1)
         const worldSetting: WorldSetting = WorldSettingSchema.parse({
           id,
-          name: input.name,
+          name: input.name ?? prior?.name,
           content: input.content ?? prior?.content ?? '',
           sortOrder: input.sortOrder ?? prior?.sortOrder ?? maxOrder + 1,
           createdAt: prior?.createdAt ?? Date.now(),

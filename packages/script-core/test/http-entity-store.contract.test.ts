@@ -231,6 +231,123 @@ describe('HttpEntityStore refresh', () => {
     secondPut.resolve(new Response(null, { status: 204 }))
   })
 
+  test('world setting writes serialize per id and the server retains the newest value', async () => {
+    const firstPut = deferred<void>()
+    const secondPut = deferred<void>()
+    const secondPutStarted = deferred<void>()
+    const completions: string[] = []
+    let putCount = 0
+    const controlledFetch: typeof fetch = async (input, init) => {
+      if (init?.method === 'PUT' && String(input).includes('/world-settings/world_write_queue')) {
+        putCount += 1
+        if (putCount === 1) await firstPut.promise
+        else {
+          secondPutStarted.resolve()
+          await secondPut.promise
+        }
+        const response = await fetch(input, init)
+        completions.push(String(JSON.parse(String(init.body)).name))
+        return response
+      }
+      return fetch(input, init)
+    }
+    const { workspaceId, store } = await makeWorkspace(controlledFetch)
+
+    store.upsertWorldSetting({ ...worldSetting('world_write_queue'), name: 'A' })
+    store.upsertWorldSetting({ ...worldSetting('world_write_queue'), name: 'B' })
+    await vi.waitFor(() => expect(putCount).toBe(1))
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(putCount).toBe(1)
+    firstPut.resolve()
+    await secondPutStarted.promise
+    secondPut.resolve()
+
+    await vi.waitFor(async () => {
+      const response = await fetch(`${baseUrl}/workspaces/${workspaceId}/world-settings`)
+      const dto = await response.json()
+      expect(dto.worldSettings[0]?.name).toBe('B')
+    })
+    expect(completions).toEqual(['A', 'B'])
+    expect(store.getWorldSetting('world_write_queue')?.name).toBe('B')
+  })
+
+  test('two failed world setting writes converge locally and remotely to the original value', async () => {
+    const firstPut = deferred<void>()
+    let putCount = 0
+    const controlledFetch: typeof fetch = async (input, init) => {
+      if (init?.method === 'PUT' && String(input).includes('/world-settings/world_double_fail')) {
+        putCount += 1
+        if (putCount === 1) await firstPut.promise
+        return new Response('nope', { status: 500 })
+      }
+      return fetch(input, init)
+    }
+    const workspaceId = `w-${crypto.randomUUID()}`
+    await registerWorkspace(app.db, workspaceId)
+    const original = await fetch(`${baseUrl}/workspaces/${workspaceId}/world-settings/world_double_fail`, {
+      method: 'PUT', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...worldSetting('world_double_fail'), name: '原值' }),
+    })
+    expect(original.status).toBe(204)
+    const store = createHttpEntityStore(baseUrl, workspaceId, controlledFetch)
+    await store.ready
+    const errors: unknown[] = []
+    store.onWriteError((error) => { errors.push(error) })
+
+    store.upsertWorldSetting({ ...worldSetting('world_double_fail'), name: 'A' })
+    store.upsertWorldSetting({ ...worldSetting('world_double_fail'), name: 'B' })
+    await vi.waitFor(() => expect(putCount).toBeGreaterThan(0))
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    firstPut.resolve()
+    await vi.waitFor(() => expect(errors).toHaveLength(2))
+
+    expect(store.getWorldSetting('world_double_fail')?.name).toBe('原值')
+    const response = await fetch(`${baseUrl}/workspaces/${workspaceId}/world-settings`)
+    const dto = await response.json()
+    expect(dto.worldSettings[0]?.name).toBe('原值')
+    expect(putCount).toBe(2)
+  })
+
+  test('a write made during failure reconciliation stays pending through later refreshes', async () => {
+    const failureRefresh = deferred<void>()
+    const failureRefreshStarted = deferred<void>()
+    const secondPut = deferred<void>()
+    const secondPutStarted = deferred<void>()
+    let deferFailureRefresh = false
+    let putCount = 0
+    const controlledFetch: typeof fetch = async (input, init) => {
+      const url = String(input)
+      if (init?.method === 'PUT' && url.includes('/world-settings/world_reconcile_race')) {
+        putCount += 1
+        if (putCount === 1) return new Response('nope', { status: 500 })
+        secondPutStarted.resolve()
+        await secondPut.promise
+        return fetch(input, init)
+      }
+      if (deferFailureRefresh && init?.method === undefined && url.endsWith('/world-settings')) {
+        deferFailureRefresh = false
+        failureRefreshStarted.resolve()
+        await failureRefresh.promise
+      }
+      return fetch(input, init)
+    }
+    const store = await makeExistingWorldSettingStore('world_reconcile_race', controlledFetch)
+    const errors: unknown[] = []
+    store.onWriteError((error) => { errors.push(error) })
+
+    deferFailureRefresh = true
+    store.upsertWorldSetting({ ...worldSetting('world_reconcile_race'), name: 'A' })
+    await failureRefreshStarted.promise
+    store.upsertWorldSetting({ ...worldSetting('world_reconcile_race'), name: 'B' })
+    failureRefresh.resolve()
+    await secondPutStarted.promise
+    await store.refresh(['worldSettings'])
+
+    expect(store.getWorldSetting('world_reconcile_race')?.name).toBe('B')
+    expect(errors).toHaveLength(1)
+    secondPut.resolve()
+  })
+
   test('an older failed DELETE does not restore over a newer world setting value', async () => {
     const deleteResponse = deferred<Response>()
     const putResponse = deferred<Response>()
