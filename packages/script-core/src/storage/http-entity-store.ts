@@ -9,19 +9,20 @@ import type { Character, Location, Prop, WorldSetting } from '../schema.js'
 export interface AssetStore {
   upload(
     file: Blob,
-    type: 'character_avatar' | 'character_styling' | 'location_image' | 'storyboard_shot',
+    type: 'character_avatar' | 'character_styling' | 'location_image' | 'storyboard_shot' | 'prop_image',
   ): Promise<{ assetId: string }>
   url(assetId: string): string
 }
 
 type CharacterListDto = { characters: Character[] }
 type LocationListDto = { locations: Location[] }
+type PropListDto = { props: Prop[] }
 type RelationListDto = { relations: EntityRelation[] }
 type WorldSettingListDto = { worldSettings: WorldSetting[] }
 
 /**
  * EntityStore backed by the DreamLoom server's entity routes
- * (`<baseUrl>/workspaces/<workspaceId>/characters|locations[/relations]|world-settings`).
+ * (`<baseUrl>/workspaces/<workspaceId>/characters|locations|props[/relations]|world-settings`).
  *
  * Write-through semantics (pinned by the EntityStore contract): upserts and
  * deletes mutate the local cache and notify subscribers SYNCHRONOUSLY, then
@@ -30,9 +31,6 @@ type WorldSettingListDto = { worldSettings: WorldSetting[] }
  * subscribers are notified again, and the error is delivered to `onWriteError` listeners.
  * Deleting an id that is not in the cache is a no-op (no notify, no HTTP write),
  * matching the memory implementation.
- *
- * Props have no server route (they live in the document, not the entity
- * tables), so they are kept cache-only here.
  *
  * `refresh(kinds)` re-fetches the given lists (default: all entity kinds) and
  * reconciles the local cache with the server's state, notifying subscribers once
@@ -100,6 +98,10 @@ export function createHttpEntityStore(
     locations: async () => {
       const dto = await getJson<LocationListDto>('/locations')
       replaceMap(locations, dto.locations)
+    },
+    props: async () => {
+      const dto = await getJson<PropListDto>('/props')
+      replaceMap(props, dto.props)
     },
     characterRelations: async () => {
       const dto = await getJson<RelationListDto>('/characters/relations')
@@ -236,11 +238,14 @@ export function createHttpEntityStore(
       writeThrough(locations, location.id, location, () =>
         send('PUT', entityPath('locations', location.id), location),
       ),
-    // Cache-only: props ride on the document, not the entity routes.
-    upsertProp: (prop) => {
-      props.set(prop.id, prop)
-      notify()
-    },
+    upsertProp: (prop) =>
+      writeThrough(props, prop.id, prop, () =>
+        send('PUT', `/props/${encodeURIComponent(prop.id)}`, prop),
+      ),
+    deleteProp: (id) =>
+      writeThrough(props, id, undefined, () =>
+        send('DELETE', `/props/${encodeURIComponent(id)}`),
+      ),
     deleteCharacter: (id) =>
       writeThrough(characters, id, undefined, () => send('DELETE', entityPath('characters', id))),
     deleteLocation: (id) =>
