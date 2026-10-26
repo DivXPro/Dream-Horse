@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Atom, Clapperboard, MapPin, Plus, Users } from 'lucide-react'
+import { Clapperboard, List, MapPin, Plus, Users } from 'lucide-react'
 import { computeWorkspaceEntityStats, createId } from '@dreamloom/script-core'
 import type { Location, LocationId } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
@@ -7,12 +7,13 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { EntityCardGrid } from '../components/EntityCardGrid.js'
 import type { EntityCardItem } from '../components/EntityCardGrid.js'
 import { EntityEditDrawer } from '../components/EntityEditDrawer.js'
+import { EntityListTable } from '../components/EntityListTable.js'
 import { ImageGenDialog } from '../components/ImageGenDialog.js'
-import { RelationGraph } from '../components/RelationGraph.js'
 import { useAppRuntime } from '../runtime.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 
 const DESCRIPTION_FALLBACK = '暂无场地描述…'
+const EMPTY_HINT = '暂无场地，点击新建场地开始整理'
 
 /** 堪景图提示词预填:场地名 + 描述 + 影片美术风格(有则带上)。 */
 function locationPrompt(
@@ -34,12 +35,12 @@ function locationPrompt(
 }
 
 /**
- * Locations overview: a field-mapped sibling of CharactersView. Locations have
+ * Locations overview + 清单: a field-mapped sibling of CharactersView. Locations have
  * no color, so cards use the grid's dashed placeholder variant; stats come
  * from locationStats (场数/人数,纯数字徽章). Prop-less by contract — everything comes from
- * AppRuntimeContext. The 关系图谱 tab renders RelationGraph with neutral
- * (zinc) nodes over orphaned-safe edges; node click reuses the editingId
- * drawer wiring (kind='location').
+ * AppRuntimeContext. The 场地清单 tab renders a semantic table over the same
+ * store data (groupName → 分组, empty → 未分组); edit actions reuse the
+ * editingId drawer wiring (kind='location').
  */
 export function LocationsView() {
   const { session, entityStore, assetStore, imageGen } = useAppRuntime()
@@ -150,25 +151,6 @@ export function LocationsView() {
     [locations, stats, assetStore, imageGen, stateForRef],
   )
 
-  const graphNodes = useMemo(
-    () => locations.map((location) => ({ id: location.id, name: location.name })),
-    [locations],
-  )
-  const graphEdges = useMemo(() => {
-    // 关系可以因实体删除而孤儿化（不级联删除）——这里过滤掉悬空端点。
-    const ids = new Set(locations.map((location) => location.id))
-    return entityStore
-      .getLocationRelations()
-      .filter((relation) => ids.has(relation.fromId) && ids.has(relation.toId))
-      .map((relation) => ({
-        id: relation.id,
-        fromId: relation.fromId,
-        toId: relation.toId,
-        label: relation.label,
-      }))
-    // version is the invalidation signal for entity-store relations.
-  }, [entityStore, locations, version])
-
   const createLocation = () => {
     const location: Location = {
       id: createId('location') as LocationId,
@@ -211,9 +193,9 @@ export function LocationsView() {
             <MapPin data-icon="inline-start" />
             总览
           </TabsTrigger>
-          <TabsTrigger value="relations" className="rounded-full px-3 text-xs">
-            <Atom data-icon="inline-start" />
-            关系图谱
+          <TabsTrigger value="list" className="rounded-full px-3 text-xs">
+            <List data-icon="inline-start" />
+            场地清单
           </TabsTrigger>
         </TabsList>
         <Button size="sm" onClick={createLocation}>
@@ -224,12 +206,22 @@ export function LocationsView() {
       <TabsContent value="overview" className="flex-1 overflow-auto p-6">
         <EntityCardGrid items={items} onEdit={(item) => setEditingId(item.id)} onUpload={uploadImage} />
       </TabsContent>
-      <TabsContent value="relations" className="relative flex-1 overflow-hidden p-6">
-        <RelationGraph nodes={graphNodes} edges={graphEdges} onNodeClick={setEditingId} />
-        {graphEdges.length === 0 && (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-            <p className="text-sm text-muted-foreground">暂无关系，去编辑场地添加</p>
-          </div>
+      <TabsContent value="list" className="flex-1 overflow-auto p-6">
+        {locations.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{EMPTY_HINT}</p>
+        ) : (
+          <EntityListTable
+            rows={locations.map((location) => ({
+              id: location.id,
+              name: location.name,
+              classification: location.groupName || '未分组',
+              description: location.description || DESCRIPTION_FALLBACK,
+              ...(location.imageAssetId ? { imageUrl: assetStore.url(location.imageAssetId) } : {}),
+            }))}
+            classificationLabel="分组"
+            emptyIcon={MapPin}
+            onEdit={setEditingId}
+          />
         )}
       </TabsContent>
       {editingId !== null && (

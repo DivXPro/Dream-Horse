@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { EntityCardGrid } from '../components/EntityCardGrid.js'
 import type { EntityCardItem } from '../components/EntityCardGrid.js'
+import { EntityListTable } from '../components/EntityListTable.js'
 import { EntityEditDrawer } from '../components/EntityEditDrawer.js'
 import { ImageGenDialog } from '../components/ImageGenDialog.js'
 import { useAppRuntime } from '../runtime.js'
@@ -157,48 +158,18 @@ export function PropsView() {
         {props.length === 0 ? (
           <p className="text-sm text-muted-foreground">{EMPTY_HINT}</p>
         ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-border text-left text-xs text-muted-foreground">
-                <th className="py-2 pr-4 font-medium">图片</th>
-                <th className="py-2 pr-4 font-medium">名称</th>
-                <th className="py-2 pr-4 font-medium">分类</th>
-                <th className="py-2 pr-4 font-medium">描述</th>
-                <th className="py-2 font-medium">操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {props.map((prop) => (
-                <tr key={prop.id} className="border-b border-border/60">
-                  <td className="py-2 pr-4">
-                    {prop.imageAssetId !== undefined ? (
-                      <img
-                        src={assetStore.url(prop.imageAssetId)}
-                        alt={prop.name}
-                        className="size-10 rounded-md object-cover"
-                      />
-                    ) : (
-                      <div className="flex size-10 items-center justify-center rounded-md border-2 border-dashed border-border bg-muted/40">
-                        <Package className="size-4 text-muted-foreground" strokeWidth={1.5} />
-                      </div>
-                    )}
-                  </td>
-                  <td className="py-2 pr-4 font-medium">{prop.name}</td>
-                  <td className="py-2 pr-4 text-muted-foreground">{prop.category || '未分类'}</td>
-                  <td className="max-w-64 truncate py-2 pr-4 text-muted-foreground">
-                    {prop.description !== undefined && prop.description !== ''
-                      ? prop.description
-                      : DESCRIPTION_FALLBACK}
-                  </td>
-                  <td className="py-2">
-                    <Button variant="outline" size="xs" onClick={() => setEditingId(prop.id)}>
-                      编辑{prop.name}
-                    </Button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <EntityListTable
+            rows={props.map((prop) => ({
+              id: prop.id,
+              name: prop.name,
+              classification: prop.category || '未分类',
+              description: prop.description || DESCRIPTION_FALLBACK,
+              ...(prop.imageAssetId ? { imageUrl: assetStore.url(prop.imageAssetId) } : {}),
+            }))}
+            classificationLabel="分类"
+            emptyIcon={Package}
+            onEdit={setEditingId}
+          />
         )}
       </TabsContent>
       {editingId !== null && (
