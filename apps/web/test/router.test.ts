@@ -25,3 +25,9 @@ test('an unscoped script navigation falls back to the all scripts catalog', () =
   act(() => result.current.navigate({ name: 'script', view: 'paged' }))
   expect(location.hash).toBe('#/scripts')
 })
+
+test('an unscoped worldview navigation falls back to the catalog', () => {
+  const { result } = renderHook(() => useHashRoute())
+  act(() => result.current.navigate({ name: 'worldview' }))
+  expect(location.hash).toBe('#/scripts')
+})

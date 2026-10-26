@@ -13,10 +13,11 @@ export type AppRoute =
   | { name: 'storyboard'; workspaceId?: string; episodeId?: string; tab?: StoryboardTab; sceneId?: string }
   | { name: 'characters'; workspaceId?: string }
   | { name: 'locations'; workspaceId?: string }
+  | { name: 'worldview'; workspaceId?: string }
   | { name: 'production'; workspaceId?: string; episodeId?: string; sceneId?: string }
 
 const STORYBOARD_TABS: readonly StoryboardTab[] = ['board', 'canvas', 'table']
-const WORKSPACE_ROUTE_NAMES = new Set(['script', 'storyboard', 'characters', 'locations', 'production', 'stageWorkspace'])
+const WORKSPACE_ROUTE_NAMES = new Set(['script', 'storyboard', 'characters', 'locations', 'worldview', 'production', 'stageWorkspace'])
 
 export function workspaceIdFromHash(hash = location.hash): string | null {
   const path = hash.split('?')[0] ?? ''
@@ -46,6 +47,7 @@ function parseHash(): AppRoute {
   if (!rest) return { name: 'script', workspaceId }
   if (rest === 'characters') return { name: 'characters', workspaceId }
   if (rest === 'locations') return { name: 'locations', workspaceId }
+  if (rest === 'worldview') return { name: 'worldview', workspaceId }
   const production = /^production(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(rest)
   if (production) {
     return {
@@ -112,6 +114,8 @@ function buildHash(route: AppRoute): string {
       return `${base}/characters`
     case 'locations':
       return `${base}/locations`
+    case 'worldview':
+      return `${base}/worldview`
   }
 }
 
@@ -124,7 +128,7 @@ export function useHashRoute() {
   }, [])
   const navigate = useCallback((next: AppRoute) => {
     const workspaceId =
-      next.name === 'home' || next.name === 'scripts'
+      next.name === 'home' || next.name === 'scripts' || next.name === 'media' || next.name === 'stageGlobal' || next.name === 'stageEditor'
         ? undefined
         : ('workspaceId' in next ? next.workspaceId : undefined)
           ?? ('workspaceId' in route ? route.workspaceId : undefined)

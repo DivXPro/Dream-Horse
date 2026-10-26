@@ -40,6 +40,22 @@ describe('buildAgentContext', () => {
     expect(buildAgentContext(rt, { name: 'locations' })).toContain('「场地」视图')
   })
 
+  test('世界观视图:说明正在维护可读取和修改的设定条目', () => {
+    const route: AppRoute = { name: 'worldview', workspaceId: 'workspace_dreamloom' }
+    const ctx = buildAgentContext(rt, route)
+    expect(ctx).toContain('「世界观」视图')
+    expect(ctx).toBe('用户正在「世界观」视图维护世界观设定(可读取、修改条目)')
+  })
+
+  test('非工作区视图:提供可读上下文', () => {
+    expect(buildAgentContext(rt, { name: 'home' })).toBe('用户正在首页')
+    expect(buildAgentContext(rt, { name: 'scripts' })).toBe('用户正在浏览剧本目录')
+    expect(buildAgentContext(rt, { name: 'media' })).toBe('用户正在浏览媒体集')
+    expect(buildAgentContext(rt, { name: 'stageGlobal' })).toBe('用户正在浏览全局 3D 场景库')
+    expect(buildAgentContext(rt, { name: 'stageWorkspace' })).toBe('用户正在浏览工作区 3D 场景')
+    expect(buildAgentContext(rt, { name: 'stageEditor', sceneId: 'scene_001' })).toBe('用户正在编辑 3D 场景')
+  })
+
   test('分镜视图:剧集 + 表格页签', () => {
     const route: AppRoute = { name: 'storyboard', episodeId: 'episode_001', tab: 'table' }
     const ctx = buildAgentContext(rt, route)

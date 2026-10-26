@@ -16,6 +16,7 @@ export type EntityChangeKind =
   | 'locations'
   | 'characterRelations'
   | 'locationRelations'
+  | 'worldSettings'
   | 'assets'
 
 export type EntitiesChangedEvent = {

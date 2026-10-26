@@ -1,5 +1,14 @@
 import type { EntityDictionary, EntitySeed } from './entity-dictionary.js'
-import type { Character, CharacterId, Location, LocationId, Prop, PropId } from './schema.js'
+import type {
+  Character,
+  CharacterId,
+  Location,
+  LocationId,
+  Prop,
+  PropId,
+  WorldSetting,
+  WorldSettingId,
+} from './schema.js'
 
 export type EntityRelation = {
   id: string
@@ -10,12 +19,21 @@ export type EntityRelation = {
 }
 
 /** 可被 refresh 重拉的数据类别;与服务端 entities.changed 事件的 kinds 对齐。 */
-export type EntityRefreshKind = 'characters' | 'locations' | 'characterRelations' | 'locationRelations'
+export type EntityRefreshKind =
+  | 'characters'
+  | 'locations'
+  | 'characterRelations'
+  | 'locationRelations'
+  | 'worldSettings'
 
 export interface EntityStore extends EntityDictionary {
   readonly ready: Promise<void>
   deleteCharacter(id: CharacterId): void
   deleteLocation(id: LocationId): void
+  getWorldSettings(): readonly WorldSetting[]
+  getWorldSetting(id: WorldSettingId): WorldSetting | undefined
+  upsertWorldSetting(setting: WorldSetting): void
+  deleteWorldSetting(id: WorldSettingId): void
   getCharacterRelations(): readonly EntityRelation[]
   getLocationRelations(): readonly EntityRelation[]
   upsertCharacterRelation(relation: EntityRelation): void
@@ -38,6 +56,7 @@ export function createMemoryEntityStore(seed?: Partial<EntitySeed>): EntityStore
   const props = new Map<string, Prop>(Object.entries(seed?.props ?? {}))
   const characterRelations = new Map<string, EntityRelation>()
   const locationRelations = new Map<string, EntityRelation>()
+  const worldSettings = new Map<string, WorldSetting>()
   const listeners = new Set<() => void>()
   const notify = () => {
     for (const listener of listeners) listener()
@@ -48,13 +67,17 @@ export function createMemoryEntityStore(seed?: Partial<EntitySeed>): EntityStore
     getCharacter: (id) => characters.get(id),
     getLocations: () => [...locations.values()],
     getLocation: (id) => locations.get(id),
+    getWorldSettings: () => [...worldSettings.values()],
+    getWorldSetting: (id) => worldSettings.get(id),
     getProps: () => [...props.values()],
     getProp: (id) => props.get(id),
     upsertCharacter: (character) => { characters.set(character.id, character); notify() },
     upsertLocation: (location) => { locations.set(location.id, location); notify() },
+    upsertWorldSetting: (setting) => { worldSettings.set(setting.id, setting); notify() },
     upsertProp: (prop) => { props.set(prop.id, prop); notify() },
     deleteCharacter: (id) => { if (characters.delete(id)) notify() },
     deleteLocation: (id) => { if (locations.delete(id)) notify() },
+    deleteWorldSetting: (id) => { if (worldSettings.delete(id)) notify() },
     getCharacterRelations: () => [...characterRelations.values()],
     getLocationRelations: () => [...locationRelations.values()],
     upsertCharacterRelation: (relation) => { characterRelations.set(relation.id, relation); notify() },

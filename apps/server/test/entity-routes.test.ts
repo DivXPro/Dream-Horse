@@ -5,7 +5,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { eq } from 'drizzle-orm'
 import type { FastifyInstance } from 'fastify'
 import { buildServer } from '../src/server.js'
-import { assets } from '../src/db/schema.js'
+import { assets, worldSettings } from '../src/db/schema.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { registerTestWorkspaces } from './fixtures/register-workspaces.js'
 
@@ -45,6 +45,109 @@ const location = {
   multiViewAssetId: 'asset_multi_view',
   createdAt: 2000,
 }
+
+const worldSetting = {
+  id: 'world_1',
+  name: '时代背景',
+  content: '架空的九十年代',
+  sortOrder: 0,
+  createdAt: 1000,
+}
+
+test('world settings round-trip, stable ordering and strict validation', async () => {
+  expect((await app.inject({
+    method: 'PUT', url: '/api/workspaces/w1/world-settings/world_2',
+    payload: { ...worldSetting, id: 'world_2', name: '社会制度', sortOrder: 1 },
+  })).statusCode).toBe(204)
+  expect((await app.inject({
+    method: 'PUT', url: '/api/workspaces/w1/world-settings/world_1', payload: worldSetting,
+  })).statusCode).toBe(204)
+  expect((await app.inject({
+    method: 'PUT', url: '/api/workspaces/w1/world-settings/world_1',
+    payload: { ...worldSetting, content: '修改后' },
+  })).statusCode).toBe(204)
+
+  const res = await app.inject({ method: 'GET', url: '/api/workspaces/w1/world-settings' })
+  expect(res.statusCode).toBe(200)
+  expect(res.json().worldSettings.map((s: { id: string }) => s.id)).toEqual(['world_1', 'world_2'])
+  expect(res.json().worldSettings[0].content).toBe('修改后')
+
+  const bad = await app.inject({
+    method: 'PUT', url: '/api/workspaces/w1/world-settings/world_bad',
+    payload: { ...worldSetting, id: 'world_bad', bogus: true },
+  })
+  expect(bad.statusCode).toBe(400)
+  expect(bad.json().error.code).toBe('INVALID_BODY')
+
+  expect((await app.inject({
+    method: 'DELETE', url: '/api/workspaces/w1/world-settings/world_2',
+  })).statusCode).toBe(204)
+})
+
+test('world settings with identical sort keys use id as the deterministic tiebreaker', async () => {
+  for (const id of ['world_tie_b', 'world_tie_a']) {
+    expect((await app.inject({
+      method: 'PUT', url: `/api/workspaces/w-pk/world-settings/${id}`,
+      payload: { ...worldSetting, id, sortOrder: 7, createdAt: 7000 },
+    })).statusCode).toBe(204)
+  }
+  const res = await app.inject({ method: 'GET', url: '/api/workspaces/w-pk/world-settings' })
+  expect(res.statusCode).toBe(200)
+  expect(res.json().worldSettings.map((s: { id: string }) => s.id)).toEqual(['world_tie_a', 'world_tie_b'])
+})
+
+test('world setting id cannot be taken over from another workspace', async () => {
+  await app.inject({ method: 'PUT', url: '/api/workspaces/w-iso/world-settings/world_shared', payload: { ...worldSetting, id: 'world_shared' } })
+  const other = await app.inject({
+    method: 'PUT', url: '/api/workspaces/w-other/world-settings/world_shared',
+    payload: { ...worldSetting, id: 'world_shared', content: '越权修改' },
+  })
+  expect(other.statusCode).toBe(404)
+  const original = await app.inject({ method: 'GET', url: '/api/workspaces/w-iso/world-settings' })
+  expect(original.json().worldSettings[0].content).toBe('架空的九十年代')
+  const otherList = await app.inject({ method: 'GET', url: '/api/workspaces/w-other/world-settings' })
+  expect(otherList.json()).toEqual({ worldSettings: [] })
+})
+
+test('world setting upsert rejects a cross-workspace conflict immediately before insert', async () => {
+  const id = 'world_conflict_before_insert'
+  const db = app.db as any
+  const originalInsert = db.insert
+  const published: string[][] = []
+  const unsubscribe = app.events.subscribe('w-other', (event) => published.push(event.kinds))
+  db.insert = (table: unknown) => {
+    const builder = originalInsert.call(db, table)
+    if (table !== worldSettings) return builder
+    const originalValues = builder.values.bind(builder)
+    builder.values = (values: Record<string, unknown>) => {
+      const query = originalValues(values)
+      if (values.id !== id) return query
+      const originalThen = query.then.bind(query)
+      query.then = (...args: any[]) => originalInsert.call(db, worldSettings)
+        .values({ ...worldSetting, id, workspaceId: 'w-iso', content: '原工作区', updatedAt: 1 })
+        .onConflictDoNothing()
+        .then(() => originalThen(...args))
+      return query
+    }
+    return builder
+  }
+
+  try {
+    const other = await app.inject({
+      method: 'PUT', url: `/api/workspaces/w-other/world-settings/${id}`,
+      payload: { ...worldSetting, id, content: '并发越权修改' },
+    })
+    expect(other.statusCode).toBe(404)
+    const original = await app.inject({ method: 'GET', url: '/api/workspaces/w-iso/world-settings' })
+    expect(original.json().worldSettings.find((s: { id: string }) => s.id === id).content).toBe('原工作区')
+    const otherList = await app.inject({ method: 'GET', url: '/api/workspaces/w-other/world-settings' })
+    expect(otherList.json().worldSettings).toEqual([])
+    expect(published).toEqual([])
+  } finally {
+    unsubscribe()
+    db.insert = originalInsert
+  }
+})
 
 test('character round-trip via HTTP', async () => {
   expect(

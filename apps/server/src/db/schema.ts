@@ -76,6 +76,16 @@ export const locations = sqliteTable('locations', {
   updatedAt: integer('updatedAt').notNull(),
 })
 
+export const worldSettings = sqliteTable('world_settings', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspaceId').notNull(),
+  name: text('name').notNull(),
+  content: text('content').notNull(),
+  sortOrder: integer('sortOrder').notNull(),
+  createdAt: integer('createdAt').notNull(),
+  updatedAt: integer('updatedAt').notNull(),
+}, (t) => [index('world_settings_ws_order_idx').on(t.workspaceId, t.sortOrder, t.createdAt)])
+
 export const characterRelations = sqliteTable('character_relations', {
   id: text('id').primaryKey(),
   workspaceId: text('workspaceId').notNull(),

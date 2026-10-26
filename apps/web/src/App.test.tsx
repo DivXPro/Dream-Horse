@@ -70,6 +70,15 @@ test('点击人物切换到人物区', async () => {
   expect(location.hash).toBe('#/scripts/workspace_dreamloom/characters')
 })
 
+test('点击世界观切换到设定页并显示导航计数', async () => {
+  render(<App />)
+  const navigation = await screen.findByRole('button', { name: /^世界观/ })
+  expect(navigation).toHaveTextContent('0')
+  fireEvent.click(navigation)
+  expect(await screen.findByTestId('worldview-view')).toBeInTheDocument()
+  expect(location.hash).toBe('#/scripts/workspace_dreamloom/worldview')
+})
+
 test('顶部剧本选择器打开后显示切换标题和菜单项', async () => {
   render(<App />)
   fireEvent.click(await screen.findByRole('button', { name: '选择剧本' }))

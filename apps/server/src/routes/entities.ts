@@ -1,8 +1,8 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { and, asc, eq } from 'drizzle-orm'
-import { CharacterSchema, LocationSchema } from '@dreamloom/script-core'
-import type { Character, EntityRelation, Location } from '@dreamloom/script-core'
-import { characterRelations, characters, locationRelations, locations } from '../db/schema.js'
+import { CharacterSchema, LocationSchema, WorldSettingSchema } from '@dreamloom/script-core'
+import type { Character, EntityRelation, Location, WorldSetting } from '@dreamloom/script-core'
+import { characterRelations, characters, locationRelations, locations, worldSettings } from '../db/schema.js'
 import { createAssetReaper } from '../storage/reap.js'
 import type { EntityChangeKind } from '../realtime/event-bus.js'
 import { requireTenant } from '../tenancy.js'
@@ -45,6 +45,18 @@ function locationToDto(row: LocationRow): Location {
     ...(row.imageAssetId != null ? { imageAssetId: row.imageAssetId } : {}),
     ...(row.multiViewAssetId != null ? { multiViewAssetId: row.multiViewAssetId } : {}),
     ...(row.groupName != null ? { groupName: row.groupName } : {}),
+    createdAt: row.createdAt,
+  }
+}
+
+type WorldSettingRow = typeof worldSettings.$inferSelect
+
+function worldSettingToDto(row: WorldSettingRow): WorldSetting {
+  return {
+    id: row.id as WorldSetting['id'],
+    name: row.name,
+    content: row.content,
+    sortOrder: row.sortOrder,
     createdAt: row.createdAt,
   }
 }
@@ -354,6 +366,42 @@ export function entityRoutes(app: FastifyInstance) {
       await reaper(prior.multiViewAssetId)
     }
     publishChanged(request, ['locations'])
+    return reply.code(204).send()
+  })
+
+  app.get('/api/workspaces/:workspaceId/world-settings', async (request) => {
+    const { workspaceId } = request.params as { workspaceId: string }
+    const rows = await db.select().from(worldSettings)
+      .where(eq(worldSettings.workspaceId, workspaceId))
+      .orderBy(asc(worldSettings.sortOrder), asc(worldSettings.createdAt), asc(worldSettings.id))
+    return { worldSettings: rows.map(worldSettingToDto) }
+  })
+
+  app.put('/api/workspaces/:workspaceId/world-settings/:id', async (request, reply) => {
+    const { workspaceId, id } = request.params as { workspaceId: string; id: string }
+    const parsed = WorldSettingSchema.safeParse(request.body)
+    if (!parsed.success) return invalidBody(reply, 'invalid world setting body')
+    const setting = parsed.data
+    const values = { ...setting, id, workspaceId, updatedAt: Date.now() }
+    const written = await db.insert(worldSettings).values(values).onConflictDoUpdate({
+      target: worldSettings.id,
+      set: { ...setting, id, updatedAt: values.updatedAt },
+      setWhere: eq(worldSettings.workspaceId, workspaceId),
+    }).returning({ id: worldSettings.id })
+    if (written.length === 0) {
+      return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'world setting not found' } })
+    }
+    publishChanged(request, ['worldSettings'])
+    return reply.code(204).send()
+  })
+
+  app.delete('/api/workspaces/:workspaceId/world-settings/:id', async (request, reply) => {
+    const { workspaceId, id } = request.params as { workspaceId: string; id: string }
+    await db.delete(worldSettings).where(and(
+      eq(worldSettings.workspaceId, workspaceId),
+      eq(worldSettings.id, id),
+    ))
+    publishChanged(request, ['worldSettings'])
     return reply.code(204).send()
   })
 }

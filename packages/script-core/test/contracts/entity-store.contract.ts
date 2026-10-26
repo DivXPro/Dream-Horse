@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest'
 import type { EntitySeed } from '../../src/entity-dictionary.js'
 import type { EntityRelation, EntityStore } from '../../src/entity-store.js'
 import { seedFeatureFilmEntities } from '../../src/fixtures.js'
-import type { Character, Location } from '../../src/schema.js'
+import type { Character, Location, WorldSetting } from '../../src/schema.js'
 
 /**
  * Implementation-agnostic contract for the EntityStore interface. Every store
@@ -151,11 +151,43 @@ export function describeEntityStoreContract(
       }
     })
 
+    test('world settings upsert, overwrite, notify and delete round-trip', async () => {
+      const { store, close } = await makeStore()
+      try {
+        let calls = 0
+        const off = store.subscribe(() => { calls += 1 })
+        const setting: WorldSetting = {
+          id: 'world_900',
+          name: '时代背景',
+          content: '近未来海滨城市',
+          sortOrder: 0,
+          createdAt: 1,
+        }
+        store.upsertWorldSetting(setting)
+        expect(store.getWorldSetting('world_900')).toEqual(setting)
+        expect(store.getWorldSettings()).toEqual([setting])
+        expect(calls).toBe(1)
+
+        const updated = { ...setting, content: '被海墙包围的旧城', sortOrder: 2 }
+        store.upsertWorldSetting(updated)
+        expect(store.getWorldSettings()).toEqual([updated])
+        expect(calls).toBe(2)
+
+        store.deleteWorldSetting('world_900')
+        expect(store.getWorldSetting('world_900')).toBeUndefined()
+        expect(store.getWorldSettings()).toEqual([])
+        expect(calls).toBe(3)
+        off()
+      } finally {
+        await close()
+      }
+    })
+
     test('refresh resolves, with and without explicit kinds', async () => {
       const { store, close } = await makeStore()
       try {
         await store.refresh()
-        await store.refresh(['characters', 'locationRelations'])
+        await store.refresh(['characters', 'locationRelations', 'worldSettings'])
       } finally {
         await close()
       }
