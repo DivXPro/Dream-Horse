@@ -1,10 +1,10 @@
 import { and, count, eq, or } from 'drizzle-orm'
 import type { Db } from '../db/index.js'
-import { assets, characters, locations } from '../db/schema.js'
+import { assets, characters, locations, props } from '../db/schema.js'
 import type { ObjectStorage } from './types.js'
 
 /**
- * Whether any character/location still references `assetId`. Checks are
+ * Whether any character/location/prop still references `assetId`. Checks are
  * global (not workspace-scoped) because asset ids are unique across the app —
  * a cross-workspace reference is still a live reference we must respect.
  */
@@ -23,7 +23,11 @@ export async function assetIsReferenced(db: Db, assetId: string): Promise<boolea
     .select({ n: count() })
     .from(locations)
     .where(or(eq(locations.imageAssetId, assetId), eq(locations.multiViewAssetId, assetId)))
-  return (characterHits[0]?.n ?? 0) + (locationHits[0]?.n ?? 0) > 0
+  const propHits = await db
+    .select({ n: count() })
+    .from(props)
+    .where(eq(props.imageAssetId, assetId))
+  return (characterHits[0]?.n ?? 0) + (locationHits[0]?.n ?? 0) + (propHits[0]?.n ?? 0) > 0
 }
 
 /**

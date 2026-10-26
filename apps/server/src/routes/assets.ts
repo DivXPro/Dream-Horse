@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { and, eq } from 'drizzle-orm'
 import { assets } from '../db/schema.js'
 import { assetIsReferenced } from '../storage/reap.js'
-import { isAssetType, storeAsset } from '../storage/assets.js'
+import { ASSET_TYPES, isAssetType, storeAsset } from '../storage/assets.js'
 import { requireTenant } from '../tenancy.js'
 
 function badRequest(reply: FastifyReply, code: string, message: string) {
@@ -31,12 +31,12 @@ export function assetRoutes(app: FastifyInstance) {
     })
   }
 
-  // POST /api/workspaces/:workspaceId/assets?type=character_avatar|character_styling|location_image|storyboard_shot
+  // POST /api/workspaces/:workspaceId/assets?type=character_avatar|character_styling|location_image|prop_image|storyboard_shot
   app.post('/api/workspaces/:workspaceId/assets', async (request, reply) => {
     const { workspaceId } = request.params as { workspaceId: string }
     const { type } = request.query as { type?: string }
     if (!isAssetType(type)) {
-      return badRequest(reply, 'INVALID_TYPE', 'type must be character_avatar, character_styling, location_image or storyboard_shot')
+      return badRequest(reply, 'INVALID_TYPE', `type must be one of ${ASSET_TYPES.join(', ')}`)
     }
     const file = await request.file()
     if (!file) return badRequest(reply, 'MISSING_FILE', 'multipart request must contain a file')
@@ -62,7 +62,7 @@ export function assetRoutes(app: FastifyInstance) {
       mimeType: file.mimetype,
     })
     publishChanged(request)
-    return { assetId }
+    return reply.code(201).send({ assetId })
   })
 
   // GET /api/workspaces/:workspaceId/assets/:id
@@ -99,7 +99,7 @@ export function assetRoutes(app: FastifyInstance) {
       return conflict(reply, 'ASSET_IN_USE', 'storyboard shot assets are owned by the workspace document and cannot be deleted here')
     }
     if (await assetIsReferenced(db, row.id)) {
-      return conflict(reply, 'ASSET_IN_USE', 'asset is still referenced by a character or location')
+      return conflict(reply, 'ASSET_IN_USE', 'asset is still referenced by a character, location or prop')
     }
     // Row first, object second: on a storage failure we leave an orphan blob
     // that no route can reach (they all key off the row), never a dangling row.

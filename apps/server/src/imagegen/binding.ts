@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm'
 import type { Db } from '../db/index.js'
-import { characters, locations } from '../db/schema.js'
+import { characters, locations, props } from '../db/schema.js'
 import { LOCAL_USER_ID } from '../identity.js'
 import type { EventBus } from '../realtime/event-bus.js'
 import { createAssetReaper } from '../storage/reap.js'
@@ -23,11 +23,13 @@ export type EntityImageBinding =
       field: 'avatarAssetId' | 'stylingAssetId' | 'stylingThreeViewAssetId'
     }
   | { entity: 'location'; entityId: string; field: 'imageAssetId' | 'multiViewAssetId' }
+  | { entity: 'prop'; entityId: string; field: 'imageAssetId' }
   | { entity: 'shot'; entityId: string; sceneId: string }
   | { entity: 'productionShot'; entityId: string; sceneId: string }
 
 const CHARACTER_FIELDS = new Set(['avatarAssetId', 'stylingAssetId', 'stylingThreeViewAssetId'])
 const LOCATION_FIELDS = new Set(['imageAssetId', 'multiViewAssetId'])
+const PROP_FIELDS = new Set(['imageAssetId'])
 
 /**
  * 校验并规范化 job 请求里的 binding;非法结构抛 INVALID_REQUEST。
@@ -57,6 +59,9 @@ export function parseEntityImageBinding(value: unknown): EntityImageBinding | un
       field: b['field'] as 'imageAssetId' | 'multiViewAssetId',
     }
   }
+  if (b['entity'] === 'prop' && typeof b['field'] === 'string' && PROP_FIELDS.has(b['field'])) {
+    return { entity: 'prop', entityId, field: 'imageAssetId' }
+  }
   if (b['entity'] === 'shot') {
     const sceneId = b['sceneId']
     if (typeof sceneId !== 'string' || sceneId.length < 1 || sceneId.length > 100) {
@@ -73,7 +78,7 @@ export function parseEntityImageBinding(value: unknown): EntityImageBinding | un
   }
   throw new ImageGenError(
     'INVALID_REQUEST',
-    'binding must be {entity:"character", field:"avatarAssetId"|"stylingAssetId"|"stylingThreeViewAssetId"}, {entity:"location", field:"imageAssetId"|"multiViewAssetId"}, {entity:"shot", sceneId} or {entity:"productionShot", sceneId}',
+    'binding must be {entity:"character", field:"avatarAssetId"|"stylingAssetId"|"stylingThreeViewAssetId"}, {entity:"location", field:"imageAssetId"|"multiViewAssetId"}, {entity:"prop", field:"imageAssetId"}, {entity:"shot", sceneId} or {entity:"productionShot", sceneId}',
   )
 }
 
@@ -116,17 +121,36 @@ export function createEntityImageBindingApplier(deps: {
       })
       return
     }
-    const where = and(eq(locations.id, binding.entityId), eq(locations.workspaceId, workspaceId))
-    const row = (await db.select().from(locations).where(where))[0]
-    if (!row) return
-    const previous = row[binding.field]
-    await db.update(locations).set({ [binding.field]: assetId, updatedAt: Date.now() }).where(where)
-    await reaper(previous)
-    events.publish({
-      type: 'entities.changed',
-      workspaceId,
-      kinds: ['locations'],
-      sourceUserId: LOCAL_USER_ID,
-    })
+    if (binding.entity === 'prop') {
+      const where = and(eq(props.id, binding.entityId), eq(props.workspaceId, workspaceId))
+      const row = (await db.select().from(props).where(where))[0]
+      if (!row) return
+      const previous = row[binding.field]
+      await db.update(props).set({ [binding.field]: assetId, updatedAt: Date.now() }).where(where)
+      await reaper(previous)
+      events.publish({
+        type: 'entities.changed',
+        workspaceId,
+        kinds: ['props'],
+        sourceUserId: LOCAL_USER_ID,
+      })
+      return
+    }
+    if (binding.entity === 'location') {
+      const where = and(eq(locations.id, binding.entityId), eq(locations.workspaceId, workspaceId))
+      const row = (await db.select().from(locations).where(where))[0]
+      if (!row) return
+      const previous = row[binding.field]
+      await db.update(locations).set({ [binding.field]: assetId, updatedAt: Date.now() }).where(where)
+      await reaper(previous)
+      events.publish({
+        type: 'entities.changed',
+        workspaceId,
+        kinds: ['locations'],
+        sourceUserId: LOCAL_USER_ID,
+      })
+      return
+    }
+    // 未识别的变体(解析器已拦截)不回填,不落到某个实体表的默认分支。
   }
 }

@@ -535,6 +535,20 @@ test('replacing a prop image reaps the old asset, and deletion reaps the rest', 
   expect(existsSync(join(assetsDir, 'reap_prop_b'))).toBe(false)
 })
 
+test('an asset shared by two props is kept until the last reference is gone', async () => {
+  await seedAsset('reap_prop_shared', 'prop_image')
+  await putProp('w-reap', { id: 'p_shared_1', name: 'X', imageAssetId: 'reap_prop_shared', createdAt: 1 })
+  await putProp('w-reap', { id: 'p_shared_2', name: 'Y', imageAssetId: 'reap_prop_shared', createdAt: 1 })
+  // p_shared_1 drops it — p_shared_2 still references it, so it survives.
+  await putProp('w-reap', { id: 'p_shared_1', name: 'X', createdAt: 1 })
+  expect(await assetRow('reap_prop_shared')).toBeDefined()
+  // p_shared_2 is deleted — nothing left, reaped.
+  const del = await app.inject({ method: 'DELETE', url: '/api/workspaces/w-reap/props/p_shared_2' })
+  expect(del.statusCode).toBe(204)
+  expect(await assetRow('reap_prop_shared')).toBeUndefined()
+  expect(existsSync(join(assetsDir, 'reap_prop_shared'))).toBe(false)
+})
+
 test('location multi-view replacement and deletion reap only orphaned assets', async () => {
   await seedAsset('reap_loc_main', 'location_image')
   await seedAsset('reap_loc_multi_a', 'location_image')
