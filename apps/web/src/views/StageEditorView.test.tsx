@@ -194,7 +194,7 @@ test('scene A exit flush rejection still resets A and lets scene B boot with its
 })
 
 async function requestPublish() {
-  fireEvent.click(await screen.findByRole('button', { name: '场景 Scene A 操作' }))
+  fireEvent.click(await screen.findByRole('button', { name: '场景 Scene A 操作', expanded: false }))
   fireEvent.click(await screen.findByRole('menuitem', { name: '发布到全局' }))
   const confirmation = await screen.findByRole('alertdialog', { name: '发布场景到全局' })
   fireEvent.click(within(confirmation).getByRole('button', { name: '发布' }))

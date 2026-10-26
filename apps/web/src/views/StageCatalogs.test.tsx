@@ -114,7 +114,7 @@ describe('WorkspaceStageView', () => {
     vi.mocked(updateStageScene).mockResolvedValue({ ...document, name: '雨夜码头', revision: 4 })
     render(<WorkspaceStageView workspaceId="w1" />)
 
-    fireEvent.click(await screen.findByRole('button', { name: '场景 码头夜景 操作' }))
+    fireEvent.click(await screen.findByRole('button', { name: '场景 码头夜景 操作', expanded: false }))
     fireEvent.click(await screen.findByRole('menuitem', { name: '重命名' }))
     const dialog = await screen.findByRole('dialog', { name: '重命名场景' })
     const input = within(dialog).getByLabelText('场景名称')
@@ -134,7 +134,7 @@ describe('WorkspaceStageView', () => {
     vi.mocked(deleteStageScene).mockResolvedValue(undefined)
     render(<WorkspaceStageView workspaceId="w1" />)
 
-    fireEvent.click(await screen.findByRole('button', { name: '场景 码头夜景 操作' }))
+    fireEvent.click(await screen.findByRole('button', { name: '场景 码头夜景 操作', expanded: false }))
     fireEvent.click(await screen.findByRole('menuitem', { name: '删除' }))
     const confirmation = await screen.findByRole('alertdialog', { name: '删除场景' })
     expect(deleteStageScene).not.toHaveBeenCalled()
@@ -151,7 +151,7 @@ describe('WorkspaceStageView', () => {
     vi.mocked(publishStageScene).mockResolvedValue(sceneDocument(globalScene))
     render(<WorkspaceStageView workspaceId="w1" />)
 
-    fireEvent.click(await screen.findByRole('button', { name: '场景 码头夜景 操作' }))
+    fireEvent.click(await screen.findByRole('button', { name: '场景 码头夜景 操作', expanded: false }))
     fireEvent.click(await screen.findByRole('menuitem', { name: '发布到全局' }))
     const confirmation = await screen.findByRole('alertdialog', { name: '发布场景到全局' })
     fireEvent.click(within(confirmation).getByRole('button', { name: '发布' }))
