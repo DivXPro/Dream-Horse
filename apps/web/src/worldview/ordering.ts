@@ -19,3 +19,19 @@ export function moveWorldSetting(
   ordered.splice(to, 0, moved!)
   return ordered.map((item, index) => ({ ...item, sortOrder: index }))
 }
+
+export function moveWorldSettingTo(
+  settings: readonly WorldSetting[],
+  activeId: string,
+  overId: string,
+): WorldSetting[] {
+  const ordered = sortWorldSettings(settings)
+  const from = ordered.findIndex((item) => item.id === activeId)
+  const to = ordered.findIndex((item) => item.id === overId)
+  if (from < 0 || to < 0 || from === to) {
+    return ordered.map((item, index) => ({ ...item, sortOrder: index }))
+  }
+  const [moved] = ordered.splice(from, 1)
+  ordered.splice(to, 0, moved!)
+  return ordered.map((item, index) => ({ ...item, sortOrder: index }))
+}

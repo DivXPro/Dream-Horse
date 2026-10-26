@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import type { WorldSetting } from '@dreamloom/script-core'
 import { createSettingsFromTemplate, WORLDVIEW_TEMPLATES } from '../src/worldview/templates.js'
-import { moveWorldSetting, sortWorldSettings } from '../src/worldview/ordering.js'
+import { moveWorldSetting, moveWorldSettingTo, sortWorldSettings } from '../src/worldview/ordering.js'
 
 const existing: WorldSetting = {
   id: 'world_existing', name: '已有设定', content: '保留我', sortOrder: 4, createdAt: 1,
@@ -31,4 +31,21 @@ test('moveWorldSetting swaps neighbors and normalizes contiguous order', () => {
   expect(moved.map((item) => item.sortOrder)).toEqual([0, 1, 2])
   expect(moveWorldSetting(settings, 'b', 'up').map((item) => item.id)).toEqual(['b', 'c', 'a'])
   expect(moveWorldSetting(settings, 'a', 'down').map((item) => item.id)).toEqual(['b', 'c', 'a'])
+})
+
+test('moveWorldSettingTo reorders by target id, normalizes order and preserves inputs', () => {
+  const settings = [
+    { ...existing, id: 'a', sortOrder: 8 },
+    { ...existing, id: 'b', sortOrder: 3 },
+    { ...existing, id: 'c', sortOrder: 5 },
+  ]
+  const snapshot = structuredClone(settings)
+  const moved = moveWorldSettingTo(settings, 'a', 'b')
+  expect(moved.map((item) => item.id)).toEqual(['a', 'b', 'c'])
+  expect(moved.map((item) => item.sortOrder)).toEqual([0, 1, 2])
+  expect(moveWorldSettingTo(settings, 'a', 'c').map((item) => item.id)).toEqual(['b', 'a', 'c'])
+  expect(moveWorldSettingTo(settings, 'a', 'a').map((item) => item.id)).toEqual(['b', 'c', 'a'])
+  expect(moveWorldSettingTo(settings, 'missing', 'b').map((item) => item.id)).toEqual(['b', 'c', 'a'])
+  expect(moveWorldSettingTo(settings, 'a', 'missing').map((item) => item.id)).toEqual(['b', 'c', 'a'])
+  expect(settings).toEqual(snapshot)
 })
