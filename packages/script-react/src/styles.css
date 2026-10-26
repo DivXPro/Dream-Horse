@@ -679,15 +679,16 @@
   border-radius: 8px;
   overflow: hidden;
   background: rgba(255, 255, 255, 0.95);
-  border: 1px solid #d8ddd9;
   -webkit-backdrop-filter: blur(40px);
   backdrop-filter: blur(40px);
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.12);
   pointer-events: none;
 }
 /* Ghost preview text is faded gray so it reads as a dragged copy, not live
-   content. Applied to the clone only, so the card's own border stays solid. */
+   content. Cloned blocks do not carry their editing borders into the preview. */
 .dl-block-drag-ghost > * {
+  border: none;
+  outline: none;
   opacity: 0.55;
 }
 
