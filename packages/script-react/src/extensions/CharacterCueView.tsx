@@ -120,6 +120,7 @@ export function CharacterCueView({ node, getPos, editor }: NodeViewProps) {
       ref={wrapperRef}
       className="dl-character-cue"
       data-block-type="character-cue"
+      data-picker-open={editing ? '' : undefined}
     >
       <span className="dl-cue-area">
         {/* The raw content must come first inside the area and stay in the

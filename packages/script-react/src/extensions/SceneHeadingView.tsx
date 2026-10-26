@@ -329,6 +329,7 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
       ref={wrapperRef}
       className="dl-scene-heading"
       data-block-type="scene-heading"
+      data-picker-open={editingField !== null ? '' : undefined}
     >
       <span className="dl-scene-no" contentEditable={false} hidden={hidden}>
         {numberText}

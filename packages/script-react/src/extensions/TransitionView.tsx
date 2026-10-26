@@ -120,6 +120,7 @@ export function TransitionView({ node, getPos, editor }: NodeViewProps) {
       className="dl-transition"
       data-block-type="transition"
       data-kind={kind ?? undefined}
+      data-picker-open={editing ? '' : undefined}
     >
       <span className="dl-transition-area">
         {/* The raw content stays in the layout (the caret lives there); it is

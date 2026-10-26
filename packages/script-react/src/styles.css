@@ -498,6 +498,37 @@
   vertical-align: top;
 }
 
+@keyframes dlStructuredCaretBlink {
+  0%, 45% {
+    opacity: 1;
+  }
+  50%, 95% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+.dl-structured-block-caret:not(:has([data-picker-open])) .dl-heading-tail::after,
+.dl-structured-block-caret:not(:has([data-picker-open])) .dl-cue-formatted::after,
+.dl-structured-block-caret:not(:has([data-picker-open])) .dl-transition-formatted::after {
+  content: '';
+  display: inline-block;
+  width: 0;
+  height: 1em;
+  border-left: 1px solid var(--dl-text-color, #171a19);
+  vertical-align: text-bottom;
+  pointer-events: none;
+  animation: dlStructuredCaretBlink 1.1s step-end infinite;
+}
+
+.ProseMirror:not(:focus) .dl-structured-block-caret .dl-heading-tail::after,
+.ProseMirror:not(:focus) .dl-structured-block-caret .dl-cue-formatted::after,
+.ProseMirror:not(:focus) .dl-structured-block-caret .dl-transition-formatted::after {
+  visibility: hidden;
+}
+
 /* Option popups (Base UI Select/Combobox): a floating panel below the edited
    segment; trigger/input keep the segment's plain-text look. Theme tokens keep
    the portaled popup consistent with the host in light and dark modes. */

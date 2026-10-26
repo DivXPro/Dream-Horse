@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { createWorkspaceSession, seedFeatureFilm } from '@dreamloom/script-core'
+import { fireEvent } from '@testing-library/react'
+import {
+  createMemoryEntityDictionary,
+  createWorkspaceSession,
+  seedFeatureFilm,
+  seedFeatureFilmEntities,
+} from '@dreamloom/script-core'
 import type { Editor } from '@tiptap/core'
 import { createScriptEditor } from '../index.js'
 
@@ -7,12 +13,14 @@ const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 function createEditor() {
   const session = createWorkspaceSession(seedFeatureFilm())
+  const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
   const element = document.createElement('div')
   document.body.appendChild(element)
   const editor = createScriptEditor({
     session,
     episodeId: 'episode_001',
     format: 'hollywood',
+    dictionary,
     element,
   })
   editor.commands.insertContentAt(editor.state.doc.content.size, [
@@ -50,8 +58,9 @@ function block(editor: Editor, blockId: string) {
     }
     return true
   })
-  if (!found) throw new Error(`block not found: ${blockId}`)
-  return found
+  const result = found as { pos: number; nodeSize: number } | null
+  if (!result) throw new Error(`block not found: ${blockId}`)
+  return result
 }
 
 function blockDom(editor: Editor, blockId: string): HTMLElement {
@@ -104,4 +113,24 @@ describe('structured block caret decoration', () => {
     editor.destroy()
     element.remove()
   })
+})
+
+describe('structured block picker state', () => {
+  it.each(['caret_heading', 'caret_cue', 'caret_transition'])(
+    'marks the picker open only while %s is editing',
+    async (blockId) => {
+      const { editor, element } = createEditor()
+      await nextTick()
+      const dom = blockDom(editor, blockId).querySelector<HTMLElement>('[data-block-type]')!
+      expect(dom).not.toHaveAttribute('data-picker-open')
+      fireEvent.click(dom.querySelector('.dl-heading-segment')!)
+      await nextTick()
+      expect(dom).toHaveAttribute('data-picker-open', '')
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+      await nextTick()
+      expect(dom).not.toHaveAttribute('data-picker-open')
+      editor.destroy()
+      element.remove()
+    },
+  )
 })
