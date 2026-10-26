@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { and, asc, eq } from 'drizzle-orm'
 import { CharacterSchema, LocationSchema, PropSchema, WorldSettingSchema } from '@dreamloom/script-core'
 import type { Character, EntityRelation, Location, Prop, WorldSetting } from '@dreamloom/script-core'
-import { characterRelations, characters, locationRelations, locations, props, worldSettings } from '../db/schema.js'
+import { assets, characterRelations, characters, locationRelations, locations, props, worldSettings } from '../db/schema.js'
 import { createAssetReaper } from '../storage/reap.js'
 import type { EntityChangeKind } from '../realtime/event-bus.js'
 import { requireTenant } from '../tenancy.js'
@@ -396,6 +396,13 @@ export function entityRoutes(app: FastifyInstance) {
     const parsed = PropSchema.safeParse(request.body)
     if (!parsed.success) return invalidBody(reply, 'invalid prop body')
     const p = parsed.data
+    if (p.imageAssetId !== undefined) {
+      const asset = (await db.select({ workspaceId: assets.workspaceId }).from(assets)
+        .where(eq(assets.id, p.imageAssetId)))[0]
+      if (asset && asset.workspaceId !== workspaceId) {
+        return invalidBody(reply, 'prop image asset does not belong to workspace')
+      }
+    }
     // Fetch the pre-existing row first (the upsert below can't tell us what
     // this update is replacing) so we can reap any asset it orphans.
     const prior = (await db.select().from(props).where(and(eq(props.id, id), eq(props.workspaceId, workspaceId))))[0]

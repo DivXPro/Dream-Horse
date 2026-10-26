@@ -589,3 +589,87 @@ test('an entity referencing a never-uploaded asset id still PUTs cleanly', async
   expect(put.statusCode).toBe(204)
   expect((await app.db.select().from(assets)).length).toBe(countBefore)
 })
+
+test('prop PUT rejects another workspace image without persisting an association or publishing', async () => {
+  await seedAsset('foreign_prop_create', 'prop_image', 'w-iso')
+  const events: string[][] = []
+  const unsubscribe = app.events.subscribe('w-other', (event) => events.push(event.kinds))
+
+  const put = await putProp('w-other', {
+    id: 'p_foreign_create',
+    name: '越权道具',
+    imageAssetId: 'foreign_prop_create',
+    createdAt: 1,
+  })
+
+  expect(put.statusCode).toBe(400)
+  expect(put.json().error.code).toBe('INVALID_BODY')
+  expect((await assetRow('foreign_prop_create'))?.workspaceId).toBe('w-iso')
+  expect(existsSync(join(assetsDir, 'foreign_prop_create'))).toBe(true)
+  const otherProps = await app.inject({ method: 'GET', url: '/api/workspaces/w-other/props' })
+  expect(otherProps.json().props.find((p: { id: string }) => p.id === 'p_foreign_create')).toBeUndefined()
+  expect(events).toEqual([])
+  unsubscribe()
+})
+
+test('prop image replacement rejects another workspace image and preserves both existing assets', async () => {
+  await seedAsset('foreign_prop_replace', 'prop_image', 'w-iso')
+  await seedAsset('own_prop_replace', 'prop_image', 'w-other')
+  expect((await putProp('w-other', {
+    id: 'p_foreign_replace',
+    name: '怀表',
+    imageAssetId: 'own_prop_replace',
+    createdAt: 1,
+  })).statusCode).toBe(204)
+  const events: string[][] = []
+  const unsubscribe = app.events.subscribe('w-other', (event) => events.push(event.kinds))
+
+  const put = await putProp('w-other', {
+    id: 'p_foreign_replace',
+    name: '怀表',
+    imageAssetId: 'foreign_prop_replace',
+    createdAt: 1,
+  })
+
+  expect(put.statusCode).toBe(400)
+  expect(put.json().error.code).toBe('INVALID_BODY')
+  const otherProps = await app.inject({ method: 'GET', url: '/api/workspaces/w-other/props' })
+  expect(otherProps.json().props.find((p: { id: string }) => p.id === 'p_foreign_replace').imageAssetId)
+    .toBe('own_prop_replace')
+  expect(await assetRow('own_prop_replace')).toBeDefined()
+  expect(existsSync(join(assetsDir, 'own_prop_replace'))).toBe(true)
+  expect(await assetRow('foreign_prop_replace')).toBeDefined()
+  expect(existsSync(join(assetsDir, 'foreign_prop_replace'))).toBe(true)
+  expect(events).toEqual([])
+  unsubscribe()
+})
+
+test('prop deletion after a rejected cross-workspace replacement never reaps the foreign image', async () => {
+  await seedAsset('foreign_prop_delete', 'prop_image', 'w-iso')
+  await seedAsset('own_prop_delete', 'prop_image', 'w-other')
+  expect((await putProp('w-other', {
+    id: 'p_foreign_delete',
+    name: '怀表',
+    imageAssetId: 'own_prop_delete',
+    createdAt: 1,
+  })).statusCode).toBe(204)
+  const rejected = await putProp('w-other', {
+    id: 'p_foreign_delete',
+    name: '怀表',
+    imageAssetId: 'foreign_prop_delete',
+    createdAt: 1,
+  })
+  expect(rejected.statusCode).toBe(400)
+  const beforeDelete = await app.inject({ method: 'GET', url: '/api/workspaces/w-other/props' })
+  expect(beforeDelete.json().props.find((p: { id: string }) => p.id === 'p_foreign_delete').imageAssetId)
+    .toBe('own_prop_delete')
+
+  const del = await app.inject({ method: 'DELETE', url: '/api/workspaces/w-other/props/p_foreign_delete' })
+
+  expect(del.statusCode).toBe(204)
+  expect(await assetRow('own_prop_delete')).toBeUndefined()
+  expect((await assetRow('foreign_prop_delete'))?.workspaceId).toBe('w-iso')
+  expect(existsSync(join(assetsDir, 'foreign_prop_delete'))).toBe(true)
+  const afterDelete = await app.inject({ method: 'GET', url: '/api/workspaces/w-other/props' })
+  expect(afterDelete.json().props.find((p: { id: string }) => p.id === 'p_foreign_delete')).toBeUndefined()
+})

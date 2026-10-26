@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { List, Package, Plus } from 'lucide-react'
+import { toast } from 'sonner'
 import type { Prop, PropId } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -96,9 +97,13 @@ export function PropsView() {
   }
 
   const uploadImage = async (item: EntityCardItem, file: File) => {
-    const { assetId } = await assetStore.upload(file, 'prop_image')
-    const current = entityStore.getProp(item.id as PropId)
-    if (current) entityStore.upsertProp({ ...current, imageAssetId: assetId })
+    try {
+      const { assetId } = await assetStore.upload(file, 'prop_image')
+      const current = entityStore.getProp(item.id as PropId)
+      if (current) entityStore.upsertProp({ ...current, imageAssetId: assetId })
+    } catch {
+      toast.error('道具图片上传失败，请重试')
+    }
   }
 
   const genProp = genTargetId !== null ? entityStore.getProp(genTargetId) : undefined

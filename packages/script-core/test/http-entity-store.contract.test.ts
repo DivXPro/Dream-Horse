@@ -410,6 +410,115 @@ describe('HttpEntityStore refresh', () => {
     expect(store.getWorldSetting('world_delete_fail')?.name).toBe('原值')
   })
 
+  test('prop writes serialize per id even when the later completion is released first', async () => {
+    const firstPut = deferred<void>()
+    const secondPut = deferred<void>()
+    const secondPutStarted = deferred<void>()
+    const completions: string[] = []
+    let putCount = 0
+    const controlledFetch: typeof fetch = async (input, init) => {
+      if (init?.method === 'PUT' && String(input).includes('/props/prop_write_queue')) {
+        putCount += 1
+        if (putCount === 1) await firstPut.promise
+        else {
+          secondPutStarted.resolve()
+          await secondPut.promise
+        }
+        const response = await fetch(input, init)
+        completions.push(String(JSON.parse(String(init.body)).name))
+        return response
+      }
+      return fetch(input, init)
+    }
+    const { workspaceId, store } = await makeWorkspace(controlledFetch)
+
+    store.upsertProp({ id: 'prop_write_queue', name: 'A', createdAt: 1 })
+    store.upsertProp({ id: 'prop_write_queue', name: 'B', createdAt: 1 })
+    await vi.waitFor(() => expect(putCount).toBe(1))
+    secondPut.resolve()
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(putCount).toBe(1)
+    firstPut.resolve()
+    await secondPutStarted.promise
+
+    await vi.waitFor(async () => {
+      const response = await fetch(`${baseUrl}/workspaces/${workspaceId}/props`)
+      const dto = await response.json()
+      expect(dto.props[0]?.name).toBe('B')
+    })
+    expect(completions).toEqual(['A', 'B'])
+    expect(store.getProp('prop_write_queue')?.name).toBe('B')
+  })
+
+  test('an older failed prop PUT cannot roll back the newer successful value', async () => {
+    const firstPut = deferred<Response>()
+    const secondPut = deferred<Response>()
+    const secondPutStarted = deferred<void>()
+    let putCount = 0
+    const controlledFetch: typeof fetch = async (input, init) => {
+      if (init?.method === 'PUT' && String(input).includes('/props/prop_put_race')) {
+        putCount += 1
+        if (putCount === 1) return firstPut.promise
+        secondPutStarted.resolve()
+        await secondPut.promise
+        return fetch(input, init)
+      }
+      return fetch(input, init)
+    }
+    const { workspaceId, store } = await makeWorkspace(controlledFetch)
+    const errors: unknown[] = []
+    let notifications = 0
+    store.onWriteError((error) => { errors.push(error) })
+    store.subscribe(() => { notifications += 1 })
+
+    store.upsertProp({ id: 'prop_put_race', name: '旧写入', createdAt: 1 })
+    store.upsertProp({ id: 'prop_put_race', name: '新值', createdAt: 1 })
+    await vi.waitFor(() => expect(putCount).toBe(1))
+    secondPut.resolve(new Response(null, { status: 204 }))
+    firstPut.resolve(new Response('nope', { status: 500 }))
+    await vi.waitFor(() => expect(errors).toHaveLength(1))
+    await secondPutStarted.promise
+
+    await vi.waitFor(async () => {
+      const response = await fetch(`${baseUrl}/workspaces/${workspaceId}/props`)
+      const dto = await response.json()
+      expect(dto.props[0]?.name).toBe('新值')
+    })
+    expect(store.getProp('prop_put_race')?.name).toBe('新值')
+    expect(notifications).toBe(2)
+  })
+
+  test('refresh preserves a prop upsert made while its stale response is in flight', async () => {
+    const refreshStarted = deferred<void>()
+    const refreshResponse = deferred<Response>()
+    const putResponse = deferred<Response>()
+    let deferRefresh = false
+    const controlledFetch: typeof fetch = (input, init) => {
+      const url = String(input)
+      if (deferRefresh && url.endsWith('/props')) {
+        refreshStarted.resolve()
+        return refreshResponse.promise
+      }
+      if (init?.method === 'PUT' && url.includes('/props/prop_refresh_race')) {
+        return putResponse.promise
+      }
+      return fetch(input, init)
+    }
+    const { store } = await makeWorkspace(controlledFetch)
+    deferRefresh = true
+    const refreshing = store.refresh(['props'])
+    await refreshStarted.promise
+
+    store.upsertProp({ id: 'prop_refresh_race', name: '新值', createdAt: 1 })
+    refreshResponse.resolve(new Response(JSON.stringify({ props: [] }), {
+      status: 200, headers: { 'content-type': 'application/json' },
+    }))
+    await refreshing
+
+    expect(store.getProp('prop_refresh_race')?.name).toBe('新值')
+    putResponse.resolve(new Response(null, { status: 204 }))
+  })
+
   test('refresh() picks up characters written directly via the routes', async () => {
     const { workspaceId, store } = await makeWorkspace()
     expect(store.getCharacter('character_r1')).toBeUndefined()

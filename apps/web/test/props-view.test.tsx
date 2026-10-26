@@ -3,6 +3,7 @@ import { expect, test, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { Prop, PropId } from '@dreamloom/script-core'
 import { PropsView } from '../src/views/PropsView.js'
+import { Toaster } from '../src/components/ui/sonner.js'
 import { AppRuntimeContext } from '../src/runtime.js'
 import type { AppRuntime } from '../src/runtime.js'
 import { createTestRuntime } from './helpers.js'
@@ -165,6 +166,29 @@ test('上传道具图走 assetStore.upload(prop_image) 并写回 imageAssetId', 
   expect(uploadSpy).toHaveBeenCalledWith(file, 'prop_image')
   const image = await screen.findByRole('img', { name: '褪色戏票' })
   expect(image).toHaveAttribute('src', '/api/assets/asset_test')
+})
+
+test('上传失败显示错误提示并保留原道具图', async () => {
+  const runtime = createTestRuntime()
+  seedProps(runtime, [PROP_WATCH])
+  vi.spyOn(runtime.assetStore, 'upload').mockRejectedValue(new Error('network unavailable'))
+  render(
+    <AppRuntimeContext.Provider value={runtime}>
+      <PropsView />
+      <Toaster />
+    </AppRuntimeContext.Provider>,
+  )
+  const originalImage = await screen.findByRole('img', { name: '旧怀表' })
+  expect(originalImage).toHaveAttribute('src', '/api/assets/asset_watch')
+  const file = new File(['png-bytes'], 'watch.png', { type: 'image/png' })
+
+  fireEvent.change(screen.getByTestId('avatar-input-prop_watch'), {
+    target: { files: [file] },
+  })
+
+  expect(await screen.findByText('道具图片上传失败，请重试')).toBeVisible()
+  expect(runtime.entityStore.getProp('prop_watch' as PropId)?.imageAssetId).toBe('asset_watch')
+  expect(screen.getByRole('img', { name: '旧怀表' })).toHaveAttribute('src', '/api/assets/asset_watch')
 })
 
 test('生图打开 ImageGenDialog 预填名称/分类/描述，提交 prop_image 任务与绑定', async () => {
