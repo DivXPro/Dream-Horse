@@ -12,11 +12,12 @@ export type ImageGenTargetType =
   | 'character_avatar'
   | 'character_styling'
   | 'location_image'
+  | 'prop_image'
   | 'storyboard_shot'
   | 'production_shot'
 
 /**
- * 图片回填绑定:job 完成时产物归属的字段。character/location 由服务端
+ * 图片回填绑定:job 完成时产物归属的字段。character/location/prop 由服务端
  * 回填(并回收旧图、广播变更);shot 在客户端 CRDT,服务端只广播 assets
  * 事件,由客户端回填监听(useShotBindingBackfill)写入 shot.assetId;
  * productionShot 同理(写入 productionShot.imageAssetId)。
@@ -28,6 +29,7 @@ export type EntityImageBinding =
       field: 'avatarAssetId' | 'stylingAssetId' | 'stylingThreeViewAssetId'
     }
   | { entity: 'location'; entityId: string; field: 'imageAssetId' | 'multiViewAssetId' }
+  | { entity: 'prop'; entityId: string; field: 'imageAssetId' }
   | { entity: 'shot'; entityId: string; sceneId: string }
   | { entity: 'productionShot'; entityId: string; sceneId: string }
 
