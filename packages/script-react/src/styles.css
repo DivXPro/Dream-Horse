@@ -408,23 +408,40 @@
 }
 /* Empty prose blocks (action/dialogue/subtitle/note) show a gray hint via a
    node decoration's data-placeholder; the document itself stays empty. */
+.dl-block-empty {
+  min-height: 1em;
+}
 .dl-block-empty::before {
   content: attr(data-placeholder);
-  color: var(--dl-placeholder-color, #9aa29e);
+  color: var(--dl-placeholder-color, #b8bfbb);
+  float: left;
+  height: 0;
   pointer-events: none;
 }
 .dl-block-empty::after {
-  color: var(--dl-placeholder-color, #9aa29e);
+  color: var(--dl-placeholder-color, #b8bfbb);
+  float: left;
+  height: 0;
+}
+.ProseMirror:not(:focus) .dl-block-empty::before {
+  visibility: hidden;
+}
+.ProseMirror:not(:focus) .dl-block-empty::after {
+  visibility: hidden;
+}
+.ProseMirror:focus .dl-block-empty::before {
+  visibility: visible;
+}
+.ProseMirror:focus .dl-block-empty::after {
+  visibility: visible;
 }
 /* Empty parenthetical: merge the hint INTO the opening bracket so the
-   brackets hug the placeholder text — （括注） / (括注) — instead of leaving
-   real text between bare brackets. Beats both the bracket rules and the
-   generic placeholder rule on specificity. */
+   brackets hug the full placeholder text. */
 .dl-format-hollywood [data-block-type='parenthetical'].dl-block-empty::before {
-  content: '(括注';
+  content: '(' attr(data-placeholder);
 }
 .dl-format-asian [data-block-type='parenthetical'].dl-block-empty::before {
-  content: '（括注';
+  content: '（' attr(data-placeholder);
 }
 /* Placeholder segments: fields with no value yet keep the focused-style
    background always on, so a blank block reads as editable slots. */

@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   createMemoryEntityDictionary,
@@ -6,6 +8,18 @@ import {
   seedFeatureFilmEntities,
 } from '@dreamloom/script-core'
 import { createScriptEditor } from '../index.js'
+
+const cssPath = ['packages/script-react/src/styles.css', 'src/styles.css']
+  .map((path) => resolve(process.cwd(), path))
+  .find(existsSync)
+if (!cssPath) throw new Error('styles.css not found')
+const css = readFileSync(cssPath, 'utf8')
+
+function declarations(selector: string): string {
+  const start = css.indexOf(`${selector} {`)
+  if (start === -1) throw new Error(`selector not found: ${selector}`)
+  return css.slice(css.indexOf('{', start), css.indexOf('}', start))
+}
 
 const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
@@ -32,7 +46,7 @@ function blockDom(editor: Editor, index: number): HTMLElement {
 }
 
 describe('empty prose block placeholders', () => {
-  it('decorates empty action/dialogue/subtitle/note blocks with data-placeholder', async () => {
+  it('decorates only the empty block containing the cursor', async () => {
     const { editor } = createEditor()
     await nextTick()
     const before = editor.view.dom.children.length
@@ -47,35 +61,57 @@ describe('empty prose block placeholders', () => {
     await nextTick()
 
     const cases: [number, string | null][] = [
-      [before, '动作'],
-      [before + 1, '台词'],
-      [before + 2, '字幕'],
-      [before + 3, '旁注'],
-      // Transition has no placeholder; the parenthetical does (its brackets
-      // wrap the hint via CSS).
+      [before, '写点画面，按 Tab 可以切换格式'],
+      [before + 1, '让角色说点什么，按 Tab 可以切换格式'],
+      [before + 2, '写下屏幕上的字，按 Tab 可以切换格式'],
+      [before + 3, '留句创作备注，按 Tab 可以切换格式'],
       [before + 4, null],
-      [before + 5, '括注'],
+      [before + 5, '补一句语气，按 Tab 可以切换格式'],
     ]
+    const positions: number[] = []
+    editor.state.doc.forEach((node, offset) => positions.push(offset + 1))
     for (const [index, placeholder] of cases) {
-      const dom = blockDom(editor, index)
-      if (placeholder === null) {
-        expect(dom.classList.contains('dl-block-empty')).toBe(false)
-        expect(dom.getAttribute('data-placeholder')).toBeNull()
-      } else {
-        expect(dom.classList.contains('dl-block-empty')).toBe(true)
-        expect(dom.getAttribute('data-placeholder')).toBe(placeholder)
+      editor.commands.setTextSelection(positions[index]!)
+      await nextTick()
+      for (const [otherIndex] of cases) {
+        const dom = blockDom(editor, otherIndex)
+        const expected = otherIndex === index ? placeholder : null
+        expect(dom.classList.contains('dl-block-empty')).toBe(expected !== null)
+        expect(dom.getAttribute('data-placeholder')).toBe(expected)
       }
     }
     editor.destroy()
+  })
+
+  it('keeps placeholder pseudo-elements out of the text layout', () => {
+    expect(declarations('.dl-block-empty')).toContain('min-height: 1em')
+    for (const selector of ['.dl-block-empty::before', '.dl-block-empty::after']) {
+      const block = declarations(selector)
+      expect(block, selector).toContain('float: left')
+      expect(block, selector).toContain('height: 0')
+    }
+    for (const format of ['hollywood', 'asian']) {
+      expect(
+        declarations(`.dl-format-${format} [data-block-type='parenthetical'].dl-block-empty::before`),
+      ).toContain('attr(data-placeholder)')
+    }
+    for (const pseudo of ['::before', '::after']) {
+      expect(declarations(`.ProseMirror:not(:focus) .dl-block-empty${pseudo}`)).toContain(
+        'visibility: hidden',
+      )
+      expect(declarations(`.ProseMirror:focus .dl-block-empty${pseudo}`)).toContain(
+        'visibility: visible',
+      )
+    }
   })
 
   it('drops the decoration as soon as the block has text', async () => {
     const { editor } = createEditor()
     await nextTick()
     editor.commands.insertContentAt(editor.state.doc.content.size, {
-      type: 'action',
-      attrs: { blockId: 'ph_typing' },
+      type: 'action', attrs: { blockId: 'ph_typing' },
     })
+    editor.commands.setTextSelection(editor.state.doc.content.size - 1)
     await nextTick()
     const index = editor.view.dom.children.length - 1
     expect(blockDom(editor, index).classList.contains('dl-block-empty')).toBe(true)

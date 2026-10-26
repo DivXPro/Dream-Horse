@@ -12,16 +12,45 @@ test('empty prose blocks render a placeholder that typing clears', async ({ page
   await insertBlock(page, 'insertAction')
   const action = page.locator('[data-block-type="action"].dl-block-empty').last()
   await expect(action).toBeVisible()
-  expect(await placeholderContent(action)).toBe('"动作"')
+  expect(await placeholderContent(action)).toBe('"写点画面，按 Tab 可以切换格式"')
 
   await insertBlock(page, 'insertSubtitle')
   const subtitle = page.locator('[data-block-type="subtitle"].dl-block-empty').last()
   await expect(subtitle).toBeVisible()
-  expect(await placeholderContent(subtitle)).toBe('"字幕"')
+  expect(await placeholderContent(subtitle)).toBe('"写下屏幕上的字，按 Tab 可以切换格式"')
 
   // Typing into the block drops the placeholder (the doc holds real text now).
   await subtitle.click()
   await page.keyboard.type('三年后。')
   await expect(page.locator('[data-block-type="subtitle"].dl-block-empty')).toHaveCount(0)
   await expect(page.locator('[data-block-type="subtitle"]').last()).toHaveText('三年后。')
+})
+
+test('placeholder shows only while its block is focused and uses a lighter color', async ({
+  page,
+}) => {
+  await page.goto('/?scenario=feature-film')
+  await insertBlock(page, 'insertAction')
+  await insertBlock(page, 'insertSubtitle')
+
+  const action = page.locator('[data-block-type="action"]').last()
+  const subtitle = page.locator('[data-block-type="subtitle"]').last()
+  await expect(action).not.toHaveClass(/dl-block-empty/)
+  await expect(subtitle).toHaveClass(/dl-block-empty/)
+
+  const placeholderStyle = () =>
+    subtitle.evaluate((el) => {
+      const style = getComputedStyle(el, '::before')
+      return { visibility: style.visibility, color: style.color }
+    })
+  await subtitle.click()
+  expect(await placeholderStyle()).toEqual({ visibility: 'visible', color: 'rgb(184, 191, 187)' })
+
+  await page.evaluate(() => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+  })
+  expect((await placeholderStyle()).visibility).toBe('hidden')
+
+  await subtitle.click()
+  expect((await placeholderStyle()).visibility).toBe('visible')
 })

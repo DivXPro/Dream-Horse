@@ -13,11 +13,11 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view'
  */
 
 export const BLOCK_PLACEHOLDER_TEXT: Record<string, string> = {
-  action: '动作',
-  dialogue: '台词',
-  parenthetical: '括注',
-  subtitle: '字幕',
-  note: '旁注',
+  action: '写点画面，按 Tab 可以切换格式',
+  dialogue: '让角色说点什么，按 Tab 可以切换格式',
+  parenthetical: '补一句语气，按 Tab 可以切换格式',
+  subtitle: '写下屏幕上的字，按 Tab 可以切换格式',
+  note: '留句创作备注，按 Tab 可以切换格式',
 }
 
 export const blockPlaceholderPluginKey = new PluginKey('blockPlaceholder')
@@ -30,18 +30,18 @@ export const BlockPlaceholderExtension = Extension.create({
         key: blockPlaceholderPluginKey,
         props: {
           decorations(state) {
-            const decorations: Decoration[] = []
-            state.doc.forEach((node, offset) => {
-              const text = BLOCK_PLACEHOLDER_TEXT[node.type.name]
-              if (!text || node.content.size > 0) return
-              decorations.push(
-                Decoration.node(offset, offset + node.nodeSize, {
-                  class: 'dl-block-empty',
-                  'data-placeholder': text,
-                }),
-              )
-            })
-            return decorations.length > 0 ? DecorationSet.create(state.doc, decorations) : null
+            const { selection } = state
+            if (!selection.empty || selection.$from.depth !== 1) return null
+            const node = selection.$from.parent
+            const text = BLOCK_PLACEHOLDER_TEXT[node.type.name]
+            if (!text || node.content.size > 0) return null
+            const offset = selection.$from.before(1)
+            return DecorationSet.create(state.doc, [
+              Decoration.node(offset, offset + node.nodeSize, {
+                class: 'dl-block-empty',
+                'data-placeholder': text,
+              }),
+            ])
           },
         },
       }),

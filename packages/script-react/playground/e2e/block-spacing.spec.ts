@@ -42,10 +42,9 @@ test('an empty parenthetical renders （）on a single line and stays editable',
   const height = await paren.evaluate((el) => el.getBoundingClientRect().height)
   expect(height).toBeLessThan(40)
 
-  // The brackets hug the gray hint text: （括注 merged into the opening
-  // pseudo-element, closing bracket from the format rule.
+  // The brackets hug the complete gray hint, including its keyboard tip.
   const pseudo = (p: string) => paren.evaluate((el, ps) => getComputedStyle(el, ps).content, p)
-  expect(await pseudo('::before')).toBe('"(括注"')
+  expect(await pseudo('::before')).toBe('"(补一句语气，按 Tab 可以切换格式"')
   expect(await pseudo('::after')).toBe('")"')
 
   // Still editable: typing lands inside the brackets.
