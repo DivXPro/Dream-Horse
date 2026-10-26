@@ -343,37 +343,30 @@ test('编辑按钮打开场地抽屉，分组字段可编辑并保存', async ()
   })
 })
 
-test('关系图谱 tab 渲染图谱、过滤孤儿关系，点击节点打开场地抽屉', async () => {
+test('场地清单 tab 渲染语义表格，编辑动作打开场地抽屉', async () => {
   const { runtime } = renderWithRuntime(<LocationsView />)
   await screen.findByText('旧货码头')
-  fireEvent.click(screen.getByRole('tab', { name: '关系图谱' }))
-  const graph = await screen.findByTestId('relation-graph')
-  // 无关系时节点仍渲染 + 场地措辞的中央提示
-  expect(within(graph).getByText('旧货码头')).toBeInTheDocument()
-  expect(screen.getByText('暂无关系，去编辑场地添加')).toBeInTheDocument()
+  // 场地页的关系图谱已被清单取代（关系图谱仍保留在人物页）。
+  expect(screen.queryByRole('tab', { name: '关系图谱' })).toBeNull()
 
-  // 一条正常关系 + 一条孤儿关系（不级联删除）
+  // 给茶馆后门补一条真实描述，清单应展示它而不是兜底文案。
   act(() => {
-    runtime.entityStore.upsertLocationRelation({
-      id: 'rel_loc_ok',
-      fromId: 'location_001',
-      toId: 'location_002',
-      label: '相邻',
-      createdAt: 0,
-    })
-    runtime.entityStore.upsertLocationRelation({
-      id: 'rel_loc_orphan',
-      fromId: 'location_001',
-      toId: 'location_ghost',
-      label: '幽灵',
-      createdAt: 0,
-    })
+    const teaHouse = runtime.entityStore.getLocation('location_002')!
+    runtime.entityStore.upsertLocation({ ...teaHouse, description: '霓虹灯下的窄巷' })
   })
-  expect(await within(graph).findByText('相邻')).toBeInTheDocument()
-  expect(within(graph).queryByText('幽灵')).not.toBeInTheDocument()
-  expect(screen.queryByText('暂无关系，去编辑场地添加')).not.toBeInTheDocument()
 
-  fireEvent.click(within(graph).getByText('茶馆后门'))
+  fireEvent.click(screen.getByRole('tab', { name: '场地清单' }))
+  const table = screen.getByRole('table')
+  expect(within(table).getByText('旧货码头')).toBeInTheDocument()
+  expect(within(table).getByText('茶馆后门')).toBeInTheDocument()
+  expect(within(table).getByText('霓虹灯下的窄巷')).toBeInTheDocument()
+  // 两颗种子场地都无分组 → 未分组兜底；旧货码头无描述 → 描述兜底。
+  expect(within(table).getAllByText('未分组')).toHaveLength(2)
+  expect(within(table).getByText('暂无场地描述…')).toBeInTheDocument()
+  // 分类列头用地道措辞「分组」。
+  expect(screen.getByRole('columnheader', { name: '分组' })).toBeInTheDocument()
+
+  fireEvent.click(within(table).getByRole('button', { name: '编辑茶馆后门' }))
   const drawer = await screen.findByTestId('entity-edit-drawer')
   expect(within(drawer).getByLabelText('场地名称')).toHaveValue('茶馆后门')
 })
