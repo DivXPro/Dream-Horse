@@ -14,6 +14,7 @@
 export type EntityChangeKind =
   | 'characters'
   | 'locations'
+  | 'props'
   | 'characterRelations'
   | 'locationRelations'
   | 'worldSettings'
