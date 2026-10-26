@@ -70,7 +70,8 @@ export function PropsView() {
         ...(prop.imageAssetId !== undefined
           ? { imageUrl: assetStore.url(prop.imageAssetId) }
           : {}),
-        // 设定图链(refId = propId):点击打开提示词弹窗。
+        // 设定图链(refId = propId):点击打开提示词弹窗。未配置 imageGen 时
+        // 显式隐藏生图按钮(不渲染「即将上线」占位)。
         ...(imageGen !== undefined
           ? {
               gen: {
@@ -79,7 +80,7 @@ export function PropsView() {
                 onRetry: () => setGenTargetId(prop.id),
               },
             }
-          : {}),
+          : { hideGen: true }),
       })),
     [props, assetStore, imageGen, stateForRef],
   )

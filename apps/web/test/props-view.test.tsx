@@ -90,8 +90,8 @@ test('总览展示道具卡片与分类徽章，道具清单渲染语义表格',
   expect(ticketCard.querySelector('[data-placeholder-variant="dashed"]')).toBeInTheDocument()
   expect(within(ticketCard).getByText('未分类')).toBeInTheDocument()
   expect(within(ticketCard).getByText('暂无描述…')).toBeInTheDocument()
-  // 无 imageGen 时生图钮是禁用的「即将上线」占位。
-  expect(within(ticketCard).getByRole('button', { name: '生图' })).toBeDisabled()
+  // 无 imageGen 时生图按钮整体不渲染(显式隐藏,非禁用占位)。
+  expect(within(ticketCard).queryByRole('button', { name: '生图' })).toBeNull()
   expect(runtime.entityStore.getProps()).toHaveLength(2)
 
   fireEvent.click(screen.getByRole('tab', { name: '道具清单' }))

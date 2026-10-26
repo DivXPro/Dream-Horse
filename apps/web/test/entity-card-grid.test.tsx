@@ -132,3 +132,17 @@ describe('EntityCardGrid 生图/上传互斥', () => {
     expect(upload.title).toBe('生成中,暂不能上传')
   })
 })
+
+describe('EntityCardGrid 生图按钮显隐', () => {
+  test('未配置 gen 且未声明 hideGen:仍渲染禁用的「即将上线」占位(角色/场地行为不变)', () => {
+    render(<EntityCardGrid items={[makeItem({ gen: undefined })]} onEdit={() => {}} onUpload={() => {}} />)
+    const gen = screen.getByTestId('gen-image-character_1') as HTMLButtonElement
+    expect(gen.disabled).toBe(true)
+    expect(gen.title).toBe('AI 生图即将上线')
+  })
+
+  test('hideGen 为 true 时主图生图按钮整体不渲染', () => {
+    render(<EntityCardGrid items={[makeItem({ gen: undefined, hideGen: true })]} onEdit={() => {}} onUpload={() => {}} />)
+    expect(screen.queryByTestId('gen-image-character_1')).toBeNull()
+  })
+})
