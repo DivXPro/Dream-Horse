@@ -1,0 +1,107 @@
+import { describe, expect, it } from 'vitest'
+import { createWorkspaceSession, seedFeatureFilm } from '@dreamloom/script-core'
+import type { Editor } from '@tiptap/core'
+import { createScriptEditor } from '../index.js'
+
+const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+function createEditor() {
+  const session = createWorkspaceSession(seedFeatureFilm())
+  const element = document.createElement('div')
+  document.body.appendChild(element)
+  const editor = createScriptEditor({
+    session,
+    episodeId: 'episode_001',
+    format: 'hollywood',
+    element,
+  })
+  editor.commands.insertContentAt(editor.state.doc.content.size, [
+    {
+      type: 'sceneHeading',
+      attrs: { blockId: 'caret_heading' },
+      content: [{ type: 'text', text: 'INT. 仓库 - 夜' }],
+    },
+    {
+      type: 'characterCue',
+      attrs: { blockId: 'caret_cue' },
+      content: [{ type: 'text', text: '阿明' }],
+    },
+    { type: 'transition', attrs: { blockId: 'caret_transition', kind: 'cut-to' } },
+    {
+      type: 'transition',
+      attrs: { blockId: 'caret_legacy', kind: null },
+      content: [{ type: 'text', text: '慢慢化出' }],
+    },
+    {
+      type: 'action',
+      attrs: { blockId: 'caret_action' },
+      content: [{ type: 'text', text: '雨落下。' }],
+    },
+  ])
+  return { editor, element }
+}
+
+function block(editor: Editor, blockId: string) {
+  let found: { pos: number; nodeSize: number } | null = null
+  editor.state.doc.descendants((node, pos) => {
+    if (node.attrs.blockId === blockId) {
+      found = { pos, nodeSize: node.nodeSize }
+      return false
+    }
+    return true
+  })
+  if (!found) throw new Error(`block not found: ${blockId}`)
+  return found
+}
+
+function blockDom(editor: Editor, blockId: string): HTMLElement {
+  const dom = editor.view.nodeDOM(block(editor, blockId).pos)
+  if (!(dom instanceof HTMLElement)) throw new Error(`block DOM not found: ${blockId}`)
+  return dom
+}
+
+function selectEnd(editor: Editor, blockId: string) {
+  const { pos, nodeSize } = block(editor, blockId)
+  editor.commands.setTextSelection(pos + nodeSize - 1)
+}
+
+describe('structured block caret decoration', () => {
+  it('decorates only the supported structured block containing the collapsed selection', async () => {
+    const { editor, element } = createEditor()
+    await nextTick()
+    for (const blockId of ['caret_heading', 'caret_cue', 'caret_transition']) {
+      selectEnd(editor, blockId)
+      await nextTick()
+      for (const otherId of ['caret_heading', 'caret_cue', 'caret_transition']) {
+        expect(blockDom(editor, otherId).classList.contains('dl-structured-block-caret')).toBe(
+          otherId === blockId,
+        )
+      }
+    }
+    for (const blockId of ['caret_legacy', 'caret_action']) {
+      selectEnd(editor, blockId)
+      await nextTick()
+      expect(blockDom(editor, blockId).classList.contains('dl-structured-block-caret')).toBe(false)
+    }
+    editor.destroy()
+    element.remove()
+  })
+
+  it('removes the decoration for a non-collapsed selection', async () => {
+    const { editor, element } = createEditor()
+    await nextTick()
+    selectEnd(editor, 'caret_heading')
+    await nextTick()
+    expect(blockDom(editor, 'caret_heading').classList.contains('dl-structured-block-caret')).toBe(
+      true,
+    )
+    const { from } = editor.state.selection
+    editor.commands.setTextSelection({ from: from - 1, to: from })
+    await nextTick()
+    expect(blockDom(editor, 'caret_heading').classList.contains('dl-structured-block-caret')).toBe(
+      false,
+    )
+    editor.destroy()
+    element.remove()
+  })
+})
