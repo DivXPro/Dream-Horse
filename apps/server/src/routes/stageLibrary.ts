@@ -323,13 +323,15 @@ export function stageLibraryRoutes(app: FastifyInstance) {
 
   app.get('/api/workspaces/:workspaceId/stage-library/blobs', async (request, reply) => {
     const { workspaceId } = request.params as { workspaceId: string }
-    await reconcileStageReferenceCaches(db)
+    await reconcileStageReferenceCaches(db, true)
     const blobs = await db.select({ id: scene3dBlobs.id }).from(scene3dBlobs).where(
       eq(scene3dBlobs.workspaceId, workspaceId),
     )
     const authoritative = await listAuthoritativeStageBlobIds(db)
+    const cachedRefs = await db.select({ blobId: scene3dBlobRefs.blobId }).from(scene3dBlobRefs)
+    const referenced = new Set([...authoritative, ...cachedRefs.map((ref) => ref.blobId)])
     return {
-      blobIds: blobs.map((blob) => blob.id).filter((blobId) => !authoritative.has(blobId)),
+      blobIds: blobs.map((blob) => blob.id).filter((blobId) => !referenced.has(blobId)),
     }
   })
 

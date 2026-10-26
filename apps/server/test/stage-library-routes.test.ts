@@ -508,6 +508,58 @@ test('scene State authorizes textures without a rebuilt reference cache', async 
   expect(read.statusCode).toBe(200)
 })
 
+test('orphan enumeration preserves pending operations and refs while allowing real orphan deletion', async () => {
+  const pendingBlobId = await upload('w1', Buffer.from('pending-orphan-enumeration'))
+  const orphanBlobId = await upload('w1', Buffer.from('actual-orphan-enumeration'))
+  const now = Date.now()
+  await app.db.insert(scene3dWriteOperations).values({
+    id: 'pending-orphan-enumeration-operation',
+    workspaceId: 'w1',
+    ownerType: 'library_entry',
+    ownerId: 'pending-orphan-enumeration-entry',
+    state: 'pending',
+    createdAt: now,
+  })
+  await app.db.insert(scene3dBlobRefs).values({
+    workspaceId: 'w1',
+    ownerType: 'library_entry',
+    ownerId: 'pending-orphan-enumeration-entry',
+    blobId: pendingBlobId,
+    role: 'model',
+    operationId: 'pending-orphan-enumeration-operation',
+    cacheState: 'pending',
+    createdAt: now,
+  })
+
+  const enumerated = await app.inject({
+    method: 'GET',
+    url: '/api/workspaces/w1/stage-library/blobs',
+  })
+  expect(enumerated.statusCode).toBe(200)
+  expect(enumerated.json().blobIds).toContain(orphanBlobId)
+  expect(enumerated.json().blobIds).not.toContain(pendingBlobId)
+  expect(await app.db.select().from(scene3dWriteOperations).where(
+    eq(scene3dWriteOperations.id, 'pending-orphan-enumeration-operation'),
+  )).toHaveLength(1)
+  expect(await app.db.select().from(scene3dBlobRefs).where(
+    eq(scene3dBlobRefs.operationId, 'pending-orphan-enumeration-operation'),
+  )).toHaveLength(1)
+
+  expect((await app.inject({
+    method: 'DELETE',
+    url: `/api/workspaces/w1/stage-library/blobs/${orphanBlobId}`,
+  })).statusCode).toBe(204)
+  expect(await app.db.select().from(scene3dBlobs).where(
+    eq(scene3dBlobs.id, pendingBlobId),
+  )).toHaveLength(1)
+  expect(await app.db.select().from(scene3dWriteOperations).where(
+    eq(scene3dWriteOperations.id, 'pending-orphan-enumeration-operation'),
+  )).toHaveLength(1)
+  expect(await app.db.select().from(scene3dBlobRefs).where(
+    eq(scene3dBlobRefs.operationId, 'pending-orphan-enumeration-operation'),
+  )).toHaveLength(1)
+})
+
 test('explicit recovery rebuilds missing and stale caches without false deletion guards', async () => {
   const module = await import('../src/stage/blobs.js')
   const reconcile = (module as Record<string, any>).reconcileStageReferenceCaches
