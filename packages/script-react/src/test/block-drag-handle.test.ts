@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createWorkspaceSession, seedFeatureFilm } from '@dreamloom/script-core'
 import { createScriptEditor } from '../index.js'
 import {
+  BLOCK_FORMAT_MENU_EVENT,
   createGhostElement,
   moveBlockTransaction,
 } from '../extensions/block-drag-handle.js'
@@ -217,5 +218,70 @@ describe('drag ghost customization', () => {
     editor.destroy()
     element.remove()
     unregister()
+  })
+
+  it('shows the block type icon with the drag handle and removes it on destroy', async () => {
+    const typeIcon = vi.fn((type: string) => `<svg data-type="${type}" />`)
+    const unregister = registerScriptComponents({
+      blockDrag: {
+        typeIcon,
+        typeHandle: { className: 'my-type-handle' },
+      },
+    })
+    const session = createWorkspaceSession(seedFeatureFilm())
+    const element = document.createElement('div')
+    document.body.appendChild(element)
+    const editor = createScriptEditor({
+      session,
+      episodeId: 'episode_001',
+      format: 'hollywood',
+      element,
+    })
+    await nextTick()
+    vi.spyOn(editor.view, 'posAtCoords').mockReturnValue({ pos: 1, inside: 0 })
+
+    const handle = element.querySelector<HTMLButtonElement>('.dl-block-drag-handle')!
+    handle.dispatchEvent(new MouseEvent('mouseenter'))
+    const typeHandle = element.querySelector<HTMLButtonElement>('.dl-block-type-handle')!
+    expect(typeHandle.dataset.visible).toBe('true')
+    expect(handle.dataset.visible).toBe('true')
+    expect(typeHandle.classList.contains('my-type-handle')).toBe(true)
+    expect(typeHandle.querySelector('svg')?.getAttribute('data-type')).toBe('sceneHeading')
+
+    editor.view.dom.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }))
+    editor.view.dom.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }))
+    expect(typeIcon).toHaveBeenCalledTimes(1)
+
+    editor.destroy()
+    expect(element.querySelector('.dl-block-type-handle')).toBeNull()
+    expect(element.querySelector('.dl-block-drag-handle')).toBeNull()
+    element.remove()
+    unregister()
+  })
+
+  it('opens the format menu after the block text receives focus', async () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    const element = document.createElement('div')
+    document.body.appendChild(element)
+    const editor = createScriptEditor({
+      session,
+      episodeId: 'episode_001',
+      format: 'hollywood',
+      element,
+    })
+    await nextTick()
+    vi.spyOn(editor.view, 'posAtCoords').mockReturnValue({ pos: 1, inside: 0 })
+    const handle = element.querySelector<HTMLButtonElement>('.dl-block-drag-handle')!
+    handle.dispatchEvent(new MouseEvent('mouseenter'))
+    const typeHandle = element.querySelector<HTMLButtonElement>('.dl-block-type-handle')!
+    const onFormatMenu = vi.fn()
+    editor.view.dom.addEventListener(BLOCK_FORMAT_MENU_EVENT, onFormatMenu)
+
+    editor.commands.focus()
+    typeHandle.click()
+
+    expect(onFormatMenu).toHaveBeenCalledTimes(1)
+    editor.destroy()
+    element.remove()
   })
 })

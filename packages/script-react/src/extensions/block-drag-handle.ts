@@ -2,7 +2,11 @@ import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
 import type { EditorState, Transaction } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
+import type { ScriptBlockType } from '@dreamloom/script-core'
 import { getScriptComponents } from '../component-registry.js'
+import { BLOCK_TYPE_LABELS } from './block-convert.js'
+
+export const BLOCK_FORMAT_MENU_EVENT = 'dl-block-format-menu'
 
 /**
  * Block drag handle, modeled on laper.ai: a six-dot grip appears in the left
@@ -60,6 +64,10 @@ export type BlockDragStyles = {
   shade?: DragChromeStyle | undefined
   /** The gutter grip (className/style/icon). */
   handle?: DragHandleStyle | undefined
+  /** SVG markup for the hovered block's format icon. */
+  typeIcon?: ((type: ScriptBlockType) => string) | undefined
+  /** The gutter format button (className/style). */
+  typeHandle?: DragChromeStyle | undefined
 }
 
 /** Apply a registered chrome style onto one of our elements. */
@@ -162,9 +170,11 @@ class BlockDragHandleView {
   private readonly editor: EditorView
   private container: HTMLElement | null = null
   private readonly handle: HTMLButtonElement
+  private readonly typeHandle: HTMLButtonElement
   private readonly dropLine: HTMLDivElement
   private readonly shade: HTMLDivElement
   private hoveredPos: number | null = null
+  private hoveredType: ScriptBlockType | null = null
   private dragged: DraggedBlock | null = null
   private ghost: HTMLDivElement | null = null
   private hideTimer: ReturnType<typeof setTimeout> | null = null
@@ -179,6 +189,13 @@ class BlockDragHandleView {
 
   constructor(view: EditorView) {
     this.editor = view
+
+    this.typeHandle = document.createElement('button')
+    this.typeHandle.type = 'button'
+    this.typeHandle.className = 'dl-block-type-handle'
+    this.typeHandle.setAttribute('data-testid', 'dl-block-type-handle')
+    this.typeHandle.draggable = false
+    this.typeHandle.contentEditable = 'false'
 
     this.handle = document.createElement('button')
     this.handle.type = 'button'
@@ -216,10 +233,37 @@ class BlockDragHandleView {
     // would otherwise insert the drag's text/plain payload into the document
     // before our handler runs.
     view.dom.addEventListener('drop', this.onDrop, true)
+    this.typeHandle.addEventListener('mouseenter', this.onHandleEnter)
+    this.typeHandle.addEventListener('mouseleave', this.onEditorLeave)
+    this.typeHandle.addEventListener('click', this.onTypeClick)
     this.handle.addEventListener('mouseenter', this.onHandleEnter)
     this.handle.addEventListener('mouseleave', this.onEditorLeave)
     this.handle.addEventListener('dragstart', this.onDragStart)
     this.handle.addEventListener('dragend', this.onDragEnd)
+  }
+
+  private onTypeClick = (event: MouseEvent) => {
+    event.preventDefault()
+    event.stopPropagation()
+    if (this.hoveredPos === null) return
+    const node = this.editor.state.doc.nodeAt(this.hoveredPos)
+    if (!node) return
+    const rect = this.typeHandle.getBoundingClientRect()
+    this.editor.dom.dispatchEvent(
+      new CustomEvent(BLOCK_FORMAT_MENU_EVENT, {
+        bubbles: true,
+        detail: {
+          blockId: (node.attrs.blockId as string | null | undefined) ?? null,
+          pos: this.hoveredPos,
+          anchor: {
+            left: rect.left,
+            top: rect.top,
+            width: rect.width,
+            height: rect.height,
+          },
+        },
+      }),
+    )
   }
 
   private pollAttach = () => {
@@ -248,10 +292,12 @@ class BlockDragHandleView {
     if (getComputedStyle(parent).position === 'static') {
       parent.style.position = 'relative'
     }
+    parent.appendChild(this.typeHandle)
     parent.appendChild(this.handle)
     parent.appendChild(this.dropLine)
     parent.appendChild(this.shade)
     this.container = parent
+    applyChromeStyle(this.typeHandle, 'dl-block-type-handle', getScriptComponents().blockDrag?.typeHandle)
     const handleStyle = getScriptComponents().blockDrag?.handle
     applyChromeStyle(this.handle, 'dl-block-drag-handle', handleStyle)
     this.handle.innerHTML = handleStyle?.icon ?? GRIP_SVG
@@ -268,13 +314,32 @@ class BlockDragHandleView {
     const rect = blockDom.getBoundingClientRect()
     this.handle.style.top = `${rect.top - containerRect.top + 2}px`
     this.handle.style.left = `${rect.left - containerRect.left - 26}px`
+    this.typeHandle.style.top = this.handle.style.top
+    this.typeHandle.style.left = `${rect.left - containerRect.left - 50}px`
+    const node = this.editor.state.doc.nodeAt(blockPos)
+    const type = node?.type.name as ScriptBlockType
+    if (this.hoveredType !== type) {
+      const label = BLOCK_TYPE_LABELS[type]
+      const icon = getScriptComponents().blockDrag?.typeIcon?.(type)
+      if (icon) {
+        this.typeHandle.innerHTML = icon
+      } else {
+        this.typeHandle.textContent = label.slice(0, 1)
+      }
+      this.typeHandle.title = label
+      this.typeHandle.setAttribute('aria-label', `选择${label}格式`)
+      this.hoveredType = type
+    }
     this.hoveredPos = blockPos
+    this.typeHandle.dataset.visible = 'true'
     this.handle.dataset.visible = 'true'
   }
 
   private hideHandle = () => {
+    delete this.typeHandle.dataset.visible
     delete this.handle.dataset.visible
     this.hoveredPos = null
+    this.hoveredType = null
   }
 
   private cancelHide = () => {
@@ -496,12 +561,12 @@ class BlockDragHandleView {
     }
   }
 
-  update() {
+  update(_view: EditorView, prevState: EditorState) {
     // React may re-parent the editor DOM around mount; re-attach if so.
     this.ensureAttached()
     // A document change re-renders blocks; the hovered position may no longer
     // match the DOM. Hide and let the next mousemove re-position.
-    if (!this.dragged) this.hideHandle()
+    if (!this.dragged && this.editor.state.doc !== prevState.doc) this.hideHandle()
   }
 
   destroy() {
@@ -513,6 +578,7 @@ class BlockDragHandleView {
     this.editor.dom.removeEventListener('dragover', this.onDragOver)
     this.editor.dom.removeEventListener('dragleave', this.onDragLeave)
     this.editor.dom.removeEventListener('drop', this.onDrop, true)
+    this.typeHandle.remove()
     this.handle.remove()
     this.dropLine.remove()
     this.shade.remove()

@@ -12,3 +12,16 @@ import '@testing-library/jest-dom/vitest'
 if (typeof document.elementFromPoint !== 'function') {
   document.elementFromPoint = () => null
 }
+
+if (typeof Range !== 'undefined' && !Range.prototype.getClientRects) {
+  Range.prototype.getClientRects = function () {
+    return Object.setPrototypeOf(
+      [],
+      (globalThis as { DOMRectList?: typeof DOMRectList }).DOMRectList?.prototype ??
+        Array.prototype,
+    ) as DOMRectList
+  }
+  Range.prototype.getBoundingClientRect = function () {
+    return new DOMRect(0, 0, 0, 0)
+  }
+}

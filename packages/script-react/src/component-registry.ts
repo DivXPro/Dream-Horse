@@ -82,6 +82,8 @@ export function registerScriptComponents(
   if (components.blockDrag?.dropLine) blockDrag.dropLine = components.blockDrag.dropLine
   if (components.blockDrag?.shade) blockDrag.shade = components.blockDrag.shade
   if (components.blockDrag?.handle) blockDrag.handle = components.blockDrag.handle
+  if (components.blockDrag?.typeIcon) blockDrag.typeIcon = components.blockDrag.typeIcon
+  if (components.blockDrag?.typeHandle) blockDrag.typeHandle = components.blockDrag.typeHandle
   current = {
     characterCard: components.characterCard ?? current.characterCard,
     blockDrag,

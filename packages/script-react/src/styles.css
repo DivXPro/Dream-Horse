@@ -578,7 +578,8 @@
    hovered block; the dragged block dims in place while a 2px insertion line
    marks the drop target. All handle DOM lives outside the ProseMirror
    content. */
-.dl-block-drag-handle {
+.dl-block-drag-handle,
+.dl-block-type-handle {
   position: absolute;
   z-index: 30;
   width: 24px;
@@ -597,12 +598,18 @@
   pointer-events: none;
   transition: opacity 0.12s ease;
 }
-.dl-block-drag-handle[data-visible] {
+.dl-block-drag-handle[data-visible],
+.dl-block-type-handle[data-visible] {
   opacity: 0.4;
   pointer-events: auto;
 }
-.dl-block-drag-handle[data-visible]:hover {
+.dl-block-drag-handle[data-visible]:hover,
+.dl-block-type-handle[data-visible]:hover {
   opacity: 0.9;
+}
+.dl-block-type-handle {
+  cursor: pointer;
+  color: var(--muted-foreground, #6b7370);
 }
 .dl-block-drag-handle:active {
   cursor: grabbing;
@@ -698,24 +705,19 @@
   z-index: 30;
 }
 
-/* Selection format panel ("turn into"): the shell owns positioning only, so
-   an injected panel can bring its own chrome; the built-in bar look lives on
-   .dl-format-panel. Both stay fully outside the ProseMirror content. */
-.dl-format-panel-shell {
-  position: fixed;
-  z-index: 40;
-}
+/* Format menu: the injected content owns the menu look and stays fully outside
+   the ProseMirror content. */
 .dl-format-panel {
   display: flex;
   align-items: center;
   gap: 6px;
-  background: #fff;
-  border: 1px solid #d8dcd9;
+  background: var(--popover, #fff);
+  border: 1px solid var(--border, #d8dcd9);
   border-radius: 6px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
   padding: 3px 6px;
   font-size: 13px;
-  color: #2a2f2c;
+  color: var(--popover-foreground, #2a2f2c);
 }
 .dl-format-panel-option {
   border: none;
@@ -727,19 +729,13 @@
   white-space: nowrap;
 }
 .dl-format-panel-option:hover {
-  background: rgba(107, 115, 112, 0.12);
+  background: var(--accent, rgba(107, 115, 112, 0.12));
 }
 .dl-format-panel-option[data-selected] {
-  background: rgba(107, 115, 112, 0.16);
+  background: var(--accent, rgba(107, 115, 112, 0.16));
+  color: var(--accent-foreground, inherit);
   font-weight: 600;
 }
-.dl-format-panel-count {
-  color: var(--dl-muted-color, #6b7370);
-  font-size: 12px;
-  border-left: 1px solid #e3e7e4;
-  padding-left: 6px;
-}
-
 /* Built-in character hover card (DefaultCharacterCard). Rendered inside the
    popover shell (a body portal), never in the ProseMirror content. */
 .dl-character-card {

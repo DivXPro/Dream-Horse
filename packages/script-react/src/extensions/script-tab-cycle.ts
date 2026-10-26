@@ -111,6 +111,26 @@ export const ScriptTabCycleExtension = () =>
       return [
         autoEditBlockPlugin,
         new Plugin({
+          key: new PluginKey('emptyScriptFallback'),
+          appendTransaction: (transactions, _oldState, newState) => {
+            if (!transactions.some((tr) => tr.docChanged)) return null
+            if (newState.doc.childCount !== 1) return null
+            const only = newState.doc.firstChild
+            if (
+              only?.type.name !== 'sceneHeading' ||
+              (only.attrs.blockId && only.attrs.sceneId)
+            ) {
+              return null
+            }
+            const actionType = newState.schema.nodes.action
+            if (!actionType) return null
+            const action = actionType.create({ blockId: createId('block') })
+            const tr = newState.tr.replaceWith(0, newState.doc.content.size, action)
+            tr.setSelection(TextSelection.create(tr.doc, 1))
+            return tr
+          },
+        }),
+        new Plugin({
           key: new PluginKey('structuredReadonlyText'),
           props: {
             handleTextInput: (view, from) => insideReadonlyStructuredText(view, from),

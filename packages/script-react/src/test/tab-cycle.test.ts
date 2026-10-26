@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createWorkspaceSession, seedFeatureFilm } from '@dreamloom/script-core'
+import { createEpisode, createWorkspaceSession, seedFeatureFilm } from '@dreamloom/script-core'
 import type { Editor } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { createScriptEditor } from '../index.js'
@@ -328,6 +328,43 @@ describe('Backspace 删除结构化块整块', () => {
 
     expect(handled).toBe(false)
     expect(blockById(editor, 'block_002')?.textContent).toBe(before)
+    editor.destroy()
+  })
+
+  it('deleting the final block leaves one empty action with a fresh blockId', async () => {
+    const session = createWorkspaceSession()
+    const episodeId = createEpisode(session, { title: '空剧本' })
+    const editor = createScriptEditor({
+      session,
+      episodeId,
+      format: 'hollywood',
+      element: document.createElement('div'),
+    })
+    await nextTick()
+
+    const headingId = editor.state.doc.child(0).attrs.blockId as string
+    const actionId = editor.state.doc.child(1).attrs.blockId as string
+    editor.commands.selectAll()
+    editor.commands.deleteSelection()
+    await nextTick()
+
+    expect(editor.state.doc.childCount).toBe(1)
+    const fallback = editor.state.doc.firstChild!
+    expect(fallback.type.name).toBe('action')
+    expect(fallback.textContent).toBe('')
+    expect(fallback.attrs.blockId).toMatch(/^block_[a-z0-9]{12}$/)
+    expect(fallback.attrs.blockId).not.toBe(actionId)
+    expect(session.exportSnapshot().episodes[episodeId]?.blocks).toEqual([
+      { type: 'action', blockId: fallback.attrs.blockId, text: '' },
+    ])
+
+    editor.commands.undo()
+    await nextTick()
+    expect(editor.state.doc.childCount).toBe(2)
+    expect(editor.state.doc.child(0).type.name).toBe('sceneHeading')
+    expect(editor.state.doc.child(0).attrs.blockId).toBe(headingId)
+    expect(editor.state.doc.child(1).type.name).toBe('action')
+    expect(editor.state.doc.child(1).attrs.blockId).toBe(actionId)
     editor.destroy()
   })
 })
