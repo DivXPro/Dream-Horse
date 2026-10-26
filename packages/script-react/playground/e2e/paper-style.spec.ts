@@ -26,3 +26,21 @@ test('the paper sheet renders the registered pattern background', async ({ page 
   const handleBox = await handle.boundingBox()
   expect(handleBox!.x).toBeGreaterThanOrEqual(paperBox!.x)
 })
+
+test('the desk stays distinct from the paper in light and dark themes', async ({ page }) => {
+  await page.goto('/?scenario=feature-film')
+  const editor = page.getByTestId('dl-script-editor')
+  const paper = page.getByTestId('dl-paper')
+  const colors = () =>
+    editor.evaluate((el) => {
+      const paperEl = el.querySelector('[data-testid="dl-paper"]')!
+      return {
+        desk: getComputedStyle(el).backgroundColor,
+        paper: getComputedStyle(paperEl).backgroundColor,
+      }
+    })
+
+  expect(await colors()).toEqual({ desk: 'rgb(236, 236, 232)', paper: 'rgb(250, 250, 248)' })
+  await page.evaluate(() => document.documentElement.classList.add('dark'))
+  expect(await colors()).toEqual({ desk: 'rgb(22, 22, 22)', paper: 'rgb(35, 35, 35)' })
+})

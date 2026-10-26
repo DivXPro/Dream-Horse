@@ -3,9 +3,8 @@ import { resolve } from 'node:path'
 import { describe, expect, test } from 'vitest'
 
 /**
- * 纸面/工作台配色契约(2026-09 用户定稿):
- * 浅色主题下工作台与纸面同色——分页模式的页缝、纸外区域与纸面保持一致的
- * 暖白,不出现白色断层;暗色主题保留自己的工作台对比,不受牵连。
+ * 纸面/工作台配色契约:浅色主题使用独立的灰阶工作台,让暖白纸面的边界
+ * 和阴影清晰可见;深色主题保留深色工作台与浅一档纸面的对比。
  * 该接线只在 styles.css 生效,故直接对样式表文本断言。
  */
 // vitest workspace 从仓库根跑;也兼容从包目录直跑。
@@ -39,11 +38,10 @@ function lightThemeBlock(): string {
 }
 
 describe('工作台背景色接线', () => {
-  test('浅色主题:工作台色跟随纸面色(分页区域不变白)', () => {
+  test('浅色主题:灰阶工作台与暖白纸面分离', () => {
     const light = lightThemeBlock()
-    expect(light).toMatch(/--dl-desk-bg:\s*var\(--dl-paper-bg\)/)
-    // 不允许出现把浅色工作台钉死为系统底色的写法(白色断层回归来源)
-    expect(light).not.toMatch(/--dl-desk-bg:\s*var\(--background/)
+    expect(light).toMatch(/--dl-desk-bg:\s*var\(--muted, #ecece8\)/)
+    expect(light).not.toMatch(/--dl-desk-bg:\s*var\(--dl-paper-bg\)/)
   })
 
   test('暗色主题:保留自己的工作台色(纸面浅一档浮起)', () => {

@@ -790,11 +790,10 @@
    下一页页顶空白。 */
 
 .dl-script-editor {
-  /* 浅色主题:工作台与纸面同色——整列是统一的暖白阅读面,纸靠阴影+纸纹
-     浮起,分页的页缝与纸外区域不变白(2026-09 用户定稿;
-     暗色主题的工作台对比在 .dark 块单独保留)。 */
+  /* 浅色主题:灰阶工作台衬出暖白纸面的边界与阴影;深色主题的对比在
+     .dark 块单独保留。 */
   --dl-paper-bg: #fafaf8;
-  --dl-desk-bg: var(--dl-paper-bg);
+  --dl-desk-bg: var(--muted, #ecece8);
   /* 纸纹统一收口:纸面、页缝色带、页码衬底共享同一份噪声纹理——
      纯色块贴在纹理纸面上会显得更亮更白。 */
   --dl-paper-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.03 0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E");
