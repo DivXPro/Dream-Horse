@@ -1,0 +1,1 @@
+ALTER TABLE `scene3d_scenes` ADD `blobRefsJson` text DEFAULT '[]' NOT NULL;

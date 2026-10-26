@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { ObjectStorage } from './types.js'
 
 /**
@@ -10,7 +10,7 @@ import type { ObjectStorage } from './types.js'
 export function createLocalObjectStorage(dir: string): ObjectStorage {
   return {
     async put(key, data) {
-      mkdirSync(dir, { recursive: true })
+      mkdirSync(dirname(join(dir, key)), { recursive: true })
       writeFileSync(join(dir, key), data)
     },
     async get(key) {

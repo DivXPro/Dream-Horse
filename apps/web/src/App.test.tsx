@@ -8,11 +8,13 @@ import {
   seedFeatureFilmEntities,
 } from '@dreamloom/script-core'
 import { App } from './App.js'
+import { bootApp } from './boot.js'
+import { getStageSceneMetadata, LibraryError } from './stage/api.js'
 
 vi.mock('./boot.js', () => ({
-  bootApp: async () => ({
-    workspaceId: 'workspace_dreamloom',
-    session: createWorkspaceSession({ ...seedFeatureFilm(), workspaceId: 'workspace_dreamloom' }),
+  bootApp: vi.fn(async (workspaceId: string) => ({
+    workspaceId,
+    session: createWorkspaceSession({ ...seedFeatureFilm(), workspaceId }),
     entityStore: createMemoryEntityStore(seedFeatureFilmEntities()),
     assetStore: {
       upload: async () => ({ assetId: 'asset_test' }),
@@ -23,11 +25,18 @@ vi.mock('./boot.js', () => ({
       getStatus: () => ({ state: 'idle' }),
       dispose: () => {},
     },
-  }),
+  })),
+}))
+
+vi.mock('./stage/api.js', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./stage/api.js')>(),
+  getStageSceneMetadata: vi.fn(),
 }))
 
 beforeEach(() => {
   location.hash = '#/scripts/workspace_dreamloom'
+  vi.mocked(bootApp).mockClear()
+  vi.mocked(getStageSceneMetadata).mockReset()
 })
 
 /** 当前选中集行的 ⋯ 菜单触发按钮(每行都有,需按选中行限定)。 */
@@ -42,6 +51,15 @@ test('渲染图标轨道三项并默认进入写作区', async () => {
   expect(await screen.findByRole('button', { name: '写作' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: /^人物/ })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: /^场地/ })).toBeInTheDocument()
+  expect(within(screen.getByRole('navigation', { name: '剧本模块导航' })).getByRole('button', { name: '3D 场景' })).toBeInTheDocument()
+})
+
+test('旧 #/3d 地址重定向到全局 3D 场景目录', async () => {
+  location.hash = '#/3d'
+  render(<App />)
+  await waitFor(() => expect(location.hash).toBe('#/stage'))
+  expect(await screen.findByRole('heading', { name: '全局 3D 场景库' })).toBeInTheDocument()
+  expect(screen.queryByText('3D 场景即将上线')).not.toBeInTheDocument()
 })
 
 test('点击人物切换到人物区', async () => {
@@ -63,7 +81,7 @@ test('顶部剧本选择器打开后显示切换标题和菜单项', async () =>
 test('顶部仅显示返回图标，点击回到剧本目录', async () => {
   render(<App />)
   expect(await screen.findByRole('button', { name: '选择剧本' })).toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: '所有剧本', exact: true })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '所有剧本' })).not.toBeInTheDocument()
   expect(screen.queryByText('剧本创作')).not.toBeInTheDocument()
 
   fireEvent.click(screen.getByRole('button', { name: '返回所有剧本' }))
@@ -187,4 +205,39 @@ test('集切换器:行内重命名当前集,其他集保持可见,回车或失�
   fireEvent.change(input2, { target: { value: '暗河·终' } })
   fireEvent.keyDown(input2, { key: 'Enter' })
   expect(await screen.findByRole('button', { name: '暗河·终' })).toBeInTheDocument()
+})
+
+test('场景编辑器先通过元数据解析 workspace，再启动对应运行时', async () => {
+  location.hash = '#/stage/scene_1'
+  vi.mocked(getStageSceneMetadata).mockResolvedValue({
+    id: 'scene_1',
+    workspaceId: 'w1',
+    name: 'Scene One',
+    scope: 'workspace',
+    revision: 3,
+    createdAt: 100,
+    updatedAt: 200,
+  })
+  render(<App />)
+
+  await waitFor(() => expect(bootApp).toHaveBeenCalledWith('w1', fetch))
+  expect(getStageSceneMetadata).toHaveBeenCalledWith(
+    { baseUrl: '', workspaceId: 'global' },
+    'scene_1',
+  )
+  const metadataCall = vi.mocked(getStageSceneMetadata).mock.invocationCallOrder[0]!
+  const bootCall = vi.mocked(bootApp).mock.invocationCallOrder[0]!
+  expect(metadataCall).toBeLessThan(bootCall)
+})
+
+test('未知场景 ID 显示未找到错误而不是全局场景目录', async () => {
+  location.hash = '#/stage/scene_missing'
+  vi.mocked(getStageSceneMetadata).mockRejectedValue(
+    new LibraryError('not-found', 'scene not found', { status: 404 }),
+  )
+  render(<App />)
+
+  expect(await screen.findByRole('heading', { name: '3D 场景不存在' })).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: '全局 3D 场景库' })).not.toBeInTheDocument()
+  expect(bootApp).not.toHaveBeenCalled()
 })

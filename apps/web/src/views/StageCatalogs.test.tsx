@@ -1,0 +1,327 @@
+import '@testing-library/jest-dom/vitest'
+import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import type { StageSceneDocument, StageSceneSummary } from '@dreamloom/script-core'
+import { WorkspaceStageView } from './WorkspaceStageView.js'
+import { StageGlobalView } from './StageGlobalView.js'
+import {
+  createStageScene,
+  deleteStageScene,
+  getStageScene,
+  importStageLibraryEntry,
+  importStageScene,
+  listStageScenes,
+  publishStageLibraryEntry,
+  publishStageScene,
+  updateStageScene,
+} from '../stage/api.js'
+import { createHttpLibrarySource } from '../stage/httpLibrarySource.js'
+
+vi.mock('../stage/api.js', () => ({
+  createStageScene: vi.fn(),
+  deleteStageScene: vi.fn(),
+  getStageScene: vi.fn(),
+  importStageLibraryEntry: vi.fn(),
+  importStageScene: vi.fn(),
+  listStageScenes: vi.fn(),
+  publishStageLibraryEntry: vi.fn(),
+  publishStageScene: vi.fn(),
+  updateStageScene: vi.fn(),
+}))
+
+vi.mock('../stage/httpLibrarySource.js', () => ({
+  createHttpLibrarySource: vi.fn(),
+}))
+
+const scene: StageSceneSummary = {
+  id: 'scene_1',
+  workspaceId: 'w1',
+  name: '码头夜景',
+  scope: 'workspace',
+  revision: 3,
+  createdAt: 1,
+  updatedAt: 2,
+}
+
+const document: StageSceneDocument = {
+  ...scene,
+  state: { sheets: { scene: { staticOverrides: [] } } },
+  stateVersion: 1,
+  libraryEntryIds: ['model_1'],
+}
+
+const globalScene: StageSceneSummary = {
+  ...scene,
+  id: 'global_scene_1',
+  workspaceId: 'global',
+  name: '公共码头',
+  scope: 'global',
+}
+
+const workspaces = [
+  { id: 'w1', name: '剧本一', createdAt: 1 },
+  { id: 'w2', name: '剧本二', createdAt: 2 },
+]
+
+function sceneDocument(value: StageSceneSummary): StageSceneDocument {
+  return {
+    ...value,
+    state: null,
+    stateVersion: 1,
+    libraryEntryIds: [],
+  }
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  location.hash = '#/workspaces/w1/stage'
+  vi.mocked(listStageScenes).mockResolvedValue([scene])
+  vi.mocked(getStageScene).mockResolvedValue(document)
+  vi.mocked(createHttpLibrarySource).mockImplementation(({ workspaceId }) => ({
+    listEntries: vi.fn().mockResolvedValue([
+      workspaceId === 'global'
+        ? { id: 'global_model', kind: 'model', name: '公共椅子', rig: 'static' }
+        : { id: 'local_model', kind: 'model', name: '私有桌子', rig: 'static' },
+    ]),
+  }) as never)
+})
+
+describe('WorkspaceStageView', () => {
+  test('creates a scene through the dialog and shows the returned catalog item', async () => {
+    vi.mocked(listStageScenes).mockResolvedValueOnce([]).mockResolvedValueOnce([scene])
+    vi.mocked(createStageScene).mockResolvedValue(document)
+    render(<WorkspaceStageView workspaceId="w1" />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '新建场景' }))
+    const dialog = await screen.findByRole('dialog', { name: '新建 3D 场景' })
+    fireEvent.change(within(dialog).getByLabelText('场景名称'), { target: { value: '  码头夜景  ' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: '创建' }))
+
+    await waitFor(() => expect(createStageScene).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: 'w1' }),
+      '码头夜景',
+    ))
+    expect(await screen.findByRole('button', { name: '打开场景 码头夜景' })).toBeInTheDocument()
+  })
+
+  test('opens a scene at the exact editor URL', async () => {
+    render(<WorkspaceStageView workspaceId="w1" />)
+    fireEvent.click(await screen.findByRole('button', { name: '打开场景 码头夜景' }))
+    expect(location.hash).toBe('#/stage/scene_1')
+  })
+
+  test('renames with the current state and expected revision', async () => {
+    vi.mocked(updateStageScene).mockResolvedValue({ ...document, name: '雨夜码头', revision: 4 })
+    render(<WorkspaceStageView workspaceId="w1" />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '场景 码头夜景 操作', expanded: false }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '重命名' }))
+    const dialog = await screen.findByRole('dialog', { name: '重命名场景' })
+    const input = within(dialog).getByLabelText('场景名称')
+    expect(input).toHaveValue('码头夜景')
+    fireEvent.change(input, { target: { value: '雨夜码头' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存' }))
+
+    await waitFor(() => expect(updateStageScene).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: 'w1' }),
+      'scene_1',
+      { name: '雨夜码头', state: document.state, expectedRevision: 3 },
+    ))
+    expect(await screen.findByRole('button', { name: '打开场景 雨夜码头' })).toBeInTheDocument()
+  })
+
+  test('deletes only after AlertDialog confirmation', async () => {
+    vi.mocked(deleteStageScene).mockResolvedValue(undefined)
+    render(<WorkspaceStageView workspaceId="w1" />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '场景 码头夜景 操作', expanded: false }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '删除' }))
+    const confirmation = await screen.findByRole('alertdialog', { name: '删除场景' })
+    expect(deleteStageScene).not.toHaveBeenCalled()
+    fireEvent.click(within(confirmation).getByRole('button', { name: '删除' }))
+
+    await waitFor(() => expect(deleteStageScene).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: 'w1' }),
+      'scene_1',
+    ))
+    expect(await screen.findByText('还没有 3D 场景')).toBeInTheDocument()
+  })
+
+  test('publishes a workspace scene as an immutable global snapshot', async () => {
+    vi.mocked(publishStageScene).mockResolvedValue(sceneDocument(globalScene))
+    render(<WorkspaceStageView workspaceId="w1" />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '场景 码头夜景 操作', expanded: false }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '发布到全局' }))
+    const confirmation = await screen.findByRole('alertdialog', { name: '发布场景到全局' })
+    fireEvent.click(within(confirmation).getByRole('button', { name: '发布' }))
+
+    await waitFor(() => expect(publishStageScene).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: 'w1' }),
+      'scene_1',
+    ))
+  })
+})
+
+describe('StageGlobalView', () => {
+  test('imports a global scene into the selected workspace', async () => {
+    vi.mocked(listStageScenes).mockResolvedValue([globalScene])
+    vi.mocked(importStageScene).mockResolvedValue(sceneDocument(scene))
+    render(<StageGlobalView workspaces={workspaces} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '导入场景 公共码头' }))
+    const dialog = await screen.findByRole('dialog', { name: '导入场景到工作区' })
+    fireEvent.click(within(dialog).getByRole('combobox', { name: '目标工作区' }))
+    const option = await screen.findByRole('option', { name: '剧本二' })
+    fireEvent.pointerDown(option)
+    fireEvent.click(option)
+    await waitFor(() => expect(within(dialog).getByRole('combobox', { name: '目标工作区' })).toHaveTextContent('剧本二'))
+    fireEvent.click(within(dialog).getByRole('button', { name: '导入' }))
+
+    await waitFor(() => expect(importStageScene).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: 'w2' }),
+      'global_scene_1',
+    ))
+  })
+
+  test('model tabs import global entries and publish workspace entries', async () => {
+    vi.mocked(listStageScenes).mockResolvedValue([globalScene])
+    vi.mocked(importStageLibraryEntry).mockResolvedValue({ id: 'imported_model', kind: 'model', name: '公共椅子' })
+    vi.mocked(publishStageLibraryEntry).mockResolvedValue({ id: 'published_model', kind: 'model', name: '私有桌子' })
+    render(<StageGlobalView workspaces={workspaces} />)
+
+    fireEvent.click(await screen.findByRole('tab', { name: '模型' }))
+    fireEvent.click(await screen.findByRole('button', { name: '导入模型 公共椅子' }))
+    await waitFor(() => expect(importStageLibraryEntry).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: 'w1' }),
+      'global_model',
+    ))
+
+    fireEvent.click(await screen.findByRole('button', { name: '发布模型 私有桌子' }))
+    const confirmation = await screen.findByRole('alertdialog', { name: '发布模型到全局' })
+    fireEvent.click(within(confirmation).getByRole('button', { name: '发布' }))
+    await waitFor(() => expect(publishStageLibraryEntry).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: 'w1' }),
+      'local_model',
+    ))
+  })
+
+  test('filters global entries out of mixed aggregated workspace responses', async () => {
+    const globalEntry = { id: 'global_model', kind: 'model', name: '公共椅子', rig: 'static' }
+    const localEntry = { id: 'local_model', kind: 'model', name: '私有桌子', rig: 'static' }
+    vi.mocked(createHttpLibrarySource).mockImplementation(({ workspaceId }) => ({
+      listEntries: vi.fn().mockResolvedValue(
+        workspaceId === 'global' ? [globalEntry] : [localEntry, globalEntry],
+      ),
+    }) as never)
+    render(<StageGlobalView workspaces={workspaces} />)
+
+    fireEvent.click(await screen.findByRole('tab', { name: '模型' }))
+    expect(await screen.findByRole('button', { name: '发布模型 私有桌子' })).toBeInTheDocument()
+    const workspaceList = screen.getByRole('list', { name: '工作区模型列表' })
+    expect(within(workspaceList).queryByText('公共椅子')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '发布模型 公共椅子' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '导入模型 公共椅子' })).toBeInTheDocument()
+  })
+
+  test('clears actionable entries immediately when switching model workspaces', async () => {
+    const next = deferred<Array<{ id: string; kind: string; name: string }>>()
+    vi.mocked(createHttpLibrarySource).mockImplementation(({ workspaceId }) => ({
+      listEntries: vi.fn().mockImplementation(() => {
+        if (workspaceId === 'global') {
+          return Promise.resolve([{ id: 'global_model', kind: 'model', name: '公共椅子' }])
+        }
+        if (workspaceId === 'w2') return next.promise
+        return Promise.resolve([{ id: 'old_model', kind: 'model', name: '旧工作区模型' }])
+      }),
+    }) as never)
+    render(<StageGlobalView workspaces={workspaces} />)
+
+    fireEvent.click(await screen.findByRole('tab', { name: '模型' }))
+    expect(await screen.findByRole('button', { name: '发布模型 旧工作区模型' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('combobox', { name: '模型工作区' }))
+    const option = await screen.findByRole('option', { name: '剧本二' })
+    fireEvent.pointerDown(option)
+    fireEvent.click(option)
+
+    expect(screen.queryByRole('button', { name: '发布模型 旧工作区模型' })).not.toBeInTheDocument()
+    await act(async () => next.resolve([{ id: 'new_model', kind: 'model', name: '新工作区模型' }]))
+    expect(await screen.findByRole('button', { name: '发布模型 新工作区模型' })).toBeInTheDocument()
+  })
+
+  test('keeps the new workspace visible when an import from the previous workspace completes', async () => {
+    const importCompletion = deferred<{ id: string; kind: 'model'; name: string }>()
+    vi.mocked(importStageLibraryEntry).mockReturnValue(importCompletion.promise)
+    vi.mocked(createHttpLibrarySource).mockImplementation(({ workspaceId }) => ({
+      listEntries: vi.fn().mockResolvedValue([
+        workspaceId === 'global'
+          ? { id: 'global_model', kind: 'model', name: '公共椅子' }
+          : workspaceId === 'w1'
+            ? { id: 'w1_model', kind: 'model', name: '工作区一模型' }
+            : { id: 'w2_model', kind: 'model', name: '工作区二模型' },
+      ]),
+    }) as never)
+    render(<StageGlobalView workspaces={workspaces} />)
+
+    fireEvent.click(await screen.findByRole('tab', { name: '模型' }))
+    expect(await screen.findByRole('button', { name: '发布模型 工作区一模型' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '导入模型 公共椅子' }))
+    await waitFor(() => expect(importStageLibraryEntry).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: 'w1' }),
+      'global_model',
+    ))
+
+    fireEvent.click(screen.getByRole('combobox', { name: '模型工作区' }))
+    const option = await screen.findByRole('option', { name: '剧本二' })
+    fireEvent.pointerDown(option)
+    fireEvent.click(option)
+    expect(await screen.findByRole('button', { name: '发布模型 工作区二模型' })).toBeInTheDocument()
+
+    await act(async () => importCompletion.resolve({ id: 'imported_model', kind: 'model', name: '导入模型' }))
+    expect(screen.getByRole('button', { name: '发布模型 工作区二模型' })).toBeInTheDocument()
+    expect(screen.queryByText('正在加载工作区模型…')).not.toBeInTheDocument()
+  })
+
+  test('ignores out-of-order responses and publishes against the entry source workspace', async () => {
+    const first = deferred<Array<{ id: string; kind: string; name: string }>>()
+    const second = deferred<Array<{ id: string; kind: string; name: string }>>()
+    vi.mocked(createHttpLibrarySource).mockImplementation(({ workspaceId }) => ({
+      listEntries: vi.fn().mockImplementation(() => {
+        if (workspaceId === 'global') {
+          return Promise.resolve([{ id: 'global_model', kind: 'model', name: '公共椅子' }])
+        }
+        return workspaceId === 'w1' ? first.promise : second.promise
+      }),
+    }) as never)
+    vi.mocked(publishStageLibraryEntry).mockResolvedValue({ id: 'published_model', kind: 'model', name: '新工作区模型' })
+    render(<StageGlobalView workspaces={workspaces} />)
+
+    fireEvent.click(await screen.findByRole('tab', { name: '模型' }))
+    fireEvent.click(await screen.findByRole('combobox', { name: '模型工作区' }))
+    const option = await screen.findByRole('option', { name: '剧本二' })
+    fireEvent.pointerDown(option)
+    fireEvent.click(option)
+    await act(async () => second.resolve([{ id: 'new_model', kind: 'model', name: '新工作区模型' }]))
+    expect(await screen.findByRole('button', { name: '发布模型 新工作区模型' })).toBeInTheDocument()
+
+    await act(async () => first.resolve([{ id: 'old_model', kind: 'model', name: '旧工作区模型' }]))
+    expect(screen.queryByRole('button', { name: '发布模型 旧工作区模型' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '发布模型 新工作区模型' }))
+    const confirmation = await screen.findByRole('alertdialog', { name: '发布模型到全局' })
+    fireEvent.click(within(confirmation).getByRole('button', { name: '发布' }))
+    await waitFor(() => expect(publishStageLibraryEntry).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: 'w2' }),
+      'new_model',
+    ))
+  })
+})
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise
+    reject = rejectPromise
+  })
+  return { promise, resolve, reject }
+}

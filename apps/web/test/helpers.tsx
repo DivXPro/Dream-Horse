@@ -27,7 +27,7 @@ export function createTestRuntime(): AppRuntime {
   }
 }
 
-export function renderWithRuntime(ui: ReactElement) {
+export function renderWithRuntime(ui: ReactElement): ReturnType<typeof render> & { runtime: AppRuntime } {
   const runtime = createTestRuntime()
   return {
     runtime,

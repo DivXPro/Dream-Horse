@@ -3,6 +3,7 @@ import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
   resolve: {
+    dedupe: ['react', 'react-dom', 'three', '@react-three/fiber', '@dreamerbird/core'],
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
       '@dreamloom/script-core': fileURLToPath(

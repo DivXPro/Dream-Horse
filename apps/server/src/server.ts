@@ -6,6 +6,8 @@ import type { Db } from './db/index.js'
 import { ensureLocalUser } from './identity.js'
 import { registerTenancyHook } from './tenancy.js'
 import { workspaceRoutes } from './routes/workspace.js'
+import { stageRoutes } from './routes/stage.js'
+import { stageLibraryRoutes } from './routes/stageLibrary.js'
 import { entityRoutes } from './routes/entities.js'
 import { assetRoutes } from './routes/assets.js'
 import { imageGenRoutes } from './routes/imagegen.js'
@@ -16,6 +18,8 @@ import { createEventBus } from './realtime/event-bus.js'
 import type { EventBus } from './realtime/event-bus.js'
 import { DEFAULT_PRESIGN_TTL_SECONDS } from './storage/index.js'
 import type { ObjectStorage } from './storage/types.js'
+import { reconcileStageReferenceCaches } from './stage/blobs.js'
+import { recoverStageCloneGroups } from './stage/publishing.js'
 import type { ImageGenEnvConfig } from './imagegen/index.js'
 import type { VideoGenEnvConfig } from './videogen/index.js'
 import type { AgentLlmEnvConfig } from './agent/llm/index.js'
@@ -82,11 +86,15 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   // 含 AgentApi 的 inject 调用);须在业务路由注册之前挂上。
   registerTenancyHook(app, db)
   await app.register(workspaceRoutes)
+  await app.register(stageRoutes)
+  await app.register(stageLibraryRoutes)
   await app.register(entityRoutes)
   await app.register(assetRoutes)
   await app.register(eventRoutes)
   await app.register(imageGenRoutes)
   await app.register(videoGenRoutes)
   await app.register(agentRoutes)
+  await recoverStageCloneGroups(db)
+  await reconcileStageReferenceCaches(db)
   return app
 }

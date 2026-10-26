@@ -1,0 +1,2 @@
+ALTER TABLE `scene3d_write_operations` ADD `cloneGroupId` text REFERENCES scene3d_clone_groups(id) ON DELETE CASCADE;--> statement-breakpoint
+CREATE INDEX `scene3d_write_operations_clone_group_idx` ON `scene3d_write_operations` (`cloneGroupId`);

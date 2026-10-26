@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useSyncExternalStore, useState } from 'react'
+import { lazy, Suspense, useCallback, useContext, useEffect, useSyncExternalStore, useState } from 'react'
 import {
   ArrowLeft,
   Box,
@@ -34,16 +34,24 @@ import { CharactersView } from '../views/CharactersView.js'
 import { LocationsView } from '../views/LocationsView.js'
 import { ProductionView } from '../views/ProductionView.js'
 import { PortalView } from '../views/PortalView.js'
+import { StageGlobalView } from '../views/StageGlobalView.js'
+import { WorkspaceStageView } from '../views/WorkspaceStageView.js'
 import { CreateScriptDialog } from './CreateScriptDialog.js'
 import { PiChat } from '../agent/PiChat.js'
 import { Toaster } from './ui/sonner.js'
 import { ThemeToggle } from './ThemeToggle.js'
+import { StageEditorErrorBoundary } from '../stage/StageEditorErrorBoundary.js'
+
+const StageEditorView = lazy(() => import('../views/StageEditorView.js').then((module) => ({
+  default: module.StageEditorView,
+})))
 
 const modules = [
   { route: { name: 'script' }, label: '写作', icon: PenLine },
   { route: { name: 'characters' }, label: '人物', icon: Users },
   { route: { name: 'locations' }, label: '场地', icon: MapPin },
   { route: { name: 'production' }, label: '制片', icon: Clapperboard },
+  { route: { name: 'stageWorkspace' }, label: '3D 场景', icon: Box },
 ] as const
 
 const emptySubscribe = () => () => {}
@@ -62,7 +70,7 @@ export function AppShell({ onSelectWorkspace }: { onSelectWorkspace?: (workspace
   const [catalogLoading, setCatalogLoading] = useState(false)
   const [catalogError, setCatalogError] = useState<string | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
-  const isPortal = route.name === 'home' || route.name === 'scripts' || route.name === 'media' || route.name === 'scenes3d'
+  const isPortal = route.name === 'home' || route.name === 'scripts' || route.name === 'media' || route.name === 'stageGlobal'
   const currentWorkspace = workspaces.find((item) => item.id === workspaceId)
 
   const refreshWorkspaces = useCallback(async () => {
@@ -161,11 +169,11 @@ export function AppShell({ onSelectWorkspace }: { onSelectWorkspace?: (workspace
           <button
             type="button"
             aria-label="3D 场景"
-            aria-current={route.name === 'scenes3d' ? 'page' : undefined}
-            onClick={() => navigate({ name: 'scenes3d' })}
+            aria-current={route.name === 'stageGlobal' || route.name === 'stageEditor' ? 'page' : undefined}
+            onClick={() => navigate({ name: 'stageGlobal' })}
             className={cn(
               'flex size-10 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground',
-              route.name === 'scenes3d' && 'bg-sidebar-accent text-sidebar-accent-foreground',
+              (route.name === 'stageGlobal' || route.name === 'stageEditor') && 'bg-sidebar-accent text-sidebar-accent-foreground',
             )}
             title="3D 场景"
           >
@@ -180,17 +188,27 @@ export function AppShell({ onSelectWorkspace }: { onSelectWorkspace?: (workspace
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {isPortal ? (
-          <PortalView
-            mode={route.name === 'media' ? 'media' : route.name === 'scenes3d' ? 'scenes3d' : 'scripts'}
-            workspaces={workspaces}
-            loading={catalogLoading}
-            error={catalogError}
-            onOpenWorkspace={openWorkspace}
-            onNewScript={() => setCreateOpen(true)}
-            onBackToScripts={() => navigate({ name: 'scripts' })}
-            onRetry={() => void refreshWorkspaces()}
-            onWorkspaceRenamed={onWorkspaceRenamed}
-          />
+          route.name === 'stageGlobal' ? (
+            <StageGlobalView workspaces={workspaces} />
+          ) : (
+            <PortalView
+              mode={route.name === 'media' ? 'media' : 'scripts'}
+              workspaces={workspaces}
+              loading={catalogLoading}
+              error={catalogError}
+              onOpenWorkspace={openWorkspace}
+              onNewScript={() => setCreateOpen(true)}
+              onBackToScripts={() => navigate({ name: 'scripts' })}
+              onRetry={() => void refreshWorkspaces()}
+              onWorkspaceRenamed={onWorkspaceRenamed}
+            />
+          )
+        ) : route.name === 'stageEditor' ? (
+          <StageEditorErrorBoundary key={route.sceneId}>
+            <Suspense fallback={<main className="p-6 text-muted-foreground">编辑器加载中…</main>}>
+              <StageEditorView sceneId={route.sceneId} />
+            </Suspense>
+          </StageEditorErrorBoundary>
         ) : (
           <>
             <header className="shrink-0 border-b border-border">
@@ -269,6 +287,7 @@ export function AppShell({ onSelectWorkspace }: { onSelectWorkspace?: (workspace
               {route.name === 'characters' && <CharactersView />}
               {route.name === 'locations' && <LocationsView />}
               {route.name === 'production' && <ProductionView />}
+              {route.name === 'stageWorkspace' && <WorkspaceStageView workspaceId={route.workspaceId ?? workspaceId ?? ''} />}
             </main>
           </>
         )}

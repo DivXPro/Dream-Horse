@@ -1,4 +1,5 @@
 import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import type { StageBlobRef } from '@dreamloom/script-core'
 import { LOCAL_USER_ID } from '../identity.js'
 
 /** 用户表:单机版只有一行固定本地用户(种子见 src/identity.ts)。 */
@@ -180,4 +181,160 @@ export const agentMessages = sqliteTable(
     createdAt: integer('createdAt').notNull(),
   },
   (t) => [index('agent_messages_session_idx').on(t.sessionId, t.createdAt)],
+)
+
+export const scene3dCloneGroups = sqliteTable('scene3d_clone_groups', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspaceId').notNull(),
+  userId: text('userId').notNull().default(LOCAL_USER_ID),
+  state: text('state', { enum: ['pending', 'committed'] }).notNull().default('pending'),
+  createdAt: integer('createdAt').notNull(),
+  committedAt: integer('committedAt'),
+})
+
+export const scene3dScenes = sqliteTable(
+  'scene3d_scenes',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspaceId').notNull(),
+    userId: text('userId').notNull().default(LOCAL_USER_ID),
+    name: text('name').notNull(),
+    scope: text('scope', { enum: ['workspace', 'global'] }).notNull(),
+    sourceSceneId: text('sourceSceneId'),
+    stateJson: text('stateJson', { mode: 'json' }),
+    stateVersion: integer('stateVersion').notNull().default(1),
+    blobRefsJson: text('blobRefsJson', { mode: 'json' })
+      .$type<StageBlobRef[]>()
+      .notNull()
+      .default([]),
+    referenceOperationId: text('referenceOperationId').notNull().default(''),
+    libraryEntryIdsJson: text('libraryEntryIdsJson', { mode: 'json' })
+      .$type<string[]>()
+      .notNull(),
+    cloneGroupId: text('cloneGroupId').references(() => scene3dCloneGroups.id, { onDelete: 'cascade' }),
+    revision: integer('revision').notNull().default(1),
+    createdAt: integer('createdAt').notNull(),
+    updatedAt: integer('updatedAt').notNull(),
+  },
+  (t) => [
+    index('scene3d_scenes_ws_scope_idx').on(t.workspaceId, t.scope),
+    index('scene3d_scenes_clone_group_idx').on(t.cloneGroupId),
+  ],
+)
+
+export const scene3dLibraryEntries = sqliteTable(
+  'scene3d_library_entries',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspaceId').notNull(),
+    userId: text('userId').notNull().default(LOCAL_USER_ID),
+    kind: text('kind', { enum: ['model', 'pose', 'animation'] }).notNull(),
+    name: text('name').notNull(),
+    scope: text('scope', { enum: ['workspace', 'global'] }).notNull(),
+    sourceEntryId: text('sourceEntryId'),
+    entryJson: text('entryJson', { mode: 'json' }).notNull(),
+    blobRefsJson: text('blobRefsJson', { mode: 'json' })
+      .$type<StageBlobRef[]>()
+      .notNull()
+      .default([]),
+    referenceOperationId: text('referenceOperationId').notNull().default(''),
+    cloneGroupId: text('cloneGroupId').references(() => scene3dCloneGroups.id, { onDelete: 'cascade' }),
+    createdAt: integer('createdAt').notNull(),
+    updatedAt: integer('updatedAt').notNull(),
+  },
+  (t) => [
+    index('scene3d_library_entries_ws_scope_idx').on(t.workspaceId, t.scope),
+    index('scene3d_library_entries_clone_group_idx').on(t.cloneGroupId),
+  ],
+)
+
+export const scene3dBlobs = sqliteTable('scene3d_blobs', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspaceId').notNull(),
+  userId: text('userId').notNull().default(LOCAL_USER_ID),
+  sha256: text('sha256').notNull(),
+  mimeType: text('mimeType').notNull(),
+  sizeBytes: integer('sizeBytes').notNull(),
+  storageKey: text('storageKey').notNull(),
+  createdAt: integer('createdAt').notNull(),
+})
+
+export const scene3dBlobGrants = sqliteTable(
+  'scene3d_blob_grants',
+  {
+    workspaceId: text('workspaceId').notNull(),
+    userId: text('userId').notNull().default(LOCAL_USER_ID),
+    blobId: text('blobId').notNull()
+      .references(() => scene3dBlobs.id, { onDelete: 'cascade' }),
+    createdAt: integer('createdAt').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.blobId] }),
+    index('scene3d_blob_grants_blob_idx').on(t.blobId),
+  ],
+)
+
+export const scene3dWriteOperations = sqliteTable(
+  'scene3d_write_operations',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspaceId').notNull(),
+    userId: text('userId').notNull().default(LOCAL_USER_ID),
+    ownerType: text('ownerType', { enum: ['scene', 'library_entry'] }).notNull(),
+    ownerId: text('ownerId').notNull(),
+    state: text('state', { enum: ['pending', 'committed'] }).notNull().default('pending'),
+    cloneGroupId: text('cloneGroupId').references(() => scene3dCloneGroups.id, { onDelete: 'cascade' }),
+    createdAt: integer('createdAt').notNull(),
+  },
+  (t) => [
+    index('scene3d_write_operations_owner_idx').on(t.ownerType, t.ownerId),
+    index('scene3d_write_operations_clone_group_idx').on(t.cloneGroupId),
+  ],
+)
+
+export const scene3dBlobRefs = sqliteTable(
+  'scene3d_blob_refs',
+  {
+    workspaceId: text('workspaceId').notNull(),
+    userId: text('userId').notNull().default(LOCAL_USER_ID),
+    ownerType: text('ownerType', { enum: ['scene', 'library_entry'] }).notNull(),
+    ownerId: text('ownerId').notNull(),
+    blobId: text('blobId').notNull()
+      .references(() => scene3dBlobs.id),
+    role: text('role', { enum: ['model', 'animation', 'thumbnail', 'texture'] }).notNull(),
+    operationId: text('operationId').notNull().default('')
+      .references(() => scene3dWriteOperations.id),
+    cacheState: text('cacheState', { enum: ['pending', 'committed'] })
+      .notNull()
+      .default('pending'),
+    createdAt: integer('createdAt').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.ownerType, t.ownerId, t.blobId, t.role, t.operationId] }),
+    index('scene3d_blob_refs_owner_idx').on(t.ownerType, t.ownerId),
+    index('scene3d_blob_refs_blob_idx').on(t.blobId),
+  ],
+)
+
+export const scene3dSceneLibraryEntries = sqliteTable(
+  'scene3d_scene_library_entries',
+  {
+    workspaceId: text('workspaceId').notNull(),
+    userId: text('userId').notNull().default(LOCAL_USER_ID),
+    sceneId: text('sceneId').notNull()
+      .references(() => scene3dScenes.id, { onDelete: 'cascade' }),
+    entryId: text('entryId').notNull()
+      .references(() => scene3dLibraryEntries.id, { onDelete: 'restrict' }),
+    operationId: text('operationId').notNull()
+      .references(() => scene3dWriteOperations.id),
+    cacheState: text('cacheState', { enum: ['pending', 'committed'] })
+      .notNull()
+      .default('pending'),
+    createdAt: integer('createdAt').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.sceneId, t.entryId, t.operationId] }),
+    index('scene3d_scene_library_entries_scene_idx').on(t.sceneId),
+    index('scene3d_scene_library_entries_entry_idx').on(t.entryId),
+  ],
 )

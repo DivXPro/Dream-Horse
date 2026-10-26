@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { beforeEach, describe, expect, test } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
-import { useHashRoute } from './router.js'
+import { useHashRoute, workspaceIdFromHash } from './router.js'
 
 const WS = 'script_abc'
 
@@ -55,5 +55,27 @@ describe('workspace module routes', () => {
     })
     act(() => result.current.navigate({ name: 'production', episodeId: 'episode_001' }))
     expect(location.hash).toBe(`#/scripts/${WS}/production/episode_001`)
+  })
+})
+
+describe('stage routes', () => {
+  test('stage routes preserve exact public URLs', () => {
+    location.hash = '#/stage/scene_123'
+    const { result } = renderHook(() => useHashRoute())
+    expect(result.current.route).toEqual({ name: 'stageEditor', sceneId: 'scene_123' })
+    act(() => result.current.navigate({ name: 'stageWorkspace', workspaceId: 'w1' }))
+    expect(location.hash).toBe('#/workspaces/w1/stage')
+    expect(result.current.route).toEqual({ name: 'stageWorkspace', workspaceId: 'w1' })
+    act(() => result.current.navigate({ name: 'stageEditor', sceneId: 'scene_123' }))
+    expect(location.hash).toBe('#/stage/scene_123')
+    act(() => result.current.navigate({ name: 'stageGlobal' }))
+    expect(location.hash).toBe('#/stage')
+    expect(result.current.route).toEqual({ name: 'stageGlobal' })
+  })
+
+  test('stage workspace URLs supply the application workspace and decode IDs', () => {
+    expect(workspaceIdFromHash('#/workspaces/workspace%20one/stage')).toBe('workspace one')
+    expect(workspaceIdFromHash('#/stage/scene_123')).toBeNull()
+    expect(workspaceIdFromHash('#/stage')).toBeNull()
   })
 })
