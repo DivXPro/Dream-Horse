@@ -20,7 +20,7 @@ import { CharacterMentionSuggestion } from './character-mention.js'
 import { BlockDragHandleExtension } from './block-drag-handle.js'
 import { BlockConvertExtension } from './block-convert.js'
 import { BlockPlaceholderExtension } from './block-placeholder.js'
-import { StructuredBlockCaretExtension } from './structured-block-caret.js'
+import { EditorCaretExtension } from './editor-caret.js'
 import { ScriptPagination } from '../pagination/pagination-plugin.js'
 
 declare module '@tiptap/core' {
@@ -211,7 +211,7 @@ export function createScriptExtensions(options: {
     BlockDragHandleExtension,
     BlockConvertExtension,
     BlockPlaceholderExtension,
-    StructuredBlockCaretExtension,
+    EditorCaretExtension,
     LoroBridgeExtension(options.session, options.episodeId),
     ScriptPagination(options.format ?? 'hollywood'),
     // The @ mention suggestion needs the dictionary to list characters.

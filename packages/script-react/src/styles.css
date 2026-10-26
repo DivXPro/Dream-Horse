@@ -107,6 +107,7 @@
   font-size: var(--dl-font-size, 16px);
   line-height: var(--dl-line-height, 1.8);
   color: var(--dl-text-color, #171a19);
+  caret-color: transparent;
 }
 
 /* 聚焦编辑区时不显示浏览器默认的 focus-visible 轮廓环。 */
@@ -242,7 +243,7 @@
    overlay replaces the display). The focused block's visible-end caret below
    replaces the raw caret, which is suppressed to avoid duplicate blinkers. */
 .dl-character-cue-content {
-  caret-color: #2a2f2c;
+  caret-color: transparent;
 }
 
 /* Character cue, mirroring the scene heading: the raw content stays in the
@@ -308,7 +309,7 @@
   cursor: text;
 }
 .dl-transition .dl-transition-content {
-  caret-color: #2a2f2c;
+  caret-color: transparent;
 }
 .dl-transition .dl-transition-content [data-node-view-content-react] {
   display: inline;
@@ -368,7 +369,7 @@
 .dl-scene-heading .dl-scene-heading-content {
   flex: 1;
   min-width: 0;
-  caret-color: #2a2f2c;
+  caret-color: transparent;
 }
 
 .dl-scene-heading .dl-scene-heading-formatted {
@@ -498,13 +499,7 @@
   vertical-align: top;
 }
 
-.dl-structured-block-caret .dl-scene-heading-content,
-.dl-structured-block-caret .dl-character-cue-content,
-.dl-structured-block-caret .dl-transition-content {
-  caret-color: transparent;
-}
-
-@keyframes dlStructuredCaretBlink {
+@keyframes dlEditorCaretBlink {
   0%, 49.99% {
     opacity: 1;
   }
@@ -515,20 +510,27 @@
 
 .dl-structured-block-caret:not(:has([data-picker-open])) .dl-heading-tail::after,
 .dl-structured-block-caret:not(:has([data-picker-open])) .dl-cue-formatted::after,
-.dl-structured-block-caret:not(:has([data-picker-open])) .dl-transition-formatted::after {
-  content: '';
+.dl-structured-block-caret:not(:has([data-picker-open])) .dl-transition-formatted::after,
+.dl-text-caret {
   display: inline-block;
   width: 0;
   height: 1em;
   border-left: 1px solid var(--dl-text-color, #171a19);
   vertical-align: text-bottom;
   pointer-events: none;
-  animation: dlStructuredCaretBlink 1s step-end infinite;
+  animation: dlEditorCaretBlink 1s step-end infinite;
+}
+
+.dl-structured-block-caret:not(:has([data-picker-open])) .dl-heading-tail::after,
+.dl-structured-block-caret:not(:has([data-picker-open])) .dl-cue-formatted::after,
+.dl-structured-block-caret:not(:has([data-picker-open])) .dl-transition-formatted::after {
+  content: '';
 }
 
 .ProseMirror:not(:focus) .dl-structured-block-caret .dl-heading-tail::after,
 .ProseMirror:not(:focus) .dl-structured-block-caret .dl-cue-formatted::after,
-.ProseMirror:not(:focus) .dl-structured-block-caret .dl-transition-formatted::after {
+.ProseMirror:not(:focus) .dl-structured-block-caret .dl-transition-formatted::after,
+.ProseMirror:not(:focus) .dl-text-caret {
   visibility: hidden;
 }
 

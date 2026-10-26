@@ -65,3 +65,33 @@ test('cue and transition use the same single-caret presentation', async ({ page 
     })
   }
 })
+
+test('ordinary text uses the same custom caret style without a native caret', async ({ page }) => {
+  await page.goto('/?scenario=feature-film')
+  const action = page.locator('[data-block-type="action"]').first()
+  await action.click()
+
+  expect(await page.locator('.ProseMirror').evaluate((el) => getComputedStyle(el).caretColor)).toBe(
+    'rgba(0, 0, 0, 0)',
+  )
+  const caret = page.locator('.dl-text-caret')
+  await expect(caret).toHaveCount(1)
+  const fontSize = await action.evaluate((el) => getComputedStyle(el).fontSize)
+  const style = await caret.evaluate((el) => {
+    const computed = getComputedStyle(el)
+    return {
+      width: computed.width,
+      height: computed.height,
+      borderLeftWidth: computed.borderLeftWidth,
+      animationDuration: computed.animationDuration,
+      animationTimingFunction: computed.animationTimingFunction,
+    }
+  })
+  expect(style).toEqual({
+    width: '0px',
+    height: fontSize,
+    borderLeftWidth: '1px',
+    animationDuration: '1s',
+    animationTimingFunction: 'steps(1)',
+  })
+})
