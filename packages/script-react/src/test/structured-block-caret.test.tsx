@@ -35,6 +35,7 @@ function createEditor() {
       content: [{ type: 'text', text: '阿明' }],
     },
     { type: 'transition', attrs: { blockId: 'caret_transition', kind: 'cut-to' } },
+    { type: 'transition', attrs: { blockId: 'caret_blank_transition', kind: null } },
     {
       type: 'transition',
       attrs: { blockId: 'caret_legacy', kind: null },
@@ -78,10 +79,16 @@ describe('structured block caret decoration', () => {
   it('decorates only the supported structured block containing the collapsed selection', async () => {
     const { editor, element } = createEditor()
     await nextTick()
-    for (const blockId of ['caret_heading', 'caret_cue', 'caret_transition']) {
+    const structuredIds = [
+      'caret_heading',
+      'caret_cue',
+      'caret_transition',
+      'caret_blank_transition',
+    ]
+    for (const blockId of structuredIds) {
       selectEnd(editor, blockId)
       await nextTick()
-      for (const otherId of ['caret_heading', 'caret_cue', 'caret_transition']) {
+      for (const otherId of structuredIds) {
         expect(blockDom(editor, otherId).classList.contains('dl-structured-block-caret')).toBe(
           otherId === blockId,
         )

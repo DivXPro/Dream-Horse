@@ -17,7 +17,8 @@ export const StructuredBlockCaretExtension = Extension.create({
             const node = selection.$from.parent
             const structured =
               STRUCTURED_CARET_BLOCKS.has(node.type.name) ||
-              (node.type.name === 'transition' && node.attrs.kind !== null)
+              (node.type.name === 'transition' &&
+                (node.attrs.kind !== null || node.content.size === 0))
             if (!structured) return null
             const from = selection.$from.before(1)
             return DecorationSet.create(state.doc, [

@@ -239,8 +239,8 @@
   display: inline;
 }
 /* The cue text stays in the layout but is always transparent (the formatted
-   overlay replaces the display); keep the caret visible (it defaults to
-   `color`). */
+   overlay replaces the display). The focused block's visible-end caret below
+   replaces the raw caret, which is suppressed to avoid duplicate blinkers. */
 .dl-character-cue-content {
   caret-color: #2a2f2c;
 }
@@ -363,8 +363,8 @@
 
 /* The raw content stays in the layout (caret/input must work inside a blurred
    heading); the formatted text overlays it while not editing. The text is
-   transparent, so the caret color must be set explicitly — it defaults to
-   `color` and would be invisible too. */
+   transparent, and the focused block's visible-end caret below suppresses the
+   raw caret so the two cannot blink in different positions. */
 .dl-scene-heading .dl-scene-heading-content {
   flex: 1;
   min-width: 0;
@@ -498,15 +498,18 @@
   vertical-align: top;
 }
 
+.dl-structured-block-caret .dl-scene-heading-content,
+.dl-structured-block-caret .dl-character-cue-content,
+.dl-structured-block-caret .dl-transition-content {
+  caret-color: transparent;
+}
+
 @keyframes dlStructuredCaretBlink {
-  0%, 45% {
+  0%, 49.99% {
     opacity: 1;
   }
-  50%, 95% {
+  50%, 100% {
     opacity: 0;
-  }
-  100% {
-    opacity: 1;
   }
 }
 
@@ -520,7 +523,7 @@
   border-left: 1px solid var(--dl-text-color, #171a19);
   vertical-align: text-bottom;
   pointer-events: none;
-  animation: dlStructuredCaretBlink 1.1s step-end infinite;
+  animation: dlStructuredCaretBlink 1s step-end infinite;
 }
 
 .ProseMirror:not(:focus) .dl-structured-block-caret .dl-heading-tail::after,
