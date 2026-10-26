@@ -178,7 +178,13 @@ test('点击抽屉遮罩区可关闭抽屉（取消编辑）', async () => {
 /** 造一个带运行时上下文的抽屉渲染：seed 先写进 store，表单在 open 时载入。 */
 function renderPropDrawer(
   entityId: string,
-  seed?: { id: string; name: string; category?: string; imageAssetId?: string },
+  seed?: {
+    id: string
+    name: string
+    category?: string
+    description?: string
+    imageAssetId?: string
+  },
 ): { runtime: AppRuntime; onOpenChange: ReturnType<typeof vi.fn> } {
   const onOpenChange = vi.fn()
   const runtime = createTestRuntime()
@@ -216,6 +222,30 @@ test('道具抽屉:载入名称/分类,无关系区块,保存分类并清空描�
   // 抽屉不编辑形象图,既有 imageAssetId 必须原样保留。
   expect(runtime.entityStore.getProp('prop_1')?.imageAssetId).toBe('asset_prop')
   expect(onOpenChange).toHaveBeenCalledWith(false)
+})
+
+test('道具抽屉:非空描述保存时去除首尾空白', async () => {
+  const { runtime } = renderPropDrawer('prop_1', {
+    id: 'prop_1',
+    name: '旧怀表',
+    description: '  表盖内侧刻着一行小字  ',
+  })
+  // 表单载入原始值(不去空白);改成带首尾空白的非空文本后保存。
+  expect(screen.getByLabelText('道具描述')).toHaveValue('  表盖内侧刻着一行小字  ')
+  fireEvent.change(screen.getByLabelText('道具描述'), { target: { value: '  镀金表壳  ' } })
+  fireEvent.click(screen.getByRole('button', { name: '保存' }))
+  expect(runtime.entityStore.getProp('prop_1')?.description).toBe('镀金表壳')
+})
+
+test('道具抽屉:全空白描述保存后字段删除(不存空格串)', async () => {
+  const { runtime } = renderPropDrawer('prop_1', {
+    id: 'prop_1',
+    name: '旧怀表',
+    description: '表盖内侧刻着一行小字',
+  })
+  fireEvent.change(await screen.findByLabelText('道具描述'), { target: { value: '   ' } })
+  fireEvent.click(screen.getByRole('button', { name: '保存' }))
+  expect(runtime.entityStore.getProp('prop_1')?.description).toBeUndefined()
 })
 
 test('道具抽屉新建:保存前无实体,空名称存为「未命名道具」,空描述不落地', async () => {

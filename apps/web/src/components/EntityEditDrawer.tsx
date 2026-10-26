@@ -318,7 +318,7 @@ export function EntityEditDrawer({
         name: name.trim() === '' ? (current?.name ?? '未命名道具') : name.trim(),
       }
       if (bio.trim() === '') delete next.description
-      else next.description = bio
+      else next.description = bio.trim()
       const categoryValue = category.trim()
       if (categoryValue === '') delete next.category
       else next.category = categoryValue
