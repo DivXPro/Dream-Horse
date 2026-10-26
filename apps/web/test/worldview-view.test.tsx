@@ -30,27 +30,26 @@ afterEach(() => {
   Element.prototype.getBoundingClientRect = originalGetBoundingClientRect
 })
 
-test('empty state, cancel create, save create and inline edit round-trip', async () => {
+test('empty state, cancel create writes nothing, and create asks only for a name', async () => {
   const { runtime } = renderWithRuntime(<WorldviewView />)
   expect(screen.getByText('还没有世界观设定')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '新建设定' }))
   let sheet = await screen.findByTestId('world-setting-edit-sheet')
+  expect(within(sheet).getByLabelText('设定名称')).toBeInTheDocument()
+  expect(within(sheet).queryByLabelText('设定内容')).not.toBeInTheDocument()
   fireEvent.click(within(sheet).getByRole('button', { name: '取消' }))
   expect(runtime.entityStore.getWorldSettings()).toHaveLength(0)
 
   fireEvent.click(screen.getByRole('button', { name: '新建设定' }))
   sheet = await screen.findByTestId('world-setting-edit-sheet')
   fireEvent.change(within(sheet).getByLabelText('设定名称'), { target: { value: '  核心规则  ' } })
-  fireEvent.change(within(sheet).getByLabelText('设定内容'), { target: { value: '愿望必须等价交换' } })
   fireEvent.click(within(sheet).getByRole('button', { name: '保存' }))
   await waitFor(() => expect(runtime.entityStore.getWorldSettings()).toHaveLength(1))
-  expect(runtime.entityStore.getWorldSettings()[0]?.name).toBe('核心规则')
+  expect(runtime.entityStore.getWorldSettings()[0]).toMatchObject({ name: '核心规则', content: '', sortOrder: 0 })
 
-  const title = await screen.findByDisplayValue('核心规则')
-  fireEvent.change(title, { target: { value: '等价交换原则' } })
-  fireEvent.blur(title)
-  await waitFor(() => expect(runtime.entityStore.getWorldSettings()[0]?.content).toBe('愿望必须等价交换'))
-  expect(runtime.entityStore.getWorldSettings()[0]?.name).toBe('等价交换原则')
+  // 新卡片名称只读、正文为空，等待卡片渲染后再断言只读契约
+  expect(screen.getByText('核心规则')).toBeInTheDocument()
+  expect(screen.queryByDisplayValue('核心规则')).not.toBeInTheDocument()
 })
 
 test('template appends without replacing content and delete requires confirmation', async () => {
@@ -70,7 +69,7 @@ test('template appends without replacing content and delete requires confirmatio
   await waitFor(() => expect(runtime.entityStore.getWorldSetting('world_a')).toBeUndefined())
 })
 
-test('inline edit and dnd reorder persist without replacing content', async () => {
+test('inline content edit and dnd reorder persist without replacing data', async () => {
   mockCardRects({
     'world-setting-card-world_a': { x: 0, y: 0 },
     'world-setting-card-world_b': { x: 320, y: 0 },
@@ -82,14 +81,17 @@ test('inline edit and dnd reorder persist without replacing content', async () =
     runtime.entityStore.upsertWorldSetting(seed('world_b', '设定 B', 1))
     runtime.entityStore.upsertWorldSetting(seed('world_c', '设定 C', 2))
   })
-  const title = await screen.findByDisplayValue('设定 A')
-  fireEvent.change(title, { target: { value: '设定 A 改' } })
-  fireEvent.blur(title)
-  await waitFor(() => expect(runtime.entityStore.getWorldSetting('world_a')?.name).toBe('设定 A 改'))
+  const contentA = within(screen.getByTestId('world-setting-card-world_a')).getByLabelText('设定内容')
+  fireEvent.change(contentA, { target: { value: '新的正文' } })
+  fireEvent.blur(contentA)
+  await waitFor(() => expect(runtime.entityStore.getWorldSetting('world_a')?.content).toBe('新的正文'))
+  expect(runtime.entityStore.getWorldSetting('world_a')?.name).toBe('设定 A')
+  expect(runtime.entityStore.getWorldSetting('world_b')?.content).toBe('设定 B内容')
 
   // KeyboardSensor 在激活后用 setTimeout 挂 document 监听，键与键之间需要让出宏任务
   const tick = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
-  const handle = screen.getByRole('button', { name: '拖拽设定 A 改排序' })
+  // Task 1 后无独立手柄按钮：整个 CardHeader 是拖拽把手，role=button 且名为标题文本
+  const handle = screen.getByRole('button', { name: '设定 A' })
   fireEvent.keyDown(handle, { key: ' ', code: 'Space' })
   await tick()
   // 三张卡片模拟为同一行（y 均为 0），向右即与下一张交换
@@ -102,17 +104,17 @@ test('inline edit and dnd reorder persist without replacing content', async () =
     expect(runtime.entityStore.getWorldSetting('world_b')?.sortOrder).toBe(0)
     expect(runtime.entityStore.getWorldSetting('world_c')?.sortOrder).toBe(2)
   })
-  expect(runtime.entityStore.getWorldSetting('world_a')?.content).toBe('设定 A内容')
+  expect(runtime.entityStore.getWorldSetting('world_a')?.content).toBe('新的正文')
   expect(screen.queryByRole('button', { name: '上移' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: '下移' })).not.toBeInTheDocument()
 })
 
-test('blank name restores the last valid value without writing', async () => {
+test('unchanged content blur does not write', async () => {
   const { runtime } = renderWithRuntime(<WorldviewView />)
   act(() => { runtime.entityStore.upsertWorldSetting(seed('world_only', '唯一设定', 0)) })
-  const title = await screen.findByDisplayValue('唯一设定')
-  fireEvent.change(title, { target: { value: '   ' } })
-  fireEvent.blur(title)
-  expect(title).toHaveValue('唯一设定')
-  expect(runtime.entityStore.getWorldSetting('world_only')?.name).toBe('唯一设定')
+  const card = screen.getByTestId('world-setting-card-world_only')
+  const content = within(card).getByLabelText('设定内容')
+  fireEvent.blur(content)
+  expect(runtime.entityStore.getWorldSetting('world_only')?.content).toBe('唯一设定内容')
+  expect(within(card).getByText('唯一设定')).toBeInTheDocument()
 })
