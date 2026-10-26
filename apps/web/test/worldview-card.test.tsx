@@ -18,34 +18,26 @@ function firePointer(target: Element | Document, type: 'pointerdown' | 'pointerm
   fireEvent(target, event)
 }
 
-test('title and content save on blur while preserving metadata', () => {
-  const { onChange } = renderCard()
-  const title = screen.getByLabelText('设定名称')
-  fireEvent.change(title, { target: { value: '  新规则  ' } })
-  fireEvent.blur(title)
-  expect(onChange).toHaveBeenCalledWith({ ...setting, name: '新规则' })
+test('read-only title, invisible header handle and plain textarea styling', () => {
+  renderCard()
+  expect(screen.getByText('核心规则')).toBeInTheDocument()
+  expect(screen.queryByDisplayValue('核心规则')).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('拖拽核心冲突排序')).not.toBeInTheDocument()
+  const content = screen.getByLabelText('设定内容')
+  expect(content).toHaveClass('border-0', 'bg-transparent', 'shadow-none')
+  const header = screen.getByText('核心规则').closest('[data-slot="card-header"]')!
+  expect(header).toHaveClass('cursor-grab')
+})
 
+test('content saves on blur and metadata stays unchanged', () => {
+  const { onChange } = renderCard()
   const content = screen.getByLabelText('设定内容')
   fireEvent.change(content, { target: { value: '新的正文' } })
   fireEvent.blur(content)
-  expect(onChange).toHaveBeenLastCalledWith({ ...setting, name: '新规则', content: '新的正文' })
-  expect(onChange).toHaveBeenCalledTimes(2)
+  expect(onChange).toHaveBeenCalledWith({ ...setting, content: '新的正文' })
 })
 
-test('blank title restores the last valid value and delete uses an icon button', () => {
-  const { onChange, onDelete } = renderCard()
-  const title = screen.getByLabelText('设定名称')
-  fireEvent.change(title, { target: { value: '   ' } })
-  fireEvent.blur(title)
-  expect(title).toHaveValue('核心规则')
-  expect(onChange).not.toHaveBeenCalled()
-  const remove = screen.getByRole('button', { name: '删除核心规则' })
-  expect(remove).toHaveClass('opacity-0', 'group-hover:opacity-100', 'group-focus-within:opacity-100')
-  fireEvent.click(remove)
-  expect(onDelete).toHaveBeenCalledWith(setting)
-})
-
-test('unchanged blur does not write and only the title row handle owns drag listeners', () => {
+test('unchanged blur does not write and content does not start drag', () => {
   const onChange = vi.fn()
   const onDragStart = vi.fn()
   function Harness() {
@@ -59,7 +51,6 @@ test('unchanged blur does not write and only the title row handle owns drag list
   render(<Harness />)
   fireEvent.blur(screen.getByLabelText('设定内容'))
   expect(onChange).not.toHaveBeenCalled()
-  expect(screen.getByRole('button', { name: '拖拽核心规则排序' })).toBeInTheDocument()
   expect(screen.getByTestId('world-setting-card-world_a')).toHaveClass('group')
 
   const content = screen.getByLabelText('设定内容')
@@ -67,20 +58,25 @@ test('unchanged blur does not write and only the title row handle owns drag list
   firePointer(document, 'pointermove', { clientX: 8, clientY: 0, pointerId: 1 })
   firePointer(document, 'pointerup', { clientX: 8, clientY: 0, pointerId: 1 })
   expect(onDragStart).not.toHaveBeenCalled()
-
-  const handle = screen.getByRole('button', { name: '拖拽核心规则排序' })
-  firePointer(handle, 'pointerdown', { clientX: 0, clientY: 0, pointerId: 2 })
-  firePointer(document, 'pointermove', { clientX: 0, clientY: 8, pointerId: 2 })
-  expect(onDragStart).toHaveBeenCalledTimes(1)
 })
 
-test('title row keeps the drag handle inline via flex instead of the card-header grid', () => {
-  renderCard()
-  const handle = screen.getByRole('button', { name: '拖拽核心规则排序' })
-  const header = handle.closest('[data-slot="card-header"]')
-  if (!(header instanceof HTMLElement)) throw new Error('card header not found')
-  expect(header).toHaveClass('flex', 'items-center', 'gap-2')
-  expect(header).not.toHaveClass('grid')
-  expect(header).not.toHaveClass('flex-row')
-  expect(handle).toHaveClass('shrink-0')
+test('delete button stops pointer propagation and does not start drag', () => {
+  const onDelete = vi.fn()
+  const onDragStart = vi.fn()
+  function Harness() {
+    const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }))
+    return (
+      <DndContext sensors={sensors} onDragStart={onDragStart}>
+        <WorldSettingCard setting={setting} onChange={vi.fn()} onDelete={onDelete} />
+      </DndContext>
+    )
+  }
+  render(<Harness />)
+  const remove = screen.getByRole('button', { name: '删除核心规则' })
+  expect(remove).toHaveClass('opacity-0', 'group-hover:opacity-100', 'group-focus-within:opacity-100')
+  firePointer(remove, 'pointerdown', { clientX: 0, clientY: 0, pointerId: 1 })
+  firePointer(document, 'pointermove', { clientX: 0, clientY: 8, pointerId: 1 })
+  expect(onDragStart).not.toHaveBeenCalled()
+  fireEvent.click(remove)
+  expect(onDelete).toHaveBeenCalledWith(setting)
 })
