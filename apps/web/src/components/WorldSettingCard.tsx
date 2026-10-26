@@ -50,7 +50,7 @@ export function WorldSettingCard({ setting, onChange, onDelete }: {
           aria-label="设定内容"
           value={content}
           placeholder="补充这个世界观设定…"
-          className="min-h-32 resize-none border-0 bg-transparent px-0 text-muted-foreground shadow-none outline-none focus-visible:border-0 focus-visible:ring-0 focus-visible:bg-muted/30"
+          className="min-h-32 resize-none border-0 bg-transparent px-0 shadow-none outline-none focus-visible:border-0 focus-visible:ring-0 focus-visible:bg-muted/30"
           onChange={(event) => setContent(event.target.value)}
           onFocus={() => setContentFocused(true)}
           onBlur={() => { setContentFocused(false); saveContent() }}

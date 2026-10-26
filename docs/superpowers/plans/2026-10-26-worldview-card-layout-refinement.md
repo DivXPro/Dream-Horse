@@ -92,7 +92,7 @@ CardHeader 直接展开 `{...attributes} {...listeners}`，class 包含 `cursor-
   aria-label="设定内容"
   value={content}
   placeholder="补充这个世界观设定…"
-  className="min-h-32 resize-none border-0 bg-transparent px-0 text-muted-foreground shadow-none outline-none focus-visible:border-0 focus-visible:ring-0"
+  className="min-h-32 resize-none border-0 bg-transparent px-0 shadow-none outline-none focus-visible:border-0 focus-visible:ring-0"
   onChange={(event) => setContent(event.target.value)}
   onFocus={() => setContentFocused(true)}
   onBlur={() => { setContentFocused(false); saveContent() }}

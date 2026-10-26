@@ -22,9 +22,10 @@ test('read-only title, invisible header handle and plain textarea styling', () =
   renderCard()
   expect(screen.getByText('核心规则')).toBeInTheDocument()
   expect(screen.queryByDisplayValue('核心规则')).not.toBeInTheDocument()
-  expect(screen.queryByLabelText('拖拽核心冲突排序')).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('拖拽核心规则排序')).not.toBeInTheDocument()
   const content = screen.getByLabelText('设定内容')
   expect(content).toHaveClass('border-0', 'bg-transparent', 'shadow-none', 'focus-visible:bg-muted/30')
+  expect(content).not.toHaveClass('text-muted-foreground')
   const header = screen.getByText('核心规则').closest('[data-slot="card-header"]')!
   expect(header).toHaveClass('cursor-grab')
 })

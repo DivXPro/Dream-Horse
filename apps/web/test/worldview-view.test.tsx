@@ -118,3 +118,23 @@ test('unchanged content blur does not write', async () => {
   expect(runtime.entityStore.getWorldSetting('world_only')?.content).toBe('唯一设定内容')
   expect(within(card).getByText('唯一设定')).toBeInTheDocument()
 })
+
+test('external store update syncs the textarea while content is not focused', async () => {
+  const { runtime } = renderWithRuntime(<WorldviewView />)
+  act(() => { runtime.entityStore.upsertWorldSetting(seed('world_ext', '外部设定', 0)) })
+  const content = () => within(screen.getByTestId('world-setting-card-world_ext')).getByLabelText('设定内容')
+  expect(content()).toHaveValue('外部设定内容')
+  act(() => {
+    runtime.entityStore.upsertWorldSetting({ id: 'world_ext', name: '外部设定', content: '外部新正文', sortOrder: 0, createdAt: 1 })
+  })
+  expect(content()).toHaveValue('外部新正文')
+})
+
+test('clearing content saves an empty string on blur', async () => {
+  const { runtime } = renderWithRuntime(<WorldviewView />)
+  act(() => { runtime.entityStore.upsertWorldSetting(seed('world_clear', '待清空', 0)) })
+  const content = within(screen.getByTestId('world-setting-card-world_clear')).getByLabelText('设定内容')
+  fireEvent.change(content, { target: { value: '' } })
+  fireEvent.blur(content)
+  await waitFor(() => expect(runtime.entityStore.getWorldSetting('world_clear')?.content).toBe(''))
+})
