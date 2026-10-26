@@ -70,19 +70,26 @@ export function MaterialPanel({
     if (busy) return
     setPending(`${slot.slotId}:${field}`)
     setError(null)
+    let uploadedBlobId: string | undefined
+    let materialUpdated = false
     try {
       const nextValue = file ? await storage.putBlob(file) : value
+      if (file) uploadedBlobId = nextValue as string
       await api.materials.update({
         objectId,
         slotId: slot.slotId,
         values: { [field]: nextValue },
       })
+      materialUpdated = true
       setSlots((current) => current.map((candidate) => candidate.slotId === slot.slotId ? {
         ...candidate,
         values: { ...candidate.values, [field]: nextValue },
       } : candidate))
       await onChanged?.()
     } catch (cause) {
+      if (uploadedBlobId && !materialUpdated) {
+        await storage.deleteBlob(uploadedBlobId).catch(() => {})
+      }
       setError(message(cause))
       toast.error(message(cause))
     } finally {

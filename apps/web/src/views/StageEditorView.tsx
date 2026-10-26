@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { CameraScene, resetCameraStudio, useCameraStudio } from '@dreamerbird/camera-studio'
 import type { CameraStudioHandle } from '@dreamerbird/camera-studio'
 import type { StageSceneDocument } from '@dreamloom/script-core'
@@ -7,6 +8,7 @@ import { appConfig } from '../config.js'
 import { useAppRuntime } from '../runtime.js'
 import { getStageScene } from '../stage/api.js'
 import { createHttpLibrarySource } from '../stage/httpLibrarySource.js'
+import { beginStageSceneExit, waitForStageSceneExit } from '../stage/sceneExit.js'
 import { useCameraStudioSnapshot } from '../stage/useCameraStudioSnapshot.js'
 import { useStageAutosave } from '../stage/useStageAutosave.js'
 import type { StageSaveStatus } from '../stage/useStageAutosave.js'
@@ -24,7 +26,6 @@ const saveLabels: Record<StageSaveStatus, string> = {
 }
 
 const libraryBaseUrl = appConfig.apiBase.replace(/\/api\/?$/, '')
-let sceneExit: Promise<void> = Promise.resolve()
 
 function LoadedStageEditor({ scene }: { scene: StageSceneDocument }) {
   const autosave = useStageAutosave(scene)
@@ -50,10 +51,7 @@ function LoadedStageEditor({ scene }: { scene: StageSceneDocument }) {
     document.addEventListener('visibilitychange', onVisibilityChange)
     return () => {
       document.removeEventListener('visibilitychange', onVisibilityChange)
-      sceneExit = flush()
-        .catch((error: unknown) => { console.error('3D 场景切换前保存失败', error) })
-        .finally(() => resetCameraStudio())
-      void sceneExit.catch(() => {})
+      void beginStageSceneExit(flush, resetCameraStudio)
     }
   }, [autosave.flush])
 
@@ -64,6 +62,7 @@ function LoadedStageEditor({ scene }: { scene: StageSceneDocument }) {
       onStateChange: autosave.onStateChange,
     },
     storage,
+    onError: (error) => toast.error(error.message),
     sync: false,
     ui: {
       hideLeftStrip: true,
@@ -100,6 +99,7 @@ function LoadedStageEditor({ scene }: { scene: StageSceneDocument }) {
                 api={studio.api}
                 objects={snapshot.objects}
                 selectedObjectIds={snapshot.selectedObjectIds}
+                assets={snapshot.assets}
               />
             </aside>
             <section className="stage-editor-canvas" aria-label="3D 场景画布">
@@ -133,18 +133,15 @@ function LoadedStageEditor({ scene }: { scene: StageSceneDocument }) {
 
 function SceneBootGate({ scene }: { scene: StageSceneDocument }) {
   const [ready, setReady] = useState(false)
-  const [exitError, setExitError] = useState<unknown>(null)
 
   useEffect(() => {
     let active = true
-    void sceneExit.then(
-      () => { if (active) setReady(true) },
-      (error: unknown) => { if (active) setExitError(error) },
-    )
+    void waitForStageSceneExit().then(() => {
+      if (active) setReady(true)
+    })
     return () => { active = false }
   }, [scene.id])
 
-  if (exitError) throw exitError
   if (!ready) return <main className="p-6 text-muted-foreground">编辑器加载中…</main>
   return <LoadedStageEditor scene={scene} />
 }

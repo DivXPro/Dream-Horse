@@ -13,6 +13,7 @@ import {
   updateStageScene,
 } from '../stage/api.js'
 import type { StageApiOptions } from '../stage/api.js'
+import { waitForStageSceneExit } from '../stage/sceneExit.js'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -188,6 +189,10 @@ export function WorkspaceStageView({ workspaceId, fetchFn }: WorkspaceStageViewP
         setScenes((items) => items.filter((item) => item.id !== confirmation.scene.id))
         toast.success(`已删除场景「${confirmation.scene.name}」`)
       } else {
+        const exit = await waitForStageSceneExit()
+        if (!exit.ok) {
+          throw exit.error instanceof Error ? exit.error : new Error('场景退出前保存失败，请重试')
+        }
         await publishStageScene(options, confirmation.scene.id)
         toast.success(`已将「${confirmation.scene.name}」发布到全局场景库`)
       }

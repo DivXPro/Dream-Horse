@@ -92,7 +92,6 @@ function createApi() {
   return {
     ready: Promise.resolve(),
     subscribe: vi.fn(() => vi.fn()),
-    objects: { list: vi.fn().mockResolvedValue([sceneObject]) },
     selection: {
       get: vi.fn().mockResolvedValue({ objectIds: ['model:cube'] }),
       selectObject: vi.fn().mockResolvedValue(undefined),
@@ -114,7 +113,15 @@ function createApi() {
         cancelable: false,
       }),
     },
-    models: { create: vi.fn().mockResolvedValue({ objectId: 'model:cube', revision: 2 }) },
+    models: {
+      create: vi.fn().mockResolvedValue({ objectId: 'model:cube', revision: 2 }),
+      retry: vi.fn().mockResolvedValue({ revision: 3 }),
+      replace: vi.fn().mockResolvedValue({ revision: 3 }),
+    },
+    objects: {
+      list: vi.fn().mockResolvedValue([sceneObject]),
+      delete: vi.fn().mockResolvedValue({ deleted: 'model:broken', revision: 3 }),
+    },
     primitives: { create: vi.fn().mockResolvedValue({ objectId: 'model:box', revision: 2 }) },
     materials: {
       list: vi.fn().mockResolvedValue([slot]),
@@ -131,6 +138,7 @@ function createStorage(entries: LibraryEntry[] = [globalModel]) {
   return {
     listEntries: vi.fn().mockResolvedValue(entries),
     putBlob: vi.fn().mockResolvedValue('blob_texture'),
+    deleteBlob: vi.fn().mockResolvedValue(undefined),
   } as unknown as WritableLibrarySource
 }
 
@@ -201,6 +209,25 @@ describe('SceneTreePanel and PrimitiveToolbar', () => {
     render(<SceneTreePanel api={api} objects={[sceneObject]} selectedObjectIds={[]} />)
     fireEvent.click(screen.getByRole('button', { name: /cube/ }))
     await waitFor(() => expect(api.selection.selectObject).toHaveBeenCalledWith({ objectId: 'model:cube' }))
+  })
+
+  test('failed unmounted models can be selected, retried, replaced, and deleted', async () => {
+    const api = createApi()
+    const failed = { ...sceneObject, id: 'model:broken' as const, key: 'broken', mounted: false }
+    render(<SceneTreePanel api={api} objects={[failed]} selectedObjectIds={[]} assets={[workspaceModel]} />)
+
+    fireEvent.click(screen.getByRole('button', { name: /^broken/ }))
+    await waitFor(() => expect(api.selection.selectObject).toHaveBeenCalledWith({ objectId: 'model:broken' }))
+    fireEvent.click(screen.getByRole('button', { name: '重试 broken' }))
+    await waitFor(() => expect(api.models.retry).toHaveBeenCalledWith({ objectId: 'model:broken' }))
+    fireEvent.change(screen.getByRole('combobox', { name: '替换 broken' }), {
+      target: { value: workspaceModel.id },
+    })
+    await waitFor(() => expect(api.models.replace).toHaveBeenCalledWith({
+      objectId: 'model:broken', assetId: workspaceModel.id,
+    }))
+    fireEvent.click(screen.getByRole('button', { name: '删除 broken' }))
+    await waitFor(() => expect(api.objects.delete).toHaveBeenCalledWith({ objectId: 'model:broken' }))
   })
 
   test('adds Box at the origin and opens the model library', async () => {
@@ -418,6 +445,39 @@ describe('MaterialPanel', () => {
       vi.mocked(api.materials.update).mock.invocationCallOrder[0]!,
     )
   })
+
+  test('keeps a committed texture when only the snapshot refresh fails', async () => {
+    const api = createApi()
+    const storage = createStorage()
+    render(
+      <MaterialPanel
+        api={api}
+        objectId="model:cube"
+        storage={storage}
+        version={0}
+        onChanged={vi.fn().mockRejectedValue(new Error('refresh failed'))}
+      />,
+    )
+    const input = await screen.findByTestId('material-mapBlobId')
+    fireEvent.change(input, {
+      target: { files: [new File(['image'], 'texture.png', { type: 'image/png' })] },
+    })
+
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith('refresh failed'))
+    expect(storage.deleteBlob).not.toHaveBeenCalled()
+  })
+
+  test('reclaims a newly uploaded texture when the material update fails', async () => {
+    const { api, storage } = renderMaterial()
+    vi.mocked(api.materials.update).mockRejectedValue(new Error('update failed'))
+    const input = await screen.findByTestId('material-mapBlobId')
+    fireEvent.change(input, {
+      target: { files: [new File(['image'], 'texture.png', { type: 'image/png' })] },
+    })
+
+    await waitFor(() => expect(storage.deleteBlob).toHaveBeenCalledWith('blob_texture'))
+    expect(toastError).toHaveBeenCalledWith('update failed')
+  })
 })
 
 describe('StageEditorView composition', () => {
@@ -455,5 +515,11 @@ describe('StageEditorView composition', () => {
     expect(studioMock.useCameraStudio).toHaveBeenCalledWith(expect.objectContaining({
       ui: { hideLeftStrip: true, panels: { outline: false, details: false } },
     }))
+    const calls = studioMock.useCameraStudio.mock.calls as unknown as Array<[
+      { onError: (error: { message: string }) => void },
+    ]>
+    const config = calls.at(-1)![0]
+    act(() => config.onError({ message: '材质贴图加载失败' }))
+    expect(toastError).toHaveBeenCalledWith('材质贴图加载失败')
   })
 })

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import {
   createMemoryEntityStore,
   createWorkspaceSession,
@@ -9,8 +9,9 @@ import type { StageSceneDocument } from '@dreamloom/script-core'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { AppRuntimeContext } from '../runtime.js'
 import type { AppRuntime } from '../runtime.js'
-import { getStageScene, updateStageScene } from '../stage/api.js'
+import { getStageScene, listStageScenes, publishStageScene, updateStageScene } from '../stage/api.js'
 import { StageEditorView } from './StageEditorView.js'
+import { WorkspaceStageView } from './WorkspaceStageView.js'
 
 type StudioConfig = {
   project: string
@@ -50,6 +51,8 @@ vi.mock('@dreamerbird/camera-studio', () => ({
 vi.mock('../stage/api.js', async (importOriginal) => ({
   ...await importOriginal<typeof import('../stage/api.js')>(),
   getStageScene: vi.fn(),
+  listStageScenes: vi.fn(),
+  publishStageScene: vi.fn(),
   updateStageScene: vi.fn(),
 }))
 
@@ -96,11 +99,14 @@ function editor(sceneId: string) {
 }
 
 beforeEach(() => {
+  vi.clearAllMocks()
   camera.boot = undefined
   camera.history = []
   camera.flushState.mockReset().mockResolvedValue(undefined)
   camera.reset.mockClear()
   vi.mocked(getStageScene).mockImplementation(async (_options, sceneId) => scenes[sceneId]!)
+  vi.mocked(listStageScenes).mockResolvedValue([scenes.scene_A!])
+  vi.mocked(publishStageScene).mockResolvedValue(scenes.scene_A!)
   vi.mocked(updateStageScene).mockImplementation(async (_options, sceneId, update) => ({
     ...scenes[sceneId]!,
     state: update.state,
@@ -181,6 +187,56 @@ test('scene A exit flush rejection still resets A and lets scene B boot with its
       'scene_B',
       { name: 'Scene B', state: { scene: 'B-current' }, expectedRevision: 4 },
     )
+  } finally {
+    view.unmount()
+    errorSpy.mockRestore()
+  }
+})
+
+async function requestPublish() {
+  fireEvent.click(await screen.findByRole('button', { name: '场景 Scene A 操作' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '发布到全局' }))
+  const confirmation = await screen.findByRole('alertdialog', { name: '发布场景到全局' })
+  fireEvent.click(within(confirmation).getByRole('button', { name: '发布' }))
+  return confirmation
+}
+
+test('publish waits for a slow scene-exit save before snapshotting', async () => {
+  const saving = deferred<StageSceneDocument>()
+  vi.mocked(updateStageScene).mockReturnValueOnce(saving.promise)
+  const view = render(editor('scene_A'))
+  expect(await screen.findByTestId('camera-scene')).toHaveTextContent('stage:scene_A')
+  await act(async () => {
+    camera.history[0]!.state.onStateChange({ scene: 'A-latest' })
+  })
+  view.rerender(<WorkspaceStageView workspaceId="w1" />)
+  await requestPublish()
+
+  expect(publishStageScene).not.toHaveBeenCalled()
+  await act(async () => {
+    saving.resolve({ ...scenes.scene_A!, state: { scene: 'A-latest' }, revision: 2 })
+  })
+  await waitFor(() => expect(publishStageScene).toHaveBeenCalledWith(
+    { baseUrl: '', workspaceId: 'w1' },
+    'scene_A',
+  ))
+})
+
+test('failed scene-exit flush blocks publish but does not block the next scene boot', async () => {
+  const failure = new Error('exit save unavailable')
+  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const view = render(editor('scene_A'))
+  try {
+    expect(await screen.findByTestId('camera-scene')).toHaveTextContent('stage:scene_A')
+    camera.flushState.mockRejectedValueOnce(failure)
+    view.rerender(<WorkspaceStageView workspaceId="w1" />)
+    await requestPublish()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('exit save unavailable')
+    expect(publishStageScene).not.toHaveBeenCalled()
+
+    view.rerender(editor('scene_B'))
+    expect(await screen.findByTestId('camera-scene')).toHaveTextContent('stage:scene_B')
   } finally {
     view.unmount()
     errorSpy.mockRestore()

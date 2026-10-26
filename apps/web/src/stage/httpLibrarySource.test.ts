@@ -122,6 +122,10 @@ test('persists only model and thumbnail blob references', async () => {
       ...{ metadata: { blobId: 'unrelated-field' } },
     })
     expect(progress).toEqual([1])
+    const orphanId = await source.putBlob(new Blob(['failed-import-orphan']))
+    await expect(source.listBlobIds!()).resolves.toEqual([orphanId])
+    await source.deleteBlob(orphanId)
+    await expect(source.listBlobIds!()).resolves.toEqual([])
     await expect(source.deleteBlob(blobId)).rejects.toMatchObject({ code: 'conflict' })
     await expect(source.deleteBlob(thumbnailId)).rejects.toMatchObject({ code: 'conflict' })
     await source.deleteEntry('model-with-refs')

@@ -67,6 +67,10 @@ export function createHttpLibrarySource({
     async deleteBlob(blobId) {
       await stageFetch(fetchFn, `${root}/blobs/${encodeURIComponent(blobId)}`, { method: 'DELETE' })
     },
+    async listBlobIds() {
+      const body = await stageFetch<{ blobIds: string[] }>(fetchFn, `${root}/blobs`)
+      return body.blobIds
+    },
     async getBlobUrl(blobId) {
       return `${root}/blobs/${encodeURIComponent(blobId)}`
     },

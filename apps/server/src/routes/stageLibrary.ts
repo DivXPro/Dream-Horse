@@ -321,6 +321,18 @@ export function stageLibraryRoutes(app: FastifyInstance) {
     return reply.code(204).send()
   })
 
+  app.get('/api/workspaces/:workspaceId/stage-library/blobs', async (request, reply) => {
+    const { workspaceId } = request.params as { workspaceId: string }
+    await reconcileStageReferenceCaches(db)
+    const blobs = await db.select({ id: scene3dBlobs.id }).from(scene3dBlobs).where(
+      eq(scene3dBlobs.workspaceId, workspaceId),
+    )
+    const authoritative = await listAuthoritativeStageBlobIds(db)
+    return {
+      blobIds: blobs.map((blob) => blob.id).filter((blobId) => !authoritative.has(blobId)),
+    }
+  })
+
   app.post('/api/workspaces/:workspaceId/stage-library/blobs', async (request, reply) => {
     const { workspaceId } = request.params as { workspaceId: string }
     const file = await request.file()
