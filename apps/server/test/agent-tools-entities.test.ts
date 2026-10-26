@@ -97,4 +97,22 @@ describe('entity tools', () => {
     const gone = (await callTool('delete_location', { id: created.location.id })) as { deleted: boolean }
     expect(gone.deleted).toBe(true)
   })
+
+  test('upsert_location preserves the multi-view asset on update', async () => {
+    const put = await app.inject({
+      method: 'PUT',
+      url: `/api/workspaces/${WS}/locations/loc_agent_multi`,
+      payload: {
+        id: 'loc_agent_multi',
+        name: '旧名字',
+        multiViewAssetId: 'asset_agent_multi',
+        createdAt: 1,
+      },
+    })
+    expect(put.statusCode).toBe(204)
+    const updated = (await callTool('upsert_location', { id: 'loc_agent_multi', name: '新名字' })) as {
+      location: { multiViewAssetId?: string }
+    }
+    expect(updated.location.multiViewAssetId).toBe('asset_agent_multi')
+  })
 })

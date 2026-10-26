@@ -22,11 +22,12 @@ export type EntityImageBinding =
       entityId: string
       field: 'avatarAssetId' | 'stylingAssetId' | 'stylingThreeViewAssetId'
     }
-  | { entity: 'location'; entityId: string; field: 'imageAssetId' }
+  | { entity: 'location'; entityId: string; field: 'imageAssetId' | 'multiViewAssetId' }
   | { entity: 'shot'; entityId: string; sceneId: string }
   | { entity: 'productionShot'; entityId: string; sceneId: string }
 
 const CHARACTER_FIELDS = new Set(['avatarAssetId', 'stylingAssetId', 'stylingThreeViewAssetId'])
+const LOCATION_FIELDS = new Set(['imageAssetId', 'multiViewAssetId'])
 
 /**
  * 校验并规范化 job 请求里的 binding;非法结构抛 INVALID_REQUEST。
@@ -49,8 +50,12 @@ export function parseEntityImageBinding(value: unknown): EntityImageBinding | un
       field: b['field'] as 'avatarAssetId' | 'stylingAssetId' | 'stylingThreeViewAssetId',
     }
   }
-  if (b['entity'] === 'location' && b['field'] === 'imageAssetId') {
-    return { entity: 'location', entityId, field: 'imageAssetId' }
+  if (b['entity'] === 'location' && typeof b['field'] === 'string' && LOCATION_FIELDS.has(b['field'])) {
+    return {
+      entity: 'location',
+      entityId,
+      field: b['field'] as 'imageAssetId' | 'multiViewAssetId',
+    }
   }
   if (b['entity'] === 'shot') {
     const sceneId = b['sceneId']
@@ -68,7 +73,7 @@ export function parseEntityImageBinding(value: unknown): EntityImageBinding | un
   }
   throw new ImageGenError(
     'INVALID_REQUEST',
-    'binding must be {entity:"character", field:"avatarAssetId"|"stylingAssetId"|"stylingThreeViewAssetId"}, {entity:"location", field:"imageAssetId"}, {entity:"shot", sceneId} or {entity:"productionShot", sceneId}',
+    'binding must be {entity:"character", field:"avatarAssetId"|"stylingAssetId"|"stylingThreeViewAssetId"}, {entity:"location", field:"imageAssetId"|"multiViewAssetId"}, {entity:"shot", sceneId} or {entity:"productionShot", sceneId}',
   )
 }
 
@@ -114,8 +119,9 @@ export function createEntityImageBindingApplier(deps: {
     const where = and(eq(locations.id, binding.entityId), eq(locations.workspaceId, workspaceId))
     const row = (await db.select().from(locations).where(where))[0]
     if (!row) return
-    await db.update(locations).set({ imageAssetId: assetId, updatedAt: Date.now() }).where(where)
-    await reaper(row.imageAssetId)
+    const previous = row[binding.field]
+    await db.update(locations).set({ [binding.field]: assetId, updatedAt: Date.now() }).where(where)
+    await reaper(previous)
     events.publish({
       type: 'entities.changed',
       workspaceId,

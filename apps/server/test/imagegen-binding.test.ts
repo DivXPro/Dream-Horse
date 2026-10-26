@@ -5,7 +5,7 @@ import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { createDb } from '../src/db/index.js'
 import type { Db } from '../src/db/index.js'
-import { assets, characters } from '../src/db/schema.js'
+import { assets, characters, locations } from '../src/db/schema.js'
 import { createEventBus } from '../src/realtime/event-bus.js'
 import { parseEntityImageBinding } from '../src/imagegen/binding.js'
 import { ImageGenError } from '../src/imagegen/errors.js'
@@ -69,6 +69,17 @@ const insertCharacter = (id: string, avatarAssetId?: string) =>
     updatedAt: 1,
   })
 
+const insertLocation = (id: string, imageAssetId?: string, multiViewAssetId?: string) =>
+  db.insert(locations).values({
+    id,
+    workspaceId: WS,
+    name: '集装箱迷宫',
+    ...(imageAssetId ? { imageAssetId } : {}),
+    ...(multiViewAssetId ? { multiViewAssetId } : {}),
+    createdAt: 1,
+    updatedAt: 1,
+  })
+
 describe('parseEntityImageBinding', () => {
   test('undefined input means no binding', () => {
     expect(parseEntityImageBinding(undefined)).toBeUndefined()
@@ -84,6 +95,11 @@ describe('parseEntityImageBinding', () => {
       entity: 'location',
       entityId: 'l1',
       field: 'imageAssetId',
+    })
+    expect(parseEntityImageBinding({ entity: 'location', entityId: 'l1', field: 'multiViewAssetId' })).toEqual({
+      entity: 'location',
+      entityId: 'l1',
+      field: 'multiViewAssetId',
     })
   })
 
@@ -141,6 +157,28 @@ describe('ImageGenService binding application', () => {
     // 旧图不再被任何实体引用 → 资产行被回收。
     const oldRow = (await db.select().from(assets).where(eq(assets.id, oldAssetId)))[0]
     expect(oldRow).toBeUndefined()
+  })
+
+  test('replacing a location multi-view keeps its main image and reaps only the old derived asset', async () => {
+    const main = await storeAsset(
+      { db, storage },
+      { workspaceId: WS, type: 'location_image', buffer: TINY_PNG, mimeType: 'image/png' },
+    )
+    const old = await storeAsset(
+      { db, storage },
+      { workspaceId: WS, type: 'location_image', buffer: TINY_PNG, mimeType: 'image/png' },
+    )
+    await insertLocation('location_bind_multi', main.assetId, old.assetId)
+    const job = await service.createJob(WS, {
+      prompt: '同一场景多视角',
+      targetAssetType: 'location_image',
+      binding: { entity: 'location', entityId: 'location_bind_multi', field: 'multiViewAssetId' },
+    })
+    const row = (await db.select().from(locations).where(eq(locations.id, 'location_bind_multi')))[0]
+    expect(row?.imageAssetId).toBe(main.assetId)
+    expect(row?.multiViewAssetId).toBe(job.assetIds?.[0])
+    expect((await db.select().from(assets).where(eq(assets.id, old.assetId)))[0]).toBeUndefined()
+    expect((await db.select().from(assets).where(eq(assets.id, main.assetId)))[0]).toBeDefined()
   })
 
   test('a binding whose entity was deleted mid-job is a safe no-op', async () => {

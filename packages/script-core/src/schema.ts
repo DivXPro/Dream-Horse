@@ -340,6 +340,7 @@ export const LocationSchema = z
     name: z.string(),
     description: z.string().optional(),
     imageAssetId: z.string().optional(),
+    multiViewAssetId: z.string().optional(),
     groupName: z.string().optional(),
     createdAt: z.number(),
   })

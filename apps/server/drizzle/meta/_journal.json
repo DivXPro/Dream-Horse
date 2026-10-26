@@ -148,6 +148,13 @@
       "when": 1792921126532,
       "tag": "0020_curly_sheva_callister",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1792984654234,
+      "tag": "0021_black_texas_twister",
+      "breakpoints": true
     }
   ]
 }

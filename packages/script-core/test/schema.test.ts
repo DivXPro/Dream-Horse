@@ -34,9 +34,12 @@ describe('script schema', () => {
     expect(ok.success).toBe(true)
   })
 
-  it('location accepts imageAssetId and groupName, rejects groupId', () => {
-    const ok = LocationSchema.safeParse({ id: 'l1', name: '码头', imageAssetId: 'a1', groupName: '码头区', createdAt: 0 })
-    expect(ok.success).toBe(true)
+  it('location accepts image and multi-view asset ids, rejects groupId', () => {
+    const value = {
+      id: 'l1', name: '码头', imageAssetId: 'a1', multiViewAssetId: 'a2',
+      groupName: '码头区', createdAt: 0,
+    }
+    expect(LocationSchema.parse(value)).toEqual(value)
     expect(LocationSchema.safeParse({ id: 'l1', name: '码头', groupId: 'g1', createdAt: 0 }).success).toBe(false)
   })
 })

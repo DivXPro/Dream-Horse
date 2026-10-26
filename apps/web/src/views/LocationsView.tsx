@@ -15,9 +15,15 @@ import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 const DESCRIPTION_FALLBACK = '暂无场地描述…'
 
 /** 堪景图提示词预填:场地名 + 描述 + 影片美术风格(有则带上)。 */
-function locationPrompt(location: Location, artStyle: string | undefined): string {
+function locationPrompt(
+  location: Location,
+  artStyle: string | undefined,
+  multiView = false,
+): string {
   return [
-    `${location.name}场景堪景图`,
+    multiView
+      ? `${location.name}场景多视角堪景图(全景、正面、侧面、俯视),保持同一场景的空间布局、建筑风格、材质、光照与关键道具一致`
+      : `${location.name}场景堪景图`,
     location.description !== undefined && location.description !== ''
       ? location.description
       : undefined,
@@ -65,6 +71,27 @@ export function LocationsView() {
 
   // 堪景图回填在服务端完成(job binding),SSE 刷新后新图自然出现;本视图只渲染字段。
 
+  const generateMultiView = async (location: Location) => {
+    if (imageGen === undefined || location.imageAssetId === undefined) return
+    await imageGenJobs.createJob({
+      prompt: locationPrompt(location, session.getProductionSettings().artStyle, true),
+      mode: 'image_to_image',
+      targetAssetType: 'location_image',
+      refId: location.id,
+      referenceAssetIds: [location.imageAssetId],
+      binding: { entity: 'location', entityId: location.id, field: 'multiViewAssetId' },
+      size: { width: 1024, height: 1024 },
+    })
+  }
+
+  const deleteMultiView = (location: Location) => {
+    const current = entityStore.getLocation(location.id)
+    if (!current) return
+    const next = { ...current }
+    delete next.multiViewAssetId
+    entityStore.upsertLocation(next)
+  }
+
   const items = useMemo<EntityCardItem[]>(
     () =>
       locations.map((location) => {
@@ -85,12 +112,36 @@ export function LocationsView() {
           ...(location.imageAssetId !== undefined
             ? { imageUrl: assetStore.url(location.imageAssetId) }
             : {}),
+          ...(imageGen !== undefined && location.imageAssetId !== undefined
+            ? {
+                multiView: {
+                  ...(location.multiViewAssetId !== undefined
+                    ? { imageUrl: assetStore.url(location.multiViewAssetId) }
+                    : {}),
+                  onGenerate: () => void generateMultiView(location).catch(() => {}),
+                  ...(location.multiViewAssetId !== undefined
+                    ? { onDelete: () => deleteMultiView(location) }
+                    : {}),
+                },
+              }
+            : {}),
           // 堪景图链(refId = locationId)。
           ...(imageGen !== undefined
             ? {
                 gen: {
                   state: stateForRef(location.id),
                   onGenerate: () => setGenTargetId(location.id),
+                  onRetry: () => {
+                    const failedJob = stateForRef(location.id).failedJob
+                    if (
+                      failedJob?.request.binding?.entity === 'location' &&
+                      failedJob.request.binding.field === 'multiViewAssetId'
+                    ) {
+                      void generateMultiView(location).catch(() => {})
+                    } else {
+                      setGenTargetId(location.id)
+                    }
+                  },
                 },
               }
             : {}),

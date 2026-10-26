@@ -43,6 +43,7 @@ function locationToDto(row: LocationRow): Location {
     name: row.name,
     ...(row.description != null ? { description: row.description } : {}),
     ...(row.imageAssetId != null ? { imageAssetId: row.imageAssetId } : {}),
+    ...(row.multiViewAssetId != null ? { multiViewAssetId: row.multiViewAssetId } : {}),
     ...(row.groupName != null ? { groupName: row.groupName } : {}),
     createdAt: row.createdAt,
   }
@@ -317,6 +318,7 @@ export function entityRoutes(app: FastifyInstance) {
       description: l.description ?? null,
       groupName: l.groupName ?? null,
       imageAssetId: l.imageAssetId ?? null,
+      multiViewAssetId: l.multiViewAssetId ?? null,
       createdAt: l.createdAt,
       updatedAt: l.createdAt,
     }
@@ -329,6 +331,7 @@ export function entityRoutes(app: FastifyInstance) {
       })
     if (prior) {
       await reaper(prior.imageAssetId)
+      await reaper(prior.multiViewAssetId)
     }
     publishChanged(request, ['locations'])
     return reply.code(204).send()
@@ -348,6 +351,7 @@ export function entityRoutes(app: FastifyInstance) {
       .where(and(eq(locations.workspaceId, workspaceId), eq(locations.id, id)))
     if (prior) {
       await reaper(prior.imageAssetId)
+      await reaper(prior.multiViewAssetId)
     }
     publishChanged(request, ['locations'])
     return reply.code(204).send()
