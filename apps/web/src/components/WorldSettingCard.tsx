@@ -33,24 +33,24 @@ export function WorldSettingCard({ setting, onChange, onDelete }: {
     >
       <CardHeader className="cursor-grab active:cursor-grabbing" {...attributes} {...listeners}>
         <CardTitle>{setting.name}</CardTitle>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={`删除${setting.name}`}
-          className="absolute top-2 right-2 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
-          onPointerDown={(event) => event.stopPropagation()}
-          onClick={() => onDelete(setting)}
-        >
-          <Trash2 />
-        </Button>
       </CardHeader>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label={`删除${setting.name}`}
+        className="absolute top-2 right-2 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={() => onDelete(setting)}
+      >
+        <Trash2 />
+      </Button>
       <CardContent>
         <Textarea
           aria-label="设定内容"
           value={content}
           placeholder="补充这个世界观设定…"
-          className="min-h-32 resize-none border-0 bg-transparent px-0 text-muted-foreground shadow-none outline-none focus-visible:border-0 focus-visible:ring-0"
+          className="min-h-32 resize-none border-0 bg-transparent px-0 text-muted-foreground shadow-none outline-none focus-visible:border-0 focus-visible:ring-0 focus-visible:bg-muted/30"
           onChange={(event) => setContent(event.target.value)}
           onFocus={() => setContentFocused(true)}
           onBlur={() => { setContentFocused(false); saveContent() }}

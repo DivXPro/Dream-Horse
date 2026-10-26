@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { expect, test, vi } from 'vitest'
 import { DndContext, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { WorldSettingCard } from '../src/components/WorldSettingCard.js'
 
 const setting = { id: 'world_a', name: '核心规则', content: '愿望有代价', sortOrder: 0, createdAt: 1 }
@@ -24,9 +24,17 @@ test('read-only title, invisible header handle and plain textarea styling', () =
   expect(screen.queryByDisplayValue('核心规则')).not.toBeInTheDocument()
   expect(screen.queryByLabelText('拖拽核心冲突排序')).not.toBeInTheDocument()
   const content = screen.getByLabelText('设定内容')
-  expect(content).toHaveClass('border-0', 'bg-transparent', 'shadow-none')
+  expect(content).toHaveClass('border-0', 'bg-transparent', 'shadow-none', 'focus-visible:bg-muted/30')
   const header = screen.getByText('核心规则').closest('[data-slot="card-header"]')!
   expect(header).toHaveClass('cursor-grab')
+})
+
+test('card header holds only the read-only title and the delete action lives outside it', () => {
+  renderCard()
+  const header = screen.getByText('核心规则').closest('[data-slot="card-header"]')!
+  expect(header).not.toContainElement(screen.getByRole('button', { name: '删除核心规则' }))
+  expect(within(header).queryAllByRole('button')).toHaveLength(0)
+  expect(within(header).getByText('核心规则')).toBeInTheDocument()
 })
 
 test('content saves on blur and metadata stays unchanged', () => {
