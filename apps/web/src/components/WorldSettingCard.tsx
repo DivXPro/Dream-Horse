@@ -39,13 +39,13 @@ export function WorldSettingCard({ setting, onChange, onDelete }: {
       className={cn('group relative', isDragging && 'opacity-40')}
       style={{ transform: CSS.Transform.toString(transform), transition }}
     >
-      <CardHeader className="flex-row items-center gap-2">
+      <CardHeader className="flex items-center gap-2">
         <Button
           type="button"
           variant="ghost"
           size="icon-sm"
           aria-label={`拖拽${setting.name}排序`}
-          className="cursor-grab active:cursor-grabbing"
+          className="shrink-0 cursor-grab active:cursor-grabbing"
           {...attributes}
           {...listeners}
         >

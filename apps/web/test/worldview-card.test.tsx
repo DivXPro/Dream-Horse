@@ -73,3 +73,14 @@ test('unchanged blur does not write and only the title row handle owns drag list
   firePointer(document, 'pointermove', { clientX: 0, clientY: 8, pointerId: 2 })
   expect(onDragStart).toHaveBeenCalledTimes(1)
 })
+
+test('title row keeps the drag handle inline via flex instead of the card-header grid', () => {
+  renderCard()
+  const handle = screen.getByRole('button', { name: '拖拽核心规则排序' })
+  const header = handle.closest('[data-slot="card-header"]')
+  if (!(header instanceof HTMLElement)) throw new Error('card header not found')
+  expect(header).toHaveClass('flex', 'items-center', 'gap-2')
+  expect(header).not.toHaveClass('grid')
+  expect(header).not.toHaveClass('flex-row')
+  expect(handle).toHaveClass('shrink-0')
+})
