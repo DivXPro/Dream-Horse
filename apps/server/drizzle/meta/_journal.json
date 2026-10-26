@@ -162,6 +162,13 @@
       "when": 1792986006684,
       "tag": "0022_mushy_invisible_woman",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1792998491679,
+      "tag": "0023_organic_franklin_richards",
+      "breakpoints": true
     }
   ]
 }

@@ -1,8 +1,8 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { and, asc, eq } from 'drizzle-orm'
-import { CharacterSchema, LocationSchema, WorldSettingSchema } from '@dreamloom/script-core'
-import type { Character, EntityRelation, Location, WorldSetting } from '@dreamloom/script-core'
-import { characterRelations, characters, locationRelations, locations, worldSettings } from '../db/schema.js'
+import { CharacterSchema, LocationSchema, PropSchema, WorldSettingSchema } from '@dreamloom/script-core'
+import type { Character, EntityRelation, Location, Prop, WorldSetting } from '@dreamloom/script-core'
+import { assets, characterRelations, characters, locationRelations, locations, props, worldSettings } from '../db/schema.js'
 import { createAssetReaper } from '../storage/reap.js'
 import type { EntityChangeKind } from '../realtime/event-bus.js'
 import { requireTenant } from '../tenancy.js'
@@ -45,6 +45,19 @@ function locationToDto(row: LocationRow): Location {
     ...(row.imageAssetId != null ? { imageAssetId: row.imageAssetId } : {}),
     ...(row.multiViewAssetId != null ? { multiViewAssetId: row.multiViewAssetId } : {}),
     ...(row.groupName != null ? { groupName: row.groupName } : {}),
+    createdAt: row.createdAt,
+  }
+}
+
+type PropRow = typeof props.$inferSelect
+
+function propToDto(row: PropRow): Prop {
+  return {
+    id: row.id as Prop['id'],
+    name: row.name,
+    ...(row.category != null ? { category: row.category } : {}),
+    ...(row.description != null ? { description: row.description } : {}),
+    ...(row.imageAssetId != null ? { imageAssetId: row.imageAssetId } : {}),
     createdAt: row.createdAt,
   }
 }
@@ -366,6 +379,54 @@ export function entityRoutes(app: FastifyInstance) {
       await reaper(prior.multiViewAssetId)
     }
     publishChanged(request, ['locations'])
+    return reply.code(204).send()
+  })
+
+  // GET /api/workspaces/:workspaceId/props
+  app.get('/api/workspaces/:workspaceId/props', async (request) => {
+    const { workspaceId } = request.params as { workspaceId: string }
+    const rows = await db.select().from(props)
+      .where(eq(props.workspaceId, workspaceId)).orderBy(asc(props.createdAt))
+    return { props: rows.map(propToDto) }
+  })
+
+  // PUT /api/workspaces/:workspaceId/props/:id (upsert, body is full Prop)
+  app.put('/api/workspaces/:workspaceId/props/:id', async (request, reply) => {
+    const { workspaceId, id } = request.params as { workspaceId: string; id: string }
+    const parsed = PropSchema.safeParse(request.body)
+    if (!parsed.success) return invalidBody(reply, 'invalid prop body')
+    const p = parsed.data
+    if (p.imageAssetId !== undefined) {
+      const asset = (await db.select({ workspaceId: assets.workspaceId }).from(assets)
+        .where(eq(assets.id, p.imageAssetId)))[0]
+      if (asset && asset.workspaceId !== workspaceId) {
+        return invalidBody(reply, 'prop image asset does not belong to workspace')
+      }
+    }
+    // Fetch the pre-existing row first (the upsert below can't tell us what
+    // this update is replacing) so we can reap any asset it orphans.
+    const prior = (await db.select().from(props).where(and(eq(props.id, id), eq(props.workspaceId, workspaceId))))[0]
+    const values = { id, workspaceId, name: p.name, category: p.category ?? null,
+      description: p.description ?? null, imageAssetId: p.imageAssetId ?? null,
+      createdAt: p.createdAt, updatedAt: Date.now() }
+    // setWhere 与 world-settings 同理:同 id 属于别的 workspace 时冲突不生效,
+    // 返回空即 404,杜绝跨 workspace 主键抢占。
+    const written = await db.insert(props).values(values).onConflictDoUpdate({
+      target: props.id, set: values, setWhere: eq(props.workspaceId, workspaceId),
+    }).returning({ id: props.id })
+    if (written.length === 0) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'prop not found' } })
+    if (prior) await reaper(prior.imageAssetId)
+    publishChanged(request, ['props'])
+    return reply.code(204).send()
+  })
+
+  // DELETE /api/workspaces/:workspaceId/props/:id
+  app.delete('/api/workspaces/:workspaceId/props/:id', async (request, reply) => {
+    const { workspaceId, id } = request.params as { workspaceId: string; id: string }
+    const prior = (await db.select().from(props).where(and(eq(props.id, id), eq(props.workspaceId, workspaceId))))[0]
+    await db.delete(props).where(and(eq(props.workspaceId, workspaceId), eq(props.id, id)))
+    if (prior) await reaper(prior.imageAssetId)
+    publishChanged(request, ['props'])
     return reply.code(204).send()
   })
 

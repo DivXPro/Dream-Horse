@@ -358,13 +358,16 @@ export const WorldSettingSchema = z.object({
 }).strict()
 export type WorldSetting = z.infer<typeof WorldSettingSchema>
 
-export const PropSchema = z.object({
-  id: PropIdSchema,
-  name: z.string(),
-  description: z.string().optional(),
-  category: z.string().optional(),
-  createdAt: z.number(),
-})
+export const PropSchema = z
+  .object({
+    id: PropIdSchema,
+    name: z.string(),
+    description: z.string().optional(),
+    category: z.string().optional(),
+    imageAssetId: z.string().optional(),
+    createdAt: z.number(),
+  })
+  .strict()
 export type Prop = z.infer<typeof PropSchema>
 
 /**

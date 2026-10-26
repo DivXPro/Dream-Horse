@@ -22,6 +22,7 @@ export type EntityRelation = {
 export type EntityRefreshKind =
   | 'characters'
   | 'locations'
+  | 'props'
   | 'characterRelations'
   | 'locationRelations'
   | 'worldSettings'
@@ -30,6 +31,7 @@ export interface EntityStore extends EntityDictionary {
   readonly ready: Promise<void>
   deleteCharacter(id: CharacterId): void
   deleteLocation(id: LocationId): void
+  deleteProp(id: PropId): void
   getWorldSettings(): readonly WorldSetting[]
   getWorldSetting(id: WorldSettingId): WorldSetting | undefined
   upsertWorldSetting(setting: WorldSetting): void
@@ -77,6 +79,7 @@ export function createMemoryEntityStore(seed?: Partial<EntitySeed>): EntityStore
     upsertProp: (prop) => { props.set(prop.id, prop); notify() },
     deleteCharacter: (id) => { if (characters.delete(id)) notify() },
     deleteLocation: (id) => { if (locations.delete(id)) notify() },
+    deleteProp: (id) => { if (props.delete(id)) notify() },
     deleteWorldSetting: (id) => { if (worldSettings.delete(id)) notify() },
     getCharacterRelations: () => [...characterRelations.values()],
     getLocationRelations: () => [...locationRelations.values()],

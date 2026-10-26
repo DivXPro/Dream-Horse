@@ -5,7 +5,7 @@ import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { createDb } from '../src/db/index.js'
 import type { Db } from '../src/db/index.js'
-import { assets, characters, locations } from '../src/db/schema.js'
+import { assets, characters, locations, props } from '../src/db/schema.js'
 import { createEventBus } from '../src/realtime/event-bus.js'
 import { parseEntityImageBinding } from '../src/imagegen/binding.js'
 import { ImageGenError } from '../src/imagegen/errors.js'
@@ -80,6 +80,16 @@ const insertLocation = (id: string, imageAssetId?: string, multiViewAssetId?: st
     updatedAt: 1,
   })
 
+const insertProp = (id: string, imageAssetId?: string) =>
+  db.insert(props).values({
+    id,
+    workspaceId: WS,
+    name: '旧怀表',
+    ...(imageAssetId ? { imageAssetId } : {}),
+    createdAt: 1,
+    updatedAt: 1,
+  })
+
 describe('parseEntityImageBinding', () => {
   test('undefined input means no binding', () => {
     expect(parseEntityImageBinding(undefined)).toBeUndefined()
@@ -101,6 +111,17 @@ describe('parseEntityImageBinding', () => {
       entityId: 'l1',
       field: 'multiViewAssetId',
     })
+  })
+
+  test('accepts the prop shape (imageAssetId only)', () => {
+    expect(parseEntityImageBinding({ entity: 'prop', entityId: 'prop_1', field: 'imageAssetId' })).toEqual({
+      entity: 'prop',
+      entityId: 'prop_1',
+      field: 'imageAssetId',
+    })
+    expect(() => parseEntityImageBinding({ entity: 'prop', entityId: 'prop_1', field: 'multiViewAssetId' })).toThrow(
+      ImageGenError,
+    )
   })
 
   test('accepts the shot shape (entityId=shotId + sceneId)', () => {
@@ -179,6 +200,71 @@ describe('ImageGenService binding application', () => {
     expect(row?.multiViewAssetId).toBe(job.assetIds?.[0])
     expect((await db.select().from(assets).where(eq(assets.id, old.assetId)))[0]).toBeUndefined()
     expect((await db.select().from(assets).where(eq(assets.id, main.assetId)))[0]).toBeDefined()
+  })
+
+  test('a prop binding fills imageAssetId, reaps the replaced asset and publishes ["props"]', async () => {
+    const { assetId: oldAssetId } = await storeAsset(
+      { db, storage },
+      { workspaceId: WS, type: 'prop_image', buffer: TINY_PNG, mimeType: 'image/png' },
+    )
+    await insertProp('prop_bind_1', oldAssetId)
+    const kinds: string[][] = []
+    const unsubscribe = bus.subscribe(WS, (event) => kinds.push(event.kinds))
+    try {
+      const job = await service.createJob(WS, {
+        prompt: '旧怀表的特写',
+        targetAssetType: 'prop_image',
+        binding: { entity: 'prop', entityId: 'prop_bind_1', field: 'imageAssetId' },
+      })
+      expect(job.status).toBe('succeeded')
+      const row = (await db.select().from(props).where(eq(props.id, 'prop_bind_1')))[0]
+      expect(row?.imageAssetId).toBe(job.assetIds?.[0])
+      expect(row?.imageAssetId).not.toBe(oldAssetId)
+      // 被替换的旧图不再被任何实体引用 → 资产行被回收。
+      expect((await db.select().from(assets).where(eq(assets.id, oldAssetId)))[0]).toBeUndefined()
+      expect(kinds).toContainEqual(['props'])
+    } finally {
+      unsubscribe()
+    }
+  })
+
+  test('a prop binding never touches a prop that belongs to another workspace', async () => {
+    await db.insert(props).values({
+      id: 'prop_bind_xws',
+      workspaceId: 'workspace_other',
+      name: '别人的怀表',
+      imageAssetId: null,
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    const job = await service.createJob(WS, {
+      prompt: '越权的道具图',
+      targetAssetType: 'prop_image',
+      binding: { entity: 'prop', entityId: 'prop_bind_xws', field: 'imageAssetId' },
+    })
+    expect(job.status).toBe('succeeded')
+    const row = (await db.select().from(props).where(eq(props.id, 'prop_bind_xws')))[0]
+    expect(row?.workspaceId).toBe('workspace_other')
+    expect(row?.imageAssetId).toBeNull()
+  })
+
+  test('a prop binding whose prop was deleted mid-job is a safe no-op (no row recreated)', async () => {
+    const kinds: string[][] = []
+    const unsubscribe = bus.subscribe(WS, (event) => kinds.push(event.kinds))
+    try {
+      const job = await service.createJob(WS, {
+        prompt: '无主的道具图',
+        targetAssetType: 'prop_image',
+        binding: { entity: 'prop', entityId: 'prop_gone', field: 'imageAssetId' },
+      })
+      // Job still succeeds and keeps its asset; the missing prop is not recreated.
+      expect(job.status).toBe('succeeded')
+      expect(job.assetIds).toHaveLength(1)
+      expect((await db.select().from(props).where(eq(props.id, 'prop_gone')))[0]).toBeUndefined()
+      expect(kinds.flat()).not.toContain('props')
+    } finally {
+      unsubscribe()
+    }
   })
 
   test('a binding whose entity was deleted mid-job is a safe no-op', async () => {

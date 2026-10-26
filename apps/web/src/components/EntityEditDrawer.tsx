@@ -13,6 +13,8 @@ import type {
   EntityRelation,
   Location,
   LocationId,
+  Prop,
+  PropId,
 } from '@dreamloom/script-core'
 import {
   AlertDialog,
@@ -46,7 +48,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { useAppRuntime } from '../runtime.js'
 
 export type EntityEditDrawerProps = {
-  kind: 'character' | 'location'
+  kind: 'character' | 'location' | 'prop'
   /** Existing entity id. Mutually exclusive with `isNew`. */
   entityId?: string
   /** When true, the drawer creates a new entity on save. */
@@ -110,6 +112,20 @@ const KIND_CONFIG: Record<EntityEditDrawerProps['kind'], KindConfig> = {
     deletePlain: '确定删除该场地吗？此操作不可撤销。',
     widthClass: 'sm:max-w-md',
   },
+  prop: {
+    title: '编辑道具',
+    subtitle: '修改道具信息和描述',
+    nameLabel: '道具名称',
+    bioLabel: '道具描述',
+    hasColor: false,
+    hasProfile: false,
+    hasGroup: false,
+    statsHeading: '关联统计',
+    relationTargetLabel: '',
+    deleteWithScenes: () => '',
+    deletePlain: '确定删除该道具吗？此操作不可撤销。',
+    widthClass: 'sm:max-w-md',
+  },
 }
 
 /** The cleared state gets a sentinel value that maps back to `undefined` on
@@ -141,7 +157,9 @@ export function EntityEditDrawer({
 }: EntityEditDrawerProps) {
   const { session, entityStore } = useAppRuntime()
   const config = KIND_CONFIG[kind]
-  const newIdRef = useRef(entityId ?? createId(kind === 'character' ? 'character' : 'location'))
+  const newIdRef = useRef(
+    entityId ?? createId(kind === 'character' ? 'character' : kind === 'prop' ? 'prop' : 'location'),
+  )
 
   // Version-counter subscription (same pattern as CharactersView): entity or
   // session writes re-render so relations/stats stay live while the drawer is
@@ -157,20 +175,26 @@ export function EntityEditDrawer({
     }
   }, [entityStore, session])
 
-  const resolvedEntity: Character | Location | undefined =
+  const resolvedEntity: Character | Location | Prop | undefined =
     kind === 'character'
       ? isNew
         ? undefined
         : entityStore.getCharacter(entityId as CharacterId)
-      : isNew
-        ? undefined
-        : entityStore.getLocation(entityId as LocationId)
+      : kind === 'prop'
+        ? isNew
+          ? undefined
+          : entityStore.getProp(entityId as PropId)
+        : isNew
+          ? undefined
+          : entityStore.getLocation(entityId as LocationId)
 
   // ── Form state (local until 保存) ─────────────────────────────────────────
   const [name, setName] = useState('')
   const [color, setColor] = useState('')
   const [bio, setBio] = useState('')
   const [groupName, setGroupName] = useState('')
+  // Prop-only category (道具分类).
+  const [category, setCategory] = useState('')
   // Character profile (年龄 stays a string in the form; parsed on save).
   const [gender, setGender] = useState<CharacterGender | typeof GENDER_UNSET>(GENDER_UNSET)
   const [age, setAge] = useState('')
@@ -201,41 +225,56 @@ export function EntityEditDrawer({
       )
       setBio(character?.bio ?? '')
       setGroupName('')
+      setCategory('')
       setGender(character?.gender ?? GENDER_UNSET)
       setAge(character?.age !== undefined ? String(character.age) : '')
       setOccupation(character?.occupation ?? '')
       setAppearance(character?.appearance ?? '')
+    } else if (kind === 'prop') {
+      const prop = isNew ? undefined : entityStore.getProp(entityId as PropId)
+      setName(prop?.name ?? '')
+      setColor('')
+      setBio(prop?.description ?? '')
+      setGroupName('')
+      setCategory(prop?.category ?? '')
     } else {
       const location = isNew ? undefined : entityStore.getLocation(entityId as LocationId)
       setName(location?.name ?? '')
       setColor('')
       setBio(location?.description ?? '')
       setGroupName(location?.groupName ?? '')
+      setCategory('')
     }
   }, [open, entityId, kind, entityStore, isNew])
 
-  const stats = useMemo(
-    () => computeWorkspaceEntityStats(session),
-    // version invalidates session-derived data.
-    [session, version],
-  )
-
-  const sceneCount =
-    kind === 'character'
+  // 道具不统计场次，跳过整份 stats 计算（删除确认直接走 deletePlain）。
+  const sceneCount = useMemo(() => {
+    if (kind === 'prop') return 0
+    const stats = computeWorkspaceEntityStats(session)
+    return kind === 'character'
       ? (stats.characters.get(entityId as CharacterId)?.scenes.length ?? 0)
       : (stats.locations.get(entityId as LocationId)?.scenes.length ?? 0)
+    // version invalidates session-derived data.
+  }, [kind, entityId, session, version])
 
   // 有向关系：当前抽屉只展示「当前角色 → 别人」的关系。
   // 别人指向当前角色的关系需要到对方抽屉查看。
-  const relations: readonly EntityRelation[] = (
-    kind === 'character'
-      ? entityStore.getCharacterRelations()
-      : entityStore.getLocationRelations()
-  ).filter((relation) => relation.fromId === (entityId ?? newIdRef.current))
+  // 道具无关系编辑器（Task 4），列表恒为空、关系卡片整体不渲染。
+  const relations: readonly EntityRelation[] =
+    kind === 'prop'
+      ? []
+      : (
+          kind === 'character'
+            ? entityStore.getCharacterRelations()
+            : entityStore.getLocationRelations()
+        ).filter((relation) => relation.fromId === (entityId ?? newIdRef.current))
 
-  const peers: readonly (Character | Location)[] = (
-    kind === 'character' ? entityStore.getCharacters() : entityStore.getLocations()
-  ).filter((peer) => peer.id !== entityId)
+  const peers: readonly (Character | Location)[] =
+    kind === 'prop'
+      ? []
+      : (kind === 'character' ? entityStore.getCharacters() : entityStore.getLocations()).filter(
+          (peer) => peer.id !== entityId,
+        )
 
   const peerName = (id: string): string =>
     (kind === 'character'
@@ -267,6 +306,24 @@ export function EntityEditDrawer({
       if (appearance.trim() === '') delete next.appearance
       else next.appearance = appearance
       entityStore.upsertCharacter(next)
+      onOpenChange(false)
+    } else if (kind === 'prop') {
+      const current = entityStore.getProp(entityId as PropId)
+      const next: Prop = {
+        ...(current ?? {
+          id: (entityId ?? newIdRef.current) as PropId,
+          name: '',
+          createdAt: Date.now(),
+        }),
+        name: name.trim() === '' ? (current?.name ?? '未命名道具') : name.trim(),
+      }
+      if (bio.trim() === '') delete next.description
+      else next.description = bio.trim()
+      const categoryValue = category.trim()
+      if (categoryValue === '') delete next.category
+      else next.category = categoryValue
+      // 形象图(imageAssetId)不由本抽屉编辑,随 ...(current) 原样保留。
+      entityStore.upsertProp(next)
       onOpenChange(false)
     } else {
       const current = entityStore.getLocation(entityId as LocationId)
@@ -314,6 +371,8 @@ export function EntityEditDrawer({
       // Nothing was persisted; just close.
     } else if (kind === 'character') {
       entityStore.deleteCharacter(entityId as CharacterId)
+    } else if (kind === 'prop') {
+      entityStore.deleteProp(entityId as PropId)
     } else {
       entityStore.deleteLocation(entityId as LocationId)
     }
@@ -330,7 +389,11 @@ export function EntityEditDrawer({
       <Sheet open={open} onOpenChange={onOpenChange} disablePointerDismissal={confirmOpen}>
         <SheetContent className={`overflow-y-auto ${config.widthClass}`} data-testid="entity-edit-drawer">
           <SheetHeader>
-            <SheetTitle>{isNew ? `新建${kind === 'character' ? '角色' : '场地'}` : config.title}</SheetTitle>
+            <SheetTitle>
+              {isNew
+                ? `新建${kind === 'character' ? '角色' : kind === 'prop' ? '道具' : '场地'}`
+                : config.title}
+            </SheetTitle>
             <SheetDescription>{config.subtitle}</SheetDescription>
           </SheetHeader>
 
@@ -352,6 +415,20 @@ export function EntityEditDrawer({
                     onChange={(event) => setName(event.target.value)}
                   />
                 </div>
+
+                {/* 分类（prop） */}
+                {kind === 'prop' && (
+                  <div className="flex flex-col gap-1.5">
+                    <label htmlFor="entity-category-input" className="text-sm font-medium">
+                      道具分类
+                    </label>
+                    <Input
+                      id="entity-category-input"
+                      value={category}
+                      onChange={(event) => setCategory(event.target.value)}
+                    />
+                  </div>
+                )}
 
                 {/* 色板（character） */}
                 {config.hasColor && (
@@ -448,6 +525,7 @@ export function EntityEditDrawer({
               <CardContent>
                 <Textarea
                   id="entity-bio-input"
+                  aria-label={config.bioLabel}
                   value={bio}
                   onChange={(event) => setBio(event.target.value)}
                   className="min-h-[140px]"
@@ -475,70 +553,72 @@ export function EntityEditDrawer({
               </Card>
             )}
 
-            {/* ── 关系区块 ── */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-sm">关系</CardTitle>
-              </CardHeader>
-              <CardContent className="flex flex-col gap-3">
-                {relations.map((relation) => {
-                  // 有向关系：列表里当前角色固定是 fromId，otherId 就是 toId。
-                  const otherId = relation.toId
-                  const otherName = peerName(otherId)
-                  return (
-                    <div
-                      key={relation.id}
-                      data-testid={`relation-row-${relation.id}`}
-                      className="flex items-center gap-2 text-sm"
-                    >
-                      <span className="font-medium">{otherName}</span>
-                      <span className="text-muted-foreground">·</span>
-                      <span>{relation.label}</span>
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        aria-label={`删除与${otherName}的关系`}
-                        className="ml-auto"
-                        onClick={() => removeRelation(relation.id)}
+            {/* ── 关系区块（道具无关系编辑） ── */}
+            {kind !== 'prop' && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-sm">关系</CardTitle>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-3">
+                  {relations.map((relation) => {
+                    // 有向关系：列表里当前角色固定是 fromId，otherId 就是 toId。
+                    const otherId = relation.toId
+                    const otherName = peerName(otherId)
+                    return (
+                      <div
+                        key={relation.id}
+                        data-testid={`relation-row-${relation.id}`}
+                        className="flex items-center gap-2 text-sm"
                       >
-                        删除
-                      </Button>
-                    </div>
-                  )
-                })}
-                <div className="flex items-center gap-2">
-                  <Select value={relationTo} onValueChange={(value) => setRelationTo(value)}>
-                    <SelectTrigger aria-label={config.relationTargetLabel} className="w-36">
-                      <SelectValue placeholder={`选择${config.relationTargetLabel.slice(2)}`} />
-                    </SelectTrigger>
-                    <SelectContent alignItemWithTrigger={false}>
-                      {peers.map((peer) => (
-                        <SelectItem key={peer.id} value={peer.id}>
-                          {peer.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <label htmlFor="relation-label-input" className="sr-only">
-                    关系标签
-                  </label>
-                  <Input
-                    id="relation-label-input"
-                    placeholder="关系标签"
-                    value={relationLabel}
-                    onChange={(event) => setRelationLabel(event.target.value)}
-                  />
-                  <Button
-                    variant="outline"
-                    size="xs"
-                    disabled={relationTo === null || relationLabel.trim() === ''}
-                    onClick={addRelation}
-                  >
-                    添加关系
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
+                        <span className="font-medium">{otherName}</span>
+                        <span className="text-muted-foreground">·</span>
+                        <span>{relation.label}</span>
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          aria-label={`删除与${otherName}的关系`}
+                          className="ml-auto"
+                          onClick={() => removeRelation(relation.id)}
+                        >
+                          删除
+                        </Button>
+                      </div>
+                    )
+                  })}
+                  <div className="flex items-center gap-2">
+                    <Select value={relationTo} onValueChange={(value) => setRelationTo(value)}>
+                      <SelectTrigger aria-label={config.relationTargetLabel} className="w-36">
+                        <SelectValue placeholder={`选择${config.relationTargetLabel.slice(2)}`} />
+                      </SelectTrigger>
+                      <SelectContent alignItemWithTrigger={false}>
+                        {peers.map((peer) => (
+                          <SelectItem key={peer.id} value={peer.id}>
+                            {peer.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <label htmlFor="relation-label-input" className="sr-only">
+                      关系标签
+                    </label>
+                    <Input
+                      id="relation-label-input"
+                      placeholder="关系标签"
+                      value={relationLabel}
+                      onChange={(event) => setRelationLabel(event.target.value)}
+                    />
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      disabled={relationTo === null || relationLabel.trim() === ''}
+                      onClick={addRelation}
+                    >
+                      添加关系
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
           </div>
 
           <SheetFooter className="sticky bottom-0 z-10 flex-row justify-between border-t bg-popover">

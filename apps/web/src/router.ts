@@ -13,11 +13,12 @@ export type AppRoute =
   | { name: 'storyboard'; workspaceId?: string; episodeId?: string; tab?: StoryboardTab; sceneId?: string }
   | { name: 'characters'; workspaceId?: string }
   | { name: 'locations'; workspaceId?: string }
+  | { name: 'props'; workspaceId?: string }
   | { name: 'worldview'; workspaceId?: string }
   | { name: 'production'; workspaceId?: string; episodeId?: string; sceneId?: string }
 
 const STORYBOARD_TABS: readonly StoryboardTab[] = ['board', 'canvas', 'table']
-const WORKSPACE_ROUTE_NAMES = new Set(['script', 'storyboard', 'characters', 'locations', 'worldview', 'production', 'stageWorkspace'])
+const WORKSPACE_ROUTE_NAMES = new Set(['script', 'storyboard', 'characters', 'locations', 'props', 'worldview', 'production', 'stageWorkspace'])
 
 export function workspaceIdFromHash(hash = location.hash): string | null {
   const path = hash.split('?')[0] ?? ''
@@ -47,6 +48,7 @@ function parseHash(): AppRoute {
   if (!rest) return { name: 'script', workspaceId }
   if (rest === 'characters') return { name: 'characters', workspaceId }
   if (rest === 'locations') return { name: 'locations', workspaceId }
+  if (rest === 'props') return { name: 'props', workspaceId }
   if (rest === 'worldview') return { name: 'worldview', workspaceId }
   const production = /^production(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(rest)
   if (production) {
@@ -114,6 +116,8 @@ function buildHash(route: AppRoute): string {
       return `${base}/characters`
     case 'locations':
       return `${base}/locations`
+    case 'props':
+      return `${base}/props`
     case 'worldview':
       return `${base}/worldview`
   }

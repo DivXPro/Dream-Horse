@@ -1,8 +1,11 @@
 import '@testing-library/jest-dom/vitest'
-import { beforeAll, expect, test } from 'vitest'
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { beforeAll, expect, test, vi } from 'vitest'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { CharactersView } from '../src/views/CharactersView.js'
-import { renderWithRuntime } from './helpers.js'
+import { EntityEditDrawer } from '../src/components/EntityEditDrawer.js'
+import { AppRuntimeContext } from '../src/runtime.js'
+import type { AppRuntime } from '../src/runtime.js'
+import { createTestRuntime, renderWithRuntime } from './helpers.js'
 
 // jsdom lacks these; Base UI's select popup positioning touches them.
 beforeAll(() => {
@@ -168,4 +171,112 @@ test('点击抽屉遮罩区可关闭抽屉（取消编辑）', async () => {
   fireEvent.click(overlay!)
 
   await waitFor(() => expect(screen.queryByTestId('entity-edit-drawer')).not.toBeInTheDocument())
+})
+
+// ── 道具抽屉（kind="prop"） ───────────────────────────────────────────────────
+
+/** 造一个带运行时上下文的抽屉渲染：seed 先写进 store，表单在 open 时载入。 */
+function renderPropDrawer(
+  entityId: string,
+  seed?: {
+    id: string
+    name: string
+    category?: string
+    description?: string
+    imageAssetId?: string
+  },
+): { runtime: AppRuntime; onOpenChange: ReturnType<typeof vi.fn> } {
+  const onOpenChange = vi.fn()
+  const runtime = createTestRuntime()
+  if (seed) {
+    act(() => {
+      runtime.entityStore.upsertProp({ ...seed, createdAt: 0 })
+    })
+  }
+  render(
+    <AppRuntimeContext.Provider value={runtime}>
+      <EntityEditDrawer kind="prop" entityId={entityId} open onOpenChange={onOpenChange} />
+    </AppRuntimeContext.Provider>,
+  )
+  return { runtime, onOpenChange }
+}
+
+test('道具抽屉:载入名称/分类,无关系区块,保存分类并清空描述,保留 imageAssetId', async () => {
+  const { runtime, onOpenChange } = renderPropDrawer('prop_1', {
+    id: 'prop_1',
+    name: '旧怀表',
+    category: '随身物品',
+    imageAssetId: 'asset_prop',
+  })
+
+  expect(screen.getByLabelText('道具名称')).toHaveValue('旧怀表')
+  expect(screen.getByLabelText('道具分类')).toHaveValue('随身物品')
+  expect(screen.queryByText('关系')).not.toBeInTheDocument()
+
+  fireEvent.change(screen.getByLabelText('道具分类'), { target: { value: '关键道具' } })
+  fireEvent.change(screen.getByLabelText('道具描述'), { target: { value: '' } })
+  fireEvent.click(screen.getByRole('button', { name: '保存' }))
+
+  expect(runtime.entityStore.getProp('prop_1')).toMatchObject({ category: '关键道具' })
+  expect(runtime.entityStore.getProp('prop_1')?.description).toBeUndefined()
+  // 抽屉不编辑形象图,既有 imageAssetId 必须原样保留。
+  expect(runtime.entityStore.getProp('prop_1')?.imageAssetId).toBe('asset_prop')
+  expect(onOpenChange).toHaveBeenCalledWith(false)
+})
+
+test('道具抽屉:非空描述保存时去除首尾空白', async () => {
+  const { runtime } = renderPropDrawer('prop_1', {
+    id: 'prop_1',
+    name: '旧怀表',
+    description: '  表盖内侧刻着一行小字  ',
+  })
+  // 表单载入原始值(不去空白);改成带首尾空白的非空文本后保存。
+  expect(screen.getByLabelText('道具描述')).toHaveValue('  表盖内侧刻着一行小字  ')
+  fireEvent.change(screen.getByLabelText('道具描述'), { target: { value: '  镀金表壳  ' } })
+  fireEvent.click(screen.getByRole('button', { name: '保存' }))
+  expect(runtime.entityStore.getProp('prop_1')?.description).toBe('镀金表壳')
+})
+
+test('道具抽屉:全空白描述保存后字段删除(不存空格串)', async () => {
+  const { runtime } = renderPropDrawer('prop_1', {
+    id: 'prop_1',
+    name: '旧怀表',
+    description: '表盖内侧刻着一行小字',
+  })
+  fireEvent.change(await screen.findByLabelText('道具描述'), { target: { value: '   ' } })
+  fireEvent.click(screen.getByRole('button', { name: '保存' }))
+  expect(runtime.entityStore.getProp('prop_1')?.description).toBeUndefined()
+})
+
+test('道具抽屉新建:保存前无实体,空名称存为「未命名道具」,空描述不落地', async () => {
+  const onOpenChange = vi.fn()
+  const { runtime } = renderWithRuntime(
+    <EntityEditDrawer kind="prop" isNew open onOpenChange={onOpenChange} />,
+  )
+  // fixture 种子仅 prop_001,新建未保存前不得多出实体。
+  expect(runtime.entityStore.getProps()).toHaveLength(1)
+
+  fireEvent.change(screen.getByLabelText('道具分类'), { target: { value: '关键道具' } })
+  fireEvent.click(screen.getByRole('button', { name: '保存' }))
+
+  const created = runtime.entityStore.getProps().find((prop) => prop.id !== 'prop_001')
+  expect(created).toBeDefined()
+  expect(created?.name).toBe('未命名道具')
+  expect(created?.category).toBe('关键道具')
+  expect(created?.description).toBeUndefined()
+  expect(onOpenChange).toHaveBeenCalledWith(false)
+})
+
+test('道具抽屉删除需确认,确认后实体移除并关闭抽屉', async () => {
+  const { runtime, onOpenChange } = renderPropDrawer('prop_1', { id: 'prop_1', name: '旧怀表' })
+  await screen.findByLabelText('道具名称')
+
+  fireEvent.click(screen.getByRole('button', { name: '删除' }))
+  // 道具不统计出场,确认文案退化为普通删除提示。
+  expect(await screen.findByText('确定删除该道具吗？此操作不可撤销。')).toBeInTheDocument()
+  expect(runtime.entityStore.getProp('prop_1')).toBeDefined()
+
+  fireEvent.click(screen.getByRole('button', { name: '确认删除' }))
+  expect(runtime.entityStore.getProp('prop_1')).toBeUndefined()
+  expect(onOpenChange).toHaveBeenCalledWith(false)
 })

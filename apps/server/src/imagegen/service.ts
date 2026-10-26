@@ -4,7 +4,7 @@ import type { Db } from '../db/index.js'
 import { imageGenJobs, assets } from '../db/schema.js'
 import type { EventBus } from '../realtime/event-bus.js'
 import type { AssetType } from '../storage/assets.js'
-import { isAssetType, storeAsset } from '../storage/assets.js'
+import { ASSET_TYPES, isAssetType, storeAsset } from '../storage/assets.js'
 import type { ObjectStorage } from '../storage/types.js'
 import type { GenJobAdvancer } from '../genjobs.js'
 import { createEntityImageBindingApplier, parseEntityImageBinding } from './binding.js'
@@ -200,7 +200,7 @@ export class ImageGenService implements GenJobAdvancer {
       throw new ImageGenError('INVALID_REQUEST', 'prompt is required (1..4000 chars)')
     }
     if (!isAssetType(b['targetAssetType'])) {
-      throw new ImageGenError('INVALID_REQUEST', 'targetAssetType must be character_avatar, character_styling, location_image, storyboard_shot or production_shot')
+      throw new ImageGenError('INVALID_REQUEST', `targetAssetType must be one of ${ASSET_TYPES.join(', ')}`)
     }
     const targetAssetType = b['targetAssetType'] as AssetType
 

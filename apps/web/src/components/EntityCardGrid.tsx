@@ -103,6 +103,12 @@ export type EntityCardItem = {
   multiView?: EntityCardMultiView
   /** Main-image 生图 chain (角色形象 / 场景堪景图). */
   gen?: EntityCardGen
+  /**
+   * Explicitly suppress the main-image 生图 button (PropsView without an
+   * imageGen config). Absent → the button still renders as the disabled
+   * 「即将上线」 placeholder, preserving Characters/Locations behavior.
+   */
+  hideGen?: boolean
 }
 
 export type EntityCardGridProps = {
@@ -663,13 +669,15 @@ function EntityCard({
                 )}
                 {uploading === 'main' ? '上传中' : '上传'}
               </Button>
-              <GenButton
-                gen={item.gen}
-                label="生图"
-                className="flex-1"
-                testId={`gen-image-${item.id}`}
-                {...(uploadRunning ? { busyTitle: '上传中,暂不能生图' } : {})}
-              />
+              {!item.hideGen && (
+                <GenButton
+                  gen={item.gen}
+                  label="生图"
+                  className="flex-1"
+                  testId={`gen-image-${item.id}`}
+                  {...(uploadRunning ? { busyTitle: '上传中,暂不能生图' } : {})}
+                />
+              )}
             </>
           )}
           <input

@@ -64,7 +64,7 @@ async function upload(workspaceId: string, type: string) {
 
 test('POST upload returns assetId, mines 1x1 dimensions, stores row and file', async () => {
   const res = await upload('w1', 'character_avatar')
-  expect(res.statusCode).toBe(200)
+  expect(res.statusCode).toBe(201)
   const { assetId } = res.json()
   expect(typeof assetId).toBe('string')
 
@@ -165,9 +165,19 @@ test('POST over the multipart limit returns 413 with the standard error envelope
 
 test('POST accepts storyboard_shot type', async () => {
   const res = await upload('w1', 'storyboard_shot')
-  expect(res.statusCode).toBe(200)
+  expect(res.statusCode).toBe(201)
   const { assetId } = res.json()
   expect(typeof assetId).toBe('string')
+})
+
+test('POST accepts prop_image type (201, row keeps the type)', async () => {
+  const res = await upload('w1', 'prop_image')
+  expect(res.statusCode).toBe(201)
+  const { assetId } = res.json()
+  expect(typeof assetId).toBe('string')
+  const rows = await app.db.select().from(assets).where(eq(assets.id, assetId))
+  expect(rows).toHaveLength(1)
+  expect(rows[0]).toMatchObject({ workspaceId: 'w1', type: 'prop_image', mimeType: 'image/png' })
 })
 
 // ─── DELETE /assets lifecycle ───────────────────────────────────────────────

@@ -9,30 +9,28 @@ import type { Character, Location, Prop, WorldSetting } from '../schema.js'
 export interface AssetStore {
   upload(
     file: Blob,
-    type: 'character_avatar' | 'character_styling' | 'location_image' | 'storyboard_shot',
+    type: 'character_avatar' | 'character_styling' | 'location_image' | 'storyboard_shot' | 'prop_image',
   ): Promise<{ assetId: string }>
   url(assetId: string): string
 }
 
 type CharacterListDto = { characters: Character[] }
 type LocationListDto = { locations: Location[] }
+type PropListDto = { props: Prop[] }
 type RelationListDto = { relations: EntityRelation[] }
 type WorldSettingListDto = { worldSettings: WorldSetting[] }
 
 /**
  * EntityStore backed by the DreamLoom server's entity routes
- * (`<baseUrl>/workspaces/<workspaceId>/characters|locations[/relations]|world-settings`).
+ * (`<baseUrl>/workspaces/<workspaceId>/characters|locations|props[/relations]|world-settings`).
  *
  * Write-through semantics (pinned by the EntityStore contract): upserts and
  * deletes mutate the local cache and notify subscribers SYNCHRONOUSLY, then
- * persist to the server in the background. World setting writes serialize per
- * id; if the latest write fails, the cache is reconciled from the server,
+ * persist to the server in the background. World setting and prop writes serialize
+ * per id; if the latest write fails, the cache is reconciled from the server,
  * subscribers are notified again, and the error is delivered to `onWriteError` listeners.
  * Deleting an id that is not in the cache is a no-op (no notify, no HTTP write),
  * matching the memory implementation.
- *
- * Props have no server route (they live in the document, not the entity
- * tables), so they are kept cache-only here.
  *
  * `refresh(kinds)` re-fetches the given lists (default: all entity kinds) and
  * reconciles the local cache with the server's state, notifying subscribers once
@@ -50,6 +48,9 @@ export function createHttpEntityStore(
   const characters = new Map<string, Character>()
   const locations = new Map<string, Location>()
   const props = new Map<string, Prop>()
+  const propVersions = new Map<string, number>()
+  const pendingPropWrites = new Map<string, number>()
+  const propWriteChains = new Map<string, Promise<void>>()
   const characterRelations = new Map<string, EntityRelation>()
   const locationRelations = new Map<string, EntityRelation>()
   const worldSettings = new Map<string, WorldSetting>()
@@ -86,7 +87,7 @@ export function createHttpEntityStore(
   }
 
   // Per-kind reloaders replace server-owned state and propagate deletions.
-  // World settings additionally preserve entries with in-flight or newer writes.
+  // World settings and props additionally preserve entries with in-flight or newer writes.
   // Shared by the initial load and refresh().
   function replaceMap<T extends { id: string }>(map: Map<string, T>, items: T[]): void {
     map.clear()
@@ -100,6 +101,22 @@ export function createHttpEntityStore(
     locations: async () => {
       const dto = await getJson<LocationListDto>('/locations')
       replaceMap(locations, dto.locations)
+    },
+    props: async () => {
+      const versionsAtStart = new Map(propVersions)
+      const pendingAtStart = new Set(pendingPropWrites.keys())
+      const dto = await getJson<PropListDto>('/props')
+      const next = new Map<string, Prop>()
+      for (const prop of dto.props) next.set(prop.id, prop)
+      const ids = new Set([...versionsAtStart.keys(), ...propVersions.keys()])
+      for (const id of ids) {
+        const changed = versionsAtStart.get(id) !== propVersions.get(id)
+        if (!changed && !pendingAtStart.has(id) && !pendingPropWrites.has(id)) continue
+        const local = props.get(id)
+        if (local === undefined) next.delete(id)
+        else next.set(id, local)
+      }
+      replaceMap(props, [...next.values()])
     },
     characterRelations: async () => {
       const dto = await getJson<RelationListDto>('/characters/relations')
@@ -215,6 +232,47 @@ export function createHttpEntityStore(
     void write.then(cleanup, cleanup)
   }
 
+  function writeProp(
+    id: string,
+    next: Prop | undefined,
+    persist: () => Promise<void>,
+  ): void {
+    if (next === undefined && !props.has(id)) return
+    const version = (propVersions.get(id) ?? 0) + 1
+    propVersions.set(id, version)
+    pendingPropWrites.set(id, (pendingPropWrites.get(id) ?? 0) + 1)
+    if (next === undefined) props.delete(id)
+    else props.set(id, next)
+    notify()
+
+    let pendingReleased = false
+    const releasePending = () => {
+      if (pendingReleased) return
+      pendingReleased = true
+      const pending = (pendingPropWrites.get(id) ?? 1) - 1
+      if (pending === 0) pendingPropWrites.delete(id)
+      else pendingPropWrites.set(id, pending)
+    }
+    const previousWrite = propWriteChains.get(id) ?? Promise.resolve()
+    const write = previousWrite.catch(() => {}).then(persist)
+      .catch(async (error: unknown) => {
+        if (propVersions.get(id) === version) {
+          releasePending()
+          propVersions.delete(id)
+          try {
+            await refresh(['props'])
+          } catch {}
+        }
+        notifyWriteError(error)
+      })
+      .finally(releasePending)
+    propWriteChains.set(id, write)
+    const cleanup = () => {
+      if (propWriteChains.get(id) === write) propWriteChains.delete(id)
+    }
+    void write.then(cleanup, cleanup)
+  }
+
   const entityPath = (kind: 'characters' | 'locations', id: string): string =>
     `/${kind}/${encodeURIComponent(id)}`
   const relationPath = (kind: 'characters' | 'locations', id: string): string =>
@@ -236,11 +294,14 @@ export function createHttpEntityStore(
       writeThrough(locations, location.id, location, () =>
         send('PUT', entityPath('locations', location.id), location),
       ),
-    // Cache-only: props ride on the document, not the entity routes.
-    upsertProp: (prop) => {
-      props.set(prop.id, prop)
-      notify()
-    },
+    upsertProp: (prop) =>
+      writeProp(prop.id, prop, () =>
+        send('PUT', `/props/${encodeURIComponent(prop.id)}`, prop),
+      ),
+    deleteProp: (id) =>
+      writeProp(id, undefined, () =>
+        send('DELETE', `/props/${encodeURIComponent(id)}`),
+      ),
     deleteCharacter: (id) =>
       writeThrough(characters, id, undefined, () => send('DELETE', entityPath('characters', id))),
     deleteLocation: (id) =>

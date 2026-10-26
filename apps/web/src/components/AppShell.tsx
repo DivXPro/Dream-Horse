@@ -10,6 +10,7 @@ import {
   FolderOpen,
   Images,
   MapPin,
+  Package,
   PenLine,
   Plus,
   Users,
@@ -33,6 +34,7 @@ import type { WorkspaceSummary } from '../workspaces/api.js'
 import { ScriptView } from '../views/ScriptView.js'
 import { CharactersView } from '../views/CharactersView.js'
 import { LocationsView } from '../views/LocationsView.js'
+import { PropsView } from '../views/PropsView.js'
 import { WorldviewView } from '../views/WorldviewView.js'
 import { ProductionView } from '../views/ProductionView.js'
 import { PortalView } from '../views/PortalView.js'
@@ -52,6 +54,7 @@ const modules = [
   { route: { name: 'script' }, label: '写作', icon: PenLine },
   { route: { name: 'characters' }, label: '人物', icon: Users },
   { route: { name: 'locations' }, label: '场地', icon: MapPin },
+  { route: { name: 'props' }, label: '道具', icon: Package },
   { route: { name: 'worldview' }, label: '世界观', icon: Earth },
   { route: { name: 'production' }, label: '制片', icon: Clapperboard },
   { route: { name: 'stageWorkspace' }, label: '3D 场景', icon: Box },
@@ -100,6 +103,10 @@ export function AppShell({ onSelectWorkspace }: { onSelectWorkspace?: (workspace
     entityStore?.subscribe ?? emptySubscribe,
     () => entityStore?.getLocations().length ?? 0,
   )
+  const propCount = useSyncExternalStore(
+    entityStore?.subscribe ?? emptySubscribe,
+    () => entityStore?.getProps().length ?? 0,
+  )
   const worldSettingCount = useSyncExternalStore(
     entityStore?.subscribe ?? emptySubscribe,
     () => entityStore?.getWorldSettings().length ?? 0,
@@ -130,7 +137,9 @@ export function AppShell({ onSelectWorkspace }: { onSelectWorkspace?: (workspace
         ? characterCount
         : item.route.name === 'locations'
           ? locationCount
-          : item.route.name === 'worldview'
+          : item.route.name === 'props'
+            ? propCount
+            : item.route.name === 'worldview'
             ? worldSettingCount
             : undefined,
   }))
@@ -295,6 +304,7 @@ export function AppShell({ onSelectWorkspace }: { onSelectWorkspace?: (workspace
               {(route.name === 'script' || route.name === 'storyboard') && <ScriptView />}
               {route.name === 'characters' && <CharactersView />}
               {route.name === 'locations' && <LocationsView />}
+              {route.name === 'props' && <PropsView />}
               {route.name === 'worldview' && <WorldviewView />}
               {route.name === 'production' && <ProductionView />}
               {route.name === 'stageWorkspace' && <WorkspaceStageView workspaceId={route.workspaceId ?? workspaceId ?? ''} />}
