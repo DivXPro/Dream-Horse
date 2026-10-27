@@ -42,14 +42,14 @@ type Editor = ReturnType<typeof createScriptEditor>
 
 /** The decorated DOM node for the top-level block at `index`. */
 function blockDom(editor: Editor, index: number): HTMLElement {
-  return editor.view.dom.children[index] as HTMLElement
+  return editor.view.dom.querySelectorAll('[data-block-type]')[index] as HTMLElement
 }
 
 describe('empty prose block placeholders', () => {
   it('decorates only the empty block containing the cursor', async () => {
     const { editor } = createEditor()
     await nextTick()
-    const before = editor.view.dom.children.length
+    const before = editor.view.dom.querySelectorAll('[data-block-type]').length
     editor.commands.insertContentAt(editor.state.doc.content.size, [
       { type: 'action', attrs: { blockId: 'ph_action' } },
       { type: 'dialogue', attrs: { blockId: 'ph_dialogue' } },
@@ -113,7 +113,7 @@ describe('empty prose block placeholders', () => {
     })
     editor.commands.setTextSelection(editor.state.doc.content.size - 1)
     await nextTick()
-    const index = editor.view.dom.children.length - 1
+    const index = editor.view.dom.querySelectorAll('[data-block-type]').length - 1
     expect(blockDom(editor, index).classList.contains('dl-block-empty')).toBe(true)
 
     const pos = editor.state.doc.resolve(editor.state.doc.content.size)

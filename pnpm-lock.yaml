@@ -302,6 +302,9 @@ importers:
       loro-prosemirror:
         specifier: ^0.4.3
         version: 0.4.3(loro-crdt@1.13.9)
+      prosemirror-virtual-cursor:
+        specifier: 0.4.2
+        version: 0.4.2
     devDependencies:
       '@testing-library/jest-dom':
         specifier: ^6.0.0
@@ -4030,6 +4033,9 @@ packages:
 
   prosemirror-state@1.4.4:
     resolution: {integrity: sha512-6jiYHH2CIGbCfnxdHbXZ12gySFY/fz/ulZE333G6bPqIZ4F+TXo9ifiR86nAHpWnfoNjOb3o5ESi7J8Uz1jXHw==}
+
+  prosemirror-virtual-cursor@0.4.2:
+    resolution: {integrity: sha512-pUMKnIuOhhnMcgIJUjhIQTVJruBEGxfMBVQSrK0g2qhGPDm1i12KdsVaFw15dYk+29tZcxjMeR7P5VDKwmbwJg==}
 
   prosemirror-tables@1.8.5:
     resolution: {integrity: sha512-V/0cDCsHKHe/tfWkeCmthNUcEp1IVO3p6vwN8XtwE9PZQLAZJigbw3QoraAdfJPir4NKJtNvOB8oYGKRl+t0Dw==}
@@ -8552,6 +8558,8 @@ snapshots:
       prosemirror-model: 1.25.11
       prosemirror-transform: 1.12.0
       prosemirror-view: 1.42.2
+
+  prosemirror-virtual-cursor@0.4.2: {}
 
   prosemirror-tables@1.8.5:
     dependencies:

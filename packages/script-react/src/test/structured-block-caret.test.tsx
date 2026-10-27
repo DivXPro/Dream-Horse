@@ -71,106 +71,12 @@ function blockDom(editor: Editor, blockId: string): HTMLElement {
   return dom
 }
 
-function selectEnd(editor: Editor, blockId: string) {
-  const { pos, nodeSize } = block(editor, blockId)
-  editor.commands.setTextSelection(pos + nodeSize - 1)
-}
-
-describe('structured block caret decoration', () => {
-  it('decorates only the supported structured block containing the collapsed selection', async () => {
+describe('virtual cursor registration', () => {
+  it('registers the package extension once', () => {
     const { editor, element } = createEditor()
-    await nextTick()
-    const structuredIds = [
-      'caret_heading',
-      'caret_cue',
-      'caret_transition',
-      'caret_blank_transition',
-    ]
-    for (const blockId of structuredIds) {
-      selectEnd(editor, blockId)
-      await nextTick()
-      for (const otherId of structuredIds) {
-        expect(blockDom(editor, otherId).classList.contains('dl-structured-block-caret')).toBe(
-          otherId === blockId,
-        )
-      }
-    }
-    for (const blockId of ['caret_legacy', 'caret_action']) {
-      selectEnd(editor, blockId)
-      await nextTick()
-      expect(blockDom(editor, blockId).classList.contains('dl-structured-block-caret')).toBe(false)
-    }
-    editor.destroy()
-    element.remove()
-  })
-
-  it('removes the decoration for a non-collapsed selection', async () => {
-    const { editor, element } = createEditor()
-    await nextTick()
-    selectEnd(editor, 'caret_heading')
-    await nextTick()
-    expect(blockDom(editor, 'caret_heading').classList.contains('dl-structured-block-caret')).toBe(
-      true,
-    )
-    const { from } = editor.state.selection
-    editor.commands.setTextSelection({ from: from - 1, to: from })
-    await nextTick()
-    expect(blockDom(editor, 'caret_heading').classList.contains('dl-structured-block-caret')).toBe(
-      false,
-    )
-    editor.destroy()
-    element.remove()
-  })
-})
-
-describe('ordinary text caret decoration', () => {
-  it.each([0, 2, 4])('renders one widget at ordinary text offset %i', async (offset) => {
-    const { editor, element } = createEditor()
-    const { pos } = block(editor, 'caret_action')
-    editor.commands.setTextSelection(pos + 1 + offset)
-    await nextTick()
-    expect(editor.view.dom.querySelectorAll('.dl-text-caret')).toHaveLength(1)
-    expect(blockDom(editor, 'caret_action').classList.contains('dl-structured-block-caret')).toBe(
-      false,
-    )
-    editor.destroy()
-    element.remove()
-  })
-
-  it('renders one widget in an empty textblock', async () => {
-    const { editor, element } = createEditor()
-    selectEnd(editor, 'caret_empty_action')
-    await nextTick()
-    expect(editor.view.dom.querySelectorAll('.dl-text-caret')).toHaveLength(1)
-    editor.destroy()
-    element.remove()
-  })
-
-  it('removes the widget for a non-collapsed selection', () => {
-    const { editor, element } = createEditor()
-    const { pos } = block(editor, 'caret_action')
-    editor.commands.setTextSelection({ from: pos + 1, to: pos + 3 })
-    expect(editor.state.selection.empty).toBe(false)
-    expect(editor.view.dom.querySelectorAll('.dl-text-caret')).toHaveLength(0)
-    editor.destroy()
-    element.remove()
-  })
-
-  it('uses a widget for legacy transitions and no widget for structured blocks', async () => {
-    const { editor, element } = createEditor()
-    selectEnd(editor, 'caret_legacy')
-    await nextTick()
-    expect(editor.view.dom.querySelectorAll('.dl-text-caret')).toHaveLength(1)
-    for (const blockId of [
-      'caret_heading',
-      'caret_cue',
-      'caret_transition',
-      'caret_blank_transition',
-    ]) {
-      selectEnd(editor, blockId)
-      await nextTick()
-      expect(editor.view.dom.querySelectorAll('.dl-text-caret')).toHaveLength(0)
-    }
+    expect(
+      editor.extensionManager.extensions.filter((extension) => extension.name === 'virtualCursor'),
+    ).toHaveLength(1)
     editor.destroy()
     element.remove()
   })

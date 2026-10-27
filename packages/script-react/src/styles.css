@@ -1,3 +1,5 @@
+@import 'prosemirror-virtual-cursor/style/virtual-cursor.css';
+
 /* Format-specific presentation. These classes change layout only; they never
    invent script values or mutate the shared semantic DOM. */
 
@@ -259,8 +261,7 @@
 }
 
 .dl-character-cue .dl-cue-formatted {
-  position: absolute;
-  inset: 0;
+  display: inline-block;
   /* Visible, not hidden: the hollywood CONT'D marker hangs outside the
      narrow cue column (absolutely positioned off the name segment) and must
      not be clipped. */
@@ -307,8 +308,7 @@
   display: block;
 }
 .dl-transition .dl-transition-formatted {
-  position: absolute;
-  inset: 0;
+  display: inline-block;
   overflow: visible;
   white-space: pre-wrap;
   cursor: text;
@@ -367,19 +367,31 @@
   min-width: 0;
 }
 
-/* The raw content stays in the layout (caret/input must work inside a blurred
-   heading); the formatted text overlays it while not editing. The text is
-   transparent, and the focused block's visible-end caret below suppresses the
-   raw caret so the two cannot blink in different positions. */
-.dl-scene-heading .dl-scene-heading-content {
-  flex: 1;
-  min-width: 0;
+.dl-structured-content {
+  position: relative;
+  display: inline-block;
+}
+
+.dl-structured-content [data-node-view-content-react] {
+  display: inline;
+}
+
+/* The visible formatted layer determines the inner wrapper's size. The raw
+   content overlays it so its end selection shares the visible text's right
+   edge, independent of the raw text's length. */
+.dl-structured-content > .dl-scene-heading-content,
+.dl-structured-content > .dl-character-cue-content,
+.dl-structured-content > .dl-transition-content {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  text-align: right;
+  pointer-events: none;
   caret-color: transparent;
 }
 
 .dl-scene-heading .dl-scene-heading-formatted {
-  position: absolute;
-  inset: 0;
+  display: inline-block;
   overflow: hidden;
   white-space: pre-wrap;
 }
@@ -499,7 +511,7 @@
 .dl-heading-tail {
   display: inline-block;
   min-width: 3rem;
-  height: 100%;
+  height: 1em;
   cursor: text;
   vertical-align: top;
 }
@@ -513,30 +525,21 @@
   }
 }
 
-.dl-structured-block-caret:not(:has([data-picker-open])) .dl-heading-tail::after,
-.dl-structured-block-caret:not(:has([data-picker-open])) .dl-cue-formatted::after,
-.dl-structured-block-caret:not(:has([data-picker-open])) .dl-transition-formatted::after,
-.dl-text-caret {
-  display: inline-block;
-  width: 0;
-  height: 1em;
-  border-left: 1px solid var(--dl-text-color, #171a19);
-  margin-right: -1px;
-  vertical-align: text-bottom;
-  pointer-events: none;
+.dl-editor-pane .ProseMirror {
+  --prosemirror-virtual-cursor-color: var(--dl-text-color, #171a19);
+}
+
+.ProseMirror .prosemirror-virtual-cursor {
+  border-left-width: 1px;
+}
+
+.ProseMirror-focused .prosemirror-virtual-cursor-animation {
   animation: dlEditorCaretBlink 1s step-end infinite;
+  animation-delay: 0s;
 }
 
-.dl-structured-block-caret:not(:has([data-picker-open])) .dl-heading-tail::after,
-.dl-structured-block-caret:not(:has([data-picker-open])) .dl-cue-formatted::after,
-.dl-structured-block-caret:not(:has([data-picker-open])) .dl-transition-formatted::after {
-  content: '';
-}
-
-.ProseMirror:not(:focus) .dl-structured-block-caret .dl-heading-tail::after,
-.ProseMirror:not(:focus) .dl-structured-block-caret .dl-cue-formatted::after,
-.ProseMirror:not(:focus) .dl-structured-block-caret .dl-transition-formatted::after,
-.ProseMirror:not(:focus) .dl-text-caret {
+.ProseMirror:has([data-picker-open]) .prosemirror-virtual-cursor,
+.ProseMirror:not(:focus) .prosemirror-virtual-cursor {
   visibility: hidden;
 }
 

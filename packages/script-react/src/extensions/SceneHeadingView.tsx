@@ -335,6 +335,7 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
         {numberText}
       </span>
       <span className="dl-scene-heading-area">
+        <span className="dl-structured-content">
         {/* The raw content must come first inside the area: a contentEditable
             child ahead of it would make Chromium park the caret on the block
             boundary (before the heading) when the editor is focused at the
@@ -447,29 +448,30 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
               : [location, <span key="d1" className="dl-heading-sep"> </span>, time, <span key="d2" className="dl-heading-sep"> </span>, io]
             return nodes.map((child, index) => <Fragment key={index}>{child}</Fragment>)
           })()}
-          {/* Tail hit zone: the overlay otherwise swallows every click, so
-              the heading could never receive a caret. Clicking here places
-              the caret at the end of the raw heading text — text input itself
-              is swallowed (see script-tab-cycle's sceneHeadingReadonlyText
-              plugin), the caret exists for block-level keys: Backspace
-              deletes the block, Enter appends an action below. Caret placement
-              is gated on the press being a click (no drag), so the overlay's
-              text stays mouse-selectable; a drag that releases here keeps the
-              selection instead of collapsing it into a caret. */}
-          <span
-            className="dl-heading-tail"
-            onClick={(event) => {
-              if (wasDrag(event)) return
-              const pos = getPos()
-              if (pos === undefined) return
-              // `editor.view.focus()` is synchronous; the `.focus()` command
-              // defers to the next animation frame, which would swallow a
-              // keystroke typed immediately after the click.
-              editor.view.focus()
-              editor.commands.setTextSelection(pos + node.nodeSize - 1)
-            }}
-          />
         </div>
+        </span>
+        {/* Tail hit zone: the overlay otherwise swallows every click, so
+            the heading could never receive a caret. Clicking here places
+            the caret at the end of the raw heading text — text input itself
+            is swallowed (see script-tab-cycle's sceneHeadingReadonlyText
+            plugin), the caret exists for block-level keys: Backspace
+            deletes the block, Enter appends an action below. Caret placement
+            is gated on the press being a click (no drag), so the overlay's
+            text stays mouse-selectable; a drag that releases here keeps the
+            selection instead of collapsing it into a caret. */}
+        <span
+          className="dl-heading-tail"
+          onClick={(event) => {
+            if (wasDrag(event)) return
+            const pos = getPos()
+            if (pos === undefined) return
+            // `editor.view.focus()` is synchronous; the `.focus()` command
+            // defers to the next animation frame, which would swallow a
+            // keystroke typed immediately after the click.
+            editor.view.focus()
+            editor.commands.setTextSelection(pos + node.nodeSize - 1)
+          }}
+        />
       </span>
     </NodeViewWrapper>
   )

@@ -32,7 +32,7 @@ const paginationStorage = (editor: Editor) =>
 /** jsdom 无布局:给每个顶层块打桩递增高度(页缝 widget 也是 view.dom 子节点,跳过)。 */
 function stubBlockHeights(editor: Editor, heights: number[]) {
   const children = (Array.from(editor.view.dom.children) as HTMLElement[]).filter(
-    (child) => !child.classList.contains('dl-page-gap'),
+    (child) => !child.classList.contains('ProseMirror-widget'),
   )
   let top = 0
   children.forEach((child, index) => {

@@ -122,7 +122,21 @@ export function TransitionView({ node, getPos, editor }: NodeViewProps) {
       data-kind={kind ?? undefined}
       data-picker-open={editing ? '' : undefined}
     >
-      <span className="dl-transition-area">
+      <span
+        className="dl-transition-area"
+        onMouseDown={(event) => {
+          if (
+            event.target !== event.currentTarget &&
+            !(event.target instanceof HTMLElement && event.target.classList.contains('dl-transition-formatted'))
+          ) return
+          event.preventDefault()
+          const pos = getPos()
+          if (pos === undefined) return
+          editor.view.focus()
+          editor.commands.setTextSelection(pos + node.nodeSize - 1)
+        }}
+      >
+        <span className={showOverlay ? 'dl-structured-content' : undefined}>
         {/* The raw content stays in the layout (the caret lives there); it is
             transparent while the overlay replaces the display. */}
         <NodeViewContent<'span'>
@@ -134,19 +148,6 @@ export function TransitionView({ node, getPos, editor }: NodeViewProps) {
           <span
             className="dl-transition-formatted"
             contentEditable={false}
-            onMouseDown={(event) => {
-              // Empty areas of the overlay place the caret at the end of the
-              // raw text (same contract as the character cue).
-              if (event.target !== event.currentTarget) return
-              event.preventDefault()
-              const pos = getPos()
-              if (pos === undefined) return
-              // `editor.view.focus()` is synchronous; the `.focus()` command
-              // defers to the next animation frame, which would swallow a
-              // keystroke typed immediately after the click.
-              editor.view.focus()
-              editor.commands.setTextSelection(pos + node.nodeSize - 1)
-            }}
           >
             {editing ? (
               <OptionSelectImpl
@@ -180,6 +181,7 @@ export function TransitionView({ node, getPos, editor }: NodeViewProps) {
             )}
           </span>
         )}
+        </span>
       </span>
     </NodeViewWrapper>
   )

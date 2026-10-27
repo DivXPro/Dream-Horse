@@ -122,11 +122,32 @@ export function CharacterCueView({ node, getPos, editor }: NodeViewProps) {
       data-block-type="character-cue"
       data-picker-open={editing ? '' : undefined}
     >
-      <span className="dl-cue-area">
+      <span
+        className="dl-cue-area"
+        onClick={(event) => {
+          if (
+            event.target !== event.currentTarget &&
+            !(event.target instanceof HTMLElement && event.target.classList.contains('dl-cue-formatted'))
+          ) return
+          const press = overlayPressRef.current
+          overlayPressRef.current = null
+          if (
+            press &&
+            Math.hypot(event.clientX - press.x, event.clientY - press.y) > CLICK_DRAG_SLOP_PX
+          ) {
+            return
+          }
+          const pos = getPos()
+          if (pos === undefined) return
+          editor.view.focus()
+          editor.commands.setTextSelection(pos + node.nodeSize - 1)
+        }}
+      >
+        <span className="dl-structured-content">
         {/* The raw content must come first inside the area and stay in the
             layout: the browser places the caret there (see the scene
-            heading). Its text is transparent, so the caret color is set in
-            CSS explicitly. */}
+            heading). Its text is transparent, and the virtual cursor uses the
+            formatted layer's geometry. */}
         <NodeViewContent<'span'>
           as="span"
           className="dl-character-cue-content"
@@ -137,7 +158,7 @@ export function CharacterCueView({ node, getPos, editor }: NodeViewProps) {
           hit zone — in the centered (hollywood) cue an inline 3rem tail would
           be centered together with the segment, shifting the rendered name
           off the transparent raw text (where the caret lives). Instead the
-          overlay itself takes clicks in its empty areas and places the caret
+          outer click area takes clicks in its empty areas and places the caret
           at the end of the raw cue text — typing appends, and Backspace
           (see script-tab-cycle) deletes the block. Caret placement is gated
           on the press being a click (no drag), so the overlay's text stays
@@ -152,24 +173,6 @@ export function CharacterCueView({ node, getPos, editor }: NodeViewProps) {
             // clicks through to the overlay, and without the start point it
             // would be misread as a caret-placing click.
             overlayPressRef.current = { x: event.clientX, y: event.clientY }
-          }}
-          onClick={(event) => {
-            if (event.target !== event.currentTarget) return
-            const press = overlayPressRef.current
-            overlayPressRef.current = null
-            if (
-              press &&
-              Math.hypot(event.clientX - press.x, event.clientY - press.y) > CLICK_DRAG_SLOP_PX
-            ) {
-              return
-            }
-            const pos = getPos()
-            if (pos === undefined) return
-            // `editor.view.focus()` is synchronous; the `.focus()` command
-            // defers to the next animation frame, which would swallow a
-            // keystroke typed immediately after the click.
-            editor.view.focus()
-            editor.commands.setTextSelection(pos + node.nodeSize - 1)
           }}
         >
           {editing && dictionary ? (
@@ -231,6 +234,7 @@ export function CharacterCueView({ node, getPos, editor }: NodeViewProps) {
           <span className="dl-cue-colon" hidden={!asian}>
             ：
           </span>
+        </span>
         </span>
       </span>
     </NodeViewWrapper>

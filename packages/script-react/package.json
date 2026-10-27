@@ -29,7 +29,8 @@
     "@base-ui/react": "^1.7.0",
     "@dreamloom/script-core": "workspace:*",
     "@tiptap/suggestion": "^3.29.2",
-    "loro-prosemirror": "^0.4.3"
+    "loro-prosemirror": "^0.4.3",
+    "prosemirror-virtual-cursor": "0.4.2"
   },
   "peerDependencies": {
     "@tiptap/core": "^3.0.0",
