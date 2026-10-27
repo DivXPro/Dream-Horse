@@ -4,7 +4,9 @@
 
 **Goal:** 实现仅属于 Agent 会话的任意格式附件上传、下载、持久化、模型读取和前端交互，单机写本地目录，SaaS 写 S3 兼容对象存储。
 
-**Architecture:** 浏览器统一 multipart 上传到 Fastify；`AgentAttachmentService` 是唯一业务入口，元数据走 Drizzle，字节走现有 `ObjectStorage`。聊天消息只保存 file URL 引用，服务端在模型转换前解析为文本、Data URL 或元数据描述；本地下载代理由 service 返回内容，S3 下载返回预签名重定向。
+**Architecture:** 浏览器统一 multipart 上传到 Fastify；`AgentAttachmentService` 是唯一业务入口，元数据走 Drizzle，字节走现有 `ObjectStorage`。聊天消息只保存 file URL 引用，服务端在模型转换前解析为文本、Data URL 或元数据描述；本地与 S3 附件下载都代理由应用返回内容，以确保最终响应安全头。
+
+> 最终评审修订：附件容量由 `agent_attachment_quota_reservations` 的条件 upsert 原子预留（允许恰好达到上限），附件不再使用 S3 预签名重定向。下文相关历史步骤和代码示例以已确认设计文档及最终实现为准。
 
 **Tech Stack:** TypeScript、Fastify 5、`@fastify/multipart`、Drizzle ORM/SQLite、AI SDK 7、AWS SDK S3、React 19、Vitest、Playwright；不新增运行时依赖。
 

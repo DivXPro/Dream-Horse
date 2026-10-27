@@ -320,6 +320,29 @@ describe('ChatPanel', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: '发送' })).toBeEnabled())
   })
 
+  test('repeated session creation failures keep retry drafts removable with their File intact', async () => {
+    const ensureSession = vi.fn(async () => { throw new Error('session failed') })
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/messages')) return jsonResponse({ messages: [] })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+    renderPanel(fetchFn, null, ensureSession)
+    await screen.findByText(/我是 PI/)
+    fireEvent.change(screen.getByLabelText('选择附件'), { target: { files: [new File(['hello'], 'note.txt', { type: 'text/plain' })] } })
+    await screen.findByRole('button', { name: '重试 note.txt' })
+    expect(screen.getByText('session failed')).toBeDefined()
+
+    fireEvent.click(screen.getByRole('button', { name: '重试 note.txt' }))
+    await waitFor(() => expect(ensureSession).toHaveBeenCalledTimes(2))
+    await screen.findByRole('button', { name: '重试 note.txt' })
+    expect(screen.queryByText('上传中')).toBeNull()
+    expect(screen.getByRole('button', { name: '移除 note.txt' })).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: '移除 note.txt' }))
+    await waitFor(() => expect(screen.queryByTestId('pi-attachments')).toBeNull())
+  })
+
   test('移除就绪附件在 DELETE 完成前阻塞发送,重复点击不会重复删除', async () => {
     let resolveDelete!: (response: Response) => void
     const deletePending = new Promise<Response>((resolve) => {

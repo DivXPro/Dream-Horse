@@ -24,7 +24,5 @@ export class AgentAttachmentError extends Error {
 
 export type AgentAttachment = typeof agentAttachments.$inferSelect
 
-/** Bytes inline (local disk backend) or a time-limited direct URL (S3). */
-export type AttachmentDownload =
-  | { kind: 'content'; data: Buffer; mimeType: string; filename: string }
-  | { kind: 'redirect'; url: string; filename: string }
+/** Bytes proxied through the application so final-response security headers are guaranteed. */
+export type AttachmentDownload = { kind: 'content'; data: Buffer; mimeType: string; filename: string }

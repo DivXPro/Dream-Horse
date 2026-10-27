@@ -275,7 +275,14 @@ function ChatSurface({
       setDrafts((prev) =>
         prev.map((d) => (d.key === item.key ? { key: item.key, file, status: 'uploading' as const } : d)),
       )
-      void getSessionId().then((sid) => postDraft(sid, file, item.key))
+      void getSessionId()
+        .then((sid) => postDraft(sid, file, item.key))
+        .catch((err) => {
+          const message = err instanceof Error ? err.message : String(err)
+          setDrafts((prev) => prev.map((d) =>
+            d.key === item.key ? { key: item.key, file, status: 'error' as const, error: message } : d,
+          ))
+        })
     },
     [getSessionId, postDraft],
   )

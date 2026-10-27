@@ -224,6 +224,13 @@ export const agentAttachments = sqliteTable(
   ],
 )
 
+export const agentAttachmentQuotaReservations = sqliteTable('agent_attachment_quota_reservations', {
+  sessionId: text('sessionId').primaryKey().references(() => agentSessions.id, { onDelete: 'cascade' }),
+  workspaceId: text('workspaceId').notNull(),
+  userId: text('userId').notNull().default(LOCAL_USER_ID),
+  reservedBytes: integer('reservedBytes').notNull(),
+})
+
 export const scene3dCloneGroups = sqliteTable('scene3d_clone_groups', {
   id: text('id').primaryKey(),
   workspaceId: text('workspaceId').notNull(),

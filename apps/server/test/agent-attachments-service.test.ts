@@ -57,7 +57,8 @@ test('quota, insert compensation and session cleanup preserve lifecycle invarian
   const scope = { workspaceId: 'w1', userId: LOCAL_USER_ID, sessionId: session.id }
   await expect(service.upload(scope, { originalName: 'big.txt', mimeType: 'text/plain', data: Buffer.alloc(1025) })).rejects.toMatchObject({ code: 'FILE_TOO_LARGE' })
   await service.upload(scope, { originalName: 'a.txt', mimeType: 'text/plain', data: Buffer.alloc(1024) })
-  await expect(service.upload(scope, { originalName: 'b.txt', mimeType: 'text/plain', data: Buffer.alloc(1025 - 1) })).rejects.toMatchObject({ code: 'ATTACHMENT_QUOTA_EXCEEDED' })
+  await service.upload(scope, { originalName: 'b.txt', mimeType: 'text/plain', data: Buffer.alloc(1024) })
+  await expect(service.upload(scope, { originalName: 'c.txt', mimeType: 'text/plain', data: Buffer.from('x') })).rejects.toMatchObject({ code: 'ATTACHMENT_QUOTA_EXCEEDED' })
 
   const lifecycle = await fixture()
   const lifecycleService = new AgentAttachmentService({ db: lifecycle.db, storage: lifecycle.storage, presignTtlSeconds: 60, limits })

@@ -43,10 +43,15 @@ describe('AttachmentChips', () => {
     expect(screen.queryByRole('button', { name: '重试 up.txt' })).toBeNull()
   })
 
-  test('renders ready and error items side by side in the wrap container', () => {
+  test('renders file sizes and retained error text beside retry and remove controls', () => {
     render(<AttachmentChips items={[readyItem, errorItem]} onRemove={vi.fn()} onRetry={vi.fn()} />)
     expect(screen.getByTestId('pi-attachments')).toBeDefined()
     expect(screen.getByText('note.txt')).toBeDefined()
     expect(screen.getByText('bad.txt')).toBeDefined()
+    expect(screen.getByText('5 B')).toBeDefined()
+    expect(screen.getByText('3 B')).toBeDefined()
+    expect(screen.getByText('网络错误')).toBeDefined()
+    expect(screen.getByRole('button', { name: '重试 bad.txt' })).toBeDefined()
+    expect(screen.getByRole('button', { name: '移除 bad.txt' })).toBeDefined()
   })
 })

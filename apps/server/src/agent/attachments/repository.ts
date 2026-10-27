@@ -1,7 +1,7 @@
-import { and, asc, eq } from 'drizzle-orm'
+import { and, asc, eq, sql } from 'drizzle-orm'
 import type { UIMessage } from 'ai'
 import type { Db } from '../../db/index.js'
-import { agentAttachments, agentMessages, agentSessions } from '../../db/schema.js'
+import { agentAttachmentQuotaReservations, agentAttachments, agentMessages, agentSessions } from '../../db/schema.js'
 import { AgentAttachmentError, type AgentAttachment, type AttachmentScope } from './types.js'
 
 type AttachmentInsert = typeof agentAttachments.$inferInsert
@@ -28,20 +28,48 @@ export class AgentAttachmentRepository {
     if (!row) throw new AgentAttachmentError(404, 'SESSION_NOT_FOUND', 'agent session not found')
   }
 
-  /** Rejects when the session's existing bytes plus the incoming file reach the quota. */
-  async assertSessionCapacity(
+  /**
+   * Atomically accounts for pending and committed bytes. The conditional
+   * upsert is the quota decision, so concurrent service instances cannot both
+   * pass a separate read/check. Exactly maxSessionBytes remains valid.
+   */
+  async reserveSessionCapacity(
     scope: AttachmentScope,
     incomingBytes: number,
     maxSessionBytes: number,
   ): Promise<void> {
-    const rows = await this.db
-      .select({ sizeBytes: agentAttachments.sizeBytes })
-      .from(agentAttachments)
-      .where(scopeFilter(scope))
-    const total = rows.reduce((sum, row) => sum + row.sizeBytes, 0)
-    if (total + incomingBytes >= maxSessionBytes) {
+    if (incomingBytes > maxSessionBytes) {
       throw new AgentAttachmentError(413, 'ATTACHMENT_QUOTA_EXCEEDED', 'attachment exceeds the session storage quota')
     }
+    const rows = await this.db
+      .insert(agentAttachmentQuotaReservations)
+      .values({ ...scope, reservedBytes: incomingBytes })
+      .onConflictDoUpdate({
+        target: agentAttachmentQuotaReservations.sessionId,
+        set: { reservedBytes: sql`${agentAttachmentQuotaReservations.reservedBytes} + ${incomingBytes}` },
+        where: and(
+          eq(agentAttachmentQuotaReservations.workspaceId, scope.workspaceId),
+          eq(agentAttachmentQuotaReservations.userId, scope.userId),
+          sql`${agentAttachmentQuotaReservations.reservedBytes} + ${incomingBytes} <= ${maxSessionBytes}`,
+        )!,
+      })
+      .returning({ sessionId: agentAttachmentQuotaReservations.sessionId })
+    if (rows.length === 0) {
+      throw new AgentAttachmentError(413, 'ATTACHMENT_QUOTA_EXCEEDED', 'attachment exceeds the session storage quota')
+    }
+  }
+
+  async releaseSessionCapacity(scope: AttachmentScope, bytes: number): Promise<void> {
+    await this.db
+      .update(agentAttachmentQuotaReservations)
+      .set({ reservedBytes: sql`${agentAttachmentQuotaReservations.reservedBytes} - ${bytes}` })
+      .where(
+        and(
+          eq(agentAttachmentQuotaReservations.workspaceId, scope.workspaceId),
+          eq(agentAttachmentQuotaReservations.userId, scope.userId),
+          eq(agentAttachmentQuotaReservations.sessionId, scope.sessionId),
+        ),
+      )
   }
 
   async insert(row: AttachmentInsert): Promise<AgentAttachment> {
@@ -65,10 +93,12 @@ export class AgentAttachmentRepository {
     )[0]
   }
 
-  async delete(scope: AttachmentScope, id: string): Promise<void> {
-    await this.db
+  async delete(scope: AttachmentScope, id: string): Promise<boolean> {
+    const rows = await this.db
       .delete(agentAttachments)
       .where(and(scopeFilter(scope), eq(agentAttachments.id, id)))
+      .returning({ id: agentAttachments.id })
+    return rows.length === 1
   }
 
   /** Scoped session delete — cascades to messages and attachment rows. */

@@ -53,17 +53,20 @@ interface AgentAttachmentService {
 - Service 校验工作区、用户和会话归属，执行大小、数量和容量限制，生成存储 key，维护元数据，处理模型读取、引用检查和对象清理。
 - 元数据 Repository 只使用 Drizzle 可移植子集，所有调用全量 `await`，不新增裸 SQL 或 SQLite 专属终结符。
 - `ObjectStorage` 只处理字节对象。Route、chat 和 tool 不直接 import local/S3 实现，不拼接文件路径或存储 key。
-- 后续改为流式读取或预签名直传时，只改变 service 和存储适配层，不改变业务调用方。
+- 后续改为流式读取时，只改变 service 和存储适配层，不改变业务调用方。
 
-下载结果统一为应用层 union，由路由转换成 HTTP：
+下载结果统一为应用层内容响应，由路由转换成 HTTP：
 
 ```ts
-type AttachmentDownload =
-  | { kind: 'content'; data: Buffer; mimeType: string; filename: string }
-  | { kind: 'redirect'; url: string; filename: string }
+type AttachmentDownload = {
+  kind: 'content'
+  data: Buffer
+  mimeType: string
+  filename: string
+}
 ```
 
-本地后端返回 `content`，S3 后端返回 `redirect`。`presignedGetUrl` 新增可选的响应 Content-Type/Content-Disposition 覆盖参数，附件下载必须传入安全响应头；现有资产调用不传参数，行为保持兼容。
+本地与 S3 后端都返回 `content`，附件字节一律经应用路由代理。当前 `ObjectStorage` 预签名 API 不能保证最终 S3 响应携带 `X-Content-Type-Options: nosniff`，在 302 上添加该头也不能保护重定向后的响应，因此附件不使用预签名重定向。`ObjectStorage` 的预签名能力保留给其他资产业务，附件安全边界不依赖具体存储后端。
 
 ## 数据模型
 
@@ -82,6 +85,8 @@ createdAt    integer not null
 ```
 
 增加 `workspaceId + sessionId` 和 `sessionId + createdAt` 查询所需索引。所有新行都包含 `workspaceId` 与 `userId`，单机写固定本地用户，SaaS 使用认证身份。
+
+新增 `agent_attachment_quota_reservations` 表，以 `sessionId` 为主键并级联随会话删除，保留 `workspaceId`、`userId` 和 `reservedBytes`。迁移按既有附件字节总数回填。上传通过单条带容量条件的 Drizzle upsert 原子预留字节，计数同时包含上传中与已提交附件；只有 `reservedBytes + incoming > maxSessionBytes` 才拒绝，恰好等于上限允许。对象或元数据写入失败会补偿删除对象并释放预留；单附件元数据删除后释放计数，会话删除由级联清理计数。该持久化原子决策不依赖进程内互斥锁，可跨服务实例执行。
 
 存储 key 由服务端生成：
 
@@ -125,7 +130,7 @@ DELETE /api/workspaces/:workspaceId/agent/sessions/:sessionId/attachments/:attac
 
 ### 列表与下载
 
-`GET attachments` 返回当前会话附件，供恢复尚未发送的附件和展示元数据。`GET content` 本地代理由 service 返回内容，S3 由 service 返回短时效预签名重定向。跨工作区、跨用户、跨会话访问统一返回 404，不泄露附件是否存在。
+`GET attachments` 先按完整 `workspaceId + userId + sessionId` 验证会话存在，再返回当前会话附件；缺失或越权会话与其他操作一样返回标准 `SESSION_NOT_FOUND` 404。`GET content` 对本地和 S3 都由 service 读取内容并经应用路由代理，最终响应统一携带安全头。跨工作区、跨用户、跨会话访问统一返回 404，不泄露附件是否存在。
 
 ### 删除
 
@@ -213,23 +218,23 @@ ZIP、Office、音频、视频、可执行文件和未知格式仍可上传、�
 
 ## 一致性、生命周期与安全
 
-- 上传先 `storage.put`，再插入元数据；数据库失败时补偿删除对象，补偿失败记录日志。
+- 上传先原子预留容量，再 `storage.put`、插入元数据；任一步失败时补偿删除对象并释放预留，补偿失败记录日志。
 - 对象写入失败时不插入元数据，上传响应失败。
-- 删除附件先删元数据，再尽力删对象；对象删除失败只产生不可通过 API 访问的孤儿对象，不留下可下载但无内容的引用。
-- 删除会话由 service 协调：先读取附件 key，再删除会话并让数据库级联删除消息和附件元数据，最后尽力删除对象。现有会话删除路由改为经过该生命周期入口。
+- 删除附件先删元数据，再释放容量并尽力删对象；对象删除失败只产生不可通过 API 访问的孤儿对象，不留下可下载但无内容的引用，API 仍按元数据已删除返回成功。
+- 删除会话由 service 协调：先读取附件 key，再删除会话并让数据库级联删除消息、附件元数据和容量计数，最后尽力删除对象。现有会话删除路由改为经过该生命周期入口。
 - 所有模型转换错误在 SSE hijack 前返回标准错误；流开始后的既有错误处理不变。
 - 原生图片/PDF 输入校验文件签名，不只信任浏览器 MIME。文本解码失败按二进制处理。
-- 默认使用 `Content-Disposition: attachment` 和 `X-Content-Type-Options: nosniff`；SVG、HTML 等永不在应用源内联展示。若提供图片预览，只允许明确的安全位图 MIME 白名单。
+- 最终下载响应统一使用 `Content-Disposition: attachment`、安全 ASCII fallback 和转义 apostrophe 的 RFC5987 `filename*`，并携带 `X-Content-Type-Options: nosniff`；SVG、HTML 等永不在应用源内联展示。若提供图片预览，只允许明确的安全位图 MIME 白名单。
 - 不执行附件，不自动解压或运行其中内容。存储 key 不采用用户文件名，避免路径穿越。
-- 首版对象清理失败记录日志；定时孤儿对象回收和病毒扫描属于后续运维增强，不阻塞本功能。
+- 首版对象清理失败记录 operation、storageKey、scope 和错误，不记录文件内容；定时孤儿对象回收和病毒扫描属于后续运维增强，不阻塞本功能。
 
 ## 测试与验收
 
 ### Service 与存储
 
 - 本地后端完成上传、读取、列表、下载和删除，文件落在预期目录。
-- 模拟 S3 验证对象写入、预签名下载和安全响应头参数，无需真实云网络。
-- 覆盖元数据写入失败补偿、对象缺失、对象删除失败和会话级清理。
+- 模拟可预签名 S3 后端验证附件仍代理由应用返回内容，最终响应携带 nosniff 与安全 Content-Disposition，无需真实云网络。
+- 覆盖并发上传容量预留、恰好达到容量上限、失败释放、元数据写入失败补偿、对象缺失、对象删除失败和会话级清理。
 
 ### 路由与权限
 

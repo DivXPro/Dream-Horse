@@ -176,6 +176,13 @@
       "when": 1793085575097,
       "tag": "0024_agent_attachments",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1793092878091,
+      "tag": "0025_broken_ikaris",
+      "breakpoints": true
     }
   ]
 }

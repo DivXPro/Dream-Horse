@@ -10,6 +10,13 @@ import { requireTenant } from '../tenancy.js'
 type SessionParams = { sessionId: string }
 type AttachmentParams = { sessionId: string; attachmentId: string }
 
+function contentDisposition(filename: string): string {
+  const encoded = encodeURIComponent(filename).replace(/['()*]/g, (character) =>
+    `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+  )
+  return `attachment; filename="attachment"; filename*=UTF-8''${encoded}`
+}
+
 /** API shape: everything except the internal storage key, plus absolute download URL. */
 function toDto(
   attachment: AgentAttachment,
@@ -56,12 +63,16 @@ export function agentAttachmentRoutes(app: FastifyInstance) {
   })
 
   // GET /api/workspaces/:workspaceId/agent/sessions/:sessionId/attachments
-  app.get('/api/workspaces/:workspaceId/agent/sessions/:sessionId/attachments', async (request) => {
+  app.get('/api/workspaces/:workspaceId/agent/sessions/:sessionId/attachments', async (request, reply) => {
     const tenant = requireTenant(request)
     const { sessionId } = request.params as SessionParams
     const scope = { ...tenant, sessionId }
-    const attachments = await app.agentAttachments.list(scope)
-    return { attachments: attachments.map((attachment) => toDto(attachment, scope, request)) }
+    try {
+      const attachments = await app.agentAttachments.list(scope)
+      return { attachments: attachments.map((attachment) => toDto(attachment, scope, request)) }
+    } catch (error) {
+      return attachmentError(reply, error)
+    }
   })
 
   // GET /api/workspaces/:workspaceId/agent/sessions/:sessionId/attachments/:attachmentId/content
@@ -72,10 +83,9 @@ export function agentAttachmentRoutes(app: FastifyInstance) {
       const { sessionId, attachmentId } = request.params as AttachmentParams
       try {
         const download = await app.agentAttachments.download({ ...tenant, sessionId }, attachmentId)
-        if (download.kind === 'redirect') return reply.redirect(download.url)
         return reply
           .header('content-type', download.mimeType)
-          .header('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(download.filename)}`)
+          .header('content-disposition', contentDisposition(download.filename))
           .header('x-content-type-options', 'nosniff')
           .send(download.data)
       } catch (error) {
