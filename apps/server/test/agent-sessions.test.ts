@@ -51,6 +51,13 @@ describe('AgentSessionsStore', () => {
     expect(titled?.title.length).toBeLessThanOrEqual(30)
   })
 
+  test('file-only first message titles the session from its filename', async () => {
+    const { store } = makeStore()
+    const s = await store.create(WS, USER)
+    await store.putMessages(WS, USER, s.id, [{ id: 'm1', role: 'user', parts: [{ type: 'file', url: 'https://x/file', mediaType: 'text/plain', filename: '大纲.txt' }] }])
+    expect((await store.list(WS, USER))[0]?.title).toBe('大纲.txt')
+  })
+
   test('putMessages overwrites previous messages', async () => {
     const { store } = makeStore()
     const s = await store.create(WS, USER)
