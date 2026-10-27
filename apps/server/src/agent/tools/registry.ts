@@ -4,8 +4,11 @@ import type { EventBus } from '../../realtime/event-bus.js'
 import type { ObjectStorage } from '../../storage/types.js'
 import type { ImageGenEnvConfig } from '../../imagegen/index.js'
 import type { VideoGenEnvConfig } from '../../videogen/index.js'
+import type { AgentAttachmentService } from '../attachments/service.js'
+import type { AttachmentScope } from '../attachments/types.js'
 import type { AgentApi } from './api.js'
 import { assetTools } from './assets.js'
+import { attachmentTools } from './attachments.js'
 import { entityTools } from './entities.js'
 import { generationTools } from './generation.js'
 import { preferenceTools } from './preferences.js'
@@ -24,6 +27,9 @@ export type AgentToolContext = {
   /** 应用 API 端口:新工具一律经它做业务操作(不直写库);
    *  见 agent/tools/api.ts——今天是 inject 适配器,拆分服务时换 HTTP 适配器。 */
   agentApi: AgentApi
+  /** 当前会话的附件服务与作用域:只读附件工具(list/read)的访问入口。
+   *  可选——不构造附件工具集的工具测试可省略;生产装配点(agent.ts)必传。 */
+  attachmentContext?: { service: AgentAttachmentService; scope: AttachmentScope }
 }
 
 /**
@@ -38,5 +44,6 @@ export function buildAgentTools(ctx: AgentToolContext): Record<string, Tool> {
     ...preferenceTools(ctx),
     ...relationTools(ctx),
     ...clientScriptToolDeclarations(),
+    ...(ctx.attachmentContext ? attachmentTools(ctx.attachmentContext) : {}),
   }
 }

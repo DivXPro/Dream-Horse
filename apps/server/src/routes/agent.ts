@@ -131,6 +131,10 @@ export function agentRoutes(app: FastifyInstance) {
       videoGen: app.videoGen,
       events: app.events,
       agentApi: createInjectAgentApi(app, workspaceId),
+      attachmentContext: {
+        service: app.agentAttachments,
+        scope: { workspaceId, userId, sessionId: body.sessionId },
+      },
     })
     const result = streamText({
       model: provider.model(),
