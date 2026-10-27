@@ -45,6 +45,8 @@ vi.mock('@dreamerbird/camera-studio', () => ({
       flushState: camera.flushState,
     }
   },
+  registerModelPicker: vi.fn(),
+  unregisterModelPicker: vi.fn(),
   resetCameraStudio: camera.reset,
 }))
 

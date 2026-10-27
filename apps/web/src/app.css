@@ -343,22 +343,9 @@
   }
 }
 
-.stage-editor-grid {
-  display: grid;
-  grid-template-columns: 15rem minmax(0, 1fr) 19rem;
-  height: 100%;
-  min-height: 0;
-}
-
 .stage-editor-canvas {
   position: relative;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-}
-
-@media (max-width: 1100px) {
-  .stage-editor-grid {
-    grid-template-columns: 12rem minmax(0, 1fr) 16rem;
-  }
 }

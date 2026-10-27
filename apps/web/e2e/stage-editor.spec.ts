@@ -3,7 +3,8 @@ import type { APIRequestContext, Page } from '@playwright/test'
 import { registerStageSourceWorkspace, writeStageFixtures } from './fixtures/stage-fixtures'
 
 const sourceWorkspaceId = 'workspace_dreamloom'
-const sceneName = 'Stage E2E Scene'
+const sceneName = `Stage E2E Scene ${Date.now()}`
+const secondWorkspaceName = `Stage E2E Second Workspace ${Date.now()}`
 
 type SceneDocument = {
   id: string
@@ -33,15 +34,68 @@ function containsMaterialKeyframe(value: unknown): boolean {
   return Object.values(value).some(containsMaterialKeyframe)
 }
 
-async function importModel(page: Page, files: string | string[], name: string) {
-  await page.getByTestId('open-model-library').click()
-  await page.getByTestId('model-file-input').setInputFiles(files)
-  await page.getByRole('button', { name: '导入所选文件' }).click()
+function sceneObject(page: Page, name: string) {
+  return page.getByRole('listitem').filter({ hasText: new RegExp(`^${name}$`) })
+}
+
+function materialRoughness(page: Page) {
+  return page.getByText('roughness', { exact: true })
+    .locator('..')
+    .locator('..')
+    .getByRole('textbox')
+}
+
+async function expectTimelineWithinEditor(page: Page) {
+  const editor = page.getByTestId('stage-editor')
+  const timeline = page.locator('[data-panel-id="sequenceEditor"]')
+  await expect(timeline).toBeVisible()
+  const editorBox = await editor.boundingBox()
+  const timelineBox = await timeline.boundingBox()
+  expect(editorBox).not.toBeNull()
+  expect(timelineBox).not.toBeNull()
+  expect(timelineBox!.x).toBeGreaterThanOrEqual(editorBox!.x)
+  expect(timelineBox!.y).toBeGreaterThanOrEqual(editorBox!.y)
+  expect(timelineBox!.x + timelineBox!.width).toBeLessThanOrEqual(editorBox!.x + editorBox!.width + 1)
+  expect(timelineBox!.y + timelineBox!.height).toBeLessThanOrEqual(editorBox!.y + editorBox!.height + 1)
+  const rootParent = await page.locator('#theatrejs-studio-root').evaluate(
+    (element) => (element.parentElement as HTMLElement | null)?.dataset.testid,
+  )
+  expect(rootParent).toBe('stage-editor')
+}
+
+async function importModel(
+  page: Page,
+  files: string | string[],
+  name: string,
+  placement: 'click' | 'drag' = 'click',
+) {
+  await page.getByRole('region', { name: '3D 场景画布' })
+    .getByRole('group')
+    .nth(1)
+    .getByRole('button')
+    .first()
+    .click()
+  await expect(page.getByRole('dialog')).toHaveAttribute('data-slot', 'dialog-content')
+  await page.getByTestId('native-model-file-input').setInputFiles(files)
+  await page.getByRole('button', { name: '导入模型' }).click()
   const place = page.getByRole('button', { name: `放置 ${name}`, exact: true })
   await expect(place).toBeVisible({ timeout: 30_000 })
-  await place.click()
-  await page.keyboard.press('Escape')
-  await expect(page.getByRole('button', { name: new RegExp(`${name} model`) })).toBeVisible()
+  if (placement === 'drag') {
+    const card = place.locator('xpath=ancestor::div[@data-slot="card"]')
+    const canvas = page.locator('canvas').first()
+    await expect(card).toHaveAttribute('draggable', 'true')
+    const cardBox = await card.boundingBox()
+    const canvasBox = await canvas.boundingBox()
+    expect(cardBox).not.toBeNull()
+    expect(canvasBox).not.toBeNull()
+    await page.mouse.move(cardBox!.x + cardBox!.width / 2, cardBox!.y + cardBox!.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(canvasBox!.x + 480, canvasBox!.y + 260, { steps: 20 })
+    await page.mouse.up()
+  } else {
+    await place.click()
+  }
+  await expect(sceneObject(page, name)).toBeVisible({ timeout: 30_000 })
 }
 
 async function expectRestoredScene(
@@ -51,13 +105,11 @@ async function expectRestoredScene(
   sceneId: string,
 ) {
   await expect(page.getByTestId('stage-editor')).toHaveAttribute('data-stage-editor', sceneId)
-  await expect(page.getByRole('button', { name: /box model/ })).toBeVisible()
-  await expect(page.getByRole('button', { name: /stage-glb model/ })).toBeVisible()
-  const model = page.getByRole('button', { name: /stage-gltf model/ })
-  await expect(model).toBeEnabled({ timeout: 30_000 })
+  await expect(sceneObject(page, 'stage-glb')).toBeVisible({ timeout: 30_000 })
+  const model = sceneObject(page, 'stage-gltf')
+  await expect(model).toBeVisible({ timeout: 30_000 })
   await model.click()
-  await expect(page.getByTestId('material-roughness')).toHaveValue('0.35')
-  await expect(page.getByText(/materialOverrides.*roughness/).first()).toBeVisible()
+  await expect(materialRoughness(page)).toHaveValue('0.35')
   const scene = await getScene(request, workspaceId, sceneId)
   expect(containsMaterialKeyframe(scene.state)).toBe(true)
 }
@@ -80,31 +132,33 @@ test('Stage editor: models, materials, native playback, persistence, publish and
   await expect(sceneId).toBeVisible({ timeout: 30_000 })
   const sourceSceneId = await sceneId.getAttribute('data-stage-editor')
   expect(sourceSceneId).toBeTruthy()
+  await expect(
+    page.getByRole('listitem').filter({ hasText: new RegExp(`^${sceneName}`) }),
+  ).toBeVisible({ timeout: 30_000 })
 
-  await page.getByTestId('add-primitive-box').click()
-  await expect(page.getByRole('button', { name: /box model/ })).toBeVisible()
+  await expect(sceneObject(page, 'Thingy')).toHaveCount(0)
+  await expect(page.getByTestId('add-primitive-box')).toHaveCount(0)
+  await expect(page.getByTestId('open-model-library')).toHaveCount(0)
   await importModel(page, fixtures.glb, 'stage-glb')
-  await importModel(page, fixtures.gltf, 'stage-gltf')
+  await importModel(page, fixtures.gltf, 'stage-gltf', 'drag')
 
-  await page.getByRole('button', { name: /stage-gltf model/ }).click()
-  const roughness = page.getByTestId('material-roughness')
+  await sceneObject(page, 'stage-gltf').click()
+  const roughnessLabel = page.getByText('roughness', { exact: true })
+  const roughness = materialRoughness(page)
   await expect(roughness).toBeVisible()
-  await roughness.focus()
-  await roughness.press('Home')
-  await expect(roughness).toHaveValue('0')
-  for (let step = 0; step < 35; step += 1) {
-    await expect(roughness).toBeEnabled()
-    await roughness.press('ArrowRight')
-  }
-  await expect(roughness).toHaveValue('0.35')
+  await roughnessLabel.click({ button: 'right' })
+  await page.getByRole('listitem').filter({ hasText: /^Sequence$/ }).click()
 
-  await page.getByTitle('展开时间轴', { exact: true }).click()
+  const expandTimeline = page.getByTitle('展开时间轴', { exact: true })
+  if (await expandTimeline.count()) await expandTimeline.click()
+  await expectTimelineWithinEditor(page)
   await page.locator('[data-pos="0"]').first().dblclick()
   const positionInput = page.getByText('Sequence position', { exact: true }).locator('..').getByRole('textbox')
   await positionInput.fill('1')
   await positionInput.press('Enter')
-  await page.getByTestId('add-material-keyframe').click()
-  await expect(page.getByText(/materialOverrides.*roughness/).first()).toBeVisible()
+  await roughness.fill('0.35')
+  await roughness.press('Enter')
+  await expect(roughness).toHaveValue('0.35')
 
   await page.getByTitle('播放', { exact: true }).click()
   await expect(page.getByTitle('暂停', { exact: true })).toBeVisible()
@@ -128,7 +182,7 @@ test('Stage editor: models, materials, native playback, persistence, publish and
   await expect(page.getByText(`已将「${sceneName}」发布到全局场景库`)).toBeVisible()
 
   const secondWorkspaceResponse = await request.post('/api/workspaces', {
-    data: { name: 'Stage E2E Second Workspace' },
+    data: { name: secondWorkspaceName },
   })
   expect(secondWorkspaceResponse.status()).toBe(201)
   const secondWorkspace = (await secondWorkspaceResponse.json()) as { id: string }
@@ -137,7 +191,7 @@ test('Stage editor: models, materials, native playback, persistence, publish and
   await expect(page).toHaveURL(/#\/stage$/)
   await page.getByRole('button', { name: `导入场景 ${sceneName}`, exact: true }).click()
   await page.getByLabel('目标工作区').click()
-  await page.getByRole('option', { name: 'Stage E2E Second Workspace', exact: true }).click()
+  await page.getByRole('option', { name: secondWorkspaceName, exact: true }).click()
   await page.getByRole('button', { name: '导入', exact: true }).click()
   await expect(page.getByText(`已将「${sceneName}」导入所选工作区`)).toBeVisible()
 

@@ -9,7 +9,7 @@ import type {
 } from '@dreamerbird/camera-studio'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import type { StageSceneDocument } from '@dreamloom/script-core'
-import { getStageScene, importStageLibraryEntry, publishStageLibraryEntry } from '../api.js'
+import { getStageScene, importStageLibraryEntry, publishStageLibraryEntry, updateStageScene } from '../api.js'
 import { useCameraStudioSnapshot } from '../useCameraStudioSnapshot.js'
 import { StageEditorView } from '../../views/StageEditorView.js'
 import { MaterialPanel } from './MaterialPanel.js'
@@ -33,7 +33,9 @@ const { toastError, studioMock } = vi.hoisted(() => ({
 vi.mock('sonner', () => ({ toast: { error: toastError } }))
 vi.mock('@dreamerbird/camera-studio', () => ({
   CameraScene: () => 'camera-scene',
+  registerModelPicker: vi.fn(),
   resetCameraStudio: vi.fn(),
+  unregisterModelPicker: vi.fn(),
   useCameraStudio: studioMock.useCameraStudio,
 }))
 vi.mock('../../runtime.js', () => ({ useAppRuntime: () => ({ workspaceId: 'w1' }) }))
@@ -42,6 +44,7 @@ vi.mock('../api.js', async (importOriginal) => ({
   getStageScene: vi.fn(),
   importStageLibraryEntry: vi.fn(),
   publishStageLibraryEntry: vi.fn(),
+  updateStageScene: vi.fn(),
 }))
 
 const workspaceModel: ModelEntry = {
@@ -481,7 +484,7 @@ describe('MaterialPanel', () => {
 })
 
 describe('StageEditorView composition', () => {
-  test('renders required editor selectors and hides only native outline/details', async () => {
+  test('uses native outline/details without duplicate host panels and scopes studio UI to the editor', async () => {
     const api = createApi()
     studioMock.api = api
     studioMock.useCameraStudio.mockImplementation(() => ({
@@ -507,18 +510,34 @@ describe('StageEditorView composition', () => {
 
     render(<StageEditorView sceneId="scene_1" />)
 
-    expect(await screen.findByTestId('stage-editor')).toBeInTheDocument()
-    expect(screen.getByTestId('stage-save-status')).toHaveTextContent('已保存')
-    expect(screen.getByTestId('add-primitive-box')).toBeInTheDocument()
-    expect(screen.getByTestId('open-model-library')).toBeInTheDocument()
+    const editor = await screen.findByTestId('stage-editor')
+    expect(editor).toBeInTheDocument()
+    expect(await screen.findByTestId('stage-save-status')).toHaveTextContent('已保存')
+    expect(screen.queryByRole('button', { name: '立即保存' })).not.toBeInTheDocument()
+    expect(screen.queryByTestId('add-primitive-box')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('open-model-library')).not.toBeInTheDocument()
     expect(screen.getByText('camera-scene')).toBeInTheDocument()
+    expect(screen.queryByLabelText('场景树')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('场景检查器')).not.toBeInTheDocument()
     expect(studioMock.useCameraStudio).toHaveBeenCalledWith(expect.objectContaining({
-      ui: { hideLeftStrip: true, panels: { outline: false, details: false } },
+      scene: { includeDemoModel: false },
+      ui: {
+        hideLeftStrip: true,
+        panels: { outline: true, details: true },
+        portalContainer: editor,
+        projectName: 'Scene One',
+      },
     }))
     const calls = studioMock.useCameraStudio.mock.calls as unknown as Array<[
-      { onError: (error: { message: string }) => void },
+      {
+        onError: (error: { message: string }) => void
+        state: { onStateChange: (content: unknown) => void }
+      },
     ]>
     const config = calls.at(-1)![0]
+    vi.mocked(updateStageScene).mockReturnValue(new Promise(() => {}))
+    await act(async () => { config.state.onStateChange({ objects: {} }) })
+    expect(screen.queryByRole('button', { name: '立即保存' })).not.toBeInTheDocument()
     act(() => config.onError({ message: '材质贴图加载失败' }))
     expect(toastError).toHaveBeenCalledWith('材质贴图加载失败')
   })
