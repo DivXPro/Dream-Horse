@@ -117,12 +117,20 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
   const [editingField, setEditingField] = useState<HeadingField | null>(null)
 
   // Auto-open sequence for a freshly created heading (see auto-edit.ts): the
-  // visually-first field's picker opens on mount; each successful apply
-  // advances to the next field, while a dismiss (Esc / outside press without
-  // a value) cancels the whole sequence.
+  // visually-first field's picker opens on mount. An applied value advances
+  // to the next field; Tab skips the current field without applying it; the
+  // last field's pick saves the heading and opens a fresh one, while a
+  // dismiss (Esc / outside press) cancels the whole sequence with no new
+  // block. `null` marks a manual single-field edit — never an empty queue.
   const autoQueueRef = useRef<HeadingField[] | null>(null)
   const appliedRef = useRef(false)
   const closeHandledRef = useRef(false)
+  // Per-field-session token: every time a field's picker mounts (initial
+  // open, each advance, a manual open) the generation increments, and the
+  // onClose/onTab handed to that picker capture it. A duplicate or delayed
+  // report from a PREVIOUS field's picker then mismatches and is ignored —
+  // otherwise it would cancel the field the flow just advanced to.
+  const fieldGenRef = useRef(0)
 
   // Focus drives editing: leaving the editor (or this node view) ends the
   // currently edited segment. Focus moving within the node view (e.g. from a
@@ -184,26 +192,57 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
     autoQueueRef.current = order.slice(1)
     appliedRef.current = false
     closeHandledRef.current = false
+    fieldGenRef.current += 1
     setActive(true)
     setEditingField(order[0]!)
   }, [autoEditPending, editor, session])
 
-  /** A field's picker closed: advance the auto sequence when the field was
-   *  actually applied; any other close (or the sequence's end) just exits. */
-  const handleFieldClose = () => {
-    if (closeHandledRef.current) return
-    closeHandledRef.current = true
+  /** Advance the continuous sequence to its next field, or — when the last
+   *  field was reached — save the heading and open a fresh scene block.
+   *  Returns false for manual edits (the queue is `null`) or when the final
+   *  insertion command rejects the current selection. An empty queue means
+   *  the current field IS the last one; it is consumed either way. */
+  const advanceContinuousField = () => {
     const remaining = autoQueueRef.current
+    if (remaining === null) return false
     autoQueueRef.current = null
-    if (appliedRef.current && remaining && remaining.length > 0) {
-      appliedRef.current = false
+    appliedRef.current = false
+    if (remaining.length > 0) {
       closeHandledRef.current = false
+      fieldGenRef.current += 1
       setEditingField(remaining[0]!)
       autoQueueRef.current = remaining.slice(1)
-      return
+      return true
     }
+    closeHandledRef.current = true
+    setEditingField(null)
+    return editor.commands.insertNextScene()
+  }
+
+  /** A field's picker closed: an applied value advances the sequence; any
+   *  other close (Esc / outside press, a manual edit, or the sequence's end)
+   *  just exits — no new block. `gen` is the closing picker's field-session
+   *  token: a report from a previous field (fired after an advance) is
+   *  stale and must not end the field the flow just opened. */
+  const handleFieldClose = (gen: number) => {
+    if (gen !== fieldGenRef.current) return
+    if (closeHandledRef.current) return
+    closeHandledRef.current = true
+    if (appliedRef.current && advanceContinuousField()) return
+    autoQueueRef.current = null
     appliedRef.current = false
     setEditingField(null)
+  }
+
+  /** Tab is a skip: leave the current value, highlighted option, and any
+   *  location draft untouched, and advance without applying. On the last
+   *  field it still opens the next scene block (nothing to save). Same
+   *  session-token guard as handleFieldClose. */
+  const handleFieldTab = (gen: number) => {
+    if (gen !== fieldGenRef.current) return
+    if (autoQueueRef.current === null) return
+    closeHandledRef.current = true
+    advanceContinuousField()
   }
 
   /** Move the document selection (NOT the DOM focus — the picker popup keeps
@@ -219,6 +258,7 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
     autoQueueRef.current = null
     appliedRef.current = false
     closeHandledRef.current = false
+    fieldGenRef.current += 1
     // Reclaim DOM focus BEFORE the segment button is swapped for its editor
     // control: since the button is mousedown-focusable now (its preventDefault
     // was dropped so the overlay's text stays mouse-selectable), letting it
@@ -364,6 +404,10 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
             // the 'INT' default, so it counts as untouched only while the
             // whole heading is still blank.
             const blank = node.textContent.trim() === ''
+            // Session token captured at render: the onClose/onTab handed to a
+            // mounted picker belong to THIS field session (the ref is bumped
+            // before every setEditingField that mounts the picker).
+            const fieldGen = fieldGenRef.current
             const segment = (
               placeholder: boolean,
               text: string,
@@ -397,7 +441,12 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
                     appliedRef.current = true
                     apply({ intExt: value as IntExt })
                   }}
-                  onClose={handleFieldClose}
+                  onClose={() => handleFieldClose(fieldGen)}
+                  // Tab only skips within the continuous flow; a manual edit
+                  // omits the prop entirely (exactOptionalPropertyTypes).
+                  {...(autoQueueRef.current !== null
+                    ? { onTab: () => handleFieldTab(fieldGen) }
+                    : {})}
                   placeholder="内/外"
                 />
               ) : (
@@ -410,7 +459,14 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
                   kind="locations"
                   value={locationRef}
                   onChange={handleLocationChange}
-                  onClose={handleFieldClose}
+                  onClose={() => handleFieldClose(fieldGen)}
+                  {...(autoQueueRef.current !== null
+                    ? { onTab: () => handleFieldTab(fieldGen) }
+                    : {})}
+                  // Outside press commits the typed draft for manual edits
+                  // only; in the continuous flow it cancels (draft discarded,
+                  // the bare onClose ends the sequence).
+                  commitOnOutsidePress={autoQueueRef.current === null}
                   placeholder="地点"
                   defaultOpen
                 />
@@ -431,7 +487,10 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
                     appliedRef.current = true
                     apply({ timeOfDay: value })
                   }}
-                  onClose={handleFieldClose}
+                  onClose={() => handleFieldClose(fieldGen)}
+                  {...(autoQueueRef.current !== null
+                    ? { onTab: () => handleFieldTab(fieldGen) }
+                    : {})}
                   placeholder="时段"
                 />
               ) : (

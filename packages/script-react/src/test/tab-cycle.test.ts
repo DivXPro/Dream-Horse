@@ -3,6 +3,7 @@ import { createEpisode, createWorkspaceSession, seedFeatureFilm } from '@dreamlo
 import type { Editor } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { createScriptEditor } from '../index.js'
+import { autoEditBlockKey } from '../extensions/auto-edit.js'
 
 const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
@@ -269,6 +270,59 @@ describe('Tab 切换剧本元素类型', () => {
     )
 
     expect(blockById(editor, 'block_009')?.type.name).toBe('dialogue')
+    editor.destroy()
+  })
+})
+
+describe('insertNextScene 在当前场次后插入空场次', () => {
+  it('inserts an empty scene after the current heading and tags it for auto edit', async () => {
+    const editor = createEditor()
+    await nextTick()
+    const childCount = editor.state.doc.childCount
+    setCursorInBlock(editor, 'block_001')
+
+    expect(editor.commands.insertNextScene()).toBe(true)
+
+    expect(editor.state.doc.childCount).toBe(childCount + 1)
+    const inserted = editor.state.doc.child(1)
+    expect(inserted.type.name).toBe('sceneHeading')
+    expect(inserted.textContent).toBe('')
+    expect(inserted.attrs.blockId).toMatch(/^block_/)
+    expect(inserted.attrs.blockId).not.toBe('block_001')
+    expect(inserted.attrs.sceneId).toMatch(/^scene_/)
+    expect(inserted.attrs.intExt).toBe('INT')
+    expect(inserted.attrs.locationId).toBeNull()
+    expect(inserted.attrs.timeOfDay).toBe('')
+    expect(editor.state.selection.$from.node(1)).toBe(inserted)
+    expect(autoEditBlockKey.getState(editor.state)?.blockId).toBe(inserted.attrs.blockId)
+    editor.destroy()
+  })
+
+  it('rejects a caret outside a scene heading without changing the document', async () => {
+    const editor = createEditor()
+    await nextTick()
+    const childCount = editor.state.doc.childCount
+    setCursorInBlock(editor, 'block_002')
+
+    expect(editor.commands.insertNextScene()).toBe(false)
+    expect(editor.state.doc.childCount).toBe(childCount)
+    expect(blockById(editor, 'block_002')?.type.name).toBe('action')
+    expect(autoEditBlockKey.getState(editor.state)?.blockId ?? null).toBeNull()
+    editor.destroy()
+  })
+
+  it('rejects a range selection inside a scene heading without changing the document', async () => {
+    const editor = createEditor()
+    await nextTick()
+    const childCount = editor.state.doc.childCount
+    const heading = blockById(editor, 'block_001')!
+    const pos = posOfBlock(editor, 'block_001')
+    editor.commands.setTextSelection({ from: pos + 1, to: pos + heading.nodeSize - 1 })
+
+    expect(editor.commands.insertNextScene()).toBe(false)
+    expect(editor.state.doc.childCount).toBe(childCount)
+    expect(blockById(editor, 'block_001')?.textContent).toBe(heading.textContent)
+    expect(autoEditBlockKey.getState(editor.state)?.blockId ?? null).toBeNull()
     editor.destroy()
   })
 })

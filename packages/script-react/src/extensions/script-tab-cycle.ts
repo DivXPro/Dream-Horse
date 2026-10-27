@@ -70,6 +70,7 @@ declare module '@tiptap/core' {
     scriptTabCycle: {
       cycleBlockType: () => ReturnType
       insertNextBlock: () => ReturnType
+      insertNextScene: () => ReturnType
       deleteStructuredBlockAtCaret: () => ReturnType
     }
   }
@@ -142,14 +143,17 @@ export const ScriptTabCycleExtension = () =>
         // the popup holds the focus, so ProseMirror's own keymap never sees
         // the key. A document-level capture listener reroutes Tab from inside
         // a popup into the same command; the conversion swaps the node view,
-        // which unmounts (closes) the popup itself.
+        // which unmounts (closes) the popup itself. A popup whose picker opts
+        // into `onTab` (carrying `data-tab-skip`) owns its Tab — the listener
+        // stays out so the parent field flow can advance instead.
         new Plugin({
           key: new PluginKey('popupTabCycle'),
           view: () => {
             const onKeyDown = (event: KeyboardEvent) => {
               if (event.key !== 'Tab' || event.shiftKey) return
               const target = event.target as HTMLElement | null
-              if (!target?.closest?.('.dl-option-popup')) return
+              const popup = target?.closest?.('.dl-option-popup')
+              if (!popup || popup.hasAttribute('data-tab-skip')) return
               event.preventDefault()
               this.editor.commands.cycleBlockType()
             }
@@ -189,6 +193,30 @@ export const ScriptTabCycleExtension = () =>
               // (see auto-edit.ts); prose targets stay plain.
               .command(({ tr }) => {
                 if (STRUCTURED_TARGETS.has(target)) tagAutoEditBlock(tr, newBlockId)
+                return true
+              })
+              .focus()
+              .run()
+          },
+        // SceneHeading 的连续输入入口（编排层调用，不经 Enter 映射）：仅在
+        // caret 位于场次块内时，紧随其后插入一个全新空场次（新 blockId/sceneId、
+        // 空默认值）并标记 autoEdit 以打开选择器序列；其他块一律拒绝。
+        insertNextScene:
+          () =>
+          ({ state, chain }: CommandProps) => {
+            const { selection } = state
+            if (!selection.empty || selection.$from.depth < 1) return false
+            if (selection.$from.node(1).type.name !== 'sceneHeading') return false
+            const insertPos = selection.$from.after(1)
+            const newBlockId = createId('block')
+            return chain()
+              .insertContentAt(insertPos, {
+                type: 'sceneHeading',
+                attrs: defaultAttrsForType('sceneHeading', newBlockId),
+              })
+              .setTextSelection(insertPos + 1)
+              .command(({ tr }) => {
+                tagAutoEditBlock(tr, newBlockId)
                 return true
               })
               .focus()

@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react'
-import type { ComponentType } from 'react'
+import type { ComponentType, KeyboardEvent } from 'react'
 import { Combobox } from '@base-ui/react/combobox'
 import type { Character, Location } from '@dreamloom/script-core'
 import type { EntityDictionary } from '@dreamloom/script-core'
@@ -26,6 +26,18 @@ export type EntityComboboxProps = {
   onChange: (value: EntityRef | null) => void
   /** Any close (pick, Esc, outside press) ends the field's editing state. */
   onClose: () => void
+  /**
+   * Tab is a skip gesture, not a commit: report it so the parent advances to
+   * the next field. The typed draft stays uncommitted.
+   */
+  onTab?: () => void
+  /**
+   * Commit the typed draft when the popup closes by outside press / focus
+   * leaving (default, the manual single-field edit behavior). A continuous
+   * input flow passes `false`: the outside press discards the draft and the
+   * bare `onClose` reports the cancellation.
+   */
+  commitOnOutsidePress?: boolean
   placeholder?: string
   /**
    * Open the popup as soon as the component mounts. Use it when mounting the
@@ -50,7 +62,9 @@ const CREATE_KEY = '__create__'
  *
  * Commit semantics: picking an entry reports `{ id }`; Enter on a typed name
  * that matches nothing exactly reports `{ name }` (the caller upserts it);
- * clicking outside commits the typed text; Esc cancels. A trimmed name that
+ * clicking outside commits the typed text (unless `commitOnOutsidePress` is
+ * false, in which case the draft is discarded and only `onClose` reports);
+ * Esc cancels. A trimmed name that
  * exactly matches an existing entry reports `{ id }` — preferring the existing
  * entity over minting a duplicate. Clearing the input reports `null` so the
  * caller can decide how to handle it.
@@ -61,6 +75,8 @@ export function EntityCombobox({
   value,
   onChange,
   onClose,
+  onTab,
+  commitOnOutsidePress = true,
   placeholder,
   defaultOpen,
 }: EntityComboboxProps) {
@@ -99,6 +115,16 @@ export function EntityCombobox({
   // A pick already reported `onChange`; Esc must report nothing. Both skip
   // the close-time commit of the typed draft.
   const selectedRef = useRef(false)
+  // Tab is owned by the parent's field flow: the popup must not commit the
+  // typed draft when the close that follows it arrives.
+  const tabSkippedRef = useRef(false)
+  const handleTabKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== 'Tab' || event.shiftKey || !onTab) return
+    event.preventDefault()
+    event.stopPropagation()
+    tabSkippedRef.current = true
+    onTab()
+  }
 
   const close = (commit: boolean) => {
     if (commit && !selectedRef.current) onChange(resolveCommit(draft))
@@ -126,13 +152,19 @@ export function EntityCombobox({
       }}
       onOpenChange={(open, details) => {
         if (open) return
+        if (tabSkippedRef.current) {
+          tabSkippedRef.current = false
+          return
+        }
         if (details.reason === 'escape-key') {
           close(false)
         } else if (details.reason === 'item-press') {
           close(false) // the pick already committed via onValueChange
         } else {
-          // Outside press / focus leaving: commit the typed text.
-          close(true)
+          // Outside press / focus leaving: commit the typed draft by
+          // default; a continuous flow opts out (the draft is discarded and
+          // the bare onClose reports the cancellation).
+          close(commitOnOutsidePress)
         }
       }}
       itemToStringLabel={(item) => item.name}
@@ -158,7 +190,12 @@ export function EntityCombobox({
           {/* finalFocus=false: do not return focus to the trigger on close —
               letting the focus drop ends the node view's editing session via
               its focusout logic. */}
-          <Combobox.Popup className="dl-option-popup" finalFocus={false}>
+          <Combobox.Popup
+            className="dl-option-popup"
+            finalFocus={false}
+            data-tab-skip={onTab ? '' : undefined}
+            onKeyDown={handleTabKeyDown}
+          >
             <div className="dl-option-search">
               <Combobox.Input
                 className="dl-entity-combobox-input"

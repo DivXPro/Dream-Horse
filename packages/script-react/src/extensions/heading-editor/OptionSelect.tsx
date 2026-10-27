@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { KeyboardEvent } from 'react'
 import { Select } from '@base-ui/react/select'
 import type { ComponentType } from 'react'
 
@@ -11,6 +12,12 @@ export type OptionSelectProps = {
   onChange: (value: string) => void
   /** Any close (select, Esc, outside press) ends the field's editing state. */
   onClose: () => void
+  /**
+   * Tab is a skip gesture, not a pick: report it so the parent advances to the
+   * next field. The current value, the focused option, and the popup itself
+   * are left untouched.
+   */
+  onTab?: () => void
   /** Placeholder shown on the trigger (with the placeholder style) when the value is empty. */
   placeholder?: string
 }
@@ -31,6 +38,7 @@ export function OptionSelect({
   ariaLabel,
   onChange,
   onClose,
+  onTab,
   placeholder,
 }: OptionSelectProps) {
   const empty = value === '' && placeholder !== undefined
@@ -45,6 +53,16 @@ export function OptionSelect({
   // portal, so retry briefly until the list is there.
   const [open, setOpen] = useState(true)
   const popupRef = useRef<HTMLDivElement | null>(null)
+  // Tab is owned by the parent's field flow: the popup must not react to the
+  // close that follows it (that would double-report the end of this field).
+  const tabSkippedRef = useRef(false)
+  const handleTabKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== 'Tab' || event.shiftKey || !onTab) return
+    event.preventDefault()
+    event.stopPropagation()
+    tabSkippedRef.current = true
+    onTab()
+  }
   useEffect(() => {
     if (!open || value !== '') return
     let cancelled = false
@@ -73,7 +91,12 @@ export function OptionSelect({
       }}
       onOpenChange={(next) => {
         setOpen(next)
-        if (!next) onClose()
+        if (next) return
+        if (tabSkippedRef.current) {
+          tabSkippedRef.current = false
+          return
+        }
+        onClose()
       }}
     >
       <Select.Trigger
@@ -94,7 +117,12 @@ export function OptionSelect({
           alignItemWithTrigger={false}
           className="dl-option-positioner"
         >
-          <Select.Popup ref={popupRef} className="dl-option-popup">
+          <Select.Popup
+            ref={popupRef}
+            className="dl-option-popup"
+            data-tab-skip={onTab ? '' : undefined}
+            onKeyDown={handleTabKeyDown}
+          >
             <Select.List className="dl-option-list">
               {options.map((option) => (
                 <Select.Item

@@ -53,6 +53,9 @@ function pickOption(text: string) {
 
 const popupOpen = () => document.body.querySelector('.dl-option-popup') !== null
 
+const popupInput = () =>
+  document.body.querySelector('.dl-entity-combobox-input') as HTMLInputElement
+
 describe('auto-open pickers for freshly created structured blocks', () => {
   it('insertNextBlock does not tag a prose target', async () => {
     const { editor } = createEditor()
@@ -135,15 +138,207 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     expect(heading.querySelector('[aria-label="时段"]')).not.toBeNull()
     expect(popupOpen()).toBe(true)
 
-    // Picking the time ends the sequence: no popup, all three fields set.
+    // Picking the time (the last field) saves the heading and immediately
+    // opens the first field of the next scene block.
+    const childCount = editor.state.doc.childCount
     pickOption('夜')
     await nextTick()
     await nextTick()
-    expect(popupOpen()).toBe(false)
-    const segments = Array.from(heading.querySelectorAll('.dl-heading-segment')).map(
+
+    const oldSegments = Array.from(heading.querySelectorAll('.dl-heading-segment')).map(
       (segment) => segment.textContent,
     )
-    expect(segments).toEqual(['外', '旧货码头', '夜'])
+    expect(oldSegments).toEqual(['外', '旧货码头', '夜'])
+    expect(editor.state.doc.childCount).toBe(childCount + 1)
+    const inserted = editor.state.doc.lastChild!
+    expect(inserted.type.name).toBe('sceneHeading')
+    expect(inserted.textContent).toBe('')
+    const headingsAfter = editor.view.dom.querySelectorAll('.dl-scene-heading')
+    const nextHeading = headingsAfter[headingsAfter.length - 1] as HTMLElement
+    expect(nextHeading.querySelector('[aria-label="内景/外景"]')).not.toBeNull()
+    expect(popupOpen()).toBe(true)
+    editor.destroy()
+  })
+
+  it('ends the flow and keeps committed fields when the final scene insertion fails', async () => {
+    const { editor } = createEditor()
+    await nextTick()
+    act(() => {
+      editor.commands.insertContentAt(editor.state.doc.content.size, {
+        type: 'transition',
+        attrs: { blockId: 'block_transition' },
+        content: [{ type: 'text', text: '切至：' }],
+      })
+    })
+    await nextTick()
+    caretInto(editor, 'transition')
+    act(() => {
+      editor.commands.insertNextBlock()
+    })
+    await nextTick()
+    await nextTick()
+
+    pickOption('外')
+    await nextTick()
+    await nextTick()
+    pickOption('旧货码头')
+    await nextTick()
+    await nextTick()
+
+    const originalPos = editor.state.doc.childCount - 1
+    const original = () => editor.state.doc.child(originalPos)
+    const childCount = editor.state.doc.childCount
+    const moveSelectionOutsideHeading = () => {
+      editor.off('update', moveSelectionOutsideHeading)
+      caretInto(editor, 'action')
+    }
+    editor.on('update', moveSelectionOutsideHeading)
+    pickOption('夜')
+    await nextTick()
+    await nextTick()
+
+    expect(editor.state.selection.$from.node(1).type.name).toBe('action')
+    expect(original().attrs.intExt).toBe('EXT')
+    expect(original().attrs.locationId).toBe('location_001')
+    expect(original().attrs.timeOfDay).toBe('夜')
+    expect(original().textContent).toBe('外. 旧货码头 - 夜')
+    expect(editor.state.doc.childCount).toBe(childCount)
+    expect(popupOpen()).toBe(false)
+    expect(editor.view.dom.querySelector('[aria-label="内景/外景"]')).toBeNull()
+    editor.destroy()
+  })
+
+  it('Tab advances without applying values or a location draft, then creates another scene', async () => {
+    const { dictionary, editor } = createEditor()
+    await nextTick()
+    act(() => {
+      editor.commands.insertContentAt(editor.state.doc.content.size, {
+        type: 'transition',
+        attrs: { blockId: 'block_transition' },
+        content: [{ type: 'text', text: '切至：' }],
+      })
+    })
+    await nextTick()
+    caretInto(editor, 'transition')
+    act(() => {
+      editor.commands.insertNextBlock()
+    })
+    await nextTick()
+    await nextTick()
+
+    const originalPos = editor.state.doc.childCount - 1
+    const original = () => editor.state.doc.child(originalPos)
+    const ext = Array.from(document.body.querySelectorAll('.dl-option-item')).find(
+      (item) => item.textContent === '外',
+    ) as HTMLElement
+    fireEvent.keyDown(ext, { key: 'Tab' })
+    await nextTick()
+    await nextTick()
+    expect(original().attrs.intExt).toBe('INT')
+    expect(original().textContent).toBe('')
+    expect(document.body.querySelector('.dl-entity-combobox-input')).not.toBeNull()
+
+    fireEvent.change(popupInput(), { target: { value: '未保存地点' } })
+    fireEvent.keyDown(popupInput(), { key: 'Tab' })
+    await nextTick()
+    await nextTick()
+    expect(original().attrs.locationId).toBeNull()
+    expect(original().textContent).toBe('')
+    expect(dictionary.getLocations()).toHaveLength(2)
+
+    const night = Array.from(document.body.querySelectorAll('.dl-option-item')).find(
+      (item) => item.textContent === '夜',
+    ) as HTMLElement
+    const childCount = editor.state.doc.childCount
+    fireEvent.keyDown(night, { key: 'Tab' })
+    await nextTick()
+    await nextTick()
+    expect(original().attrs.timeOfDay).toBe('')
+    expect(editor.state.doc.childCount).toBe(childCount + 1)
+    expect(editor.state.doc.lastChild?.type.name).toBe('sceneHeading')
+    expect(editor.state.doc.lastChild?.textContent).toBe('')
+    expect(popupOpen()).toBe(true)
+    editor.destroy()
+  })
+
+  it('uses location → time → I/O order for the asian format', async () => {
+    const { session, editor } = createEditor()
+    session.setPreferredFormat('asian')
+    await nextTick()
+    act(() => {
+      editor.commands.insertContentAt(editor.state.doc.content.size, {
+        type: 'transition',
+        attrs: { blockId: 'block_transition' },
+        content: [{ type: 'text', text: '切至：' }],
+      })
+    })
+    await nextTick()
+    caretInto(editor, 'transition')
+    act(() => {
+      editor.commands.insertNextBlock()
+    })
+    await nextTick()
+    await nextTick()
+    expect(document.body.querySelector('.dl-entity-combobox-input')).not.toBeNull()
+
+    fireEvent.keyDown(popupInput(), { key: 'Tab' })
+    await nextTick()
+    await nextTick()
+    // The pickers' triggers live in the editor DOM (the test element is
+    // detached from document.body; only the popup portals reach it).
+    expect(editor.view.dom.querySelector('[aria-label="时段"]')).not.toBeNull()
+
+    const day = Array.from(document.body.querySelectorAll('.dl-option-item')).find(
+      (item) => item.textContent === '日',
+    ) as HTMLElement
+    fireEvent.keyDown(day, { key: 'Tab' })
+    await nextTick()
+    await nextTick()
+    expect(editor.view.dom.querySelector('[aria-label="内景/外景"]')).not.toBeNull()
+    editor.destroy()
+  })
+
+  it('an outside press on a location draft cancels the flow without saving it', async () => {
+    const { dictionary, editor } = createEditor()
+    await nextTick()
+    act(() => {
+      editor.commands.insertContentAt(editor.state.doc.content.size, {
+        type: 'transition',
+        attrs: { blockId: 'block_transition' },
+        content: [{ type: 'text', text: '切至：' }],
+      })
+    })
+    await nextTick()
+    caretInto(editor, 'transition')
+    act(() => {
+      editor.commands.insertNextBlock()
+    })
+    await nextTick()
+    await nextTick()
+
+    const originalPos = editor.state.doc.childCount - 1
+    const original = () => editor.state.doc.child(originalPos)
+    const childCount = editor.state.doc.childCount
+
+    // Apply the I/O field, then type a location draft and click outside.
+    // The EntityCombobox's outside-commit is a MANUAL-edit behavior: inside
+    // the continuous flow an outside press must discard the draft and end
+    // the sequence — not mint a location and open the time picker.
+    pickOption('外')
+    await nextTick()
+    await nextTick()
+    fireEvent.change(popupInput(), { target: { value: '未保存地点' } })
+    fireEvent.pointerDown(document.body)
+    await nextTick()
+    await nextTick()
+
+    expect(original().attrs.intExt).toBe('EXT') // the applied field survives
+    expect(original().attrs.locationId).toBeNull()
+    expect(original().textContent).not.toContain('未保存地点')
+    expect(dictionary.getLocations()).toHaveLength(2)
+    expect(editor.state.doc.childCount).toBe(childCount)
+    expect(editor.view.dom.querySelector('[aria-label="时段"]')).toBeNull()
+    expect(popupOpen()).toBe(false)
     editor.destroy()
   })
 

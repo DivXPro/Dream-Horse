@@ -13,6 +13,7 @@ import type { CharacterId, LocationId } from '@dreamloom/script-core'
 import { createScriptEditor } from '../index.js'
 import { CharacterCueEditor } from '../extensions/heading-editor/CharacterCueEditor.js'
 import { EntityCombobox } from '../extensions/heading-editor/EntityCombobox.js'
+import { OptionSelect } from '../extensions/heading-editor/OptionSelect.js'
 
 const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
@@ -206,6 +207,58 @@ describe('EntityCombobox', () => {
 
     expect(onChange).not.toHaveBeenCalled()
     expect(onClose).toHaveBeenCalled()
+  })
+})
+
+describe('picker Tab skip intent', () => {
+  it('OptionSelect reports Tab without selecting the focused option', async () => {
+    const onChange = vi.fn()
+    const onClose = vi.fn()
+    const onTab = vi.fn()
+    render(
+      <OptionSelect
+        options={[{ value: 'INT', label: '内' }, { value: 'EXT', label: '外' }]}
+        value=""
+        ariaLabel="内景/外景"
+        onChange={onChange}
+        onClose={onClose}
+        onTab={onTab}
+        placeholder="内/外"
+      />,
+    )
+    await nextTick()
+    const ext = Array.from(document.body.querySelectorAll('.dl-option-item')).find(
+      (item) => item.textContent === '外',
+    ) as HTMLElement
+    fireEvent.keyDown(ext, { key: 'Tab' })
+    expect(onTab).toHaveBeenCalledTimes(1)
+    expect(onChange).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('EntityCombobox reports Tab without committing its draft', () => {
+    const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
+    const onChange = vi.fn()
+    const onClose = vi.fn()
+    const onTab = vi.fn()
+    render(
+      <EntityCombobox
+        dictionary={dictionary}
+        kind="locations"
+        value={null}
+        onChange={onChange}
+        onClose={onClose}
+        onTab={onTab}
+        placeholder="地点"
+        defaultOpen
+      />,
+    )
+    fireEvent.change(popupInput(), { target: { value: '未保存地点' } })
+    fireEvent.keyDown(popupInput(), { key: 'Tab' })
+    expect(onTab).toHaveBeenCalledTimes(1)
+    expect(onChange).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+    expect(dictionary.getLocations()).toHaveLength(2)
   })
 })
 
