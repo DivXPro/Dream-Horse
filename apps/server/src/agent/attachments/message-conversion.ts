@@ -17,7 +17,10 @@ export type ResolveAgentAttachmentMessagesOptions = {
  * messages are never mutated — the client transcript keeps its lightweight
  * file URLs — and no network fetch ever happens: URLs are matched by
  * pathname against this scope's attachment endpoint and bytes come from the
- * scoped service only.
+ * scoped service only. File parts are enforced on every role: an attachment
+ * URL quoted on an assistant/system message resolves exactly like a user
+ * message's, and anything that is not this session's attachment endpoint is
+ * rejected rather than passed through to the model as a URL.
  */
 export async function resolveAgentAttachmentMessages(
   messages: UIMessage[],
@@ -25,10 +28,6 @@ export async function resolveAgentAttachmentMessages(
 ): Promise<UIMessage[]> {
   const resolved: UIMessage[] = []
   for (const message of messages) {
-    if (message.role !== 'user') {
-      resolved.push(message)
-      continue
-    }
     const fileCount = message.parts.reduce((count, part) => count + (part.type === 'file' ? 1 : 0), 0)
     if (fileCount === 0) {
       resolved.push(message)
@@ -68,7 +67,12 @@ async function resolveFilePart(
     if (!hasNativeFileSignature(attachment.mimeType, data)) {
       throw new AgentAttachmentError(400, 'ATTACHMENT_INVALID_CONTENT', `attachment content does not match ${attachment.mimeType}`)
     }
-    return { ...part, url: `data:${attachment.mimeType};base64,${data.toString('base64')}` }
+    return {
+      ...part,
+      url: `data:${attachment.mimeType};base64,${data.toString('base64')}`,
+      // DB metadata is authoritative — the client-supplied mediaType is dropped.
+      mediaType: attachment.mimeType,
+    }
   }
   if (attachment.mimeType.startsWith('image/') || attachment.mimeType === 'application/pdf') {
     throw new AgentAttachmentError(400, 'ATTACHMENT_UNSUPPORTED', `model does not natively support ${attachment.mimeType}`)

@@ -38,12 +38,13 @@ export function hasValidPdfSignature(data: Buffer): boolean {
 }
 
 /**
- * Signature gate before native (Data URL) conversion. Images are verified
- * with image-size, PDFs by their magic bytes; declared types without a known
- * checker pass on the capability declaration alone.
+ * Signature gate before native (Data URL) conversion: images must decode
+ * with image-size, PDFs must carry the %PDF- magic. Declared types without
+ * a registered checker fail closed — only verified image/PDF bytes may
+ * become Data URLs, everything else is rejected as invalid content.
  */
 export function hasNativeFileSignature(mimeType: string, data: Buffer): boolean {
   if (mimeType.startsWith('image/')) return hasValidImageSignature(data)
   if (mimeType === 'application/pdf') return hasValidPdfSignature(data)
-  return true
+  return false
 }

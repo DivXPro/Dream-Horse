@@ -79,3 +79,39 @@ test('rejects unsupported native media, invalid signatures and excess file parts
   const file = valid.messages[0]!.parts[0]!
   await expect(resolveAgentAttachmentMessages([{ ...valid.messages[0]!, parts: [file, file] }], { service: valid.service, scope: valid.scope, maxPerMessage: 1, nativeFileMediaTypes: ['image/png'] })).rejects.toMatchObject({ code: 'ATTACHMENT_LIMIT_EXCEEDED' })
 })
+
+
+test('enforces attachment rules on non-user roles and rejects cross-session URLs', async () => {
+  const { service, scope, messages } = await uploadedFixture('note.txt', 'text/plain', Buffer.from('你好'))
+  // A valid session attachment quoted on an assistant message is resolved too…
+  const quoted: UIMessage[] = [{ id: 'a1', role: 'assistant', parts: messages[0]!.parts }]
+  const quotedResult = await resolveAgentAttachmentMessages(quoted, { service, scope, maxPerMessage: 10, nativeFileMediaTypes: [] })
+  expect(quotedResult[0]?.parts).toContainEqual({ type: 'text', text: expect.stringContaining('你好') })
+  // …while an external URL on an assistant message is rejected, not passed through.
+  const external: UIMessage[] = [{ id: 'a2', role: 'assistant', parts: [{ type: 'file', url: 'https://example.com/a.png', mediaType: 'image/png' }] }]
+  await expect(resolveAgentAttachmentMessages(external, { service, scope, maxPerMessage: 10, nativeFileMediaTypes: ['image/png'] })).rejects.toMatchObject({ code: 'INVALID_ATTACHMENT_URL' })
+  // A URL naming another session never resolves cross-session.
+  const ownUrl = (messages[0]!.parts[0] as { url: string }).url
+  const foreignUrl = ownUrl.replace(`/agent/sessions/${scope.sessionId}/`, '/agent/sessions/pisession_other/')
+  const foreign: UIMessage[] = [{ id: 'a3', role: 'user', parts: [{ type: 'file', url: foreignUrl, mediaType: 'text/plain' }] }]
+  await expect(resolveAgentAttachmentMessages(foreign, { service, scope, maxPerMessage: 10, nativeFileMediaTypes: [] })).rejects.toMatchObject({ code: 'INVALID_ATTACHMENT_URL' })
+})
+
+test('native conversion uses the database MIME and verifies PDF signatures', async () => {
+  const png = await uploadedFixture('pixel.png', 'image/png', TINY_PNG)
+  const mismatched: UIMessage[] = [{ id: 'm1', role: 'user', parts: [{ type: 'file', url: (png.messages[0]!.parts[0] as { url: string }).url, mediaType: 'image/gif', filename: 'pixel.png' }] }]
+  const resolved = await resolveAgentAttachmentMessages(mismatched, { service: png.service, scope: png.scope, maxPerMessage: 10, nativeFileMediaTypes: ['image/png'] })
+  expect(resolved[0]?.parts[0]).toMatchObject({ type: 'file', mediaType: 'image/png', url: expect.stringMatching(/^data:image\/png;base64,/) })
+
+  const pdf = await uploadedFixture('doc.pdf', 'application/pdf', Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF'))
+  const pdfResult = await resolveAgentAttachmentMessages(pdf.messages, { service: pdf.service, scope: pdf.scope, maxPerMessage: 10, nativeFileMediaTypes: ['application/pdf'] })
+  expect(pdfResult[0]?.parts[0]).toMatchObject({ type: 'file', mediaType: 'application/pdf', url: expect.stringMatching(/^data:application\/pdf;base64,/) })
+
+  const badPdf = await uploadedFixture('fake.pdf', 'application/pdf', Buffer.from('not a pdf'))
+  await expect(resolveAgentAttachmentMessages(badPdf.messages, { service: badPdf.service, scope: badPdf.scope, maxPerMessage: 10, nativeFileMediaTypes: ['application/pdf'] })).rejects.toMatchObject({ code: 'ATTACHMENT_INVALID_CONTENT' })
+})
+
+test('fails closed for declared native types without a signature checker', async () => {
+  const audio = await uploadedFixture('clip.mp3', 'audio/mpeg', Buffer.from('ID3\x04\x00\x00\x00\x00\x00\x00'))
+  await expect(resolveAgentAttachmentMessages(audio.messages, { service: audio.service, scope: audio.scope, maxPerMessage: 10, nativeFileMediaTypes: ['audio/mpeg'] })).rejects.toMatchObject({ code: 'ATTACHMENT_INVALID_CONTENT' })
+})
