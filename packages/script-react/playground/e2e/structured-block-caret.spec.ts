@@ -95,3 +95,32 @@ test('ordinary text uses the same custom caret style without a native caret', as
     animationTimingFunction: 'steps(1)',
   })
 })
+
+test('custom caret does not change text layout', async ({ page }) => {
+  await page.goto('/?scenario=feature-film')
+  const action = page.locator('[data-block-type="action"]').first()
+  await action.click()
+  const caret = page.locator('.dl-text-caret')
+  await expect(caret).toHaveCount(1)
+
+  const textRects = () =>
+    action.evaluate((el) => {
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+      const rects: { left: number; width: number }[] = []
+      let current = walker.nextNode()
+      while (current) {
+        const range = document.createRange()
+        range.selectNodeContents(current)
+        const rect = range.getBoundingClientRect()
+        rects.push({ left: rect.left, width: rect.width })
+        current = walker.nextNode()
+      }
+      return rects
+    })
+
+  const withCaret = await textRects()
+  await caret.evaluate((el) => {
+    el.style.display = 'none'
+  })
+  expect(await textRects()).toEqual(withCaret)
+})
