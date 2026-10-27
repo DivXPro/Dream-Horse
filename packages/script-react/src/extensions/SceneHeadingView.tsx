@@ -231,11 +231,16 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
     if (closeHandledRef.current) return
     closeHandledRef.current = true
     if (appliedRef.current) {
+      // Capture the manual/continuous distinction BEFORE advancing: a failed
+      // final insertion clears the queue, so reading it afterwards would
+      // mistake the continuous flow's failure for a manual commit and
+      // collapse the user's selection into a caret at the heading end.
+      const manual = autoQueueRef.current === null
       if (advanceContinuousField()) return
       // The continuous sequence ended: either the last pick inserted the new
       // action block (whose own auto-edit sequence now owns the caret) or the
-      // command was rejected. Only a manual commit restores the caret here.
-      const manual = autoQueueRef.current === null
+      // command was rejected (selection left exactly as it was). Only a
+      // manual commit restores the caret here.
       autoQueueRef.current = null
       appliedRef.current = false
       setEditingField(null)

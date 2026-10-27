@@ -189,9 +189,11 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     // A range selection makes insertNextBlock reject the final insertion
     // (its contract: non-empty selection → false) — the flow must still end
     // with the committed fields intact.
+    let selectionAtCommit: { from: number; to: number } | null = null
     const createRangeSelection = () => {
       editor.off('update', createRangeSelection)
       editor.commands.setTextSelection({ from: originalPos + 1, to: originalPos + 2 })
+      selectionAtCommit = { from: editor.state.selection.from, to: editor.state.selection.to }
     }
     editor.on('update', createRangeSelection)
     pickOption('夜')
@@ -205,6 +207,11 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     expect(editor.state.doc.childCount).toBe(childCount)
     expect(popupOpen()).toBe(false)
     expect(editor.view.dom.querySelector('[aria-label="内景/外景"]')).toBeNull()
+    // The rejected close must not fall into the manual-caret path: the range
+    // selection survives untouched — no collapse to the heading end, no
+    // caret restore, no refocus.
+    expect(editor.state.selection.from).toBe(selectionAtCommit!.from)
+    expect(editor.state.selection.to).toBe(selectionAtCommit!.to)
     editor.destroy()
   })
 
