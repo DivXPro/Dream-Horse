@@ -138,8 +138,8 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     expect(heading.querySelector('[aria-label="时段"]')).not.toBeNull()
     expect(popupOpen()).toBe(true)
 
-    // Picking the time (the last field) saves the heading and immediately
-    // opens the first field of the next scene block.
+    // Picking the time (the last field) saves the heading and appends an
+    // empty action below, caret moved inside — no next picker opens.
     const childCount = editor.state.doc.childCount
     pickOption('夜')
     await nextTick()
@@ -151,16 +151,14 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     expect(oldSegments).toEqual(['外', '旧货码头', '夜'])
     expect(editor.state.doc.childCount).toBe(childCount + 1)
     const inserted = editor.state.doc.lastChild!
-    expect(inserted.type.name).toBe('sceneHeading')
+    expect(inserted.type.name).toBe('action')
     expect(inserted.textContent).toBe('')
-    const headingsAfter = editor.view.dom.querySelectorAll('.dl-scene-heading')
-    const nextHeading = headingsAfter[headingsAfter.length - 1] as HTMLElement
-    expect(nextHeading.querySelector('[aria-label="内景/外景"]')).not.toBeNull()
-    expect(popupOpen()).toBe(true)
+    expect(editor.state.selection.$from.node(1)).toBe(inserted)
+    expect(popupOpen()).toBe(false)
     editor.destroy()
   })
 
-  it('ends the flow and keeps committed fields when the final scene insertion fails', async () => {
+  it('ends the flow and keeps committed fields when final action insertion fails', async () => {
     const { editor } = createEditor()
     await nextTick()
     act(() => {
@@ -188,16 +186,18 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     const originalPos = editor.state.doc.childCount - 1
     const original = () => editor.state.doc.child(originalPos)
     const childCount = editor.state.doc.childCount
-    const moveSelectionOutsideHeading = () => {
-      editor.off('update', moveSelectionOutsideHeading)
-      caretInto(editor, 'action')
+    // A range selection makes insertNextBlock reject the final insertion
+    // (its contract: non-empty selection → false) — the flow must still end
+    // with the committed fields intact.
+    const createRangeSelection = () => {
+      editor.off('update', createRangeSelection)
+      editor.commands.setTextSelection({ from: originalPos + 1, to: originalPos + 2 })
     }
-    editor.on('update', moveSelectionOutsideHeading)
+    editor.on('update', createRangeSelection)
     pickOption('夜')
     await nextTick()
     await nextTick()
 
-    expect(editor.state.selection.$from.node(1).type.name).toBe('action')
     expect(original().attrs.intExt).toBe('EXT')
     expect(original().attrs.locationId).toBe('location_001')
     expect(original().attrs.timeOfDay).toBe('夜')
@@ -208,7 +208,7 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     editor.destroy()
   })
 
-  it('Tab advances without applying values or a location draft, then creates another scene', async () => {
+  it('Tab skips middle fields and converts the current heading on the last field', async () => {
     const { dictionary, editor } = createEditor()
     await nextTick()
     act(() => {
@@ -249,15 +249,17 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     const night = Array.from(document.body.querySelectorAll('.dl-option-item')).find(
       (item) => item.textContent === '夜',
     ) as HTMLElement
+    const originalBlockId = original().attrs.blockId
     const childCount = editor.state.doc.childCount
     fireEvent.keyDown(night, { key: 'Tab' })
     await nextTick()
     await nextTick()
-    expect(original().attrs.timeOfDay).toBe('')
-    expect(editor.state.doc.childCount).toBe(childCount + 1)
-    expect(editor.state.doc.lastChild?.type.name).toBe('sceneHeading')
-    expect(editor.state.doc.lastChild?.textContent).toBe('')
-    expect(popupOpen()).toBe(true)
+    expect(original().type.name).toBe('action')
+    expect(original().attrs.blockId).toBe(originalBlockId)
+    expect(original().textContent).toBe('')
+    expect(editor.state.doc.childCount).toBe(childCount)
+    expect(editor.state.doc.lastChild?.type.name).not.toBe('sceneHeading')
+    expect(popupOpen()).toBe(false)
     editor.destroy()
   })
 

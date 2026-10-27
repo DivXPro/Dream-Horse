@@ -119,7 +119,8 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
   // Auto-open sequence for a freshly created heading (see auto-edit.ts): the
   // visually-first field's picker opens on mount. An applied value advances
   // to the next field; Tab skips the current field without applying it; the
-  // last field's pick saves the heading and opens a fresh one, while a
+  // last field's pick saves the heading and appends an empty action below,
+  // while the last field's Tab converts the heading in place to action. A
   // dismiss (Esc / outside press) cancels the whole sequence with no new
   // block. `null` marks a manual single-field edit — never an empty queue.
   const autoQueueRef = useRef<HeadingField[] | null>(null)
@@ -198,10 +199,11 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
   }, [autoEditPending, editor, session])
 
   /** Advance the continuous sequence to its next field, or — when the last
-   *  field was reached — save the heading and open a fresh scene block.
-   *  Returns false for manual edits (the queue is `null`) or when the final
-   *  insertion command rejects the current selection. An empty queue means
-   *  the current field IS the last one; it is consumed either way. */
+   *  field was reached — save the heading and append an empty action below
+   *  (`insertNextBlock`). Returns false for manual edits (the queue is
+   *  `null`) or when the final insertion command rejects the current
+   *  selection (a range selection). An empty queue means the current field
+   *  IS the last one; it is consumed either way. */
   const advanceContinuousField = () => {
     const remaining = autoQueueRef.current
     if (remaining === null) return false
@@ -216,7 +218,7 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
     }
     closeHandledRef.current = true
     setEditingField(null)
-    return editor.commands.insertNextScene()
+    return editor.commands.insertNextBlock()
   }
 
   /** A field's picker closed: an applied value advances the sequence; any
@@ -236,12 +238,22 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
 
   /** Tab is a skip: leave the current value, highlighted option, and any
    *  location draft untouched, and advance without applying. On the last
-   *  field it still opens the next scene block (nothing to save). Same
-   *  session-token guard as handleFieldClose. */
+   *  field it converts the current heading in place to action
+   *  (`cycleBlockType` — nothing to save, no new block). Middle fields must
+   *  not commit; only the last field's Tab converts. Same session-token
+   *  guard as handleFieldClose. */
   const handleFieldTab = (gen: number) => {
     if (gen !== fieldGenRef.current) return
-    if (autoQueueRef.current === null) return
+    const remaining = autoQueueRef.current
+    if (remaining === null) return
     closeHandledRef.current = true
+    if (remaining.length === 0) {
+      autoQueueRef.current = null
+      appliedRef.current = false
+      setEditingField(null)
+      editor.commands.cycleBlockType()
+      return
+    }
     advanceContinuousField()
   }
 

@@ -204,7 +204,7 @@ describe('injected pickers', () => {
     expect(editor.state.doc.childCount).toBe(childCount)
 
     // The sequence still completes normally from the advanced fields:
-    // location → time (last field) → a fresh scene block.
+    // location → time (last field) → an empty action appended below.
     fireEvent.click(editor.view.dom.querySelector('[data-testid="stub-combobox"]')!)
     await nextTick()
     await nextTick()
@@ -216,9 +216,8 @@ describe('injected pickers', () => {
     await nextTick()
     await nextTick()
     expect(editor.state.doc.childCount).toBe(childCount + 1)
-    const headings = editor.view.dom.querySelectorAll('.dl-scene-heading')
-    const nextHeading = headings[headings.length - 1] as HTMLElement
-    expect(nextHeading.querySelector('[data-testid="stub-select"]')).not.toBeNull()
+    expect(editor.state.doc.lastChild?.type.name).toBe('action')
+    expect(editor.view.dom.querySelector('[data-testid="stub-select"]')).toBeNull()
     editor.destroy()
     unregister()
   })
