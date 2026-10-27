@@ -1,8 +1,8 @@
 import { tool } from 'ai'
 import type { Tool } from 'ai'
 import { z } from 'zod'
-import { CharacterSchema, LocationSchema, WorldSettingSchema, createId, pickCharacterColor } from '@dreamloom/script-core'
-import type { Character, Location, WorldSetting } from '@dreamloom/script-core'
+import { CharacterSchema, LocationSchema, PropSchema, WorldSettingSchema, createId, pickCharacterColor } from '@dreamloom/script-core'
+import type { Character, Location, Prop, WorldSetting } from '@dreamloom/script-core'
 import { errText } from './api.js'
 import type { AgentToolContext } from './registry.js'
 
@@ -24,6 +24,13 @@ const locationInputSchema = z.object({
   name: z.string().min(1),
   description: z.string().optional(),
   groupName: z.string().optional(),
+})
+
+const propInputSchema = z.object({
+  id: z.string().optional(),
+  name: z.string().trim().min(1).optional(),
+  description: z.string().optional(),
+  category: z.string().optional(),
 })
 
 const worldSettingInputSchema = z.object({
@@ -162,6 +169,70 @@ export function entityTools(ctx: AgentToolContext): Record<string, Tool> {
         if (!locations.value.some((l) => l.id === id)) return { deleted: false }
         const res = await api.deleteLocation(id)
         if (!res.ok) return { error: errText(res) }
+        return { deleted: true }
+      },
+    }),
+
+    list_props: tool({
+      description: '列出工作区全部道具',
+      inputSchema: z.object({}),
+      execute: async () => {
+        const result = await api.listProps()
+        if (!result.ok) return { error: errText(result) }
+        return { props: result.value }
+      },
+    }),
+
+    get_prop: tool({
+      description: '按 id 查询单个道具详情',
+      inputSchema: z.object({ id: z.string() }),
+      execute: async ({ id }) => {
+        const result = await api.listProps()
+        if (!result.ok) return { error: errText(result) }
+        return { prop: result.value.find((item) => item.id === id) ?? null }
+      },
+    }),
+
+    upsert_prop: tool({
+      description: '新建或更新道具。新建不传 id 且必须传名称；更新传 id 和要覆盖的字段。',
+      inputSchema: propInputSchema,
+      execute: async (rawInput) => {
+        const input = propInputSchema.parse(rawInput)
+        const listed = await api.listProps()
+        if (!listed.ok) return { error: errText(listed) }
+        const id = input.id ?? createId('prop')
+        const prior = listed.value.find((item) => item.id === id)
+        const prop: Prop = PropSchema.parse({
+          id,
+          name: input.name ?? prior?.name,
+          ...(input.description !== undefined
+            ? { description: input.description }
+            : prior?.description != null
+              ? { description: prior.description }
+              : {}),
+          ...(input.category !== undefined
+            ? { category: input.category }
+            : prior?.category != null
+              ? { category: prior.category }
+              : {}),
+          ...(prior?.imageAssetId != null ? { imageAssetId: prior.imageAssetId } : {}),
+          createdAt: prior?.createdAt ?? Date.now(),
+        })
+        const written = await api.upsertProp(prop)
+        if (!written.ok) return { error: errText(written) }
+        return { prop }
+      },
+    }),
+
+    delete_prop: tool({
+      description: '删除道具并清理其孤儿图片资产',
+      inputSchema: z.object({ id: z.string() }),
+      execute: async ({ id }) => {
+        const listed = await api.listProps()
+        if (!listed.ok) return { error: errText(listed) }
+        if (!listed.value.some((item) => item.id === id)) return { deleted: false }
+        const result = await api.deleteProp(id)
+        if (!result.ok) return { error: errText(result) }
         return { deleted: true }
       },
     }),

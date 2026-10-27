@@ -438,10 +438,6 @@ export function ProductionView() {
   return (
     <div className="flex h-full flex-col" data-testid="production-view">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-6 py-3">
-        <h1 className="flex items-baseline gap-2 text-base font-semibold">
-          制片
-          <span className="text-sm font-normal text-muted-foreground">{scenes.length}</span>
-        </h1>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {episodeId !== undefined && (
             <Select

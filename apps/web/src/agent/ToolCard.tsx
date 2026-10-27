@@ -20,10 +20,15 @@ const TOOL_LABELS: Record<string, string> = {
   list_locations: '查询场地',
   upsert_location: '保存场地',
   delete_location: '删除场地',
+  list_props: '查询道具',
+  get_prop: '查看道具',
+  upsert_prop: '保存道具',
+  delete_prop: '删除道具',
   list_assets: '查询资产',
   list_image_providers: '查询生图能力',
   generate_character_image: '生成角色形象',
   generate_location_image: '生成场地图片',
+  generate_prop_image: '生成道具图片',
   generate_storyboard_image: '生成分镜画面',
   list_video_providers: '查询视频能力',
   create_video_job: '发起视频任务',
@@ -52,6 +57,7 @@ function summarize(output: unknown): string {
     const o = output as Record<string, unknown>
     if (Array.isArray(o['characters'])) return `共 ${o['characters'].length} 个人物${o['characters'][0] ? `:${(o['characters'][0] as { name?: string }).name ?? ''} 等` : ''}`
     if (Array.isArray(o['locations'])) return `共 ${o['locations'].length} 个场地`
+    if (Array.isArray(o['props'])) return `共 ${o['props'].length} 个道具`
     if (Array.isArray(o['assets'])) return `共 ${o['assets'].length} 个资产`
     if (Array.isArray(o['preferences'])) return `已读取 ${o['preferences'].length} 条偏好`
     if (typeof o['jobId'] === 'string') return `任务已提交:${o['jobId']}${typeof o['status'] === 'string' ? `(${o['status']})` : ''}`
@@ -60,9 +66,9 @@ function summarize(output: unknown): string {
     if (Array.isArray(o['shotIds'])) return `已写入 ${o['shotIds'].length} 个分镜`
     if (o['deleted'] === true) return '已删除'
     if (o['deleted'] === false) return '未找到,未删除'
-    // 单个实体(人物/场地/偏好条目等):尽量带出名称,否则只确认完成——
+    // 单个实体(人物/场地/道具/偏好条目等):尽量带出名称,否则只确认完成——
     // 刻意不展示原始 JSON,工具返回数据面向模型而非用户。
-    const entity = o['character'] ?? o['location']
+    const entity = o['character'] ?? o['location'] ?? o['prop']
     if (entity && typeof entity === 'object') {
       const name = (entity as { name?: string }).name
       if (typeof name === 'string' && name) return `已保存:${name}`

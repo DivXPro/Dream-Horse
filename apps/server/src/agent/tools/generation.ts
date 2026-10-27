@@ -2,7 +2,7 @@ import { tool } from 'ai'
 import type { Tool } from 'ai'
 import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
-import { characters, locations } from '../../db/schema.js'
+import { characters, locations, props } from '../../db/schema.js'
 import { ImageGenService } from '../../imagegen/service.js'
 import { VideoGenService } from '../../videogen/service.js'
 import type { AgentToolContext } from './registry.js'
@@ -125,6 +125,44 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
           note: job.status === 'succeeded'
             ? '图片已生成并自动替换到场地字段'
             : '任务已提交,完成后服务端自动替换场地图片字段,无需再操作',
+        }
+      },
+    }),
+
+    generate_prop_image: tool({
+      description:
+        '为道具生成或重新生成设定图。任务完成后服务端自动替换道具的 imageAssetId 并回收旧图,无需再调用任何回填/更新工具。',
+      inputSchema: z.object({
+        propId: z.string().min(1).max(100),
+        prompt: z.string().min(1).max(4000),
+        provider: z.string().optional(),
+        model: z.string().optional(),
+        ...sizeInput,
+      }),
+      execute: async (input) => {
+        const row = (
+          await ctx.db
+            .select({ id: props.id })
+            .from(props)
+            .where(and(eq(props.id, input.propId), eq(props.workspaceId, ctx.workspaceId)))
+        )[0]
+        if (!row) throw new Error(`prop not found: ${input.propId}(先用 list_props 确认 id)`)
+        const job = await imageService.createJob(ctx.workspaceId, {
+          prompt: input.prompt,
+          targetAssetType: 'prop_image',
+          ...(input.provider ? { provider: input.provider } : {}),
+          ...(input.model ? { model: input.model } : {}),
+          refId: input.propId,
+          binding: { entity: 'prop', entityId: input.propId, field: 'imageAssetId' },
+          size: { width: input.width ?? 1024, height: input.height ?? 1024 },
+        })
+        return {
+          jobId: job.id,
+          status: job.status,
+          applied: job.status === 'succeeded',
+          note: job.status === 'succeeded'
+            ? '图片已生成并自动替换到道具字段'
+            : '任务已提交,完成后服务端自动替换道具图片字段,无需再操作',
         }
       },
     }),

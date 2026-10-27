@@ -22,6 +22,27 @@ describe('ToolCard', () => {
     expect(screen.getByText(/老周/)).toBeDefined()
   })
 
+  test('prop list shows a friendly name and result count', () => {
+    render(
+      <ToolCard
+        part={{ ...base, type: 'tool-list_props', state: 'output-available', input: {}, output: { props: [{ name: '青铜罗经' }] } }}
+      />,
+    )
+    expect(screen.getByText('查询道具')).toBeDefined()
+    expect(screen.getByText('共 1 个道具')).toBeDefined()
+  })
+
+  test('saved prop shows its name without raw JSON', () => {
+    render(
+      <ToolCard
+        part={{ ...base, type: 'tool-upsert_prop', state: 'output-available', input: {}, output: { prop: { id: 'p1', name: '青铜罗经' } } }}
+      />,
+    )
+    expect(screen.getByText('保存道具')).toBeDefined()
+    expect(screen.getByText('已保存:青铜罗经')).toBeDefined()
+    expect(screen.queryByText(/\{/)).toBeNull()
+  })
+
   test('error state renders in destructive color', () => {
     render(<ToolCard part={{ ...base, type: 'tool-generate_character_image', state: 'output-error', input: {}, errorText: 'provider down' }} />)
     expect(screen.getByText(/provider down/)).toBeDefined()

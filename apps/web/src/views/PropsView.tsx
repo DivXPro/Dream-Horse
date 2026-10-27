@@ -124,10 +124,6 @@ export function PropsView() {
   return (
     <Tabs defaultValue="overview" className="flex h-full flex-col" data-testid="props-view">
       <div className="relative flex items-center justify-between border-b border-border px-6 py-3">
-        <h1 className="flex items-baseline gap-2 text-base font-semibold">
-          道具
-          <span className="text-sm font-normal text-muted-foreground">{props.length}</span>
-        </h1>
         <TabsList className="absolute left-1/2 -translate-x-1/2 rounded-full border border-border/60 p-0.5">
           <TabsTrigger value="overview" className="rounded-full px-3 text-xs">
             <Package data-icon="inline-start" />
@@ -138,7 +134,7 @@ export function PropsView() {
             道具清单
           </TabsTrigger>
         </TabsList>
-        <Button size="sm" onClick={createProp}>
+        <Button className="ml-auto" size="sm" onClick={createProp}>
           <Plus data-icon="inline-start" />
           新建道具
         </Button>

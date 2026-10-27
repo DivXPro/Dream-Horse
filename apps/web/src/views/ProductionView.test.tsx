@@ -238,6 +238,14 @@ const upsertProductionShot = (
 }
 
 describe('ProductionView 场次导航与泳道', () => {
+  test('面板不重复显示导航标题与计数', async () => {
+    const { session, entityStore } = makeWorld()
+    renderView(session, entityStore)
+
+    const view = await screen.findByTestId('production-view')
+    expect(within(view).queryByRole('heading', { level: 1 })).not.toBeInTheDocument()
+  })
+
   test('导航列出所有未移除场次,默认打开第一场并回写路由', async () => {
     const { session, entityStore } = makeWorld()
     renderView(session, entityStore)

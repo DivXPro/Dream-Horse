@@ -116,6 +116,50 @@ describe('entity tools', () => {
     expect(updated.location.multiViewAssetId).toBe('asset_agent_multi')
   })
 
+  test('props round-trip and partial update preserves category and image', async () => {
+    const created = (await callTool('upsert_prop', {
+      name: '青铜罗经', category: '航海器物', description: '指针微微颤动',
+    })) as { prop: { id: string; name: string } }
+    expect(created.prop.name).toBe('青铜罗经')
+
+    const withImage = await app.inject({
+      method: 'PUT',
+      url: `/api/workspaces/${WS}/props/${created.prop.id}`,
+      payload: {
+        id: created.prop.id,
+        name: '青铜罗经',
+        category: '航海器物',
+        description: '指针微微颤动',
+        imageAssetId: 'asset_agent_prop',
+        createdAt: 1,
+      },
+    })
+    expect(withImage.statusCode).toBe(204)
+
+    const updated = (await callTool('upsert_prop', {
+      id: created.prop.id, description: '靠近遗迹时逆向旋转',
+    })) as { prop: { name: string; category?: string; description?: string; imageAssetId?: string } }
+    expect(updated.prop).toMatchObject({
+      name: '青铜罗经',
+      category: '航海器物',
+      description: '靠近遗迹时逆向旋转',
+      imageAssetId: 'asset_agent_prop',
+    })
+
+    const got = (await callTool('get_prop', { id: created.prop.id })) as { prop: { name: string } | null }
+    expect(got.prop?.name).toBe('青铜罗经')
+    const list = (await callTool('list_props', {})) as { props: { id: string }[] }
+    expect(list.props.map((item) => item.id)).toContain(created.prop.id)
+
+    expect(((await callTool('delete_prop', { id: created.prop.id })) as { deleted: boolean }).deleted).toBe(true)
+    expect(((await callTool('delete_prop', { id: created.prop.id })) as { deleted: boolean }).deleted).toBe(false)
+  })
+
+  test('upsert_prop requires a non-empty name when creating', async () => {
+    await expect(callTool('upsert_prop', { description: '缺少名称' })).rejects.toThrow()
+    await expect(callTool('upsert_prop', { name: '  ' })).rejects.toThrow()
+  })
+
   test('world settings round-trip and partial update preserves content', async () => {
     const created = (await callTool('upsert_world_setting', {
       name: '力量体系', content: '共鸣术', sortOrder: 0,

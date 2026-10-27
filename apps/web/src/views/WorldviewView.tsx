@@ -64,11 +64,7 @@ export function WorldviewView() {
   return (
     <div data-testid="worldview-view" className="flex h-full flex-col">
       <div className="flex items-center justify-between border-b border-border px-6 py-3">
-        <h1 className="flex items-baseline gap-2 text-base font-semibold">
-          世界观
-          <span className="text-sm font-normal text-muted-foreground">{settings.length}</span>
-        </h1>
-        <Button size="sm" onClick={() => setCreateOpen(true)}>
+        <Button className="ml-auto" size="sm" onClick={() => setCreateOpen(true)}>
           <Plus data-icon="inline-start" />
           新建设定
         </Button>

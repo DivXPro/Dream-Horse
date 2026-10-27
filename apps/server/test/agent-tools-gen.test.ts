@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { createDb } from '../src/db/index.js'
-import { characters, imageGenJobs, locations } from '../src/db/schema.js'
+import { characters, imageGenJobs, locations, props } from '../src/db/schema.js'
 import { createEventBus } from '../src/realtime/event-bus.js'
 import type { EventBus } from '../src/realtime/event-bus.js'
 import { storeAsset } from '../src/storage/assets.js'
@@ -71,6 +71,8 @@ const insertCharacter = (id: string) =>
   ctx.db.insert(characters).values({ id, workspaceId: WS, name: '阿黎', color: 'slate', createdAt: 1, updatedAt: 1 })
 const insertLocation = (id: string) =>
   ctx.db.insert(locations).values({ id, workspaceId: WS, name: '旧货码头', createdAt: 1, updatedAt: 1 })
+const insertProp = (id: string) =>
+  ctx.db.insert(props).values({ id, workspaceId: WS, name: '青铜罗经', createdAt: 1, updatedAt: 1 })
 
 describe('generation / assets / preferences tools', () => {
   test('list_image_providers advertises capabilities', async () => {
@@ -160,6 +162,29 @@ describe('generation / assets / preferences tools', () => {
     await expect(
       callTool('generate_location_image', { locationId: 'location_gen_2', prompt: 'x', provider: 'nope' }),
     ).rejects.toThrow(/provider/i)
+  })
+
+  test('generate_prop_image fills imageAssetId and broadcasts', async () => {
+    await insertProp('prop_gen_1')
+    const out = (await callTool('generate_prop_image', {
+      propId: 'prop_gen_1',
+      prompt: '青铜罗经道具设定图,纯色背景',
+    })) as { jobId: string; status: string; applied: boolean }
+    expect(out.status).toBe('succeeded')
+    expect(out.applied).toBe(true)
+
+    const row = (await ctx.db.select().from(props).where(eq(props.id, 'prop_gen_1')))[0]
+    expect(row?.imageAssetId).toMatch(/^asset_/)
+    expect(publishedKinds).toContainEqual(['props'])
+
+    const assets = (await callTool('list_assets', { type: 'prop_image' })) as { assets: { id: string }[] }
+    expect(assets.assets.map((item) => item.id)).toContain(row?.imageAssetId)
+  })
+
+  test('generate_prop_image rejects an unknown prop', async () => {
+    await expect(
+      callTool('generate_prop_image', { propId: 'prop_nope', prompt: 'x' }),
+    ).rejects.toThrow(/not found/)
   })
 
   test('generate_storyboard_image resolves reference images with a legend and binds the shot', async () => {

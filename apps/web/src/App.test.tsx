@@ -88,6 +88,21 @@ test('点击世界观切换到设定页并显示导航计数', async () => {
   expect(location.hash).toBe('#/scripts/workspace_dreamloom/worldview')
 })
 
+test('人物、场地、道具和世界观面板不重复显示导航标题与计数', async () => {
+  render(<App />)
+
+  for (const [label, viewId] of [
+    ['人物', 'characters-view'],
+    ['场地', 'locations-view'],
+    ['道具', 'props-view'],
+    ['世界观', 'worldview-view'],
+  ] as const) {
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^${label}`) }))
+    const view = await screen.findByTestId(viewId)
+    expect(within(view).queryByRole('heading', { level: 1 })).not.toBeInTheDocument()
+  }
+})
+
 test('顶部剧本选择器打开后显示切换标题和菜单项', async () => {
   render(<App />)
   fireEvent.click(await screen.findByRole('button', { name: '选择剧本' }))

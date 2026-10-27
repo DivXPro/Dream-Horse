@@ -8,6 +8,7 @@ describe('buildAgentSystemPrompt', () => {
   test('real skills dir: persona + all three skill sections', () => {
     const prompt = buildAgentSystemPrompt()
     expect(prompt).toContain('DreamLoom')
+    expect(prompt).toContain('道具')
     expect(prompt).toContain('系统操作指南')
     expect(prompt).toContain('剧本创作原则')
     expect(prompt).toContain('自动分镜原则')

@@ -1,5 +1,5 @@
 import type { FastifyInstance, InjectOptions } from 'fastify'
-import type { Character, EntityRelation, Location, WorldSetting } from '@dreamloom/script-core'
+import type { Character, EntityRelation, Location, Prop, WorldSetting } from '@dreamloom/script-core'
 
 export type ApiResult<T> = { ok: true; value: T } | { ok: false; status: number; message: string }
 
@@ -27,6 +27,9 @@ export interface AgentApi {
   deleteCharacterRelation(id: string): Promise<ApiResult<null>>
   upsertLocationRelation(relation: EntityRelation): Promise<ApiResult<null>>
   deleteLocationRelation(id: string): Promise<ApiResult<null>>
+  listProps(): Promise<ApiResult<Prop[]>>
+  upsertProp(prop: Prop): Promise<ApiResult<null>>
+  deleteProp(id: string): Promise<ApiResult<null>>
   listWorldSettings(): Promise<ApiResult<WorldSetting[]>>
   upsertWorldSetting(setting: WorldSetting): Promise<ApiResult<null>>
   deleteWorldSetting(id: string): Promise<ApiResult<null>>
@@ -79,6 +82,11 @@ export function createInjectAgentApi(app: FastifyInstance, workspaceId: string):
       call('PUT', `/locations/relations/${encodeURIComponent(relation.id)}`, relation),
     deleteLocationRelation: (id) =>
       call('DELETE', `/locations/relations/${encodeURIComponent(id)}`),
+    listProps: async () =>
+      mapOk(await call<{ props: Prop[] }>('GET', '/props'), (v) => v.props),
+    upsertProp: (prop) =>
+      call('PUT', `/props/${encodeURIComponent(prop.id)}`, prop),
+    deleteProp: (id) => call('DELETE', `/props/${encodeURIComponent(id)}`),
     listWorldSettings: async () =>
       mapOk(await call<{ worldSettings: WorldSetting[] }>('GET', '/world-settings'), (v) => v.worldSettings),
     upsertWorldSetting: (setting) =>
