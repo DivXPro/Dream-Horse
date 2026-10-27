@@ -116,11 +116,7 @@
   outline: none;
 }
 
-/* Normalize block spacing: p-tag blocks (action/parenthetical/…) inherit the
-   browser's 1em vertical margins while div-tag blocks (dialogue/cue) have
-   none, so gaps used to depend on the tag. Zero them all — the 1.8 line
-   height provides the rhythm, and the scene heading's own larger margins
-   (declared below, same specificity, later in the file) still win. */
+/* Normalize tag-dependent browser margins; format rules add their own rhythm. */
 .dl-editor-pane [data-block-type] {
   margin-top: 0;
   margin-bottom: 0;
@@ -134,9 +130,12 @@
 }
 
 /* Hollywood */
+.dl-format-hollywood [data-block-type] {
+  margin: 2px 0;
+}
 .dl-format-hollywood [data-block-type='scene-heading'] {
-  margin: 1.5em 0 0.67em;
-  font-weight: 400;
+  margin: 22pt 0 0.67em;
+  font-weight: 500;
 }
 /* The speech group is narrowed into centered columns (laper.ai measurements
    on a ~470px content column: character cue ≈174px left / 164px right,
@@ -144,6 +143,7 @@
 .dl-format-hollywood [data-block-type='character-cue'] {
   padding-left: 174px;
   padding-right: 164px;
+  font-weight: 500;
   text-align: center;
 }
 .dl-format-hollywood [data-block-type='parenthetical'],
@@ -151,6 +151,10 @@
   padding-left: 90px;
   padding-right: 90px;
   text-align: center;
+}
+.dl-format-hollywood [data-block-type='parenthetical'] {
+  font-style: italic;
+  opacity: 0.5;
 }
 /* Parenthetical brackets are decorative pseudo-elements (the document stores
    the bare text): half-width in hollywood, full-width in asian. They sit
@@ -162,6 +166,7 @@
   content: ')';
 }
 .dl-format-hollywood [data-block-type='transition'] {
+  font-weight: 500;
   text-align: right;
 }
 /* Subtitle and note typography measured on laper.ai: subtitles are bold and
@@ -864,9 +869,9 @@
   --dl-page-height: 1123px;
 }
 
-/* 好莱坞的等宽字体覆盖只在分页(排版预览)模式生效,普通模式保持默认字体。 */
+/* 好莱坞分页使用 Courier 西文与明确的中文衬线回退;普通模式保持默认字体。 */
 .dl-script-paged.dl-format-hollywood {
-  --dl-font-family: 'Courier New', Courier, monospace;
+  --dl-font-family: 'Courier New', Courier, 'Noto Serif SC', 'Songti SC', 'Songti TC', SimSun, serif;
 }
 
 .dl-script-editor .dl-paper .ProseMirror {
