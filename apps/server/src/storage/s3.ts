@@ -5,7 +5,7 @@ import {
   type S3Client,
 } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
-import type { ObjectStorage } from './types.js'
+import type { ObjectStorage, PresignedDownloadOptions } from './types.js'
 
 export type S3ObjectStorageOptions = {
   bucket: string
@@ -47,10 +47,19 @@ export function createS3ObjectStorage(opts: S3ObjectStorageOptions): ObjectStora
       // DeleteObject is idempotent on AWS (204 even for a missing key).
       await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: keyOf(key) }))
     },
-    async presignedGetUrl(key, expiresInSeconds) {
-      return getSignedUrl(client, new GetObjectCommand({ Bucket: bucket, Key: keyOf(key) }), {
-        expiresIn: expiresInSeconds,
-      })
+    async presignedGetUrl(key, expiresInSeconds, options) {
+      return getSignedUrl(
+        client,
+        new GetObjectCommand({
+          Bucket: bucket,
+          Key: keyOf(key),
+          ...(options?.contentType ? { ResponseContentType: options.contentType } : {}),
+          ...(options?.contentDisposition ? { ResponseContentDisposition: options.contentDisposition } : {}),
+        }),
+        {
+          expiresIn: expiresInSeconds,
+        },
+      )
     },
   }
 }

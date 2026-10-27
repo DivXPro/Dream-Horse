@@ -99,4 +99,15 @@ describe('s3 object storage (offline, stubbed client)', () => {
     expect(url).toContain('X-Amz-Signature=')
     expect(url).toContain('k1')
   })
+
+  test('presignedGetUrl includes safe download response overrides', async () => {
+    const storage = createS3ObjectStorage({ bucket: 'b', client: new S3Client(CLIENT_CONFIG) })
+    const url = await storage.presignedGetUrl('private/key', 60, {
+      contentType: 'text/plain',
+      contentDisposition: "attachment; filename*=UTF-8''a.txt",
+    })
+    const parsed = new URL(url!)
+    expect(parsed.searchParams.get('response-content-type')).toBe('text/plain')
+    expect(parsed.searchParams.get('response-content-disposition')).toContain('attachment')
+  })
 })

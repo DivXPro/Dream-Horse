@@ -205,6 +205,25 @@ export const agentMessages = sqliteTable(
   (t) => [index('agent_messages_session_idx').on(t.sessionId, t.createdAt)],
 )
 
+export const agentAttachments = sqliteTable(
+  'agent_attachments',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspaceId').notNull(),
+    userId: text('userId').notNull().default(LOCAL_USER_ID),
+    sessionId: text('sessionId').notNull().references(() => agentSessions.id, { onDelete: 'cascade' }),
+    storageKey: text('storageKey').notNull().unique(),
+    originalName: text('originalName').notNull(),
+    mimeType: text('mimeType').notNull(),
+    sizeBytes: integer('sizeBytes').notNull(),
+    createdAt: integer('createdAt').notNull(),
+  },
+  (t) => [
+    index('agent_attachments_ws_session_idx').on(t.workspaceId, t.sessionId),
+    index('agent_attachments_session_created_idx').on(t.sessionId, t.createdAt),
+  ],
+)
+
 export const scene3dCloneGroups = sqliteTable('scene3d_clone_groups', {
   id: text('id').primaryKey(),
   workspaceId: text('workspaceId').notNull(),
