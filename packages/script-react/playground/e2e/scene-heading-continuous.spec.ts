@@ -21,7 +21,7 @@ async function createBlankHeading(page: Page) {
   await expect(page.locator('.dl-option-popup').first()).toBeVisible()
 }
 
-test('keyboard-only entry chains all fields, then Escape closes the next picker without inserting', async ({ page }) => {
+test('keyboard-only entry chains all fields, then the last pick creates an action below', async ({ page }) => {
   await page.goto('/?scenario=feature-film')
   const initialCount = await page.locator('.dl-scene-heading').count()
   await createBlankHeading(page)
@@ -39,20 +39,16 @@ test('keyboard-only entry chains all fields, then Escape closes the next picker 
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
 
-  await expect(page.locator('.dl-scene-heading')).toHaveCount(initialCount + 2)
+  await expect(page.locator('.dl-scene-heading')).toHaveCount(initialCount + 1)
   await expect(current.locator('.dl-scene-heading-formatted')).toHaveText('内. 新码头 - 夜')
-  const next = page.locator('.dl-scene-heading').nth(initialCount + 1)
-  await expect(next.locator('[aria-label="内景/外景"]')).toBeVisible()
-  await expect(popup).toBeVisible()
-  await expect(popup.getByRole('option', { name: '内', exact: true })).toBeFocused()
-
-  await page.keyboard.press('Escape')
   await expect(popup).toHaveCount(0)
-  await expect(page.locator('.dl-scene-heading')).toHaveCount(initialCount + 2)
-  await expect(next.locator('.dl-heading-segment')).toHaveText(['内/外', '地点', '时段'])
+  const nextBlock = current.locator('xpath=../following-sibling::*[1]')
+  await expect(nextBlock).toHaveAttribute('data-block-type', 'action')
+  await page.keyboard.type('新动作')
+  await expect(nextBlock).toHaveText('新动作')
 })
 
-test('Tab skips unconfirmed values and the last Tab creates another scene', async ({ page }) => {
+test('Tab skips middle fields and converts the current heading on the last field', async ({ page }) => {
   await page.goto('/?scenario=feature-film')
   const initialCount = await page.locator('.dl-scene-heading').count()
   await createBlankHeading(page)
@@ -67,11 +63,45 @@ test('Tab skips unconfirmed values and the last Tab creates another scene', asyn
   await page.keyboard.press('Tab')
   await expect(current.locator('[aria-label="时段"]')).toBeVisible()
 
+  const blocks = page.locator('[data-block-type]')
+  const blockCount = await blocks.count()
+  const actionCount = await page.locator('[data-block-type="action"]').count()
+
   await popup.locator('.dl-option-item', { hasText: '夜' }).focus()
   await page.keyboard.press('Tab')
-  await expect(page.locator('.dl-scene-heading')).toHaveCount(initialCount + 2)
-  await expect(current.locator('.dl-heading-segment')).toHaveText(['内/外', '地点', '时段'])
-  await expect(current).toHaveAttribute('data-block-type', 'scene-heading')
-  const next = page.locator('.dl-scene-heading').nth(initialCount + 1)
-  await expect(next.locator('[aria-label="内景/外景"]')).toBeVisible()
+  await expect(page.locator('.dl-scene-heading')).toHaveCount(initialCount)
+  await expect(blocks).toHaveCount(blockCount)
+  await expect(page.locator('[data-block-type="action"]')).toHaveCount(actionCount + 1)
+  await expect(popup).toHaveCount(0)
+})
+
+test('manual last-field selection leaves the caret at the current heading end', async ({ page }) => {
+  await page.goto('/?scenario=feature-film')
+  const heading = page.locator('.dl-scene-heading').first()
+  await heading.locator('.dl-heading-segment').last().click()
+  await page.locator('.dl-option-popup').first().getByRole('option', { name: '日', exact: true }).click()
+
+  const positions = await page.evaluate(() => {
+    const editor = (window as unknown as {
+      __dlGetEditor: () => {
+        state: {
+          selection: { from: number }
+          doc: {
+            descendants: (callback: (node: {
+              type: { name: string }
+              nodeSize: number
+            }, pos: number) => void) => void
+          }
+        }
+      }
+    }).__dlGetEditor()
+    let headingEnd = -1
+    editor.state.doc.descendants((node, pos) => {
+      if (headingEnd === -1 && node.type.name === 'sceneHeading') {
+        headingEnd = pos + node.nodeSize - 1
+      }
+    })
+    return { from: editor.state.selection.from, headingEnd }
+  })
+  expect(positions.from).toBe(positions.headingEnd)
 })

@@ -349,6 +349,30 @@ describe('SceneHeadingView segments', () => {
     editor.destroy()
   })
 
+  it('places the caret at the heading end after a manual last-field pick', async () => {
+    const { editor, heading } = await mountHeadingView()
+    const childCount = editor.state.doc.childCount
+    act(() => {
+      fireEvent.click(heading.querySelectorAll('.dl-heading-segment')[2]!)
+    })
+    await nextTick()
+    const option = Array.from(document.body.querySelectorAll('.dl-option-item')).find(
+      (item) => item.textContent === '日',
+    ) as HTMLElement
+    act(() => {
+      fireEvent.pointerDown(option)
+      fireEvent.click(option)
+    })
+    await nextTick()
+
+    const headingPos = findFirstNodePos(editor, 'sceneHeading')
+    const currentNode = editor.state.doc.nodeAt(headingPos)!
+    expect(currentNode.attrs.timeOfDay).toBe('日')
+    expect(editor.state.doc.childCount).toBe(childCount)
+    expect(editor.state.selection.from).toBe(headingPos + currentNode.nodeSize - 1)
+    editor.destroy()
+  })
+
   it('places the caret at the end of the raw heading text when the tail is clicked', async () => {
     const { editor, heading } = await mountHeadingView()
 

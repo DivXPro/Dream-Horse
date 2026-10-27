@@ -230,9 +230,19 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
     if (gen !== fieldGenRef.current) return
     if (closeHandledRef.current) return
     closeHandledRef.current = true
-    if (appliedRef.current && advanceContinuousField()) return
+    if (appliedRef.current) {
+      if (advanceContinuousField()) return
+      // The continuous sequence ended: either the last pick inserted the new
+      // action block (whose own auto-edit sequence now owns the caret) or the
+      // command was rejected. Only a manual commit restores the caret here.
+      const manual = autoQueueRef.current === null
+      autoQueueRef.current = null
+      appliedRef.current = false
+      setEditingField(null)
+      if (manual) placeCaretAtEnd()
+      return
+    }
     autoQueueRef.current = null
-    appliedRef.current = false
     setEditingField(null)
   }
 
@@ -263,6 +273,17 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
   const placeCaretInside = () => {
     const pos = getPos()
     if (pos !== undefined) editor.commands.setTextSelection(pos + 1)
+  }
+
+  /** Restore the caret to the end of this heading after a manual commit —
+   *  the sequence paths (continuous advance, new block below, in-place
+   *  conversion) own the caret themselves. */
+  const placeCaretAtEnd = () => {
+    const pos = getPos()
+    if (pos === undefined) return
+    const currentNode = editor.state.doc.nodeAt(pos)
+    if (!currentNode) return
+    editor.chain().setTextSelection(pos + currentNode.nodeSize - 1).focus().run()
   }
 
   /** Manual segment click: plain single-field edit, no auto sequence. */

@@ -73,11 +73,8 @@ test('实体主流程：建角色→写戏→统计→关系→图谱', async ({
     '内. 旧货码头 - 夜',
   )
 
-  // 场尾 Enter → 空 action；写一行动作；再 Enter 一个空 action，Tab 转成
-  // 角色提示行（wn 已消费 → 空 action 的 Tab 目标是 characterCue），picker
-  // 自动打开后从字典选「测试角色」。
-  await newHeading.locator('.dl-heading-tail').click()
-  await page.keyboard.press('Enter')
+  // 连续末项选择已在场次后创建空 action，caret 已在其中；直接写动作，
+  // 再用 Enter 创建下一空 action。
   await page.keyboard.type('测试角色推门而入。')
   await page.keyboard.press('Enter')
   await page.keyboard.press('Tab')
