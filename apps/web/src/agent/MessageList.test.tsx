@@ -64,6 +64,24 @@ describe('MessageList error & edit interactions', () => {
     expect(screen.queryByRole('button', { name: '编辑消息' })).toBeNull()
   })
 
+  test('renders file parts as download cards and allows file-only empty-text edit', () => {
+    const onEdit = vi.fn()
+    const message: UIMessage = {
+      id: 'm1',
+      role: 'user',
+      parts: [{ type: 'file', url: 'http://localhost/api/a1/content', mediaType: 'text/plain', filename: 'note.txt' }],
+    }
+    render(<MessageList messages={[message]} status="ready" onEditMessage={onEdit} />)
+    const link = screen.getByRole('link', { name: /note.txt/ })
+    expect(link).toHaveAttribute('href', 'http://localhost/api/a1/content')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAttribute('rel', 'noreferrer')
+    fireEvent.click(screen.getByRole('button', { name: '编辑消息' }))
+    expect(screen.getByRole('button', { name: '发送' })).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: '发送' }))
+    expect(onEdit).toHaveBeenCalledWith('m1', '')
+  })
+
   test('blank edit cannot be submitted', () => {
     const onEdit = vi.fn()
     render(<MessageList messages={[userMsg('m1', '原文')]} status="ready" onEditMessage={onEdit} />)

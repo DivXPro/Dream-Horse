@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, ChevronUp, Pencil, RotateCcw, TriangleAlert } from 'lucide-react'
+import { ChevronDown, ChevronUp, Paperclip, Pencil, RotateCcw, TriangleAlert } from 'lucide-react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { UIMessage } from 'ai'
@@ -75,10 +75,13 @@ function userTextOf(message: UIMessage): string {
  */
 function UserMessageEditor({
   initialText,
+  allowEmpty = false,
   onSubmit,
   onCancel,
 }: {
   initialText: string
+  /** 仅附件消息允许提交空文本:重发时保留 file parts(纯文本空白编辑仍禁止)。 */
+  allowEmpty?: boolean
   onSubmit: (text: string) => void
   onCancel: () => void
 }) {
@@ -96,7 +99,7 @@ function UserMessageEditor({
 
   const submit = () => {
     const trimmed = text.trim()
-    if (trimmed) onSubmit(trimmed)
+    if (trimmed || allowEmpty) onSubmit(trimmed)
   }
 
   return (
@@ -122,7 +125,7 @@ function UserMessageEditor({
         <Button type="button" variant="outline" size="sm" onClick={onCancel}>
           取消
         </Button>
-        <Button type="button" size="sm" disabled={!text.trim()} onClick={submit}>
+        <Button type="button" size="sm" disabled={!text.trim() && !allowEmpty} onClick={submit}>
           发送
         </Button>
       </div>
@@ -208,9 +211,19 @@ export function MessageList({
                 return <ToolCard key={i} part={part as unknown as ToolPart} />
               }
               if (part.type === 'file') {
-                // 过渡实现:仅让文件名在消息流中可见(Task 7 恢复草稿依赖此
-                // 区分已发送/未发送);Task 8 将升级为可下载文件卡片。
-                return <p key={i}>{part.filename ?? '附件'}</p>
+                return (
+                  <a
+                    key={i}
+                    href={part.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center gap-2 rounded-lg border border-border/40 px-3 py-2 text-sm hover:bg-muted"
+                  >
+                    <Paperclip className="size-4 shrink-0" />
+                    <span className="min-w-0 truncate">{part.filename ?? '附件'}</span>
+                    <span className="text-xs opacity-70">{part.mediaType}</span>
+                  </a>
+                )
               }
               return null
             })}
@@ -222,6 +235,7 @@ export function MessageList({
             {editingId === m.id ? (
               <UserMessageEditor
                 initialText={userTextOf(m)}
+                allowEmpty={m.parts.some((p) => p.type === 'file')}
                 onSubmit={(text) => {
                   setEditingId(null)
                   onEditMessage?.(m.id, text)
