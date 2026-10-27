@@ -207,6 +207,11 @@ export function MessageList({
               if (part.type.startsWith('tool-')) {
                 return <ToolCard key={i} part={part as unknown as ToolPart} />
               }
+              if (part.type === 'file') {
+                // 过渡实现:仅让文件名在消息流中可见(Task 7 恢复草稿依赖此
+                // 区分已发送/未发送);Task 8 将升级为可下载文件卡片。
+                return <p key={i}>{part.filename ?? '附件'}</p>
+              }
               return null
             })}
           </>
