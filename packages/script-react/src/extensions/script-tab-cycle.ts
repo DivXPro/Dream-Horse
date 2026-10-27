@@ -219,7 +219,17 @@ export const ScriptTabCycleExtension = () =>
               (name === 'transition' && block.attrs.kind !== null)
             if (!structured) return false
             if (dispatch) {
-              tr.delete($from.before(1), $from.after(1))
+              const actionType = state.schema.nodes.action
+              if (state.doc.childCount === 1 && actionType) {
+                tr.replaceWith(
+                  0,
+                  state.doc.content.size,
+                  actionType.create({ blockId: createId('block') }),
+                )
+                tr.setSelection(TextSelection.create(tr.doc, 1))
+              } else {
+                tr.delete($from.before(1), $from.after(1))
+              }
             }
             return true
           },

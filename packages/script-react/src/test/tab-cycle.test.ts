@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { createEpisode, createWorkspaceSession, seedFeatureFilm } from '@dreamloom/script-core'
+import {
+  createEpisode,
+  createWorkspaceSession,
+  seedFeatureFilm,
+  setSceneStatus,
+} from '@dreamloom/script-core'
 import type { Editor } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { createScriptEditor } from '../index.js'
@@ -288,6 +293,45 @@ describe('Backspace 删除结构化块整块', () => {
     editor.commands.undo()
     expect(blockById(editor, 'block_001')?.type.name).toBe('sceneHeading')
     expect(editor.state.doc.firstChild?.type.name).toBe('sceneHeading')
+    editor.destroy()
+  })
+
+  it('does not expose an invalid snapshot while deleting the only omitted heading', async () => {
+    const session = createWorkspaceSession()
+    const episodeId = createEpisode(session, { title: '空剧本' })
+    const heading = session.getEpisodeBlocks(episodeId)[0]
+    if (heading?.type !== 'sceneHeading') throw new Error('missing initial scene heading')
+    setSceneStatus(session, { sceneId: heading.sceneId, status: 'omitted' })
+    const editor = createScriptEditor({
+      session,
+      episodeId,
+      format: 'hollywood',
+      element: document.createElement('div'),
+    })
+    await nextTick()
+
+    const action = editor.state.doc.child(1)
+    editor.view.dispatch(editor.state.tr.delete(action.nodeSize, action.nodeSize * 2))
+    await nextTick()
+    expect(editor.state.doc.childCount).toBe(1)
+
+    const exportErrors: unknown[] = []
+    const unsubscribe = session.subscribe(() => {
+      try {
+        session.exportSnapshot()
+      } catch (error) {
+        exportErrors.push(error)
+      }
+    })
+    const headingId = editor.state.doc.firstChild!.attrs.blockId as string
+    setCursorInBlock(editor, headingId)
+    editor.commands.deleteStructuredBlockAtCaret()
+    await nextTick()
+
+    expect(exportErrors).toEqual([])
+    expect(editor.state.doc.firstChild?.type.name).toBe('action')
+    expect(() => session.exportSnapshot()).not.toThrow()
+    unsubscribe()
     editor.destroy()
   })
 
