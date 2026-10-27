@@ -250,6 +250,50 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     editor.destroy()
   })
 
+  it('an outside press on a location draft cancels the flow without saving it', async () => {
+    const { dictionary, editor } = createEditor()
+    await nextTick()
+    act(() => {
+      editor.commands.insertContentAt(editor.state.doc.content.size, {
+        type: 'transition',
+        attrs: { blockId: 'block_transition' },
+        content: [{ type: 'text', text: '切至：' }],
+      })
+    })
+    await nextTick()
+    caretInto(editor, 'transition')
+    act(() => {
+      editor.commands.insertNextBlock()
+    })
+    await nextTick()
+    await nextTick()
+
+    const originalPos = editor.state.doc.childCount - 1
+    const original = () => editor.state.doc.child(originalPos)
+    const childCount = editor.state.doc.childCount
+
+    // Apply the I/O field, then type a location draft and click outside.
+    // The EntityCombobox's outside-commit is a MANUAL-edit behavior: inside
+    // the continuous flow an outside press must discard the draft and end
+    // the sequence — not mint a location and open the time picker.
+    pickOption('外')
+    await nextTick()
+    await nextTick()
+    fireEvent.change(popupInput(), { target: { value: '未保存地点' } })
+    fireEvent.pointerDown(document.body)
+    await nextTick()
+    await nextTick()
+
+    expect(original().attrs.intExt).toBe('EXT') // the applied field survives
+    expect(original().attrs.locationId).toBeNull()
+    expect(original().textContent).not.toContain('未保存地点')
+    expect(dictionary.getLocations()).toHaveLength(2)
+    expect(editor.state.doc.childCount).toBe(childCount)
+    expect(editor.view.dom.querySelector('[aria-label="时段"]')).toBeNull()
+    expect(popupOpen()).toBe(false)
+    editor.destroy()
+  })
+
   it('dismissing the first field cancels the whole sequence', async () => {
     const { editor } = createEditor()
     await nextTick()

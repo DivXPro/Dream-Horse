@@ -31,6 +31,13 @@ export type EntityComboboxProps = {
    * the next field. The typed draft stays uncommitted.
    */
   onTab?: () => void
+  /**
+   * Commit the typed draft when the popup closes by outside press / focus
+   * leaving (default, the manual single-field edit behavior). A continuous
+   * input flow passes `false`: the outside press discards the draft and the
+   * bare `onClose` reports the cancellation.
+   */
+  commitOnOutsidePress?: boolean
   placeholder?: string
   /**
    * Open the popup as soon as the component mounts. Use it when mounting the
@@ -55,7 +62,9 @@ const CREATE_KEY = '__create__'
  *
  * Commit semantics: picking an entry reports `{ id }`; Enter on a typed name
  * that matches nothing exactly reports `{ name }` (the caller upserts it);
- * clicking outside commits the typed text; Esc cancels. A trimmed name that
+ * clicking outside commits the typed text (unless `commitOnOutsidePress` is
+ * false, in which case the draft is discarded and only `onClose` reports);
+ * Esc cancels. A trimmed name that
  * exactly matches an existing entry reports `{ id }` — preferring the existing
  * entity over minting a duplicate. Clearing the input reports `null` so the
  * caller can decide how to handle it.
@@ -67,6 +76,7 @@ export function EntityCombobox({
   onChange,
   onClose,
   onTab,
+  commitOnOutsidePress = true,
   placeholder,
   defaultOpen,
 }: EntityComboboxProps) {
@@ -151,8 +161,10 @@ export function EntityCombobox({
         } else if (details.reason === 'item-press') {
           close(false) // the pick already committed via onValueChange
         } else {
-          // Outside press / focus leaving: commit the typed text.
-          close(true)
+          // Outside press / focus leaving: commit the typed draft by
+          // default; a continuous flow opts out (the draft is discarded and
+          // the bare onClose reports the cancellation).
+          close(commitOnOutsidePress)
         }
       }}
       itemToStringLabel={(item) => item.name}

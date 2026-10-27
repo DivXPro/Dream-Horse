@@ -11,7 +11,9 @@ import type { EntityComboboxComponent } from './EntityCombobox.js'
  *   DOM mutations inside a block are read by ProseMirror as external edits
  *   and trigger a node-view rebuild, resetting editing state.
  * - Report `onClose` on EVERY dismissal path (pick, Esc, outside press) — the
- *   node view's editing state depends on it.
+ *   node view's editing state depends on it. Duplicate or delayed reports
+ *   from a field whose session already ended are ignored (the node view
+ *   scopes every report to the field session that mounted the picker).
  * - Keep the `dl-option-popup` class on the popup element: the node view's
  *   focusout logic treats focus inside it as internal to the editing session
  *   (see popup-focus.ts).
