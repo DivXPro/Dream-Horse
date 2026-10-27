@@ -198,11 +198,25 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
     setEditingField(order[0]!)
   }, [autoEditPending, editor, session])
 
+  const selectionIsInCurrentHeading = (requireEmpty: boolean) => {
+    const pos = getPos()
+    if (pos === undefined) return false
+    const currentNode = editor.state.doc.nodeAt(pos)
+    const { selection } = editor.state
+    return (
+      currentNode?.type.name === 'sceneHeading' &&
+      (!requireEmpty || selection.empty) &&
+      selection.$from.depth >= 1 &&
+      selection.$from.before(1) === pos &&
+      selection.$from.node(1) === currentNode
+    )
+  }
+
   /** Advance the continuous sequence to its next field, or — when the last
    *  field was reached — save the heading and append an empty action below
    *  (`insertNextBlock`). Returns false for manual edits (the queue is
-   *  `null`) or when the final insertion command rejects the current
-   *  selection (a range selection). An empty queue means the current field
+   *  `null`) or when the selection is no longer an empty caret in this heading.
+   *  An empty queue means the current field
    *  IS the last one; it is consumed either way. */
   const advanceContinuousField = () => {
     const remaining = autoQueueRef.current
@@ -218,6 +232,7 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
     }
     closeHandledRef.current = true
     setEditingField(null)
+    if (!selectionIsInCurrentHeading(true)) return false
     return editor.commands.insertNextBlock()
   }
 
@@ -238,9 +253,9 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
       const manual = autoQueueRef.current === null
       if (advanceContinuousField()) return
       // The continuous sequence ended: either the last pick inserted the new
-      // action block (whose own auto-edit sequence now owns the caret) or the
-      // command was rejected (selection left exactly as it was). Only a
-      // manual commit restores the caret here.
+      // action block and the command moved the caret into it, or the command
+      // was rejected (selection left exactly as it was). Only a manual commit
+      // restores the caret here.
       autoQueueRef.current = null
       appliedRef.current = false
       setEditingField(null)
@@ -266,7 +281,7 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
       autoQueueRef.current = null
       appliedRef.current = false
       setEditingField(null)
-      editor.commands.cycleBlockType()
+      if (selectionIsInCurrentHeading(false)) editor.commands.cycleBlockType()
       return
     }
     advanceContinuousField()

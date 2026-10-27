@@ -215,6 +215,54 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     editor.destroy()
   })
 
+  it('ends the flow without inserting when the selection has left the heading', async () => {
+    const { editor } = createEditor()
+    await nextTick()
+    act(() => {
+      editor.commands.insertContentAt(editor.state.doc.content.size, {
+        type: 'transition',
+        attrs: { blockId: 'block_transition' },
+        content: [{ type: 'text', text: '切至：' }],
+      })
+    })
+    await nextTick()
+    caretInto(editor, 'transition')
+    act(() => {
+      editor.commands.insertNextBlock()
+    })
+    await nextTick()
+    await nextTick()
+
+    pickOption('外')
+    await nextTick()
+    await nextTick()
+    pickOption('旧货码头')
+    await nextTick()
+    await nextTick()
+
+    const originalPos = editor.state.doc.childCount - 1
+    const original = () => editor.state.doc.child(originalPos)
+    const childCount = editor.state.doc.childCount
+    const moveSelectionOutsideHeading = () => {
+      editor.off('update', moveSelectionOutsideHeading)
+      caretInto(editor, 'action')
+    }
+    editor.on('update', moveSelectionOutsideHeading)
+    pickOption('夜')
+    await nextTick()
+    await nextTick()
+
+    expect(editor.state.selection.$from.node(1).type.name).toBe('action')
+    expect(editor.state.doc.childCount).toBe(childCount)
+    expect(original().attrs.intExt).toBe('EXT')
+    expect(original().attrs.locationId).toBe('location_001')
+    expect(original().attrs.timeOfDay).toBe('夜')
+    expect(original().textContent).toBe('外. 旧货码头 - 夜')
+    expect(popupOpen()).toBe(false)
+    expect(editor.view.dom.querySelector('[aria-label="内景/外景"]')).toBeNull()
+    editor.destroy()
+  })
+
   it('Tab skips middle fields and converts the current heading on the last field', async () => {
     const { dictionary, editor } = createEditor()
     await nextTick()
@@ -266,6 +314,55 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     expect(original().textContent).toBe('')
     expect(editor.state.doc.childCount).toBe(childCount)
     expect(editor.state.doc.lastChild?.type.name).not.toBe('sceneHeading')
+    expect(popupOpen()).toBe(false)
+    editor.destroy()
+  })
+
+  it('ends the flow without cycling another block when the selection has left the heading', async () => {
+    const { editor } = createEditor()
+    await nextTick()
+    act(() => {
+      editor.commands.insertContentAt(editor.state.doc.content.size, {
+        type: 'transition',
+        attrs: { blockId: 'block_transition' },
+        content: [{ type: 'text', text: '切至：' }],
+      })
+    })
+    await nextTick()
+    caretInto(editor, 'transition')
+    act(() => {
+      editor.commands.insertNextBlock()
+    })
+    await nextTick()
+    await nextTick()
+
+    const ext = Array.from(document.body.querySelectorAll('.dl-option-item')).find(
+      (item) => item.textContent === '外',
+    ) as HTMLElement
+    fireEvent.keyDown(ext, { key: 'Tab' })
+    await nextTick()
+    await nextTick()
+    fireEvent.keyDown(popupInput(), { key: 'Tab' })
+    await nextTick()
+    await nextTick()
+
+    const originalPos = editor.state.doc.childCount - 1
+    const original = () => editor.state.doc.child(originalPos)
+    const originalBlockId = original().attrs.blockId
+    const childCount = editor.state.doc.childCount
+    caretInto(editor, 'action')
+    const otherAction = editor.state.selection.$from.node(1)
+    const night = Array.from(document.body.querySelectorAll('.dl-option-item')).find(
+      (item) => item.textContent === '夜',
+    ) as HTMLElement
+    fireEvent.keyDown(night, { key: 'Tab' })
+    await nextTick()
+    await nextTick()
+
+    expect(editor.state.doc.childCount).toBe(childCount)
+    expect(original().type.name).toBe('sceneHeading')
+    expect(original().attrs.blockId).toBe(originalBlockId)
+    expect(editor.state.selection.$from.node(1)).toBe(otherAction)
     expect(popupOpen()).toBe(false)
     editor.destroy()
   })

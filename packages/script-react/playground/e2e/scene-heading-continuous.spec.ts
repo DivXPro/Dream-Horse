@@ -66,10 +66,14 @@ test('Tab skips middle fields and converts the current heading on the last field
   const blocks = page.locator('[data-block-type]')
   const blockCount = await blocks.count()
   const actionCount = await page.locator('[data-block-type="action"]').count()
+  const currentIndex = await current.evaluate((element) =>
+    Array.from(document.querySelectorAll('[data-block-type]')).indexOf(element),
+  )
 
   await popup.locator('.dl-option-item', { hasText: '夜' }).focus()
   await page.keyboard.press('Tab')
   await expect(page.locator('.dl-scene-heading')).toHaveCount(initialCount)
+  await expect(blocks.nth(currentIndex)).toHaveAttribute('data-block-type', 'action')
   await expect(blocks).toHaveCount(blockCount)
   await expect(page.locator('[data-block-type="action"]')).toHaveCount(actionCount + 1)
   await expect(popup).toHaveCount(0)
@@ -104,4 +108,11 @@ test('manual last-field selection leaves the caret at the current heading end', 
     return { from: editor.state.selection.from, headingEnd }
   })
   expect(positions.from).toBe(positions.headingEnd)
+
+  await page.keyboard.press('Enter')
+  const nextBlock = heading.locator('xpath=../following-sibling::*[1]')
+  await expect(nextBlock).toHaveAttribute('data-block-type', 'action')
+  await expect(nextBlock).toHaveText('')
+  await page.keyboard.type('手动后续动作')
+  await expect(nextBlock).toHaveText('手动后续动作')
 })
