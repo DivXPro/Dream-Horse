@@ -16,7 +16,11 @@ export function createAnthropicLlmProvider(opts: {
   const defaultModel = opts.defaultModel ?? ANTHROPIC_DEFAULT_MODEL
   return {
     id: 'anthropic',
-    capabilities: { models: [defaultModel], toolCalling: true },
+    capabilities: {
+      models: [defaultModel],
+      toolCalling: true,
+      nativeFileMediaTypes: ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf'],
+    },
     model(modelId?: string): LanguageModel {
       return factory(modelId ?? defaultModel)
     },

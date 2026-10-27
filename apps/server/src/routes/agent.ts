@@ -2,6 +2,8 @@ import { convertToModelMessages, pipeUIMessageStreamToResponse, stepCountIs, str
 import type { UIMessage } from 'ai'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { buildAgentSystemPrompt } from '../agent/prompt.js'
+import { resolveAgentAttachmentMessages } from '../agent/attachments/message-conversion.js'
+import { AgentAttachmentError } from '../agent/attachments/types.js'
 import { AgentSessionsStore } from '../agent/sessions.js'
 import { buildAgentTools } from '../agent/tools/registry.js'
 import { requireTenant } from '../tenancy.js'
@@ -81,7 +83,7 @@ export function agentRoutes(app: FastifyInstance) {
   // body.context (optional, ≤2000 chars): 前端上报的用户当前操作状态
   // (正在编辑哪个剧本/场景/视图),拼入 system prompt 的「用户当前状态」节。
   app.post('/api/workspaces/:workspaceId/agent/chat', async (request, reply) => {
-    const { workspaceId } = requireTenant(request)
+    const { workspaceId, userId } = requireTenant(request)
     const body = request.body as { sessionId?: string; messages?: UIMessage[]; context?: unknown }
     if (!body || typeof body.sessionId !== 'string' || !Array.isArray(body.messages)) {
       return invalidBody(reply, 'sessionId and messages are required')
@@ -92,6 +94,13 @@ export function agentRoutes(app: FastifyInstance) {
       const trimmed = body.context.trim()
       context = trimmed ? trimmed.slice(0, 2000) : undefined
     }
+    // Session ownership holds even for text-only chats: attachment references
+    // resolve through the same scope, so an invisible session must fail here —
+    // before tools run and before the SSE below hijacks the reply.
+    const transcript = await sessions.getMessages(workspaceId, userId, body.sessionId)
+    if (transcript === null) {
+      return reply.code(404).send({ error: { code: 'SESSION_NOT_FOUND', message: 'agent session not found' } })
+    }
     const providerId = app.agentLlm.defaultProvider
     const provider = providerId ? app.agentLlm.providers.get(providerId) : undefined
     if (!provider) {
@@ -101,8 +110,17 @@ export function agentRoutes(app: FastifyInstance) {
     }
     let messages
     try {
-      messages = await convertToModelMessages(body.messages)
+      const resolved = await resolveAgentAttachmentMessages(body.messages, {
+        service: app.agentAttachments,
+        scope: { workspaceId, userId, sessionId: body.sessionId },
+        maxPerMessage: app.agentAttachments.limits.maxPerMessage,
+        nativeFileMediaTypes: provider.capabilities.nativeFileMediaTypes ?? [],
+      })
+      messages = await convertToModelMessages(resolved)
     } catch (err) {
+      if (err instanceof AgentAttachmentError) {
+        return reply.code(err.statusCode).send({ error: { code: err.code, message: err.message } })
+      }
       return invalidBody(reply, err instanceof Error ? err.message : 'invalid messages')
     }
     const tools = buildAgentTools({
