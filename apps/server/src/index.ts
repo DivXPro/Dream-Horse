@@ -5,6 +5,7 @@ import { createObjectStorageFromEnv } from './storage/index.js'
 import { createImageGenProvidersFromEnv } from './imagegen/index.js'
 import { createVideoGenProvidersFromEnv } from './videogen/index.js'
 import { createAgentLlmProvidersFromEnv } from './agent/llm/index.js'
+import { agentAttachmentLimitsFromEnv } from './agent/attachments/config.js'
 
 // The data dir always holds the sqlite db; the local storage backend just
 // happens to default its object directory into it.
@@ -26,6 +27,7 @@ const app = await buildServer({
   imageGen,
   videoGen,
   agentLlm,
+  agentAttachmentLimits: agentAttachmentLimitsFromEnv(process.env),
 })
 
 try {

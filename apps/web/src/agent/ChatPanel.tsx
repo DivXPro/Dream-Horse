@@ -7,6 +7,9 @@ import { toast } from 'sonner'
 import { useAppRuntime } from '../runtime.js'
 import { getAgentMessages, putAgentMessages } from './api.js'
 import type { AgentClientConfig } from './api.js'
+import { deleteAgentAttachment, listAgentAttachments, uploadAgentAttachment } from './attachment-api.js'
+import type { AgentAttachmentDto, DraftAttachment } from './attachment-api.js'
+import { AttachmentChips } from './AttachmentChips.js'
 import { CLIENT_TOOL_NAMES, dispatchClientToolCall } from './client-tools.js'
 import { MessageList } from './MessageList.js'
 
@@ -30,35 +33,46 @@ export function ChatPanel({
   contextText?: string
 }) {
   const runtime = useAppRuntime()
-  const [initialMessages, setInitialMessages] = useState<UIMessage[] | null>(null)
+  const [initialData, setInitialData] = useState<{
+    messages: UIMessage[]
+    attachments: AgentAttachmentDto[]
+  } | null>(null)
   const sessionIdRef = useRef<string | null>(sessionId)
 
   useEffect(() => {
     sessionIdRef.current = sessionId
     if (!sessionId) {
-      setInitialMessages([])
+      setInitialData({ messages: [], attachments: [] })
       return
     }
     let cancelled = false
-    getAgentMessages(agent, sessionId)
-      .then(({ messages }) => {
-        if (!cancelled) setInitialMessages(messages)
-      })
-      .catch(() => {
-        if (!cancelled) setInitialMessages([])
-      })
+    // 初次加载并行拉取消息与附件列表:消息里的 file part 引用(按 URL pathname)
+    // 用来区分「已发送附件」和「未发送草稿」,后者恢复进发送区。
+    Promise.all([
+      getAgentMessages(agent, sessionId).then(
+        ({ messages }) => messages,
+        () => [] as UIMessage[],
+      ),
+      listAgentAttachments(agent, sessionId).then(
+        ({ attachments }) => attachments,
+        () => [] as AgentAttachmentDto[],
+      ),
+    ]).then(([messages, attachments]) => {
+      if (!cancelled) setInitialData({ messages, attachments })
+    })
     return () => {
       cancelled = true
     }
   }, [agent, sessionId])
 
-  if (initialMessages === null) {
+  if (initialData === null) {
     return <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">加载会话…</div>
   }
   return (
     <ChatSurface
       agent={agent}
-      initialMessages={initialMessages}
+      initialMessages={initialData.messages}
+      initialAttachments={initialData.attachments}
       runtime={runtime}
       activateSession={activateSession}
       contextText={contextText}
@@ -75,6 +89,7 @@ export function ChatPanel({
 function ChatSurface({
   agent,
   initialMessages,
+  initialAttachments,
   runtime,
   getSessionId,
   activateSession,
@@ -82,12 +97,26 @@ function ChatSurface({
 }: {
   agent: AgentClientConfig
   initialMessages: UIMessage[]
+  initialAttachments: AgentAttachmentDto[]
   runtime: ReturnType<typeof useAppRuntime>
   getSessionId: () => Promise<string>
   activateSession: (sessionId: string) => void
   contextText?: string | undefined
 }) {
   const [input, setInput] = useState('')
+  // 发送区草稿(uploading/ready/error)。初始态 = 附件列表里未被任何消息 file
+  // part 引用的上传(按 URL pathname 比较,不依赖 origin):只恢复「还没发出去」的。
+  const [drafts, setDrafts] = useState<DraftAttachment[]>(() => {
+    const referenced = new Set(
+      initialMessages.flatMap((m) =>
+        m.parts.flatMap((p) => (p.type === 'file' && p.url ? [new URL(p.url, 'http://x').pathname] : [])),
+      ),
+    )
+    return initialAttachments
+      .filter((a) => !referenced.has(new URL(a.downloadUrl, 'http://x').pathname))
+      .map((a) => ({ key: a.id, attachment: a, status: 'ready' as const }))
+  })
+  const fileInputRef = useRef<HTMLInputElement>(null)
   // Tool calls we dispatched locally during this chat's lifetime. ai v7's
   // onToolCall fires for server-executed tools too, so membership in this set
   // (not the tool part's state alone) is what marks a tool call as ours.
@@ -166,21 +195,130 @@ function ChatSurface({
   })
 
   const busy = chat.status === 'submitted' || chat.status === 'streaming'
+
+  // 上传单个草稿:成功后替换为 ready DTO;失败保留 File 与 error 供重试复用。
+  const postDraft = useCallback(
+    async (sid: string, file: File, key: string) => {
+      try {
+        const { attachment } = await uploadAgentAttachment(agent, sid, file)
+        setDrafts((prev) => prev.map((d) => (d.key === key ? { key, attachment, status: 'ready' as const } : d)))
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err)
+        setDrafts((prev) => prev.map((d) => (d.key === key ? { key, file, status: 'error' as const, error: message } : d)))
+      }
+    },
+    [agent],
+  )
+
+  // 选择文件先同步注册 uploading 草稿(立即阻塞发送,会话创建期间也不例外),
+  // 随后先建会话(首次上传即物化)再逐项 POST;建会话失败把本次草稿全部
+  // 转为可重试的 error,而不是静默丢弃。
+  const uploadFiles = useCallback(
+    async (files: File[]) => {
+      if (files.length === 0) return
+      const items = files.map((file) => ({ key: crypto.randomUUID(), file }))
+      const pendingKeys = new Set<string>(items.map((it) => it.key))
+      setDrafts((prev) => [
+        ...prev,
+        ...items.map(({ key, file }) => ({ key, file, status: 'uploading' as const })),
+      ])
+      let sid: string
+      try {
+        sid = await getSessionId()
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err)
+        setDrafts((prev) =>
+          prev.map((d) =>
+            pendingKeys.has(d.key) && d.status === 'uploading'
+              ? { key: d.key, file: items.find((it) => it.key === d.key)!.file, status: 'error' as const, error: message }
+              : d,
+          ),
+        )
+        return
+      }
+      await Promise.all(items.map(({ key, file }) => postDraft(sid, file, key)))
+    },
+    [getSessionId, postDraft],
+  )
+
+  // 删除进行中的附件 key:DELETE 未 settle 前阻塞发送,且忽略重复移除点击。
+  const [deletingKeys, setDeletingKeys] = useState<Set<string>>(new Set())
+
+  // 移除 ready 项先 DELETE 服务端对象再更新 state;未上传项(失败/上传中)直接移除。
+  const removeDraft = useCallback(
+    (item: DraftAttachment) => {
+      if (!item.attachment) {
+        setDrafts((prev) => prev.filter((d) => d.key !== item.key))
+        return
+      }
+      if (deletingKeys.has(item.key)) return
+      setDeletingKeys((prev) => new Set(prev).add(item.key))
+      void getSessionId()
+        .then((sid) => deleteAgentAttachment(agent, sid, item.attachment!.id))
+        .then(() => setDrafts((prev) => prev.filter((d) => d.key !== item.key)))
+        .catch(() => toast.error('附件删除失败,请重试'))
+        .finally(() => {
+          setDeletingKeys((prev) => {
+            const next = new Set(prev)
+            next.delete(item.key)
+            return next
+          })
+        })
+    },
+    [agent, deletingKeys, getSessionId],
+  )
+
+  const retryDraft = useCallback(
+    (item: DraftAttachment) => {
+      const file = item.file
+      if (!file) return
+      setDrafts((prev) =>
+        prev.map((d) => (d.key === item.key ? { key: item.key, file, status: 'uploading' as const } : d)),
+      )
+      void getSessionId()
+        .then((sid) => postDraft(sid, file, item.key))
+        .catch((err) => {
+          const message = err instanceof Error ? err.message : String(err)
+          setDrafts((prev) => prev.map((d) =>
+            d.key === item.key ? { key: item.key, file, status: 'error' as const, error: message } : d,
+          ))
+        })
+    },
+    [getSessionId, postDraft],
+  )
+
+  // uploading/error 草稿与删除中的附件都阻塞发送;文本为空时允许仅附件发送。
+  const readyDrafts = drafts.filter((d) => d.status === 'ready' && d.attachment)
+  const draftsBlocking = drafts.some((d) => d.status !== 'ready')
   const send = useCallback(() => {
     const text = input.trim()
-    if (!text || busy) return
+    const ready = drafts.filter((d) => d.status === 'ready' && d.attachment)
+    const blocked = busy || drafts.some((d) => d.status !== 'ready') || deletingKeys.size > 0
+    if (blocked || (!text && ready.length === 0)) return
+    const parts: UIMessage['parts'] = [
+      ...(text ? [{ type: 'text' as const, text }] : []),
+      ...ready.map((d) => ({
+        type: 'file' as const,
+        filename: d.attachment!.originalName,
+        mediaType: d.attachment!.mimeType,
+        url: d.attachment!.downloadUrl,
+      })),
+    ]
     setInput('')
-    void chat.sendMessage({ text })
-  }, [input, busy, chat])
+    setDrafts([])
+    void chat.sendMessage({ parts })
+  }, [input, drafts, busy, deletingKeys, chat])
 
   // ChatGPT 式再编辑重发:截断该消息之后的全部分支,替换文本后重跑;
-  // onFinish 的回写会把新分支落库(旧分支自然被覆盖)。
+  // onFinish 的回写会把新分支落库(旧分支自然被覆盖)。非文本 parts(file 等)
+  // 原样保留,仅附件消息编辑后仍是仅附件。
   const editMessage = useCallback(
     (messageId: string, text: string) => {
       const index = chat.messages.findIndex((m) => m.id === messageId)
       const target = index >= 0 ? chat.messages[index] : undefined
       if (!target || target.role !== 'user') return
-      chat.setMessages([...chat.messages.slice(0, index), { ...target, parts: [{ type: 'text', text }] }])
+      const preserved = target.parts.filter((p) => p.type !== 'text')
+      chat.setMessages([...chat.messages.slice(0, index), { ...target, parts: [{ type: 'text', text }, ...preserved] }])
       void chat.regenerate()
     },
     [chat],
@@ -212,6 +350,7 @@ function ChatSurface({
           data-testid="pi-composer"
           className="rounded-[22px] border border-border bg-card p-3 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_32px_-12px_rgba(0,0,0,0.12)]"
         >
+          {drafts.length > 0 && <AttachmentChips items={drafts} onRemove={removeDraft} onRetry={retryDraft} />}
           <textarea
             ref={textareaRef}
             value={input}
@@ -227,10 +366,24 @@ function ChatSurface({
             className="block w-full resize-none bg-transparent px-1 pt-1 text-[15px] leading-6 outline-none placeholder:text-muted-foreground"
           />
           <div className="mt-1 flex items-center justify-between">
+            {/* 隐藏的多选文件 input:回形针按钮代为触发;选完后清空 value,
+                允许连续两次选择同一个文件。上传失败信息由各草稿 chip 呈现。 */}
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              aria-label="选择附件"
+              className="hidden"
+              onChange={(e) => {
+                const files = e.target.files ? Array.from(e.target.files) : []
+                e.target.value = ''
+                void uploadFiles(files)
+              }}
+            />
             <button
               type="button"
               aria-label="附件"
-              onClick={() => toast.info('附件功能即将上线')}
+              onClick={() => fileInputRef.current?.click()}
               className="flex size-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
               <Paperclip className="size-4" />
@@ -240,7 +393,7 @@ function ChatSurface({
             <button
               type="button"
               aria-label={busy ? '停止' : '发送'}
-              disabled={!busy && !input.trim()}
+              disabled={!busy && (draftsBlocking || deletingKeys.size > 0 || (!input.trim() && readyDrafts.length === 0))}
               onClick={busy ? () => void chat.stop() : send}
               className="dl-metal-send"
             >

@@ -1,0 +1,100 @@
+import type { FileUIPart, TextUIPart, UIMessage } from 'ai'
+import { decodeUtf8Attachment, hasNativeFileSignature, supportsNativeFile } from './content.js'
+import { attachmentIdFromUrl } from './references.js'
+import type { AgentAttachmentService } from './service.js'
+import { AgentAttachmentError, type AgentAttachment, type AttachmentScope } from './types.js'
+
+export type ResolveAgentAttachmentMessagesOptions = {
+  service: AgentAttachmentService
+  scope: AttachmentScope
+  maxPerMessage: number
+  /** Provider-declared native file media types; empty = text/metadata only. */
+  nativeFileMediaTypes: string[]
+}
+
+/**
+ * Resolves persisted attachment references into model-ready parts. The input
+ * messages are never mutated — the client transcript keeps its lightweight
+ * file URLs — and no network fetch ever happens: URLs are matched by
+ * pathname against this scope's attachment endpoint and bytes come from the
+ * scoped service only. File parts are enforced on every role: an attachment
+ * URL quoted on an assistant/system message resolves exactly like a user
+ * message's, and anything that is not this session's attachment endpoint is
+ * rejected rather than passed through to the model as a URL.
+ */
+export async function resolveAgentAttachmentMessages(
+  messages: UIMessage[],
+  opts: ResolveAgentAttachmentMessagesOptions,
+): Promise<UIMessage[]> {
+  const resolved: UIMessage[] = []
+  for (const message of messages) {
+    const fileCount = message.parts.reduce((count, part) => count + (part.type === 'file' ? 1 : 0), 0)
+    if (fileCount === 0) {
+      resolved.push(message)
+      continue
+    }
+    if (fileCount > opts.maxPerMessage) {
+      throw new AgentAttachmentError(400, 'ATTACHMENT_LIMIT_EXCEEDED', `message has ${fileCount} attachments (max ${opts.maxPerMessage})`)
+    }
+    const parts: UIMessage['parts'] = []
+    for (const part of message.parts) {
+      parts.push(part.type === 'file' ? await resolveFilePart(part, opts) : part)
+    }
+    resolved.push({ ...message, parts })
+  }
+  return resolved
+}
+
+async function resolveFilePart(
+  part: FileUIPart,
+  opts: ResolveAgentAttachmentMessagesOptions,
+): Promise<TextUIPart | FileUIPart> {
+  let id: string | null
+  try {
+    id = attachmentIdFromUrl(part.url, opts.scope)
+  } catch {
+    throw new AgentAttachmentError(400, 'INVALID_ATTACHMENT_URL', 'invalid attachment URL in message')
+  }
+  if (id === null) {
+    throw new AgentAttachmentError(400, 'INVALID_ATTACHMENT_URL', 'attachment URL does not point at this session')
+  }
+  const { attachment, data } = await opts.service.read(opts.scope, id)
+  const text = decodeUtf8Attachment(attachment, data)
+  if (text !== null && data.byteLength <= opts.service.limits.textInlineMaxBytes) {
+    return inlineTextPart(attachment.originalName, text)
+  }
+  if (supportsNativeFile(attachment.mimeType, opts.nativeFileMediaTypes)) {
+    if (!hasNativeFileSignature(attachment.mimeType, data)) {
+      throw new AgentAttachmentError(400, 'ATTACHMENT_INVALID_CONTENT', `attachment content does not match ${attachment.mimeType}`)
+    }
+    return {
+      ...part,
+      url: `data:${attachment.mimeType};base64,${data.toString('base64')}`,
+      // DB metadata is authoritative — the client-supplied mediaType is dropped.
+      mediaType: attachment.mimeType,
+    }
+  }
+  if (attachment.mimeType.startsWith('image/') || attachment.mimeType === 'application/pdf') {
+    throw new AgentAttachmentError(400, 'ATTACHMENT_UNSUPPORTED', `model does not natively support ${attachment.mimeType}`)
+  }
+  return metadataTextPart(attachment)
+}
+
+function inlineTextPart(name: string, text: string): TextUIPart {
+  return { type: 'text', text: `\n[附件: ${name}]\n${text}\n[/附件]\n` }
+}
+
+/** Manifest for content the model does not natively read: id, name, MIME, size. */
+function metadataTextPart(attachment: AgentAttachment): TextUIPart {
+  const text = [
+    '',
+    `[附件: ${attachment.originalName}]`,
+    `附件ID: ${attachment.id}`,
+    `文件名: ${attachment.originalName}`,
+    `MIME: ${attachment.mimeType}`,
+    `大小: ${attachment.sizeBytes} 字节`,
+    '[/附件]',
+    '',
+  ].join('\n')
+  return { type: 'text', text }
+}

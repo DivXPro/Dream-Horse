@@ -256,4 +256,110 @@ describe('agent routes', () => {
     expect(res.body).not.toContain('output-available')
     await app2.close()
   })
+
+  test('chat rejects an invisible session before streaming, even text-only', async () => {
+    // Session ownership is enforced before tools run and before the SSE
+    // hijack — a bogus sessionId must not reach the model or the stream.
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/workspaces/${WS}/agent/chat`,
+      payload: { sessionId: 'pisession_missing', messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: 'hi' }] }] },
+    })
+    expect(res.statusCode).toBe(404)
+    expect(res.json().error.code).toBe('SESSION_NOT_FOUND')
+    expect(res.headers['content-type']).not.toContain('text/event-stream')
+  })
+
+  test('chat resolves session attachments into the model prompt', async () => {
+    let capturedPrompt = ''
+    const capturing: AgentLlmProvider = {
+      id: 'mock',
+      capabilities: { models: ['mock-1'], toolCalling: true },
+      model: () =>
+        new MockLanguageModelV3({
+          doStream: async (options) => {
+            capturedPrompt = JSON.stringify(options.prompt)
+            return {
+              stream: simulateReadableStream({
+                chunks: [
+                  { type: 'text-start', id: 't1' },
+                  { type: 'text-delta', id: 't1', delta: 'ok' },
+                  { type: 'text-end', id: 't1' },
+                  {
+                    type: 'finish',
+                    finishReason: { unified: 'stop' as const, raw: 'stop' },
+                    usage: {
+                      inputTokens: { total: 3, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+                      outputTokens: { total: 3, text: undefined, reasoning: undefined },
+                    },
+                  },
+                ],
+              }),
+            }
+          },
+        }),
+    }
+    const local = await buildServer({
+      dbPath: join(tmp, 'attachments.db'),
+      assetStorage: createLocalObjectStorage(join(tmp, 'assets-attachments')),
+      agentLlm: { providers: new Map([['mock', capturing]]), defaultProvider: 'mock' },
+    })
+    await registerTestWorkspaces(local, [WS])
+    try {
+      const created = await local.inject({ method: 'POST', url: `/api/workspaces/${WS}/agent/sessions`, payload: {} })
+      const { session } = created.json()
+      const boundary = '----dreamloom-attachment-boundary'
+      const bytes = Buffer.from('你好,世界')
+      const multipart = Buffer.concat([
+        Buffer.from(
+          `--${boundary}\r\n` +
+            `Content-Disposition: form-data; name="file"; filename="note.txt"\r\n` +
+            `Content-Type: text/plain\r\n\r\n`,
+        ),
+        bytes,
+        Buffer.from(`\r\n--${boundary}--\r\n`),
+      ])
+      const uploaded = await local.inject({
+        method: 'POST',
+        url: `/api/workspaces/${WS}/agent/sessions/${session.id}/attachments`,
+        headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+        payload: multipart,
+      })
+      expect(uploaded.statusCode).toBe(201)
+      const { attachment } = uploaded.json()
+
+      const res = await local.inject({
+        method: 'POST',
+        url: `/api/workspaces/${WS}/agent/chat`,
+        payload: {
+          sessionId: session.id,
+          messages: [{ id: 'm1', role: 'user', parts: [{ type: 'file', url: attachment.downloadUrl, mediaType: 'text/plain', filename: 'note.txt' }] }],
+        },
+      })
+      expect(res.statusCode).toBe(200)
+      expect(res.headers['content-type']).toContain('text/event-stream')
+      // The reference is resolved server-side: the model sees the inlined
+      // text, never the app URL (which would 404/401 at the provider).
+      expect(capturedPrompt).toContain('你好,世界')
+      expect(capturedPrompt).not.toContain(attachment.downloadUrl)
+    } finally {
+      await local.close()
+    }
+  })
+
+  test('chat maps attachment resolution errors before the SSE hijack', async () => {
+    const created = await app.inject({ method: 'POST', url: `/api/workspaces/${WS}/agent/sessions`, payload: {} })
+    const { session } = created.json()
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/workspaces/${WS}/agent/chat`,
+      payload: {
+        sessionId: session.id,
+        messages: [{ id: 'm1', role: 'user', parts: [{ type: 'file', url: 'https://example.com/a.png', mediaType: 'image/png' }] }],
+      },
+    })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error.code).toBe('INVALID_ATTACHMENT_URL')
+    expect(res.headers['content-type']).not.toContain('text/event-stream')
+  })
 })

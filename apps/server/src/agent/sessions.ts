@@ -34,7 +34,9 @@ function toDto(row: SessionRow): AgentSessionDto {
 function deriveTitle(messages: UIMessage[]): string {
   const firstUser = messages.find((m) => m.role === 'user')
   const text = firstUser?.parts.find((p) => p.type === 'text')
-  return text && text.type === 'text' ? text.text.replace(/\s+/g, ' ').trim().slice(0, TITLE_MAX) : ''
+  if (text && text.type === 'text') return text.text.replace(/\s+/g, ' ').trim().slice(0, TITLE_MAX)
+  const file = firstUser?.parts.find((p) => p.type === 'file')
+  return file && file.type === 'file' ? (file.filename ?? '附件').slice(0, TITLE_MAX) : ''
 }
 
 export class AgentSessionsStore {

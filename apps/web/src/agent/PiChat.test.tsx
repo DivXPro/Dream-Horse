@@ -36,6 +36,7 @@ function chatFetch(sessions: AgentSessionDto[]) {
     const url = String(input)
     if (url.includes('/agent/providers')) return jsonResponse({ providers: [{ id: 'mock', capabilities: { models: ['m'], toolCalling: true } }], defaultProvider: 'mock' })
     if (url.endsWith('/agent/sessions')) return jsonResponse({ sessions })
+    if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
     if (url.includes('/agent/sessions/')) return jsonResponse({ messages: [] })
     return jsonResponse({}, 404)
   }) as unknown as typeof fetch
@@ -225,6 +226,7 @@ describe('PiChat', () => {
       if (url.includes('/agent/providers')) return jsonResponse({ providers: [{ id: 'mock', capabilities: { models: ['m'], toolCalling: true } }], defaultProvider: 'mock' })
       if (url.includes('/agent/sessions/') && init?.method === 'DELETE') return new Response('nope', { status: 500 })
       if (url.endsWith('/agent/sessions')) return jsonResponse({ sessions })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
       if (url.includes('/agent/sessions/')) return jsonResponse({ messages: [] })
       return jsonResponse({}, 404)
     }) as unknown as typeof fetch

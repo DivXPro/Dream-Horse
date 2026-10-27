@@ -32,7 +32,7 @@ function agentUrl(cfg: AgentClientConfig, path: string): string {
   return `${cfg.baseUrl}/workspaces/${encodeURIComponent(cfg.workspaceId)}/agent${path}`
 }
 
-async function request<T>(cfg: AgentClientConfig, path: string, init?: RequestInit): Promise<T> {
+export async function request<T>(cfg: AgentClientConfig, path: string, init?: RequestInit): Promise<T> {
   // Call fetchFn as a free function, never as `cfg.fetchFn(...)`: the real
   // `window.fetch` throws "Illegal invocation" when `this` is not the window.
   const { fetchFn } = cfg
