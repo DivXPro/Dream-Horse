@@ -47,8 +47,11 @@ function sseChatResponse(): Response {
   })
 }
 
-function renderPanel(fetchFn: typeof fetch, sessionId: string | null = 's1') {
-  const ensureSession = vi.fn(async () => ({ id: 's1' }))
+function renderPanel(
+  fetchFn: typeof fetch,
+  sessionId: string | null = 's1',
+  ensureSession: () => Promise<{ id: string }> = vi.fn(async () => ({ id: 's1' })),
+) {
   const activateSession = vi.fn()
   render(
     <AppRuntimeContext.Provider value={makeRuntime(fetchFn)}>
@@ -249,6 +252,104 @@ describe('ChatPanel', () => {
     fireEvent.change(screen.getByPlaceholderText(/让 PI 帮你/), { target: { value: 'hello' } })
     expect(screen.getByRole('button', { name: '发送' })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: '移除 bad.txt' }))
+    expect(screen.getByRole('button', { name: '发送' })).toBeEnabled()
+  })
+
+  test('选择文件同步注册上传中草稿,会话创建期间阻塞发送', async () => {
+    let resolveSession!: (session: { id: string }) => void
+    const sessionPending = new Promise<{ id: string }>((resolve) => {
+      resolveSession = resolve
+    })
+    const ensureSession = vi.fn(() => sessionPending)
+    const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/attachments') && init?.method === 'POST') return jsonResponse({ attachment: { id: 'a1', originalName: 'note.txt', mimeType: 'text/plain', sizeBytes: 5, createdAt: 1, downloadUrl: 'http://localhost/api/workspaces/workspace_dreamloom/agent/sessions/s1/attachments/a1/content' } }, 201)
+      if (url.includes('/messages')) return jsonResponse({ messages: [] })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      return jsonResponse({}, 404)
+    })
+    const fetchFn = mockFetch as unknown as typeof fetch
+    renderPanel(fetchFn, null, ensureSession)
+    await screen.findByText(/我是 PI/)
+    fireEvent.change(screen.getByPlaceholderText(/让 PI 帮你/), { target: { value: 'hi' } })
+    expect(screen.getByRole('button', { name: '发送' })).toBeEnabled()
+    fireEvent.change(screen.getByLabelText('选择附件'), { target: { files: [new File(['hello'], 'note.txt', { type: 'text/plain' })] } })
+    // 会话创建尚未完成,但上传中草稿已同步注册:即使有文本也禁止发送。
+    await screen.findByText('note.txt')
+    expect(screen.getByRole('button', { name: '发送' })).toBeDisabled()
+    resolveSession({ id: 's1' })
+    // 会话建好后才发出 POST,上传完成回到 ready、发送解禁。
+    await waitFor(() => expect(screen.getByRole('button', { name: '发送' })).toBeEnabled())
+    expect(ensureSession).toHaveBeenCalledTimes(1)
+    expect(
+      mockFetch.mock.calls.some(
+        ([input, init]) => String(input).endsWith('/attachments') && init?.method === 'POST',
+      ),
+    ).toBe(true)
+  })
+
+  test('建会话失败时本次上传转为可重试错误,重试成功后可发送', async () => {
+    let rejectSession!: (error: Error) => void
+    let sessionResult: Promise<{ id: string }> = new Promise<{ id: string }>((_, reject) => {
+      rejectSession = reject
+    })
+    const ensureSession = vi.fn(() => sessionResult)
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/attachments') && init?.method === 'POST') return jsonResponse({ attachment: { id: 'a1', originalName: 'note.txt', mimeType: 'text/plain', sizeBytes: 5, createdAt: 1, downloadUrl: 'http://localhost/api/workspaces/workspace_dreamloom/agent/sessions/s1/attachments/a1/content' } }, 201)
+      if (url.includes('/messages')) return jsonResponse({ messages: [] })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+    renderPanel(fetchFn, null, ensureSession)
+    await screen.findByText(/我是 PI/)
+    fireEvent.change(screen.getByLabelText('选择附件'), { target: { files: [new File(['hello'], 'note.txt', { type: 'text/plain' })] } })
+    await screen.findByText('note.txt')
+    rejectSession(new Error('create failed'))
+    // 失败不静默:草稿转为 error 并给出重试/移除入口,发送保持阻塞。
+    await screen.findByRole('button', { name: '重试 note.txt' })
+    expect(screen.getByRole('button', { name: '发送' })).toBeDisabled()
+    // 重试重新走 ensureSession,成功后上传完成、发送解禁。
+    let resolveRetry!: (session: { id: string }) => void
+    sessionResult = new Promise<{ id: string }>((resolve) => {
+      resolveRetry = resolve
+    })
+    fireEvent.click(screen.getByRole('button', { name: '重试 note.txt' }))
+    await waitFor(() => expect(ensureSession).toHaveBeenCalledTimes(2))
+    resolveRetry({ id: 's1' })
+    await waitFor(() => expect(screen.getByRole('button', { name: '发送' })).toBeEnabled())
+  })
+
+  test('移除就绪附件在 DELETE 完成前阻塞发送,重复点击不会重复删除', async () => {
+    let resolveDelete!: (response: Response) => void
+    const deletePending = new Promise<Response>((resolve) => {
+      resolveDelete = resolve
+    })
+    let deleteCalls = 0
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/attachments/') && init?.method === 'DELETE') {
+        deleteCalls += 1
+        return deletePending
+      }
+      if (url.endsWith('/attachments') && init?.method === 'POST') return jsonResponse({ attachment: { id: 'a1', originalName: 'note.txt', mimeType: 'text/plain', sizeBytes: 5, createdAt: 1, downloadUrl: 'http://localhost/api/workspaces/workspace_dreamloom/agent/sessions/s1/attachments/a1/content' } }, 201)
+      if (url.includes('/messages')) return jsonResponse({ messages: [] })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+    renderPanel(fetchFn)
+    await screen.findByText(/我是 PI/)
+    fireEvent.change(screen.getByLabelText('选择附件'), { target: { files: [new File(['hello'], 'note.txt', { type: 'text/plain' })] } })
+    await waitFor(() => expect(screen.getByRole('button', { name: '发送' })).toBeEnabled())
+    fireEvent.change(screen.getByPlaceholderText(/让 PI 帮你/), { target: { value: 'hi' } })
+    // 点击移除后 DELETE 挂起:草稿仍在,但发送被阻塞;重复点击只发一次 DELETE。
+    fireEvent.click(screen.getByRole('button', { name: '移除 note.txt' }))
+    expect(screen.getByRole('button', { name: '发送' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: '移除 note.txt' }))
+    await waitFor(() => expect(deleteCalls).toBe(1))
+    // DELETE 完成后草稿消失,文本仍在,发送解禁。
+    resolveDelete(new Response(null, { status: 204 }))
+    await waitFor(() => expect(screen.queryByText('note.txt')).toBeNull())
     expect(screen.getByRole('button', { name: '发送' })).toBeEnabled()
   })
 

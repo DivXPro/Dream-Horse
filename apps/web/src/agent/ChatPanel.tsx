@@ -210,20 +210,39 @@ function ChatSurface({
     [agent],
   )
 
-  // 选择文件后先建会话(首次上传即物化会话),再逐项上传、各自独立显示状态。
+  // 选择文件先同步注册 uploading 草稿(立即阻塞发送,会话创建期间也不例外),
+  // 随后先建会话(首次上传即物化)再逐项 POST;建会话失败把本次草稿全部
+  // 转为可重试的 error,而不是静默丢弃。
   const uploadFiles = useCallback(
     async (files: File[]) => {
       if (files.length === 0) return
-      const sid = await getSessionId()
       const items = files.map((file) => ({ key: crypto.randomUUID(), file }))
+      const pendingKeys = new Set<string>(items.map((it) => it.key))
       setDrafts((prev) => [
         ...prev,
         ...items.map(({ key, file }) => ({ key, file, status: 'uploading' as const })),
       ])
+      let sid: string
+      try {
+        sid = await getSessionId()
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err)
+        setDrafts((prev) =>
+          prev.map((d) =>
+            pendingKeys.has(d.key) && d.status === 'uploading'
+              ? { key: d.key, file: items.find((it) => it.key === d.key)!.file, status: 'error' as const, error: message }
+              : d,
+          ),
+        )
+        return
+      }
       await Promise.all(items.map(({ key, file }) => postDraft(sid, file, key)))
     },
     [getSessionId, postDraft],
   )
+
+  // 删除进行中的附件 key:DELETE 未 settle 前阻塞发送,且忽略重复移除点击。
+  const [deletingKeys, setDeletingKeys] = useState<Set<string>>(new Set())
 
   // 移除 ready 项先 DELETE 服务端对象再更新 state;未上传项(失败/上传中)直接移除。
   const removeDraft = useCallback(
@@ -232,12 +251,21 @@ function ChatSurface({
         setDrafts((prev) => prev.filter((d) => d.key !== item.key))
         return
       }
+      if (deletingKeys.has(item.key)) return
+      setDeletingKeys((prev) => new Set(prev).add(item.key))
       void getSessionId()
         .then((sid) => deleteAgentAttachment(agent, sid, item.attachment!.id))
         .then(() => setDrafts((prev) => prev.filter((d) => d.key !== item.key)))
         .catch(() => toast.error('附件删除失败,请重试'))
+        .finally(() => {
+          setDeletingKeys((prev) => {
+            const next = new Set(prev)
+            next.delete(item.key)
+            return next
+          })
+        })
     },
-    [agent, getSessionId],
+    [agent, deletingKeys, getSessionId],
   )
 
   const retryDraft = useCallback(
@@ -252,13 +280,13 @@ function ChatSurface({
     [getSessionId, postDraft],
   )
 
-  // uploading/error 草稿阻塞发送;文本为空时允许仅附件发送。
+  // uploading/error 草稿与删除中的附件都阻塞发送;文本为空时允许仅附件发送。
   const readyDrafts = drafts.filter((d) => d.status === 'ready' && d.attachment)
   const draftsBlocking = drafts.some((d) => d.status !== 'ready')
   const send = useCallback(() => {
     const text = input.trim()
     const ready = drafts.filter((d) => d.status === 'ready' && d.attachment)
-    const blocked = busy || drafts.some((d) => d.status !== 'ready')
+    const blocked = busy || drafts.some((d) => d.status !== 'ready') || deletingKeys.size > 0
     if (blocked || (!text && ready.length === 0)) return
     const parts: UIMessage['parts'] = [
       ...(text ? [{ type: 'text' as const, text }] : []),
@@ -272,7 +300,7 @@ function ChatSurface({
     setInput('')
     setDrafts([])
     void chat.sendMessage({ parts })
-  }, [input, drafts, busy, chat])
+  }, [input, drafts, busy, deletingKeys, chat])
 
   // ChatGPT 式再编辑重发:截断该消息之后的全部分支,替换文本后重跑;
   // onFinish 的回写会把新分支落库(旧分支自然被覆盖)。非文本 parts(file 等)
@@ -358,7 +386,7 @@ function ChatSurface({
             <button
               type="button"
               aria-label={busy ? '停止' : '发送'}
-              disabled={!busy && (draftsBlocking || (!input.trim() && readyDrafts.length === 0))}
+              disabled={!busy && (draftsBlocking || deletingKeys.size > 0 || (!input.trim() && readyDrafts.length === 0))}
               onClick={busy ? () => void chat.stop() : send}
               className="dl-metal-send"
             >
