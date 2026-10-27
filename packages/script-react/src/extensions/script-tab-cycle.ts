@@ -142,14 +142,17 @@ export const ScriptTabCycleExtension = () =>
         // the popup holds the focus, so ProseMirror's own keymap never sees
         // the key. A document-level capture listener reroutes Tab from inside
         // a popup into the same command; the conversion swaps the node view,
-        // which unmounts (closes) the popup itself.
+        // which unmounts (closes) the popup itself. A popup whose picker opts
+        // into `onTab` (carrying `data-tab-skip`) owns its Tab — the listener
+        // stays out so the parent field flow can advance instead.
         new Plugin({
           key: new PluginKey('popupTabCycle'),
           view: () => {
             const onKeyDown = (event: KeyboardEvent) => {
               if (event.key !== 'Tab' || event.shiftKey) return
               const target = event.target as HTMLElement | null
-              if (!target?.closest?.('.dl-option-popup')) return
+              const popup = target?.closest?.('.dl-option-popup')
+              if (!popup || popup.hasAttribute('data-tab-skip')) return
               event.preventDefault()
               this.editor.commands.cycleBlockType()
             }

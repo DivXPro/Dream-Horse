@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react'
-import type { ComponentType } from 'react'
+import type { ComponentType, KeyboardEvent } from 'react'
 import { Combobox } from '@base-ui/react/combobox'
 import type { Character, Location } from '@dreamloom/script-core'
 import type { EntityDictionary } from '@dreamloom/script-core'
@@ -26,6 +26,11 @@ export type EntityComboboxProps = {
   onChange: (value: EntityRef | null) => void
   /** Any close (pick, Esc, outside press) ends the field's editing state. */
   onClose: () => void
+  /**
+   * Tab is a skip gesture, not a commit: report it so the parent advances to
+   * the next field. The typed draft stays uncommitted.
+   */
+  onTab?: () => void
   placeholder?: string
   /**
    * Open the popup as soon as the component mounts. Use it when mounting the
@@ -61,6 +66,7 @@ export function EntityCombobox({
   value,
   onChange,
   onClose,
+  onTab,
   placeholder,
   defaultOpen,
 }: EntityComboboxProps) {
@@ -99,6 +105,16 @@ export function EntityCombobox({
   // A pick already reported `onChange`; Esc must report nothing. Both skip
   // the close-time commit of the typed draft.
   const selectedRef = useRef(false)
+  // Tab is owned by the parent's field flow: the popup must not commit the
+  // typed draft when the close that follows it arrives.
+  const tabSkippedRef = useRef(false)
+  const handleTabKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== 'Tab' || event.shiftKey || !onTab) return
+    event.preventDefault()
+    event.stopPropagation()
+    tabSkippedRef.current = true
+    onTab()
+  }
 
   const close = (commit: boolean) => {
     if (commit && !selectedRef.current) onChange(resolveCommit(draft))
@@ -126,6 +142,10 @@ export function EntityCombobox({
       }}
       onOpenChange={(open, details) => {
         if (open) return
+        if (tabSkippedRef.current) {
+          tabSkippedRef.current = false
+          return
+        }
         if (details.reason === 'escape-key') {
           close(false)
         } else if (details.reason === 'item-press') {
@@ -158,7 +178,12 @@ export function EntityCombobox({
           {/* finalFocus=false: do not return focus to the trigger on close —
               letting the focus drop ends the node view's editing session via
               its focusout logic. */}
-          <Combobox.Popup className="dl-option-popup" finalFocus={false}>
+          <Combobox.Popup
+            className="dl-option-popup"
+            finalFocus={false}
+            data-tab-skip={onTab ? '' : undefined}
+            onKeyDown={handleTabKeyDown}
+          >
             <div className="dl-option-search">
               <Combobox.Input
                 className="dl-entity-combobox-input"
