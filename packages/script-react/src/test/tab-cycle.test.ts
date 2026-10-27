@@ -297,6 +297,34 @@ describe('insertNextScene 在当前场次后插入空场次', () => {
     expect(autoEditBlockKey.getState(editor.state)?.blockId).toBe(inserted.attrs.blockId)
     editor.destroy()
   })
+
+  it('rejects a caret outside a scene heading without changing the document', async () => {
+    const editor = createEditor()
+    await nextTick()
+    const childCount = editor.state.doc.childCount
+    setCursorInBlock(editor, 'block_002')
+
+    expect(editor.commands.insertNextScene()).toBe(false)
+    expect(editor.state.doc.childCount).toBe(childCount)
+    expect(blockById(editor, 'block_002')?.type.name).toBe('action')
+    expect(autoEditBlockKey.getState(editor.state)?.blockId ?? null).toBeNull()
+    editor.destroy()
+  })
+
+  it('rejects a range selection inside a scene heading without changing the document', async () => {
+    const editor = createEditor()
+    await nextTick()
+    const childCount = editor.state.doc.childCount
+    const heading = blockById(editor, 'block_001')!
+    const pos = posOfBlock(editor, 'block_001')
+    editor.commands.setTextSelection({ from: pos + 1, to: pos + heading.nodeSize - 1 })
+
+    expect(editor.commands.insertNextScene()).toBe(false)
+    expect(editor.state.doc.childCount).toBe(childCount)
+    expect(blockById(editor, 'block_001')?.textContent).toBe(heading.textContent)
+    expect(autoEditBlockKey.getState(editor.state)?.blockId ?? null).toBeNull()
+    editor.destroy()
+  })
 })
 
 describe('Backspace 删除结构化块整块', () => {

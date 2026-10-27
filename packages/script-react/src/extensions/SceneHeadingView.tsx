@@ -199,9 +199,9 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
 
   /** Advance the continuous sequence to its next field, or — when the last
    *  field was reached — save the heading and open a fresh scene block.
-   *  Returns false for manual edits (the queue is `null`), which never reach
-   *  the next field or create a block. An empty queue means the current
-   *  field IS the last one; it is consumed either way. */
+   *  Returns false for manual edits (the queue is `null`) or when the final
+   *  insertion command rejects the current selection. An empty queue means
+   *  the current field IS the last one; it is consumed either way. */
   const advanceContinuousField = () => {
     const remaining = autoQueueRef.current
     if (remaining === null) return false
@@ -216,8 +216,7 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
     }
     closeHandledRef.current = true
     setEditingField(null)
-    editor.commands.insertNextScene()
-    return true
+    return editor.commands.insertNextScene()
   }
 
   /** A field's picker closed: an applied value advances the sequence; any

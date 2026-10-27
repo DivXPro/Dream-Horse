@@ -10,6 +10,7 @@ import {
 } from '@dreamloom/script-core'
 import { createScriptEditor } from '../index.js'
 import type { OptionSelectProps } from '../extensions/heading-editor/OptionSelect.js'
+import { EntityCombobox } from '../extensions/heading-editor/EntityCombobox.js'
 import type { EntityComboboxProps } from '../extensions/heading-editor/EntityCombobox.js'
 import type { PickerComponents } from '../extensions/heading-editor/pickers.js'
 import { registerScriptComponents } from '../component-registry.js'
@@ -218,6 +219,49 @@ describe('injected pickers', () => {
     const headings = editor.view.dom.querySelectorAll('.dl-scene-heading')
     const nextHeading = headings[headings.length - 1] as HTMLElement
     expect(nextHeading.querySelector('[data-testid="stub-select"]')).not.toBeNull()
+    editor.destroy()
+    unregister()
+  })
+
+  it('keeps injected picker Tab in the continuous flow without committing its draft', async () => {
+    const outsideCommitModes: Array<boolean | undefined> = []
+    const StubCombobox = (props: EntityComboboxProps) => {
+      outsideCommitModes.push(props.commitOnOutsidePress)
+      return <EntityCombobox {...props} />
+    }
+    const { dictionary, editor, unregister } = createEditor({ entityCombobox: StubCombobox })
+    await nextTick()
+    await insertSceneHeading(editor)
+
+    const originalPos = editor.state.doc.childCount - 1
+    const original = () => editor.state.doc.child(originalPos)
+    const childCount = editor.state.doc.childCount
+    const ext = Array.from(document.body.querySelectorAll('.dl-option-item')).find(
+      (item) => item.textContent === '外',
+    ) as HTMLElement
+    act(() => {
+      fireEvent.pointerDown(ext)
+      fireEvent.click(ext)
+    })
+    await nextTick()
+    await nextTick()
+
+    const input = document.body.querySelector('.dl-entity-combobox-input') as HTMLInputElement
+    expect(input).not.toBeNull()
+    expect(outsideCommitModes.length).toBeGreaterThan(0)
+    expect(outsideCommitModes.every((mode) => mode === false)).toBe(true)
+    fireEvent.change(input, { target: { value: '注入器未保存地点' } })
+    fireEvent.keyDown(input, { key: 'Tab' })
+    await nextTick()
+    await nextTick()
+
+    expect(original().type.name).toBe('sceneHeading')
+    expect(original().attrs.intExt).toBe('EXT')
+    expect(original().attrs.locationId).toBeNull()
+    expect(original().textContent).not.toContain('注入器未保存地点')
+    expect(dictionary.getLocations()).toHaveLength(2)
+    expect(editor.state.doc.childCount).toBe(childCount)
+    expect(editor.view.dom.querySelector('[aria-label="时段"]')).not.toBeNull()
     editor.destroy()
     unregister()
   })

@@ -21,23 +21,35 @@ async function createBlankHeading(page: Page) {
   await expect(page.locator('.dl-option-popup').first()).toBeVisible()
 }
 
-test('selecting all three fields creates another blank scene and opens its first picker', async ({ page }) => {
+test('keyboard-only entry chains all fields, then Escape closes the next picker without inserting', async ({ page }) => {
   await page.goto('/?scenario=feature-film')
   const initialCount = await page.locator('.dl-scene-heading').count()
   await createBlankHeading(page)
   const current = page.locator('.dl-scene-heading').nth(initialCount)
   const popup = page.locator('.dl-option-popup').first()
 
-  // Exact match: '内外' also contains '外' and would trip strict mode.
-  await popup.getByRole('option', { name: '外', exact: true }).click()
-  await popup.locator('.dl-option-item', { hasText: '旧货码头' }).click()
-  await popup.locator('.dl-option-item', { hasText: '夜' }).click()
+  await expect(popup.getByRole('option', { name: '内', exact: true })).toBeFocused()
+  await page.keyboard.press('Enter')
+  const locationInput = popup.locator('.dl-entity-combobox-input')
+  await expect(locationInput).toBeFocused()
+  await locationInput.type('新码头')
+  await page.keyboard.press('Enter')
+  await expect(current.locator('[aria-label="时段"]')).toBeVisible()
+  await expect(popup.getByRole('option', { name: '日', exact: true })).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
 
   await expect(page.locator('.dl-scene-heading')).toHaveCount(initialCount + 2)
-  await expect(current.locator('.dl-scene-heading-formatted')).toHaveText('外. 旧货码头 - 夜')
+  await expect(current.locator('.dl-scene-heading-formatted')).toHaveText('内. 新码头 - 夜')
   const next = page.locator('.dl-scene-heading').nth(initialCount + 1)
   await expect(next.locator('[aria-label="内景/外景"]')).toBeVisible()
   await expect(popup).toBeVisible()
+  await expect(popup.getByRole('option', { name: '内', exact: true })).toBeFocused()
+
+  await page.keyboard.press('Escape')
+  await expect(popup).toHaveCount(0)
+  await expect(page.locator('.dl-scene-heading')).toHaveCount(initialCount + 2)
+  await expect(next.locator('.dl-heading-segment')).toHaveText(['内/外', '地点', '时段'])
 })
 
 test('Tab skips unconfirmed values and the last Tab creates another scene', async ({ page }) => {

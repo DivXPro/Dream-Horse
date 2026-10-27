@@ -160,6 +160,54 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     editor.destroy()
   })
 
+  it('ends the flow and keeps committed fields when the final scene insertion fails', async () => {
+    const { editor } = createEditor()
+    await nextTick()
+    act(() => {
+      editor.commands.insertContentAt(editor.state.doc.content.size, {
+        type: 'transition',
+        attrs: { blockId: 'block_transition' },
+        content: [{ type: 'text', text: '切至：' }],
+      })
+    })
+    await nextTick()
+    caretInto(editor, 'transition')
+    act(() => {
+      editor.commands.insertNextBlock()
+    })
+    await nextTick()
+    await nextTick()
+
+    pickOption('外')
+    await nextTick()
+    await nextTick()
+    pickOption('旧货码头')
+    await nextTick()
+    await nextTick()
+
+    const originalPos = editor.state.doc.childCount - 1
+    const original = () => editor.state.doc.child(originalPos)
+    const childCount = editor.state.doc.childCount
+    const moveSelectionOutsideHeading = () => {
+      editor.off('update', moveSelectionOutsideHeading)
+      caretInto(editor, 'action')
+    }
+    editor.on('update', moveSelectionOutsideHeading)
+    pickOption('夜')
+    await nextTick()
+    await nextTick()
+
+    expect(editor.state.selection.$from.node(1).type.name).toBe('action')
+    expect(original().attrs.intExt).toBe('EXT')
+    expect(original().attrs.locationId).toBe('location_001')
+    expect(original().attrs.timeOfDay).toBe('夜')
+    expect(original().textContent).toBe('外. 旧货码头 - 夜')
+    expect(editor.state.doc.childCount).toBe(childCount)
+    expect(popupOpen()).toBe(false)
+    expect(editor.view.dom.querySelector('[aria-label="内景/外景"]')).toBeNull()
+    editor.destroy()
+  })
+
   it('Tab advances without applying values or a location draft, then creates another scene', async () => {
     const { dictionary, editor } = createEditor()
     await nextTick()

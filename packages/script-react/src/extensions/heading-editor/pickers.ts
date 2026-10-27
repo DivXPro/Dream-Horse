@@ -17,6 +17,19 @@ import type { EntityComboboxComponent } from './EntityCombobox.js'
  * - Keep the `dl-option-popup` class on the popup element: the node view's
  *   focusout logic treats focus inside it as internal to the editing session
  *   (see popup-focus.ts).
+ * - When the optional `onTab` callback is supplied, a non-Shift Tab inside the
+ *   popup is a field-skip intent: prevent its default focus movement, report
+ *   `onTab`, and do not call `onChange` or `onClose` for that gesture. The
+ *   popup MUST also carry `data-tab-skip` whenever `onTab` is supplied. The
+ *   editor's document-capture listener runs before React's bubble handlers and
+ *   uses this attribute to leave Tab to the picker instead of cycling the
+ *   block type. Without `onTab`, omit both the callback handling and attribute
+ *   to preserve the editor's normal Tab behavior.
+ * - `EntityComboboxProps.commitOnOutsidePress` controls draft disposal when an
+ *   outside press closes the popup. Its default `true` preserves manual-edit
+ *   behavior (commit the draft); continuous input supplies `false`, meaning
+ *   discard the draft and report only `onClose`. It does not change Tab: Tab
+ *   never commits a draft when `onTab` is supplied.
  * - `OptionItem.description` (optional) is a second-line explanation the
  *   built-in renders gray and one size smaller; injected pickers may ignore
  *   it (used by the transition kind picker).
