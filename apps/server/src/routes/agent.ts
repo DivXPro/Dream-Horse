@@ -43,10 +43,11 @@ export function agentRoutes(app: FastifyInstance) {
   })
 
   // DELETE /api/workspaces/:workspaceId/agent/sessions/:sessionId
+  // Scoped session row delete plus best-effort attachment object cleanup.
   app.delete('/api/workspaces/:workspaceId/agent/sessions/:sessionId', async (request, reply) => {
     const tenant = requireTenant(request)
     const { sessionId } = request.params as { sessionId: string }
-    await sessions.remove(tenant.workspaceId, tenant.userId, sessionId)
+    await app.agentAttachments.deleteForSession({ ...tenant, sessionId })
     return reply.code(204).send()
   })
 
