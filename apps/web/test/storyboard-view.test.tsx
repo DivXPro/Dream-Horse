@@ -62,10 +62,10 @@ test('scene header block leads the horizontal shot row (Laper column rotated)', 
   expect(within(head).getByText('D/N')).toBeInTheDocument()
   expect(within(head).getByText('夜')).toBeInTheDocument()
 
-  // 打开 jumps to the canvas for the scene; 自动分镜 is a disabled AI placeholder.
+  // 打开 jumps to the canvas for the scene; 自动分镜 is available for PI.
   fireEvent.click(within(head).getByRole('button', { name: '打开' }))
   expect(onOpenScene).toHaveBeenCalledWith('scene_001')
-  expect(within(head).getByRole('button', { name: '自动分镜' })).toBeDisabled()
+  expect(within(head).getByRole('button', { name: '自动分镜' })).toBeEnabled()
 
   // The head block is the first item of the row — shot cards and the add card
   // follow it, nothing precedes it.

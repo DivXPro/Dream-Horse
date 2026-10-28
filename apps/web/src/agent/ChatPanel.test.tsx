@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { createUIMessageStreamResponse } from 'ai'
 import type { UIMessage, UIMessageChunk } from 'ai'
@@ -418,5 +418,87 @@ describe('ChatPanel', () => {
     await waitFor(() =>
       expect(chatBody?.context).toBe('用户正在「写作」视图,编辑剧本《暗河》'),
     )
+  })
+
+  test('自动提示词等待当前回答结束再发送,并保留输入草稿', async () => {
+    const prompt = '请使用 storyboarding Skill 自动分镜'
+    const chatBodies: Array<Record<string, unknown>> = []
+    let finishFirstResponse: (() => void) | undefined
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/agent/chat')) {
+        chatBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
+        if (chatBodies.length === 1) {
+          return createUIMessageStreamResponse({
+            stream: new ReadableStream({
+              start(controller) {
+                controller.enqueue({ type: 'start', messageId: 'a1' })
+                controller.enqueue({ type: 'start-step' })
+                controller.enqueue({ type: 'text-start', id: 't1' })
+                finishFirstResponse = () => {
+                  controller.enqueue({ type: 'text-delta', id: 't1', delta: '先处理完' })
+                  controller.enqueue({ type: 'text-end', id: 't1' })
+                  controller.enqueue({ type: 'finish-step' })
+                  controller.enqueue({ type: 'finish', finishReason: 'stop' })
+                  controller.close()
+                }
+              },
+            }),
+          })
+        }
+        return sseResponse([
+          { type: 'start', messageId: 'a2' },
+          { type: 'start-step' },
+          { type: 'text-start', id: 't2' },
+          { type: 'text-delta', id: 't2', delta: '开始分镜' },
+          { type: 'text-end', id: 't2' },
+          { type: 'finish-step' },
+          { type: 'finish', finishReason: 'stop' },
+        ])
+      }
+      if (url.endsWith('/messages') && init?.method === 'PUT') return new Response(null, { status: 204 })
+      if (url.includes('/messages')) return jsonResponse({ messages: [] })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+    const onPendingPromptSent = vi.fn()
+    const panel = (
+      pendingPrompt?: string,
+    ) => (
+      <AppRuntimeContext.Provider value={makeRuntime(fetchFn)}>
+        <ChatPanel
+          agent={{ baseUrl: '/api', workspaceId: 'workspace_dreamloom', fetchFn }}
+          sessionId="s1"
+          ensureSession={vi.fn(async () => ({ id: 's1' }))}
+          activateSession={vi.fn()}
+          pendingPrompt={pendingPrompt}
+          onPendingPromptSent={onPendingPromptSent}
+        />
+      </AppRuntimeContext.Provider>
+    )
+    const view = render(panel())
+    await screen.findByText(/我是 PI/)
+    typeAndSend('先处理这条')
+    await waitFor(() => expect(chatBodies).toHaveLength(1))
+    fireEvent.change(screen.getByPlaceholderText(/让 PI 帮你/), { target: { value: '保留这条草稿' } })
+
+    view.rerender(panel(prompt))
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    expect(chatBodies).toHaveLength(1)
+
+    await act(async () => {
+      finishFirstResponse?.()
+    })
+    await screen.findByText('开始分镜')
+    await waitFor(() => expect(chatBodies).toHaveLength(2))
+    const messages = chatBodies[1]?.messages as Array<{
+      role: string
+      parts: Array<{ type: string; text?: string }>
+    }>
+    expect(messages.at(-1)).toMatchObject({ role: 'user', parts: [{ type: 'text', text: prompt }] })
+    expect(screen.getByPlaceholderText(/让 PI 帮你/)).toHaveValue('保留这条草稿')
+    expect(onPendingPromptSent).toHaveBeenCalledTimes(1)
   })
 })

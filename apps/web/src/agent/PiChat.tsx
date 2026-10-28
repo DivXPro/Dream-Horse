@@ -10,6 +10,7 @@ import { listAgentProviders } from './api.js'
 import { buildAgentContext } from './context.js'
 import { groupSessionsByRecency, useAgentSessions } from './sessions.js'
 import { ChatPanel } from './ChatPanel.js'
+import { AGENT_PROMPT_EVENT } from './prompt-request.js'
 
 /**
  * The global PI chat: a floating bubble (bottom-right) that expands into a
@@ -21,6 +22,7 @@ export function PiChat() {
   const [open, setOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [configured, setConfigured] = useState<boolean | null>(null)
+  const [pendingPrompt, setPendingPrompt] = useState<string | null>(null)
   const agent = runtime.agent
   // 用户当前操作状态(编辑哪个剧本/场景、哪个视图),随每次 chat 请求作为
   // 背景提示提交,让 agent 无需反问「哪一集」。
@@ -40,6 +42,18 @@ export function PiChat() {
   // 历史列表按相对时间成组(今天/昨天/7 天内/30 天内/更早按月),条目不再
   // 显示具体时间——DeepSeek chat list 的惯例。
   const sessionGroups = useMemo(() => groupSessionsByRecency(sessions.sessions), [sessions.sessions])
+
+  useEffect(() => {
+    const onPrompt = (event: Event) => {
+      const prompt = (event as CustomEvent<unknown>).detail
+      if (typeof prompt !== 'string' || !prompt.trim()) return
+      setPendingPrompt(prompt)
+      setHistoryOpen(false)
+      setOpen(true)
+    }
+    window.addEventListener(AGENT_PROMPT_EVENT, onPrompt)
+    return () => window.removeEventListener(AGENT_PROMPT_EVENT, onPrompt)
+  }, [])
 
   useEffect(() => {
     if (!open || !agent) return
@@ -220,6 +234,8 @@ export function PiChat() {
               ensureSession={sessions.materialize}
               activateSession={sessions.activate}
               contextText={contextText}
+              pendingPrompt={pendingPrompt ?? undefined}
+              onPendingPromptSent={() => setPendingPrompt(null)}
             />
           ) : (
             <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">加载中…</div>

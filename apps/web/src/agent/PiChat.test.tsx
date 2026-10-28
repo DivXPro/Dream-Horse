@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import { createUIMessageStreamResponse } from 'ai'
 import { toast } from 'sonner'
 import { PiChat } from './PiChat.js'
 import { AppRuntimeContext } from '../runtime.js'
@@ -286,5 +287,57 @@ describe('PiChat', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: /PI/ }))
     await waitFor(() => expect(screen.getByText(/未配置模型/).id).toBeDefined())
+  })
+
+  test('收到自动提示词后展开面板并通过当前会话发送', async () => {
+    const prompt = '请使用 storyboarding Skill 为当前场景自动分镜'
+    const chatBodies: Array<{
+      messages?: Array<{ role: string; parts: Array<{ type: string; text?: string }> }>
+    }> = []
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/agent/providers')) {
+        return jsonResponse({ providers: [{ id: 'mock', capabilities: { models: ['m'], toolCalling: true } }], defaultProvider: 'mock' })
+      }
+      if (url.includes('/agent/chat')) {
+        chatBodies.push(JSON.parse(String(init?.body)))
+        return createUIMessageStreamResponse({
+          stream: new ReadableStream({
+            start(controller) {
+              controller.enqueue({ type: 'start', messageId: 'a1' })
+              controller.enqueue({ type: 'start-step' })
+              controller.enqueue({ type: 'text-start', id: 't1' })
+              controller.enqueue({ type: 'text-delta', id: 't1', delta: '开始分镜' })
+              controller.enqueue({ type: 'text-end', id: 't1' })
+              controller.enqueue({ type: 'finish-step' })
+              controller.enqueue({ type: 'finish', finishReason: 'stop' })
+              controller.close()
+            },
+          }),
+        })
+      }
+      if (url.endsWith('/agent/sessions') && init?.method === 'POST') {
+        return jsonResponse({ session: makeSession('s-auto', '自动分镜', Date.now()) })
+      }
+      if (url.endsWith('/agent/sessions')) return jsonResponse({ sessions: [] })
+      if (url.endsWith('/messages') && init?.method === 'PUT') return new Response(null, { status: 204 })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      if (url.includes('/agent/sessions/')) return jsonResponse({ messages: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+
+    render(
+      <AppRuntimeContext.Provider value={makeRuntime(fetchFn)}>
+        <PiChat />
+      </AppRuntimeContext.Provider>,
+    )
+    fireEvent(window, new CustomEvent('dreamloom:agent-prompt', { detail: prompt }))
+
+    expect(await screen.findByTestId('pi-panel')).toBeDefined()
+    await waitFor(() => expect(chatBodies).toHaveLength(1))
+    expect(chatBodies[0]?.messages?.at(-1)).toMatchObject({
+      role: 'user',
+      parts: [{ type: 'text', text: prompt }],
+    })
   })
 })

@@ -5,8 +5,10 @@ import type { EpisodeId, SceneId, ShotId } from '@dreamloom/script-core'
 import type { SceneProjection } from '@dreamloom/script-core'
 import { useScriptProjection } from '@dreamloom/script-react'
 import { Button } from '@/components/ui/button'
+import { requestAgentPrompt } from '../agent/prompt-request.js'
 import { useAppRuntime } from '../runtime.js'
 import { ShotCard } from '../components/ShotCard.js'
+import { buildAutoStoryboardPrompt } from './storyboard-prompt.js'
 
 const pad = (value: number) => String(value).padStart(2, '0')
 
@@ -24,7 +26,7 @@ function shortIntExt(intExt: SceneProjection['intExt']): string {
  * panel's shots in a horizontal scrollable row.
  * Layout follows Laper's board — a clapper-stripe-topped header holding the
  * scene's SCENE/I/E/LOCATION/D·N label grid and the only two header actions
- * (打开 jumps to the canvas, 自动分镜 is a disabled AI placeholder) — rotated
+ * (打开 jumps to the canvas, 自动分镜 asks PI to storyboard the scene) — rotated
  * so shots run horizontally. The board is the read-only overview: cards don't
  * edit here, clicking one opens the canvas focused on that shot, and 新增
  * creates the shot immediately then jumps there the same way. Shot metadata
@@ -132,7 +134,21 @@ export function StoryboardView({
                             打开
                           </Button>
                         )}
-                        <Button size="sm" className="flex-1" disabled title="AI 自动分镜即将上线">
+                        <Button
+                          size="sm"
+                          className="flex-1"
+                          title="让 PI 为此场景自动分镜"
+                          onClick={() =>
+                            requestAgentPrompt(
+                              buildAutoStoryboardPrompt({
+                                episodeId,
+                                episodeTitle: session.getEpisodeTitle(episodeId) ?? episodeId,
+                                sceneId: scene.sceneId,
+                                sceneHeading: scene.headingText,
+                              }),
+                            )
+                          }
+                        >
                           <Sparkles data-icon="inline-start" />
                           自动分镜
                         </Button>

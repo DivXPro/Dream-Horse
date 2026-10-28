@@ -23,6 +23,8 @@ export function ChatPanel({
   ensureSession,
   activateSession,
   contextText,
+  pendingPrompt,
+  onPendingPromptSent,
 }: {
   agent: AgentClientConfig
   sessionId: string | null
@@ -31,6 +33,8 @@ export function ChatPanel({
   activateSession: (sessionId: string) => void
   /** 用户当前操作状态(背景提示),随每次请求提交给服务端拼入 system prompt。 */
   contextText?: string
+  pendingPrompt?: string | undefined
+  onPendingPromptSent?: (() => void) | undefined
 }) {
   const runtime = useAppRuntime()
   const [initialData, setInitialData] = useState<{
@@ -76,6 +80,8 @@ export function ChatPanel({
       runtime={runtime}
       activateSession={activateSession}
       contextText={contextText}
+      pendingPrompt={pendingPrompt}
+      onPendingPromptSent={onPendingPromptSent}
       getSessionId={async () => {
         if (sessionIdRef.current) return sessionIdRef.current
         const session = await ensureSession()
@@ -94,6 +100,8 @@ function ChatSurface({
   getSessionId,
   activateSession,
   contextText,
+  pendingPrompt,
+  onPendingPromptSent,
 }: {
   agent: AgentClientConfig
   initialMessages: UIMessage[]
@@ -102,6 +110,8 @@ function ChatSurface({
   getSessionId: () => Promise<string>
   activateSession: (sessionId: string) => void
   contextText?: string | undefined
+  pendingPrompt: string | undefined
+  onPendingPromptSent: (() => void) | undefined
 }) {
   const [input, setInput] = useState('')
   // 发送区草稿(uploading/ready/error)。初始态 = 附件列表里未被任何消息 file
@@ -195,6 +205,17 @@ function ChatSurface({
   })
 
   const busy = chat.status === 'submitted' || chat.status === 'streaming'
+  const sentPendingPrompt = useRef<string | null>(null)
+  useEffect(() => {
+    if (!pendingPrompt) {
+      sentPendingPrompt.current = null
+      return
+    }
+    if (busy || sentPendingPrompt.current === pendingPrompt) return
+    sentPendingPrompt.current = pendingPrompt
+    void chat.sendMessage({ parts: [{ type: 'text', text: pendingPrompt }] })
+    onPendingPromptSent?.()
+  }, [busy, chat, pendingPrompt, onPendingPromptSent])
 
   // 上传单个草稿:成功后替换为 ready DTO;失败保留 File 与 error 供重试复用。
   const postDraft = useCallback(
