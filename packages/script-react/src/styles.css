@@ -946,3 +946,26 @@
     0 1px 2px rgba(0, 0, 0, 0.4),
     0 8px 24px rgba(0, 0, 0, 0.5);
 }
+
+/* 悬停滚动文本:外层裁剪单行溢出内容(以 inline-size 容器查询感知
+   实际可视宽度),悬停时内层文本以容器宽度为参照向左滑出,露出被裁掉的
+   部分。 */
+.dl-hover-scroll {
+  display: block;
+  overflow: hidden;
+  container-type: inline-size;
+}
+
+.dl-hover-scroll-text {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.dl-hover-scroll:hover .dl-hover-scroll-text {
+  animation: dl-hover-scroll 2.4s ease-in-out 300ms both;
+}
+
+@keyframes dl-hover-scroll {
+  from { transform: translateX(0); }
+  to { transform: translateX(min(0px, calc(100cqw - 100%))); }
+}

@@ -74,6 +74,7 @@ export {
   scriptPaginationPluginKey,
 } from './pagination/pagination-plugin.js'
 export { DefaultCharacterCard } from './components/DefaultCharacterCard.js'
+export { HoverScrollText } from './components/HoverScrollText.js'
 export { FormatPanel } from './components/FormatPanel.js'
 export type {
   FormatPanelComponent,
