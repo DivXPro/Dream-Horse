@@ -233,7 +233,10 @@ export class ImageGenService implements GenJobAdvancer {
     const brief = b['brief'] !== undefined && b['brief'] !== null ? parseImageBrief(b['brief']) : undefined
     const binding = parseEntityImageBinding(b['binding'])
     const rawPrompt = b['prompt'] as string
-    const composedPrompt = brief ? composeImageBrief(brief, rawPrompt) : undefined
+    const briefPrompt = brief ? composeImageBrief(brief, rawPrompt) : undefined
+    const composedPrompt = targetAssetType === 'character_avatar'
+      ? `${briefPrompt ?? rawPrompt.trim()}\n构图:肩部以上的人物头像,面部占据画面主体,清晰呈现五官、脸型、发型与辨识特征,不要生成全身像。`
+      : briefPrompt
 
     const provider = this.providerFor(typeof b['provider'] === 'string' ? b['provider'] : undefined)
     const model = typeof b['model'] === 'string' ? b['model'] : undefined

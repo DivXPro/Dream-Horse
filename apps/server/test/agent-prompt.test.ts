@@ -11,6 +11,9 @@ describe('buildAgentSystemPrompt', () => {
     expect(prompt).toContain('道具')
     expect(prompt).toContain('系统操作指南')
     expect(prompt).toContain('剧本创作原则')
+    expect(prompt).toContain('人物形象描述')
+    expect(prompt).toContain('面部容貌')
+    expect(prompt).toContain('眉眼鼻唇')
     expect(prompt).toContain('自动分镜原则')
   })
 

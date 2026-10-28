@@ -351,7 +351,11 @@ describe('image-gen routes', () => {
   })
 
   test('no-brief job keeps the raw prompt and records no composition', async () => {
-    const res = await app.inject({ method: 'POST', url: '/api/workspaces/w1/image-gen/jobs', payload: jobBody })
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w1/image-gen/jobs',
+      payload: { ...jobBody, targetAssetType: 'prop_image' },
+    })
     expect(res.statusCode).toBe(200)
     const { request } = res.json().job
     expect(request.prompt).toBe(jobBody.prompt)

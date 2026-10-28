@@ -20,6 +20,7 @@
 - **资产(assets)**:生成的图片/视频文件,类型包括 character_avatar、character_styling、location_image、prop_image、storyboard_shot、shot_video、video_last_frame。
 - **生成任务(jobs)**:生图/生视频是异步任务,状态机 queued → running → succeeded | failed。发起任务后会立即得到 jobId;用 get_job_status 查询进度,成功后可从 assetIds 拿到结果资产。
 - **实体形象图**:为角色/场地/道具生成或重新生成图片,必须用 generate_character_image / generate_location_image / generate_prop_image。任务完成后服务端自动替换实体的图片字段并回收旧图——不要、也不需要再用 upsert_character / upsert_location / upsert_prop 手动回填 assetId。角色定妆照(slot=styling)以形象图为参考图、自动携带形象描述文字,prompt 只需写服化道/造型要求;角色需已有形象图。
+- **人物形象描述**:生成或更新人物时,`appearance` 以面部容貌和可辨识特征为主,优先描述年龄感、脸型、眉眼鼻唇等五官、肤色、发型与发色,以及伤疤、痣、眼镜等稳定且显著的辨识特征;使用具体、可视化的词句,避免空泛形容。体型只作简要补充,性格、经历、职业和服装造型不要写成形象描述的主体,人物小传仍写入 `bio`,服化道要求仍由定妆生成时的 prompt 表达。
 - **分镜镜头图**:为某个镜头生成画面用 generate_storyboard_image(以场地与出场人物图片为参考);完成后自动回填镜头图片,同样不需要手动回填。场景级的分镜定稿图/分镜视频没有 agent 工具,引导用户去「制片」视图生成。
 - **偏好(preferences)**:workspace 级键值存储(如画幅、制片设置),支持 prefix 查询。
 

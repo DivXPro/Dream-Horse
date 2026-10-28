@@ -157,6 +157,31 @@ describe('parseEntityImageBinding', () => {
   })
 })
 
+describe('ImageGenService prompt composition', () => {
+  test('character avatar generation adds a shoulder-up facial composition without changing styling prompts', async () => {
+    const prompts: string[] = []
+    const provider = fakeProvider()
+    const delegate = fakeProvider()
+    provider.generate = async (request) => {
+      prompts.push(request.prompt)
+      return delegate.generate(request)
+    }
+    const capturingService = new ImageGenService({
+      db,
+      storage,
+      config: { providers: new Map([['fake', provider]]), defaultProvider: 'fake' },
+    })
+
+    await capturingService.createJob(WS, { prompt: '林萧,短黑发', targetAssetType: 'character_avatar' })
+    await capturingService.createJob(WS, { prompt: '林萧单人定妆照,全身立绘', targetAssetType: 'character_styling' })
+
+    expect(prompts).toEqual([
+      '林萧,短黑发\n构图:肩部以上的人物头像,面部占据画面主体,清晰呈现五官、脸型、发型与辨识特征,不要生成全身像。',
+      '林萧单人定妆照,全身立绘',
+    ])
+  })
+})
+
 describe('ImageGenService binding application', () => {
   test('replacing an avatar reaps the orphaned old asset', async () => {
     const { assetId: oldAssetId } = await storeAsset(

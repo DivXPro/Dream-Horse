@@ -135,8 +135,13 @@ test('服化道三视图:有定妆照后 hover 浮层追加生成,以定妆照�
     // 以当前定妆照为参考图,回填独立字段(与单人定妆照配对,不顶替)。
     referenceAssetIds: ['asset_test'],
     binding: { entity: 'character', entityId: 'character_001', field: 'stylingThreeViewAssetId' },
+    size: { width: 1536, height: 1024 },
   })
   expect(String(posted[0].prompt)).toContain('林萧三视图定妆照')
+  expect(String(posted[0].prompt)).toContain('三个完整全身像')
+  expect(String(posted[0].prompt)).toContain('从左到右依次为正面、侧面、背面')
+  expect(String(posted[0].prompt)).toContain('禁止只生成两人或缺失视角')
+  expect(String(posted[0].prompt)).toContain('身体完整无裁切')
   expect(screen.queryByRole('dialog')).toBeNull()
 })
 
