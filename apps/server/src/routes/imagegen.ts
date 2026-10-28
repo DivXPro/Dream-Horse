@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply } from 'fastify'
+import { AgentImagePlanner } from '../imagegen/agent-planner.js'
 import { ImageGenError, isImageGenError } from '../imagegen/errors.js'
 import { ImageGenService } from '../imagegen/service.js'
 
@@ -15,6 +16,13 @@ function errorEnvelope(reply: FastifyReply, err: ImageGenError) {
 
 export function imageGenRoutes(app: FastifyInstance) {
   const service = new ImageGenService({ db: app.db, storage: app.storage, config: app.imageGen, events: app.events })
+  const planner = new AgentImagePlanner({
+    db: app.db,
+    storage: app.storage,
+    imageGen: app.imageGen,
+    llm: app.agentLlm,
+    events: app.events,
+  })
 
   // GET /api/workspaces/:workspaceId/image-gen/providers
   // Capability advertisement for the UI (same shape as the video-gen route).
@@ -31,6 +39,19 @@ export function imageGenRoutes(app: FastifyInstance) {
     const { workspaceId } = request.params as { workspaceId: string }
     try {
       const job = await service.createJob(workspaceId, request.body)
+      return { job }
+    } catch (err) {
+      if (isImageGenError(err)) return errorEnvelope(reply, err)
+      throw err
+    }
+  })
+
+  // POST /api/workspaces/:workspaceId/image-gen/agent-jobs
+  // Agent 模式:规划参考图后提交;规划失败自动降级为机械模式,故失败面与 /jobs 相同。
+  app.post('/api/workspaces/:workspaceId/image-gen/agent-jobs', async (request, reply) => {
+    const { workspaceId } = request.params as { workspaceId: string }
+    try {
+      const job = await planner.createAgentJob(workspaceId, request.body)
       return { job }
     } catch (err) {
       if (isImageGenError(err)) return errorEnvelope(reply, err)

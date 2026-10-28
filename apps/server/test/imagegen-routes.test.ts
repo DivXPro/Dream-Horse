@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import type { FastifyInstance } from 'fastify'
+import { MockLanguageModelV4 } from 'ai/test'
 import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { isAssetType } from '../src/storage/assets.js'
@@ -393,5 +394,76 @@ describe('storeAsset shared helper', () => {
     expect(isAssetType('video_last_frame')).toBe(true)
     expect(isAssetType('bogus')).toBe(false)
     expect(isAssetType(42)).toBe(false)
+  })
+})
+
+describe('POST /image-gen/agent-jobs', () => {
+  let app: FastifyInstance
+  let dir: string
+
+  /** 从 ai/test 的 mock 推断结果类型,避免直接依赖(未声明的)@ai-sdk/provider 包。 */
+  type GenerateResult = Awaited<ReturnType<MockLanguageModelV4['doGenerate']>>
+  const USAGE: GenerateResult['usage'] = {
+    inputTokens: { total: 0, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+    outputTokens: { total: 0, text: undefined, reasoning: undefined },
+  }
+
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'dreamloom-imagegen-agent-test-'))
+    const model = new MockLanguageModelV4({
+      doGenerate: [
+        {
+          content: [{ type: 'tool-call', toolCallId: 'c1', toolName: 'submit_image_job', input: '{}' }],
+          finishReason: { unified: 'tool-calls', raw: undefined },
+          usage: USAGE,
+          warnings: [],
+        },
+        {
+          content: [{ type: 'text', text: 'ok' }],
+          finishReason: { unified: 'stop', raw: undefined },
+          usage: USAGE,
+          warnings: [],
+        },
+      ],
+    })
+    app = await buildServer({
+      dbPath: join(dir, 'route-agent.db'),
+      assetStorage: createLocalObjectStorage(join(dir, 'route-agent-assets')),
+      imageGen: { providers: new Map([['fake', fakeSyncProvider()]]), defaultProvider: 'fake' },
+      agentLlm: {
+        providers: new Map([
+          ['mock', { id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => model }],
+        ]),
+        defaultProvider: 'mock',
+      },
+    })
+    await registerTestWorkspaces(app, ['w-agent', 'w-agent2'])
+  })
+
+  afterAll(async () => {
+    await app.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  test('LLM 空选择时按 text_to_image 建 job', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w-agent/image-gen/agent-jobs',
+      payload: { prompt: '一杯咖啡', targetAssetType: 'prop_image' },
+    })
+    expect(res.statusCode).toBe(200)
+    const job = res.json().job
+    expect(job.status).toBe('succeeded')
+    expect(job.request.mode).toBe('text_to_image')
+  })
+
+  test('缺 prompt 返回 400 INVALID_BODY', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w-agent2/image-gen/agent-jobs',
+      payload: { targetAssetType: 'prop_image' },
+    })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error.code).toBe('INVALID_BODY')
   })
 })
