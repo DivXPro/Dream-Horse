@@ -168,11 +168,12 @@ test('服化道配对:三视图与单人定妆照并存切换,删除定妆照时
   )
   const card = screen.getByTestId('entity-card-character_001')
   fireEvent.click(within(card).getByRole('tab', { name: '服化道' }))
-  // 默认展示三视图(刚派生出的图):高度撑满、宽度按比例居中裁切。
+  // 默认展示三视图(刚派生出的图):任意源尺寸都等比覆盖容器,不留布局空白。
   const threeViewImage = await within(card).findByRole('img', { name: '林萧三视图' })
   expect(threeViewImage).toHaveAttribute('src', '/api/assets/asset_three_view')
-  expect(threeViewImage).toHaveClass('h-full', 'w-auto', 'max-w-none', 'object-cover')
-  expect(threeViewImage).not.toHaveClass('w-full')
+  expect(threeViewImage).toHaveClass('h-full', 'w-full', 'object-cover')
+  expect(threeViewImage).not.toHaveClass('w-auto')
+  expect(threeViewImage).not.toHaveClass('max-w-none')
   // 全屏预览保持完整,不受缩略图裁切规则影响。
   fireEvent.click(within(card).getByRole('button', { name: '预览图片' }))
   const preview = await screen.findByTestId('image-preview-overlay')

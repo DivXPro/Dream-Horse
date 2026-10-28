@@ -455,9 +455,6 @@ function EntityCard({
                   className="absolute inset-0"
                   {...(lookViewSwitcher !== undefined ? { badge: lookViewSwitcher } : {})}
                   {...(lookHoverActions !== undefined ? { actions: lookHoverActions } : {})}
-                  {...(viewingThreeView
-                    ? { thumbnailClassName: 'h-full w-auto max-w-none object-cover' }
-                    : {})}
                 />
               ) : (
                 <div

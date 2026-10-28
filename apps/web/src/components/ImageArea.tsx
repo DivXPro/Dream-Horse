@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Download, Expand, ImageOff, X } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 
 export type ImageAreaProps = {
   /** Resolved image url, or null for the placeholder. */
@@ -16,8 +17,6 @@ export type ImageAreaProps = {
   badge?: React.ReactNode
   /** Bottom-left overlay actions (e.g. an upload button). */
   actions?: React.ReactNode
-  /** Optional class for the card thumbnail; the lightbox keeps its own fit. */
-  thumbnailClassName?: string
 }
 
 /**
@@ -38,7 +37,6 @@ export function ImageArea({
   onClick,
   badge,
   actions,
-  thumbnailClassName = 'h-full w-full object-cover',
 }: ImageAreaProps) {
   const [previewOpen, setPreviewOpen] = useState(false)
   const [closing, setClosing] = useState(false)
@@ -140,12 +138,12 @@ export function ImageArea({
   return (
     <div
       data-testid="image-area"
-      className={`group relative flex items-center justify-center bg-muted ${className ?? ''}`}
+      className={cn('group relative flex items-center justify-center bg-muted', className)}
       onClick={onClick}
     >
       {badge}
       {imageUrl ? (
-        <img ref={imageRef} src={imageUrl} alt={alt} className={thumbnailClassName} />
+        <img ref={imageRef} src={imageUrl} alt={alt} className="h-full w-full object-cover" />
       ) : (
         <span className="flex flex-col items-center gap-1 text-xs text-muted-foreground">
           <ImageOff className="size-5" />
@@ -193,15 +191,17 @@ export function ImageArea({
                 className="max-h-[calc(100vh-4rem)] max-w-[calc(100vw-8rem)] rounded-md object-contain"
               />
               <div className="flex shrink-0 flex-col gap-2">
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
+                <a
                   aria-label="下载图片"
-                  className="bg-background/10 text-white hover:bg-background/25 hover:text-white"
-                  render={<a href={imageUrl} download />}
+                  className={cn(
+                    buttonVariants({ variant: 'ghost', size: 'icon-sm' }),
+                    'bg-background/10 text-white hover:bg-background/25 hover:text-white',
+                  )}
+                  href={imageUrl}
+                  download
                 >
                   <Download />
-                </Button>
+                </a>
                 <Button
                   variant="ghost"
                   size="icon-sm"

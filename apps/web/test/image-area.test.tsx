@@ -33,6 +33,13 @@ test('badge and actions slots overlay the area', () => {
   expect(within(area).getByTestId('action-slot')).toBeInTheDocument()
 })
 
+test('caller positioning overrides the default relative positioning', () => {
+  renderArea({ className: 'absolute inset-0' })
+  const area = screen.getByTestId('image-area')
+  expect(area).toHaveClass('absolute', 'inset-0')
+  expect(area).not.toHaveClass('relative')
+})
+
 test('area click forwards to onClick', () => {
   const onClick = vi.fn()
   renderArea({ onClick })
@@ -55,6 +62,20 @@ test('preview button is hover-only: hidden until the area is hovered', () => {
     'opacity-0',
     'group-hover:opacity-100',
   )
+})
+
+test('preview download link does not emit a native button warning', () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    renderArea({ imageUrl: '/api/assets/asset_1' })
+    fireEvent.click(screen.getByRole('button', { name: '预览图片' }))
+    const nativeButtonWarnings = error.mock.calls.filter((args) =>
+      args.some((value) => String(value).includes('nativeButton')),
+    )
+    expect(nativeButtonWarnings).toEqual([])
+  } finally {
+    error.mockRestore()
+  }
 })
 
 test('lightbox has download and close buttons beside the image; img/toolbar clicks do not close', async () => {
