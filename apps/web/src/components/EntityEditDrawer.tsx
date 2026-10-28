@@ -259,7 +259,7 @@ export function EntityEditDrawer({
 
   // 有向关系：当前抽屉只展示「当前角色 → 别人」的关系。
   // 别人指向当前角色的关系需要到对方抽屉查看。
-  // 道具无关系编辑器（Task 4），列表恒为空、关系卡片整体不渲染。
+  // 场地和道具无关系编辑器，关系卡片仅对角色渲染。
   const relations: readonly EntityRelation[] =
     kind === 'prop'
       ? []
@@ -452,7 +452,7 @@ export function EntityEditDrawer({
                 )}
 
                 {/* 分组（location） */}
-                {config.hasGroup && (
+                {config.hasGroup && !isNew && (
                   <div className="flex flex-col gap-1.5">
                     <label htmlFor="entity-group-input" className="text-sm font-medium">
                       {config.groupLabel}
@@ -553,8 +553,8 @@ export function EntityEditDrawer({
               </Card>
             )}
 
-            {/* ── 关系区块（道具无关系编辑） ── */}
-            {kind !== 'prop' && (
+            {/* ── 关系区块（仅角色） ── */}
+            {kind === 'character' && (
               <Card>
                 <CardHeader>
                   <CardTitle className="text-sm">关系</CardTitle>

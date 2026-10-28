@@ -280,7 +280,7 @@ test('场地生成任务运行中隐藏多视角生成重抽和删除并保留 b
   expect(within(card).queryByRole('button', { name: '删除多视角' })).toBeNull()
 })
 
-test('总览展示场地卡片与统计徽章，新建场地出现在列表', async () => {
+test('总览展示场地卡片与统计徽章，新建场地保存后才出现在列表', async () => {
   const { runtime, container } = renderWithRuntime(<LocationsView />)
   expect(await screen.findByText('旧货码头')).toBeInTheDocument()
   expect(screen.getByText('茶馆后门')).toBeInTheDocument()
@@ -298,12 +298,31 @@ test('总览展示场地卡片与统计徽章，新建场地出现在列表', as
   expect(card.querySelector('[data-placeholder-variant="dashed"]')).toBeInTheDocument()
 
   fireEvent.click(screen.getByRole('button', { name: '新建场地' }))
-  expect(await screen.findByText('未命名场地')).toBeInTheDocument()
-  // 卡片数 +1
+  const drawer = await screen.findByTestId('entity-edit-drawer')
+  expect(runtime.entityStore.getLocations()).toHaveLength(2)
+  expect(container.querySelectorAll('[data-testid^="entity-card-"]')).toHaveLength(2)
+  expect(within(drawer).queryByLabelText('场地分组')).not.toBeInTheDocument()
+  fireEvent.change(within(drawer).getByLabelText('场地名称'), { target: { value: '雨夜码头' } })
+  fireEvent.change(within(drawer).getByLabelText('场地描述'), { target: { value: '靠海的旧码头' } })
+  fireEvent.click(within(drawer).getByRole('button', { name: '保存' }))
+
+  expect(await screen.findByText('雨夜码头')).toBeInTheDocument()
   expect(container.querySelectorAll('[data-testid^="entity-card-"]')).toHaveLength(3)
   const locations = runtime.entityStore.getLocations()
   expect(locations).toHaveLength(3)
-  expect(locations[2]?.name).toBe('未命名场地')
+  expect(locations[2]).toMatchObject({ name: '雨夜码头', description: '靠海的旧码头' })
+})
+
+test('取消新建场地不会创建空白卡片', async () => {
+  const { runtime, container } = renderWithRuntime(<LocationsView />)
+  await screen.findByText('旧货码头')
+  fireEvent.click(screen.getByRole('button', { name: '新建场地' }))
+  await screen.findByTestId('entity-edit-drawer')
+  fireEvent.click(document.querySelector('[data-slot="sheet-overlay"]')!)
+
+  await waitFor(() => expect(screen.queryByTestId('entity-edit-drawer')).not.toBeInTheDocument())
+  expect(runtime.entityStore.getLocations()).toHaveLength(2)
+  expect(container.querySelectorAll('[data-testid^="entity-card-"]')).toHaveLength(2)
 })
 
 test('上传场地图走 assetStore.upload 并更新场地卡片图片', async () => {
@@ -333,6 +352,8 @@ test('编辑按钮打开场地抽屉，分组字段可编辑并保存', async ()
   fireEvent.click(within(card).getByRole('button', { name: '编辑' }))
   const drawer = await screen.findByTestId('entity-edit-drawer')
   expect(within(drawer).getByLabelText('场地名称')).toHaveValue('旧货码头')
+  expect(within(drawer).queryByText('关系')).not.toBeInTheDocument()
+  expect(within(drawer).queryByRole('combobox', { name: '对方场地' })).not.toBeInTheDocument()
 
   const groupInput = within(drawer).getByLabelText('场地分组')
   fireEvent.change(groupInput, { target: { value: '城外' } })

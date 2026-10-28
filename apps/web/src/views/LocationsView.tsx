@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Clapperboard, List, MapPin, Plus, Users } from 'lucide-react'
-import { computeWorkspaceEntityStats, createId } from '@dreamloom/script-core'
+import { computeWorkspaceEntityStats } from '@dreamloom/script-core'
 import type { Location, LocationId } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -45,6 +45,7 @@ function locationPrompt(
 export function LocationsView() {
   const { session, entityStore, assetStore, imageGen } = useAppRuntime()
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [creating, setCreating] = useState(false)
   const [genTargetId, setGenTargetId] = useState<LocationId | null>(null)
   const imageGenJobs = useImageGenJobs(imageGen ?? null)
   const { stateForRef } = imageGenJobs
@@ -152,12 +153,13 @@ export function LocationsView() {
   )
 
   const createLocation = () => {
-    const location: Location = {
-      id: createId('location') as LocationId,
-      name: '未命名场地',
-      createdAt: Date.now(),
-    }
-    entityStore.upsertLocation(location)
+    setCreating(true)
+    setEditingId(null)
+  }
+
+  const handleDrawerClose = () => {
+    setEditingId(null)
+    setCreating(false)
   }
 
   const uploadImage = async (item: EntityCardItem, file: File) => {
@@ -226,7 +228,17 @@ export function LocationsView() {
           entityId={editingId}
           open
           onOpenChange={(open) => {
-            if (!open) setEditingId(null)
+            if (!open) handleDrawerClose()
+          }}
+        />
+      )}
+      {creating && (
+        <EntityEditDrawer
+          kind="location"
+          isNew
+          open
+          onOpenChange={(open) => {
+            if (!open) handleDrawerClose()
           }}
         />
       )}
