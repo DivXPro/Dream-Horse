@@ -146,7 +146,7 @@ function parseImageBrief(value: unknown): ImageBrief {
   }
 }
 
-/** Deterministic image-brief assembly: 风格 → 场景 → 角色 → 参考图说明 → 各镜一行 → 内容. */
+/** Deterministic image-brief assembly: 风格 → 场景 → 角色 → 参考图说明 → 各镜一行 → 规划说明 → 内容. */
 export function composeImageBrief(brief: ImageBrief, prompt: string): string {
   const lines: string[] = []
   if (brief.artStyle) lines.push(`美术风格:${brief.artStyle}`)
