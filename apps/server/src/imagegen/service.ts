@@ -73,6 +73,8 @@ export type ImageBrief = {
    * 「角色「老周」形象图」),装配进提示词让模型把参考图和名字对上号。
    */
   references?: string[]
+  /** Agent 规划说明 / 降级原因(≤200 字);不参与「参考图N」编号。 */
+  note?: string
 }
 
 const BRIEF_NAME_MAX = 100
@@ -80,6 +82,7 @@ const BRIEF_LONG_MAX = 500
 const BRIEF_CHARACTERS_MAX = 8
 const BRIEF_SHOTS_MAX = 24
 const BRIEF_REFERENCES_MAX = 16
+const BRIEF_NOTE_MAX = 200
 
 function briefString(value: unknown, field: string, max: number): string | undefined {
   if (value === undefined || value === null) return undefined
@@ -132,12 +135,14 @@ function parseImageBrief(value: unknown): ImageBrief {
       return label
     })
   }
+  const note = briefString(b['note'], 'note', BRIEF_NOTE_MAX)
   return {
     ...(artStyle !== undefined ? { artStyle } : {}),
     ...(location !== undefined ? { location } : {}),
     ...(characters !== undefined ? { characters } : {}),
     ...(shots !== undefined ? { shots } : {}),
     ...(references !== undefined ? { references } : {}),
+    ...(note !== undefined ? { note } : {}),
   }
 }
 
@@ -153,6 +158,7 @@ export function composeImageBrief(brief: ImageBrief, prompt: string): string {
   brief.shots?.forEach((shot, index) => {
     lines.push(`镜头${index + 1}:${shot}`)
   })
+  if (brief.note) lines.push(`规划说明:${brief.note}`)
   lines.push(`内容:${prompt.trim()}`)
   return lines.join('\n')
 }

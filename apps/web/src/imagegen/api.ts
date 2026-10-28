@@ -45,6 +45,8 @@ export type ImageBrief = {
   characters?: string[]
   shots?: string[]
   references?: string[]
+  /** Agent 规划说明 / 降级原因(≤200 字);不参与「参考图N」编号。 */
+  note?: string
 }
 
 /** Persisted request fields the UI reads back (reference bytes never persist). */
