@@ -88,6 +88,10 @@ describe('generation / assets / preferences tools', () => {
 
   test('generate_character_image(avatar) fills avatarAssetId on completion and broadcasts', async () => {
     await insertCharacter('character_gen_1')
+    await ctx.db
+      .update(characters)
+      .set({ stylingNote: '不应进入形象图的红色斗篷' })
+      .where(eq(characters.id, 'character_gen_1'))
     const out = (await callTool('generate_character_image', {
       characterId: 'character_gen_1',
       slot: 'avatar',
@@ -99,14 +103,20 @@ describe('generation / assets / preferences tools', () => {
     const row = (await ctx.db.select().from(characters).where(eq(characters.id, 'character_gen_1')))[0]
     expect(row?.avatarAssetId).toMatch(/^asset_/)
     expect(publishedKinds).toContainEqual(['characters'])
+    const job = (await ctx.db.select().from(imageGenJobs)).find((r) => r.id === out.jobId)
+    const request = job?.requestJson as { prompt: string }
+    expect(request.prompt).toBe('码头边的少女,晨雾')
   })
 
-  test('generate_character_image(styling) uses the avatar as reference, carries the appearance text, and fills stylingAssetId', async () => {
+  test('generate_character_image(styling) uses the avatar as reference, carries appearance and styling text, and fills stylingAssetId', async () => {
     // character_gen_1 got its avatar from the previous test; 服化道生成以
-    // 形象图为参考图 + 形象描述文字为文本参考(定妆换造型不换脸)。
+    // 形象图为参考图 + 形象与服化道描述为文本参考(定妆换造型不换脸)。
     await ctx.db
       .update(characters)
-      .set({ appearance: '清瘦少年,眉眼锋利,短寸黑发' })
+      .set({
+        appearance: '清瘦少年,眉眼锋利,短寸黑发',
+        stylingNote: '窄袖劲装,皮质护腕,银灰腰封',
+      })
       .where(eq(characters.id, 'character_gen_1'))
     const out = (await callTool('generate_character_image', {
       characterId: 'character_gen_1',
@@ -120,7 +130,9 @@ describe('generation / assets / preferences tools', () => {
 
     const job = (await ctx.db.select().from(imageGenJobs)).find((r) => r.id === out.jobId)
     const request = job?.requestJson as { prompt: string; referenceAssetIds: string[] }
-    expect(request.prompt).toBe('形象描述:清瘦少年,眉眼锋利,短寸黑发\n三视图定妆照,纯色背景')
+    expect(request.prompt).toBe(
+      '形象描述:清瘦少年,眉眼锋利,短寸黑发\n服化道描述:窄袖劲装,皮质护腕,银灰腰封\n三视图定妆照,纯色背景',
+    )
     expect(request.referenceAssetIds).toEqual([row?.avatarAssetId])
   })
 

@@ -14,6 +14,7 @@ const characterInputSchema = z.object({
   color: z.string().optional(),
   bio: z.string().optional(),
   appearance: z.string().optional(),
+  stylingNote: z.string().optional(),
   age: z.number().int().optional(),
   gender: genderEnum.optional(),
   occupation: z.string().optional(),
@@ -74,7 +75,7 @@ export function entityTools(ctx: AgentToolContext): Record<string, Tool> {
 
     upsert_character: tool({
       description:
-        '新建或更新人物。新建时不传 id;更新时传 id 与要覆盖的字段。颜色用预设色名(amber/gold/tangerine/copper/clay/brown/crimson/cherry/rose/pink/magenta/plum/violet/purple/indigo/azure/ocean/cerulean/sky/cyan/teal/emerald/forest/moss/sage/olive/slate/charcoal);省略时自动随机分配一个未占用的颜色。',
+        '新建或更新人物。新建时不传 id;更新时传 id 与要覆盖的字段。stylingNote 是服化道描述(妆造/服装/配饰/整体造型),不传保留旧值,传空白清空。颜色用预设色名(amber/gold/tangerine/copper/clay/brown/crimson/cherry/rose/pink/magenta/plum/violet/purple/indigo/azure/ocean/cerulean/sky/cyan/teal/emerald/forest/moss/sage/olive/slate/charcoal);省略时自动随机分配一个未占用的颜色。',
       inputSchema: characterInputSchema,
       execute: async (rawInput) => {
         const input = characterInputSchema.parse(rawInput)
@@ -97,7 +98,13 @@ export function entityTools(ctx: AgentToolContext): Record<string, Tool> {
           ...(input.gender !== undefined ? { gender: input.gender } : prior?.gender != null ? { gender: prior.gender } : {}),
           ...(input.occupation !== undefined ? { occupation: input.occupation } : prior?.occupation != null ? { occupation: prior.occupation } : {}),
           ...(prior?.avatarAssetId != null ? { avatarAssetId: prior.avatarAssetId } : {}),
-          ...(prior?.stylingNote != null ? { stylingNote: prior.stylingNote } : {}),
+          ...(input.stylingNote !== undefined
+            ? input.stylingNote.trim() === ''
+              ? {}
+              : { stylingNote: input.stylingNote }
+            : prior?.stylingNote != null
+              ? { stylingNote: prior.stylingNote }
+              : {}),
           ...(prior?.stylingAssetId != null ? { stylingAssetId: prior.stylingAssetId } : {}),
           ...(prior?.stylingThreeViewAssetId != null
             ? { stylingThreeViewAssetId: prior.stylingThreeViewAssetId }

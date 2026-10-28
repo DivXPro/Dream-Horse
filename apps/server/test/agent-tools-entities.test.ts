@@ -60,6 +60,42 @@ describe('entity tools', () => {
     expect(got.character?.name).toBe('老周')
   })
 
+  test('upsert_character writes, preserves, and clears stylingNote', async () => {
+    const created = (await callTool('upsert_character', {
+      name: '林晓',
+      appearance: '鹅蛋脸,杏眼,黑色长发',
+      stylingNote: '青色长衫,袖口绣云纹',
+    })) as { character: { id: string; stylingNote?: string } }
+    expect(created.character.stylingNote).toBe('青色长衫,袖口绣云纹')
+
+    const updated = (await callTool('upsert_character', {
+      id: created.character.id,
+      name: '林晓',
+      bio: '药铺掌柜',
+    })) as { character: { bio?: string; stylingNote?: string } }
+    expect(updated.character.bio).toBe('药铺掌柜')
+    expect(updated.character.stylingNote).toBe('青色长衫,袖口绣云纹')
+
+    const restyled = (await callTool('upsert_character', {
+      id: created.character.id,
+      name: '林晓',
+      stylingNote: '青色长衫,袖口绣云纹,腰悬玉佩',
+    })) as { character: { stylingNote?: string } }
+    expect(restyled.character.stylingNote).toBe('青色长衫,袖口绣云纹,腰悬玉佩')
+
+    const cleared = (await callTool('upsert_character', {
+      id: created.character.id,
+      name: '林晓',
+      stylingNote: '   ',
+    })) as { character: { stylingNote?: string } }
+    expect(cleared.character.stylingNote).toBeUndefined()
+
+    const got = (await callTool('get_character', { id: created.character.id })) as {
+      character: { stylingNote?: string } | null
+    }
+    expect(got.character?.stylingNote).toBeUndefined()
+  })
+
   test('upsert_character auto-assigns a valid preset color when omitted, keeps it on update', async () => {
     const presetNames = new Set<string>(CHARACTER_COLOR_PRESETS.map((p) => p.name))
     const a = (await callTool('upsert_character', { name: '色甲' })) as { character: { id: string; color: string } }

@@ -37,11 +37,11 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
       description:
         '为角色生成或重新生成形象图(slot=avatar)或定妆照/三视图(slot=styling)。' +
         '任务完成后服务端自动替换角色的对应图片字段并回收旧图,无需再调用任何回填/更新工具。' +
-        'styling 以既有形象图为参考图、并自动携带角色的形象描述文字(image-to-image),需角色已有形象图。',
+        'avatar 只使用当次画面提示词,不自动携带服化道;styling 以既有形象图为参考图,自动携带角色已保存的形象描述与服化道描述(image-to-image),需角色已有形象图。',
       inputSchema: z.object({
         characterId: z.string().min(1).max(100),
         slot: z.enum(['avatar', 'styling']),
-        prompt: z.string().min(1).max(4000).describe('画面提示词;styling 只需写服化道/造型要求,形象特征由系统自动携带'),
+        prompt: z.string().min(1).max(4000).describe('画面提示词;styling 可写构图/视角或临时造型补充,已保存的形象与服化道由系统自动携带'),
         provider: z.string().optional(),
         model: z.string().optional(),
         ...sizeInput,
@@ -49,7 +49,12 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
       execute: async (input) => {
         const row = (
           await ctx.db
-            .select({ id: characters.id, avatarAssetId: characters.avatarAssetId, appearance: characters.appearance })
+            .select({
+              id: characters.id,
+              avatarAssetId: characters.avatarAssetId,
+              appearance: characters.appearance,
+              stylingNote: characters.stylingNote,
+            })
             .from(characters)
             .where(and(eq(characters.id, input.characterId), eq(characters.workspaceId, ctx.workspaceId)))
         )[0]
@@ -58,12 +63,18 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
         if (!isAvatar && !row.avatarAssetId) {
           throw new Error(`character ${input.characterId} 还没有形象图,请先生成或设置 avatar 再生成定妆照`)
         }
-        // 服化道生成的双参考:形象图(image reference)+ 形象描述文字(前置进
-        // prompt)——定妆照换造型但不能变脸/换体型,形象特征必须锚定。
+        // 定妆照以形象图锚定容貌,并携带形象与服化道文本;形象图不拼接这些资料。
         const appearance = row.appearance?.trim()
-        const prompt = !isAvatar && appearance ? `形象描述:${appearance}\n${input.prompt}` : input.prompt
+        const stylingNote = row.stylingNote?.trim()
+        const prompt = isAvatar
+          ? input.prompt
+          : [
+              ...(appearance ? [`形象描述:${appearance}`] : []),
+              ...(stylingNote ? [`服化道描述:${stylingNote}`] : []),
+              input.prompt,
+            ].join('\n')
         if (prompt.length > 4000) {
-          throw new Error(`形象描述 + prompt 超过 4000 字上限(当前 ${prompt.length}),请精简 prompt 或角色的形象描述`)
+          throw new Error(`形象描述 + 服化道描述 + prompt 超过 4000 字上限(当前 ${prompt.length}),请精简 prompt 或角色资料`)
         }
         const job = await imageService.createJob(ctx.workspaceId, {
           prompt,

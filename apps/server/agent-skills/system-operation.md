@@ -5,7 +5,7 @@
 ## 视图地图
 
 - **写作**:剧本文档(按剧集组织),包含场景标题、动作行、角色 cue、台词等块;分镜(storyboard)也在写作视图内。
-- **人物**:角色字典,含 bio、外貌、年龄、性别、职业、形象资产(avatar/styling)与人物关系图谱。
+- **人物**:角色字典,含 bio、外貌、服化道描述、年龄、性别、职业、形象资产(avatar/styling)与人物关系图谱。
 - **场地**:场景地点字典,含描述、分组、场地图片与场地关系图谱。
 - **道具**:道具字典,含名称、分类、描述与道具设定图;用 list_props / get_prop 查询,upsert_prop 新建或局部更新,delete_prop 删除。
 - **世界观**:workspace 级设定条目,含名称、内容与用户排序;短剧/故事片模板只负责初始化条目。
@@ -19,8 +19,9 @@
 - **世界观设定**:独立实体,不被剧本块 ID 引用。回答依赖故事规则的问题或修改设定前先 list_world_settings;局部更新不要清空未要求修改的内容。
 - **资产(assets)**:生成的图片/视频文件,类型包括 character_avatar、character_styling、location_image、prop_image、storyboard_shot、shot_video、video_last_frame。
 - **生成任务(jobs)**:生图/生视频是异步任务,状态机 queued → running → succeeded | failed。发起任务后会立即得到 jobId;用 get_job_status 查询进度,成功后可从 assetIds 拿到结果资产。
-- **实体形象图**:为角色/场地/道具生成或重新生成图片,必须用 generate_character_image / generate_location_image / generate_prop_image。任务完成后服务端自动替换实体的图片字段并回收旧图——不要、也不需要再用 upsert_character / upsert_location / upsert_prop 手动回填 assetId。角色定妆照(slot=styling)以形象图为参考图、自动携带形象描述文字,prompt 只需写服化道/造型要求;角色需已有形象图。
-- **人物形象描述**:生成或更新人物时,`appearance` 以面部容貌和可辨识特征为主,优先描述年龄感、脸型、眉眼鼻唇等五官、肤色、发型与发色,以及伤疤、痣、眼镜等稳定且显著的辨识特征;使用具体、可视化的词句,避免空泛形容。体型只作简要补充,性格、经历、职业和服装造型不要写成形象描述的主体,人物小传仍写入 `bio`,服化道要求仍由定妆生成时的 prompt 表达。
+- **实体形象图**:为角色/场地/道具生成或重新生成图片,必须用 generate_character_image / generate_location_image / generate_prop_image。任务完成后服务端自动替换实体的图片字段并回收旧图——不要、也不需要再用 upsert_character / upsert_location / upsert_prop 手动回填 assetId。角色需已有形象图才能生成定妆照;形象图不携带服化道,定妆照自动携带角色已保存的形象描述与服化道描述,当次 prompt 只补充画面、构图、视角或临时要求。
+- **人物形象描述**:生成或更新人物时,`appearance` 以面部容貌和可辨识特征为主,优先描述年龄感、脸型、眉眼鼻唇等五官、肤色、发型与发色,以及伤疤、痣、眼镜等稳定且显著的辨识特征;使用具体、可视化的词句,避免空泛形容。体型只作简要补充,性格、经历、职业和服装造型不要写成形象描述的主体,人物小传仍写入 `bio`。
+- **人物服化道描述**:妆造、服装、配饰与整体造型写入 `stylingNote`;创建或更新人物时可一并维护,局部更新只传要改的字段,传空白可清空。该字段是定妆照的默认提示词组成部分,不要只把用户要求长期保留的服化道设定留在当次生图 prompt 中。
 - **分镜镜头图**:为某个镜头生成画面用 generate_storyboard_image(以场地与出场人物图片为参考);完成后自动回填镜头图片,同样不需要手动回填。场景级的分镜定稿图/分镜视频没有 agent 工具,引导用户去「制片」视图生成。
 - **偏好(preferences)**:workspace 级键值存储(如画幅、制片设置),支持 prefix 查询。
 
