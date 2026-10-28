@@ -455,6 +455,9 @@ function EntityCard({
                   className="absolute inset-0"
                   {...(lookViewSwitcher !== undefined ? { badge: lookViewSwitcher } : {})}
                   {...(lookHoverActions !== undefined ? { actions: lookHoverActions } : {})}
+                  {...(viewingThreeView
+                    ? { thumbnailClassName: 'h-full w-auto max-w-none object-cover' }
+                    : {})}
                 />
               ) : (
                 <div
@@ -724,7 +727,10 @@ function EntityCard({
             <AlertDialogCancel>取消</AlertDialogCancel>
             <AlertDialogAction
               data-testid={`confirm-three-view-${item.id}`}
-              onClick={() => item.look?.threeViewGen?.onGenerate()}
+              onClick={() => {
+                setThreeViewConfirm(false)
+                item.look?.threeViewGen?.onGenerate()
+              }}
             >
               {hasThreeView ? '确认重抽' : '生成'}
             </AlertDialogAction>

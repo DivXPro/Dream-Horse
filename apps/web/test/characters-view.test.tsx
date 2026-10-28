@@ -26,7 +26,7 @@ function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 }
 
-function makeImageGenFetch(posted: Record<string, unknown>[]) {
+function makeImageGenFetch(posted: Record<string, unknown>[], jobGate?: Promise<void>) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     if (url.includes('/image-gen/providers')) {
@@ -35,6 +35,7 @@ function makeImageGenFetch(posted: Record<string, unknown>[]) {
     if (url.includes('/image-gen/jobs') && init?.method === 'POST') {
       const body = JSON.parse(String(init.body)) as Record<string, unknown>
       posted.push(body)
+      await jobGate
       return jsonResponse({
         job: {
           id: 'job_1',
@@ -102,7 +103,9 @@ test('服化道生图:有形象图后直接以单人定妆照提示词生成,不
 
 test('服化道三视图:有定妆照后 hover 浮层追加生成,以定妆照为参考图、三视图提示词', async () => {
   const posted: Record<string, unknown>[] = []
-  const { runtime } = renderCharactersWithImageGen(makeImageGenFetch(posted))
+  let releaseJob!: () => void
+  const jobGate = new Promise<void>((resolve) => { releaseJob = resolve })
+  const { runtime } = renderCharactersWithImageGen(makeImageGenFetch(posted, jobGate))
   await screen.findByText('林萧')
   const card = screen.getByTestId('entity-card-character_001')
   fireEvent.click(within(card).getByRole('tab', { name: '服化道' }))
@@ -129,6 +132,12 @@ test('服化道三视图:有定妆照后 hover 浮层追加生成,以定妆照�
     within(await screen.findByRole('alertdialog')).getByRole('button', { name: '生成' }),
   )
   await waitFor(() => expect(posted).toHaveLength(1))
+  // 弹窗应在生图请求完成前关闭。
+  try {
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+  } finally {
+    releaseJob()
+  }
   expect(posted[0]).toMatchObject({
     mode: 'image_to_image',
     targetAssetType: 'character_styling',
@@ -159,15 +168,28 @@ test('服化道配对:三视图与单人定妆照并存切换,删除定妆照时
   )
   const card = screen.getByTestId('entity-card-character_001')
   fireEvent.click(within(card).getByRole('tab', { name: '服化道' }))
-  // 默认展示三视图(刚派生出的图),可切回单人定妆照。
-  expect(await within(card).findByRole('img', { name: '林萧三视图' })).toHaveAttribute(
-    'src',
-    '/api/assets/asset_three_view',
-  )
+  // 默认展示三视图(刚派生出的图):高度撑满、宽度按比例居中裁切。
+  const threeViewImage = await within(card).findByRole('img', { name: '林萧三视图' })
+  expect(threeViewImage).toHaveAttribute('src', '/api/assets/asset_three_view')
+  expect(threeViewImage).toHaveClass('h-full', 'w-auto', 'max-w-none', 'object-cover')
+  expect(threeViewImage).not.toHaveClass('w-full')
+  // 全屏预览保持完整,不受缩略图裁切规则影响。
+  fireEvent.click(within(card).getByRole('button', { name: '预览图片' }))
+  const preview = await screen.findByTestId('image-preview-overlay')
+  const previewImage = within(preview).getByRole('img', { name: '林萧三视图' })
+  expect(previewImage).toHaveClass('object-contain')
+  expect(previewImage).not.toHaveClass('w-auto', 'max-w-none')
+  fireEvent.click(within(preview).getByRole('button', { name: '关闭预览' }))
+  await waitFor(() => expect(screen.queryByTestId('image-preview-overlay')).toBeNull())
   fireEvent.click(within(card).getByTestId('look-view-styling-character_001'))
   expect(within(card).getByRole('img', { name: '林萧定妆照' })).toHaveAttribute(
     'src',
     '/api/assets/asset_styling',
+  )
+  expect(within(card).getByRole('img', { name: '林萧定妆照' })).toHaveClass(
+    'h-full',
+    'w-full',
+    'object-cover',
   )
   // 删除定妆照:配对的三视图一并清除。
   fireEvent.click(within(card).getByRole('button', { name: '删除林萧定妆照' }))

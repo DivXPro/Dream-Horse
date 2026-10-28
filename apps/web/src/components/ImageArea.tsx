@@ -16,6 +16,8 @@ export type ImageAreaProps = {
   badge?: React.ReactNode
   /** Bottom-left overlay actions (e.g. an upload button). */
   actions?: React.ReactNode
+  /** Optional class for the card thumbnail; the lightbox keeps its own fit. */
+  thumbnailClassName?: string
 }
 
 /**
@@ -36,6 +38,7 @@ export function ImageArea({
   onClick,
   badge,
   actions,
+  thumbnailClassName = 'h-full w-full object-cover',
 }: ImageAreaProps) {
   const [previewOpen, setPreviewOpen] = useState(false)
   const [closing, setClosing] = useState(false)
@@ -142,7 +145,7 @@ export function ImageArea({
     >
       {badge}
       {imageUrl ? (
-        <img ref={imageRef} src={imageUrl} alt={alt} className="h-full w-full object-cover" />
+        <img ref={imageRef} src={imageUrl} alt={alt} className={thumbnailClassName} />
       ) : (
         <span className="flex flex-col items-center gap-1 text-xs text-muted-foreground">
           <ImageOff className="size-5" />
