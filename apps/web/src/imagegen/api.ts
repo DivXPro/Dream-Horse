@@ -187,6 +187,25 @@ export async function createImageJob(
   return payload.job
 }
 
+/**
+ * Agent 模式建任务:服务端先用 Agent 检索相关实体参考图再提交;
+ * 规划失败自动降级为直接生成,返回形状与 createImageJob 完全一致。
+ */
+export async function createAgentJob(
+  baseUrl: string,
+  workspaceId: string,
+  body: CreateImageJobBody,
+  fetchFn: typeof fetch = fetch,
+): Promise<ImageGenJobDto> {
+  const payload = await request<{ job: ImageGenJobDto }>(
+    fetchFn,
+    'POST',
+    `${base(baseUrl, workspaceId)}/agent-jobs`,
+    body,
+  )
+  return payload.job
+}
+
 export async function getImageJob(
   baseUrl: string,
   workspaceId: string,

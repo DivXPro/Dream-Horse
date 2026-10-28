@@ -57,7 +57,7 @@ function makeImageGenFetch(posted: Record<string, unknown>[]) {
     if (url.includes('/image-gen/providers')) {
       return jsonResponse({ providers: [], defaultProvider: null })
     }
-    if (url.includes('/image-gen/jobs') && init?.method === 'POST') {
+    if (url.includes('/image-gen/agent-jobs') && init?.method === 'POST') {
       const body = JSON.parse(String(init.body)) as Record<string, unknown>
       posted.push(body)
       return jsonResponse({

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  createImageJob,
+  createAgentJob,
   listImageGenProviders,
   listImageJobs,
   type CreateImageJobBody,
@@ -128,7 +128,7 @@ export function useImageGenJobs(config: ImageGenClientConfig | null) {
     }
     setJobs((prev) => [optimistic, ...prev])
     try {
-      const job = await createImageJob(c.baseUrl, c.workspaceId, body, c.fetchFn ?? fetch)
+      const job = await createAgentJob(c.baseUrl, c.workspaceId, body, c.fetchFn ?? fetch)
       setJobs((prev) => [job, ...prev.filter((item) => item.id !== optimistic.id && item.id !== job.id)])
       return job
     } catch (err) {

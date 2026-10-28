@@ -50,14 +50,18 @@ const BODY = {
 describe('useImageGenJobs optimistic createJob', () => {
   test('shows a running job while the POST is in flight, even when the response is already terminal', async () => {
     let resolvePost!: (value: { status: number; json: unknown }) => void
-    const { fetchFn } = mockFetch((url) => {
+    const { fetchFn, calls } = mockFetch((url, init) => {
+      if (url.includes('/providers')) return Promise.resolve({ status: 200, json: { providers: [], defaultProvider: null } })
       if (url.includes('/jobs?')) {
         return Promise.resolve({ status: 200, json: { jobs: [] } })
       }
-      // POST /jobs:挂起,由测试决定何时返回「已完成的同步型任务」
-      return new Promise((res) => {
-        resolvePost = () => res({ status: 200, json: { job: succeededJob } })
-      })
+      // POST /agent-jobs:挂起,由测试决定何时返回「已完成的同步型任务」
+      if (url.endsWith('/image-gen/agent-jobs') && init?.method === 'POST') {
+        return new Promise((res) => {
+          resolvePost = () => res({ status: 200, json: { job: succeededJob } })
+        })
+      }
+      return Promise.reject(new Error(`unexpected request: ${url}`))
     })
 
     const { result } = renderHook(() => useImageGenJobs({ ...CONFIG, fetchFn }))
@@ -77,6 +81,8 @@ describe('useImageGenJobs optimistic createJob', () => {
     resolvePost({ status: 200, json: { job: succeededJob } })
     const job = await pending
     expect(job.id).toBe('imgjob_done')
+    // 生图入口默认走 Agent 模式:POST 必须打到 /agent-jobs。
+    expect(calls.some((c) => c.url.endsWith('/image-gen/agent-jobs') && c.init?.method === 'POST')).toBe(true)
     // POST 返回后:占位被真实任务替换,activeJob 清空、成功资产可见
     await waitFor(() => {
       const state = result.current.stateForRef('character_001')
@@ -88,14 +94,18 @@ describe('useImageGenJobs optimistic createJob', () => {
   test('poll during the POST in-flight keeps the optimistic entry (no flicker)', async () => {
     let resolvePost!: (value: { status: number; json: unknown }) => void
     let listCount = 0
-    const { fetchFn } = mockFetch((url) => {
+    const { fetchFn } = mockFetch((url, init) => {
+      if (url.includes('/providers')) return Promise.resolve({ status: 200, json: { providers: [], defaultProvider: null } })
       if (url.includes('/jobs?')) {
         listCount += 1
         return Promise.resolve({ status: 200, json: { jobs: [] } })
       }
-      return new Promise((res) => {
-        resolvePost = () => res({ status: 200, json: { job: succeededJob } })
-      })
+      if (url.endsWith('/image-gen/agent-jobs') && init?.method === 'POST') {
+        return new Promise((res) => {
+          resolvePost = () => res({ status: 200, json: { job: succeededJob } })
+        })
+      }
+      return Promise.reject(new Error(`unexpected request: ${url}`))
     })
 
     const { result } = renderHook(() => useImageGenJobs({ ...CONFIG, fetchFn }))
@@ -119,9 +129,10 @@ describe('useImageGenJobs optimistic createJob', () => {
 
   test('failed POST removes the optimistic entry and rethrows', async () => {
     const { fetchFn } = mockFetch((url) => {
+      if (url.includes('/providers')) return Promise.resolve({ status: 200, json: { providers: [], defaultProvider: null } })
       if (url.includes('/jobs?')) return Promise.resolve({ status: 200, json: { jobs: [] } })
-      if (url.endsWith('/jobs')) return Promise.resolve({ status: 500, json: { message: 'boom' } })
-      return Promise.resolve({ status: 200, json: { providers: [], defaultProvider: null } })
+      if (url.endsWith('/image-gen/agent-jobs')) return Promise.resolve({ status: 500, json: { message: 'boom' } })
+      return Promise.reject(new Error(`unexpected request: ${url}`))
     })
 
     const { result } = renderHook(() => useImageGenJobs({ ...CONFIG, fetchFn }))
