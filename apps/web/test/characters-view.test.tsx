@@ -162,6 +162,7 @@ test('服化道配对:三视图与单人定妆照并存切换,删除定妆照时
   act(() =>
     runtime.entityStore.upsertCharacter({
       ...linxiao,
+      avatarAssetId: 'asset_test',
       stylingAssetId: 'asset_styling',
       stylingThreeViewAssetId: 'asset_three_view',
     }),
@@ -192,6 +193,27 @@ test('服化道配对:三视图与单人定妆照并存切换,删除定妆照时
     'w-full',
     'object-cover',
   )
+  fireEvent.click(within(card).getByTestId('look-view-threeView-character_001'))
+  const threeViewThumb = await within(card).findByRole('img', { name: '林萧三视图' })
+  expect(threeViewThumb).toBeInTheDocument()
+  fireEvent.click(within(card).getByRole('button', { name: '预览图片' }))
+  const galleryOverlay = await screen.findByTestId('image-preview-overlay')
+  expect(within(galleryOverlay).getByRole('img', { name: '林萧三视图' })).toBeInTheDocument()
+  const next = within(galleryOverlay).getByRole('button', { name: '下一张图片' })
+  const previous = within(galleryOverlay).getByRole('button', { name: '上一张图片' })
+  expect(next).toBeDisabled()
+
+  fireEvent.click(previous)
+  expect(within(galleryOverlay).getByRole('img', { name: '林萧定妆照' })).toBeInTheDocument()
+  fireEvent.click(previous)
+  expect(within(galleryOverlay).getByRole('img', { name: '林萧' })).toBeInTheDocument()
+  expect(previous).toBeDisabled()
+  expect(within(galleryOverlay).getByRole('link', { name: '下载图片' })).toHaveAttribute(
+    'href',
+    '/api/assets/asset_test',
+  )
+  fireEvent.click(within(galleryOverlay).getByRole('button', { name: '关闭预览' }))
+  await waitFor(() => expect(screen.queryByTestId('image-preview-overlay')).toBeNull())
   // 删除定妆照:配对的三视图一并清除。
   fireEvent.click(within(card).getByRole('button', { name: '删除林萧定妆照' }))
   await waitFor(() => {

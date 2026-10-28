@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ImageArea } from './ImageArea.js'
+import type { ImagePreviewItem } from './ImageArea.js'
 import { EntityMultiViewImage } from './EntityMultiViewImage.js'
 import { DitherField } from './DitherField.js'
 import type { RefImageState } from '../imagegen/useImageGenJobs.js'
@@ -99,6 +100,7 @@ export type EntityCardItem = {
    */
   placeholderVariant?: 'gradient' | 'dashed'
   imageUrl?: string
+  previewImages?: readonly ImagePreviewItem[]
   look?: EntityCardLook
   multiView?: EntityCardMultiView
   /** Main-image 生图 chain (角色形象 / 场景堪景图). */
@@ -453,6 +455,9 @@ function EntityCard({
                   imageUrl={lookImageUrl}
                   alt={lookImageAlt}
                   className="absolute inset-0"
+                  {...(item.previewImages !== undefined
+                    ? { previewImages: item.previewImages }
+                    : {})}
                   {...(lookViewSwitcher !== undefined ? { badge: lookViewSwitcher } : {})}
                   {...(lookHoverActions !== undefined ? { actions: lookHoverActions } : {})}
                 />
@@ -476,7 +481,14 @@ function EntityCard({
                   busy={genRunning || uploadRunning}
                 />
               ) : (
-                <ImageArea imageUrl={item.imageUrl} alt={item.name} className="absolute inset-0" />
+                <ImageArea
+                  imageUrl={item.imageUrl}
+                  alt={item.name}
+                  className="absolute inset-0"
+                  {...(item.previewImages !== undefined
+                    ? { previewImages: item.previewImages }
+                    : {})}
+                />
               )
             ) : item.placeholderVariant === 'dashed' ? (
               <div

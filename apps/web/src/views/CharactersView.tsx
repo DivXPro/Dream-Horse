@@ -107,6 +107,17 @@ export function CharactersView() {
       characters.map((character) => {
         const characterStats = stats.characters.get(character.id)
         const meta = profileMeta(character)
+        const previewImages = [
+          ...(character.avatarAssetId !== undefined
+            ? [{ url: assetStore.url(character.avatarAssetId), alt: character.name }]
+            : []),
+          ...(character.stylingAssetId !== undefined
+            ? [{ url: assetStore.url(character.stylingAssetId), alt: `${character.name}定妆照` }]
+            : []),
+          ...(character.stylingThreeViewAssetId !== undefined
+            ? [{ url: assetStore.url(character.stylingThreeViewAssetId), alt: `${character.name}三视图` }]
+            : []),
+        ]
         return {
           id: character.id,
           name: character.name,
@@ -119,6 +130,7 @@ export function CharactersView() {
             { icon: MessageSquare, text: `${characterStats?.lineCount ?? 0}` },
           ],
           placeholderColor: presetHex(character.color),
+          previewImages,
           look: {
             ...(character.stylingNote !== undefined ? { note: character.stylingNote } : {}),
             // 卡片上直接编辑服化道描述:停顿自动保存,语义与抽屉一致(空串删字段)。

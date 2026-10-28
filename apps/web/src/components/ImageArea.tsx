@@ -1,13 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Download, Expand, ImageOff, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Download, Expand, ImageOff, X } from 'lucide-react'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+
+export type ImagePreviewItem = { url: string; alt: string }
 
 export type ImageAreaProps = {
   /** Resolved image url, or null for the placeholder. */
   imageUrl: string | null
   alt: string
+  /** Optional ordered gallery used only by the lightbox. */
+  previewImages?: readonly ImagePreviewItem[]
   /** Placeholder hint text, defaults to 尚无分镜图. */
   placeholder?: string
   className?: string
@@ -37,17 +41,65 @@ export function ImageArea({
   onClick,
   badge,
   actions,
+  previewImages,
 }: ImageAreaProps) {
+  const gallery: readonly ImagePreviewItem[] = previewImages?.length
+    ? previewImages
+    : [{ url: imageUrl ?? '', alt }]
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [previewOpen, setPreviewOpen] = useState(false)
   const [closing, setClosing] = useState(false)
   const imageRef = useRef<HTMLImageElement>(null)
   const overlayImgRef = useRef<HTMLImageElement>(null)
   const originRectRef = useRef<DOMRect | null>(null)
+  const galleryRef = useRef(gallery)
+  galleryRef.current = gallery
+  const cardUrlRef = useRef(imageUrl)
+  cardUrlRef.current = imageUrl
+
+  // Resolve the displayed index from the selected url so a gallery update
+  // keeps the same image on screen; a removed selection falls back to the
+  // card image, then to the first item.
+  const resolveGalleryIndex = (items: readonly ImagePreviewItem[], url: string | null) => {
+    if (url) {
+      const selected = items.findIndex((item) => item.url === url)
+      if (selected >= 0) return selected
+    }
+    const cardUrl = cardUrlRef.current
+    if (cardUrl) {
+      const card = items.findIndex((item) => item.url === cardUrl)
+      if (card >= 0) return card
+    }
+    return 0
+  }
+
+  const previewIndex = resolveGalleryIndex(gallery, previewUrl)
+  const currentPreview = gallery[previewIndex] ?? gallery[0]!
 
   const openPreview = () => {
     if (closing) return
+    setPreviewUrl(imageUrl)
     originRectRef.current = imageRef.current?.getBoundingClientRect() ?? null
     setPreviewOpen(true)
+  }
+
+  const canGoPrevious = previewIndex > 0
+  const canGoNext = previewIndex < gallery.length - 1
+  // Navigation reads the latest gallery through refs inside the functional
+  // update, so key/button handlers never act on a stale list or boundary.
+  const goPrevious = () => {
+    setPreviewUrl((url) => {
+      const items = galleryRef.current
+      const index = resolveGalleryIndex(items, url)
+      return index > 0 ? items[index - 1]!.url : url
+    })
+  }
+  const goNext = () => {
+    setPreviewUrl((url) => {
+      const items = galleryRef.current
+      const index = resolveGalleryIndex(items, url)
+      return index < items.length - 1 ? items[index + 1]!.url : url
+    })
   }
 
   // Close is a transition, not an unmount: recapture the card image's rect
@@ -64,6 +116,8 @@ export function ImageArea({
     if (!previewOpen) return
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') requestClose()
+      if (event.key === 'ArrowLeft') goPrevious()
+      if (event.key === 'ArrowRight') goNext()
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
@@ -172,13 +226,15 @@ export function ImageArea({
           <div
             role="dialog"
             aria-modal="true"
-            aria-label={`${alt}预览`}
+            aria-label={`${currentPreview.alt}预览`}
             data-testid="image-preview-overlay"
             className={`fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-8 transition-opacity duration-200 ${
               closing ? '' : 'animate-in fade-in'
             }`}
             style={{ opacity: closing ? 0 : undefined }}
-            onClick={requestClose}
+            onClick={(event) => {
+              if (event.target === event.currentTarget) requestClose()
+            }}
           >
             <div
               className="flex max-h-full max-w-full items-start gap-3"
@@ -186,8 +242,8 @@ export function ImageArea({
             >
               <img
                 ref={overlayImgRef}
-                src={imageUrl}
-                alt={alt}
+                src={currentPreview.url}
+                alt={currentPreview.alt}
                 className="max-h-[calc(100vh-4rem)] max-w-[calc(100vw-8rem)] rounded-md object-contain"
               />
               <div className="flex shrink-0 flex-col gap-2">
@@ -197,7 +253,7 @@ export function ImageArea({
                     buttonVariants({ variant: 'ghost', size: 'icon-sm' }),
                     'bg-background/10 text-white hover:bg-background/25 hover:text-white',
                   )}
-                  href={imageUrl}
+                  href={currentPreview.url}
                   download
                 >
                   <Download />
@@ -213,6 +269,36 @@ export function ImageArea({
                 </Button>
               </div>
             </div>
+            {gallery.length > 1 && (
+              <>
+                <Button
+                  variant="ghost"
+                  size="icon-lg"
+                  aria-label="上一张图片"
+                  disabled={!canGoPrevious}
+                  className="absolute left-4 top-1/2 size-11 -translate-y-1/2 rounded-full bg-background/10 text-white hover:bg-background/25 hover:text-white"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    goPrevious()
+                  }}
+                >
+                  <ChevronLeft />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-lg"
+                  aria-label="下一张图片"
+                  disabled={!canGoNext}
+                  className="absolute right-4 top-1/2 size-11 -translate-y-1/2 rounded-full bg-background/10 text-white hover:bg-background/25 hover:text-white"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    goNext()
+                  }}
+                >
+                  <ChevronRight />
+                </Button>
+              </>
+            )}
           </div>,
           document.body,
         )}

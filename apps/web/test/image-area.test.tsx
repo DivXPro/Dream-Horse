@@ -193,3 +193,180 @@ test('preview opens a lightbox overlay; overlay click and Escape close it', asyn
     expect(screen.queryByTestId('image-preview-overlay')).not.toBeInTheDocument(),
   )
 })
+
+const previewImages = [
+  { url: '/api/assets/avatar', alt: '形象图' },
+  { url: '/api/assets/styling', alt: '定妆照' },
+  { url: '/api/assets/three-view', alt: '三视图' },
+] as const
+
+test('preview starts at the clicked image, navigates both ways, and stops at the boundaries', async () => {
+  renderArea({ imageUrl: '/api/assets/styling', alt: '定妆照', previewImages })
+  fireEvent.click(screen.getByRole('button', { name: '预览图片' }))
+  const overlay = await screen.findByTestId('image-preview-overlay')
+
+  expect(within(overlay).getByRole('img', { name: '定妆照' })).toHaveAttribute(
+    'src',
+    '/api/assets/styling',
+  )
+  const previous = within(overlay).getByRole('button', { name: '上一张图片' })
+  const next = within(overlay).getByRole('button', { name: '下一张图片' })
+  expect(previous).toBeEnabled()
+  expect(next).toBeEnabled()
+
+  fireEvent.click(next)
+  expect(within(overlay).getByRole('img', { name: '三视图' })).toHaveAttribute(
+    'src',
+    '/api/assets/three-view',
+  )
+  expect(next).toBeDisabled()
+  expect(within(overlay).getByRole('link', { name: '下载图片' })).toHaveAttribute(
+    'href',
+    '/api/assets/three-view',
+  )
+
+  fireEvent.click(previous)
+  expect(within(overlay).getByRole('img', { name: '定妆照' })).toBeInTheDocument()
+  fireEvent.keyDown(document, { key: 'ArrowLeft' })
+  expect(within(overlay).getByRole('img', { name: '形象图' })).toBeInTheDocument()
+  expect(previous).toBeDisabled()
+  fireEvent.keyDown(document, { key: 'ArrowLeft' })
+  expect(within(overlay).getByRole('img', { name: '形象图' })).toBeInTheDocument()
+
+  fireEvent.keyDown(document, { key: 'ArrowRight' })
+  expect(within(overlay).getByRole('img', { name: '定妆照' })).toBeInTheDocument()
+  fireEvent.keyDown(document, { key: 'Escape' })
+  await waitFor(() => expect(screen.queryByTestId('image-preview-overlay')).toBeNull())
+})
+
+test('single-image preview has no navigation buttons', () => {
+  renderArea({ imageUrl: '/api/assets/avatar', alt: '形象图', previewImages: [previewImages[0]] })
+  fireEvent.click(screen.getByRole('button', { name: '预览图片' }))
+  expect(screen.queryByRole('button', { name: '上一张图片' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '下一张图片' })).toBeNull()
+})
+
+test('disabled navigation does not close the preview; only the backdrop closes it', async () => {
+  renderArea({ imageUrl: '/api/assets/avatar', alt: '形象图', previewImages })
+  fireEvent.click(screen.getByRole('button', { name: '预览图片' }))
+  const overlay = await screen.findByTestId('image-preview-overlay')
+  const previous = within(overlay).getByRole('button', { name: '上一张图片' })
+  const next = within(overlay).getByRole('button', { name: '下一张图片' })
+
+  expect(previous).toBeDisabled()
+  fireEvent.click(previous)
+  expect(screen.getByTestId('image-preview-overlay')).toBeInTheDocument()
+
+  fireEvent.click(next)
+  fireEvent.click(next)
+  expect(next).toBeDisabled()
+  fireEvent.click(next)
+  expect(screen.getByTestId('image-preview-overlay')).toBeInTheDocument()
+
+  fireEvent.click(overlay)
+  await waitFor(() => expect(screen.queryByTestId('image-preview-overlay')).toBeNull())
+})
+
+test('gallery navigation buttons have a 44px click target', () => {
+  renderArea({ imageUrl: '/api/assets/avatar', alt: '形象图', previewImages })
+  fireEvent.click(screen.getByRole('button', { name: '预览图片' }))
+  expect(screen.getByRole('button', { name: '上一张图片' })).toHaveClass('size-11')
+  expect(screen.getByRole('button', { name: '下一张图片' })).toHaveClass('size-11')
+})
+
+test('gallery update keeps the current image by url when an earlier item is removed', () => {
+  const { rerender } = renderArea({
+    imageUrl: '/api/assets/styling',
+    alt: '定妆照',
+    previewImages,
+  })
+  fireEvent.click(screen.getByRole('button', { name: '预览图片' }))
+  const overlay = screen.getByTestId('image-preview-overlay')
+  expect(within(overlay).getByRole('img', { name: '定妆照' })).toBeInTheDocument()
+
+  rerender(
+    <ImageArea
+      imageUrl="/api/assets/styling"
+      alt="定妆照"
+      previewImages={[previewImages[1], previewImages[2]]}
+    />,
+  )
+  expect(within(overlay).getByRole('img', { name: '定妆照' })).toHaveAttribute(
+    'src',
+    '/api/assets/styling',
+  )
+})
+
+test('gallery update falls back to the card image when the current item is removed', () => {
+  const { rerender } = renderArea({
+    imageUrl: '/api/assets/avatar',
+    alt: '形象图',
+    previewImages,
+  })
+  fireEvent.click(screen.getByRole('button', { name: '预览图片' }))
+  fireEvent.keyDown(document, { key: 'ArrowRight' }) // 形象图 -> 定妆照
+  const overlay = screen.getByTestId('image-preview-overlay')
+  expect(within(overlay).getByRole('img', { name: '定妆照' })).toBeInTheDocument()
+
+  rerender(
+    <ImageArea
+      imageUrl="/api/assets/avatar"
+      alt="形象图"
+      previewImages={[previewImages[0], previewImages[2]]}
+    />,
+  )
+  expect(within(overlay).getByRole('img', { name: '形象图' })).toHaveAttribute(
+    'src',
+    '/api/assets/avatar',
+  )
+})
+
+test('gallery update falls back to the first item when the current and card images are gone', () => {
+  const { rerender } = renderArea({
+    imageUrl: '/api/assets/styling',
+    alt: '定妆照',
+    previewImages,
+  })
+  fireEvent.click(screen.getByRole('button', { name: '预览图片' }))
+  const overlay = screen.getByTestId('image-preview-overlay')
+  expect(within(overlay).getByRole('img', { name: '定妆照' })).toBeInTheDocument()
+
+  rerender(
+    <ImageArea
+      imageUrl="/api/assets/styling"
+      alt="定妆照"
+      previewImages={[previewImages[0], previewImages[2]]}
+    />,
+  )
+  expect(within(overlay).getByRole('img', { name: '形象图' })).toHaveAttribute(
+    'src',
+    '/api/assets/avatar',
+  )
+})
+
+test('arrow keys respect the shrunk gallery boundary immediately', () => {
+  const { rerender } = renderArea({
+    imageUrl: '/api/assets/styling',
+    alt: '定妆照',
+    previewImages,
+  })
+  fireEvent.click(screen.getByRole('button', { name: '预览图片' }))
+  const overlay = screen.getByTestId('image-preview-overlay')
+  const next = within(overlay).getByRole('button', { name: '下一张图片' })
+
+  rerender(
+    <ImageArea
+      imageUrl="/api/assets/styling"
+      alt="定妆照"
+      previewImages={[previewImages[0], previewImages[1]]}
+    />,
+  )
+  expect(next).toBeDisabled()
+
+  fireEvent.keyDown(document, { key: 'ArrowRight' })
+  expect(within(overlay).getByRole('img', { name: '定妆照' })).toBeInTheDocument()
+  expect(next).toBeDisabled()
+
+  fireEvent.keyDown(document, { key: 'ArrowLeft' })
+  expect(within(overlay).getByRole('img', { name: '形象图' })).toBeInTheDocument()
+})
