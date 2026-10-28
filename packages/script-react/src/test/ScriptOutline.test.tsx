@@ -57,4 +57,14 @@ describe('ScriptOutline 固定亚洲格式', () => {
     expect(last.textContent).toContain('自由书写的场景')
     expect(last.querySelector('.dl-outline-meta')).toBeNull()
   })
+
+  it('keeps the complete scene heading in the shared single-line scrolling text', () => {
+    const { outline } = renderOutline()
+    const first = within(outline).getAllByRole('button')[0]!
+    const clip = first.querySelector('.dl-hover-scroll')
+    const text = clip?.firstElementChild
+    expect(text).toHaveClass('dl-hover-scroll-text')
+    expect(text?.textContent).toBe('1. 旧货码头 夜 内')
+    expect(text?.querySelector('.dl-outline-meta')?.textContent).toBe('夜 内')
+  })
 })

@@ -223,27 +223,6 @@
   backdrop-filter: blur(3px) saturate(0.85);
 }
 
-/* 剧集列表:集名超过列表可视宽度时,hover 名称向左滚动呈现全名。
-   外层 .episode-title-clip 是 inline-size container,动画终点
-   translateX(min(0, 100cqw - 100%)):文本比容器短时位移为 0(不动),
-   超长时左移恰好露出末尾。短促 hover 有 300ms 缓冲,不会闪动。 */
-.episode-title-clip {
-  container-type: inline-size;
-}
-
-.episode-title-clip:hover .episode-title-text {
-  animation: dl-episode-title-scroll 2.4s ease-in-out 300ms both;
-}
-
-@keyframes dl-episode-title-scroll {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(min(0px, calc(100cqw - 100%)));
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .canvas-connector-flow {
     animation: none;

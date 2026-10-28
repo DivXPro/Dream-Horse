@@ -12,6 +12,7 @@ import type { SceneRef } from '../editor/format.js'
 import { locateScene } from '../editor/locate-scene.js'
 import { findCurrentScene } from '../extensions/script-commands.js'
 import { useScriptFormatConfig } from '../hooks/useScriptFormatConfig.js'
+import { HoverScrollText } from './HoverScrollText.js'
 
 /**
  * Renders scene headings from the episode projection. In the script editor the
@@ -107,12 +108,14 @@ function OutlineSceneList({
               aria-current={current ? 'true' : undefined}
               onClick={onSelect ? () => onSelect(scene.sceneId) : undefined}
             >
-              {number !== null && (
-                <>
-                  <span className="dl-outline-num">{number}.</span>{' '}
-                </>
-              )}
-              <OutlineHeading scene={scene} omittedText={config.omittedText} />
+              <HoverScrollText>
+                {number !== null && (
+                  <>
+                    <span className="dl-outline-num">{number}.</span>{' '}
+                  </>
+                )}
+                <OutlineHeading scene={scene} omittedText={config.omittedText} />
+              </HoverScrollText>
             </button>
           </li>
         )

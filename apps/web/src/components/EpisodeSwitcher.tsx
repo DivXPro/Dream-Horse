@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { MoreHorizontal } from 'lucide-react'
 import { createEpisode, deleteEpisode, renameEpisode } from '@dreamloom/script-core'
 import type { EpisodeId, WorkspaceSession } from '@dreamloom/script-core'
+import { HoverScrollText } from '@dreamloom/script-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -137,13 +138,7 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
                     current ? 'font-medium' : 'text-muted-foreground group-hover:text-foreground',
                   )}
                 >
-                  {/* 集名超长时 hover 左滚呈现全名(见 app.css .episode-title-clip):
-                      外层裁剪容器,内层不换行文本条。 */}
-                  <span className="episode-title-clip block overflow-hidden">
-                    <span className="episode-title-text inline-block whitespace-nowrap">
-                      {session.getEpisodeTitle(id) ?? id}
-                    </span>
-                  </span>
+                  <HoverScrollText>{session.getEpisodeTitle(id) ?? id}</HoverScrollText>
                 </button>
               )}
               {/* The menu stays mounted on every row: remounting a fresh
