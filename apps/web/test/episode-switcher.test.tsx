@@ -103,17 +103,15 @@ test('重命名输入框占满整行:⋯ 按钮位让位(hidden),输入框通栏
   expect(within(li).getByTestId('episode-menu')).toHaveClass('hidden')
 })
 
-test('集名渲染为可滚动结构:外层裁剪容器 + 内层不换行文本(hover 时左滚呈现全名)', async () => {
+test('集名渲染为共享悬停滚动结构:外层裁剪容器 + 内层不换行文本(hover 时左滚呈现全名)', async () => {
   const { episode2 } = renderSwitcher()
   const row2 = await screen.findByTestId(`episode-item-${episode2}`)
   const text = within(row2).getByText('第 2 集')
-  // 内层:不换行、可平移的文本条。
-  expect(text).toHaveClass('episode-title-text')
-  expect(text).toHaveClass('whitespace-nowrap')
+  // 内层:不换行、可平移的文本条(共享组件,样式见 script-react styles.css)。
+  expect(text).toHaveClass('dl-hover-scroll-text')
   // 外层:裁剪容器(container,hover 动画的 100cqw 以它为基准)。
   const clip = text.parentElement!
-  expect(clip).toHaveClass('episode-title-clip')
-  expect(clip).toHaveClass('overflow-hidden')
+  expect(clip).toHaveClass('dl-hover-scroll')
 })
 
 test('双击剧集名称等同重命名:预填该行标题进入行内编辑', async () => {
