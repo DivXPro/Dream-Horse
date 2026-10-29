@@ -79,7 +79,10 @@ test('人物引用生命周期：改名同步、删除保留未知引用、重�
   await page.keyboard.type('@生命周期')
   await expect(page.locator('.dl-mention-popup')).toBeVisible()
   await page.keyboard.press('Enter')
-  const mention = page.locator('.dl-character-mention').last()
+  // mention 就插在这条 action 块里：把定位器收窄到该块，别用文档级 `.last()`
+  // （那会让「插进了别的块」或重复 mention 也照样通过）。
+  const mention = firstAction.locator('.dl-character-mention')
+  await expect(mention).toHaveCount(1)
   await expect(mention).toHaveText('生命周期角色')
   // 引用身份：删除/改名都不能换掉 mention 存的人物 id。
   const characterId = await mention.getAttribute('data-mention-character-id')
@@ -112,7 +115,8 @@ test('人物引用生命周期：改名同步、删除保留未知引用、重�
   await page.getByRole('button', { name: '写作', exact: true }).click()
   await expect(page.getByTestId('script-view')).toBeVisible()
   await expect(cue.locator('.dl-heading-segment')).toHaveText('改名后角色')
-  await expect(page.locator('.dl-character-mention').last()).toHaveText('改名后角色')
+  await expect(mention).toHaveCount(1)
+  await expect(mention).toHaveText('改名后角色')
 
   // ── 4. 导出 .txt：用最新名字，且不含旧名字 ──────────────────────────────
   const downloadPromise = page.waitForEvent('download')
@@ -149,9 +153,9 @@ test('人物引用生命周期：改名同步、删除保留未知引用、重�
   await page.getByRole('button', { name: '写作', exact: true }).click()
   await expect(page.getByTestId('script-view')).toBeVisible()
   await expect(cue.locator('.dl-heading-segment')).toHaveText('未知角色')
-  const deletedMention = page.locator('.dl-character-mention').last()
-  await expect(deletedMention).toHaveText('未知角色')
-  await expect(deletedMention).toHaveAttribute('data-mention-character-id', characterId!)
+  await expect(mention).toHaveCount(1)
+  await expect(mention).toHaveText('未知角色')
+  await expect(mention).toHaveAttribute('data-mention-character-id', characterId!)
   await expect(page.locator('[data-block-type="dialogue"]').last()).toHaveText(
     '这句台词必须保留。',
   )
@@ -166,9 +170,7 @@ test('人物引用生命周期：改名同步、删除保留未知引用、重�
     .click()
   await expect(cue.locator('.dl-heading-segment')).toHaveText('老周')
   // 这不是批量改写剧本：正文 mention 仍指向已删除的原 id。
-  await expect(page.locator('.dl-character-mention').last()).toHaveText('未知角色')
-  await expect(page.locator('.dl-character-mention').last()).toHaveAttribute(
-    'data-mention-character-id',
-    characterId!,
-  )
+  await expect(mention).toHaveCount(1)
+  await expect(mention).toHaveText('未知角色')
+  await expect(mention).toHaveAttribute('data-mention-character-id', characterId!)
 })

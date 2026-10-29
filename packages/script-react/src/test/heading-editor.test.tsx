@@ -57,6 +57,22 @@ function findFirstNodePos(editor: Editor, type: string): number {
   return found
 }
 
+/**
+ * Collect the stored `{ characterId, text }` of every `characterCue` node in
+ * the document. Rename/deletion must only change how the cue is *displayed*:
+ * the stored identity and text keep pointing at the original character.
+ */
+function collectCharacterCues(editor: Editor): { characterId: unknown; text: string }[] {
+  const cues: { characterId: unknown; text: string }[] = []
+  editor.state.doc.descendants((node) => {
+    if (node.type.name === 'characterCue') {
+      cues.push({ characterId: node.attrs.characterId, text: node.textContent })
+    }
+    return true
+  })
+  return cues
+}
+
 /** Mount an imperative editor and return its rendered scene-heading DOM node. */
 async function mountHeadingView() {
   const { session, dictionary, editor } = createEditor()
@@ -705,6 +721,12 @@ describe('CharacterCueView', () => {
     await nextTick()
 
     expect(cues().map((cue) => cue.textContent)).toEqual(['萧林', '萧林'])
+    // Display only: the rename must not rewrite the document. Both cues keep
+    // their original character id and stored text.
+    expect(collectCharacterCues(editor)).toEqual([
+      { characterId: 'character_001', text: '林萧' },
+      { characterId: 'character_001', text: '林萧' },
+    ])
     editor.destroy()
   })
 
@@ -726,6 +748,13 @@ describe('CharacterCueView', () => {
         (dialogue) => dialogue.textContent,
       ),
     ).toEqual(['我被跟踪了。', '再会。'])
+    // Display only: deletion resolves to the unknown placeholder at render
+    // time; the two cues keep their original id and stored text so a
+    // re-associated character still matches them.
+    expect(collectCharacterCues(editor)).toEqual([
+      { characterId: 'character_001', text: '林萧' },
+      { characterId: 'character_001', text: '林萧' },
+    ])
     editor.destroy()
   })
 

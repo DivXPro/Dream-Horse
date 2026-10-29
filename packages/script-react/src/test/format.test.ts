@@ -142,13 +142,17 @@ describe('renderEpisodeText', () => {
       color: 'amber',
       createdAt: 0,
     })
-    expect(renderEpisodeText(episode, 'hollywood', DEFAULT_FORMAT_CONFIG, dictionary)).toContain(
-      '萧林',
-    )
+    const renamed = renderEpisodeText(episode, 'hollywood', DEFAULT_FORMAT_CONFIG, dictionary)
+    expect(renamed).toContain('萧林')
+    // The old name must be gone: a mixed old+new export would still "contain
+    // 萧林" and silently pass a presence-only assertion.
+    expect(renamed).not.toContain('林萧')
 
     dictionary.deleteCharacter('character_001')
     const exported = renderEpisodeText(episode, 'hollywood', DEFAULT_FORMAT_CONFIG, dictionary)
     expect(exported).toContain('未知角色')
+    expect(exported).not.toContain('林萧')
+    expect(exported).not.toContain('萧林')
     expect(exported).toContain('我被跟踪了。')
     expect(exported).toContain('再会。')
   })
