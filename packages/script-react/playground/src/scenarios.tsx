@@ -17,6 +17,7 @@ import {
   setSceneStatus,
 } from '@dreamloom/script-core'
 import type {
+  EntityDictionary,
   PersistenceHandle,
   ParserSuggestion,
   SceneId,
@@ -115,7 +116,13 @@ function BlankScenario() {
   )
 }
 
-function FormatConfigPanel({ session }: { session: WorkspaceSession }) {
+function FormatConfigPanel({
+  session,
+  dictionary,
+}: {
+  session: WorkspaceSession
+  dictionary: EntityDictionary
+}) {
   const config = useScriptFormatConfig(session)
   const set = (patch: Partial<ScriptFormatConfig>) =>
     session.setFormatConfig({ ...config, ...patch })
@@ -166,7 +173,7 @@ function FormatConfigPanel({ session }: { session: WorkspaceSession }) {
         标记本场 OMITTED
       </button>
       {episode && (
-        <pre data-testid="export-preview">{renderEpisodeText(episode, 'hollywood', config)}</pre>
+        <pre data-testid="export-preview">{renderEpisodeText(episode, 'hollywood', config, dictionary)}</pre>
       )}
     </div>
   )
@@ -186,7 +193,7 @@ function FeatureFilmScenario() {
       </button>
       <div className="dl-playground-grid">
         <ScriptEditor session={session} episodeId="episode_001" format={format} entityDictionary={dictionary} editorRef={editorRef} />
-        <FormatConfigPanel session={session} />
+        <FormatConfigPanel session={session} dictionary={dictionary} />
         {import.meta.env.DEV && (
           <DebugPanel session={session} episodeId="episode_001" dictionary={dictionary} />
         )}

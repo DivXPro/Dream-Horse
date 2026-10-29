@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { renderHook } from '@testing-library/react'
-import { createWorkspaceSession, seedFeatureFilm } from '@dreamloom/script-core'
+import {
+  createMemoryEntityStore,
+  createWorkspaceSession,
+  seedFeatureFilm,
+  seedFeatureFilmEntities,
+} from '@dreamloom/script-core'
 import {
   DEFAULT_FORMAT_CONFIG,
   deriveSceneNumber,
@@ -109,19 +114,43 @@ describe('renderSceneHeading', () => {
 describe('renderEpisodeText', () => {
   it('renders a plain-text script with numbered headings when enabled', () => {
     const session = createWorkspaceSession(seedFeatureFilm())
+    const dictionary = createMemoryEntityStore(seedFeatureFilmEntities())
     const episode = session.exportSnapshot().episodes.episode_001!
     const config = { ...DEFAULT_FORMAT_CONFIG, showSceneNumbers: true }
-    const text = renderEpisodeText(episode, 'hollywood', config)
+    const text = renderEpisodeText(episode, 'hollywood', config, dictionary)
     expect(text).toContain('1. 内. 旧货码头 - 夜')
     expect(text).toContain('雨水顺着铁皮屋顶滴落，昏黄的灯泡下堆满旧货。')
   })
 
   it('renders headings without numbers by default', () => {
     const session = createWorkspaceSession(seedFeatureFilm())
+    const dictionary = createMemoryEntityStore(seedFeatureFilmEntities())
     const episode = session.exportSnapshot().episodes.episode_001!
-    const text = renderEpisodeText(episode, 'hollywood', DEFAULT_FORMAT_CONFIG)
+    const text = renderEpisodeText(episode, 'hollywood', DEFAULT_FORMAT_CONFIG, dictionary)
     expect(text).toContain('内. 旧货码头 - 夜')
     expect(text).not.toContain('1. 内. 旧货码头 - 夜')
+  })
+
+  it('exports the latest character name and an unknown placeholder after deletion', () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    const dictionary = createMemoryEntityStore(seedFeatureFilmEntities())
+    const episode = session.exportSnapshot().episodes.episode_001!
+
+    dictionary.upsertCharacter({
+      id: 'character_001',
+      name: '萧林',
+      color: 'amber',
+      createdAt: 0,
+    })
+    expect(renderEpisodeText(episode, 'hollywood', DEFAULT_FORMAT_CONFIG, dictionary)).toContain(
+      '萧林',
+    )
+
+    dictionary.deleteCharacter('character_001')
+    const exported = renderEpisodeText(episode, 'hollywood', DEFAULT_FORMAT_CONFIG, dictionary)
+    expect(exported).toContain('未知角色')
+    expect(exported).toContain('我被跟踪了。')
+    expect(exported).toContain('再会。')
   })
 })
 

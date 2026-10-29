@@ -1,4 +1,5 @@
 import type {
+  EntityDictionary,
   EpisodeSnapshot,
   IntExt,
   LocationId,
@@ -6,6 +7,7 @@ import type {
   ScriptFormat,
   ScriptFormatConfig,
 } from '@dreamloom/script-core'
+import { resolveCharacterName } from '../extensions/character-name.js'
 
 export type SceneRef = { intExt: IntExt; locationId: LocationId | null }
 
@@ -103,6 +105,7 @@ export function renderEpisodeText(
   episode: EpisodeSnapshot,
   format: ScriptFormat,
   config: ScriptFormatConfig,
+  dictionary: EntityDictionary,
 ): string {
   const refs: SceneRef[] = []
   const lines: string[] = []
@@ -129,7 +132,10 @@ export function renderEpisodeText(
         ),
       )
     } else if (block.type === 'characterCue') {
-      lines.push(renderCharacterCueText(block.text, format))
+      const name = block.characterId
+        ? resolveCharacterName(dictionary, block.characterId)
+        : block.text
+      lines.push(renderCharacterCueText(name, format))
     } else {
       lines.push(block.text)
     }

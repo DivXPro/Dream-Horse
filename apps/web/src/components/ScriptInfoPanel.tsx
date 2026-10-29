@@ -49,7 +49,7 @@ function SegmentedTabs<T extends string>(props: {
  */
 export function ScriptInfoPanel(props: ScriptInfoPanelProps) {
   const { format, onFormatChange, paged, onPagedChange, projection, charCount, episodeId } = props
-  const { session, persistence } = useAppRuntime()
+  const { session, entityStore, persistence } = useAppRuntime()
   const config = useScriptFormatConfig(session)
   const persistenceState = useSyncExternalStore(
     (onStoreChange) => session.subscribe(onStoreChange),
@@ -59,7 +59,7 @@ export function ScriptInfoPanel(props: ScriptInfoPanelProps) {
   const exportEpisode = (extension: 'txt' | 'md') => {
     const episode = exportWorkspaceSnapshot(session).episodes[episodeId]
     if (!episode) return
-    const text = renderEpisodeText(episode, format, config)
+    const text = renderEpisodeText(episode, format, config, entityStore)
     const blob = new Blob([text], {
       type: extension === 'md' ? 'text/markdown;charset=utf-8' : 'text/plain;charset=utf-8',
     })
