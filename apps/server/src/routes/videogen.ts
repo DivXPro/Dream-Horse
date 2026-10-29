@@ -22,6 +22,7 @@ export function videoGenRoutes(app: FastifyInstance) {
     providers: [...app.videoGen.providers.values()].map((p) => ({
       id: p.id,
       capabilities: p.capabilities,
+      resources: p.resources !== undefined,
     })),
     defaultProvider: app.videoGen.defaultProvider ?? null,
   }))

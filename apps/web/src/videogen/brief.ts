@@ -6,6 +6,8 @@ import type { Character, EntityStore, Location, ProductionSettings, SceneProject
  * and the server's composer agent synthesizes the final prompt).
  */
 export type VideoBriefCharacter = {
+  /** Workspace character id, used by the server to auto-bind video resources. */
+  characterId?: string
   name: string
   appearance?: string
   bio?: string
@@ -37,6 +39,7 @@ export type VideoBrief = {
 
 function briefCharacter(character: Character): VideoBriefCharacter {
   return {
+    characterId: character.id,
     name: character.name,
     ...(character.appearance ? { appearance: character.appearance } : {}),
     ...(character.bio ? { bio: character.bio } : {}),

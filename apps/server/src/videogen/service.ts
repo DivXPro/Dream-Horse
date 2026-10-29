@@ -1,7 +1,7 @@
-import { and, desc, eq, isNotNull } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm'
 import { createId } from '@dreamloom/script-core'
 import type { Db } from '../db/index.js'
-import { assets, videoGenJobs } from '../db/schema.js'
+import { assets, videoGenJobs, videoProviderResources } from '../db/schema.js'
 import { storeAsset } from '../storage/assets.js'
 import type { ObjectStorage } from '../storage/types.js'
 import type { GenJobAdvancer } from '../genjobs.js'
@@ -9,10 +9,11 @@ import { templateComposer, type VideoBrief, type VideoBriefCharacter } from './c
 import { isVideoGenError, VideoGenError } from './errors.js'
 import { extractLastFrame } from './frames.js'
 import type { VideoGenEnvConfig } from './index.js'
-import { VIDEO_GEN_PROVIDER_IDS } from './types.js'
+import { VIDEO_GEN_OPERATIONS, VIDEO_GEN_PROVIDER_IDS } from './types.js'
 import type {
   VideoGenFrameRef,
   VideoGenMode,
+  VideoGenOperation,
   VideoGenRequest,
   VideoGenResolution,
   VideoGenResult,
@@ -80,11 +81,15 @@ type PersistedRequest = Omit<
   referenceImageAssetIds?: string[]
   /** feature_video asset ids. */
   referenceVideoAssetIds?: string[]
+  /** reference_audio asset ids. */
+  referenceAudioAssetIds?: string[]
   /** base_video asset id (video editing). */
   baseVideoAssetId?: string
   /** Provider-managed subjects/voices (Kling element/voice ids). */
   subjectIds?: string[]
   voiceIds?: string[]
+  /** Video task intent (generate/edit/extend). */
+  videoOperation?: VideoGenOperation
   /** Whether brief materials were auto-promoted to reference images. */
   autoReferences?: boolean
   /** Keyframes were capped at the provider limit (first N-1 + last kept). */
@@ -183,7 +188,8 @@ export function parseVideoBrief(value: unknown): VideoBrief {
     if (!name) {
       throw new VideoGenError('INVALID_REQUEST', `brief.characters[${index}].name is required`)
     }
-    const character: VideoBriefCharacter = { name }
+    const characterId = briefString(c['characterId'], `characters[${index}].characterId`, BRIEF_NAME_MAX)
+    const character: VideoBriefCharacter = { name, ...(characterId !== undefined ? { characterId } : {}) }
     const appearance = briefString(c['appearance'], `characters[${index}].appearance`, BRIEF_LONG_MAX)
     const bio = briefString(c['bio'], `characters[${index}].bio`, BRIEF_LONG_MAX)
     const stylingNote = briefString(c['stylingNote'], `characters[${index}].stylingNote`, BRIEF_LONG_MAX)
@@ -314,7 +320,9 @@ export class VideoGenService implements GenJobAdvancer {
     if (!MODES.includes(mode)) throw new VideoGenError('INVALID_REQUEST', `mode must be one of ${MODES.join(', ')}`)
 
     const aspectRatio = typeof b['aspectRatio'] === 'string' ? (b['aspectRatio'] as string) : '16:9'
-    if (!/^\d+:\d+$/.test(aspectRatio)) throw new VideoGenError('INVALID_REQUEST', 'aspectRatio must look like "16:9"')
+    if (aspectRatio !== 'adaptive' && !/^\d+:\d+$/.test(aspectRatio)) {
+      throw new VideoGenError('INVALID_REQUEST', 'aspectRatio must look like "16:9" or be "adaptive"')
+    }
 
     const resolution = (b['resolution'] ?? '720p') as VideoGenResolution
     if (!RESOLUTIONS.includes(resolution)) {
@@ -397,6 +405,7 @@ export class VideoGenService implements GenJobAdvancer {
     const referenceVideoAssetIds = parseAssetIdArray(b['referenceVideoAssetIds'], 'referenceVideoAssetIds') ?? []
     const subjectIds = parseAssetIdArray(b['subjectIds'], 'subjectIds') ?? []
     const voiceIds = parseAssetIdArray(b['voiceIds'], 'voiceIds') ?? []
+    const referenceAudioAssetIds = parseAssetIdArray(b['referenceAudioAssetIds'], 'referenceAudioAssetIds') ?? []
     const rawBaseVideo = b['baseVideoAssetId']
     if (
       rawBaseVideo !== undefined &&
@@ -412,6 +421,11 @@ export class VideoGenService implements GenJobAdvancer {
       }
       autoReferences = b['autoReferences']
     }
+    const rawOperation = b['videoOperation']
+    if (rawOperation !== undefined && !(VIDEO_GEN_OPERATIONS as readonly string[]).includes(rawOperation as string)) {
+      throw new VideoGenError('INVALID_REQUEST', `videoOperation must be one of ${VIDEO_GEN_OPERATIONS.join(', ')}`)
+    }
+    let videoOperation = (rawOperation as VideoGenOperation | undefined) ?? 'generate'
 
     // 手动关键帧:provider 不支持多关键帧拼接时降级——首个关键帧作首帧
     // (text_to_video 下无法带帧则整体丢弃),其余关键帧只随 timeline 落库,
@@ -467,8 +481,46 @@ export class VideoGenService implements GenJobAdvancer {
       throw new VideoGenError('INVALID_REQUEST', 'reference frames require mode "image_to_video"')
     }
 
+    // Auto-bind succeeded subject/voice resources for the brief's characters.
+    const briefCharacters = (brief?.characters ?? []).filter(
+      (character): character is typeof character & { characterId: string } =>
+        typeof character.characterId === 'string' && character.characterId.length > 0,
+    )
+    const briefCharacterIds = [...new Set(briefCharacters.map((character) => character.characterId))]
+    const autoSubjectRefs: { id: string; label: string; characterId: string }[] = []
+    const autoVoiceRefs: { id: string; label: string; characterId: string }[] = []
+    if (
+      briefCharacterIds.length > 0 &&
+      ((caps.maxSubjects ?? 0) > 0 || (caps.maxVoices ?? 0) > 0)
+    ) {
+      const rows = await this.deps.db
+        .select()
+        .from(videoProviderResources)
+        .where(
+          and(
+            eq(videoProviderResources.workspaceId, workspaceId),
+            eq(videoProviderResources.provider, provider.id),
+            eq(videoProviderResources.status, 'succeeded'),
+            inArray(videoProviderResources.characterId, briefCharacterIds),
+          ),
+        )
+      const names = new Map(briefCharacters.map((character) => [character.characterId, character.name]))
+      for (const row of rows) {
+        if (!row.externalId || !row.characterId) continue
+        const characterName = names.get(row.characterId) ?? row.characterId
+        if (row.kind === 'subject' && (caps.maxSubjects ?? 0) > 0) {
+          autoSubjectRefs.push({ id: row.externalId, label: `主体「${characterName}」`, characterId: row.characterId })
+        } else if (row.kind === 'voice' && (caps.maxVoices ?? 0) > 0) {
+          autoVoiceRefs.push({ id: row.externalId, label: `音色「${characterName}」`, characterId: row.characterId })
+        }
+      }
+    }
+    const subjectCharacterIds = new Set(autoSubjectRefs.map((ref) => ref.characterId))
+
+    const hasFrames = frameCount > 0 || keyframeAssetIds.length > 0
     // Auto references: brief materials become refer_image inputs when the
     // provider advertises the capability and the caller did not opt out.
+    // Providers that forbid mixing frames with references skip auto assembly.
     const maxReferenceImages = caps.maxReferenceImages ?? 0
     let referenceImageAssetIds: string[] = []
     let referenceImageLabels: string[] = []
@@ -481,7 +533,12 @@ export class VideoGenService implements GenJobAdvancer {
       }
       referenceImageAssetIds = [...new Set(explicitReferenceImageIds)]
       referenceImageLabels = referenceImageAssetIds.map((_, index) => `参考图 ${index + 1}`)
-    } else if (autoReferences && maxReferenceImages > 0 && brief) {
+    } else if (
+      autoReferences &&
+      maxReferenceImages > 0 &&
+      brief &&
+      (caps.supports.mixedReferences === true || !hasFrames)
+    ) {
       const used = new Set<string>([
         ...keyframeAssetIds,
         ...(firstFrameAssetId ? [firstFrameAssetId] : []),
@@ -499,40 +556,74 @@ export class VideoGenService implements GenJobAdvancer {
       }
       if (brief.location) push(brief.location.imageAssetId, `场地「${brief.location.name}」堪景图`)
       for (const character of brief.characters) {
+        if (character.characterId && subjectCharacterIds.has(character.characterId)) continue
         push(character.avatarAssetId, `角色「${character.name}」形象图`)
         push(character.stylingAssetId, `角色「${character.name}」定妆照`)
       }
     }
 
     const videoCount = referenceVideoAssetIds.length + (baseVideoAssetId ? 1 : 0)
+    if (baseVideoAssetId && videoOperation === 'generate') videoOperation = 'edit'
+    if (videoOperation === 'edit' && caps.supports.videoEdit !== true) {
+      throw new VideoGenError('INVALID_REQUEST', `provider "${provider.id}" does not support video editing`)
+    }
+    if (videoOperation === 'extend' && caps.supports.videoExtend !== true) {
+      throw new VideoGenError('INVALID_REQUEST', `provider "${provider.id}" does not support video extension`)
+    }
+    if ((videoOperation === 'edit' || videoOperation === 'extend') && videoCount === 0) {
+      throw new VideoGenError('INVALID_REQUEST', `videoOperation "${videoOperation}" requires a reference video`)
+    }
     if (videoCount > (caps.maxReferenceVideos ?? 0)) {
       throw new VideoGenError(
         'INVALID_REQUEST',
         `provider "${provider.id}" accepts at most ${caps.maxReferenceVideos ?? 0} reference videos`,
       )
     }
-    if (subjectIds.length > (caps.maxSubjects ?? 0)) {
+    const subjectRefs: { id: string; label: string }[] = []
+    for (const [index, id] of subjectIds.entries()) subjectRefs.push({ id, label: `主体 ${index + 1}` })
+    for (const ref of autoSubjectRefs) {
+      if (!subjectRefs.some((item) => item.id === ref.id)) subjectRefs.push({ id: ref.id, label: ref.label })
+    }
+    const voiceRefs: { id: string; label: string }[] = []
+    for (const [index, id] of voiceIds.entries()) voiceRefs.push({ id, label: `音色 ${index + 1}` })
+    for (const ref of autoVoiceRefs) {
+      if (!voiceRefs.some((item) => item.id === ref.id)) voiceRefs.push({ id: ref.id, label: ref.label })
+    }
+    if (subjectRefs.length > (caps.maxSubjects ?? 0)) {
       throw new VideoGenError('INVALID_REQUEST', `provider "${provider.id}" accepts at most ${caps.maxSubjects ?? 0} subjects`)
     }
-    if (voiceIds.length > (caps.maxVoices ?? 0)) {
+    if (voiceRefs.length > (caps.maxVoices ?? 0)) {
       throw new VideoGenError('INVALID_REQUEST', `provider "${provider.id}" accepts at most ${caps.maxVoices ?? 0} voices`)
+    }
+    if (referenceAudioAssetIds.length > (caps.maxReferenceAudios ?? 0)) {
+      throw new VideoGenError(
+        'INVALID_REQUEST',
+        `provider "${provider.id}" accepts at most ${caps.maxReferenceAudios ?? 0} reference audios`,
+      )
     }
     const totalImages = keyframeAssetIds.length + referenceImageAssetIds.length
     if (caps.maxTotalImages !== undefined && totalImages > caps.maxTotalImages) {
       throw new VideoGenError('INVALID_REQUEST', `provider "${provider.id}" accepts at most ${caps.maxTotalImages} images`)
     }
-    const totalReferences = totalImages + videoCount + subjectIds.length + voiceIds.length
+    const totalReferences =
+      totalImages + videoCount + subjectRefs.length + voiceRefs.length + referenceAudioAssetIds.length
     if (caps.maxTotalReferences !== undefined && totalReferences > caps.maxTotalReferences) {
       throw new VideoGenError(
         'INVALID_REQUEST',
         `provider "${provider.id}" accepts at most ${caps.maxTotalReferences} reference materials`,
       )
     }
+    if (hasFrames && totalReferences > 0 && caps.supports.mixedReferences !== true) {
+      throw new VideoGenError(
+        'INVALID_REQUEST',
+        `provider "${provider.id}" does not allow keyframes together with reference materials`,
+      )
+    }
 
     // Resolve frame assets: row gives the true mimeType + existence check,
     // storage gives the bytes. URLs are built for URL-only providers.
     const frameCache = new Map<string, VideoGenFrameRef>()
-    const loadAssetRow = async (assetId: string, kind: 'image' | 'video') => {
+    const loadAssetRow = async (assetId: string, kind: 'image' | 'video' | 'audio') => {
       const rows = await this.deps.db
         .select()
         .from(assets)
@@ -542,7 +633,7 @@ export class VideoGenService implements GenJobAdvancer {
       if (!row.mimeType.startsWith(`${kind}/`)) {
         throw new VideoGenError(
           'INVALID_REQUEST',
-          `asset ${assetId} is not ${kind === 'image' ? 'an image' : 'a video'} (${row.mimeType})`,
+          `asset ${assetId} is not ${kind === 'image' ? 'an image' : kind === 'video' ? 'a video' : 'an audio'} (${row.mimeType})`,
         )
       }
       return row
@@ -561,12 +652,13 @@ export class VideoGenService implements GenJobAdvancer {
     for (const assetId of keyframeAssetIds) await loadAssetRow(assetId, 'image')
     for (const assetId of referenceImageAssetIds) await loadAssetRow(assetId, 'image')
     for (const assetId of referenceVideoAssetIds) await loadAssetRow(assetId, 'video')
+    for (const assetId of referenceAudioAssetIds) await loadAssetRow(assetId, 'audio')
     if (baseVideoAssetId) await loadAssetRow(baseVideoAssetId, 'video')
 
     const publicBaseUrl = this.deps.config.publicBaseUrl
     const assetUrl = (assetId: string) =>
       `${publicBaseUrl}/api/workspaces/${encodeURIComponent(workspaceId)}/assets/${assetId}`
-    if (publicBaseUrl === undefined && (totalImages > 0 || videoCount > 0)) {
+    if (publicBaseUrl === undefined && (totalImages > 0 || videoCount > 0 || referenceAudioAssetIds.length > 0)) {
       throw new VideoGenError(
         'PROVIDER_ERROR',
         'reference frames/videos require reachable URLs: set VIDEO_GEN_PUBLIC_BASE_URL (or IMAGE_GEN_PUBLIC_BASE_URL) to a public address of this server',
@@ -599,8 +691,12 @@ export class VideoGenService implements GenJobAdvancer {
         ? [{ url: assetUrl(baseVideoAssetId), label: '待编辑视频', role: 'edit' as const }]
         : []),
     ]
-    const subjects = subjectIds.map((id, index) => ({ id, label: `主体 ${index + 1}` }))
-    const voices = voiceIds.map((id, index) => ({ id, label: `音色 ${index + 1}` }))
+    const referenceAudios = referenceAudioAssetIds.map((assetId, index) => ({
+      url: assetUrl(assetId),
+      label: `参考音频 ${index + 1}`,
+    }))
+    const subjects = subjectRefs
+    const voices = voiceRefs
 
     // Composition (agent layer): with a brief, synthesize the final prompt
     // from the structured materials; without one the raw prompt stands (v1).
@@ -648,9 +744,11 @@ export class VideoGenService implements GenJobAdvancer {
       ...(keyframeAssetIds.length > 0 ? { keyframeAssetIds } : {}),
       ...(referenceImageAssetIds.length > 0 ? { referenceImageAssetIds } : {}),
       ...(referenceVideoAssetIds.length > 0 ? { referenceVideoAssetIds } : {}),
+      ...(referenceAudioAssetIds.length > 0 ? { referenceAudioAssetIds } : {}),
       ...(baseVideoAssetId ? { baseVideoAssetId } : {}),
-      ...(subjectIds.length > 0 ? { subjectIds } : {}),
-      ...(voiceIds.length > 0 ? { voiceIds } : {}),
+      ...(videoOperation !== 'generate' ? { videoOperation } : {}),
+      ...(subjectRefs.length > 0 ? { subjectIds: subjectRefs.map((ref) => ref.id) } : {}),
+      ...(voiceRefs.length > 0 ? { voiceIds: voiceRefs.map((ref) => ref.id) } : {}),
       autoReferences,
       ...(seed !== undefined ? { seed } : {}),
       options,
@@ -678,6 +776,8 @@ export class VideoGenService implements GenJobAdvancer {
       ...(keyframeUrls ? { keyframeUrls } : {}),
       ...(referenceImageUrls ? { referenceImageUrls, referenceImageLabels } : {}),
       ...(referenceVideos.length > 0 ? { referenceVideos } : {}),
+      ...(referenceAudios.length > 0 ? { referenceAudios } : {}),
+      ...(videoOperation !== 'generate' ? { videoOperation } : {}),
       ...(subjects.length > 0 ? { subjects } : {}),
       ...(voices.length > 0 ? { voices } : {}),
       ...(seed !== undefined ? { seed } : {}),

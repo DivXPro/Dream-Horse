@@ -46,6 +46,10 @@ export type VideoGenJobRequest = {
   referenceImageAssetIds?: string[]
   /** feature_video 参考视频。 */
   referenceVideoAssetIds?: string[]
+  /** reference_audio 参考音频。 */
+  referenceAudioAssetIds?: string[]
+  /** generate / edit / extend。 */
+  videoOperation?: 'generate' | 'edit' | 'extend'
   /** base_video 视频编辑输入。 */
   baseVideoAssetId?: string
   /** Kling 主体/音色 ID。 */
@@ -73,6 +77,8 @@ export type VideoGenJobDto = {
 
 export type VideoGenProviderDto = {
   id: string
+  /** Whether the provider exposes subject/voice resources. */
+  resources?: boolean
   capabilities: {
     modes: Array<'text_to_video' | 'image_to_video'>
     aspectRatios: string[]
@@ -97,6 +103,9 @@ export type VideoGenProviderDto = {
       lastFrame: boolean
       /** 多关键帧拼接(见 server VideoGenCapabilities.supports.keyframes)。 */
       keyframes: boolean
+      videoEdit?: boolean
+      videoExtend?: boolean
+      mixedReferences?: boolean
     }
     execution: 'async'
   }
@@ -128,7 +137,9 @@ export type CreateVideoJobBody = {
   autoReferences?: boolean
   referenceImageAssetIds?: string[]
   referenceVideoAssetIds?: string[]
+  referenceAudioAssetIds?: string[]
   baseVideoAssetId?: string
+  videoOperation?: 'generate' | 'edit' | 'extend'
   subjectIds?: string[]
   voiceIds?: string[]
 }

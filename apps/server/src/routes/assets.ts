@@ -31,7 +31,7 @@ export function assetRoutes(app: FastifyInstance) {
     })
   }
 
-  // POST /api/workspaces/:workspaceId/assets?type=character_avatar|character_styling|location_image|prop_image|storyboard_shot
+  // POST /api/workspaces/:workspaceId/assets?type=character_avatar|character_styling|location_image|prop_image|storyboard_shot|reference_audio
   app.post('/api/workspaces/:workspaceId/assets', async (request, reply) => {
     const { workspaceId } = request.params as { workspaceId: string }
     const { type } = request.query as { type?: string }

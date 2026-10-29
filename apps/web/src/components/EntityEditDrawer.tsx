@@ -46,6 +46,7 @@ import {
 } from '@/components/ui/sheet'
 import { Textarea } from '@/components/ui/textarea'
 import { useAppRuntime } from '../runtime.js'
+import { CharacterVideoResources } from './CharacterVideoResources.js'
 
 export type EntityEditDrawerProps = {
   kind: 'character' | 'location' | 'prop'
@@ -157,6 +158,14 @@ export function EntityEditDrawer({
 }: EntityEditDrawerProps) {
   const { session, entityStore } = useAppRuntime()
   const config = KIND_CONFIG[kind]
+  const characterEntity =
+    kind === 'character' && !isNew && entityId !== undefined
+      ? entityStore.getCharacter(entityId as CharacterId)
+      : undefined
+  const characterDescription = characterEntity?.appearance ?? characterEntity?.bio
+  const characterAvatarAssetId = characterEntity?.avatarAssetId
+  const characterStylingAssetId = characterEntity?.stylingAssetId
+  const characterThreeViewAssetId = characterEntity?.stylingThreeViewAssetId
   const newIdRef = useRef(
     entityId ?? createId(kind === 'character' ? 'character' : kind === 'prop' ? 'prop' : 'location'),
   )
@@ -551,6 +560,17 @@ export function EntityEditDrawer({
                   />
                 </CardContent>
               </Card>
+            )}
+
+            {kind === 'character' && !isNew && entityId !== undefined && (
+              <CharacterVideoResources
+                characterId={entityId}
+                characterName={characterEntity?.name ?? name}
+                {...(characterDescription ? { characterDescription } : {})}
+                {...(characterAvatarAssetId ? { avatarAssetId: characterAvatarAssetId } : {})}
+                {...(characterStylingAssetId ? { stylingAssetId: characterStylingAssetId } : {})}
+                {...(characterThreeViewAssetId ? { stylingThreeViewAssetId: characterThreeViewAssetId } : {})}
+              />
             )}
 
             {/* ── 关系区块（仅角色） ── */}

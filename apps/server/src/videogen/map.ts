@@ -59,6 +59,14 @@ export const KLING_VIDEO_RESOLUTIONS: Record<string, '720p' | '1080p'> = {
   '4k': '1080p',
 }
 
+/** Seedance 2.5 accepts 480p/720p/1080p; 4k snaps down. */
+export const SEEDANCE_RESOLUTIONS: Record<string, '480p' | '720p' | '1080p'> = {
+  '480p': '480p',
+  '720p': '720p',
+  '1080p': '1080p',
+  '4k': '1080p',
+}
+
 /** MiniMax H3 tiers: 480P/768P/2K (H3-Max drops 2K). */
 export const MINIMAX_VIDEO_RESOLUTIONS: Record<string, '480P' | '768P' | '2K'> = {
   '480p': '480P',

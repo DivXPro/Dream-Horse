@@ -1,5 +1,6 @@
 import { VideoGenError } from '../errors.js'
 import { clampDuration, KLING_VIDEO_RESOLUTIONS, mapResolution, nearestAspectRatio } from '../map.js'
+import { createKlingResources } from './klingResources.js'
 import type {
   VideoGenCapabilities,
   VideoGenProvider,
@@ -14,12 +15,24 @@ const CAPABILITIES: VideoGenCapabilities = {
   resolutions: ['720p', '1080p'],
   maxFrames: 2,
   frameInput: 'url',
-  supports: { seed: false, negativePrompt: false, watermark: true, audio: true, cameraFixed: false, lastFrame: true, keyframes: true },
+  supports: {
+    seed: false,
+    negativePrompt: false,
+    watermark: true,
+    audio: true,
+    cameraFixed: false,
+    lastFrame: true,
+    keyframes: true,
+    videoEdit: true,
+    videoExtend: false,
+    mixedReferences: true,
+  },
   execution: 'async',
   // Kling 4.0 limits (official docs, 2026-10).
   maxKeyframes: 10,
   maxReferenceImages: 10,
   maxReferenceVideos: 5,
+  maxReferenceAudios: 0,
   maxSubjects: 7,
   maxVoices: 3,
   maxTotalImages: 10,
@@ -186,6 +199,7 @@ export function createKlingVideoProvider(config: KlingVideoProviderConfig): Vide
   return {
     id: 'kling-video',
     capabilities: CAPABILITIES,
+    resources: createKlingResources({ apiKey: config.apiKey, baseUrl: base, fetchFn }),
 
     async generate(request): Promise<VideoGenResult> {
       const urls = keyframeUrls(request)

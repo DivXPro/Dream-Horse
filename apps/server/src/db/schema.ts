@@ -119,7 +119,7 @@ export const assets = sqliteTable('assets', {
   id: text('id').primaryKey(),
   workspaceId: text('workspaceId').notNull(),
   type: text('type', {
-    enum: ['character_avatar', 'character_styling', 'location_image', 'prop_image', 'storyboard_shot', 'production_shot', 'shot_video', 'video_last_frame'],
+    enum: ['character_avatar', 'character_styling', 'location_image', 'prop_image', 'storyboard_shot', 'production_shot', 'shot_video', 'video_last_frame', 'reference_audio'],
   }).notNull(),
   // The storage object key is the asset id itself (see src/storage/).
   mimeType: text('mimeType').notNull(),
@@ -151,6 +151,35 @@ export const videoGenJobs = sqliteTable(
   },
   (t) => [index('video_gen_jobs_ws_created_idx').on(t.workspaceId, t.createdAt)],
 )
+export const VIDEO_PROVIDER_RESOURCE_KINDS = ['subject', 'voice'] as const
+export const VIDEO_PROVIDER_RESOURCE_STATUSES = ['processing', 'succeeded', 'failed'] as const
+
+/** Workspace-scoped subject/voice resources created on a video provider. */
+export const videoProviderResources = sqliteTable(
+  'video_provider_resources',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspaceId').notNull(),
+    provider: text('provider').notNull(),
+    kind: text('kind', { enum: VIDEO_PROVIDER_RESOURCE_KINDS }).notNull(),
+    name: text('name').notNull(),
+    description: text('description'),
+    status: text('status', { enum: VIDEO_PROVIDER_RESOURCE_STATUSES }).notNull(),
+    providerTaskId: text('providerTaskId'),
+    externalId: text('externalId'),
+    characterId: text('characterId'),
+    sourceAssetIdsJson: text('sourceAssetIdsJson', { mode: 'json' }),
+    errorCode: text('errorCode'),
+    errorMessage: text('errorMessage'),
+    createdAt: integer('createdAt').notNull(),
+    updatedAt: integer('updatedAt').notNull(),
+  },
+  (t) => [
+    index('video_provider_resources_ws_kind_idx').on(t.workspaceId, t.kind, t.createdAt),
+    index('video_provider_resources_ws_character_idx').on(t.workspaceId, t.characterId),
+  ],
+)
+
 export const IMAGE_GEN_JOB_STATUSES = ['queued', 'running', 'succeeded', 'failed'] as const
 export type ImageGenJobStatus = (typeof IMAGE_GEN_JOB_STATUSES)[number]
 

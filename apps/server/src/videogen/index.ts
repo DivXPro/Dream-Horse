@@ -37,7 +37,7 @@ export type VideoGenEnvConfig = {
  *   VIDEO_GEN_PUBLIC_BASE_URL  = public address of this server for URL-only
  *                                frame providers (falls back to
  *                                IMAGE_GEN_PUBLIC_BASE_URL)
- *   ARK_API_KEY        (+ ARK_BASE_URL)           — 火山方舟 Seedance
+ *   ARK_API_KEY        (+ ARK_BASE_URL)           — 火山方舟 Seedance 2.5
  *   KLING_API_KEY      (+ KLING_VIDEO_BASE_URL)   — 官方 Kling 4.0
  *                                                  (默认 api-beijing；
  *                                                   海外用 api-singapore)

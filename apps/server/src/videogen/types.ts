@@ -25,6 +25,12 @@ export interface VideoGenCapabilities {
     /** 多关键帧拼接:provider 能按 timeline 每段的关键帧图生成。不支持的
      *  provider 由服务端降级为「首帧 + 文本时间轴」(见 service.createJob)。 */
     keyframes: boolean
+    /** Provider supports video editing (base_video / edit-intent). */
+    videoEdit?: boolean
+    /** Provider supports video extension (extend-intent). */
+    videoExtend?: boolean
+    /** Provider allows keyframes/first-last frames together with references. */
+    mixedReferences?: boolean
   }
   execution: 'async'
   /**
@@ -34,6 +40,7 @@ export interface VideoGenCapabilities {
   maxKeyframes?: number
   maxReferenceImages?: number
   maxReferenceVideos?: number
+  maxReferenceAudios?: number
   maxSubjects?: number
   maxVoices?: number
   maxTotalImages?: number
@@ -87,6 +94,10 @@ export interface VideoGenRequest {
   referenceImageLabels?: string[]
   /** feature_video / base_video references (URL-only). */
   referenceVideos?: { url: string; label?: string; role: 'feature' | 'edit' }[]
+  /** Reference audio (Seedance 2.5). */
+  referenceAudios?: { url: string; label?: string }[]
+  /** Video task intent; adapters map it to their own task-type switches. */
+  videoOperation?: VideoGenOperation
   /** Provider-managed subjects (Kling element ids). */
   subjects?: { id: string; label?: string }[]
   /** Provider-managed voices (Kling voice ids). */
@@ -103,6 +114,40 @@ export type VideoGenResult =
   | { kind: 'pending'; providerTaskId: string }
   | { kind: 'completed'; videos: GeneratedVideo[] }
 
+export type VideoGenOperation = 'generate' | 'edit' | 'extend'
+export const VIDEO_GEN_OPERATIONS: VideoGenOperation[] = ['generate', 'edit', 'extend']
+
+export type VideoGenResourceKind = 'subject' | 'voice'
+export type VideoGenResourceStatus = 'processing' | 'succeeded' | 'failed'
+
+export interface VideoGenSubjectInput {
+  name: string
+  description: string
+  imageUrls?: { frontal: string; refer: string[] }
+  videoUrl?: string
+  voiceId?: string
+}
+
+export interface VideoGenVoiceInput {
+  name: string
+  audioUrl: string
+}
+
+export type VideoGenResourceCheck = {
+  status: VideoGenResourceStatus
+  externalId?: string
+  message?: string
+}
+
+/** Optional per-provider subject/voice lifecycle (Kling elements/voices). */
+export interface VideoGenResourceProvider {
+  createSubject(input: VideoGenSubjectInput): Promise<{ providerTaskId: string }>
+  checkSubject(providerTaskId: string): Promise<VideoGenResourceCheck>
+  createVoice(input: VideoGenVoiceInput): Promise<{ providerTaskId: string }>
+  checkVoice(providerTaskId: string): Promise<VideoGenResourceCheck>
+  deleteResource?(kind: VideoGenResourceKind, externalId: string): Promise<void>
+}
+
 export interface VideoGenProvider {
   id: string // one of VIDEO_GEN_PROVIDER_IDS
   capabilities: VideoGenCapabilities
@@ -110,4 +155,6 @@ export interface VideoGenProvider {
   generate(request: VideoGenRequest): Promise<VideoGenResult>
   /** Poll one submitted task once; downloads result URLs on success. */
   checkTask(providerTaskId: string): Promise<VideoGenResult>
+  /** Subject/voice management, when the provider exposes it. */
+  resources?: VideoGenResourceProvider
 }

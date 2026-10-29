@@ -29,11 +29,11 @@ function baseRequest(overrides: Partial<VideoGenRequest> = {}): VideoGenRequest 
   }
 }
 
-describe('seedance video provider (ark tasks)', () => {
-  test('submit posts content/tasks and returns pending with id', async () => {
+describe('seedance 2.5 video provider (ark tasks)', () => {
+  test('text-to-video supports 30s and maps 4k down to 1080p', async () => {
     const { fetchFn, calls } = fakeFetch(() => okJson({ id: 'cgt-123' }))
     const p = createSeedanceVideoProvider({ apiKey: 'ark', fetchFn })
-    const result = await p.generate(baseRequest())
+    const result = await p.generate(baseRequest({ durationSec: 30, resolution: '4k' }))
     expect(result).toEqual({ kind: 'pending', providerTaskId: 'cgt-123' })
     expect(calls[0]!.url).toBe('https://ark.cn-beijing.volces.com/api/v3/contents/generations/tasks')
     const headers = calls[0]!.init.headers as Record<string, string>
@@ -42,51 +42,147 @@ describe('seedance video provider (ark tasks)', () => {
     expect(body).toMatchObject({
       model: 'doubao-seedance-2-5-260628',
       ratio: '16:9',
-      duration: 5,
-      resolution: '720p',
+      duration: 30,
+      resolution: '1080p',
       generate_audio: false,
       watermark: false,
       camera_fixed: false,
     })
-    expect(body.content[0]).toEqual({ type: 'text', text: '海鸥掠过黄昏的海面' })
-    expect(body.seed).toBeUndefined()
+    expect(body.omni_reference_task_type).toBeUndefined()
+    expect(body.content).toEqual([{ type: 'text', text: '海鸥掠过黄昏的海面' }])
   })
 
-  test('i2v first/last frames travel as image_url content items with roles', async () => {
+  test('first/last frames use adaptive ratio and avoid the reference task type', async () => {
     const { fetchFn, calls } = fakeFetch(() => okJson({ id: 'cgt-1' }))
     const p = createSeedanceVideoProvider({ apiKey: 'k', fetchFn })
     await p.generate(
       baseRequest({
         mode: 'image_to_video',
+        aspectRatio: '9:16',
         firstFrame: { mimeType: 'image/png', data: Buffer.from('f') },
         lastFrame: { mimeType: 'image/png', data: Buffer.from('l') },
-        frameUrls: { first: 'https://my.host/assets/a1', last: 'https://my.host/assets/a2' },
-        seed: 11,
-        options: { audio: true, cameraFixed: true },
+        frameUrls: { first: 'https://my.host/a1', last: 'https://my.host/a2' },
       }),
     )
     const body = JSON.parse(String(calls[0]!.init.body))
+    expect(body.ratio).toBe('adaptive')
     expect(body.content).toHaveLength(3)
-    expect(body.content[1]).toEqual({ type: 'image_url', image_url: { url: 'https://my.host/assets/a1' }, role: 'first_frame' })
-    expect(body.content[2]).toEqual({ type: 'image_url', image_url: { url: 'https://my.host/assets/a2' }, role: 'last_frame' })
-    expect(body.seed).toBe(11)
-    expect(body.generate_audio).toBe(true)
-    expect(body.camera_fixed).toBe(true)
+    expect(body.content[1]).toEqual({
+      type: 'image_url',
+      image_url: { url: 'https://my.host/a1' },
+      role: 'first_frame',
+    })
+    expect(body.content[2]).toEqual({
+      type: 'image_url',
+      image_url: { url: 'https://my.host/a2' },
+      role: 'last_frame',
+    })
+    expect(body.omni_reference_task_type).toBeUndefined()
+  })
+
+  test('all-modal references map images/videos/audios and prompt legend', async () => {
+    const { fetchFn, calls } = fakeFetch(() => okJson({ id: 'cgt-2' }))
+    const p = createSeedanceVideoProvider({ apiKey: 'k', fetchFn })
+    await p.generate(
+      baseRequest({
+        referenceImageUrls: ['https://my.host/i1', 'https://my.host/i2'],
+        referenceImageLabels: ['角色「林萧」形象图', '场地「码头」堪景图'],
+        referenceVideos: [{ url: 'https://my.host/v1', label: '参考视频 1', role: 'feature' }],
+        referenceAudios: [{ url: 'https://my.host/a1', label: '参考音频 1' }],
+      }),
+    )
+    const body = JSON.parse(String(calls[0]!.init.body))
+    expect(body.omni_reference_task_type).toBe('reference')
+    expect(body.ratio).toBe('16:9')
+    expect(body.content.slice(1)).toEqual([
+      { type: 'image_url', image_url: { url: 'https://my.host/i1' }, role: 'reference_image' },
+      { type: 'image_url', image_url: { url: 'https://my.host/i2' }, role: 'reference_image' },
+      { type: 'video_url', video_url: { url: 'https://my.host/v1' }, role: 'reference_video' },
+      { type: 'audio_url', audio_url: { url: 'https://my.host/a1' }, role: 'reference_audio' },
+    ])
+    const prompt = body.content[0].text as string
+    expect(prompt).toContain('@image1=角色「林萧」形象图')
+    expect(prompt).toContain('@image2=场地「码头」堪景图')
+    expect(prompt).toContain('@video1=参考视频 1')
+    expect(prompt).toContain('@audio1=参考音频 1')
+  })
+
+  test('edit uses omni task type edit, adaptive ratio and duration -1', async () => {
+    const { fetchFn, calls } = fakeFetch(() => okJson({ id: 'cgt-3' }))
+    const p = createSeedanceVideoProvider({ apiKey: 'k', fetchFn })
+    await p.generate(
+      baseRequest({
+        videoOperation: 'edit',
+        durationSec: 10,
+        referenceVideos: [{ url: 'https://my.host/base', label: '待编辑视频', role: 'edit' }],
+      }),
+    )
+    const body = JSON.parse(String(calls[0]!.init.body))
+    expect(body.omni_reference_task_type).toBe('edit')
+    expect(body.ratio).toBe('adaptive')
+    expect(body.duration).toBe(-1)
+  })
+
+  test('extend uses omni task type extend and keeps a real duration', async () => {
+    const { fetchFn, calls } = fakeFetch(() => okJson({ id: 'cgt-4' }))
+    const p = createSeedanceVideoProvider({ apiKey: 'k', fetchFn })
+    await p.generate(
+      baseRequest({
+        videoOperation: 'extend',
+        durationSec: 12,
+        referenceVideos: [{ url: 'https://my.host/v', label: '参考视频 1', role: 'feature' }],
+      }),
+    )
+    const body = JSON.parse(String(calls[0]!.init.body))
+    expect(body.omni_reference_task_type).toBe('extend')
+    expect(body.ratio).toBe('adaptive')
+    expect(body.duration).toBe(12)
+  })
+
+  test('edit without a reference video is rejected', async () => {
+    const { fetchFn } = fakeFetch(() => okJson({ id: 'x' }))
+    const p = createSeedanceVideoProvider({ apiKey: 'k', fetchFn })
+    await expect(p.generate(baseRequest({ videoOperation: 'edit' }))).rejects.toMatchObject({
+      code: 'PROVIDER_ERROR',
+      message: expect.stringContaining('requires a reference video'),
+    })
+  })
+
+  test('frames and all-modal references cannot be mixed', async () => {
+    const { fetchFn } = fakeFetch(() => okJson({ id: 'x' }))
+    const p = createSeedanceVideoProvider({ apiKey: 'k', fetchFn })
+    await expect(
+      p.generate(
+        baseRequest({
+          firstFrame: { mimeType: 'image/png', data: Buffer.from('f') },
+          frameUrls: { first: 'https://my.host/f' },
+          referenceImageUrls: ['https://my.host/r'],
+        }),
+      ),
+    ).rejects.toMatchObject({
+      code: 'PROVIDER_ERROR',
+      message: expect.stringContaining('does not allow first/last frames'),
+    })
   })
 
   test('frames without URLs error naming VIDEO_GEN_PUBLIC_BASE_URL', async () => {
     const { fetchFn } = fakeFetch(() => okJson({}))
     const p = createSeedanceVideoProvider({ apiKey: 'k', fetchFn })
     await expect(
-      p.generate(baseRequest({ mode: 'image_to_video', firstFrame: { mimeType: 'image/png', data: Buffer.from('f') } })),
+      p.generate(
+        baseRequest({
+          mode: 'image_to_video',
+          firstFrame: { mimeType: 'image/png', data: Buffer.from('f') },
+        }),
+      ),
     ).rejects.toMatchObject({ code: 'PROVIDER_ERROR', message: expect.stringContaining('VIDEO_GEN_PUBLIC_BASE_URL') })
   })
 
-  test('duration clamps to 4..15', async () => {
+  test('duration clamps to 4..30', async () => {
     const { fetchFn, calls } = fakeFetch(() => okJson({ id: 'x' }))
     const p = createSeedanceVideoProvider({ apiKey: 'k', fetchFn })
-    await p.generate(baseRequest({ durationSec: 60 }))
-    expect(JSON.parse(String(calls[0]!.init.body)).duration).toBe(15)
+    await p.generate(baseRequest({ durationSec: 90 }))
+    expect(JSON.parse(String(calls[0]!.init.body)).duration).toBe(30)
   })
 
   test('checkTask: running stays pending', async () => {
@@ -120,7 +216,10 @@ describe('seedance video provider (ark tasks)', () => {
       okJson({ status: 'failed', error: { code: 'InvalidParameter', message: 'bad prompt' } }),
     )
     const p = createSeedanceVideoProvider({ apiKey: 'k', fetchFn })
-    await expect(p.checkTask('x')).rejects.toMatchObject({ code: 'PROVIDER_ERROR', message: expect.stringContaining('bad prompt') })
+    await expect(p.checkTask('x')).rejects.toMatchObject({
+      code: 'PROVIDER_ERROR',
+      message: expect.stringContaining('bad prompt'),
+    })
   })
 
   test('submit failure includes provider error message', async () => {
@@ -131,6 +230,9 @@ describe('seedance video provider (ark tasks)', () => {
       }),
     )
     const p = createSeedanceVideoProvider({ apiKey: 'k', fetchFn })
-    await expect(p.generate(baseRequest())).rejects.toMatchObject({ code: 'PROVIDER_ERROR', message: expect.stringContaining('bad key') })
+    await expect(p.generate(baseRequest())).rejects.toMatchObject({
+      code: 'PROVIDER_ERROR',
+      message: expect.stringContaining('bad key'),
+    })
   })
 })

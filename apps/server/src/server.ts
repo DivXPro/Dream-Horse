@@ -12,6 +12,7 @@ import { entityRoutes } from './routes/entities.js'
 import { assetRoutes } from './routes/assets.js'
 import { imageGenRoutes } from './routes/imagegen.js'
 import { videoGenRoutes } from './routes/videogen.js'
+import { videoGenResourceRoutes } from './routes/videoGenResources.js'
 import { agentRoutes } from './routes/agent.js'
 import { agentAttachmentRoutes } from './routes/agentAttachments.js'
 import { AgentAttachmentService } from './agent/attachments/service.js'
@@ -109,6 +110,7 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   await app.register(eventRoutes)
   await app.register(imageGenRoutes)
   await app.register(videoGenRoutes)
+  await app.register(videoGenResourceRoutes)
   await app.register(agentAttachmentRoutes)
   await app.register(agentRoutes)
   await recoverStageCloneGroups(db)

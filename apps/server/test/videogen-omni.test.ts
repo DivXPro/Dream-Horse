@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
+import { videoProviderResources } from '../src/db/schema.js'
 import type { VideoGenCapabilities, VideoGenProvider, VideoGenRequest } from '../src/videogen/types.js'
 import { registerTestWorkspaces } from './fixtures/register-workspaces.js'
 
@@ -30,11 +31,14 @@ const CAPABILITIES: VideoGenCapabilities = {
     cameraFixed: false,
     lastFrame: true,
     keyframes: true,
+    videoEdit: true,
+    mixedReferences: true,
   },
   execution: 'async',
   maxKeyframes: 10,
   maxReferenceImages: 10,
   maxReferenceVideos: 5,
+  maxReferenceAudios: 10,
   maxSubjects: 7,
   maxVoices: 3,
   maxTotalImages: 10,
@@ -93,6 +97,19 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
   let app: FastifyInstance
   let dir: string
   const recorder = recordingProvider()
+  const mixedProvider: VideoGenProvider = {
+    id: 'kmixed',
+    capabilities: {
+      ...CAPABILITIES,
+      supports: { ...CAPABILITIES.supports, mixedReferences: false, videoEdit: false, videoExtend: false },
+    },
+    async generate() {
+      return { kind: 'pending', providerTaskId: 'mixed_task' }
+    },
+    async checkTask(taskId) {
+      return { kind: 'pending', providerTaskId: taskId }
+    },
+  }
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'dreamloom-videogen-omni-'))
@@ -100,7 +117,10 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
       dbPath: ':memory:',
       assetStorage: createLocalObjectStorage(dir),
       videoGen: {
-        providers: new Map([[recorder.provider.id, recorder.provider]]),
+        providers: new Map([
+          [recorder.provider.id, recorder.provider],
+          [mixedProvider.id, mixedProvider],
+        ]),
         defaultProvider: recorder.provider.id,
         publicBaseUrl: 'https://my.host',
         frameExtractor: async () => null,
@@ -287,6 +307,134 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     })
     expect(res.statusCode).toBe(400)
     expect(res.json().error.message).toContain('asset not found')
+  })
+
+  test('reference audio assets become referenceAudios', async () => {
+    const audio = await uploadAsset(app, 'w-meta', 'reference_audio', Buffer.from('ID3'), 'audio/mpeg', 'v.mp3')
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w-meta/video-gen/jobs',
+      payload: { ...jobBody, referenceAudioAssetIds: [audio] },
+    })
+    expect(res.statusCode).toBe(200)
+    expect(recorder.requests[0]!.referenceAudios).toEqual([
+      { url: `https://my.host/api/workspaces/w-meta/assets/${audio}`, label: '参考音频 1' },
+    ])
+    expect(res.json().job.request.referenceAudioAssetIds).toEqual([audio])
+  })
+
+  test('base video infers videoOperation=edit', async () => {
+    const base = await uploadAsset(app, 'w-meta', 'shot_video', TINY_MP4, 'video/mp4', 'edit.mp4')
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w-meta/video-gen/jobs',
+      payload: { ...jobBody, baseVideoAssetId: base },
+    })
+    expect(res.statusCode).toBe(200)
+    expect(recorder.requests[0]!.videoOperation).toBe('edit')
+    expect(res.json().job.request.videoOperation).toBe('edit')
+  })
+
+  test('an explicit videoOperation is validated against provider capabilities', async () => {
+    const base = await uploadAsset(app, 'w-limit', 'shot_video', TINY_MP4, 'video/mp4', 'edit2.mp4')
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w-limit/video-gen/jobs',
+      payload: { ...jobBody, provider: 'kmixed', baseVideoAssetId: base },
+    })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error.message).toContain('does not support video editing')
+  })
+
+  test('frames and references are rejected when the provider forbids mixing', async () => {
+    const k = await uploadAsset(app, 'w-limit', 'storyboard_shot', TINY_PNG, 'image/png', 'mixk.png')
+    const ref = await uploadAsset(app, 'w-limit', 'storyboard_shot', TINY_PNG, 'image/png', 'mixr.png')
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w-limit/video-gen/jobs',
+      payload: {
+        ...jobBody,
+        provider: 'kmixed',
+        mode: 'image_to_video',
+        keyframeAssetIds: [k],
+        referenceImageAssetIds: [ref],
+      },
+    })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error.message).toContain('together with reference materials')
+  })
+
+  test('a non-audio asset cannot be a reference audio', async () => {
+    const video = await uploadAsset(app, 'w-other', 'shot_video', TINY_MP4, 'video/mp4', 'notaudio.mp4')
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w-other/video-gen/jobs',
+      payload: { ...jobBody, referenceAudioAssetIds: [video] },
+    })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error.message).toContain('not an audio')
+  })
+
+  test('reference audios are capped by the provider', async () => {
+    const audio = await uploadAsset(app, 'w-limit', 'reference_audio', Buffer.from('ID3'), 'audio/mpeg', 'cap.mp3')
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w-limit/video-gen/jobs',
+      payload: { ...jobBody, referenceAudioAssetIds: Array.from({ length: 11 }, () => audio) },
+    })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error.message).toContain('at most 10 reference audios')
+  })
+
+  test('succeeded subject/voice resources auto-bind and suppress duplicate avatar refs', async () => {
+    const avatar = await uploadAsset(app, 'w-ref', 'character_avatar', TINY_PNG, 'image/png', 'auto-avatar.png')
+    const location = await uploadAsset(app, 'w-ref', 'location_image', TINY_PNG, 'image/png', 'auto-loc.png')
+    const now = Date.now()
+    await app.db.insert(videoProviderResources).values([
+      {
+        id: 'vres_subject_1',
+        workspaceId: 'w-ref',
+        provider: 'kprobe',
+        kind: 'subject',
+        name: '林萧',
+        status: 'succeeded',
+        externalId: 'element_auto',
+        characterId: 'character_1',
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'vres_voice_1',
+        workspaceId: 'w-ref',
+        provider: 'kprobe',
+        kind: 'voice',
+        name: '林萧音色',
+        status: 'succeeded',
+        externalId: 'voice_auto',
+        characterId: 'character_1',
+        createdAt: now,
+        updatedAt: now,
+      },
+    ])
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w-ref/video-gen/jobs',
+      payload: {
+        ...jobBody,
+        prompt: '夜戏',
+        brief: {
+          shotDescription: '码头',
+          camera: {},
+          characters: [{ characterId: 'character_1', name: '林萧', avatarAssetId: avatar }],
+          location: { name: '旧货码头', imageAssetId: location },
+        },
+      },
+    })
+    expect(res.statusCode).toBe(200)
+    const request = recorder.requests[0]!
+    expect(request.subjects).toEqual([{ id: 'element_auto', label: '主体「林萧」' }])
+    expect(request.voices).toEqual([{ id: 'voice_auto', label: '音色「林萧」' }])
+    expect(request.referenceImageUrls).toEqual([`https://my.host/api/workspaces/w-ref/assets/${location}`])
   })
 
   test('too many explicit keyframes are rejected', async () => {

@@ -5,6 +5,7 @@ import {
   mapResolution,
   MINIMAX_VIDEO_RESOLUTIONS,
   nearestAspectRatio,
+  SEEDANCE_RESOLUTIONS,
   nearestDuration,
   VEO_RESOLUTIONS,
 } from '../src/videogen/map.js'
@@ -47,6 +48,13 @@ describe('resolution mapping', () => {
     expect(mapResolution('720p', KLING_VIDEO_RESOLUTIONS)).toBe('720p')
     expect(mapResolution('1080p', KLING_VIDEO_RESOLUTIONS)).toBe('1080p')
     expect(mapResolution('4k', KLING_VIDEO_RESOLUTIONS)).toBe('1080p')
+  })
+
+  test('seedance 2.5 maps 4k down to 1080p', () => {
+    expect(mapResolution('480p', SEEDANCE_RESOLUTIONS)).toBe('480p')
+    expect(mapResolution('720p', SEEDANCE_RESOLUTIONS)).toBe('720p')
+    expect(mapResolution('1080p', SEEDANCE_RESOLUTIONS)).toBe('1080p')
+    expect(mapResolution('4k', SEEDANCE_RESOLUTIONS)).toBe('1080p')
   })
 
   test('minimax maps 1080p/4k up to 2K', () => {

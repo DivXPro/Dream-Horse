@@ -93,8 +93,8 @@ describe('assembleRollBrief', () => {
     ]
     const brief = assembleRollBrief(scene, shots, store, settings)
     expect(brief.characters).toEqual([
-      { name: '林晚', appearance: '短发,黑色西装', avatarAssetId: 'asset_avatar_1' },
-      { name: '周正', stylingAssetId: 'asset_look_zhou' },
+      { characterId: 'char_lin', name: '林晚', appearance: '短发,黑色西装', avatarAssetId: 'asset_avatar_1' },
+      { characterId: 'char_zhou', name: '周正', stylingAssetId: 'asset_look_zhou' },
     ])
   })
 

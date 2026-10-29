@@ -61,6 +61,7 @@ describe('assembleVideoBrief', () => {
     expect(brief.shotDescription).toBe('林晚冲进会议室')
     expect(brief.characters).toEqual([
       {
+        characterId: 'char_lin',
         name: '林晚',
         appearance: '短发,黑色西装',
         bio: '科技公司创始人',
@@ -71,7 +72,7 @@ describe('assembleVideoBrief', () => {
         avatarAssetId: 'asset_avatar_1',
         stylingAssetId: 'asset_look_1',
       },
-      { name: '周正', appearance: '高瘦,戴眼镜' },
+      { characterId: 'char_zhou', name: '周正', appearance: '高瘦,戴眼镜' },
     ])
     expect(brief.location).toEqual({
       name: '会议室',

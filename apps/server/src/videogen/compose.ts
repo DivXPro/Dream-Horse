@@ -10,6 +10,8 @@
 
 /** Structured materials assembled client-side from the CRDT workspace. */
 export type VideoBriefCharacter = {
+  /** Workspace character id, used to auto-bind subject/voice resources. */
+  characterId?: string
   name: string
   appearance?: string
   bio?: string
