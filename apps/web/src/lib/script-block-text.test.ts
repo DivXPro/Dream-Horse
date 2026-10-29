@@ -45,6 +45,13 @@ describe('displayBlockText', () => {
     expect(displayBlockText(cue({ characterId: null }), store)).toBe('林萧')
   })
 
+  it('keeps the raw text for a malformed cue without a characterId field', () => {
+    const store = createMemoryEntityStore()
+    // 老文档/脏数据可能根本没有 characterId 字段:与未链接同样回退到块文本。
+    const block = { type: 'characterCue', blockId: 'block_003', text: '林萧' } as unknown as ScriptNode
+    expect(displayBlockText(block, store)).toBe('林萧')
+  })
+
   it('keeps the raw text for non-cue blocks', () => {
     const store = createMemoryEntityStore()
     const block: ScriptNode = { type: 'action', blockId: 'block_002' as BlockId, text: '雨水顺着铁皮屋顶滴落。' }

@@ -57,7 +57,16 @@ export function StoryboardCanvasView({
   const imageJobs = useImageGenJobs(imageGen ?? null)
 
   const [version, setVersion] = useState(0)
-  useEffect(() => session.subscribe(() => setVersion((v) => v + 1)), [session])
+  // 人物/场地改名会写 entityStore;订阅它才能让“本场剧本”等派生内容即时刷新。
+  useEffect(() => {
+    const bump = () => setVersion((v) => v + 1)
+    const unsubscribeEntities = entityStore.subscribe(bump)
+    const unsubscribeSession = session.subscribe(bump)
+    return () => {
+      unsubscribeEntities()
+      unsubscribeSession()
+    }
+  }, [session, entityStore])
 
   const scenes = projection.scenes
   const scene = scenes.find((item) => item.sceneId === sceneId) ?? scenes[0]
