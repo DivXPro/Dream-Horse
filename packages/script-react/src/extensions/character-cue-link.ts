@@ -23,8 +23,9 @@ function collectCueLinks(doc: PMNode): Map<string, CueLinkSnapshot> {
   const cues = new Map<string, CueLinkSnapshot>()
   doc.descendants((node) => {
     if (node.type.name !== 'characterCue') return true
-    const blockId = node.attrs.blockId as string | null
-    if (blockId === null) return true
+    const blockId = node.attrs.blockId as string | null | undefined
+    // Loose null check: an absent attr must not fall through as a shared key.
+    if (blockId == null) return true
     cues.set(blockId, {
       characterId: node.attrs.characterId as string | null,
       text: node.textContent,
@@ -70,8 +71,8 @@ export const CharacterCueLinkExtension = Extension.create({
           const unlinkedAt: number[] = []
           newState.doc.descendants((node, pos) => {
             if (node.type.name !== 'characterCue') return true
-            const blockId = node.attrs.blockId as string | null
-            if (blockId === null) return true
+            const blockId = node.attrs.blockId as string | null | undefined
+            if (blockId == null) return true
             const before = previous.get(blockId)
             if (before === undefined || before.characterId === null) return true
             const characterId = node.attrs.characterId as string | null

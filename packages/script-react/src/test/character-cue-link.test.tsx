@@ -50,7 +50,7 @@ function firstCueSegment(editor: Editor): HTMLElement {
 
 describe('character cue linking', () => {
   it('unlinks a linked cue when the user edits its raw text', async () => {
-    const { editor } = createEditor()
+    const { session, editor } = createEditor()
     await nextTick()
     const cuePos = findFirstNodePos(editor, 'characterCue')
     expect(editor.state.doc.nodeAt(cuePos)!.attrs.characterId).toBe('character_001')
@@ -64,6 +64,17 @@ describe('character cue linking', () => {
     expect(node.attrs.characterId).toBeNull()
     expect(node.textContent).toBe('林萧X')
     expect(firstCueSegment(editor).textContent).toBe('林萧X')
+
+    // Durability: the unlink is a real document change and must have reached
+    // the session snapshot (the Loro write-back runs in the same dispatch
+    // cycle; the tick above is the harness's settle point).
+    const block = session
+      .exportSnapshot()
+      .episodes['episode_001']?.blocks.find((candidate) => candidate.blockId === 'block_003')
+    expect(block?.type).toBe('characterCue')
+    if (block?.type !== 'characterCue') throw new Error('block_003 is not a character cue')
+    expect(block.characterId).toBeNull()
+
     editor.destroy()
   })
 
@@ -79,6 +90,30 @@ describe('character cue linking', () => {
     expect(node.attrs.characterId).toBe('character_002')
     expect(node.textContent).toBe('老周')
     expect(firstCueSegment(editor).textContent).toBe('老周')
+    editor.destroy()
+  })
+
+  it('keeps the link when the picker canonicalizes the stored text after a rename', async () => {
+    const { dictionary, editor } = createEditor()
+    await nextTick()
+    const cuePos = findFirstNodePos(editor, 'characterCue')
+
+    // Rename the same dictionary id, leaving the cue's stored text stale. A
+    // picker apply then rewrites the text while keeping the same characterId:
+    // without CHARACTER_CUE_LINK_APPLY_META this looks like a raw-text edit and
+    // would unlink the cue.
+    dictionary.upsertCharacter({
+      id: 'character_001' as CharacterId,
+      name: '沈青',
+      color: 'amber',
+      createdAt: 0,
+    })
+    applyCharacterCueFields(editor, cuePos, { id: 'character_001' as CharacterId }, dictionary)
+    await nextTick()
+
+    const node = editor.state.doc.nodeAt(cuePos)!
+    expect(node.attrs.characterId).toBe('character_001')
+    expect(node.textContent).toBe('沈青')
     editor.destroy()
   })
 
