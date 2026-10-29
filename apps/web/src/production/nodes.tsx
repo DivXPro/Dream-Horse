@@ -44,6 +44,7 @@ import {
 } from '@/components/ui/select'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ImageArea } from '../components/ImageArea.js'
+import { GenErrorAlert } from '../components/GenErrorAlert.js'
 import { ImageGenDialog } from '../components/ImageGenDialog.js'
 import { ShotDescriptionEditor } from '../components/ShotDescriptionEditor.js'
 import { collectStoryboardReferences } from '../imagegen/references.js'
@@ -61,16 +62,9 @@ import { RollTimeline, segmentColor } from './roll-timeline.js'
 import { useProductionFlow, type RollFlowModel } from './flow-context.js'
 import { assembleSceneRollBrief } from '../videogen/brief.js'
 
-/** 行内生图失败条 + 重试(同旧胶卷卡 GenError 的观感)。 */
-function InlineGenError({ message, onRetry }: { message: string; onRetry(): void }) {
-  return (
-    <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive">
-      <span className="line-clamp-2 flex-1">{message}</span>
-      <Button variant="ghost" size="xs" onClick={onRetry}>
-        重试
-      </Button>
-    </div>
-  )
+/** 行内失败 Alert + 重试(与卡片/分镜卡统一的错误提示)。 */
+function InlineGenError({ title, message, onRetry }: { title: string; message: string; onRetry(): void }) {
+  return <GenErrorAlert title={title} message={message} onRetry={onRetry} />
 }
 
 function NodeShell({
@@ -252,6 +246,7 @@ export function ShotFlowNode({ data }: { data: { shot: ProductionShot; index: nu
         </div>
         {imageState?.failedJob && !imageState.activeJob && (
           <InlineGenError
+            title="生图失败"
             message={imageState.failedJob.error?.message ?? '生图失败'}
             onRetry={() => setGenOpen(true)}
           />
@@ -335,6 +330,7 @@ export function LocationFlowNode({ data }: { data: { locationId: string } }) {
         </div>
         {imageState?.failedJob && !imageState.activeJob && (
           <InlineGenError
+            title="生图失败"
             message={imageState.failedJob.error?.message ?? '生图失败'}
             onRetry={() => setGenOpen(true)}
           />
@@ -420,6 +416,7 @@ export function CharacterFlowNode({ data }: { data: { characterId: string } }) {
         </div>
         {imageState?.failedJob && !imageState.activeJob && (
           <InlineGenError
+            title="生图失败"
             message={imageState.failedJob.error?.message ?? '生图失败'}
             onRetry={() => setGenOpen(true)}
           />
@@ -777,6 +774,7 @@ export function ShootFlowNode() {
         )}
         {video.failedJob && !video.activeJob && (
           <InlineGenError
+            title="拍摄失败"
             message={video.failedJob.error?.message ?? '拍摄失败'}
             onRetry={() => void shoot()}
           />

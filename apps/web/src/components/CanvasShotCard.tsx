@@ -20,6 +20,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { ImageArea } from './ImageArea.js'
+import { GenErrorAlert } from './GenErrorAlert.js'
 import { ImageGenDialog } from './ImageGenDialog.js'
 import { ShotDescriptionEditor } from './ShotDescriptionEditor.js'
 import { ShotSettingsPopover } from './ShotSettingsPopover.js'
@@ -197,32 +198,24 @@ export function CanvasShotCard({
 
       {/* failed image job: message + retry (reopens the dialog) */}
       {imageState?.failedJob && !imageState.activeJob && (
-        <div
-          data-testid="shot-image-error"
-          className="mx-3 mt-2 flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive"
-        >
-          <span className="line-clamp-2 flex-1">
-            {imageState.failedJob.error?.message ?? '画面生成失败'}
-          </span>
-          <Button variant="ghost" size="xs" onClick={() => setImageOpen(true)}>
-            重试
-          </Button>
-        </div>
+        <GenErrorAlert
+          testId="shot-image-error"
+          className="mx-3 mt-2"
+          title="画面生成失败"
+          message={imageState.failedJob.error?.message ?? '画面生成失败'}
+          onRetry={() => setImageOpen(true)}
+        />
       )}
 
       {/* failed video job: message + retry (reopens the dialog) */}
       {videoState?.failedJob && !videoState.activeJob && (
-        <div
-          data-testid="shot-video-error"
-          className="mx-3 mt-2 flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive"
-        >
-          <span className="line-clamp-2 flex-1">
-            {videoState.failedJob.error?.message ?? '视频生成失败'}
-          </span>
-          <Button variant="ghost" size="xs" onClick={() => setVideoOpen(true)}>
-            重试
-          </Button>
-        </div>
+        <GenErrorAlert
+          testId="shot-video-error"
+          className="mx-3 mt-2"
+          title="视频生成失败"
+          message={videoState.failedJob.error?.message ?? '视频生成失败'}
+          onRetry={() => setVideoOpen(true)}
+        />
       )}
 
       {/* body: tags + description editor in one bordered container */}

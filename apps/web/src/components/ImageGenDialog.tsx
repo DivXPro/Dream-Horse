@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { TriangleAlert } from 'lucide-react'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -82,9 +84,11 @@ export function ImageGenDialog({
           onChange={(event) => setPrompt(event.target.value)}
         />
         {error !== null && (
-          <p data-testid="image-gen-error" className="text-xs text-destructive">
-            {error}
-          </p>
+          <Alert variant="destructive" data-testid="image-gen-error">
+            <TriangleAlert />
+            <AlertTitle>生成失败</AlertTitle>
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
         )}
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>

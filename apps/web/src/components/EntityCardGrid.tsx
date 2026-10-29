@@ -19,6 +19,7 @@ import { ImageArea } from './ImageArea.js'
 import type { ImagePreviewItem } from './ImageArea.js'
 import { EntityMultiViewImage } from './EntityMultiViewImage.js'
 import { DitherField } from './DitherField.js'
+import { GenErrorAlert } from './GenErrorAlert.js'
 import type { RefImageState } from '../imagegen/useImageGenJobs.js'
 
 /** Icon-labelled stat shown under the card media (e.g. Clapperboard + "2场"). */
@@ -245,21 +246,16 @@ function GenButton({
   )
 }
 
-/** Inline failure strip with retry (mirrors the shot card's video error row). */
+/** Inline failure alert with retry (mirrors the shot card's video error row). */
 function GenError({ gen, testId }: { gen: EntityCardGen; testId: string }) {
   if (!gen.state.failedJob || gen.state.activeJob) return null
   return (
-    <div
-      data-testid={testId}
-      className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive"
-    >
-      <span className="line-clamp-2 flex-1">
-        {gen.state.failedJob.error?.message ?? '生图失败'}
-      </span>
-      <Button variant="ghost" size="xs" onClick={gen.onRetry ?? gen.onGenerate}>
-        重试
-      </Button>
-    </div>
+    <GenErrorAlert
+      testId={testId}
+      title="生图失败"
+      message={gen.state.failedJob.error?.message ?? '生图失败'}
+      onRetry={gen.onRetry ?? gen.onGenerate}
+    />
   )
 }
 
