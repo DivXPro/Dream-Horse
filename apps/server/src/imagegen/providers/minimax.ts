@@ -9,7 +9,9 @@ import { formatRatio, MINIMAX_RATIOS, nearestRatio } from '../size.js'
 const CAPABILITIES: ImageGenCapabilities = {
   modes: ['text_to_image', 'image_to_image'],
   sizeHandling: 'enum-ratios',
-  maxReferences: 6,
+  // MiniMax image-01 只接受 1 张主体参考图;多传会返回 HTTP 200 +
+  // "invalid params, image_reference must be one"(base_resp 业务错误)。
+  maxReferences: 1,
   supports: { seed: true, negativePrompt: false, watermark: false, mask: false, series: false },
   execution: 'sync',
 }

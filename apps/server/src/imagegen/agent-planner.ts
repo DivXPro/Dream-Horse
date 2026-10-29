@@ -157,7 +157,9 @@ export class AgentImagePlanner {
         submitted = await this.imageService.createJob(workspaceId, {
           ...b,
           referenceAssetIds: merged.referenceAssetIds,
-          mode: merged.referenceAssetIds.length > 0 ? 'image_to_image' : ((b['mode'] as string | undefined) ?? 'text_to_image'),
+          // 零参考的 image_to_image 对部分 provider(MiniMax)非法;空选择时
+          // 一律回到纯文生图,不继承入口自带的 i2i/edit 模式。
+          mode: merged.referenceAssetIds.length > 0 ? 'image_to_image' : 'text_to_image',
           brief: {
             ...priorBrief,
             ...(merged.referenceLabels.length > 0 ? { references: merged.referenceLabels } : {}),

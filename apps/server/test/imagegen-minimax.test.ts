@@ -79,6 +79,22 @@ describe('minimax provider', () => {
     expect(body.subject_reference[0].image_file).toMatch(/^data:image\/png;base64,/)
   })
 
+  test('只声明并发送一张主体参考图(MiniMax 多传会报 image_reference must be one)', async () => {
+    const { fetchFn, calls } = fakeFetch(() => okJson({ data: { image_base64: [] } }))
+    const p = createMiniMaxProvider({ apiKey: 'k', fetchFn })
+    expect(p.capabilities.maxReferences).toBe(1)
+    await p.generate(
+      baseRequest({
+        references: [
+          { mimeType: 'image/png', data: Buffer.from('a') },
+          { mimeType: 'image/png', data: Buffer.from('b') },
+        ],
+      }),
+    )
+    const body = JSON.parse(String(calls[0]!.init.body))
+    expect(body.subject_reference).toHaveLength(1)
+  })
+
   test('prompt is truncated to 1500 chars', async () => {
     const { fetchFn, calls } = fakeFetch(() => okJson({ data: { image_base64: [] } }))
     const p = createMiniMaxProvider({ apiKey: 'k', fetchFn })

@@ -173,6 +173,23 @@ test('Agent 空选择:退化为 text_to_image', async () => {
   expect((row!.requestJson as { mode: string }).mode).toBe('text_to_image')
 })
 
+test('Agent 空选择且入口自称 image_to_image:仍按 text_to_image 提交(零参考的 i2i 非法)', async () => {
+  const plan = new AgentImagePlanner({
+    db,
+    storage: storage(),
+    imageGen: fakeImageGen(),
+    llm: { providers: new Map([['mock', fakeLlm([toolCallStep({}), textStep('无相关实体')])]]), defaultProvider: 'mock' },
+    planTimeoutMs: 2000,
+  })
+  const job = await plan.createAgentJob(WS, {
+    prompt: '定妆照补充',
+    targetAssetType: 'character_styling',
+    mode: 'image_to_image',
+  })
+  const row = (await db.select().from(imageGenJobs).where(eq(imageGenJobs.id, job.id)))[0]
+  expect((row!.requestJson as { mode: string }).mode).toBe('text_to_image')
+})
+
 test('LLM 抛错:降级机械模式并写入 note', async () => {
   const failing = new MockLanguageModelV4({
     doGenerate: async () => {
