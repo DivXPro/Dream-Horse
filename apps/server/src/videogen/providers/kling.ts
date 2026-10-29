@@ -3,6 +3,7 @@ import { clampDuration, KLING_VIDEO_RESOLUTIONS, mapResolution, nearestAspectRat
 import { createKlingResources } from './klingResources.js'
 import type {
   VideoGenCapabilities,
+  VideoGenFrameRef,
   VideoGenProvider,
   VideoGenRequest,
   VideoGenResult,
@@ -14,7 +15,8 @@ const CAPABILITIES: VideoGenCapabilities = {
   durationRange: [3, 30],
   resolutions: ['720p', '1080p'],
   maxFrames: 2,
-  frameInput: 'url',
+  // Prefer public URLs when configured; fall back to inline Base64.
+  frameInput: 'bytes',
   supports: {
     seed: false,
     negativePrompt: false,
@@ -93,9 +95,9 @@ function isOk(code: number | undefined): boolean {
  *   GET  /tasks?task_ids=<id>              → data[] with status and outputs
  *   succeeded → outputs[type=video].url (30-day retention, downloaded at once)
  *
- * Reference images/videos travel as public URLs (request.frameUrls /
- * keyframeUrls / reference*Urls), so a local/NAT deployment still needs
- * VIDEO_GEN_PUBLIC_BASE_URL.
+ * Images travel as public URLs when VIDEO_GEN_PUBLIC_BASE_URL is set, and
+ * fall back to inline raw Base64 otherwise (Kling: no data: prefix).
+ * Reference videos still require public URLs.
  *
  * The adapter chooses the endpoint from the neutral request:
  *   any Omni material → /omni-video; frames only → /image-to-video; else text.
@@ -109,25 +111,41 @@ export function createKlingVideoProvider(config: KlingVideoProviderConfig): Vide
     authorization: `Bearer ${config.apiKey}`,
   })
 
-  function keyframeUrls(request: VideoGenRequest): string[] {
+  function keyframeInputs(request: VideoGenRequest): { url?: string; frame?: VideoGenFrameRef }[] {
     const urls = [...(request.keyframeUrls ?? [])].filter((url) => url !== '')
-    if (urls.length > 0) return urls
-    // Direct adapter callers may only provide first/last frame URLs.
-    const fallback = request.frameUrls ?? {}
-    if (fallback.first) urls.push(fallback.first)
-    if (fallback.last) urls.push(fallback.last)
-    return urls
+    if (urls.length === 0) {
+      const fallback = request.frameUrls ?? {}
+      if (fallback.first) urls.push(fallback.first)
+      if (fallback.last) urls.push(fallback.last)
+    }
+    const frames = request.keyframes ?? []
+    const fallbackFrames =
+      frames.length > 0 ? frames : [request.firstFrame, request.lastFrame].filter((f): f is VideoGenFrameRef => Boolean(f))
+    const count = Math.max(urls.length, fallbackFrames.length)
+    return Array.from({ length: count }, (_, index) => ({
+      ...(urls[index] ? { url: urls[index] } : {}),
+      ...(fallbackFrames[index] ? { frame: fallbackFrames[index] } : {}),
+    }))
   }
 
-  function assertUrlsPresent(request: VideoGenRequest, urls: string[]) {
-    const message =
-      'kling reference frames require reachable URLs: set VIDEO_GEN_PUBLIC_BASE_URL (or IMAGE_GEN_PUBLIC_BASE_URL) to a public address of this server'
-    const hasFrameBytes =
-      (request.keyframes?.length ?? 0) > 0 || Boolean(request.firstFrame) || Boolean(request.lastFrame)
-    if (hasFrameBytes && urls.length === 0) throw new VideoGenError('PROVIDER_ERROR', message)
-    if ((request.referenceImages?.length ?? 0) > 0 && (request.referenceImageUrls?.length ?? 0) === 0) {
-      throw new VideoGenError('PROVIDER_ERROR', message)
-    }
+  /**
+   * Kling accepts an image as a public URL or as raw Base64 (no data: prefix).
+   * URLs are preferred when the deployment has VIDEO_GEN_PUBLIC_BASE_URL.
+   */
+  function imageValue(input: { url?: string; frame?: VideoGenFrameRef }): string {
+    if (input.url) return input.url
+    if (input.frame) return input.frame.data.toString('base64')
+    throw new VideoGenError('PROVIDER_ERROR', 'kling image input requires bytes or a reachable URL')
+  }
+
+  function referenceImageInputs(request: VideoGenRequest): { url?: string; frame?: VideoGenFrameRef }[] {
+    const urls = request.referenceImageUrls ?? []
+    const frames = request.referenceImages ?? []
+    const count = Math.max(urls.length, frames.length)
+    return Array.from({ length: count }, (_, index) => ({
+      ...(urls[index] ? { url: urls[index] } : {}),
+      ...(frames[index] ? { frame: frames[index] } : {}),
+    }))
   }
 
   function buildPrompt(request: VideoGenRequest): string {
@@ -136,7 +154,7 @@ export function createKlingVideoProvider(config: KlingVideoProviderConfig): Vide
     if (negative) prompt += `\n\nAvoid: ${negative}`
 
     const legend: string[] = []
-    ;(request.referenceImageUrls ?? []).forEach((_, index) => {
+    referenceImageInputs(request).forEach((_, index) => {
       legend.push(`@image_${index + 1}=${request.referenceImageLabels?.[index] ?? `参考图 ${index + 1}`}`)
     })
     let featureIndex = 0
@@ -158,22 +176,24 @@ export function createKlingVideoProvider(config: KlingVideoProviderConfig): Vide
     return prompt
   }
 
-  function buildContents(request: VideoGenRequest, urls: string[]): Record<string, unknown>[] {
+  function buildContents(
+    request: VideoGenRequest,
+    keyframes: { url?: string; frame?: VideoGenFrameRef }[],
+  ): Record<string, unknown>[] {
     const contents: Record<string, unknown>[] = [{ type: 'prompt', text: buildPrompt(request) }]
 
-    const count = urls.length
-    urls.forEach((url, index) => {
+    keyframes.forEach((input, index) => {
       const type =
-        count === 1 || index === 0
+        keyframes.length === 1 || index === 0
           ? 'first_frame'
-          : index === count - 1
+          : index === keyframes.length - 1
             ? 'last_frame'
             : 'middle_frame'
-      contents.push({ type, url, id: `kf_${index + 1}` })
+      contents.push({ type, url: imageValue(input), id: `kf_${index + 1}` })
     })
 
-    ;(request.referenceImageUrls ?? []).forEach((url, index) => {
-      contents.push({ type: 'refer_image', url, id: `image_${index + 1}` })
+    referenceImageInputs(request).forEach((input, index) => {
+      contents.push({ type: 'refer_image', url: imageValue(input), id: `image_${index + 1}` })
     })
 
     let featureIndex = 0
@@ -202,15 +222,14 @@ export function createKlingVideoProvider(config: KlingVideoProviderConfig): Vide
     resources: createKlingResources({ apiKey: config.apiKey, baseUrl: base, fetchFn }),
 
     async generate(request): Promise<VideoGenResult> {
-      const urls = keyframeUrls(request)
-      const hasFrames = urls.length > 0
+      const keyframes = keyframeInputs(request)
+      const hasFrames = keyframes.length > 0
       const hasOmni =
         (request.referenceImageUrls?.length ?? 0) > 0 ||
+        (request.referenceImages?.length ?? 0) > 0 ||
         (request.referenceVideos?.length ?? 0) > 0 ||
         (request.subjects?.length ?? 0) > 0 ||
         (request.voices?.length ?? 0) > 0
-
-      assertUrlsPresent(request, urls)
 
       const settings: Record<string, unknown> = {
         resolution: mapResolution(request.resolution, KLING_VIDEO_RESOLUTIONS),
@@ -233,7 +252,7 @@ export function createKlingVideoProvider(config: KlingVideoProviderConfig): Vide
           ? '/image-to-video/kling-4.0'
           : '/text-to-video/kling-4.0'
       const payload = hasFrames || hasOmni
-        ? { contents: buildContents(request, urls), settings, options }
+        ? { contents: buildContents(request, keyframes), settings, options }
         : { prompt: buildPrompt(request), settings, options }
 
       const res = await fetchFn(`${base}${endpoint}`, {

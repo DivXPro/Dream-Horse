@@ -177,12 +177,46 @@ describe('kling video provider (official 4.0)', () => {
     expect(body.options.watermark_info.enabled).toBe(true)
   })
 
-  test('frames without URLs error naming VIDEO_GEN_PUBLIC_BASE_URL', async () => {
-    const { fetchFn } = fakeFetch(subOk)
+  test('image inputs fall back to raw base64 when no public URLs exist', async () => {
+    const { fetchFn, calls } = fakeFetch(subOk)
     const p = createKlingVideoProvider({ apiKey: 'k', fetchFn })
-    await expect(
-      p.generate(baseRequest({ mode: 'image_to_video', firstFrame: { mimeType: 'image/png', data: Buffer.from('f') } })),
-    ).rejects.toMatchObject({ code: 'PROVIDER_ERROR', message: expect.stringContaining('VIDEO_GEN_PUBLIC_BASE_URL') })
+    await p.generate(
+      baseRequest({
+        mode: 'image_to_video',
+        firstFrame: { mimeType: 'image/png', data: Buffer.from('first') },
+        lastFrame: { mimeType: 'image/png', data: Buffer.from('last') },
+      }),
+    )
+    const body = JSON.parse(String(calls[0]!.init.body))
+    expect(body.contents[1]).toEqual({
+      type: 'first_frame',
+      url: Buffer.from('first').toString('base64'),
+      id: 'kf_1',
+    })
+    expect(body.contents[2]).toEqual({
+      type: 'last_frame',
+      url: Buffer.from('last').toString('base64'),
+      id: 'kf_2',
+    })
+  })
+
+  test('reference images fall back to base64 and still select the omni endpoint', async () => {
+    const { fetchFn, calls } = fakeFetch(subOk)
+    const p = createKlingVideoProvider({ apiKey: 'k', fetchFn })
+    await p.generate(
+      baseRequest({
+        referenceImages: [{ mimeType: 'image/png', data: Buffer.from('ref') }],
+        referenceImageLabels: ['角色「林萧」形象图'],
+      }),
+    )
+    expect(calls[0]!.url).toBe('https://api-beijing.klingai.com/omni-video/kling-4.0')
+    const body = JSON.parse(String(calls[0]!.init.body))
+    expect(body.contents[1]).toEqual({
+      type: 'refer_image',
+      url: Buffer.from('ref').toString('base64'),
+      id: 'image_1',
+    })
+    expect(body.contents[0].text).toContain('@image_1=角色「林萧」形象图')
   })
 
   test('submit code != 0 throws PROVIDER_ERROR with the provider message', async () => {

@@ -656,9 +656,20 @@ export class VideoGenService implements GenJobAdvancer {
     if (baseVideoAssetId) await loadAssetRow(baseVideoAssetId, 'video')
 
     const publicBaseUrl = this.deps.config.publicBaseUrl
-    const assetUrl = (assetId: string) =>
-      `${publicBaseUrl}/api/workspaces/${encodeURIComponent(workspaceId)}/assets/${assetId}`
-    if (publicBaseUrl === undefined && (totalImages > 0 || videoCount > 0 || referenceAudioAssetIds.length > 0)) {
+    const assetUrl = (assetId: string): string => {
+      if (!publicBaseUrl) {
+        throw new VideoGenError(
+          'PROVIDER_ERROR',
+          'reference videos/audios require reachable URLs: set VIDEO_GEN_PUBLIC_BASE_URL (or IMAGE_GEN_PUBLIC_BASE_URL) to a public address of this server',
+        )
+      }
+      return `${publicBaseUrl}/api/workspaces/${encodeURIComponent(workspaceId)}/assets/${assetId}`
+    }
+    // Images can travel inline (Base64) when the provider supports bytes;
+    // videos/audios always need URLs.
+    const needsRemoteUrls =
+      videoCount > 0 || referenceAudioAssetIds.length > 0 || (totalImages > 0 && caps.frameInput !== 'bytes')
+    if (publicBaseUrl === undefined && needsRemoteUrls) {
       throw new VideoGenError(
         'PROVIDER_ERROR',
         'reference frames/videos require reachable URLs: set VIDEO_GEN_PUBLIC_BASE_URL (or IMAGE_GEN_PUBLIC_BASE_URL) to a public address of this server',
@@ -671,6 +682,10 @@ export class VideoGenService implements GenJobAdvancer {
       caps.frameInput === 'bytes' && keyframeAssetIds.length > 0
         ? await Promise.all(keyframeAssetIds.map((assetId) => loadFrame(assetId)))
         : undefined
+    const referenceImages =
+      caps.frameInput === 'bytes' && referenceImageAssetIds.length > 0
+        ? await Promise.all(referenceImageAssetIds.map((assetId) => loadFrame(assetId)))
+        : undefined
 
     const frameUrls = publicBaseUrl
       ? {
@@ -678,9 +693,9 @@ export class VideoGenService implements GenJobAdvancer {
           ...(lastFrameAssetId ? { last: assetUrl(lastFrameAssetId) } : {}),
         }
       : undefined
-    const keyframeUrls = keyframeAssetIds.length > 0 ? keyframeAssetIds.map(assetUrl) : undefined
+    const keyframeUrls = publicBaseUrl && keyframeAssetIds.length > 0 ? keyframeAssetIds.map(assetUrl) : undefined
     const referenceImageUrls =
-      referenceImageAssetIds.length > 0 ? referenceImageAssetIds.map(assetUrl) : undefined
+      publicBaseUrl && referenceImageAssetIds.length > 0 ? referenceImageAssetIds.map(assetUrl) : undefined
     const referenceVideos = [
       ...referenceVideoAssetIds.map((assetId, index) => ({
         url: assetUrl(assetId),
@@ -774,7 +789,9 @@ export class VideoGenService implements GenJobAdvancer {
       ...(lastFrame ? { lastFrame } : {}),
       ...(keyframes ? { keyframes } : {}),
       ...(keyframeUrls ? { keyframeUrls } : {}),
-      ...(referenceImageUrls ? { referenceImageUrls, referenceImageLabels } : {}),
+      ...(referenceImageUrls ? { referenceImageUrls } : {}),
+      ...(referenceImages ? { referenceImages } : {}),
+      ...(referenceImageLabels.length > 0 ? { referenceImageLabels } : {}),
       ...(referenceVideos.length > 0 ? { referenceVideos } : {}),
       ...(referenceAudios.length > 0 ? { referenceAudios } : {}),
       ...(videoOperation !== 'generate' ? { videoOperation } : {}),

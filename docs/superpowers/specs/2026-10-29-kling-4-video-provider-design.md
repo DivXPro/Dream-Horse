@@ -250,7 +250,7 @@ voice(voice_1..n, voice_id)
 - **自动参考图默认开启**：Kling 4 的 roll 任务会从 brief 自动带角色/场景参考图并走 Omni
   endpoint；成本与结果可能变化，可用 `autoReferences: false` 关闭。
 - **关键帧截断**：超过 10 张时保留前 9 + 最后一张，可能丢失中段节奏；UI 必须明示。
-- **本地/NAT 部署**：参考帧/视频仍以公开 URL 传递，需要 `VIDEO_GEN_PUBLIC_BASE_URL`。
+- **本地/NAT 部署**：参考图可退回 Kling 的 Base64 内联（无需公网）；参考视频/音色仍需公开 URL，需要 `VIDEO_GEN_PUBLIC_BASE_URL`。
 - **主体/音色无管理**：只能使用 Kling 控制台/API 预先创建的 ID，错误由 provider 返回。
 - **未来 Seedance**：新增 adapter 并声明 capabilities 即可；若其语义与
   `subjects/voices` 不同，映射在 adapter 内完成，不改 service。

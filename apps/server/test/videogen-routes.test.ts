@@ -6,7 +6,7 @@ import type { FastifyInstance } from 'fastify'
 import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { isAssetType } from '../src/storage/assets.js'
-import type { VideoGenProvider } from '../src/videogen/types.js'
+import type { VideoGenProvider, VideoGenRequest } from '../src/videogen/types.js'
 import { VideoGenError } from '../src/videogen/errors.js'
 import { registerTestWorkspaces } from './fixtures/register-workspaces.js'
 
@@ -266,6 +266,52 @@ describe('video-gen routes', () => {
     } finally {
       await probeApp.close()
       rmSync(probeDir, { recursive: true, force: true })
+    }
+  })
+
+  test('a bytes provider can run image_to_video without a public base URL', async () => {
+    let seen: VideoGenRequest | null = null
+    const bytesProvider: VideoGenProvider = {
+      id: 'bytes',
+      capabilities: {
+        modes: ['text_to_video', 'image_to_video'],
+        aspectRatios: ['16:9'],
+        durationRange: [4, 15],
+        resolutions: ['720p'],
+        maxFrames: 2,
+        frameInput: 'bytes',
+        supports: { seed: false, negativePrompt: false, watermark: false, audio: false, cameraFixed: false, lastFrame: true, keyframes: false },
+        execution: 'async',
+      },
+      async generate(request) {
+        seen = request
+        return { kind: 'pending', providerTaskId: 'bytes_task' }
+      },
+      async checkTask(taskId) {
+        return { kind: 'pending', providerTaskId: taskId }
+      },
+    }
+    const dir = mkdtempSync(join(tmpdir(), 'dreamloom-videogen-bytes-'))
+    const bytesApp = await buildServer({
+      dbPath: ':memory:',
+      assetStorage: createLocalObjectStorage(dir),
+      videoGen: { providers: new Map([['bytes', bytesProvider]]), defaultProvider: 'bytes', frameExtractor: async () => null },
+    })
+    await registerTestWorkspaces(bytesApp, WORKSPACE_IDS)
+    try {
+      const frameId = await seedFrameAsset(bytesApp, 'wp')
+      const res = await bytesApp.inject({
+        method: 'POST',
+        url: '/api/workspaces/wp/video-gen/jobs',
+        payload: { ...jobBody, mode: 'image_to_video', firstFrameAssetId: frameId },
+      })
+      expect(res.statusCode).toBe(200)
+      expect(seen).not.toBeNull()
+      expect(seen!.firstFrame).toBeDefined()
+      expect(seen!.frameUrls).toBeUndefined()
+    } finally {
+      await bytesApp.close()
+      rmSync(dir, { recursive: true, force: true })
     }
   })
 
