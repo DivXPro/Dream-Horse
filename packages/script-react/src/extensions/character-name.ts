@@ -1,10 +1,3 @@
-import type { CharacterId, EntityDictionary } from '@dreamloom/script-core'
-
-export const UNKNOWN_CHARACTER_NAME = '未知角色'
-
-export function resolveCharacterName(
-  dictionary: EntityDictionary | undefined,
-  characterId: CharacterId,
-): string {
-  return dictionary?.getCharacter(characterId)?.name ?? UNKNOWN_CHARACTER_NAME
-}
+// 人物名解析已下沉到 @dreamloom/script-core(web 与 script-react 共用同一口径),
+// 这里保留 re-export 以维持既有相对导入不变。
+export { UNKNOWN_CHARACTER_NAME, resolveCharacterName } from '@dreamloom/script-core'

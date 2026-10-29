@@ -85,6 +85,7 @@ export type {
   UserId,
   WriteLease,
 } from './sync/lease.js'
+export { UNKNOWN_CHARACTER_NAME, resolveCharacterName } from './character-name.js'
 export {
   createMemoryEntityDictionary,
 } from './entity-dictionary.js'

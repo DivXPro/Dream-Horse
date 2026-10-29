@@ -9,6 +9,7 @@ import { CanvasShotCard } from '../components/CanvasShotCard.js'
 import { panBy, shotCanvasPosition, zoomAt, type Viewport } from '../components/canvas-viewport.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 import { collectStoryboardReferences, shotMentionedCharacters, shotPromptText } from '../imagegen/references.js'
+import { displayBlockText } from '../lib/script-block-text.js'
 
 type DragState =
   | { kind: 'pan'; pointerId: number; lastX: number; lastY: number }
@@ -420,7 +421,7 @@ export function StoryboardCanvasView({
             ) : (
               sceneBlocks.map((block) => (
                 <p key={block.blockId} className="mb-2 text-xs leading-5 text-foreground">
-                  {block.text}
+                  {displayBlockText(block, entityStore)}
                 </p>
               ))
             )}

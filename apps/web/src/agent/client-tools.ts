@@ -21,6 +21,7 @@ import type {
   ShotId,
 } from '@dreamloom/script-core'
 import type { AppRuntime } from '../runtime.js'
+import { displayBlockText } from '../lib/script-block-text.js'
 
 type Ctx = { session: AppRuntime['session']; dictionary: EntityDictionary }
 
@@ -90,7 +91,11 @@ function projectScenes(ctx: Ctx, episodeId: EpisodeId): SceneDigest[] {
         blocks: [],
       })
     } else {
-      scenes.at(-1)?.blocks.push({ blockId: node.blockId, type: node.type, text: node.text })
+      scenes.at(-1)?.blocks.push({
+        blockId: node.blockId,
+        type: node.type,
+        text: displayBlockText(node, ctx.dictionary),
+      })
     }
   }
   return scenes

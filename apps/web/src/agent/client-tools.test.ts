@@ -26,6 +26,31 @@ describe('client script tools', () => {
     expect(first.scenes[0]!.heading.length).toBeGreaterThan(0)
   })
 
+  test('read_script resolves cue names from the entity dictionary', async () => {
+    const runtime = makeRuntime(true)
+    const readCueText = async () => {
+      const out = (await dispatchClientToolCall(runtime, 'read_script', {})) as {
+        episodes: { scenes: { blocks: { blockId: string; type: string; text: string }[] }[] }[]
+      }
+      return out.episodes[0]!.scenes
+        .flatMap((scene) => scene.blocks)
+        .find((block) => block.blockId === 'block_003')!.text
+    }
+
+    expect(await readCueText()).toBe('林萧')
+
+    runtime.entityStore.upsertCharacter({
+      id: 'character_001' as never,
+      name: '沈青',
+      color: 'amber',
+      createdAt: 0,
+    })
+    expect(await readCueText()).toBe('沈青')
+
+    runtime.entityStore.deleteCharacter('character_001' as never)
+    expect(await readCueText()).toBe('未知角色')
+  })
+
   test('create_scene then read_script shows the new scene', async () => {
     const runtime = makeRuntime()
     const before = (await dispatchClientToolCall(runtime, 'read_script', {})) as { episodes: { episodeId: string; scenes: unknown[] }[] }
