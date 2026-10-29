@@ -1,0 +1,13 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@dreamloom/script-react": ["../src/index.ts"],
+      "@dreamloom/script-core": ["../../script-core/src/index.ts"]
+    },
+    "types": ["vite/client"],
+    "noEmit": true
+  },
+  "include": ["src"]
+}

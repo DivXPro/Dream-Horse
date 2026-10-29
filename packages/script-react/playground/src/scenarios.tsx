@@ -386,7 +386,7 @@ function LockSimulatorScenario() {
             episodeId="episode_001"
             format="hollywood"
             entityDictionary={dictionary}
-            lease={state.a ?? undefined}
+            {...(state.a ? { lease: state.a } : {})}
           />
           {import.meta.env.DEV && (
             <DebugPanel session={sessionA} episodeId="episode_001" lease={state.a} dictionary={dictionary} />
@@ -399,7 +399,7 @@ function LockSimulatorScenario() {
             episodeId="episode_001"
             format="hollywood"
             entityDictionary={dictionary}
-            lease={userBLease}
+            {...(userBLease !== undefined ? { lease: userBLease } : {})}
           />
           {import.meta.env.DEV && (
             <DebugPanel session={sessionB} episodeId="episode_001" lease={state.b} dictionary={dictionary} />
