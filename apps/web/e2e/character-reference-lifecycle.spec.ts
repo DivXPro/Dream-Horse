@@ -7,20 +7,30 @@ import { readFile } from 'node:fs/promises'
  * 都跟新名）→ 删除（引用保留为未知角色、台词不丢）→ 重新关联（只改人物块，
  * mention 仍是未知引用）。
  *
- * 共享 workspace 注意：workers: 1 按文件名字典序串行，本 spec 排在 app-flow
- * 之后、entity-grid 之前。前面 spec 已在末场追加了各自的块，所以这里不硬编码
- * 块数量，只用 `.last()` 定位本次新增的块，并用自己的角色名过滤卡片；结尾
- * 删除本 spec 创建的角色（服务端轮询确认 DELETE 已落库），不污染后续 spec。
+ * 隔离：整套 spec 共享一个 server 端 workspace（workers: 1，按文件名字典序
+ * 串行），所以本次生命周期不再跑在共享的 `episode_001` 里，而是新建一集、
+ * 全部编辑只落在这一集，最后通过 UI 删除该集。这样 `episode_001` 和共享
+ * workspace 文档都不会留下人物块 / 对白 / mention 残留，后续 spec 拿到的
+ * 就是本 spec 开始前的状态。
  *
  * 键盘流适配（brief 授权按实际组件行为修正定位，不绕过 UI）：
- * dialogue 上回车会立刻新建 characterCue 并自动打开选角 popup（见
- * script-tab-cycle 的 insertNextBlock + auto-edit），此时再输入 `@...` 会落进
- * picker 的搜索框而不是正文。因此台词输入后不再回车；改为点击第一条 action
- * 块、End、输入 `@生命周期`，让 mention suggestion 在正文里打开。这样本次流程
- * 只有一个新人物块（`.last()` 无歧义）和一条新对白（台词断言无歧义）。
+ * - 新集自带一个场次标题 + 一个空 action；在空 action 里 End + Tab 会原地
+ *   转成 characterCue（见 script-tab-cycle），并自动打开选角 popup。
+ * - 选角后 `continueWritingAfterPick` 会创建/聚焦 cue 下方的对白；台词输入后
+ *   不再回车（回车会立刻新建 characterCue 并打开选角 popup），而是 End 后在
+ *   同一条对白里输入 `@...`；dialogue 是合法的 mention 容器，mention 就落在
+ *   这条对白内，便于用块级 locator 做「台词 + mention 同块」的精确断言。
+ * - 从人物视图点「写作」会回到 `episode_001`（路由没有 episodeId 时取第一集），
+ *   所以每次回到写作区都要再点 `episode-item-<id>` 进回临时集。
+ *
+ * 共享 workspace 注意：`episode_001` 在跑到本 spec 前已被前面的 spec 追加过
+ * 内容（00-persistence 给首条 action 追加了标记文本，app-flow 若通过会追加
+ * 一场戏和一个「测试角色」cue），因此残留断言以「本 spec 开始时的
+ * episode_001 基线」为准：人物块数量回到基线、mention 归零、两条播种对白
+ * 仍在、首条 action 内没有 mention 子节点。
  */
 test('人物引用生命周期：改名同步、删除保留未知引用、重新关联', async ({ page, request }) => {
-  // 多段导航 + 下载 + 两次服务端落库轮询，默认 30s 偏紧。
+  // 新建/进入/删除临时集 + 导出下载 + 两次服务端落库轮询，默认 30s 偏紧。
   test.setTimeout(120_000)
 
   const charactersUrl = '/api/workspaces/workspace_dreamloom/characters'
@@ -44,51 +54,73 @@ test('人物引用生命周期：改名同步、删除保留未知引用、重�
     page.locator('[data-testid^="entity-card-"]').filter({ hasText: '生命周期角色' }),
   ).toBeVisible()
 
-  // ── 2. 写作区：新人物块选角 → 写台词 → 正文插入 @生命周期角色 ───────────
+  // ── 2. 写作区：先记录共享 `episode_001` 的人物块基线，再建临时集 ─────────
   await page.getByRole('button', { name: '写作', exact: true }).click()
   await expect(page.getByTestId('script-view')).toBeVisible()
+  // 路由无 episodeId → ScriptView 回退到第一集（episode_001）。
+  await expect(page).toHaveURL(/#\/scripts\/workspace_dreamloom$/)
+  await expect(page.locator('.dl-scene-heading').first()).toBeVisible()
+  // 编辑器挂载时场次标题先出现、人物块 node view 可能晚一拍，先等播种的两条
+  // 「林萧」人物块就位再取基线（否则基线可能是 0）。app-flow 通过时会在其后
+  // 追加一个「测试角色」块，因此基线用实际数量，不硬编码。
+  await expect(page.locator('.dl-character-cue').filter({ hasText: '林萧' })).toHaveCount(2)
+  const sharedCueCount = await page.locator('.dl-character-cue').count()
 
-  // 末条对白（前面 spec 留下的最后一条）End + Enter：下方新增空白人物块，
-  // 选角 picker 自动打开。
-  await page.locator('[data-block-type="dialogue"]').last().click()
+  await page.getByTestId('episode-create').click()
+  await expect(page).toHaveURL(/#\/scripts\/workspace_dreamloom\/episodes\/episode_/)
+  const episodeId = page.url().match(/episodes\/(episode_[A-Za-z0-9]+)/)?.[1]
+  if (!episodeId) throw new Error(`new episode id not found in URL: ${page.url()}`)
+  expect(episodeId).not.toBe('episode_001')
+  // 新集自带 1 个场次标题 + 1 个空 action。
+  await expect(page.getByTestId('script-view')).toBeVisible()
+  await expect(page.locator('.dl-scene-heading')).toHaveCount(1)
+
+  // ── 3. 空 action End + Tab → characterCue，选角「生命周期角色」───────────
+  const emptyAction = page.locator('[data-block-type="action"]')
+  await expect(emptyAction).toHaveCount(1)
+  await emptyAction.click()
   await page.keyboard.press('End')
-  await page.keyboard.press('Enter')
+  await page.keyboard.press('Tab')
   const cuePicker = page.locator('.dl-option-popup').first()
   await expect(cuePicker).toBeVisible()
-  await cuePicker
-    .locator('.dl-option-item')
-    .filter({ hasText: /^生命周期角色$/ })
-    .click()
+  // 自动打开的 picker 里搜索框已获得焦点；输入完整名字（精确命中已有条目，
+  // 列表里不会出现「创建…」项）后回车选中，与鼠标点选走同一条 Combobox
+  // onValueChange 路径。新集场景下 Base UI positioner 会把这个悬浮层算到
+  // 视口上方，鼠标点击的 actionability 检查因此无法命中；键盘选择不依赖
+  // 悬浮层坐标，仍是真实 UI 交互。
+  const pickerSearch = cuePicker.getByRole('combobox', { name: '搜索角色' })
+  await expect(pickerSearch).toBeFocused()
+  await page.keyboard.type('生命周期角色')
+  await page.keyboard.press('Enter')
 
   const cue = page.locator('.dl-character-cue').last()
   await expect(cue.locator('.dl-heading-segment')).toHaveText('生命周期角色')
 
-  // 选角后 caret 已交接到 cue 下方的对白（不存在则新建）；显式点它以确保
-  // 输入落在这条新对白里（这也是本次唯一新增的对白，`.last()` 无歧义）。
+  // ── 4. 台词 + 同一条对白内的正文 mention ─────────────────────────────────
+  // 选角后 caret 已交接到 cue 下方的对白（不存在则新建）；临时集里此时只有
+  // 这一条对白，`.last()` 无歧义。显式点它确保输入落在这条对白里。
   const dialogue = page.locator('[data-block-type="dialogue"]').last()
+  await expect(page.locator('[data-block-type="dialogue"]')).toHaveCount(1)
   await expect(dialogue).toHaveText('')
   await dialogue.click()
   await page.keyboard.press('End')
   await page.keyboard.type('这句台词必须保留。')
-  await expect(dialogue).toHaveText('这句台词必须保留。')
+  await expect(dialogue).toContainText('这句台词必须保留。')
 
-  // 正文 mention：点击第一条 action、End、输入 @ 触发 suggestion。
-  const firstAction = page.locator('[data-block-type="action"]').first()
-  await firstAction.click()
+  // mention：同一对白里 End 后输入 @，dialogue 是合法 mention 容器。
   await page.keyboard.press('End')
   await page.keyboard.type('@生命周期')
   await expect(page.locator('.dl-mention-popup')).toBeVisible()
   await page.keyboard.press('Enter')
-  // mention 就插在这条 action 块里：把定位器收窄到该块，别用文档级 `.last()`
-  // （那会让「插进了别的块」或重复 mention 也照样通过）。
-  const mention = firstAction.locator('.dl-character-mention')
+  // 把定位器收窄到这条对白，避免「插进了别的块」或重复 mention 也通过。
+  const mention = dialogue.locator('.dl-character-mention')
   await expect(mention).toHaveCount(1)
   await expect(mention).toHaveText('生命周期角色')
   // 引用身份：删除/改名都不能换掉 mention 存的人物 id。
   const characterId = await mention.getAttribute('data-mention-character-id')
   expect(characterId).toBeTruthy()
 
-  // ── 3. 改名为「改名后角色」：人物块与 mention 都跟新名 ──────────────────
+  // ── 5. 改名为「改名后角色」：人物块与 mention 都跟新名 ──────────────────
   await page.getByRole('button', { name: /人物/ }).click()
   await expect(page.getByTestId('characters-view')).toBeVisible()
   const originalCard = page
@@ -112,13 +144,17 @@ test('人物引用生命周期：改名同步、删除保留未知引用、重�
     )
     .toBe('改名后角色')
 
+  // ── 6. 回临时集：cue 与对白内 mention 都显示新名 ─────────────────────────
   await page.getByRole('button', { name: '写作', exact: true }).click()
   await expect(page.getByTestId('script-view')).toBeVisible()
+  await page.getByTestId(`episode-item-${episodeId}`).click()
+  await expect(page).toHaveURL(new RegExp(`/episodes/${episodeId}$`))
   await expect(cue.locator('.dl-heading-segment')).toHaveText('改名后角色')
+  await expect(dialogue).toContainText('这句台词必须保留。')
   await expect(mention).toHaveCount(1)
   await expect(mention).toHaveText('改名后角色')
 
-  // ── 4. 导出 .txt：用最新名字，且不含旧名字 ──────────────────────────────
+  // ── 7. 导出 .txt：用最新名字，且不含旧名字 ──────────────────────────────
   const downloadPromise = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出 .txt' }).click()
   const download = await downloadPromise
@@ -128,7 +164,7 @@ test('人物引用生命周期：改名同步、删除保留未知引用、重�
   expect(exported).toContain('改名后角色')
   expect(exported).not.toContain('生命周期角色')
 
-  // ── 5. 人物区：删除角色，并等 DELETE 真正落库 ──────────────────────────
+  // ── 8. 人物区：删除角色，并等 DELETE 真正落库 ──────────────────────────
   await page.getByRole('button', { name: /人物/ }).click()
   await expect(page.getByTestId('characters-view')).toBeVisible()
   const renamedCard = page
@@ -149,18 +185,18 @@ test('人物引用生命周期：改名同步、删除保留未知引用、重�
     )
     .toBe(false)
 
-  // ── 6. 写作区：人物块/mention 变「未知角色」，台词保留、引用 id 不变 ────
+  // ── 9. 回临时集：cue/mention 变「未知角色」，台词保留、引用 id 不变 ─────
   await page.getByRole('button', { name: '写作', exact: true }).click()
   await expect(page.getByTestId('script-view')).toBeVisible()
+  await page.getByTestId(`episode-item-${episodeId}`).click()
+  await expect(page).toHaveURL(new RegExp(`/episodes/${episodeId}$`))
   await expect(cue.locator('.dl-heading-segment')).toHaveText('未知角色')
+  await expect(dialogue).toContainText('这句台词必须保留。')
   await expect(mention).toHaveCount(1)
   await expect(mention).toHaveText('未知角色')
   await expect(mention).toHaveAttribute('data-mention-character-id', characterId!)
-  await expect(page.locator('[data-block-type="dialogue"]').last()).toHaveText(
-    '这句台词必须保留。',
-  )
 
-  // ── 7. 重新关联：只点人物块改选「老周」，mention 仍是未知引用 ──────────
+  // ── 10. 重新关联：只点人物块改选「老周」，mention 仍是未知引用 ─────────
   await cue.locator('.dl-heading-segment').click()
   const relinkPicker = page.locator('.dl-option-popup').first()
   await expect(relinkPicker).toBeVisible()
@@ -173,4 +209,36 @@ test('人物引用生命周期：改名同步、删除保留未知引用、重�
   await expect(mention).toHaveCount(1)
   await expect(mention).toHaveText('未知角色')
   await expect(mention).toHaveAttribute('data-mention-character-id', characterId!)
+
+  // ── 11. UI 删除临时集：回退到 episode_001 ───────────────────────────────
+  await page.getByTestId('episode-menu').last().click()
+  await page.getByRole('menuitem', { name: '删除本集' }).click()
+  await expect(page.getByTestId('episode-delete-dialog')).toBeVisible()
+  await page.getByTestId('episode-delete-confirm').click()
+  await expect(page).toHaveURL(/#\/scripts\/workspace_dreamloom\/episodes\/episode_001$/)
+  await expect(page.getByTestId('script-view')).toBeVisible()
+
+  // ── 12. 无残留：episode_001 回到本 spec 开始前的状态 ────────────────────
+  await expect(page.locator('.dl-scene-heading').first()).toBeVisible()
+  // 人物块数量回到基线（app-flow 若通过会先追加一个「测试角色」人物块，因此
+  // 这里不能硬编码 2：硬编码会在 app-flow 通过的全量运行里误红）。单独跑本
+  // spec 时基线就是播种的 2 条；两条播种的「林萧」人物块必须原样还在，且本
+  // spec 的角色名 / 重新关联目标都不能在 episode_001 留下任何块。
+  await expect(page.locator('.dl-character-cue')).toHaveCount(sharedCueCount)
+  await expect(page.locator('.dl-character-cue').filter({ hasText: '林萧' })).toHaveCount(2)
+  await expect(
+    page.locator('.dl-character-cue').filter({ hasText: /生命周期角色|改名后角色|老周/ }),
+  ).toHaveCount(0)
+  await expect(page.locator('.dl-character-mention')).toHaveCount(0)
+  await expect(
+    page.locator('[data-block-type="dialogue"]').filter({ hasText: '我被跟踪了。' }),
+  ).toHaveCount(1)
+  await expect(
+    page.locator('[data-block-type="dialogue"]').filter({ hasText: '再会。' }),
+  ).toHaveCount(1)
+  // 首条 action 保持原样（00-persistence 追加的标记文本之外不新增内容），
+  // 尤其不能出现 mention 子节点。
+  const firstAction = page.locator('[data-block-type="action"]').first()
+  await expect(firstAction).toContainText('雨水顺着铁皮屋顶滴落')
+  await expect(firstAction.locator('.dl-character-mention')).toHaveCount(0)
 })
