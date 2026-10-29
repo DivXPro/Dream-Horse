@@ -9,9 +9,11 @@ import { readFile } from 'node:fs/promises'
  *
  * 隔离：整套 spec 共享一个 server 端 workspace（workers: 1，按文件名字典序
  * 串行），所以本次生命周期不再跑在共享的 `episode_001` 里，而是新建一集、
- * 全部编辑只落在这一集，最后通过 UI 删除该集。这样 `episode_001` 和共享
- * workspace 文档都不会留下人物块 / 对白 / mention 残留，后续 spec 拿到的
- * 就是本 spec 开始前的状态。
+ * 全部编辑只落在这一集，最后通过 UI 删除该集。删除不是「本地内存删掉」就算
+ * 数：删除前等 500ms 防抖窗口，删除后轮询 server 的 updates 计数确认这笔记
+ * 已落库，再 reload 从 server 文档重新拉取并断言临时集的行已消失。这样
+ * `episode_001` 和共享 workspace 文档都不会留下人物块 / 对白 / mention /
+ * 临时集残留，后续 spec 拿到的就是本 spec 开始前的状态。
  *
  * 键盘流适配（brief 授权按实际组件行为修正定位，不绕过 UI）：
  * - 新集自带一个场次标题 + 一个空 action；在空 action 里 End + Tab 会原地
@@ -30,7 +32,7 @@ import { readFile } from 'node:fs/promises'
  * 仍在、首条 action 内没有 mention 子节点。
  */
 test('人物引用生命周期：改名同步、删除保留未知引用、重新关联', async ({ page, request }) => {
-  // 新建/进入/删除临时集 + 导出下载 + 两次服务端落库轮询，默认 30s 偏紧。
+  // 新建/进入/删除临时集 + 导出下载 + 三次服务端落库轮询，默认 30s 偏紧。
   test.setTimeout(120_000)
 
   const charactersUrl = '/api/workspaces/workspace_dreamloom/characters'
@@ -39,6 +41,14 @@ test('人物引用生命周期：改名同步、删除保留未知引用、重�
     const res = await request.get(charactersUrl)
     if (!res.ok()) throw new Error(`GET ${charactersUrl} failed: ${res.status}`)
     return ((await res.json()) as { characters: CharacterDto[] }).characters
+  }
+  // 落库门（与 00-persistence / episodes 相同）：server 端 updates 条数增长
+  // 即确认防抖 flush 已把本地变更写进共享文档。
+  const updatesUrl = '/api/workspaces/workspace_dreamloom/updates/meta'
+  const updateCount = async (): Promise<number> => {
+    const res = await request.get(updatesUrl)
+    if (!res.ok()) return -1
+    return ((await res.json()) as { count: number }).count
   }
 
   // ── 1. 人物区：新建角色「生命周期角色」──────────────────────────────────
@@ -64,7 +74,9 @@ test('人物引用生命周期：改名同步、删除保留未知引用、重�
   // 「林萧」人物块就位再取基线（否则基线可能是 0）。app-flow 通过时会在其后
   // 追加一个「测试角色」块，因此基线用实际数量，不硬编码。
   await expect(page.locator('.dl-character-cue').filter({ hasText: '林萧' })).toHaveCount(2)
+  await expect(page.locator('[data-block-type="dialogue"]').first()).toBeVisible()
   const sharedCueCount = await page.locator('.dl-character-cue').count()
+  const sharedDialogueCount = await page.locator('[data-block-type="dialogue"]').count()
 
   await page.getByTestId('episode-create').click()
   await expect(page).toHaveURL(/#\/scripts\/workspace_dreamloom\/episodes\/episode_/)
@@ -105,7 +117,8 @@ test('人物引用生命周期：改名同步、删除保留未知引用、重�
   await dialogue.click()
   await page.keyboard.press('End')
   await page.keyboard.type('这句台词必须保留。')
-  await expect(dialogue).toContainText('这句台词必须保留。')
+  // mention 还没插入，这条对白此刻只有台词文本。
+  await expect(dialogue).toHaveText('这句台词必须保留。')
 
   // mention：同一对白里 End 后输入 @，dialogue 是合法 mention 容器。
   await page.keyboard.press('End')
@@ -210,26 +223,68 @@ test('人物引用生命周期：改名同步、删除保留未知引用、重�
   await expect(mention).toHaveText('未知角色')
   await expect(mention).toHaveAttribute('data-mention-character-id', characterId!)
 
-  // ── 11. UI 删除临时集：回退到 episode_001 ───────────────────────────────
-  await page.getByTestId('episode-menu').last().click()
+  // ── 11. UI 删除临时集：行级绑定 + 落库门 + reload 验证 ──────────────────
+  // 删除前先等前面的待写更新过防抖窗口（500ms）并真正落库：连续两次读取
+  // updates 计数一致才算稳定，两次读取间隔必须大于防抖窗口（700ms），否则
+  // 可能在计时器触发前就误判为「已稳定」，把在途 flush 当成删除的落库证据。
+  // 删除后必须看到计数增长，否则只是 UI 回退而 server 文档里这一集还在。
+  const settleUpdateCount = async (): Promise<number> => {
+    let previous = -1
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      const current = await updateCount()
+      if (current >= 0 && current === previous) return current
+      previous = current
+      await page.waitForTimeout(700)
+    }
+    return previous
+  }
+  const baselineUpdates = await settleUpdateCount()
+  expect(baselineUpdates).toBeGreaterThanOrEqual(0)
+  const tempEpisodeTitle = (
+    await page.getByTestId(`episode-item-${episodeId}`).innerText()
+  ).trim()
+  expect(tempEpisodeTitle).not.toBe('')
+  // 绑定到本集的行，而不是 `.last()`：提交后的代码按 id 顺序排列集，临时集
+  // 不保证在末尾。
+  const tempRow = page.getByTestId(`episode-item-${episodeId}`).locator('xpath=..')
+  await tempRow.getByTestId('episode-menu').click()
   await page.getByRole('menuitem', { name: '删除本集' }).click()
-  await expect(page.getByTestId('episode-delete-dialog')).toBeVisible()
+  const deleteDialog = page.getByTestId('episode-delete-dialog')
+  await expect(deleteDialog).toBeVisible()
+  await expect(deleteDialog).toContainText(tempEpisodeTitle)
   await page.getByTestId('episode-delete-confirm').click()
   await expect(page).toHaveURL(/#\/scripts\/workspace_dreamloom\/episodes\/episode_001$/)
   await expect(page.getByTestId('script-view')).toBeVisible()
 
-  // ── 12. 无残留：episode_001 回到本 spec 开始前的状态 ────────────────────
+  // 落库门：删除这一笔更新确实写进了 server 文档。
+  await expect
+    .poll(async () => updateCount(), { timeout: 10_000 })
+    .toBeGreaterThan(baselineUpdates)
+
+  // 从 server 重新拉取整个文档：若删除没落库，临时集会在这里复活。
+  await page.reload()
+  await expect(page.getByTestId('script-view')).toBeVisible()
+  await expect(page).toHaveURL(/#\/scripts\/workspace_dreamloom\/episodes\/episode_001$/)
+  // 集列表已渲染（避免「列表还没挂载就当临时集已消失」的假通过）。
+  await expect(page.getByTestId('episode-item-episode_001')).toBeVisible()
+  await expect(page.getByTestId(`episode-item-${episodeId}`)).toHaveCount(0)
+
+  // ── 12. 无残留：reload 后的 episode_001 回到本 spec 开始前的状态 ────────
   await expect(page.locator('.dl-scene-heading').first()).toBeVisible()
-  // 人物块数量回到基线（app-flow 若通过会先追加一个「测试角色」人物块，因此
-  // 这里不能硬编码 2：硬编码会在 app-flow 通过的全量运行里误红）。单独跑本
-  // spec 时基线就是播种的 2 条；两条播种的「林萧」人物块必须原样还在，且本
-  // spec 的角色名 / 重新关联目标都不能在 episode_001 留下任何块。
-  await expect(page.locator('.dl-character-cue')).toHaveCount(sharedCueCount)
+  // 人物块 / 对白数量回到基线（app-flow 若通过会先给 episode_001 追加一场戏、
+  // 一个「测试角色」块和一条台词，因此这里不能硬编码 2：硬编码会在 app-flow
+  // 通过的全量运行里误红）。单独跑本 spec 时基线就是播种的 2 条人物块和 2 条
+  // 对白；两条播种的「林萧」人物块必须原样还在，且本 spec 的角色名不能残留。
   await expect(page.locator('.dl-character-cue').filter({ hasText: '林萧' })).toHaveCount(2)
+  await expect(page.locator('.dl-character-cue')).toHaveCount(sharedCueCount)
+  await expect(page.locator('[data-block-type="dialogue"]')).toHaveCount(sharedDialogueCount)
+  // `老周` 只出现在被删的临时集里（重新关联目标），把它放进过滤会把跨 spec
+  // 的播种状态也绑进来，因此只查本 spec 创建/改名的角色。
   await expect(
-    page.locator('.dl-character-cue').filter({ hasText: /生命周期角色|改名后角色|老周/ }),
+    page.locator('.dl-character-cue').filter({ hasText: /生命周期角色|改名后角色/ }),
   ).toHaveCount(0)
   await expect(page.locator('.dl-character-mention')).toHaveCount(0)
+  await expect(page.getByText('这句台词必须保留。')).toHaveCount(0)
   await expect(
     page.locator('[data-block-type="dialogue"]').filter({ hasText: '我被跟踪了。' }),
   ).toHaveCount(1)
