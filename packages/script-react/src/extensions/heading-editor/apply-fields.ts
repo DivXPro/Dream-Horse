@@ -8,6 +8,7 @@ import type {
   LocationId,
 } from '@dreamloom/script-core'
 import { shortIntExt } from '../../editor/format.js'
+import { CHARACTER_CUE_LINK_APPLY_META } from '../character-cue-link.js'
 
 /**
  * A location reference: an existing dictionary entry plus the display name the
@@ -85,6 +86,9 @@ export function applyCharacterCueFields(
     if (!node) return false
     tr.setNodeMarkup(pos, undefined, { ...node.attrs, characterId })
     setNodeText(tr, pos, name)
+    // A picker apply is not a raw-text edit: never let the unlink plugin
+    // treat the rewritten name as one.
+    tr.setMeta(CHARACTER_CUE_LINK_APPLY_META, true)
     return dispatch?.(tr) ?? true
   })
 }

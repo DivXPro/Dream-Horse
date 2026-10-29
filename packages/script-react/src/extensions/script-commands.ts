@@ -20,6 +20,7 @@ import { CharacterMentionSuggestion } from './character-mention.js'
 import { BlockDragHandleExtension } from './block-drag-handle.js'
 import { BlockConvertExtension } from './block-convert.js'
 import { BlockPlaceholderExtension } from './block-placeholder.js'
+import { CharacterCueLinkExtension } from './character-cue-link.js'
 import { VirtualCursorExtension } from './virtual-cursor.js'
 import { ScriptPagination } from '../pagination/pagination-plugin.js'
 
@@ -212,6 +213,7 @@ export function createScriptExtensions(options: {
     BlockConvertExtension,
     BlockPlaceholderExtension,
     VirtualCursorExtension,
+    CharacterCueLinkExtension,
     LoroBridgeExtension(options.session, options.episodeId),
     ScriptPagination(options.format ?? 'hollywood'),
     // The @ mention suggestion needs the dictionary to list characters.
