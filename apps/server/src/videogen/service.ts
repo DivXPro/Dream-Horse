@@ -668,7 +668,9 @@ export class VideoGenService implements GenJobAdvancer {
     // Images can travel inline (Base64) when the provider supports bytes;
     // videos/audios always need URLs.
     const needsRemoteUrls =
-      videoCount > 0 || referenceAudioAssetIds.length > 0 || (totalImages > 0 && caps.frameInput !== 'bytes')
+      videoCount > 0 ||
+      (referenceAudioAssetIds.length > 0 && caps.referenceAudioInput !== 'bytes') ||
+      (totalImages > 0 && caps.frameInput !== 'bytes')
     if (publicBaseUrl === undefined && needsRemoteUrls) {
       throw new VideoGenError(
         'PROVIDER_ERROR',
@@ -685,6 +687,16 @@ export class VideoGenService implements GenJobAdvancer {
     const referenceImages =
       caps.frameInput === 'bytes' && referenceImageAssetIds.length > 0
         ? await Promise.all(referenceImageAssetIds.map((assetId) => loadFrame(assetId)))
+        : undefined
+    const loadAudio = async (assetId: string) => {
+      const row = await loadAssetRow(assetId, 'audio')
+      const data = await this.deps.storage.get(assetId)
+      if (data === null) throw new VideoGenError('INVALID_REQUEST', `audio asset file missing: ${assetId}`)
+      return { mimeType: row.mimeType, data }
+    }
+    const referenceAudioData =
+      caps.referenceAudioInput === 'bytes' && referenceAudioAssetIds.length > 0
+        ? await Promise.all(referenceAudioAssetIds.map((assetId) => loadAudio(assetId)))
         : undefined
 
     const frameUrls = publicBaseUrl
@@ -707,7 +719,10 @@ export class VideoGenService implements GenJobAdvancer {
         : []),
     ]
     const referenceAudios = referenceAudioAssetIds.map((assetId, index) => ({
-      url: assetUrl(assetId),
+      ...(publicBaseUrl ? { url: assetUrl(assetId) } : {}),
+      ...(referenceAudioData?.[index]
+        ? { mimeType: referenceAudioData[index]!.mimeType, data: referenceAudioData[index]!.data }
+        : {}),
       label: `参考音频 ${index + 1}`,
     }))
     const subjects = subjectRefs

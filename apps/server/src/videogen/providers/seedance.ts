@@ -2,6 +2,7 @@ import { VideoGenError } from '../errors.js'
 import { clampDuration, mapResolution, nearestAspectRatio, SEEDANCE_RESOLUTIONS } from '../map.js'
 import type {
   VideoGenCapabilities,
+  VideoGenFrameRef,
   VideoGenProvider,
   VideoGenRequest,
   VideoGenResult,
@@ -14,7 +15,8 @@ const CAPABILITIES: VideoGenCapabilities = {
   // Seedance 2.5 caps at 1080p; 4K belongs to the 2.0 series.
   resolutions: ['480p', '720p', '1080p'],
   maxFrames: 2,
-  frameInput: 'url',
+  // Prefer public URLs; fall back to inline data URIs (Seedance format).
+  frameInput: 'bytes',
   supports: {
     seed: true,
     negativePrompt: false,
@@ -30,6 +32,7 @@ const CAPABILITIES: VideoGenCapabilities = {
     mixedReferences: false,
   },
   execution: 'async',
+  referenceAudioInput: 'bytes',
   maxKeyframes: 2,
   maxReferenceImages: 30,
   maxReferenceVideos: 10,
@@ -74,9 +77,8 @@ type TaskGetResponse = {
  *   - edit (reference video, ratio=adaptive, duration=-1)
  *   - extend (reference video, ratio=adaptive)
  *
- * Frames and reference assets travel as public URLs (request.frameUrls /
- * keyframeUrls / reference*Urls), so a local/NAT deployment needs
- * VIDEO_GEN_PUBLIC_BASE_URL.
+ * Images/audio travel as public URLs when configured, or as inline data URIs
+ * (`data:<mime>;base64,...`) otherwise. Reference videos still need URLs.
  */
 export function createSeedanceVideoProvider(config: SeedanceProviderConfig): VideoGenProvider {
   const base = (config.baseUrl ?? DEFAULT_BASE).replace(/\/+$/, '')
@@ -88,19 +90,54 @@ export function createSeedanceVideoProvider(config: SeedanceProviderConfig): Vid
     authorization: `Bearer ${config.apiKey}`,
   })
 
-  function keyframeUrls(request: VideoGenRequest): string[] {
+  function keyframeInputs(request: VideoGenRequest): { url?: string; frame?: VideoGenFrameRef }[] {
     const urls = [...(request.keyframeUrls ?? [])].filter((url) => url !== '')
-    if (urls.length > 0) return urls
-    const fallback = request.frameUrls ?? {}
-    if (fallback.first) urls.push(fallback.first)
-    if (fallback.last) urls.push(fallback.last)
-    return urls
+    if (urls.length === 0) {
+      const fallback = request.frameUrls ?? {}
+      if (fallback.first) urls.push(fallback.first)
+      if (fallback.last) urls.push(fallback.last)
+    }
+    const frames = request.keyframes ?? []
+    const fallbackFrames =
+      frames.length > 0 ? frames : [request.firstFrame, request.lastFrame].filter((f): f is VideoGenFrameRef => Boolean(f))
+    const count = Math.max(urls.length, fallbackFrames.length)
+    return Array.from({ length: count }, (_, index) => ({
+      ...(urls[index] ? { url: urls[index] } : {}),
+      ...(fallbackFrames[index] ? { frame: fallbackFrames[index] } : {}),
+    }))
+  }
+
+  function referenceImageInputs(request: VideoGenRequest): { url?: string; frame?: VideoGenFrameRef }[] {
+    const urls = request.referenceImageUrls ?? []
+    const frames = request.referenceImages ?? []
+    const count = Math.max(urls.length, frames.length)
+    return Array.from({ length: count }, (_, index) => ({
+      ...(urls[index] ? { url: urls[index] } : {}),
+      ...(frames[index] ? { frame: frames[index] } : {}),
+    }))
+  }
+
+  /** Seedance accepts a URL or a `data:<mime>;base64,<...>` URI. */
+  function imageValue(input: { url?: string; frame?: VideoGenFrameRef }): string {
+    if (input.url) return input.url
+    if (input.frame) {
+      return `data:${input.frame.mimeType};base64,${input.frame.data.toString('base64')}`
+    }
+    throw new VideoGenError('PROVIDER_ERROR', 'seedance image input requires bytes or a reachable URL')
+  }
+
+  function audioValue(audio: { url?: string; mimeType?: string; data?: Buffer }): string {
+    if (audio.url) return audio.url
+    if (audio.mimeType && audio.data) {
+      return `data:${audio.mimeType};base64,${audio.data.toString('base64')}`
+    }
+    throw new VideoGenError('PROVIDER_ERROR', 'seedance audio input requires bytes or a reachable URL')
   }
 
   function buildPrompt(request: VideoGenRequest): string {
     let prompt = request.prompt
     const legend: string[] = []
-    ;(request.referenceImageUrls ?? []).forEach((_, index) => {
+    referenceImageInputs(request).forEach((_, index) => {
       legend.push(`@image${index + 1}=${request.referenceImageLabels?.[index] ?? `参考图 ${index + 1}`}`)
     })
     ;(request.referenceVideos ?? []).forEach((video, index) => {
@@ -115,13 +152,17 @@ export function createSeedanceVideoProvider(config: SeedanceProviderConfig): Vid
     return prompt
   }
 
-  function buildContent(request: VideoGenRequest, urls: string[]): Record<string, unknown>[] {
+  function buildContent(
+    request: VideoGenRequest,
+    keyframes: { url?: string; frame?: VideoGenFrameRef }[],
+  ): Record<string, unknown>[] {
+    const refImages = referenceImageInputs(request)
     const hasReferences =
-      (request.referenceImageUrls?.length ?? 0) > 0 ||
+      refImages.length > 0 ||
       (request.referenceVideos?.length ?? 0) > 0 ||
       (request.referenceAudios?.length ?? 0) > 0
 
-    if (hasReferences && urls.length > 0) {
+    if (hasReferences && keyframes.length > 0) {
       throw new VideoGenError(
         'PROVIDER_ERROR',
         'seedance does not allow first/last frames together with all-modal references',
@@ -130,34 +171,28 @@ export function createSeedanceVideoProvider(config: SeedanceProviderConfig): Vid
 
     const content: Record<string, unknown>[] = [{ type: 'text', text: buildPrompt(request) }]
     if (hasReferences) {
-      ;(request.referenceImageUrls ?? []).forEach((url) => {
-        content.push({ type: 'image_url', image_url: { url }, role: 'reference_image' })
+      refImages.forEach((input) => {
+        content.push({ type: 'image_url', image_url: { url: imageValue(input) }, role: 'reference_image' })
       })
       ;(request.referenceVideos ?? []).forEach((video) => {
         content.push({ type: 'video_url', video_url: { url: video.url }, role: 'reference_video' })
       })
       ;(request.referenceAudios ?? []).forEach((audio) => {
-        content.push({ type: 'audio_url', audio_url: { url: audio.url }, role: 'reference_audio' })
+        content.push({ type: 'audio_url', audio_url: { url: audioValue(audio) }, role: 'reference_audio' })
       })
       return content
     }
 
-    if (urls.length > 2) {
+    if (keyframes.length > 2) {
       throw new VideoGenError('PROVIDER_ERROR', 'seedance accepts at most two keyframes (first/last)')
     }
-    if (urls[0]) content.push({ type: 'image_url', image_url: { url: urls[0] }, role: 'first_frame' })
-    if (urls[1]) content.push({ type: 'image_url', image_url: { url: urls[1] }, role: 'last_frame' })
-    return content
-  }
-
-  function assertUrls(request: VideoGenRequest, urls: string[]) {
-    const message =
-      'seedance reference frames require reachable URLs: set VIDEO_GEN_PUBLIC_BASE_URL (or IMAGE_GEN_PUBLIC_BASE_URL) to a public address of this server'
-    const hasFrameBytes = (request.keyframes?.length ?? 0) > 0 || Boolean(request.firstFrame) || Boolean(request.lastFrame)
-    if (hasFrameBytes && urls.length === 0) throw new VideoGenError('PROVIDER_ERROR', message)
-    if ((request.referenceImages?.length ?? 0) > 0 && (request.referenceImageUrls?.length ?? 0) === 0) {
-      throw new VideoGenError('PROVIDER_ERROR', message)
+    if (keyframes[0]) {
+      content.push({ type: 'image_url', image_url: { url: imageValue(keyframes[0]) }, role: 'first_frame' })
     }
+    if (keyframes[1]) {
+      content.push({ type: 'image_url', image_url: { url: imageValue(keyframes[1]) }, role: 'last_frame' })
+    }
+    return content
   }
 
   return {
@@ -165,20 +200,19 @@ export function createSeedanceVideoProvider(config: SeedanceProviderConfig): Vid
     capabilities: CAPABILITIES,
 
     async generate(request): Promise<VideoGenResult> {
-      const urls = keyframeUrls(request)
-      assertUrls(request, urls)
-
-      const operation = request.videoOperation ?? 'generate'
+      const keyframes = keyframeInputs(request)
       const hasReferences =
         (request.referenceImageUrls?.length ?? 0) > 0 ||
+        (request.referenceImages?.length ?? 0) > 0 ||
         (request.referenceVideos?.length ?? 0) > 0 ||
         (request.referenceAudios?.length ?? 0) > 0
+      const operation = request.videoOperation ?? 'generate'
       if ((operation === 'edit' || operation === 'extend') && (request.referenceVideos?.length ?? 0) === 0) {
         throw new VideoGenError('PROVIDER_ERROR', `seedance ${operation} requires a reference video`)
       }
 
-      const content = buildContent(request, urls)
-      const hasFrames = urls.length > 0
+      const content = buildContent(request, keyframes)
+      const hasFrames = keyframes.length > 0
       // Ark requires adaptive ratio for edit/extend and first/last-frame tasks.
       const ratio =
         operation !== 'generate' || hasFrames

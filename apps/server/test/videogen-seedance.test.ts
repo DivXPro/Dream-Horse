@@ -165,17 +165,52 @@ describe('seedance 2.5 video provider (ark tasks)', () => {
     })
   })
 
-  test('frames without URLs error naming VIDEO_GEN_PUBLIC_BASE_URL', async () => {
-    const { fetchFn } = fakeFetch(() => okJson({}))
+  test('first/last frames fall back to data URIs when no URLs exist', async () => {
+    const { fetchFn, calls } = fakeFetch(() => okJson({ id: 'x' }))
     const p = createSeedanceVideoProvider({ apiKey: 'k', fetchFn })
-    await expect(
-      p.generate(
-        baseRequest({
-          mode: 'image_to_video',
-          firstFrame: { mimeType: 'image/png', data: Buffer.from('f') },
-        }),
-      ),
-    ).rejects.toMatchObject({ code: 'PROVIDER_ERROR', message: expect.stringContaining('VIDEO_GEN_PUBLIC_BASE_URL') })
+    await p.generate(
+      baseRequest({
+        mode: 'image_to_video',
+        firstFrame: { mimeType: 'image/png', data: Buffer.from('f') },
+        lastFrame: { mimeType: 'image/png', data: Buffer.from('l') },
+      }),
+    )
+    const body = JSON.parse(String(calls[0]!.init.body))
+    expect(body.content[1]).toEqual({
+      type: 'image_url',
+      image_url: { url: `data:image/png;base64,${Buffer.from('f').toString('base64')}` },
+      role: 'first_frame',
+    })
+    expect(body.content[2]).toEqual({
+      type: 'image_url',
+      image_url: { url: `data:image/png;base64,${Buffer.from('l').toString('base64')}` },
+      role: 'last_frame',
+    })
+  })
+
+  test('reference images and audio fall back to data URIs', async () => {
+    const { fetchFn, calls } = fakeFetch(() => okJson({ id: 'x' }))
+    const p = createSeedanceVideoProvider({ apiKey: 'k', fetchFn })
+    await p.generate(
+      baseRequest({
+        referenceImages: [{ mimeType: 'image/png', data: Buffer.from('img') }],
+        referenceImageLabels: ['角色「林萧」形象图'],
+        referenceAudios: [{ mimeType: 'audio/mpeg', data: Buffer.from('aud'), label: '参考音频 1' }],
+      }),
+    )
+    const body = JSON.parse(String(calls[0]!.init.body))
+    expect(body.omni_reference_task_type).toBe('reference')
+    expect(body.content[1]).toEqual({
+      type: 'image_url',
+      image_url: { url: `data:image/png;base64,${Buffer.from('img').toString('base64')}` },
+      role: 'reference_image',
+    })
+    expect(body.content[2]).toEqual({
+      type: 'audio_url',
+      audio_url: { url: `data:audio/mpeg;base64,${Buffer.from('aud').toString('base64')}` },
+      role: 'reference_audio',
+    })
+    expect(body.content[0].text).toContain('@image1=角色「林萧」形象图')
   })
 
   test('duration clamps to 4..30', async () => {

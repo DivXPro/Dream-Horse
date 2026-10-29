@@ -33,6 +33,8 @@ export interface VideoGenCapabilities {
     mixedReferences?: boolean
   }
   execution: 'async'
+  /** Reference audio transport; omitted means URL-only. */
+  referenceAudioInput?: 'url' | 'bytes'
   /**
    * Advanced, capability-gated limits. Omitted means 0 (unsupported), so
    * existing providers keep their behaviour without declaring these.
@@ -94,8 +96,8 @@ export interface VideoGenRequest {
   referenceImageLabels?: string[]
   /** feature_video / base_video references (URL-only). */
   referenceVideos?: { url: string; label?: string; role: 'feature' | 'edit' }[]
-  /** Reference audio (Seedance 2.5). */
-  referenceAudios?: { url: string; label?: string }[]
+  /** Reference audio (Seedance 2.5); URL and/or raw bytes. */
+  referenceAudios?: { url?: string; mimeType?: string; data?: Buffer; label?: string }[]
   /** Video task intent; adapters map it to their own task-type switches. */
   videoOperation?: VideoGenOperation
   /** Provider-managed subjects (Kling element ids). */

@@ -70,6 +70,24 @@ function fakeFailingProvider(id = 'fake-vid-fail'): VideoGenProvider {
   }
 }
 
+async function seedAudioAsset(app: FastifyInstance, workspaceId: string): Promise<string> {
+  const boundary = '----dreamloom-audio-boundary'
+  const body = Buffer.concat([
+    Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="voice.mp3"\r\nContent-Type: audio/mpeg\r\n\r\n`,
+    ),
+    Buffer.from('ID3'),
+    Buffer.from(`\r\n--${boundary}--\r\n`),
+  ])
+  const res = await app.inject({
+    method: 'POST',
+    url: `/api/workspaces/${workspaceId}/assets?type=reference_audio`,
+    headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+    payload: body,
+  })
+  return res.json().assetId
+}
+
 async function seedFrameAsset(app: FastifyInstance, workspaceId: string): Promise<string> {
   const boundary = '----dreamloom-frame-boundary'
   const body = Buffer.concat([
@@ -309,6 +327,65 @@ describe('video-gen routes', () => {
       expect(seen).not.toBeNull()
       expect(seen!.firstFrame).toBeDefined()
       expect(seen!.frameUrls).toBeUndefined()
+    } finally {
+      await bytesApp.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('a bytes provider inlines reference images/audio without a public base URL', async () => {
+    let seen: VideoGenRequest | null = null
+    const bytesProvider: VideoGenProvider = {
+      id: 'bytes-refs',
+      capabilities: {
+        modes: ['text_to_video', 'image_to_video'],
+        aspectRatios: ['16:9', 'adaptive'],
+        durationRange: [4, 30],
+        resolutions: ['720p'],
+        maxFrames: 2,
+        frameInput: 'bytes',
+        referenceAudioInput: 'bytes',
+        supports: { seed: false, negativePrompt: false, watermark: false, audio: true, cameraFixed: false, lastFrame: true, keyframes: false, mixedReferences: false },
+        execution: 'async',
+        maxReferenceImages: 10,
+        maxReferenceAudios: 10,
+        maxTotalImages: 10,
+        maxTotalReferences: 20,
+      },
+      async generate(request) {
+        seen = request
+        return { kind: 'pending', providerTaskId: 'bytes_refs_task' }
+      },
+      async checkTask(taskId) {
+        return { kind: 'pending', providerTaskId: taskId }
+      },
+    }
+    const dir = mkdtempSync(join(tmpdir(), 'dreamloom-videogen-bytes-refs-'))
+    const bytesApp = await buildServer({
+      dbPath: ':memory:',
+      assetStorage: createLocalObjectStorage(dir),
+      videoGen: { providers: new Map([['bytes-refs', bytesProvider]]), defaultProvider: 'bytes-refs', frameExtractor: async () => null },
+    })
+    await registerTestWorkspaces(bytesApp, WORKSPACE_IDS)
+    try {
+      const img1 = await seedFrameAsset(bytesApp, 'wp')
+      const img2 = await seedFrameAsset(bytesApp, 'wp')
+      const audio = await seedAudioAsset(bytesApp, 'wp')
+      const res = await bytesApp.inject({
+        method: 'POST',
+        url: '/api/workspaces/wp/video-gen/jobs',
+        payload: {
+          ...jobBody,
+          referenceImageAssetIds: [img1, img2],
+          referenceAudioAssetIds: [audio],
+        },
+      })
+      expect(res.statusCode).toBe(200)
+      expect(seen).not.toBeNull()
+      expect(seen!.referenceImageUrls).toBeUndefined()
+      expect(seen!.referenceImages).toHaveLength(2)
+      expect(seen!.referenceAudios?.[0]?.data).toBeDefined()
+      expect(seen!.referenceAudios?.[0]?.url).toBeUndefined()
     } finally {
       await bytesApp.close()
       rmSync(dir, { recursive: true, force: true })

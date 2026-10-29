@@ -69,6 +69,8 @@
   - `generate_audio`：`options.audio ?? false`。
   - `watermark`、`camera_fixed`、`seed`：按请求。
   - `omni_reference_task_type`：`edit` / `extend` / `reference`；无参考时不传。
+- 传输：图片/音频支持公网 URL 或 `data:<mime>;base64,...` 内联（无公网时自动内联）；
+  参考视频仍只接受 URL / 素材 ID。
 - prompt 图例（Seedance 语法）：
   `参考素材：@image1=...；@video1=...；@audio1=...。`
 - 查询/下载沿用现有逻辑（`status`、`content.video_url`、`usage.duration`）。
