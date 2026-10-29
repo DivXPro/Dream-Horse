@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event'
 import type { Editor } from '@tiptap/core'
 import {
   createMemoryEntityDictionary,
+  createMemoryEntityStore,
   createWorkspaceSession,
   seedFeatureFilm,
   seedFeatureFilmEntities,
@@ -32,7 +33,7 @@ const findPopupInput = () =>
 
 function createEditor() {
   const session = createWorkspaceSession(seedFeatureFilm())
-  const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
+  const dictionary = createMemoryEntityStore(seedFeatureFilmEntities())
   const editor = createScriptEditor({
     session,
     episodeId: 'episode_001',
@@ -683,6 +684,48 @@ describe('CharacterCueView', () => {
     expect(segment.classList.contains('dl-heading-segment-placeholder')).toBe(false)
     const content = cue.querySelector('.dl-character-cue-content') as HTMLElement
     expect(content.style.color).toBe('transparent')
+    editor.destroy()
+  })
+
+  it('re-renders every character cue with the latest dictionary name after rename', async () => {
+    const { dictionary, editor } = createEditor()
+    await nextTick()
+    const cues = () =>
+      Array.from(editor.view.dom.querySelectorAll('.dl-character-cue .dl-heading-segment'))
+    expect(cues().map((cue) => cue.textContent)).toEqual(['林萧', '林萧'])
+
+    act(() => {
+      dictionary.upsertCharacter({
+        id: 'character_001',
+        name: '萧林',
+        color: 'amber',
+        createdAt: 0,
+      })
+    })
+    await nextTick()
+
+    expect(cues().map((cue) => cue.textContent)).toEqual(['萧林', '萧林'])
+    editor.destroy()
+  })
+
+  it('keeps the cue and dialogue but shows an unknown character after deletion', async () => {
+    const { dictionary, editor } = createEditor()
+    await nextTick()
+
+    act(() => {
+      dictionary.deleteCharacter('character_001')
+    })
+    await nextTick()
+
+    const cues = Array.from(
+      editor.view.dom.querySelectorAll('.dl-character-cue .dl-heading-segment'),
+    )
+    expect(cues.map((cue) => cue.textContent)).toEqual(['未知角色', '未知角色'])
+    expect(
+      Array.from(editor.view.dom.querySelectorAll('[data-block-type="dialogue"]')).map(
+        (dialogue) => dialogue.textContent,
+      ),
+    ).toEqual(['我被跟踪了。', '再会。'])
     editor.destroy()
   })
 

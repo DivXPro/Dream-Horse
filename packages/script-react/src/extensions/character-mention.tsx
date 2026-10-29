@@ -12,6 +12,7 @@ import { Suggestion, exitSuggestion } from '@tiptap/suggestion'
 import type { SuggestionKeyDownProps, SuggestionProps } from '@tiptap/suggestion'
 import { characterColorHex } from '@dreamloom/script-core'
 import type { Character, CharacterId, EntityDictionary } from '@dreamloom/script-core'
+import { resolveCharacterName } from './character-name.js'
 
 type SessionBridge = {
   session?: unknown
@@ -54,7 +55,9 @@ function CharacterMentionView({ node, editor }: NodeViewProps) {
   useEffect(() => dictionary?.subscribe(() => setTick((tick) => tick + 1)), [dictionary])
   const characterId = node.attrs.characterId as CharacterId
   const character = dictionary?.getCharacter(characterId)
-  const name = character?.name ?? '未知角色'
+  // The dictionary is the sole source of truth for the linked name; the entry
+  // above still drives the tag color and the hover card.
+  const name = resolveCharacterName(dictionary, characterId)
   // 角色在信息页选的颜色就是 tag 主色(通过 CSS 变量驱动,见 styles.css)。
   const colorHex = character ? characterColorHex(character.color) : undefined
 

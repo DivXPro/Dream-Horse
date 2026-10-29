@@ -6,6 +6,7 @@ import { CharacterCueEditor } from './heading-editor/CharacterCueEditor.js'
 import { isInternalFocusTarget } from './heading-editor/popup-focus.js'
 import { isContinuedCue } from './cue-continued.js'
 import { autoEditBlockKey, tagAutoEditBlock } from './auto-edit.js'
+import { resolveCharacterName } from './character-name.js'
 
 type SessionBridge = {
   session?: WorkspaceSession
@@ -77,6 +78,14 @@ export function CharacterCueView({ node, getPos, editor }: NodeViewProps) {
     return session.subscribe(() => setSessionTick((tick) => tick + 1))
   }, [session])
 
+  // The name is resolved from the dictionary by id, so a rename or deletion
+  // must re-render this node view even though the node itself is unchanged.
+  const [, setDictionaryTick] = useState(0)
+  useEffect(() => {
+    if (!dictionary) return
+    return dictionary.subscribe(() => setDictionaryTick((tick) => tick + 1))
+  }, [dictionary])
+
   // The CONT'D marker depends on the blocks AROUND this cue, so re-render on
   // every transaction — the node view alone only updates when its own node
   // changes.
@@ -105,12 +114,13 @@ export function CharacterCueView({ node, getPos, editor }: NodeViewProps) {
     })
     setEditing(true)
   }, [autoEditPending, editor])
-  // The raw cue text IS the character name; only when it is empty fall back
-  // to the dictionary entry the attr points at.
+  // A linked cue's name is owned by the dictionary (the sole source of truth):
+  // never fall back to the stored raw text, or a rename/deletion would keep
+  // showing the old name. An unlinked cue still shows its raw text.
   const characterId = node.attrs.characterId as CharacterId | null
-  const name =
-    node.textContent ||
-    (characterId && dictionary ? (dictionary.getCharacter(characterId)?.name ?? '') : '')
+  const name = characterId
+    ? resolveCharacterName(dictionary, characterId)
+    : node.textContent
   const pos = typeof getPos === 'function' ? getPos() : undefined
   const continued = pos !== undefined && isContinuedCue(editor.state.doc, pos)
 

@@ -4,6 +4,7 @@ import { Editor, Node as TiptapNode } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
 import {
   createMemoryEntityDictionary,
+  createMemoryEntityStore,
   createWorkspaceSession,
   seedFeatureFilm,
   seedFeatureFilmEntities,
@@ -20,7 +21,7 @@ const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 function createEditor() {
   const session = createWorkspaceSession(seedFeatureFilm())
-  const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
+  const dictionary = createMemoryEntityStore(seedFeatureFilmEntities())
   const editor = createScriptEditor({
     session,
     episodeId: 'episode_001',
@@ -267,6 +268,30 @@ describe('character mention (@)', () => {
     })
     await nextTick()
     expect(editor.view.dom.querySelector('.dl-character-mention')?.textContent).toBe('萧林')
+    editor.destroy()
+  })
+
+  it('keeps the mention atom and shows an unknown character after deletion', async () => {
+    const { dictionary, editor } = createEditor()
+    await nextTick()
+    cursorToBlockEnd(editor, 'action')
+    act(() => {
+      editor.commands.insertContent({
+        type: 'characterMention',
+        attrs: { characterId: 'character_001' },
+      })
+    })
+    await nextTick()
+    expect(editor.view.dom.querySelector('.dl-character-mention')?.textContent).toBe('林萧')
+
+    act(() => {
+      dictionary.deleteCharacter('character_001')
+    })
+    await nextTick()
+
+    const mention = editor.view.dom.querySelector('.dl-character-mention')
+    expect(mention?.textContent).toBe('未知角色')
+    expect(mention?.getAttribute('data-mention-character-id')).toBe('character_001')
     editor.destroy()
   })
 
