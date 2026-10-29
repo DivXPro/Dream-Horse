@@ -12,6 +12,7 @@ import { createLocalObjectStorage } from '../src/storage/local.js'
 import { buildAgentTools } from '../src/agent/tools/registry.js'
 import type { AgentToolContext } from '../src/agent/tools/registry.js'
 import type { ImageGenProvider } from '../src/imagegen/types.js'
+import type { VideoGenProvider, VideoGenRequest } from '../src/videogen/types.js'
 import { unusedAgentApi } from './fixtures/unused-agent-api.js'
 
 const WS = 'workspace_dreamloom'
@@ -269,6 +270,49 @@ describe('generation / assets / preferences tools', () => {
     expect(request.referenceAssetIds).toEqual([locImg.assetId, a1.assetId, s1.assetId, a2.assetId])
     expect(request.composedPrompt).toContain('参考图4:角色「乙」形象图')
     expect(request.composedPrompt).not.toContain('参考图5')
+  })
+
+  test('create_video_job forwards capability-negotiated omni ids', async () => {
+    const seen: VideoGenRequest[] = []
+    const probe: VideoGenProvider = {
+      id: 'probe',
+      capabilities: {
+        modes: ['text_to_video', 'image_to_video'],
+        aspectRatios: ['16:9'],
+        durationRange: [3, 30],
+        resolutions: ['720p'],
+        maxFrames: 2,
+        frameInput: 'url',
+        supports: { seed: false, negativePrompt: false, watermark: false, audio: true, cameraFixed: false, lastFrame: true, keyframes: true },
+        execution: 'async',
+        maxKeyframes: 10,
+        maxReferenceImages: 10,
+        maxReferenceVideos: 5,
+        maxSubjects: 7,
+        maxVoices: 3,
+        maxTotalImages: 10,
+        maxTotalReferences: 15,
+      },
+      async generate(request) {
+        seen.push(request)
+        return { kind: 'pending', providerTaskId: 'probe_task' }
+      },
+      async checkTask(taskId) {
+        return { kind: 'pending', providerTaskId: taskId }
+      },
+    }
+    ctx.videoGen.providers.set('probe', probe)
+    ctx.videoGen.defaultProvider = 'probe'
+    const out = (await callTool('create_video_job', {
+      prompt: '夜戏',
+      subjectIds: ['element_1'],
+      voiceIds: ['voice_1'],
+      durationSeconds: 8,
+    })) as { status: string }
+    expect(out.status).toBe('running')
+    expect(seen[0]!.subjects).toEqual([{ id: 'element_1', label: '主体 1' }])
+    expect(seen[0]!.voices).toEqual([{ id: 'voice_1', label: '音色 1' }])
+    expect(seen[0]!.durationSec).toBe(8)
   })
 
   test('preferences set/get round-trip with prefix filter', async () => {

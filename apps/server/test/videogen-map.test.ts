@@ -42,10 +42,11 @@ describe('nearestAspectRatio', () => {
 })
 
 describe('resolution mapping', () => {
-  test('kling maps canonical tiers to std/pro/4k', () => {
-    expect(mapResolution('720p', KLING_VIDEO_RESOLUTIONS)).toBe('std')
-    expect(mapResolution('1080p', KLING_VIDEO_RESOLUTIONS)).toBe('pro')
-    expect(mapResolution('4k', KLING_VIDEO_RESOLUTIONS)).toBe('4k')
+  test('kling 4.0 maps to 720p/1080p', () => {
+    expect(mapResolution('480p', KLING_VIDEO_RESOLUTIONS)).toBe('720p')
+    expect(mapResolution('720p', KLING_VIDEO_RESOLUTIONS)).toBe('720p')
+    expect(mapResolution('1080p', KLING_VIDEO_RESOLUTIONS)).toBe('1080p')
+    expect(mapResolution('4k', KLING_VIDEO_RESOLUTIONS)).toBe('1080p')
   })
 
   test('minimax maps 1080p/4k up to 2K', () => {

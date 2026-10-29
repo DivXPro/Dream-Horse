@@ -11,12 +11,17 @@ describe('createVideoGenProvidersFromEnv', () => {
   test('each key enables exactly its video provider', () => {
     const cfg = createVideoGenProvidersFromEnv({
       ARK_API_KEY: 'a',
-      DASHSCOPE_API_KEY: 'b',
+      KLING_API_KEY: 'b',
       GOOGLE_API_KEY: 'c',
       MINIMAX_API_KEY: 'd',
     })
     expect([...cfg.providers.keys()]).toEqual(['seedance', 'kling-video', 'veo', 'minimax-video'])
     expect(cfg.defaultProvider).toBe('seedance')
+  })
+
+  test('DASHSCOPE_API_KEY no longer enables the video provider', () => {
+    const cfg = createVideoGenProvidersFromEnv({ DASHSCOPE_API_KEY: 'b' })
+    expect(cfg.providers.has('kling-video')).toBe(false)
   })
 
   test('VIDEO_GEN_DEFAULT_PROVIDER overrides the default', () => {

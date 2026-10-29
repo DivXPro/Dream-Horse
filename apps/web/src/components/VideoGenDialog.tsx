@@ -29,7 +29,7 @@ export type VideoGenDialogInput = {
 /** Short display names for provider ids; unknown ids render as-is. */
 const PROVIDER_LABELS: Record<string, string> = {
   seedance: 'Seedance',
-  'kling-video': 'Kling',
+  'kling-video': 'Kling 4.0',
   veo: 'Veo',
   'minimax-video': 'MiniMax',
 }

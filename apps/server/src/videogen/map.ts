@@ -51,12 +51,12 @@ export function nearestAspectRatio(ratio: string, allowed: string[]): string {
   return best
 }
 
-/** Canonical '480p'..'4k' → provider-specific resolution vocabulary. */
-export const KLING_VIDEO_RESOLUTIONS: Record<string, 'std' | 'pro' | '4k'> = {
-  '480p': 'std',
-  '720p': 'std',
-  '1080p': 'pro',
-  '4k': '4k',
+/** Kling 4.0 accepts 720p/1080p only; 480p snaps up, 4k snaps down. */
+export const KLING_VIDEO_RESOLUTIONS: Record<string, '720p' | '1080p'> = {
+  '480p': '720p',
+  '720p': '720p',
+  '1080p': '1080p',
+  '4k': '1080p',
 }
 
 /** MiniMax H3 tiers: 480P/768P/2K (H3-Max drops 2K). */

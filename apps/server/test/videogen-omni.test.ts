@@ -1,0 +1,302 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
+import type { FastifyInstance } from 'fastify'
+import { buildServer } from '../src/server.js'
+import { createLocalObjectStorage } from '../src/storage/local.js'
+import type { VideoGenCapabilities, VideoGenProvider, VideoGenRequest } from '../src/videogen/types.js'
+import { registerTestWorkspaces } from './fixtures/register-workspaces.js'
+
+const WORKSPACE_IDS = ['w-kf', 'w-ref', 'w-omni', 'w-meta', 'w-limit', 'w-other']
+const TINY_MP4 = Buffer.from('00000018667479706d703432', 'hex')
+const TINY_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64',
+)
+
+const CAPABILITIES: VideoGenCapabilities = {
+  modes: ['text_to_video', 'image_to_video'],
+  aspectRatios: ['21:9', '16:9', '9:16', '1:1'],
+  durationRange: [3, 30],
+  resolutions: ['720p', '1080p'],
+  maxFrames: 2,
+  frameInput: 'url',
+  supports: {
+    seed: false,
+    negativePrompt: false,
+    watermark: false,
+    audio: true,
+    cameraFixed: false,
+    lastFrame: true,
+    keyframes: true,
+  },
+  execution: 'async',
+  maxKeyframes: 10,
+  maxReferenceImages: 10,
+  maxReferenceVideos: 5,
+  maxSubjects: 7,
+  maxVoices: 3,
+  maxTotalImages: 10,
+  maxTotalReferences: 15,
+}
+
+function recordingProvider() {
+  const requests: VideoGenRequest[] = []
+  const provider: VideoGenProvider = {
+    id: 'kprobe',
+    capabilities: CAPABILITIES,
+    async generate(request) {
+      requests.push(request)
+      return { kind: 'pending', providerTaskId: 'task_probe' }
+    },
+    async checkTask(taskId) {
+      return { kind: 'pending', providerTaskId: taskId }
+    },
+  }
+  return { provider, requests }
+}
+
+async function uploadAsset(
+  app: FastifyInstance,
+  workspaceId: string,
+  type: string,
+  bytes: Buffer,
+  mimeType: string,
+  filename: string,
+): Promise<string> {
+  const boundary = '----dreamloom-omni-boundary'
+  const body = Buffer.concat([
+    Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${filename}"\r\nContent-Type: ${mimeType}\r\n\r\n`,
+    ),
+    bytes,
+    Buffer.from(`\r\n--${boundary}--\r\n`),
+  ])
+  const res = await app.inject({
+    method: 'POST',
+    url: `/api/workspaces/${workspaceId}/assets?type=${type}`,
+    headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+    payload: body,
+  })
+  expect(res.statusCode).toBe(201)
+  return res.json().assetId as string
+}
+
+const jobBody = {
+  prompt: '码头夜戏',
+  durationSec: 5,
+  resolution: '720p',
+}
+
+describe('video-gen advanced inputs (keyframes / omni refs)', () => {
+  let app: FastifyInstance
+  let dir: string
+  const recorder = recordingProvider()
+
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'dreamloom-videogen-omni-'))
+    app = await buildServer({
+      dbPath: ':memory:',
+      assetStorage: createLocalObjectStorage(dir),
+      videoGen: {
+        providers: new Map([[recorder.provider.id, recorder.provider]]),
+        defaultProvider: recorder.provider.id,
+        publicBaseUrl: 'https://my.host',
+        frameExtractor: async () => null,
+      },
+    })
+    await registerTestWorkspaces(app, WORKSPACE_IDS)
+  })
+
+  beforeEach(() => {
+    recorder.requests.length = 0
+  })
+
+  afterAll(async () => {
+    await app.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  test('timeline keyframes become ordered keyframe URLs', async () => {
+    const k1 = await uploadAsset(app, 'w-kf', 'storyboard_shot', TINY_PNG, 'image/png', 'k1.png')
+    const k2 = await uploadAsset(app, 'w-kf', 'storyboard_shot', TINY_PNG, 'image/png', 'k2.png')
+    const k3 = await uploadAsset(app, 'w-kf', 'storyboard_shot', TINY_PNG, 'image/png', 'k3.png')
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w-kf/video-gen/jobs',
+      payload: {
+        ...jobBody,
+        mode: 'image_to_video',
+        timeline: [
+          { text: '开场', durationSec: 2, keyframeAssetId: k1 },
+          { text: '中段', durationSec: 2, keyframeAssetId: k2 },
+          { text: '收尾', durationSec: 1, keyframeAssetId: k3 },
+        ],
+      },
+    })
+    expect(res.statusCode).toBe(200)
+    expect(recorder.requests[0]!.keyframeUrls).toEqual([
+      `https://my.host/api/workspaces/w-kf/assets/${k1}`,
+      `https://my.host/api/workspaces/w-kf/assets/${k2}`,
+      `https://my.host/api/workspaces/w-kf/assets/${k3}`,
+    ])
+    expect(res.json().job.request.keyframeAssetIds).toEqual([k1, k2, k3])
+    expect(res.json().job.request.keyframesTruncated).toBeUndefined()
+  })
+
+  test('keyframes above the provider cap keep the first N-1 plus the last', async () => {
+    const k = await uploadAsset(app, 'w-limit', 'storyboard_shot', TINY_PNG, 'image/png', 'k.png')
+    const timeline = Array.from({ length: 13 }, (_, index) => ({
+      text: `段 ${index + 1}`,
+      durationSec: 1,
+      keyframeAssetId: k,
+    }))
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w-limit/video-gen/jobs',
+      payload: { ...jobBody, mode: 'image_to_video', timeline },
+    })
+    expect(res.statusCode).toBe(200)
+    expect(recorder.requests[0]!.keyframeUrls).toHaveLength(10)
+    expect(res.json().job.request.keyframeAssetIds).toHaveLength(10)
+    expect(res.json().job.request.keyframesTruncated).toBe(true)
+  })
+
+  test('auto references use brief materials, label them and skip keyframes', async () => {
+    const locationImage = await uploadAsset(app, 'w-ref', 'location_image', TINY_PNG, 'image/png', 'loc.png')
+    const avatar = await uploadAsset(app, 'w-ref', 'character_avatar', TINY_PNG, 'image/png', 'avatar.png')
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w-ref/video-gen/jobs',
+      payload: {
+        ...jobBody,
+        mode: 'image_to_video',
+        keyframeAssetIds: [avatar],
+        brief: {
+          shotDescription: '码头',
+          camera: {},
+          characters: [{ name: '林萧', avatarAssetId: avatar }],
+          location: { name: '旧货码头', imageAssetId: locationImage },
+        },
+      },
+    })
+    expect(res.statusCode).toBe(200)
+    const request = recorder.requests[0]!
+    expect(request.referenceImageUrls).toEqual([`https://my.host/api/workspaces/w-ref/assets/${locationImage}`])
+    expect(request.referenceImageLabels).toEqual(['场地「旧货码头」堪景图'])
+    expect(res.json().job.request.referenceImageAssetIds).toEqual([locationImage])
+  })
+
+  test('auto references leave room for keyframes under the total image cap', async () => {
+    const locationImage = await uploadAsset(app, 'w-ref', 'location_image', TINY_PNG, 'image/png', 'loc2.png')
+    const k = await uploadAsset(app, 'w-ref', 'storyboard_shot', TINY_PNG, 'image/png', 'k10.png')
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w-ref/video-gen/jobs',
+      payload: {
+        ...jobBody,
+        mode: 'image_to_video',
+        keyframeAssetIds: Array.from({ length: 10 }, () => k),
+        brief: {
+          shotDescription: '码头',
+          camera: {},
+          characters: [],
+          location: { name: '旧货码头', imageAssetId: locationImage },
+        },
+      },
+    })
+    expect(res.statusCode).toBe(200)
+    expect(recorder.requests[0]!.referenceImageUrls).toBeUndefined()
+    expect(res.json().job.request.referenceImageAssetIds).toBeUndefined()
+  })
+
+  test('explicit reference images override auto assembly', async () => {
+    const locationImage = await uploadAsset(app, 'w-omni', 'location_image', TINY_PNG, 'image/png', 'loc.png')
+    const explicit = await uploadAsset(app, 'w-omni', 'storyboard_shot', TINY_PNG, 'image/png', 'ref.png')
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w-omni/video-gen/jobs',
+      payload: {
+        ...jobBody,
+        prompt: '夜戏',
+        referenceImageAssetIds: [explicit],
+        brief: {
+          shotDescription: '码头',
+          camera: {},
+          characters: [],
+          location: { name: '旧货码头', imageAssetId: locationImage },
+        },
+      },
+    })
+    expect(res.statusCode).toBe(200)
+    expect(recorder.requests[0]!.referenceImageUrls).toEqual([
+      `https://my.host/api/workspaces/w-omni/assets/${explicit}`,
+    ])
+    expect(recorder.requests[0]!.referenceImageLabels).toEqual(['参考图 1'])
+  })
+
+  test('reference videos and base video keep their roles', async () => {
+    const feature = await uploadAsset(app, 'w-meta', 'shot_video', TINY_MP4, 'video/mp4', 'f.mp4')
+    const base = await uploadAsset(app, 'w-meta', 'shot_video', TINY_MP4, 'video/mp4', 'b.mp4')
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w-meta/video-gen/jobs',
+      payload: {
+        ...jobBody,
+        referenceVideoAssetIds: [feature],
+        baseVideoAssetId: base,
+      },
+    })
+    expect(res.statusCode).toBe(200)
+    const request = recorder.requests[0]!
+    expect(request.referenceVideos?.map((video) => video.role)).toEqual(['feature', 'edit'])
+    expect(request.referenceVideos?.[0]?.url).toBe(`https://my.host/api/workspaces/w-meta/assets/${feature}`)
+    expect(res.json().job.request.referenceVideoAssetIds).toEqual([feature])
+    expect(res.json().job.request.baseVideoAssetId).toBe(base)
+  })
+
+  test('subjects and voices pass through as provider-managed ids', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w-meta/video-gen/jobs',
+      payload: { ...jobBody, subjectIds: ['element_1'], voiceIds: ['voice_1'] },
+    })
+    expect(res.statusCode).toBe(200)
+    expect(recorder.requests[0]!.subjects).toEqual([{ id: 'element_1', label: '主体 1' }])
+    expect(recorder.requests[0]!.voices).toEqual([{ id: 'voice_1', label: '音色 1' }])
+  })
+
+  test('a video asset used as a reference image is rejected', async () => {
+    const video = await uploadAsset(app, 'w-other', 'shot_video', TINY_MP4, 'video/mp4', 'x.mp4')
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w-other/video-gen/jobs',
+      payload: { ...jobBody, referenceImageAssetIds: [video] },
+    })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error.message).toContain('not an image')
+  })
+
+  test('an asset from another workspace is rejected', async () => {
+    const foreign = await uploadAsset(app, 'w-other', 'storyboard_shot', TINY_PNG, 'image/png', 'foreign.png')
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w-meta/video-gen/jobs',
+      payload: { ...jobBody, referenceImageAssetIds: [foreign] },
+    })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error.message).toContain('asset not found')
+  })
+
+  test('too many explicit keyframes are rejected', async () => {
+    const k = await uploadAsset(app, 'w-limit', 'storyboard_shot', TINY_PNG, 'image/png', 'k2.png')
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/w-limit/video-gen/jobs',
+      payload: { ...jobBody, mode: 'image_to_video', keyframeAssetIds: Array.from({ length: 11 }, () => k) },
+    })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error.message).toContain('at most 10 keyframes')
+  })
+})

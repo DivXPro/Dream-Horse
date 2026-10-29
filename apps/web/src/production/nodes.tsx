@@ -462,6 +462,7 @@ export function ShootFlowNode() {
   const [shooting, setShooting] = useState(false)
   const [shootError, setShootError] = useState<string | null>(null)
   const [keyframeNotice, setKeyframeNotice] = useState(false)
+  const [truncatedNotice, setTruncatedNotice] = useState(false)
   const model = currentRoll
   const { roll, shots, video, prevLastFrameAssetId, isFirstRoll } = model
 
@@ -538,9 +539,12 @@ export function ShootFlowNode() {
         ...(settings.productionLevel !== undefined
           ? { productionLevel: settings.productionLevel }
           : {}),
+        // Kling 4 / Omni: let the server promote brief materials to references.
+        autoReferences: true,
       })
-      // 服务端降级明示:provider 不支持多关键帧拼接时按首帧 + 文本时间轴生成。
+      // 服务端降级/截断明示。
       setKeyframeNotice(job.request.keyframeDegraded === true)
+      setTruncatedNotice(job.request.keyframesTruncated === true)
     } catch (error) {
       setShootError(error instanceof Error ? error.message : String(error))
     } finally {
@@ -770,6 +774,14 @@ export function ShootFlowNode() {
             className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-700 dark:text-amber-400"
           >
             当前模型不支持多关键帧拼接,已按首帧 + 文本时间轴生成
+          </p>
+        )}
+        {truncatedNotice && (
+          <p
+            data-testid={`flow-shoot-keyframes-truncated-${roll.id}`}
+            className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-700 dark:text-amber-400"
+          >
+            关键帧超过模型上限,已保留前 9 张与最后一张
           </p>
         )}
         {video.failedJob && !video.activeJob && (

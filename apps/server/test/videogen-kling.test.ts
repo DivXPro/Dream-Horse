@@ -29,97 +29,202 @@ function baseRequest(overrides: Partial<VideoGenRequest> = {}): VideoGenRequest 
   }
 }
 
-describe('kling video provider (百炼 async)', () => {
-  test('submit posts video-synthesis task and returns pending with task_id', async () => {
-    const { fetchFn, calls } = fakeFetch(() => okJson({ output: { task_id: 'task_v1' } }))
-    const p = createKlingVideoProvider({ apiKey: 'sk-x', fetchFn })
+const subOk = () =>
+  okJson({ code: 0, message: 'ok', request_id: 'req_1', data: { id: 'task_1', status: 'submitted' } })
+
+describe('kling video provider (official 4.0)', () => {
+  test('text-to-video posts the 4.0 endpoint with settings and auth', async () => {
+    const { fetchFn, calls } = fakeFetch(subOk)
+    const p = createKlingVideoProvider({ apiKey: 'k', fetchFn })
     const result = await p.generate(baseRequest())
-    expect(result).toEqual({ kind: 'pending', providerTaskId: 'task_v1' })
-    expect(calls[0]!.url).toBe('https://dashscope.aliyuncs.com/api/v1/services/aigc/video-generation/video-synthesis')
+    expect(result).toEqual({ kind: 'pending', providerTaskId: 'task_1' })
+    expect(calls[0]!.url).toBe('https://api-beijing.klingai.com/text-to-video/kling-4.0')
     const headers = calls[0]!.init.headers as Record<string, string>
-    expect(headers['x-dashscope-async']).toBe('enable')
-    expect(headers['authorization']).toBe('Bearer sk-x')
+    expect(headers['authorization']).toBe('Bearer k')
     const body = JSON.parse(String(calls[0]!.init.body))
-    expect(body.model).toBe('kling/kling-v3-video-generation')
-    expect(body.input.prompt).toBe('雨夜码头，镜头缓慢推近')
-    expect(body.input.media).toBeUndefined()
-    expect(body.parameters).toMatchObject({ mode: 'pro', aspect_ratio: '16:9', duration: 5, watermark: false, audio: false })
+    expect(body).toEqual({
+      prompt: '雨夜码头，镜头缓慢推近',
+      settings: { resolution: '1080p', aspect_ratio: '16:9', duration: 5 },
+      options: { watermark_info: { enabled: false } },
+    })
   })
 
-  test('i2v frames travel as media items with URL', async () => {
-    const { fetchFn, calls } = fakeFetch(() => okJson({ output: { task_id: 't' } }))
+  test('base url override is honoured', async () => {
+    const { fetchFn, calls } = fakeFetch(subOk)
+    const p = createKlingVideoProvider({ apiKey: 'k', baseUrl: 'https://api-singapore.klingai.com/', fetchFn })
+    await p.generate(baseRequest())
+    expect(calls[0]!.url).toBe('https://api-singapore.klingai.com/text-to-video/kling-4.0')
+  })
+
+  test('image-to-video sends first/last frames as contents without aspect_ratio', async () => {
+    const { fetchFn, calls } = fakeFetch(subOk)
     const p = createKlingVideoProvider({ apiKey: 'k', fetchFn })
     await p.generate(
       baseRequest({
-        mode: 'image_to_video',
-        firstFrame: { mimeType: 'image/png', data: Buffer.from('f') },
-        lastFrame: { mimeType: 'image/png', data: Buffer.from('l') },
-        frameUrls: { first: 'https://my.host/assets/a1', last: 'https://my.host/assets/a2' },
-        options: { negativePrompt: '模糊' },
-      }),
-    )
-    const body = JSON.parse(String(calls[0]!.init.body))
-    expect(body.input.media).toEqual([
-      { type: 'first_frame', url: 'https://my.host/assets/a1' },
-      { type: 'last_frame', url: 'https://my.host/assets/a2' },
-    ])
-    expect(body.input.negative_prompt).toBe('模糊')
-  })
-
-  test('turbo model drops negative_prompt and last_frame', async () => {
-    const { fetchFn, calls } = fakeFetch(() => okJson({ output: { task_id: 't' } }))
-    const p = createKlingVideoProvider({ apiKey: 'k', fetchFn })
-    await p.generate(
-      baseRequest({
-        model: 'kling/kling-v3-turbo-video-generation',
         mode: 'image_to_video',
         firstFrame: { mimeType: 'image/png', data: Buffer.from('f') },
         lastFrame: { mimeType: 'image/png', data: Buffer.from('l') },
         frameUrls: { first: 'https://my.host/a1', last: 'https://my.host/a2' },
-        options: { negativePrompt: 'x' },
+      }),
+    )
+    expect(calls[0]!.url).toBe('https://api-beijing.klingai.com/image-to-video/kling-4.0')
+    const body = JSON.parse(String(calls[0]!.init.body))
+    expect(body.settings).toEqual({ resolution: '1080p', duration: 5 })
+    expect(body.contents).toEqual([
+      { type: 'prompt', text: '雨夜码头，镜头缓慢推近' },
+      { type: 'first_frame', url: 'https://my.host/a1', id: 'kf_1' },
+      { type: 'last_frame', url: 'https://my.host/a2', id: 'kf_2' },
+    ])
+  })
+
+  test('multi-keyframes map to first/middle/last in order', async () => {
+    const { fetchFn, calls } = fakeFetch(subOk)
+    const p = createKlingVideoProvider({ apiKey: 'k', fetchFn })
+    await p.generate(
+      baseRequest({
+        mode: 'image_to_video',
+        keyframes: [
+          { mimeType: 'image/png', data: Buffer.from('1') },
+          { mimeType: 'image/png', data: Buffer.from('2') },
+          { mimeType: 'image/png', data: Buffer.from('3') },
+        ],
+        keyframeUrls: ['https://my.host/k1', 'https://my.host/k2', 'https://my.host/k3'],
       }),
     )
     const body = JSON.parse(String(calls[0]!.init.body))
-    expect(body.input.media).toEqual([{ type: 'first_frame', url: 'https://my.host/a1' }])
-    expect(body.input.negative_prompt).toBeUndefined()
-    expect(body.parameters.audio).toBe(true) // turbo forces audio on
+    expect(body.contents.slice(1)).toEqual([
+      { type: 'first_frame', url: 'https://my.host/k1', id: 'kf_1' },
+      { type: 'middle_frame', url: 'https://my.host/k2', id: 'kf_2' },
+      { type: 'last_frame', url: 'https://my.host/k3', id: 'kf_3' },
+    ])
+  })
+
+  test('omni references use omni-video and keep a stable contents order', async () => {
+    const { fetchFn, calls } = fakeFetch(subOk)
+    const p = createKlingVideoProvider({ apiKey: 'k', fetchFn })
+    await p.generate(
+      baseRequest({
+        mode: 'image_to_video',
+        keyframes: [{ mimeType: 'image/png', data: Buffer.from('1') }],
+        keyframeUrls: ['https://my.host/k1'],
+        referenceImages: [{ mimeType: 'image/png', data: Buffer.from('r') }],
+        referenceImageUrls: ['https://my.host/ref1'],
+        referenceImageLabels: ['角色「林萧」形象图'],
+        referenceVideos: [
+          { url: 'https://my.host/feat', label: '参考视频 1', role: 'feature' },
+          { url: 'https://my.host/base', label: '待编辑视频', role: 'edit' },
+        ],
+        subjects: [{ id: 'el_1', label: '主体 1' }],
+        voices: [{ id: 'vc_1', label: '音色 1' }],
+        options: { negativePrompt: '模糊' },
+      }),
+    )
+    expect(calls[0]!.url).toBe('https://api-beijing.klingai.com/omni-video/kling-4.0')
+    const body = JSON.parse(String(calls[0]!.init.body))
+    expect(body.contents.map((item: { type: string }) => item.type)).toEqual([
+      'prompt',
+      'first_frame',
+      'refer_image',
+      'feature_video',
+      'base_video',
+      'element',
+      'voice',
+    ])
+    expect(body.contents[2]).toEqual({ type: 'refer_image', url: 'https://my.host/ref1', id: 'image_1' })
+    expect(body.contents[3]).toEqual({ type: 'feature_video', url: 'https://my.host/feat', id: 'video_1' })
+    expect(body.contents[4]).toEqual({ type: 'base_video', url: 'https://my.host/base', id: 'base_1' })
+    expect(body.contents[5]).toEqual({ type: 'element', element_id: 'el_1', id: 'element_1' })
+    expect(body.contents[6]).toEqual({ type: 'voice', voice_id: 'vc_1', id: 'voice_1' })
+    expect(body.settings.aspect_ratio).toBe('adaptive')
+    const prompt = body.contents[0].text as string
+    expect(prompt).toContain('Avoid: 模糊')
+    expect(prompt).toContain('参考素材：')
+    expect(prompt).toContain('@image_1=角色「林萧」形象图')
+    expect(prompt).toContain('@video_1=参考视频 1')
+    expect(prompt).toContain('@base_1=待编辑视频')
+    expect(prompt).toContain('@element_1=主体 1')
+    expect(prompt).toContain('@voice_1=音色 1')
+  })
+
+  test('omni honours an explicit aspect ratio', async () => {
+    const { fetchFn, calls } = fakeFetch(subOk)
+    const p = createKlingVideoProvider({ apiKey: 'k', fetchFn })
+    await p.generate(
+      baseRequest({
+        aspectRatio: '9:16',
+        aspectRatioExplicit: true,
+        referenceImageUrls: ['https://my.host/ref1'],
+      }),
+    )
+    const body = JSON.parse(String(calls[0]!.init.body))
+    expect(body.settings.aspect_ratio).toBe('9:16')
+  })
+
+  test('resolution snaps 480p→720p / 4k→1080p, ratio 21:9 is kept', async () => {
+    const { fetchFn, calls } = fakeFetch(subOk)
+    const p = createKlingVideoProvider({ apiKey: 'k', fetchFn })
+    await p.generate(baseRequest({ resolution: '4k', aspectRatio: '21:9' }))
+    const body = JSON.parse(String(calls[0]!.init.body))
+    expect(body.settings.resolution).toBe('1080p')
+    expect(body.settings.aspect_ratio).toBe('21:9')
+  })
+
+  test('watermark flag is forwarded', async () => {
+    const { fetchFn, calls } = fakeFetch(subOk)
+    const p = createKlingVideoProvider({ apiKey: 'k', fetchFn })
+    await p.generate(baseRequest({ options: { watermark: true } }))
+    const body = JSON.parse(String(calls[0]!.init.body))
+    expect(body.options.watermark_info.enabled).toBe(true)
   })
 
   test('frames without URLs error naming VIDEO_GEN_PUBLIC_BASE_URL', async () => {
-    const { fetchFn } = fakeFetch(() => okJson({}))
+    const { fetchFn } = fakeFetch(subOk)
     const p = createKlingVideoProvider({ apiKey: 'k', fetchFn })
     await expect(
       p.generate(baseRequest({ mode: 'image_to_video', firstFrame: { mimeType: 'image/png', data: Buffer.from('f') } })),
     ).rejects.toMatchObject({ code: 'PROVIDER_ERROR', message: expect.stringContaining('VIDEO_GEN_PUBLIC_BASE_URL') })
   })
 
-  test('resolution snaps to std/pro/4k and ratio to 3 options', async () => {
-    const { fetchFn, calls } = fakeFetch(() => okJson({ output: { task_id: 't' } }))
+  test('submit code != 0 throws PROVIDER_ERROR with the provider message', async () => {
+    const { fetchFn } = fakeFetch(() =>
+      okJson({ code: 1101, message: 'account in arrears', request_id: 'req_2' }),
+    )
     const p = createKlingVideoProvider({ apiKey: 'k', fetchFn })
-    await p.generate(baseRequest({ resolution: '720p', aspectRatio: '21:9' }))
-    const body = JSON.parse(String(calls[0]!.init.body))
-    expect(body.parameters.mode).toBe('std')
-    expect(body.parameters.aspect_ratio).toBe('16:9')
+    await expect(p.generate(baseRequest())).rejects.toMatchObject({
+      code: 'PROVIDER_ERROR',
+      message: expect.stringContaining('account in arrears'),
+    })
   })
 
-  test('checkTask: RUNNING stays pending', async () => {
-    const { fetchFn, calls } = fakeFetch(() => okJson({ output: { task_status: 'RUNNING' } }))
+  test('checkTask: processing stays pending and queries /tasks', async () => {
+    const { fetchFn, calls } = fakeFetch(() =>
+      okJson({ code: 0, data: [{ id: 'task_1', status: 'processing' }] }),
+    )
     const p = createKlingVideoProvider({ apiKey: 'k', fetchFn })
-    const result = await p.checkTask('task_v1')
-    expect(result).toEqual({ kind: 'pending', providerTaskId: 'task_v1' })
-    expect(calls[0]!.url).toBe('https://dashscope.aliyuncs.com/api/v1/tasks/task_v1')
+    const result = await p.checkTask('task_1')
+    expect(result).toEqual({ kind: 'pending', providerTaskId: 'task_1' })
+    expect(calls[0]!.url).toBe('https://api-beijing.klingai.com/tasks?task_ids=task_1')
   })
 
-  test('checkTask: SUCCEEDED downloads output.video_url immediately', async () => {
+  test('checkTask: succeeded downloads the video and parses duration', async () => {
     const video = Buffer.from([1, 2, 3, 4])
     const { fetchFn } = fakeFetch((url) => {
-      if (url.includes('/api/v1/tasks/')) {
-        return okJson({ output: { task_status: 'SUCCEEDED', video_url: 'https://results.example/v.mp4', usage: { duration: 5 } } })
+      if (url.includes('/tasks?')) {
+        return okJson({
+          code: 0,
+          data: [
+            {
+              id: 'task_1',
+              status: 'succeeded',
+              outputs: [{ type: 'video', id: 'v1', url: 'https://results.example/v.mp4', duration: '5' }],
+            },
+          ],
+        })
       }
       return new Response(new Uint8Array(video), { status: 200, headers: { 'content-type': 'video/mp4' } })
     })
     const p = createKlingVideoProvider({ apiKey: 'k', fetchFn })
-    const result = await p.checkTask('task_v1')
+    const result = await p.checkTask('task_1')
     expect(result.kind).toBe('completed')
     if (result.kind === 'completed') {
       expect(result.videos[0]!.data).toEqual(video)
@@ -128,11 +233,23 @@ describe('kling video provider (百炼 async)', () => {
     }
   })
 
-  test('checkTask: FAILED throws with provider message', async () => {
+  test('checkTask: failed throws with the task message', async () => {
     const { fetchFn } = fakeFetch(() =>
-      okJson({ output: { task_status: 'FAILED' }, code: 'InvalidParameter', message: 'bad prompt' }),
+      okJson({ code: 0, data: [{ id: 'task_1', status: 'failed', message: 'content risk control' }] }),
     )
     const p = createKlingVideoProvider({ apiKey: 'k', fetchFn })
-    await expect(p.checkTask('t')).rejects.toMatchObject({ code: 'PROVIDER_ERROR', message: expect.stringContaining('bad prompt') })
+    await expect(p.checkTask('task_1')).rejects.toMatchObject({
+      code: 'PROVIDER_ERROR',
+      message: expect.stringContaining('content risk control'),
+    })
+  })
+
+  test('checkTask: code != 0 throws PROVIDER_ERROR', async () => {
+    const { fetchFn } = fakeFetch(() => okJson({ code: 1000, message: 'auth failed', request_id: 'r' }))
+    const p = createKlingVideoProvider({ apiKey: 'k', fetchFn })
+    await expect(p.checkTask('task_1')).rejects.toMatchObject({
+      code: 'PROVIDER_ERROR',
+      message: expect.stringContaining('auth failed'),
+    })
   })
 })

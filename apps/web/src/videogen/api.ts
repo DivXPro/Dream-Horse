@@ -38,6 +38,21 @@ export type VideoGenJobRequest = {
   productionLevel?: 'classic' | 'ultra'
   /** 手动关键帧降级:provider 不支持多关键帧,实际按首帧 + 文本时间轴生成。 */
   keyframeDegraded?: boolean
+  /** 关键帧超过 provider 上限:已保留前 N-1 张 + 最后一张。 */
+  keyframesTruncated?: boolean
+  /** 实际参与生成的关键帧素材(来自 timeline 或显式传入)。 */
+  keyframeAssetIds?: string[]
+  /** Omni 参考图(自动拼接或显式传入)。 */
+  referenceImageAssetIds?: string[]
+  /** feature_video 参考视频。 */
+  referenceVideoAssetIds?: string[]
+  /** base_video 视频编辑输入。 */
+  baseVideoAssetId?: string
+  /** Kling 主体/音色 ID。 */
+  subjectIds?: string[]
+  voiceIds?: string[]
+  /** 是否允许从 brief 自动拼接参考图。 */
+  autoReferences?: boolean
 }
 
 export type VideoGenJobDto = {
@@ -65,6 +80,14 @@ export type VideoGenProviderDto = {
     resolutions: string[]
     maxFrames: 0 | 1 | 2
     frameInput: 'bytes' | 'url'
+    /** Advanced, capability-gated limits (omitted = unsupported). */
+    maxKeyframes?: number
+    maxReferenceImages?: number
+    maxReferenceVideos?: number
+    maxSubjects?: number
+    maxVoices?: number
+    maxTotalImages?: number
+    maxTotalReferences?: number
     supports: {
       seed: boolean
       negativePrompt: boolean
@@ -100,6 +123,14 @@ export type CreateVideoJobBody = {
   timeline?: { text: string; durationSec: number; shotId?: string; keyframeAssetId?: string }[]
   artStyle?: string
   productionLevel?: 'classic' | 'ultra'
+  /** Capability-negotiated advanced inputs. */
+  keyframeAssetIds?: string[]
+  autoReferences?: boolean
+  referenceImageAssetIds?: string[]
+  referenceVideoAssetIds?: string[]
+  baseVideoAssetId?: string
+  subjectIds?: string[]
+  voiceIds?: string[]
 }
 
 /** API error carrying the server's error-envelope code. */

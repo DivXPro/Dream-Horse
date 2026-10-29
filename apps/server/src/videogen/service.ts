@@ -9,7 +9,9 @@ import { templateComposer, type VideoBrief, type VideoBriefCharacter } from './c
 import { isVideoGenError, VideoGenError } from './errors.js'
 import { extractLastFrame } from './frames.js'
 import type { VideoGenEnvConfig } from './index.js'
+import { VIDEO_GEN_PROVIDER_IDS } from './types.js'
 import type {
+  VideoGenFrameRef,
   VideoGenMode,
   VideoGenRequest,
   VideoGenResolution,
@@ -51,7 +53,20 @@ function toDto(row: JobRow): JobDto {
 }
 
 /** Normalized request fields persisted on the job row (frame bytes stay out). */
-type PersistedRequest = Omit<VideoGenRequest, 'firstFrame' | 'lastFrame' | 'frameUrls'> & {
+type PersistedRequest = Omit<
+  VideoGenRequest,
+  | 'firstFrame'
+  | 'lastFrame'
+  | 'frameUrls'
+  | 'keyframes'
+  | 'keyframeUrls'
+  | 'referenceImages'
+  | 'referenceImageUrls'
+  | 'referenceImageLabels'
+  | 'referenceVideos'
+  | 'subjects'
+  | 'voices'
+> & {
   shotId?: string
   /** 制片胶卷: scene the roll belongs to. */
   sceneId?: string
@@ -59,6 +74,21 @@ type PersistedRequest = Omit<VideoGenRequest, 'firstFrame' | 'lastFrame' | 'fram
   rollId?: string
   firstFrameAssetId?: string
   lastFrameAssetId?: string
+  /** Ordered keyframes resolved from the body or the roll timeline. */
+  keyframeAssetIds?: string[]
+  /** Reference images sent to Omni-style providers (auto or explicit). */
+  referenceImageAssetIds?: string[]
+  /** feature_video asset ids. */
+  referenceVideoAssetIds?: string[]
+  /** base_video asset id (video editing). */
+  baseVideoAssetId?: string
+  /** Provider-managed subjects/voices (Kling element/voice ids). */
+  subjectIds?: string[]
+  voiceIds?: string[]
+  /** Whether brief materials were auto-promoted to reference images. */
+  autoReferences?: boolean
+  /** Keyframes were capped at the provider limit (first N-1 + last kept). */
+  keyframesTruncated?: boolean
   /** Structured materials the web client assembled from the workspace. */
   brief?: VideoBrief
   /** Roll-level shot timeline (mirrored into the composed prompt). */
@@ -229,6 +259,22 @@ export function parseVideoBrief(value: unknown): VideoBrief {
   }
 }
 
+const ASSET_ID_MAX = 100
+const ASSET_ARRAY_MAX = 50
+
+/** Parse an optional array of non-empty asset/provider id strings. */
+function parseAssetIdArray(value: unknown, field: string): string[] | undefined {
+  if (value === undefined || value === null) return undefined
+  if (
+    !Array.isArray(value) ||
+    value.length > ASSET_ARRAY_MAX ||
+    value.some((item) => typeof item !== 'string' || item.length === 0 || item.length > ASSET_ID_MAX)
+  ) {
+    throw new VideoGenError('INVALID_REQUEST', `${field} must be an array of at most ${ASSET_ARRAY_MAX} id strings`)
+  }
+  return value as string[]
+}
+
 /**
  * Video-generation job lifecycle.
  *
@@ -249,7 +295,7 @@ export class VideoGenService implements GenJobAdvancer {
     if (!id) throw new VideoGenError('PROVIDER_NOT_CONFIGURED', 'no video-gen provider is configured (no API keys set)')
     const provider = this.deps.config.providers.get(id)
     if (!provider) {
-      if (['seedance', 'kling-video', 'veo', 'minimax-video'].includes(id)) {
+      if ((VIDEO_GEN_PROVIDER_IDS as readonly string[]).includes(id)) {
         throw new VideoGenError('PROVIDER_NOT_CONFIGURED', `provider "${id}" is not configured (missing API key)`)
       }
       throw new VideoGenError('INVALID_REQUEST', `unknown provider "${id}"`)
@@ -329,6 +375,7 @@ export class VideoGenService implements GenJobAdvancer {
     }
 
     const provider = this.providerFor(typeof b['provider'] === 'string' ? b['provider'] : undefined)
+    const caps = provider.capabilities
     // 制作水平: ultra swaps in the provider's tier model unless the caller
     // passed an explicit model; unknown tiers fall back to the default.
     const explicitModel = typeof b['model'] === 'string' ? b['model'] : undefined
@@ -338,53 +385,222 @@ export class VideoGenService implements GenJobAdvancer {
         : undefined
     const model = explicitModel ?? ultraModel
 
-    if (!provider.capabilities.modes.includes(mode)) {
+    if (!caps.modes.includes(mode)) {
       throw new VideoGenError('INVALID_REQUEST', `provider "${provider.id}" does not support mode "${mode}"`)
     }
+
+    // --- Capability-negotiated advanced inputs ---------------------------
+    // Everything below is provider-neutral: adapters declare limits through
+    // capabilities and translate the neutral request into their own API.
+    const explicitKeyframeIds = parseAssetIdArray(b['keyframeAssetIds'], 'keyframeAssetIds')
+    const explicitReferenceImageIds = parseAssetIdArray(b['referenceImageAssetIds'], 'referenceImageAssetIds')
+    const referenceVideoAssetIds = parseAssetIdArray(b['referenceVideoAssetIds'], 'referenceVideoAssetIds') ?? []
+    const subjectIds = parseAssetIdArray(b['subjectIds'], 'subjectIds') ?? []
+    const voiceIds = parseAssetIdArray(b['voiceIds'], 'voiceIds') ?? []
+    const rawBaseVideo = b['baseVideoAssetId']
+    if (
+      rawBaseVideo !== undefined &&
+      (typeof rawBaseVideo !== 'string' || rawBaseVideo.length === 0 || rawBaseVideo.length > ASSET_ID_MAX)
+    ) {
+      throw new VideoGenError('INVALID_REQUEST', 'baseVideoAssetId must be an asset id string')
+    }
+    const baseVideoAssetId = rawBaseVideo as string | undefined
+    let autoReferences = true
+    if (b['autoReferences'] !== undefined) {
+      if (typeof b['autoReferences'] !== 'boolean') {
+        throw new VideoGenError('INVALID_REQUEST', 'autoReferences must be a boolean')
+      }
+      autoReferences = b['autoReferences']
+    }
+
     // 手动关键帧:provider 不支持多关键帧拼接时降级——首个关键帧作首帧
     // (text_to_video 下无法带帧则整体丢弃),其余关键帧只随 timeline 落库,
     // keyframeDegraded 标记供 UI 明示。
     let firstFrameAssetId = firstFrameAssetIdRaw
     let keyframeDegraded = false
-    if (timeline?.some((entry) => entry.keyframeAssetId !== undefined)) {
-      if (!provider.capabilities.supports.keyframes) {
-        keyframeDegraded = true
-        if (firstFrameAssetId === undefined && mode === 'image_to_video') {
-          firstFrameAssetId = timeline.find((entry) => entry.keyframeAssetId !== undefined)?.keyframeAssetId
-        }
+    const timelineKeyframeIds = (timeline ?? [])
+      .map((entry) => entry.keyframeAssetId)
+      .filter((id): id is string => id !== undefined)
+    if (timelineKeyframeIds.length > 0 && !caps.supports.keyframes) {
+      keyframeDegraded = true
+      if (firstFrameAssetId === undefined && mode === 'image_to_video') {
+        firstFrameAssetId = timelineKeyframeIds[0]
       }
     }
-    const frameCount = (firstFrameAssetId ? 1 : 0) + (lastFrameAssetId ? 1 : 0)
-    if (frameCount > provider.capabilities.maxFrames) {
-      throw new VideoGenError('INVALID_REQUEST', `provider "${provider.id}" accepts at most ${provider.capabilities.maxFrames} reference frames`)
+
+    const maxKeyframes = caps.maxKeyframes ?? 0
+    let keyframeAssetIds: string[] = []
+    let keyframesTruncated = false
+    if (explicitKeyframeIds !== undefined && explicitKeyframeIds.length > 0) {
+      if (!caps.supports.keyframes || maxKeyframes === 0) {
+        throw new VideoGenError('INVALID_REQUEST', `provider "${provider.id}" does not support multiple keyframes`)
+      }
+      if (explicitKeyframeIds.length > maxKeyframes) {
+        throw new VideoGenError('INVALID_REQUEST', `provider "${provider.id}" accepts at most ${maxKeyframes} keyframes`)
+      }
+      keyframeAssetIds = explicitKeyframeIds
+    } else if (caps.supports.keyframes) {
+      if (timelineKeyframeIds.length > 0) {
+        if (maxKeyframes > 0 && timelineKeyframeIds.length > maxKeyframes) {
+          // Keep the opening beat plus the final frame; drop middle beats.
+          keyframeAssetIds = [
+            ...timelineKeyframeIds.slice(0, maxKeyframes - 1),
+            timelineKeyframeIds[timelineKeyframeIds.length - 1]!,
+          ]
+          keyframesTruncated = true
+        } else {
+          keyframeAssetIds = timelineKeyframeIds
+        }
+      } else {
+        keyframeAssetIds = [firstFrameAssetId, lastFrameAssetId].filter((id): id is string => id !== undefined)
+      }
     }
-    if (lastFrameAssetId && !provider.capabilities.supports.lastFrame) {
+
+    const frameCount = (firstFrameAssetId ? 1 : 0) + (lastFrameAssetId ? 1 : 0)
+    if (frameCount > caps.maxFrames) {
+      throw new VideoGenError('INVALID_REQUEST', `provider "${provider.id}" accepts at most ${caps.maxFrames} reference frames`)
+    }
+    if (lastFrameAssetId && !caps.supports.lastFrame) {
       throw new VideoGenError('INVALID_REQUEST', `provider "${provider.id}" does not support a last frame`)
     }
-    if (frameCount > 0 && mode === 'text_to_video') {
+    if ((frameCount > 0 || keyframeAssetIds.length > 0) && mode === 'text_to_video') {
       throw new VideoGenError('INVALID_REQUEST', 'reference frames require mode "image_to_video"')
+    }
+
+    // Auto references: brief materials become refer_image inputs when the
+    // provider advertises the capability and the caller did not opt out.
+    const maxReferenceImages = caps.maxReferenceImages ?? 0
+    let referenceImageAssetIds: string[] = []
+    let referenceImageLabels: string[] = []
+    if (explicitReferenceImageIds !== undefined) {
+      if (explicitReferenceImageIds.length > maxReferenceImages) {
+        throw new VideoGenError(
+          'INVALID_REQUEST',
+          `provider "${provider.id}" accepts at most ${maxReferenceImages} reference images`,
+        )
+      }
+      referenceImageAssetIds = [...new Set(explicitReferenceImageIds)]
+      referenceImageLabels = referenceImageAssetIds.map((_, index) => `参考图 ${index + 1}`)
+    } else if (autoReferences && maxReferenceImages > 0 && brief) {
+      const used = new Set<string>([
+        ...keyframeAssetIds,
+        ...(firstFrameAssetId ? [firstFrameAssetId] : []),
+        ...(lastFrameAssetId ? [lastFrameAssetId] : []),
+      ])
+      const autoReferenceCap =
+        caps.maxTotalImages !== undefined
+          ? Math.max(0, Math.min(maxReferenceImages, caps.maxTotalImages - keyframeAssetIds.length))
+          : maxReferenceImages
+      const push = (assetId: string | undefined, label: string) => {
+        if (!assetId || used.has(assetId) || referenceImageAssetIds.length >= autoReferenceCap) return
+        used.add(assetId)
+        referenceImageAssetIds.push(assetId)
+        referenceImageLabels.push(label)
+      }
+      if (brief.location) push(brief.location.imageAssetId, `场地「${brief.location.name}」堪景图`)
+      for (const character of brief.characters) {
+        push(character.avatarAssetId, `角色「${character.name}」形象图`)
+        push(character.stylingAssetId, `角色「${character.name}」定妆照`)
+      }
+    }
+
+    const videoCount = referenceVideoAssetIds.length + (baseVideoAssetId ? 1 : 0)
+    if (videoCount > (caps.maxReferenceVideos ?? 0)) {
+      throw new VideoGenError(
+        'INVALID_REQUEST',
+        `provider "${provider.id}" accepts at most ${caps.maxReferenceVideos ?? 0} reference videos`,
+      )
+    }
+    if (subjectIds.length > (caps.maxSubjects ?? 0)) {
+      throw new VideoGenError('INVALID_REQUEST', `provider "${provider.id}" accepts at most ${caps.maxSubjects ?? 0} subjects`)
+    }
+    if (voiceIds.length > (caps.maxVoices ?? 0)) {
+      throw new VideoGenError('INVALID_REQUEST', `provider "${provider.id}" accepts at most ${caps.maxVoices ?? 0} voices`)
+    }
+    const totalImages = keyframeAssetIds.length + referenceImageAssetIds.length
+    if (caps.maxTotalImages !== undefined && totalImages > caps.maxTotalImages) {
+      throw new VideoGenError('INVALID_REQUEST', `provider "${provider.id}" accepts at most ${caps.maxTotalImages} images`)
+    }
+    const totalReferences = totalImages + videoCount + subjectIds.length + voiceIds.length
+    if (caps.maxTotalReferences !== undefined && totalReferences > caps.maxTotalReferences) {
+      throw new VideoGenError(
+        'INVALID_REQUEST',
+        `provider "${provider.id}" accepts at most ${caps.maxTotalReferences} reference materials`,
+      )
     }
 
     // Resolve frame assets: row gives the true mimeType + existence check,
     // storage gives the bytes. URLs are built for URL-only providers.
-    const resolveFrame = async (assetId: string) => {
-      const row = (await this.deps.db.select().from(assets).where(eq(assets.id, assetId)))[0]
-      if (!row) throw new VideoGenError('INVALID_REQUEST', `frame asset not found: ${assetId}`)
+    const frameCache = new Map<string, VideoGenFrameRef>()
+    const loadAssetRow = async (assetId: string, kind: 'image' | 'video') => {
+      const rows = await this.deps.db
+        .select()
+        .from(assets)
+        .where(and(eq(assets.id, assetId), eq(assets.workspaceId, workspaceId)))
+      const row = rows[0]
+      if (!row) throw new VideoGenError('INVALID_REQUEST', `asset not found: ${assetId}`)
+      if (!row.mimeType.startsWith(`${kind}/`)) {
+        throw new VideoGenError(
+          'INVALID_REQUEST',
+          `asset ${assetId} is not ${kind === 'image' ? 'an image' : 'a video'} (${row.mimeType})`,
+        )
+      }
+      return row
+    }
+    const loadFrame = async (assetId: string): Promise<VideoGenFrameRef> => {
+      const cached = frameCache.get(assetId)
+      if (cached) return cached
+      const row = await loadAssetRow(assetId, 'image')
       const data = await this.deps.storage.get(assetId)
       if (data === null) throw new VideoGenError('INVALID_REQUEST', `frame asset file missing: ${assetId}`)
-      return { mimeType: row.mimeType, data }
+      const frame = { mimeType: row.mimeType, data }
+      frameCache.set(assetId, frame)
+      return frame
     }
-    const firstFrame = firstFrameAssetId ? await resolveFrame(firstFrameAssetId) : undefined
-    const lastFrame = lastFrameAssetId ? await resolveFrame(lastFrameAssetId) : undefined
 
+    for (const assetId of keyframeAssetIds) await loadAssetRow(assetId, 'image')
+    for (const assetId of referenceImageAssetIds) await loadAssetRow(assetId, 'image')
+    for (const assetId of referenceVideoAssetIds) await loadAssetRow(assetId, 'video')
+    if (baseVideoAssetId) await loadAssetRow(baseVideoAssetId, 'video')
+
+    const publicBaseUrl = this.deps.config.publicBaseUrl
     const assetUrl = (assetId: string) =>
-      `${this.deps.config.publicBaseUrl}/api/workspaces/${encodeURIComponent(workspaceId)}/assets/${assetId}`
-    const frameUrls = this.deps.config.publicBaseUrl
+      `${publicBaseUrl}/api/workspaces/${encodeURIComponent(workspaceId)}/assets/${assetId}`
+    if (publicBaseUrl === undefined && (totalImages > 0 || videoCount > 0)) {
+      throw new VideoGenError(
+        'PROVIDER_ERROR',
+        'reference frames/videos require reachable URLs: set VIDEO_GEN_PUBLIC_BASE_URL (or IMAGE_GEN_PUBLIC_BASE_URL) to a public address of this server',
+      )
+    }
+
+    const firstFrame = firstFrameAssetId ? await loadFrame(firstFrameAssetId) : undefined
+    const lastFrame = lastFrameAssetId ? await loadFrame(lastFrameAssetId) : undefined
+    const keyframes =
+      caps.frameInput === 'bytes' && keyframeAssetIds.length > 0
+        ? await Promise.all(keyframeAssetIds.map((assetId) => loadFrame(assetId)))
+        : undefined
+
+    const frameUrls = publicBaseUrl
       ? {
           ...(firstFrameAssetId ? { first: assetUrl(firstFrameAssetId) } : {}),
           ...(lastFrameAssetId ? { last: assetUrl(lastFrameAssetId) } : {}),
         }
       : undefined
+    const keyframeUrls = keyframeAssetIds.length > 0 ? keyframeAssetIds.map(assetUrl) : undefined
+    const referenceImageUrls =
+      referenceImageAssetIds.length > 0 ? referenceImageAssetIds.map(assetUrl) : undefined
+    const referenceVideos = [
+      ...referenceVideoAssetIds.map((assetId, index) => ({
+        url: assetUrl(assetId),
+        label: `参考视频 ${index + 1}`,
+        role: 'feature' as const,
+      })),
+      ...(baseVideoAssetId
+        ? [{ url: assetUrl(baseVideoAssetId), label: '待编辑视频', role: 'edit' as const }]
+        : []),
+    ]
+    const subjects = subjectIds.map((id, index) => ({ id, label: `主体 ${index + 1}` }))
+    const voices = voiceIds.map((id, index) => ({ id, label: `音色 ${index + 1}` }))
 
     // Composition (agent layer): with a brief, synthesize the final prompt
     // from the structured materials; without one the raw prompt stands (v1).
@@ -429,11 +645,19 @@ export class VideoGenService implements GenJobAdvancer {
       ...(rollId ? { rollId } : {}),
       ...(firstFrameAssetId ? { firstFrameAssetId } : {}),
       ...(lastFrameAssetId ? { lastFrameAssetId } : {}),
+      ...(keyframeAssetIds.length > 0 ? { keyframeAssetIds } : {}),
+      ...(referenceImageAssetIds.length > 0 ? { referenceImageAssetIds } : {}),
+      ...(referenceVideoAssetIds.length > 0 ? { referenceVideoAssetIds } : {}),
+      ...(baseVideoAssetId ? { baseVideoAssetId } : {}),
+      ...(subjectIds.length > 0 ? { subjectIds } : {}),
+      ...(voiceIds.length > 0 ? { voiceIds } : {}),
+      autoReferences,
       ...(seed !== undefined ? { seed } : {}),
       options,
       ...(brief ? { brief } : {}),
       ...(timeline ? { timeline } : {}),
       ...(keyframeDegraded ? { keyframeDegraded } : {}),
+      ...(keyframesTruncated ? { keyframesTruncated } : {}),
       ...(artStyleBody ? { artStyle: artStyleBody } : {}),
       ...(productionLevel ? { productionLevel } : {}),
       ...(composedPrompt !== undefined ? { composedPrompt } : {}),
@@ -445,10 +669,17 @@ export class VideoGenService implements GenJobAdvancer {
       prompt: composedPrompt ?? rawPrompt,
       mode,
       aspectRatio,
+      aspectRatioExplicit: typeof b['aspectRatio'] === 'string',
       durationSec,
       resolution,
       ...(firstFrame ? { firstFrame } : {}),
       ...(lastFrame ? { lastFrame } : {}),
+      ...(keyframes ? { keyframes } : {}),
+      ...(keyframeUrls ? { keyframeUrls } : {}),
+      ...(referenceImageUrls ? { referenceImageUrls, referenceImageLabels } : {}),
+      ...(referenceVideos.length > 0 ? { referenceVideos } : {}),
+      ...(subjects.length > 0 ? { subjects } : {}),
+      ...(voices.length > 0 ? { voices } : {}),
       ...(seed !== undefined ? { seed } : {}),
       options,
       ...(frameUrls ? { frameUrls } : {}),

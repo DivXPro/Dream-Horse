@@ -278,7 +278,16 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
         provider: z.string().optional(),
         model: z.string().optional(),
         refId: z.string().max(100).optional(),
+        /** 兼容旧调用:最多 2 个,按首帧/尾帧使用。 */
         referenceAssetIds: z.array(z.string()).max(4).optional(),
+        /** 有序关键帧(优先于 referenceAssetIds)。 */
+        keyframeAssetIds: z.array(z.string()).max(10).optional(),
+        autoReferences: z.boolean().optional(),
+        referenceImageAssetIds: z.array(z.string()).max(10).optional(),
+        referenceVideoAssetIds: z.array(z.string()).max(5).optional(),
+        baseVideoAssetId: z.string().max(100).optional(),
+        subjectIds: z.array(z.string()).max(7).optional(),
+        voiceIds: z.array(z.string()).max(3).optional(),
         durationSeconds: z.number().min(1).max(60).optional(),
       }),
       execute: async (input) => {
@@ -289,14 +298,22 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
         if (frames.length > 2) {
           throw new Error('referenceAssetIds supports at most 2 entries (first/last frame)')
         }
+        const keyframes = input.keyframeAssetIds ?? []
         const job = await videoService.createJob(ctx.workspaceId, {
           prompt: input.prompt,
           ...(input.provider ? { provider: input.provider } : {}),
           ...(input.model ? { model: input.model } : {}),
           ...(input.refId ? { sceneId: input.refId } : {}),
-          ...(frames.length > 0 ? { mode: 'image_to_video' } : {}),
+          ...(keyframes.length > 0 || frames.length > 0 ? { mode: 'image_to_video' } : {}),
+          ...(keyframes.length > 0 ? { keyframeAssetIds: keyframes } : {}),
           ...(frames[0] ? { firstFrameAssetId: frames[0] } : {}),
           ...(frames[1] ? { lastFrameAssetId: frames[1] } : {}),
+          ...(input.autoReferences !== undefined ? { autoReferences: input.autoReferences } : {}),
+          ...(input.referenceImageAssetIds ? { referenceImageAssetIds: input.referenceImageAssetIds } : {}),
+          ...(input.referenceVideoAssetIds ? { referenceVideoAssetIds: input.referenceVideoAssetIds } : {}),
+          ...(input.baseVideoAssetId ? { baseVideoAssetId: input.baseVideoAssetId } : {}),
+          ...(input.subjectIds ? { subjectIds: input.subjectIds } : {}),
+          ...(input.voiceIds ? { voiceIds: input.voiceIds } : {}),
           ...(input.durationSeconds !== undefined ? { durationSec: input.durationSeconds } : {}),
         })
         return { jobId: job.id, status: job.status, assetIds: job.assetIds }

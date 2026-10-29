@@ -27,7 +27,21 @@ export interface VideoGenCapabilities {
     keyframes: boolean
   }
   execution: 'async'
+  /**
+   * Advanced, capability-gated limits. Omitted means 0 (unsupported), so
+   * existing providers keep their behaviour without declaring these.
+   */
+  maxKeyframes?: number
+  maxReferenceImages?: number
+  maxReferenceVideos?: number
+  maxSubjects?: number
+  maxVoices?: number
+  maxTotalImages?: number
+  maxTotalReferences?: number
 }
+
+/** Provider ids the registry knows about; adapters add themselves here. */
+export const VIDEO_GEN_PROVIDER_IDS = ['seedance', 'kling-video', 'veo', 'minimax-video'] as const
 
 /** Reference frame passed to adapters as raw bytes (service-resolved). */
 export interface VideoGenFrameRef {
@@ -62,6 +76,21 @@ export interface VideoGenRequest {
    * absent.
    */
   frameUrls?: { first?: string; last?: string }
+  /** True when the caller supplied aspectRatio; adapters may prefer 'adaptive'. */
+  aspectRatioExplicit?: boolean
+  /** Ordered keyframes (first … last); keyframeUrls is parallel. */
+  keyframes?: VideoGenFrameRef[]
+  keyframeUrls?: string[]
+  /** Reference images for Omni-style providers; labels are prompt hints. */
+  referenceImages?: VideoGenFrameRef[]
+  referenceImageUrls?: string[]
+  referenceImageLabels?: string[]
+  /** feature_video / base_video references (URL-only). */
+  referenceVideos?: { url: string; label?: string; role: 'feature' | 'edit' }[]
+  /** Provider-managed subjects (Kling element ids). */
+  subjects?: { id: string; label?: string }[]
+  /** Provider-managed voices (Kling voice ids). */
+  voices?: { id: string; label?: string }[]
 }
 
 export interface GeneratedVideo {
@@ -75,7 +104,7 @@ export type VideoGenResult =
   | { kind: 'completed'; videos: GeneratedVideo[] }
 
 export interface VideoGenProvider {
-  id: string // 'seedance' | 'kling-video' | 'veo' | 'minimax-video'
+  id: string // one of VIDEO_GEN_PROVIDER_IDS
   capabilities: VideoGenCapabilities
   /** Submit a generation; all v1 providers are async and resolve 'pending'. */
   generate(request: VideoGenRequest): Promise<VideoGenResult>

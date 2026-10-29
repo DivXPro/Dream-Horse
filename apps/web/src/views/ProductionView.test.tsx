@@ -125,9 +125,10 @@ function fakeApi(videoJobsList: () => VideoGenJobDto[]) {
     if (u.includes('/video-gen/jobs') && init?.method === 'POST') {
       // 模拟服务端降级:timeline 带关键帧时落 keyframeDegraded(provider 不支持多关键帧)。
       const timeline = body?.['timeline']
-      const hasKeyframes =
-        Array.isArray(timeline) &&
-        timeline.some((entry) => typeof entry === 'object' && entry !== null && 'keyframeAssetId' in entry)
+      const keyframeCount = Array.isArray(timeline)
+        ? timeline.filter((entry) => typeof entry === 'object' && entry !== null && 'keyframeAssetId' in entry).length
+        : 0
+      const hasKeyframes = keyframeCount > 0
       return json({
         job: {
           id: 'vjob_new',
@@ -135,7 +136,9 @@ function fakeApi(videoJobsList: () => VideoGenJobDto[]) {
           provider: 'seedance',
           model: null,
           status: 'running',
-          request: hasKeyframes ? { ...body, keyframeDegraded: true } : body,
+          request: hasKeyframes
+            ? { ...body, keyframeDegraded: true, ...(keyframeCount > 10 ? { keyframesTruncated: true } : {}) }
+            : body,
           assetIds: null,
           lastFrameAssetId: null,
           error: null,
@@ -741,6 +744,31 @@ describe('ProductionView 开拍链路(按卷)', () => {
     })
     const post = calls.find((call) => call.body?.rollId === rollB.id)
     expect(post!.body!.firstFrameAssetId).toBe('asset_lf1')
+  })
+
+  test('关键帧超过模型上限:服务端返回 keyframesTruncated → 节点明示', async () => {
+    const { session, entityStore, roll } = shootableWorld()
+    for (let index = 0; index < 11; index += 1) {
+      upsertProductionShot(session, {
+        rollId: roll.id,
+        order: index,
+        durationMs: 1000,
+        imageAssetId: `asset_kf_${index}`,
+      })
+    }
+    session.upsertProductionRoll({ ...roll, keyframeMode: 'manual' })
+    const { fetchFn, calls } = fakeApi(() => [])
+    renderView(session, entityStore, { fetchFn })
+
+    expect(await screen.findByTestId(`flow-shoot-ready-${roll.id}`)).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId(`flow-shoot-${roll.id}`))
+
+    await waitFor(() => {
+      expect(calls.some((call) => call.url.includes('/video-gen/jobs') && call.body)).toBe(true)
+    })
+    expect(await screen.findByTestId(`flow-shoot-keyframes-truncated-${roll.id}`)).toHaveTextContent(
+      '关键帧超过模型上限',
+    )
   })
 
   test('手动关键帧模式:timeline 每项带 keyframeAssetId;服务端降级后 UI 明示', async () => {
