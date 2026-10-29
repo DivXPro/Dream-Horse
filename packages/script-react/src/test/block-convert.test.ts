@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { TextSelection } from '@tiptap/pm/state'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import {
-  createMemoryEntityDictionary,
+  createMemoryEntityStore,
   createWorkspaceSession,
   seedFeatureFilm,
   seedFeatureFilmEntities,
@@ -13,7 +13,7 @@ const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 function createEditor() {
   const session = createWorkspaceSession(seedFeatureFilm())
-  const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
+  const dictionary = createMemoryEntityStore(seedFeatureFilmEntities())
   const editor = createScriptEditor({
     session,
     episodeId: 'episode_001',
@@ -92,6 +92,39 @@ describe('block format conversion', () => {
     expect(converted.textContent).toBe('林萧')
     expect(converted.attrs.characterId).toBe('character_001')
     expect(converted.content.size).toBeGreaterThan(0)
+    editor.destroy()
+  })
+
+  it('characterCue → action uses the latest dictionary name after rename', async () => {
+    const { dictionary, editor } = createEditor()
+    await nextTick()
+    dictionary.upsertCharacter({
+      id: 'character_001',
+      name: '萧林',
+      color: 'amber',
+      createdAt: 0,
+    })
+    const index = blocks(editor).findIndex((block) => block.node.attrs.blockId === 'block_003')
+
+    selectBlocks(editor, index, index)
+    editor.commands.convertBlocksToFormat('action')
+    await nextTick()
+
+    expect(editor.state.doc.child(index).textContent).toBe('萧林')
+    editor.destroy()
+  })
+
+  it('characterCue → action renders an unknown character after deletion', async () => {
+    const { dictionary, editor } = createEditor()
+    await nextTick()
+    dictionary.deleteCharacter('character_001')
+    const index = blocks(editor).findIndex((block) => block.node.attrs.blockId === 'block_003')
+
+    selectBlocks(editor, index, index)
+    editor.commands.convertBlocksToFormat('action')
+    await nextTick()
+
+    expect(editor.state.doc.child(index).textContent).toBe('未知角色')
     editor.destroy()
   })
 

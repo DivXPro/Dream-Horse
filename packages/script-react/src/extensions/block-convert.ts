@@ -2,8 +2,9 @@ import { Extension } from '@tiptap/core'
 import type { CommandProps } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { createId } from '@dreamloom/script-core'
-import type { EntityDictionary } from '@dreamloom/script-core'
+import type { CharacterId, EntityDictionary } from '@dreamloom/script-core'
 import { parseHeadingFields } from '../editor/format.js'
+import { resolveCharacterName } from './character-name.js'
 
 /**
  * Block format conversion ("turn into"): convert every block touched by the
@@ -19,7 +20,8 @@ import { parseHeadingFields } from '../editor/format.js'
  *   first). Anything else is not representable in the target structure, so
  *   the source content is dropped and the block becomes a BLANK block of the
  *   new format (null ids, empty fields).
- * - Structured → prose: the raw text is kept; the structured attributes
+ * - Structured → prose: the raw text is kept (a linked character cue uses its
+ *   latest dictionary name instead); the structured attributes
  *   (sceneId/locationId/characterId…) are dropped.
  */
 
@@ -63,18 +65,25 @@ declare module '@tiptap/core' {
 /**
  * Block text with inline character mentions resolved to their dictionary
  * display names (unknown ids render as 「未知角色」, matching the tag view).
+ *
+ * A linked character cue is resolved the same way: its name lives in the
+ * dictionary, so the stored raw text may be stale after a rename/deletion. An
+ * unlinked cue (`characterId === null`) keeps its raw text.
  */
 export function resolvedBlockText(
   node: PMNode,
   dictionary?: EntityDictionary,
 ): string {
+  if (node.type.name === 'characterCue') {
+    const characterId = node.attrs.characterId as CharacterId | null
+    return characterId ? resolveCharacterName(dictionary, characterId) : node.textContent
+  }
   let text = ''
   node.forEach((child) => {
     if (child.isText) {
       text += child.text
     } else if (child.type.name === 'characterMention') {
-      const name = dictionary?.getCharacter(child.attrs.characterId as string)?.name
-      text += name ?? '未知角色'
+      text += resolveCharacterName(dictionary, child.attrs.characterId as CharacterId)
     }
   })
   return text
