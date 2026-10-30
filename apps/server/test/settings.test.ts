@@ -79,6 +79,29 @@ describe('provider settings', () => {
     }
   })
 
+  test('Kling image base URL falls back to the video base URL', async () => {
+    const app = await makeApp({
+      env: env({
+        KLING_API_KEY: 'kling-key',
+        KLING_VIDEO_BASE_URL: 'https://api-singapore.klingai.com',
+      }),
+    })
+    try {
+      const res = await app.inject({ method: 'GET', url: '/api/settings/providers' })
+      const kling = res
+        .json()
+        .modules.imageGen.providers.find((p: { id: string }) => p.id === 'kling')
+      expect(kling).toMatchObject({
+        hasKey: true,
+        keySource: 'env',
+        baseUrl: 'https://api-singapore.klingai.com',
+        model: 'kling-v3-omni',
+      })
+    } finally {
+      await app.close()
+    }
+  })
+
   test('PUT adds a key override, rebuilds providers, and encrypts the row', async () => {
     const app = await makeApp()
     try {

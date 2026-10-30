@@ -306,11 +306,12 @@ export class ProviderSettingsService {
           const override = settings?.providers?.[entry.id]
           const source = keySource(override, this.options.env, entry)
           const enabled = override?.enabled ?? true
+          const envBase = entry.envBase ? this.options.env[entry.envBase] : undefined
+          const fallbackBase = entry.envBaseFallbacks
+            ?.map((key) => this.options.env[key])
+            .find((value): value is string => Boolean(value))
           const configuredBase =
-            override?.baseUrl ??
-            (entry.envBase ? this.options.env[entry.envBase] : undefined) ??
-            entry.defaultBaseUrl ??
-            null
+            override?.baseUrl ?? envBase ?? fallbackBase ?? entry.defaultBaseUrl ?? null
           const configuredModel =
             override?.model ??
             (entry.envModel ? this.options.env[entry.envModel] : undefined) ??

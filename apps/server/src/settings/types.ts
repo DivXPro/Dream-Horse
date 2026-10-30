@@ -7,6 +7,8 @@ export type ProviderCatalogEntry = {
   /** Additional env vars that may carry the same credential. */
   envKeyAliases?: string[]
   envBase?: string
+  /** Additional base-url env vars used when envBase is unset. */
+  envBaseFallbacks?: string[]
   envModel?: string
   defaultBaseUrl?: string
   defaultModel?: string
@@ -151,6 +153,7 @@ export const PROVIDER_CATALOG: Record<ProviderModuleKey, ProviderModuleCatalog> 
         label: 'Kling（官方）',
         envKey: 'KLING_API_KEY',
         envBase: 'KLING_IMAGE_BASE_URL',
+        envBaseFallbacks: ['KLING_VIDEO_BASE_URL'],
         envModel: 'KLING_IMAGE_MODEL',
         defaultBaseUrl: 'https://api-beijing.klingai.com',
         defaultModel: 'kling-v3-omni',
