@@ -62,6 +62,21 @@ test('旧 #/3d 地址重定向到全局 3D 场景目录', async () => {
   expect(screen.queryByText('3D 场景即将上线')).not.toBeInTheDocument()
 })
 
+test('设置路由不会被重定向回剧本目录', async () => {
+  location.hash = '#/settings'
+  render(<App />)
+  expect(await screen.findByRole('heading', { name: '设置' })).toBeInTheDocument()
+  expect(location.hash).toBe('#/settings')
+})
+
+test('从工作区账号菜单进入设置', async () => {
+  render(<App />)
+  fireEvent.click(await screen.findByTestId('account-menu-trigger'))
+  fireEvent.click(await screen.findByRole('menuitem', { name: /设置/ }))
+  await waitFor(() => expect(location.hash).toBe('#/settings'))
+  expect(await screen.findByRole('heading', { name: '设置' })).toBeInTheDocument()
+})
+
 test('从工作区点击媒体集后停留在对应门户', async () => {
   render(<App />)
   fireEvent.click(await screen.findByRole('button', { name: '媒体集' }))

@@ -48,8 +48,9 @@ export function App() {
       }
       const nextWorkspaceId = workspaceIdFromHash()
       const stageMatch = /^#\/stage\/([^/]+)$/.exec(path)
-      const isWorkspaceFreeRoute = ['', '#', '#/', '#/scripts', '#/media', '#/stage'].includes(path)
-        || stageMatch !== null
+      const isWorkspaceFreeRoute =
+        ['', '#', '#/', '#/scripts', '#/media', '#/stage', '#/settings'].includes(path) ||
+        stageMatch !== null
       if (!nextWorkspaceId && !isWorkspaceFreeRoute) {
         location.hash = '#/scripts'
         setWorkspaceId(null)
