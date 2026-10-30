@@ -60,6 +60,7 @@ describe('createAgentLlmProvidersFromEnv', () => {
       toolCalling: true,
     })
     expect(cfg.providers.get('kimi')?.capabilities.nativeFileMediaTypes).toContain('image/png')
+    expect(cfg.providers.get('kimi')?.providerOptions).toEqual({ anthropic: { effort: 'high' } })
   })
 
   test('custom Kimi model reaches capabilities; MOONSHOT_API_KEY is accepted', () => {

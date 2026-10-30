@@ -63,6 +63,22 @@ describe('provider settings', () => {
     }
   })
 
+  test('Kimi accepts the MOONSHOT_API_KEY alias', async () => {
+    const app = await makeApp({ env: env({ MOONSHOT_API_KEY: 'moonshot-key' }) })
+    try {
+      expect(app.agentLlm.providers.has('kimi')).toBe(true)
+      const res = await app.inject({ method: 'GET', url: '/api/settings/providers' })
+      const kimi = res
+        .json()
+        .modules.agentLlm.providers.find((p: { id: string }) => p.id === 'kimi')
+      expect(kimi).toMatchObject({ hasKey: true, keySource: 'env', model: 'k3.1-pro' })
+      expect(app.agentLlm.providers.get('kimi')?.capabilities.models).toEqual(['k3.1-pro'])
+      expect(res.body).not.toContain('moonshot-key')
+    } finally {
+      await app.close()
+    }
+  })
+
   test('PUT adds a key override, rebuilds providers, and encrypts the row', async () => {
     const app = await makeApp()
     try {

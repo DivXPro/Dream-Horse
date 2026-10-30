@@ -138,6 +138,7 @@ export function agentRoutes(app: FastifyInstance) {
     })
     const result = streamText({
       model: provider.model(),
+      ...(provider.providerOptions ? { providerOptions: provider.providerOptions } : {}),
       system: context
         ? `${buildAgentSystemPrompt()}\n\n## 用户当前状态(随每次请求更新,仅供参考,无需复述)\n\n${context}`
         : buildAgentSystemPrompt(),

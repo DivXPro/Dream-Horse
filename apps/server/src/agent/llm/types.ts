@@ -1,4 +1,4 @@
-import type { LanguageModel } from 'ai'
+import type { JSONValue, LanguageModel } from 'ai'
 
 export type AgentLlmCapabilities = {
   /** Selectable model ids; the first is the default. */
@@ -17,6 +17,8 @@ export type AgentLlmProvider = {
   capabilities: AgentLlmCapabilities
   /** Resolve an AI SDK model instance; defaults to capabilities.models[0]. */
   model(modelId?: string): LanguageModel
+  /** Provider-specific request options passed through to streamText. */
+  providerOptions?: Record<string, Record<string, JSONValue>>
 }
 
 export type AgentLlmEnvConfig = {

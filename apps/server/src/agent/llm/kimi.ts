@@ -54,5 +54,8 @@ export function createKimiLlmProvider(opts: {
     model(modelId?: string): LanguageModel {
       return factory(modelId ?? defaultModel)
     },
+    // Kimi Code's K3.1 Pro series always thinks; `high` is its documented
+    // recommended effort level (low | high | max).
+    providerOptions: { anthropic: { effort: 'high' } },
   }
 }
