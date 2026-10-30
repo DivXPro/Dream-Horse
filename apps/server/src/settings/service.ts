@@ -197,13 +197,14 @@ function moduleEnv(
   for (const entry of catalog.providers) {
     const override = settings?.providers?.[entry.id]
     if (!override) continue
+    const credentialKeys = credentialEnvKeys(entry)
     if (override.enabled === false) {
-      delete env[entry.envKey]
+      for (const key of credentialKeys) delete env[key]
       continue
     }
     if (override.apiKey !== undefined) {
-      if (override.apiKey === null) delete env[entry.envKey]
-      else env[entry.envKey] = override.apiKey
+      for (const key of credentialKeys) delete env[key]
+      if (override.apiKey !== null) env[entry.envKey] = override.apiKey
     }
     if (entry.envBase !== undefined && override.baseUrl !== undefined) {
       if (override.baseUrl === null) delete env[entry.envBase]
@@ -225,9 +226,13 @@ function moduleEnv(
   return env
 }
 
+function credentialEnvKeys(entry: ProviderCatalogEntry): string[] {
+  return [entry.envKey, ...(entry.envKeyAliases ?? [])]
+}
+
 function keySource(override: ProviderOverride | undefined, env: Record<string, string | undefined>, entry: ProviderCatalogEntry): ProviderKeySource {
   if (override?.apiKey) return 'settings'
-  if (env[entry.envKey]) return 'env'
+  if (credentialEnvKeys(entry).some((key) => Boolean(env[key]))) return 'env'
   return 'none'
 }
 
@@ -315,6 +320,7 @@ export class ProviderSettingsService {
             id: entry.id,
             label: entry.label,
             envKey: entry.envKey,
+            envKeyAliases: entry.envKeyAliases ?? [],
             hasKey: source !== 'none',
             keySource: source,
             enabled,

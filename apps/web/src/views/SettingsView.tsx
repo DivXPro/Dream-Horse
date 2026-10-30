@@ -105,8 +105,11 @@ function buildInput(view: ProviderSettingsResponse, draft: Draft): ProviderSetti
 
 function keyHint(provider: ProviderSettingsView): string {
   if (provider.keySource === 'settings') return '已配置（来自设置），留空保持不变'
-  if (provider.keySource === 'env') return `已配置（环境变量 ${provider.envKey}），留空保持不变`
-  return `未配置，填写后保存`
+  if (provider.keySource === 'env') {
+    const names = [provider.envKey, ...provider.envKeyAliases].join(' / ')
+    return `已配置（环境变量 ${names}），留空保持不变`
+  }
+  return '未配置，填写后保存'
 }
 
 function StatusBadge({ provider }: { provider: ProviderSettingsView }) {

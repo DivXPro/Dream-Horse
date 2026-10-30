@@ -224,7 +224,7 @@ export function PiChat() {
           {configured === false ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-sm text-muted-foreground">
               <p className="font-medium text-foreground">未配置模型</p>
-              <p>在服务端的 .env 中设置 DEEPSEEK_API_KEY(或 MINIMAX_API_KEY / ANTHROPIC_API_KEY)后重启服务,PI 即可使用。</p>
+              <p>在设置页配置 Agent 大模型，或在服务端 .env 中设置 DEEPSEEK_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY / KIMI_API_KEY，PI 即可使用。</p>
             </div>
           ) : configured === true && agent ? (
             <ChatPanel

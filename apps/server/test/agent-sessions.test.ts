@@ -27,12 +27,12 @@ function userMessage(id: string, text: string): UIMessage {
 describe('AgentSessionsStore', () => {
   test('create + list orders by updatedAt desc', async () => {
     const { store } = makeStore()
-    const a = await store.create(WS, USER, { provider: 'minimax', model: 'MiniMax-M2' })
+    const a = await store.create(WS, USER, { provider: 'kimi', model: 'kimi-k2.6' })
     const b = await store.create(WS, USER)
     const sessions = await store.list(WS, USER)
     expect(sessions.map((s) => s.id)).toEqual([b.id, a.id])
     expect(a.title).toBe('')
-    expect(a.provider).toBe('minimax')
+    expect(a.provider).toBe('kimi')
   })
 
   test('putMessages round-trips UIMessages and auto-titles from first user text', async () => {

@@ -4,6 +4,8 @@ export type ProviderCatalogEntry = {
   id: string
   label: string
   envKey: string
+  /** Additional env vars that may carry the same credential. */
+  envKeyAliases?: string[]
   envBase?: string
   envModel?: string
   defaultBaseUrl?: string
@@ -44,6 +46,7 @@ export type ProviderSettingsView = {
   id: string
   label: string
   envKey: string
+  envKeyAliases: string[]
   hasKey: boolean
   keySource: ProviderKeySource
   enabled: boolean
@@ -85,13 +88,13 @@ export const PROVIDER_CATALOG: Record<ProviderModuleKey, ProviderModuleCatalog> 
         defaultModel: 'deepseek-flash',
       },
       {
-        id: 'minimax',
-        label: 'MiniMax',
-        envKey: 'MINIMAX_API_KEY',
-        envBase: 'MINIMAX_BASE_URL',
-        envModel: 'AGENT_MINIMAX_MODEL',
-        defaultBaseUrl: 'https://api.minimaxi.com/v1',
-        defaultModel: 'MiniMax-M2',
+        id: 'openai',
+        label: 'OpenAI',
+        envKey: 'OPENAI_API_KEY',
+        envBase: 'AGENT_OPENAI_BASE_URL',
+        envModel: 'AGENT_OPENAI_MODEL',
+        defaultBaseUrl: 'https://api.openai.com/v1',
+        defaultModel: 'gpt-5',
       },
       {
         id: 'anthropic',
@@ -100,6 +103,16 @@ export const PROVIDER_CATALOG: Record<ProviderModuleKey, ProviderModuleCatalog> 
         envBase: 'ANTHROPIC_BASE_URL',
         envModel: 'AGENT_ANTHROPIC_MODEL',
         defaultModel: 'claude-sonnet-5',
+      },
+      {
+        id: 'kimi',
+        label: 'Kimi（Moonshot）',
+        envKey: 'KIMI_API_KEY',
+        envKeyAliases: ['MOONSHOT_API_KEY'],
+        envBase: 'KIMI_BASE_URL',
+        envModel: 'AGENT_KIMI_MODEL',
+        defaultBaseUrl: 'https://api.moonshot.cn/v1',
+        defaultModel: 'kimi-k2.6',
       },
     ],
   },

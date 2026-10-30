@@ -6,6 +6,7 @@ export type ProviderSettingsView = {
   id: string
   label: string
   envKey: string
+  envKeyAliases: string[]
   hasKey: boolean
   keySource: ProviderKeySource
   enabled: boolean
