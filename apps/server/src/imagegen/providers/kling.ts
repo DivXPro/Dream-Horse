@@ -17,51 +17,66 @@ const CAPABILITIES: ImageGenCapabilities = {
 
 export type KlingProviderConfig = {
   apiKey: string
-  /**
-   * Base URL of the 阿里云百炼 endpoint including the workspace-prefixed
-   * host, e.g. https://<workspaceId>.cn-beijing.maas.aliyuncs.com.
-   */
+  /** Official Kling endpoint: https://api-beijing.klingai.com (or api-singapore). */
   baseUrl?: string
   defaultModel?: string
   fetchFn?: typeof fetch
 }
 
-const DEFAULT_BASE = 'https://dashscope.aliyuncs.com'
+const DEFAULT_BASE = 'https://api-beijing.klingai.com'
+const DEFAULT_MODEL = 'kling-v3-omni'
 
-type TaskSubmitResponse = {
-  output?: { task_id?: string }
-  code?: string
+type SubmitResponse = {
+  code?: number
   message?: string
+  data?: { task_id?: string; task_status?: string }
 }
 
-type TaskPollResponse = {
-  output?: {
-    task_status?: string
-    choices?: { message?: { content?: { type?: string; image?: string }[] } }[]
-  }
-  code?: string
+type PollResponse = {
+  code?: number
   message?: string
+  data?: {
+    task_id?: string
+    task_status?: string
+    task_status_msg?: string
+    task_result?: {
+      images?: { index?: number; url?: string; watermark_url?: string }[]
+      series_images?: { index?: number; url?: string; watermark_url?: string }[]
+    }
+  }
+}
+
+function resolutionFor(request: ImageGenRequest): '1k' | '2k' | '4k' {
+  const longest = Math.max(request.size.width, request.size.height)
+  if (longest >= 3200) return '4k'
+  if (longest >= 1536) return '2k'
+  return '1k'
+}
+
+function resultUrls(data: PollResponse['data']): string[] {
+  const result = data?.task_result
+  const urls = [
+    ...(result?.images ?? []).map((image) => image.url),
+    ...(result?.series_images ?? []).map((image) => image.url),
+  ].filter((url): url is string => typeof url === 'string' && url !== '')
+  return [...new Set(urls)]
 }
 
 /**
- * 可灵 Kling via 阿里云百炼 (DashScope async task pattern).
- * NOTE: the official api.klingai.com JWT path (kolors models with
- * face/subject fidelity params) is intentionally not implemented; 百炼
- * exposes the same v3 family behind a plain Bearer key.
+ * Kling Image 3.0 Omni via the official Kling API (not 阿里云百炼).
  *
- * The task lifecycle is submit-then-poll:
- *   POST {base}/api/v1/services/aigc/image-generation/generation
- *     (header X-DashScope-Async: enable)  →  output.task_id
- *   GET  {base}/api/v1/tasks/{task_id}  →  output.task_status and, on
- *     SUCCEEDED, result URLs at output.choices[0].message.content[].image
- * Reference images are URL-only: they come from request.referenceUrls, which
- * the service builds from IMAGE_GEN_PUBLIC_BASE_URL — a local/NAT deployment
- * cannot serve them and gets a clear error naming that env var.
+ *   POST {base}/v1/images/omni-image           → data.task_id
+ *   GET  {base}/v1/images/omni-image/{task_id} → data.task_status / task_result
+ *
+ * Omni supports text-to-image, up to 10 reference images, single/series output
+ * and 1k/2k/4k. Reference images are URL-only here because the image-gen
+ * service only supplies public URLs (IMAGE_GEN_PUBLIC_BASE_URL); the official
+ * API also accepts raw Base64, which could be wired later.
  */
 export function createKlingProvider(config: KlingProviderConfig): ImageGenProvider {
   const base = (config.baseUrl ?? DEFAULT_BASE).replace(/\/+$/, '')
   const fetchFn = config.fetchFn ?? fetch
-  const defaultModel = config.defaultModel ?? 'kling/kling-v3-image-generation'
+  const defaultModel = config.defaultModel ?? DEFAULT_MODEL
 
   const headers = () => ({
     'content-type': 'application/json',
@@ -80,46 +95,50 @@ export function createKlingProvider(config: KlingProviderConfig): ImageGenProvid
           'kling reference images require reachable URLs: set IMAGE_GEN_PUBLIC_BASE_URL to a public address of this server',
         )
       }
-      const model = request.model ?? defaultModel
-      const isOmni = model.includes('omni')
-      const content: Record<string, unknown>[] = [{ text: request.prompt }]
-      for (const url of (request.referenceUrls ?? []).slice(0, CAPABILITIES.maxReferences)) {
-        content.push({ image: url })
-      }
-      const parameters: Record<string, unknown> = {
-        n: Math.min(Math.max(request.n, 1), 9),
+      const refs = (request.referenceUrls ?? []).slice(0, CAPABILITIES.maxReferences)
+      const series = request.options.series === true
+      const count = Math.min(Math.max(request.n, 1), 9)
+      const body: Record<string, unknown> = {
+        model_name: request.model ?? defaultModel,
+        prompt: request.prompt,
+        ...(refs.length > 0 ? { image_list: refs.map((image) => ({ image })) } : {}),
+        resolution: resolutionFor(request),
         aspect_ratio: formatRatio(nearestRatio(request.size, KLING_RATIOS)),
-        resolution: Math.max(request.size.width, request.size.height) >= 2048 ? '2k' : '1k',
-        watermark: request.options.watermark ?? false,
-        ...(isOmni && request.options.series
-          ? { result_type: 'series', series_amount: Math.min(Math.max(request.n, 2), 9) }
-          : {}),
+        watermark_info: { enabled: request.options.watermark ?? false },
+        ...(series
+          ? { result_type: 'series', series_amount: Math.min(Math.max(count, 2), 9) }
+          : { result_type: 'single', n: count }),
       }
-      const res = await fetchFn(`${base}/api/v1/services/aigc/image-generation/generation`, {
+      const res = await fetchFn(`${base}/v1/images/omni-image`, {
         method: 'POST',
-        headers: { ...headers(), 'x-dashscope-async': 'enable' },
-        body: JSON.stringify({ model, input: { messages: [{ role: 'user', content }] }, parameters }),
+        headers: headers(),
+        body: JSON.stringify(body),
       })
-      const json = (await res.json()) as TaskSubmitResponse
-      const taskId = json.output?.task_id
-      if (!res.ok || !taskId) {
-        throw new ImageGenError('PROVIDER_ERROR', `kling submit ${res.status}: ${json.code ?? ''} ${json.message ?? res.statusText}`)
+      const json = (await res.json()) as SubmitResponse
+      const taskId = json.data?.task_id
+      if (!res.ok || json.code !== 0 || !taskId) {
+        throw new ImageGenError(
+          'PROVIDER_ERROR',
+          `kling submit ${res.status}: ${json.code ?? ''} ${json.message ?? res.statusText}`.trim(),
+        )
       }
       return { kind: 'pending', providerTaskId: taskId }
     },
 
     async checkTask(providerTaskId): Promise<ImageGenResult> {
-      const res = await fetchFn(`${base}/api/v1/tasks/${encodeURIComponent(providerTaskId)}`, {
+      const res = await fetchFn(`${base}/v1/images/omni-image/${encodeURIComponent(providerTaskId)}`, {
         headers: headers(),
       })
-      const json = (await res.json()) as TaskPollResponse
-      if (!res.ok) throw new ImageGenError('PROVIDER_ERROR', `kling poll ${res.status}: ${json.code ?? ''} ${json.message ?? res.statusText}`)
-      const status = json.output?.task_status
-      if (status === 'SUCCEEDED') {
-        const urls = (json.output?.choices ?? [])
-          .flatMap((c) => c.message?.content ?? [])
-          .filter((p) => p.type === 'image' && typeof p.image === 'string')
-          .map((p) => p.image as string)
+      const json = (await res.json()) as PollResponse
+      if (!res.ok || (json.code !== undefined && json.code !== 0)) {
+        throw new ImageGenError(
+          'PROVIDER_ERROR',
+          `kling poll ${res.status}: ${json.code ?? ''} ${json.message ?? res.statusText}`.trim(),
+        )
+      }
+      const status = json.data?.task_status
+      if (status === 'succeed') {
+        const urls = resultUrls(json.data)
         if (urls.length === 0) throw new ImageGenError('PROVIDER_ERROR', 'kling task succeeded but returned no image urls')
         // Result URLs are time-limited — download immediately.
         const images = await Promise.all(
@@ -132,10 +151,11 @@ export function createKlingProvider(config: KlingProviderConfig): ImageGenProvid
         )
         return { kind: 'completed', images }
       }
-      if (status === 'FAILED' || status === 'CANCELED' || status === 'UNKNOWN') {
-        throw new ImageGenError('PROVIDER_ERROR', `kling task ${status}: ${json.code ?? ''} ${json.message ?? ''}`.trim())
+      if (status === 'failed') {
+        const message = json.data?.task_status_msg ?? json.message ?? ''
+        throw new ImageGenError('PROVIDER_ERROR', `kling task failed: ${message}`.trim())
       }
-      // PENDING / RUNNING
+      // submitted / processing
       return { kind: 'pending', providerTaskId }
     },
   }

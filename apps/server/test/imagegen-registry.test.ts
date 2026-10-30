@@ -13,7 +13,7 @@ describe('createImageGenProvidersFromEnv', () => {
       OPENAI_API_KEY: 'a',
       ARK_API_KEY: 'b',
       GOOGLE_API_KEY: 'c',
-      DASHSCOPE_API_KEY: 'd',
+      KLING_API_KEY: 'd',
       MINIMAX_API_KEY: 'e',
     })
     expect([...cfg.providers.keys()]).toEqual(['openai', 'seedream', 'imagen', 'kling', 'minimax'])

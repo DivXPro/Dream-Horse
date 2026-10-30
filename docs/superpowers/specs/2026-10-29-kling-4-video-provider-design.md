@@ -30,7 +30,7 @@
 - 不实现 4K：公开 4.0 文本/图生视频 API 仅接受 `720p`/`1080p`。
 - 不支持 `seed`、`cameraFixed`、独立 negative prompt 字段（负向词合并进 prompt）。
 - 不做 Omni 之外的视频编辑工作流 UI（视频编辑通过显式 `baseVideoAssetId` 触发）。
-- `DASHSCOPE_API_KEY` 不再驱动视频生成；图片生成的 `kling` provider 不受影响。
+- `DASHSCOPE_API_KEY` 不再驱动视频生成；图片生成的 `kling` provider 也已迁移到官方 `KLING_API_KEY` / `/v1/images/omni-image`。
 
 ## 3. 架构：能力协商 + 中立请求 + adapter 翻译
 
@@ -210,7 +210,7 @@ voice(voice_1..n, voice_id)
 - `KLING_API_KEY`：启用 `kling-video`。
 - `KLING_VIDEO_BASE_URL`：默认 `https://api-beijing.klingai.com`；海外可设
   `https://api-singapore.klingai.com`。
-- `createVideoGenProvidersFromEnv` 移除视频侧的 `DASHSCOPE_API_KEY` 分支；图片侧不变。
+- `createVideoGenProvidersFromEnv` 移除视频侧的 `DASHSCOPE_API_KEY` 分支；图片侧使用官方 Kling Image 3.0 Omni。
 - `VIDEO_GEN_PROVIDER_IDS` 常量集中声明合法 id，替换 service 内的硬编码白名单。
 - `ULTRA_MODELS['kling-video']` 保持 `undefined`。
 
@@ -239,7 +239,7 @@ voice(voice_1..n, voice_id)
 - **service**：显式关键帧、timeline 推导、超上限截断、provider 不支持时降级、自动参考图
   （标签/去重/排除关键帧）、显式参考图覆盖 auto、参考视频/主体/音色上限、workspace 隔离、
   mime 校验、持久化字段。
-- **registry**：`KLING_API_KEY` 启用 `kling-video`；`DASHSCOPE_API_KEY` 不再启用视频；
+- **registry**：`KLING_API_KEY` 启用 `kling-video` 和官方图片 `kling`；`DASHSCOPE_API_KEY` 不再启用视频/图片；
   `VIDEO_GEN_DEFAULT_PROVIDER` 行为不变。
 - **web**：api 类型编译；ProductionView `keyframesTruncated` 提示。
 - 全量：`npx vitest run`（server + web）+ `npx tsc -b`（或仓库既有 typecheck 脚本）。

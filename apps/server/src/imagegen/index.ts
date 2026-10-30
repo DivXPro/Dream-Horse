@@ -23,7 +23,7 @@ export type ImageGenEnvConfig = {
  *   OPENAI_API_KEY     (+ OPENAI_BASE_URL)
  *   ARK_API_KEY        (+ ARK_BASE_URL)         — 火山方舟 Seedream
  *   GOOGLE_API_KEY     (+ GOOGLE_IMAGE_BASE_URL) — Gemini Interactions API
- *   DASHSCOPE_API_KEY  (+ DASHSCOPE_BASE_URL)    — 可灵 via 阿里云百炼
+ *   KLING_API_KEY      (+ KLING_IMAGE_BASE_URL)  — 可灵官方图片 API
  *   MINIMAX_API_KEY    (+ MINIMAX_BASE_URL)
  */
 export function createImageGenProvidersFromEnv(
@@ -49,10 +49,12 @@ export function createImageGenProvidersFromEnv(
       ...(env['GOOGLE_IMAGE_BASE_URL'] ? { baseUrl: env['GOOGLE_IMAGE_BASE_URL'] } : {}),
     }))
   }
-  if (env['DASHSCOPE_API_KEY']) {
+  const klingImageBase = env['KLING_IMAGE_BASE_URL'] ?? env['KLING_VIDEO_BASE_URL']
+  if (env['KLING_API_KEY']) {
     providers.set('kling', createKlingProvider({
-      apiKey: env['DASHSCOPE_API_KEY'],
-      ...(env['DASHSCOPE_BASE_URL'] ? { baseUrl: env['DASHSCOPE_BASE_URL'] } : {}),
+      apiKey: env['KLING_API_KEY'],
+      ...(klingImageBase ? { baseUrl: klingImageBase } : {}),
+      ...(env['KLING_IMAGE_MODEL'] ? { defaultModel: env['KLING_IMAGE_MODEL'] } : {}),
     }))
   }
   if (env['MINIMAX_API_KEY']) {

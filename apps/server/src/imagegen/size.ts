@@ -29,11 +29,16 @@ export const GOOGLE_RATIOS: Ratio[] = [
   { w: 21, h: 9 },
 ]
 
-/** Kling (百炼) supports exactly three ratios. */
+/** Kling Image 3.0 Omni aspect ratios. */
 export const KLING_RATIOS: Ratio[] = [
   { w: 16, h: 9 },
-  { w: 1, h: 1 },
   { w: 9, h: 16 },
+  { w: 1, h: 1 },
+  { w: 4, h: 3 },
+  { w: 3, h: 4 },
+  { w: 3, h: 2 },
+  { w: 2, h: 3 },
+  { w: 21, h: 9 },
 ]
 
 /** MiniMax image-01 aspect_ratio enum. */

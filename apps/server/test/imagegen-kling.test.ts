@@ -29,32 +29,31 @@ function baseRequest(overrides: Partial<ImageGenRequest> = {}): ImageGenRequest 
   }
 }
 
-describe('kling provider (百炼 async)', () => {
-  test('submit posts async task and returns pending with task_id', async () => {
-    const { fetchFn, calls } = fakeFetch(() => okJson({ output: { task_id: 'task_abc' } }))
+describe('kling official image provider', () => {
+  test('submits an official omni-image task with bearer auth', async () => {
+    const { fetchFn, calls } = fakeFetch(() => okJson({ code: 0, data: { task_id: 'task_abc' } }))
     const p = createKlingProvider({ apiKey: 'sk-x', fetchFn })
     const result = await p.generate(baseRequest())
     expect(result).toEqual({ kind: 'pending', providerTaskId: 'task_abc' })
-    expect(calls[0]!.url).toBe('https://dashscope.aliyuncs.com/api/v1/services/aigc/image-generation/generation')
+    expect(calls[0]!.url).toBe('https://api-beijing.klingai.com/v1/images/omni-image')
     const headers = calls[0]!.init.headers as Record<string, string>
-    expect(headers['x-dashscope-async']).toBe('enable')
     expect(headers['authorization']).toBe('Bearer sk-x')
+    expect(headers['x-dashscope-async']).toBeUndefined()
     const body = JSON.parse(String(calls[0]!.init.body))
-    expect(body.model).toBe('kling/kling-v3-image-generation')
-    expect(body.input.messages[0].content[0]).toEqual({ text: '雨夜码头' })
-    expect(body.parameters).toMatchObject({ aspect_ratio: '16:9', resolution: '1k', n: 1, watermark: false })
+    expect(body).toMatchObject({
+      model_name: 'kling-v3-omni',
+      prompt: '雨夜码头',
+      resolution: '2k',
+      aspect_ratio: '16:9',
+      result_type: 'single',
+      n: 1,
+      watermark_info: { enabled: false },
+    })
+    expect(body.image_list).toBeUndefined()
   })
 
-  test('i2i requires referenceUrls (clear error naming the env var)', async () => {
-    const { fetchFn } = fakeFetch(() => okJson({}))
-    const p = createKlingProvider({ apiKey: 'k', fetchFn })
-    await expect(
-      p.generate(baseRequest({ references: [{ mimeType: 'image/png', data: Buffer.from('r') }] })),
-    ).rejects.toMatchObject({ code: 'PROVIDER_ERROR', message: expect.stringContaining('IMAGE_GEN_PUBLIC_BASE_URL') })
-  })
-
-  test('reference urls travel in the content array', async () => {
-    const { fetchFn, calls } = fakeFetch(() => okJson({ output: { task_id: 't' } }))
+  test('reference urls travel in image_list', async () => {
+    const { fetchFn, calls } = fakeFetch(() => okJson({ code: 0, data: { task_id: 't' } }))
     const p = createKlingProvider({ apiKey: 'k', fetchFn })
     await p.generate(
       baseRequest({
@@ -63,33 +62,47 @@ describe('kling provider (百炼 async)', () => {
       }),
     )
     const body = JSON.parse(String(calls[0]!.init.body))
-    expect(body.input.messages[0].content[1]).toEqual({ image: 'https://my.host/api/workspaces/w1/assets/asset_1' })
+    expect(body.image_list).toEqual([{ image: 'https://my.host/api/workspaces/w1/assets/asset_1' }])
   })
 
-  test('omni series option maps to result_type/series_amount', async () => {
-    const { fetchFn, calls } = fakeFetch(() => okJson({ output: { task_id: 't' } }))
+  test('series option maps to result_type/series_amount and drops n', async () => {
+    const { fetchFn, calls } = fakeFetch(() => okJson({ code: 0, data: { task_id: 't' } }))
     const p = createKlingProvider({ apiKey: 'k', fetchFn })
-    await p.generate(baseRequest({ model: 'kling/kling-v3-omni-image-generation', options: { series: true }, n: 4 }))
+    await p.generate(baseRequest({ options: { series: true }, n: 4 }))
     const body = JSON.parse(String(calls[0]!.init.body))
-    expect(body.parameters).toMatchObject({ result_type: 'series', series_amount: 4 })
+    expect(body.result_type).toBe('series')
+    expect(body.series_amount).toBe(4)
+    expect(body.n).toBeUndefined()
   })
 
-  test('checkTask polls status; PENDING stays pending', async () => {
-    const { fetchFn, calls } = fakeFetch(() => okJson({ output: { task_status: 'RUNNING' } }))
+  test('i2i requires referenceUrls', async () => {
+    const { fetchFn } = fakeFetch(() => okJson({}))
+    const p = createKlingProvider({ apiKey: 'k', fetchFn })
+    await expect(
+      p.generate(baseRequest({ references: [{ mimeType: 'image/png', data: Buffer.from('r') }] })),
+    ).rejects.toMatchObject({ code: 'PROVIDER_ERROR', message: expect.stringContaining('IMAGE_GEN_PUBLIC_BASE_URL') })
+  })
+
+  test('checkTask keeps processing status pending', async () => {
+    const { fetchFn, calls } = fakeFetch(() => okJson({ code: 0, data: { task_status: 'processing' } }))
     const p = createKlingProvider({ apiKey: 'k', fetchFn })
     const result = await p.checkTask!('task_abc')
     expect(result).toEqual({ kind: 'pending', providerTaskId: 'task_abc' })
-    expect(calls[0]!.url).toBe('https://dashscope.aliyuncs.com/api/v1/tasks/task_abc')
+    expect(calls[0]!.url).toBe('https://api-beijing.klingai.com/v1/images/omni-image/task_abc')
   })
 
-  test('checkTask downloads result urls immediately on SUCCEEDED', async () => {
+  test('checkTask downloads images and series images on succeed', async () => {
     const img = Buffer.from([1, 2, 3])
     const { fetchFn } = fakeFetch((url) => {
-      if (url.includes('/api/v1/tasks/')) {
+      if (url.includes('/v1/images/omni-image/')) {
         return okJson({
-          output: {
-            task_status: 'SUCCEEDED',
-            choices: [{ message: { content: [{ type: 'image', image: 'https://results.example/a.png' }] } }],
+          code: 0,
+          data: {
+            task_status: 'succeed',
+            task_result: {
+              images: [{ index: 0, url: 'https://results.example/a.png' }],
+              series_images: [{ index: 1, url: 'https://results.example/b.png' }],
+            },
           },
         })
       }
@@ -99,16 +112,29 @@ describe('kling provider (百炼 async)', () => {
     const result = await p.checkTask!('task_abc')
     expect(result.kind).toBe('completed')
     if (result.kind === 'completed') {
+      expect(result.images).toHaveLength(2)
       expect(result.images[0]!.data).toEqual(img)
       expect(result.images[0]!.mimeType).toBe('image/png')
     }
   })
 
-  test('checkTask throws PROVIDER_ERROR on FAILED', async () => {
+  test('checkTask throws PROVIDER_ERROR on failed', async () => {
     const { fetchFn } = fakeFetch(() =>
-      okJson({ output: { task_status: 'FAILED' }, code: 'InvalidParameter', message: 'bad prompt' }),
+      okJson({ code: 0, data: { task_status: 'failed', task_status_msg: 'content blocked' } }),
     )
     const p = createKlingProvider({ apiKey: 'k', fetchFn })
-    await expect(p.checkTask!('t')).rejects.toMatchObject({ code: 'PROVIDER_ERROR', message: expect.stringContaining('bad prompt') })
+    await expect(p.checkTask!('t')).rejects.toMatchObject({
+      code: 'PROVIDER_ERROR',
+      message: expect.stringContaining('content blocked'),
+    })
+  })
+
+  test('submit non-zero code is a provider error', async () => {
+    const { fetchFn } = fakeFetch(() => okJson({ code: 1201, message: 'invalid key' }))
+    const p = createKlingProvider({ apiKey: 'k', fetchFn })
+    await expect(p.generate(baseRequest())).rejects.toMatchObject({
+      code: 'PROVIDER_ERROR',
+      message: expect.stringContaining('invalid key'),
+    })
   })
 })

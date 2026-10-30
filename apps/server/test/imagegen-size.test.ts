@@ -19,7 +19,7 @@ describe('nearestRatio', () => {
   })
   test('approximate ratios snap to the closest enum', () => {
     expect(nearestRatio({ width: 1024, height: 576 }, MINIMAX_RATIOS)).toEqual({ w: 16, h: 9 })
-    expect(nearestRatio({ width: 1200, height: 1000 }, KLING_RATIOS)).toEqual({ w: 1, h: 1 })
+    expect(nearestRatio({ width: 1200, height: 1000 }, KLING_RATIOS)).toEqual({ w: 4, h: 3 })
     expect(nearestRatio({ width: 600, height: 1200 }, KLING_RATIOS)).toEqual({ w: 9, h: 16 })
   })
 })

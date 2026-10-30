@@ -148,11 +148,12 @@ export const PROVIDER_CATALOG: Record<ProviderModuleKey, ProviderModuleCatalog> 
       },
       {
         id: 'kling',
-        label: 'Kling（百炼）',
-        envKey: 'DASHSCOPE_API_KEY',
-        envBase: 'DASHSCOPE_BASE_URL',
-        defaultBaseUrl: 'https://dashscope.aliyuncs.com',
-        defaultModel: 'kling/kling-v3-image-generation',
+        label: 'Kling（官方）',
+        envKey: 'KLING_API_KEY',
+        envBase: 'KLING_IMAGE_BASE_URL',
+        envModel: 'KLING_IMAGE_MODEL',
+        defaultBaseUrl: 'https://api-beijing.klingai.com',
+        defaultModel: 'kling-v3-omni',
       },
       {
         id: 'minimax',
