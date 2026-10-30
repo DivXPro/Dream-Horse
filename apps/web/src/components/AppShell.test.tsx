@@ -35,6 +35,14 @@ test('rename updates the catalog and the workspace selector from the same state'
 const PROP_WATCH: Prop = { id: 'prop_watch' as PropId, name: '旧怀表', category: '随身物品', createdAt: 0 }
 const PROP_TICKET: Prop = { id: 'prop_ticket' as PropId, name: '褪色戏票', createdAt: 0 }
 
+test('⌘, opens the settings route', async () => {
+  const runtime = createTestRuntime()
+  render(<AppRuntimeContext.Provider value={runtime}><AppShell /></AppRuntimeContext.Provider>)
+  fireEvent.keyDown(window, { key: ',', metaKey: true })
+  await screen.findByRole('heading', { name: '设置' })
+  expect(location.hash).toBe('#/settings')
+})
+
 test('道具导航展示实时数量并打开道具库', async () => {
   const runtime = createTestRuntime()
   act(() => {

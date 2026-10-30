@@ -20,6 +20,7 @@ import { DEFAULT_AGENT_ATTACHMENT_LIMITS } from './agent/attachments/config.js'
 import type { AgentAttachmentLimits } from './agent/attachments/types.js'
 import { eventRoutes } from './routes/events.js'
 import { settingsRoutes } from './routes/settings.js'
+import { accountRoutes } from './routes/account.js'
 import { createEventBus } from './realtime/event-bus.js'
 import type { EventBus } from './realtime/event-bus.js'
 import { DEFAULT_PRESIGN_TTL_SECONDS } from './storage/index.js'
@@ -139,6 +140,7 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   await app.register(agentAttachmentRoutes)
   await app.register(agentRoutes)
   await app.register(settingsRoutes)
+  await app.register(accountRoutes)
   await recoverStageCloneGroups(db)
   await reconcileStageReferenceCaches(db)
   return app

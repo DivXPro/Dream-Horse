@@ -13,7 +13,6 @@ import {
   Package,
   PenLine,
   Plus,
-  Settings,
   Users,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -45,7 +44,7 @@ import { WorkspaceStageView } from '../views/WorkspaceStageView.js'
 import { CreateScriptDialog } from './CreateScriptDialog.js'
 import { PiChat } from '../agent/PiChat.js'
 import { Toaster } from './ui/sonner.js'
-import { ThemeToggle } from './ThemeToggle.js'
+import { AccountMenu } from './AccountMenu.js'
 import { StageEditorErrorBoundary } from '../stage/StageEditorErrorBoundary.js'
 
 const StageEditorView = lazy(() => import('../views/StageEditorView.js').then((module) => ({
@@ -101,6 +100,17 @@ export function AppShell({ onSelectWorkspace }: { onSelectWorkspace?: (workspace
   useEffect(() => {
     void refreshWorkspaces()
   }, [refreshWorkspaces])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key === ',') {
+        event.preventDefault()
+        navigate({ name: 'settings' })
+      }
+    }
+    addEventListener('keydown', onKeyDown)
+    return () => removeEventListener('keydown', onKeyDown)
+  }, [navigate])
 
   const characterCount = useSyncExternalStore(
     entityStore?.subscribe ?? emptySubscribe,
@@ -206,21 +216,8 @@ export function AppShell({ onSelectWorkspace }: { onSelectWorkspace?: (workspace
           </button>
         </nav>
 
-        <div className="mt-auto flex w-full items-center justify-center gap-1 border-t border-sidebar-border pt-3">
-          <ThemeToggle />
-          <button
-            type="button"
-            aria-label="设置"
-            aria-current={route.name === 'settings' ? 'page' : undefined}
-            onClick={() => navigate({ name: 'settings' })}
-            className={cn(
-              'flex size-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground',
-              route.name === 'settings' && 'bg-sidebar-accent text-sidebar-accent-foreground',
-            )}
-            title="设置"
-          >
-            <Settings className="size-4" />
-          </button>
+        <div className="mt-auto flex w-full justify-center border-t border-sidebar-border pt-3">
+          <AccountMenu onOpenSettings={() => navigate({ name: 'settings' })} />
         </div>
       </aside>
 
