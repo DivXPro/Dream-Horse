@@ -27,7 +27,7 @@ function userMessage(id: string, text: string): UIMessage {
 describe('AgentSessionsStore', () => {
   test('create + list orders by updatedAt desc', async () => {
     const { store } = makeStore()
-    const a = await store.create(WS, USER, { provider: 'kimi', model: 'kimi-k2.6' })
+    const a = await store.create(WS, USER, { provider: 'kimi', model: 'k3.1-pro' })
     const b = await store.create(WS, USER)
     const sessions = await store.list(WS, USER)
     expect(sessions.map((s) => s.id)).toEqual([b.id, a.id])

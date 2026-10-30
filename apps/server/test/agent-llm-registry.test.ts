@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { createAgentLlmProvidersFromEnv } from '../src/agent/llm/index.js'
+import { normalizeKimiBaseUrl } from '../src/agent/llm/kimi.js'
 
 describe('createAgentLlmProvidersFromEnv', () => {
   test('no keys → empty registry, no default', () => {
@@ -43,12 +44,30 @@ describe('createAgentLlmProvidersFromEnv', () => {
     ).toThrow(/AGENT_LLM_DEFAULT_PROVIDER/)
   })
 
+  test('Kimi Code base URL gets exactly one /v1 suffix', () => {
+    expect(normalizeKimiBaseUrl('https://api.kimi.com/coding')).toBe('https://api.kimi.com/coding/v1')
+    expect(normalizeKimiBaseUrl('https://api.kimi.com/coding/')).toBe('https://api.kimi.com/coding/v1')
+    expect(normalizeKimiBaseUrl('https://api.kimi.com/coding/v1')).toBe('https://api.kimi.com/coding/v1')
+    expect(normalizeKimiBaseUrl('https://api.moonshot.cn/anthropic')).toBe(
+      'https://api.moonshot.cn/anthropic/v1',
+    )
+  })
+
+  test('Kimi defaults to k3.1-pro with image input', () => {
+    const cfg = createAgentLlmProvidersFromEnv({ KIMI_API_KEY: 'a' })
+    expect(cfg.providers.get('kimi')?.capabilities).toMatchObject({
+      models: ['k3.1-pro'],
+      toolCalling: true,
+    })
+    expect(cfg.providers.get('kimi')?.capabilities.nativeFileMediaTypes).toContain('image/png')
+  })
+
   test('custom Kimi model reaches capabilities; MOONSHOT_API_KEY is accepted', () => {
     const cfg = createAgentLlmProvidersFromEnv({
       MOONSHOT_API_KEY: 'a',
-      AGENT_KIMI_MODEL: 'kimi-k3.1-pro',
+      AGENT_KIMI_MODEL: 'k3.1-pro[1m]',
     })
-    expect(cfg.providers.get('kimi')?.capabilities.models).toEqual(['kimi-k3.1-pro'])
+    expect(cfg.providers.get('kimi')?.capabilities.models).toEqual(['k3.1-pro[1m]'])
   })
 
   test('OpenAI defaults to gpt-5, AGENT_OPENAI_MODEL overrides', () => {

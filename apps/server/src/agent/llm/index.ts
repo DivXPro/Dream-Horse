@@ -15,8 +15,8 @@ export type { AgentLlmEnvConfig, AgentLlmProvider } from './types.js'
  *   DEEPSEEK_API_KEY  (+ DEEPSEEK_BASE_URL, AGENT_DEEPSEEK_MODEL)
  *   OPENAI_API_KEY    (+ AGENT_OPENAI_BASE_URL, AGENT_OPENAI_MODEL)
  *   ANTHROPIC_API_KEY (+ ANTHROPIC_BASE_URL, AGENT_ANTHROPIC_MODEL)
- *   KIMI_API_KEY      (+ KIMI_BASE_URL, AGENT_KIMI_MODEL)
- *   MOONSHOT_API_KEY is accepted as an alias for KIMI_API_KEY.
+ *   KIMI_API_KEY      (+ KIMI_BASE_URL, AGENT_KIMI_MODEL; Kimi Code endpoint)
+ *   KIMI_CODE_API_KEY / MOONSHOT_API_KEY are accepted as aliases.
  *
  * Without AGENT_LLM_DEFAULT_PROVIDER the fallback default follows
  * registration order — DeepSeek first, as the primary agent model.
@@ -48,7 +48,7 @@ export function createAgentLlmProvidersFromEnv(
       ...(env['AGENT_ANTHROPIC_MODEL'] ? { defaultModel: env['AGENT_ANTHROPIC_MODEL'] } : {}),
     }))
   }
-  const kimiKey = env['KIMI_API_KEY'] ?? env['MOONSHOT_API_KEY']
+  const kimiKey = env['KIMI_API_KEY'] ?? env['KIMI_CODE_API_KEY'] ?? env['MOONSHOT_API_KEY']
   if (kimiKey) {
     providers.set('kimi', createKimiLlmProvider({
       apiKey: kimiKey,
