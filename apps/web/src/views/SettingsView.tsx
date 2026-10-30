@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Loader2, Save } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AlertCircle, Check, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -68,6 +68,10 @@ function toDraft(view: ProviderSettingsResponse): Draft {
   return draft
 }
 
+function normalizeBaseUrl(value: string): string {
+  return value.trim().replace(/\/+$/, '')
+}
+
 function buildInput(view: ProviderSettingsResponse, draft: Draft): ProviderSettingsInput {
   const input: ProviderSettingsInput = {}
   for (const { key } of MODULES) {
@@ -77,8 +81,12 @@ function buildInput(view: ProviderSettingsResponse, draft: Draft): ProviderSetti
     if (current.defaultProvider !== (module.defaultProvider ?? '')) {
       entry.defaultProvider = current.defaultProvider || null
     }
-    if (key !== 'agentLlm' && current.publicBaseUrl !== (module.publicBaseUrl ?? '')) {
-      entry.publicBaseUrl = current.publicBaseUrl.trim() || null
+    const publicBaseUrl = normalizeBaseUrl(current.publicBaseUrl)
+    if (
+      key !== 'agentLlm' &&
+      publicBaseUrl !== normalizeBaseUrl(module.publicBaseUrl ?? '')
+    ) {
+      entry.publicBaseUrl = publicBaseUrl || null
     }
     const providers: NonNullable<typeof entry.providers> = {}
     for (const provider of module.providers) {
@@ -89,11 +97,13 @@ function buildInput(view: ProviderSettingsResponse, draft: Draft): ProviderSetti
       const apiKey = local.apiKey.trim()
       if (apiKey !== '') override.apiKey = apiKey
       else if (local.clearKey && provider.keySource === 'settings') override.apiKey = null
-      if (local.baseUrl !== (provider.baseUrl ?? '')) {
-        override.baseUrl = local.baseUrl.trim() || null
+      const baseUrl = normalizeBaseUrl(local.baseUrl)
+      if (baseUrl !== normalizeBaseUrl(provider.baseUrl ?? '')) {
+        override.baseUrl = baseUrl || null
       }
-      if (local.model !== (provider.model ?? '')) {
-        override.model = local.model.trim() || null
+      const model = local.model.trim()
+      if (model !== (provider.model ?? '').trim()) {
+        override.model = model || null
       }
       if (Object.keys(override).length > 0) providers[provider.id] = override
     }
@@ -258,12 +268,58 @@ function ModulePanel({
   )
 }
 
+const AUTO_SAVE_MS = 500
+
+function clearSubmittedKeys(draft: Draft, input: ProviderSettingsInput): Draft {
+  let next = draft
+  for (const { key } of MODULES) {
+    const submitted = input[key]?.providers
+    if (!submitted) continue
+    for (const [id, override] of Object.entries(submitted)) {
+      if (!('apiKey' in override)) continue
+      const local = next[key].providers[id]
+      if (!local) continue
+      if (override.apiKey === null) {
+        if (local.clearKey) {
+          next = {
+            ...next,
+            [key]: {
+              ...next[key],
+              providers: {
+                ...next[key].providers,
+                [id]: { ...local, clearKey: false },
+              },
+            },
+          }
+        }
+      } else if (override.apiKey !== undefined && local.apiKey.trim() === override.apiKey) {
+        next = {
+          ...next,
+          [key]: {
+            ...next[key],
+            providers: {
+              ...next[key].providers,
+              [id]: { ...local, apiKey: '', clearKey: false },
+            },
+          },
+        }
+      }
+    }
+  }
+  return next
+}
+
 export function SettingsView() {
   const [view, setView] = useState<ProviderSettingsResponse | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const draftRef = useRef<Draft | null>(null)
+  const failedSignature = useRef<string | null>(null)
+  const savingRef = useRef(false)
+
+  draftRef.current = draft
 
   const load = async () => {
     setLoading(true)
@@ -272,6 +328,7 @@ export function SettingsView() {
       const next = await getProviderSettings()
       setView(next)
       setDraft(toDraft(next))
+      failedSignature.current = null
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -283,26 +340,51 @@ export function SettingsView() {
     void load()
   }, [])
 
-  const pending = useMemo(() => (view && draft ? buildInput(view, draft) : null), [view, draft])
-
-  const save = async () => {
-    if (!view || !draft || !pending) return
-    if (Object.keys(pending).length === 0) {
-      toast.info('没有需要保存的改动')
-      return
-    }
+  const commit = useCallback(async (input: ProviderSettingsInput, signature: string) => {
+    if (savingRef.current) return
+    savingRef.current = true
     setSaving(true)
     try {
-      const next = await saveProviderSettings(pending)
+      const next = await saveProviderSettings(input)
       setView(next)
-      setDraft(toDraft(next))
-      toast.success('API 设置已保存，新的请求会立即使用')
+      setDraft((current) => (current ? clearSubmittedKeys(current, input) : current))
+      failedSignature.current = null
+      setError(null)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err))
+      failedSignature.current = signature
+      const message = err instanceof Error ? err.message : String(err)
+      setError(message)
+      toast.error(message)
     } finally {
+      savingRef.current = false
       setSaving(false)
     }
+  }, [])
+
+  const pending = useMemo(() => (view && draft ? buildInput(view, draft) : null), [view, draft])
+  const hasPending = pending !== null && Object.keys(pending).length > 0
+
+  useEffect(() => {
+    if (!view || !draft || loading || saving) return
+    const input = buildInput(view, draft)
+    if (Object.keys(input).length === 0) return
+    const signature = JSON.stringify(input)
+    if (failedSignature.current === signature) return
+    const timer = setTimeout(() => {
+      void commit(input, signature)
+    }, AUTO_SAVE_MS)
+    return () => clearTimeout(timer)
+  }, [view, draft, loading, saving, commit])
+
+  const retry = () => {
+    if (!view || !draft) return
+    const input = buildInput(view, draft)
+    if (Object.keys(input).length === 0) return
+    failedSignature.current = null
+    void commit(input, JSON.stringify(input))
   }
+
+  const status = saving ? '保存中…' : error ? '保存失败' : hasPending ? '等待保存…' : '已自动保存'
 
   return (
     <div className="min-h-full overflow-auto">
@@ -311,24 +393,42 @@ export function SettingsView() {
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">设置</h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              Agent 大模型、图片生成和视频生成服务的 API 配置。密钥只写不读，保存后立即生效。
+              Agent 大模型、图片生成和视频生成服务的 API 配置。修改会自动保存；密钥只写不读。
             </p>
           </div>
-          <Button onClick={() => void save()} disabled={saving || loading}>
-            {saving ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <Save data-icon="inline-start" />}
-            保存
-          </Button>
+          <span
+            className="flex items-center gap-1.5 pt-1 text-xs text-muted-foreground"
+            data-testid="settings-save-status"
+          >
+            {saving ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : error ? (
+              <AlertCircle className="size-3.5 text-destructive" />
+            ) : (
+              <Check className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+            )}
+            {status}
+          </span>
         </div>
 
-        {error ? (
+        {error && (
           <div className="mt-6 rounded-xl border border-destructive/30 bg-destructive/5 p-5">
             <p className="text-sm text-destructive">{error}</p>
-            <Button variant="outline" size="sm" className="mt-3" onClick={() => void load()}>
-              重试
-            </Button>
+            <div className="mt-3 flex gap-2">
+              <Button variant="outline" size="sm" onClick={retry} disabled={saving || loading || !view || !draft}>
+                重试
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => void load()}>
+                重新加载
+              </Button>
+            </div>
           </div>
-        ) : loading || !view || !draft ? (
-          <div className="mt-6 rounded-xl border bg-card p-5 text-sm text-muted-foreground">正在加载设置…</div>
+        )}
+
+        {loading || !view || !draft ? (
+          loading ? (
+            <div className="mt-6 rounded-xl border bg-card p-5 text-sm text-muted-foreground">正在加载设置…</div>
+          ) : null
         ) : (
           <>
             {view.warnings.length > 0 && (

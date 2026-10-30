@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { SettingsView } from './SettingsView.js'
 import type { ProviderSettingsResponse } from '../settings/api.js'
@@ -140,6 +140,7 @@ describe('SettingsView', () => {
       screen.getByPlaceholderText('已配置（环境变量 DEEPSEEK_API_KEY），留空保持不变'),
     ).toBeInTheDocument()
     expect(screen.queryByDisplayValue('env-deepseek-key')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '保存' })).not.toBeInTheDocument()
   })
 
   test('saves an API key override and refreshes the source badge', async () => {
@@ -147,9 +148,8 @@ describe('SettingsView', () => {
     render(<SettingsView />)
     const input = await screen.findByPlaceholderText('已配置（环境变量 DEEPSEEK_API_KEY），留空保持不变')
     fireEvent.change(input, { target: { value: 'sk-new-key' } })
-    fireEvent.click(screen.getByRole('button', { name: '保存' }))
 
-    await waitFor(() => expect(puts).toHaveLength(1))
+    await waitFor(() => expect(puts).toHaveLength(1), { timeout: 2500 })
     expect(puts[0]).toMatchObject({
       agentLlm: { providers: { deepseek: { apiKey: 'sk-new-key' } } },
     })
@@ -158,14 +158,24 @@ describe('SettingsView', () => {
     ).toBeInTheDocument()
   })
 
+  test('does not auto-save in a loop when the server normalizes a trailing slash', async () => {
+    const { puts } = mockFetch(fixture())
+    render(<SettingsView />)
+    const card = await screen.findByTestId('settings-provider-deepseek')
+    const input = within(card).getByDisplayValue('https://api.deepseek.com/v1')
+    fireEvent.change(input, { target: { value: 'https://api.deepseek.com/v1/' } })
+
+    await new Promise((resolve) => setTimeout(resolve, 800))
+    expect(puts).toHaveLength(0)
+  })
+
   test('sends enabled=false when a provider is toggled off', async () => {
     const { puts } = mockFetch(fixture())
     render(<SettingsView />)
     const toggle = await screen.findByLabelText('启用 DeepSeek')
     fireEvent.click(toggle)
-    fireEvent.click(screen.getByRole('button', { name: '保存' }))
 
-    await waitFor(() => expect(puts).toHaveLength(1))
+    await waitFor(() => expect(puts).toHaveLength(1), { timeout: 2500 })
     expect(puts[0]).toMatchObject({
       agentLlm: { providers: { deepseek: { enabled: false } } },
     })
@@ -185,9 +195,8 @@ describe('SettingsView', () => {
     fireEvent.click(await screen.findByRole('tab', { name: '图片生成' }))
     const input = await screen.findByPlaceholderText('https://your-domain.example')
     fireEvent.change(input, { target: { value: 'https://assets.example.com' } })
-    fireEvent.click(screen.getByRole('button', { name: '保存' }))
 
-    await waitFor(() => expect(puts).toHaveLength(1))
+    await waitFor(() => expect(puts).toHaveLength(1), { timeout: 2500 })
     expect(puts[0]).toMatchObject({ imageGen: { publicBaseUrl: 'https://assets.example.com' } })
   })
 })

@@ -82,7 +82,10 @@ already read per request.
 - Empty key input keeps the existing value; a clear button removes a DB
   override and falls back to env.
 - Default-provider select and module public base URL sit above the cards.
-- Saving shows a toast; validation errors come from the API.
+- There is no Save button: edits are debounced (~500 ms) and PUT automatically.
+  A status line shows 保存中 / 等待保存 / 已自动保存 / 保存失败; failures expose
+  a retry button. API keys are cleared from the input after a successful save
+  so the value is never echoed back.
 
 ## Verification
 
