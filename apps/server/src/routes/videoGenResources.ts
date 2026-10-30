@@ -14,15 +14,15 @@ function errorEnvelope(reply: FastifyReply, err: VideoGenError) {
 }
 
 export function videoGenResourceRoutes(app: FastifyInstance) {
-  const service = new VideoGenResourceService({ db: app.db, config: app.videoGen })
+  const createService = () => new VideoGenResourceService({ db: app.db, config: app.videoGen })
 
   const create = (kind: 'subject' | 'voice') => async (request: unknown, reply: FastifyReply) => {
     const req = request as { params: { workspaceId: string }; body: unknown }
     try {
       const resource =
         kind === 'subject'
-          ? await service.createSubject(req.params.workspaceId, req.body)
-          : await service.createVoice(req.params.workspaceId, req.body)
+          ? await createService().createSubject(req.params.workspaceId, req.body)
+          : await createService().createVoice(req.params.workspaceId, req.body)
       return reply.code(201).send({ resource })
     } catch (err) {
       if (isVideoGenError(err)) return errorEnvelope(reply, err)
@@ -41,7 +41,7 @@ export function videoGenResourceRoutes(app: FastifyInstance) {
     const { kind, characterId } = request.query as { kind?: string; characterId?: string }
     try {
       return {
-        resources: await service.list(workspaceId, {
+        resources: await createService().list(workspaceId, {
           ...(kind !== undefined ? { kind } : {}),
           ...(characterId !== undefined ? { characterId } : {}),
         }),
@@ -56,7 +56,7 @@ export function videoGenResourceRoutes(app: FastifyInstance) {
   app.get('/api/workspaces/:workspaceId/video-gen/resources/:id', async (request, reply) => {
     const { workspaceId, id } = request.params as { workspaceId: string; id: string }
     try {
-      const resource = await service.get(workspaceId, id)
+      const resource = await createService().get(workspaceId, id)
       if (!resource) {
         return reply.code(404).send({ error: { code: 'RESOURCE_NOT_FOUND', message: 'video resource not found' } })
       }
@@ -70,7 +70,7 @@ export function videoGenResourceRoutes(app: FastifyInstance) {
   // DELETE /api/workspaces/:workspaceId/video-gen/resources/:id
   app.delete('/api/workspaces/:workspaceId/video-gen/resources/:id', async (request, reply) => {
     const { workspaceId, id } = request.params as { workspaceId: string; id: string }
-    const deleted = await service.delete(workspaceId, id)
+    const deleted = await createService().delete(workspaceId, id)
     if (!deleted) {
       return reply.code(404).send({ error: { code: 'RESOURCE_NOT_FOUND', message: 'video resource not found' } })
     }

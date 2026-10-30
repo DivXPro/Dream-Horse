@@ -1,0 +1,189 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, test, vi } from 'vitest'
+import { SettingsView } from './SettingsView.js'
+import type { ProviderSettingsResponse } from '../settings/api.js'
+
+function fixture(overrides: Partial<ProviderSettingsResponse['modules']['agentLlm']['providers'][number]> = {}): ProviderSettingsResponse {
+  return {
+    warnings: [],
+    modules: {
+      agentLlm: {
+        label: 'Agent 大模型',
+        description: 'Agent',
+        defaultProvider: 'deepseek',
+        publicBaseUrl: null,
+        providers: [
+          {
+            id: 'deepseek',
+            label: 'DeepSeek',
+            envKey: 'DEEPSEEK_API_KEY',
+            hasKey: true,
+            keySource: 'env',
+            enabled: true,
+            effectiveEnabled: true,
+            baseUrl: 'https://api.deepseek.com/v1',
+            model: 'deepseek-flash',
+            defaultBaseUrl: 'https://api.deepseek.com/v1',
+            defaultModel: 'deepseek-flash',
+            ...overrides,
+          },
+          {
+            id: 'minimax',
+            label: 'MiniMax',
+            envKey: 'MINIMAX_API_KEY',
+            hasKey: false,
+            keySource: 'none',
+            enabled: true,
+            effectiveEnabled: false,
+            baseUrl: 'https://api.minimaxi.com/v1',
+            model: 'MiniMax-M2',
+            defaultBaseUrl: 'https://api.minimaxi.com/v1',
+            defaultModel: 'MiniMax-M2',
+          },
+        ],
+      },
+      imageGen: {
+        label: '图片生成',
+        description: 'Image',
+        defaultProvider: 'openai',
+        publicBaseUrl: null,
+        providers: [
+          {
+            id: 'openai',
+            label: 'OpenAI',
+            envKey: 'OPENAI_API_KEY',
+            hasKey: true,
+            keySource: 'settings',
+            enabled: true,
+            effectiveEnabled: true,
+            baseUrl: 'https://api.openai.com',
+            model: 'gpt-image-2',
+            defaultBaseUrl: 'https://api.openai.com',
+            defaultModel: 'gpt-image-2',
+          },
+        ],
+      },
+      videoGen: {
+        label: '视频生成',
+        description: 'Video',
+        defaultProvider: null,
+        publicBaseUrl: null,
+        providers: [
+          {
+            id: 'seedance',
+            label: 'Seedance 2.5',
+            envKey: 'ARK_API_KEY',
+            hasKey: false,
+            keySource: 'none',
+            enabled: true,
+            effectiveEnabled: false,
+            baseUrl: 'https://ark.cn-beijing.volces.com',
+            model: 'doubao-seedance-2-5-260628',
+            defaultBaseUrl: 'https://ark.cn-beijing.volces.com',
+            defaultModel: 'doubao-seedance-2-5-260628',
+          },
+        ],
+      },
+    },
+  }
+}
+
+function mockFetch(initial: ProviderSettingsResponse) {
+  let current = initial
+  const puts: unknown[] = []
+  const fetchFn = vi.fn(async (_url: unknown, init?: RequestInit) => {
+    if ((init?.method ?? 'GET') === 'PUT') {
+      const body = JSON.parse(String(init?.body))
+      puts.push(body)
+      current = {
+        ...current,
+        modules: {
+          ...current.modules,
+          agentLlm: {
+            ...current.modules.agentLlm,
+            providers: current.modules.agentLlm.providers.map((provider) =>
+              provider.id === 'deepseek' && body.agentLlm?.providers?.deepseek?.apiKey
+                ? { ...provider, hasKey: true, keySource: 'settings' as const, effectiveEnabled: true }
+                : provider,
+            ),
+          },
+          imageGen: {
+            ...current.modules.imageGen,
+            ...(body.imageGen?.publicBaseUrl !== undefined
+              ? { publicBaseUrl: body.imageGen.publicBaseUrl }
+              : {}),
+          },
+        },
+      }
+      return new Response(JSON.stringify(current), { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+    return new Response(JSON.stringify(current), { status: 200, headers: { 'content-type': 'application/json' } })
+  })
+  vi.stubGlobal('fetch', fetchFn)
+  return { puts, fetchFn }
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('SettingsView', () => {
+  test('renders env-backed providers without exposing the key', async () => {
+    mockFetch(fixture())
+    render(<SettingsView />)
+    expect(await screen.findByTestId('settings-provider-deepseek')).toBeInTheDocument()
+    expect(
+      screen.getByPlaceholderText('已配置（环境变量 DEEPSEEK_API_KEY），留空保持不变'),
+    ).toBeInTheDocument()
+    expect(screen.queryByDisplayValue('env-deepseek-key')).not.toBeInTheDocument()
+  })
+
+  test('saves an API key override and refreshes the source badge', async () => {
+    const { puts } = mockFetch(fixture())
+    render(<SettingsView />)
+    const input = await screen.findByPlaceholderText('已配置（环境变量 DEEPSEEK_API_KEY），留空保持不变')
+    fireEvent.change(input, { target: { value: 'sk-new-key' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() => expect(puts).toHaveLength(1))
+    expect(puts[0]).toMatchObject({
+      agentLlm: { providers: { deepseek: { apiKey: 'sk-new-key' } } },
+    })
+    expect(
+      await screen.findByPlaceholderText('已配置（来自设置），留空保持不变'),
+    ).toBeInTheDocument()
+  })
+
+  test('sends enabled=false when a provider is toggled off', async () => {
+    const { puts } = mockFetch(fixture())
+    render(<SettingsView />)
+    const toggle = await screen.findByLabelText('启用 DeepSeek')
+    fireEvent.click(toggle)
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() => expect(puts).toHaveLength(1))
+    expect(puts[0]).toMatchObject({
+      agentLlm: { providers: { deepseek: { enabled: false } } },
+    })
+  })
+
+  test('renders a module with no default provider', async () => {
+    mockFetch(fixture())
+    render(<SettingsView />)
+    fireEvent.click(await screen.findByRole('tab', { name: '视频生成' }))
+    expect(await screen.findByTestId('settings-provider-seedance')).toBeInTheDocument()
+    expect(screen.getByText('未选择')).toBeInTheDocument()
+  })
+
+  test('saves the image public base URL', async () => {
+    const { puts } = mockFetch(fixture())
+    render(<SettingsView />)
+    fireEvent.click(await screen.findByRole('tab', { name: '图片生成' }))
+    const input = await screen.findByPlaceholderText('https://your-domain.example')
+    fireEvent.change(input, { target: { value: 'https://assets.example.com' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() => expect(puts).toHaveLength(1))
+    expect(puts[0]).toMatchObject({ imageGen: { publicBaseUrl: 'https://assets.example.com' } })
+  })
+})

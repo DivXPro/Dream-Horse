@@ -1,0 +1,93 @@
+import { appConfig } from '../config.js'
+
+export type ProviderKeySource = 'settings' | 'env' | 'none'
+
+export type ProviderSettingsView = {
+  id: string
+  label: string
+  envKey: string
+  hasKey: boolean
+  keySource: ProviderKeySource
+  enabled: boolean
+  effectiveEnabled: boolean
+  baseUrl: string | null
+  model: string | null
+  defaultBaseUrl: string | null
+  defaultModel: string | null
+}
+
+export type ProviderModuleView = {
+  label: string
+  description: string
+  defaultProvider: string | null
+  publicBaseUrl: string | null
+  providers: ProviderSettingsView[]
+}
+
+export type ProviderModuleKey = 'agentLlm' | 'imageGen' | 'videoGen'
+
+export type ProviderSettingsResponse = {
+  modules: Record<ProviderModuleKey, ProviderModuleView>
+  warnings: string[]
+}
+
+export type ProviderOverrideInput = {
+  enabled?: boolean | null
+  apiKey?: string | null
+  baseUrl?: string | null
+  model?: string | null
+}
+
+export type ProviderModuleInput = {
+  defaultProvider?: string | null
+  publicBaseUrl?: string | null
+  providers?: Record<string, ProviderOverrideInput>
+}
+
+export type ProviderSettingsInput = {
+  agentLlm?: ProviderModuleInput
+  imageGen?: ProviderModuleInput
+  videoGen?: ProviderModuleInput
+}
+
+export class SettingsApiError extends Error {
+  constructor(
+    public code: string,
+    message: string,
+    public status: number,
+  ) {
+    super(message)
+    this.name = 'SettingsApiError'
+  }
+}
+
+async function request<T>(method: string, body?: unknown, fetchFn: typeof fetch = fetch): Promise<T> {
+  const init: RequestInit = { method }
+  if (body !== undefined) {
+    init.headers = { 'content-type': 'application/json' }
+    init.body = JSON.stringify(body)
+  }
+  const response = await fetchFn(`${appConfig.apiBase}/settings/providers`, init)
+  const payload = (await response.json().catch(() => null)) as
+    | ({ error?: { code?: string; message?: string } } & Record<string, unknown>)
+    | null
+  if (!response.ok) {
+    throw new SettingsApiError(
+      payload?.error?.code ?? 'HTTP_ERROR',
+      payload?.error?.message ?? `settings request failed with status ${response.status}`,
+      response.status,
+    )
+  }
+  return payload as T
+}
+
+export function getProviderSettings(fetchFn?: typeof fetch): Promise<ProviderSettingsResponse> {
+  return request<ProviderSettingsResponse>('GET', undefined, fetchFn)
+}
+
+export function saveProviderSettings(
+  input: ProviderSettingsInput,
+  fetchFn?: typeof fetch,
+): Promise<ProviderSettingsResponse> {
+  return request<ProviderSettingsResponse>('PUT', input, fetchFn)
+}

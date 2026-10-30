@@ -9,6 +9,7 @@ export type AppRoute =
   | { name: 'stageGlobal' }
   | { name: 'stageWorkspace'; workspaceId?: string }
   | { name: 'stageEditor'; sceneId: string }
+  | { name: 'settings' }
   | { name: 'script'; workspaceId?: string; episodeId?: string; sceneId?: string; view?: 'paged' }
   | { name: 'storyboard'; workspaceId?: string; episodeId?: string; tab?: StoryboardTab; sceneId?: string }
   | { name: 'characters'; workspaceId?: string }
@@ -35,6 +36,7 @@ function parseHash(): AppRoute {
   if (path === '#/scripts') return { name: 'scripts' }
   if (path === '#/media') return { name: 'media' }
   if (path === '#/stage' || path === '#/3d') return { name: 'stageGlobal' }
+  if (path === '#/settings') return { name: 'settings' }
   const stageWorkspace = /^#\/workspaces\/([^/]+)\/stage$/.exec(path)
   if (stageWorkspace?.[1]) return { name: 'stageWorkspace', workspaceId: decodeURIComponent(stageWorkspace[1]) }
   const stageEditor = /^#\/stage\/([^/]+)$/.exec(path)
@@ -88,6 +90,7 @@ function buildHash(route: AppRoute): string {
   if (route.name === 'scripts') return '#/scripts'
   if (route.name === 'media') return '#/media'
   if (route.name === 'stageGlobal') return '#/stage'
+  if (route.name === 'settings') return '#/settings'
   if (route.name === 'stageEditor') return `#/stage/${encodeURIComponent(route.sceneId)}`
   const workspaceId = route.workspaceId
   if (!workspaceId) return '#/scripts'
@@ -132,7 +135,7 @@ export function useHashRoute() {
   }, [])
   const navigate = useCallback((next: AppRoute) => {
     const workspaceId =
-      next.name === 'home' || next.name === 'scripts' || next.name === 'media' || next.name === 'stageGlobal' || next.name === 'stageEditor'
+      next.name === 'home' || next.name === 'scripts' || next.name === 'media' || next.name === 'stageGlobal' || next.name === 'stageEditor' || next.name === 'settings'
         ? undefined
         : ('workspaceId' in next ? next.workspaceId : undefined)
           ?? ('workspaceId' in route ? route.workspaceId : undefined)

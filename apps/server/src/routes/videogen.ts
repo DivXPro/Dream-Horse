@@ -14,7 +14,9 @@ function errorEnvelope(reply: FastifyReply, err: VideoGenError) {
 }
 
 export function videoGenRoutes(app: FastifyInstance) {
-  const service = new VideoGenService({ db: app.db, storage: app.storage, config: app.videoGen })
+  // Rebuilt per request so settings changes take effect without a restart.
+  const createService = () =>
+    new VideoGenService({ db: app.db, storage: app.storage, config: app.videoGen })
 
   // GET /api/workspaces/:workspaceId/video-gen/providers
   // Capability advertisement for the UI (dialog options are capability-driven).
@@ -31,7 +33,7 @@ export function videoGenRoutes(app: FastifyInstance) {
   app.post('/api/workspaces/:workspaceId/video-gen/jobs', async (request, reply) => {
     const { workspaceId } = request.params as { workspaceId: string }
     try {
-      const job = await service.createJob(workspaceId, request.body)
+      const job = await createService().createJob(workspaceId, request.body)
       return { job }
     } catch (err) {
       if (isVideoGenError(err)) return errorEnvelope(reply, err)
@@ -45,13 +47,13 @@ export function videoGenRoutes(app: FastifyInstance) {
     const { workspaceId } = request.params as { workspaceId: string }
     const { limit } = request.query as { limit?: string }
     const n = Math.min(Math.max(Number(limit) || 20, 1), 100)
-    return { jobs: await service.listJobs(workspaceId, n) }
+    return { jobs: await createService().listJobs(workspaceId, n) }
   })
 
   // GET /api/workspaces/:workspaceId/video-gen/jobs/:id
   app.get('/api/workspaces/:workspaceId/video-gen/jobs/:id', async (request, reply) => {
     const { workspaceId, id } = request.params as { workspaceId: string; id: string }
-    const job = await service.getJob(workspaceId, id)
+    const job = await createService().getJob(workspaceId, id)
     if (!job) return reply.code(404).send({ error: { code: 'JOB_NOT_FOUND', message: 'video generation job not found' } })
     return { job }
   })

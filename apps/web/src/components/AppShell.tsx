@@ -13,6 +13,7 @@ import {
   Package,
   PenLine,
   Plus,
+  Settings,
   Users,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -36,6 +37,7 @@ import { CharactersView } from '../views/CharactersView.js'
 import { LocationsView } from '../views/LocationsView.js'
 import { PropsView } from '../views/PropsView.js'
 import { WorldviewView } from '../views/WorldviewView.js'
+import { SettingsView } from '../views/SettingsView.js'
 import { ProductionView } from '../views/ProductionView.js'
 import { PortalView } from '../views/PortalView.js'
 import { StageGlobalView } from '../views/StageGlobalView.js'
@@ -76,7 +78,12 @@ export function AppShell({ onSelectWorkspace }: { onSelectWorkspace?: (workspace
   const [catalogLoading, setCatalogLoading] = useState(false)
   const [catalogError, setCatalogError] = useState<string | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
-  const isPortal = route.name === 'home' || route.name === 'scripts' || route.name === 'media' || route.name === 'stageGlobal'
+  const isPortal =
+    route.name === 'home' ||
+    route.name === 'scripts' ||
+    route.name === 'media' ||
+    route.name === 'stageGlobal' ||
+    route.name === 'settings'
   const currentWorkspace = workspaces.find((item) => item.id === workspaceId)
 
   const refreshWorkspaces = useCallback(async () => {
@@ -199,14 +206,29 @@ export function AppShell({ onSelectWorkspace }: { onSelectWorkspace?: (workspace
           </button>
         </nav>
 
-        <div className="mt-auto flex w-full justify-center border-t border-sidebar-border pt-3">
+        <div className="mt-auto flex w-full items-center justify-center gap-1 border-t border-sidebar-border pt-3">
           <ThemeToggle />
+          <button
+            type="button"
+            aria-label="设置"
+            aria-current={route.name === 'settings' ? 'page' : undefined}
+            onClick={() => navigate({ name: 'settings' })}
+            className={cn(
+              'flex size-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground',
+              route.name === 'settings' && 'bg-sidebar-accent text-sidebar-accent-foreground',
+            )}
+            title="设置"
+          >
+            <Settings className="size-4" />
+          </button>
         </div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {isPortal ? (
-          route.name === 'stageGlobal' ? (
+          route.name === 'settings' ? (
+            <SettingsView />
+          ) : route.name === 'stageGlobal' ? (
             <StageGlobalView workspaces={workspaces} />
           ) : (
             <PortalView

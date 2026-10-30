@@ -19,15 +19,19 @@ import { AgentAttachmentService } from './agent/attachments/service.js'
 import { DEFAULT_AGENT_ATTACHMENT_LIMITS } from './agent/attachments/config.js'
 import type { AgentAttachmentLimits } from './agent/attachments/types.js'
 import { eventRoutes } from './routes/events.js'
+import { settingsRoutes } from './routes/settings.js'
 import { createEventBus } from './realtime/event-bus.js'
 import type { EventBus } from './realtime/event-bus.js'
 import { DEFAULT_PRESIGN_TTL_SECONDS } from './storage/index.js'
 import type { ObjectStorage } from './storage/types.js'
 import { reconcileStageReferenceCaches } from './stage/blobs.js'
+import { loadSettingsKey } from './settings/crypto.js'
+import { ProviderSettingsService } from './settings/service.js'
 import { recoverStageCloneGroups } from './stage/publishing.js'
 import type { ImageGenEnvConfig } from './imagegen/index.js'
 import type { VideoGenEnvConfig } from './videogen/index.js'
 import type { AgentLlmEnvConfig } from './agent/llm/index.js'
+import { dirname, join } from 'node:path'
 
 export type BuildServerOptions = {
   dbPath: string
@@ -56,6 +60,10 @@ export type BuildServerOptions = {
    * quota, inline-text cap). Defaults to {@link DEFAULT_AGENT_ATTACHMENT_LIMITS}.
    */
   agentAttachmentLimits?: AgentAttachmentLimits
+  /** Env used as the fallback layer under DB provider settings. */
+  providerEnv?: Record<string, string | undefined>
+  /** Explicit 32-byte AES key for provider settings; tests only. */
+  providerSettingsKey?: Buffer
 }
 
 declare module 'fastify' {
@@ -68,6 +76,7 @@ declare module 'fastify' {
     agentLlm: AgentLlmEnvConfig
     agentAttachments: AgentAttachmentService
     events: EventBus
+    providerSettings: ProviderSettingsService
   }
 }
 
@@ -98,6 +107,22 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
     limits: opts.agentAttachmentLimits ?? DEFAULT_AGENT_ATTACHMENT_LIMITS,
   }))
   app.decorate('events', createEventBus())
+  const settingsKey =
+    opts.providerSettingsKey ??
+    loadSettingsKey(opts.dbPath === ':memory:' ? undefined : join(dirname(opts.dbPath), 'provider-settings.key'))
+  const providerSettings = new ProviderSettingsService({
+    db,
+    env: opts.providerEnv ?? process.env,
+    key: settingsKey,
+    initial: {
+      imageGen: app.imageGen,
+      videoGen: app.videoGen,
+      agentLlm: app.agentLlm,
+    },
+  })
+  await providerSettings.load()
+  providerSettings.applyTo(app)
+  app.decorate('providerSettings', providerSettings)
   app.get('/api/health', async () => ({ ok: true }))
   // 工作区注册校验 + 身份挂载(对所有 /api/workspaces/:workspaceId 路由,
   // 含 AgentApi 的 inject 调用);须在业务路由注册之前挂上。
@@ -113,6 +138,7 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   await app.register(videoGenResourceRoutes)
   await app.register(agentAttachmentRoutes)
   await app.register(agentRoutes)
+  await app.register(settingsRoutes)
   await recoverStageCloneGroups(db)
   await reconcileStageReferenceCaches(db)
   return app

@@ -15,14 +15,18 @@ function errorEnvelope(reply: FastifyReply, err: ImageGenError) {
 }
 
 export function imageGenRoutes(app: FastifyInstance) {
-  const service = new ImageGenService({ db: app.db, storage: app.storage, config: app.imageGen, events: app.events })
-  const planner = new AgentImagePlanner({
-    db: app.db,
-    storage: app.storage,
-    imageGen: app.imageGen,
-    llm: app.agentLlm,
-    events: app.events,
-  })
+  // Provider registries can be replaced by the settings route at runtime, so
+  // services must be built per request instead of capturing the boot config.
+  const createService = () =>
+    new ImageGenService({ db: app.db, storage: app.storage, config: app.imageGen, events: app.events })
+  const createPlanner = () =>
+    new AgentImagePlanner({
+      db: app.db,
+      storage: app.storage,
+      imageGen: app.imageGen,
+      llm: app.agentLlm,
+      events: app.events,
+    })
 
   // GET /api/workspaces/:workspaceId/image-gen/providers
   // Capability advertisement for the UI (same shape as the video-gen route).
@@ -38,7 +42,7 @@ export function imageGenRoutes(app: FastifyInstance) {
   app.post('/api/workspaces/:workspaceId/image-gen/jobs', async (request, reply) => {
     const { workspaceId } = request.params as { workspaceId: string }
     try {
-      const job = await service.createJob(workspaceId, request.body)
+      const job = await createService().createJob(workspaceId, request.body)
       return { job }
     } catch (err) {
       if (isImageGenError(err)) return errorEnvelope(reply, err)
@@ -51,7 +55,7 @@ export function imageGenRoutes(app: FastifyInstance) {
   app.post('/api/workspaces/:workspaceId/image-gen/agent-jobs', async (request, reply) => {
     const { workspaceId } = request.params as { workspaceId: string }
     try {
-      const job = await planner.createAgentJob(workspaceId, request.body)
+      const job = await createPlanner().createAgentJob(workspaceId, request.body)
       return { job }
     } catch (err) {
       if (isImageGenError(err)) return errorEnvelope(reply, err)
@@ -65,13 +69,13 @@ export function imageGenRoutes(app: FastifyInstance) {
     const { workspaceId } = request.params as { workspaceId: string }
     const { limit } = request.query as { limit?: string }
     const n = Math.min(Math.max(Number(limit) || 20, 1), 100)
-    return { jobs: await service.listJobs(workspaceId, n) }
+    return { jobs: await createService().listJobs(workspaceId, n) }
   })
 
   // GET /api/workspaces/:workspaceId/image-gen/jobs/:id
   app.get('/api/workspaces/:workspaceId/image-gen/jobs/:id', async (request, reply) => {
     const { workspaceId, id } = request.params as { workspaceId: string; id: string }
-    const job = await service.getJob(workspaceId, id)
+    const job = await createService().getJob(workspaceId, id)
     if (!job) return reply.code(404).send({ error: { code: 'JOB_NOT_FOUND', message: 'image generation job not found' } })
     return { job }
   })

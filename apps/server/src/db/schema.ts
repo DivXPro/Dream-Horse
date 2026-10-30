@@ -180,6 +180,19 @@ export const videoProviderResources = sqliteTable(
   ],
 )
 
+
+export const providerSettings = sqliteTable(
+  'provider_settings',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspaceId').notNull(),
+    userId: text('userId').notNull(),
+    payload: text('payload').notNull(),
+    updatedAt: integer('updatedAt').notNull(),
+  },
+  (t) => [index('provider_settings_workspace_idx').on(t.workspaceId)],
+)
+
 export const IMAGE_GEN_JOB_STATUSES = ['queued', 'running', 'succeeded', 'failed'] as const
 export type ImageGenJobStatus = (typeof IMAGE_GEN_JOB_STATUSES)[number]
 
