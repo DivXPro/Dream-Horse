@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, ChevronUp, Paperclip, Pencil, RotateCcw, TriangleAlert } from 'lucide-react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { ArrowDown, ChevronDown, ChevronUp, Paperclip, Pencil, RotateCcw, TriangleAlert } from 'lucide-react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { UIMessage } from 'ai'
@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { ToolCard } from './ToolCard.js'
 import type { ToolPart } from './ToolCard.js'
 import { ThinkingDots } from './ThinkingDots.js'
+import { useSmoothedText } from './smoothed-text.js'
 
 type ChatStatus = 'submitted' | 'streaming' | 'ready' | 'error'
 
@@ -29,9 +30,22 @@ const markdownClass = cn(
 /** 用户消息超过该字数时折叠为 5 行,气泡内提供展开/收起。 */
 const FOLD_TEXT_THRESHOLD = 200
 
+/** 距底不超过该值即视为「贴底」;离底后要回到这个范围内才恢复跟随。 */
+const BOTTOM_EPS = 8
+
 /** 折叠预览把硬换行合并成流动文本:空行也占 line-clamp 的行数预算,不合并
     的话截断省略号会落在某一行行首,那一行就只剩省略号没有字。 */
 const previewText = (text: string): string => text.replace(/\s*\n\s*/g, ' ')
+
+/**
+ * 单条消息的 markdown 解析是整棵消息流最贵的部分(react-markdown/micromark
+ * 每次渲染都会重新解析)。流式期间 messages 每来一个 delta 就换新数组,若不做
+ * 记忆,历史消息会被反复重解析——长会话下直接把主线程占满,表现为滚动失控、
+ * 按钮动画停帧。按文本内容 memo 后,已完成的正文只在文本真正变化时解析。
+ */
+const MarkdownBlock = memo(function MarkdownBlock({ text }: { text: string }) {
+  return <Markdown remarkPlugins={[remarkGfm]}>{text}</Markdown>
+})
 
 /** 用户文本:短文本原样渲染;长文本默认 line-clamp-5 折叠,箭头开关在末行之下。 */
 function UserText({ text }: { text: string }) {
@@ -66,6 +80,20 @@ function userTextOf(message: UIMessage): string {
     .filter((part) => part.type === 'text')
     .map((part) => part.text)
     .join('\n')
+}
+
+/**
+ * assistant 正文。上游(实测 DeepSeek flash)可能在半秒内把整段正文推完,
+ * 直接渲染就是「一下子打印出来」;这里对已到达的文本做显示节奏控制,
+ * 数据不延迟,流结束后立即补齐(详见 smoothed-text.ts)。
+ */
+function AssistantText({ text, streaming }: { text: string; streaming: boolean }) {
+  const shown = useSmoothedText(text, streaming)
+  return (
+    <div className={cn('text-sm', markdownClass)}>
+      <MarkdownBlock text={shown} />
+    </div>
+  )
 }
 
 /**
@@ -150,135 +178,222 @@ export function MessageList({
   const busy = status === 'submitted' || status === 'streaming'
   const [editingId, setEditingId] = useState<string | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
-  // 跟随滚动意向:用户向上翻阅读历史时暂停自动滚动,避免流式增量把视图
-  // 拽回底部(旧逻辑按“此刻是否贴近底部”判断,流式期间用户刚滚出 120px
-  // 缓冲区就被拽回,表现为滚动卡住)。恢复跟随的时机:用户滚回底部附近,
-  // 或发出新消息。
+  const contentRef = useRef<HTMLDivElement>(null)
+  // 跟随意向是**状态**,不是每帧重算的位置判断:
+  //   stickRef true  —— 内容长高就贴底;
+  //   stickRef false —— 用户向上翻了,输出继续长大也不动视口。
+  // 解锁只由「用户意图向上」触发(滚轮 / 触摸下移 / 拖动滚动条离开底部),
+  // 恢复只由「用户自己回到距底 BOTTOM_EPS 内」或「发出新消息」触发。
+  // 不能用「缓冲区 + 位置」判断:流式时每帧都把 scrollTop 写回底部,离底距离
+  // 恒为 0,用户刚滚出的那点位移会被下一个 token 抹平,表现就是滚动被抢走。
   const stickRef = useRef(true)
-  const lastScrollTopRef = useRef(0)
+  const [detached, setDetached] = useState(false)
   const messageCountRef = useRef(0)
+  const touchYRef = useRef<number | null>(null)
 
+  const setStick = useCallback((next: boolean) => {
+    if (stickRef.current === next) return
+    stickRef.current = next
+    setDetached(!next)
+  }, [])
+
+  /** 贴底:直接写 scrollTop。不用 scrollIntoView —— 平滑动画会和下一批
+      token 的贴底互相打断,表现为抖动。 */
+  const pin = useCallback(() => {
+    const el = scrollRef.current
+    if (!el) return
+    el.scrollTop = el.scrollHeight
+  }, [])
+
+  useEffect(() => {
+    const last = messages[messages.length - 1]
+    if (messages.length > messageCountRef.current && last?.role === 'user') {
+      // 自己发消息:无条件回到最新,并重新贴底。
+      setStick(true)
+      pin()
+    } else if (stickRef.current) {
+      pin()
+    }
+    messageCountRef.current = messages.length
+  }, [messages, pin, setStick])
+
+  // 图片 / 视频 / 工具卡这类不经过 messages 的长高:内容变了补一次贴底。
+  // 离底时什么都不做 —— 追加在视口下方本来就不会移动阅读位置。
+  useEffect(() => {
+    if (typeof ResizeObserver === 'undefined') return
+    const content = contentRef.current
+    if (!content) return
+    const observer = new ResizeObserver(() => {
+      if (stickRef.current) pin()
+    })
+    observer.observe(content)
+    return () => observer.disconnect()
+  }, [pin])
+
+  // 向上滚的意图是同步感知的,比任何位置判断都早一帧 —— 这是「不被抢」的关键。
+  // 全部 passive:只观察,不接管原生滚动。
   useEffect(() => {
     const el = scrollRef.current
     if (!el) return
-    const last = messages[messages.length - 1]
-    if (messages.length > messageCountRef.current && last?.role === 'user') {
-      stickRef.current = true
+    const onWheel = (event: WheelEvent) => {
+      if (event.deltaY < 0) setStick(false)
     }
-    messageCountRef.current = messages.length
-    if (stickRef.current) el.scrollTop = el.scrollHeight
-  }, [messages])
+    const onTouchStart = (event: TouchEvent) => {
+      touchYRef.current = event.touches[0]?.clientY ?? null
+    }
+    const onTouchMove = (event: TouchEvent) => {
+      const y = event.touches[0]?.clientY
+      if (y === undefined) return
+      const previous = touchYRef.current
+      // 手指下移 = 内容上翻。
+      if (previous !== null && y > previous + 2) setStick(false)
+      touchYRef.current = y
+    }
+    el.addEventListener('wheel', onWheel, { passive: true })
+    el.addEventListener('touchstart', onTouchStart, { passive: true })
+    el.addEventListener('touchmove', onTouchMove, { passive: true })
+    return () => {
+      el.removeEventListener('wheel', onWheel)
+      el.removeEventListener('touchstart', onTouchStart)
+      el.removeEventListener('touchmove', onTouchMove)
+    }
+  }, [setStick])
 
+  // 兜底:拖动滚动条、点击内部锚点、⌘F 高亮都没有 wheel 事件,按位置补齐。
+  // 滚轮 / 触摸已经先行解锁,所以这里的竞态窗口只有一帧。
   const handleScroll = () => {
     const el = scrollRef.current
     if (!el) return
-    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 120
-    if (nearBottom) {
-      stickRef.current = true
-    } else if (el.scrollTop < lastScrollTopRef.current) {
-      // 向上滚且不贴近底部 = 用户主动离开;程序化的回底部只会向下滚。
-      stickRef.current = false
-    }
-    lastScrollTopRef.current = el.scrollTop
+    setStick(el.scrollHeight - el.scrollTop - el.clientHeight <= BOTTOM_EPS)
   }
 
+  const jumpToBottom = () => {
+    setStick(true)
+    pin()
+  }
+
+  // 只有「当前正在流式输出的最后一条消息」需要显示节奏控制;历史消息
+  // (含刚结束、仍在补字的那条)由 hook 自己按结束态快速补齐。
+  const streamingTailId = status === 'streaming' ? messages[messages.length - 1]?.id : undefined
+
   return (
-    <div
-      ref={scrollRef}
-      onScroll={handleScroll}
-      className="flex-1 space-y-3 overflow-y-auto overflow-x-hidden px-3 py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-    >
-      {messages.length === 0 && (
-        <p className="pt-8 text-center text-sm text-muted-foreground">
-          我是 PI,可以帮你读剧本、改文档、自动分镜、发起生图/生视频任务。
-        </p>
-      )}
-      {messages.map((m) => {
-        const isUser = m.role === 'user'
-        const body = (
-          <>
-            {m.parts.map((part, i) => {
-              if (part.type === 'text') {
-                return isUser ? (
-                  <UserText key={i} text={part.text} />
-                ) : (
-                  <div key={i} className={cn('text-sm', markdownClass)}>
-                    <Markdown remarkPlugins={[remarkGfm]}>{part.text}</Markdown>
-                  </div>
-                )
-              }
-              if (part.type.startsWith('tool-')) {
-                return <ToolCard key={i} part={part as unknown as ToolPart} />
-              }
-              if (part.type === 'file') {
-                return (
-                  <a
-                    key={i}
-                    href={part.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex items-center gap-2 rounded-lg border border-border/40 px-3 py-2 text-sm hover:bg-muted"
-                  >
-                    <Paperclip className="size-4 shrink-0" />
-                    <span className="min-w-0 truncate">{part.filename ?? '附件'}</span>
-                    <span className="text-xs opacity-70">{part.mediaType}</span>
-                  </a>
-                )
-              }
-              return null
-            })}
-          </>
-        )
-        // assistant 回复全宽、无气泡;user 保持右侧气泡。
-        return isUser ? (
-          <div key={m.id} data-role={m.role} className="group flex flex-col items-end">
-            {editingId === m.id ? (
-              <UserMessageEditor
-                initialText={userTextOf(m)}
-                allowEmpty={m.parts.some((p) => p.type === 'file')}
-                onSubmit={(text) => {
-                  setEditingId(null)
-                  onEditMessage?.(m.id, text)
-                }}
-                onCancel={() => setEditingId(null)}
-              />
-            ) : (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <div
+        ref={scrollRef}
+        onScroll={handleScroll}
+        className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        <div ref={contentRef} className="space-y-3">
+          {messages.length === 0 && (
+            <p className="pt-8 text-center text-sm text-muted-foreground">
+              我是 PI,可以帮你读剧本、改文档、自动分镜、发起生图/生视频任务。
+            </p>
+          )}
+          {messages.map((m) => {
+            const isUser = m.role === 'user'
+            const body = (
               <>
-                <div className="max-w-[85%] rounded-xl bg-primary px-3 py-2 text-sm text-primary-foreground">{body}</div>
-                {/* ChatGPT 式 hover 操作行:铅笔进编辑;150ms 淡入(motion-token)。 */}
-                {onEditMessage !== undefined && !busy && (
-                  <button
-                    type="button"
-                    aria-label="编辑消息"
-                    onClick={() => setEditingId(m.id)}
-                    className="mt-0.5 flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity duration-150 hover:bg-muted hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
-                  >
-                    <Pencil className="size-3.5" />
-                  </button>
-                )}
+                {m.parts.map((part, i) => {
+                  if (part.type === 'text') {
+                    return isUser ? (
+                      <UserText key={i} text={part.text} />
+                    ) : (
+                      <AssistantText key={i} text={part.text} streaming={m.id === streamingTailId} />
+                    )
+                  }
+                  if (part.type.startsWith('tool-')) {
+                    return <ToolCard key={i} part={part as unknown as ToolPart} />
+                  }
+                  if (part.type === 'file') {
+                    return (
+                      <a
+                        key={i}
+                        href={part.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center gap-2 rounded-lg border border-border/40 px-3 py-2 text-sm hover:bg-muted"
+                      >
+                        <Paperclip className="size-4 shrink-0" />
+                        <span className="min-w-0 truncate">{part.filename ?? '附件'}</span>
+                        <span className="text-xs opacity-70">{part.mediaType}</span>
+                      </a>
+                    )
+                  }
+                  return null
+                })}
               </>
-            )}
-          </div>
-        ) : (
-          <div key={m.id} data-role={m.role}>
-            {body}
-          </div>
-        )
-      })}
-      {(status === 'submitted' || status === 'streaming') && <ThinkingDots />}
-      {/* 失败附着在消息流末尾(ChatGPT 式),重试即 regenerate 失败轮次。 */}
-      {status === 'error' && (
-        <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2">
-          <TriangleAlert className="size-4 shrink-0 text-destructive" />
-          <p className="min-w-0 flex-1 text-xs text-destructive">连接中断,请重试。</p>
-          {onRetry !== undefined && (
-            <Button type="button" variant="outline" size="sm" aria-label="重试" onClick={onRetry}>
-              <RotateCcw className="size-3.5" />
-              重试
-            </Button>
+            )
+            // assistant 回复全宽、无气泡;user 保持右侧气泡。
+            return isUser ? (
+              <div key={m.id} data-role={m.role} className="group flex flex-col items-end">
+                {editingId === m.id ? (
+                  <UserMessageEditor
+                    initialText={userTextOf(m)}
+                    allowEmpty={m.parts.some((p) => p.type === 'file')}
+                    onSubmit={(text) => {
+                      setEditingId(null)
+                      onEditMessage?.(m.id, text)
+                    }}
+                    onCancel={() => setEditingId(null)}
+                  />
+                ) : (
+                  <>
+                    <div className="max-w-[85%] rounded-xl bg-primary px-3 py-2 text-sm text-primary-foreground">{body}</div>
+                    {/* ChatGPT 式 hover 操作行:铅笔进编辑;150ms 淡入(motion-token)。 */}
+                    {onEditMessage !== undefined && !busy && (
+                      <button
+                        type="button"
+                        aria-label="编辑消息"
+                        onClick={() => setEditingId(m.id)}
+                        className="mt-0.5 flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity duration-150 hover:bg-muted hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
+                      >
+                        <Pencil className="size-3.5" />
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            ) : (
+              <div key={m.id} data-role={m.role}>
+                {body}
+              </div>
+            )
+          })}
+          {(status === 'submitted' || status === 'streaming') && <ThinkingDots />}
+          {/* 失败附着在消息流末尾(ChatGPT 式),重试即 regenerate 失败轮次。 */}
+          {status === 'error' && (
+            <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2">
+              <TriangleAlert className="size-4 shrink-0 text-destructive" />
+              <p className="min-w-0 flex-1 text-xs text-destructive">连接中断,请重试。</p>
+              {onRetry !== undefined && (
+                <Button type="button" variant="outline" size="sm" aria-label="重试" onClick={onRetry}>
+                  <RotateCcw className="size-3.5" />
+                  重试
+                </Button>
+              )}
+            </div>
           )}
         </div>
-      )}
+      </div>
+      {/* 离底提示:输出不会自己回来,得让用户看见「为什么不动了」并能一键回来。 */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
+        <button
+          type="button"
+          aria-label="回到底部"
+          aria-hidden={!detached}
+          tabIndex={detached ? 0 : -1}
+          onClick={jumpToBottom}
+          className={cn(
+            'flex items-center gap-1 rounded-full border border-border bg-card px-2.5 py-1 text-xs shadow-sm transition-all duration-150',
+            detached
+              ? 'pointer-events-auto translate-y-0 opacity-100'
+              : 'pointer-events-none translate-y-1 opacity-0',
+          )}
+        >
+          <ArrowDown className="size-3.5" />
+          回到底部
+        </button>
+      </div>
     </div>
   )
 }

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { UIMessage } from 'ai'
 import { MessageList } from './MessageList.js'
@@ -230,28 +230,77 @@ describe('MessageList', () => {
       expect(el.scrollTop).toBe(1400)
     })
 
-    test('scrolling up pauses auto-scroll; returning near the bottom resumes it', () => {
+    test('wheeling up detaches at once, so the next chunk leaves the view alone', () => {
       const { container, rerender } = render(<MessageList messages={chat(3)} status="streaming" />)
       const el = scrollEl(container)
       setMetrics(el, 1000, 400)
       rerender(<MessageList messages={chat(4)} status="streaming" />)
       expect(el.scrollTop).toBe(1000)
-      // 浏览器会对程序化滚动补发 scroll 事件;jsdom 不会,手动补一发同步内部位置
-      fireEvent.scroll(el)
 
-      // 用户上翻看历史:其后的流式增量不得把视图拽回底部
+      // 意图事件先于位置判断:即刻停止跟随,不等滚出任何缓冲区
+      fireEvent.wheel(el, { deltaY: -120 })
+      el.scrollTop = 200
+      setMetrics(el, 1400, 400)
+      rerender(<MessageList messages={chat(5)} status="streaming" />)
+      expect(el.scrollTop).toBe(200)
+    })
+
+    test('dragging the scrollbar away from the bottom also detaches', () => {
+      const { container, rerender } = render(<MessageList messages={chat(3)} status="streaming" />)
+      const el = scrollEl(container)
+      setMetrics(el, 1000, 400)
+      rerender(<MessageList messages={chat(4)} status="streaming" />)
+
+      // 拖滚动条没有 wheel 事件,只能靠 scroll 事件的位置兜底
+      el.scrollTop = 400
+      fireEvent.scroll(el)
+      setMetrics(el, 1400, 400)
+      rerender(<MessageList messages={chat(5)} status="streaming" />)
+      expect(el.scrollTop).toBe(400)
+    })
+
+    test('returning to within the bottom epsilon resumes following', () => {
+      const { container, rerender } = render(<MessageList messages={chat(3)} status="streaming" />)
+      const el = scrollEl(container)
+      setMetrics(el, 1000, 400)
+      rerender(<MessageList messages={chat(4)} status="streaming" />)
+
+      fireEvent.wheel(el, { deltaY: -120 })
       el.scrollTop = 200
       fireEvent.scroll(el)
       setMetrics(el, 1400, 400)
       rerender(<MessageList messages={chat(5)} status="streaming" />)
       expect(el.scrollTop).toBe(200)
 
-      // 滚回底部附近(距底 50px < 120px):恢复跟随
-      el.scrollTop = 950
+      // 用户自己回到距底 8px 内(1400 - 1000 - 400 = 0)→ 恢复跟随
+      el.scrollTop = 1000
       fireEvent.scroll(el)
       setMetrics(el, 1800, 400)
       rerender(<MessageList messages={chat(6)} status="streaming" />)
       expect(el.scrollTop).toBe(1800)
+    })
+
+    test('detaching reveals a jump-to-bottom control that re-pins on click', () => {
+      const { container, rerender } = render(<MessageList messages={chat(3)} status="streaming" />)
+      const el = scrollEl(container)
+      setMetrics(el, 1000, 400)
+      rerender(<MessageList messages={chat(4)} status="streaming" />)
+      expect(screen.queryByRole('button', { name: '回到底部' })).toBeNull()
+
+      fireEvent.wheel(el, { deltaY: -200 })
+      el.scrollTop = 100
+      setMetrics(el, 1600, 400)
+      rerender(<MessageList messages={chat(5)} status="streaming" />)
+      expect(el.scrollTop).toBe(100)
+
+      const jump = screen.getByRole('button', { name: '回到底部' })
+      fireEvent.click(jump)
+      expect(el.scrollTop).toBe(1600)
+      // 自己滚回底部后提示收起,跟随重新开启
+      expect(screen.queryByRole('button', { name: '回到底部' })).toBeNull()
+      setMetrics(el, 2000, 400)
+      rerender(<MessageList messages={chat(6)} status="streaming" />)
+      expect(el.scrollTop).toBe(2000)
     })
 
     test('sending a new message re-pins the view to the bottom', () => {
@@ -259,10 +308,9 @@ describe('MessageList', () => {
       const el = scrollEl(container)
       setMetrics(el, 1000, 400)
       rerender(<MessageList messages={chat(4)} status="streaming" />)
-      fireEvent.scroll(el)
       // 用户上翻,暂停跟随
+      fireEvent.wheel(el, { deltaY: -120 })
       el.scrollTop = 200
-      fireEvent.scroll(el)
       setMetrics(el, 1400, 400)
       const withUser: UIMessage[] = [
         ...chat(4),
@@ -272,4 +320,61 @@ describe('MessageList', () => {
       expect(el.scrollTop).toBe(1400)
     })
   })
+})
+
+describe('assistant streaming text pacing', () => {
+  const assistant = (text: string): UIMessage => ({
+    id: 'a1',
+    role: 'assistant',
+    parts: [{ type: 'text', text }],
+  })
+
+  test('a burst of arrived text is revealed progressively, not in one frame', async () => {
+    // 上游实测会在 ~0.5s 内把整段正文推完,界面需要按节奏吐字。
+    const text = '港口在深夜醒着。'.repeat(20)
+    const { container, rerender } = render(
+      <MessageList messages={[assistant(text)]} status="streaming" />,
+    )
+    const node = container.querySelector('[data-role="assistant"]')!
+    expect(node.textContent!.length).toBeLessThan(text.length)
+
+    await waitFor(() => expect(node.textContent!.length).toBeGreaterThan(0), { timeout: 2000 })
+    expect(node.textContent!.length).toBeLessThan(text.length)
+
+    // 流结束后立即补齐,不留下「还在打字」的尾巴。
+    rerender(<MessageList messages={[assistant(text)]} status="ready" />)
+    await waitFor(() => expect(node.textContent).toBe(text), { timeout: 3000 })
+  })
+
+  test('finished history renders the full text on first paint', () => {
+    const text = '历史回复内容。'.repeat(30)
+    const { container } = render(<MessageList messages={[assistant(text)]} status="ready" />)
+    expect(container.querySelector('[data-role="assistant"]')!.textContent).toBe(text)
+  })
+})
+
+test('reduced motion renders streamed assistant text in full immediately', () => {
+  const text = '减少动态效果时不应有打字节奏。'.repeat(10)
+  const original = window.matchMedia
+  window.matchMedia = ((query: string) => ({
+    matches: query.includes('prefers-reduced-motion'),
+    media: query,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false,
+  })) as typeof window.matchMedia
+  try {
+    const { container } = render(
+      <MessageList
+        messages={[{ id: 'a1', role: 'assistant', parts: [{ type: 'text', text }] }]}
+        status="streaming"
+      />,
+    )
+    expect(container.querySelector('[data-role="assistant"]')!.textContent).toBe(text)
+  } finally {
+    window.matchMedia = original
+  }
 })

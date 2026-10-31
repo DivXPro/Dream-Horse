@@ -255,41 +255,49 @@
 }
 
 /* PI 输入条的金属发送按钮(spectrum Metal Prompt Bar 的 liquid-metal 近似):
-   conic 渐变银环 + @property 注册的角度变量慢速流转,高光绕环转动;不支持
-   @property 的浏览器退化为静态金属环。内嵌深色圆盘承载箭头图标。
+   conic 渐变银环 + 7s 慢速旋转。旋转放在 ::before 的 transform 上走合成层,
+   而不是动画 background 里的角度变量——后者每帧都要主线程重绘渐变,流式输出
+   占满主线程时会被拖停(表现为按钮动画卡住)。内嵌深色圆盘承载箭头图标。
    disabled 时降不透明度并停动画;reduced-motion 同样停动画。 */
-@property --dl-metal-angle {
-  syntax: '<angle>';
-  initial-value: 0deg;
-  inherits: false;
-}
-
 .dl-metal-send {
+  position: relative;
   display: inline-flex;
   border-radius: 9999px;
   padding: 2px;
-  background: conic-gradient(
-    from var(--dl-metal-angle, 0deg),
-    #8f99a5, #e9eef3, #ffffff, #a7b1bc, #7b8591, #e3e9ef, #ffffff, #96a1ad, #8f99a5
-  );
   box-shadow:
     0 1px 2px rgb(0 0 0 / 0.18),
     0 6px 16px -6px rgb(0 0 0 / 0.28);
-  animation: dl-metal-send-spin 7s linear infinite;
   cursor: pointer;
 }
 
-.dark .dl-metal-send {
+.dl-metal-send::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
   background: conic-gradient(
-    from var(--dl-metal-angle, 0deg),
-    #6b7683, #c9d3dd, #f4f7fa, #8b96a3, #59636f, #d5dde6, #f4f7fa, #7a8592, #6b7683
+    from 0deg,
+    #8f99a5, #e9eef3, #ffffff, #a7b1bc, #7b8591, #e3e9ef, #ffffff, #96a1ad, #8f99a5
   );
+  animation: dl-metal-send-spin 7s linear infinite;
+  will-change: transform;
+}
+
+.dark .dl-metal-send {
   box-shadow:
     0 1px 2px rgb(0 0 0 / 0.5),
     0 6px 18px -6px rgb(140 160 190 / 0.35);
 }
 
+.dark .dl-metal-send::before {
+  background: conic-gradient(
+    from 0deg,
+    #6b7683, #c9d3dd, #f4f7fa, #8b96a3, #59636f, #d5dde6, #f4f7fa, #7a8592, #6b7683
+  );
+}
+
 .dl-metal-send-disc {
+  position: relative;
   display: grid;
   place-items: center;
   /* 环 2px padding + 32px 圆盘 = 总 36px(size-9)。 */
@@ -306,18 +314,21 @@
 
 .dl-metal-send:disabled {
   opacity: 0.55;
-  animation: none;
   cursor: default;
+}
+
+.dl-metal-send:disabled::before {
+  animation: none;
 }
 
 @keyframes dl-metal-send-spin {
   to {
-    --dl-metal-angle: 360deg;
+    transform: rotate(1turn);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dl-metal-send {
+  .dl-metal-send::before {
     animation: none;
   }
 }
