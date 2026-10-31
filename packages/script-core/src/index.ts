@@ -6,7 +6,7 @@ export {
   createWorkspaceSession,
   exportWorkspaceSnapshot,
 } from './workspace.js'
-export type { EditorBinding, SceneDeletionImpact } from './workspace.js'
+export type { EditorBinding } from './workspace.js'
 export {
   CommandError,
   appendBlocks,
@@ -15,8 +15,6 @@ export {
   createLocationAndAssignToScene,
   createScene,
   deleteEpisode,
-  deleteScene,
-  getSceneDeletionImpact,
   moveBlock,
   redo,
   renameEpisode,

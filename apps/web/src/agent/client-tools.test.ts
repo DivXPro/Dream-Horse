@@ -213,45 +213,6 @@ describe('client script tools', () => {
     expect(runtime.session.getScene(sceneId as never)?.status).toBe('final')
   })
 
-  test('delete_scene requires cascade confirmation and removes shots with cascade', async () => {
-    const runtime = makeRuntime()
-    const read = (await dispatchClientToolCall(runtime, 'read_script', {})) as {
-      episodes: { episodeId: string; scenes: { sceneId: string }[] }[]
-    }
-    const { episodeId } = read.episodes[0]!
-    const sceneId = read.episodes[0]!.scenes[1]!.sceneId
-
-    await dispatchClientToolCall(runtime, 'create_storyboard_shots', {
-      episodeId,
-      sceneId,
-      shots: [{ description: '镜头一' }, { description: '镜头二' }],
-    })
-
-    const impact = (await dispatchClientToolCall(runtime, 'get_scene_deletion_impact', {
-      sceneId,
-    })) as { sceneId: string; shots: number; productionShots: number; productionRolls: number }
-    expect(impact).toEqual({ sceneId, shots: 2, productionShots: 0, productionRolls: 0 })
-
-    await expect(
-      dispatchClientToolCall(runtime, 'delete_scene', { sceneId }),
-    ).rejects.toThrow(/needs confirmation.*2 个分镜/)
-    expect(runtime.session.getScene(sceneId as never)).toBeDefined()
-
-    const deleted = (await dispatchClientToolCall(runtime, 'delete_scene', {
-      sceneId,
-      cascadeShots: true,
-    })) as { sceneId: string; shots: number; productionShots: number; productionRolls: number }
-    expect(deleted).toEqual({ sceneId, shots: 2, productionShots: 0, productionRolls: 0 })
-    expect(runtime.session.getScene(sceneId as never)).toBeUndefined()
-    expect(runtime.session.getShotsByScene(sceneId as never)).toEqual([])
-  })
-
-  test('delete_scene rejects a missing scene with a tool error', async () => {
-    await expect(
-      dispatchClientToolCall(makeRuntime(), 'delete_scene', { sceneId: 'scene_nope' }),
-    ).rejects.toThrow(/delete_scene failed/)
-  })
-
   test('create_character_cue auto-assigns an unused preset color when omitted', async () => {
     const runtime = makeRuntime()
     const read = (await dispatchClientToolCall(runtime, 'read_script', {})) as {
@@ -327,17 +288,15 @@ describe('client script tools', () => {
     ).rejects.toThrow(/append_blocks failed/)
   })
 
-  test('CLIENT_TOOL_NAMES covers exactly the thirteen client script tools', () => {
+  test('CLIENT_TOOL_NAMES covers exactly the eleven client script tools', () => {
     expect([...CLIENT_TOOL_NAMES].sort()).toEqual(
       [
         'append_blocks',
         'create_character_cue',
         'create_scene',
         'create_storyboard_shots',
-        'delete_scene',
         'delete_storyboard_shot',
         'delete_storyboard_shots',
-        'get_scene_deletion_impact',
         'get_shots_by_scene',
         'move_block',
         'read_script',

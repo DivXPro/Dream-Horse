@@ -1,19 +1,18 @@
 import { Extension } from '@tiptap/core'
 import type { CommandProps, Editor } from '@tiptap/core'
-import { Fragment, Slice } from '@tiptap/pm/model'
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { createId, createScene } from '@dreamloom/script-core'
 import type {
   EntityDictionary,
   EpisodeId,
   IntExt,
+  SceneId,
   ScriptFormat,
   WorkspaceSession,
 } from '@dreamloom/script-core'
 import {
   LoroSyncPlugin,
   LoroUndoPlugin,
-  ROOT_DOC_KEY,
-  createNodeFromLoroObj,
   loroSyncPluginKey,
   redo as loroRedo,
   undo as loroUndo,
@@ -56,9 +55,6 @@ declare module '@tiptap/core' {
     }
     redo: {
       redo: () => ReturnType
-    }
-    refreshFromLoro: {
-      refreshFromLoro: () => ReturnType
     }
   }
 }
@@ -201,56 +197,42 @@ export const ScriptCommandsExtension = (options: {
             tr.setMeta('preventDispatch', true)
             return loroRedo(state, dispatch)
           },
-        // Rebuild the ProseMirror document from the current Loro container.
-        // LoroSyncPlugin ignores ordinary `local` commits (typing is already
-        // applied in PM), so commands that mutate blocks outside the editor
-        // (scene deletion) must call this to make the body follow.
-        refreshFromLoro:
-          () =>
-          ({ tr, state, dispatch }: CommandProps) => {
-            const sync = loroSyncPluginKey.getState(state)
-            if (!sync) return false
-            const container = sync.containerId
-              ? sync.doc.getContainerById(sync.containerId)
-              : sync.doc.getMap(ROOT_DOC_KEY)
-            if (!container) return false
-            sync.mapping.clear()
-            const rebuilt = createNodeFromLoroObj(state.schema, container as never, sync.mapping)
-            const content = Array.isArray(rebuilt) ? rebuilt : [rebuilt]
-            tr.replace(0, state.doc.content.size, new Slice(Fragment.fromArray(content), 0, 0))
-            // Treat it as an external rebuild; do not echo the replacement
-            // back into Loro (the container is already authoritative).
-            tr.setMeta(loroSyncPluginKey, { type: 'non-local-updates' })
-            if (dispatch) dispatch(tr)
-            return true
-          },
       }
     },
   })
 
 /**
- * Scene deletion mutates the script tree outside ProseMirror. LoroSyncPlugin
- * ignores such local commits by design, so this extension watches the
- * session's delete revision and rebuilds the editor document when it changes
- * (covers both outline actions and Agent client tools).
+ * Ordinary block deletion removes sceneHeading nodes through ProseMirror.
+ * Associated storyboard/production rows live in separate Loro maps, so this
+ * extension notices scene ids that disappeared from the document and prunes
+ * their child rows once the script sync has committed.
  */
-export const DeleteRefreshExtension = (session: WorkspaceSession) =>
+export const SceneDataCascadeExtension = (session: WorkspaceSession) =>
   Extension.create({
-    name: 'deleteRefresh',
-    onCreate() {
-      let revision = session.getDeleteRevision()
-      const unsubscribe = session.subscribe(() => {
-        const next = session.getDeleteRevision()
-        if (next === revision) return
-        revision = next
-        this.editor.commands.refreshFromLoro()
+    name: 'sceneDataCascade',
+    onTransaction({ transaction }) {
+      if (!transaction.docChanged) return
+      const before = sceneIdsInDocument(transaction.before)
+      if (before.size === 0) return
+      const after = sceneIdsInDocument(transaction.doc)
+      const removed = [...before].filter((sceneId) => !after.has(sceneId))
+      if (removed.length === 0) return
+      queueMicrotask(() => {
+        const orphaned = removed.filter((sceneId) => session.getScene(sceneId) === undefined)
+        if (orphaned.length > 0) session.deleteSceneData(orphaned)
       })
-      ;(this.storage as { unsubscribe?: () => void }).unsubscribe = unsubscribe
-    },
-    onDestroy() {
-      ;(this.storage as { unsubscribe?: () => void }).unsubscribe?.()
     },
   })
+
+function sceneIdsInDocument(doc: ProseMirrorNode): Set<SceneId> {
+  const ids = new Set<SceneId>()
+  doc.descendants((node) => {
+    if (node.type.name !== 'sceneHeading') return
+    const sceneId = node.attrs['sceneId']
+    if (typeof sceneId === 'string' && sceneId) ids.add(sceneId as SceneId)
+  })
+  return ids
+}
 
 export function createScriptExtensions(options: {
   session: WorkspaceSession
@@ -269,7 +251,7 @@ export function createScriptExtensions(options: {
     VirtualCursorExtension,
     CharacterCueLinkExtension,
     LoroBridgeExtension(options.session, options.episodeId),
-    DeleteRefreshExtension(options.session),
+    SceneDataCascadeExtension(options.session),
     ScriptPagination(options.format ?? 'hollywood'),
     // The @ mention suggestion needs the dictionary to list characters.
     ...(options.dictionary ? [CharacterMentionSuggestion] : []),

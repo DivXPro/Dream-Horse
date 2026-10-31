@@ -11,7 +11,7 @@ import type {
 } from './schema.js'
 import { DEFAULT_CHARACTER_COLOR, createId, pickCharacterColor } from './schema.js'
 import type { EntityDictionary } from './entity-dictionary.js'
-import type { SceneDeletionImpact, WorkspaceSession } from './workspace.js'
+import type { WorkspaceSession } from './workspace.js'
 
 export type CommandResult<T> =
   | { ok: true; value: T }
@@ -283,54 +283,6 @@ export function setSceneStatus(
     session.setSceneStatusRef(input.sceneId, input.status)
   }, 'setSceneStatus')
   return { ok: true, value: undefined }
-}
-
-/** Counts of records that would be removed with a hard scene delete. */
-export function getSceneDeletionImpact(
-  session: WorkspaceSession,
-  input: { sceneId: SceneId },
-): CommandResult<SceneDeletionImpact> {
-  const impact = session.getSceneDeletionImpact(input.sceneId)
-  if (!impact) return { ok: false, code: 'NOT_FOUND' }
-  return { ok: true, value: impact }
-}
-
-/**
- * Hard-delete one scene. With child records (storyboard shots / production
- * shots / rolls) the caller must pass `cascadeShots: true` after showing the
- * impact; otherwise the command refuses without touching the document.
- */
-export function deleteScene(
-  session: WorkspaceSession,
-  input: { sceneId: SceneId; cascadeShots?: boolean },
-): CommandResult<SceneDeletionImpact> {
-  const scene = session.getScene(input.sceneId)
-  if (!scene) return { ok: false, code: 'NOT_FOUND' }
-  const sceneCount = session
-    .getEpisodeBlocks(scene.episodeId)
-    .filter((block) => block.type === 'sceneHeading').length
-  if (sceneCount <= 1) return { ok: false, code: 'INVALID_INPUT' }
-
-  const impact = session.getSceneDeletionImpact(input.sceneId)
-  if (!impact) return { ok: false, code: 'NOT_FOUND' }
-  if (
-    impact.shots + impact.productionShots + impact.productionRolls > 0 &&
-    input.cascadeShots !== true
-  ) {
-    return { ok: false, code: 'INVALID_INPUT' }
-  }
-
-  let value: SceneDeletionImpact = impact
-  // `sys:` keeps the destructive delete out of the undo stack; the UI confirms
-  // the cascade explicitly. Mounted editors rebuild from the delete revision.
-  session.transaction(
-    () => {
-      value = session.deleteSceneRef(input.sceneId, input.cascadeShots === true)
-    },
-    'deleteScene',
-    'sys:delete',
-  )
-  return { ok: true, value }
 }
 
 /**

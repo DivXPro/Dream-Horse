@@ -1,0 +1,84 @@
+import { describe, expect, it } from 'vitest'
+import { createWorkspaceSession, seedFeatureFilm } from '../src/index.js'
+import type { ProductionRoll, ProductionShot, Shot } from '../src/index.js'
+
+function shot(overrides: Partial<Shot> = {}): Shot {
+  return {
+    id: 'shot_001',
+    episodeId: 'episode_001',
+    sceneId: 'scene_002',
+    order: 0,
+    description: '一只花猫从门缝里探出头来。',
+    createdAt: 0,
+    ...overrides,
+  }
+}
+
+function productionRoll(overrides: Partial<ProductionRoll> = {}): ProductionRoll {
+  return {
+    id: 'proll_001',
+    episodeId: 'episode_001',
+    sceneId: 'scene_002',
+    order: 0,
+    createdAt: 0,
+    ...overrides,
+  }
+}
+
+function productionShot(overrides: Partial<ProductionShot> = {}): ProductionShot {
+  return {
+    id: 'pshot_001',
+    episodeId: 'episode_001',
+    sceneId: 'scene_002',
+    rollId: 'proll_001',
+    order: 0,
+    text: '花猫探头。',
+    createdAt: 0,
+    ...overrides,
+  }
+}
+
+describe('scene data cleanup', () => {
+  it('removes storyboard and production data for removed scene ids', () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    session.upsertShot(shot())
+    session.upsertProductionRoll(productionRoll())
+    session.upsertProductionShot(productionShot())
+
+    const removed = session.deleteSceneData(['scene_002'])
+
+    expect(removed).toEqual({ shots: 1, productionShots: 1, productionRolls: 1 })
+    expect(session.getShotsByScene('scene_002')).toEqual([])
+    expect(session.getProductionShotsByScene('scene_002')).toEqual([])
+    expect(session.getProductionRollsByScene('scene_002')).toEqual([])
+    expect(session.getEpisodeBlocks('episode_001')).toHaveLength(10)
+  })
+
+  it('leaves other scenes untouched', () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    session.upsertShot(shot({ id: 'shot_other', sceneId: 'scene_003' }))
+    session.upsertShot(shot())
+
+    session.deleteSceneData(['scene_002'])
+
+    expect(session.getShotsByScene('scene_002')).toEqual([])
+    expect(session.getShotsByScene('scene_003')).toHaveLength(1)
+  })
+
+  it('is a no-op for empty or unknown scene ids', () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    const before = session.exportSnapshot()
+
+    expect(session.deleteSceneData([])).toEqual({
+      shots: 0,
+      productionShots: 0,
+      productionRolls: 0,
+    })
+    expect(session.deleteSceneData(['scene_missing'] as never)).toEqual({
+      shots: 0,
+      productionShots: 0,
+      productionRolls: 0,
+    })
+    expect(session.exportSnapshot()).toEqual(before)
+  })
+})

@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+import { render, screen, within } from '@testing-library/react'
 import {
   createMemoryEntityDictionary,
   createWorkspaceSession,
@@ -70,27 +70,5 @@ describe('ScriptOutline 固定亚洲格式', () => {
     expect(text).toHaveClass('dl-hover-scroll-text')
     expect(text?.textContent).toBe('1. 旧货码头 夜 内')
     expect(text?.querySelector('.dl-outline-meta')?.textContent).toBe('夜 内')
-  })
-})
-
-describe('ScriptOutline 删除', () => {
-  it('offers a delete action per scene and reports the sceneId', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
-    const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
-    const projection = getEpisodeProjection(session, dictionary, 'episode_001')
-    const onDeleteScene = vi.fn()
-    render(
-      <ScriptOutline
-        session={session}
-        projection={projection}
-        editor={null}
-        format="asian"
-        onDeleteScene={onDeleteScene}
-      />,
-    )
-
-    fireEvent.click(screen.getByRole('button', { name: '删除场次「茶馆后门 日 外」' }))
-
-    expect(onDeleteScene).toHaveBeenCalledWith('scene_002')
   })
 })

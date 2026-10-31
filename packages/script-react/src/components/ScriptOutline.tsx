@@ -29,7 +29,6 @@ export function ScriptOutline({
   editor,
   selectedSceneId,
   onSelectScene,
-  onDeleteScene,
 }: {
   session: WorkspaceSession
   projection: EpisodeProjection
@@ -38,7 +37,6 @@ export function ScriptOutline({
   format: ScriptFormat
   selectedSceneId?: SceneId | null
   onSelectScene?: (sceneId: SceneId) => void
-  onDeleteScene?: (sceneId: SceneId) => void
 }) {
   const config = useScriptFormatConfig(session)
   if (selectedSceneId !== undefined || !editor) {
@@ -48,7 +46,6 @@ export function ScriptOutline({
         config={config}
         currentSceneId={selectedSceneId ?? null}
         {...(onSelectScene ? { onSelect: onSelectScene } : {})}
-        {...(onDeleteScene ? { onDelete: onDeleteScene } : {})}
       />
     )
   }
@@ -57,7 +54,6 @@ export function ScriptOutline({
       editor={editor}
       projection={projection}
       config={config}
-      {...(onDeleteScene ? { onDelete: onDeleteScene } : {})}
     />
   )
 }
@@ -67,12 +63,10 @@ function CaretOutline({
   editor,
   projection,
   config,
-  onDelete,
 }: {
   editor: Editor
   projection: EpisodeProjection
   config: ReturnType<typeof useScriptFormatConfig>
-  onDelete?: (sceneId: SceneId) => void
 }) {
   const currentSceneId = useEditorState({
     editor,
@@ -84,7 +78,6 @@ function CaretOutline({
       config={config}
       currentSceneId={currentSceneId}
       onSelect={(sceneId) => locateScene(editor, sceneId)}
-      {...(onDelete ? { onDelete } : {})}
     />
   )
 }
@@ -94,13 +87,11 @@ function OutlineSceneList({
   config,
   currentSceneId,
   onSelect,
-  onDelete,
 }: {
   projection: EpisodeProjection
   config: ReturnType<typeof useScriptFormatConfig>
   currentSceneId: SceneId | null
   onSelect?: (sceneId: SceneId) => void
-  onDelete?: (sceneId: SceneId) => void
 }) {
   let previous: SceneRef | null = null
   const numbers = new Map<string, number | null>()
@@ -115,7 +106,6 @@ function OutlineSceneList({
       {projection.scenes.map((scene) => {
         const current = scene.sceneId === currentSceneId
         const number = numbers.get(scene.sceneId) ?? null
-        const label = sceneLabel(scene, config.omittedText)
         return (
           <li key={scene.sceneId}>
             <div className="dl-outline-row">
@@ -134,32 +124,12 @@ function OutlineSceneList({
                   <OutlineHeading scene={scene} omittedText={config.omittedText} />
                 </HoverScrollText>
               </button>
-              {onDelete && (
-                <button
-                  type="button"
-                  className="dl-outline-delete"
-                  aria-label={`删除场次「${label}」`}
-                  title="删除场次(有分镜时会先确认)"
-                  disabled={projection.scenes.length <= 1}
-                  onClick={() => onDelete(scene.sceneId)}
-                >
-                  删除
-                </button>
-              )}
             </div>
           </li>
         )
       })}
     </ul>
   )
-}
-
-/** Human label used by the delete affordance (Asian outline order). */
-function sceneLabel(scene: SceneProjection, omittedText: string): string {
-  if (scene.status === 'omitted') return scene.headingText.trim() || omittedText
-  const fields = parseHeadingFields(scene.headingText)
-  if (!fields) return scene.headingText.trim() || omittedText
-  return `${fields.location} ${fields.timeOfDay} ${shortIntExt(scene.intExt)}`
 }
 
 /**

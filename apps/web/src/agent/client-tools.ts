@@ -4,8 +4,6 @@ import {
   createId,
   createScene,
   moveBlock,
-  deleteScene,
-  getSceneDeletionImpact,
   parseMentionMarkers,
   pickCharacterColor,
   setSceneStatus,
@@ -39,8 +37,6 @@ export const CLIENT_TOOL_NAMES: ReadonlySet<string> = new Set([
   'append_blocks',
   'create_character_cue',
   'set_scene_status',
-  'delete_scene',
-  'get_scene_deletion_impact',
   'move_block',
   'get_shots_by_scene',
   'create_storyboard_shots',
@@ -152,31 +148,6 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
     const result = setSceneStatus(ctx.session, { sceneId: input.sceneId as SceneId, status: input.status })
     if (!result.ok) throw new Error(`set_scene_status failed: ${result.code}`)
     return { sceneId: input.sceneId, status: input.status }
-  },
-
-  get_scene_deletion_impact: (ctx, input: { sceneId: string }) => {
-    const sceneId = input.sceneId as SceneId
-    const result = getSceneDeletionImpact(ctx.session, { sceneId })
-    if (!result.ok) throw new Error(`get_scene_deletion_impact failed: ${result.code}`)
-    return { sceneId: input.sceneId, ...result.value }
-  },
-
-  delete_scene: (ctx, input: { sceneId: string; cascadeShots?: boolean }) => {
-    const sceneId = input.sceneId as SceneId
-    const result = deleteScene(ctx.session, {
-      sceneId,
-      ...(input.cascadeShots === true ? { cascadeShots: true } : {}),
-    })
-    if (!result.ok) {
-      const impact = ctx.session.getSceneDeletionImpact(sceneId)
-      if (impact && impact.shots + impact.productionShots + impact.productionRolls > 0) {
-        throw new Error(
-          `delete_scene needs confirmation: 该场有 ${impact.shots} 个分镜、${impact.productionShots} 个制片镜头、${impact.productionRolls} 个胶卷,请向用户确认后用 cascadeShots=true 重试`,
-        )
-      }
-      throw new Error(`delete_scene failed: ${result.code}`)
-    }
-    return { sceneId: input.sceneId, ...result.value }
   },
 
   move_block: (ctx, input: { blockId: string; fromSceneId: string; toSceneId: string; afterBlockId?: string }) => {

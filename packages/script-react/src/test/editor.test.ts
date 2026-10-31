@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_FORMAT_CONFIG,
   createWorkspaceSession,
-  deleteScene,
   seedFeatureFilm,
   setPreferredFormat,
   setSceneStatus,
@@ -29,8 +28,32 @@ describe('script editor core', () => {
     editor.destroy()
   })
 
-  it('removes a hard-deleted scene from the mounted editor', async () => {
+  it('drops associated rows when a scene block is deleted in normal editing', async () => {
     const session = createWorkspaceSession(seedFeatureFilm())
+    session.upsertShot({
+      id: 'shot_cascade',
+      episodeId: 'episode_001',
+      sceneId: 'scene_002',
+      order: 0,
+      description: '一只花猫从门缝里探出头来。',
+      createdAt: 0,
+    })
+    session.upsertProductionRoll({
+      id: 'roll_cascade',
+      episodeId: 'episode_001',
+      sceneId: 'scene_002',
+      order: 0,
+      createdAt: 0,
+    })
+    session.upsertProductionShot({
+      id: 'pshot_cascade',
+      episodeId: 'episode_001',
+      sceneId: 'scene_002',
+      rollId: 'roll_cascade',
+      order: 0,
+      text: '花猫探头。',
+      createdAt: 0,
+    })
     const editor = createScriptEditor({
       session,
       episodeId: 'episode_001',
@@ -44,11 +67,22 @@ describe('script editor core', () => {
         .map((node) => node.attrs?.['sceneId'])
     expect(sceneIds()).toEqual(['scene_001', 'scene_002', 'scene_003'])
 
-    expect(deleteScene(session, { sceneId: 'scene_002' }).ok).toBe(true)
+    let from = -1
+    let to = -1
+    editor.state.doc.forEach((node, offset) => {
+      if (node.type.name !== 'sceneHeading') return
+      if (from === -1 && node.attrs['sceneId'] === 'scene_002') from = offset
+      else if (from !== -1 && to === -1) to = offset
+    })
+    if (to === -1) to = editor.state.doc.content.size
+    editor.chain().focus().deleteRange({ from, to }).run()
     await nextTick()
 
     expect(sceneIds()).toEqual(['scene_001', 'scene_003'])
-    expect(editor.getText()).not.toContain('一只花猫从门缝里探出头来。')
+    expect(session.getScene('scene_002')).toBeUndefined()
+    expect(session.getShotsByScene('scene_002')).toEqual([])
+    expect(session.getProductionShotsByScene('scene_002')).toEqual([])
+    expect(session.getProductionRollsByScene('scene_002')).toEqual([])
     editor.destroy()
   })
 

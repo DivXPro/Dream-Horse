@@ -50,12 +50,6 @@ export type EditorBinding = {
   containerId: ContainerID
 }
 
-export type SceneDeletionImpact = {
-  shots: number
-  productionShots: number
-  productionRolls: number
-}
-
 const WORKSPACE_KEY = 'workspace'
 const ROOT_NODE_NAME = 'script'
 const SEED_ORIGIN = 'sys:seed'
@@ -187,8 +181,6 @@ export class WorkspaceSession {
   private readonly doc: LoroDoc
   private readonly undoManager: UndoManager
   private readonly listeners = new Set<() => void>()
-  /** Bumped by deleteScene so a mounted editor rebuilds from Loro. */
-  private deleteRevision = 0
 
   constructor(snapshot?: WorkspaceSnapshot, workspaceId?: WorkspaceId) {
     this.workspaceId = (workspaceId ?? snapshot?.workspaceId ?? 'workspace_local') as WorkspaceId
@@ -395,96 +387,75 @@ export class WorkspaceSession {
     return undefined
   }
 
-  // ── scene deletion ──────────────────────────────────────────────────────
-
-  /** Counts of child records a hard delete would remove with the scene. */
-  getSceneDeletionImpact(sceneId: SceneId): SceneDeletionImpact | undefined {
-    if (!this.getScene(sceneId)) return undefined
-    const shots = Object.values(getShotsMap(this.doc).toJSON() as Record<string, Shot>).filter(
-      (item) => item.sceneId === sceneId,
-    ).length
-    const productionShots = Object.values(
-      getProductionShotsMap(this.doc).toJSON() as Record<string, ProductionShot>,
-    ).filter((item) => item.sceneId === sceneId).length
-    const productionRolls = Object.values(
-      getProductionRollsMap(this.doc).toJSON() as Record<string, ProductionRoll>,
-    ).filter((item) => item.sceneId === sceneId).length
-    return { shots, productionShots, productionRolls }
-  }
-
-  /** Bumped by deleteScene; mounted editors rebuild from Loro on change. */
-  getDeleteRevision(): number {
-    return this.deleteRevision
-  }
+  // ── scene data cleanup ──────────────────────────────────────────────────
 
   /**
-   * Hard-delete one scene: remove its heading and following blocks, and (with
-   * `cascadeShots`) its storyboard shots, production shots/rolls and per-scene
-   * production record. Assets and generation jobs are intentionally untouched.
-   * The last remaining scene cannot be deleted. Call inside `transaction()`.
+   * Delete storyboard/production data for scenes whose heading blocks were
+   * removed by ordinary editing. Script blocks are already gone; this only
+   * prunes child maps. Idempotent, and does nothing when no child row matches.
    */
-  deleteSceneRef(sceneId: SceneId, cascadeShots: boolean): SceneDeletionImpact {
-    const scene = this.getScene(sceneId)
-    if (!scene) throw new Error(`scene ${sceneId} not found`)
-    const children = getScriptChildren(getScriptMap(this.doc, scene.episodeId))
-    const headingIndex = findSceneHeadingIndex(this.doc, scene.episodeId, sceneId)
-    if (headingIndex === undefined) throw new Error(`scene ${sceneId} heading missing`)
+  deleteSceneData(sceneIds: SceneId[]): {
+    shots: number
+    productionShots: number
+    productionRolls: number
+  } {
+    const ids = new Set(sceneIds)
+    if (ids.size === 0) return { shots: 0, productionShots: 0, productionRolls: 0 }
 
-    let end = children.length
-    let sceneCount = 0
-    for (let i = 0; i < children.length; i++) {
-      const child = children.get(i)
-      if (!(child instanceof LoroMap) || child.get('nodeName') !== 'sceneHeading') continue
-      sceneCount += 1
-      if (i > headingIndex && end === children.length) end = i
+    const shotsMap = getShotsMap(this.doc)
+    const productionShotsMap = getProductionShotsMap(this.doc)
+    const rollsMap = getProductionRollsMap(this.doc)
+    const production = this.doc.getMap(WORKSPACE_KEY).get('production') as LoroMap | undefined
+
+    const shotIds = new Set<string>()
+    const productionShotIds = new Set<string>()
+    const rollIds = new Set<string>()
+
+    for (const [shotId, item] of Object.entries(shotsMap.toJSON() as Record<string, Shot>)) {
+      if (ids.has(item.sceneId)) shotIds.add(shotId)
     }
-    if (sceneCount <= 1) throw new Error('cannot delete the last scene')
-
-    const impact = this.getSceneDeletionImpact(sceneId)!
-    if (impact.shots + impact.productionShots + impact.productionRolls > 0 && !cascadeShots) {
-      throw new Error('scene has child records; cascade confirmation required')
-    }
-
-    children.delete(headingIndex, end - headingIndex)
-
-    if (cascadeShots) {
-      const shotsMap = getShotsMap(this.doc)
-      for (const [shotId, item] of Object.entries(shotsMap.toJSON() as Record<string, Shot>)) {
-        if (item.sceneId === sceneId) shotsMap.delete(shotId)
-      }
-
-      const productionShotsMap = getProductionShotsMap(this.doc)
-      const rollIds = new Set<string>()
-      for (const [shotId, item] of Object.entries(
-        productionShotsMap.toJSON() as Record<string, ProductionShot>,
-      )) {
-        if (item.sceneId !== sceneId) continue
-        productionShotsMap.delete(shotId)
+    for (const [shotId, item] of Object.entries(
+      productionShotsMap.toJSON() as Record<string, ProductionShot>,
+    )) {
+      if (ids.has(item.sceneId)) {
+        productionShotIds.add(shotId)
         if (item.rollId) rollIds.add(item.rollId)
       }
-
-      const rollsMap = getProductionRollsMap(this.doc)
-      for (const [rollId, item] of Object.entries(
-        rollsMap.toJSON() as Record<string, ProductionRoll>,
-      )) {
-        if (item.sceneId !== sceneId) continue
-        rollsMap.delete(rollId)
-        rollIds.add(rollId)
-      }
-
-      if (rollIds.size > 0) {
-        for (const shotId of Object.keys(productionShotsMap.toJSON() as Record<string, ProductionShot>)) {
-          const item = productionShotsMap.get(shotId) as ProductionShot | undefined
-          if (item?.rollId && rollIds.has(item.rollId)) productionShotsMap.delete(shotId)
-        }
-      }
-
-      const production = this.doc.getMap(WORKSPACE_KEY).get('production') as LoroMap | undefined
-      production?.delete(sceneId)
+    }
+    for (const [rollId, item] of Object.entries(
+      rollsMap.toJSON() as Record<string, ProductionRoll>,
+    )) {
+      if (ids.has(item.sceneId)) rollIds.add(rollId)
+    }
+    // A removed roll takes its remaining shots with it even if their sceneId
+    // was already stale.
+    for (const [shotId, item] of Object.entries(
+      productionShotsMap.toJSON() as Record<string, ProductionShot>,
+    )) {
+      if (item.rollId && rollIds.has(item.rollId)) productionShotIds.add(shotId)
     }
 
-    this.deleteRevision += 1
-    return impact
+    const productionIds = [...ids].filter((sceneId) => production?.get(sceneId) !== undefined)
+    if (shotIds.size + productionShotIds.size + rollIds.size + productionIds.length === 0) {
+      return { shots: 0, productionShots: 0, productionRolls: 0 }
+    }
+
+    this.transaction(
+      () => {
+        for (const shotId of shotIds) shotsMap.delete(shotId)
+        for (const shotId of productionShotIds) productionShotsMap.delete(shotId)
+        for (const rollId of rollIds) rollsMap.delete(rollId)
+        for (const sceneId of productionIds) production?.delete(sceneId)
+      },
+      'deleteSceneData',
+      'sys:scene-data',
+    )
+
+    return {
+      shots: shotIds.size,
+      productionShots: productionShotIds.size,
+      productionRolls: rollIds.size,
+    }
   }
 
   // ── storyboard shots ───────────────────────────────────────────────────

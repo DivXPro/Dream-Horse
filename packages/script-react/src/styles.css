@@ -48,8 +48,7 @@
   margin-top: 0.25rem;
 }
 
-/* 大纲行 + 行尾删除按钮:整行仍是主点击区,删除是独立按钮,避免误触
-   locate/切换。行尾按钮只在 hover/focus 时显出,触屏常显半透明。 */
+/* 大纲行:整行仍是主点击区,行尾不再挂额外操作。 */
 .dl-outline-row {
   display: flex;
   align-items: center;
@@ -61,44 +60,6 @@
   flex: 1;
   width: auto;
   min-width: 0;
-}
-
-.dl-outline .dl-outline-delete {
-  display: inline-flex;
-  flex: none;
-  width: auto;
-  align-items: center;
-  justify-content: center;
-  padding: 0.25rem 0.4rem;
-  border-radius: 4px;
-  font-size: 0.75rem;
-  line-height: 1.2;
-  color: var(--muted-foreground, var(--dl-muted-color, #6b7370));
-  opacity: 0;
-  pointer-events: none;
-}
-
-.dl-outline-row:hover .dl-outline-delete,
-.dl-outline-row:focus-within .dl-outline-delete {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.dl-outline .dl-outline-delete:hover {
-  background-color: var(--muted, #e8eae9);
-  color: var(--destructive, #b91c1c);
-}
-
-.dl-outline .dl-outline-delete:disabled {
-  opacity: 0;
-  pointer-events: none;
-}
-
-@media (hover: none) {
-  .dl-outline .dl-outline-delete {
-    opacity: 0.6;
-    pointer-events: auto;
-  }
 }
 
 /* 大纲行:整行可点,内边距与侧栏其他列表行(集列表)一致;未选中场用淡色。
