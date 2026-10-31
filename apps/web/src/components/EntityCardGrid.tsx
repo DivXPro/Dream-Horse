@@ -340,20 +340,29 @@ function EntityCard({
         </TabsList>
       </Tabs>
     ) : undefined
-  // 三视图 hover 操作组(媒体区右下,hover 显现,纯图标钮):定妆照视图给
-  // 「生成/重抽三视图」,三视图视图追加「删除」。生成或上传进行中不渲
-  // 染——busy 遮罩盖住媒体区,操作无意义。z-10 叠在底部名字层之上,否则
-  // 名字层(整行 inset-x-0)会挡住点击;right/bottom-2 与左上切换 pill
-  // 及右上预览钮保持相同的 8px 内距。
+  // 服化道 hover 操作组(媒体区右下,hover 显现,纯图标钮):重抽目标跟随
+  // 当前显示的图——定妆照视图重抽/删除定妆照,三视图视图重抽/删除三视图。
+  // 三视图尚未生成时,定妆照视图额外保留「生成三视图」入口。生成或上传
+  // 进行中不渲染——busy 遮罩盖住媒体区,操作无意义。z-10 叠在底部名字层
+  // 之上,否则名字层(整行 inset-x-0)会挡住点击;right/bottom-2 与左上
+  // 切换 pill 及右上预览钮保持相同的 8px 内距。
   const viewingThreeView = lookView === 'threeView' && hasThreeView
   const lookHoverActions = (() => {
-    if (!lookActive || item.look?.threeViewGen === undefined || item.look.imageUrl === undefined) {
+    if (!lookActive || item.look?.imageUrl === undefined) return undefined
+    if (genRunning || uploadRunning) return undefined
+    const stylingGen = item.look.gen
+    const threeViewGen = item.look.threeViewGen
+    const canReRollStyling = stylingGen !== undefined && stylingGen.disabledHint === undefined
+    const canThreeView = threeViewGen !== undefined
+    const showThreeViewDelete =
+      viewingThreeView && item.look.onThreeViewDelete !== undefined
+    const showStylingDelete = !viewingThreeView && onDeleteLook !== undefined
+    if (!showThreeViewDelete && !showStylingDelete && !canReRollStyling && !canThreeView) {
       return undefined
     }
-    if (genRunning || uploadRunning) return undefined
     return (
       <div className="absolute right-2 bottom-2 z-10 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
-        {viewingThreeView && item.look?.onThreeViewDelete !== undefined && (
+        {showThreeViewDelete && (
           <Button
             variant="ghost"
             size="icon-xs"
@@ -366,17 +375,63 @@ function EntityCard({
             <Trash2 />
           </Button>
         )}
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label={hasThreeView ? '重抽三视图' : '生成三视图'}
-          title={hasThreeView ? '以当前定妆照重抽三视图' : '以定妆照生成三视图'}
-          className="bg-background/80"
-          data-testid={`gen-three-view-${item.id}`}
-          onClick={() => setThreeViewConfirm(true)}
-        >
-          {hasThreeView ? <RefreshCw /> : <Users />}
-        </Button>
+        {showStylingDelete && (
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label="删除定妆照"
+            title="删除定妆照(三视图一并删除)"
+            className="bg-background/80"
+            data-testid={`delete-styling-${item.id}`}
+            onClick={() => onDeleteLook?.(item)}
+          >
+            <Trash2 />
+          </Button>
+        )}
+        {viewingThreeView ? (
+          canThreeView && (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label="重抽三视图"
+              title="以当前定妆照重抽三视图"
+              className="bg-background/80"
+              data-testid={`gen-three-view-${item.id}`}
+              onClick={() => setThreeViewConfirm(true)}
+            >
+              <RefreshCw />
+            </Button>
+          )
+        ) : (
+          <>
+            {canReRollStyling && (
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label="重抽定妆照"
+                title="以当前形象图重抽定妆照"
+                className="bg-background/80"
+                data-testid={`regen-styling-${item.id}`}
+                onClick={() => stylingGen.onGenerate()}
+              >
+                <RefreshCw />
+              </Button>
+            )}
+            {!hasThreeView && canThreeView && (
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label="生成三视图"
+                title="以定妆照生成三视图"
+                className="bg-background/80"
+                data-testid={`gen-three-view-${item.id}`}
+                onClick={() => setThreeViewConfirm(true)}
+              >
+                <Users />
+              </Button>
+            )}
+          </>
+        )}
       </div>
     )
   })()
@@ -592,7 +647,7 @@ function EntityCard({
         <CardFooter className="gap-2">
           {lookActive ? (
             <>
-              {/* 服化道 tab:仅图片操作——无定妆照「上传」,有定妆照「替换/删除」,
+              {/* 服化道 tab:仅图片操作——无定妆照「上传」,有定妆照「上传/删除」,
                   与生图按钮横向同排、均分卡宽。生图运行中上传类按钮禁用(互斥)。 */}
               {item.look?.imageUrl !== undefined ? (
                 <>
@@ -600,7 +655,7 @@ function EntityCard({
                     variant="outline"
                     size="xs"
                     className="flex-1"
-                    aria-label={`替换${item.name}定妆照`}
+                    aria-label={`上传${item.name}定妆照`}
                     disabled={genRunning || uploading === 'look'}
                     {...(genRunning ? { title: '生成中,暂不能上传' } : {})}
                     onClick={() => lookInputRef.current?.click()}
@@ -610,7 +665,7 @@ function EntityCard({
                     ) : (
                       <ImageUp data-icon="inline-start" />
                     )}
-                    {uploading === 'look' ? '替换中' : '替换'}
+                    {uploading === 'look' ? '上传中' : '上传'}
                   </Button>
                   {onDeleteLook !== undefined && (
                     <Button

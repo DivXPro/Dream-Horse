@@ -101,6 +101,71 @@ test('服化道生图:有形象图后直接以单人定妆照提示词生成,不
   expect(screen.queryByRole('dialog')).toBeNull()
 })
 
+test('服化道 hover 重抽按当前显示图切换目标:定妆照视图重抽定妆照', async () => {
+  const posted: Record<string, unknown>[] = []
+  const { runtime } = renderCharactersWithImageGen(makeImageGenFetch(posted))
+  await screen.findByText('林萧')
+  const linxiao = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')!
+  act(() =>
+    runtime.entityStore.upsertCharacter({
+      ...linxiao,
+      avatarAssetId: 'asset_test',
+      stylingAssetId: 'asset_styling',
+      stylingThreeViewAssetId: 'asset_three_view',
+    }),
+  )
+  const card = screen.getByTestId('entity-card-character_001')
+  fireEvent.click(within(card).getByRole('tab', { name: '服化道' }))
+
+  // 三视图视图:hover 只给「重抽三视图」。
+  await within(card).findByRole('img', { name: '林萧三视图' })
+  expect(within(card).getByRole('button', { name: '重抽三视图' })).toBeInTheDocument()
+  expect(within(card).queryByRole('button', { name: '重抽定妆照' })).toBeNull()
+
+  // 切回定妆照:hover 只给「重抽定妆照」,点击走定妆照生成链。
+  fireEvent.click(within(card).getByTestId('look-view-styling-character_001'))
+  await within(card).findByRole('img', { name: '林萧定妆照' })
+  expect(within(card).getByRole('button', { name: '重抽定妆照' })).toBeInTheDocument()
+  expect(within(card).queryByRole('button', { name: '重抽三视图' })).toBeNull()
+  fireEvent.click(within(card).getByRole('button', { name: '重抽定妆照' }))
+  await waitFor(() => expect(posted).toHaveLength(1))
+  expect(posted[0]).toMatchObject({
+    mode: 'image_to_image',
+    targetAssetType: 'character_styling',
+    referenceAssetIds: ['asset_test'],
+    binding: { entity: 'character', entityId: 'character_001', field: 'stylingAssetId' },
+  })
+  expect(String(posted[0].prompt)).toContain('林萧单人定妆照')
+  expect(String(posted[0].prompt)).not.toContain('三视图')
+})
+
+test('服化道定妆照 hover 删除:清掉定妆照与配对三视图', async () => {
+  const { runtime } = renderWithRuntime(<CharactersView />)
+  await screen.findByText('林萧')
+  const linxiao = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')!
+  act(() =>
+    runtime.entityStore.upsertCharacter({
+      ...linxiao,
+      avatarAssetId: 'asset_test',
+      stylingAssetId: 'asset_styling',
+      stylingThreeViewAssetId: 'asset_three_view',
+    }),
+  )
+  const card = screen.getByTestId('entity-card-character_001')
+  fireEvent.click(within(card).getByRole('tab', { name: '服化道' }))
+  // 默认展示三视图;切回定妆照后 hover 删除只清定妆照(三视图一并清)。
+  await within(card).findByRole('img', { name: '林萧三视图' })
+  fireEvent.click(within(card).getByTestId('look-view-styling-character_001'))
+  await within(card).findByRole('img', { name: '林萧定妆照' })
+  fireEvent.click(within(card).getByTestId('delete-styling-character_001'))
+  await waitFor(() => {
+    const next = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')
+    expect(next?.stylingAssetId).toBeUndefined()
+    expect(next?.stylingThreeViewAssetId).toBeUndefined()
+  })
+  expect(await within(card).findByText('尚无定妆照')).toBeInTheDocument()
+})
+
 test('服化道三视图:有定妆照后 hover 浮层追加生成,以定妆照为参考图、三视图提示词', async () => {
   const posted: Record<string, unknown>[] = []
   let releaseJob!: () => void
@@ -380,15 +445,15 @@ test('卡片服化道 tab:切换展示描述,上传定妆照更新 stylingAssetI
     expect(linxiao?.stylingAssetId).toBe('asset_test')
   })
   expect(uploadSpy).toHaveBeenCalledWith(file, 'character_styling')
-  // 定妆照立即出现在服化道 tab 的媒体区,操作变为「替换/删除」
+  // 定妆照立即出现在服化道 tab 的媒体区,操作变为「上传/删除」
   expect(await within(card).findByRole('img', { name: '林萧定妆照' })).toHaveAttribute(
     'src',
     '/api/assets/asset_test',
   )
-  expect(within(card).getByRole('button', { name: '替换林萧定妆照' })).toBeInTheDocument()
-  // 有定妆照时:替换/删除/生图 三个按钮也在同一横向行内
+  expect(within(card).getByRole('button', { name: '上传林萧定妆照' })).toBeInTheDocument()
+  // 有定妆照时:上传/删除/生图 三个按钮也在同一横向行内
   const lookRowWithImage = within(card).getByTestId('gen-look-character_001').parentElement!
-  expect(within(lookRowWithImage as HTMLElement).getByRole('button', { name: '替换林萧定妆照' })).toBeInTheDocument()
+  expect(within(lookRowWithImage as HTMLElement).getByRole('button', { name: '上传林萧定妆照' })).toBeInTheDocument()
   expect(within(lookRowWithImage as HTMLElement).getByRole('button', { name: '删除林萧定妆照' })).toBeInTheDocument()
 
   // 删除定妆照:清掉 stylingAssetId,回到「上传」
@@ -503,6 +568,7 @@ test('关系图谱过滤孤儿关系；点击节点打开对应编辑抽屉', as
   expect(await screen.findByTestId('entity-edit-drawer')).toBeInTheDocument()
   expect(screen.getByLabelText('角色名称')).toHaveValue('老周')
 })
+
 /** 造一集：标题 + 若干「cue + 台词」，用于剧集筛选用例。 */
 function seedEpisodeWithCues(
   runtime: ReturnType<typeof createTestRuntime>,
