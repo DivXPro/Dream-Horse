@@ -23,11 +23,15 @@ import {
   type ProviderSettingsView,
 } from '../settings/api.js'
 
+export const MASKED_KEY = '••••••••••••'
+
 type DraftProvider = {
   enabled: boolean
   apiKey: string
   /** True once the user edited the key; enables replace/clear autosave. */
   keyDirty: boolean
+  /** True when apiKey is the display mask for an already-saved key. */
+  keyMasked: boolean
   baseUrl: string
   model: string
 }
@@ -58,8 +62,9 @@ function toDraft(view: ProviderSettingsResponse): Draft {
           provider.id,
           {
             enabled: provider.enabled,
-            apiKey: '',
+            apiKey: provider.hasKey ? MASKED_KEY : '',
             keyDirty: false,
+            keyMasked: provider.hasKey,
             baseUrl: provider.baseUrl ?? '',
             model: provider.model ?? '',
           } satisfies DraftProvider,
@@ -221,11 +226,21 @@ function ModulePanel({
                     label={provider.label}
                     value={local.apiKey}
                     placeholder={keyHint(provider)}
-                    onValueChange={(value) =>
-                      setProvider(provider.id, { apiKey: value, keyDirty: true })
-                    }
+                    masked={local.keyMasked}
+                    onValueChange={(value) => {
+                      const typed = local.keyMasked ? value.replace(/•/g, '') : value
+                      setProvider(provider.id, {
+                        apiKey: typed,
+                        keyDirty: true,
+                        keyMasked: false,
+                      })
+                    }}
                     onClearRequest={() =>
-                      setProvider(provider.id, { apiKey: '', keyDirty: true })
+                      setProvider(provider.id, {
+                        apiKey: '',
+                        keyDirty: true,
+                        keyMasked: false,
+                      })
                     }
                   />
                   <span className="text-[11px] text-muted-foreground">
@@ -281,7 +296,7 @@ function markSubmittedKeys(draft: Draft, input: ProviderSettingsInput): Draft {
           ...next[key],
           providers: {
             ...next[key].providers,
-            [id]: { ...local, keyDirty: false },
+            [id]: { ...local, keyDirty: false, keyMasked: false },
           },
         },
       }

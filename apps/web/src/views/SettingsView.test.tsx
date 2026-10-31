@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { SettingsView } from './SettingsView.js'
+import { MASKED_KEY, SettingsView } from './SettingsView.js'
 import type { ProviderSettingsResponse } from '../settings/api.js'
 
 function fixture(overrides: Partial<ProviderSettingsResponse['modules']['agentLlm']['providers'][number]> = {}): ProviderSettingsResponse {
@@ -135,11 +135,12 @@ describe('SettingsView', () => {
   test('renders env-backed providers without exposing the key', async () => {
     mockFetch(fixture())
     render(<SettingsView />)
-    expect(await screen.findByTestId('settings-provider-deepseek')).toBeInTheDocument()
-    expect(
-      screen.getByPlaceholderText('已配置（环境变量 DEEPSEEK_API_KEY）；输入新 Key 覆盖'),
-    ).toBeInTheDocument()
+    const card = await screen.findByTestId('settings-provider-deepseek')
+    const input = within(card).getByLabelText('DeepSeek API Key')
+    expect(input).toHaveValue(MASKED_KEY)
+    expect(input).toHaveAttribute('type', 'password')
     expect(screen.queryByDisplayValue('env-deepseek-key')).not.toBeInTheDocument()
+    expect(within(card).getByRole('button', { name: '已保存的 Key 无法回显' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: '保存' })).not.toBeInTheDocument()
   })
 
@@ -147,9 +148,8 @@ describe('SettingsView', () => {
     mockFetch(fixture())
     render(<SettingsView />)
     const card = await screen.findByTestId('settings-provider-deepseek')
-    const input = within(card).getByPlaceholderText(
-      '已配置（环境变量 DEEPSEEK_API_KEY）；输入新 Key 覆盖',
-    )
+    const input = within(card).getByLabelText('DeepSeek API Key')
+    expect(input).toHaveValue(MASKED_KEY)
     expect(input).toHaveAttribute('type', 'password')
     fireEvent.change(input, { target: { value: 'sk-visible-key' } })
     expect(input).toHaveValue('sk-visible-key')
@@ -165,7 +165,8 @@ describe('SettingsView', () => {
   test('saves an API key override and refreshes the source badge', async () => {
     const { puts } = mockFetch(fixture())
     render(<SettingsView />)
-    const input = await screen.findByPlaceholderText('已配置（环境变量 DEEPSEEK_API_KEY）；输入新 Key 覆盖')
+    const card = await screen.findByTestId('settings-provider-deepseek')
+    const input = within(card).getByLabelText('DeepSeek API Key')
     fireEvent.change(input, { target: { value: 'sk-new-key' } })
 
     await waitFor(() => expect(puts).toHaveLength(1), { timeout: 2500 })
@@ -191,16 +192,12 @@ describe('SettingsView', () => {
     const { puts } = mockFetch(fixture())
     render(<SettingsView />)
     const card = await screen.findByTestId('settings-provider-deepseek')
-    const input = within(card).getByPlaceholderText(
-      '已配置（环境变量 DEEPSEEK_API_KEY）；输入新 Key 覆盖',
-    )
+    const input = within(card).getByLabelText('DeepSeek API Key')
     expect(within(card).queryByRole('button', { name: '清除' })).not.toBeInTheDocument()
 
-    fireEvent.change(input, { target: { value: 'sk-temp' } })
-    await waitFor(() => expect(puts).toHaveLength(1), { timeout: 2500 })
     fireEvent.change(input, { target: { value: '' } })
-    await waitFor(() => expect(puts).toHaveLength(2), { timeout: 2500 })
-    expect(puts[1]).toMatchObject({
+    await waitFor(() => expect(puts).toHaveLength(1), { timeout: 2500 })
+    expect(puts[0]).toMatchObject({
       agentLlm: { providers: { deepseek: { apiKey: null } } },
     })
     expect(input).toHaveValue('')
