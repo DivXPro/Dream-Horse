@@ -169,7 +169,7 @@ test('preview expands from the card image position (FLIP)', async () => {
   spy.mockRestore()
 })
 
-test('preview opens a lightbox overlay; overlay click and Escape close it', async () => {
+test('preview opens a lightbox overlay; backdrop click and Escape close it', async () => {
   const onClick = vi.fn()
   renderArea({ imageUrl: '/api/assets/asset_1', onClick })
   fireEvent.click(screen.getByRole('button', { name: '预览图片' }))
@@ -182,7 +182,12 @@ test('preview opens a lightbox overlay; overlay click and Escape close it', asyn
     '/api/assets/asset_1',
   )
 
+  // Only the backdrop layer dismisses: clicking the dialog container between
+  // the image and the arrows leaves the preview open.
   fireEvent.click(overlay)
+  expect(screen.getByTestId('image-preview-overlay')).toBeInTheDocument()
+
+  fireEvent.click(within(overlay).getByTestId('image-preview-backdrop'))
   await waitFor(() =>
     expect(screen.queryByTestId('image-preview-overlay')).not.toBeInTheDocument(),
   )
@@ -263,7 +268,7 @@ test('disabled navigation does not close the preview; only the backdrop closes i
   fireEvent.click(next)
   expect(screen.getByTestId('image-preview-overlay')).toBeInTheDocument()
 
-  fireEvent.click(overlay)
+  fireEvent.click(within(overlay).getByTestId('image-preview-backdrop'))
   await waitFor(() => expect(screen.queryByTestId('image-preview-overlay')).toBeNull())
 })
 
@@ -272,6 +277,49 @@ test('gallery navigation buttons have a 44px click target', () => {
   fireEvent.click(screen.getByRole('button', { name: '预览图片' }))
   expect(screen.getByRole('button', { name: '上一张图片' })).toHaveClass('size-11')
   expect(screen.getByRole('button', { name: '下一张图片' })).toHaveClass('size-11')
+})
+
+// 命中区回归:圆角只做视觉,方形伪元素铺满按钮;禁用态也保留指针事件。
+// 否则圆角外侧/禁用按钮上的点击会穿透到背景遮罩,把预览关掉(jsdom 不跑
+// 命中测试,只有真实浏览器能验证,这里固定住这两条 class 契约)。
+test('gallery navigation buttons keep the full square hit area above the backdrop', () => {
+  renderArea({ imageUrl: '/api/assets/avatar', alt: '形象图', previewImages })
+  fireEvent.click(screen.getByRole('button', { name: '预览图片' }))
+  const previous = screen.getByRole('button', { name: '上一张图片' })
+  const next = screen.getByRole('button', { name: '下一张图片' })
+  for (const button of [previous, next]) {
+    expect(button).toHaveClass('rounded-full', 'after:absolute', 'after:-inset-px')
+    expect(button).toHaveClass('disabled:pointer-events-auto')
+    expect(button).toHaveClass('z-10')
+  }
+})
+
+// 按压不位移:Button 基础样式在 :active 时改 translate,若居中仍用
+// -translate-y-1/2,按下瞬间按钮会跳掉半截。居中改走 inset-y-0 my-auto,
+// 再用 active:…translate-y-0 把这条按压位移归零。
+test('gallery navigation buttons do not shift while pressed', () => {
+  renderArea({ imageUrl: '/api/assets/avatar', alt: '形象图', previewImages })
+  fireEvent.click(screen.getByRole('button', { name: '预览图片' }))
+  const previous = screen.getByRole('button', { name: '上一张图片' })
+  const next = screen.getByRole('button', { name: '下一张图片' })
+  for (const button of [previous, next]) {
+    expect(button).toHaveClass('inset-y-0', 'my-auto')
+    expect(button).toHaveClass('active:not-aria-[haspopup]:translate-y-0')
+    expect(button).not.toHaveClass('-translate-y-1/2')
+    expect(button).not.toHaveClass('top-1/2')
+  }
+})
+
+// 遮罩恒为黑色,控件底色用白色透明层而不是 background 主题 token:暗色主题下
+// --background 接近纯黑,/10 叠在黑底上看不见按钮轮廓。
+test('preview controls are visible at rest, not only on hover', () => {
+  renderArea({ imageUrl: '/api/assets/avatar', alt: '形象图', previewImages })
+  fireEvent.click(screen.getByRole('button', { name: '预览图片' }))
+  for (const label of ['上一张图片', '下一张图片', '下载图片', '关闭预览']) {
+    const control = screen.getByLabelText(label)
+    expect(control).toHaveClass('bg-white/20')
+    expect(control).not.toHaveClass('bg-background/10')
+  }
 })
 
 test('gallery update keeps the current image by url when an earlier item is removed', () => {

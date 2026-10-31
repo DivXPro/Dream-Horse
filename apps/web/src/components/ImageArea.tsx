@@ -6,6 +6,33 @@ import { cn } from '@/lib/utils'
 
 export type ImagePreviewItem = { url: string; alt: string }
 
+/**
+ * 预览浮层里的控件底色。遮罩恒为黑色,所以这里用白色透明层而不是 `background`
+ * 主题 token:暗色主题下 `--background` 本身接近纯黑,`bg-background/10` 叠在
+ * 黑底上几乎看不见按钮轮廓。`/20` 是静止态,悬停再提一档。
+ */
+const previewControlClass = 'bg-white/20 text-white hover:bg-white/35 hover:text-white'
+
+/**
+ * 预览里的左右切换按钮。圆角只负责视觉:方形的 `after` 覆盖层把整个 44px
+ * 按钮都变成命中区——否则圆角外侧的点击会穿过按钮落到背景遮罩上,把预览关掉;
+ * 禁用态保留指针事件(`disabled:pointer-events-auto`),否则同理穿透并误关。
+ *
+ * 垂直居中用 `inset-y-0 my-auto` 而不是 `-translate-y-1/2`:Button 的基础样式
+ * 在 `:active` 时会改写 `translate`(下沉 1px),和居中用的 translate 抢同一个
+ * 属性,按下的瞬间按钮会整个掉下来半截。居中交给外边距后,`translate` 只剩
+ * 这一条按压规则,再归零就没有位移了。
+ */
+const navButtonClass = (side: 'left' | 'right') =>
+  cn(
+    'absolute inset-y-0 my-auto z-10 size-11 rounded-full',
+    previewControlClass,
+    'disabled:pointer-events-auto',
+    'active:not-aria-[haspopup]:translate-y-0',
+    "after:absolute after:-inset-px after:content-['']",
+    side === 'left' ? 'left-4' : 'right-4',
+  )
+
 export type ImageAreaProps = {
   /** Resolved image url, or null for the placeholder. */
   imageUrl: string | null
@@ -27,11 +54,12 @@ export type ImageAreaProps = {
  * Generic image area: placeholder when empty, cover image when set, optional
  * overlay slots for a badge and action buttons. With an image present, a
  * hover-only preview icon button opens the image in a full-screen lightbox
- * that FLIP-animates out of the card image's on-screen rect (overlay click,
+ * that FLIP-animates out of the card image's on-screen rect (the backdrop,
  * the 关闭 button, or Escape closes; the preview never counts as an area
- * click). Download and close buttons sit beside the previewed image. The
- * lightbox portals to document.body so it escapes the canvas's transformed
- * plane. Used by the shot cards today; built for any image+placeholder UI.
+ * click). Download and close buttons sit beside the previewed image, with
+ * gallery arrows on either side. The lightbox portals to document.body so it
+ * escapes the canvas's transformed plane. Used by the shot cards today; built
+ * for any image+placeholder UI.
  */
 export function ImageArea({
   imageUrl,
@@ -223,23 +251,28 @@ export function ImageArea({
       {previewOpen &&
         imageUrl &&
         createPortal(
+          // 预览是独立浮层:portal 只切断了 DOM,React 事件仍沿组件树冒泡,
+          // 点击遮罩/按钮会顺手触发卡片自己的 onClick(如画布选中镜头)。
           <div
             role="dialog"
             aria-modal="true"
             aria-label={`${currentPreview.alt}预览`}
             data-testid="image-preview-overlay"
-            className={`fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-8 transition-opacity duration-200 ${
+            className={`fixed inset-0 z-50 flex items-center justify-center p-8 transition-opacity duration-200 ${
               closing ? '' : 'animate-in fade-in'
             }`}
             style={{ opacity: closing ? 0 : undefined }}
-            onClick={(event) => {
-              if (event.target === event.currentTarget) requestClose()
-            }}
+            onClick={(event) => event.stopPropagation()}
           >
+            {/* 关闭只由这一层遮罩负责:图片、工具条和左右切换都渲染在它之上,
+                所以落点即使不在按钮的可见圆内也只会命中按钮,不会误关预览。 */}
             <div
-              className="flex max-h-full max-w-full items-start gap-3"
-              onClick={(event) => event.stopPropagation()}
-            >
+              aria-hidden="true"
+              data-testid="image-preview-backdrop"
+              className="absolute inset-0 bg-black/80"
+              onClick={requestClose}
+            />
+            <div className="relative z-10 flex max-h-full max-w-full items-start gap-3">
               <img
                 ref={overlayImgRef}
                 src={currentPreview.url}
@@ -251,7 +284,7 @@ export function ImageArea({
                   aria-label="下载图片"
                   className={cn(
                     buttonVariants({ variant: 'ghost', size: 'icon-sm' }),
-                    'bg-background/10 text-white hover:bg-background/25 hover:text-white',
+                    previewControlClass,
                   )}
                   href={currentPreview.url}
                   download
@@ -262,7 +295,7 @@ export function ImageArea({
                   variant="ghost"
                   size="icon-sm"
                   aria-label="关闭预览"
-                  className="bg-background/10 text-white hover:bg-background/25 hover:text-white"
+                  className={previewControlClass}
                   onClick={requestClose}
                 >
                   <X />
@@ -276,7 +309,7 @@ export function ImageArea({
                   size="icon-lg"
                   aria-label="上一张图片"
                   disabled={!canGoPrevious}
-                  className="absolute left-4 top-1/2 size-11 -translate-y-1/2 rounded-full bg-background/10 text-white hover:bg-background/25 hover:text-white"
+                  className={navButtonClass('left')}
                   onClick={(event) => {
                     event.stopPropagation()
                     goPrevious()
@@ -289,7 +322,7 @@ export function ImageArea({
                   size="icon-lg"
                   aria-label="下一张图片"
                   disabled={!canGoNext}
-                  className="absolute right-4 top-1/2 size-11 -translate-y-1/2 rounded-full bg-background/10 text-white hover:bg-background/25 hover:text-white"
+                  className={navButtonClass('right')}
                   onClick={(event) => {
                     event.stopPropagation()
                     goNext()
