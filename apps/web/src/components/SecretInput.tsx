@@ -31,7 +31,7 @@ export function SecretInput({
   const [visible, setVisible] = useState(false)
 
   return (
-    <div className={cn('relative min-w-0 flex-1', className)}>
+    <div className={cn('flex min-w-0 flex-1 items-center gap-1', className)}>
       <Input
         type={visible ? 'text' : 'password'}
         autoComplete={autoComplete}
@@ -39,7 +39,7 @@ export function SecretInput({
         value={value}
         placeholder={placeholder}
         aria-label={`${label} API Key`}
-        className="pr-9"
+        className="min-w-0 flex-1"
         onChange={(event) => onValueChange(event.target.value)}
         onKeyDown={(event) => {
           if (value === '' && (event.key === 'Backspace' || event.key === 'Delete')) {
@@ -60,7 +60,7 @@ export function SecretInput({
         aria-pressed={visible}
         disabled={masked}
         title={masked ? '已保存的 Key 无法回显，输入新 Key 后可切换显隐' : visible ? '隐藏' : '显示'}
-        className="absolute inset-y-0 right-0 z-10 flex w-9 cursor-pointer items-center justify-center rounded-r-lg text-muted-foreground transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:text-muted-foreground"
+        className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:text-foreground focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => setVisible((current) => !current)}
       >

@@ -201,6 +201,7 @@ function ModulePanel({
       <div className="flex flex-col gap-3">
         {module.providers.map((provider) => {
           const local = draft.providers[provider.id]!
+          const keyMasked = local.keyMasked && local.apiKey === MASKED_KEY
           return (
             <Card key={provider.id} data-testid={`settings-provider-${provider.id}`}>
               <CardHeader>
@@ -226,9 +227,9 @@ function ModulePanel({
                     label={provider.label}
                     value={local.apiKey}
                     placeholder={keyHint(provider)}
-                    masked={local.keyMasked}
+                    masked={keyMasked}
                     onValueChange={(value) => {
-                      const typed = local.keyMasked ? value.replace(/•/g, '') : value
+                      const typed = keyMasked ? value.replace(/•/g, '') : value
                       setProvider(provider.id, {
                         apiKey: typed,
                         keyDirty: true,
