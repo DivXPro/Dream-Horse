@@ -200,12 +200,9 @@ export function RollStrip({
       <AlertDialog open={confirmItem !== null} onOpenChange={(open) => !open && setConfirmId(null)}>
         <AlertDialogContent data-testid={confirmItem ? `roll-confirm-${confirmItem.roll.id}` : undefined}>
           <AlertDialogHeader>
-            <AlertDialogTitle>
-              删除{confirmItem ? rollDisplayName(confirmItem.roll, confirmItem.index) : ''}及其{' '}
-              {confirmItem?.shots.length} 个分镜?
-            </AlertDialogTitle>
+            <AlertDialogTitle>删除胶卷</AlertDialogTitle>
             <AlertDialogDescription>
-              整卷分镜会一并删除,且不可撤销;已生成的视频版本保留在服务端任务里。
+              该卷的 {confirmItem?.shots.length ?? 0} 个分镜会一并删除，且不可撤销；已生成的视频版本保留在服务端任务里。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

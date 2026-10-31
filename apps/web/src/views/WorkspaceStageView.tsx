@@ -299,8 +299,8 @@ export function WorkspaceStageView({ workspaceId, fetchFn }: WorkspaceStageViewP
             <AlertDialogTitle>{confirmation?.action === 'delete' ? '删除场景' : '发布场景到全局'}</AlertDialogTitle>
             <AlertDialogDescription>
               {confirmation?.action === 'delete'
-                ? `确定删除「${confirmation.scene.name}」吗？此操作无法撤销。`
-                : `将「${confirmation?.scene.name ?? ''}」的当前内容发布为不可变全局快照。`}
+                ? '确定删除该场景吗？此操作无法撤销。'
+                : '将该场景的当前内容发布为不可变全局快照。'}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {confirmationError && <p role="alert" className="text-sm text-destructive">{confirmationError}</p>}

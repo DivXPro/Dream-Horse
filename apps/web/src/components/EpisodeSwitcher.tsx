@@ -73,7 +73,6 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
   // version is the invalidation signal for session-derived data.
   const episodeIds = useMemo(() => session.getEpisodeIds(), [session, version])
   const lastOne = episodeIds.length <= 1
-  const deletingTitle = deletingId !== null ? (session.getEpisodeTitle(deletingId) ?? '') : ''
 
   const submitRename = () => {
     const value = renameValue.trim()
@@ -196,7 +195,7 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
       <AlertDialog open={deletingId !== null} onOpenChange={(open) => { if (!open) setDeletingId(null) }}>
         <AlertDialogContent data-testid="episode-delete-dialog">
           <AlertDialogHeader>
-            <AlertDialogTitle>删除「{deletingTitle}」?</AlertDialogTitle>
+            <AlertDialogTitle>删除剧集</AlertDialogTitle>
             <AlertDialogDescription>
               该集的全部场次与内容将被删除,且不可恢复。人物与场地不受影响。
             </AlertDialogDescription>

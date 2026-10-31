@@ -535,9 +535,10 @@ describe('ProductionView 胶卷管理(卡条)', () => {
     fireEvent.click(await screen.findByTestId(`roll-menu-${roll.id}`))
     fireEvent.click(await screen.findByTestId(`roll-delete-${roll.id}`))
 
-    // 二次确认:「删除胶卷 1 及其 1 个分镜?」
+    // 二次确认:标题是功能文字,数量在详情里。
     const dialog = await screen.findByTestId(`roll-confirm-${roll.id}`)
-    expect(dialog).toHaveTextContent('删除胶卷 1及其 1 个分镜?')
+    expect(dialog).toHaveTextContent('删除胶卷')
+    expect(dialog).toHaveTextContent('1 个分镜')
     fireEvent.click(within(dialog).getByTestId(`roll-confirm-delete-${roll.id}`))
 
     expect(session.getProductionRoll(roll.id)).toBeUndefined()

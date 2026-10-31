@@ -1,9 +1,35 @@
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { randomUUID } from 'node:crypto'
-import { and, asc, desc, eq, gt, max, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, max, notExists, sql } from 'drizzle-orm'
 import { LOCAL_USER_ID } from '../identity.js'
-import { localPreferences, workspaceSnapshot, workspaceUpdates, workspaces } from '../db/schema.js'
-import { registerWorkspace } from '../tenancy.js'
+import {
+  agentAttachments,
+  agentSessions,
+  assets,
+  characterRelations,
+  characters,
+  imageGenJobs,
+  localPreferences,
+  locationRelations,
+  locations,
+  props,
+  providerSettings,
+  scene3dBlobGrants,
+  scene3dBlobRefs,
+  scene3dBlobs,
+  scene3dCloneGroups,
+  scene3dLibraryEntries,
+  scene3dSceneLibraryEntries,
+  scene3dScenes,
+  scene3dWriteOperations,
+  videoGenJobs,
+  videoProviderResources,
+  workspaceSnapshot,
+  workspaceUpdates,
+  workspaces,
+  worldSettings,
+} from '../db/schema.js'
+import { registerWorkspace, requireTenant } from '../tenancy.js'
 
 function escapeLikePattern(value: string): string {
   return value.replace(/[\\%_]/g, (ch) => `\\${ch}`)
@@ -102,6 +128,95 @@ export function workspaceRoutes(app: FastifyInstance) {
       .returning({ id: workspaces.id, name: workspaces.name, createdAt: workspaces.createdAt })
     if (!rows[0]) return notFound(reply, 'workspace not found')
     return rows[0]
+  })
+
+  // DELETE /api/workspaces/:workspaceId: permanently delete a script and every
+  // workspace-scoped row. The workspace row goes last so a mid-way failure
+  // leaves the script reachable in the catalog for a retry. Object storage is
+  // cleaned best-effort after the rows are gone (a leftover blob is unreachable
+  // because every read keys off a row).
+  app.delete('/api/workspaces/:workspaceId', async (request, reply) => {
+    const tenant = requireTenant(request)
+    const { workspaceId } = request.params as { workspaceId: string }
+    const owned = await db
+      .select({ id: workspaces.id })
+      .from(workspaces)
+      .where(and(eq(workspaces.id, workspaceId), eq(workspaces.userId, tenant.userId)))
+    if (owned.length === 0) return notFound(reply, 'workspace not found')
+
+    // Collect object keys before their rows are deleted/cascaded.
+    const [assetRows, attachmentRows] = await Promise.all([
+      db.select({ id: assets.id }).from(assets).where(eq(assets.workspaceId, workspaceId)),
+      db
+        .select({ storageKey: agentAttachments.storageKey })
+        .from(agentAttachments)
+        .where(eq(agentAttachments.workspaceId, workspaceId)),
+    ])
+
+    // 3D stage joins first: scene/library-entry links reference scenes, entries
+    // and write operations; blob refs reference blobs and write operations.
+    await db.delete(scene3dSceneLibraryEntries).where(eq(scene3dSceneLibraryEntries.workspaceId, workspaceId))
+    await db.delete(scene3dBlobRefs).where(eq(scene3dBlobRefs.workspaceId, workspaceId))
+    await db.delete(scene3dBlobGrants).where(eq(scene3dBlobGrants.workspaceId, workspaceId))
+    await db.delete(scene3dScenes).where(eq(scene3dScenes.workspaceId, workspaceId))
+    await db.delete(scene3dLibraryEntries).where(eq(scene3dLibraryEntries.workspaceId, workspaceId))
+    await db.delete(scene3dWriteOperations).where(eq(scene3dWriteOperations.workspaceId, workspaceId))
+    // Blobs are content-addressed and global library clones may still reference
+    // this workspace's uploads, so only reap blobs with no remaining refs.
+    const removedBlobs = await db
+      .delete(scene3dBlobs)
+      .where(and(
+        eq(scene3dBlobs.workspaceId, workspaceId),
+        notExists(
+          db.select().from(scene3dBlobRefs).where(eq(scene3dBlobRefs.blobId, scene3dBlobs.id)),
+        ),
+      ))
+      .returning({ storageKey: scene3dBlobs.storageKey })
+    await db.delete(scene3dCloneGroups).where(eq(scene3dCloneGroups.workspaceId, workspaceId))
+
+    // Agent sessions own messages, attachments and quota reservations via FK
+    // cascade, so deleting the session rows clears those children too.
+    await db.delete(agentSessions).where(eq(agentSessions.workspaceId, workspaceId))
+    await db.delete(assets).where(eq(assets.workspaceId, workspaceId))
+    await db.delete(videoGenJobs).where(eq(videoGenJobs.workspaceId, workspaceId))
+    await db.delete(videoProviderResources).where(eq(videoProviderResources.workspaceId, workspaceId))
+    await db.delete(imageGenJobs).where(eq(imageGenJobs.workspaceId, workspaceId))
+    await db.delete(providerSettings).where(eq(providerSettings.workspaceId, workspaceId))
+
+    await db.delete(characterRelations).where(eq(characterRelations.workspaceId, workspaceId))
+    await db.delete(locationRelations).where(eq(locationRelations.workspaceId, workspaceId))
+    await db.delete(characters).where(eq(characters.workspaceId, workspaceId))
+    await db.delete(locations).where(eq(locations.workspaceId, workspaceId))
+    await db.delete(props).where(eq(props.workspaceId, workspaceId))
+    await db.delete(worldSettings).where(eq(worldSettings.workspaceId, workspaceId))
+
+    await db.delete(workspaceUpdates).where(eq(workspaceUpdates.workspaceId, workspaceId))
+    await db.delete(workspaceSnapshot).where(eq(workspaceSnapshot.workspaceId, workspaceId))
+    await db.delete(localPreferences).where(eq(localPreferences.workspaceId, workspaceId))
+    await db
+      .delete(workspaces)
+      .where(and(eq(workspaces.id, workspaceId), eq(workspaces.userId, tenant.userId)))
+
+    for (const key of [
+      ...attachmentRows.map((row) => row.storageKey),
+      ...removedBlobs.map((row) => row.storageKey),
+    ]) {
+      if (!key) continue
+      try {
+        await app.storage.delete(key)
+      } catch {
+        // Leftover blob is unreachable via the API; keep the deletion successful.
+      }
+    }
+    for (const row of assetRows) {
+      try {
+        await app.storage.delete(row.id)
+      } catch {
+        // Same best-effort cleanup contract as the asset reaper.
+      }
+    }
+
+    return reply.code(204).send()
   })
 
   // GET /api/workspaces/:workspaceId/snapshot

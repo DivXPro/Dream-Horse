@@ -48,6 +48,59 @@
   margin-top: 0.25rem;
 }
 
+/* 大纲行 + 行尾删除按钮:整行仍是主点击区,删除是独立按钮,避免误触
+   locate/切换。行尾按钮只在 hover/focus 时显出,触屏常显半透明。 */
+.dl-outline-row {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.dl-outline-row > .dl-outline-main {
+  display: block;
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+
+.dl-outline .dl-outline-delete {
+  display: inline-flex;
+  flex: none;
+  width: auto;
+  align-items: center;
+  justify-content: center;
+  padding: 0.25rem 0.4rem;
+  border-radius: 4px;
+  font-size: 0.75rem;
+  line-height: 1.2;
+  color: var(--muted-foreground, var(--dl-muted-color, #6b7370));
+  opacity: 0;
+  pointer-events: none;
+}
+
+.dl-outline-row:hover .dl-outline-delete,
+.dl-outline-row:focus-within .dl-outline-delete {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.dl-outline .dl-outline-delete:hover {
+  background-color: var(--muted, #e8eae9);
+  color: var(--destructive, #b91c1c);
+}
+
+.dl-outline .dl-outline-delete:disabled {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (hover: none) {
+  .dl-outline .dl-outline-delete {
+    opacity: 0.6;
+    pointer-events: auto;
+  }
+}
+
 /* 大纲行:整行可点,内边距与侧栏其他列表行(集列表)一致;未选中场用淡色。
    场次名字号比正文小一号(0.875rem ≈ Tailwind text-sm)。 */
 .dl-outline button {
@@ -836,10 +889,10 @@
    下一页页顶空白。 */
 
 .dl-script-editor {
-  /* 浅色主题:灰阶工作台衬出暖白纸面的边界与阴影;深色主题的对比在
-     .dark 块单独保留。 */
+  /* 浅色主题:工作台透明,露出宿主页面背景,仅由暖白纸面的边界与阴影
+     形成层次;深色主题的对比在 .dark 块单独保留。 */
   --dl-paper-bg: #fafaf8;
-  --dl-desk-bg: var(--muted, #ecece8);
+  --dl-desk-bg: transparent;
   /* 纸纹统一收口:纸面、页缝色带、页码衬底共享同一份噪声纹理——
      纯色块贴在纹理纸面上会显得更亮更白。 */
   --dl-paper-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.03 0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E");

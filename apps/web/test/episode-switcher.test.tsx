@@ -81,7 +81,7 @@ test('非选中行 hover 出的菜单执行删除时作用于该行(确认框标
   fireEvent.click(await screen.findByTestId('episode-delete-item'))
 
   expect(await screen.findByTestId('episode-delete-dialog')).toBeInTheDocument()
-  expect(screen.getByText('删除「第 2 集」?')).toBeInTheDocument()
+  expect(screen.getByText('删除剧集')).toBeInTheDocument()
 
   fireEvent.click(screen.getByTestId('episode-delete-confirm'))
   expect(runtime.session.getEpisodeIds()).not.toContain(episode2)

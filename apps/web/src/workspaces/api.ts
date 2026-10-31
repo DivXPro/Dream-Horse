@@ -52,3 +52,16 @@ export async function renameWorkspace(
   }
   return (await response.json()) as WorkspaceSummary
 }
+
+export async function deleteWorkspace(
+  id: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<void> {
+  const response = await fetchFn(apiUrl(`/workspaces/${encodeURIComponent(id)}`), {
+    method: 'DELETE',
+  })
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null
+    throw new Error(body?.error?.message ?? '剧本删除失败')
+  }
+}

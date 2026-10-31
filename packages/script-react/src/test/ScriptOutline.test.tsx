@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import {
   createMemoryEntityDictionary,
   createWorkspaceSession,
@@ -19,6 +19,10 @@ function renderOutline(format: 'hollywood' | 'asian' = 'hollywood') {
   return { outline: screen.getByTestId('dl-outline'), session, dictionary }
 }
 
+function mainButtons(outline: HTMLElement): HTMLButtonElement[] {
+  return [...outline.querySelectorAll<HTMLButtonElement>('.dl-outline-main')]
+}
+
 describe('ScriptOutline 固定亚洲格式', () => {
   it('renders number + location with a muted time/IO meta, regardless of editor format', () => {
     // 即使编辑器格式是好莱坞,大纲也固定按亚洲格式渲染
@@ -35,7 +39,7 @@ describe('ScriptOutline 固定亚洲格式', () => {
 
   it('numbers every scene and renders 外/日 meta for scene 2 in asian format too', () => {
     const { outline } = renderOutline('asian')
-    const buttons = within(outline).getAllByRole('button')
+    const buttons = mainButtons(outline)
     expect(buttons[1]!.textContent).toBe('2. 茶馆后门 日 外')
     expect(buttons[2]!.textContent).toMatch(/^3\. /)
   })
@@ -53,7 +57,7 @@ describe('ScriptOutline 固定亚洲格式', () => {
     render(
       <ScriptOutline session={session} projection={projection} editor={null} format="asian" />,
     )
-    const last = within(screen.getByTestId('dl-outline')).getAllByRole('button').at(-1)!
+    const last = mainButtons(screen.getByTestId('dl-outline')).at(-1)!
     expect(last.textContent).toContain('自由书写的场景')
     expect(last.querySelector('.dl-outline-meta')).toBeNull()
   })
@@ -66,5 +70,27 @@ describe('ScriptOutline 固定亚洲格式', () => {
     expect(text).toHaveClass('dl-hover-scroll-text')
     expect(text?.textContent).toBe('1. 旧货码头 夜 内')
     expect(text?.querySelector('.dl-outline-meta')?.textContent).toBe('夜 内')
+  })
+})
+
+describe('ScriptOutline 删除', () => {
+  it('offers a delete action per scene and reports the sceneId', () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
+    const projection = getEpisodeProjection(session, dictionary, 'episode_001')
+    const onDeleteScene = vi.fn()
+    render(
+      <ScriptOutline
+        session={session}
+        projection={projection}
+        editor={null}
+        format="asian"
+        onDeleteScene={onDeleteScene}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '删除场次「茶馆后门 日 外」' }))
+
+    expect(onDeleteScene).toHaveBeenCalledWith('scene_002')
   })
 })

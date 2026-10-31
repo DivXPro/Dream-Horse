@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { fireEvent, screen, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { ScriptView } from '../src/views/ScriptView.js'
 import { renderWithRuntime } from './helpers.js'
 
@@ -42,6 +42,24 @@ test('sub-nav switches between 剧本 editor and 分镜 storyboard', async () =>
   expect(location.hash).toBe('#/scripts/workspace_dreamloom/episodes/episode_001')
 })
 
+test('deleting a scene asks for confirmation and removes it', async () => {
+  renderWithRuntime(<ScriptView />)
+  const sidebar = await screen.findByTestId('script-outline-sidebar')
+  const outline = await within(sidebar).findByTestId('dl-outline')
+  fireEvent.click(
+    within(outline).getByRole('button', { name: '删除场次「茶馆后门 日 外」' }),
+  )
+
+  const dialog = await screen.findByRole('alertdialog', { name: '删除场次' })
+  expect(dialog).toHaveTextContent('该场次的正文将被删除')
+  fireEvent.click(within(dialog).getByRole('button', { name: '删除' }))
+
+  await waitFor(() => {
+    expect(within(outline).queryByText(/茶馆后门/)).not.toBeInTheDocument()
+  })
+  expect(screen.queryByText('一只花猫从门缝里探出头来。')).not.toBeInTheDocument()
+})
+
 test('a storyboard deep link renders the storyboard sub-view directly', async () => {
   location.hash = '#/scripts/workspace_dreamloom/storyboard/episode_001/table'
   renderWithRuntime(<ScriptView />)
@@ -54,7 +72,9 @@ test('outline selection mirrors the scene open in the canvas', async () => {
   renderWithRuntime(<ScriptView />)
   const outline = await screen.findByTestId('dl-outline')
   expect(await screen.findByTestId('storyboard-canvas')).toBeInTheDocument()
-  expect(within(outline).getByRole('button', { name: /茶馆后门/ })).toHaveAttribute(
+  // The row now has a sibling 删除 button whose label also contains the scene
+  // name; target the main navigation button by its leading scene number.
+  expect(within(outline).getByRole('button', { name: /^2\. 茶馆后门/ })).toHaveAttribute(
     'aria-current',
     'true',
   )

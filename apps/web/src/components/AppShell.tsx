@@ -147,6 +147,12 @@ export function AppShell({ onSelectWorkspace }: { onSelectWorkspace?: (workspace
     setWorkspaces((current) => current.map((item) => item.id === updated.id ? updated : item))
   }
 
+  const onWorkspaceDeleted = (deletedId: string) => {
+    setWorkspaces((current) => current.filter((item) => item.id !== deletedId))
+    // 删除的是当前打开的剧本时退出工作区路由(运行时由 App 的 hash 监听卸载)。
+    if (deletedId === workspaceId) navigate({ name: 'scripts' })
+  }
+
   const moduleItems = modules.map((item) => ({
     ...item,
     count:
@@ -238,6 +244,7 @@ export function AppShell({ onSelectWorkspace }: { onSelectWorkspace?: (workspace
               onBackToScripts={() => navigate({ name: 'scripts' })}
               onRetry={() => void refreshWorkspaces()}
               onWorkspaceRenamed={onWorkspaceRenamed}
+              onWorkspaceDeleted={onWorkspaceDeleted}
             />
           )
         ) : route.name === 'stageEditor' ? (

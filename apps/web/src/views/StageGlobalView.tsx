@@ -391,7 +391,7 @@ export function StageGlobalView({ workspaces, fetchFn }: StageGlobalViewProps) {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>发布模型到全局</AlertDialogTitle>
-            <AlertDialogDescription>将「{publishTarget?.entry.name}」及其依赖发布为不可变全局快照。</AlertDialogDescription>
+            <AlertDialogDescription>将该模型及其依赖发布为不可变全局快照。</AlertDialogDescription>
           </AlertDialogHeader>
           {operationError && <p role="alert" className="text-sm text-destructive">{operationError}</p>}
           <AlertDialogFooter>

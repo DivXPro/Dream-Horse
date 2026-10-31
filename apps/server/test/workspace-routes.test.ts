@@ -1,10 +1,13 @@
 import { mkdtempSync, rmSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
+import { storeAsset } from '../src/storage/assets.js'
+import { storeStageBlob } from '../src/stage/blobs.js'
 import { registerTestWorkspaces } from './fixtures/register-workspaces.js'
 
 let app: FastifyInstance
@@ -277,4 +280,76 @@ test('PATCH /api/workspaces/:workspaceId rejects invalid names', async () => {
 test('PATCH /api/workspaces/:workspaceId returns 404 for an unknown workspace', async () => {
   const res = await app.inject({ method: 'PATCH', url: '/api/workspaces/unknown', payload: { name: '新名称' } })
   expect(res.statusCode).toBe(404)
+})
+
+test('DELETE /api/workspaces/:workspaceId removes the script and its data', async () => {
+  const created = await app.inject({
+    method: 'POST',
+    url: '/api/workspaces',
+    payload: { name: '待删除剧本' },
+  })
+  expect(created.statusCode).toBe(201)
+  const workspaceId = created.json().id as string
+
+  // 各表都种一条,验证删除不是只摘掉目录项。
+  await app.inject({
+    method: 'PUT',
+    url: `/api/workspaces/${workspaceId}/snapshot`,
+    payload: {
+      workspaceId,
+      snapshotBytes: Buffer.from([1]).toString('base64'),
+      frontier: '[]',
+      version: Buffer.from([1]).toString('base64'),
+      createdAt: 1,
+    },
+  })
+  await app.inject({
+    method: 'POST',
+    url: `/api/workspaces/${workspaceId}/updates`,
+    payload: { updates: [{ bytes: 'AAE=', createdAt: 1 }] },
+  })
+  await app.inject({
+    method: 'PUT',
+    url: `/api/workspaces/${workspaceId}/preferences/editor`,
+    payload: { value: { fontSize: 14 } },
+  })
+  await app.inject({
+    method: 'PUT',
+    url: `/api/workspaces/${workspaceId}/characters/char_delete`,
+    payload: { id: 'char_delete', name: '待删角色', color: 'slate', createdAt: 1 },
+  })
+  const { assetId } = await storeAsset(
+    { db: app.db, storage },
+    { workspaceId, type: 'character_avatar', buffer: Buffer.from([1, 2, 3]), mimeType: 'image/png' },
+  )
+  const stageBytes = Buffer.from('stage-blob')
+  await storeStageBlob(
+    { db: app.db, storage },
+    { workspaceId, buffer: stageBytes, mimeType: 'application/octet-stream' },
+  )
+  const stageStorageKey = `stage/${createHash('sha256').update(stageBytes).digest('hex')}`
+
+  const del = await app.inject({ method: 'DELETE', url: `/api/workspaces/${workspaceId}` })
+  expect(del.statusCode).toBe(204)
+
+  const list = await app.inject({ method: 'GET', url: '/api/workspaces' })
+  expect(list.json().workspaces.some((item: { id: string }) => item.id === workspaceId)).toBe(false)
+  // 工作区注册已删除:租户钩子对子路由统一 404。
+  for (const url of [
+    `/api/workspaces/${workspaceId}/snapshot`,
+    `/api/workspaces/${workspaceId}/updates/meta`,
+    `/api/workspaces/${workspaceId}/characters`,
+    `/api/workspaces/${workspaceId}/assets/${assetId}`,
+  ]) {
+    expect((await app.inject({ method: 'GET', url })).statusCode).toBe(404)
+  }
+  // 对象存储中的资产/3D 素材文件同步清理。
+  expect(await storage.get(assetId)).toBeNull()
+  expect(await storage.get(stageStorageKey)).toBeNull()
+})
+
+test('DELETE /api/workspaces/:workspaceId returns 404 for an unknown workspace', async () => {
+  const res = await app.inject({ method: 'DELETE', url: '/api/workspaces/not-registered' })
+  expect(res.statusCode).toBe(404)
+  expect(res.json().error.code).toBe('WORKSPACE_NOT_FOUND')
 })

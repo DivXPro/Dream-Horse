@@ -1,16 +1,17 @@
 import '@testing-library/jest-dom/vitest'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, test, vi } from 'vitest'
 import type { Prop, PropId } from '@dreamloom/script-core'
 import { AppShell } from './AppShell.js'
 import { AppRuntimeContext } from '../runtime.js'
 import { createTestRuntime } from '../../test/helpers.js'
-import { listWorkspaces, renameWorkspace } from '../workspaces/api.js'
+import { deleteWorkspace, listWorkspaces, renameWorkspace } from '../workspaces/api.js'
 
 vi.mock('../workspaces/api.js', () => ({
   listWorkspaces: vi.fn(),
   renameWorkspace: vi.fn(),
   createWorkspace: vi.fn(),
+  deleteWorkspace: vi.fn(),
 }))
 vi.mock('../agent/PiChat.js', () => ({ PiChat: () => null }))
 
@@ -64,4 +65,20 @@ test('道具导航展示实时数量并打开道具库', async () => {
   act(() => runtime.entityStore.deleteProp('prop_watch' as PropId))
   expect(screen.getByRole('button', { name: '道具 2' })).toBe(propsButton)
   expect(screen.getByTestId('props-view')).toBeInTheDocument()
+})
+
+test('deletes a script from the catalog after typing its name', async () => {
+  vi.mocked(deleteWorkspace).mockResolvedValue(undefined)
+  const runtime = createTestRuntime()
+  render(<AppRuntimeContext.Provider value={runtime}><AppShell /></AppRuntimeContext.Provider>)
+
+  fireEvent.click(await screen.findByRole('button', { name: '剧本 暗河 操作' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '删除剧本' }))
+  fireEvent.change(screen.getByTestId('script-delete-input'), { target: { value: '暗河' } })
+  fireEvent.click(screen.getByTestId('script-delete-confirm'))
+
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: '打开剧本 暗河' })).not.toBeInTheDocument(),
+  )
+  expect(deleteWorkspace).toHaveBeenCalledWith('workspace_dreamloom')
 })

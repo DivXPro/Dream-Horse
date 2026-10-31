@@ -1,5 +1,13 @@
 "use client"
 
+/**
+ * Confirmation dialog contract:
+ * - Title is the action/function only (删除剧本、发布模型到全局…); never the
+ *   object name or ID.
+ * - Description is one paragraph using this component's default muted text
+ *   style; do not add a separate visible label/second text block for details.
+ */
+
 import * as React from "react"
 import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog"
 

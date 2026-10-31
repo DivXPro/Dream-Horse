@@ -1,15 +1,31 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Editor } from '@tiptap/core'
 import { Plus } from 'lucide-react'
+import { toast } from 'sonner'
 import {
   ScriptEditor,
   ScriptOutline,
   locateScene,
   useScriptProjection,
 } from '@dreamloom/script-react'
-import { exportWorkspaceSnapshot, setPreferredFormat } from '@dreamloom/script-core'
+import {
+  deleteScene,
+  exportWorkspaceSnapshot,
+  getSceneDeletionImpact,
+  setPreferredFormat,
+} from '@dreamloom/script-core'
 import type { EpisodeId, SceneId, ScriptFormat } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { useAppRuntime } from '../runtime.js'
 import { useHashRoute } from '../router.js'
 import { EpisodeSwitcher, createEpisodeAndGo, useGoEpisode } from '../components/EpisodeSwitcher.js'
@@ -35,6 +51,14 @@ export function ScriptView() {
   const subView = route.name === 'storyboard' ? 'storyboard' : 'script'
   const [format, setFormat] = useState<ScriptFormat>(() => session.getPreferredFormat())
   const [editor, setEditor] = useState<Editor | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<{
+    sceneId: SceneId
+    label: string
+    shots: number
+    productionShots: number
+    productionRolls: number
+  } | null>(null)
+  const [deletePending, setDeletePending] = useState(false)
   // 集列表跟随 session 变化(新建/删除集后重算回退)。
   const [episodeVersion, setEpisodeVersion] = useState(0)
   useEffect(() => session.subscribe(() => setEpisodeVersion((v) => v + 1)), [session])
@@ -108,6 +132,51 @@ export function ScriptView() {
     })
   }
 
+  const requestDeleteScene = (sceneId: SceneId) => {
+    const scene = projection.scenes.find((item) => item.sceneId === sceneId)
+    const label =
+      scene === undefined
+        ? sceneId
+        : scene.headingText.trim() ||
+          [scene.locationName, scene.timeOfDay].filter(Boolean).join(' ') ||
+          '未命名场次'
+    const impact = getSceneDeletionImpact(session, { sceneId })
+    if (!impact.ok) {
+      toast.error('找不到要删除的场次')
+      return
+    }
+    setDeleteTarget({
+      sceneId,
+      label,
+      shots: impact.value.shots,
+      productionShots: impact.value.productionShots,
+      productionRolls: impact.value.productionRolls,
+    })
+  }
+
+  const confirmDeleteScene = () => {
+    if (!deleteTarget || deletePending) return
+    setDeletePending(true)
+    const result = deleteScene(session, {
+      sceneId: deleteTarget.sceneId,
+      cascadeShots: true,
+    })
+    setDeletePending(false)
+    if (!result.ok) {
+      toast.error(
+        result.code === 'INVALID_INPUT' ? '本集最后一场不能删除，请先新建场次' : '删除场次失败',
+      )
+      return
+    }
+    const deleted = result.value.shots + result.value.productionShots + result.value.productionRolls
+    toast.success(
+      deleted > 0
+        ? `已删除「${deleteTarget.label}」，并删除 ${result.value.shots} 个分镜、${result.value.productionShots} 个制片镜头、${result.value.productionRolls} 个胶卷`
+        : `已删除「${deleteTarget.label}」`,
+    )
+    setDeleteTarget(null)
+  }
+
   return (
     <div className="dl-script-view flex h-full" data-testid="script-view">
       <aside className="flex w-64 shrink-0 flex-col border-r border-border">
@@ -162,6 +231,7 @@ export function ScriptView() {
               projection={projection}
               editor={editor}
               format={format}
+              onDeleteScene={requestDeleteScene}
               {...(subView === 'storyboard'
                 ? {
                     // Outside the editor the outline mirrors the canvas: the
@@ -210,6 +280,39 @@ export function ScriptView() {
           episodeId={episodeId}
         />
       )}
+      <AlertDialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !deletePending) setDeleteTarget(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>删除场次</AlertDialogTitle>
+            <AlertDialogDescription>
+              {deleteTarget !== null &&
+              deleteTarget.shots + deleteTarget.productionShots + deleteTarget.productionRolls > 0 ? (
+                <>
+                  该场次及其 {deleteTarget.shots} 个分镜、{deleteTarget.productionShots} 个制片镜头、
+                  {deleteTarget.productionRolls} 个胶卷将被删除，且不可撤销。已生成的图片/视频资产不会自动删除。
+                </>
+              ) : (
+                <>该场次的正文将被删除，且不可撤销。</>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deletePending}>取消</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={deletePending}
+              onClick={confirmDeleteScene}
+            >
+              {deletePending ? '删除中…' : '删除'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

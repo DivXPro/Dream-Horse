@@ -98,10 +98,26 @@ export function clientScriptToolDeclarations() {
     }),
 
     set_scene_status: clientTool({
-      description: '设置场景状态',
+      description:
+        '设置场景工作流状态(outline/draft/final)或 omitted 排版标记。只改标题/场号显示,不删除正文;要删除场次请用 delete_scene。',
       inputSchema: z.object({
         sceneId: z.string(),
         status: z.enum(['outline', 'draft', 'final', 'omitted']),
+      }),
+    }),
+
+    get_scene_deletion_impact: clientTool({
+      description:
+        '查询删除某场会连带删除多少分镜(storyboard shots)、制片镜头和胶卷。删除有子数据的场次前必须先调用此工具并向用户确认。',
+      inputSchema: z.object({ sceneId: z.string() }),
+    }),
+
+    delete_scene: clientTool({
+      description:
+        '永久删除一个场次(标题+正文)。若该场有分镜/制片数据,必须先 get_scene_deletion_impact 告知数量并在用户确认后传 cascadeShots=true;否则拒绝。删除不可撤销;已生成的图片/视频资产不会自动删除。新建集自带的 0 字空占位场也用它删除(无分镜时直接删)。',
+      inputSchema: z.object({
+        sceneId: z.string(),
+        cascadeShots: z.boolean().optional().describe('用户确认连分镜/制片数据一起删时传 true'),
       }),
     }),
 

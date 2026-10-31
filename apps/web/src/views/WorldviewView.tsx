@@ -120,7 +120,7 @@ export function WorldviewView() {
           <AlertDialogHeader>
             <AlertDialogTitle>删除设定</AlertDialogTitle>
             <AlertDialogDescription>
-              确定删除“{deleting?.name}”吗？此操作不可撤销。
+              确定删除该设定吗？此操作不可撤销。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

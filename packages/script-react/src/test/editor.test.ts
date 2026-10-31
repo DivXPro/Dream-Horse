@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_FORMAT_CONFIG,
   createWorkspaceSession,
+  deleteScene,
   seedFeatureFilm,
   setPreferredFormat,
   setSceneStatus,
@@ -25,6 +26,29 @@ describe('script editor core', () => {
     editor.commands.setScriptFormat('asian')
 
     expect(editor.getJSON()).toEqual(before)
+    editor.destroy()
+  })
+
+  it('removes a hard-deleted scene from the mounted editor', async () => {
+    const session = createWorkspaceSession(seedFeatureFilm())
+    const editor = createScriptEditor({
+      session,
+      episodeId: 'episode_001',
+      format: 'hollywood',
+      element: document.createElement('div'),
+    })
+    await nextTick()
+    const sceneIds = () =>
+      (editor.getJSON().content ?? [])
+        .filter((node) => node.type === 'sceneHeading')
+        .map((node) => node.attrs?.['sceneId'])
+    expect(sceneIds()).toEqual(['scene_001', 'scene_002', 'scene_003'])
+
+    expect(deleteScene(session, { sceneId: 'scene_002' }).ok).toBe(true)
+    await nextTick()
+
+    expect(sceneIds()).toEqual(['scene_001', 'scene_003'])
+    expect(editor.getText()).not.toContain('一只花猫从门缝里探出头来。')
     editor.destroy()
   })
 

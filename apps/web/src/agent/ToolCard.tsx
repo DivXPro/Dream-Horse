@@ -39,6 +39,8 @@ const TOOL_LABELS: Record<string, string> = {
   create_scene: '创建场景',
   create_character_cue: '创建人物台词',
   set_scene_status: '更新场景状态',
+  get_scene_deletion_impact: '查询删除影响',
+  delete_scene: '删除场次',
   move_block: '移动剧本块',
   get_shots_by_scene: '查看分镜',
   create_storyboard_shots: '写入分镜',
@@ -64,6 +66,14 @@ function summarize(output: unknown): string {
     if (o['found'] === true) return `任务状态:${typeof o['status'] === 'string' ? o['status'] : '已找到'}`
     if (o['found'] === false) return '未找到该任务'
     if (Array.isArray(o['shotIds'])) return `已写入 ${o['shotIds'].length} 个分镜`
+    if (
+      typeof o['sceneId'] === 'string' &&
+      typeof o['shots'] === 'number' &&
+      typeof o['productionShots'] === 'number' &&
+      typeof o['productionRolls'] === 'number'
+    ) {
+      return `分镜 ${o['shots']} / 制片镜头 ${o['productionShots']} / 胶卷 ${o['productionRolls']}`
+    }
     if (o['deleted'] === true) return '已删除'
     if (o['deleted'] === false) return '未找到,未删除'
     // 单个实体(人物/场地/道具/偏好条目等):尽量带出名称,否则只确认完成——

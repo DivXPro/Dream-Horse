@@ -103,8 +103,7 @@ export function SceneRail({
           <AlertDialogHeader>
             <AlertDialogTitle>从制片中移除</AlertDialogTitle>
             <AlertDialogDescription>
-              把「{confirmItem?.title}」从制片中移除?剧本正文与已生成的素材都会保留,
-              之后可在顶部「已移除」列表恢复。
+              该场会从制片中移除；剧本正文与已生成的素材都会保留，之后可在顶部「已移除」列表恢复。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
