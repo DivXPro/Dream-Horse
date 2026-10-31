@@ -6,6 +6,11 @@ import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { EntityCardGrid } from '../components/EntityCardGrid.js'
 import type { EntityCardItem } from '../components/EntityCardGrid.js'
+import {
+  ALL_EPISODES,
+  EpisodeFilter,
+  type EpisodeFilterValue,
+} from '../components/EpisodeFilter.js'
 import { EntityEditDrawer } from '../components/EntityEditDrawer.js'
 import { EntityListTable } from '../components/EntityListTable.js'
 import { ImageGenDialog } from '../components/ImageGenDialog.js'
@@ -46,6 +51,7 @@ export function LocationsView() {
   const { session, entityStore, assetStore, imageGen } = useAppRuntime()
   const [editingId, setEditingId] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
+  const [episodeFilter, setEpisodeFilter] = useState<EpisodeFilterValue>(ALL_EPISODES)
   const [genTargetId, setGenTargetId] = useState<LocationId | null>(null)
   const imageGenJobs = useImageGenJobs(imageGen ?? null)
   const { stateForRef } = imageGenJobs
@@ -70,6 +76,39 @@ export function LocationsView() {
     // version is the invalidation signal for session-derived data.
     [session, version],
   )
+
+  const episodes = useMemo(
+    () =>
+      session.getEpisodeIds().map((id) => ({
+        id,
+        title: session.getEpisodeTitle(id) ?? '未命名',
+      })),
+    // version is the invalidation signal for episode metadata.
+    [session, version],
+  )
+
+  // 选中的剧集可能在写作页被删除：自动回退「全部剧集」。
+  useEffect(() => {
+    if (episodeFilter === ALL_EPISODES) return
+    if (episodes.some((episode) => episode.id === episodeFilter)) return
+    setEpisodeFilter(ALL_EPISODES)
+  }, [episodeFilter, episodes])
+
+  // 总览与清单共用这份过滤结果；徽章仍用全剧 stats。
+  const visibleLocations = useMemo(() => {
+    if (episodeFilter === ALL_EPISODES) return locations
+    return locations.filter(
+      (location) =>
+        stats.locations
+          .get(location.id)
+          ?.scenes.some((scene) => scene.episodeId === episodeFilter) ?? false,
+    )
+  }, [locations, stats, episodeFilter])
+
+  const filteredEpisodeTitle =
+    episodeFilter === ALL_EPISODES
+      ? undefined
+      : (episodes.find((episode) => episode.id === episodeFilter)?.title ?? '该集')
 
   // 堪景图回填在服务端完成(job binding),SSE 刷新后新图自然出现;本视图只渲染字段。
 
@@ -96,7 +135,7 @@ export function LocationsView() {
 
   const items = useMemo<EntityCardItem[]>(
     () =>
-      locations.map((location) => {
+      visibleLocations.map((location) => {
         const locationStats = stats.locations.get(location.id)
         return {
           id: location.id,
@@ -149,7 +188,7 @@ export function LocationsView() {
             : {}),
         }
       }),
-    [locations, stats, assetStore, imageGen, stateForRef],
+    [visibleLocations, stats, assetStore, imageGen, stateForRef],
   )
 
   const createLocation = () => {
@@ -196,20 +235,35 @@ export function LocationsView() {
             场地清单
           </TabsTrigger>
         </TabsList>
-        <Button className="ml-auto" size="sm" onClick={createLocation}>
-          <Plus data-icon="inline-start" />
-          新建场地
-        </Button>
+        <div className="ml-auto flex items-center gap-2">
+          <EpisodeFilter
+            episodes={episodes}
+            value={episodeFilter}
+            onValueChange={setEpisodeFilter}
+          />
+          <Button size="sm" onClick={createLocation}>
+            <Plus data-icon="inline-start" />
+            新建场地
+          </Button>
+        </div>
       </div>
       <TabsContent value="overview" className="flex-1 overflow-auto p-6">
-        <EntityCardGrid items={items} onEdit={(item) => setEditingId(item.id)} onUpload={uploadImage} />
+        {filteredEpisodeTitle !== undefined && visibleLocations.length === 0 ? (
+          <p className="text-sm text-muted-foreground">《{filteredEpisodeTitle}》暂无场地</p>
+        ) : (
+          <EntityCardGrid items={items} onEdit={(item) => setEditingId(item.id)} onUpload={uploadImage} />
+        )}
       </TabsContent>
       <TabsContent value="list" className="flex-1 overflow-auto p-6">
-        {locations.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{EMPTY_HINT}</p>
+        {visibleLocations.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            {filteredEpisodeTitle !== undefined
+              ? `《${filteredEpisodeTitle}》暂无场地`
+              : EMPTY_HINT}
+          </p>
         ) : (
           <EntityListTable
-            rows={locations.map((location) => ({
+            rows={visibleLocations.map((location) => ({
               id: location.id,
               name: location.name,
               classification: location.groupName || '未分组',

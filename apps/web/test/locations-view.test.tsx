@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { expect, test, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { createEpisode, type LocationId } from '@dreamloom/script-core'
 import { LocationsView } from '../src/views/LocationsView.js'
 import { AppRuntimeContext } from '../src/runtime.js'
 import { createTestRuntime, renderWithRuntime } from './helpers.js'
@@ -393,4 +394,69 @@ test('场地清单 tab 渲染语义表格，编辑动作打开场地抽屉', asy
   fireEvent.click(within(table).getByRole('button', { name: '编辑茶馆后门' }))
   const drawer = await screen.findByTestId('entity-edit-drawer')
   expect(within(drawer).getByLabelText('场地名称')).toHaveValue('茶馆后门')
+})
+
+/** 造一集：只含一个场景，并把场景挂到指定场地。 */
+function seedEpisodeAtLocation(
+  runtime: ReturnType<typeof createTestRuntime>,
+  title: string,
+  locationId: LocationId,
+) {
+  const episodeId = createEpisode(runtime.session, { title })
+  const heading = runtime.session
+    .getEpisodeBlocks(episodeId)
+    .find((block) => block.type === 'sceneHeading')
+  if (heading?.type !== 'sceneHeading') throw new Error('episode has no scene')
+  runtime.session.setSceneLocationRef(heading.sceneId, locationId)
+  return episodeId
+}
+
+test('按剧集筛选场地总览，并与场地清单共享筛选', async () => {
+  const runtime = createTestRuntime()
+  seedEpisodeAtLocation(runtime, '第二集', 'location_002' as LocationId)
+  render(
+    <AppRuntimeContext.Provider value={runtime}>
+      <LocationsView />
+    </AppRuntimeContext.Provider>,
+  )
+
+  await screen.findByText('旧货码头')
+  expect(screen.getByTestId('entity-card-location_001')).toBeInTheDocument()
+  expect(screen.getByTestId('entity-card-location_002')).toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('combobox', { name: '按剧集筛选' }))
+  const option = await screen.findByRole('option', { name: '第二集' })
+  fireEvent.mouseMove(option)
+  fireEvent.click(option)
+
+  await waitFor(() =>
+    expect(screen.queryByTestId('entity-card-location_001')).not.toBeInTheDocument(),
+  )
+  expect(screen.getByTestId('entity-card-location_002')).toBeInTheDocument()
+
+  // 切到清单，筛选状态保持。
+  fireEvent.click(screen.getByRole('tab', { name: '场地清单' }))
+  const table = screen.getByRole('table')
+  expect(within(table).getByText('茶馆后门')).toBeInTheDocument()
+  expect(within(table).queryByText('旧货码头')).not.toBeInTheDocument()
+})
+
+test('筛选到没有场地的剧集时总览与清单都显示空状态', async () => {
+  const runtime = createTestRuntime()
+  createEpisode(runtime.session, { title: '空集' })
+  render(
+    <AppRuntimeContext.Provider value={runtime}>
+      <LocationsView />
+    </AppRuntimeContext.Provider>,
+  )
+
+  await screen.findByText('旧货码头')
+  fireEvent.click(screen.getByRole('combobox', { name: '按剧集筛选' }))
+  const empty = await screen.findByRole('option', { name: '空集' })
+  fireEvent.mouseMove(empty)
+  fireEvent.click(empty)
+
+  expect(await screen.findByText('《空集》暂无场地')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('tab', { name: '场地清单' }))
+  expect(await screen.findByText('《空集》暂无场地')).toBeInTheDocument()
 })
