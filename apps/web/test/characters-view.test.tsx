@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { expect, test, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { DEFAULT_CHARACTER_COLOR } from '@dreamloom/script-core'
+import { appendBlocks, createEpisode, DEFAULT_CHARACTER_COLOR } from '@dreamloom/script-core'
 import { CharactersView } from '../src/views/CharactersView.js'
 import { AppRuntimeContext } from '../src/runtime.js'
 import { createTestRuntime, renderWithRuntime } from './helpers.js'
@@ -502,4 +502,79 @@ test('关系图谱过滤孤儿关系；点击节点打开对应编辑抽屉', as
   fireEvent.click(within(graph).getByText('老周'))
   expect(await screen.findByTestId('entity-edit-drawer')).toBeInTheDocument()
   expect(screen.getByLabelText('角色名称')).toHaveValue('老周')
+})
+/** 造一集：标题 + 若干「cue + 台词」，用于剧集筛选用例。 */
+function seedEpisodeWithCues(
+  runtime: ReturnType<typeof createTestRuntime>,
+  title: string,
+  cues: string[],
+) {
+  const episodeId = createEpisode(runtime.session, { title })
+  const heading = runtime.session
+    .getEpisodeBlocks(episodeId)
+    .find((block) => block.type === 'sceneHeading')
+  if (heading?.type !== 'sceneHeading') throw new Error('episode has no scene')
+  const result = appendBlocks(runtime.session, runtime.entityStore, {
+    sceneId: heading.sceneId,
+    blocks: cues.flatMap((character) => [
+      { type: 'characterCue' as const, character },
+      { type: 'dialogue' as const, text: '台词' },
+    ]),
+  })
+  expect(result.ok).toBe(true)
+  return episodeId
+}
+
+test('按剧集筛选出场人物，统计徽章保持全剧口径', async () => {
+  const runtime = createTestRuntime()
+  // 第二集：林萧 + 老周都出场；第一集只有林萧。
+  seedEpisodeWithCues(runtime, '第二集', ['林萧', '老周'])
+  render(
+    <AppRuntimeContext.Provider value={runtime}>
+      <CharactersView />
+    </AppRuntimeContext.Provider>,
+  )
+
+  await screen.findByText('林萧')
+  expect(screen.getByTestId('entity-card-character_001')).toBeInTheDocument()
+  expect(screen.getByTestId('entity-card-character_002')).toBeInTheDocument()
+  expect(screen.getByRole('combobox', { name: '按剧集筛选' })).toHaveTextContent('全部剧集')
+
+  // 筛第一集：老周没有出场，被隐藏。
+  fireEvent.click(screen.getByRole('combobox', { name: '按剧集筛选' }))
+  const episode1 = await screen.findByRole('option', { name: '暗河' })
+  fireEvent.mouseMove(episode1)
+  fireEvent.click(episode1)
+  await waitFor(() =>
+    expect(screen.queryByTestId('entity-card-character_002')).not.toBeInTheDocument(),
+  )
+  expect(screen.getByTestId('entity-card-character_001')).toBeInTheDocument()
+
+  // 筛第二集：两人都在；林萧徽章仍是全剧 3 场 3 句，而不是当集 1 场 1 句。
+  fireEvent.click(screen.getByRole('combobox', { name: '按剧集筛选' }))
+  const episode2 = await screen.findByRole('option', { name: '第二集' })
+  fireEvent.mouseMove(episode2)
+  fireEvent.click(episode2)
+  await screen.findByTestId('entity-card-character_002')
+  const linxiaoCard = screen.getByTestId('entity-card-character_001')
+  expect(within(linxiaoCard).getAllByText('3')).toHaveLength(2)
+})
+
+test('筛选到没有出场人物的剧集时显示空状态', async () => {
+  const runtime = createTestRuntime()
+  createEpisode(runtime.session, { title: '空集' })
+  render(
+    <AppRuntimeContext.Provider value={runtime}>
+      <CharactersView />
+    </AppRuntimeContext.Provider>,
+  )
+
+  await screen.findByText('林萧')
+  fireEvent.click(screen.getByRole('combobox', { name: '按剧集筛选' }))
+  const empty = await screen.findByRole('option', { name: '空集' })
+  fireEvent.mouseMove(empty)
+  fireEvent.click(empty)
+
+  expect(await screen.findByText('《空集》暂无出场角色')).toBeInTheDocument()
+  expect(screen.queryByTestId('entity-card-character_001')).not.toBeInTheDocument()
 })

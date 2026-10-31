@@ -10,6 +10,11 @@ import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { EntityCardGrid } from '../components/EntityCardGrid.js'
 import type { EntityCardItem } from '../components/EntityCardGrid.js'
+import {
+  ALL_EPISODES,
+  EpisodeFilter,
+  type EpisodeFilterValue,
+} from '../components/EpisodeFilter.js'
 import { EntityEditDrawer } from '../components/EntityEditDrawer.js'
 import { RelationGraph } from '../components/RelationGraph.js'
 import { useAppRuntime } from '../runtime.js'
@@ -74,6 +79,7 @@ export function CharactersView() {
   const { session, entityStore, assetStore, imageGen } = useAppRuntime()
   const [editingId, setEditingId] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
+  const [episodeFilter, setEpisodeFilter] = useState<EpisodeFilterValue>(ALL_EPISODES)
   const imageGenJobs = useImageGenJobs(imageGen ?? null)
   const { stateForRef } = imageGenJobs
 
@@ -99,12 +105,45 @@ export function CharactersView() {
     [session, version],
   )
 
+  const episodes = useMemo(
+    () =>
+      session.getEpisodeIds().map((id) => ({
+        id,
+        title: session.getEpisodeTitle(id) ?? '未命名',
+      })),
+    // version is the invalidation signal for episode metadata.
+    [session, version],
+  )
+
+  // 选中的剧集可能在写作页被删除：自动回退「全部剧集」。
+  useEffect(() => {
+    if (episodeFilter === ALL_EPISODES) return
+    if (episodes.some((episode) => episode.id === episodeFilter)) return
+    setEpisodeFilter(ALL_EPISODES)
+  }, [episodeFilter, episodes])
+
+  // 只过滤列表；卡片上的场/句徽章仍用全剧 stats。
+  const visibleCharacters = useMemo(() => {
+    if (episodeFilter === ALL_EPISODES) return characters
+    return characters.filter(
+      (character) =>
+        stats.characters
+          .get(character.id)
+          ?.scenes.some((scene) => scene.episodeId === episodeFilter) ?? false,
+    )
+  }, [characters, stats, episodeFilter])
+
+  const filteredEmptyTitle =
+    episodeFilter === ALL_EPISODES
+      ? undefined
+      : (episodes.find((episode) => episode.id === episodeFilter)?.title ?? '该集')
+
   // 生成结果的字段回填在服务端完成(job binding,见 imagegen/binding.ts),
   // SSE 广播触发 entityStore.refresh 后新图自然出现;本视图只渲染字段。
 
   const items = useMemo<EntityCardItem[]>(
     () =>
-      characters.map((character) => {
+      visibleCharacters.map((character) => {
         const characterStats = stats.characters.get(character.id)
         const meta = profileMeta(character)
         const previewImages = [
@@ -186,7 +225,7 @@ export function CharactersView() {
             : {}),
         }
       }),
-    [characters, stats, assetStore, imageGen, stateForRef],
+    [visibleCharacters, stats, assetStore, imageGen, stateForRef],
   )
 
   const graphNodes = useMemo(
@@ -320,19 +359,30 @@ export function CharactersView() {
             关系图谱
           </TabsTrigger>
         </TabsList>
-        <Button className="ml-auto" size="sm" onClick={createCharacter}>
-          <Plus data-icon="inline-start" />
-          新建角色
-        </Button>
+        <div className="ml-auto flex items-center gap-2">
+          <EpisodeFilter
+            episodes={episodes}
+            value={episodeFilter}
+            onValueChange={setEpisodeFilter}
+          />
+          <Button size="sm" onClick={createCharacter}>
+            <Plus data-icon="inline-start" />
+            新建角色
+          </Button>
+        </div>
       </div>
       <TabsContent value="overview" className="flex-1 overflow-auto p-6">
-        <EntityCardGrid
-          items={items}
-          onEdit={(item) => setEditingId(item.id)}
-          onUpload={uploadAvatar}
-          onUploadLook={uploadStyling}
-          onDeleteLook={deleteStyling}
-        />
+        {filteredEmptyTitle !== undefined && visibleCharacters.length === 0 ? (
+          <p className="text-sm text-muted-foreground">《{filteredEmptyTitle}》暂无出场角色</p>
+        ) : (
+          <EntityCardGrid
+            items={items}
+            onEdit={(item) => setEditingId(item.id)}
+            onUpload={uploadAvatar}
+            onUploadLook={uploadStyling}
+            onDeleteLook={deleteStyling}
+          />
+        )}
       </TabsContent>
       <TabsContent value="relations" className="relative flex-1 overflow-hidden p-6">
         <RelationGraph nodes={graphNodes} edges={graphEdges} onNodeClick={setEditingId} />
