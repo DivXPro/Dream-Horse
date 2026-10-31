@@ -143,6 +143,22 @@ describe('SettingsView', () => {
     expect(screen.queryByRole('button', { name: '保存' })).not.toBeInTheDocument()
   })
 
+  test('toggles API key visibility', async () => {
+    mockFetch(fixture())
+    render(<SettingsView />)
+    const card = await screen.findByTestId('settings-provider-deepseek')
+    const input = within(card).getByPlaceholderText(
+      '已配置（环境变量 DEEPSEEK_API_KEY），留空保持不变',
+    )
+    expect(input).toHaveAttribute('type', 'password')
+
+    fireEvent.click(within(card).getByRole('button', { name: '显示 DeepSeek API Key' }))
+    expect(input).toHaveAttribute('type', 'text')
+
+    fireEvent.click(within(card).getByRole('button', { name: '隐藏 DeepSeek API Key' }))
+    expect(input).toHaveAttribute('type', 'password')
+  })
+
   test('saves an API key override and refreshes the source badge', async () => {
     const { puts } = mockFetch(fixture())
     render(<SettingsView />)

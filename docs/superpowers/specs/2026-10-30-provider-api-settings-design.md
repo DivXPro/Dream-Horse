@@ -84,8 +84,9 @@ already read per request.
 - Default-provider select and module public base URL sit above the cards.
 - There is no Save button: edits are debounced (~500 ms) and PUT automatically.
   A status line shows 保存中 / 等待保存 / 已自动保存 / 保存失败; failures expose
-  a retry button. API keys are cleared from the input after a successful save
-  so the value is never echoed back.
+  a retry button. API keys use a password input with an explicit show/hide
+  toggle, and are cleared from the input after a successful save so the value
+  is never echoed back.
 
 ## Verification
 

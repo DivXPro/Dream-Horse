@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { SecretInput } from '@/components/SecretInput.js'
 import {
   Select,
   SelectContent,
@@ -215,13 +216,12 @@ function ModulePanel({
                 <label className="flex flex-col gap-1.5 text-xs text-muted-foreground sm:col-span-2">
                   API Key
                   <div className="flex gap-2">
-                    <Input
-                      type="password"
-                      autoComplete="off"
+                    <SecretInput
+                      label={provider.label}
                       value={local.apiKey}
                       placeholder={keyHint(provider)}
-                      onChange={(event) =>
-                        setProvider(provider.id, { apiKey: event.target.value, clearKey: false })
+                      onValueChange={(value) =>
+                        setProvider(provider.id, { apiKey: value, clearKey: false })
                       }
                     />
                     {provider.keySource === 'settings' && (
