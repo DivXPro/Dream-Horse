@@ -85,8 +85,10 @@ already read per request.
 - There is no Save button: edits are debounced (~500 ms) and PUT automatically.
   A status line shows 保存中 / 等待保存 / 已自动保存 / 保存失败; failures expose
   a retry button. API keys use a password input with an explicit show/hide
-  toggle, and are cleared from the input after a successful save so the value
-  is never echoed back.
+  toggle; a newly typed key stays in the field so it can be revealed, while
+  already-saved keys are never echoed back by the API. Deleting the whole
+  value (or pressing Backspace on an empty field) clears the override; there
+  is no separate clear button.
 
 ## Verification
 

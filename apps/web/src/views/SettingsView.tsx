@@ -26,7 +26,8 @@ import {
 type DraftProvider = {
   enabled: boolean
   apiKey: string
-  clearKey: boolean
+  /** True once the user edited the key; enables replace/clear autosave. */
+  keyDirty: boolean
   baseUrl: string
   model: string
 }
@@ -58,7 +59,7 @@ function toDraft(view: ProviderSettingsResponse): Draft {
           {
             enabled: provider.enabled,
             apiKey: '',
-            clearKey: false,
+            keyDirty: false,
             baseUrl: provider.baseUrl ?? '',
             model: provider.model ?? '',
           } satisfies DraftProvider,
@@ -95,9 +96,10 @@ function buildInput(view: ProviderSettingsResponse, draft: Draft): ProviderSetti
       if (!local) continue
       const override: NonNullable<(typeof providers)[string]> = {}
       if (local.enabled !== provider.enabled) override.enabled = local.enabled
-      const apiKey = local.apiKey.trim()
-      if (apiKey !== '') override.apiKey = apiKey
-      else if (local.clearKey && provider.keySource === 'settings') override.apiKey = null
+      if (local.keyDirty) {
+        const apiKey = local.apiKey.trim()
+        override.apiKey = apiKey || null
+      }
       const baseUrl = normalizeBaseUrl(local.baseUrl)
       if (baseUrl !== normalizeBaseUrl(provider.baseUrl ?? '')) {
         override.baseUrl = baseUrl || null
@@ -115,12 +117,12 @@ function buildInput(view: ProviderSettingsResponse, draft: Draft): ProviderSetti
 }
 
 function keyHint(provider: ProviderSettingsView): string {
-  if (provider.keySource === 'settings') return '已配置（来自设置），留空保持不变'
+  if (provider.keySource === 'settings') return '已配置（来自设置）；输入新 Key 替换'
   if (provider.keySource === 'env') {
     const names = [provider.envKey, ...provider.envKeyAliases].join(' / ')
-    return `已配置（环境变量 ${names}），留空保持不变`
+    return `已配置（环境变量 ${names}）；输入新 Key 覆盖`
   }
-  return '未配置，填写后保存'
+  return '未配置，填写后自动保存'
 }
 
 function StatusBadge({ provider }: { provider: ProviderSettingsView }) {
@@ -215,31 +217,20 @@ function ModulePanel({
               <CardContent className="grid gap-3 sm:grid-cols-2">
                 <label className="flex flex-col gap-1.5 text-xs text-muted-foreground sm:col-span-2">
                   API Key
-                  <div className="flex gap-2">
-                    <SecretInput
-                      label={provider.label}
-                      value={local.apiKey}
-                      placeholder={keyHint(provider)}
-                      onValueChange={(value) =>
-                        setProvider(provider.id, { apiKey: value, clearKey: false })
-                      }
-                    />
-                    {provider.keySource === 'settings' && (
-                      <Button
-                        type="button"
-                        variant={local.clearKey ? 'destructive' : 'outline'}
-                        size="sm"
-                        onClick={() =>
-                          setProvider(provider.id, {
-                            apiKey: '',
-                            clearKey: !local.clearKey,
-                          })
-                        }
-                      >
-                        {local.clearKey ? '将清除' : '清除'}
-                      </Button>
-                    )}
-                  </div>
+                  <SecretInput
+                    label={provider.label}
+                    value={local.apiKey}
+                    placeholder={keyHint(provider)}
+                    onValueChange={(value) =>
+                      setProvider(provider.id, { apiKey: value, keyDirty: true })
+                    }
+                    onClearRequest={() =>
+                      setProvider(provider.id, { apiKey: '', keyDirty: true })
+                    }
+                  />
+                  <span className="text-[11px] text-muted-foreground">
+                    已保存的 Key 不会回显；输入新 Key 可替换，清空输入（选中删除或退格）可清除。
+                  </span>
                 </label>
                 <label className="flex flex-col gap-1.5 text-xs text-muted-foreground">
                   Base URL
@@ -270,7 +261,7 @@ function ModulePanel({
 
 const AUTO_SAVE_MS = 500
 
-function clearSubmittedKeys(draft: Draft, input: ProviderSettingsInput): Draft {
+function markSubmittedKeys(draft: Draft, input: ProviderSettingsInput): Draft {
   let next = draft
   for (const { key } of MODULES) {
     const submitted = input[key]?.providers
@@ -278,31 +269,21 @@ function clearSubmittedKeys(draft: Draft, input: ProviderSettingsInput): Draft {
     for (const [id, override] of Object.entries(submitted)) {
       if (!('apiKey' in override)) continue
       const local = next[key].providers[id]
-      if (!local) continue
-      if (override.apiKey === null) {
-        if (local.clearKey) {
-          next = {
-            ...next,
-            [key]: {
-              ...next[key],
-              providers: {
-                ...next[key].providers,
-                [id]: { ...local, clearKey: false },
-              },
-            },
-          }
-        }
-      } else if (override.apiKey !== undefined && local.apiKey.trim() === override.apiKey) {
-        next = {
-          ...next,
-          [key]: {
-            ...next[key],
-            providers: {
-              ...next[key].providers,
-              [id]: { ...local, apiKey: '', clearKey: false },
-            },
+      if (!local || !local.keyDirty) continue
+      const stillCurrent =
+        override.apiKey === null
+          ? local.apiKey.trim() === ''
+          : local.apiKey.trim() === override.apiKey
+      if (!stillCurrent) continue
+      next = {
+        ...next,
+        [key]: {
+          ...next[key],
+          providers: {
+            ...next[key].providers,
+            [id]: { ...local, keyDirty: false },
           },
-        }
+        },
       }
     }
   }
@@ -347,7 +328,7 @@ export function SettingsView() {
     try {
       const next = await saveProviderSettings(input)
       setView(next)
-      setDraft((current) => (current ? clearSubmittedKeys(current, input) : current))
+      setDraft((current) => (current ? markSubmittedKeys(current, input) : current))
       failedSignature.current = null
       setError(null)
     } catch (err) {
