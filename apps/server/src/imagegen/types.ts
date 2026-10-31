@@ -1,6 +1,6 @@
 export type ImageGenMode = 'text_to_image' | 'image_to_image' | 'edit'
 export type SizeHandling = 'arbitrary' | 'enum-ratios' | 'tiers'
-export type ImageGenQuality = 'low' | 'medium' | 'high'
+export type ImageGenQuality = 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'auto'
 
 export interface ImageGenCapabilities {
   modes: ImageGenMode[]

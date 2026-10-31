@@ -9,7 +9,7 @@ import { clamp, fitWithinRatio, nearestSize, OPENAI_1X_SIZES, roundToMultiple } 
 const CAPABILITIES: ImageGenCapabilities = {
   modes: ['text_to_image', 'image_to_image', 'edit'],
   sizeHandling: 'arbitrary',
-  maxReferences: 3,
+  maxReferences: 16,
   supports: { seed: false, negativePrompt: false, watermark: false, mask: true, series: false },
   execution: 'sync',
 }
@@ -35,14 +35,39 @@ function mapSize(request: ImageGenRequest, isV2: boolean): string {
 }
 
 /**
- * OpenAI images API (gpt-image-1.5 / gpt-image-2). Text-to-image goes through
+ * OpenAI images API (gpt-image-2.5 / gpt-image-2). Text-to-image goes through
  * /v1/images/generations (JSON); anything with references or a mask goes
- * through /v1/images/edits (multipart). Responses are b64_json-only.
+ * through /v1/images/edits (multipart). Responses may be b64_json or URL;
+ * both are accepted so OpenAI-compatible relays work.
  */
+async function readImages(
+  data: { b64_json?: string; url?: string }[] | undefined,
+  fetchFn: typeof fetch,
+): Promise<{ data: Buffer; mimeType: string }[]> {
+  return Promise.all(
+    (data ?? []).map(async (item) => {
+      if (item.b64_json) {
+        return { data: Buffer.from(item.b64_json, 'base64'), mimeType: 'image/png' }
+      }
+      if (!item.url) {
+        throw new ImageGenError('PROVIDER_ERROR', 'openai returned no b64_json or url')
+      }
+      const res = await fetchFn(item.url)
+      if (!res.ok) throw new ImageGenError('PROVIDER_ERROR', `openai result download failed (${res.status})`)
+      return {
+        data: Buffer.from(await res.arrayBuffer()),
+        mimeType: res.headers.get('content-type') ?? 'image/png',
+      }
+    }),
+  )
+}
+
 export function createOpenAIImageProvider(config: OpenAIImageProviderConfig): ImageGenProvider {
-  const base = (config.baseUrl ?? 'https://api.openai.com').replace(/\/+$/, '')
+  const root = (config.baseUrl ?? 'https://api.openai.com').replace(/\/+$/, '')
+  // Accept both `https://relay.example` and `https://relay.example/v1`.
+  const base = /\/v1$/.test(root) ? root : `${root}/v1`
   const fetchFn = config.fetchFn ?? fetch
-  const defaultModel = config.defaultModel ?? 'gpt-image-2'
+  const defaultModel = config.defaultModel ?? 'gpt-image-2.5-sunburst'
 
   return {
     id: 'openai',
@@ -55,7 +80,7 @@ export function createOpenAIImageProvider(config: OpenAIImageProviderConfig): Im
       const isV2 = /gpt-image-2/.test(model)
 
       if (request.mode === 'text_to_image' && request.references.length === 0 && !request.mask) {
-        const res = await fetchFn(`${base}/v1/images/generations`, {
+        const res = await fetchFn(`${base}/images/generations`, {
           method: 'POST',
           headers: {
             'content-type': 'application/json',
@@ -70,17 +95,11 @@ export function createOpenAIImageProvider(config: OpenAIImageProviderConfig): Im
           }),
         })
         const body = (await res.json()) as {
-          data?: { b64_json?: string }[]
+          data?: { b64_json?: string; url?: string }[]
           error?: { message?: string }
         }
         if (!res.ok) throw new ImageGenError('PROVIDER_ERROR', `openai ${res.status}: ${body.error?.message ?? res.statusText}`)
-        return {
-          kind: 'completed',
-          images: (body.data ?? []).map((d) => ({
-            data: Buffer.from(d.b64_json ?? '', 'base64'),
-            mimeType: 'image/png',
-          })),
-        }
+        return { kind: 'completed', images: await readImages(body.data, fetchFn) }
       }
 
       // Edits: multipart with image parts + optional mask (white = edit area).
@@ -95,23 +114,17 @@ export function createOpenAIImageProvider(config: OpenAIImageProviderConfig): Im
       if (request.mask) {
         form.append('mask', new Blob([new Uint8Array(request.mask.data)], { type: request.mask.mimeType }), 'mask.png')
       }
-      const res = await fetchFn(`${base}/v1/images/edits`, {
+      const res = await fetchFn(`${base}/images/edits`, {
         method: 'POST',
         headers: { authorization: `Bearer ${config.apiKey}` },
         body: form,
       })
       const body = (await res.json()) as {
-        data?: { b64_json?: string }[]
+        data?: { b64_json?: string; url?: string }[]
         error?: { message?: string }
       }
       if (!res.ok) throw new ImageGenError('PROVIDER_ERROR', `openai edits ${res.status}: ${body.error?.message ?? res.statusText}`)
-      return {
-        kind: 'completed',
-        images: (body.data ?? []).map((d) => ({
-          data: Buffer.from(d.b64_json ?? '', 'base64'),
-          mimeType: 'image/png',
-        })),
-      }
+      return { kind: 'completed', images: await readImages(body.data, fetchFn) }
     },
   }
 }

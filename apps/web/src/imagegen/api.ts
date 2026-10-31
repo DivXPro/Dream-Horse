@@ -58,7 +58,7 @@ export type ImageGenJobRequest = {
   referenceAssetIds: string[]
   maskAssetId?: string
   seed?: number
-  quality?: 'low' | 'medium' | 'high'
+  quality?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'auto'
   n: number
   options: { watermark?: boolean; enhancePrompt?: boolean; series?: boolean }
   /** Index key (characterId / locationId / sceneId) for job lookup. */
@@ -113,7 +113,7 @@ export type CreateImageJobBody = {
   maskAssetId?: string
   n?: number
   seed?: number
-  quality?: 'low' | 'medium' | 'high'
+  quality?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'auto'
   negativePrompt?: string
   options?: { watermark?: boolean; enhancePrompt?: boolean; series?: boolean }
   /** Index key so the UI can find this job later (characterId/locationId/sceneId). */

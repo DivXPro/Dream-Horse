@@ -129,8 +129,9 @@ export const PROVIDER_CATALOG: Record<ProviderModuleKey, ProviderModuleCatalog> 
         label: 'OpenAI',
         envKey: 'OPENAI_API_KEY',
         envBase: 'OPENAI_BASE_URL',
+        envModel: 'OPENAI_IMAGE_MODEL',
         defaultBaseUrl: 'https://api.openai.com',
-        defaultModel: 'gpt-image-2',
+        defaultModel: 'gpt-image-2.5-sunburst',
       },
       {
         id: 'seedream',

@@ -79,6 +79,19 @@ describe('provider settings', () => {
     }
   })
 
+  test('OpenAI image model override reaches the settings view', async () => {
+    const app = await makeApp({ env: env({ OPENAI_IMAGE_MODEL: 'gpt-image-2.5-flare' }) })
+    try {
+      const res = await app.inject({ method: 'GET', url: '/api/settings/providers' })
+      const openai = res
+        .json()
+        .modules.imageGen.providers.find((p: { id: string }) => p.id === 'openai')
+      expect(openai).toMatchObject({ model: 'gpt-image-2.5-flare' })
+    } finally {
+      await app.close()
+    }
+  })
+
   test('Kling image base URL falls back to the video base URL', async () => {
     const app = await makeApp({
       env: env({

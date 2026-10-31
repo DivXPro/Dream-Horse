@@ -35,6 +35,7 @@ export function createImageGenProvidersFromEnv(
     providers.set('openai', createOpenAIImageProvider({
       apiKey: env['OPENAI_API_KEY'],
       ...(env['OPENAI_BASE_URL'] ? { baseUrl: env['OPENAI_BASE_URL'] } : {}),
+      ...(env['OPENAI_IMAGE_MODEL'] ? { defaultModel: env['OPENAI_IMAGE_MODEL'] } : {}),
     }))
   }
   if (env['ARK_API_KEY']) {

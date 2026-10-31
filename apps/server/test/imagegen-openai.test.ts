@@ -39,7 +39,7 @@ describe('openai provider', () => {
     expect(calls[0]!.url).toBe('https://api.openai.com/v1/images/generations')
     const body = JSON.parse(String(calls[0]!.init.body))
     expect(body).toMatchObject({
-      model: 'gpt-image-2',
+      model: 'gpt-image-2.5-sunburst',
       prompt: '一只橘猫',
       n: 1,
     })
@@ -63,6 +63,34 @@ describe('openai provider', () => {
     }
   })
 
+  test('accepts a relay base URL that already ends in /v1', async () => {
+    const { fetchFn, calls } = fakeFetch(() => okJson({ data: [{ b64_json: 'cHg=' }] }))
+    const p = createOpenAIImageProvider({ apiKey: 'k', baseUrl: 'https://relay.example.com/v1', fetchFn })
+    await p.generate(baseRequest())
+    expect(calls[0]!.url).toBe('https://relay.example.com/v1/images/generations')
+  })
+
+  test('downloads URL responses from OpenAI-compatible relays', async () => {
+    const png = Buffer.from([9, 8, 7])
+    const { fetchFn, calls } = fakeFetch((url) => {
+      if (url.endsWith('/images/generations')) {
+        return okJson({ data: [{ url: 'https://cdn.example.com/out.png' }] })
+      }
+      return new Response(new Uint8Array(png), { status: 200, headers: { 'content-type': 'image/png' } })
+    })
+    const p = createOpenAIImageProvider({ apiKey: 'k', fetchFn })
+    const result = await p.generate(baseRequest())
+    expect(calls.map((call) => call.url)).toEqual([
+      'https://api.openai.com/v1/images/generations',
+      'https://cdn.example.com/out.png',
+    ])
+    expect(result.kind).toBe('completed')
+    if (result.kind === 'completed') {
+      expect(result.images[0]!.data).toEqual(png)
+      expect(result.images[0]!.mimeType).toBe('image/png')
+    }
+  })
+
   test('references route to /v1/images/edits as multipart', async () => {
     const { fetchFn, calls } = fakeFetch(() => okJson({ data: [{ b64_json: Buffer.from('e').toString('base64') }] }))
     const p = createOpenAIImageProvider({ apiKey: 'k', fetchFn })
@@ -75,7 +103,7 @@ describe('openai provider', () => {
     expect(calls[0]!.url).toBe('https://api.openai.com/v1/images/edits')
     expect(calls[0]!.init.body).toBeInstanceOf(FormData)
     const form = calls[0]!.init.body as FormData
-    expect(form.get('model')).toBe('gpt-image-2')
+    expect(form.get('model')).toBe('gpt-image-2.5-sunburst')
     expect(form.get('prompt')).toBe('一只橘猫')
     expect(form.getAll('image[]')).toHaveLength(1)
   })
