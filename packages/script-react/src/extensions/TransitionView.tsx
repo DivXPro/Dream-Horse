@@ -8,6 +8,15 @@ import { useScriptComponents } from '../component-registry.js'
 import { OptionSelect } from './heading-editor/OptionSelect.js'
 import { isInternalFocusTarget } from './heading-editor/popup-focus.js'
 import { autoEditBlockKey, tagAutoEditBlock } from './auto-edit.js'
+import { StructuredBlockCaret } from './structured-caret.js'
+import { useStructuredTextSelection } from './structured-selection.js'
+
+/**
+ * Movement (px) beyond which a press-release counts as a drag-selection, not
+ * a click. Used by the label's click guard: a drag over the visible label must
+ * not open the picker (that would collapse the fresh selection).
+ */
+const CLICK_DRAG_SLOP_PX = 4
 
 /**
  * React node view for the transition block, mirroring the character-cue
@@ -24,6 +33,7 @@ import { autoEditBlockKey, tagAutoEditBlock } from './auto-edit.js'
  */
 export function TransitionView({ node, getPos, editor }: NodeViewProps) {
   const wrapperRef = useRef<HTMLDivElement | null>(null)
+  const overlayPressRef = useRef<{ x: number; y: number } | null>(null)
   const [editing, setEditing] = useState(false)
 
   // Leaving the editor (or this node view) ends the editing session; focus
@@ -85,6 +95,15 @@ export function TransitionView({ node, getPos, editor }: NodeViewProps) {
   const kind = node.attrs.kind as TransitionKind | null
   const legacyText = node.textContent
   const OptionSelectImpl = useScriptComponents().pickers?.optionSelect ?? OptionSelect
+  const label = kind ? renderTransitionText(kind) : ''
+  // Legacy blocks (kind null + raw text) render as plain editable text, no
+  // overlay. Kind-ed and blank blocks get the picker overlay.
+  const showOverlay = kind !== null || legacyText === ''
+
+  // Native drag selection over the rendered label (the raw content is
+  // transparent/empty). Legacy plain-text transitions have no formatted layer
+  // and keep the browser's own selection.
+  useStructuredTextSelection(wrapperRef, showOverlay)
 
   /** Apply a picked kind: set the attr, drop any raw text (the display text
    *  is derived), and keep the caret inside the block for block-level keys. */
@@ -108,10 +127,28 @@ export function TransitionView({ node, getPos, editor }: NodeViewProps) {
     label: item.en,
     description: item.desc,
   }))
-  const label = kind ? renderTransitionText(kind) : ''
-  // Legacy blocks (kind null + raw text) render as plain editable text, no
-  // overlay. Kind-ed and blank blocks get the picker overlay.
-  const showOverlay = kind !== null || legacyText === ''
+
+  /** Place the caret at the transition's end (block-level keys only; typing is
+   *  handled by the picker). `editor.view.focus()` is synchronous — the
+   *  `.focus()` command defers to the next animation frame and would swallow
+   *  a keystroke typed immediately after the click. */
+  const placeCaretAtEnd = () => {
+    const pos = getPos()
+    if (pos === undefined) return
+    editor.view.focus()
+    editor.commands.setTextSelection(pos + node.nodeSize - 1)
+  }
+
+  /** A press that dragged (text selection over the label) is not a click:
+   *  opening the picker would collapse the fresh selection. */
+  const wasDrag = (event: { clientX: number; clientY: number }): boolean => {
+    const press = overlayPressRef.current
+    overlayPressRef.current = null
+    return (
+      press !== null &&
+      Math.hypot(event.clientX - press.x, event.clientY - press.y) > CLICK_DRAG_SLOP_PX
+    )
+  }
 
   return (
     <NodeViewWrapper
@@ -125,15 +162,16 @@ export function TransitionView({ node, getPos, editor }: NodeViewProps) {
       <span
         className="dl-transition-area"
         onMouseDown={(event) => {
+          // Record the press for the label's drag guard before the target
+          // check: a drag may start on the label (picker suppressed) while a
+          // plain click opens it.
+          overlayPressRef.current = { x: event.clientX, y: event.clientY }
           if (
             event.target !== event.currentTarget &&
             !(event.target instanceof HTMLElement && event.target.classList.contains('dl-transition-formatted'))
           ) return
           event.preventDefault()
-          const pos = getPos()
-          if (pos === undefined) return
-          editor.view.focus()
-          editor.commands.setTextSelection(pos + node.nodeSize - 1)
+          placeCaretAtEnd()
         }}
       >
         <span className={showOverlay ? 'dl-structured-content' : undefined}>
@@ -159,26 +197,45 @@ export function TransitionView({ node, getPos, editor }: NodeViewProps) {
                 placeholder="转场"
               />
             ) : (
-              <button
-                type="button"
+              // Span + role=button (not a real <button>): form controls never
+              // start a native text-selection drag, and a mousedown
+              // preventDefault would do the same. No tabIndex either, so a
+              // drag can select the visible transition label.
+              <span
+                role="button"
                 className={
                   label === ''
                     ? 'dl-heading-segment dl-heading-segment-placeholder'
                     : 'dl-heading-segment'
                 }
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => {
-                  // Move the document selection into this block (DOM focus
-                  // stays with the picker): a Tab from inside the open popup
-                  // must cycle THIS block.
+                onClick={(event) => {
+                  if (wasDrag(event)) return
+                  // Move the document selection into this block and reclaim
+                  // DOM focus before the picker mounts (see the cue): a Tab
+                  // from inside the open popup must cycle THIS block.
                   const pos = getPos()
+                  editor.view.focus()
                   if (pos !== undefined) editor.commands.setTextSelection(pos + 1)
                   setEditing(true)
                 }}
               >
                 {label || '转场'}
-              </button>
+              </span>
             )}
+            <StructuredBlockCaret />
+            {/* Transitions are right-aligned, so the space "after the text"
+                lives in the page margin, outside the block's content box.
+                This absolutely positioned strip extends the caret hit area
+                past the label without moving it (the same tail gesture as the
+                scene heading). It never opens the picker. */}
+            <span
+              className="dl-transition-tail"
+              onMouseDown={(event) => {
+                event.preventDefault()
+                event.stopPropagation()
+                placeCaretAtEnd()
+              }}
+            />
           </span>
         )}
         </span>

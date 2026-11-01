@@ -77,6 +77,74 @@ describe('virtual cursor registration', () => {
     expect(
       editor.extensionManager.extensions.filter((extension) => extension.name === 'virtualCursor'),
     ).toHaveLength(1)
+    expect(
+      editor.extensionManager.extensions.filter(
+        (extension) => extension.name === 'structuredCaret',
+      ),
+    ).toHaveLength(1)
+    editor.destroy()
+    element.remove()
+  })
+})
+
+describe('structured caret ownership', () => {
+  it.each([
+    ['caret_heading', true],
+    ['caret_cue', true],
+    ['caret_transition', true],
+    ['caret_blank_transition', true],
+    // A legacy transition (kind null + raw text) is a real text surface.
+    ['caret_legacy', false],
+    ['caret_action', false],
+  ])('marks %s only while it owns the caret', (blockId, expected) => {
+    const { editor, element } = createEditor()
+    const { pos, nodeSize } = block(editor, blockId)
+    editor.commands.setTextSelection(pos + nodeSize - 1)
+    expect(blockDom(editor, blockId).classList.contains('dl-structured-block-caret')).toBe(
+      expected,
+    )
+    editor.destroy()
+    element.remove()
+  })
+
+  it('does not mark a structured block for a range selection', () => {
+    const { editor, element } = createEditor()
+    const { pos } = block(editor, 'caret_heading')
+    editor.commands.setTextSelection({ from: pos + 1, to: pos + 2 })
+    expect(
+      blockDom(editor, 'caret_heading').classList.contains('dl-structured-block-caret'),
+    ).toBe(false)
+    editor.destroy()
+    element.remove()
+  })
+
+  it('renders the caret only in the structured node views', async () => {
+    const { editor, element } = createEditor()
+    await nextTick()
+    for (const blockId of ['caret_heading', 'caret_cue', 'caret_transition']) {
+      expect(blockDom(editor, blockId).querySelector('.dl-structured-caret')).not.toBeNull()
+    }
+    expect(blockDom(editor, 'caret_legacy').querySelector('.dl-structured-caret')).toBeNull()
+    expect(blockDom(editor, 'caret_action').querySelector('.dl-structured-caret')).toBeNull()
+    editor.destroy()
+    element.remove()
+  })
+
+  it('places the caret at the transition end from its right-side tail', async () => {
+    const { editor, element } = createEditor()
+    await nextTick()
+    const { pos, nodeSize } = block(editor, 'caret_transition')
+    // Caret elsewhere first, so the assertion proves the tail moved it.
+    editor.commands.setTextSelection(block(editor, 'caret_action').pos + 1)
+
+    const tail = blockDom(editor, 'caret_transition').querySelector<HTMLElement>(
+      '.dl-transition-tail',
+    )
+    expect(tail).not.toBeNull()
+    fireEvent.mouseDown(tail!)
+
+    expect(editor.state.selection.from).toBe(pos + nodeSize - 1)
+    expect(editor.state.selection.$from.parent.type.name).toBe('transition')
     editor.destroy()
     element.remove()
   })

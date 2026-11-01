@@ -10,14 +10,15 @@ test('heading tail accepts a caret and Backspace deletes the whole block', async
     '内. 旧货码头 - 夜',
   )
 
-  // Click the tail zone: the caret lands at the end of the raw heading text.
-  // (The raw text keeps the seed's long I/O form.)
+  // Click the tail zone: the caret lands at the end of the visible heading.
+  // (The raw text keeps the seed's long I/O form and stays transparent; the
+  // visible caret is drawn by the formatted layer.)
   await firstHeading.locator('.dl-heading-tail').click()
-  // The raw text is transparent, so the caret color must be set explicitly.
+  await expect(firstHeading.locator('.dl-structured-caret')).toBeVisible()
   const caretColor = await firstHeading
     .locator('.dl-scene-heading-content')
     .evaluate((el) => getComputedStyle(el).caretColor)
-  expect(caretColor).not.toBe('rgba(0, 0, 0, 0)')
+  expect(caretColor).toBe('rgba(0, 0, 0, 0)')
   // Typing is swallowed: the raw heading text is a derived rendering of the
   // structured fields, not an editing surface — typed characters must NOT
   // leak into the 时段/地点 fields (regression test).

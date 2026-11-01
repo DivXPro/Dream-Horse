@@ -320,12 +320,31 @@
 .dl-transition .dl-transition-area {
   position: relative;
   display: block;
+  /* The empty part of the right-aligned line places the caret at the
+     transition end; the text cursor makes that hit area discoverable.
+     The label button overrides this with `cursor: pointer`. */
+  cursor: text;
 }
 .dl-transition .dl-transition-formatted {
+  position: relative;
   display: inline-block;
   overflow: visible;
   white-space: pre-wrap;
   cursor: text;
+}
+/* Right-aligned transitions end at the content column's right edge; this
+   invisible strip extends the caret target into the page margin after the
+   visible label without moving the label (see TransitionView). Kept narrower
+   than the scene-heading tail so it stays inside the page gutter instead of
+   covering a scrollbar. */
+.dl-transition-tail {
+  position: absolute;
+  left: 100%;
+  top: 0;
+  width: 1.5rem;
+  height: 100%;
+  cursor: text;
+  user-select: none;
 }
 .dl-transition .dl-transition-content {
   caret-color: transparent;
@@ -379,6 +398,10 @@
   position: relative;
   flex: 1;
   min-width: 0;
+  /* Everything after the rendered segments is a caret hit zone (see the node
+     view); the text cursor makes that clickable line end discoverable.
+     Segments override this with `cursor: pointer`. */
+  cursor: text;
 }
 
 .dl-structured-content {
@@ -555,6 +578,54 @@
 .ProseMirror:has([data-picker-open]) .prosemirror-virtual-cursor,
 .ProseMirror:not(:focus) .prosemirror-virtual-cursor {
   visibility: hidden;
+}
+
+/* Structured blocks (scene heading, character cue, kind-ed transition) draw
+   their own caret inline at the end of the formatted layer. Their raw text is
+   only an invisible editing anchor and can wrap differently from the rendered
+   segments (a heading stores "内景" while the overlay shows "内"), so the
+   package cursor's raw selection geometry can land on a lower wrapped line.
+   The inline caret below sits at the visible end of the last rendered line;
+   the block's node decoration marks when it owns the caret. */
+.ProseMirror:has(.dl-structured-block-caret) .prosemirror-virtual-cursor {
+  visibility: hidden;
+}
+
+.dl-structured-caret {
+  display: inline-block;
+  width: 0;
+  height: 1.375em;
+  margin-left: -1px;
+  border-left: 1px solid var(--prosemirror-virtual-cursor-color, var(--dl-text-color, #171a19));
+  vertical-align: text-bottom;
+  pointer-events: none;
+  user-select: none;
+  visibility: hidden;
+  animation: dlEditorCaretBlink 1s step-end infinite;
+}
+
+.dl-structured-block-caret .dl-structured-caret {
+  visibility: visible;
+}
+
+.ProseMirror:has([data-picker-open]) .dl-structured-caret,
+.ProseMirror:not(:focus) .dl-structured-caret {
+  visibility: hidden;
+}
+
+/* A drag selection over the formatted text (see structured-selection.ts) must
+   not draw the block caret on top of the highlighted text. */
+[data-text-selection] .dl-structured-caret {
+  display: none;
+}
+
+/* A cross-block selection cannot include the contenteditable=false formatted
+   runs in the DOM Selection; mark them so the whole visible selection reads as
+   highlighted. The custom copy handler supplies the matching text. */
+[data-text-selected] {
+  background: Highlight;
+  color: HighlightText;
+  border-radius: 2px;
 }
 
 /* Option popups (Base UI Select/Combobox): a floating panel below the edited

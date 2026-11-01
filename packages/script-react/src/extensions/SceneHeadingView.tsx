@@ -22,6 +22,8 @@ import type { EntityRef } from './heading-editor/EntityCombobox.js'
 import { useScriptComponents } from '../component-registry.js'
 import { isInternalFocusTarget } from './heading-editor/popup-focus.js'
 import { autoEditBlockKey, tagAutoEditBlock } from './auto-edit.js'
+import { StructuredBlockCaret } from './structured-caret.js'
+import { useStructuredTextSelection } from './structured-selection.js'
 
 type SessionBridge = {
   session?: WorkspaceSession
@@ -115,6 +117,10 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
   const wrapperRef = useRef<HTMLDivElement | null>(null)
   const overlayPressRef = useRef<{ x: number; y: number } | null>(null)
   const [editingField, setEditingField] = useState<HeadingField | null>(null)
+
+  // Native drag selection over the rendered heading (scene heading text is a
+  // formatted overlay; the raw text is transparent). See structured-selection.
+  useStructuredTextSelection(wrapperRef)
 
   // Auto-open sequence for a freshly created heading (see auto-edit.ts): the
   // visually-first field's picker opens on mount. An applied value advances
@@ -303,7 +309,11 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
     if (pos === undefined) return
     const currentNode = editor.state.doc.nodeAt(pos)
     if (!currentNode) return
-    editor.chain().setTextSelection(pos + currentNode.nodeSize - 1).focus().run()
+    // `editor.view.focus()` is synchronous; the `.focus()` command defers to
+    // the next animation frame, which would swallow a keystroke typed
+    // immediately after a click or a picker closing.
+    editor.view.focus()
+    editor.commands.setTextSelection(pos + currentNode.nodeSize - 1)
   }
 
   /** Manual segment click: plain single-field edit, no auto sequence. */
@@ -427,7 +437,34 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
       <span className="dl-scene-no" contentEditable={false} hidden={hidden}>
         {numberText}
       </span>
-      <span className="dl-scene-heading-area">
+      <span
+        className="dl-scene-heading-area"
+        onMouseDownCapture={(event) => {
+          // Recorded for every press inside the heading (capture): a drag
+          // releasing on a different child clicks through to that child (or
+          // a common ancestor), and the start point is what tells a
+          // drag-selection apart from a caret-placing/field-opening click.
+          // Portaled picker presses are not heading presses (see onClick).
+          if (!event.currentTarget.contains(event.target as Node)) return
+          overlayPressRef.current = { x: event.clientX, y: event.clientY }
+        }}
+        onClick={(event) => {
+          // Field pickers are portaled to <body>: a click on one of their
+          // options still bubbles through the React tree to this handler,
+          // while `event.target` is NOT a DOM descendant of the heading. Skip
+          // those, or picking a field option would collapse the caret to the
+          // heading end and derail the continuous field flow.
+          if (!event.currentTarget.contains(event.target as Node)) return
+          // The rendered segments open their own field editors; every other
+          // click on the heading line — the empty right side, the wrapper's
+          // blank area under a short wrapped line, a separator, or the tail —
+          // is the tail gesture: place the caret at the heading end.
+          const target = event.target as HTMLElement | null
+          if (target?.closest?.('button, [role="button"], input, textarea, select, [data-picker-open]')) return
+          if (wasDrag(event)) return
+          placeCaretAtEnd()
+        }}
+      >
         <span className="dl-structured-content">
         {/* The raw content must come first inside the area: a contentEditable
             child ahead of it would make Chromium park the caret on the block
@@ -441,13 +478,6 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
         <div
           className="dl-scene-heading-formatted"
           contentEditable={false}
-          onMouseDownCapture={(event) => {
-            // Recorded for every press inside the overlay (capture): a drag
-            // releasing on a different child clicks through to that child
-            // (or a common ancestor), and the start point is what tells a
-            // drag-selection apart from a caret-placing/field-opening click.
-            overlayPressRef.current = { x: event.clientX, y: event.clientY }
-          }}
         >
           {(() => {
             // Placeholder segments: a field with no real value yet renders as
@@ -466,8 +496,14 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
               text: string,
               field: HeadingField,
             ) => (
-              <button
-                type="button"
+              // A span with role=button, not a <button>: native text selection
+              // never starts on a form control, so a real button would make the
+              // rendered heading text (what the user reads and copies)
+              // unselectable. The segment stays clickable and announces as a
+              // button; it is deliberately not tabbable — a focusable span
+              // swallows the drag for the same reason.
+              <span
+                role="button"
                 className={
                   placeholder
                     ? 'dl-heading-segment dl-heading-segment-placeholder'
@@ -479,7 +515,7 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
                 }}
               >
                 {text}
-              </button>
+              </span>
             )
             const io =
               editingField === 'intExt' ? (
@@ -560,30 +596,20 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
               : [location, <span key="d1" className="dl-heading-sep"> </span>, time, <span key="d2" className="dl-heading-sep"> </span>, io]
             return nodes.map((child, index) => <Fragment key={index}>{child}</Fragment>)
           })()}
+          <StructuredBlockCaret />
         </div>
         </span>
-        {/* Tail hit zone: the overlay otherwise swallows every click, so
-            the heading could never receive a caret. Clicking here places
-            the caret at the end of the raw heading text — text input itself
-            is swallowed (see script-tab-cycle's sceneHeadingReadonlyText
-            plugin), the caret exists for block-level keys: Backspace
-            deletes the block, Enter appends an action below. Caret placement
-            is gated on the press being a click (no drag), so the overlay's
-            text stays mouse-selectable; a drag that releases here keeps the
-            selection instead of collapsing it into a caret. */}
-        <span
-          className="dl-heading-tail"
-          onClick={(event) => {
-            if (wasDrag(event)) return
-            const pos = getPos()
-            if (pos === undefined) return
-            // `editor.view.focus()` is synchronous; the `.focus()` command
-            // defers to the next animation frame, which would swallow a
-            // keystroke typed immediately after the click.
-            editor.view.focus()
-            editor.commands.setTextSelection(pos + node.nodeSize - 1)
-          }}
-        />
+        {/* Tail strip: an explicit 3rem-wide, text-cursor zone right after the
+            visible text, so the end of the line reads as "click here to place
+            the caret". The click itself is handled by the heading area above
+            (this strip bubbles there along with the rest of the line). Text
+            input is swallowed (see script-tab-cycle's sceneHeadingReadonlyText
+            plugin); the caret exists for block-level keys: Backspace deletes
+            the block, Enter appends an action below. Caret placement is gated
+            on the press being a click (no drag), so the overlay's text stays
+            mouse-selectable; a drag releasing here keeps the selection
+            instead of collapsing it into a caret. */}
+        <span className="dl-heading-tail" />
       </span>
     </NodeViewWrapper>
   )

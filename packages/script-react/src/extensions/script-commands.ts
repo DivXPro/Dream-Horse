@@ -25,6 +25,7 @@ import { BlockConvertExtension } from './block-convert.js'
 import { BlockPlaceholderExtension } from './block-placeholder.js'
 import { CharacterCueLinkExtension } from './character-cue-link.js'
 import { VirtualCursorExtension } from './virtual-cursor.js'
+import { StructuredCaretExtension } from './structured-caret.js'
 import { ScriptPagination } from '../pagination/pagination-plugin.js'
 
 declare module '@tiptap/core' {
@@ -249,6 +250,7 @@ export function createScriptExtensions(options: {
     BlockConvertExtension,
     BlockPlaceholderExtension,
     VirtualCursorExtension,
+    StructuredCaretExtension,
     CharacterCueLinkExtension,
     LoroBridgeExtension(options.session, options.episodeId),
     SceneDataCascadeExtension(options.session),

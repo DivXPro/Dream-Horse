@@ -7,6 +7,8 @@ import { isInternalFocusTarget } from './heading-editor/popup-focus.js'
 import { isContinuedCue } from './cue-continued.js'
 import { autoEditBlockKey, tagAutoEditBlock } from './auto-edit.js'
 import { resolveCharacterName } from './character-name.js'
+import { StructuredBlockCaret } from './structured-caret.js'
+import { useStructuredTextSelection } from './structured-selection.js'
 
 type SessionBridge = {
   session?: WorkspaceSession
@@ -41,6 +43,10 @@ export function CharacterCueView({ node, getPos, editor }: NodeViewProps) {
   const wrapperRef = useRef<HTMLDivElement | null>(null)
   const overlayPressRef = useRef<{ x: number; y: number } | null>(null)
   const [editing, setEditing] = useState(false)
+
+  // Native drag selection over the rendered name (the raw text is
+  // transparent). See structured-selection.
+  useStructuredTextSelection(wrapperRef)
 
   // Leaving the editor (or this node view) ends the editing session; focus
   // moving into an open option popup (portaled to document.body) counts as
@@ -134,11 +140,25 @@ export function CharacterCueView({ node, getPos, editor }: NodeViewProps) {
     >
       <span
         className="dl-cue-area"
+        onMouseDownCapture={(event) => {
+          // Record every press in the cue (capture), including the empty
+          // sides: a drag may start beside the name and release over the
+          // formatted text, and the click handler needs the start point to
+          // tell a selection from a caret-placing click. Portaled picker
+          // presses are not cue presses (see onClick).
+          if (!event.currentTarget.contains(event.target as Node)) return
+          overlayPressRef.current = { x: event.clientX, y: event.clientY }
+        }}
         onClick={(event) => {
-          if (
-            event.target !== event.currentTarget &&
-            !(event.target instanceof HTMLElement && event.target.classList.contains('dl-cue-formatted'))
-          ) return
+          // The character picker is portaled to <body>; its option clicks
+          // bubble through the React tree to this handler even though they
+          // are not DOM descendants. Skip them (see the scene heading).
+          if (!event.currentTarget.contains(event.target as Node)) return
+          // The name segment opens the picker; every other click on the cue
+          // line — the empty side, the wrapper's blank area under a wrapped
+          // name, or the colon — places the caret at the cue's end.
+          const target = event.target as HTMLElement | null
+          if (target?.closest?.('button, [role="button"], input, textarea, select, [data-picker-open]')) return
           const press = overlayPressRef.current
           overlayPressRef.current = null
           if (
@@ -155,9 +175,9 @@ export function CharacterCueView({ node, getPos, editor }: NodeViewProps) {
       >
         <span className="dl-structured-content">
         {/* The raw content must come first inside the area and stay in the
-            layout: the browser places the caret there (see the scene
-            heading). Its text is transparent, and the virtual cursor uses the
-            formatted layer's geometry. */}
+            layout: the browser places the DOM selection there (see the scene
+            heading). Its text is transparent; the visible caret is drawn by
+            the formatted layer (see StructuredBlockCaret). */}
         <NodeViewContent<'span'>
           as="span"
           className="dl-character-cue-content"
@@ -167,24 +187,14 @@ export function CharacterCueView({ node, getPos, editor }: NodeViewProps) {
           Caret placement: unlike the scene heading there is no inline tail
           hit zone — in the centered (hollywood) cue an inline 3rem tail would
           be centered together with the segment, shifting the rendered name
-          off the transparent raw text (where the caret lives). Instead the
-          outer click area takes clicks in its empty areas and places the caret
-          at the end of the raw cue text — typing appends, and Backspace
-          (see script-tab-cycle) deletes the block. Caret placement is gated
-          on the press being a click (no drag), so the overlay's text stays
-          mouse-selectable; a drag releasing here keeps the selection.
+          off the transparent raw text (where the selection lives). Instead
+          the outer click area takes clicks in its empty areas and places the
+          caret at the cue end — typing appends, and Backspace (see
+          script-tab-cycle) deletes the block. Caret placement is gated on the
+          press being a click (no drag), so the block stays mouse-selectable;
+          a drag releasing here keeps the selection.
         */}
-        <span
-          className="dl-cue-formatted"
-          contentEditable={false}
-          onMouseDownCapture={(event) => {
-            // Recorded for every press inside the overlay (capture): a drag
-            // that starts on the name segment and releases on empty area
-            // clicks through to the overlay, and without the start point it
-            // would be misread as a caret-placing click.
-            overlayPressRef.current = { x: event.clientX, y: event.clientY }
-          }}
-        >
+        <span className="dl-cue-formatted" contentEditable={false}>
           {editing && dictionary ? (
             <CharacterCueEditor
               node={node}
@@ -195,23 +205,17 @@ export function CharacterCueView({ node, getPos, editor }: NodeViewProps) {
               onClose={() => setEditing(false)}
             />
           ) : (
-            <button
-              type="button"
+            // Span + role=button (not a real <button>): form controls never
+            // start a native text-selection drag, which would make the
+            // rendered name unselectable. No tabIndex for the same reason.
+            <span
+              role="button"
               className={
                 name === ''
                   ? 'dl-heading-segment dl-heading-segment-placeholder'
                   : 'dl-heading-segment'
               }
               onClick={(event) => {
-                // Move the document selection into this cue (DOM focus stays
-                // with the picker): a Tab from inside the open popup must
-                // cycle THIS block, not wherever the caret happened to be.
-                // Focus is reclaimed synchronously BEFORE the segment button
-                // is swapped for the editor control: the button is
-                // mousedown-focusable now (its preventDefault was dropped so
-                // the overlay's text stays mouse-selectable), and letting it
-                // die focused would drop focus to <body> and trip the
-                // focusout handler, instantly clearing the editing state.
                 // A press that dragged (text selection) is not a click: keep
                 // the fresh selection instead of opening the picker.
                 const press = overlayPressRef.current
@@ -223,6 +227,11 @@ export function CharacterCueView({ node, getPos, editor }: NodeViewProps) {
                 ) {
                   return
                 }
+                // Move the document selection into this cue (DOM focus stays
+                // with the picker): a Tab from inside the open popup must
+                // cycle THIS block, not wherever the caret happened to be.
+                // Focus is reclaimed synchronously before the segment is
+                // swapped for the editor control.
                 const pos = getPos()
                 editor.view.focus()
                 if (pos !== undefined) editor.commands.setTextSelection(pos + 1)
@@ -239,11 +248,12 @@ export function CharacterCueView({ node, getPos, editor }: NodeViewProps) {
               {continued && (
                 <span className="dl-cue-contd">{asian ? '（续）' : "(CONT'D)"}</span>
               )}
-            </button>
+            </span>
           )}
           <span className="dl-cue-colon" hidden={!asian}>
             ：
           </span>
+          <StructuredBlockCaret />
         </span>
         </span>
       </span>
