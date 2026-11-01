@@ -11,7 +11,7 @@ type ResourceRow = typeof videoProviderResources.$inferSelect
 
 export type VideoResourceDto = {
   id: string
-  workspaceId: string
+  dramaId: string
   provider: string
   kind: VideoGenResourceKind
   name: string
@@ -28,7 +28,7 @@ export type VideoResourceDto = {
 function toDto(row: ResourceRow): VideoResourceDto {
   return {
     id: row.id,
-    workspaceId: row.workspaceId,
+    dramaId: row.dramaId,
     provider: row.provider,
     kind: row.kind,
     name: row.name,
@@ -78,7 +78,7 @@ function idArray(value: unknown, field: string, min: number, max: number): strin
  * Creation returns a provider task id; reads lazily poll `processing` rows once,
  * mirroring the video job pattern. Provider-specific limits (e.g. Kling's
  * 1 frontal + 1–3 refer images) are enforced by the adapter; this service
- * enforces generic shape, workspace ownership and mime types.
+ * enforces generic shape, drama ownership and mime types.
  */
 export class VideoGenResourceService {
   constructor(private deps: { db: Db; config: VideoGenEnvConfig }) {}
@@ -101,11 +101,11 @@ export class VideoGenResourceService {
     return { provider, resources: provider.resources }
   }
 
-  private async loadAsset(workspaceId: string, assetId: string, kind: 'image' | 'video' | 'audio') {
+  private async loadAsset(dramaId: string, assetId: string, kind: 'image' | 'video' | 'audio') {
     const rows = await this.deps.db
       .select()
       .from(assets)
-      .where(and(eq(assets.id, assetId), eq(assets.workspaceId, workspaceId)))
+      .where(and(eq(assets.id, assetId), eq(assets.dramaId, dramaId)))
     const row = rows[0]
     if (!row) throw new VideoGenError('INVALID_REQUEST', `asset not found: ${assetId}`)
     if (!row.mimeType.startsWith(`${kind}/`)) {
@@ -117,7 +117,7 @@ export class VideoGenResourceService {
     return row
   }
 
-  private assetUrl(workspaceId: string, assetId: string): string {
+  private assetUrl(dramaId: string, assetId: string): string {
     const base = this.deps.config.publicBaseUrl
     if (!base) {
       throw new VideoGenError(
@@ -125,10 +125,10 @@ export class VideoGenResourceService {
         'video resources require reachable asset URLs: set VIDEO_GEN_PUBLIC_BASE_URL (or IMAGE_GEN_PUBLIC_BASE_URL) to a public address of this server',
       )
     }
-    return `${base}/api/workspaces/${encodeURIComponent(workspaceId)}/assets/${assetId}`
+    return `${base}/api/dramas/${encodeURIComponent(dramaId)}/assets/${assetId}`
   }
 
-  async createSubject(workspaceId: string, body: unknown): Promise<VideoResourceDto> {
+  async createSubject(dramaId: string, body: unknown): Promise<VideoResourceDto> {
     const b = (body ?? {}) as Record<string, unknown>
     if (typeof b !== 'object' || b === null) throw new VideoGenError('INVALID_REQUEST', 'body must be an object')
     const { provider, resources } = this.providerFor(typeof b['provider'] === 'string' ? b['provider'] : undefined)
@@ -152,11 +152,11 @@ export class VideoGenResourceService {
     let imageUrls: { frontal: string; refer: string[] } | undefined
     let videoUrl: string | undefined
     if (videoAssetId !== undefined) {
-      await this.loadAsset(workspaceId, videoAssetId, 'video')
-      videoUrl = this.assetUrl(workspaceId, videoAssetId)
+      await this.loadAsset(dramaId, videoAssetId, 'video')
+      videoUrl = this.assetUrl(dramaId, videoAssetId)
     } else {
-      for (const assetId of imageAssetIds) await this.loadAsset(workspaceId, assetId, 'image')
-      const urls = imageAssetIds.map((assetId) => this.assetUrl(workspaceId, assetId))
+      for (const assetId of imageAssetIds) await this.loadAsset(dramaId, assetId, 'image')
+      const urls = imageAssetIds.map((assetId) => this.assetUrl(dramaId, assetId))
       imageUrls = { frontal: urls[0]!, refer: urls.slice(1) }
     }
 
@@ -171,7 +171,7 @@ export class VideoGenResourceService {
     const id = createId('vres')
     await this.deps.db.insert(videoProviderResources).values({
       id,
-      workspaceId,
+      dramaId,
       provider: provider.id,
       kind: 'subject',
       name,
@@ -183,25 +183,25 @@ export class VideoGenResourceService {
       createdAt: now,
       updatedAt: now,
     })
-    return toDto((await this.getRow(workspaceId, id))!)
+    return toDto((await this.getRow(dramaId, id))!)
   }
 
-  async createVoice(workspaceId: string, body: unknown): Promise<VideoResourceDto> {
+  async createVoice(dramaId: string, body: unknown): Promise<VideoResourceDto> {
     const b = (body ?? {}) as Record<string, unknown>
     if (typeof b !== 'object' || b === null) throw new VideoGenError('INVALID_REQUEST', 'body must be an object')
     const { provider, resources } = this.providerFor(typeof b['provider'] === 'string' ? b['provider'] : undefined)
     const name = requireString(b['name'], 'name', NAME_MAX)
     const characterId = optionalString(b['characterId'], 'characterId', ID_MAX)
     const audioAssetId = requireString(b['audioAssetId'], 'audioAssetId', ID_MAX)
-    await this.loadAsset(workspaceId, audioAssetId, 'audio')
-    const audioUrl = this.assetUrl(workspaceId, audioAssetId)
+    await this.loadAsset(dramaId, audioAssetId, 'audio')
+    const audioUrl = this.assetUrl(dramaId, audioAssetId)
 
     const { providerTaskId } = await resources.createVoice({ name, audioUrl })
     const now = Date.now()
     const id = createId('vres')
     await this.deps.db.insert(videoProviderResources).values({
       id,
-      workspaceId,
+      dramaId,
       provider: provider.id,
       kind: 'voice',
       name,
@@ -212,11 +212,11 @@ export class VideoGenResourceService {
       createdAt: now,
       updatedAt: now,
     })
-    return toDto((await this.getRow(workspaceId, id))!)
+    return toDto((await this.getRow(dramaId, id))!)
   }
 
   async list(
-    workspaceId: string,
+    dramaId: string,
     filters: { kind?: string; characterId?: string } = {},
   ): Promise<VideoResourceDto[]> {
     const kind = filters.kind
@@ -228,7 +228,7 @@ export class VideoGenResourceService {
       .from(videoProviderResources)
       .where(
         and(
-          eq(videoProviderResources.workspaceId, workspaceId),
+          eq(videoProviderResources.dramaId, dramaId),
           ...(kind ? [eq(videoProviderResources.kind, kind)] : []),
           ...(filters.characterId ? [eq(videoProviderResources.characterId, filters.characterId)] : []),
         ),
@@ -237,13 +237,13 @@ export class VideoGenResourceService {
     return Promise.all(rows.map(async (row) => toDto(await this.sync(row))))
   }
 
-  async get(workspaceId: string, id: string): Promise<VideoResourceDto | null> {
-    const row = await this.getRow(workspaceId, id)
+  async get(dramaId: string, id: string): Promise<VideoResourceDto | null> {
+    const row = await this.getRow(dramaId, id)
     return row ? toDto(await this.sync(row)) : null
   }
 
-  async delete(workspaceId: string, id: string): Promise<boolean> {
-    const row = await this.getRow(workspaceId, id)
+  async delete(dramaId: string, id: string): Promise<boolean> {
+    const row = await this.getRow(dramaId, id)
     if (!row) return false
     const provider = this.deps.config.providers.get(row.provider)
     if (row.externalId && provider?.resources?.deleteResource) {
@@ -254,12 +254,12 @@ export class VideoGenResourceService {
     return true
   }
 
-  private async getRow(workspaceId: string, id: string): Promise<ResourceRow | undefined> {
+  private async getRow(dramaId: string, id: string): Promise<ResourceRow | undefined> {
     return (
       await this.deps.db
         .select()
         .from(videoProviderResources)
-        .where(and(eq(videoProviderResources.id, id), eq(videoProviderResources.workspaceId, workspaceId)))
+        .where(and(eq(videoProviderResources.id, id), eq(videoProviderResources.dramaId, dramaId)))
     )[0]
   }
 

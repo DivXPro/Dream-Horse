@@ -8,9 +8,9 @@ import { createLocalObjectStorage } from '../src/storage/local.js'
 import { isAssetType } from '../src/storage/assets.js'
 import type { VideoGenProvider, VideoGenRequest } from '../src/videogen/types.js'
 import { VideoGenError } from '../src/videogen/errors.js'
-import { registerTestWorkspaces } from './fixtures/register-workspaces.js'
+import { registerTestDramas } from './fixtures/register-dramas.js'
 
-const WORKSPACE_IDS = ['w-degrade', 'w-list', 'w-nothing', 'w-roll', 'w-tier', 'w1', 'wf', 'wp', 'wr']
+const DRAMA_IDS = ['w-degrade', 'w-list', 'w-nothing', 'w-roll', 'w-tier', 'w1', 'wf', 'wp', 'wr']
 
 // Tiny mp4-ish payload (content doesn't matter; the service stores bytes as-is)
 const TINY_MP4 = Buffer.from('00000018667479706d703432', 'hex')
@@ -70,7 +70,7 @@ function fakeFailingProvider(id = 'fake-vid-fail'): VideoGenProvider {
   }
 }
 
-async function seedAudioAsset(app: FastifyInstance, workspaceId: string): Promise<string> {
+async function seedAudioAsset(app: FastifyInstance, dramaId: string): Promise<string> {
   const boundary = '----dreamloom-audio-boundary'
   const body = Buffer.concat([
     Buffer.from(
@@ -81,14 +81,14 @@ async function seedAudioAsset(app: FastifyInstance, workspaceId: string): Promis
   ])
   const res = await app.inject({
     method: 'POST',
-    url: `/api/workspaces/${workspaceId}/assets?type=reference_audio`,
+    url: `/api/dramas/${dramaId}/assets?type=reference_audio`,
     headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
     payload: body,
   })
   return res.json().assetId
 }
 
-async function seedFrameAsset(app: FastifyInstance, workspaceId: string): Promise<string> {
+async function seedFrameAsset(app: FastifyInstance, dramaId: string): Promise<string> {
   const boundary = '----dreamloom-frame-boundary'
   const body = Buffer.concat([
     Buffer.from(
@@ -99,7 +99,7 @@ async function seedFrameAsset(app: FastifyInstance, workspaceId: string): Promis
   ])
   const res = await app.inject({
     method: 'POST',
-    url: `/api/workspaces/${workspaceId}/assets?type=storyboard_shot`,
+    url: `/api/dramas/${dramaId}/assets?type=storyboard_shot`,
     headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
     payload: body,
   })
@@ -130,7 +130,7 @@ describe('video-gen routes', () => {
       assetStorage: createLocalObjectStorage(dir),
       videoGen: { providers, defaultProvider: 'fake-vid', frameExtractor: async () => null },
     })
-    await registerTestWorkspaces(app, WORKSPACE_IDS)
+    await registerTestDramas(app, DRAMA_IDS)
   })
   afterAll(async () => {
     await app.close()
@@ -138,7 +138,7 @@ describe('video-gen routes', () => {
   })
 
   test('GET providers advertises configured providers and capabilities', async () => {
-    const res = await app.inject({ method: 'GET', url: '/api/workspaces/w1/video-gen/providers' })
+    const res = await app.inject({ method: 'GET', url: '/api/dramas/w1/video-gen/providers' })
     expect(res.statusCode).toBe(200)
     const { providers, defaultProvider } = res.json()
     expect(defaultProvider).toBe('fake-vid')
@@ -153,21 +153,21 @@ describe('video-gen routes', () => {
   })
 
   test('async provider: POST → running, first GET pending, second GET finalized', async () => {
-    const res = await app.inject({ method: 'POST', url: '/api/workspaces/w1/video-gen/jobs', payload: jobBody })
+    const res = await app.inject({ method: 'POST', url: '/api/dramas/w1/video-gen/jobs', payload: jobBody })
     expect(res.statusCode).toBe(200)
     const { job } = res.json()
     expect(job).toMatchObject({ provider: 'fake-vid', status: 'running', error: null })
     expect(job.assetIds).toBeNull()
 
-    const g1 = await app.inject({ method: 'GET', url: `/api/workspaces/w1/video-gen/jobs/${job.id}` })
+    const g1 = await app.inject({ method: 'GET', url: `/api/dramas/w1/video-gen/jobs/${job.id}` })
     expect(g1.json().job.status).toBe('running')
-    const g2 = await app.inject({ method: 'GET', url: `/api/workspaces/w1/video-gen/jobs/${job.id}` })
+    const g2 = await app.inject({ method: 'GET', url: `/api/dramas/w1/video-gen/jobs/${job.id}` })
     expect(g2.json().job.status).toBe('succeeded')
     expect(g2.json().job.assetIds).toHaveLength(1)
 
     // Bytes round-trip through the existing asset GET route.
     const assetId = g2.json().job.assetIds[0]
-    const vid = await app.inject({ method: 'GET', url: `/api/workspaces/w1/assets/${assetId}` })
+    const vid = await app.inject({ method: 'GET', url: `/api/dramas/w1/assets/${assetId}` })
     expect(vid.statusCode).toBe(200)
     expect(vid.headers['content-type']).toBe('video/mp4')
     expect(vid.rawPayload.equals(TINY_MP4)).toBe(true)
@@ -175,7 +175,7 @@ describe('video-gen routes', () => {
     expect(existsSync(join(dir, assetId))).toBe(true)
 
     // Terminal reads do not re-poll.
-    const g3 = await app.inject({ method: 'GET', url: `/api/workspaces/w1/video-gen/jobs/${job.id}` })
+    const g3 = await app.inject({ method: 'GET', url: `/api/dramas/w1/video-gen/jobs/${job.id}` })
     expect(g3.json().job.status).toBe('succeeded')
     expect(asyncProvider.polls()).toBe(2)
   })
@@ -183,7 +183,7 @@ describe('video-gen routes', () => {
   test('provider throw lands as job failed with PROVIDER_ERROR', async () => {
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w1/video-gen/jobs',
+      url: '/api/dramas/w1/video-gen/jobs',
       payload: { ...jobBody, provider: 'fake-vid-fail' },
     })
     expect(res.statusCode).toBe(200)
@@ -196,7 +196,7 @@ describe('video-gen routes', () => {
   test('missing prompt → INVALID_BODY', async () => {
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w1/video-gen/jobs',
+      url: '/api/dramas/w1/video-gen/jobs',
       payload: { mode: 'text_to_video' },
     })
     expect(res.statusCode).toBe(400)
@@ -206,13 +206,13 @@ describe('video-gen routes', () => {
   test('bad resolution / durationSec → INVALID_BODY', async () => {
     const r1 = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w1/video-gen/jobs',
+      url: '/api/dramas/w1/video-gen/jobs',
       payload: { ...jobBody, resolution: '8k' },
     })
     expect(r1.statusCode).toBe(400)
     const r2 = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w1/video-gen/jobs',
+      url: '/api/dramas/w1/video-gen/jobs',
       payload: { ...jobBody, durationSec: 999 },
     })
     expect(r2.statusCode).toBe(400)
@@ -221,7 +221,7 @@ describe('video-gen routes', () => {
   test('frames with text_to_video mode → INVALID_BODY', async () => {
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w1/video-gen/jobs',
+      url: '/api/dramas/w1/video-gen/jobs',
       payload: { ...jobBody, firstFrameAssetId: 'asset_x' },
     })
     expect(res.statusCode).toBe(400)
@@ -231,7 +231,7 @@ describe('video-gen routes', () => {
   test('unknown provider → INVALID_BODY naming it', async () => {
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w1/video-gen/jobs',
+      url: '/api/dramas/w1/video-gen/jobs',
       payload: { ...jobBody, provider: 'sora' },
     })
     expect(res.statusCode).toBe(400)
@@ -262,23 +262,23 @@ describe('video-gen routes', () => {
         frameExtractor: async () => null,
       },
     })
-    await registerTestWorkspaces(probeApp, WORKSPACE_IDS)
+    await registerTestDramas(probeApp, DRAMA_IDS)
     try {
       const frameId = await seedFrameAsset(probeApp, 'wp')
       const res = await probeApp.inject({
         method: 'POST',
-        url: '/api/workspaces/wp/video-gen/jobs',
+        url: '/api/dramas/wp/video-gen/jobs',
         payload: { ...jobBody, mode: 'image_to_video', shotId: 'shot_abc', firstFrameAssetId: frameId },
       })
       expect(res.statusCode).toBe(200)
       expect(seen).not.toBeNull()
       expect(seen!.hasFrame).toBe(true)
-      expect(seen!.url).toBe(`https://my.host/api/workspaces/wp/assets/${frameId}`)
+      expect(seen!.url).toBe(`https://my.host/api/dramas/wp/assets/${frameId}`)
       const job = res.json().job
       expect(job.request.shotId).toBe('shot_abc')
       expect(job.request.firstFrameAssetId).toBe(frameId)
       // finalize on first read
-      const g = await probeApp.inject({ method: 'GET', url: `/api/workspaces/wp/video-gen/jobs/${job.id}` })
+      const g = await probeApp.inject({ method: 'GET', url: `/api/dramas/wp/video-gen/jobs/${job.id}` })
       expect(g.json().job.status).toBe('succeeded')
       expect(g.json().job.request.mode).toBe('image_to_video')
     } finally {
@@ -315,12 +315,12 @@ describe('video-gen routes', () => {
       assetStorage: createLocalObjectStorage(dir),
       videoGen: { providers: new Map([['bytes', bytesProvider]]), defaultProvider: 'bytes', frameExtractor: async () => null },
     })
-    await registerTestWorkspaces(bytesApp, WORKSPACE_IDS)
+    await registerTestDramas(bytesApp, DRAMA_IDS)
     try {
       const frameId = await seedFrameAsset(bytesApp, 'wp')
       const res = await bytesApp.inject({
         method: 'POST',
-        url: '/api/workspaces/wp/video-gen/jobs',
+        url: '/api/dramas/wp/video-gen/jobs',
         payload: { ...jobBody, mode: 'image_to_video', firstFrameAssetId: frameId },
       })
       expect(res.statusCode).toBe(200)
@@ -366,14 +366,14 @@ describe('video-gen routes', () => {
       assetStorage: createLocalObjectStorage(dir),
       videoGen: { providers: new Map([['bytes-refs', bytesProvider]]), defaultProvider: 'bytes-refs', frameExtractor: async () => null },
     })
-    await registerTestWorkspaces(bytesApp, WORKSPACE_IDS)
+    await registerTestDramas(bytesApp, DRAMA_IDS)
     try {
       const img1 = await seedFrameAsset(bytesApp, 'wp')
       const img2 = await seedFrameAsset(bytesApp, 'wp')
       const audio = await seedAudioAsset(bytesApp, 'wp')
       const res = await bytesApp.inject({
         method: 'POST',
-        url: '/api/workspaces/wp/video-gen/jobs',
+        url: '/api/dramas/wp/video-gen/jobs',
         payload: {
           ...jobBody,
           referenceImageAssetIds: [img1, img2],
@@ -395,24 +395,24 @@ describe('video-gen routes', () => {
   test('unknown frame asset → INVALID_BODY 400', async () => {
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w1/video-gen/jobs',
+      url: '/api/dramas/w1/video-gen/jobs',
       payload: { ...jobBody, mode: 'image_to_video', firstFrameAssetId: 'asset_nope' },
     })
     expect(res.statusCode).toBe(400)
     expect(res.json().error.message).toContain('asset_nope')
   })
 
-  test('jobs are workspace-isolated and listed newest-first', async () => {
-    await app.inject({ method: 'POST', url: '/api/workspaces/w-list/video-gen/jobs', payload: jobBody })
-    await app.inject({ method: 'POST', url: '/api/workspaces/w-list/video-gen/jobs', payload: jobBody })
-    const list = await app.inject({ method: 'GET', url: '/api/workspaces/w-list/video-gen/jobs' })
+  test('jobs are drama-isolated and listed newest-first', async () => {
+    await app.inject({ method: 'POST', url: '/api/dramas/w-list/video-gen/jobs', payload: jobBody })
+    await app.inject({ method: 'POST', url: '/api/dramas/w-list/video-gen/jobs', payload: jobBody })
+    const list = await app.inject({ method: 'GET', url: '/api/dramas/w-list/video-gen/jobs' })
     expect(list.statusCode).toBe(200)
     const jobs = list.json().jobs
     expect(jobs.length).toBeGreaterThanOrEqual(2)
     expect(jobs[0].createdAt).toBeGreaterThanOrEqual(jobs[1].createdAt)
-    const other = await app.inject({ method: 'GET', url: '/api/workspaces/w-nothing/video-gen/jobs' })
+    const other = await app.inject({ method: 'GET', url: '/api/dramas/w-nothing/video-gen/jobs' })
     expect(other.json().jobs).toEqual([])
-    const foreign = await app.inject({ method: 'GET', url: `/api/workspaces/w-nothing/video-gen/jobs/${jobs[0].id}` })
+    const foreign = await app.inject({ method: 'GET', url: `/api/dramas/w-nothing/video-gen/jobs/${jobs[0].id}` })
     expect(foreign.statusCode).toBe(404)
     expect(foreign.json().error.code).toBe('JOB_NOT_FOUND')
   })
@@ -423,9 +423,9 @@ describe('video-gen routes', () => {
       dbPath: ':memory:',
       assetStorage: createLocalObjectStorage(bareDir),
     })
-    await registerTestWorkspaces(bare, WORKSPACE_IDS)
+    await registerTestDramas(bare, DRAMA_IDS)
     try {
-      const res = await bare.inject({ method: 'POST', url: '/api/workspaces/w1/video-gen/jobs', payload: jobBody })
+      const res = await bare.inject({ method: 'POST', url: '/api/dramas/w1/video-gen/jobs', payload: jobBody })
       expect(res.statusCode).toBe(400)
       expect(res.json().error.code).toBe('PROVIDER_NOT_CONFIGURED')
     } finally {
@@ -441,7 +441,7 @@ describe('video-gen routes', () => {
   test('last frame unsupported by provider → INVALID_BODY', async () => {
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w1/video-gen/jobs',
+      url: '/api/dramas/w1/video-gen/jobs',
       payload: { ...jobBody, provider: 'fake-vid-fail', mode: 'image_to_video', lastFrameAssetId: 'asset_x' },
     })
     expect(res.statusCode).toBe(400)
@@ -468,7 +468,7 @@ describe('video-gen routes', () => {
       // No composer in the hand-built config → service falls back to template.
       videoGen: { providers: new Map([['rec', recording]]), defaultProvider: 'rec', frameExtractor: async () => null },
     })
-    await registerTestWorkspaces(recApp, WORKSPACE_IDS)
+    await registerTestDramas(recApp, DRAMA_IDS)
     const brief = {
       shotDescription: '林晚把文件摔在桌上',
       camera: { movement: '推', framing: '中景' },
@@ -478,7 +478,7 @@ describe('video-gen routes', () => {
     try {
       const res = await recApp.inject({
         method: 'POST',
-        url: '/api/workspaces/wr/video-gen/jobs',
+        url: '/api/dramas/wr/video-gen/jobs',
         payload: { ...jobBody, prompt: '她摔下文件', brief },
       })
       expect(res.statusCode).toBe(200)
@@ -500,7 +500,7 @@ describe('video-gen routes', () => {
   })
 
   test('no-brief job sends the raw prompt and records no composition fields', async () => {
-    const res = await app.inject({ method: 'POST', url: '/api/workspaces/w1/video-gen/jobs', payload: jobBody })
+    const res = await app.inject({ method: 'POST', url: '/api/dramas/w1/video-gen/jobs', payload: jobBody })
     expect(res.statusCode).toBe(200)
     const { request } = res.json().job
     expect(request.prompt).toBe(jobBody.prompt)
@@ -516,19 +516,19 @@ describe('video-gen routes', () => {
     }
     const r1 = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w1/video-gen/jobs',
+      url: '/api/dramas/w1/video-gen/jobs',
       payload: { ...jobBody, brief: tooMany },
     })
     expect(r1.statusCode).toBe(400)
     const r2 = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w1/video-gen/jobs',
+      url: '/api/dramas/w1/video-gen/jobs',
       payload: { ...jobBody, brief: { shotDescription: 'x', characters: [{ name: 'n'.repeat(101) }] } },
     })
     expect(r2.statusCode).toBe(400)
     const r3 = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w1/video-gen/jobs',
+      url: '/api/dramas/w1/video-gen/jobs',
       payload: { ...jobBody, brief: 'not-an-object' },
     })
     expect(r3.statusCode).toBe(400)
@@ -537,7 +537,7 @@ describe('video-gen routes', () => {
   test('roll job: sceneId/timeline/artStyle persist and compose into the prompt', async () => {
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w-roll/video-gen/jobs',
+      url: '/api/dramas/w-roll/video-gen/jobs',
       payload: {
         ...jobBody,
         sceneId: 'scene_1',
@@ -575,7 +575,7 @@ describe('video-gen routes', () => {
     const kf2 = await seedFrameAsset(app, 'w-roll')
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w-roll/video-gen/jobs',
+      url: '/api/dramas/w-roll/video-gen/jobs',
       payload: {
         ...jobBody,
         mode: 'image_to_video',
@@ -605,7 +605,7 @@ describe('video-gen routes', () => {
     const explicit = await seedFrameAsset(app, 'w-roll')
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w-roll/video-gen/jobs',
+      url: '/api/dramas/w-roll/video-gen/jobs',
       payload: {
         ...jobBody,
         mode: 'image_to_video',
@@ -622,7 +622,7 @@ describe('video-gen routes', () => {
 
     const plain = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w-roll/video-gen/jobs',
+      url: '/api/dramas/w-roll/video-gen/jobs',
       payload: { ...jobBody, sceneId: 'scene_1', timeline: [{ text: 'x', durationSec: 5 }] },
     })
     expect(plain.statusCode).toBe(200)
@@ -632,7 +632,7 @@ describe('video-gen routes', () => {
   test('roll job 手动关键帧:坏 keyframeAssetId → 400', async () => {
     const bad = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w1/video-gen/jobs',
+      url: '/api/dramas/w1/video-gen/jobs',
       payload: { ...jobBody, timeline: [{ text: 'x', durationSec: 5, keyframeAssetId: 42 }] },
     })
     expect(bad.statusCode).toBe(400)
@@ -642,7 +642,7 @@ describe('video-gen routes', () => {
   test('roll job: rollId 透传落库;坏 rollId → 400', async () => {
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w-roll/video-gen/jobs',
+      url: '/api/dramas/w-roll/video-gen/jobs',
       payload: {
         ...jobBody,
         sceneId: 'scene_1',
@@ -655,7 +655,7 @@ describe('video-gen routes', () => {
 
     const bad = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w1/video-gen/jobs',
+      url: '/api/dramas/w1/video-gen/jobs',
       payload: { ...jobBody, rollId: 'r'.repeat(101) },
     })
     expect(bad.statusCode).toBe(400)
@@ -665,7 +665,7 @@ describe('video-gen routes', () => {
   test('roll job validation: bad timeline / productionLevel / sceneId → 400', async () => {
     const tooLong = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w1/video-gen/jobs',
+      url: '/api/dramas/w1/video-gen/jobs',
       payload: {
         ...jobBody,
         timeline: Array.from({ length: 25 }, (_, i) => ({ text: `镜${i}`, durationSec: 1 })),
@@ -674,20 +674,20 @@ describe('video-gen routes', () => {
     expect(tooLong.statusCode).toBe(400)
     const badDuration = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w1/video-gen/jobs',
+      url: '/api/dramas/w1/video-gen/jobs',
       payload: { ...jobBody, timeline: [{ text: 'x', durationSec: 0 }] },
     })
     expect(badDuration.statusCode).toBe(400)
     const badLevel = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w1/video-gen/jobs',
+      url: '/api/dramas/w1/video-gen/jobs',
       payload: { ...jobBody, productionLevel: 'deluxe' },
     })
     expect(badLevel.statusCode).toBe(400)
     expect(badLevel.json().error.message).toContain('productionLevel')
     const badScene = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w1/video-gen/jobs',
+      url: '/api/dramas/w1/video-gen/jobs',
       payload: { ...jobBody, sceneId: 's'.repeat(101) },
     })
     expect(badScene.statusCode).toBe(400)
@@ -698,7 +698,7 @@ describe('video-gen routes', () => {
     try {
       const ultra = await app.inject({
         method: 'POST',
-        url: '/api/workspaces/w-tier/video-gen/jobs',
+        url: '/api/dramas/w-tier/video-gen/jobs',
         payload: { ...jobBody, productionLevel: 'ultra' },
       })
       expect(ultra.statusCode).toBe(200)
@@ -707,7 +707,7 @@ describe('video-gen routes', () => {
 
       const classic = await app.inject({
         method: 'POST',
-        url: '/api/workspaces/w-tier/video-gen/jobs',
+        url: '/api/dramas/w-tier/video-gen/jobs',
         payload: { ...jobBody, productionLevel: 'classic' },
       })
       expect(classic.json().job.model).toBeNull()
@@ -715,7 +715,7 @@ describe('video-gen routes', () => {
       // An explicit model always wins over the tier mapping.
       const explicit = await app.inject({
         method: 'POST',
-        url: '/api/workspaces/w-tier/video-gen/jobs',
+        url: '/api/dramas/w-tier/video-gen/jobs',
         payload: { ...jobBody, productionLevel: 'ultra', model: 'hand-picked' },
       })
       expect(explicit.json().job.model).toBe('hand-picked')
@@ -734,16 +734,16 @@ describe('video-gen routes', () => {
         frameExtractor: async () => TINY_PNG,
       },
     })
-    await registerTestWorkspaces(frameApp, WORKSPACE_IDS)
+    await registerTestDramas(frameApp, DRAMA_IDS)
     try {
-      const res = await frameApp.inject({ method: 'POST', url: '/api/workspaces/wf/video-gen/jobs', payload: jobBody })
+      const res = await frameApp.inject({ method: 'POST', url: '/api/dramas/wf/video-gen/jobs', payload: jobBody })
       const jobId = res.json().job.id as string
-      await frameApp.inject({ method: 'GET', url: `/api/workspaces/wf/video-gen/jobs/${jobId}` })
-      const done = await frameApp.inject({ method: 'GET', url: `/api/workspaces/wf/video-gen/jobs/${jobId}` })
+      await frameApp.inject({ method: 'GET', url: `/api/dramas/wf/video-gen/jobs/${jobId}` })
+      const done = await frameApp.inject({ method: 'GET', url: `/api/dramas/wf/video-gen/jobs/${jobId}` })
       const job = done.json().job
       expect(job.status).toBe('succeeded')
       expect(typeof job.lastFrameAssetId).toBe('string')
-      const frame = await frameApp.inject({ method: 'GET', url: `/api/workspaces/wf/assets/${job.lastFrameAssetId}` })
+      const frame = await frameApp.inject({ method: 'GET', url: `/api/dramas/wf/assets/${job.lastFrameAssetId}` })
       expect(frame.statusCode).toBe(200)
       expect(frame.headers['content-type']).toBe('image/jpeg')
       expect(frame.rawPayload.equals(TINY_PNG)).toBe(true)
@@ -754,10 +754,10 @@ describe('video-gen routes', () => {
 
   test('finalize degrades when the extractor yields nothing', async () => {
     // The shared app's extractor returns null — the video still finalizes.
-    const res = await app.inject({ method: 'POST', url: '/api/workspaces/w-degrade/video-gen/jobs', payload: jobBody })
+    const res = await app.inject({ method: 'POST', url: '/api/dramas/w-degrade/video-gen/jobs', payload: jobBody })
     const jobId = res.json().job.id as string
-    await app.inject({ method: 'GET', url: `/api/workspaces/w-degrade/video-gen/jobs/${jobId}` })
-    const done = await app.inject({ method: 'GET', url: `/api/workspaces/w-degrade/video-gen/jobs/${jobId}` })
+    await app.inject({ method: 'GET', url: `/api/dramas/w-degrade/video-gen/jobs/${jobId}` })
+    const done = await app.inject({ method: 'GET', url: `/api/dramas/w-degrade/video-gen/jobs/${jobId}` })
     expect(done.json().job.status).toBe('succeeded')
     expect(done.json().job.lastFrameAssetId).toBeNull()
   })

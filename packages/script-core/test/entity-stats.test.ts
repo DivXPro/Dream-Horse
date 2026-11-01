@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   computeEntityStats,
-  computeWorkspaceEntityStats,
-  createWorkspaceSession,
+  computeDramaEntityStats,
+  createDramaSession,
   seedFeatureFilm,
 } from '../src/index.js'
 import type {
@@ -11,12 +11,12 @@ import type {
   EpisodeId,
   LocationId,
   SceneId,
-  WorkspaceSnapshot,
+  DramaSnapshot,
 } from '../src/index.js'
 
 describe('computeEntityStats', () => {
   it('computes character scene counts and line counts from the feature-film fixture', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const stats = computeEntityStats(session, 'episode_001')
 
     const linxiao = stats.characters.get('character_001')
@@ -33,7 +33,7 @@ describe('computeEntityStats', () => {
   })
 
   it('computes location scene counts and deduped character counts', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const stats = computeEntityStats(session, 'episode_001')
 
     const dock = stats.locations.get('location_001')
@@ -56,8 +56,8 @@ describe('computeEntityStats', () => {
   })
 
   it('ignores blocks before the first heading and dialogue without a preceding cue', () => {
-    const snapshot: WorkspaceSnapshot = {
-      workspaceId: 'workspace_edge',
+    const snapshot: DramaSnapshot = {
+      dramaId: 'drama_edge',
       episodes: {
         episode_edge: {
           episodeId: 'episode_edge',
@@ -91,7 +91,7 @@ describe('computeEntityStats', () => {
         },
       },
     }
-    const session = createWorkspaceSession(snapshot)
+    const session = createDramaSession(snapshot)
     const stats = computeEntityStats(session, 'episode_edge')
 
     const linxiao = stats.characters.get('character_001')
@@ -107,13 +107,13 @@ describe('computeEntityStats', () => {
   })
 
   it('returns empty maps for an episode without blocks', () => {
-    const snapshot: WorkspaceSnapshot = {
-      workspaceId: 'workspace_empty',
+    const snapshot: DramaSnapshot = {
+      dramaId: 'drama_empty',
       episodes: {
         episode_empty: { episodeId: 'episode_empty', title: '空', blocks: [] },
       },
     }
-    const session = createWorkspaceSession(snapshot)
+    const session = createDramaSession(snapshot)
     const stats = computeEntityStats(session, 'episode_empty')
 
     expect(stats.characters.size).toBe(0)
@@ -121,10 +121,10 @@ describe('computeEntityStats', () => {
   })
 })
 
-describe('computeWorkspaceEntityStats', () => {
+describe('computeDramaEntityStats', () => {
   it('merges stats across episodes with union semantics for location characters', () => {
     const base = seedFeatureFilm()
-    const snapshot: WorkspaceSnapshot = {
+    const snapshot: DramaSnapshot = {
       ...base,
       episodes: {
         ...base.episodes,
@@ -157,8 +157,8 @@ describe('computeWorkspaceEntityStats', () => {
         },
       },
     }
-    const session = createWorkspaceSession(snapshot)
-    const stats = computeWorkspaceEntityStats(session)
+    const session = createDramaSession(snapshot)
+    const stats = computeDramaEntityStats(session)
 
     // 林萧:第 1 集 2 场 2 句(沿用单集口径) + 第 2 集 1 场 1 句。
     const linxiao = stats.characters.get('character_001' as CharacterId)!

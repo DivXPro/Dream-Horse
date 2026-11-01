@@ -5,7 +5,7 @@ import { TextSelection } from '@tiptap/pm/state'
 import {
   createMemoryEntityDictionary,
   createMemoryEntityStore,
-  createWorkspaceSession,
+  createDramaSession,
   seedFeatureFilm,
   seedFeatureFilmEntities,
 } from '@dreamloom/script-core'
@@ -20,7 +20,7 @@ import { registerScriptComponents } from '../component-registry.js'
 const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 function createEditor() {
-  const session = createWorkspaceSession(seedFeatureFilm())
+  const session = createDramaSession(seedFeatureFilm())
   const dictionary = createMemoryEntityStore(seedFeatureFilmEntities())
   const editor = createScriptEditor({
     session,
@@ -335,7 +335,7 @@ describe('character hover card (injected)', () => {
     const Card = ({ name }: CharacterCardProps) => (
       <div data-testid="stub-card">卡片:{name}</div>
     )
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const element = document.createElement('div')
     document.body.appendChild(element)
     const unregister = registerScriptComponents({ characterCard: Card })

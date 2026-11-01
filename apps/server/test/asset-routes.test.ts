@@ -8,7 +8,7 @@ import type { FastifyInstance } from 'fastify'
 import { buildServer } from '../src/server.js'
 import { assets } from '../src/db/schema.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
-import { registerTestWorkspaces } from './fixtures/register-workspaces.js'
+import { registerTestDramas } from './fixtures/register-dramas.js'
 
 // 1x1 transparent PNG (generated in setup, never committed as a binary).
 const TINY_PNG_BASE64 =
@@ -29,7 +29,7 @@ beforeAll(async () => {
   assetsDir = mkdtempSync(join(tmpdir(), 'dreamloom-test-assets-'))
   storage = createLocalObjectStorage(assetsDir)
   app = await buildServer({ dbPath: ':memory:', assetStorage: storage })
-  await registerTestWorkspaces(app, ['w1', 'w-del', 'w-iso', 'w-other'])
+  await registerTestDramas(app, ['w1', 'w-del', 'w-iso', 'w-other'])
 })
 
 afterAll(async () => {
@@ -52,11 +52,11 @@ function multipartPayload(filename: string, contentType: string, data: Buffer) {
   return { body, contentType: `multipart/form-data; boundary=${boundary}` }
 }
 
-async function upload(workspaceId: string, type: string) {
+async function upload(dramaId: string, type: string) {
   const { body, contentType } = multipartPayload('tiny.png', 'image/png', tinyPng)
   return app.inject({
     method: 'POST',
-    url: `/api/workspaces/${workspaceId}/assets?type=${type}`,
+    url: `/api/dramas/${dramaId}/assets?type=${type}`,
     headers: { 'content-type': contentType },
     payload: body,
   })
@@ -72,7 +72,7 @@ test('POST upload returns assetId, mines 1x1 dimensions, stores row and file', a
   expect(rows).toHaveLength(1)
   const row = rows[0]!
   expect(row).toMatchObject({
-    workspaceId: 'w1',
+    dramaId: 'w1',
     type: 'character_avatar',
     mimeType: 'image/png',
     width: 1,
@@ -88,7 +88,7 @@ test('GET returns the uploaded bytes with the stored content-type', async () => 
   const { assetId } = (await upload('w1', 'location_image')).json()
   const res = await app.inject({
     method: 'GET',
-    url: `/api/workspaces/w1/assets/${assetId}`,
+    url: `/api/dramas/w1/assets/${assetId}`,
   })
   expect(res.statusCode).toBe(200)
   expect(res.headers['content-type']).toBe('image/png')
@@ -105,7 +105,7 @@ test('POST without a file returns 400', async () => {
   const boundary = '----dreamloom-test-boundary'
   const res = await app.inject({
     method: 'POST',
-    url: '/api/workspaces/w1/assets?type=character_avatar',
+    url: '/api/dramas/w1/assets?type=character_avatar',
     headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
     payload: Buffer.from(`--${boundary}--\r\n`),
   })
@@ -116,22 +116,22 @@ test('POST without a file returns 400', async () => {
 test('GET of an unknown asset id returns 404', async () => {
   const res = await app.inject({
     method: 'GET',
-    url: '/api/workspaces/w1/assets/asset_nope',
+    url: '/api/dramas/w1/assets/asset_nope',
   })
   expect(res.statusCode).toBe(404)
   expect(res.json().error.code).toBe('NOT_FOUND')
 })
 
-test('assets are isolated per workspace (cross-workspace GET returns 404)', async () => {
+test('assets are isolated per drama (cross-drama GET returns 404)', async () => {
   const { assetId } = (await upload('w-iso', 'character_avatar')).json()
   const own = await app.inject({
     method: 'GET',
-    url: `/api/workspaces/w-iso/assets/${assetId}`,
+    url: `/api/dramas/w-iso/assets/${assetId}`,
   })
   expect(own.statusCode).toBe(200)
   const other = await app.inject({
     method: 'GET',
-    url: `/api/workspaces/w-other/assets/${assetId}`,
+    url: `/api/dramas/w-other/assets/${assetId}`,
   })
   expect(other.statusCode).toBe(404)
   expect(other.json().error.code).toBe('NOT_FOUND')
@@ -145,13 +145,13 @@ test('POST over the multipart limit returns 413 with the standard error envelope
     assetStorage: createLocalObjectStorage(limitedDir),
     maxUploadBytes: 4 * 1024,
   })
-  await registerTestWorkspaces(limited, ['w1'])
+  await registerTestDramas(limited, ['w1'])
   try {
     const oversize = Buffer.alloc(8 * 1024, 0xab)
     const { body, contentType } = multipartPayload('big.bin', 'application/octet-stream', oversize)
     const res = await limited.inject({
       method: 'POST',
-      url: '/api/workspaces/w1/assets?type=character_avatar',
+      url: '/api/dramas/w1/assets?type=character_avatar',
       headers: { 'content-type': contentType },
       payload: body,
     })
@@ -177,7 +177,7 @@ test('POST accepts prop_image type (201, row keeps the type)', async () => {
   expect(typeof assetId).toBe('string')
   const rows = await app.db.select().from(assets).where(eq(assets.id, assetId))
   expect(rows).toHaveLength(1)
-  expect(rows[0]).toMatchObject({ workspaceId: 'w1', type: 'prop_image', mimeType: 'image/png' })
+  expect(rows[0]).toMatchObject({ dramaId: 'w1', type: 'prop_image', mimeType: 'image/png' })
 })
 
 // ─── DELETE /assets lifecycle ───────────────────────────────────────────────
@@ -192,14 +192,14 @@ function characterBody(id: string, avatarAssetId: string) {
 
 test('DELETE removes an unreferenced asset (row + object)', async () => {
   const { assetId } = (await upload('w-del', 'character_avatar')).json()
-  const res = await app.inject({ method: 'DELETE', url: `/api/workspaces/w-del/assets/${assetId}` })
+  const res = await app.inject({ method: 'DELETE', url: `/api/dramas/w-del/assets/${assetId}` })
   expect(res.statusCode).toBe(204)
   expect(await assetRows(assetId)).toHaveLength(0)
   expect(existsSync(join(assetsDir, assetId))).toBe(false)
 })
 
 test('DELETE of an unknown asset returns 404', async () => {
-  const res = await app.inject({ method: 'DELETE', url: '/api/workspaces/w-del/assets/asset_nope' })
+  const res = await app.inject({ method: 'DELETE', url: '/api/dramas/w-del/assets/asset_nope' })
   expect(res.statusCode).toBe(404)
   expect(res.json().error.code).toBe('NOT_FOUND')
 })
@@ -208,11 +208,11 @@ test('DELETE of an asset still referenced by a character returns 409', async () 
   const { assetId } = (await upload('w-del', 'character_avatar')).json()
   const put = await app.inject({
     method: 'PUT',
-    url: '/api/workspaces/w-del/characters/del_char',
+    url: '/api/dramas/w-del/characters/del_char',
     payload: characterBody('del_char', assetId),
   })
   expect(put.statusCode).toBe(204)
-  const res = await app.inject({ method: 'DELETE', url: `/api/workspaces/w-del/assets/${assetId}` })
+  const res = await app.inject({ method: 'DELETE', url: `/api/dramas/w-del/assets/${assetId}` })
   expect(res.statusCode).toBe(409)
   expect(res.json().error.code).toBe('ASSET_IN_USE')
 })
@@ -221,12 +221,12 @@ test('deleting the referencing character reaps the asset; DELETE then 404s', asy
   const { assetId } = (await upload('w-del', 'character_avatar')).json()
   await app.inject({
     method: 'PUT',
-    url: '/api/workspaces/w-del/characters/del_char2',
+    url: '/api/dramas/w-del/characters/del_char2',
     payload: characterBody('del_char2', assetId),
   })
   const delChar = await app.inject({
     method: 'DELETE',
-    url: '/api/workspaces/w-del/characters/del_char2',
+    url: '/api/dramas/w-del/characters/del_char2',
   })
   expect(delChar.statusCode).toBe(204)
   // Orphan reaper removed row + file when the character went away.
@@ -234,21 +234,21 @@ test('deleting the referencing character reaps the asset; DELETE then 404s', asy
   expect(existsSync(join(assetsDir, assetId))).toBe(false)
   const delAsset = await app.inject({
     method: 'DELETE',
-    url: `/api/workspaces/w-del/assets/${assetId}`,
+    url: `/api/dramas/w-del/assets/${assetId}`,
   })
   expect(delAsset.statusCode).toBe(404)
 })
 
 test('DELETE of a storyboard_shot is refused even when unreferenced', async () => {
   const { assetId } = (await upload('w-del', 'storyboard_shot')).json()
-  const res = await app.inject({ method: 'DELETE', url: `/api/workspaces/w-del/assets/${assetId}` })
+  const res = await app.inject({ method: 'DELETE', url: `/api/dramas/w-del/assets/${assetId}` })
   expect(res.statusCode).toBe(409)
   expect(res.json().error.code).toBe('ASSET_IN_USE')
 })
 
-test('DELETE is workspace-scoped (cross-workspace 404)', async () => {
+test('DELETE is drama-scoped (cross-drama 404)', async () => {
   const { assetId } = (await upload('w-del', 'character_avatar')).json()
-  const res = await app.inject({ method: 'DELETE', url: `/api/workspaces/w-other/assets/${assetId}` })
+  const res = await app.inject({ method: 'DELETE', url: `/api/dramas/w-other/assets/${assetId}` })
   expect(res.statusCode).toBe(404)
   expect(await assetRows(assetId)).toHaveLength(1)
 })

@@ -20,7 +20,7 @@ function clientTool<INPUT>(options: { description: string; inputSchema: z.ZodTyp
 /**
  * Script-document tools are CLIENT-executed: the Loro CRDT lives in the web
  * client's memory, so these declarations carry schemas only (no `execute`).
- * The web runtime performs them via WorkspaceSession / commands and returns
+ * The web runtime performs them via DramaSession / commands and returns
  * the output through the AI SDK client-tool mechanism (apps/web/src/agent/
  * client-tools.ts — the input schemas there must match these).
  */

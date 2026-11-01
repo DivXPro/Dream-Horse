@@ -3,7 +3,7 @@ import type {
   EntityDictionary,
   EpisodeId,
   ScriptFormat,
-  WorkspaceSession,
+  DramaSession,
 } from '@dreamloom/script-core'
 import { Fragment, createElement, useSyncExternalStore } from 'react'
 import { createContentComponent } from '@tiptap/react'
@@ -14,7 +14,7 @@ import { ScriptNodes } from '../extensions/script-nodes.js'
 import { createScriptExtensions } from '../extensions/script-commands.js'
 
 export type CreateScriptEditorOptions = {
-  session: WorkspaceSession
+  session: DramaSession
   episodeId: EpisodeId
   format: ScriptFormat
   /** Optional external entity dictionary for the structured editors. */

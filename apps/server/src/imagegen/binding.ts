@@ -91,23 +91,23 @@ export function createEntityImageBindingApplier(deps: {
   db: Db
   storage: ObjectStorage
   events: EventBus
-}): (workspaceId: string, binding: EntityImageBinding, assetId: string) => Promise<void> {
+}): (dramaId: string, binding: EntityImageBinding, assetId: string) => Promise<void> {
   const { db, storage, events } = deps
   const reaper = createAssetReaper(db, storage)
-  return async (workspaceId, binding, assetId) => {
+  return async (dramaId, binding, assetId) => {
     if (binding.entity === 'shot' || binding.entity === 'productionShot') {
       // 分镜/制片分镜在客户端 CRDT,服务端写不了对应字段:广播 assets 事件唤醒
       // 各客户端的回填监听(useShotBindingBackfill),由客户端写 CRDT。
       events.publish({
         type: 'entities.changed',
-        workspaceId,
+        dramaId,
         kinds: ['assets'],
         sourceUserId: LOCAL_USER_ID,
       })
       return
     }
     if (binding.entity === 'character') {
-      const where = and(eq(characters.id, binding.entityId), eq(characters.workspaceId, workspaceId))
+      const where = and(eq(characters.id, binding.entityId), eq(characters.dramaId, dramaId))
       const row = (await db.select().from(characters).where(where))[0]
       if (!row) return
       const previous = row[binding.field]
@@ -115,14 +115,14 @@ export function createEntityImageBindingApplier(deps: {
       await reaper(previous)
       events.publish({
         type: 'entities.changed',
-        workspaceId,
+        dramaId,
         kinds: ['characters'],
         sourceUserId: LOCAL_USER_ID,
       })
       return
     }
     if (binding.entity === 'prop') {
-      const where = and(eq(props.id, binding.entityId), eq(props.workspaceId, workspaceId))
+      const where = and(eq(props.id, binding.entityId), eq(props.dramaId, dramaId))
       const row = (await db.select().from(props).where(where))[0]
       if (!row) return
       const previous = row[binding.field]
@@ -130,14 +130,14 @@ export function createEntityImageBindingApplier(deps: {
       await reaper(previous)
       events.publish({
         type: 'entities.changed',
-        workspaceId,
+        dramaId,
         kinds: ['props'],
         sourceUserId: LOCAL_USER_ID,
       })
       return
     }
     if (binding.entity === 'location') {
-      const where = and(eq(locations.id, binding.entityId), eq(locations.workspaceId, workspaceId))
+      const where = and(eq(locations.id, binding.entityId), eq(locations.dramaId, dramaId))
       const row = (await db.select().from(locations).where(where))[0]
       if (!row) return
       const previous = row[binding.field]
@@ -145,7 +145,7 @@ export function createEntityImageBindingApplier(deps: {
       await reaper(previous)
       events.publish({
         type: 'entities.changed',
-        workspaceId,
+        dramaId,
         kinds: ['locations'],
         sourceUserId: LOCAL_USER_ID,
       })

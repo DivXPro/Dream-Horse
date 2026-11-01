@@ -31,7 +31,7 @@
 - **写操作收口在路由层**:server 侧 agent 工具一律经 `AgentApi` 端口
   (`apps/server/src/agent/tools/api.ts`,当前为 inject 适配器)调用业务路由,禁止 drizzle 直写库。
   `tools/entities.ts` 的既有工具是待迁移的旧模式,不要仿照。
-- **新表/新列必带 `workspaceId`**(用户体系落地后同样带 `userId`);单机版落固定
+- **新表/新列必带 `dramaId`**(用户体系落地后同样带 `userId`);单机版落固定
   tenant/user,不为单机省掉隔离列。
 - **环境差异只走 env + 适配器**:存储(`ObjectStorage` local/S3)、DB、LLM key 全部由
   环境变量决定,代码里不出现「单机/SaaS」判断分支。

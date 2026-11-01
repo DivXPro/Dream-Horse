@@ -16,7 +16,7 @@ import {
 } from '../src/db/schema.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import type { ObjectStorage } from '../src/storage/types.js'
-import { registerTestWorkspaces } from './fixtures/register-workspaces.js'
+import { registerTestDramas } from './fixtures/register-dramas.js'
 
 let app: FastifyInstance
 let storage: ObjectStorage
@@ -26,7 +26,7 @@ beforeAll(async () => {
   assetsDir = mkdtempSync(join(tmpdir(), 'dreamloom-test-stage-publishing-'))
   storage = createLocalObjectStorage(assetsDir)
   app = await buildServer({ dbPath: ':memory:', assetStorage: storage })
-  await registerTestWorkspaces(app, ['w-scene', 'w-import', 'w-model', 'w-model-import', 'w-errors', 'w-other'])
+  await registerTestDramas(app, ['w-scene', 'w-import', 'w-model', 'w-model-import', 'w-errors', 'w-other'])
 })
 
 afterAll(async () => {
@@ -48,11 +48,11 @@ function multipartPayload(data: Buffer) {
   return { body, contentType: `multipart/form-data; boundary=${boundary}` }
 }
 
-async function upload(workspaceId: string, data: Buffer) {
+async function upload(dramaId: string, data: Buffer) {
   const { body, contentType } = multipartPayload(data)
   const response = await app.inject({
     method: 'POST',
-    url: `/api/workspaces/${workspaceId}/stage-library/blobs`,
+    url: `/api/dramas/${dramaId}/stage-library/blobs`,
     headers: { 'content-type': contentType },
     payload: body,
   })
@@ -71,22 +71,22 @@ function entry(id: string, kind: StageLibraryEntry['kind'], blobId: string): Sta
 }
 
 async function putEntry(
-  workspaceId: string,
+  dramaId: string,
   value: StageLibraryEntry,
   blobRefs: StageBlobRef[],
 ) {
   const response = await app.inject({
     method: 'PUT',
-    url: `/api/workspaces/${workspaceId}/stage-library/entries/${value.id}`,
+    url: `/api/dramas/${dramaId}/stage-library/entries/${value.id}`,
     payload: { entry: value, blobRefs },
   })
   expect(response.statusCode).toBe(204)
 }
 
-async function createScene(workspaceId: string, name: string): Promise<StageSceneDocument> {
+async function createScene(dramaId: string, name: string): Promise<StageSceneDocument> {
   const response = await app.inject({
     method: 'POST',
-    url: `/api/workspaces/${workspaceId}/scenes3d`,
+    url: `/api/dramas/${dramaId}/scenes3d`,
     payload: { name },
   })
   expect(response.statusCode).toBe(201)
@@ -96,7 +96,7 @@ async function createScene(workspaceId: string, name: string): Promise<StageScen
 async function saveScene(scene: StageSceneDocument, state: unknown) {
   const response = await app.inject({
     method: 'PUT',
-    url: `/api/workspaces/${scene.workspaceId}/scenes3d/${scene.id}`,
+    url: `/api/dramas/${scene.dramaId}/scenes3d/${scene.id}`,
     payload: { name: scene.name, state, expectedRevision: scene.revision },
   })
   expect(response.statusCode).toBe(200)
@@ -130,12 +130,12 @@ test('scene publishing and import clone independent remapped snapshots with shar
 
   const publishedResponse = await app.inject({
     method: 'POST',
-    url: `/api/workspaces/w-scene/scenes3d/${saved.id}/publish`,
+    url: `/api/dramas/w-scene/scenes3d/${saved.id}/publish`,
   })
   expect(publishedResponse.statusCode).toBe(201)
   const published = publishedResponse.json().scene as StageSceneDocument
   expect(published).toMatchObject({
-    workspaceId: 'global',
+    dramaId: 'global',
     scope: 'global',
     sourceSceneId: saved.id,
     revision: 1,
@@ -149,7 +149,7 @@ test('scene publishing and import clone independent remapped snapshots with shar
 
   const publishedEntries = await app.db.select().from(scene3dLibraryEntries).where(and(
     eq(scene3dLibraryEntries.scope, 'global'),
-    eq(scene3dLibraryEntries.workspaceId, 'global'),
+    eq(scene3dLibraryEntries.dramaId, 'global'),
   ))
   const publishedModel = publishedEntries.find((row) => row.sourceEntryId === model.id)
   const publishedAnimation = publishedEntries.find((row) => row.sourceEntryId === animation.id)
@@ -188,21 +188,21 @@ test('scene publishing and import clone independent remapped snapshots with shar
 
   const importedResponse = await app.inject({
     method: 'POST',
-    url: '/api/workspaces/w-import/scenes3d/import',
+    url: '/api/dramas/w-import/scenes3d/import',
     payload: { sourceSceneId: published.id },
   })
   expect(importedResponse.statusCode).toBe(201)
   const imported = importedResponse.json().scene as StageSceneDocument
   expect(imported).toMatchObject({
-    workspaceId: 'w-import',
-    scope: 'workspace',
+    dramaId: 'w-import',
+    scope: 'drama',
     sourceSceneId: published.id,
     revision: 1,
   })
   expect(imported.id).not.toBe(published.id)
   expect(imported.id).not.toBe(saved.id)
   const importedEntries = await app.db.select().from(scene3dLibraryEntries).where(
-    eq(scene3dLibraryEntries.workspaceId, 'w-import'),
+    eq(scene3dLibraryEntries.dramaId, 'w-import'),
   )
   const importedModel = importedEntries.find((row) => row.sourceEntryId === publishedModel.id)
   const importedAnimation = importedEntries.find((row) => row.sourceEntryId === publishedAnimation.id)
@@ -222,7 +222,7 @@ test('scene publishing and import clone independent remapped snapshots with shar
   await putEntry('w-scene', renamedSource, [{ blobId: modelBlob, role: 'model' }])
   const changedSource = await app.inject({
     method: 'PUT',
-    url: `/api/workspaces/w-scene/scenes3d/${saved.id}`,
+    url: `/api/dramas/w-scene/scenes3d/${saved.id}`,
     payload: { name: 'Changed source scene', state: null, expectedRevision: 2 },
   })
   expect(changedSource.statusCode).toBe(200)
@@ -249,7 +249,7 @@ test('scene publishing rejects missing dependencies without creating a partial g
 
   const response = await app.inject({
     method: 'POST',
-    url: `/api/workspaces/w-scene/scenes3d/${corrupt.id}/publish`,
+    url: `/api/dramas/w-scene/scenes3d/${corrupt.id}/publish`,
   })
   expect(response.statusCode).toBe(422)
   expect(response.json().error).toMatchObject({
@@ -273,7 +273,7 @@ test('single model publishing and import preserve refs and share immutable conte
 
   const publishedResponse = await app.inject({
     method: 'POST',
-    url: `/api/workspaces/w-model/stage-library/entries/${original.id}/publish`,
+    url: `/api/dramas/w-model/stage-library/entries/${original.id}/publish`,
   })
   expect(publishedResponse.statusCode).toBe(201)
   const published = publishedResponse.json().entry as StageLibraryEntry
@@ -281,7 +281,7 @@ test('single model publishing and import preserve refs and share immutable conte
   expect(published).toEqual({ ...original, id: published.id })
   const publishedRow = await entryRow(published.id)
   expect(publishedRow).toMatchObject({
-    workspaceId: 'global',
+    dramaId: 'global',
     scope: 'global',
     sourceEntryId: original.id,
     blobRefsJson: refs,
@@ -289,7 +289,7 @@ test('single model publishing and import preserve refs and share immutable conte
 
   const importedResponse = await app.inject({
     method: 'POST',
-    url: '/api/workspaces/w-model-import/stage-library/import',
+    url: '/api/dramas/w-model-import/stage-library/import',
     payload: { sourceEntryId: published.id },
   })
   expect(importedResponse.statusCode).toBe(201)
@@ -298,8 +298,8 @@ test('single model publishing and import preserve refs and share immutable conte
   expect(new Set([original.id, published.id, imported.id]).size).toBe(3)
   const importedRow = await entryRow(imported.id)
   expect(importedRow).toMatchObject({
-    workspaceId: 'w-model-import',
-    scope: 'workspace',
+    dramaId: 'w-model-import',
+    scope: 'drama',
     sourceEntryId: published.id,
     blobRefsJson: refs,
   })
@@ -308,12 +308,12 @@ test('single model publishing and import preserve refs and share immutable conte
     eq(scene3dBlobRefs.ownerId, imported.id),
   ))
   expect(importedRefs).toHaveLength(1)
-  expect(importedRefs[0]).toMatchObject({ workspaceId: 'w-model-import', blobId, cacheState: 'committed' })
+  expect(importedRefs[0]).toMatchObject({ dramaId: 'w-model-import', blobId, cacheState: 'committed' })
   expect(await app.db.select().from(scene3dBlobs).where(eq(scene3dBlobs.id, blobId))).toHaveLength(1)
   expect((await storage.get(`stage/${blobId}`))?.equals(bytes)).toBe(true)
   const read = await app.inject({
     method: 'GET',
-    url: `/api/workspaces/w-model-import/stage-library/blobs/${blobId}`,
+    url: `/api/dramas/w-model-import/stage-library/blobs/${blobId}`,
   })
   expect(read.statusCode).toBe(200)
   expect(read.rawPayload.equals(bytes)).toBe(true)
@@ -325,56 +325,56 @@ test('publishing and imports enforce source existence, tenancy and scope', async
   await putEntry('w-errors', originalEntry, [{ blobId, role: 'model' }])
   const originalScene = await createScene('w-errors', 'Scope source')
 
-  const crossWorkspace = await app.inject({
+  const crossDrama = await app.inject({
     method: 'POST',
-    url: `/api/workspaces/w-other/scenes3d/${originalScene.id}/publish`,
+    url: `/api/dramas/w-other/scenes3d/${originalScene.id}/publish`,
   })
-  expect(crossWorkspace.statusCode).toBe(404)
+  expect(crossDrama.statusCode).toBe(404)
 
   const publishedSceneResponse = await app.inject({
     method: 'POST',
-    url: `/api/workspaces/w-errors/scenes3d/${originalScene.id}/publish`,
+    url: `/api/dramas/w-errors/scenes3d/${originalScene.id}/publish`,
   })
   expect(publishedSceneResponse.statusCode).toBe(201)
   const publishedScene = publishedSceneResponse.json().scene as StageSceneDocument
   const republishedScene = await app.inject({
     method: 'POST',
-    url: `/api/workspaces/w-errors/scenes3d/${publishedScene.id}/publish`,
+    url: `/api/dramas/w-errors/scenes3d/${publishedScene.id}/publish`,
   })
   expect(republishedScene.statusCode).toBe(409)
-  const workspaceSceneImport = await app.inject({
+  const dramaSceneImport = await app.inject({
     method: 'POST',
-    url: '/api/workspaces/w-other/scenes3d/import',
+    url: '/api/dramas/w-other/scenes3d/import',
     payload: { sourceSceneId: originalScene.id },
   })
-  expect(workspaceSceneImport.statusCode).toBe(409)
+  expect(dramaSceneImport.statusCode).toBe(409)
   const unknownScene = await app.inject({
     method: 'POST',
-    url: '/api/workspaces/w-other/scenes3d/import',
+    url: '/api/dramas/w-other/scenes3d/import',
     payload: { sourceSceneId: 'missing-scene' },
   })
   expect(unknownScene.statusCode).toBe(404)
 
   const publishedEntryResponse = await app.inject({
     method: 'POST',
-    url: `/api/workspaces/w-errors/stage-library/entries/${originalEntry.id}/publish`,
+    url: `/api/dramas/w-errors/stage-library/entries/${originalEntry.id}/publish`,
   })
   expect(publishedEntryResponse.statusCode).toBe(201)
   const publishedEntry = publishedEntryResponse.json().entry as StageLibraryEntry
   const republishedEntry = await app.inject({
     method: 'POST',
-    url: `/api/workspaces/w-errors/stage-library/entries/${publishedEntry.id}/publish`,
+    url: `/api/dramas/w-errors/stage-library/entries/${publishedEntry.id}/publish`,
   })
   expect(republishedEntry.statusCode).toBe(409)
-  const workspaceEntryImport = await app.inject({
+  const dramaEntryImport = await app.inject({
     method: 'POST',
-    url: '/api/workspaces/w-other/stage-library/import',
+    url: '/api/dramas/w-other/stage-library/import',
     payload: { sourceEntryId: originalEntry.id },
   })
-  expect(workspaceEntryImport.statusCode).toBe(409)
+  expect(dramaEntryImport.statusCode).toBe(409)
   const unknownEntry = await app.inject({
     method: 'POST',
-    url: '/api/workspaces/w-other/stage-library/import',
+    url: '/api/dramas/w-other/stage-library/import',
     payload: { sourceEntryId: 'missing-entry' },
   })
   expect(unknownEntry.statusCode).toBe(404)
@@ -390,7 +390,7 @@ test('single-entry publishing rejects missing blob refs before creating rows', a
 
   const response = await app.inject({
     method: 'POST',
-    url: `/api/workspaces/w-model/stage-library/entries/${original.id}/publish`,
+    url: `/api/dramas/w-model/stage-library/entries/${original.id}/publish`,
   })
   expect(response.statusCode).toBe(422)
   expect(response.json().error).toMatchObject({
@@ -418,7 +418,7 @@ test('scene publishing rejects missing scene and dependency-entry blobs before c
 
   const response = await app.inject({
     method: 'POST',
-    url: `/api/workspaces/w-scene/scenes3d/${scene.id}/publish`,
+    url: `/api/dramas/w-scene/scenes3d/${scene.id}/publish`,
   })
   expect(response.statusCode).toBe(422)
   expect(response.json().error).toMatchObject({

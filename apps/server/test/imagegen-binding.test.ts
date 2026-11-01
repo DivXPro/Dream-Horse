@@ -15,7 +15,7 @@ import { storeAsset } from '../src/storage/assets.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import type { ObjectStorage } from '../src/storage/types.js'
 
-const WS = 'workspace_dreamloom'
+const WS = 'dreamloom'
 const migrationsFolder = new URL('../drizzle', import.meta.url).pathname
 const TINY_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
@@ -61,7 +61,7 @@ afterAll(() => rmSync(tmp, { recursive: true, force: true }))
 const insertCharacter = (id: string, avatarAssetId?: string) =>
   db.insert(characters).values({
     id,
-    workspaceId: WS,
+    dramaId: WS,
     name: '阿黎',
     color: 'slate',
     ...(avatarAssetId ? { avatarAssetId } : {}),
@@ -72,7 +72,7 @@ const insertCharacter = (id: string, avatarAssetId?: string) =>
 const insertLocation = (id: string, imageAssetId?: string, multiViewAssetId?: string) =>
   db.insert(locations).values({
     id,
-    workspaceId: WS,
+    dramaId: WS,
     name: '集装箱迷宫',
     ...(imageAssetId ? { imageAssetId } : {}),
     ...(multiViewAssetId ? { multiViewAssetId } : {}),
@@ -83,7 +83,7 @@ const insertLocation = (id: string, imageAssetId?: string, multiViewAssetId?: st
 const insertProp = (id: string, imageAssetId?: string) =>
   db.insert(props).values({
     id,
-    workspaceId: WS,
+    dramaId: WS,
     name: '旧怀表',
     ...(imageAssetId ? { imageAssetId } : {}),
     createdAt: 1,
@@ -186,7 +186,7 @@ describe('ImageGenService binding application', () => {
   test('replacing an avatar reaps the orphaned old asset', async () => {
     const { assetId: oldAssetId } = await storeAsset(
       { db, storage },
-      { workspaceId: WS, type: 'character_avatar', buffer: TINY_PNG, mimeType: 'image/png' },
+      { dramaId: WS, type: 'character_avatar', buffer: TINY_PNG, mimeType: 'image/png' },
     )
     await insertCharacter('character_bind_1', oldAssetId)
 
@@ -208,11 +208,11 @@ describe('ImageGenService binding application', () => {
   test('replacing a location multi-view keeps its main image and reaps only the old derived asset', async () => {
     const main = await storeAsset(
       { db, storage },
-      { workspaceId: WS, type: 'location_image', buffer: TINY_PNG, mimeType: 'image/png' },
+      { dramaId: WS, type: 'location_image', buffer: TINY_PNG, mimeType: 'image/png' },
     )
     const old = await storeAsset(
       { db, storage },
-      { workspaceId: WS, type: 'location_image', buffer: TINY_PNG, mimeType: 'image/png' },
+      { dramaId: WS, type: 'location_image', buffer: TINY_PNG, mimeType: 'image/png' },
     )
     await insertLocation('location_bind_multi', main.assetId, old.assetId)
     const job = await service.createJob(WS, {
@@ -230,7 +230,7 @@ describe('ImageGenService binding application', () => {
   test('a prop binding fills imageAssetId, reaps the replaced asset and publishes ["props"]', async () => {
     const { assetId: oldAssetId } = await storeAsset(
       { db, storage },
-      { workspaceId: WS, type: 'prop_image', buffer: TINY_PNG, mimeType: 'image/png' },
+      { dramaId: WS, type: 'prop_image', buffer: TINY_PNG, mimeType: 'image/png' },
     )
     await insertProp('prop_bind_1', oldAssetId)
     const kinds: string[][] = []
@@ -253,10 +253,10 @@ describe('ImageGenService binding application', () => {
     }
   })
 
-  test('a prop binding never touches a prop that belongs to another workspace', async () => {
+  test('a prop binding never touches a prop that belongs to another drama', async () => {
     await db.insert(props).values({
       id: 'prop_bind_xws',
-      workspaceId: 'workspace_other',
+      dramaId: 'drama_other',
       name: '别人的怀表',
       imageAssetId: null,
       createdAt: 1,
@@ -269,7 +269,7 @@ describe('ImageGenService binding application', () => {
     })
     expect(job.status).toBe('succeeded')
     const row = (await db.select().from(props).where(eq(props.id, 'prop_bind_xws')))[0]
-    expect(row?.workspaceId).toBe('workspace_other')
+    expect(row?.dramaId).toBe('drama_other')
     expect(row?.imageAssetId).toBeNull()
   })
 

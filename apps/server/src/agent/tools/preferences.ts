@@ -12,12 +12,12 @@ function escapeLikePattern(value: string): string {
 export function preferenceTools(ctx: AgentToolContext): Record<string, Tool> {
   return {
     get_preferences: tool({
-      description: '读取 workspace 键值偏好(如制片设置);prefix 用于按命名空间过滤',
+      description: '读取 drama 键值偏好(如制片设置);prefix 用于按命名空间过滤',
       inputSchema: z.object({ prefix: z.string().optional() }),
       execute: async ({ prefix }) => {
-        // Same LIKE semantics as the workspace preferences route:
+        // Same LIKE semantics as the drama preferences route:
         // % and _ in the prefix are literal, not wildcards.
-        const conditions = [eq(localPreferences.workspaceId, ctx.workspaceId)]
+        const conditions = [eq(localPreferences.dramaId, ctx.dramaId)]
         if (prefix !== undefined) {
           conditions.push(
             sql`${localPreferences.key} LIKE ${`${escapeLikePattern(prefix)}%`} ESCAPE '\\'`,
@@ -33,13 +33,13 @@ export function preferenceTools(ctx: AgentToolContext): Record<string, Tool> {
     }),
 
     set_preference: tool({
-      description: '写入一个 workspace 键值偏好(value 为任意 JSON)',
+      description: '写入一个 drama 键值偏好(value 为任意 JSON)',
       inputSchema: z.object({ key: z.string().min(1).max(200), value: z.unknown() }),
       execute: async ({ key, value }) => {
         await ctx.db
           .insert(localPreferences)
-          .values({ workspaceId: ctx.workspaceId, key, value })
-          .onConflictDoUpdate({ target: [localPreferences.workspaceId, localPreferences.key], set: { value } })
+          .values({ dramaId: ctx.dramaId, key, value })
+          .onConflictDoUpdate({ target: [localPreferences.dramaId, localPreferences.key], set: { value } })
         return { key, value }
       },
     }),

@@ -34,7 +34,7 @@ export function ModelLibraryDialog({
   storage,
   globalStorage,
   baseUrl,
-  workspaceId,
+  dramaId,
   onRefresh,
 }: {
   open: boolean
@@ -44,10 +44,10 @@ export function ModelLibraryDialog({
   storage: WritableLibrarySource
   globalStorage: WritableLibrarySource
   baseUrl: string
-  workspaceId: string
+  dramaId: string
   onRefresh: () => Promise<void>
 }) {
-  const [tab, setTab] = useState('workspace')
+  const [tab, setTab] = useState('drama')
   const [globalEntries, setGlobalEntries] = useState<ModelEntry[]>([])
   const [files, setFiles] = useState<File[]>([])
   const [names, setNames] = useState<Record<string, string>>({})
@@ -71,7 +71,7 @@ export function ModelLibraryDialog({
   }, [open, globalStorage])
 
   const globalIds = useMemo(() => new Set(globalEntries.map((entry) => entry.id)), [globalEntries])
-  const workspaceEntries = assets.filter(
+  const dramaEntries = assets.filter(
     (entry): entry is ModelEntry => entry.kind === 'model' && !globalIds.has(entry.id),
   )
 
@@ -112,7 +112,7 @@ export function ModelLibraryDialog({
 
   const place = (entry: ModelEntry, global: boolean) => run(`place:${entry.id}`, async () => {
     const assetId = global
-      ? (await importStageLibraryEntry({ baseUrl, workspaceId }, entry.id)).id
+      ? (await importStageLibraryEntry({ baseUrl, dramaId }, entry.id)).id
       : entry.id
     await api.models.create({ assetId, position: origin })
     if (global) await onRefresh()
@@ -129,12 +129,12 @@ export function ModelLibraryDialog({
   })
 
   const publish = (entry: ModelEntry) => run(`publish:${entry.id}`, async () => {
-    await publishStageLibraryEntry({ baseUrl, workspaceId }, entry.id)
+    await publishStageLibraryEntry({ baseUrl, dramaId }, entry.id)
     await loadGlobal()
   })
 
   const importGlobal = (entry: ModelEntry) => run(`import:${entry.id}`, async () => {
-    await importStageLibraryEntry({ baseUrl, workspaceId }, entry.id)
+    await importStageLibraryEntry({ baseUrl, dramaId }, entry.id)
     await onRefresh()
   })
 
@@ -182,7 +182,7 @@ export function ModelLibraryDialog({
       <DialogContent className="max-h-[85vh] max-w-3xl grid-rows-[auto_minmax(0,1fr)] overflow-hidden">
         <DialogHeader>
           <DialogTitle>模型库</DialogTitle>
-          <DialogDescription>导入 GLB/GLTF 资源，或复用工作区与全局模型。</DialogDescription>
+          <DialogDescription>导入 GLB/GLTF 资源，或复用剧目与全局模型。</DialogDescription>
         </DialogHeader>
         <div className="min-h-0 overflow-y-auto pr-1">
           <div className="mb-4 rounded-xl border bg-muted/30 p-3">
@@ -210,11 +210,11 @@ export function ModelLibraryDialog({
           {error && <p role="alert" className="mb-3 text-sm text-destructive">{error}</p>}
           <Tabs value={tab} onValueChange={setTab}>
             <TabsList aria-label="模型库范围">
-              <TabsTrigger value="workspace">工作区</TabsTrigger>
+              <TabsTrigger value="drama">剧目</TabsTrigger>
               <TabsTrigger value="global">全局</TabsTrigger>
             </TabsList>
-            <TabsContent value="workspace" className="grid gap-2 pt-3 sm:grid-cols-2">
-              {workspaceEntries.length === 0 ? <p className="text-sm text-muted-foreground">工作区还没有模型。</p> : workspaceEntries.map((entry) => renderEntry(entry, false))}
+            <TabsContent value="drama" className="grid gap-2 pt-3 sm:grid-cols-2">
+              {dramaEntries.length === 0 ? <p className="text-sm text-muted-foreground">剧目还没有模型。</p> : dramaEntries.map((entry) => renderEntry(entry, false))}
             </TabsContent>
             <TabsContent value="global" className="grid gap-2 pt-3 sm:grid-cols-2">
               {globalEntries.length === 0 ? <p className="text-sm text-muted-foreground">全局库还没有模型。</p> : globalEntries.map((entry) => renderEntry(entry, true))}

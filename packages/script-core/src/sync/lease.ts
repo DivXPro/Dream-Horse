@@ -1,6 +1,6 @@
-import type { BlockId, EntityId, EpisodeId, SceneId, WorkspaceId } from '../schema.js'
+import type { BlockId, EntityId, EpisodeId, SceneId, DramaId } from '../schema.js'
 import { createId } from '../schema.js'
-import { WorkspaceSession } from '../workspace.js'
+import { DramaSession } from '../drama.js'
 
 /**
  * Write-lease scopes. The first collaboration policy uses exclusive scene
@@ -109,11 +109,11 @@ export function assertCanMoveBlock(
 
 /**
  * Copy a session's rejected local updates into a named, local-only recovery
- * workspace and return it. The shared replica must never silently merge those
+ * drama and return it. The shared replica must never silently merge those
  * updates.
  */
-export function createRecoveryDraft(session: WorkspaceSession, name: string): WorkspaceSession {
-  const draft = new WorkspaceSession(undefined, name as WorkspaceId)
+export function createRecoveryDraft(session: DramaSession, name: string): DramaSession {
+  const draft = new DramaSession(undefined, name as DramaId)
   draft.importUpdate(session.exportUpdate())
   return draft
 }

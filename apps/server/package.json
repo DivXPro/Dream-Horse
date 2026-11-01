@@ -18,11 +18,14 @@
     "@aws-sdk/s3-request-presigner": "^3.1127.0",
     "@dreamloom/script-core": "workspace:*",
     "@fastify/multipart": "^9.0.0",
+    "@napi-rs/canvas": "^1.0.13",
     "ai": "^7.0.99",
     "better-sqlite3": "^12.0.0",
     "drizzle-orm": "^0.44.0",
     "fastify": "^5.0.0",
     "image-size": "^2.0.0",
+    "pdfjs-dist": "^6.4.299",
+    "yaml": "^2.4.2",
     "zod": "^3.24.0"
   },
   "devDependencies": {

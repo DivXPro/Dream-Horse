@@ -16,7 +16,7 @@ import {
 } from '../src/db/schema.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import type { ObjectStorage } from '../src/storage/types.js'
-import { registerTestWorkspaces } from './fixtures/register-workspaces.js'
+import { registerTestDramas } from './fixtures/register-dramas.js'
 
 let app: FastifyInstance
 let storage: ObjectStorage
@@ -26,7 +26,7 @@ beforeAll(async () => {
   assetsDir = mkdtempSync(join(tmpdir(), 'dreamloom-test-stage-library-'))
   storage = createLocalObjectStorage(assetsDir)
   app = await buildServer({ dbPath: ':memory:', assetStorage: storage })
-  await registerTestWorkspaces(app, ['w1', 'w2', 'w-life', 'w-scene'])
+  await registerTestDramas(app, ['w1', 'w2', 'w-life', 'w-scene'])
 })
 
 afterAll(async () => {
@@ -48,11 +48,11 @@ function multipartPayload(data: Buffer) {
   return { body, contentType: `multipart/form-data; boundary=${boundary}` }
 }
 
-async function upload(workspaceId: string, data: Buffer) {
+async function upload(dramaId: string, data: Buffer) {
   const { body, contentType } = multipartPayload(data)
   const response = await app.inject({
     method: 'POST',
-    url: `/api/workspaces/${workspaceId}/stage-library/blobs`,
+    url: `/api/dramas/${dramaId}/stage-library/blobs`,
     headers: { 'content-type': contentType },
     payload: body,
   })
@@ -73,21 +73,21 @@ function libraryEntry(id: string, overrides: Record<string, unknown> = {}): Stag
 }
 
 async function putEntry(
-  workspaceId: string,
+  dramaId: string,
   entry: StageLibraryEntry,
   blobRefs: StageBlobRef[] = [],
 ) {
   return app.inject({
     method: 'PUT',
-    url: `/api/workspaces/${workspaceId}/stage-library/entries/${entry.id}`,
+    url: `/api/dramas/${dramaId}/stage-library/entries/${entry.id}`,
     payload: { entry, blobRefs },
   })
 }
 
-async function createScene(workspaceId: string, name: string) {
+async function createScene(dramaId: string, name: string) {
   const response = await app.inject({
     method: 'POST',
-    url: `/api/workspaces/${workspaceId}/scenes3d`,
+    url: `/api/dramas/${dramaId}/scenes3d`,
     payload: { name },
   })
   expect(response.statusCode).toBe(201)
@@ -113,30 +113,30 @@ test('entry round-trip preserves the complete LibraryEntry and filters by kind',
 
   const read = await app.inject({
     method: 'GET',
-    url: '/api/workspaces/w1/stage-library/entries/entry-round-trip',
+    url: '/api/dramas/w1/stage-library/entries/entry-round-trip',
   })
   expect(read.statusCode).toBe(200)
   expect(read.json().entry).toEqual(entry)
 
   const models = await app.inject({
     method: 'GET',
-    url: '/api/workspaces/w1/stage-library/entries?kind=model',
+    url: '/api/dramas/w1/stage-library/entries?kind=model',
   })
   expect(models.statusCode).toBe(200)
   expect(models.json().entries).toContainEqual(entry)
   const poses = await app.inject({
     method: 'GET',
-    url: '/api/workspaces/w1/stage-library/entries?kind=pose',
+    url: '/api/dramas/w1/stage-library/entries?kind=pose',
   })
   expect(poses.json().entries).not.toContainEqual(entry)
 })
 
-test('global entries are readable from any workspace but cannot be overwritten', async () => {
+test('global entries are readable from any drama but cannot be overwritten', async () => {
   const entry = libraryEntry('entry-global', { kind: 'animation' })
   const now = Date.now()
   await app.db.insert(scene3dLibraryEntries).values({
     id: entry.id,
-    workspaceId: 'global',
+    dramaId: 'global',
     kind: entry.kind,
     name: entry.name,
     scope: 'global',
@@ -147,19 +147,19 @@ test('global entries are readable from any workspace but cannot be overwritten',
 
   const listed = await app.inject({
     method: 'GET',
-    url: '/api/workspaces/w2/stage-library/entries?kind=animation',
+    url: '/api/dramas/w2/stage-library/entries?kind=animation',
   })
   expect(listed.statusCode).toBe(200)
   expect(listed.json().entries).toContainEqual(entry)
   const globalCatalog = await app.inject({
     method: 'GET',
-    url: '/api/workspaces/global/stage-library/entries?kind=animation',
+    url: '/api/dramas/global/stage-library/entries?kind=animation',
   })
   expect(globalCatalog.statusCode).toBe(200)
   expect(globalCatalog.json().entries).toContainEqual(entry)
   const read = await app.inject({
     method: 'GET',
-    url: '/api/workspaces/w2/stage-library/entries/entry-global',
+    url: '/api/dramas/w2/stage-library/entries/entry-global',
   })
   expect(read.statusCode).toBe(200)
   expect(read.json().entry).toEqual(entry)
@@ -169,19 +169,19 @@ test('global entries are readable from any workspace but cannot be overwritten',
   expect(overwritten.json().error.code).toBe('GLOBAL_ENTRY_READONLY')
   const after = await app.inject({
     method: 'GET',
-    url: '/api/workspaces/w2/stage-library/entries/entry-global',
+    url: '/api/dramas/w2/stage-library/entries/entry-global',
   })
   expect(after.json().entry).toEqual(entry)
 })
 
-test('private blob GET is reference-scoped and returns 404 across workspaces', async () => {
+test('private blob GET is reference-scoped and returns 404 across dramas', async () => {
   const blobId = await upload('w1', Buffer.from('private-stage-model'))
   const entry = libraryEntry('entry-private', { blobId })
   expect((await putEntry('w1', entry, [{ blobId, role: 'model' }])).statusCode).toBe(204)
 
   const own = await app.inject({
     method: 'GET',
-    url: `/api/workspaces/w1/stage-library/blobs/${blobId}`,
+    url: `/api/dramas/w1/stage-library/blobs/${blobId}`,
   })
   expect(own.statusCode).toBe(200)
   expect(own.rawPayload.equals(Buffer.from('private-stage-model'))).toBe(true)
@@ -189,18 +189,18 @@ test('private blob GET is reference-scoped and returns 404 across workspaces', a
 
   const other = await app.inject({
     method: 'GET',
-    url: `/api/workspaces/w2/stage-library/blobs/${blobId}`,
+    url: `/api/dramas/w2/stage-library/blobs/${blobId}`,
   })
   expect(other.statusCode).toBe(404)
 })
 
-test('a globally referenced blob is readable from another workspace', async () => {
+test('a globally referenced blob is readable from another drama', async () => {
   const blobId = await upload('w1', Buffer.from('global-stage-model'))
   const entry = libraryEntry('entry-global-blob', { blobId })
   const now = Date.now()
   await app.db.insert(scene3dLibraryEntries).values({
     id: entry.id,
-    workspaceId: 'global',
+    dramaId: 'global',
     kind: entry.kind,
     name: entry.name,
     scope: 'global',
@@ -211,14 +211,14 @@ test('a globally referenced blob is readable from another workspace', async () =
   })
   await app.db.insert(scene3dWriteOperations).values({
     id: 'test-global-operation',
-    workspaceId: 'global',
+    dramaId: 'global',
     ownerType: 'library_entry',
     ownerId: entry.id,
     state: 'committed',
     createdAt: now,
   })
   await app.db.insert(scene3dBlobRefs).values({
-    workspaceId: 'global',
+    dramaId: 'global',
     ownerType: 'library_entry',
     ownerId: entry.id,
     blobId,
@@ -229,7 +229,7 @@ test('a globally referenced blob is readable from another workspace', async () =
 
   const response = await app.inject({
     method: 'GET',
-    url: `/api/workspaces/w2/stage-library/blobs/${blobId}`,
+    url: `/api/dramas/w2/stage-library/blobs/${blobId}`,
   })
   expect(response.statusCode).toBe(200)
   expect(response.rawPayload.equals(Buffer.from('global-stage-model'))).toBe(true)
@@ -238,7 +238,7 @@ test('a globally referenced blob is readable from another workspace', async () =
 test('rig aliases round-trip and replace aliases for the same rig', async () => {
   const empty = await app.inject({
     method: 'GET',
-    url: '/api/workspaces/w2/stage-library/rig-aliases',
+    url: '/api/dramas/w2/stage-library/rig-aliases',
   })
   expect(empty.statusCode).toBe(200)
   expect(empty.json()).toEqual({ aliases: [] })
@@ -248,7 +248,7 @@ test('rig aliases round-trip and replace aliases for the same rig', async () => 
   for (const alias of [humanoid, quadruped]) {
     const response = await app.inject({
       method: 'PUT',
-      url: `/api/workspaces/w2/stage-library/rig-aliases/${alias.rig}`,
+      url: `/api/dramas/w2/stage-library/rig-aliases/${alias.rig}`,
       payload: alias,
     })
     expect(response.statusCode).toBe(204)
@@ -256,13 +256,13 @@ test('rig aliases round-trip and replace aliases for the same rig', async () => 
   const replacement = { rig: 'humanoid', bones: { Root: 'hips' } }
   expect((await app.inject({
     method: 'PUT',
-    url: '/api/workspaces/w2/stage-library/rig-aliases/humanoid',
+    url: '/api/dramas/w2/stage-library/rig-aliases/humanoid',
     payload: replacement,
   })).statusCode).toBe(204)
 
   const read = await app.inject({
     method: 'GET',
-    url: '/api/workspaces/w2/stage-library/rig-aliases',
+    url: '/api/dramas/w2/stage-library/rig-aliases',
   })
   expect(read.statusCode).toBe(200)
   expect(read.json().aliases).toHaveLength(2)
@@ -279,21 +279,21 @@ test('entry deletion preserves shared blobs and reaps the final reference', asyn
 
   const inUse = await app.inject({
     method: 'DELETE',
-    url: `/api/workspaces/w-life/stage-library/blobs/${blobId}`,
+    url: `/api/dramas/w-life/stage-library/blobs/${blobId}`,
   })
   expect(inUse.statusCode).toBe(409)
   expect(inUse.json().error.code).toBe('ASSET_IN_USE')
 
   expect((await app.inject({
     method: 'DELETE',
-    url: '/api/workspaces/w-life/stage-library/entries/entry-life-a',
+    url: '/api/dramas/w-life/stage-library/entries/entry-life-a',
   })).statusCode).toBe(204)
   expect(await app.db.select().from(scene3dBlobs).where(eq(scene3dBlobs.id, blobId))).toHaveLength(1)
   expect(await storage.get(`stage/${blobId}`)).not.toBeNull()
 
   expect((await app.inject({
     method: 'DELETE',
-    url: '/api/workspaces/w-life/stage-library/entries/entry-life-b',
+    url: '/api/dramas/w-life/stage-library/entries/entry-life-b',
   })).statusCode).toBe(204)
   expect(await app.db.select().from(scene3dBlobs).where(eq(scene3dBlobs.id, blobId))).toHaveLength(0)
   expect(await storage.get(`stage/${blobId}`)).toBeNull()
@@ -301,7 +301,7 @@ test('entry deletion preserves shared blobs and reaps the final reference', asyn
 
 test('scene PUT derives only visible texture references and reaps removed references', async () => {
   const ownBlobId = await upload('w-scene', Buffer.from('scene-texture'))
-  const privateBlobId = await upload('w2', Buffer.from('other-workspace-texture'))
+  const privateBlobId = await upload('w2', Buffer.from('other-drama-texture'))
   const scene = await createScene('w-scene', 'Texture references')
   const state = {
     direct: ownBlobId,
@@ -309,7 +309,7 @@ test('scene PUT derives only visible texture references and reaps removed refere
   }
   const saved = await app.inject({
     method: 'PUT',
-    url: `/api/workspaces/w-scene/scenes3d/${scene.id}`,
+    url: `/api/dramas/w-scene/scenes3d/${scene.id}`,
     payload: { name: scene.name, state, expectedRevision: 1 },
   })
   expect(saved.statusCode).toBe(200)
@@ -323,14 +323,14 @@ test('scene PUT derives only visible texture references and reaps removed refere
     ))
   expect(refs).toHaveLength(1)
   expect(refs[0]).toMatchObject({
-    workspaceId: 'w-scene',
+    dramaId: 'w-scene',
     blobId: ownBlobId,
     role: 'texture',
   })
 
   const cleared = await app.inject({
     method: 'PUT',
-    url: `/api/workspaces/w-scene/scenes3d/${scene.id}`,
+    url: `/api/dramas/w-scene/scenes3d/${scene.id}`,
     payload: { name: scene.name, state: null, expectedRevision: 2 },
   })
   expect(cleared.statusCode).toBe(200)
@@ -345,7 +345,7 @@ test('entry DELETE refuses to break a scene dependency', async () => {
   const scene = await createScene('w-scene', 'Library dependency')
   const saved = await app.inject({
     method: 'PUT',
-    url: `/api/workspaces/w-scene/scenes3d/${scene.id}`,
+    url: `/api/dramas/w-scene/scenes3d/${scene.id}`,
     payload: {
       name: scene.name,
       state: { placement: entry.id },
@@ -356,13 +356,13 @@ test('entry DELETE refuses to break a scene dependency', async () => {
 
   const deleted = await app.inject({
     method: 'DELETE',
-    url: `/api/workspaces/w-scene/stage-library/entries/${entry.id}`,
+    url: `/api/dramas/w-scene/stage-library/entries/${entry.id}`,
   })
   expect(deleted.statusCode).toBe(409)
   expect(deleted.json().error.code).toBe('ASSET_IN_USE')
   expect((await app.inject({
     method: 'GET',
-    url: `/api/workspaces/w-scene/stage-library/entries/${entry.id}`,
+    url: `/api/dramas/w-scene/stage-library/entries/${entry.id}`,
   })).statusCode).toBe(200)
 })
 
@@ -373,24 +373,24 @@ test('stage routes do not use SQLite-only query terminators', () => {
   }
 })
 
-test('cross-workspace dedupe grants the second uploader a private reference', async () => {
-  const bytes = Buffer.from('cross-workspace-dedupe-attach')
+test('cross-drama dedupe grants the second uploader a private reference', async () => {
+  const bytes = Buffer.from('cross-drama-dedupe-attach')
   const first = await upload('w1', bytes)
   const second = await upload('w2', bytes)
   expect(second).toBe(first)
 
-  const entry = libraryEntry('entry-cross-workspace-dedupe', { blobId: second })
+  const entry = libraryEntry('entry-cross-drama-dedupe', { blobId: second })
   expect((await putEntry('w2', entry, [{ blobId: second, role: 'model' }])).statusCode).toBe(204)
   const own = await app.inject({
     method: 'GET',
-    url: `/api/workspaces/w2/stage-library/blobs/${second}`,
+    url: `/api/dramas/w2/stage-library/blobs/${second}`,
   })
   expect(own.statusCode).toBe(200)
   expect(own.rawPayload.equals(bytes)).toBe(true)
 
   const ungranted = await app.inject({
     method: 'GET',
-    url: `/api/workspaces/w-life/stage-library/blobs/${second}`,
+    url: `/api/dramas/w-life/stage-library/blobs/${second}`,
   })
   expect(ungranted.statusCode).toBe(404)
 })
@@ -418,21 +418,21 @@ test('normalized scene dependencies constrain deletion and reject missing entrie
   await app.db.insert(scene3dWriteOperations).values([
     {
       id: 'test-operation',
-      workspaceId: 'w-scene',
+      dramaId: 'w-scene',
       ownerType: 'scene',
       ownerId: scene.id,
       createdAt: Date.now(),
     },
     {
       id: 'test-missing-operation',
-      workspaceId: 'w-scene',
+      dramaId: 'w-scene',
       ownerType: 'scene',
       ownerId: scene.id,
       createdAt: Date.now(),
     },
   ])
   await app.db.insert(dependencies).values({
-    workspaceId: 'w-scene',
+    dramaId: 'w-scene',
     sceneId: scene.id,
     entryId: entry.id,
     operationId: 'test-operation',
@@ -441,7 +441,7 @@ test('normalized scene dependencies constrain deletion and reject missing entrie
 
   const deleted = await app.inject({
     method: 'DELETE',
-    url: `/api/workspaces/w-scene/stage-library/entries/${entry.id}`,
+    url: `/api/dramas/w-scene/stage-library/entries/${entry.id}`,
   })
   expect(deleted.statusCode).toBe(409)
   expect(deleted.json().error.code).toBe('ASSET_IN_USE')
@@ -450,7 +450,7 @@ test('normalized scene dependencies constrain deletion and reject missing entrie
   ).rejects.toThrow()
 
   await expect(app.db.insert(dependencies).values({
-    workspaceId: 'w-scene',
+    dramaId: 'w-scene',
     sceneId: scene.id,
     entryId: 'entry-does-not-exist',
     operationId: 'test-missing-operation',
@@ -475,7 +475,7 @@ test('entry metadata and authoritative blob refs commit in one row before cache 
 
   const read = await app.inject({
     method: 'GET',
-    url: `/api/workspaces/w1/stage-library/blobs/${blobId}`,
+    url: `/api/dramas/w1/stage-library/blobs/${blobId}`,
   })
   expect(read.statusCode).toBe(200)
 })
@@ -485,7 +485,7 @@ test('scene State authorizes textures without a rebuilt reference cache', async 
   const scene = await createScene('w-scene', 'Authoritative scene refs')
   const saved = await app.inject({
     method: 'PUT',
-    url: `/api/workspaces/w-scene/scenes3d/${scene.id}`,
+    url: `/api/dramas/w-scene/scenes3d/${scene.id}`,
     payload: { name: scene.name, state: { texture: blobId }, expectedRevision: 1 },
   })
   expect(saved.statusCode).toBe(200)
@@ -503,7 +503,7 @@ test('scene State authorizes textures without a rebuilt reference cache', async 
 
   const read = await app.inject({
     method: 'GET',
-    url: `/api/workspaces/w-scene/stage-library/blobs/${blobId}`,
+    url: `/api/dramas/w-scene/stage-library/blobs/${blobId}`,
   })
   expect(read.statusCode).toBe(200)
 })
@@ -514,14 +514,14 @@ test('orphan enumeration preserves pending operations and refs while allowing re
   const now = Date.now()
   await app.db.insert(scene3dWriteOperations).values({
     id: 'pending-orphan-enumeration-operation',
-    workspaceId: 'w1',
+    dramaId: 'w1',
     ownerType: 'library_entry',
     ownerId: 'pending-orphan-enumeration-entry',
     state: 'pending',
     createdAt: now,
   })
   await app.db.insert(scene3dBlobRefs).values({
-    workspaceId: 'w1',
+    dramaId: 'w1',
     ownerType: 'library_entry',
     ownerId: 'pending-orphan-enumeration-entry',
     blobId: pendingBlobId,
@@ -533,7 +533,7 @@ test('orphan enumeration preserves pending operations and refs while allowing re
 
   const enumerated = await app.inject({
     method: 'GET',
-    url: '/api/workspaces/w1/stage-library/blobs',
+    url: '/api/dramas/w1/stage-library/blobs',
   })
   expect(enumerated.statusCode).toBe(200)
   expect(enumerated.json().blobIds).toContain(orphanBlobId)
@@ -547,7 +547,7 @@ test('orphan enumeration preserves pending operations and refs while allowing re
 
   expect((await app.inject({
     method: 'DELETE',
-    url: `/api/workspaces/w1/stage-library/blobs/${orphanBlobId}`,
+    url: `/api/dramas/w1/stage-library/blobs/${orphanBlobId}`,
   })).statusCode).toBe(204)
   expect(await app.db.select().from(scene3dBlobs).where(
     eq(scene3dBlobs.id, pendingBlobId),
@@ -576,7 +576,7 @@ test('explicit recovery rebuilds missing and stale caches without false deletion
   await reconcile(app.db)
   expect((await app.inject({
     method: 'DELETE',
-    url: `/api/workspaces/w1/stage-library/blobs/${staleBlobId}`,
+    url: `/api/dramas/w1/stage-library/blobs/${staleBlobId}`,
   })).statusCode).toBe(204)
 
   const entry = libraryEntry('entry-recovered-scene-dependency')
@@ -589,7 +589,7 @@ test('explicit recovery rebuilds missing and stale caches without false deletion
   await reconcile(app.db)
   expect((await app.inject({
     method: 'DELETE',
-    url: `/api/workspaces/w-scene/stage-library/entries/${entry.id}`,
+    url: `/api/dramas/w-scene/stage-library/entries/${entry.id}`,
   })).statusCode).toBe(409)
 
   await app.db.update(scene3dScenes).set({
@@ -599,6 +599,6 @@ test('explicit recovery rebuilds missing and stale caches without false deletion
   await reconcile(app.db)
   expect((await app.inject({
     method: 'DELETE',
-    url: `/api/workspaces/w-scene/stage-library/entries/${entry.id}`,
+    url: `/api/dramas/w-scene/stage-library/entries/${entry.id}`,
   })).statusCode).toBe(204)
 })

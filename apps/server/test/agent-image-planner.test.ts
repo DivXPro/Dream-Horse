@@ -12,7 +12,7 @@ import { AgentImagePlanner } from '../src/imagegen/agent-planner.js'
 import type { AgentLlmProvider } from '../src/agent/llm/types.js'
 import type { ImageGenProvider } from '../src/imagegen/types.js'
 
-const WS = 'workspace_agent_img'
+const WS = 'drama_agent_img'
 const migrationsFolder = new URL('../drizzle', import.meta.url).pathname
 const TINY_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
@@ -95,7 +95,7 @@ async function seedEntityImage(
   name: string,
   field: 'avatarAssetId' | 'stylingAssetId' | 'imageAssetId',
 ) {
-  const base = { id, workspaceId: WS, name, createdAt: 1, updatedAt: 1 }
+  const base = { id, dramaId: WS, name, createdAt: 1, updatedAt: 1 }
   if (kind === 'character') {
     await db.insert(characters).values({ ...base, color: 'slate' })
   } else if (kind === 'location') {
@@ -106,7 +106,7 @@ async function seedEntityImage(
   const { assetId } = await storeAsset(
     { db, storage: createLocalObjectStorage(join(tmp, 'assets')) },
     {
-      workspaceId: WS,
+      dramaId: WS,
       type: kind === 'character' ? 'character_avatar' : kind === 'location' ? 'location_image' : 'prop_image',
       buffer: TINY_PNG,
       mimeType: 'image/png',

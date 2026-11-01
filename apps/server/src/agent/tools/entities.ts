@@ -51,7 +51,7 @@ export function entityTools(ctx: AgentToolContext): Record<string, Tool> {
 
   return {
     list_characters: tool({
-      description: '列出工作区全部人物(含关系图谱边)',
+      description: '列出剧目全部人物(含关系图谱边)',
       inputSchema: z.object({}),
       execute: async () => {
         const characters = await api.listCharacters()
@@ -66,7 +66,7 @@ export function entityTools(ctx: AgentToolContext): Record<string, Tool> {
       description: '按 id 查询单个人物详情',
       inputSchema: z.object({ id: z.string() }),
       execute: async ({ id }) => {
-        // 工作区实体量小(几十),走列表端点按 id 找,不为它单开路由。
+        // 剧目实体量小(几十),走列表端点按 id 找,不为它单开路由。
         const characters = await api.listCharacters()
         if (!characters.ok) return { error: errText(characters) }
         return { character: characters.value.find((c) => c.id === id) ?? null }
@@ -83,7 +83,7 @@ export function entityTools(ctx: AgentToolContext): Record<string, Tool> {
         if (!characters.ok) return { error: errText(characters) }
         const id = input.id ?? createId('character')
         const prior = characters.value.find((c) => c.id === id)
-        // 新建且未给色:随机分配一个未被工作区占用的预设色,人物卡颜色可区分。
+        // 新建且未给色:随机分配一个未被剧目占用的预设色,人物卡颜色可区分。
         const color =
           input.color ??
           prior?.color ??
@@ -132,7 +132,7 @@ export function entityTools(ctx: AgentToolContext): Record<string, Tool> {
     }),
 
     list_locations: tool({
-      description: '列出工作区全部场地(含关系图谱边)',
+      description: '列出剧目全部场地(含关系图谱边)',
       inputSchema: z.object({}),
       execute: async () => {
         const locations = await api.listLocations()
@@ -181,7 +181,7 @@ export function entityTools(ctx: AgentToolContext): Record<string, Tool> {
     }),
 
     list_props: tool({
-      description: '列出工作区全部道具',
+      description: '列出剧目全部道具',
       inputSchema: z.object({}),
       execute: async () => {
         const result = await api.listProps()
@@ -245,7 +245,7 @@ export function entityTools(ctx: AgentToolContext): Record<string, Tool> {
     }),
 
     list_world_settings: tool({
-      description: '列出工作区全部世界观设定，按用户排序返回',
+      description: '列出剧目全部世界观设定，按用户排序返回',
       inputSchema: z.object({}),
       execute: async () => {
         const result = await api.listWorldSettings()

@@ -1,7 +1,7 @@
-import type { BlockId, IntExt, WorkspaceId } from '../schema.js'
+import type { BlockId, IntExt, DramaId } from '../schema.js'
 
 export type ParserInput = {
-  workspaceId: WorkspaceId
+  dramaId: DramaId
   blockId: BlockId
   sourceVersion: number
   text: string
@@ -17,7 +17,7 @@ export type ParserSuggestion =
   | {
       kind: 'createCharacter'
       suggestionId: string
-      workspaceId: WorkspaceId
+      dramaId: DramaId
       blockId: BlockId
       sourceVersion: number
       confidence: number
@@ -26,7 +26,7 @@ export type ParserSuggestion =
   | {
       kind: 'createSceneHeading'
       suggestionId: string
-      workspaceId: WorkspaceId
+      dramaId: DramaId
       blockId: BlockId
       sourceVersion: number
       confidence: number
@@ -35,7 +35,7 @@ export type ParserSuggestion =
   | {
       kind: 'createProp'
       suggestionId: string
-      workspaceId: WorkspaceId
+      dramaId: DramaId
       blockId: BlockId
       sourceVersion: number
       confidence: number

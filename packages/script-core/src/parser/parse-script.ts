@@ -3,8 +3,8 @@ import type { CommandResult } from '../commands.js'
 import type { EntityDictionary } from '../entity-dictionary.js'
 import { createId, pickCharacterColor } from '../schema.js'
 import type { IntExt, PropId } from '../schema.js'
-import type { WorkspaceSession } from '../workspace.js'
-import type { WorkspaceStore } from '../storage/indexeddb-store.js'
+import type { DramaSession } from '../drama.js'
+import type { DramaStore } from '../storage/indexeddb-store.js'
 import type { ParserInput, ParserSuggestion } from './types.js'
 
 // ─── Pure parsing ────────────────────────────────────────────────────────────
@@ -29,7 +29,7 @@ export function parseScript(input: ParserInput): ParserSuggestion[] {
     suggestions.push({
       kind: 'createCharacter',
       suggestionId: createId('suggestion'),
-      workspaceId: input.workspaceId,
+      dramaId: input.dramaId,
       blockId: input.blockId,
       sourceVersion: input.sourceVersion,
       confidence: 0.9,
@@ -42,7 +42,7 @@ export function parseScript(input: ParserInput): ParserSuggestion[] {
     suggestions.push({
       kind: 'createSceneHeading',
       suggestionId: createId('suggestion'),
-      workspaceId: input.workspaceId,
+      dramaId: input.dramaId,
       blockId: input.blockId,
       sourceVersion: input.sourceVersion,
       confidence: 0.85,
@@ -55,7 +55,7 @@ export function parseScript(input: ParserInput): ParserSuggestion[] {
     suggestions.push({
       kind: 'createProp',
       suggestionId: createId('suggestion'),
-      workspaceId: input.workspaceId,
+      dramaId: input.dramaId,
       blockId: input.blockId,
       sourceVersion: input.sourceVersion,
       confidence: 0.7,
@@ -99,19 +99,19 @@ function detectProp(text: string): string | null {
 // ─── Parser client ───────────────────────────────────────────────────────────
 //
 // Runs the pure parser, filters out suggestions that duplicate confirmed
-// entities, and persists unaccepted suggestions through the workspace store.
+// entities, and persists unaccepted suggestions through the drama store.
 
 export class ParserClient {
   constructor(
-    private readonly session: WorkspaceSession,
+    private readonly session: DramaSession,
     private readonly dictionary: EntityDictionary,
-    private readonly store: WorkspaceStore,
+    private readonly store: DramaStore,
   ) {}
 
   async parseBlock(blockId: string, text: string): Promise<ParserSuggestion[]> {
     const sourceVersion = this.session.getBlockVersion(blockId)
     const raw = parseScript({
-      workspaceId: this.session.workspaceId,
+      dramaId: this.session.dramaId,
       blockId: blockId as ParserSuggestion['blockId'],
       sourceVersion,
       text,
@@ -119,7 +119,7 @@ export class ParserClient {
     const suggestions = raw.filter((suggestion) => !this.isDuplicate(suggestion))
     for (const suggestion of suggestions) {
       await this.store.putSuggestion({
-        workspaceId: suggestion.workspaceId,
+        dramaId: suggestion.dramaId,
         blockId: suggestion.blockId,
         payload: suggestion,
         sourceVersion: suggestion.sourceVersion,
@@ -130,7 +130,7 @@ export class ParserClient {
 
   /** Returns suggestions whose source block is unchanged and non-duplicate. */
   async listSuggestions(): Promise<ParserSuggestion[]> {
-    const rows = await this.store.getSuggestions(this.session.workspaceId)
+    const rows = await this.store.getSuggestions(this.session.dramaId)
     const active: ParserSuggestion[] = []
     for (const row of rows) {
       const suggestion = row.payload as ParserSuggestion
@@ -164,10 +164,10 @@ export class ParserClient {
  * suggestion is deleted only after the command succeeds.
  */
 export async function acceptSuggestion(
-  session: WorkspaceSession,
+  session: DramaSession,
   dictionary: EntityDictionary,
   suggestion: ParserSuggestion,
-  store: WorkspaceStore,
+  store: DramaStore,
 ): Promise<CommandResult<string | undefined>> {
   let result: CommandResult<string | undefined>
 
@@ -209,20 +209,20 @@ export async function acceptSuggestion(
   }
 
   if (result.ok) {
-    await store.deleteSuggestion(suggestion.workspaceId, suggestion.blockId)
+    await store.deleteSuggestion(suggestion.dramaId, suggestion.blockId)
   }
   return result
 }
 
 /** Remove a pending suggestion by its stable suggestion ID. */
 export async function rejectSuggestion(
-  workspaceId: string,
+  dramaId: string,
   suggestionId: string,
-  store: WorkspaceStore,
+  store: DramaStore,
 ): Promise<void> {
-  const rows = await store.getSuggestions(workspaceId)
+  const rows = await store.getSuggestions(dramaId)
   const row = rows.find((item) => (item.payload as ParserSuggestion).suggestionId === suggestionId)
   if (row) {
-    await store.deleteSuggestion(workspaceId, row.blockId)
+    await store.deleteSuggestion(dramaId, row.blockId)
   }
 }

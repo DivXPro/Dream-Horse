@@ -68,9 +68,9 @@ export class AgentImagePlanner {
   }
 
   /** 规划失败/超时的统一出口:带审计 note 走机械模式,能出图先出图。 */
-  private async directCreate(workspaceId: string, body: Record<string, unknown>, note?: string) {
+  private async directCreate(dramaId: string, body: Record<string, unknown>, note?: string) {
     const withNote = note ? { ...body, brief: { ...((body['brief'] as object | undefined) ?? {}), note } } : body
-    return this.imageService.createJob(workspaceId, withNote)
+    return this.imageService.createJob(dramaId, withNote)
   }
 
   private resolveImageProvider(body: Record<string, unknown>) {
@@ -78,7 +78,7 @@ export class AgentImagePlanner {
     return id ? (this.deps.imageGen.providers.get(id) ?? null) : null
   }
 
-  async createAgentJob(workspaceId: string, body: unknown): Promise<JobDto> {
+  async createAgentJob(dramaId: string, body: unknown): Promise<JobDto> {
     const b = body as Record<string, unknown>
     if (typeof b !== 'object' || b === null) {
       throw new ImageGenError('INVALID_REQUEST', 'job body must be an object')
@@ -93,12 +93,12 @@ export class AgentImagePlanner {
 
     const provider = this.resolveImageProvider(b)
     // provider 解析失败交给 service 抛同款错误(可能是未配置,应暴露而非降级)。
-    if (!provider) return this.directCreate(workspaceId, b)
+    if (!provider) return this.directCreate(dramaId, b)
 
     // Provider 不支持参考图:规划毫无意义,直接机械模式,省一次 LLM 调用。
     if (!provider.capabilities.modes.includes('image_to_image') || provider.capabilities.maxReferences === 0) {
       return this.directCreate(
-        workspaceId,
+        dramaId,
         withoutReferences(b),
         `(规划跳过:provider ${provider.id} 不支持参考图)`,
       )
@@ -107,7 +107,7 @@ export class AgentImagePlanner {
     const llmProviderId = this.deps.llm.defaultProvider
     const llmProvider = llmProviderId ? this.deps.llm.providers.get(llmProviderId) : undefined
     if (!llmProvider) {
-      return this.directCreate(workspaceId, b, '(规划降级:未配置 Agent LLM)')
+      return this.directCreate(dramaId, b, '(规划降级:未配置 Agent LLM)')
     }
 
     const anchorAssetIds = Array.isArray(b['referenceAssetIds']) ? (b['referenceAssetIds'] as string[]) : []
@@ -134,7 +134,7 @@ export class AgentImagePlanner {
             await db
               .select()
               .from(characters)
-              .where(and(eq(characters.id, id), eq(characters.workspaceId, workspaceId)))
+              .where(and(eq(characters.id, id), eq(characters.dramaId, dramaId)))
           )[0]
           if (!row) throw new Error(`character not found: ${id}(先用 list_characters 确认 id)`)
           if (row.avatarAssetId) collected.push({ assetId: row.avatarAssetId, label: `角色「${row.name}」形象图` })
@@ -142,19 +142,19 @@ export class AgentImagePlanner {
         }
         for (const id of input.locationIds ?? []) {
           const row = (
-            await db.select().from(locations).where(and(eq(locations.id, id), eq(locations.workspaceId, workspaceId)))
+            await db.select().from(locations).where(and(eq(locations.id, id), eq(locations.dramaId, dramaId)))
           )[0]
           if (!row) throw new Error(`location not found: ${id}(先用 list_locations 确认 id)`)
           if (row.imageAssetId) collected.push({ assetId: row.imageAssetId, label: `场地「${row.name}」堪景图` })
         }
         for (const id of input.propIds ?? []) {
-          const row = (await db.select().from(props).where(and(eq(props.id, id), eq(props.workspaceId, workspaceId))))[0]
+          const row = (await db.select().from(props).where(and(eq(props.id, id), eq(props.dramaId, dramaId))))[0]
           if (!row) throw new Error(`prop not found: ${id}(先用 list_props 确认 id)`)
           if (row.imageAssetId) collected.push({ assetId: row.imageAssetId, label: `道具「${row.name}」设定图` })
         }
         const merged = mergeAgentReferences({ anchorAssetIds, anchorLabels, collected, maxReferences })
         const priorBrief = (b['brief'] as Record<string, unknown> | undefined) ?? {}
-        submitted = await this.imageService.createJob(workspaceId, {
+        submitted = await this.imageService.createJob(dramaId, {
           ...b,
           referenceAssetIds: merged.referenceAssetIds,
           // 零参考的 image_to_image 对部分 provider(MiniMax)非法;空选择时
@@ -172,38 +172,38 @@ export class AgentImagePlanner {
 
     const readTools: Record<string, Tool> = {
       list_characters: tool({
-        description: '列出工作区已登记的角色(返回 id、名字、形象描述)',
+        description: '列出剧目已登记的角色(返回 id、名字、形象描述)',
         inputSchema: z.object({}),
         execute: async () => ({
           characters: (
             await db
               .select({ id: characters.id, name: characters.name, appearance: characters.appearance })
               .from(characters)
-              .where(eq(characters.workspaceId, workspaceId))
+              .where(eq(characters.dramaId, dramaId))
           ).map((c) => ({ ...c, appearance: c.appearance ?? undefined })),
         }),
       }),
       list_locations: tool({
-        description: '列出工作区已登记的场地(返回 id、名字、描述)',
+        description: '列出剧目已登记的场地(返回 id、名字、描述)',
         inputSchema: z.object({}),
         execute: async () => ({
           locations: (
             await db
               .select({ id: locations.id, name: locations.name, description: locations.description })
               .from(locations)
-              .where(eq(locations.workspaceId, workspaceId))
+              .where(eq(locations.dramaId, dramaId))
           ).map((l) => ({ ...l, description: l.description ?? undefined })),
         }),
       }),
       list_props: tool({
-        description: '列出工作区已登记的道具(返回 id、名字、描述)',
+        description: '列出剧目已登记的道具(返回 id、名字、描述)',
         inputSchema: z.object({}),
         execute: async () => ({
           props: (
             await db
               .select({ id: props.id, name: props.name, description: props.description })
               .from(props)
-              .where(eq(props.workspaceId, workspaceId))
+              .where(eq(props.dramaId, dramaId))
           ).map((p) => ({ ...p, description: p.description ?? undefined })),
         }),
       }),
@@ -235,13 +235,13 @@ export class AgentImagePlanner {
       const result = await Promise.race([planning, timeout])
       const call = result.steps.flatMap((s) => s.toolCalls).find((tc) => tc.toolName === 'submit_image_job')
       if (!call || !submitted) {
-        return this.directCreate(workspaceId, b, '(规划降级:Agent 未提交生图请求)')
+        return this.directCreate(dramaId, b, '(规划降级:Agent 未提交生图请求)')
       }
       return submitted
     } catch (err) {
       console.error('[imagegen] agent planning failed, falling back to direct submit:', err)
       return this.directCreate(
-        workspaceId,
+        dramaId,
         b,
         `(规划降级:规划失败 ${err instanceof Error ? err.message : String(err)})`,
       )

@@ -8,7 +8,7 @@ function errorEnvelope(reply: FastifyReply, err: unknown) {
   throw err
 }
 
-/** Global provider/API settings; not scoped to a workspace. */
+/** Global provider/API settings; not scoped to a drama. */
 export function settingsRoutes(app: FastifyInstance) {
   app.get('/api/settings/providers', async () => app.providerSettings.view())
 

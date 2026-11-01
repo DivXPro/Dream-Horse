@@ -21,7 +21,7 @@ function thisSensitiveFetch(this: unknown, input: RequestInfo | URL): Promise<Re
 
 const cfg: AgentClientConfig = {
   baseUrl: '/api',
-  workspaceId: 'workspace_dreamloom',
+  dramaId: 'dreamloom',
   fetchFn: thisSensitiveFetch as typeof fetch,
 }
 
@@ -31,13 +31,13 @@ describe('agent api client', () => {
     expect(out.providers[0]?.id).toBe('deepseek')
   })
 
-  test('builds the workspace-scoped url', async () => {
+  test('builds the drama-scoped url', async () => {
     let seen = ''
     const spy: typeof fetch = (input) => {
       seen = String(input)
       return Promise.resolve(new Response(JSON.stringify({ providers: [], defaultProvider: null }), { status: 200 }))
     }
     await listAgentProviders({ ...cfg, fetchFn: spy })
-    expect(seen).toBe('/api/workspaces/workspace_dreamloom/agent/providers')
+    expect(seen).toBe('/api/dramas/dreamloom/agent/providers')
   })
 })

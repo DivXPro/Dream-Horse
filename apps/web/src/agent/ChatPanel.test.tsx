@@ -15,12 +15,12 @@ afterEach(cleanup)
 
 function makeRuntime(fetchFn: typeof fetch): AppRuntime {
   return {
-    workspaceId: 'workspace_dreamloom',
-    session: undefined as never,
+    dramaId: 'dreamloom',
+    session: { getEpisodeIds: () => [] } as never,
     entityStore: undefined as never,
     assetStore: undefined as never,
     persistence: undefined as never,
-    agent: { baseUrl: '/api', workspaceId: 'workspace_dreamloom', fetchFn },
+    agent: { baseUrl: '/api', dramaId: 'dreamloom', fetchFn },
   }
 }
 
@@ -28,15 +28,7 @@ function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 }
 
-/** 一条最小可用 SSE:UI message stream 的 start/text/finish 序列。 */
-function sseChatResponse(): Response {
-  const chunks: UIMessageChunk[] = [
-    { type: 'start', messageId: 'a1' },
-    { type: 'text-start', id: 't1' },
-    { type: 'text-delta', id: 't1', delta: '你好' },
-    { type: 'text-end', id: 't1' },
-    { type: 'finish', finishReason: 'stop' },
-  ]
+function sseResponse(chunks: UIMessageChunk[]): Response {
   return createUIMessageStreamResponse({
     stream: new ReadableStream({
       start(controller) {
@@ -45,6 +37,29 @@ function sseChatResponse(): Response {
       },
     }),
   })
+}
+
+/** 一条最小可用 SSE:UI message stream 的 start/text/finish 序列。 */
+function sseChatResponse(text = '你好'): Response {
+  return sseResponse([
+    { type: 'start', messageId: 'a1' },
+    { type: 'start-step' },
+    { type: 'text-start', id: 't1' },
+    { type: 'text-delta', id: 't1', delta: text },
+    { type: 'text-end', id: 't1' },
+    { type: 'finish-step' },
+    { type: 'finish', finishReason: 'stop' },
+  ])
+}
+
+function sseReadScriptResponse(): Response {
+  return sseResponse([
+    { type: 'start', messageId: 'a1' },
+    { type: 'start-step' },
+    { type: 'tool-input-available', toolCallId: 'read-1', toolName: 'read_script', input: {} },
+    { type: 'finish-step' },
+    { type: 'finish', finishReason: 'tool-calls' },
+  ])
 }
 
 function renderPanel(
@@ -56,7 +71,7 @@ function renderPanel(
   render(
     <AppRuntimeContext.Provider value={makeRuntime(fetchFn)}>
       <ChatPanel
-        agent={{ baseUrl: '/api', workspaceId: 'workspace_dreamloom', fetchFn }}
+        agent={{ baseUrl: '/api', dramaId: 'dreamloom', fetchFn }}
         sessionId={sessionId}
         ensureSession={ensureSession}
         activateSession={activateSession}
@@ -92,6 +107,29 @@ describe('ChatPanel', () => {
     fireEvent.click(retry)
     await screen.findByText('你好')
     expect(chatCalls).toBe(2)
+  })
+
+  test('最终文本后不因历史客户端工具结果重复续发', async () => {
+    let chatCalls = 0
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/agent/chat')) {
+        chatCalls += 1
+        if (chatCalls === 1) return sseReadScriptResponse()
+        if (chatCalls === 2) return sseChatResponse('分镜完成')
+        return new Response('unexpected resubmit', { status: 500 })
+      }
+      if (url.includes('/messages') && init?.method === 'PUT') return new Response(null, { status: 204 })
+      if (url.includes('/messages')) return jsonResponse({ messages: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+    renderPanel(fetchFn)
+    await screen.findByText(/我是 PI/)
+    typeAndSend('自动分镜')
+    await screen.findByText('分镜完成')
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(chatCalls).toBe(2)
+    expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
   })
 
   test('再编辑用户消息:截断后续分支,以新文本重新请求', async () => {
@@ -213,7 +251,7 @@ describe('ChatPanel', () => {
     let chatBody: Record<string, unknown> | null = null
     const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
-      if (url.endsWith('/attachments') && init?.method === 'POST') return jsonResponse({ attachment: { id: 'a1', originalName: 'note.txt', mimeType: 'text/plain', sizeBytes: 5, createdAt: 1, downloadUrl: 'http://localhost/api/workspaces/workspace_dreamloom/agent/sessions/s1/attachments/a1/content' } }, 201)
+      if (url.endsWith('/attachments') && init?.method === 'POST') return jsonResponse({ attachment: { id: 'a1', originalName: 'note.txt', mimeType: 'text/plain', sizeBytes: 5, createdAt: 1, downloadUrl: 'http://localhost/api/dramas/dreamloom/agent/sessions/s1/attachments/a1/content' } }, 201)
       if (url.includes('/agent/chat')) { chatBody = JSON.parse(String(init?.body)); return sseChatResponse() }
       if (url.includes('/messages')) return jsonResponse({ messages: [] })
       if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
@@ -263,7 +301,7 @@ describe('ChatPanel', () => {
     const ensureSession = vi.fn(() => sessionPending)
     const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
-      if (url.endsWith('/attachments') && init?.method === 'POST') return jsonResponse({ attachment: { id: 'a1', originalName: 'note.txt', mimeType: 'text/plain', sizeBytes: 5, createdAt: 1, downloadUrl: 'http://localhost/api/workspaces/workspace_dreamloom/agent/sessions/s1/attachments/a1/content' } }, 201)
+      if (url.endsWith('/attachments') && init?.method === 'POST') return jsonResponse({ attachment: { id: 'a1', originalName: 'note.txt', mimeType: 'text/plain', sizeBytes: 5, createdAt: 1, downloadUrl: 'http://localhost/api/dramas/dreamloom/agent/sessions/s1/attachments/a1/content' } }, 201)
       if (url.includes('/messages')) return jsonResponse({ messages: [] })
       if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
       return jsonResponse({}, 404)
@@ -296,7 +334,7 @@ describe('ChatPanel', () => {
     const ensureSession = vi.fn(() => sessionResult)
     const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
-      if (url.endsWith('/attachments') && init?.method === 'POST') return jsonResponse({ attachment: { id: 'a1', originalName: 'note.txt', mimeType: 'text/plain', sizeBytes: 5, createdAt: 1, downloadUrl: 'http://localhost/api/workspaces/workspace_dreamloom/agent/sessions/s1/attachments/a1/content' } }, 201)
+      if (url.endsWith('/attachments') && init?.method === 'POST') return jsonResponse({ attachment: { id: 'a1', originalName: 'note.txt', mimeType: 'text/plain', sizeBytes: 5, createdAt: 1, downloadUrl: 'http://localhost/api/dramas/dreamloom/agent/sessions/s1/attachments/a1/content' } }, 201)
       if (url.includes('/messages')) return jsonResponse({ messages: [] })
       if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
       return jsonResponse({}, 404)
@@ -355,7 +393,7 @@ describe('ChatPanel', () => {
         deleteCalls += 1
         return deletePending
       }
-      if (url.endsWith('/attachments') && init?.method === 'POST') return jsonResponse({ attachment: { id: 'a1', originalName: 'note.txt', mimeType: 'text/plain', sizeBytes: 5, createdAt: 1, downloadUrl: 'http://localhost/api/workspaces/workspace_dreamloom/agent/sessions/s1/attachments/a1/content' } }, 201)
+      if (url.endsWith('/attachments') && init?.method === 'POST') return jsonResponse({ attachment: { id: 'a1', originalName: 'note.txt', mimeType: 'text/plain', sizeBytes: 5, createdAt: 1, downloadUrl: 'http://localhost/api/dramas/dreamloom/agent/sessions/s1/attachments/a1/content' } }, 201)
       if (url.includes('/messages')) return jsonResponse({ messages: [] })
       if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
       return jsonResponse({}, 404)
@@ -377,8 +415,8 @@ describe('ChatPanel', () => {
   })
 
   test('restores only unreferenced uploads as ready drafts', async () => {
-    const referenced = { id: 'a1', originalName: 'sent.txt', mimeType: 'text/plain', sizeBytes: 1, createdAt: 1, downloadUrl: 'http://localhost/api/workspaces/workspace_dreamloom/agent/sessions/s1/attachments/a1/content' }
-    const draft = { ...referenced, id: 'a2', originalName: 'draft.txt', downloadUrl: 'http://localhost/api/workspaces/workspace_dreamloom/agent/sessions/s1/attachments/a2/content' }
+    const referenced = { id: 'a1', originalName: 'sent.txt', mimeType: 'text/plain', sizeBytes: 1, createdAt: 1, downloadUrl: 'http://localhost/api/dramas/dreamloom/agent/sessions/s1/attachments/a1/content' }
+    const draft = { ...referenced, id: 'a2', originalName: 'draft.txt', downloadUrl: 'http://localhost/api/dramas/dreamloom/agent/sessions/s1/attachments/a2/content' }
     const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url.includes('/messages')) return jsonResponse({ messages: [{ id: 'm1', role: 'user', parts: [{ type: 'file', url: referenced.downloadUrl, mediaType: 'text/plain', filename: 'sent.txt' }] }] })
@@ -404,11 +442,11 @@ describe('ChatPanel', () => {
     render(
       <AppRuntimeContext.Provider value={makeRuntime(fetchFn)}>
         <ChatPanel
-          agent={{ baseUrl: '/api', workspaceId: 'workspace_dreamloom', fetchFn }}
+          agent={{ baseUrl: '/api', dramaId: 'dreamloom', fetchFn }}
           sessionId="s1"
           ensureSession={vi.fn(async () => ({ id: 's1' }))}
           activateSession={vi.fn()}
-          contextText="用户正在「写作」视图,编辑剧本《暗河》"
+          contextText="用户正在「写作」视图,编辑剧目《暗河》"
         />
       </AppRuntimeContext.Provider>,
     )
@@ -416,7 +454,7 @@ describe('ChatPanel', () => {
     typeAndSend('hi')
     await screen.findByText('你好')
     await waitFor(() =>
-      expect(chatBody?.context).toBe('用户正在「写作」视图,编辑剧本《暗河》'),
+      expect(chatBody?.context).toBe('用户正在「写作」视图,编辑剧目《暗河》'),
     )
   })
 
@@ -467,7 +505,7 @@ describe('ChatPanel', () => {
     ) => (
       <AppRuntimeContext.Provider value={makeRuntime(fetchFn)}>
         <ChatPanel
-          agent={{ baseUrl: '/api', workspaceId: 'workspace_dreamloom', fetchFn }}
+          agent={{ baseUrl: '/api', dramaId: 'dreamloom', fetchFn }}
           sessionId="s1"
           ensureSession={vi.fn(async () => ({ id: 's1' }))}
           activateSession={vi.fn()}

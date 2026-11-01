@@ -5,31 +5,31 @@ import type { Prop, PropId } from '@dreamloom/script-core'
 import { AppShell } from './AppShell.js'
 import { AppRuntimeContext } from '../runtime.js'
 import { createTestRuntime } from '../../test/helpers.js'
-import { deleteWorkspace, listWorkspaces, renameWorkspace } from '../workspaces/api.js'
+import { deleteDrama, listDramas, renameDrama } from '../dramas/api.js'
 
-vi.mock('../workspaces/api.js', () => ({
-  listWorkspaces: vi.fn(),
-  renameWorkspace: vi.fn(),
-  createWorkspace: vi.fn(),
-  deleteWorkspace: vi.fn(),
+vi.mock('../dramas/api.js', () => ({
+  listDramas: vi.fn(),
+  renameDrama: vi.fn(),
+  createDrama: vi.fn(),
+  deleteDrama: vi.fn(),
 }))
 vi.mock('../agent/PiChat.js', () => ({ PiChat: () => null }))
 
-const workspace = { id: 'workspace_dreamloom', name: '暗河', createdAt: 1 }
+const drama = { id: 'dreamloom', name: '暗河', createdAt: 1 }
 beforeEach(() => {
-  location.hash = '#/scripts'
-  vi.mocked(listWorkspaces).mockResolvedValue([workspace])
+  location.hash = '#/dramas'
+  vi.mocked(listDramas).mockResolvedValue([drama])
 })
 
-test('rename updates the catalog and the workspace selector from the same state', async () => {
-  vi.mocked(renameWorkspace).mockResolvedValue({ ...workspace, name: '新暗河' })
+test('rename updates the catalog and the drama selector from the same state', async () => {
+  vi.mocked(renameDrama).mockResolvedValue({ ...drama, name: '新暗河' })
   const runtime = createTestRuntime()
   render(<AppRuntimeContext.Provider value={runtime}><AppShell /></AppRuntimeContext.Provider>)
-  fireEvent.click(await screen.findByRole('button', { name: '剧本 暗河 操作' }))
+  fireEvent.click(await screen.findByRole('button', { name: '剧目 暗河 操作' }))
   fireEvent.click(await screen.findByRole('menuitem', { name: '重命名' }))
-  fireEvent.change(screen.getByLabelText('剧本名称'), { target: { value: '新暗河' } })
+  fireEvent.change(screen.getByLabelText('剧目名称'), { target: { value: '新暗河' } })
   fireEvent.click(screen.getByRole('button', { name: '保存' }))
-  fireEvent.click(await screen.findByRole('button', { name: '打开剧本 新暗河' }))
+  fireEvent.click(await screen.findByRole('button', { name: '打开剧目 新暗河' }))
   expect(await screen.findByRole('button', { name: '新暗河' })).toBeInTheDocument()
 })
 
@@ -51,7 +51,7 @@ test('道具导航展示实时数量并打开道具库', async () => {
     runtime.entityStore.upsertProp(PROP_WATCH)
     runtime.entityStore.upsertProp(PROP_TICKET)
   })
-  location.hash = '#/scripts/workspace_dreamloom'
+  location.hash = '#/dramas/dreamloom'
   render(<AppRuntimeContext.Provider value={runtime}><AppShell /></AppRuntimeContext.Provider>)
 
   const propsButton = await screen.findByRole('button', { name: '道具 2' })
@@ -68,17 +68,17 @@ test('道具导航展示实时数量并打开道具库', async () => {
 })
 
 test('deletes a script from the catalog after typing its name', async () => {
-  vi.mocked(deleteWorkspace).mockResolvedValue(undefined)
+  vi.mocked(deleteDrama).mockResolvedValue(undefined)
   const runtime = createTestRuntime()
   render(<AppRuntimeContext.Provider value={runtime}><AppShell /></AppRuntimeContext.Provider>)
 
-  fireEvent.click(await screen.findByRole('button', { name: '剧本 暗河 操作' }))
-  fireEvent.click(await screen.findByRole('menuitem', { name: '删除剧本' }))
+  fireEvent.click(await screen.findByRole('button', { name: '剧目 暗河 操作' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '删除剧目' }))
   fireEvent.change(screen.getByTestId('script-delete-input'), { target: { value: '暗河' } })
   fireEvent.click(screen.getByTestId('script-delete-confirm'))
 
   await waitFor(() =>
-    expect(screen.queryByRole('button', { name: '打开剧本 暗河' })).not.toBeInTheDocument(),
+    expect(screen.queryByRole('button', { name: '打开剧目 暗河' })).not.toBeInTheDocument(),
   )
-  expect(deleteWorkspace).toHaveBeenCalledWith('workspace_dreamloom')
+  expect(deleteDrama).toHaveBeenCalledWith('dreamloom')
 })

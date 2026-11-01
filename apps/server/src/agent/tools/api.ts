@@ -6,7 +6,7 @@ export type ApiResult<T> = { ok: true; value: T } | { ok: false; status: number;
 /**
  * The application-API port for agent tools. Tools consume ONLY this surface —
  * they never touch the database, so validation/serialization stay in one
- * place (the route layer) and tenant context (workspaceId, later user
+ * place (the route layer) and tenant context (dramaId, later user
  * identity headers) travels through the API path.
  *
  * Today's adapter is `createInjectAgentApi`: in-process via fastify inject —
@@ -45,8 +45,8 @@ function mapOk<T, U>(r: ApiResult<T>, f: (v: T) => U): ApiResult<U> {
 }
 
 /** In-process adapter: hits the real entity routes through app.inject(). */
-export function createInjectAgentApi(app: FastifyInstance, workspaceId: string): AgentApi {
-  const base = `/api/workspaces/${encodeURIComponent(workspaceId)}`
+export function createInjectAgentApi(app: FastifyInstance, dramaId: string): AgentApi {
+  const base = `/api/dramas/${encodeURIComponent(dramaId)}`
 
   async function call<T>(method: 'GET' | 'PUT' | 'DELETE', path: string, payload?: unknown): Promise<ApiResult<T>> {
     const init: InjectOptions = { method, url: `${base}${path}` }

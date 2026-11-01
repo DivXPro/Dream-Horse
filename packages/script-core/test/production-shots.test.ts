@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  createWorkspaceSession,
-  exportWorkspaceSnapshot,
+  createDramaSession,
+  exportDramaSnapshot,
   ProductionShotSchema,
   seedFeatureFilm,
 } from '../src/index.js'
@@ -16,9 +16,9 @@ const makeProductionShot = (
   ...over,
 })
 
-describe('workspace production shots', () => {
+describe('drama production shots', () => {
   it('round-trips production shots through the snapshot', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     session.upsertProductionShot(
       makeProductionShot({ id: 'pshot_a', sceneId: 'scene_001', order: 0, text: '开场' }),
     )
@@ -26,23 +26,23 @@ describe('workspace production shots', () => {
       makeProductionShot({ id: 'pshot_b', sceneId: 'scene_001', order: 1 }),
     )
 
-    const snapshot = exportWorkspaceSnapshot(session)
+    const snapshot = exportDramaSnapshot(session)
     expect(Object.keys(snapshot.productionShots ?? {}).sort()).toEqual(['pshot_a', 'pshot_b'])
 
-    const reloaded = createWorkspaceSession(snapshot)
+    const reloaded = createDramaSession(snapshot)
     expect(reloaded.getProductionShot('pshot_a' as ProductionShotId)?.text).toBe('开场')
   })
 
   it('a snapshot without productionShots seeds as an empty map', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
-    const snapshot = exportWorkspaceSnapshot(session)
+    const session = createDramaSession(seedFeatureFilm())
+    const snapshot = exportDramaSnapshot(session)
     expect(snapshot.productionShots).toBeUndefined()
-    const reloaded = createWorkspaceSession(snapshot)
+    const reloaded = createDramaSession(snapshot)
     expect(reloaded.getProductionShotsByScene('scene_001')).toEqual([])
   })
 
   it('getProductionShotsByScene returns only that scene, sorted by order', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     session.upsertProductionShot(
       makeProductionShot({ id: 'pshot_1', sceneId: 'scene_001', order: 1 }),
     )
@@ -57,7 +57,7 @@ describe('workspace production shots', () => {
   })
 
   it('deleteProductionShot removes it and recompacts sibling orders', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     session.upsertProductionShot(
       makeProductionShot({ id: 'pshot_a', sceneId: 'scene_001', order: 0 }),
     )
@@ -102,11 +102,11 @@ describe('workspace production shots', () => {
   })
 
   it('scene production accepts an optional keyframeMode', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     session.patchSceneProduction('scene_001' as SceneId, { keyframeMode: 'manual' })
     expect(session.getSceneProduction('scene_001' as SceneId).keyframeMode).toBe('manual')
     // 加载迁移把已下沉字段带到按场合成的那一卷,并从场级记录清除。
-    const reloaded = createWorkspaceSession(exportWorkspaceSnapshot(session))
+    const reloaded = createDramaSession(exportDramaSnapshot(session))
     expect(reloaded.getSceneProduction('scene_001' as SceneId).keyframeMode).toBeUndefined()
     expect(reloaded.getProductionRollsByScene('scene_001' as SceneId)[0]?.keyframeMode).toBe(
       'manual',

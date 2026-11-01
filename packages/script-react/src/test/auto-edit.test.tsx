@@ -4,7 +4,7 @@ import { fireEvent } from '@testing-library/react'
 import type { Editor } from '@tiptap/core'
 import {
   createMemoryEntityDictionary,
-  createWorkspaceSession,
+  createDramaSession,
   seedFeatureFilm,
   seedFeatureFilmEntities,
 } from '@dreamloom/script-core'
@@ -14,7 +14,7 @@ import { autoEditBlockKey } from '../extensions/auto-edit.js'
 const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 function createEditor() {
-  const session = createWorkspaceSession(seedFeatureFilm())
+  const session = createDramaSession(seedFeatureFilm())
   const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
   const editor = createScriptEditor({
     session,

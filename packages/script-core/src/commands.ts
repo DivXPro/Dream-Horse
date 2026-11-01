@@ -11,7 +11,7 @@ import type {
 } from './schema.js'
 import { DEFAULT_CHARACTER_COLOR, createId, pickCharacterColor } from './schema.js'
 import type { EntityDictionary } from './entity-dictionary.js'
-import type { WorkspaceSession } from './workspace.js'
+import type { DramaSession } from './drama.js'
 
 export type CommandResult<T> =
   | { ok: true; value: T }
@@ -34,7 +34,7 @@ export class CommandError extends Error {
  * before any write; a failed validation throws `CommandError` without committing.
  */
 export function createLocationAndAssignToScene(
-  session: WorkspaceSession,
+  session: DramaSession,
   dictionary: EntityDictionary,
   input: { sceneId: SceneId; name: string },
 ): LocationId {
@@ -58,7 +58,7 @@ export function createLocationAndAssignToScene(
  * the command aborts without writing a document reference.
  */
 export function createCharacterAndAssignCue(
-  session: WorkspaceSession,
+  session: DramaSession,
   dictionary: EntityDictionary,
   input: { blockId: BlockId; name: string; color?: string },
 ): CommandResult<CharacterId> {
@@ -98,7 +98,7 @@ export function createCharacterAndAssignCue(
  * 只给 `heading.text` 时保留旧行为:文本原样落盘、不关联场地。
  */
 export function createScene(
-  session: WorkspaceSession,
+  session: DramaSession,
   input: {
     episodeId: EpisodeId
     afterSceneId?: SceneId
@@ -152,7 +152,7 @@ const INT_EXT_SHORT_MARKER: Record<IntExt, string> = {
  * the destination scene to exist; the block keeps its stable `blockId`.
  */
 export function moveBlock(
-  session: WorkspaceSession,
+  session: DramaSession,
   input: { blockId: BlockId; fromSceneId: SceneId; toSceneId: SceneId; afterBlockId?: BlockId },
 ): CommandResult<void> {
   const fromScene = session.getScene(input.fromSceneId)
@@ -194,7 +194,7 @@ export type AppendBlocksResult = {
  * nothing is written to either store.
  */
 export function appendBlocks(
-  session: WorkspaceSession,
+  session: DramaSession,
   dictionary: EntityDictionary,
   input: { sceneId: SceneId; afterBlockId?: BlockId; blocks: AppendBlockInput[] },
 ): CommandResult<AppendBlocksResult> {
@@ -273,7 +273,7 @@ export function appendBlocks(
 }
 
 export function setSceneStatus(
-  session: WorkspaceSession,
+  session: DramaSession,
   input: { sceneId: SceneId; status: SceneStatus },
 ): CommandResult<void> {
   if (!session.getScene(input.sceneId)) {
@@ -291,7 +291,7 @@ export function setSceneStatus(
  * every other runtime-created row; the caller owns the default title.
  */
 export function createEpisode(
-  session: WorkspaceSession,
+  session: DramaSession,
   input: { title: string },
 ): EpisodeId {
   const title = input.title.trim()
@@ -305,7 +305,7 @@ export function createEpisode(
 
 /** Rename an episode in one observable Loro change. */
 export function renameEpisode(
-  session: WorkspaceSession,
+  session: DramaSession,
   input: { episodeId: EpisodeId; title: string },
 ): void {
   const title = input.title.trim()
@@ -320,12 +320,12 @@ export function renameEpisode(
 
 /**
  * Delete an episode and all of its blocks in one observable Loro change.
- * Entity rows (characters/locations) are workspace-level and untouched. The
+ * Entity rows (characters/locations) are drama-level and untouched. The
  * last remaining episode cannot be deleted — this guard lives in the command,
  * not the UI.
  */
 export function deleteEpisode(
-  session: WorkspaceSession,
+  session: DramaSession,
   input: { episodeId: EpisodeId },
 ): void {
   if (!session.getEpisodeIds().includes(input.episodeId)) {
@@ -339,10 +339,10 @@ export function deleteEpisode(
   }, 'deleteEpisode')
 }
 
-export function undo(session: WorkspaceSession): boolean {
+export function undo(session: DramaSession): boolean {
   return session.undo()
 }
 
-export function redo(session: WorkspaceSession): boolean {
+export function redo(session: DramaSession): boolean {
   return session.redo()
 }

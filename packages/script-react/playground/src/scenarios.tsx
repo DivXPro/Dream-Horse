@@ -11,9 +11,9 @@ import {
   attachPersistence,
   createLocationAndAssignToScene,
   createRecoveryDraft,
-  createWorkspaceSession,
-  openWorkspaceStore,
-  restoreWorkspace,
+  createDramaSession,
+  openDramaStore,
+  restoreDrama,
   setSceneStatus,
 } from '@dreamloom/script-core'
 import type {
@@ -22,8 +22,8 @@ import type {
   ParserSuggestion,
   SceneId,
   ScriptFormatConfig,
-  WorkspaceSession,
-  WorkspaceStore,
+  DramaSession,
+  DramaStore,
   WriteLease,
 } from '@dreamloom/script-core'
 import '@dreamloom/script-react/styles.css'
@@ -48,15 +48,15 @@ declare global {
   }
 }
 
-// ─── Persisted workspace hook ────────────────────────────────────────────────
+// ─── Persisted drama hook ────────────────────────────────────────────────
 
-function usePersistedWorkspace(
+function usePersistedDrama(
   dbName: string,
-  workspaceId: string,
-  seed: () => WorkspaceSession,
+  dramaId: string,
+  seed: () => DramaSession,
 ) {
-  const [session, setSession] = useState<WorkspaceSession | null>(null)
-  const [store, setStore] = useState<WorkspaceStore | null>(null)
+  const [session, setSession] = useState<DramaSession | null>(null)
+  const [store, setStore] = useState<DramaStore | null>(null)
   const [pending, setPending] = useState(0)
   const [bootKey, setBootKey] = useState(0)
 
@@ -65,9 +65,9 @@ function usePersistedWorkspace(
     let persistence: PersistenceHandle | null = null
     let unsubscribe: (() => void) | null = null
     void (async () => {
-      const store = await openWorkspaceStore(dbName)
-      const snapshot = await store.readSnapshot(workspaceId)
-      const session = snapshot ? await restoreWorkspace(store, workspaceId) : seed()
+      const store = await openDramaStore(dbName)
+      const snapshot = await store.readSnapshot(dramaId)
+      const session = snapshot ? await restoreDrama(store, dramaId) : seed()
       if (disposed) return
       if (!snapshot) {
         await attachPersistence(session, store).flush()
@@ -75,7 +75,7 @@ function usePersistedWorkspace(
       persistence = attachPersistence(session, store)
       unsubscribe = session.subscribe(() => {
         void persistence!.flush().then(async () => {
-          setPending(await store.updateCount(workspaceId))
+          setPending(await store.updateCount(dramaId))
         })
       })
       setStore(store)
@@ -86,7 +86,7 @@ function usePersistedWorkspace(
       unsubscribe?.()
       persistence?.dispose()
     }
-  }, [dbName, workspaceId, seed, bootKey])
+  }, [dbName, dramaId, seed, bootKey])
 
   const reset = useCallback(async () => {
     if (store) await store.deleteDatabase()
@@ -102,7 +102,7 @@ function usePersistedWorkspace(
 // ─── Scenarios ───────────────────────────────────────────────────────────────
 
 function BlankScenario() {
-  const [session] = useState(() => createWorkspaceSession(createBlankSnapshot()))
+  const [session] = useState(() => createDramaSession(createBlankSnapshot()))
   const [dictionary] = useState(createBlankDictionary)
   const [format, setFormat] = useState<ScriptFormat>('hollywood')
   return (
@@ -120,7 +120,7 @@ function FormatConfigPanel({
   session,
   dictionary,
 }: {
-  session: WorkspaceSession
+  session: DramaSession
   dictionary: EntityDictionary
 }) {
   const config = useScriptFormatConfig(session)
@@ -203,10 +203,10 @@ function FeatureFilmScenario() {
 }
 
 function OfflineReloadScenario() {
-  const seed = useCallback(() => createNamedFixtureSession('workspace_offline'), [])
-  const { session, pending, reset } = usePersistedWorkspace(
+  const seed = useCallback(() => createNamedFixtureSession('drama_offline'), [])
+  const { session, pending, reset } = usePersistedDrama(
     'offline-reload-db',
-    'workspace_offline',
+    'drama_offline',
     seed,
   )
   // The dictionary is app-managed, not persisted: entity data lives outside the
@@ -337,7 +337,7 @@ function LockSimulatorScenario() {
     a: null,
     b: null,
   })
-  const [draft, setDraft] = useState<WorkspaceSession | null>(null)
+  const [draft, setDraft] = useState<DramaSession | null>(null)
 
   const acquireFor = (holder: 'user_a' | 'user_b') => {
     const result = leases.current.acquire({ kind: 'scene', id: 'scene_001' }, holder, 30_000)
@@ -408,7 +408,7 @@ function LockSimulatorScenario() {
       </div>
       {draft && (
         <div data-testid="recovery-draft">
-          恢复草稿: <code>{draft.workspaceId}</code>
+          恢复草稿: <code>{draft.dramaId}</code>
         </div>
       )}
     </section>

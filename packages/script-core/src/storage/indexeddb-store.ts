@@ -1,15 +1,16 @@
 import Dexie from 'dexie'
 import type { Table } from 'dexie'
-import { WorkspaceSnapshotSchema } from '../schema.js'
+import { DramaSnapshotSchema } from '../schema.js'
 import { createId } from '../schema.js'
-import { createWorkspaceSession, WorkspaceSession } from '../workspace.js'
-import type { RestoreWarning } from '../workspace.js'
+import { createDramaSession, DramaSession } from '../drama.js'
+import type { RestoreWarning } from '../drama.js'
 import { shouldCompact } from './compactor.js'
+import { DramaSnapshotInvalidError } from '../errors.js'
 
 // ─── Row shapes ──────────────────────────────────────────────────────────────
 
 export type SnapshotRow = {
-  workspaceId: string
+  dramaId: string
   snapshotBytes: Uint8Array
   frontier: string
   version: Uint8Array
@@ -17,21 +18,21 @@ export type SnapshotRow = {
 }
 
 export type UpdateRow = {
-  workspaceId: string
+  dramaId: string
   sequence: number
   bytes: Uint8Array
   createdAt: number
 }
 
 export type SuggestionRow = {
-  workspaceId: string
+  dramaId: string
   blockId: string
   payload: unknown
   sourceVersion: number
 }
 
 export type PreferenceRow = {
-  workspaceId: string
+  dramaId: string
   key: string
   value: unknown
 }
@@ -42,36 +43,36 @@ export type PreferenceRow = {
  * Append-first IndexedDB persistence. The store is a structural interface so
  * tests can wrap it (e.g. to simulate a rejected write).
  */
-export type WorkspaceStore = {
+export type DramaStore = {
   readonly dbName: string
   deleteDatabase(): Promise<void>
   writeSnapshot(row: SnapshotRow): Promise<void>
-  readSnapshot(workspaceId: string): Promise<SnapshotRow | undefined>
-  appendUpdates(workspaceId: string, updates: UpdateRow[]): Promise<void>
-  readUpdates(workspaceId: string): Promise<UpdateRow[]>
-  deleteAllUpdates(workspaceId: string): Promise<void>
-  updateCount(workspaceId: string): Promise<number>
-  updateBytes(workspaceId: string): Promise<number>
-  maxSequence(workspaceId: string): Promise<number>
+  readSnapshot(dramaId: string): Promise<SnapshotRow | undefined>
+  appendUpdates(dramaId: string, updates: UpdateRow[]): Promise<void>
+  readUpdates(dramaId: string): Promise<UpdateRow[]>
+  deleteAllUpdates(dramaId: string): Promise<void>
+  updateCount(dramaId: string): Promise<number>
+  updateBytes(dramaId: string): Promise<number>
+  maxSequence(dramaId: string): Promise<number>
   putSuggestion(row: SuggestionRow): Promise<void>
-  getSuggestions(workspaceId: string): Promise<SuggestionRow[]>
-  deleteSuggestion(workspaceId: string, blockId: string): Promise<void>
-  putPreference(workspaceId: string, key: string, value: unknown): Promise<void>
-  getPreference(workspaceId: string, key: string): Promise<unknown>
+  getSuggestions(dramaId: string): Promise<SuggestionRow[]>
+  deleteSuggestion(dramaId: string, blockId: string): Promise<void>
+  putPreference(dramaId: string, key: string, value: unknown): Promise<void>
+  getPreference(dramaId: string, key: string): Promise<unknown>
 }
 
-export async function openWorkspaceStore(dbName: string): Promise<WorkspaceStore> {
+export async function openDramaStore(dbName: string): Promise<DramaStore> {
   const db = new Dexie(dbName)
   db.version(1).stores({
-    workspace_snapshot: '&workspaceId, createdAt',
-    workspace_updates: '[workspaceId+sequence], workspaceId, sequence, createdAt',
-    parser_suggestions: '[workspaceId+blockId], workspaceId, blockId',
-    local_preferences: '[workspaceId+key], workspaceId, key',
+    drama_snapshot: '&dramaId, createdAt',
+    drama_updates: '[dramaId+sequence], dramaId, sequence, createdAt',
+    parser_suggestions: '[dramaId+blockId], dramaId, blockId',
+    local_preferences: '[dramaId+key], dramaId, key',
   })
   await db.open()
 
-  const snapshot = (): Table => db.table('workspace_snapshot')
-  const updates = (): Table => db.table('workspace_updates')
+  const snapshot = (): Table => db.table('drama_snapshot')
+  const updates = (): Table => db.table('drama_updates')
   const suggestions = (): Table => db.table('parser_suggestions')
   const preferences = (): Table => db.table('local_preferences')
 
@@ -86,45 +87,45 @@ export async function openWorkspaceStore(dbName: string): Promise<WorkspaceStore
       await snapshot().put(row)
     },
 
-    async readSnapshot(workspaceId: string): Promise<SnapshotRow | undefined> {
-      return snapshot().get(workspaceId) as Promise<SnapshotRow | undefined>
+    async readSnapshot(dramaId: string): Promise<SnapshotRow | undefined> {
+      return snapshot().get(dramaId) as Promise<SnapshotRow | undefined>
     },
 
-    async appendUpdates(workspaceId: string, rows: UpdateRow[]): Promise<void> {
+    async appendUpdates(dramaId: string, rows: UpdateRow[]): Promise<void> {
       if (rows.length === 0) return
-      await updates().bulkPut(rows.map((row) => ({ ...row, workspaceId })))
+      await updates().bulkPut(rows.map((row) => ({ ...row, dramaId })))
     },
 
-    async readUpdates(workspaceId: string): Promise<UpdateRow[]> {
+    async readUpdates(dramaId: string): Promise<UpdateRow[]> {
       return (await updates()
-        .where('[workspaceId+sequence]')
-        .between([workspaceId, Dexie.minKey], [workspaceId, Dexie.maxKey])
+        .where('[dramaId+sequence]')
+        .between([dramaId, Dexie.minKey], [dramaId, Dexie.maxKey])
         .toArray()) as UpdateRow[]
     },
 
-    async deleteAllUpdates(workspaceId: string): Promise<void> {
-      await updates().where('workspaceId').equals(workspaceId).delete()
+    async deleteAllUpdates(dramaId: string): Promise<void> {
+      await updates().where('dramaId').equals(dramaId).delete()
     },
 
-    async updateCount(workspaceId: string): Promise<number> {
-      return updates().where('workspaceId').equals(workspaceId).count()
+    async updateCount(dramaId: string): Promise<number> {
+      return updates().where('dramaId').equals(dramaId).count()
     },
 
-    async updateBytes(workspaceId: string): Promise<number> {
+    async updateBytes(dramaId: string): Promise<number> {
       let total = 0
       await updates()
-        .where('workspaceId')
-        .equals(workspaceId)
+        .where('dramaId')
+        .equals(dramaId)
         .each((row: UpdateRow) => {
           total += row.bytes.byteLength
         })
       return total
     },
 
-    async maxSequence(workspaceId: string): Promise<number> {
+    async maxSequence(dramaId: string): Promise<number> {
       const row = (await updates()
-        .where('[workspaceId+sequence]')
-        .between([workspaceId, Dexie.minKey], [workspaceId, Dexie.maxKey])
+        .where('[dramaId+sequence]')
+        .between([dramaId, Dexie.minKey], [dramaId, Dexie.maxKey])
         .last()) as UpdateRow | undefined
       return row?.sequence ?? 0
     },
@@ -133,20 +134,20 @@ export async function openWorkspaceStore(dbName: string): Promise<WorkspaceStore
       await suggestions().put(row)
     },
 
-    async getSuggestions(workspaceId: string): Promise<SuggestionRow[]> {
-      return (await suggestions().where('workspaceId').equals(workspaceId).toArray()) as SuggestionRow[]
+    async getSuggestions(dramaId: string): Promise<SuggestionRow[]> {
+      return (await suggestions().where('dramaId').equals(dramaId).toArray()) as SuggestionRow[]
     },
 
-    async deleteSuggestion(workspaceId: string, blockId: string): Promise<void> {
-      await suggestions().where('[workspaceId+blockId]').equals([workspaceId, blockId]).delete()
+    async deleteSuggestion(dramaId: string, blockId: string): Promise<void> {
+      await suggestions().where('[dramaId+blockId]').equals([dramaId, blockId]).delete()
     },
 
-    async putPreference(workspaceId: string, key: string, value: unknown): Promise<void> {
-      await preferences().put({ workspaceId, key, value })
+    async putPreference(dramaId: string, key: string, value: unknown): Promise<void> {
+      await preferences().put({ dramaId, key, value })
     },
 
-    async getPreference(workspaceId: string, key: string): Promise<unknown> {
-      const row = (await preferences().get([workspaceId, key])) as PreferenceRow | undefined
+    async getPreference(dramaId: string, key: string): Promise<unknown> {
+      const row = (await preferences().get([dramaId, key])) as PreferenceRow | undefined
       return row?.value
     },
   }
@@ -172,10 +173,10 @@ export type PersistenceHandle = {
  * through `getStatus()` and never touches the in-memory session.
  */
 export function attachPersistence(
-  session: WorkspaceSession,
-  store: WorkspaceStore,
+  session: DramaSession,
+  store: DramaStore,
 ): PersistenceHandle {
-  const workspaceId = session.workspaceId
+  const dramaId = session.dramaId
   let status: PersistenceStatus = { state: 'idle' }
 
   const unsubscribe = session.subscribeLocalUpdates(() => {
@@ -184,7 +185,7 @@ export function attachPersistence(
 
   async function writeSnapshotRow(): Promise<SnapshotRow> {
     const row: SnapshotRow = {
-      workspaceId,
+      dramaId,
       snapshotBytes: new TextEncoder().encode(JSON.stringify(session.exportSnapshot())),
       frontier: JSON.stringify(session.getFrontier()),
       version: session.getVersionBytes(),
@@ -196,26 +197,26 @@ export function attachPersistence(
 
   async function compactIfNeeded(): Promise<void> {
     const [count, bytes] = await Promise.all([
-      store.updateCount(workspaceId),
-      store.updateBytes(workspaceId),
+      store.updateCount(dramaId),
+      store.updateBytes(dramaId),
     ])
     if (!shouldCompact(count, bytes)) return
     await writeSnapshotRow()
-    await store.deleteAllUpdates(workspaceId)
+    await store.deleteAllUpdates(dramaId)
   }
 
   async function flushInternal(): Promise<void> {
     try {
-      const existing = await store.readSnapshot(workspaceId)
+      const existing = await store.readSnapshot(dramaId)
       if (!existing) {
         await writeSnapshotRow()
       } else {
         // Export the changes that happened since the persisted snapshot.
         const update = session.exportUpdateFrom(existing.version)
         if (update.length > 0) {
-          const sequence = (await store.maxSequence(workspaceId)) + 1
-          await store.appendUpdates(workspaceId, [
-            { workspaceId, sequence, bytes: update, createdAt: Date.now() },
+          const sequence = (await store.maxSequence(dramaId)) + 1
+          await store.appendUpdates(dramaId, [
+            { dramaId, sequence, bytes: update, createdAt: Date.now() },
           ])
         }
       }
@@ -246,17 +247,17 @@ export function attachPersistence(
  * Malformed updates are skipped and reported through `session.restoreWarnings`;
  * the last valid snapshot still opens.
  */
-export async function restoreWorkspace(
-  store: WorkspaceStore,
-  workspaceId: string,
-): Promise<WorkspaceSession> {
-  const snapshot = await store.readSnapshot(workspaceId)
-  const updates = await store.readUpdates(workspaceId)
+export async function restoreDrama(
+  store: DramaStore,
+  dramaId: string,
+): Promise<DramaSession> {
+  const snapshot = await store.readSnapshot(dramaId)
+  const updates = await store.readUpdates(dramaId)
 
   const parsed = snapshot ? parseSnapshot(snapshot.snapshotBytes) : undefined
   const session = parsed
-    ? createWorkspaceSession(parsed.snapshot)
-    : createWorkspaceSession()
+    ? createDramaSession(parsed.snapshot)
+    : createDramaSession()
 
   const warnings: RestoreWarning[] = (parsed?.repairs ?? []).map((message) => ({
     code: 'SNAPSHOT_REPAIRED',
@@ -282,22 +283,46 @@ export async function restoreWorkspace(
 }
 
 function parseSnapshot(bytes: Uint8Array): {
-  snapshot: ReturnType<typeof WorkspaceSnapshotSchema.parse>
+  snapshot: ReturnType<typeof DramaSnapshotSchema.parse>
   repairs: string[]
 } {
   const text = new TextDecoder().decode(bytes)
-  const parsed: unknown = JSON.parse(text)
-  const first = WorkspaceSnapshotSchema.safeParse(parsed)
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch (error) {
+    throw new DramaSnapshotInvalidError({ cause: error })
+  }
+  // 2026-11 的 workspace→drama 改名只动了持久化字段名：改名前的快照顶层仍是
+  // `workspaceId`。这是已知的一次性旧格式，读取时直接采纳，不当作损坏告警。
+  adoptLegacyDramaId(parsed)
+  const first = DramaSnapshotSchema.safeParse(parsed)
   if (first.success) return { snapshot: first.data, repairs: [] }
 
-  // 历史坏写入曾落盘过缺稳定 id 的 sceneHeading(见线上 workspace_dreamloom
+  // 历史坏写入曾落盘过缺稳定 id 的 sceneHeading(见线上 dreamloom
   // 事故):能修则修——给缺 blockId/sceneId 的块补发新 id 后重新校验;
   // 修不了的损坏原样抛出,绝不静默吞掉。
   const repairs: string[] = []
   repairSceneHeadingIds(parsed, repairs)
-  const second = WorkspaceSnapshotSchema.safeParse(parsed)
-  if (!second.success) throw first.error
+  const second = DramaSnapshotSchema.safeParse(parsed)
+  if (!second.success) throw new DramaSnapshotInvalidError({ cause: first.error })
   return { snapshot: second.data, repairs }
+}
+
+/**
+ * 采纳改名前的顶层 `workspaceId` 作为 `dramaId`。
+ *
+ * 只处理快照对象自身这一个字段：episodes / blocks / 实体 id 都不含旧名，
+ * 所以不做递归改写，避免误伤正文里的同名字符串。
+ */
+function adoptLegacyDramaId(parsed: unknown): void {
+  if (typeof parsed !== 'object' || parsed === null) return
+  const node = parsed as Record<string, unknown>
+  if (typeof node['dramaId'] === 'string') return
+  const legacy = node['workspaceId']
+  if (typeof legacy !== 'string') return
+  node['dramaId'] = legacy
+  delete node['workspaceId']
 }
 
 /**

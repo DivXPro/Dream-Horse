@@ -10,7 +10,7 @@ import { createTestRuntime, renderWithRuntime } from './helpers.js'
 function renderCharactersWithImageGen(fetchFn: typeof fetch) {
   const runtime = {
     ...createTestRuntime(),
-    imageGen: { baseUrl: '/api', workspaceId: 'workspace_dreamloom', fetchFn },
+    imageGen: { baseUrl: '/api', dramaId: 'dreamloom', fetchFn },
   }
   return {
     runtime,
@@ -39,7 +39,7 @@ function makeImageGenFetch(posted: Record<string, unknown>[], jobGate?: Promise<
       return jsonResponse({
         job: {
           id: 'job_1',
-          workspaceId: 'workspace_dreamloom',
+          dramaId: 'dreamloom',
           provider: 'mock',
           model: null,
           status: 'running',

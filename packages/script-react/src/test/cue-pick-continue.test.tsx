@@ -4,7 +4,7 @@ import type { Editor } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import {
   createMemoryEntityDictionary,
-  createWorkspaceSession,
+  createDramaSession,
   seedFeatureFilm,
   seedFeatureFilmEntities,
 } from '@dreamloom/script-core'
@@ -33,7 +33,7 @@ function createEditor() {
     </button>
   )
   const unregister = registerScriptComponents({ pickers: { entityCombobox: StubCombobox } })
-  const session = createWorkspaceSession(seedFeatureFilm())
+  const session = createDramaSession(seedFeatureFilm())
   const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
   const editor = createScriptEditor({
     session,

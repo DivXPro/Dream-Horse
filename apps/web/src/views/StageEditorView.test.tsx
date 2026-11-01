@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import {
   createMemoryEntityStore,
-  createWorkspaceSession,
+  createDramaSession,
   seedFeatureFilm,
   seedFeatureFilmEntities,
 } from '@dreamloom/script-core'
@@ -11,7 +11,7 @@ import { AppRuntimeContext } from '../runtime.js'
 import type { AppRuntime } from '../runtime.js'
 import { getStageScene, listStageScenes, publishStageScene, updateStageScene } from '../stage/api.js'
 import { StageEditorView } from './StageEditorView.js'
-import { WorkspaceStageView } from './WorkspaceStageView.js'
+import { DramaStageView } from './DramaStageView.js'
 
 type StudioConfig = {
   project: string
@@ -60,20 +60,20 @@ vi.mock('../stage/api.js', async (importOriginal) => ({
 
 const scenes: Record<string, StageSceneDocument> = {
   scene_A: {
-    id: 'scene_A', workspaceId: 'w1', name: 'Scene A', scope: 'workspace',
+    id: 'scene_A', dramaId: 'w1', name: 'Scene A', scope: 'drama',
     revision: 1, createdAt: 100, updatedAt: 100, state: { scene: 'A' },
     stateVersion: 1, libraryEntryIds: [],
   },
   scene_B: {
-    id: 'scene_B', workspaceId: 'w1', name: 'Scene B', scope: 'workspace',
+    id: 'scene_B', dramaId: 'w1', name: 'Scene B', scope: 'drama',
     revision: 4, createdAt: 200, updatedAt: 200, state: { scene: 'B' },
     stateVersion: 1, libraryEntryIds: [],
   },
 }
 
 const runtime: AppRuntime = {
-  workspaceId: 'w1',
-  session: createWorkspaceSession({ ...seedFeatureFilm(), workspaceId: 'w1' }),
+  dramaId: 'w1',
+  session: createDramaSession({ ...seedFeatureFilm(), dramaId: 'w1' }),
   entityStore: createMemoryEntityStore(seedFeatureFilmEntities()),
   assetStore: {
     upload: async () => ({ assetId: 'asset_test' }),
@@ -156,7 +156,7 @@ test('A→B→A route remounts reset the singleton after pending flush and resto
     camera.history[2]!.state.onStateChange({ scene: 'A-current' })
   })
   expect(updateStageScene).toHaveBeenLastCalledWith(
-    { baseUrl: '', workspaceId: 'w1' },
+    { baseUrl: '', dramaId: 'w1' },
     'scene_A',
     { name: 'Scene A', state: { scene: 'A-current' }, expectedRevision: 1 },
   )
@@ -185,7 +185,7 @@ test('scene A exit flush rejection still resets A and lets scene B boot with its
       camera.history[1]!.state.onStateChange({ scene: 'B-current' })
     })
     expect(updateStageScene).toHaveBeenLastCalledWith(
-      { baseUrl: '', workspaceId: 'w1' },
+      { baseUrl: '', dramaId: 'w1' },
       'scene_B',
       { name: 'Scene B', state: { scene: 'B-current' }, expectedRevision: 4 },
     )
@@ -211,7 +211,7 @@ test('publish waits for a slow scene-exit save before snapshotting', async () =>
   await act(async () => {
     camera.history[0]!.state.onStateChange({ scene: 'A-latest' })
   })
-  view.rerender(<WorkspaceStageView workspaceId="w1" />)
+  view.rerender(<DramaStageView dramaId="w1" />)
   await requestPublish()
 
   expect(publishStageScene).not.toHaveBeenCalled()
@@ -219,7 +219,7 @@ test('publish waits for a slow scene-exit save before snapshotting', async () =>
     saving.resolve({ ...scenes.scene_A!, state: { scene: 'A-latest' }, revision: 2 })
   })
   await waitFor(() => expect(publishStageScene).toHaveBeenCalledWith(
-    { baseUrl: '', workspaceId: 'w1' },
+    { baseUrl: '', dramaId: 'w1' },
     'scene_A',
   ))
 })
@@ -231,7 +231,7 @@ test('failed scene-exit flush blocks publish but does not block the next scene b
   try {
     expect(await screen.findByTestId('camera-scene')).toHaveTextContent('stage:scene_A')
     camera.flushState.mockRejectedValueOnce(failure)
-    view.rerender(<WorkspaceStageView workspaceId="w1" />)
+    view.rerender(<DramaStageView dramaId="w1" />)
     await requestPublish()
 
     expect(await screen.findByRole('alert')).toHaveTextContent('exit save unavailable')

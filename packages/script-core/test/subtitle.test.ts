@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { createWorkspaceSession, seedFeatureFilm } from '../src/index.js'
-import type { WorkspaceSnapshot } from '../src/index.js'
+import { createDramaSession, seedFeatureFilm } from '../src/index.js'
+import type { DramaSnapshot } from '../src/index.js'
 
 /** The fixture with a subtitle block (carrying a mention) appended. */
-function seedWithSubtitle(): WorkspaceSnapshot {
+function seedWithSubtitle(): DramaSnapshot {
   const snapshot = seedFeatureFilm()
   snapshot.episodes.episode_001!.blocks.push({
     type: 'subtitle',
@@ -16,7 +16,7 @@ function seedWithSubtitle(): WorkspaceSnapshot {
 
 describe('subtitle blocks in snapshots', () => {
   it('round-trips text and mentions through export → seed → export', () => {
-    const first = createWorkspaceSession(seedWithSubtitle())
+    const first = createDramaSession(seedWithSubtitle())
     const exported = first.exportSnapshot()
     const subtitle = exported.episodes.episode_001!.blocks.find(
       (block) => block.type === 'subtitle',
@@ -28,7 +28,7 @@ describe('subtitle blocks in snapshots', () => {
       mentions: [{ characterId: 'character_001', index: 4 }],
     })
 
-    const restored = createWorkspaceSession(exported)
+    const restored = createDramaSession(exported)
     const again = restored
       .exportSnapshot()
       .episodes.episode_001!.blocks.find((block) => block.type === 'subtitle')

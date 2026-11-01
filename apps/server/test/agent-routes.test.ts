@@ -8,9 +8,9 @@ import { MockLanguageModelV3 } from 'ai/test'
 import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import type { AgentLlmProvider } from '../src/agent/llm/index.js'
-import { registerTestWorkspaces } from './fixtures/register-workspaces.js'
+import { registerTestDramas } from './fixtures/register-dramas.js'
 
-const WS = 'workspace_dreamloom'
+const WS = 'dreamloom'
 let app: FastifyInstance
 let tmp: string
 
@@ -48,7 +48,7 @@ beforeAll(async () => {
     assetStorage: createLocalObjectStorage(join(tmp, 'assets')),
     agentLlm: { providers: new Map([['mock', mockProvider()]]), defaultProvider: 'mock' },
   })
-  await registerTestWorkspaces(app, [WS])
+  await registerTestDramas(app, [WS])
 })
 afterAll(async () => {
   await app.close()
@@ -57,52 +57,52 @@ afterAll(async () => {
 
 describe('agent routes', () => {
   test('providers advertises the configured registry', async () => {
-    const res = await app.inject({ method: 'GET', url: `/api/workspaces/${WS}/agent/providers` })
+    const res = await app.inject({ method: 'GET', url: `/api/dramas/${WS}/agent/providers` })
     expect(res.statusCode).toBe(200)
     expect(res.json().defaultProvider).toBe('mock')
     expect(res.json().providers[0].capabilities.toolCalling).toBe(true)
   })
 
   test('session lifecycle: create → put/get messages → delete', async () => {
-    const created = await app.inject({ method: 'POST', url: `/api/workspaces/${WS}/agent/sessions`, payload: {} })
+    const created = await app.inject({ method: 'POST', url: `/api/dramas/${WS}/agent/sessions`, payload: {} })
     expect(created.statusCode).toBe(200)
     const { session } = created.json()
     const messages = [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: '你好' }] }]
     const put = await app.inject({
       method: 'PUT',
-      url: `/api/workspaces/${WS}/agent/sessions/${session.id}/messages`,
+      url: `/api/dramas/${WS}/agent/sessions/${session.id}/messages`,
       payload: { messages },
     })
     expect(put.statusCode).toBe(204)
-    const got = await app.inject({ method: 'GET', url: `/api/workspaces/${WS}/agent/sessions/${session.id}/messages` })
+    const got = await app.inject({ method: 'GET', url: `/api/dramas/${WS}/agent/sessions/${session.id}/messages` })
     expect(got.json().messages).toHaveLength(1)
-    const del = await app.inject({ method: 'DELETE', url: `/api/workspaces/${WS}/agent/sessions/${session.id}` })
+    const del = await app.inject({ method: 'DELETE', url: `/api/dramas/${WS}/agent/sessions/${session.id}` })
     expect(del.statusCode).toBe(204)
-    expect((await app.inject({ method: 'GET', url: `/api/workspaces/${WS}/agent/sessions/${session.id}/messages` })).statusCode).toBe(404)
+    expect((await app.inject({ method: 'GET', url: `/api/dramas/${WS}/agent/sessions/${session.id}/messages` })).statusCode).toBe(404)
   })
 
   test('put messages accepts a body over the 1 MiB Fastify default', async () => {
     // Long sessions re-send the whole transcript: >1 MiB must not 413.
-    const created = await app.inject({ method: 'POST', url: `/api/workspaces/${WS}/agent/sessions`, payload: {} })
+    const created = await app.inject({ method: 'POST', url: `/api/dramas/${WS}/agent/sessions`, payload: {} })
     const { session } = created.json()
     const longText = '长文本'.repeat(600 * 1024) // ~1.8 MiB, well under the 10 MiB cap
     const put = await app.inject({
       method: 'PUT',
-      url: `/api/workspaces/${WS}/agent/sessions/${session.id}/messages`,
+      url: `/api/dramas/${WS}/agent/sessions/${session.id}/messages`,
       payload: { messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: longText }] }] },
     })
     expect(put.statusCode).toBe(204)
-    const got = await app.inject({ method: 'GET', url: `/api/workspaces/${WS}/agent/sessions/${session.id}/messages` })
+    const got = await app.inject({ method: 'GET', url: `/api/dramas/${WS}/agent/sessions/${session.id}/messages` })
     expect(got.json().messages[0].parts[0].text).toBe(longText)
-    await app.inject({ method: 'DELETE', url: `/api/workspaces/${WS}/agent/sessions/${session.id}` })
+    await app.inject({ method: 'DELETE', url: `/api/dramas/${WS}/agent/sessions/${session.id}` })
   })
 
   test('chat streams a UI message stream over SSE', async () => {
-    const created = await app.inject({ method: 'POST', url: `/api/workspaces/${WS}/agent/sessions`, payload: {} })
+    const created = await app.inject({ method: 'POST', url: `/api/dramas/${WS}/agent/sessions`, payload: {} })
     const { session } = created.json()
     const res = await app.inject({
       method: 'POST',
-      url: `/api/workspaces/${WS}/agent/chat`,
+      url: `/api/dramas/${WS}/agent/chat`,
       payload: { sessionId: session.id, messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: 'hi' }] }] },
     })
     expect(res.statusCode).toBe(200)
@@ -151,15 +151,15 @@ describe('agent routes', () => {
       assetStorage: createLocalObjectStorage(join(tmp, 'assets-ctx')),
       agentLlm: { providers: new Map([['mock', capturing]]), defaultProvider: 'mock' },
     })
-    await registerTestWorkspaces(local, [WS])
+    await registerTestDramas(local, [WS])
     try {
-      const created = await local.inject({ method: 'POST', url: `/api/workspaces/${WS}/agent/sessions`, payload: {} })
+      const created = await local.inject({ method: 'POST', url: `/api/dramas/${WS}/agent/sessions`, payload: {} })
       const { session } = created.json()
       const messages = [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: 'hi' }] }]
 
       const withCtx = await local.inject({
         method: 'POST',
-        url: `/api/workspaces/${WS}/agent/chat`,
+        url: `/api/dramas/${WS}/agent/chat`,
         payload: { sessionId: session.id, messages, context: '用户正在「写作」视图,编辑剧本《暗河》' },
       })
       expect(withCtx.statusCode).toBe(200)
@@ -169,7 +169,7 @@ describe('agent routes', () => {
 
       const withoutCtx = await local.inject({
         method: 'POST',
-        url: `/api/workspaces/${WS}/agent/chat`,
+        url: `/api/dramas/${WS}/agent/chat`,
         payload: { sessionId: session.id, messages },
       })
       expect(withoutCtx.statusCode).toBe(200)
@@ -177,7 +177,7 @@ describe('agent routes', () => {
 
       const badCtx = await local.inject({
         method: 'POST',
-        url: `/api/workspaces/${WS}/agent/chat`,
+        url: `/api/dramas/${WS}/agent/chat`,
         payload: { sessionId: session.id, messages, context: 123 },
       })
       expect(badCtx.statusCode).toBe(400)
@@ -191,12 +191,12 @@ describe('agent routes', () => {
       dbPath: join(tmp, 'bare.db'),
       assetStorage: createLocalObjectStorage(join(tmp, 'assets2')),
     })
-    await registerTestWorkspaces(bare, [WS])
-    const created = await bare.inject({ method: 'POST', url: `/api/workspaces/${WS}/agent/sessions`, payload: {} })
+    await registerTestDramas(bare, [WS])
+    const created = await bare.inject({ method: 'POST', url: `/api/dramas/${WS}/agent/sessions`, payload: {} })
     const { session } = created.json()
     const res = await bare.inject({
       method: 'POST',
-      url: `/api/workspaces/${WS}/agent/chat`,
+      url: `/api/dramas/${WS}/agent/chat`,
       payload: { sessionId: session.id, messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: 'hi' }] }] },
     })
     expect(res.statusCode).toBe(400)
@@ -240,12 +240,12 @@ describe('agent routes', () => {
       assetStorage: createLocalObjectStorage(join(tmp, 'assets3')),
       agentLlm: { providers: new Map([['mock', clientToolProvider()]]), defaultProvider: 'mock' },
     })
-    await registerTestWorkspaces(app2, [WS])
-    const created = await app2.inject({ method: 'POST', url: `/api/workspaces/${WS}/agent/sessions`, payload: {} })
+    await registerTestDramas(app2, [WS])
+    const created = await app2.inject({ method: 'POST', url: `/api/dramas/${WS}/agent/sessions`, payload: {} })
     const { session } = created.json()
     const res = await app2.inject({
       method: 'POST',
-      url: `/api/workspaces/${WS}/agent/chat`,
+      url: `/api/dramas/${WS}/agent/chat`,
       payload: { sessionId: session.id, messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: '读一下剧本' }] }] },
     })
     expect(res.statusCode).toBe(200)
@@ -262,7 +262,7 @@ describe('agent routes', () => {
     // hijack — a bogus sessionId must not reach the model or the stream.
     const res = await app.inject({
       method: 'POST',
-      url: `/api/workspaces/${WS}/agent/chat`,
+      url: `/api/dramas/${WS}/agent/chat`,
       payload: { sessionId: 'pisession_missing', messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: 'hi' }] }] },
     })
     expect(res.statusCode).toBe(404)
@@ -304,9 +304,9 @@ describe('agent routes', () => {
       assetStorage: createLocalObjectStorage(join(tmp, 'assets-attachments')),
       agentLlm: { providers: new Map([['mock', capturing]]), defaultProvider: 'mock' },
     })
-    await registerTestWorkspaces(local, [WS])
+    await registerTestDramas(local, [WS])
     try {
-      const created = await local.inject({ method: 'POST', url: `/api/workspaces/${WS}/agent/sessions`, payload: {} })
+      const created = await local.inject({ method: 'POST', url: `/api/dramas/${WS}/agent/sessions`, payload: {} })
       const { session } = created.json()
       const boundary = '----dreamloom-attachment-boundary'
       const bytes = Buffer.from('你好,世界')
@@ -321,7 +321,7 @@ describe('agent routes', () => {
       ])
       const uploaded = await local.inject({
         method: 'POST',
-        url: `/api/workspaces/${WS}/agent/sessions/${session.id}/attachments`,
+        url: `/api/dramas/${WS}/agent/sessions/${session.id}/attachments`,
         headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
         payload: multipart,
       })
@@ -330,7 +330,7 @@ describe('agent routes', () => {
 
       const res = await local.inject({
         method: 'POST',
-        url: `/api/workspaces/${WS}/agent/chat`,
+        url: `/api/dramas/${WS}/agent/chat`,
         payload: {
           sessionId: session.id,
           messages: [{ id: 'm1', role: 'user', parts: [{ type: 'file', url: attachment.downloadUrl, mediaType: 'text/plain', filename: 'note.txt' }] }],
@@ -348,11 +348,11 @@ describe('agent routes', () => {
   })
 
   test('chat maps attachment resolution errors before the SSE hijack', async () => {
-    const created = await app.inject({ method: 'POST', url: `/api/workspaces/${WS}/agent/sessions`, payload: {} })
+    const created = await app.inject({ method: 'POST', url: `/api/dramas/${WS}/agent/sessions`, payload: {} })
     const { session } = created.json()
     const res = await app.inject({
       method: 'POST',
-      url: `/api/workspaces/${WS}/agent/chat`,
+      url: `/api/dramas/${WS}/agent/chat`,
       payload: {
         sessionId: session.id,
         messages: [{ id: 'm1', role: 'user', parts: [{ type: 'file', url: 'https://example.com/a.png', mediaType: 'image/png' }] }],

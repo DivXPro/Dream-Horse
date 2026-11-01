@@ -1,7 +1,7 @@
 import { mergeAttributes, Node } from '@tiptap/core'
 import type { ViewMutationRecord } from '@tiptap/pm/view'
 import { ReactNodeViewRenderer } from '@tiptap/react'
-import type { EntityDictionary, WorkspaceSession } from '@dreamloom/script-core'
+import type { EntityDictionary, DramaSession } from '@dreamloom/script-core'
 import { CharacterCueView } from './CharacterCueView.js'
 import { SceneHeadingView } from './SceneHeadingView.js'
 import { TransitionView } from './TransitionView.js'
@@ -133,7 +133,7 @@ export const SceneHeading = Node.create({
   addNodeView() {
     const storage = this.editor.extensionStorage as unknown as Record<
       string,
-      { session?: WorkspaceSession; dictionary?: EntityDictionary }
+      { session?: DramaSession; dictionary?: EntityDictionary }
     >
     const session = storage.scriptSessionBridge?.session
     if (!session) return null
@@ -182,7 +182,7 @@ export const CharacterCue = Node.create({
   addNodeView() {
     const storage = this.editor.extensionStorage as unknown as Record<
       string,
-      { session?: WorkspaceSession; dictionary?: EntityDictionary }
+      { session?: DramaSession; dictionary?: EntityDictionary }
     >
     const session = storage.scriptSessionBridge?.session
     if (!session) return null
@@ -236,7 +236,7 @@ export const Transition = Node.create({
   addNodeView() {
     const storage = this.editor.extensionStorage as unknown as Record<
       string,
-      { session?: WorkspaceSession; dictionary?: EntityDictionary }
+      { session?: DramaSession; dictionary?: EntityDictionary }
     >
     const session = storage.scriptSessionBridge?.session
     if (!session) return null

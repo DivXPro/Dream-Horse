@@ -8,9 +8,9 @@
  * — composition must never block the generation pipeline.
  */
 
-/** Structured materials assembled client-side from the CRDT workspace. */
+/** Structured materials assembled client-side from the CRDT drama. */
 export type VideoBriefCharacter = {
-  /** Workspace character id, used to auto-bind subject/voice resources. */
+  /** Drama character id, used to auto-bind subject/voice resources. */
   characterId?: string
   name: string
   appearance?: string

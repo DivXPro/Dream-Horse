@@ -7,27 +7,27 @@ beforeEach(() => {
   location.hash = ''
 })
 
-test('a script route is scoped by an explicit workspace ID', () => {
-  location.hash = '#/scripts/workspace_abc/episodes/episode_001?view=paged'
+test('a script route is scoped by an explicit drama ID', () => {
+  location.hash = '#/dramas/drama_abc/episodes/episode_001?view=paged'
   const { result } = renderHook(() => useHashRoute())
   expect(result.current.route).toEqual({
     name: 'script',
-    workspaceId: 'workspace_abc',
+    dramaId: 'drama_abc',
     episodeId: 'episode_001',
     view: 'paged',
   })
   act(() => result.current.navigate({ name: 'script', episodeId: 'episode_001', view: 'paged' }))
-  expect(location.hash).toBe('#/scripts/workspace_abc/episodes/episode_001?view=paged')
+  expect(location.hash).toBe('#/dramas/drama_abc/episodes/episode_001?view=paged')
 })
 
 test('an unscoped script navigation falls back to the all scripts catalog', () => {
   const { result } = renderHook(() => useHashRoute())
   act(() => result.current.navigate({ name: 'script', view: 'paged' }))
-  expect(location.hash).toBe('#/scripts')
+  expect(location.hash).toBe('#/dramas')
 })
 
 test('an unscoped worldview navigation falls back to the catalog', () => {
   const { result } = renderHook(() => useHashRoute())
   act(() => result.current.navigate({ name: 'worldview' }))
-  expect(location.hash).toBe('#/scripts')
+  expect(location.hash).toBe('#/dramas')
 })

@@ -58,11 +58,11 @@ describe('kling official image provider', () => {
     await p.generate(
       baseRequest({
         references: [{ mimeType: 'image/png', data: Buffer.from('r') }],
-        referenceUrls: ['https://my.host/api/workspaces/w1/assets/asset_1'],
+        referenceUrls: ['https://my.host/api/dramas/w1/assets/asset_1'],
       }),
     )
     const body = JSON.parse(String(calls[0]!.init.body))
-    expect(body.image_list).toEqual([{ image: 'https://my.host/api/workspaces/w1/assets/asset_1' }])
+    expect(body.image_list).toEqual([{ image: 'https://my.host/api/dramas/w1/assets/asset_1' }])
   })
 
   test('series option maps to result_type/series_amount and drops n', async () => {

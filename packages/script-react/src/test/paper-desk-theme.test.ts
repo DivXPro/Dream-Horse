@@ -3,11 +3,11 @@ import { resolve } from 'node:path'
 import { describe, expect, test } from 'vitest'
 
 /**
- * 纸面/工作台配色契约:浅色主题使用独立的灰阶工作台,让暖白纸面的边界
- * 和阴影清晰可见;深色主题保留深色工作台与浅一档纸面的对比。
+ * 纸面/工作台配色契约:浅色主题的工作台透明,露出宿主页面背景,仅由
+ * 暖白纸面的边界和阴影形成层次;深色主题保留深色工作台与浅一档纸面的对比。
  * 该接线只在 styles.css 生效,故直接对样式表文本断言。
  */
-// vitest workspace 从仓库根跑;也兼容从包目录直跑。
+// vitest drama 从仓库根跑;也兼容从包目录直跑。
 const cssPath = [
   'packages/script-react/src/styles.css',
   'src/styles.css',
@@ -38,9 +38,9 @@ function lightThemeBlock(): string {
 }
 
 describe('工作台背景色接线', () => {
-  test('浅色主题:灰阶工作台与暖白纸面分离', () => {
+  test('浅色主题:透明工作台露出宿主页面背景', () => {
     const light = lightThemeBlock()
-    expect(light).toMatch(/--dl-desk-bg:\s*var\(--muted, #ecece8\)/)
+    expect(light).toMatch(/--dl-desk-bg:\s*transparent/)
     expect(light).not.toMatch(/--dl-desk-bg:\s*var\(--dl-paper-bg\)/)
   })
 

@@ -12,12 +12,12 @@ import { writeStageFixtures } from './fixtures/stage-fixtures'
  * server 端的 props 列表判定写已落库，再刷新断言 —— 没有后台写时
  * 轮询超时即抓住回归。
  *
- * 共享 workspace 注意：workers: 1 按文件名字典序串行，props 排在
+ * 共享 drama 注意：workers: 1 按文件名字典序串行，props 排在
  * episodes 之后；本 spec 结束时删除所建道具，props 表回到空，
  * 不污染后续 scene-anchor / stage-editor。
  */
 test('道具主流：新建/上传/清单/编辑/持久/删除', async ({ page, request }, testInfo) => {
-  const propsUrl = '/api/workspaces/workspace_dreamloom/props'
+  const propsUrl = '/api/dramas/dreamloom/props'
   type PropDto = {
     id: string
     name: string
@@ -31,7 +31,7 @@ test('道具主流：新建/上传/清单/编辑/持久/删除', async ({ page, 
     return ((await res.json()) as { props: PropDto[] }).props
   }
 
-  await page.goto('/#/scripts/workspace_dreamloom')
+  await page.goto('/#/dramas/dreamloom')
   await expect(page.getByTestId('script-view')).toBeVisible()
 
   // ── 道具区：开局空态，新建「旧怀表」 ──────────────────────────────────────
@@ -58,7 +58,7 @@ test('道具主流：新建/上传/清单/编辑/持久/删除', async ({ page, 
   const cardImage = page.getByTestId('entity-grid').getByRole('img', { name: '旧怀表' })
   await expect(cardImage).toBeVisible()
   const assetSrc = await cardImage.getAttribute('src')
-  expect(assetSrc).toMatch(/\/api\/workspaces\/workspace_dreamloom\/assets\//)
+  expect(assetSrc).toMatch(/\/api\/dramas\/dreamloom\/assets\//)
   const assetRes = await request.get(assetSrc!)
   expect(assetRes.ok()).toBe(true)
   expect(assetRes.headers()['content-type']).toContain('image')

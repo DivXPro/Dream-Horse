@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Clapperboard, List, MapPin, Plus, Users } from 'lucide-react'
-import { computeWorkspaceEntityStats } from '@dreamloom/script-core'
+import { computeDramaEntityStats } from '@dreamloom/script-core'
 import type { Location, LocationId } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -72,7 +72,7 @@ export function LocationsView() {
 
   const locations = useMemo(() => entityStore.getLocations(), [entityStore, version])
   const stats = useMemo(
-    () => computeWorkspaceEntityStats(session),
+    () => computeDramaEntityStats(session),
     // version is the invalidation signal for session-derived data.
     [session, version],
   )

@@ -2,15 +2,15 @@ import { describe, expect, test } from 'vitest'
 import { createEventBus } from '../src/realtime/event-bus.js'
 import type { EntitiesChangedEvent } from '../src/realtime/event-bus.js'
 
-const event = (workspaceId: string): EntitiesChangedEvent => ({
+const event = (dramaId: string): EntitiesChangedEvent => ({
   type: 'entities.changed',
-  workspaceId,
+  dramaId,
   kinds: ['characters'],
   sourceUserId: 'user_local',
 })
 
 describe('EventBus', () => {
-  test('publish delivers the event to subscribers of the same workspace', () => {
+  test('publish delivers the event to subscribers of the same drama', () => {
     const bus = createEventBus()
     const received: EntitiesChangedEvent[] = []
     bus.subscribe('ws_1', (e) => received.push(e))
@@ -18,7 +18,7 @@ describe('EventBus', () => {
     expect(received).toEqual([event('ws_1')])
   })
 
-  test('events are isolated per workspace', () => {
+  test('events are isolated per drama', () => {
     const bus = createEventBus()
     const received: EntitiesChangedEvent[] = []
     bus.subscribe('ws_1', (e) => received.push(e))

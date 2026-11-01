@@ -27,13 +27,13 @@ export function stageCloneVisible(db: StageDb, cloneGroupId: SQLWrapper) {
 
 export async function storeStageBlob(
   { db, storage }: { db: StageDb; storage: ObjectStorage },
-  { workspaceId, buffer, mimeType }: { workspaceId: string; buffer: Buffer; mimeType: string },
+  { dramaId, buffer, mimeType }: { dramaId: string; buffer: Buffer; mimeType: string },
 ) {
   const blobId = createHash('sha256').update(buffer).digest('hex')
   const storageKey = `stage/${blobId}`
   await db.insert(scene3dBlobs).values({
     id: blobId,
-    workspaceId,
+    dramaId,
     userId: LOCAL_USER_ID,
     sha256: blobId,
     mimeType,
@@ -42,7 +42,7 @@ export async function storeStageBlob(
     createdAt: Date.now(),
   }).onConflictDoNothing()
   await db.insert(scene3dBlobGrants).values({
-    workspaceId,
+    dramaId,
     userId: LOCAL_USER_ID,
     blobId,
     createdAt: Date.now(),
@@ -53,38 +53,38 @@ export async function storeStageBlob(
 
 export async function listVisibleStageBlobIds(
   db: StageDb,
-  workspaceId: string,
-  includeWorkspaceUploads = false,
+  dramaId: string,
+  includeDramaUploads = false,
 ) {
   const visible = new Set<string>()
-  if (includeWorkspaceUploads) {
+  if (includeDramaUploads) {
     const grants = await db
       .select({ blobId: scene3dBlobGrants.blobId })
       .from(scene3dBlobGrants)
-      .where(eq(scene3dBlobGrants.workspaceId, workspaceId))
+      .where(eq(scene3dBlobGrants.dramaId, dramaId))
     grants.forEach((grant) => visible.add(grant.blobId))
   }
 
   const [entries, scenes] = await Promise.all([
     db.select({
-      workspaceId: scene3dLibraryEntries.workspaceId,
+      dramaId: scene3dLibraryEntries.dramaId,
       scope: scene3dLibraryEntries.scope,
       blobRefs: scene3dLibraryEntries.blobRefsJson,
     }).from(scene3dLibraryEntries).where(
       stageCloneVisible(db, scene3dLibraryEntries.cloneGroupId),
     ),
     db.select({
-      workspaceId: scene3dScenes.workspaceId,
+      dramaId: scene3dScenes.dramaId,
       scope: scene3dScenes.scope,
       blobRefs: scene3dScenes.blobRefsJson,
     }).from(scene3dScenes).where(stageCloneVisible(db, scene3dScenes.cloneGroupId)),
   ])
   for (const entry of entries) {
-    if (entry.workspaceId !== workspaceId && entry.scope !== 'global') continue
+    if (entry.dramaId !== dramaId && entry.scope !== 'global') continue
     entry.blobRefs.forEach((ref) => visible.add(ref.blobId))
   }
   for (const scene of scenes) {
-    if (scene.workspaceId !== workspaceId && scene.scope !== 'global') continue
+    if (scene.dramaId !== dramaId && scene.scope !== 'global') continue
     scene.blobRefs.forEach((ref) => visible.add(ref.blobId))
   }
   return visible
@@ -103,7 +103,7 @@ function buildCommittedCacheRows(
     for (const ref of entry.blobRefsJson) {
       if (!blobIds.has(ref.blobId)) continue
       blobRefs.set(`${entry.id}:${ref.blobId}:${ref.role}:${entry.referenceOperationId}`, {
-        workspaceId: entry.workspaceId,
+        dramaId: entry.dramaId,
         userId: entry.userId,
         ownerType: 'library_entry',
         ownerId: entry.id,
@@ -119,7 +119,7 @@ function buildCommittedCacheRows(
     for (const ref of scene.blobRefsJson) {
       if (!blobIds.has(ref.blobId)) continue
       blobRefs.set(`${scene.id}:${ref.blobId}:${ref.role}:${scene.referenceOperationId}`, {
-        workspaceId: scene.workspaceId,
+        dramaId: scene.dramaId,
         userId: scene.userId,
         ownerType: 'scene',
         ownerId: scene.id,
@@ -133,7 +133,7 @@ function buildCommittedCacheRows(
     for (const entryId of new Set(scene.libraryEntryIdsJson)) {
       if (!entryIds.has(entryId)) continue
       dependencies.set(`${scene.id}:${entryId}:${scene.referenceOperationId}`, {
-        workspaceId: scene.workspaceId,
+        dramaId: scene.dramaId,
         userId: scene.userId,
         sceneId: scene.id,
         entryId,
@@ -219,7 +219,7 @@ async function recoverLegacyAuthority(db: StageDb) {
   for (const scene of scenes) {
     let blobRefs = scene.blobRefsJson
     if (blobRefs.length === 0 && scene.stateJson !== null) {
-      const visible = await listVisibleStageBlobIds(db, scene.workspaceId, true)
+      const visible = await listVisibleStageBlobIds(db, scene.dramaId, true)
       blobRefs = [...collectStageLibraryReferences(scene.stateJson, [...visible])]
         .map((blobId) => ({ blobId, role: 'texture' as const }))
     }
@@ -248,7 +248,7 @@ export async function reconcileStageReferenceCaches(
     for (const row of rows.blobRefs) {
       operations.set(row.operationId, {
         id: row.operationId,
-        workspaceId: row.workspaceId,
+        dramaId: row.dramaId,
         userId: row.userId,
         ownerType: row.ownerType,
         ownerId: row.ownerId,
@@ -259,7 +259,7 @@ export async function reconcileStageReferenceCaches(
     for (const row of rows.dependencies) {
       operations.set(row.operationId, {
         id: row.operationId,
-        workspaceId: row.workspaceId,
+        dramaId: row.dramaId,
         userId: row.userId,
         ownerType: 'scene',
         ownerId: row.sceneId,

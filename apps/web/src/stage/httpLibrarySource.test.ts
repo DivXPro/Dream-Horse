@@ -6,7 +6,7 @@ import { runLibrarySourceContractTests } from '@dreamerbird/camera-studio/contra
 import { LibraryError as CameraStudioLibraryError } from '@dreamerbird/camera-studio/library-source'
 import { buildServer } from '../../../server/src/server.js'
 import { createLocalObjectStorage } from '../../../server/src/storage/local.js'
-import { registerWorkspace } from '../../../server/src/tenancy.js'
+import { registerDrama } from '../../../server/src/tenancy.js'
 import { createHttpLibrarySource } from './httpLibrarySource.js'
 
 type FastifyInstance = Awaited<ReturnType<typeof buildServer>>
@@ -75,11 +75,11 @@ runLibrarySourceContractTests(async () => {
     assetStorage: createLocalObjectStorage(assetsDir),
     migrationsFolder: resolve(process.cwd(), '../server/drizzle'),
   })
-  await registerWorkspace(app.db, 'w1')
+  await registerDrama(app.db, 'w1')
   return {
     source: createHttpLibrarySource({
       baseUrl: '',
-      workspaceId: 'w1',
+      dramaId: 'w1',
       fetchFn: createStageTestFetch(app),
     }),
     async cleanup() {
@@ -96,10 +96,10 @@ test('persists only model and thumbnail blob references', async () => {
     assetStorage: createLocalObjectStorage(assetsDir),
     migrationsFolder: resolve(process.cwd(), '../server/drizzle'),
   })
-  await registerWorkspace(app.db, 'w1')
+  await registerDrama(app.db, 'w1')
   const source = createHttpLibrarySource({
     baseUrl: '',
-    workspaceId: 'w1',
+    dramaId: 'w1',
     fetchFn: createStageTestFetch(app),
   })
   try {
@@ -141,7 +141,7 @@ test('normalizes rejected getEntry requests as network errors', async () => {
   const cause = new TypeError('offline')
   const source = createHttpLibrarySource({
     baseUrl: '',
-    workspaceId: 'w1',
+    dramaId: 'w1',
     fetchFn: (async () => { throw cause }) as typeof fetch,
   })
   const error = await source.getEntry('missing').catch((value: unknown) => value)

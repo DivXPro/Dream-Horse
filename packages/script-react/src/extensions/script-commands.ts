@@ -8,7 +8,7 @@ import type {
   IntExt,
   SceneId,
   ScriptFormat,
-  WorkspaceSession,
+  DramaSession,
 } from '@dreamloom/script-core'
 import {
   LoroSyncPlugin,
@@ -89,7 +89,7 @@ export const ScriptFormatExtension = (initial: ScriptFormat) =>
 // ─── Session bridge ──────────────────────────────────────────────────────────
 
 export const SessionBridgeExtension = (
-  session: WorkspaceSession,
+  session: DramaSession,
   dictionary?: EntityDictionary | undefined,
 ) =>
   Extension.create({
@@ -101,7 +101,7 @@ export const SessionBridgeExtension = (
 
 // ─── Loro bridge ─────────────────────────────────────────────────────────────
 
-export const LoroBridgeExtension = (session: WorkspaceSession, episodeId: EpisodeId) => {
+export const LoroBridgeExtension = (session: DramaSession, episodeId: EpisodeId) => {
   const binding = session.getEditorBinding(episodeId)
   return Extension.create({
     name: 'loroBridge',
@@ -120,7 +120,7 @@ export const LoroBridgeExtension = (session: WorkspaceSession, episodeId: Episod
 // ─── Semantic editor commands ────────────────────────────────────────────────
 
 export const ScriptCommandsExtension = (options: {
-  session: WorkspaceSession
+  session: DramaSession
   episodeId: EpisodeId
 }) =>
   Extension.create({
@@ -208,7 +208,7 @@ export const ScriptCommandsExtension = (options: {
  * extension notices scene ids that disappeared from the document and prunes
  * their child rows once the script sync has committed.
  */
-export const SceneDataCascadeExtension = (session: WorkspaceSession) =>
+export const SceneDataCascadeExtension = (session: DramaSession) =>
   Extension.create({
     name: 'sceneDataCascade',
     onTransaction({ transaction }) {
@@ -236,7 +236,7 @@ function sceneIdsInDocument(doc: ProseMirrorNode): Set<SceneId> {
 }
 
 export function createScriptExtensions(options: {
-  session: WorkspaceSession
+  session: DramaSession
   episodeId: EpisodeId
   format?: ScriptFormat
   dictionary?: EntityDictionary | undefined

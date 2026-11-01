@@ -5,7 +5,7 @@ import { groupSessionsByRecency } from './sessions.js'
 const DAY_MS = 24 * 60 * 60 * 1000
 
 function makeSession(id: string, updatedAt: number): AgentSessionDto {
-  return { id, workspaceId: 'workspace_dreamloom', title: `会话 ${id}`, provider: null, model: null, createdAt: updatedAt, updatedAt }
+  return { id, dramaId: 'dreamloom', title: `会话 ${id}`, provider: null, model: null, createdAt: updatedAt, updatedAt }
 }
 
 // 固定锚点 2026-09-20 12:00 本地时间。

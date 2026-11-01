@@ -6,11 +6,11 @@ import { requireTenant } from '../tenancy.js'
 const HEARTBEAT_MS = 25_000
 
 export function eventRoutes(app: FastifyInstance) {
-  // GET /api/workspaces/:workspaceId/events
+  // GET /api/dramas/:dramaId/events
   // 实体/资产变更的 SSE 广播:路由层写操作 publish 到 app.events,这里扇出。
   // 协议:每条事件一行 `data: <json>\n\n`,json 为 EntitiesChangedEvent;
   // 注释行(: ping)仅作心跳,EventSource 不会派发。
-  app.get('/api/workspaces/:workspaceId/events', (request, reply) => {
+  app.get('/api/dramas/:dramaId/events', (request, reply) => {
     const tenant = requireTenant(request)
     reply.hijack()
     const raw = reply.raw
@@ -24,7 +24,7 @@ export function eventRoutes(app: FastifyInstance) {
     const send = (event: EntitiesChangedEvent) => {
       raw.write(`data: ${JSON.stringify(event)}\n\n`)
     }
-    const unsubscribe = app.events.subscribe(tenant.workspaceId, send)
+    const unsubscribe = app.events.subscribe(tenant.dramaId, send)
     const heartbeat = setInterval(() => raw.write(': ping\n\n'), HEARTBEAT_MS)
 
     request.raw.on('close', () => {

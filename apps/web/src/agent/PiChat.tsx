@@ -24,7 +24,7 @@ export function PiChat() {
   const [configured, setConfigured] = useState<boolean | null>(null)
   const [pendingPrompt, setPendingPrompt] = useState<string | null>(null)
   const agent = runtime.agent
-  // 用户当前操作状态(编辑哪个剧本/场景、哪个视图),随每次 chat 请求作为
+  // 用户当前操作状态(编辑哪个剧目/场景、哪个视图),随每次 chat 请求作为
   // 背景提示提交,让 agent 无需反问「哪一集」。
   const contextText = useMemo(() => buildAgentContext(runtime, route), [runtime, route])
   const sessions = useAgentSessions(
@@ -32,7 +32,7 @@ export function PiChat() {
       () =>
         agent ?? {
           baseUrl: appConfig.apiBase,
-          workspaceId: runtime.workspaceId ?? '',
+          dramaId: runtime.dramaId ?? '',
           fetchFn: fetch,
         },
       [agent],

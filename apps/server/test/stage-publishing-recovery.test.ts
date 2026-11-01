@@ -15,7 +15,7 @@ import {
   scene3dWriteOperations,
 } from '../src/db/schema.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
-import { registerTestWorkspaces } from './fixtures/register-workspaces.js'
+import { registerTestDramas } from './fixtures/register-dramas.js'
 
 const apps: FastifyInstance[] = []
 const tempPaths: string[] = []
@@ -42,7 +42,7 @@ async function upload(app: FastifyInstance, bytes: Buffer) {
   const boundary = '----dreamloom-stage-clone-recovery-boundary'
   const response = await app.inject({
     method: 'POST',
-    url: '/api/workspaces/w1/stage-library/blobs',
+    url: '/api/dramas/w1/stage-library/blobs',
     headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
     payload: Buffer.concat([
       Buffer.from(
@@ -74,13 +74,13 @@ async function seedPendingClone(
   const blobId = await upload(app, Buffer.from(`pending-clone-${suffix}`))
   await app.db.insert(groups).values({
     id: groupId,
-    workspaceId: 'global',
+    dramaId: 'global',
     state: 'pending',
     createdAt: now,
   })
   await app.db.insert(scene3dWriteOperations).values({
     id: entryOperationId,
-    workspaceId: 'global',
+    dramaId: 'global',
     ownerType: 'library_entry',
     ownerId: entryId,
     state: 'committed',
@@ -88,7 +88,7 @@ async function seedPendingClone(
   })
   await app.db.insert(scene3dLibraryEntries).values({
     id: entryId,
-    workspaceId: 'global',
+    dramaId: 'global',
     kind: 'model',
     name: 'Pending clone',
     scope: 'global',
@@ -101,7 +101,7 @@ async function seedPendingClone(
     updatedAt: now,
   } as any)
   await app.db.insert(scene3dBlobRefs).values({
-    workspaceId: 'global',
+    dramaId: 'global',
     ownerType: 'library_entry',
     ownerId: entryId,
     blobId,
@@ -113,7 +113,7 @@ async function seedPendingClone(
   if (includeScene) {
     await app.db.insert(scene3dWriteOperations).values({
       id: sceneOperationId,
-      workspaceId: 'global',
+      dramaId: 'global',
       ownerType: 'scene',
       ownerId: sceneId,
       state: 'committed',
@@ -121,7 +121,7 @@ async function seedPendingClone(
     })
     await app.db.insert(scene3dScenes).values({
       id: sceneId,
-      workspaceId: 'global',
+      dramaId: 'global',
       name: 'Pending scene',
       scope: 'global',
       sourceSceneId: 'source-scene',
@@ -135,7 +135,7 @@ async function seedPendingClone(
       updatedAt: now,
     } as any)
     await app.db.insert(scene3dBlobRefs).values({
-      workspaceId: 'global',
+      dramaId: 'global',
       ownerType: 'scene',
       ownerId: sceneId,
       blobId,
@@ -145,7 +145,7 @@ async function seedPendingClone(
       createdAt: now,
     })
     await app.db.insert(scene3dSceneLibraryEntries).values({
-      workspaceId: 'global',
+      dramaId: 'global',
       sceneId,
       entryId,
       operationId: sceneOperationId,
@@ -155,14 +155,14 @@ async function seedPendingClone(
   }
   await app.db.insert(scene3dWriteOperations).values({
     id: orphanOperationId,
-    workspaceId: 'global',
+    dramaId: 'global',
     ownerType: 'library_entry',
     ownerId: orphanOwnerId,
     cloneGroupId: groupId,
     createdAt: now,
   } as any)
   await app.db.insert(scene3dBlobRefs).values({
-    workspaceId: 'global',
+    dramaId: 'global',
     ownerType: 'library_entry',
     ownerId: orphanOwnerId,
     blobId,
@@ -220,27 +220,27 @@ test('pending scene clone groups are invisible and startup recovery removes ever
   tempPaths.push(dir)
   const dbPath = join(dir, 'app.db')
   let app = await createApp(dbPath, assetsDir)
-  await registerTestWorkspaces(app, ['w1', 'w2'])
+  await registerTestDramas(app, ['w1', 'w2'])
   const ids = await seedPendingClone(app, { includeScene: true, suffix: 'scene' })
 
   const listed = await app.inject({
     method: 'GET',
-    url: '/api/workspaces/w2/stage-library/entries',
+    url: '/api/dramas/w2/stage-library/entries',
   })
   expect(listed.statusCode).toBe(200)
   expect(listed.json().entries.map((entry: { id: string }) => entry.id)).not.toContain(ids.entryId)
   expect((await app.inject({
     method: 'GET',
-    url: `/api/workspaces/w2/stage-library/entries/${ids.entryId}`,
+    url: `/api/dramas/w2/stage-library/entries/${ids.entryId}`,
   })).statusCode).toBe(404)
   expect((await app.inject({ method: 'GET', url: `/api/scenes3d/${ids.sceneId}` })).statusCode).toBe(404)
   expect((await app.inject({
     method: 'GET',
-    url: `/api/workspaces/w2/stage-library/blobs/${ids.blobId}`,
+    url: `/api/dramas/w2/stage-library/blobs/${ids.blobId}`,
   })).statusCode).toBe(404)
   expect((await app.inject({
     method: 'POST',
-    url: '/api/workspaces/w2/scenes3d/import',
+    url: '/api/dramas/w2/scenes3d/import',
     payload: { sourceSceneId: ids.sceneId },
   })).statusCode).toBe(404)
 
@@ -257,16 +257,16 @@ test('startup recovery removes a pending single-entry clone and its operation an
   tempPaths.push(dir)
   const dbPath = join(dir, 'app.db')
   let app = await createApp(dbPath, assetsDir)
-  await registerTestWorkspaces(app, ['w1', 'w2'])
+  await registerTestDramas(app, ['w1', 'w2'])
   const ids = await seedPendingClone(app, { includeScene: false, suffix: 'entry' })
 
   expect((await app.inject({
     method: 'GET',
-    url: `/api/workspaces/w2/stage-library/entries/${ids.entryId}`,
+    url: `/api/dramas/w2/stage-library/entries/${ids.entryId}`,
   })).statusCode).toBe(404)
   expect((await app.inject({
     method: 'GET',
-    url: `/api/workspaces/w2/stage-library/blobs/${ids.blobId}`,
+    url: `/api/dramas/w2/stage-library/blobs/${ids.blobId}`,
   })).statusCode).toBe(404)
 
   app = await restart(app, dbPath, assetsDir)

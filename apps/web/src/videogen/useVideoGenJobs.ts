@@ -61,12 +61,12 @@ const EMPTY_SCENE_STATE: SceneVideoState = {
 
 export type VideoGenClientConfig = {
   baseUrl: string
-  workspaceId: string
+  dramaId: string
   fetchFn?: typeof fetch
 }
 
 /**
- * Workspace video-gen jobs indexed by shotId, for the storyboard canvas. One
+ * Drama video-gen jobs indexed by shotId, for the storyboard canvas. One
  * hook instance per view (not per card) so a scene of cards costs one list
  * fetch: jobs load once on mount, then re-list every 2s only while any job is
  * running — the server advances async jobs on read (lazy poll), so client
@@ -88,23 +88,23 @@ export function useVideoGenJobs(config: VideoGenClientConfig | null) {
     const c = configRef.current
     if (!c) return
     try {
-      setJobs(await listVideoJobs(c.baseUrl, c.workspaceId, LIST_LIMIT, c.fetchFn ?? fetch))
+      setJobs(await listVideoJobs(c.baseUrl, c.dramaId, LIST_LIMIT, c.fetchFn ?? fetch))
     } catch {
       // Polling is best-effort: a transient failure keeps the last snapshot.
     }
   }, [])
 
   const baseUrl = config?.baseUrl
-  const workspaceId = config?.workspaceId
+  const dramaId = config?.dramaId
 
   // Initial load: provider capabilities (dialog options) + the job list.
   useEffect(() => {
-    if (!baseUrl || !workspaceId) return
+    if (!baseUrl || !dramaId) return
     const fetchFn = configRef.current?.fetchFn ?? fetch
     let cancelled = false
     void (async () => {
       try {
-        const advertised = await listVideoGenProviders(baseUrl, workspaceId, fetchFn)
+        const advertised = await listVideoGenProviders(baseUrl, dramaId, fetchFn)
         if (cancelled) return
         setProviders(advertised.providers)
         setDefaultProvider(advertised.defaultProvider)
@@ -116,7 +116,7 @@ export function useVideoGenJobs(config: VideoGenClientConfig | null) {
     return () => {
       cancelled = true
     }
-  }, [baseUrl, workspaceId, refresh])
+  }, [baseUrl, dramaId, refresh])
 
   // Poll only while something can still advance.
   const hasRunning = jobs.some((job) => job.status === 'running')
@@ -129,7 +129,7 @@ export function useVideoGenJobs(config: VideoGenClientConfig | null) {
   const createJob = useCallback(async (body: CreateVideoJobBody): Promise<VideoGenJobDto> => {
     const c = configRef.current
     if (!c) throw new Error('video generation is not configured')
-    const job = await createVideoJob(c.baseUrl, c.workspaceId, body, c.fetchFn ?? fetch)
+    const job = await createVideoJob(c.baseUrl, c.dramaId, body, c.fetchFn ?? fetch)
     setJobs((prev) => [job, ...prev.filter((item) => item.id !== job.id)])
     return job
   }, [])

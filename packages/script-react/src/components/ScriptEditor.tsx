@@ -10,7 +10,7 @@ import type {
   EpisodeId,
   ParserSuggestion,
   ScriptFormat,
-  WorkspaceSession,
+  DramaSession,
 } from '@dreamloom/script-core'
 import { formatClassName } from '../editor/format.js'
 import { useScriptComponents } from '../component-registry.js'
@@ -60,7 +60,7 @@ function textStyleToCssVars(style: ScriptEditorTextStyle | undefined): CSSProper
 }
 
 export type ScriptEditorProps = {
-  session: WorkspaceSession
+  session: DramaSession
   episodeId: EpisodeId
   format: ScriptFormat
   lease?: WriteLease | null
@@ -86,7 +86,7 @@ export type ScriptEditorProps = {
 
 /**
  * The public editor component. Only ever reads/writes through the
- * `WorkspaceSession`; it never exposes Loro containers to the UI.
+ * `DramaSession`; it never exposes Loro containers to the UI.
  */
 export function ScriptEditor(props: ScriptEditorProps) {
   const {
@@ -143,7 +143,7 @@ export function ScriptEditor(props: ScriptEditorProps) {
       const block = getChangedBlock(event.editor, event.transaction)
       if (!block) return
       const suggestions = parseScript({
-        workspaceId: session.workspaceId,
+        dramaId: session.dramaId,
         blockId: block.blockId,
         sourceVersion: session.getBlockVersion(block.blockId),
         text: block.text,

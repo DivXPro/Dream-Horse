@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createWorkspaceSession, seedFeatureFilm } from '@dreamloom/script-core'
+import { createDramaSession, seedFeatureFilm } from '@dreamloom/script-core'
 import { TextSelection } from '@tiptap/pm/state'
 import { createScriptEditor } from '../index.js'
 import {
@@ -40,7 +40,7 @@ function docEnd(editor: ReturnType<typeof createScriptEditor>): number {
 
 describe('block drag move', () => {
   it('moves a top-level block after a later block', async () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const editor = createScriptEditor({
       session,
       episodeId: 'episode_001',
@@ -62,7 +62,7 @@ describe('block drag move', () => {
   })
 
   it('moves a later block before an earlier block', async () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const editor = createScriptEditor({
       session,
       episodeId: 'episode_001',
@@ -85,7 +85,7 @@ describe('block drag move', () => {
   })
 
   it('is a no-op when dropping into the block’s own span', async () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const editor = createScriptEditor({
       session,
       episodeId: 'episode_001',
@@ -102,7 +102,7 @@ describe('block drag move', () => {
   })
 
   it('keeps block attributes (blockId, scene fields) through the move', async () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const editor = createScriptEditor({
       session,
       episodeId: 'episode_001',
@@ -137,7 +137,7 @@ describe('block drag move', () => {
   })
 
   it('moves the caret into the moved block', async () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const editor = createScriptEditor({
       session,
       episodeId: 'episode_001',
@@ -159,7 +159,7 @@ describe('block drag move', () => {
 
 describe('multi-block drag move', () => {
   it('moves two adjacent blocks together after later content', async () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const editor = createScriptEditor({
       session,
       episodeId: 'episode_001',
@@ -184,7 +184,7 @@ describe('multi-block drag move', () => {
   })
 
   it('moves two adjacent blocks together before earlier content', async () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const editor = createScriptEditor({
       session,
       episodeId: 'episode_001',
@@ -206,7 +206,7 @@ describe('multi-block drag move', () => {
   })
 
   it('is a no-op when dropping anywhere within the dragged range', async () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const editor = createScriptEditor({
       session,
       episodeId: 'episode_001',
@@ -226,7 +226,7 @@ describe('multi-block drag move', () => {
 
 describe('selection-aware block dragging', () => {
   it('drags every block covered by the selection from a handle inside it', async () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const element = document.createElement('div')
     document.body.appendChild(element)
     const editor = createScriptEditor({
@@ -330,7 +330,7 @@ describe('drag ghost customization', () => {
         handle: { className: 'my-grip', icon: '<svg data-testicon="dots" />' },
       },
     })
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const element = document.createElement('div')
     document.body.appendChild(element)
     const editor = createScriptEditor({
@@ -356,7 +356,7 @@ describe('drag ghost customization', () => {
         typeHandle: { className: 'my-type-handle' },
       },
     })
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const element = document.createElement('div')
     document.body.appendChild(element)
     const editor = createScriptEditor({
@@ -388,7 +388,7 @@ describe('drag ghost customization', () => {
   })
 
   it('opens the format menu after the block text receives focus', async () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const element = document.createElement('div')
     document.body.appendChild(element)
     const editor = createScriptEditor({

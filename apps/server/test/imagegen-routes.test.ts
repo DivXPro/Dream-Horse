@@ -9,9 +9,9 @@ import { createLocalObjectStorage } from '../src/storage/local.js'
 import { isAssetType } from '../src/storage/assets.js'
 import type { ImageGenProvider } from '../src/imagegen/types.js'
 import { ImageGenError } from '../src/imagegen/errors.js'
-import { registerTestWorkspaces } from './fixtures/register-workspaces.js'
+import { registerTestDramas } from './fixtures/register-dramas.js'
 
-const WORKSPACE_IDS = ['w-list', 'w-nothing', 'w1', 'wp', 'wr']
+const DRAMA_IDS = ['w-list', 'w-nothing', 'w1', 'wp', 'wr']
 
 // 1x1 transparent PNG
 const TINY_PNG = Buffer.from(
@@ -82,7 +82,7 @@ function fakeFailingProvider(id = 'fake-fail'): ImageGenProvider {
   }
 }
 
-async function seedReferenceAsset(app: FastifyInstance, workspaceId: string): Promise<string> {
+async function seedReferenceAsset(app: FastifyInstance, dramaId: string): Promise<string> {
   const boundary = '----dreamloom-ref-boundary'
   const body = Buffer.concat([
     Buffer.from(
@@ -93,7 +93,7 @@ async function seedReferenceAsset(app: FastifyInstance, workspaceId: string): Pr
   ])
   const res = await app.inject({
     method: 'POST',
-    url: `/api/workspaces/${workspaceId}/assets?type=character_avatar`,
+    url: `/api/dramas/${dramaId}/assets?type=character_avatar`,
     headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
     payload: body,
   })
@@ -123,7 +123,7 @@ describe('image-gen routes', () => {
       assetStorage: createLocalObjectStorage(dir),
       imageGen: { providers, defaultProvider: 'fake' },
     })
-    await registerTestWorkspaces(app, WORKSPACE_IDS)
+    await registerTestDramas(app, DRAMA_IDS)
   })
   afterAll(async () => {
     await app.close()
@@ -131,13 +131,13 @@ describe('image-gen routes', () => {
   })
 
   test('sync provider: POST → succeeded with assetIds fetchable via GET /assets', async () => {
-    const res = await app.inject({ method: 'POST', url: '/api/workspaces/w1/image-gen/jobs', payload: jobBody })
+    const res = await app.inject({ method: 'POST', url: '/api/dramas/w1/image-gen/jobs', payload: jobBody })
     expect(res.statusCode).toBe(200)
     const { job } = res.json()
     expect(job).toMatchObject({ provider: 'fake', status: 'succeeded', error: null })
     expect(job.assetIds).toHaveLength(2)
     // Bytes round-trip through the existing asset GET route.
-    const img = await app.inject({ method: 'GET', url: `/api/workspaces/w1/assets/${job.assetIds[0]}` })
+    const img = await app.inject({ method: 'GET', url: `/api/dramas/w1/assets/${job.assetIds[0]}` })
     expect(img.statusCode).toBe(200)
     expect(img.headers['content-type']).toBe('image/png')
     expect(img.rawPayload.equals(TINY_PNG)).toBe(true)
@@ -148,7 +148,7 @@ describe('image-gen routes', () => {
   test('async provider: POST → running, first GET pending, second GET finalized', async () => {
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w1/image-gen/jobs',
+      url: '/api/dramas/w1/image-gen/jobs',
       payload: { ...jobBody, provider: 'fake-async' },
     })
     expect(res.statusCode).toBe(200)
@@ -156,13 +156,13 @@ describe('image-gen routes', () => {
     expect(job.status).toBe('running')
     expect(job.assetIds).toBeNull()
 
-    const g1 = await app.inject({ method: 'GET', url: `/api/workspaces/w1/image-gen/jobs/${job.id}` })
+    const g1 = await app.inject({ method: 'GET', url: `/api/dramas/w1/image-gen/jobs/${job.id}` })
     expect(g1.json().job.status).toBe('running')
-    const g2 = await app.inject({ method: 'GET', url: `/api/workspaces/w1/image-gen/jobs/${job.id}` })
+    const g2 = await app.inject({ method: 'GET', url: `/api/dramas/w1/image-gen/jobs/${job.id}` })
     expect(g2.json().job.status).toBe('succeeded')
     expect(g2.json().job.assetIds).toHaveLength(1)
     // Terminal reads do not re-poll.
-    const g3 = await app.inject({ method: 'GET', url: `/api/workspaces/w1/image-gen/jobs/${job.id}` })
+    const g3 = await app.inject({ method: 'GET', url: `/api/dramas/w1/image-gen/jobs/${job.id}` })
     expect(g3.json().job.status).toBe('succeeded')
     expect(asyncProvider.polls()).toBe(2)
   })
@@ -170,7 +170,7 @@ describe('image-gen routes', () => {
   test('provider throw lands as job failed with PROVIDER_ERROR', async () => {
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w1/image-gen/jobs',
+      url: '/api/dramas/w1/image-gen/jobs',
       payload: { ...jobBody, provider: 'fake-fail' },
     })
     expect(res.statusCode).toBe(200)
@@ -183,7 +183,7 @@ describe('image-gen routes', () => {
   test('missing prompt → INVALID_BODY', async () => {
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w1/image-gen/jobs',
+      url: '/api/dramas/w1/image-gen/jobs',
       payload: { targetAssetType: 'character_avatar' },
     })
     expect(res.statusCode).toBe(400)
@@ -193,7 +193,7 @@ describe('image-gen routes', () => {
   test('bad targetAssetType → INVALID_BODY', async () => {
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w1/image-gen/jobs',
+      url: '/api/dramas/w1/image-gen/jobs',
       payload: { ...jobBody, targetAssetType: 'bogus' },
     })
     expect(res.statusCode).toBe(400)
@@ -202,7 +202,7 @@ describe('image-gen routes', () => {
   test('unknown provider → INVALID_BODY naming it', async () => {
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w1/image-gen/jobs',
+      url: '/api/dramas/w1/image-gen/jobs',
       payload: { ...jobBody, provider: 'midjourney' },
     })
     expect(res.statusCode).toBe(400)
@@ -225,12 +225,12 @@ describe('image-gen routes', () => {
       assetStorage: createLocalObjectStorage(probeDir),
       imageGen: { providers: new Map([['probe', probing]]), defaultProvider: 'probe' },
     })
-    await registerTestWorkspaces(probeApp, WORKSPACE_IDS)
+    await registerTestDramas(probeApp, DRAMA_IDS)
     try {
       const refId = await seedReferenceAsset(probeApp, 'wp')
       const res = await probeApp.inject({
         method: 'POST',
-        url: '/api/workspaces/wp/image-gen/jobs',
+        url: '/api/dramas/wp/image-gen/jobs',
         payload: { ...jobBody, mode: 'image_to_image', referenceAssetIds: [refId] },
       })
       expect(res.statusCode).toBe(200)
@@ -244,24 +244,24 @@ describe('image-gen routes', () => {
   test('unknown reference asset → INVALID_BODY 400', async () => {
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w1/image-gen/jobs',
+      url: '/api/dramas/w1/image-gen/jobs',
       payload: { ...jobBody, referenceAssetIds: ['asset_nope'] },
     })
     expect(res.statusCode).toBe(400)
     expect(res.json().error.message).toContain('asset_nope')
   })
 
-  test('jobs are workspace-isolated and listed newest-first', async () => {
-    await app.inject({ method: 'POST', url: '/api/workspaces/w-list/image-gen/jobs', payload: jobBody })
-    await app.inject({ method: 'POST', url: '/api/workspaces/w-list/image-gen/jobs', payload: jobBody })
-    const list = await app.inject({ method: 'GET', url: '/api/workspaces/w-list/image-gen/jobs' })
+  test('jobs are drama-isolated and listed newest-first', async () => {
+    await app.inject({ method: 'POST', url: '/api/dramas/w-list/image-gen/jobs', payload: jobBody })
+    await app.inject({ method: 'POST', url: '/api/dramas/w-list/image-gen/jobs', payload: jobBody })
+    const list = await app.inject({ method: 'GET', url: '/api/dramas/w-list/image-gen/jobs' })
     expect(list.statusCode).toBe(200)
     const jobs = list.json().jobs
     expect(jobs.length).toBeGreaterThanOrEqual(2)
     expect(jobs[0].createdAt).toBeGreaterThanOrEqual(jobs[1].createdAt)
-    const other = await app.inject({ method: 'GET', url: '/api/workspaces/w-nothing/image-gen/jobs' })
+    const other = await app.inject({ method: 'GET', url: '/api/dramas/w-nothing/image-gen/jobs' })
     expect(other.json().jobs).toEqual([])
-    const foreign = await app.inject({ method: 'GET', url: `/api/workspaces/w-nothing/image-gen/jobs/${jobs[0].id}` })
+    const foreign = await app.inject({ method: 'GET', url: `/api/dramas/w-nothing/image-gen/jobs/${jobs[0].id}` })
     expect(foreign.statusCode).toBe(404)
     expect(foreign.json().error.code).toBe('JOB_NOT_FOUND')
   })
@@ -272,9 +272,9 @@ describe('image-gen routes', () => {
       dbPath: ':memory:',
       assetStorage: createLocalObjectStorage(bareDir),
     })
-    await registerTestWorkspaces(bare, WORKSPACE_IDS)
+    await registerTestDramas(bare, DRAMA_IDS)
     try {
-      const res = await bare.inject({ method: 'POST', url: '/api/workspaces/w1/image-gen/jobs', payload: jobBody })
+      const res = await bare.inject({ method: 'POST', url: '/api/dramas/w1/image-gen/jobs', payload: jobBody })
       expect(res.statusCode).toBe(400)
       expect(res.json().error.code).toBe('PROVIDER_NOT_CONFIGURED')
     } finally {
@@ -286,14 +286,14 @@ describe('image-gen routes', () => {
   test('mode unsupported by provider → INVALID_BODY', async () => {
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w1/image-gen/jobs',
+      url: '/api/dramas/w1/image-gen/jobs',
       payload: { ...jobBody, provider: 'fake-async', mode: 'edit' },
     })
     expect(res.statusCode).toBe(400)
   })
 
   test('GET providers advertises configured providers and capabilities', async () => {
-    const res = await app.inject({ method: 'GET', url: '/api/workspaces/w1/image-gen/providers' })
+    const res = await app.inject({ method: 'GET', url: '/api/dramas/w1/image-gen/providers' })
     expect(res.statusCode).toBe(200)
     const { providers, defaultProvider } = res.json()
     expect(defaultProvider).toBe('fake')
@@ -320,7 +320,7 @@ describe('image-gen routes', () => {
       assetStorage: createLocalObjectStorage(recDir),
       imageGen: { providers: new Map([['rec', recording]]), defaultProvider: 'rec' },
     })
-    await registerTestWorkspaces(recApp, WORKSPACE_IDS)
+    await registerTestDramas(recApp, DRAMA_IDS)
     const brief = {
       artStyle: '黑色电影',
       location: '旧货码头',
@@ -330,7 +330,7 @@ describe('image-gen routes', () => {
     try {
       const res = await recApp.inject({
         method: 'POST',
-        url: '/api/workspaces/wr/image-gen/jobs',
+        url: '/api/dramas/wr/image-gen/jobs',
         payload: { ...jobBody, targetAssetType: 'storyboard_shot', prompt: '整卷分镜定稿', refId: 'scene_1', brief },
       })
       expect(res.statusCode).toBe(200)
@@ -354,7 +354,7 @@ describe('image-gen routes', () => {
   test('no-brief job keeps the raw prompt and records no composition', async () => {
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w1/image-gen/jobs',
+      url: '/api/dramas/w1/image-gen/jobs',
       payload: { ...jobBody, targetAssetType: 'prop_image' },
     })
     expect(res.statusCode).toBe(200)
@@ -368,19 +368,19 @@ describe('image-gen routes', () => {
   test('invalid refId / brief → INVALID_BODY', async () => {
     const r1 = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w1/image-gen/jobs',
+      url: '/api/dramas/w1/image-gen/jobs',
       payload: { ...jobBody, refId: 'r'.repeat(101) },
     })
     expect(r1.statusCode).toBe(400)
     const r2 = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w1/image-gen/jobs',
+      url: '/api/dramas/w1/image-gen/jobs',
       payload: { ...jobBody, brief: { shots: Array.from({ length: 25 }, (_, i) => `s${i}`) } },
     })
     expect(r2.statusCode).toBe(400)
     const r3 = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w1/image-gen/jobs',
+      url: '/api/dramas/w1/image-gen/jobs',
       payload: { ...jobBody, brief: 'not-an-object' },
     })
     expect(r3.statusCode).toBe(400)
@@ -437,7 +437,7 @@ describe('POST /image-gen/agent-jobs', () => {
         defaultProvider: 'mock',
       },
     })
-    await registerTestWorkspaces(app, ['w-agent', 'w-agent2'])
+    await registerTestDramas(app, ['w-agent', 'w-agent2'])
   })
 
   afterAll(async () => {
@@ -448,7 +448,7 @@ describe('POST /image-gen/agent-jobs', () => {
   test('LLM 空选择时按 text_to_image 建 job', async () => {
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w-agent/image-gen/agent-jobs',
+      url: '/api/dramas/w-agent/image-gen/agent-jobs',
       payload: { prompt: '一杯咖啡', targetAssetType: 'prop_image' },
     })
     expect(res.statusCode).toBe(200)
@@ -460,7 +460,7 @@ describe('POST /image-gen/agent-jobs', () => {
   test('缺 prompt 返回 400 INVALID_BODY', async () => {
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w-agent2/image-gen/agent-jobs',
+      url: '/api/dramas/w-agent2/image-gen/agent-jobs',
       payload: { targetAssetType: 'prop_image' },
     })
     expect(res.statusCode).toBe(400)

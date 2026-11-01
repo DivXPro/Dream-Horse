@@ -24,12 +24,12 @@ import {
   scene3dWriteOperations,
   videoGenJobs,
   videoProviderResources,
-  workspaceSnapshot,
-  workspaceUpdates,
-  workspaces,
+  dramaSnapshot,
+  dramaUpdates,
+  dramas,
   worldSettings,
 } from '../db/schema.js'
-import { registerWorkspace, requireTenant } from '../tenancy.js'
+import { registerDrama, requireTenant } from '../tenancy.js'
 
 function escapeLikePattern(value: string): string {
   return value.replace(/[\\%_]/g, (ch) => `\\${ch}`)
@@ -37,7 +37,7 @@ function escapeLikePattern(value: string): string {
 
 // Local DTO types — plain JSON shapes, no coupling to script-core for these.
 type SnapshotDto = {
-  workspaceId: string
+  dramaId: string
   snapshotBytes: string // base64
   frontier: string
   version: string // base64
@@ -45,7 +45,7 @@ type SnapshotDto = {
 }
 
 type UpdateDto = {
-  workspaceId: string
+  dramaId: string
   sequence: number
   bytes: string // base64
   createdAt: number
@@ -63,7 +63,7 @@ function isSnapshotDto(body: unknown): body is SnapshotDto {
   if (typeof body !== 'object' || body === null) return false
   const b = body as Record<string, unknown>
   return (
-    typeof b.workspaceId === 'string' &&
+    typeof b.dramaId === 'string' &&
     typeof b.snapshotBytes === 'string' &&
     typeof b.frontier === 'string' &&
     typeof b.version === 'string' &&
@@ -83,21 +83,21 @@ function parseUpdatesBody(body: unknown): { bytes: string; createdAt: number }[]
   return updates as { bytes: string; createdAt: number }[]
 }
 
-export function workspaceRoutes(app: FastifyInstance) {
+export function dramaRoutes(app: FastifyInstance) {
   const db = app.db
 
-  // GET /api/workspaces: list the current user's workspace catalog.
-  app.get('/api/workspaces', async () => {
+  // GET /api/dramas: list the current user's drama catalog.
+  app.get('/api/dramas', async () => {
     const rows = await db
-      .select({ id: workspaces.id, name: workspaces.name, createdAt: workspaces.createdAt })
-      .from(workspaces)
-      .where(eq(workspaces.userId, LOCAL_USER_ID))
-      .orderBy(desc(workspaces.createdAt))
-    return { workspaces: rows }
+      .select({ id: dramas.id, name: dramas.name, createdAt: dramas.createdAt })
+      .from(dramas)
+      .where(eq(dramas.userId, LOCAL_USER_ID))
+      .orderBy(desc(dramas.createdAt))
+    return { dramas: rows }
   })
 
-  // POST /api/workspaces: create a script workspace without fixture data.
-  app.post('/api/workspaces', async (request, reply) => {
+  // POST /api/dramas: create a script drama without fixture data.
+  app.post('/api/dramas', async (request, reply) => {
     const body = request.body
     if (typeof body !== 'object' || body === null || !('name' in body)) {
       return badRequest(reply, 'name is required')
@@ -106,13 +106,13 @@ export function workspaceRoutes(app: FastifyInstance) {
     if (typeof name !== 'string' || name.trim().length === 0 || name.trim().length > 120) {
       return badRequest(reply, 'name must be between 1 and 120 characters')
     }
-    const workspace = { id: `workspace_${randomUUID()}`, name: name.trim(), createdAt: Date.now() }
-    await registerWorkspace(db, workspace.id, workspace.name, LOCAL_USER_ID)
-    return reply.code(201).send(workspace)
+    const drama = { id: randomUUID(), name: name.trim(), createdAt: Date.now() }
+    await registerDrama(db, drama.id, drama.name, LOCAL_USER_ID)
+    return reply.code(201).send(drama)
   })
 
-  app.patch('/api/workspaces/:workspaceId', async (request, reply) => {
-    const { workspaceId } = request.params as { workspaceId: string }
+  app.patch('/api/dramas/:dramaId', async (request, reply) => {
+    const { dramaId } = request.params as { dramaId: string }
     const body = request.body
     if (typeof body !== 'object' || body === null || !('name' in body)) {
       return badRequest(reply, 'name is required')
@@ -122,80 +122,80 @@ export function workspaceRoutes(app: FastifyInstance) {
       return badRequest(reply, 'name must be between 1 and 120 characters')
     }
     const rows = await db
-      .update(workspaces)
+      .update(dramas)
       .set({ name: name.trim() })
-      .where(and(eq(workspaces.id, workspaceId), eq(workspaces.userId, LOCAL_USER_ID)))
-      .returning({ id: workspaces.id, name: workspaces.name, createdAt: workspaces.createdAt })
-    if (!rows[0]) return notFound(reply, 'workspace not found')
+      .where(and(eq(dramas.id, dramaId), eq(dramas.userId, LOCAL_USER_ID)))
+      .returning({ id: dramas.id, name: dramas.name, createdAt: dramas.createdAt })
+    if (!rows[0]) return notFound(reply, 'drama not found')
     return rows[0]
   })
 
-  // DELETE /api/workspaces/:workspaceId: permanently delete a script and every
-  // workspace-scoped row. The workspace row goes last so a mid-way failure
+  // DELETE /api/dramas/:dramaId: permanently delete a script and every
+  // drama-scoped row. The drama row goes last so a mid-way failure
   // leaves the script reachable in the catalog for a retry. Object storage is
   // cleaned best-effort after the rows are gone (a leftover blob is unreachable
   // because every read keys off a row).
-  app.delete('/api/workspaces/:workspaceId', async (request, reply) => {
+  app.delete('/api/dramas/:dramaId', async (request, reply) => {
     const tenant = requireTenant(request)
-    const { workspaceId } = request.params as { workspaceId: string }
+    const { dramaId } = request.params as { dramaId: string }
     const owned = await db
-      .select({ id: workspaces.id })
-      .from(workspaces)
-      .where(and(eq(workspaces.id, workspaceId), eq(workspaces.userId, tenant.userId)))
-    if (owned.length === 0) return notFound(reply, 'workspace not found')
+      .select({ id: dramas.id })
+      .from(dramas)
+      .where(and(eq(dramas.id, dramaId), eq(dramas.userId, tenant.userId)))
+    if (owned.length === 0) return notFound(reply, 'drama not found')
 
     // Collect object keys before their rows are deleted/cascaded.
     const [assetRows, attachmentRows] = await Promise.all([
-      db.select({ id: assets.id }).from(assets).where(eq(assets.workspaceId, workspaceId)),
+      db.select({ id: assets.id }).from(assets).where(eq(assets.dramaId, dramaId)),
       db
         .select({ storageKey: agentAttachments.storageKey })
         .from(agentAttachments)
-        .where(eq(agentAttachments.workspaceId, workspaceId)),
+        .where(eq(agentAttachments.dramaId, dramaId)),
     ])
 
     // 3D stage joins first: scene/library-entry links reference scenes, entries
     // and write operations; blob refs reference blobs and write operations.
-    await db.delete(scene3dSceneLibraryEntries).where(eq(scene3dSceneLibraryEntries.workspaceId, workspaceId))
-    await db.delete(scene3dBlobRefs).where(eq(scene3dBlobRefs.workspaceId, workspaceId))
-    await db.delete(scene3dBlobGrants).where(eq(scene3dBlobGrants.workspaceId, workspaceId))
-    await db.delete(scene3dScenes).where(eq(scene3dScenes.workspaceId, workspaceId))
-    await db.delete(scene3dLibraryEntries).where(eq(scene3dLibraryEntries.workspaceId, workspaceId))
-    await db.delete(scene3dWriteOperations).where(eq(scene3dWriteOperations.workspaceId, workspaceId))
+    await db.delete(scene3dSceneLibraryEntries).where(eq(scene3dSceneLibraryEntries.dramaId, dramaId))
+    await db.delete(scene3dBlobRefs).where(eq(scene3dBlobRefs.dramaId, dramaId))
+    await db.delete(scene3dBlobGrants).where(eq(scene3dBlobGrants.dramaId, dramaId))
+    await db.delete(scene3dScenes).where(eq(scene3dScenes.dramaId, dramaId))
+    await db.delete(scene3dLibraryEntries).where(eq(scene3dLibraryEntries.dramaId, dramaId))
+    await db.delete(scene3dWriteOperations).where(eq(scene3dWriteOperations.dramaId, dramaId))
     // Blobs are content-addressed and global library clones may still reference
-    // this workspace's uploads, so only reap blobs with no remaining refs.
+    // this drama's uploads, so only reap blobs with no remaining refs.
     const removedBlobs = await db
       .delete(scene3dBlobs)
       .where(and(
-        eq(scene3dBlobs.workspaceId, workspaceId),
+        eq(scene3dBlobs.dramaId, dramaId),
         notExists(
           db.select().from(scene3dBlobRefs).where(eq(scene3dBlobRefs.blobId, scene3dBlobs.id)),
         ),
       ))
       .returning({ storageKey: scene3dBlobs.storageKey })
-    await db.delete(scene3dCloneGroups).where(eq(scene3dCloneGroups.workspaceId, workspaceId))
+    await db.delete(scene3dCloneGroups).where(eq(scene3dCloneGroups.dramaId, dramaId))
 
     // Agent sessions own messages, attachments and quota reservations via FK
     // cascade, so deleting the session rows clears those children too.
-    await db.delete(agentSessions).where(eq(agentSessions.workspaceId, workspaceId))
-    await db.delete(assets).where(eq(assets.workspaceId, workspaceId))
-    await db.delete(videoGenJobs).where(eq(videoGenJobs.workspaceId, workspaceId))
-    await db.delete(videoProviderResources).where(eq(videoProviderResources.workspaceId, workspaceId))
-    await db.delete(imageGenJobs).where(eq(imageGenJobs.workspaceId, workspaceId))
-    await db.delete(providerSettings).where(eq(providerSettings.workspaceId, workspaceId))
+    await db.delete(agentSessions).where(eq(agentSessions.dramaId, dramaId))
+    await db.delete(assets).where(eq(assets.dramaId, dramaId))
+    await db.delete(videoGenJobs).where(eq(videoGenJobs.dramaId, dramaId))
+    await db.delete(videoProviderResources).where(eq(videoProviderResources.dramaId, dramaId))
+    await db.delete(imageGenJobs).where(eq(imageGenJobs.dramaId, dramaId))
+    await db.delete(providerSettings).where(eq(providerSettings.dramaId, dramaId))
 
-    await db.delete(characterRelations).where(eq(characterRelations.workspaceId, workspaceId))
-    await db.delete(locationRelations).where(eq(locationRelations.workspaceId, workspaceId))
-    await db.delete(characters).where(eq(characters.workspaceId, workspaceId))
-    await db.delete(locations).where(eq(locations.workspaceId, workspaceId))
-    await db.delete(props).where(eq(props.workspaceId, workspaceId))
-    await db.delete(worldSettings).where(eq(worldSettings.workspaceId, workspaceId))
+    await db.delete(characterRelations).where(eq(characterRelations.dramaId, dramaId))
+    await db.delete(locationRelations).where(eq(locationRelations.dramaId, dramaId))
+    await db.delete(characters).where(eq(characters.dramaId, dramaId))
+    await db.delete(locations).where(eq(locations.dramaId, dramaId))
+    await db.delete(props).where(eq(props.dramaId, dramaId))
+    await db.delete(worldSettings).where(eq(worldSettings.dramaId, dramaId))
 
-    await db.delete(workspaceUpdates).where(eq(workspaceUpdates.workspaceId, workspaceId))
-    await db.delete(workspaceSnapshot).where(eq(workspaceSnapshot.workspaceId, workspaceId))
-    await db.delete(localPreferences).where(eq(localPreferences.workspaceId, workspaceId))
+    await db.delete(dramaUpdates).where(eq(dramaUpdates.dramaId, dramaId))
+    await db.delete(dramaSnapshot).where(eq(dramaSnapshot.dramaId, dramaId))
+    await db.delete(localPreferences).where(eq(localPreferences.dramaId, dramaId))
     await db
-      .delete(workspaces)
-      .where(and(eq(workspaces.id, workspaceId), eq(workspaces.userId, tenant.userId)))
+      .delete(dramas)
+      .where(and(eq(dramas.id, dramaId), eq(dramas.userId, tenant.userId)))
 
     for (const key of [
       ...attachmentRows.map((row) => row.storageKey),
@@ -219,18 +219,18 @@ export function workspaceRoutes(app: FastifyInstance) {
     return reply.code(204).send()
   })
 
-  // GET /api/workspaces/:workspaceId/snapshot
-  app.get('/api/workspaces/:workspaceId/snapshot', async (request, reply) => {
-    const { workspaceId } = request.params as { workspaceId: string }
+  // GET /api/dramas/:dramaId/snapshot
+  app.get('/api/dramas/:dramaId/snapshot', async (request, reply) => {
+    const { dramaId } = request.params as { dramaId: string }
     const row = (
       await db
         .select()
-        .from(workspaceSnapshot)
-        .where(eq(workspaceSnapshot.workspaceId, workspaceId))
+        .from(dramaSnapshot)
+        .where(eq(dramaSnapshot.dramaId, dramaId))
     )[0]
     if (!row) return notFound(reply, 'snapshot not found')
     const dto: SnapshotDto = {
-      workspaceId: row.workspaceId,
+      dramaId: row.dramaId,
       snapshotBytes: row.snapshotBytes,
       frontier: row.frontier,
       version: row.version,
@@ -239,22 +239,22 @@ export function workspaceRoutes(app: FastifyInstance) {
     return dto
   })
 
-  // PUT /api/workspaces/:workspaceId/snapshot
-  app.put('/api/workspaces/:workspaceId/snapshot', async (request, reply) => {
-    const { workspaceId } = request.params as { workspaceId: string }
+  // PUT /api/dramas/:dramaId/snapshot
+  app.put('/api/dramas/:dramaId/snapshot', async (request, reply) => {
+    const { dramaId } = request.params as { dramaId: string }
     const body = request.body
     if (!isSnapshotDto(body)) return badRequest(reply, 'invalid snapshot body')
     await db
-      .insert(workspaceSnapshot)
+      .insert(dramaSnapshot)
       .values({
-        workspaceId,
+        dramaId,
         snapshotBytes: body.snapshotBytes,
         frontier: body.frontier,
         version: body.version,
         createdAt: body.createdAt,
       })
       .onConflictDoUpdate({
-        target: workspaceSnapshot.workspaceId,
+        target: dramaSnapshot.dramaId,
         set: {
           snapshotBytes: body.snapshotBytes,
           frontier: body.frontier,
@@ -265,23 +265,23 @@ export function workspaceRoutes(app: FastifyInstance) {
     return reply.code(204).send()
   })
 
-  // GET /api/workspaces/:workspaceId/updates?since=<seq>
-  app.get('/api/workspaces/:workspaceId/updates', async (request, reply) => {
-    const { workspaceId } = request.params as { workspaceId: string }
+  // GET /api/dramas/:dramaId/updates?since=<seq>
+  app.get('/api/dramas/:dramaId/updates', async (request, reply) => {
+    const { dramaId } = request.params as { dramaId: string }
     const { since } = request.query as { since?: string }
-    const conditions = [eq(workspaceUpdates.workspaceId, workspaceId)]
+    const conditions = [eq(dramaUpdates.dramaId, dramaId)]
     if (since !== undefined) {
       const sinceSeq = Number(since)
       if (!Number.isInteger(sinceSeq)) return badRequest(reply, 'invalid since parameter')
-      conditions.push(gt(workspaceUpdates.sequence, sinceSeq))
+      conditions.push(gt(dramaUpdates.sequence, sinceSeq))
     }
     const rows = await db
       .select()
-      .from(workspaceUpdates)
+      .from(dramaUpdates)
       .where(and(...conditions))
-      .orderBy(asc(workspaceUpdates.sequence))
+      .orderBy(asc(dramaUpdates.sequence))
     const updates: UpdateDto[] = rows.map((row) => ({
-      workspaceId: row.workspaceId,
+      dramaId: row.dramaId,
       sequence: row.sequence,
       bytes: row.bytes,
       createdAt: row.createdAt,
@@ -289,9 +289,9 @@ export function workspaceRoutes(app: FastifyInstance) {
     return { updates }
   })
 
-  // POST /api/workspaces/:workspaceId/updates
-  app.post('/api/workspaces/:workspaceId/updates', async (request, reply) => {
-    const { workspaceId } = request.params as { workspaceId: string }
+  // POST /api/dramas/:dramaId/updates
+  app.post('/api/dramas/:dramaId/updates', async (request, reply) => {
+    const { dramaId } = request.params as { dramaId: string }
     const updates = parseUpdatesBody(request.body)
     if (!updates) return badRequest(reply, 'invalid updates body')
     // 顺序写(无显式事务):drizzle 事务回调在 better-sqlite3 下必须同步、
@@ -300,14 +300,14 @@ export function workspaceRoutes(app: FastifyInstance) {
     // SaaS 落地时在 Postgres 适配层包回异步事务。
     const row = (
       await db
-        .select({ maxSequence: max(workspaceUpdates.sequence) })
-        .from(workspaceUpdates)
-        .where(eq(workspaceUpdates.workspaceId, workspaceId))
+        .select({ maxSequence: max(dramaUpdates.sequence) })
+        .from(dramaUpdates)
+        .where(eq(dramaUpdates.dramaId, dramaId))
     )[0]
     const base = (row?.maxSequence ?? 0) + 1
-    await db.insert(workspaceUpdates).values(
+    await db.insert(dramaUpdates).values(
       updates.map((u, i) => ({
-        workspaceId,
+        dramaId,
         sequence: base + i,
         bytes: u.bytes,
         createdAt: u.createdAt,
@@ -317,18 +317,18 @@ export function workspaceRoutes(app: FastifyInstance) {
     return { sequences }
   })
 
-  // GET /api/workspaces/:workspaceId/updates/meta
-  app.get('/api/workspaces/:workspaceId/updates/meta', async (request) => {
-    const { workspaceId } = request.params as { workspaceId: string }
+  // GET /api/dramas/:dramaId/updates/meta
+  app.get('/api/dramas/:dramaId/updates/meta', async (request) => {
+    const { dramaId } = request.params as { dramaId: string }
     const row = (
       await db
         .select({
           count: sql<number>`count(*)`,
-          bytes: sql<number>`coalesce(sum(length(${workspaceUpdates.bytes}) * 3 / 4 - (CASE WHEN substr(${workspaceUpdates.bytes}, -2) = '==' THEN 2 WHEN substr(${workspaceUpdates.bytes}, -1) = '=' THEN 1 ELSE 0 END)), 0)`,
-          maxSequence: sql<number>`coalesce(${max(workspaceUpdates.sequence)}, 0)`,
+          bytes: sql<number>`coalesce(sum(length(${dramaUpdates.bytes}) * 3 / 4 - (CASE WHEN substr(${dramaUpdates.bytes}, -2) = '==' THEN 2 WHEN substr(${dramaUpdates.bytes}, -1) = '=' THEN 1 ELSE 0 END)), 0)`,
+          maxSequence: sql<number>`coalesce(${max(dramaUpdates.sequence)}, 0)`,
         })
-        .from(workspaceUpdates)
-        .where(eq(workspaceUpdates.workspaceId, workspaceId))
+        .from(dramaUpdates)
+        .where(eq(dramaUpdates.dramaId, dramaId))
     )[0]
     return {
       count: row?.count ?? 0,
@@ -337,18 +337,18 @@ export function workspaceRoutes(app: FastifyInstance) {
     }
   })
 
-  // DELETE /api/workspaces/:workspaceId/updates
-  app.delete('/api/workspaces/:workspaceId/updates', async (request, reply) => {
-    const { workspaceId } = request.params as { workspaceId: string }
-    await db.delete(workspaceUpdates).where(eq(workspaceUpdates.workspaceId, workspaceId))
+  // DELETE /api/dramas/:dramaId/updates
+  app.delete('/api/dramas/:dramaId/updates', async (request, reply) => {
+    const { dramaId } = request.params as { dramaId: string }
+    await db.delete(dramaUpdates).where(eq(dramaUpdates.dramaId, dramaId))
     return reply.code(204).send()
   })
 
-  // GET /api/workspaces/:workspaceId/preferences?prefix=<p>
-  app.get('/api/workspaces/:workspaceId/preferences', async (request) => {
-    const { workspaceId } = request.params as { workspaceId: string }
+  // GET /api/dramas/:dramaId/preferences?prefix=<p>
+  app.get('/api/dramas/:dramaId/preferences', async (request) => {
+    const { dramaId } = request.params as { dramaId: string }
     const { prefix } = request.query as { prefix?: string }
-    const conditions = [eq(localPreferences.workspaceId, workspaceId)]
+    const conditions = [eq(localPreferences.dramaId, dramaId)]
     if (prefix !== undefined) {
       conditions.push(
         sql`${localPreferences.key} LIKE ${`${escapeLikePattern(prefix)}%`} ESCAPE '\\'`,
@@ -362,22 +362,22 @@ export function workspaceRoutes(app: FastifyInstance) {
     return { preferences: rows }
   })
 
-  // GET /api/workspaces/:workspaceId/preferences/:key
-  app.get('/api/workspaces/:workspaceId/preferences/:key', async (request, reply) => {
-    const { workspaceId, key } = request.params as { workspaceId: string; key: string }
+  // GET /api/dramas/:dramaId/preferences/:key
+  app.get('/api/dramas/:dramaId/preferences/:key', async (request, reply) => {
+    const { dramaId, key } = request.params as { dramaId: string; key: string }
     const row = (
       await db
         .select()
         .from(localPreferences)
-        .where(and(eq(localPreferences.workspaceId, workspaceId), eq(localPreferences.key, key)))
+        .where(and(eq(localPreferences.dramaId, dramaId), eq(localPreferences.key, key)))
     )[0]
     if (!row) return notFound(reply, 'preference not found')
     return { value: row.value }
   })
 
-  // PUT /api/workspaces/:workspaceId/preferences/:key
-  app.put('/api/workspaces/:workspaceId/preferences/:key', async (request, reply) => {
-    const { workspaceId, key } = request.params as { workspaceId: string; key: string }
+  // PUT /api/dramas/:dramaId/preferences/:key
+  app.put('/api/dramas/:dramaId/preferences/:key', async (request, reply) => {
+    const { dramaId, key } = request.params as { dramaId: string; key: string }
     const body = request.body
     if (typeof body !== 'object' || body === null || !('value' in body)) {
       return badRequest(reply, 'invalid preference body')
@@ -385,20 +385,20 @@ export function workspaceRoutes(app: FastifyInstance) {
     const { value } = body as { value: unknown }
     await db
       .insert(localPreferences)
-      .values({ workspaceId, key, value })
+      .values({ dramaId, key, value })
       .onConflictDoUpdate({
-        target: [localPreferences.workspaceId, localPreferences.key],
+        target: [localPreferences.dramaId, localPreferences.key],
         set: { value },
       })
     return reply.code(204).send()
   })
 
-  // DELETE /api/workspaces/:workspaceId/preferences/:key
-  app.delete('/api/workspaces/:workspaceId/preferences/:key', async (request, reply) => {
-    const { workspaceId, key } = request.params as { workspaceId: string; key: string }
+  // DELETE /api/dramas/:dramaId/preferences/:key
+  app.delete('/api/dramas/:dramaId/preferences/:key', async (request, reply) => {
+    const { dramaId, key } = request.params as { dramaId: string; key: string }
     await db
       .delete(localPreferences)
-      .where(and(eq(localPreferences.workspaceId, workspaceId), eq(localPreferences.key, key)))
+      .where(and(eq(localPreferences.dramaId, dramaId), eq(localPreferences.key, key)))
     return reply.code(204).send()
   })
 }

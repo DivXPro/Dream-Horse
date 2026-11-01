@@ -6,9 +6,9 @@ import type { FastifyInstance } from 'fastify'
 import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import type { VideoGenCapabilities, VideoGenProvider, VideoGenSubjectInput, VideoGenVoiceInput } from '../src/videogen/types.js'
-import { registerTestWorkspaces } from './fixtures/register-workspaces.js'
+import { registerTestDramas } from './fixtures/register-dramas.js'
 
-const WORKSPACES = ['w-res', 'w-other']
+const DRAMAS = ['w-res', 'w-other']
 const TINY_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
   'base64',
@@ -74,7 +74,7 @@ function noResourceProvider(): VideoGenProvider {
   }
 }
 
-async function upload(app: FastifyInstance, workspaceId: string, type: string, bytes: Buffer, mime: string, name: string) {
+async function upload(app: FastifyInstance, dramaId: string, type: string, bytes: Buffer, mime: string, name: string) {
   const boundary = '----dreamloom-res-boundary'
   const body = Buffer.concat([
     Buffer.from(
@@ -85,7 +85,7 @@ async function upload(app: FastifyInstance, workspaceId: string, type: string, b
   ])
   const res = await app.inject({
     method: 'POST',
-    url: `/api/workspaces/${workspaceId}/assets?type=${type}`,
+    url: `/api/dramas/${dramaId}/assets?type=${type}`,
     headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
     payload: body,
   })
@@ -113,7 +113,7 @@ describe('video-gen resources routes', () => {
         frameExtractor: async () => null,
       },
     })
-    await registerTestWorkspaces(app, WORKSPACES)
+    await registerTestDramas(app, DRAMAS)
   })
 
   afterAll(async () => {
@@ -122,7 +122,7 @@ describe('video-gen resources routes', () => {
   })
 
   test('providers advertise resource support', async () => {
-    const res = await app.inject({ method: 'GET', url: '/api/workspaces/w-res/video-gen/providers' })
+    const res = await app.inject({ method: 'GET', url: '/api/dramas/w-res/video-gen/providers' })
     const providers = res.json().providers as { id: string; resources: boolean }[]
     expect(providers.find((p) => p.id === 'kres')?.resources).toBe(true)
     expect(providers.find((p) => p.id === 'nores')?.resources).toBe(false)
@@ -133,7 +133,7 @@ describe('video-gen resources routes', () => {
     const refer = await upload(app, 'w-res', 'character_styling', TINY_PNG, 'image/png', 'r.png')
     const created = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w-res/video-gen/resources/subjects',
+      url: '/api/dramas/w-res/video-gen/resources/subjects',
       payload: {
         name: '林萧',
         description: '短发，黑色西装',
@@ -154,14 +154,14 @@ describe('video-gen resources routes', () => {
       name: '林萧',
       description: '短发，黑色西装',
       imageUrls: {
-        frontal: `https://my.host/api/workspaces/w-res/assets/${frontal}`,
-        refer: [`https://my.host/api/workspaces/w-res/assets/${refer}`],
+        frontal: `https://my.host/api/dramas/w-res/assets/${frontal}`,
+        refer: [`https://my.host/api/dramas/w-res/assets/${refer}`],
       },
     })
 
     const listed = await app.inject({
       method: 'GET',
-      url: '/api/workspaces/w-res/video-gen/resources?kind=subject&characterId=character_1',
+      url: '/api/dramas/w-res/video-gen/resources?kind=subject&characterId=character_1',
     })
     expect(listed.statusCode).toBe(200)
     expect(listed.json().resources[0]).toMatchObject({ status: 'succeeded', externalId: 'element_1' })
@@ -171,39 +171,39 @@ describe('video-gen resources routes', () => {
     const audio = await upload(app, 'w-res', 'reference_audio', Buffer.from('ID3'), 'audio/mpeg', 'v.mp3')
     const created = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w-res/video-gen/resources/voices',
+      url: '/api/dramas/w-res/video-gen/resources/voices',
       payload: { name: '林萧音色', characterId: 'character_1', audioAssetId: audio },
     })
     expect(created.statusCode).toBe(201)
     expect(created.json().resource).toMatchObject({ kind: 'voice', status: 'processing' })
     expect(recorder.voices[0]).toEqual({
       name: '林萧音色',
-      audioUrl: `https://my.host/api/workspaces/w-res/assets/${audio}`,
+      audioUrl: `https://my.host/api/dramas/w-res/assets/${audio}`,
     })
 
     const listed = await app.inject({
       method: 'GET',
-      url: '/api/workspaces/w-res/video-gen/resources?kind=voice&characterId=character_1',
+      url: '/api/dramas/w-res/video-gen/resources?kind=voice&characterId=character_1',
     })
     expect(listed.json().resources[0]).toMatchObject({ status: 'succeeded', externalId: 'voice_1' })
   })
 
   test('delete removes the row and calls the provider', async () => {
-    const list = await app.inject({ method: 'GET', url: '/api/workspaces/w-res/video-gen/resources?kind=subject' })
+    const list = await app.inject({ method: 'GET', url: '/api/dramas/w-res/video-gen/resources?kind=subject' })
     const id = list.json().resources[0].id as string
-    const del = await app.inject({ method: 'DELETE', url: `/api/workspaces/w-res/video-gen/resources/${id}` })
+    const del = await app.inject({ method: 'DELETE', url: `/api/dramas/w-res/video-gen/resources/${id}` })
     expect(del.statusCode).toBe(204)
     expect(recorder.deleted).toEqual([{ kind: 'subject', externalId: 'element_1' }])
-    const after = await app.inject({ method: 'GET', url: `/api/workspaces/w-res/video-gen/resources/${id}` })
+    const after = await app.inject({ method: 'GET', url: `/api/dramas/w-res/video-gen/resources/${id}` })
     expect(after.statusCode).toBe(404)
   })
 
-  test('cross-workspace assets are rejected', async () => {
+  test('cross-drama assets are rejected', async () => {
     const foreign = await upload(app, 'w-other', 'character_avatar', TINY_PNG, 'image/png', 'x.png')
     const foreign2 = await upload(app, 'w-other', 'character_styling', TINY_PNG, 'image/png', 'x2.png')
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w-res/video-gen/resources/subjects',
+      url: '/api/dramas/w-res/video-gen/resources/subjects',
       payload: { name: 'x', description: 'y', imageAssetIds: [foreign, foreign2] },
     })
     expect(res.statusCode).toBe(400)
@@ -214,7 +214,7 @@ describe('video-gen resources routes', () => {
     const img = await upload(app, 'w-res', 'character_avatar', TINY_PNG, 'image/png', 'z.png')
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w-res/video-gen/resources/subjects',
+      url: '/api/dramas/w-res/video-gen/resources/subjects',
       payload: { provider: 'nores', name: 'x', description: 'y', imageAssetIds: [img, img] },
     })
     expect(res.statusCode).toBe(400)
@@ -225,7 +225,7 @@ describe('video-gen resources routes', () => {
     const img = await upload(app, 'w-other', 'character_avatar', TINY_PNG, 'image/png', 'a.png')
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w-other/video-gen/resources/voices',
+      url: '/api/dramas/w-other/video-gen/resources/voices',
       payload: { name: 'x', audioAssetId: img },
     })
     expect(res.statusCode).toBe(400)

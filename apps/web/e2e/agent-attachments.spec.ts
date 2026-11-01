@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 
-const WS = 'workspace_dreamloom'
+const WS = 'dreamloom'
 const sse = [
   { type: 'start', messageId: 'a1' }, { type: 'text-start', id: 't1' },
   { type: 'text-delta', id: 't1', delta: '已收到附件' }, { type: 'text-end', id: 't1' },
@@ -9,9 +9,9 @@ const sse = [
 ].map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join('')
 
 test('Agent 会话附件上传、发送、刷新恢复并下载', async ({ page }) => {
-  await page.route(`**/api/workspaces/${WS}/agent/providers`, (route) => route.fulfill({ json: { providers: [{ id: 'mock', capabilities: { models: ['mock'], toolCalling: true } }], defaultProvider: 'mock' } }))
-  await page.route(`**/api/workspaces/${WS}/agent/chat`, (route) => route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' }, body: sse }))
-  await page.goto(`/#/scripts/${WS}`)
+  await page.route(`**/api/dramas/${WS}/agent/providers`, (route) => route.fulfill({ json: { providers: [{ id: 'mock', capabilities: { models: ['mock'], toolCalling: true } }], defaultProvider: 'mock' } }))
+  await page.route(`**/api/dramas/${WS}/agent/chat`, (route) => route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' }, body: sse }))
+  await page.goto(`/#/dramas/${WS}`)
   await page.getByRole('button', { name: 'PI', exact: true }).click()
   await page.getByLabel('选择附件').setInputFiles('apps/web/e2e/fixtures/agent-note.txt')
   await expect(page.getByTestId('pi-attachments')).toContainText('agent-note.txt')

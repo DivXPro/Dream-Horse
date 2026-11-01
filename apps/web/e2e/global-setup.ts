@@ -1,19 +1,19 @@
 import {
   attachPersistence,
-  createHttpWorkspaceStore,
-  createWorkspaceSession,
+  createHttpDramaStore,
+  createDramaSession,
   seedFeatureFilm,
   seedFeatureFilmEntities,
 } from '@dreamloom/script-core'
-import { registerStageSourceWorkspace } from './fixtures/stage-fixtures'
+import { registerStageSourceDrama } from './fixtures/stage-fixtures'
 
 const apiBase = 'http://127.0.0.1:8787/api'
-const workspaceId = 'workspace_dreamloom'
+const dramaId = 'dreamloom'
 
 export default async function globalSetup() {
-  await registerStageSourceWorkspace()
-  const store = createHttpWorkspaceStore(apiBase, workspaceId, fetch)
-  const session = createWorkspaceSession({ ...seedFeatureFilm(), workspaceId })
+  await registerStageSourceDrama()
+  const store = createHttpDramaStore(apiBase, dramaId, fetch)
+  const session = createDramaSession({ ...seedFeatureFilm(), dramaId })
   await attachPersistence(session, store).flush()
 
   const entities = seedFeatureFilmEntities()
@@ -22,7 +22,7 @@ export default async function globalSetup() {
     ['locations', Object.values(entities.locations)],
   ] as const) {
     for (const value of values) {
-      const response = await fetch(`${apiBase}/workspaces/${workspaceId}/${kind}/${value.id}`, {
+      const response = await fetch(`${apiBase}/dramas/${dramaId}/${kind}/${value.id}`, {
         method: 'PUT',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(value),

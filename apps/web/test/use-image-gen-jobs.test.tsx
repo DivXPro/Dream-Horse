@@ -28,7 +28,7 @@ const PROVIDERS = {
 function job(over: Partial<ImageGenJobDto>): ImageGenJobDto {
   return {
     id: 'imgjob_x',
-    workspaceId: 'ws',
+    dramaId: 'ws',
     provider: 'seedream',
     model: null,
     status: 'running',
@@ -64,7 +64,7 @@ function fakeApi(jobsList: () => ImageGenJobDto[]) {
   return { fetchFn, calls }
 }
 
-const config = (fetchFn: typeof fetch) => ({ baseUrl: '/api', workspaceId: 'ws', fetchFn })
+const config = (fetchFn: typeof fetch) => ({ baseUrl: '/api', dramaId: 'ws', fetchFn })
 
 describe('useImageGenJobs', () => {
   beforeEach(() => vi.useFakeTimers())

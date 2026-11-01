@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'vitest'
-import type { UpdateRow, WorkspaceStore } from '../../src/storage/indexeddb-store.js'
+import type { UpdateRow, DramaStore } from '../../src/storage/indexeddb-store.js'
 
 /**
- * Implementation-agnostic contract for the WorkspaceStore interface. Every
+ * Implementation-agnostic contract for the DramaStore interface. Every
  * store implementation (Dexie/IndexedDB, in-memory, HTTP) must pass this same
  * suite. `makeStore` is invoked once per test case and must return an isolated
  * store; `close` releases it.
@@ -12,16 +12,16 @@ import type { UpdateRow, WorkspaceStore } from '../../src/storage/indexeddb-stor
  * maxSequence+1), so this suite only pins relative ordering and contiguous
  * sequences — not client-chosen or gap sequences.
  */
-export function describeWorkspaceStoreContract(
+export function describeDramaStoreContract(
   name: string,
-  makeStore: () => Promise<{ store: WorkspaceStore; close(): Promise<void> }>,
+  makeStore: () => Promise<{ store: DramaStore; close(): Promise<void> }>,
 ): void {
-  describe(`WorkspaceStore contract: ${name}`, () => {
+  describe(`DramaStore contract: ${name}`, () => {
     test('snapshot round-trip', async () => {
       const { store, close } = await makeStore()
       try {
         await store.writeSnapshot({
-          workspaceId: 'w1',
+          dramaId: 'w1',
           snapshotBytes: new Uint8Array([1, 2, 3]),
           frontier: '[]',
           version: new Uint8Array([4]),
@@ -37,7 +37,7 @@ export function describeWorkspaceStoreContract(
       }
     })
 
-    test('readSnapshot returns undefined for an unknown workspace', async () => {
+    test('readSnapshot returns undefined for an unknown drama', async () => {
       const { store, close } = await makeStore()
       try {
         expect(await store.readSnapshot('missing')).toBeUndefined()
@@ -50,14 +50,14 @@ export function describeWorkspaceStoreContract(
       const { store, close } = await makeStore()
       try {
         await store.writeSnapshot({
-          workspaceId: 'w1',
+          dramaId: 'w1',
           snapshotBytes: new Uint8Array([1]),
           frontier: '[]',
           version: new Uint8Array([1]),
           createdAt: 1,
         })
         await store.writeSnapshot({
-          workspaceId: 'w1',
+          dramaId: 'w1',
           snapshotBytes: new Uint8Array([9, 9]),
           frontier: '[["a",1]]',
           version: new Uint8Array([2]),
@@ -75,9 +75,9 @@ export function describeWorkspaceStoreContract(
       const { store, close } = await makeStore()
       try {
         const rows: UpdateRow[] = [
-          { workspaceId: 'w1', sequence: 1, bytes: new Uint8Array([1]), createdAt: 1 },
-          { workspaceId: 'w1', sequence: 2, bytes: new Uint8Array([2, 2]), createdAt: 2 },
-          { workspaceId: 'w1', sequence: 3, bytes: new Uint8Array([3, 3, 3]), createdAt: 3 },
+          { dramaId: 'w1', sequence: 1, bytes: new Uint8Array([1]), createdAt: 1 },
+          { dramaId: 'w1', sequence: 2, bytes: new Uint8Array([2, 2]), createdAt: 2 },
+          { dramaId: 'w1', sequence: 3, bytes: new Uint8Array([3, 3, 3]), createdAt: 3 },
         ]
         await store.appendUpdates('w1', rows)
 
@@ -111,8 +111,8 @@ export function describeWorkspaceStoreContract(
         expect(await store.maxSequence('w1')).toBe(0)
 
         await store.appendUpdates('w1', [
-          { workspaceId: 'w1', sequence: 1, bytes: new Uint8Array([1, 2]), createdAt: 1 },
-          { workspaceId: 'w1', sequence: 2, bytes: new Uint8Array([1, 2, 3]), createdAt: 2 },
+          { dramaId: 'w1', sequence: 1, bytes: new Uint8Array([1, 2]), createdAt: 1 },
+          { dramaId: 'w1', sequence: 2, bytes: new Uint8Array([1, 2, 3]), createdAt: 2 },
         ])
         expect(await store.updateCount('w1')).toBe(2)
         expect(await store.updateBytes('w1')).toBe(5)
@@ -127,15 +127,15 @@ export function describeWorkspaceStoreContract(
       }
     })
 
-    test('updates are isolated per workspace', async () => {
+    test('updates are isolated per drama', async () => {
       const { store, close } = await makeStore()
       try {
         await store.appendUpdates('w1', [
-          { workspaceId: 'w1', sequence: 1, bytes: new Uint8Array([1]), createdAt: 1 },
+          { dramaId: 'w1', sequence: 1, bytes: new Uint8Array([1]), createdAt: 1 },
         ])
         await store.appendUpdates('w2', [
-          { workspaceId: 'w2', sequence: 1, bytes: new Uint8Array([2]), createdAt: 1 },
-          { workspaceId: 'w2', sequence: 2, bytes: new Uint8Array([3]), createdAt: 2 },
+          { dramaId: 'w2', sequence: 1, bytes: new Uint8Array([2]), createdAt: 1 },
+          { dramaId: 'w2', sequence: 2, bytes: new Uint8Array([3]), createdAt: 2 },
         ])
         expect(await store.updateCount('w1')).toBe(1)
         expect(await store.updateCount('w2')).toBe(2)
@@ -172,13 +172,13 @@ export function describeWorkspaceStoreContract(
         expect(await store.getSuggestions('w1')).toEqual([])
 
         await store.putSuggestion({
-          workspaceId: 'w1',
+          dramaId: 'w1',
           blockId: 'block_1',
           payload: { name: '陈默' },
           sourceVersion: 1,
         })
         await store.putSuggestion({
-          workspaceId: 'w1',
+          dramaId: 'w1',
           blockId: 'block_2',
           payload: { name: '怀表' },
           sourceVersion: 2,
@@ -187,7 +187,7 @@ export function describeWorkspaceStoreContract(
 
         // Same blockId overwrites instead of duplicating.
         await store.putSuggestion({
-          workspaceId: 'w1',
+          dramaId: 'w1',
           blockId: 'block_1',
           payload: { name: '陈默(改)' },
           sourceVersion: 3,
@@ -207,11 +207,11 @@ export function describeWorkspaceStoreContract(
       }
     })
 
-    test('suggestions are isolated per workspace', async () => {
+    test('suggestions are isolated per drama', async () => {
       const { store, close } = await makeStore()
       try {
         await store.putSuggestion({
-          workspaceId: 'w1',
+          dramaId: 'w1',
           blockId: 'block_1',
           payload: { name: '陈默' },
           sourceVersion: 1,

@@ -34,7 +34,7 @@ export type AgentAttachmentServiceOptions = {
 /**
  * Sole business entry for agent attachment metadata and bytes. Repository and
  * ObjectStorage stay behind this class; storage keys are always
- * server-generated as `agent-attachments/<workspace>/<session>/<id>`.
+ * server-generated as `agent-attachments/<drama>/<session>/<id>`.
  */
 export class AgentAttachmentService {
   readonly limits: AgentAttachmentLimits
@@ -57,12 +57,12 @@ export class AgentAttachmentService {
     }
     await this.repo.reserveSessionCapacity(scope, input.data.byteLength, this.limits.maxSessionBytes)
     const id = createId('attachment')
-    const storageKey = `agent-attachments/${scope.workspaceId}/${scope.sessionId}/${id}`
+    const storageKey = `agent-attachments/${scope.dramaId}/${scope.sessionId}/${id}`
     try {
       await this.storage.put(storageKey, input.data, input.mimeType)
       return await this.repo.insert({
         id,
-        workspaceId: scope.workspaceId,
+        dramaId: scope.dramaId,
         userId: scope.userId,
         sessionId: scope.sessionId,
         storageKey,

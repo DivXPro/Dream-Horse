@@ -42,8 +42,8 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 
-type WorkspaceStageViewProps = {
-  workspaceId: string
+type DramaStageViewProps = {
+  dramaId: string
   fetchFn?: typeof fetch
 }
 
@@ -56,10 +56,10 @@ type NameDialogProps = {
   onSubmit: (name: string) => Promise<void>
 }
 
-function apiOptions(workspaceId: string, fetchFn?: typeof fetch): StageApiOptions {
+function apiOptions(dramaId: string, fetchFn?: typeof fetch): StageApiOptions {
   return {
     baseUrl: appConfig.apiBase.replace(/\/api\/?$/, ''),
-    workspaceId,
+    dramaId,
     ...(fetchFn ? { fetchFn } : {}),
   }
 }
@@ -129,7 +129,7 @@ function SceneNameDialog({
   )
 }
 
-export function WorkspaceStageView({ workspaceId, fetchFn }: WorkspaceStageViewProps) {
+export function DramaStageView({ dramaId, fetchFn }: DramaStageViewProps) {
   const { navigate } = useHashRoute()
   const [scenes, setScenes] = useState<StageSceneSummary[]>([])
   const [loading, setLoading] = useState(true)
@@ -147,27 +147,27 @@ export function WorkspaceStageView({ workspaceId, fetchFn }: WorkspaceStageViewP
     setLoading(true)
     setLoadError(null)
     try {
-      setScenes(await listStageScenes(apiOptions(workspaceId, fetchFn)))
+      setScenes(await listStageScenes(apiOptions(dramaId, fetchFn)))
     } catch (error) {
       setLoadError(errorMessage(error))
     } finally {
       setLoading(false)
     }
-  }, [fetchFn, workspaceId])
+  }, [fetchFn, dramaId])
 
   useEffect(() => {
     void loadScenes()
   }, [loadScenes])
 
   const create = async (name: string) => {
-    const created = await createStageScene(apiOptions(workspaceId, fetchFn), name)
+    const created = await createStageScene(apiOptions(dramaId, fetchFn), name)
     setScenes((current) => [...current, created])
     toast.success(`已创建场景「${created.name}」`)
   }
 
   const rename = async (name: string) => {
     if (!renameTarget) return
-    const options = apiOptions(workspaceId, fetchFn)
+    const options = apiOptions(dramaId, fetchFn)
     const current: StageSceneDocument = await getStageScene(options, renameTarget.id)
     const updated = await updateStageScene(options, renameTarget.id, {
       name,
@@ -183,7 +183,7 @@ export function WorkspaceStageView({ workspaceId, fetchFn }: WorkspaceStageViewP
     setConfirmationPending(true)
     setConfirmationError(null)
     try {
-      const options = apiOptions(workspaceId, fetchFn)
+      const options = apiOptions(dramaId, fetchFn)
       if (confirmation.action === 'delete') {
         await deleteStageScene(options, confirmation.scene.id)
         setScenes((items) => items.filter((item) => item.id !== confirmation.scene.id))
@@ -211,7 +211,7 @@ export function WorkspaceStageView({ workspaceId, fetchFn }: WorkspaceStageViewP
           <div>
             <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">DREAMLOOM STAGE</p>
             <h1 className="mt-2 text-2xl font-semibold tracking-tight">3D 场景</h1>
-            <p className="mt-1 text-sm text-muted-foreground">管理工作区场景，或将可复用场景发布到全局库。</p>
+            <p className="mt-1 text-sm text-muted-foreground">管理剧目场景，或将可复用场景发布到全局库。</p>
           </div>
           <Button onClick={() => setCreateOpen(true)}><Plus data-icon="inline-start" />新建场景</Button>
         </div>
@@ -273,7 +273,7 @@ export function WorkspaceStageView({ workspaceId, fetchFn }: WorkspaceStageViewP
       {createOpen && (
         <SceneNameDialog
           title="新建 3D 场景"
-          description="场景只属于当前工作区，之后可以发布为全局快照。"
+          description="场景只属于当前剧目，之后可以发布为全局快照。"
           submitLabel="创建"
           onClose={() => setCreateOpen(false)}
           onSubmit={create}

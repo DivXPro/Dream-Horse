@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   createEpisode,
-  createWorkspaceSession,
+  createDramaSession,
   seedFeatureFilm,
   setSceneStatus,
 } from '@dreamloom/script-core'
@@ -12,7 +12,7 @@ import { createScriptEditor } from '../index.js'
 const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 function createEditor() {
-  const session = createWorkspaceSession(seedFeatureFilm())
+  const session = createDramaSession(seedFeatureFilm())
   return createScriptEditor({
     session,
     episodeId: 'episode_001',
@@ -94,7 +94,7 @@ describe('Tab 切换剧本元素类型', () => {
   it('converting a blockId-less block (paste/drop) to sceneHeading mints a fresh blockId', async () => {
     // 粘贴/拖入产生的块不带 attrs,schema 默认 blockId=null;直接透传会产出
     // 缺稳定 id 的 sceneHeading(线上事故同款:导出时当场炸)。
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const editor = createScriptEditor({
       session,
       episodeId: 'episode_001',
@@ -297,7 +297,7 @@ describe('Backspace 删除结构化块整块', () => {
   })
 
   it('does not expose an invalid snapshot while deleting the only omitted heading', async () => {
-    const session = createWorkspaceSession()
+    const session = createDramaSession()
     const episodeId = createEpisode(session, { title: '空剧本' })
     const heading = session.getEpisodeBlocks(episodeId)[0]
     if (heading?.type !== 'sceneHeading') throw new Error('missing initial scene heading')
@@ -376,7 +376,7 @@ describe('Backspace 删除结构化块整块', () => {
   })
 
   it('deleting the final block leaves one empty action with a fresh blockId', async () => {
-    const session = createWorkspaceSession()
+    const session = createDramaSession()
     const episodeId = createEpisode(session, { title: '空剧本' })
     const editor = createScriptEditor({
       session,

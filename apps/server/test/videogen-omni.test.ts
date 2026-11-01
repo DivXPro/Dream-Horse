@@ -7,9 +7,9 @@ import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { videoProviderResources } from '../src/db/schema.js'
 import type { VideoGenCapabilities, VideoGenProvider, VideoGenRequest } from '../src/videogen/types.js'
-import { registerTestWorkspaces } from './fixtures/register-workspaces.js'
+import { registerTestDramas } from './fixtures/register-dramas.js'
 
-const WORKSPACE_IDS = ['w-kf', 'w-ref', 'w-omni', 'w-meta', 'w-limit', 'w-other']
+const DRAMA_IDS = ['w-kf', 'w-ref', 'w-omni', 'w-meta', 'w-limit', 'w-other']
 const TINY_MP4 = Buffer.from('00000018667479706d703432', 'hex')
 const TINY_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
@@ -63,7 +63,7 @@ function recordingProvider() {
 
 async function uploadAsset(
   app: FastifyInstance,
-  workspaceId: string,
+  dramaId: string,
   type: string,
   bytes: Buffer,
   mimeType: string,
@@ -79,7 +79,7 @@ async function uploadAsset(
   ])
   const res = await app.inject({
     method: 'POST',
-    url: `/api/workspaces/${workspaceId}/assets?type=${type}`,
+    url: `/api/dramas/${dramaId}/assets?type=${type}`,
     headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
     payload: body,
   })
@@ -126,7 +126,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
         frameExtractor: async () => null,
       },
     })
-    await registerTestWorkspaces(app, WORKSPACE_IDS)
+    await registerTestDramas(app, DRAMA_IDS)
   })
 
   beforeEach(() => {
@@ -144,7 +144,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     const k3 = await uploadAsset(app, 'w-kf', 'storyboard_shot', TINY_PNG, 'image/png', 'k3.png')
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w-kf/video-gen/jobs',
+      url: '/api/dramas/w-kf/video-gen/jobs',
       payload: {
         ...jobBody,
         mode: 'image_to_video',
@@ -157,9 +157,9 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     })
     expect(res.statusCode).toBe(200)
     expect(recorder.requests[0]!.keyframeUrls).toEqual([
-      `https://my.host/api/workspaces/w-kf/assets/${k1}`,
-      `https://my.host/api/workspaces/w-kf/assets/${k2}`,
-      `https://my.host/api/workspaces/w-kf/assets/${k3}`,
+      `https://my.host/api/dramas/w-kf/assets/${k1}`,
+      `https://my.host/api/dramas/w-kf/assets/${k2}`,
+      `https://my.host/api/dramas/w-kf/assets/${k3}`,
     ])
     expect(res.json().job.request.keyframeAssetIds).toEqual([k1, k2, k3])
     expect(res.json().job.request.keyframesTruncated).toBeUndefined()
@@ -174,7 +174,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     }))
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w-limit/video-gen/jobs',
+      url: '/api/dramas/w-limit/video-gen/jobs',
       payload: { ...jobBody, mode: 'image_to_video', timeline },
     })
     expect(res.statusCode).toBe(200)
@@ -188,7 +188,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     const avatar = await uploadAsset(app, 'w-ref', 'character_avatar', TINY_PNG, 'image/png', 'avatar.png')
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w-ref/video-gen/jobs',
+      url: '/api/dramas/w-ref/video-gen/jobs',
       payload: {
         ...jobBody,
         mode: 'image_to_video',
@@ -203,7 +203,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     })
     expect(res.statusCode).toBe(200)
     const request = recorder.requests[0]!
-    expect(request.referenceImageUrls).toEqual([`https://my.host/api/workspaces/w-ref/assets/${locationImage}`])
+    expect(request.referenceImageUrls).toEqual([`https://my.host/api/dramas/w-ref/assets/${locationImage}`])
     expect(request.referenceImageLabels).toEqual(['场地「旧货码头」堪景图'])
     expect(res.json().job.request.referenceImageAssetIds).toEqual([locationImage])
   })
@@ -213,7 +213,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     const k = await uploadAsset(app, 'w-ref', 'storyboard_shot', TINY_PNG, 'image/png', 'k10.png')
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w-ref/video-gen/jobs',
+      url: '/api/dramas/w-ref/video-gen/jobs',
       payload: {
         ...jobBody,
         mode: 'image_to_video',
@@ -236,7 +236,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     const explicit = await uploadAsset(app, 'w-omni', 'storyboard_shot', TINY_PNG, 'image/png', 'ref.png')
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w-omni/video-gen/jobs',
+      url: '/api/dramas/w-omni/video-gen/jobs',
       payload: {
         ...jobBody,
         prompt: '夜戏',
@@ -251,7 +251,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     })
     expect(res.statusCode).toBe(200)
     expect(recorder.requests[0]!.referenceImageUrls).toEqual([
-      `https://my.host/api/workspaces/w-omni/assets/${explicit}`,
+      `https://my.host/api/dramas/w-omni/assets/${explicit}`,
     ])
     expect(recorder.requests[0]!.referenceImageLabels).toEqual(['参考图 1'])
   })
@@ -261,7 +261,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     const base = await uploadAsset(app, 'w-meta', 'shot_video', TINY_MP4, 'video/mp4', 'b.mp4')
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w-meta/video-gen/jobs',
+      url: '/api/dramas/w-meta/video-gen/jobs',
       payload: {
         ...jobBody,
         referenceVideoAssetIds: [feature],
@@ -271,7 +271,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     expect(res.statusCode).toBe(200)
     const request = recorder.requests[0]!
     expect(request.referenceVideos?.map((video) => video.role)).toEqual(['feature', 'edit'])
-    expect(request.referenceVideos?.[0]?.url).toBe(`https://my.host/api/workspaces/w-meta/assets/${feature}`)
+    expect(request.referenceVideos?.[0]?.url).toBe(`https://my.host/api/dramas/w-meta/assets/${feature}`)
     expect(res.json().job.request.referenceVideoAssetIds).toEqual([feature])
     expect(res.json().job.request.baseVideoAssetId).toBe(base)
   })
@@ -279,7 +279,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
   test('subjects and voices pass through as provider-managed ids', async () => {
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w-meta/video-gen/jobs',
+      url: '/api/dramas/w-meta/video-gen/jobs',
       payload: { ...jobBody, subjectIds: ['element_1'], voiceIds: ['voice_1'] },
     })
     expect(res.statusCode).toBe(200)
@@ -291,18 +291,18 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     const video = await uploadAsset(app, 'w-other', 'shot_video', TINY_MP4, 'video/mp4', 'x.mp4')
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w-other/video-gen/jobs',
+      url: '/api/dramas/w-other/video-gen/jobs',
       payload: { ...jobBody, referenceImageAssetIds: [video] },
     })
     expect(res.statusCode).toBe(400)
     expect(res.json().error.message).toContain('not an image')
   })
 
-  test('an asset from another workspace is rejected', async () => {
+  test('an asset from another drama is rejected', async () => {
     const foreign = await uploadAsset(app, 'w-other', 'storyboard_shot', TINY_PNG, 'image/png', 'foreign.png')
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w-meta/video-gen/jobs',
+      url: '/api/dramas/w-meta/video-gen/jobs',
       payload: { ...jobBody, referenceImageAssetIds: [foreign] },
     })
     expect(res.statusCode).toBe(400)
@@ -313,12 +313,12 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     const audio = await uploadAsset(app, 'w-meta', 'reference_audio', Buffer.from('ID3'), 'audio/mpeg', 'v.mp3')
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w-meta/video-gen/jobs',
+      url: '/api/dramas/w-meta/video-gen/jobs',
       payload: { ...jobBody, referenceAudioAssetIds: [audio] },
     })
     expect(res.statusCode).toBe(200)
     expect(recorder.requests[0]!.referenceAudios).toEqual([
-      { url: `https://my.host/api/workspaces/w-meta/assets/${audio}`, label: '参考音频 1' },
+      { url: `https://my.host/api/dramas/w-meta/assets/${audio}`, label: '参考音频 1' },
     ])
     expect(res.json().job.request.referenceAudioAssetIds).toEqual([audio])
   })
@@ -327,7 +327,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     const base = await uploadAsset(app, 'w-meta', 'shot_video', TINY_MP4, 'video/mp4', 'edit.mp4')
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w-meta/video-gen/jobs',
+      url: '/api/dramas/w-meta/video-gen/jobs',
       payload: { ...jobBody, baseVideoAssetId: base },
     })
     expect(res.statusCode).toBe(200)
@@ -339,7 +339,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     const base = await uploadAsset(app, 'w-limit', 'shot_video', TINY_MP4, 'video/mp4', 'edit2.mp4')
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w-limit/video-gen/jobs',
+      url: '/api/dramas/w-limit/video-gen/jobs',
       payload: { ...jobBody, provider: 'kmixed', baseVideoAssetId: base },
     })
     expect(res.statusCode).toBe(400)
@@ -351,7 +351,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     const ref = await uploadAsset(app, 'w-limit', 'storyboard_shot', TINY_PNG, 'image/png', 'mixr.png')
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w-limit/video-gen/jobs',
+      url: '/api/dramas/w-limit/video-gen/jobs',
       payload: {
         ...jobBody,
         provider: 'kmixed',
@@ -368,7 +368,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     const video = await uploadAsset(app, 'w-other', 'shot_video', TINY_MP4, 'video/mp4', 'notaudio.mp4')
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w-other/video-gen/jobs',
+      url: '/api/dramas/w-other/video-gen/jobs',
       payload: { ...jobBody, referenceAudioAssetIds: [video] },
     })
     expect(res.statusCode).toBe(400)
@@ -379,7 +379,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     const audio = await uploadAsset(app, 'w-limit', 'reference_audio', Buffer.from('ID3'), 'audio/mpeg', 'cap.mp3')
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w-limit/video-gen/jobs',
+      url: '/api/dramas/w-limit/video-gen/jobs',
       payload: { ...jobBody, referenceAudioAssetIds: Array.from({ length: 11 }, () => audio) },
     })
     expect(res.statusCode).toBe(400)
@@ -393,7 +393,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     await app.db.insert(videoProviderResources).values([
       {
         id: 'vres_subject_1',
-        workspaceId: 'w-ref',
+        dramaId: 'w-ref',
         provider: 'kprobe',
         kind: 'subject',
         name: '林萧',
@@ -405,7 +405,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
       },
       {
         id: 'vres_voice_1',
-        workspaceId: 'w-ref',
+        dramaId: 'w-ref',
         provider: 'kprobe',
         kind: 'voice',
         name: '林萧音色',
@@ -418,7 +418,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     ])
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w-ref/video-gen/jobs',
+      url: '/api/dramas/w-ref/video-gen/jobs',
       payload: {
         ...jobBody,
         prompt: '夜戏',
@@ -434,14 +434,14 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     const request = recorder.requests[0]!
     expect(request.subjects).toEqual([{ id: 'element_auto', label: '主体「林萧」' }])
     expect(request.voices).toEqual([{ id: 'voice_auto', label: '音色「林萧」' }])
-    expect(request.referenceImageUrls).toEqual([`https://my.host/api/workspaces/w-ref/assets/${location}`])
+    expect(request.referenceImageUrls).toEqual([`https://my.host/api/dramas/w-ref/assets/${location}`])
   })
 
   test('too many explicit keyframes are rejected', async () => {
     const k = await uploadAsset(app, 'w-limit', 'storyboard_shot', TINY_PNG, 'image/png', 'k2.png')
     const res = await app.inject({
       method: 'POST',
-      url: '/api/workspaces/w-limit/video-gen/jobs',
+      url: '/api/dramas/w-limit/video-gen/jobs',
       payload: { ...jobBody, mode: 'image_to_video', keyframeAssetIds: Array.from({ length: 11 }, () => k) },
     })
     expect(res.statusCode).toBe(400)

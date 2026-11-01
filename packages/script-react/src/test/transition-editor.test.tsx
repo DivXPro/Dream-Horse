@@ -4,7 +4,7 @@ import { fireEvent } from '@testing-library/react'
 import type { Editor } from '@tiptap/core'
 import { Slice } from '@tiptap/pm/model'
 import {
-  createWorkspaceSession,
+  createDramaSession,
   seedFeatureFilm,
   setPreferredFormat,
 } from '@dreamloom/script-core'
@@ -13,7 +13,7 @@ import { createScriptEditor } from '../index.js'
 const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 function createEditor(format: 'hollywood' | 'asian' = 'hollywood') {
-  const session = createWorkspaceSession(seedFeatureFilm())
+  const session = createDramaSession(seedFeatureFilm())
   const editor = createScriptEditor({
     session,
     episodeId: 'episode_001',

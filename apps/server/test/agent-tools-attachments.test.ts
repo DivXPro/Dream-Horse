@@ -12,6 +12,7 @@ import type { AgentToolContext } from '../src/agent/tools/registry.js'
 import type { AgentApi } from '../src/agent/tools/api.js'
 import { LOCAL_USER_ID } from '../src/identity.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
+import { pdfWithText } from './fixtures/pdf.js'
 
 const migrationsFolder = new URL('../drizzle', import.meta.url).pathname
 
@@ -28,7 +29,7 @@ async function uploadedFixture(name: string, mimeType: string, data: Buffer) {
   const sessions = new AgentSessionsStore(db)
   const session = await sessions.create('w1', LOCAL_USER_ID)
   const service = new AgentAttachmentService({ db, storage, presignTtlSeconds: 60 })
-  const scope = { workspaceId: 'w1', userId: LOCAL_USER_ID, sessionId: session.id }
+  const scope = { dramaId: 'w1', userId: LOCAL_USER_ID, sessionId: session.id }
   const row = await service.upload(scope, { originalName: name, mimeType, data })
   return { service, scope, row, db, storage }
 }
@@ -48,6 +49,14 @@ test('lists metadata and reads Unicode text by code-point range', async () => {
   expect(listed.attachments[0]).toMatchObject({ originalName: 'note.txt', sizeBytes: 10 })
   const result = await executable(tools, 'read_attachment')({ attachmentId: row.id, offset: 1, length: 1 }, toolOptions)
   expect(result).toMatchObject({ content: '🙂', totalChars: 3, hasMore: true })
+})
+
+test('reads PDF text by Unicode range without native model file support', async () => {
+  const { service, scope, row } = await uploadedFixture('doc.pdf', 'application/pdf', pdfWithText('Titanic by James Cameron'))
+  const tools = attachmentTools({ service, scope })
+  const result = await executable(tools, 'read_attachment')({ attachmentId: row.id, offset: 0, length: 7 }, toolOptions)
+  expect(result).toMatchObject({ content: 'Titanic', hasMore: true })
+  expect(result.totalChars).toBeGreaterThan(7)
 })
 
 test('binary attachment returns an explicit unsupported result', async () => {
@@ -75,7 +84,7 @@ test('list metadata exposes display fields only — never storageKey', async () 
 test('registry exposes attachment tools only when attachmentContext is provided', async () => {
   const { service, scope, db, storage } = await uploadedFixture('note.txt', 'text/plain', Buffer.from('hi'))
   const base = {
-    workspaceId: 'w1',
+    dramaId: 'w1',
     db,
     storage,
     imageGen: { providers: new Map() },

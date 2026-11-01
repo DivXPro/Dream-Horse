@@ -38,7 +38,7 @@ type SceneRow = typeof scene3dScenes.$inferSelect
 function sceneToSummary(row: SceneRow): StageSceneSummary {
   return {
     id: row.id,
-    workspaceId: row.workspaceId,
+    dramaId: row.dramaId,
     name: row.name,
     scope: row.scope,
     ...(row.sourceSceneId === null ? {} : { sourceSceneId: row.sourceSceneId }),
@@ -85,15 +85,15 @@ function publishingError(
 export function stageRoutes(app: FastifyInstance) {
   const db = app.db
 
-  app.post('/api/workspaces/:workspaceId/scenes3d/:sceneId/publish', async (request, reply) => {
-    const { workspaceId, sceneId } = request.params as { workspaceId: string; sceneId: string }
-    const result = await publishStageScene(db, workspaceId, sceneId)
+  app.post('/api/dramas/:dramaId/scenes3d/:sceneId/publish', async (request, reply) => {
+    const { dramaId, sceneId } = request.params as { dramaId: string; sceneId: string }
+    const result = await publishStageScene(db, dramaId, sceneId)
     if (!result.ok) return publishingError(reply, result)
     return reply.code(201).send({ scene: sceneToDocument(result.value) })
   })
 
-  app.post('/api/workspaces/:workspaceId/scenes3d/import', async (request, reply) => {
-    const { workspaceId } = request.params as { workspaceId: string }
+  app.post('/api/dramas/:dramaId/scenes3d/import', async (request, reply) => {
+    const { dramaId } = request.params as { dramaId: string }
     const body = request.body
     const sourceSceneId = typeof body === 'object' && body !== null && 'sourceSceneId' in body
       ? (body as { sourceSceneId: unknown }).sourceSceneId
@@ -101,27 +101,27 @@ export function stageRoutes(app: FastifyInstance) {
     if (typeof sourceSceneId !== 'string' || sourceSceneId.length === 0) {
       return badRequest(reply, 'sourceSceneId is required')
     }
-    const result = await importStageScene(db, workspaceId, sourceSceneId)
+    const result = await importStageScene(db, dramaId, sourceSceneId)
     if (!result.ok) return publishingError(reply, result)
     return reply.code(201).send({ scene: sceneToDocument(result.value) })
   })
 
-  app.get('/api/workspaces/:workspaceId/scenes3d', async (request) => {
-    const { workspaceId } = request.params as { workspaceId: string }
+  app.get('/api/dramas/:dramaId/scenes3d', async (request) => {
+    const { dramaId } = request.params as { dramaId: string }
     const rows = await db
       .select()
       .from(scene3dScenes)
       .where(and(
-        eq(scene3dScenes.workspaceId, workspaceId),
-        eq(scene3dScenes.scope, workspaceId === 'global' ? 'global' : 'workspace'),
+        eq(scene3dScenes.dramaId, dramaId),
+        eq(scene3dScenes.scope, dramaId === 'global' ? 'global' : 'drama'),
         stageCloneVisible(db, scene3dScenes.cloneGroupId),
       ))
       .orderBy(asc(scene3dScenes.createdAt))
     return { scenes: rows.map(sceneToSummary) }
   })
 
-  app.post('/api/workspaces/:workspaceId/scenes3d', async (request, reply) => {
-    const { workspaceId } = request.params as { workspaceId: string }
+  app.post('/api/dramas/:dramaId/scenes3d', async (request, reply) => {
+    const { dramaId } = request.params as { dramaId: string }
     const name = parseName(request.body)
     if (name === null) return badRequest(reply, 'name must be between 1 and 120 characters')
     const now = Date.now()
@@ -129,10 +129,10 @@ export function stageRoutes(app: FastifyInstance) {
       .insert(scene3dScenes)
       .values({
         id: createId('stage'),
-        workspaceId,
+        dramaId,
         userId: LOCAL_USER_ID,
         name,
-        scope: 'workspace',
+        scope: 'drama',
         stateJson: null,
         stateVersion: STAGE_STATE_VERSION,
         libraryEntryIdsJson: [],
@@ -146,16 +146,16 @@ export function stageRoutes(app: FastifyInstance) {
     return reply.code(201).send({ scene: sceneToDocument(scene) })
   })
 
-  app.get('/api/workspaces/:workspaceId/scenes3d/:sceneId', async (request, reply) => {
-    const { workspaceId, sceneId } = request.params as { workspaceId: string; sceneId: string }
+  app.get('/api/dramas/:dramaId/scenes3d/:sceneId', async (request, reply) => {
+    const { dramaId, sceneId } = request.params as { dramaId: string; sceneId: string }
     const row = (
       await db
         .select()
         .from(scene3dScenes)
         .where(and(
           eq(scene3dScenes.id, sceneId),
-          eq(scene3dScenes.workspaceId, workspaceId),
-          eq(scene3dScenes.scope, 'workspace'),
+          eq(scene3dScenes.dramaId, dramaId),
+          eq(scene3dScenes.scope, 'drama'),
           stageCloneVisible(db, scene3dScenes.cloneGroupId),
         ))
     )[0]
@@ -175,8 +175,8 @@ export function stageRoutes(app: FastifyInstance) {
     return { scene: sceneToSummary(row) }
   })
 
-  app.put('/api/workspaces/:workspaceId/scenes3d/:sceneId', async (request, reply) => {
-    const { workspaceId, sceneId } = request.params as { workspaceId: string; sceneId: string }
+  app.put('/api/dramas/:dramaId/scenes3d/:sceneId', async (request, reply) => {
+    const { dramaId, sceneId } = request.params as { dramaId: string; sceneId: string }
     const body = request.body
     const name = parseName(body)
     if (name === null) return badRequest(reply, 'name must be between 1 and 120 characters')
@@ -192,8 +192,8 @@ export function stageRoutes(app: FastifyInstance) {
         .from(scene3dScenes)
         .where(and(
           eq(scene3dScenes.id, sceneId),
-          eq(scene3dScenes.workspaceId, workspaceId),
-          eq(scene3dScenes.scope, 'workspace'),
+          eq(scene3dScenes.dramaId, dramaId),
+          eq(scene3dScenes.scope, 'drama'),
           stageCloneVisible(db, scene3dScenes.cloneGroupId),
         ))
     )[0]
@@ -204,7 +204,7 @@ export function stageRoutes(app: FastifyInstance) {
       .from(scene3dLibraryEntries)
       .where(and(
         or(
-          eq(scene3dLibraryEntries.workspaceId, workspaceId),
+          eq(scene3dLibraryEntries.dramaId, dramaId),
           eq(scene3dLibraryEntries.scope, 'global'),
         ),
         stageCloneVisible(db, scene3dLibraryEntries.cloneGroupId),
@@ -218,7 +218,7 @@ export function stageRoutes(app: FastifyInstance) {
     const libraryEntryIds = [...collectStageLibraryReferences(state, candidateIds)]
     const knownEntryIds = new Set(currentEntries.map((entry) => entry.id))
     const persistedEntryIds = libraryEntryIds.filter((entryId) => knownEntryIds.has(entryId))
-    const visibleBlobIds = await listVisibleStageBlobIds(db, workspaceId, true)
+    const visibleBlobIds = await listVisibleStageBlobIds(db, dramaId, true)
     const textureBlobIds = [...collectStageLibraryReferences(state, [...visibleBlobIds])]
     const previousRefs = await db
       .select({ blobId: scene3dBlobRefs.blobId })
@@ -232,7 +232,7 @@ export function stageRoutes(app: FastifyInstance) {
     try {
       await db.insert(scene3dWriteOperations).values({
         id: operationId,
-        workspaceId,
+        dramaId,
         userId: LOCAL_USER_ID,
         ownerType: 'scene',
         ownerId: sceneId,
@@ -240,7 +240,7 @@ export function stageRoutes(app: FastifyInstance) {
       })
       if (persistedEntryIds.length > 0) {
         await db.insert(scene3dSceneLibraryEntries).values(persistedEntryIds.map((entryId) => ({
-          workspaceId,
+          dramaId,
           userId: LOCAL_USER_ID,
           sceneId,
           entryId,
@@ -250,7 +250,7 @@ export function stageRoutes(app: FastifyInstance) {
       }
       if (textureBlobIds.length > 0) {
         await db.insert(scene3dBlobRefs).values(textureBlobIds.map((blobId) => ({
-          workspaceId,
+          dramaId,
           userId: LOCAL_USER_ID,
           ownerType: 'scene' as const,
           ownerId: sceneId,
@@ -285,9 +285,9 @@ export function stageRoutes(app: FastifyInstance) {
       })
       .where(and(
         eq(scene3dScenes.id, sceneId),
-        eq(scene3dScenes.workspaceId, workspaceId),
+        eq(scene3dScenes.dramaId, dramaId),
         eq(scene3dScenes.revision, expectedRevision as number),
-        eq(scene3dScenes.scope, 'workspace'),
+        eq(scene3dScenes.scope, 'drama'),
         stageCloneVisible(db, scene3dScenes.cloneGroupId),
       ))
       .returning()
@@ -333,8 +333,8 @@ export function stageRoutes(app: FastifyInstance) {
     return { scene: sceneToDocument(rows[0]) }
   })
 
-  app.delete('/api/workspaces/:workspaceId/scenes3d/:sceneId', async (request, reply) => {
-    const { workspaceId, sceneId } = request.params as { workspaceId: string; sceneId: string }
+  app.delete('/api/dramas/:dramaId/scenes3d/:sceneId', async (request, reply) => {
+    const { dramaId, sceneId } = request.params as { dramaId: string; sceneId: string }
     const previousRefs = await db
       .select({ blobId: scene3dBlobRefs.blobId })
       .from(scene3dBlobRefs)
@@ -346,8 +346,8 @@ export function stageRoutes(app: FastifyInstance) {
       .delete(scene3dScenes)
       .where(and(
         eq(scene3dScenes.id, sceneId),
-        eq(scene3dScenes.workspaceId, workspaceId),
-        eq(scene3dScenes.scope, 'workspace'),
+        eq(scene3dScenes.dramaId, dramaId),
+        eq(scene3dScenes.scope, 'drama'),
         stageCloneVisible(db, scene3dScenes.cloneGroupId),
       ))
       .returning({ id: scene3dScenes.id })

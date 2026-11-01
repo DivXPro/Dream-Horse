@@ -7,10 +7,10 @@ import type { AttachmentScope } from './types.js'
  * pathname must match regardless of origin.
  */
 export function attachmentPath(
-  scope: Pick<AttachmentScope, 'workspaceId' | 'sessionId'>,
+  scope: Pick<AttachmentScope, 'dramaId' | 'sessionId'>,
   id: string,
 ) {
-  return `/api/workspaces/${encodeURIComponent(scope.workspaceId)}/agent/sessions/${encodeURIComponent(scope.sessionId)}/attachments/${encodeURIComponent(id)}/content`
+  return `/api/dramas/${encodeURIComponent(scope.dramaId)}/agent/sessions/${encodeURIComponent(scope.sessionId)}/attachments/${encodeURIComponent(id)}/content`
 }
 
 /**
@@ -22,7 +22,7 @@ export function attachmentPath(
  */
 export function attachmentIdFromUrl(url: string, scope: AttachmentScope) {
   const pathname = new URL(url, 'http://attachment.invalid').pathname
-  const prefix = `/api/workspaces/${encodeURIComponent(scope.workspaceId)}/agent/sessions/${encodeURIComponent(scope.sessionId)}/attachments/`
+  const prefix = `/api/dramas/${encodeURIComponent(scope.dramaId)}/agent/sessions/${encodeURIComponent(scope.sessionId)}/attachments/`
   if (!pathname.startsWith(prefix) || !pathname.endsWith('/content')) return null
   const encodedId = pathname.slice(prefix.length, -'/content'.length)
   if (!encodedId || encodedId.includes('/')) return null

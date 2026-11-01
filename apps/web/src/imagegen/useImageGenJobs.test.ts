@@ -5,12 +5,12 @@ import { useImageGenJobs } from './useImageGenJobs.js'
 
 afterEach(cleanup)
 
-const CONFIG = { baseUrl: '', workspaceId: 'workspace_dreamloom' }
+const CONFIG = { baseUrl: '', dramaId: 'dreamloom' }
 
 /** 一个已完成(同步 provider 在 POST 内就跑完)的任务——回归场景本体。 */
 const succeededJob: ImageGenJobDto = {
   id: 'imgjob_done',
-  workspaceId: CONFIG.workspaceId,
+  dramaId: CONFIG.dramaId,
   provider: 'minimax',
   model: null,
   status: 'succeeded',

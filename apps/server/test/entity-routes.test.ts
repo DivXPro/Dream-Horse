@@ -7,7 +7,7 @@ import type { FastifyInstance } from 'fastify'
 import { buildServer } from '../src/server.js'
 import { assets, worldSettings } from '../src/db/schema.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
-import { registerTestWorkspaces } from './fixtures/register-workspaces.js'
+import { registerTestDramas } from './fixtures/register-dramas.js'
 
 let app: FastifyInstance
 let assetsDir: string
@@ -16,7 +16,7 @@ beforeAll(async () => {
   assetsDir = mkdtempSync(join(tmpdir(), 'dreamloom-test-assets-'))
   storage = createLocalObjectStorage(assetsDir)
   app = await buildServer({ dbPath: ':memory:', assetStorage: storage })
-  await registerTestWorkspaces(app, ['w1', 'w-iso', 'w-other', 'w-pk', 'w-reap', 'w-styling'])
+  await registerTestDramas(app, ['w1', 'w-iso', 'w-other', 'w-pk', 'w-reap', 'w-styling'])
 })
 afterAll(async () => {
   await app.close()
@@ -65,60 +65,60 @@ const prop = {
 
 test('world settings round-trip, stable ordering and strict validation', async () => {
   expect((await app.inject({
-    method: 'PUT', url: '/api/workspaces/w1/world-settings/world_2',
+    method: 'PUT', url: '/api/dramas/w1/world-settings/world_2',
     payload: { ...worldSetting, id: 'world_2', name: '社会制度', sortOrder: 1 },
   })).statusCode).toBe(204)
   expect((await app.inject({
-    method: 'PUT', url: '/api/workspaces/w1/world-settings/world_1', payload: worldSetting,
+    method: 'PUT', url: '/api/dramas/w1/world-settings/world_1', payload: worldSetting,
   })).statusCode).toBe(204)
   expect((await app.inject({
-    method: 'PUT', url: '/api/workspaces/w1/world-settings/world_1',
+    method: 'PUT', url: '/api/dramas/w1/world-settings/world_1',
     payload: { ...worldSetting, content: '修改后' },
   })).statusCode).toBe(204)
 
-  const res = await app.inject({ method: 'GET', url: '/api/workspaces/w1/world-settings' })
+  const res = await app.inject({ method: 'GET', url: '/api/dramas/w1/world-settings' })
   expect(res.statusCode).toBe(200)
   expect(res.json().worldSettings.map((s: { id: string }) => s.id)).toEqual(['world_1', 'world_2'])
   expect(res.json().worldSettings[0].content).toBe('修改后')
 
   const bad = await app.inject({
-    method: 'PUT', url: '/api/workspaces/w1/world-settings/world_bad',
+    method: 'PUT', url: '/api/dramas/w1/world-settings/world_bad',
     payload: { ...worldSetting, id: 'world_bad', bogus: true },
   })
   expect(bad.statusCode).toBe(400)
   expect(bad.json().error.code).toBe('INVALID_BODY')
 
   expect((await app.inject({
-    method: 'DELETE', url: '/api/workspaces/w1/world-settings/world_2',
+    method: 'DELETE', url: '/api/dramas/w1/world-settings/world_2',
   })).statusCode).toBe(204)
 })
 
 test('world settings with identical sort keys use id as the deterministic tiebreaker', async () => {
   for (const id of ['world_tie_b', 'world_tie_a']) {
     expect((await app.inject({
-      method: 'PUT', url: `/api/workspaces/w-pk/world-settings/${id}`,
+      method: 'PUT', url: `/api/dramas/w-pk/world-settings/${id}`,
       payload: { ...worldSetting, id, sortOrder: 7, createdAt: 7000 },
     })).statusCode).toBe(204)
   }
-  const res = await app.inject({ method: 'GET', url: '/api/workspaces/w-pk/world-settings' })
+  const res = await app.inject({ method: 'GET', url: '/api/dramas/w-pk/world-settings' })
   expect(res.statusCode).toBe(200)
   expect(res.json().worldSettings.map((s: { id: string }) => s.id)).toEqual(['world_tie_a', 'world_tie_b'])
 })
 
-test('world setting id cannot be taken over from another workspace', async () => {
-  await app.inject({ method: 'PUT', url: '/api/workspaces/w-iso/world-settings/world_shared', payload: { ...worldSetting, id: 'world_shared' } })
+test('world setting id cannot be taken over from another drama', async () => {
+  await app.inject({ method: 'PUT', url: '/api/dramas/w-iso/world-settings/world_shared', payload: { ...worldSetting, id: 'world_shared' } })
   const other = await app.inject({
-    method: 'PUT', url: '/api/workspaces/w-other/world-settings/world_shared',
+    method: 'PUT', url: '/api/dramas/w-other/world-settings/world_shared',
     payload: { ...worldSetting, id: 'world_shared', content: '越权修改' },
   })
   expect(other.statusCode).toBe(404)
-  const original = await app.inject({ method: 'GET', url: '/api/workspaces/w-iso/world-settings' })
+  const original = await app.inject({ method: 'GET', url: '/api/dramas/w-iso/world-settings' })
   expect(original.json().worldSettings[0].content).toBe('架空的九十年代')
-  const otherList = await app.inject({ method: 'GET', url: '/api/workspaces/w-other/world-settings' })
+  const otherList = await app.inject({ method: 'GET', url: '/api/dramas/w-other/world-settings' })
   expect(otherList.json()).toEqual({ worldSettings: [] })
 })
 
-test('world setting upsert rejects a cross-workspace conflict immediately before insert', async () => {
+test('world setting upsert rejects a cross-drama conflict immediately before insert', async () => {
   const id = 'world_conflict_before_insert'
   const db = app.db as any
   const originalInsert = db.insert
@@ -133,7 +133,7 @@ test('world setting upsert rejects a cross-workspace conflict immediately before
       if (values.id !== id) return query
       const originalThen = query.then.bind(query)
       query.then = (...args: any[]) => originalInsert.call(db, worldSettings)
-        .values({ ...worldSetting, id, workspaceId: 'w-iso', content: '原工作区', updatedAt: 1 })
+        .values({ ...worldSetting, id, dramaId: 'w-iso', content: '原工作区', updatedAt: 1 })
         .onConflictDoNothing()
         .then(() => originalThen(...args))
       return query
@@ -143,13 +143,13 @@ test('world setting upsert rejects a cross-workspace conflict immediately before
 
   try {
     const other = await app.inject({
-      method: 'PUT', url: `/api/workspaces/w-other/world-settings/${id}`,
+      method: 'PUT', url: `/api/dramas/w-other/world-settings/${id}`,
       payload: { ...worldSetting, id, content: '并发越权修改' },
     })
     expect(other.statusCode).toBe(404)
-    const original = await app.inject({ method: 'GET', url: '/api/workspaces/w-iso/world-settings' })
+    const original = await app.inject({ method: 'GET', url: '/api/dramas/w-iso/world-settings' })
     expect(original.json().worldSettings.find((s: { id: string }) => s.id === id).content).toBe('原工作区')
-    const otherList = await app.inject({ method: 'GET', url: '/api/workspaces/w-other/world-settings' })
+    const otherList = await app.inject({ method: 'GET', url: '/api/dramas/w-other/world-settings' })
     expect(otherList.json().worldSettings).toEqual([])
     expect(published).toEqual([])
   } finally {
@@ -159,47 +159,47 @@ test('world setting upsert rejects a cross-workspace conflict immediately before
 })
 
 test('prop routes round-trip and reject unknown keys', async () => {
-  expect((await app.inject({ method: 'PUT', url: '/api/workspaces/w1/props/prop_1', payload: prop })).statusCode).toBe(204)
-  const res = await app.inject({ method: 'GET', url: '/api/workspaces/w1/props' })
+  expect((await app.inject({ method: 'PUT', url: '/api/dramas/w1/props/prop_1', payload: prop })).statusCode).toBe(204)
+  const res = await app.inject({ method: 'GET', url: '/api/dramas/w1/props' })
   expect(res.json()).toEqual({ props: [prop] })
-  const bad = await app.inject({ method: 'PUT', url: '/api/workspaces/w1/props/prop_bad', payload: { ...prop, id: 'prop_bad', bogus: true } })
+  const bad = await app.inject({ method: 'PUT', url: '/api/dramas/w1/props/prop_bad', payload: { ...prop, id: 'prop_bad', bogus: true } })
   expect(bad.statusCode).toBe(400)
   expect(bad.json().error.code).toBe('INVALID_BODY')
   const events: string[][] = []
   const unsubscribe = app.events.subscribe('w1', (event) => events.push(event.kinds))
-  await app.inject({ method: 'DELETE', url: '/api/workspaces/w1/props/prop_1' })
+  await app.inject({ method: 'DELETE', url: '/api/dramas/w1/props/prop_1' })
   unsubscribe()
   expect(events).toContainEqual(['props'])
-  expect((await app.inject({ method: 'GET', url: '/api/workspaces/w1/props' })).json()).toEqual({ props: [] })
+  expect((await app.inject({ method: 'GET', url: '/api/dramas/w1/props' })).json()).toEqual({ props: [] })
 })
 
 test('props are listed in createdAt order', async () => {
-  await app.inject({ method: 'PUT', url: '/api/workspaces/w1/props/prop_b', payload: { ...prop, id: 'prop_b', createdAt: 6000 } })
-  await app.inject({ method: 'PUT', url: '/api/workspaces/w1/props/prop_a', payload: { ...prop, id: 'prop_a', createdAt: 5001 } })
-  const res = await app.inject({ method: 'GET', url: '/api/workspaces/w1/props' })
+  await app.inject({ method: 'PUT', url: '/api/dramas/w1/props/prop_b', payload: { ...prop, id: 'prop_b', createdAt: 6000 } })
+  await app.inject({ method: 'PUT', url: '/api/dramas/w1/props/prop_a', payload: { ...prop, id: 'prop_a', createdAt: 5001 } })
+  const res = await app.inject({ method: 'GET', url: '/api/dramas/w1/props' })
   expect(res.json().props.map((p: { id: string }) => p.id)).toEqual(['prop_a', 'prop_b'])
-  await app.inject({ method: 'DELETE', url: '/api/workspaces/w1/props/prop_a' })
-  await app.inject({ method: 'DELETE', url: '/api/workspaces/w1/props/prop_b' })
+  await app.inject({ method: 'DELETE', url: '/api/dramas/w1/props/prop_a' })
+  await app.inject({ method: 'DELETE', url: '/api/dramas/w1/props/prop_b' })
 })
 
-test('prop id cannot be taken over from another workspace', async () => {
+test('prop id cannot be taken over from another drama', async () => {
   // 与 world-settings 相同的 setWhere upsert:跨工作区同 id 冲突必须 404,
   // 且不能改写原工作区的行。
   const isoPut = await app.inject({
     method: 'PUT',
-    url: '/api/workspaces/w-iso/props/prop_shared',
+    url: '/api/dramas/w-iso/props/prop_shared',
     payload: { ...prop, id: 'prop_shared', description: '原工作区' },
   })
   expect(isoPut.statusCode).toBe(204)
   const other = await app.inject({
     method: 'PUT',
-    url: '/api/workspaces/w-other/props/prop_shared',
+    url: '/api/dramas/w-other/props/prop_shared',
     payload: { ...prop, id: 'prop_shared', description: '越权修改' },
   })
   expect(other.statusCode).toBe(404)
-  const original = await app.inject({ method: 'GET', url: '/api/workspaces/w-iso/props' })
+  const original = await app.inject({ method: 'GET', url: '/api/dramas/w-iso/props' })
   expect(original.json().props.find((p: { id: string }) => p.id === 'prop_shared').description).toBe('原工作区')
-  const otherList = await app.inject({ method: 'GET', url: '/api/workspaces/w-other/props' })
+  const otherList = await app.inject({ method: 'GET', url: '/api/dramas/w-other/props' })
   expect(otherList.json()).toEqual({ props: [] })
 })
 
@@ -208,18 +208,18 @@ test('character round-trip via HTTP', async () => {
     (
       await app.inject({
         method: 'PUT',
-        url: '/api/workspaces/w1/characters/char_1',
+        url: '/api/dramas/w1/characters/char_1',
         payload: character,
       })
     ).statusCode,
   ).toBe(204)
-  const res = await app.inject({ method: 'GET', url: '/api/workspaces/w1/characters' })
+  const res = await app.inject({ method: 'GET', url: '/api/dramas/w1/characters' })
   expect(res.statusCode).toBe(200)
   expect(res.json()).toEqual({ characters: [character] })
 })
 
 test('character 服化道字段 round-trip via HTTP', async () => {
-  // 独立 workspace,避免影响其他用例对 characters 列表的断言。
+  // 独立 drama,避免影响其他用例对 characters 列表的断言。
   const withStyling = {
     ...character,
     id: 'char_styling',
@@ -230,12 +230,12 @@ test('character 服化道字段 round-trip via HTTP', async () => {
     (
       await app.inject({
         method: 'PUT',
-        url: '/api/workspaces/w-styling/characters/char_styling',
+        url: '/api/dramas/w-styling/characters/char_styling',
         payload: withStyling,
       })
     ).statusCode,
   ).toBe(204)
-  const res = await app.inject({ method: 'GET', url: '/api/workspaces/w-styling/characters' })
+  const res = await app.inject({ method: 'GET', url: '/api/dramas/w-styling/characters' })
   expect(res.statusCode).toBe(200)
   expect(res.json()).toEqual({ characters: [withStyling] })
 })
@@ -243,11 +243,11 @@ test('character 服化道字段 round-trip via HTTP', async () => {
 test('PUT /characters/:id upserts (overwrites existing row)', async () => {
   const put = await app.inject({
     method: 'PUT',
-    url: '/api/workspaces/w1/characters/char_1',
+    url: '/api/dramas/w1/characters/char_1',
     payload: { ...character, name: '陈默（化名）', createdAt: 1001 },
   })
   expect(put.statusCode).toBe(204)
-  const res = await app.inject({ method: 'GET', url: '/api/workspaces/w1/characters' })
+  const res = await app.inject({ method: 'GET', url: '/api/dramas/w1/characters' })
   expect(res.json().characters).toHaveLength(1)
   expect(res.json().characters[0].name).toBe('陈默（化名）')
   expect(res.json().characters[0].createdAt).toBe(1001)
@@ -256,10 +256,10 @@ test('PUT /characters/:id upserts (overwrites existing row)', async () => {
 test('DELETE /characters/:id removes the character', async () => {
   const del = await app.inject({
     method: 'DELETE',
-    url: '/api/workspaces/w1/characters/char_1',
+    url: '/api/dramas/w1/characters/char_1',
   })
   expect(del.statusCode).toBe(204)
-  const res = await app.inject({ method: 'GET', url: '/api/workspaces/w1/characters' })
+  const res = await app.inject({ method: 'GET', url: '/api/dramas/w1/characters' })
   expect(res.json()).toEqual({ characters: [] })
 })
 
@@ -267,7 +267,7 @@ test('PUT /characters/:id without color returns 400 INVALID_BODY', async () => {
   const { color: _color, ...noColor } = character
   const res = await app.inject({
     method: 'PUT',
-    url: '/api/workspaces/w1/characters/char_bad',
+    url: '/api/dramas/w1/characters/char_bad',
     payload: noColor,
   })
   expect(res.statusCode).toBe(400)
@@ -279,12 +279,12 @@ test('location round-trip via HTTP', async () => {
     (
       await app.inject({
         method: 'PUT',
-        url: '/api/workspaces/w1/locations/loc_1',
+        url: '/api/dramas/w1/locations/loc_1',
         payload: location,
       })
     ).statusCode,
   ).toBe(204)
-  const res = await app.inject({ method: 'GET', url: '/api/workspaces/w1/locations' })
+  const res = await app.inject({ method: 'GET', url: '/api/dramas/w1/locations' })
   expect(res.statusCode).toBe(200)
   expect(res.json()).toEqual({ locations: [location] })
 })
@@ -292,7 +292,7 @@ test('location round-trip via HTTP', async () => {
 test('PUT /locations/:id with unknown key returns 400 INVALID_BODY (strict schema)', async () => {
   const res = await app.inject({
     method: 'PUT',
-    url: '/api/workspaces/w1/locations/loc_bad',
+    url: '/api/dramas/w1/locations/loc_bad',
     payload: { ...location, id: 'loc_bad', bogus: 1 },
   })
   expect(res.statusCode).toBe(400)
@@ -302,10 +302,10 @@ test('PUT /locations/:id with unknown key returns 400 INVALID_BODY (strict schem
 test('DELETE /locations/:id removes the location', async () => {
   const del = await app.inject({
     method: 'DELETE',
-    url: '/api/workspaces/w1/locations/loc_1',
+    url: '/api/dramas/w1/locations/loc_1',
   })
   expect(del.statusCode).toBe(204)
-  const res = await app.inject({ method: 'GET', url: '/api/workspaces/w1/locations' })
+  const res = await app.inject({ method: 'GET', url: '/api/dramas/w1/locations' })
   expect(res.json()).toEqual({ locations: [] })
 })
 
@@ -321,26 +321,26 @@ test('character relation round-trip via HTTP', async () => {
     (
       await app.inject({
         method: 'PUT',
-        url: '/api/workspaces/w1/characters/relations/rel_1',
+        url: '/api/dramas/w1/characters/relations/rel_1',
         payload: relation,
       })
     ).statusCode,
   ).toBe(204)
   const res = await app.inject({
     method: 'GET',
-    url: '/api/workspaces/w1/characters/relations',
+    url: '/api/dramas/w1/characters/relations',
   })
   expect(res.statusCode).toBe(200)
   expect(res.json()).toEqual({ relations: [relation] })
 
   const del = await app.inject({
     method: 'DELETE',
-    url: '/api/workspaces/w1/characters/relations/rel_1',
+    url: '/api/dramas/w1/characters/relations/rel_1',
   })
   expect(del.statusCode).toBe(204)
   const after = await app.inject({
     method: 'GET',
-    url: '/api/workspaces/w1/characters/relations',
+    url: '/api/dramas/w1/characters/relations',
   })
   expect(after.json()).toEqual({ relations: [] })
 })
@@ -348,7 +348,7 @@ test('character relation round-trip via HTTP', async () => {
 test('PUT /characters/relations/:id with invalid body returns 400 INVALID_BODY', async () => {
   const res = await app.inject({
     method: 'PUT',
-    url: '/api/workspaces/w1/characters/relations/rel_bad',
+    url: '/api/dramas/w1/characters/relations/rel_bad',
     payload: { id: 'rel_bad', fromId: 'a' },
   })
   expect(res.statusCode).toBe(400)
@@ -360,14 +360,14 @@ test('PUT /characters/relations/:id keeps the path id on upsert conflict (body i
   const put = () =>
     app.inject({
       method: 'PUT',
-      url: '/api/workspaces/w-pk/characters/relations/rel_path',
+      url: '/api/dramas/w-pk/characters/relations/rel_path',
       payload: body,
     })
   expect((await put()).statusCode).toBe(204)
   expect((await put()).statusCode).toBe(204) // conflict path: must not rewrite the PK
   const res = await app.inject({
     method: 'GET',
-    url: '/api/workspaces/w-pk/characters/relations',
+    url: '/api/dramas/w-pk/characters/relations',
   })
   expect(res.json()).toEqual({ relations: [{ ...body, id: 'rel_path' }] })
 })
@@ -384,44 +384,44 @@ test('location relation round-trip via HTTP', async () => {
     (
       await app.inject({
         method: 'PUT',
-        url: '/api/workspaces/w1/locations/relations/rel_2',
+        url: '/api/dramas/w1/locations/relations/rel_2',
         payload: relation,
       })
     ).statusCode,
   ).toBe(204)
   const res = await app.inject({
     method: 'GET',
-    url: '/api/workspaces/w1/locations/relations',
+    url: '/api/dramas/w1/locations/relations',
   })
   expect(res.statusCode).toBe(200)
   expect(res.json()).toEqual({ relations: [relation] })
 
   const del = await app.inject({
     method: 'DELETE',
-    url: '/api/workspaces/w1/locations/relations/rel_2',
+    url: '/api/dramas/w1/locations/relations/rel_2',
   })
   expect(del.statusCode).toBe(204)
 })
 
-test('entities are isolated per workspace', async () => {
+test('entities are isolated per drama', async () => {
   await app.inject({
     method: 'PUT',
-    url: '/api/workspaces/w-iso/characters/char_iso',
+    url: '/api/dramas/w-iso/characters/char_iso',
     payload: { ...character, id: 'char_iso' },
   })
   await app.inject({
     method: 'PUT',
-    url: '/api/workspaces/w-iso/characters/relations/rel_iso',
+    url: '/api/dramas/w-iso/characters/relations/rel_iso',
     payload: { id: 'rel_iso', fromId: 'a', toId: 'b', label: 'x', createdAt: 1 },
   })
-  const chars = await app.inject({ method: 'GET', url: '/api/workspaces/w-other/characters' })
+  const chars = await app.inject({ method: 'GET', url: '/api/dramas/w-other/characters' })
   expect(chars.json()).toEqual({ characters: [] })
   const rels = await app.inject({
     method: 'GET',
-    url: '/api/workspaces/w-other/characters/relations',
+    url: '/api/dramas/w-other/characters/relations',
   })
   expect(rels.json()).toEqual({ relations: [] })
-  const locs = await app.inject({ method: 'GET', url: '/api/workspaces/w-other/locations' })
+  const locs = await app.inject({ method: 'GET', url: '/api/dramas/w-other/locations' })
   expect(locs.json()).toEqual({ locations: [] })
 })
 
@@ -431,11 +431,11 @@ test('entities are isolated per workspace', async () => {
 
 type AssetTypeSql = 'character_avatar' | 'character_styling' | 'location_image' | 'prop_image' | 'storyboard_shot'
 
-async function seedAsset(id: string, type: AssetTypeSql, workspaceId = 'w-reap') {
+async function seedAsset(id: string, type: AssetTypeSql, dramaId = 'w-reap') {
   await app.storage.put(id, Buffer.from('img-bytes'), 'image/png')
   await app.db.insert(assets).values({
     id,
-    workspaceId,
+    dramaId,
     type,
     mimeType: 'image/png',
     createdAt: Date.now(),
@@ -446,16 +446,16 @@ async function assetRow(id: string) {
   return (await app.db.select().from(assets).where(eq(assets.id, id)))[0]
 }
 
-function putCharacter(workspaceId: string, body: Record<string, unknown>) {
-  return app.inject({ method: 'PUT', url: `/api/workspaces/${workspaceId}/characters/${body.id}`, payload: body })
+function putCharacter(dramaId: string, body: Record<string, unknown>) {
+  return app.inject({ method: 'PUT', url: `/api/dramas/${dramaId}/characters/${body.id}`, payload: body })
 }
 
-function putLocation(workspaceId: string, body: Record<string, unknown>) {
-  return app.inject({ method: 'PUT', url: `/api/workspaces/${workspaceId}/locations/${body.id}`, payload: body })
+function putLocation(dramaId: string, body: Record<string, unknown>) {
+  return app.inject({ method: 'PUT', url: `/api/dramas/${dramaId}/locations/${body.id}`, payload: body })
 }
 
-function putProp(workspaceId: string, body: Record<string, unknown>) {
-  return app.inject({ method: 'PUT', url: `/api/workspaces/${workspaceId}/props/${body.id}`, payload: body })
+function putProp(dramaId: string, body: Record<string, unknown>) {
+  return app.inject({ method: 'PUT', url: `/api/dramas/${dramaId}/props/${body.id}`, payload: body })
 }
 
 test('replacing a character avatar reaps the old asset', async () => {
@@ -506,7 +506,7 @@ test('an asset shared by two characters is kept until the last reference is gone
 test('deleting a character reaps its avatar asset', async () => {
   await seedAsset('reap_char', 'character_avatar')
   await putCharacter('w-reap', { id: 'c_gone', name: 'X', color: 'slate', avatarAssetId: 'reap_char', createdAt: 1 })
-  const del = await app.inject({ method: 'DELETE', url: '/api/workspaces/w-reap/characters/c_gone' })
+  const del = await app.inject({ method: 'DELETE', url: '/api/dramas/w-reap/characters/c_gone' })
   expect(del.statusCode).toBe(204)
   expect(await assetRow('reap_char')).toBeUndefined()
   expect(existsSync(join(assetsDir, 'reap_char'))).toBe(false)
@@ -515,7 +515,7 @@ test('deleting a character reaps its avatar asset', async () => {
 test('deleting a location reaps its image asset', async () => {
   await seedAsset('reap_loc', 'location_image')
   await putLocation('w-reap', { id: 'loc_gone', name: '码头', imageAssetId: 'reap_loc', createdAt: 1 })
-  const del = await app.inject({ method: 'DELETE', url: '/api/workspaces/w-reap/locations/loc_gone' })
+  const del = await app.inject({ method: 'DELETE', url: '/api/dramas/w-reap/locations/loc_gone' })
   expect(del.statusCode).toBe(204)
   expect(await assetRow('reap_loc')).toBeUndefined()
   expect(existsSync(join(assetsDir, 'reap_loc'))).toBe(false)
@@ -529,7 +529,7 @@ test('replacing a prop image reaps the old asset, and deletion reaps the rest', 
   expect(await assetRow('reap_prop_a')).toBeUndefined()
   expect(existsSync(join(assetsDir, 'reap_prop_a'))).toBe(false)
   expect(await assetRow('reap_prop_b')).toBeDefined()
-  const del = await app.inject({ method: 'DELETE', url: '/api/workspaces/w-reap/props/p_reap' })
+  const del = await app.inject({ method: 'DELETE', url: '/api/dramas/w-reap/props/p_reap' })
   expect(del.statusCode).toBe(204)
   expect(await assetRow('reap_prop_b')).toBeUndefined()
   expect(existsSync(join(assetsDir, 'reap_prop_b'))).toBe(false)
@@ -543,7 +543,7 @@ test('an asset shared by two props is kept until the last reference is gone', as
   await putProp('w-reap', { id: 'p_shared_1', name: 'X', createdAt: 1 })
   expect(await assetRow('reap_prop_shared')).toBeDefined()
   // p_shared_2 is deleted — nothing left, reaped.
-  const del = await app.inject({ method: 'DELETE', url: '/api/workspaces/w-reap/props/p_shared_2' })
+  const del = await app.inject({ method: 'DELETE', url: '/api/dramas/w-reap/props/p_shared_2' })
   expect(del.statusCode).toBe(204)
   expect(await assetRow('reap_prop_shared')).toBeUndefined()
   expect(existsSync(join(assetsDir, 'reap_prop_shared'))).toBe(false)
@@ -558,7 +558,7 @@ test('location multi-view replacement and deletion reap only orphaned assets', a
   await putLocation('w-reap', { ...base, multiViewAssetId: 'reap_loc_multi_b' })
   expect(await assetRow('reap_loc_multi_a')).toBeUndefined()
   expect(await assetRow('reap_loc_main')).toBeDefined()
-  await app.inject({ method: 'DELETE', url: '/api/workspaces/w-reap/locations/loc_multi_reap' })
+  await app.inject({ method: 'DELETE', url: '/api/dramas/w-reap/locations/loc_multi_reap' })
   expect(await assetRow('reap_loc_main')).toBeUndefined()
   expect(await assetRow('reap_loc_multi_b')).toBeUndefined()
 })
@@ -590,7 +590,7 @@ test('an entity referencing a never-uploaded asset id still PUTs cleanly', async
   expect((await app.db.select().from(assets)).length).toBe(countBefore)
 })
 
-test('prop PUT rejects another workspace image without persisting an association or publishing', async () => {
+test('prop PUT rejects another drama image without persisting an association or publishing', async () => {
   await seedAsset('foreign_prop_create', 'prop_image', 'w-iso')
   const events: string[][] = []
   const unsubscribe = app.events.subscribe('w-other', (event) => events.push(event.kinds))
@@ -604,15 +604,15 @@ test('prop PUT rejects another workspace image without persisting an association
 
   expect(put.statusCode).toBe(400)
   expect(put.json().error.code).toBe('INVALID_BODY')
-  expect((await assetRow('foreign_prop_create'))?.workspaceId).toBe('w-iso')
+  expect((await assetRow('foreign_prop_create'))?.dramaId).toBe('w-iso')
   expect(existsSync(join(assetsDir, 'foreign_prop_create'))).toBe(true)
-  const otherProps = await app.inject({ method: 'GET', url: '/api/workspaces/w-other/props' })
+  const otherProps = await app.inject({ method: 'GET', url: '/api/dramas/w-other/props' })
   expect(otherProps.json().props.find((p: { id: string }) => p.id === 'p_foreign_create')).toBeUndefined()
   expect(events).toEqual([])
   unsubscribe()
 })
 
-test('prop image replacement rejects another workspace image and preserves both existing assets', async () => {
+test('prop image replacement rejects another drama image and preserves both existing assets', async () => {
   await seedAsset('foreign_prop_replace', 'prop_image', 'w-iso')
   await seedAsset('own_prop_replace', 'prop_image', 'w-other')
   expect((await putProp('w-other', {
@@ -633,7 +633,7 @@ test('prop image replacement rejects another workspace image and preserves both 
 
   expect(put.statusCode).toBe(400)
   expect(put.json().error.code).toBe('INVALID_BODY')
-  const otherProps = await app.inject({ method: 'GET', url: '/api/workspaces/w-other/props' })
+  const otherProps = await app.inject({ method: 'GET', url: '/api/dramas/w-other/props' })
   expect(otherProps.json().props.find((p: { id: string }) => p.id === 'p_foreign_replace').imageAssetId)
     .toBe('own_prop_replace')
   expect(await assetRow('own_prop_replace')).toBeDefined()
@@ -644,7 +644,7 @@ test('prop image replacement rejects another workspace image and preserves both 
   unsubscribe()
 })
 
-test('prop deletion after a rejected cross-workspace replacement never reaps the foreign image', async () => {
+test('prop deletion after a rejected cross-drama replacement never reaps the foreign image', async () => {
   await seedAsset('foreign_prop_delete', 'prop_image', 'w-iso')
   await seedAsset('own_prop_delete', 'prop_image', 'w-other')
   expect((await putProp('w-other', {
@@ -660,16 +660,16 @@ test('prop deletion after a rejected cross-workspace replacement never reaps the
     createdAt: 1,
   })
   expect(rejected.statusCode).toBe(400)
-  const beforeDelete = await app.inject({ method: 'GET', url: '/api/workspaces/w-other/props' })
+  const beforeDelete = await app.inject({ method: 'GET', url: '/api/dramas/w-other/props' })
   expect(beforeDelete.json().props.find((p: { id: string }) => p.id === 'p_foreign_delete').imageAssetId)
     .toBe('own_prop_delete')
 
-  const del = await app.inject({ method: 'DELETE', url: '/api/workspaces/w-other/props/p_foreign_delete' })
+  const del = await app.inject({ method: 'DELETE', url: '/api/dramas/w-other/props/p_foreign_delete' })
 
   expect(del.statusCode).toBe(204)
   expect(await assetRow('own_prop_delete')).toBeUndefined()
-  expect((await assetRow('foreign_prop_delete'))?.workspaceId).toBe('w-iso')
+  expect((await assetRow('foreign_prop_delete'))?.dramaId).toBe('w-iso')
   expect(existsSync(join(assetsDir, 'foreign_prop_delete'))).toBe(true)
-  const afterDelete = await app.inject({ method: 'GET', url: '/api/workspaces/w-other/props' })
+  const afterDelete = await app.inject({ method: 'GET', url: '/api/dramas/w-other/props' })
   expect(afterDelete.json().props.find((p: { id: string }) => p.id === 'p_foreign_delete')).toBeUndefined()
 })

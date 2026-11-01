@@ -23,8 +23,8 @@ export function assetTools(ctx: AgentToolContext): Record<string, Tool> {
           .from(assets)
           .where(
             type
-              ? and(eq(assets.workspaceId, ctx.workspaceId), eq(assets.type, type as typeof assets.$inferSelect['type']))
-              : eq(assets.workspaceId, ctx.workspaceId),
+              ? and(eq(assets.dramaId, ctx.dramaId), eq(assets.type, type as typeof assets.$inferSelect['type']))
+              : eq(assets.dramaId, ctx.dramaId),
           )
           .orderBy(desc(assets.createdAt))
           .limit(limit ?? 20)
@@ -36,7 +36,7 @@ export function assetTools(ctx: AgentToolContext): Record<string, Tool> {
             width: r.width,
             height: r.height,
             createdAt: r.createdAt,
-            url: `/api/workspaces/${ctx.workspaceId}/assets/${r.id}`,
+            url: `/api/dramas/${ctx.dramaId}/assets/${r.id}`,
           })),
         }
       },

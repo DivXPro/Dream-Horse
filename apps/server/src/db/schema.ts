@@ -9,46 +9,46 @@ export const users = sqliteTable('users', {
   createdAt: integer('createdAt').notNull(),
 })
 
-/** 工作区注册表; :workspaceId 路由参数经 tenancy 钩子校验注册后才放行。 */
-export const workspaces = sqliteTable('workspaces', {
+/** 剧目注册表; :dramaId 路由参数经 tenancy 钩子校验注册后才放行。 */
+export const dramas = sqliteTable('dramas', {
   id: text('id').primaryKey(),
   userId: text('userId').notNull().default(LOCAL_USER_ID),
   name: text('name').notNull(),
   createdAt: integer('createdAt').notNull(),
-}, (t) => [index('workspaces_user_idx').on(t.userId)])
+}, (t) => [index('dramas_user_idx').on(t.userId)])
 
-export const workspaceSnapshot = sqliteTable('workspace_snapshot', {
-  workspaceId: text('workspaceId').primaryKey(),
+export const dramaSnapshot = sqliteTable('drama_snapshot', {
+  dramaId: text('dramaId').primaryKey(),
   snapshotBytes: text('snapshotBytes').notNull(), // base64
   frontier: text('frontier').notNull(),
   version: text('version').notNull(), // base64
   createdAt: integer('createdAt').notNull(),
 })
 
-export const workspaceUpdates = sqliteTable(
-  'workspace_updates',
+export const dramaUpdates = sqliteTable(
+  'drama_updates',
   {
-    workspaceId: text('workspaceId').notNull(),
+    dramaId: text('dramaId').notNull(),
     sequence: integer('sequence').notNull(),
     bytes: text('bytes').notNull(), // base64
     createdAt: integer('createdAt').notNull(),
   },
-  (t) => [primaryKey({ columns: [t.workspaceId, t.sequence] })],
+  (t) => [primaryKey({ columns: [t.dramaId, t.sequence] })],
 )
 
 export const localPreferences = sqliteTable(
   'local_preferences',
   {
-    workspaceId: text('workspaceId').notNull(),
+    dramaId: text('dramaId').notNull(),
     key: text('key').notNull(),
     value: text('value', { mode: 'json' }).notNull(),
   },
-  (t) => [primaryKey({ columns: [t.workspaceId, t.key] })],
+  (t) => [primaryKey({ columns: [t.dramaId, t.key] })],
 )
 
 export const characters = sqliteTable('characters', {
   id: text('id').primaryKey(),
-  workspaceId: text('workspaceId').notNull(),
+  dramaId: text('dramaId').notNull(),
   name: text('name').notNull(),
   bio: text('bio'),
   appearance: text('appearance'),
@@ -66,7 +66,7 @@ export const characters = sqliteTable('characters', {
 
 export const locations = sqliteTable('locations', {
   id: text('id').primaryKey(),
-  workspaceId: text('workspaceId').notNull(),
+  dramaId: text('dramaId').notNull(),
   name: text('name').notNull(),
   description: text('description'),
   groupName: text('groupName'),
@@ -78,7 +78,7 @@ export const locations = sqliteTable('locations', {
 
 export const props = sqliteTable('props', {
   id: text('id').primaryKey(),
-  workspaceId: text('workspaceId').notNull(),
+  dramaId: text('dramaId').notNull(),
   name: text('name').notNull(),
   description: text('description'),
   category: text('category'),
@@ -89,17 +89,17 @@ export const props = sqliteTable('props', {
 
 export const worldSettings = sqliteTable('world_settings', {
   id: text('id').primaryKey(),
-  workspaceId: text('workspaceId').notNull(),
+  dramaId: text('dramaId').notNull(),
   name: text('name').notNull(),
   content: text('content').notNull(),
   sortOrder: integer('sortOrder').notNull(),
   createdAt: integer('createdAt').notNull(),
   updatedAt: integer('updatedAt').notNull(),
-}, (t) => [index('world_settings_ws_order_idx').on(t.workspaceId, t.sortOrder, t.createdAt)])
+}, (t) => [index('world_settings_ws_order_idx').on(t.dramaId, t.sortOrder, t.createdAt)])
 
 export const characterRelations = sqliteTable('character_relations', {
   id: text('id').primaryKey(),
-  workspaceId: text('workspaceId').notNull(),
+  dramaId: text('dramaId').notNull(),
   fromCharacterId: text('fromCharacterId').notNull(),
   toCharacterId: text('toCharacterId').notNull(),
   label: text('label').notNull(),
@@ -108,7 +108,7 @@ export const characterRelations = sqliteTable('character_relations', {
 
 export const locationRelations = sqliteTable('location_relations', {
   id: text('id').primaryKey(),
-  workspaceId: text('workspaceId').notNull(),
+  dramaId: text('dramaId').notNull(),
   fromLocationId: text('fromLocationId').notNull(),
   toLocationId: text('toLocationId').notNull(),
   label: text('label').notNull(),
@@ -117,7 +117,7 @@ export const locationRelations = sqliteTable('location_relations', {
 
 export const assets = sqliteTable('assets', {
   id: text('id').primaryKey(),
-  workspaceId: text('workspaceId').notNull(),
+  dramaId: text('dramaId').notNull(),
   type: text('type', {
     enum: ['character_avatar', 'character_styling', 'location_image', 'prop_image', 'storyboard_shot', 'production_shot', 'shot_video', 'video_last_frame', 'reference_audio'],
   }).notNull(),
@@ -135,7 +135,7 @@ export const videoGenJobs = sqliteTable(
   'video_gen_jobs',
   {
     id: text('id').primaryKey(),
-    workspaceId: text('workspaceId').notNull(),
+    dramaId: text('dramaId').notNull(),
     provider: text('provider').notNull(),
     model: text('model'),
     status: text('status', { enum: VIDEO_GEN_JOB_STATUSES }).notNull(),
@@ -149,17 +149,17 @@ export const videoGenJobs = sqliteTable(
     createdAt: integer('createdAt').notNull(),
     updatedAt: integer('updatedAt').notNull(),
   },
-  (t) => [index('video_gen_jobs_ws_created_idx').on(t.workspaceId, t.createdAt)],
+  (t) => [index('video_gen_jobs_ws_created_idx').on(t.dramaId, t.createdAt)],
 )
 export const VIDEO_PROVIDER_RESOURCE_KINDS = ['subject', 'voice'] as const
 export const VIDEO_PROVIDER_RESOURCE_STATUSES = ['processing', 'succeeded', 'failed'] as const
 
-/** Workspace-scoped subject/voice resources created on a video provider. */
+/** Drama-scoped subject/voice resources created on a video provider. */
 export const videoProviderResources = sqliteTable(
   'video_provider_resources',
   {
     id: text('id').primaryKey(),
-    workspaceId: text('workspaceId').notNull(),
+    dramaId: text('dramaId').notNull(),
     provider: text('provider').notNull(),
     kind: text('kind', { enum: VIDEO_PROVIDER_RESOURCE_KINDS }).notNull(),
     name: text('name').notNull(),
@@ -175,8 +175,8 @@ export const videoProviderResources = sqliteTable(
     updatedAt: integer('updatedAt').notNull(),
   },
   (t) => [
-    index('video_provider_resources_ws_kind_idx').on(t.workspaceId, t.kind, t.createdAt),
-    index('video_provider_resources_ws_character_idx').on(t.workspaceId, t.characterId),
+    index('video_provider_resources_ws_kind_idx').on(t.dramaId, t.kind, t.createdAt),
+    index('video_provider_resources_ws_character_idx').on(t.dramaId, t.characterId),
   ],
 )
 
@@ -185,12 +185,12 @@ export const providerSettings = sqliteTable(
   'provider_settings',
   {
     id: text('id').primaryKey(),
-    workspaceId: text('workspaceId').notNull(),
+    dramaId: text('dramaId').notNull(),
     userId: text('userId').notNull(),
     payload: text('payload').notNull(),
     updatedAt: integer('updatedAt').notNull(),
   },
-  (t) => [index('provider_settings_workspace_idx').on(t.workspaceId)],
+  (t) => [index('provider_settings_drama_idx').on(t.dramaId)],
 )
 
 export const IMAGE_GEN_JOB_STATUSES = ['queued', 'running', 'succeeded', 'failed'] as const
@@ -200,7 +200,7 @@ export const imageGenJobs = sqliteTable(
   'image_gen_jobs',
   {
     id: text('id').primaryKey(),
-    workspaceId: text('workspaceId').notNull(),
+    dramaId: text('dramaId').notNull(),
     provider: text('provider').notNull(),
     model: text('model'),
     status: text('status', { enum: IMAGE_GEN_JOB_STATUSES }).notNull(),
@@ -212,14 +212,14 @@ export const imageGenJobs = sqliteTable(
     createdAt: integer('createdAt').notNull(),
     updatedAt: integer('updatedAt').notNull(),
   },
-  (t) => [index('image_gen_jobs_ws_created_idx').on(t.workspaceId, t.createdAt)],
+  (t) => [index('image_gen_jobs_ws_created_idx').on(t.dramaId, t.createdAt)],
 )
 
 export const agentSessions = sqliteTable(
   'agent_sessions',
   {
     id: text('id').primaryKey(),
-    workspaceId: text('workspaceId').notNull(),
+    dramaId: text('dramaId').notNull(),
     // 归属用户:单机版恒为固定本地用户(见 src/identity.ts);不加 FK——
     // sqlite 外键开启时不允许 ADD COLUMN 带 REFERENCES 的非 NULL 默认值。
     userId: text('userId').notNull().default(LOCAL_USER_ID),
@@ -229,7 +229,7 @@ export const agentSessions = sqliteTable(
     createdAt: integer('createdAt').notNull(),
     updatedAt: integer('updatedAt').notNull(),
   },
-  (t) => [index('agent_sessions_ws_updated_idx').on(t.workspaceId, t.updatedAt)],
+  (t) => [index('agent_sessions_ws_updated_idx').on(t.dramaId, t.updatedAt)],
 )
 
 export const agentMessages = sqliteTable(
@@ -251,7 +251,7 @@ export const agentAttachments = sqliteTable(
   'agent_attachments',
   {
     id: text('id').primaryKey(),
-    workspaceId: text('workspaceId').notNull(),
+    dramaId: text('dramaId').notNull(),
     userId: text('userId').notNull().default(LOCAL_USER_ID),
     sessionId: text('sessionId').notNull().references(() => agentSessions.id, { onDelete: 'cascade' }),
     storageKey: text('storageKey').notNull().unique(),
@@ -261,21 +261,21 @@ export const agentAttachments = sqliteTable(
     createdAt: integer('createdAt').notNull(),
   },
   (t) => [
-    index('agent_attachments_ws_session_idx').on(t.workspaceId, t.sessionId),
+    index('agent_attachments_ws_session_idx').on(t.dramaId, t.sessionId),
     index('agent_attachments_session_created_idx').on(t.sessionId, t.createdAt),
   ],
 )
 
 export const agentAttachmentQuotaReservations = sqliteTable('agent_attachment_quota_reservations', {
   sessionId: text('sessionId').primaryKey().references(() => agentSessions.id, { onDelete: 'cascade' }),
-  workspaceId: text('workspaceId').notNull(),
+  dramaId: text('dramaId').notNull(),
   userId: text('userId').notNull().default(LOCAL_USER_ID),
   reservedBytes: integer('reservedBytes').notNull(),
 })
 
 export const scene3dCloneGroups = sqliteTable('scene3d_clone_groups', {
   id: text('id').primaryKey(),
-  workspaceId: text('workspaceId').notNull(),
+  dramaId: text('dramaId').notNull(),
   userId: text('userId').notNull().default(LOCAL_USER_ID),
   state: text('state', { enum: ['pending', 'committed'] }).notNull().default('pending'),
   createdAt: integer('createdAt').notNull(),
@@ -286,10 +286,10 @@ export const scene3dScenes = sqliteTable(
   'scene3d_scenes',
   {
     id: text('id').primaryKey(),
-    workspaceId: text('workspaceId').notNull(),
+    dramaId: text('dramaId').notNull(),
     userId: text('userId').notNull().default(LOCAL_USER_ID),
     name: text('name').notNull(),
-    scope: text('scope', { enum: ['workspace', 'global'] }).notNull(),
+    scope: text('scope', { enum: ['drama', 'global'] }).notNull(),
     sourceSceneId: text('sourceSceneId'),
     stateJson: text('stateJson', { mode: 'json' }),
     stateVersion: integer('stateVersion').notNull().default(1),
@@ -307,7 +307,7 @@ export const scene3dScenes = sqliteTable(
     updatedAt: integer('updatedAt').notNull(),
   },
   (t) => [
-    index('scene3d_scenes_ws_scope_idx').on(t.workspaceId, t.scope),
+    index('scene3d_scenes_ws_scope_idx').on(t.dramaId, t.scope),
     index('scene3d_scenes_clone_group_idx').on(t.cloneGroupId),
   ],
 )
@@ -316,11 +316,11 @@ export const scene3dLibraryEntries = sqliteTable(
   'scene3d_library_entries',
   {
     id: text('id').primaryKey(),
-    workspaceId: text('workspaceId').notNull(),
+    dramaId: text('dramaId').notNull(),
     userId: text('userId').notNull().default(LOCAL_USER_ID),
     kind: text('kind', { enum: ['model', 'pose', 'animation'] }).notNull(),
     name: text('name').notNull(),
-    scope: text('scope', { enum: ['workspace', 'global'] }).notNull(),
+    scope: text('scope', { enum: ['drama', 'global'] }).notNull(),
     sourceEntryId: text('sourceEntryId'),
     entryJson: text('entryJson', { mode: 'json' }).notNull(),
     blobRefsJson: text('blobRefsJson', { mode: 'json' })
@@ -333,14 +333,14 @@ export const scene3dLibraryEntries = sqliteTable(
     updatedAt: integer('updatedAt').notNull(),
   },
   (t) => [
-    index('scene3d_library_entries_ws_scope_idx').on(t.workspaceId, t.scope),
+    index('scene3d_library_entries_ws_scope_idx').on(t.dramaId, t.scope),
     index('scene3d_library_entries_clone_group_idx').on(t.cloneGroupId),
   ],
 )
 
 export const scene3dBlobs = sqliteTable('scene3d_blobs', {
   id: text('id').primaryKey(),
-  workspaceId: text('workspaceId').notNull(),
+  dramaId: text('dramaId').notNull(),
   userId: text('userId').notNull().default(LOCAL_USER_ID),
   sha256: text('sha256').notNull(),
   mimeType: text('mimeType').notNull(),
@@ -352,14 +352,14 @@ export const scene3dBlobs = sqliteTable('scene3d_blobs', {
 export const scene3dBlobGrants = sqliteTable(
   'scene3d_blob_grants',
   {
-    workspaceId: text('workspaceId').notNull(),
+    dramaId: text('dramaId').notNull(),
     userId: text('userId').notNull().default(LOCAL_USER_ID),
     blobId: text('blobId').notNull()
       .references(() => scene3dBlobs.id, { onDelete: 'cascade' }),
     createdAt: integer('createdAt').notNull(),
   },
   (t) => [
-    primaryKey({ columns: [t.workspaceId, t.blobId] }),
+    primaryKey({ columns: [t.dramaId, t.blobId] }),
     index('scene3d_blob_grants_blob_idx').on(t.blobId),
   ],
 )
@@ -368,7 +368,7 @@ export const scene3dWriteOperations = sqliteTable(
   'scene3d_write_operations',
   {
     id: text('id').primaryKey(),
-    workspaceId: text('workspaceId').notNull(),
+    dramaId: text('dramaId').notNull(),
     userId: text('userId').notNull().default(LOCAL_USER_ID),
     ownerType: text('ownerType', { enum: ['scene', 'library_entry'] }).notNull(),
     ownerId: text('ownerId').notNull(),
@@ -385,7 +385,7 @@ export const scene3dWriteOperations = sqliteTable(
 export const scene3dBlobRefs = sqliteTable(
   'scene3d_blob_refs',
   {
-    workspaceId: text('workspaceId').notNull(),
+    dramaId: text('dramaId').notNull(),
     userId: text('userId').notNull().default(LOCAL_USER_ID),
     ownerType: text('ownerType', { enum: ['scene', 'library_entry'] }).notNull(),
     ownerId: text('ownerId').notNull(),
@@ -409,7 +409,7 @@ export const scene3dBlobRefs = sqliteTable(
 export const scene3dSceneLibraryEntries = sqliteTable(
   'scene3d_scene_library_entries',
   {
-    workspaceId: text('workspaceId').notNull(),
+    dramaId: text('dramaId').notNull(),
     userId: text('userId').notNull().default(LOCAL_USER_ID),
     sceneId: text('sceneId').notNull()
       .references(() => scene3dScenes.id, { onDelete: 'cascade' }),

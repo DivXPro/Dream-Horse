@@ -38,7 +38,7 @@ const PROVIDERS = {
 function job(over: Partial<VideoGenJobDto>): VideoGenJobDto {
   return {
     id: 'vidjob_x',
-    workspaceId: 'ws',
+    dramaId: 'ws',
     provider: 'seedance',
     model: null,
     status: 'running',
@@ -72,7 +72,7 @@ function fakeApi(jobsList: () => VideoGenJobDto[]) {
   return { fetchFn, calls }
 }
 
-const config = (fetchFn: typeof fetch) => ({ baseUrl: '/api', workspaceId: 'ws', fetchFn })
+const config = (fetchFn: typeof fetch) => ({ baseUrl: '/api', dramaId: 'ws', fetchFn })
 
 describe('useVideoGenJobs', () => {
   beforeEach(() => vi.useFakeTimers())
@@ -202,7 +202,7 @@ describe('useVideoGenJobs', () => {
     })
     expect(created?.id).toBe('vidjob_new')
     const post = calls.find((c) => c.init.method === 'POST')
-    expect(post?.url).toBe('/api/workspaces/ws/video-gen/jobs')
+    expect(post?.url).toBe('/api/dramas/ws/video-gen/jobs')
     expect(result.current.stateForShot('shot_1').activeJob?.id).toBe('vidjob_new')
   })
 

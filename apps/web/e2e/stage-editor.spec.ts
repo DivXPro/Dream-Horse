@@ -1,14 +1,14 @@
 import { expect, test } from '@playwright/test'
 import type { APIRequestContext, Page } from '@playwright/test'
-import { registerStageSourceWorkspace, writeStageFixtures } from './fixtures/stage-fixtures'
+import { registerStageSourceDrama, writeStageFixtures } from './fixtures/stage-fixtures'
 
-const sourceWorkspaceId = 'workspace_dreamloom'
+const sourceDramaId = 'dreamloom'
 const sceneName = `Stage E2E Scene ${Date.now()}`
-const secondWorkspaceName = `Stage E2E Second Workspace ${Date.now()}`
+const secondDramaName = `Stage E2E Second Drama ${Date.now()}`
 
 type SceneDocument = {
   id: string
-  workspaceId: string
+  dramaId: string
   name: string
   revision: number
   state: unknown
@@ -16,10 +16,10 @@ type SceneDocument = {
 
 async function getScene(
   request: APIRequestContext,
-  workspaceId: string,
+  dramaId: string,
   sceneId: string,
 ): Promise<SceneDocument> {
-  const response = await request.get(`/api/workspaces/${workspaceId}/scenes3d/${sceneId}`)
+  const response = await request.get(`/api/dramas/${dramaId}/scenes3d/${sceneId}`)
   expect(response.ok()).toBe(true)
   return ((await response.json()) as { scene: SceneDocument }).scene
 }
@@ -101,7 +101,7 @@ async function importModel(
 async function expectRestoredScene(
   page: Page,
   request: APIRequestContext,
-  workspaceId: string,
+  dramaId: string,
   sceneId: string,
 ) {
   await expect(page.getByTestId('stage-editor')).toHaveAttribute('data-stage-editor', sceneId)
@@ -110,7 +110,7 @@ async function expectRestoredScene(
   await expect(model).toBeVisible({ timeout: 30_000 })
   await model.click()
   await expect(materialRoughness(page)).toHaveValue('0.35')
-  const scene = await getScene(request, workspaceId, sceneId)
+  const scene = await getScene(request, dramaId, sceneId)
   expect(containsMaterialKeyframe(scene.state)).toBe(true)
 }
 
@@ -120,9 +120,9 @@ test('Stage editor: models, materials, native playback, persistence, publish and
 }, testInfo) => {
   test.setTimeout(180_000)
   const fixtures = await writeStageFixtures(testInfo.outputPath('models'))
-  await registerStageSourceWorkspace()
+  await registerStageSourceDrama()
 
-  await page.goto(`/#/workspaces/${sourceWorkspaceId}/stage`)
+  await page.goto(`/#/dramas/${sourceDramaId}/stage`)
   await page.getByRole('button', { name: '新建场景', exact: true }).first().click()
   await page.getByLabel('场景名称').fill(sceneName)
   await page.getByRole('button', { name: '创建', exact: true }).click()
@@ -169,38 +169,38 @@ test('Stage editor: models, materials, native playback, persistence, publish and
     timeout: 30_000,
   })
   await expect.poll(async () => (
-    containsMaterialKeyframe((await getScene(request, sourceWorkspaceId, sourceSceneId!)).state)
+    containsMaterialKeyframe((await getScene(request, sourceDramaId, sourceSceneId!)).state)
   )).toBe(true)
 
   await page.reload()
-  await expectRestoredScene(page, request, sourceWorkspaceId, sourceSceneId!)
+  await expectRestoredScene(page, request, sourceDramaId, sourceSceneId!)
 
-  await page.goto(`/#/workspaces/${sourceWorkspaceId}/stage`)
+  await page.goto(`/#/dramas/${sourceDramaId}/stage`)
   await page.getByRole('button', { name: `场景 ${sceneName} 操作`, exact: true }).click()
   await page.getByRole('menuitem', { name: '发布到全局', exact: true }).click()
   await page.getByRole('button', { name: '发布', exact: true }).click()
   await expect(page.getByText(`已将「${sceneName}」发布到全局场景库`)).toBeVisible()
 
-  const secondWorkspaceResponse = await request.post('/api/workspaces', {
-    data: { name: secondWorkspaceName },
+  const secondDramaResponse = await request.post('/api/dramas', {
+    data: { name: secondDramaName },
   })
-  expect(secondWorkspaceResponse.status()).toBe(201)
-  const secondWorkspace = (await secondWorkspaceResponse.json()) as { id: string }
+  expect(secondDramaResponse.status()).toBe(201)
+  const secondDrama = (await secondDramaResponse.json()) as { id: string }
 
   await page.goto('/#/stage')
   await expect(page).toHaveURL(/#\/stage$/)
   await page.getByRole('button', { name: `导入场景 ${sceneName}`, exact: true }).click()
-  await page.getByLabel('目标工作区').click()
-  await page.getByRole('option', { name: secondWorkspaceName, exact: true }).click()
+  await page.getByLabel('目标剧目').click()
+  await page.getByRole('option', { name: secondDramaName, exact: true }).click()
   await page.getByRole('button', { name: '导入', exact: true }).click()
-  await expect(page.getByText(`已将「${sceneName}」导入所选工作区`)).toBeVisible()
+  await expect(page.getByText(`已将「${sceneName}」导入所选剧目`)).toBeVisible()
 
-  await page.goto(`/#/workspaces/${secondWorkspace.id}/stage`)
+  await page.goto(`/#/dramas/${secondDrama.id}/stage`)
   await page.getByRole('button', { name: `打开场景 ${sceneName}`, exact: true }).click()
   await expect(page).toHaveURL(/#\/stage\/stage_[^/]+$/)
   await expect(page.getByTestId('stage-editor')).toBeVisible({ timeout: 30_000 })
   const importedSceneId = await page.getByTestId('stage-editor').getAttribute('data-stage-editor')
   expect(importedSceneId).toBeTruthy()
   expect(importedSceneId).not.toBe(sourceSceneId)
-  await expectRestoredScene(page, request, secondWorkspace.id, importedSceneId!)
+  await expectRestoredScene(page, request, secondDrama.id, importedSceneId!)
 })

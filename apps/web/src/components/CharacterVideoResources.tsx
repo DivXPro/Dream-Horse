@@ -60,7 +60,7 @@ export function CharacterVideoResources({
     try {
       const next = await listVideoResources(
         videoGen.baseUrl,
-        videoGen.workspaceId,
+        videoGen.dramaId,
         { characterId },
         videoGen.fetchFn,
       )
@@ -84,7 +84,7 @@ export function CharacterVideoResources({
       try {
         const { providers } = await listVideoGenProviders(
           videoGen.baseUrl,
-          videoGen.workspaceId,
+          videoGen.dramaId,
           videoGen.fetchFn,
         )
         const capable = providers.find((item) => item.resources === true)
@@ -93,7 +93,7 @@ export function CharacterVideoResources({
         if (!capable) return
         const next = await listVideoResources(
           videoGen.baseUrl,
-          videoGen.workspaceId,
+          videoGen.dramaId,
           { characterId },
           videoGen.fetchFn,
         )
@@ -123,7 +123,7 @@ export function CharacterVideoResources({
     try {
       await createVideoSubject(
         videoGen.baseUrl,
-        videoGen.workspaceId,
+        videoGen.dramaId,
         {
           provider,
           name: characterName.slice(0, 20),
@@ -149,7 +149,7 @@ export function CharacterVideoResources({
       const { assetId } = await assetStore.upload(file, 'reference_audio')
       await createVideoVoice(
         videoGen.baseUrl,
-        videoGen.workspaceId,
+        videoGen.dramaId,
         {
           provider,
           name: `${characterName}音色`.slice(0, 20),
@@ -171,7 +171,7 @@ export function CharacterVideoResources({
     setBusy(true)
     setError(null)
     try {
-      await deleteVideoResource(videoGen.baseUrl, videoGen.workspaceId, id, videoGen.fetchFn)
+      await deleteVideoResource(videoGen.baseUrl, videoGen.dramaId, id, videoGen.fetchFn)
       await refresh()
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))

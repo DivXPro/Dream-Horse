@@ -17,12 +17,12 @@ export function videoGenResourceRoutes(app: FastifyInstance) {
   const createService = () => new VideoGenResourceService({ db: app.db, config: app.videoGen })
 
   const create = (kind: 'subject' | 'voice') => async (request: unknown, reply: FastifyReply) => {
-    const req = request as { params: { workspaceId: string }; body: unknown }
+    const req = request as { params: { dramaId: string }; body: unknown }
     try {
       const resource =
         kind === 'subject'
-          ? await createService().createSubject(req.params.workspaceId, req.body)
-          : await createService().createVoice(req.params.workspaceId, req.body)
+          ? await createService().createSubject(req.params.dramaId, req.body)
+          : await createService().createVoice(req.params.dramaId, req.body)
       return reply.code(201).send({ resource })
     } catch (err) {
       if (isVideoGenError(err)) return errorEnvelope(reply, err)
@@ -30,18 +30,18 @@ export function videoGenResourceRoutes(app: FastifyInstance) {
     }
   }
 
-  // POST /api/workspaces/:workspaceId/video-gen/resources/subjects
-  app.post('/api/workspaces/:workspaceId/video-gen/resources/subjects', create('subject'))
-  // POST /api/workspaces/:workspaceId/video-gen/resources/voices
-  app.post('/api/workspaces/:workspaceId/video-gen/resources/voices', create('voice'))
+  // POST /api/dramas/:dramaId/video-gen/resources/subjects
+  app.post('/api/dramas/:dramaId/video-gen/resources/subjects', create('subject'))
+  // POST /api/dramas/:dramaId/video-gen/resources/voices
+  app.post('/api/dramas/:dramaId/video-gen/resources/voices', create('voice'))
 
-  // GET /api/workspaces/:workspaceId/video-gen/resources?kind=&characterId=
-  app.get('/api/workspaces/:workspaceId/video-gen/resources', async (request, reply) => {
-    const { workspaceId } = request.params as { workspaceId: string }
+  // GET /api/dramas/:dramaId/video-gen/resources?kind=&characterId=
+  app.get('/api/dramas/:dramaId/video-gen/resources', async (request, reply) => {
+    const { dramaId } = request.params as { dramaId: string }
     const { kind, characterId } = request.query as { kind?: string; characterId?: string }
     try {
       return {
-        resources: await createService().list(workspaceId, {
+        resources: await createService().list(dramaId, {
           ...(kind !== undefined ? { kind } : {}),
           ...(characterId !== undefined ? { characterId } : {}),
         }),
@@ -52,11 +52,11 @@ export function videoGenResourceRoutes(app: FastifyInstance) {
     }
   })
 
-  // GET /api/workspaces/:workspaceId/video-gen/resources/:id
-  app.get('/api/workspaces/:workspaceId/video-gen/resources/:id', async (request, reply) => {
-    const { workspaceId, id } = request.params as { workspaceId: string; id: string }
+  // GET /api/dramas/:dramaId/video-gen/resources/:id
+  app.get('/api/dramas/:dramaId/video-gen/resources/:id', async (request, reply) => {
+    const { dramaId, id } = request.params as { dramaId: string; id: string }
     try {
-      const resource = await createService().get(workspaceId, id)
+      const resource = await createService().get(dramaId, id)
       if (!resource) {
         return reply.code(404).send({ error: { code: 'RESOURCE_NOT_FOUND', message: 'video resource not found' } })
       }
@@ -67,10 +67,10 @@ export function videoGenResourceRoutes(app: FastifyInstance) {
     }
   })
 
-  // DELETE /api/workspaces/:workspaceId/video-gen/resources/:id
-  app.delete('/api/workspaces/:workspaceId/video-gen/resources/:id', async (request, reply) => {
-    const { workspaceId, id } = request.params as { workspaceId: string; id: string }
-    const deleted = await createService().delete(workspaceId, id)
+  // DELETE /api/dramas/:dramaId/video-gen/resources/:id
+  app.delete('/api/dramas/:dramaId/video-gen/resources/:id', async (request, reply) => {
+    const { dramaId, id } = request.params as { dramaId: string; id: string }
+    const deleted = await createService().delete(dramaId, id)
     if (!deleted) {
       return reply.code(404).send({ error: { code: 'RESOURCE_NOT_FOUND', message: 'video resource not found' } })
     }

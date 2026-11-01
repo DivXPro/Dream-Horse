@@ -1,5 +1,5 @@
 import { useCallback, useEffect } from 'react'
-import type { ProductionShotId, ShotId, WorkspaceSession } from '@dreamloom/script-core'
+import type { ProductionShotId, ShotId, DramaSession } from '@dreamloom/script-core'
 import { listImageJobs } from './api.js'
 import type { ImageGenClientConfig } from './useImageGenJobs.js'
 
@@ -15,7 +15,7 @@ const LIST_LIMIT = 100
  * productionShot.imageAssetId。幂等:assetId 相同不写;镜头已删则跳过。
  */
 export function useShotBindingBackfill(
-  session: WorkspaceSession,
+  session: DramaSession,
   config: ImageGenClientConfig | undefined,
   eventsUrl: string,
 ): void {
@@ -23,7 +23,7 @@ export function useShotBindingBackfill(
     if (!config) return
     let jobs
     try {
-      jobs = await listImageJobs(config.baseUrl, config.workspaceId, LIST_LIMIT, config.fetchFn ?? fetch)
+      jobs = await listImageJobs(config.baseUrl, config.dramaId, LIST_LIMIT, config.fetchFn ?? fetch)
     } catch {
       // 拉取失败不致命:下一条事件或下次挂载会再试。
       return

@@ -2,9 +2,10 @@ import type {
   SnapshotRow,
   SuggestionRow,
   UpdateRow,
-  WorkspaceStore,
+  DramaStore,
 } from './indexeddb-store.js'
 import { base64ToBytes, bytesToBase64 } from './http-protocol.js'
+import { DramaNotFoundError, errorCodeFromBody } from '../errors.js'
 
 // Suggestions have no dedicated server table yet; they ride on the
 // preferences routes under keys with this prefix (value: { payload,
@@ -14,7 +15,7 @@ const SUGGESTION_KEY_PREFIX = 'suggestion:'
 // ─── Wire DTOs (base64 for binary fields, mirroring the server routes) ───────
 
 type SnapshotDto = {
-  workspaceId: string
+  dramaId: string
   snapshotBytes: string
   frontier: string
   version: string
@@ -22,7 +23,7 @@ type SnapshotDto = {
 }
 
 type UpdateDto = {
-  workspaceId: string
+  dramaId: string
   sequence: number
   bytes: string
   createdAt: number
@@ -39,29 +40,29 @@ function isSuggestionValue(value: unknown): value is SuggestionValue {
 }
 
 /**
- * WorkspaceStore backed by the DreamLoom server's workspace routes
- * (`<baseUrl>/workspaces/<workspaceId>/...`). Binary fields travel as base64
+ * DramaStore backed by the DreamLoom server's drama routes
+ * (`<baseUrl>/dramas/<dramaId>/...`). Binary fields travel as base64
  * via `http-protocol.ts`.
  *
  * Two deliberate semantics differences from the Dexie store:
  * - Update sequences are assigned by the server (contiguous, starting at
  *   maxSequence+1); the `sequence` field on rows passed to `appendUpdates`
  *   is ignored on the wire.
- * - The store is bound to one remote workspace. Method-level workspace ids
+ * - The store is bound to one remote drama. Method-level drama ids
  *   equal to the bound id map to it directly; any other id is namespaced as
- *   `<boundId>~<id>` so multi-workspace call sites (and the contract suite)
+ *   `<boundId>~<id>` so multi-drama call sites (and the contract suite)
  *   stay isolated on a shared server.
  */
-export function createHttpWorkspaceStore(
+export function createHttpDramaStore(
   baseUrl: string,
-  workspaceId: string,
+  dramaId: string,
   fetchFn: typeof fetch = fetch,
-): WorkspaceStore {
+): DramaStore {
   const root = baseUrl.replace(/\/+$/, '')
 
-  const remoteId = (id: string): string => (id === workspaceId ? id : `${workspaceId}~${id}`)
-  const workspaceUrl = (id: string, path: string): string =>
-    `${root}/workspaces/${encodeURIComponent(remoteId(id))}${path}`
+  const remoteId = (id: string): string => (id === dramaId ? id : `${dramaId}~${id}`)
+  const dramaUrl = (id: string, path: string): string =>
+    `${root}/dramas/${encodeURIComponent(remoteId(id))}${path}`
 
   async function request(
     method: string,
@@ -81,7 +82,12 @@ export function createHttpWorkspaceStore(
   async function requestOk(method: string, url: string, body?: unknown): Promise<unknown> {
     const { status, json } = await request(method, url, body)
     if (status < 200 || status >= 300) {
-      throw new Error(`HttpWorkspaceStore: ${method} ${url} failed with status ${status}`)
+      // tenancy 钩子对未注册剧目统一回 404 DRAMA_NOT_FOUND:这是「剧目不存在」,
+      // 不是网络故障,也不是存档损坏,交给上层按类型提示。
+      if (status === 404 && errorCodeFromBody(json) === 'DRAMA_NOT_FOUND') {
+        throw new DramaNotFoundError()
+      }
+      throw new Error(`HttpDramaStore: ${method} ${url} failed with status ${status}`)
     }
     return json
   }
@@ -99,24 +105,24 @@ export function createHttpWorkspaceStore(
 
     async writeSnapshot(row: SnapshotRow): Promise<void> {
       const dto: SnapshotDto = {
-        workspaceId: row.workspaceId,
+        dramaId: row.dramaId,
         snapshotBytes: bytesToBase64(row.snapshotBytes),
         frontier: row.frontier,
         version: bytesToBase64(row.version),
         createdAt: row.createdAt,
       }
-      await requestOk('PUT', workspaceUrl(row.workspaceId, '/snapshot'), dto)
+      await requestOk('PUT', dramaUrl(row.dramaId, '/snapshot'), dto)
     },
 
     async readSnapshot(id: string): Promise<SnapshotRow | undefined> {
-      const { status, json } = await request('GET', workspaceUrl(id, '/snapshot'))
+      const { status, json } = await request('GET', dramaUrl(id, '/snapshot'))
       if (status === 404) return undefined
       if (status !== 200) {
-        throw new Error(`HttpWorkspaceStore: GET snapshot failed with status ${status}`)
+        throw new Error(`HttpDramaStore: GET snapshot failed with status ${status}`)
       }
       const dto = json as SnapshotDto
       return {
-        workspaceId: id,
+        dramaId: id,
         snapshotBytes: base64ToBytes(dto.snapshotBytes),
         frontier: dto.frontier,
         version: base64ToBytes(dto.version),
@@ -128,7 +134,7 @@ export function createHttpWorkspaceStore(
       if (rows.length === 0) return
       // Sequences are assigned by the server; only bytes and createdAt go on
       // the wire.
-      await requestOk('POST', workspaceUrl(id, '/updates'), {
+      await requestOk('POST', dramaUrl(id, '/updates'), {
         updates: rows.map((row) => ({
           bytes: bytesToBase64(row.bytes),
           createdAt: row.createdAt,
@@ -137,10 +143,10 @@ export function createHttpWorkspaceStore(
     },
 
     async readUpdates(id: string): Promise<UpdateRow[]> {
-      const json = await requestOk('GET', workspaceUrl(id, '/updates?since=0'))
+      const json = await requestOk('GET', dramaUrl(id, '/updates?since=0'))
       const { updates } = json as { updates: UpdateDto[] }
       return updates.map((dto) => ({
-        workspaceId: id,
+        dramaId: id,
         sequence: dto.sequence,
         bytes: base64ToBytes(dto.bytes),
         createdAt: dto.createdAt,
@@ -148,21 +154,21 @@ export function createHttpWorkspaceStore(
     },
 
     async deleteAllUpdates(id: string): Promise<void> {
-      await requestOk('DELETE', workspaceUrl(id, '/updates'))
+      await requestOk('DELETE', dramaUrl(id, '/updates'))
     },
 
     async updateCount(id: string): Promise<number> {
-      const json = await requestOk('GET', workspaceUrl(id, '/updates/meta'))
+      const json = await requestOk('GET', dramaUrl(id, '/updates/meta'))
       return (json as UpdatesMetaDto).count
     },
 
     async updateBytes(id: string): Promise<number> {
-      const json = await requestOk('GET', workspaceUrl(id, '/updates/meta'))
+      const json = await requestOk('GET', dramaUrl(id, '/updates/meta'))
       return (json as UpdatesMetaDto).bytes
     },
 
     async maxSequence(id: string): Promise<number> {
-      const json = await requestOk('GET', workspaceUrl(id, '/updates/meta'))
+      const json = await requestOk('GET', dramaUrl(id, '/updates/meta'))
       return (json as UpdatesMetaDto).maxSequence
     },
 
@@ -170,7 +176,7 @@ export function createHttpWorkspaceStore(
       const value: SuggestionValue = { payload: row.payload, sourceVersion: row.sourceVersion }
       await requestOk(
         'PUT',
-        workspaceUrl(row.workspaceId, `/preferences/${encodeURIComponent(suggestionKey(row.blockId))}`),
+        dramaUrl(row.dramaId, `/preferences/${encodeURIComponent(suggestionKey(row.blockId))}`),
         { value },
       )
     },
@@ -178,13 +184,13 @@ export function createHttpWorkspaceStore(
     async getSuggestions(id: string): Promise<SuggestionRow[]> {
       const json = await requestOk(
         'GET',
-        workspaceUrl(id, `/preferences?prefix=${encodeURIComponent(SUGGESTION_KEY_PREFIX)}`),
+        dramaUrl(id, `/preferences?prefix=${encodeURIComponent(SUGGESTION_KEY_PREFIX)}`),
       )
       const { preferences } = json as PreferenceListDto
       return preferences
         .filter((row) => isSuggestionValue(row.value))
         .map((row) => ({
-          workspaceId: id,
+          dramaId: id,
           blockId: row.key.slice(SUGGESTION_KEY_PREFIX.length),
           payload: (row.value as SuggestionValue).payload,
           sourceVersion: (row.value as SuggestionValue).sourceVersion,
@@ -194,22 +200,22 @@ export function createHttpWorkspaceStore(
     async deleteSuggestion(id: string, blockId: string): Promise<void> {
       await requestOk(
         'DELETE',
-        workspaceUrl(id, `/preferences/${encodeURIComponent(suggestionKey(blockId))}`),
+        dramaUrl(id, `/preferences/${encodeURIComponent(suggestionKey(blockId))}`),
       )
     },
 
     async putPreference(id: string, key: string, value: unknown): Promise<void> {
-      await requestOk('PUT', workspaceUrl(id, `/preferences/${encodeURIComponent(key)}`), { value })
+      await requestOk('PUT', dramaUrl(id, `/preferences/${encodeURIComponent(key)}`), { value })
     },
 
     async getPreference(id: string, key: string): Promise<unknown> {
       const { status, json } = await request(
         'GET',
-        workspaceUrl(id, `/preferences/${encodeURIComponent(key)}`),
+        dramaUrl(id, `/preferences/${encodeURIComponent(key)}`),
       )
       if (status === 404) return undefined
       if (status !== 200) {
-        throw new Error(`HttpWorkspaceStore: GET preference failed with status ${status}`)
+        throw new Error(`HttpDramaStore: GET preference failed with status ${status}`)
       }
       return (json as { value: unknown }).value
     },

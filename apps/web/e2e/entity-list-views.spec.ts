@@ -8,13 +8,13 @@ import { expect, test } from '@playwright/test'
  *
  * 与 props.spec 同一思路：实体走 HttpEntityStore 的 write-through（同步改
  * 本地缓存、后台 PUT/DELETE），所以轮询 server 端列表判定写已落库后再刷新
- * 断言。共享 workspace 注意：workers: 1 按文件名字典序串行，本 spec 排在
+ * 断言。共享 drama 注意：workers: 1 按文件名字典序串行，本 spec 排在
  * episodes / props 之前；结束时删除所建场地与道具，locations 表回到种子的
  * 旧货码头/茶馆后门两颗、props 表回到空，不污染后续 spec。
  */
 test('实体清单：场地清单建改删与道具清单表格', async ({ page, request }) => {
-  const locationsUrl = '/api/workspaces/workspace_dreamloom/locations'
-  const propsUrl = '/api/workspaces/workspace_dreamloom/props'
+  const locationsUrl = '/api/dramas/dreamloom/locations'
+  const propsUrl = '/api/dramas/dreamloom/props'
   type LocationDto = { id: string; name: string; groupName?: string; description?: string }
   type PropDto = { id: string; name: string }
   const serverLocations = async (): Promise<LocationDto[]> => {
@@ -29,7 +29,7 @@ test('实体清单：场地清单建改删与道具清单表格', async ({ page,
   }
 
   // ── 场地区：新建场地直接落库（无创建抽屉）────────────────────────────────
-  await page.goto('/#/scripts/workspace_dreamloom/locations')
+  await page.goto('/#/dramas/dreamloom/locations')
   await expect(page.getByTestId('locations-view')).toBeVisible()
   await page.getByRole('button', { name: '新建场地' }).click()
   await expect(page.getByTestId('locations-view')).toContainText('未命名场地')
@@ -93,7 +93,7 @@ test('实体清单：场地清单建改删与道具清单表格', async ({ page,
     .toEqual(['旧货码头', '茶馆后门'])
 
   // ── 道具区：新建道具 → 道具清单表格 ──────────────────────────────────────
-  await page.goto('/#/scripts/workspace_dreamloom/props')
+  await page.goto('/#/dramas/dreamloom/props')
   await expect(page.getByTestId('props-view')).toBeVisible()
   await page.getByRole('button', { name: '新建道具' }).click()
   const propDrawer = page.getByTestId('entity-edit-drawer')

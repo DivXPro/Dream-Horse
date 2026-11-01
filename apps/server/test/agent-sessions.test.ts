@@ -12,7 +12,7 @@ import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 
 const migrationsFolder = new URL('../drizzle', import.meta.url).pathname
-const WS = 'workspace_dreamloom'
+const WS = 'dreamloom'
 const USER = LOCAL_USER_ID
 
 function makeStore() {

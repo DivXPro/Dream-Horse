@@ -8,7 +8,7 @@ import { stageFetch, stageFetchResponse } from './api.js'
 
 export type HttpLibrarySourceOptions = {
   baseUrl: string
-  workspaceId: string
+  dramaId: string
   fetchFn?: typeof fetch
 }
 
@@ -25,12 +25,12 @@ function entryBlobRefs(entry: LibraryEntry): StageBlobRef[] {
 
 export function createHttpLibrarySource({
   baseUrl,
-  workspaceId,
+  dramaId,
   fetchFn = fetch,
 }: HttpLibrarySourceOptions): WritableLibrarySource {
-  const root = `${baseUrl}/api/workspaces/${encodeURIComponent(workspaceId)}/stage-library`
+  const root = `${baseUrl}/api/dramas/${encodeURIComponent(dramaId)}/stage-library`
   return {
-    id: `dreamloom:${workspaceId}`,
+    id: `dreamloom:${dramaId}`,
     capabilities: { writable: true, permanentUrls: false },
     async listEntries(kind) {
       const query = kind ? `?kind=${kind}` : ''

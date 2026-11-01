@@ -1,8 +1,8 @@
 export const STAGE_STATE_VERSION = 1 as const
-export type StageScope = 'workspace' | 'global'
+export type StageScope = 'drama' | 'global'
 export type StageSceneSummary = {
   id: string
-  workspaceId: string
+  dramaId: string
   name: string
   scope: StageScope
   sourceSceneId?: string

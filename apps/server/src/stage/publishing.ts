@@ -24,7 +24,7 @@ type CloneFailure = {
 type CloneResult<T> = { ok: true; value: T } | CloneFailure
 
 type CloneTarget = {
-  workspaceId: string
+  dramaId: string
   scope: StageScope
 }
 
@@ -34,13 +34,13 @@ function failure(code: CloneFailure['code'], missing?: string[]): CloneFailure {
 
 async function findSource<T extends SceneRow | EntryRow>(
   rows: T[],
-  workspaceId: string,
+  dramaId: string,
   sourceScope: StageScope,
 ): Promise<CloneResult<T>> {
   const source = rows[0]
   if (!source) return failure('NOT_FOUND')
   if (source.scope !== sourceScope) return failure('INVALID_SOURCE')
-  if (sourceScope === 'workspace' && source.workspaceId !== workspaceId) return failure('NOT_FOUND')
+  if (sourceScope === 'drama' && source.dramaId !== dramaId) return failure('NOT_FOUND')
   return { ok: true, value: source }
 }
 
@@ -55,7 +55,7 @@ async function cloneEntry(
   const operationId = createId('stageop')
   await db.insert(scene3dWriteOperations).values({
     id: operationId,
-    workspaceId: target.workspaceId,
+    dramaId: target.dramaId,
     userId: LOCAL_USER_ID,
     ownerType: 'library_entry',
     ownerId: id,
@@ -64,7 +64,7 @@ async function cloneEntry(
   })
   if (source.blobRefsJson.length > 0) {
     await db.insert(scene3dBlobRefs).values(source.blobRefsJson.map((ref) => ({
-      workspaceId: target.workspaceId,
+      dramaId: target.dramaId,
       userId: LOCAL_USER_ID,
       ownerType: 'library_entry' as const,
       ownerId: id,
@@ -78,7 +78,7 @@ async function cloneEntry(
   const entryJson = { ...structuredClone(sourceJson), id }
   const rows = await db.insert(scene3dLibraryEntries).values({
     id,
-    workspaceId: target.workspaceId,
+    dramaId: target.dramaId,
     userId: LOCAL_USER_ID,
     kind: source.kind,
     name: source.name,
@@ -138,7 +138,7 @@ async function cloneScene(
     source.scope === 'global'
       ? eq(scene3dLibraryEntries.scope, 'global')
       : or(
-        eq(scene3dLibraryEntries.workspaceId, source.workspaceId),
+        eq(scene3dLibraryEntries.dramaId, source.dramaId),
         eq(scene3dLibraryEntries.scope, 'global'),
       ),
     stageCloneVisible(db, scene3dLibraryEntries.cloneGroupId),
@@ -163,7 +163,7 @@ async function cloneScene(
   try {
     await db.insert(scene3dCloneGroups).values({
       id: groupId,
-      workspaceId: target.workspaceId,
+      dramaId: target.dramaId,
       userId: LOCAL_USER_ID,
       createdAt: now,
     })
@@ -174,7 +174,7 @@ async function cloneScene(
     }
     await db.insert(scene3dWriteOperations).values({
       id: operationId,
-      workspaceId: target.workspaceId,
+      dramaId: target.dramaId,
       userId: LOCAL_USER_ID,
       ownerType: 'scene',
       ownerId: sceneId,
@@ -183,7 +183,7 @@ async function cloneScene(
     })
     if (source.blobRefsJson.length > 0) {
       await db.insert(scene3dBlobRefs).values(source.blobRefsJson.map((ref) => ({
-        workspaceId: target.workspaceId,
+        dramaId: target.dramaId,
         userId: LOCAL_USER_ID,
         ownerType: 'scene' as const,
         ownerId: sceneId,
@@ -195,7 +195,7 @@ async function cloneScene(
     }
     const rows = await db.insert(scene3dScenes).values({
       id: sceneId,
-      workspaceId: target.workspaceId,
+      dramaId: target.dramaId,
       userId: LOCAL_USER_ID,
       name: source.name,
       scope: target.scope,
@@ -214,7 +214,7 @@ async function cloneScene(
     if (!row) throw new Error('scene clone returned no row')
     if (publishedDependencyIds.length > 0) {
       await db.insert(scene3dSceneLibraryEntries).values(publishedDependencyIds.map((entryId) => ({
-        workspaceId: target.workspaceId,
+        dramaId: target.dramaId,
         userId: LOCAL_USER_ID,
         sceneId,
         entryId,
@@ -261,7 +261,7 @@ async function cloneScene(
 
 export async function publishStageScene(
   db: StageDb,
-  workspaceId: string,
+  dramaId: string,
   sceneId: string,
 ): Promise<CloneResult<SceneRow>> {
   const source = await findSource(
@@ -269,16 +269,16 @@ export async function publishStageScene(
       eq(scene3dScenes.id, sceneId),
       stageCloneVisible(db, scene3dScenes.cloneGroupId),
     )),
-    workspaceId,
-    'workspace',
+    dramaId,
+    'drama',
   )
   if (!source.ok) return source
-  return cloneScene(db, source.value, { workspaceId: 'global', scope: 'global' })
+  return cloneScene(db, source.value, { dramaId: 'global', scope: 'global' })
 }
 
 export async function importStageScene(
   db: StageDb,
-  workspaceId: string,
+  dramaId: string,
   sourceSceneId: string,
 ): Promise<CloneResult<SceneRow>> {
   const source = await findSource(
@@ -286,16 +286,16 @@ export async function importStageScene(
       eq(scene3dScenes.id, sourceSceneId),
       stageCloneVisible(db, scene3dScenes.cloneGroupId),
     )),
-    workspaceId,
+    dramaId,
     'global',
   )
   if (!source.ok) return source
-  return cloneScene(db, source.value, { workspaceId, scope: 'workspace' })
+  return cloneScene(db, source.value, { dramaId, scope: 'drama' })
 }
 
 async function cloneSingleEntry(
   db: StageDb,
-  workspaceId: string,
+  dramaId: string,
   entryId: string,
   sourceScope: StageScope,
   target: CloneTarget,
@@ -305,7 +305,7 @@ async function cloneSingleEntry(
       eq(scene3dLibraryEntries.id, entryId),
       stageCloneVisible(db, scene3dLibraryEntries.cloneGroupId),
     )),
-    workspaceId,
+    dramaId,
     sourceScope,
   )
   if (!source.ok) return source
@@ -317,7 +317,7 @@ async function cloneSingleEntry(
   try {
     await db.insert(scene3dCloneGroups).values({
       id: groupId,
-      workspaceId: target.workspaceId,
+      dramaId: target.dramaId,
       userId: LOCAL_USER_ID,
       createdAt: now,
     })
@@ -340,23 +340,23 @@ async function cloneSingleEntry(
 
 export async function publishStageLibraryEntry(
   db: StageDb,
-  workspaceId: string,
+  dramaId: string,
   entryId: string,
 ) {
-  return cloneSingleEntry(db, workspaceId, entryId, 'workspace', {
-    workspaceId: 'global',
+  return cloneSingleEntry(db, dramaId, entryId, 'drama', {
+    dramaId: 'global',
     scope: 'global',
   })
 }
 
 export async function importStageLibraryEntry(
   db: StageDb,
-  workspaceId: string,
+  dramaId: string,
   sourceEntryId: string,
 ) {
-  return cloneSingleEntry(db, workspaceId, sourceEntryId, 'global', {
-    workspaceId,
-    scope: 'workspace',
+  return cloneSingleEntry(db, dramaId, sourceEntryId, 'global', {
+    dramaId,
+    scope: 'drama',
   })
 }
 

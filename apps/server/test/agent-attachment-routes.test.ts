@@ -5,15 +5,15 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
-import { registerTestWorkspaces } from './fixtures/register-workspaces.js'
+import { registerTestDramas } from './fixtures/register-dramas.js'
 
-const WS = 'workspace_attachments'
+const WS = 'drama_attachments'
 let app: FastifyInstance
 let tmp: string
 let storage: ReturnType<typeof createLocalObjectStorage>
 
 function attachmentBase(sessionId: string) {
-  return `/api/workspaces/${WS}/agent/sessions/${sessionId}/attachments`
+  return `/api/dramas/${WS}/agent/sessions/${sessionId}/attachments`
 }
 
 function multipartBody(filename: string, contentType: string, data: Buffer) {
@@ -31,7 +31,7 @@ function multipartBody(filename: string, contentType: string, data: Buffer) {
 }
 
 async function createSession(instance: FastifyInstance = app) {
-  const res = await instance.inject({ method: 'POST', url: `/api/workspaces/${WS}/agent/sessions`, payload: {} })
+  const res = await instance.inject({ method: 'POST', url: `/api/dramas/${WS}/agent/sessions`, payload: {} })
   expect(res.statusCode).toBe(200)
   return res.json().session as { id: string }
 }
@@ -53,7 +53,7 @@ beforeAll(async () => {
   tmp = mkdtempSync(join(tmpdir(), 'agent-attachment-routes-'))
   storage = createLocalObjectStorage(join(tmp, 'assets'))
   app = await buildServer({ dbPath: ':memory:', assetStorage: storage })
-  await registerTestWorkspaces(app, [WS])
+  await registerTestDramas(app, [WS])
 })
 
 afterAll(async () => {
@@ -94,7 +94,7 @@ test('uploads, lists, downloads and deletes a session attachment', async () => {
 
 test('session deletion also removes attachment bytes', async () => {
   const { session, attachment } = await uploadFixture('delete.txt')
-  expect((await app.inject({ method: 'DELETE', url: `/api/workspaces/${WS}/agent/sessions/${session.id}` })).statusCode).toBe(204)
+  expect((await app.inject({ method: 'DELETE', url: `/api/dramas/${WS}/agent/sessions/${session.id}` })).statusCode).toBe(204)
   expect(await storage.get(`agent-attachments/${WS}/${session.id}/${attachment.id}`)).toBeNull()
 })
 
@@ -113,7 +113,7 @@ test('isolates sessions and enforces file and session byte limits', async () => 
     assetStorage: createLocalObjectStorage(limitedDir),
     agentAttachmentLimits: { maxBytes: 4, maxPerMessage: 2, maxSessionBytes: 6, textInlineMaxBytes: 4 },
   })
-  await registerTestWorkspaces(limited, [WS])
+  await registerTestDramas(limited, [WS])
   try {
     const limitedSession = await createSession(limited)
     const oversize = multipartBody('big.txt', 'text/plain', Buffer.alloc(5))

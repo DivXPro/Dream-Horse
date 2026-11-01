@@ -18,7 +18,7 @@ type JobRow = typeof imageGenJobs.$inferSelect
 /** Wire shape of a job as returned to clients. */
 export type JobDto = {
   id: string
-  workspaceId: string
+  dramaId: string
   provider: string
   model: string | null
   status: string
@@ -32,7 +32,7 @@ export type JobDto = {
 function toDto(row: JobRow): JobDto {
   return {
     id: row.id,
-    workspaceId: row.workspaceId,
+    dramaId: row.dramaId,
     provider: row.provider,
     model: row.model,
     status: row.status,
@@ -199,7 +199,7 @@ export class ImageGenService implements GenJobAdvancer {
     return provider
   }
 
-  async createJob(workspaceId: string, body: unknown): Promise<JobDto> {
+  async createJob(dramaId: string, body: unknown): Promise<JobDto> {
     const b = body as Record<string, unknown>
     if (typeof b !== 'object' || b === null) throw new ImageGenError('INVALID_REQUEST', 'job body must be an object')
     if (typeof b['prompt'] !== 'string' || b['prompt'].length < 1 || b['prompt'].length > 4000) {
@@ -276,7 +276,7 @@ export class ImageGenService implements GenJobAdvancer {
       mask = { mimeType: row.mimeType, data }
     }
     const referenceUrls = this.deps.config.publicBaseUrl
-      ? referenceAssetIds.map((id) => `${this.deps.config.publicBaseUrl}/api/workspaces/${encodeURIComponent(workspaceId)}/assets/${id}`)
+      ? referenceAssetIds.map((id) => `${this.deps.config.publicBaseUrl}/api/dramas/${encodeURIComponent(dramaId)}/assets/${id}`)
       : undefined
 
     const persisted: PersistedRequest = {
@@ -317,7 +317,7 @@ export class ImageGenService implements GenJobAdvancer {
     const jobId = createId('imgjob')
     await this.deps.db.insert(imageGenJobs).values({
       id: jobId,
-      workspaceId,
+      dramaId,
       provider: provider.id,
       model: model ?? null,
       status: 'running',
@@ -343,22 +343,22 @@ export class ImageGenService implements GenJobAdvancer {
         .set({ status: 'failed', errorCode: code, errorMessage: err instanceof Error ? err.message : String(err), updatedAt: Date.now() })
         .where(and(eq(imageGenJobs.id, jobId), eq(imageGenJobs.status, 'running')))
     }
-    return toDto((await this.getRow(workspaceId, jobId))!)
+    return toDto((await this.getRow(dramaId, jobId))!)
   }
 
   /** Read one job, advancing an async job one poll step if still running. */
-  async getJob(workspaceId: string, jobId: string): Promise<JobDto | null> {
-    const row = await this.getRow(workspaceId, jobId)
+  async getJob(dramaId: string, jobId: string): Promise<JobDto | null> {
+    const row = await this.getRow(dramaId, jobId)
     if (!row) return null
     return toDto(await this.syncJobIfNeeded(row))
   }
 
-  /** Recent jobs for a workspace; running async jobs get a lazy poll each. */
-  async listJobs(workspaceId: string, limit: number): Promise<JobDto[]> {
+  /** Recent jobs for a drama; running async jobs get a lazy poll each. */
+  async listJobs(dramaId: string, limit: number): Promise<JobDto[]> {
     const rows = await this.deps.db
       .select()
       .from(imageGenJobs)
-      .where(eq(imageGenJobs.workspaceId, workspaceId))
+      .where(eq(imageGenJobs.dramaId, dramaId))
       .orderBy(desc(imageGenJobs.createdAt))
       .limit(limit)
     const synced = await Promise.all(rows.map((row) => this.syncJobIfNeeded(row)))
@@ -397,11 +397,11 @@ export class ImageGenService implements GenJobAdvancer {
         .update(imageGenJobs)
         .set({ status: 'failed', errorCode: code, errorMessage: err instanceof Error ? err.message : String(err), updatedAt: Date.now() })
         .where(and(eq(imageGenJobs.id, row.id), eq(imageGenJobs.status, 'running')))
-      return (await this.getRow(row.workspaceId, row.id)) ?? row
+      return (await this.getRow(row.dramaId, row.id)) ?? row
     }
     if (result.kind === 'completed') {
       await this.finalizeJob(row.id, result)
-      return (await this.getRow(row.workspaceId, row.id)) ?? row
+      return (await this.getRow(row.dramaId, row.id)) ?? row
     }
     return row
   }
@@ -415,7 +415,7 @@ export class ImageGenService implements GenJobAdvancer {
     for (const image of result.images) {
       const { assetId } = await storeAsset(
         { db: this.deps.db, storage: this.deps.storage },
-        { workspaceId: row.workspaceId, type: targetType, buffer: image.data, mimeType: image.mimeType },
+        { dramaId: row.dramaId, type: targetType, buffer: image.data, mimeType: image.mimeType },
       )
       assetIds.push(assetId)
     }
@@ -429,19 +429,19 @@ export class ImageGenService implements GenJobAdvancer {
     const firstAsset = assetIds[0]
     if (binding && firstAsset && this.applyBinding) {
       try {
-        await this.applyBinding(row.workspaceId, binding, firstAsset)
+        await this.applyBinding(row.dramaId, binding, firstAsset)
       } catch (err) {
         console.error('[imagegen] binding apply failed:', err)
       }
     }
   }
 
-  private async getRow(workspaceId: string, jobId: string): Promise<JobRow | undefined> {
+  private async getRow(dramaId: string, jobId: string): Promise<JobRow | undefined> {
     return (
       await this.deps.db
         .select()
         .from(imageGenJobs)
-        .where(and(eq(imageGenJobs.id, jobId), eq(imageGenJobs.workspaceId, workspaceId)))
+        .where(and(eq(imageGenJobs.id, jobId), eq(imageGenJobs.dramaId, dramaId)))
     )[0]
   }
 }

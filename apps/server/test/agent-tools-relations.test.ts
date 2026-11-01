@@ -9,9 +9,9 @@ import { buildAgentTools } from '../src/agent/tools/registry.js'
 import type { AgentToolContext } from '../src/agent/tools/registry.js'
 import type { AgentApi } from '../src/agent/tools/api.js'
 import { createInjectAgentApi } from '../src/agent/tools/api.js'
-import { registerTestWorkspaces } from './fixtures/register-workspaces.js'
+import { registerTestDramas } from './fixtures/register-dramas.js'
 
-const WS = 'workspace_dreamloom'
+const WS = 'dreamloom'
 
 let app: FastifyInstance
 let ctx: AgentToolContext
@@ -28,7 +28,7 @@ async function callTool(name: string, input: unknown) {
 async function putCharacter(id: string, name: string) {
   const res = await app.inject({
     method: 'PUT',
-    url: `/api/workspaces/${WS}/characters/${id}`,
+    url: `/api/dramas/${WS}/characters/${id}`,
     payload: { id, name, color: 'slate', createdAt: 1000 },
   })
   expect(res.statusCode).toBe(204)
@@ -37,23 +37,23 @@ async function putCharacter(id: string, name: string) {
 async function putLocation(id: string, name: string) {
   const res = await app.inject({
     method: 'PUT',
-    url: `/api/workspaces/${WS}/locations/${id}`,
+    url: `/api/dramas/${WS}/locations/${id}`,
     payload: { id, name, createdAt: 1000 },
   })
   expect(res.statusCode).toBe(204)
 }
 
 async function characterRelations() {
-  const res = await app.inject({ method: 'GET', url: `/api/workspaces/${WS}/characters/relations` })
+  const res = await app.inject({ method: 'GET', url: `/api/dramas/${WS}/characters/relations` })
   return (res.json() as { relations: { id: string; fromId: string; toId: string; label: string }[] }).relations
 }
 
 beforeAll(async () => {
   tmp = mkdtempSync(join(tmpdir(), 'pi-rel-tools-'))
   app = await buildServer({ dbPath: ':memory:', assetStorage: createLocalObjectStorage(join(tmp, 'assets')) })
-  await registerTestWorkspaces(app, [WS])
+  await registerTestDramas(app, [WS])
   ctx = {
-    workspaceId: WS,
+    dramaId: WS,
     db: app.db,
     storage: app.storage,
     imageGen: { providers: new Map() },
@@ -128,17 +128,17 @@ describe('relation tools(经应用 API,不直写库)', () => {
       toId: 'loc_b',
       label: '毗邻',
     })) as { relation: { id: string } }
-    const res = await app.inject({ method: 'GET', url: `/api/workspaces/${WS}/locations/relations` })
+    const res = await app.inject({ method: 'GET', url: `/api/dramas/${WS}/locations/relations` })
     const rels = (res.json() as { relations: { id: string; label: string }[] }).relations
     expect(rels).toHaveLength(1)
     expect(rels[0]!.label).toBe('毗邻')
 
     await callTool('upsert_location_relation', { fromId: 'loc_a', toId: 'loc_b', label: '隔街' })
-    const res2 = await app.inject({ method: 'GET', url: `/api/workspaces/${WS}/locations/relations` })
+    const res2 = await app.inject({ method: 'GET', url: `/api/dramas/${WS}/locations/relations` })
     expect((res2.json() as { relations: { label: string }[] }).relations[0]!.label).toBe('隔街')
 
     await callTool('delete_location_relation', { id: created.relation.id })
-    const res3 = await app.inject({ method: 'GET', url: `/api/workspaces/${WS}/locations/relations` })
+    const res3 = await app.inject({ method: 'GET', url: `/api/dramas/${WS}/locations/relations` })
     expect((res3.json() as { relations: unknown[] }).relations).toHaveLength(0)
   })
 

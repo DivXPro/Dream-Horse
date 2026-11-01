@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Ellipsis, Film, Pencil, Plus, Trash2 } from 'lucide-react'
-import type { ProductionRoll, ProductionShot, WorkspaceSession } from '@dreamloom/script-core'
+import type { ProductionRoll, ProductionShot, DramaSession } from '@dreamloom/script-core'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import {
@@ -46,7 +46,7 @@ export function RollStrip({
 }: {
   items: RollStripItem[]
   activeRollId: string | null
-  session: WorkspaceSession
+  session: DramaSession
   onSelect(rollId: string): void
   onAdd(): void
 }) {

@@ -1,13 +1,13 @@
 import { describe, expect, test } from 'vitest'
-import { createWorkspaceSession, seedFeatureFilm } from '@dreamloom/script-core'
+import { createDramaSession, seedFeatureFilm } from '@dreamloom/script-core'
 import type { AppRuntime } from '../runtime.js'
 import type { AppRoute } from '../router.js'
 import { buildAgentContext } from './context.js'
 
 function makeRuntime(): AppRuntime {
   return {
-    workspaceId: 'workspace_dreamloom',
-    session: createWorkspaceSession(seedFeatureFilm()),
+    dramaId: 'dreamloom',
+    session: createDramaSession(seedFeatureFilm()),
     entityStore: undefined as never,
     assetStore: undefined as never,
     persistence: undefined as never,
@@ -41,18 +41,18 @@ describe('buildAgentContext', () => {
   })
 
   test('世界观视图:说明正在维护可读取和修改的设定条目', () => {
-    const route: AppRoute = { name: 'worldview', workspaceId: 'workspace_dreamloom' }
+    const route: AppRoute = { name: 'worldview', dramaId: 'dreamloom' }
     const ctx = buildAgentContext(rt, route)
     expect(ctx).toContain('「世界观」视图')
     expect(ctx).toBe('用户正在「世界观」视图维护世界观设定(可读取、修改条目)')
   })
 
-  test('非工作区视图:提供可读上下文', () => {
+  test('非剧目视图:提供可读上下文', () => {
     expect(buildAgentContext(rt, { name: 'home' })).toBe('用户正在首页')
-    expect(buildAgentContext(rt, { name: 'scripts' })).toBe('用户正在浏览剧本目录')
+    expect(buildAgentContext(rt, { name: 'dramas' })).toBe('用户正在浏览剧目目录')
     expect(buildAgentContext(rt, { name: 'media' })).toBe('用户正在浏览媒体集')
     expect(buildAgentContext(rt, { name: 'stageGlobal' })).toBe('用户正在浏览全局 3D 场景库')
-    expect(buildAgentContext(rt, { name: 'stageWorkspace' })).toBe('用户正在浏览工作区 3D 场景')
+    expect(buildAgentContext(rt, { name: 'stageDrama' })).toBe('用户正在浏览剧目 3D 场景')
     expect(buildAgentContext(rt, { name: 'stageEditor', sceneId: 'scene_001' })).toBe('用户正在编辑 3D 场景')
   })
 

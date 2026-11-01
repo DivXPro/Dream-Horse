@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { beforeEach, describe, expect, test } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
-import { useHashRoute, workspaceIdFromHash } from './router.js'
+import { useHashRoute, dramaIdFromHash } from './router.js'
 
 const WS = 'script_abc'
 
@@ -9,73 +9,102 @@ beforeEach(() => {
   location.hash = ''
 })
 
+describe('旧路径迁移', () => {
+  test('旧 #/scripts 路径就地改写为 #/dramas,并保留子路径与查询串', () => {
+    location.hash = `#/scripts/${WS}/storyboard/episode_001/board`
+    const { result } = renderHook(() => useHashRoute())
+    expect(location.hash).toBe(`#/dramas/${WS}/storyboard/episode_001/board`)
+    expect(result.current.route).toEqual({
+      name: 'storyboard',
+      dramaId: WS,
+      episodeId: 'episode_001',
+      tab: 'board',
+    })
+  })
+
+  test('旧目录路径与旧查询串同样迁移,dramaIdFromHash 接受旧路径', () => {
+    location.hash = '#/scripts?view=paged'
+    renderHook(() => useHashRoute())
+    expect(location.hash).toBe('#/dramas?view=paged')
+    expect(dramaIdFromHash(`#/scripts/${WS}/props`)).toBe(WS)
+    expect(dramaIdFromHash(`#/dramas/${WS}/props`)).toBe(WS)
+  })
+
+  test('旧 3D 场景入口 #/workspaces/:id/stage 迁移到 #/dramas/:id/stage', () => {
+    location.hash = `#/workspaces/${WS}/stage`
+    const { result } = renderHook(() => useHashRoute())
+    expect(location.hash).toBe(`#/dramas/${WS}/stage`)
+    expect(result.current.route).toEqual({ name: 'stageDrama', dramaId: WS })
+  })
+})
+
 describe('useHashRoute', () => {
   test('root and all scripts are catalog routes without a Portal prefix', () => {
     const { result } = renderHook(() => useHashRoute())
     expect(result.current.route).toEqual({ name: 'home' })
-    act(() => result.current.navigate({ name: 'scripts' }))
-    expect(location.hash).toBe('#/scripts')
-    expect(result.current.route).toEqual({ name: 'scripts' })
+    act(() => result.current.navigate({ name: 'dramas' }))
+    expect(location.hash).toBe('#/dramas')
+    expect(result.current.route).toEqual({ name: 'dramas' })
   })
 
-  test('workspace editing routes include an explicit workspace ID', () => {
-    location.hash = `#/scripts/${WS}/episodes/episode_001/scene_003?view=paged`
+  test('drama editing routes include an explicit drama ID', () => {
+    location.hash = `#/dramas/${WS}/episodes/episode_001/scene_003?view=paged`
     const { result } = renderHook(() => useHashRoute())
     expect(result.current.route).toEqual({
       name: 'script',
-      workspaceId: WS,
+      dramaId: WS,
       episodeId: 'episode_001',
       sceneId: 'scene_003',
       view: 'paged',
     })
     act(() => result.current.navigate({ name: 'characters' }))
-    expect(location.hash).toBe(`#/scripts/${WS}/characters`)
+    expect(location.hash).toBe(`#/dramas/${WS}/characters`)
   })
 
-  test('a workspace root is an explicit writing route; missing IDs go to the catalog', () => {
+  test('a drama root is an explicit writing route; missing IDs go to the catalog', () => {
     const { result } = renderHook(() => useHashRoute())
     act(() => result.current.navigate({ name: 'script' }))
-    expect(location.hash).toBe('#/scripts')
-    act(() => result.current.navigate({ name: 'script', workspaceId: WS }))
-    expect(location.hash).toBe(`#/scripts/${WS}`)
-    expect(result.current.route).toEqual({ name: 'script', workspaceId: WS })
+    expect(location.hash).toBe('#/dramas')
+    act(() => result.current.navigate({ name: 'script', dramaId: WS }))
+    expect(location.hash).toBe(`#/dramas/${WS}`)
+    expect(result.current.route).toEqual({ name: 'script', dramaId: WS })
   })
 })
 
-describe('workspace module routes', () => {
-  test('storyboard and production keep the workspace ID', () => {
-    location.hash = `#/scripts/${WS}/storyboard/episode_001/canvas/scene_001`
+describe('drama module routes', () => {
+  test('storyboard and production keep the drama ID', () => {
+    location.hash = `#/dramas/${WS}/storyboard/episode_001/canvas/scene_001`
     const { result } = renderHook(() => useHashRoute())
     expect(result.current.route).toEqual({
       name: 'storyboard',
-      workspaceId: WS,
+      dramaId: WS,
       episodeId: 'episode_001',
       tab: 'canvas',
       sceneId: 'scene_001',
     })
     act(() => result.current.navigate({ name: 'production', episodeId: 'episode_001' }))
-    expect(location.hash).toBe(`#/scripts/${WS}/production/episode_001`)
+    expect(location.hash).toBe(`#/dramas/${WS}/production/episode_001`)
   })
 
-  test('props parses and keeps workspace ID when navigating from another module', () => {
-    location.hash = `#/scripts/${WS}/props`
+  test('props parses and keeps drama ID when navigating from another module', () => {
+    location.hash = `#/dramas/${WS}/props`
     const { result } = renderHook(() => useHashRoute())
-    expect(result.current.route).toEqual({ name: 'props', workspaceId: WS })
+    expect(result.current.route).toEqual({ name: 'props', dramaId: WS })
     act(() => result.current.navigate({ name: 'characters' }))
-    expect(location.hash).toBe(`#/scripts/${WS}/characters`)
+    expect(location.hash).toBe(`#/dramas/${WS}/characters`)
     act(() => result.current.navigate({ name: 'props' }))
-    expect(location.hash).toBe(`#/scripts/${WS}/props`)
-    expect(result.current.route).toEqual({ name: 'props', workspaceId: WS })
+    expect(location.hash).toBe(`#/dramas/${WS}/props`)
+    expect(result.current.route).toEqual({ name: 'props', dramaId: WS })
   })
 
-  test('worldview parses and keeps workspace ID when navigating from another module', () => {
-    location.hash = `#/scripts/${WS}/worldview`
+  test('worldview parses and keeps drama ID when navigating from another module', () => {
+    location.hash = `#/dramas/${WS}/worldview`
     const { result } = renderHook(() => useHashRoute())
-    expect(result.current.route).toEqual({ name: 'worldview', workspaceId: WS })
+    expect(result.current.route).toEqual({ name: 'worldview', dramaId: WS })
     act(() => result.current.navigate({ name: 'characters' }))
-    expect(location.hash).toBe(`#/scripts/${WS}/characters`)
+    expect(location.hash).toBe(`#/dramas/${WS}/characters`)
     act(() => result.current.navigate({ name: 'worldview' }))
-    expect(location.hash).toBe(`#/scripts/${WS}/worldview`)
+    expect(location.hash).toBe(`#/dramas/${WS}/worldview`)
   })
 })
 
@@ -84,9 +113,9 @@ describe('stage routes', () => {
     location.hash = '#/stage/scene_123'
     const { result } = renderHook(() => useHashRoute())
     expect(result.current.route).toEqual({ name: 'stageEditor', sceneId: 'scene_123' })
-    act(() => result.current.navigate({ name: 'stageWorkspace', workspaceId: 'w1' }))
-    expect(location.hash).toBe('#/workspaces/w1/stage')
-    expect(result.current.route).toEqual({ name: 'stageWorkspace', workspaceId: 'w1' })
+    act(() => result.current.navigate({ name: 'stageDrama', dramaId: 'w1' }))
+    expect(location.hash).toBe('#/dramas/w1/stage')
+    expect(result.current.route).toEqual({ name: 'stageDrama', dramaId: 'w1' })
     act(() => result.current.navigate({ name: 'stageEditor', sceneId: 'scene_123' }))
     expect(location.hash).toBe('#/stage/scene_123')
     act(() => result.current.navigate({ name: 'stageGlobal' }))
@@ -94,9 +123,9 @@ describe('stage routes', () => {
     expect(result.current.route).toEqual({ name: 'stageGlobal' })
   })
 
-  test('stage workspace URLs supply the application workspace and decode IDs', () => {
-    expect(workspaceIdFromHash('#/workspaces/workspace%20one/stage')).toBe('workspace one')
-    expect(workspaceIdFromHash('#/stage/scene_123')).toBeNull()
-    expect(workspaceIdFromHash('#/stage')).toBeNull()
+  test('stage drama URLs supply the application drama and decode IDs', () => {
+    expect(dramaIdFromHash('#/dramas/drama%20one/stage')).toBe('drama one')
+    expect(dramaIdFromHash('#/stage/scene_123')).toBeNull()
+    expect(dramaIdFromHash('#/stage')).toBeNull()
   })
 })

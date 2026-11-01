@@ -3,7 +3,7 @@ import { act } from 'react'
 import { fireEvent } from '@testing-library/react'
 import {
   createMemoryEntityDictionary,
-  createWorkspaceSession,
+  createDramaSession,
   seedFeatureFilm,
   seedFeatureFilmEntities,
 } from '@dreamloom/script-core'
@@ -12,7 +12,7 @@ import { createScriptEditor } from '../index.js'
 const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 function createEditor() {
-  const session = createWorkspaceSession(seedFeatureFilm())
+  const session = createDramaSession(seedFeatureFilm())
   const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
   return createScriptEditor({
     session,

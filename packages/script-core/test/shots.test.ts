@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   createId,
-  createWorkspaceSession,
-  exportWorkspaceSnapshot,
+  createDramaSession,
+  exportDramaSnapshot,
   seedFeatureFilm,
   ShotSchema,
 } from '../src/index.js'
@@ -15,22 +15,22 @@ const makeShot = (over: Partial<Shot> & Pick<Shot, 'id' | 'sceneId' | 'order'>):
   ...over,
 })
 
-describe('workspace shots', () => {
+describe('drama shots', () => {
   it('round-trips shots through the snapshot', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     session.upsertShot(makeShot({ id: 'shot_a', sceneId: 'scene_001', order: 0, description: '开场' }))
     session.upsertShot(makeShot({ id: 'shot_b', sceneId: 'scene_001', order: 1 }))
 
-    const snapshot = exportWorkspaceSnapshot(session)
+    const snapshot = exportDramaSnapshot(session)
     expect(Object.keys(snapshot.shots ?? {}).sort()).toEqual(['shot_a', 'shot_b'])
 
     // Re-seed from the exported snapshot: shots survive.
-    const reloaded = createWorkspaceSession(snapshot)
+    const reloaded = createDramaSession(snapshot)
     expect(reloaded.getShot('shot_a' as ShotId)?.description).toBe('开场')
   })
 
   it('getShotsByScene returns only that scene, sorted by order', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     session.upsertShot(makeShot({ id: 'shot_1', sceneId: 'scene_001', order: 1 }))
     session.upsertShot(makeShot({ id: 'shot_2', sceneId: 'scene_001', order: 0 }))
     session.upsertShot(makeShot({ id: 'shot_3', sceneId: 'scene_002', order: 0 }))
@@ -39,14 +39,14 @@ describe('workspace shots', () => {
   })
 
   it('deleteShot removes it', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     session.upsertShot(makeShot({ id: 'shot_a', sceneId: 'scene_001', order: 0 }))
     session.deleteShot('shot_a' as ShotId)
     expect(session.getShot('shot_a' as ShotId)).toBeUndefined()
   })
 
   it('moveShot swaps order with the neighbor in the same scene', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     session.upsertShot(makeShot({ id: 'shot_a', sceneId: 'scene_001', order: 0 }))
     session.upsertShot(makeShot({ id: 'shot_b', sceneId: 'scene_001', order: 1 }))
     session.upsertShot(makeShot({ id: 'shot_c', sceneId: 'scene_001', order: 2 }))
@@ -67,7 +67,7 @@ describe('workspace shots', () => {
   })
 
   it('moveShot is a no-op at the boundaries and never crosses scenes', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     session.upsertShot(makeShot({ id: 'shot_a', sceneId: 'scene_001', order: 0 }))
     session.upsertShot(makeShot({ id: 'shot_x', sceneId: 'scene_002', order: 0 }))
     session.moveShot('shot_a' as ShotId, 'up')
@@ -76,7 +76,7 @@ describe('workspace shots', () => {
   })
 
   it('recompacts sibling orders after delete so new shots can move', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     session.upsertShot(makeShot({ id: 'shot_a', sceneId: 'scene_001', order: 0 }))
     session.upsertShot(makeShot({ id: 'shot_b', sceneId: 'scene_001', order: 1 }))
     session.upsertShot(makeShot({ id: 'shot_c', sceneId: 'scene_001', order: 2 }))
@@ -108,7 +108,7 @@ describe('canvas coordinates', () => {
   })
 
   it('moveShotOnCanvas persists coordinates without touching order', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     session.upsertShot(makeShot('shot_a', 0))
     session.upsertShot(makeShot('shot_b', 1))
     session.moveShotOnCanvas('shot_a' as Shot['id'], 120, 240)
@@ -117,18 +117,18 @@ describe('canvas coordinates', () => {
     expect(shot?.canvasY).toBe(240)
     expect(shot?.order).toBe(0)
     // 快照往返后坐标仍在
-    const roundTripped = createWorkspaceSession(session.exportSnapshot())
+    const roundTripped = createDramaSession(session.exportSnapshot())
     expect(roundTripped.getShot('shot_a' as Shot['id'])?.canvasX).toBe(120)
   })
 
   it('moveShotOnCanvas on an unknown shot is a no-op', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     session.moveShotOnCanvas('shot_missing' as Shot['id'], 1, 2)
     expect(session.getShot('shot_missing' as Shot['id'])).toBeUndefined()
   })
 
   it('resetSceneCanvas clears coordinates for the scene only', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     session.upsertShot(makeShot('shot_a', 0))
     session.upsertShot(makeShot('shot_b', 1))
     session.upsertShot({ ...makeShot('shot_c', 0), sceneId: 'scene_002' as Shot['sceneId'] })

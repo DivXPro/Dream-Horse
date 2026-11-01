@@ -13,7 +13,7 @@ import { bootApp } from '../src/boot.js'
 let app: FastifyInstance
 let dataDir: string
 let origin: string
-let workspaceId = ''
+let dramaId = ''
 
 beforeAll(async () => {
   dataDir = mkdtempSync(join(tmpdir(), 'dreamloom-boot-test-'))
@@ -47,30 +47,30 @@ const entityKillingFetch: typeof fetch = (input, init) => {
 }
 
 async function serverCharacters(): Promise<{ characters: { name: string }[] }> {
-  const res = await fetch(`${origin}/api/workspaces/${workspaceId}/characters`)
+  const res = await fetch(`${origin}/api/dramas/${dramaId}/characters`)
   return (await res.json()) as { characters: { name: string }[] }
 }
 
 beforeAll(async () => {
-  const created = await apiFetch('/api/workspaces', {
+  const created = await apiFetch('/api/dramas', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ name: 'Boot 测试剧本' }),
   })
   expect(created.status).toBe(201)
   const body = (await created.json()) as { id: string }
-  workspaceId = body.id
+  dramaId = body.id
 })
 
 test('新建工作区启动后为空白剧本，不播种默认示例内容', async () => {
-  const boot = await bootApp(workspaceId, entityKillingFetch)
-  expect(boot.workspaceId).toBe(workspaceId)
+  const boot = await bootApp(dramaId, entityKillingFetch)
+  expect(boot.dramaId).toBe(dramaId)
   expect(boot.session.getEpisodeIds()).toHaveLength(1)
   expect(boot.entityStore.getCharacters()).toHaveLength(0)
   expect(boot.entityStore.getLocations()).toHaveLength(0)
   expect((await serverCharacters()).characters).toHaveLength(0)
 
-  const restored = await bootApp(workspaceId, apiFetch)
-  expect(restored.workspaceId).toBe(workspaceId)
+  const restored = await bootApp(dramaId, apiFetch)
+  expect(restored.dramaId).toBe(dramaId)
   expect(restored.entityStore.getCharacters()).toHaveLength(0)
 })

@@ -7,41 +7,42 @@ import {
   attachPersistence,
   createLocationAndAssignToScene,
   createMemoryEntityDictionary,
-  createWorkspaceSession,
-  openWorkspaceStore,
-  restoreWorkspace,
+  createDramaSession,
+  openDramaStore,
+  restoreDrama,
   seedFeatureFilm,
+  DramaSnapshotInvalidError,
 } from '../src/index.js'
-import type { UpdateRow, WorkspaceStore } from '../src/index.js'
-import { describeWorkspaceStoreContract } from './contracts/workspace-store.contract.js'
+import type { UpdateRow, DramaStore } from '../src/index.js'
+import { describeDramaStoreContract } from './contracts/drama-store.contract.js'
 
-describeWorkspaceStoreContract('dexie', async () => {
-  const store = await openWorkspaceStore(`test-${crypto.randomUUID()}`)
+describeDramaStoreContract('dexie', async () => {
+  const store = await openDramaStore(`test-${crypto.randomUUID()}`)
   return { store, close: () => store.deleteDatabase() }
 })
 
-function failOnce(store: WorkspaceStore): WorkspaceStore {
+function failOnce(store: DramaStore): DramaStore {
   let failed = false
   return {
     ...store,
-    async appendUpdates(workspaceId: string, updates: Parameters<WorkspaceStore['appendUpdates']>[1]) {
+    async appendUpdates(dramaId: string, updates: Parameters<DramaStore['appendUpdates']>[1]) {
       if (!failed) {
         failed = true
         throw new Error('simulated write failure')
       }
-      return store.appendUpdates(workspaceId, updates)
+      return store.appendUpdates(dramaId, updates)
     },
   }
 }
 
-/** 只服务 restoreWorkspace 的最小内存 store:返回给定快照与 updates。 */
+/** 只服务 restoreDrama 的最小内存 store:返回给定快照与 updates。 */
 function memorySnapshotStore(
   snapshotBytes: Uint8Array | undefined,
   updates: UpdateRow[] = [],
-): WorkspaceStore {
+): DramaStore {
   const row = snapshotBytes
     ? {
-        workspaceId: 'workspace_fixture',
+        dramaId: 'fixture',
         snapshotBytes,
         frontier: '[]',
         version: new Uint8Array([1]),
@@ -73,7 +74,7 @@ function memorySnapshotStore(
  * (历史上某个写入路径曾产出过这种块,且坏块会随 CRDT 历史永远存在)。
  */
 function insertRawSceneHeading(
-  session: ReturnType<typeof createWorkspaceSession>,
+  session: ReturnType<typeof createDramaSession>,
   attrs?: Record<string, string>,
 ): void {
   const binding = session.getEditorBinding('episode_001')
@@ -90,8 +91,8 @@ function insertRawSceneHeading(
 
 describe('indexeddb persistence', () => {
   it('restores state after snapshot plus append-only updates', async () => {
-    const store = await openWorkspaceStore('test-db')
-    const original = createWorkspaceSession(seedFeatureFilm())
+    const store = await openDramaStore('test-db')
+    const original = createDramaSession(seedFeatureFilm())
     const dictionary = createMemoryEntityDictionary()
     await attachPersistence(original, store).flush()
     const locationId = createLocationAndAssignToScene(original, dictionary, {
@@ -100,16 +101,16 @@ describe('indexeddb persistence', () => {
     })
     await attachPersistence(original, store).flush()
 
-    const restored = await restoreWorkspace(store, 'workspace_fixture')
-    // The persisted workspace carries the scene reference; entity data is external.
+    const restored = await restoreDrama(store, 'fixture')
+    // The persisted drama carries the scene reference; entity data is external.
     expect(restored.getScene('scene_001')?.locationId).toBe(locationId)
     expect(dictionary.getLocations().map((item) => item.name)).toContain('恢复地点')
   })
 
   it('reports a write failure without losing the in-memory edit', async () => {
-    const store = await openWorkspaceStore('fail-db')
+    const store = await openDramaStore('fail-db')
     const rejecting = failOnce(store)
-    const original = createWorkspaceSession(seedFeatureFilm())
+    const original = createDramaSession(seedFeatureFilm())
     const dictionary = createMemoryEntityDictionary()
     const persistence = attachPersistence(original, rejecting)
     await persistence.flush()
@@ -122,8 +123,8 @@ describe('indexeddb persistence', () => {
   })
 
   it('compacts queued updates and keeps restoring correctly', async () => {
-    const store = await openWorkspaceStore('compact-db')
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const store = await openDramaStore('compact-db')
+    const session = createDramaSession(seedFeatureFilm())
     const dictionary = createMemoryEntityDictionary()
     const persistence = attachPersistence(session, store)
     await persistence.flush()
@@ -132,30 +133,30 @@ describe('indexeddb persistence', () => {
     const rows: UpdateRow[] = []
     for (let i = 1; i <= COMPACTION_UPDATE_COUNT; i += 1) {
       rows.push({
-        workspaceId: 'workspace_fixture',
+        dramaId: 'fixture',
         sequence: i,
         bytes: new Uint8Array([1]),
         createdAt: 0,
       })
     }
-    await store.appendUpdates('workspace_fixture', rows)
+    await store.appendUpdates('fixture', rows)
     await persistence.flush()
 
-    expect(await store.updateCount('workspace_fixture')).toBe(0)
+    expect(await store.updateCount('fixture')).toBe(0)
 
     const locationId = createLocationAndAssignToScene(session, dictionary, {
       sceneId: 'scene_001',
       name: '压缩后地点',
     })
     await persistence.flush()
-    const restored = await restoreWorkspace(store, 'workspace_fixture')
+    const restored = await restoreDrama(store, 'fixture')
     expect(dictionary.getLocations().map((item) => item.name)).toContain('压缩后地点')
     expect(restored.getScene('scene_001')?.locationId).toBe(locationId)
   })
 
   it('skips a malformed newest update and opens the last valid snapshot', async () => {
-    const store = await openWorkspaceStore('malformed-db')
-    const original = createWorkspaceSession(seedFeatureFilm())
+    const store = await openDramaStore('malformed-db')
+    const original = createDramaSession(seedFeatureFilm())
     const dictionary = createMemoryEntityDictionary()
     await attachPersistence(original, store).flush()
     const locationId = createLocationAndAssignToScene(original, dictionary, {
@@ -163,16 +164,16 @@ describe('indexeddb persistence', () => {
       name: '完好地点',
     })
     await attachPersistence(original, store).flush()
-    await store.appendUpdates('workspace_fixture', [
+    await store.appendUpdates('fixture', [
       {
-        workspaceId: 'workspace_fixture',
+        dramaId: 'fixture',
         sequence: 99,
         bytes: new Uint8Array([0, 1, 2, 3]),
         createdAt: 0,
       },
     ])
 
-    const restored = await restoreWorkspace(store, 'workspace_fixture')
+    const restored = await restoreDrama(store, 'fixture')
     expect(restored.restoreWarnings).toHaveLength(1)
     expect(restored.restoreWarnings[0]?.code).toBe('INVALID_UPDATE')
     expect(dictionary.getLocations().map((item) => item.name)).toContain('完好地点')
@@ -181,8 +182,8 @@ describe('indexeddb persistence', () => {
 
   it('repairs a snapshot sceneHeading that lost its stable ids, and reports it', async () => {
     // 模拟历史上的坏写入:首块换成缺 blockId/sceneId 的 sceneHeading
-    // (与线上 workspace_dreamloom 第 2 集的事故块同形)。
-    const session = createWorkspaceSession(seedFeatureFilm())
+    // (与线上 dreamloom 第 2 集的事故块同形)。
+    const session = createDramaSession(seedFeatureFilm())
     const doc = session.exportSnapshot() as unknown as {
       episodes: Record<string, { blocks: Record<string, unknown>[] }>
     }
@@ -199,7 +200,7 @@ describe('indexeddb persistence', () => {
       new TextEncoder().encode(JSON.stringify(doc)),
     )
 
-    const restored = await restoreWorkspace(store, 'workspace_fixture')
+    const restored = await restoreDrama(store, 'fixture')
     // 会话照常打开:坏块被补上稳定 id,其余块原样保留。
     const blocks = restored.getEpisodeBlocks('episode_001')
     expect(blocks).toHaveLength(blockCount)
@@ -212,9 +213,34 @@ describe('indexeddb persistence', () => {
     expect(restored.restoreWarnings.some((w) => w.code === 'SNAPSHOT_REPAIRED')).toBe(true)
   })
 
+  it('opens a snapshot written before the workspace→drama rename', async () => {
+    // 2026-11 改名只动持久化字段名:旧快照顶层是 workspaceId,必须能原样打开,
+    // 否则老剧目全部报「加载失败」。
+    const session = createDramaSession(seedFeatureFilm())
+    const doc = session.exportSnapshot() as unknown as Record<string, unknown>
+    doc['workspaceId'] = doc['dramaId']
+    delete doc['dramaId']
+    const store = memorySnapshotStore(new TextEncoder().encode(JSON.stringify(doc)))
+
+    const restored = await restoreDrama(store, 'fixture')
+    expect(restored.dramaId).toBe('fixture')
+    expect(restored.getEpisodeBlocks('episode_001').length).toBeGreaterThan(0)
+    // 再导出时写回新字段名,旧字段不再出现。
+    const exported = restored.exportSnapshot() as unknown as Record<string, unknown>
+    expect(exported['dramaId']).toBe('fixture')
+    expect('workspaceId' in exported).toBe(false)
+    // 已知的旧格式迁移不算损坏,不产生告警。
+    expect(restored.restoreWarnings).toEqual([])
+  })
+
+  it('reports an unparseable snapshot as DramaSnapshotInvalidError', async () => {
+    const store = memorySnapshotStore(new TextEncoder().encode('{ not json'))
+    await expect(restoreDrama(store, 'fixture')).rejects.toBeInstanceOf(DramaSnapshotInvalidError)
+  })
+
   it('still refuses a snapshot that repair cannot make valid', async () => {
     // 非 id 类损坏(未知块类型)修不了:必须照旧拒绝,不能静默吞掉。
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const doc = session.exportSnapshot() as unknown as {
       episodes: Record<string, { blocks: Record<string, unknown>[] }>
     }
@@ -223,11 +249,11 @@ describe('indexeddb persistence', () => {
       new TextEncoder().encode(JSON.stringify(doc)),
     )
 
-    await expect(restoreWorkspace(store, 'workspace_fixture')).rejects.toThrow()
+    await expect(restoreDrama(store, 'fixture')).rejects.toThrow()
   })
 
   it('exportSnapshot fails loudly when a sceneHeading lacks stable ids', async () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     // 绕过所有受控写入路径,直接向 Loro 文档塞一个无 attributes 的
     // sceneHeading 节点——历史上某个写入路径曾产出过这种块。
     insertRawSceneHeading(session)
@@ -238,17 +264,17 @@ describe('indexeddb persistence', () => {
   })
 
   it('heals a sceneHeading carried by stored updates and reports SNAPSHOT_REPAIRED', async () => {
-    // 快照干净、坏块活在后续 update 里(线上 workspace_dreamloom 事故同形):
+    // 快照干净、坏块活在后续 update 里(线上 dreamloom 事故同形):
     // CRDT 历史改不掉,恢复时必须自愈,否则严格导出校验让应用每次启动都炸。
-    const clean = createWorkspaceSession(seedFeatureFilm())
+    const clean = createDramaSession(seedFeatureFilm())
     const snapshotBytes = new TextEncoder().encode(JSON.stringify(clean.exportSnapshot()))
-    const source = createWorkspaceSession(seedFeatureFilm())
+    const source = createDramaSession(seedFeatureFilm())
     insertRawSceneHeading(source, { sceneId: 'scene_b5l6zqhwozil' })
     const store = memorySnapshotStore(snapshotBytes, [
-      { workspaceId: 'workspace_fixture', sequence: 1, bytes: source.exportUpdate(), createdAt: 0 },
+      { dramaId: 'fixture', sequence: 1, bytes: source.exportUpdate(), createdAt: 0 },
     ])
 
-    const restored = await restoreWorkspace(store, 'workspace_fixture')
+    const restored = await restoreDrama(store, 'fixture')
     const heading = restored
       .getEpisodeBlocks('episode_001')
       .find((b) => b.type === 'sceneHeading' && b.sceneId === 'scene_b5l6zqhwozil')

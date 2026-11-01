@@ -24,7 +24,7 @@ type JobRow = typeof videoGenJobs.$inferSelect
 /** Wire shape of a job as returned to clients. */
 export type JobDto = {
   id: string
-  workspaceId: string
+  dramaId: string
   provider: string
   model: string | null
   status: string
@@ -40,7 +40,7 @@ export type JobDto = {
 function toDto(row: JobRow): JobDto {
   return {
     id: row.id,
-    workspaceId: row.workspaceId,
+    dramaId: row.dramaId,
     provider: row.provider,
     model: row.model,
     status: row.status,
@@ -94,7 +94,7 @@ type PersistedRequest = Omit<
   autoReferences?: boolean
   /** Keyframes were capped at the provider limit (first N-1 + last kept). */
   keyframesTruncated?: boolean
-  /** Structured materials the web client assembled from the workspace. */
+  /** Structured materials the web client assembled from the drama. */
   brief?: VideoBrief
   /** Roll-level shot timeline (mirrored into the composed prompt). */
   timeline?: { text: string; durationSec: number; shotId?: string; keyframeAssetId?: string }[]
@@ -309,7 +309,7 @@ export class VideoGenService implements GenJobAdvancer {
     return provider
   }
 
-  async createJob(workspaceId: string, body: unknown): Promise<JobDto> {
+  async createJob(dramaId: string, body: unknown): Promise<JobDto> {
     const b = body as Record<string, unknown>
     if (typeof b !== 'object' || b === null) throw new VideoGenError('INVALID_REQUEST', 'job body must be an object')
     if (typeof b['prompt'] !== 'string' || b['prompt'].length < 1 || b['prompt'].length > 2500) {
@@ -498,7 +498,7 @@ export class VideoGenService implements GenJobAdvancer {
         .from(videoProviderResources)
         .where(
           and(
-            eq(videoProviderResources.workspaceId, workspaceId),
+            eq(videoProviderResources.dramaId, dramaId),
             eq(videoProviderResources.provider, provider.id),
             eq(videoProviderResources.status, 'succeeded'),
             inArray(videoProviderResources.characterId, briefCharacterIds),
@@ -627,7 +627,7 @@ export class VideoGenService implements GenJobAdvancer {
       const rows = await this.deps.db
         .select()
         .from(assets)
-        .where(and(eq(assets.id, assetId), eq(assets.workspaceId, workspaceId)))
+        .where(and(eq(assets.id, assetId), eq(assets.dramaId, dramaId)))
       const row = rows[0]
       if (!row) throw new VideoGenError('INVALID_REQUEST', `asset not found: ${assetId}`)
       if (!row.mimeType.startsWith(`${kind}/`)) {
@@ -663,7 +663,7 @@ export class VideoGenService implements GenJobAdvancer {
           'reference videos/audios require reachable URLs: set VIDEO_GEN_PUBLIC_BASE_URL (or IMAGE_GEN_PUBLIC_BASE_URL) to a public address of this server',
         )
       }
-      return `${publicBaseUrl}/api/workspaces/${encodeURIComponent(workspaceId)}/assets/${assetId}`
+      return `${publicBaseUrl}/api/dramas/${encodeURIComponent(dramaId)}/assets/${assetId}`
     }
     // Images can travel inline (Base64) when the provider supports bytes;
     // videos/audios always need URLs.
@@ -821,7 +821,7 @@ export class VideoGenService implements GenJobAdvancer {
     const jobId = createId('vidjob')
     await this.deps.db.insert(videoGenJobs).values({
       id: jobId,
-      workspaceId,
+      dramaId,
       provider: provider.id,
       model: model ?? null,
       status: 'running',
@@ -847,22 +847,22 @@ export class VideoGenService implements GenJobAdvancer {
         .set({ status: 'failed', errorCode: code, errorMessage: err instanceof Error ? err.message : String(err), updatedAt: Date.now() })
         .where(and(eq(videoGenJobs.id, jobId), eq(videoGenJobs.status, 'running')))
     }
-    return toDto((await this.getRow(workspaceId, jobId))!)
+    return toDto((await this.getRow(dramaId, jobId))!)
   }
 
   /** Read one job, advancing an async job one poll step if still running. */
-  async getJob(workspaceId: string, jobId: string): Promise<JobDto | null> {
-    const row = await this.getRow(workspaceId, jobId)
+  async getJob(dramaId: string, jobId: string): Promise<JobDto | null> {
+    const row = await this.getRow(dramaId, jobId)
     if (!row) return null
     return toDto(await this.syncJobIfNeeded(row))
   }
 
-  /** Recent jobs for a workspace; running jobs get a lazy poll each. */
-  async listJobs(workspaceId: string, limit: number): Promise<JobDto[]> {
+  /** Recent jobs for a drama; running jobs get a lazy poll each. */
+  async listJobs(dramaId: string, limit: number): Promise<JobDto[]> {
     const rows = await this.deps.db
       .select()
       .from(videoGenJobs)
-      .where(eq(videoGenJobs.workspaceId, workspaceId))
+      .where(eq(videoGenJobs.dramaId, dramaId))
       .orderBy(desc(videoGenJobs.createdAt))
       .limit(limit)
     const synced = await Promise.all(rows.map((row) => this.syncJobIfNeeded(row)))
@@ -901,11 +901,11 @@ export class VideoGenService implements GenJobAdvancer {
         .update(videoGenJobs)
         .set({ status: 'failed', errorCode: code, errorMessage: err instanceof Error ? err.message : String(err), updatedAt: Date.now() })
         .where(and(eq(videoGenJobs.id, row.id), eq(videoGenJobs.status, 'running')))
-      return (await this.getRow(row.workspaceId, row.id)) ?? row
+      return (await this.getRow(row.dramaId, row.id)) ?? row
     }
     if (result.kind === 'completed') {
       await this.finalizeJob(row.id, result)
-      return (await this.getRow(row.workspaceId, row.id)) ?? row
+      return (await this.getRow(row.dramaId, row.id)) ?? row
     }
     return row
   }
@@ -919,7 +919,7 @@ export class VideoGenService implements GenJobAdvancer {
       // mp4 bytes aren't decodable by image-size; storeAsset records null dims.
       const { assetId } = await storeAsset(
         { db: this.deps.db, storage: this.deps.storage },
-        { workspaceId: row.workspaceId, type: 'shot_video', buffer: video.data, mimeType: video.mimeType },
+        { dramaId: row.dramaId, type: 'shot_video', buffer: video.data, mimeType: video.mimeType },
       )
       assetIds.push(assetId)
     }
@@ -934,7 +934,7 @@ export class VideoGenService implements GenJobAdvancer {
       if (frame) {
         const stored = await storeAsset(
           { db: this.deps.db, storage: this.deps.storage },
-          { workspaceId: row.workspaceId, type: 'video_last_frame', buffer: frame, mimeType: 'image/jpeg' },
+          { dramaId: row.dramaId, type: 'video_last_frame', buffer: frame, mimeType: 'image/jpeg' },
         )
         lastFrameAssetId = stored.assetId
       }
@@ -950,12 +950,12 @@ export class VideoGenService implements GenJobAdvancer {
       .where(and(eq(videoGenJobs.id, jobId), eq(videoGenJobs.status, 'running')))
   }
 
-  private async getRow(workspaceId: string, jobId: string): Promise<JobRow | undefined> {
+  private async getRow(dramaId: string, jobId: string): Promise<JobRow | undefined> {
     return (
       await this.deps.db
         .select()
         .from(videoGenJobs)
-        .where(and(eq(videoGenJobs.id, jobId), eq(videoGenJobs.workspaceId, workspaceId)))
+        .where(and(eq(videoGenJobs.id, jobId), eq(videoGenJobs.dramaId, dramaId)))
     )[0]
   }
 }

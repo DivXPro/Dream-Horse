@@ -7,12 +7,12 @@ import { readFile } from 'node:fs/promises'
  * 都跟新名）→ 删除（引用保留为未知角色、台词不丢）→ 重新关联（只改人物块，
  * mention 仍是未知引用）。
  *
- * 隔离：整套 spec 共享一个 server 端 workspace（workers: 1，按文件名字典序
+ * 隔离：整套 spec 共享一个 server 端 drama（workers: 1，按文件名字典序
  * 串行），所以本次生命周期不再跑在共享的 `episode_001` 里，而是新建一集、
  * 全部编辑只落在这一集，最后通过 UI 删除该集。删除不是「本地内存删掉」就算
  * 数：删除前等 500ms 防抖窗口，删除后轮询 server 的 updates 计数确认这笔记
  * 已落库，再 reload 从 server 文档重新拉取并断言临时集的行已消失。这样
- * `episode_001` 和共享 workspace 文档都不会留下人物块 / 对白 / mention /
+ * `episode_001` 和共享 drama 文档都不会留下人物块 / 对白 / mention /
  * 临时集残留，后续 spec 拿到的就是本 spec 开始前的状态。
  *
  * 键盘流适配（brief 授权按实际组件行为修正定位，不绕过 UI）：
@@ -25,7 +25,7 @@ import { readFile } from 'node:fs/promises'
  * - 从人物视图点「写作」会回到 `episode_001`（路由没有 episodeId 时取第一集），
  *   所以每次回到写作区都要再点 `episode-item-<id>` 进回临时集。
  *
- * 共享 workspace 注意：`episode_001` 在跑到本 spec 前已被前面的 spec 追加过
+ * 共享 drama 注意：`episode_001` 在跑到本 spec 前已被前面的 spec 追加过
  * 内容（00-persistence 给首条 action 追加了标记文本，app-flow 若通过会追加
  * 一场戏和一个「测试角色」cue），因此残留断言以「本 spec 开始时的
  * episode_001 基线」为准：人物块数量回到基线、mention 归零、两条播种对白
@@ -35,7 +35,7 @@ test('人物引用生命周期：改名同步、删除保留未知引用、重�
   // 新建/进入/删除临时集 + 导出下载 + 三次服务端落库轮询，默认 30s 偏紧。
   test.setTimeout(120_000)
 
-  const charactersUrl = '/api/workspaces/workspace_dreamloom/characters'
+  const charactersUrl = '/api/dramas/dreamloom/characters'
   type CharacterDto = { id: string; name: string }
   const serverCharacters = async (): Promise<CharacterDto[]> => {
     const res = await request.get(charactersUrl)
@@ -44,7 +44,7 @@ test('人物引用生命周期：改名同步、删除保留未知引用、重�
   }
   // 落库门（与 00-persistence / episodes 相同）：server 端 updates 条数增长
   // 即确认防抖 flush 已把本地变更写进共享文档。
-  const updatesUrl = '/api/workspaces/workspace_dreamloom/updates/meta'
+  const updatesUrl = '/api/dramas/dreamloom/updates/meta'
   const updateCount = async (): Promise<number> => {
     const res = await request.get(updatesUrl)
     if (!res.ok()) return -1
@@ -52,7 +52,7 @@ test('人物引用生命周期：改名同步、删除保留未知引用、重�
   }
 
   // ── 1. 人物区：新建角色「生命周期角色」──────────────────────────────────
-  await page.goto('/#/scripts/workspace_dreamloom/characters')
+  await page.goto('/#/dramas/dreamloom/characters')
   await expect(page.getByTestId('characters-view')).toBeVisible()
   await page.getByRole('button', { name: '新建角色' }).click()
   const drawer = page.getByTestId('entity-edit-drawer')
@@ -68,7 +68,7 @@ test('人物引用生命周期：改名同步、删除保留未知引用、重�
   await page.getByRole('button', { name: '写作', exact: true }).click()
   await expect(page.getByTestId('script-view')).toBeVisible()
   // 路由无 episodeId → ScriptView 回退到第一集（episode_001）。
-  await expect(page).toHaveURL(/#\/scripts\/workspace_dreamloom$/)
+  await expect(page).toHaveURL(/#\/dramas\/dreamloom$/)
   await expect(page.locator('.dl-scene-heading').first()).toBeVisible()
   // 编辑器挂载时场次标题先出现、人物块 node view 可能晚一拍，先等播种的两条
   // 「林萧」人物块就位再取基线（否则基线可能是 0）。app-flow 通过时会在其后
@@ -79,7 +79,7 @@ test('人物引用生命周期：改名同步、删除保留未知引用、重�
   const sharedDialogueCount = await page.locator('[data-block-type="dialogue"]').count()
 
   await page.getByTestId('episode-create').click()
-  await expect(page).toHaveURL(/#\/scripts\/workspace_dreamloom\/episodes\/episode_/)
+  await expect(page).toHaveURL(/#\/dramas\/dreamloom\/episodes\/episode_/)
   const episodeId = page.url().match(/episodes\/(episode_[A-Za-z0-9]+)/)?.[1]
   if (!episodeId) throw new Error(`new episode id not found in URL: ${page.url()}`)
   expect(episodeId).not.toBe('episode_001')
@@ -253,7 +253,7 @@ test('人物引用生命周期：改名同步、删除保留未知引用、重�
   await expect(deleteDialog).toBeVisible()
   await expect(deleteDialog).toContainText(tempEpisodeTitle)
   await page.getByTestId('episode-delete-confirm').click()
-  await expect(page).toHaveURL(/#\/scripts\/workspace_dreamloom\/episodes\/episode_001$/)
+  await expect(page).toHaveURL(/#\/dramas\/dreamloom\/episodes\/episode_001$/)
   await expect(page.getByTestId('script-view')).toBeVisible()
 
   // 落库门：删除这一笔更新确实写进了 server 文档。
@@ -264,7 +264,7 @@ test('人物引用生命周期：改名同步、删除保留未知引用、重�
   // 从 server 重新拉取整个文档：若删除没落库，临时集会在这里复活。
   await page.reload()
   await expect(page.getByTestId('script-view')).toBeVisible()
-  await expect(page).toHaveURL(/#\/scripts\/workspace_dreamloom\/episodes\/episode_001$/)
+  await expect(page).toHaveURL(/#\/dramas\/dreamloom\/episodes\/episode_001$/)
   // 集列表已渲染（避免「列表还没挂载就当临时集已消失」的假通过）。
   await expect(page.getByTestId('episode-item-episode_001')).toBeVisible()
   await expect(page.getByTestId(`episode-item-${episodeId}`)).toHaveCount(0)

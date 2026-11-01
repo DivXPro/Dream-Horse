@@ -26,7 +26,7 @@ import {
 } from './types.js'
 
 const SETTINGS_ID = 'global'
-const SETTINGS_WORKSPACE_ID = 'local'
+const SETTINGS_DRAMA_ID = 'local'
 
 export class ProviderSettingsError extends Error {
   constructor(message: string) {
@@ -364,14 +364,14 @@ export class ProviderSettingsService {
       .insert(providerSettings)
       .values({
         id: SETTINGS_ID,
-        workspaceId: SETTINGS_WORKSPACE_ID,
+        dramaId: SETTINGS_DRAMA_ID,
         userId: LOCAL_USER_ID,
         payload,
         updatedAt: now,
       })
       .onConflictDoUpdate({
         target: providerSettings.id,
-        set: { payload, updatedAt: now, workspaceId: SETTINGS_WORKSPACE_ID, userId: LOCAL_USER_ID },
+        set: { payload, updatedAt: now, dramaId: SETTINGS_DRAMA_ID, userId: LOCAL_USER_ID },
       })
 
     this.settings = next

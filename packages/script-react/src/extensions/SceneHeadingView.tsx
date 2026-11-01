@@ -9,7 +9,7 @@ import type {
   SceneId,
   SceneStatus,
   ScriptFormatConfig,
-  WorkspaceSession,
+  DramaSession,
 } from '@dreamloom/script-core'
 import { deriveSceneNumber, parseHeadingFields, shortIntExt } from '../editor/format.js'
 import type { SceneRef } from '../editor/format.js'
@@ -26,7 +26,7 @@ import { StructuredBlockCaret } from './structured-caret.js'
 import { useStructuredTextSelection } from './structured-selection.js'
 
 type SessionBridge = {
-  session?: WorkspaceSession
+  session?: DramaSession
   dictionary?: EntityDictionary
 }
 

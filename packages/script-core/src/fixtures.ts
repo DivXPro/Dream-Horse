@@ -1,4 +1,4 @@
-import type { WorkspaceSnapshot } from './schema.js'
+import type { DramaSnapshot } from './schema.js'
 import type { EntitySeed } from './entity-dictionary.js'
 
 /**
@@ -9,9 +9,9 @@ import type { EntitySeed } from './entity-dictionary.js'
  * Layout: 3 scenes, 10 blocks. Entity records live in the external dictionary
  * (see `seedFeatureFilmEntities`), not in the Loro document.
  */
-export function seedFeatureFilm(): WorkspaceSnapshot {
+export function seedFeatureFilm(): DramaSnapshot {
   return {
-    workspaceId: 'workspace_fixture',
+    dramaId: 'fixture',
     episodes: {
       episode_001: {
         episodeId: 'episode_001',

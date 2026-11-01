@@ -38,7 +38,7 @@ vi.mock('@dreamerbird/camera-studio', () => ({
   unregisterModelPicker: vi.fn(),
   useCameraStudio: studioMock.useCameraStudio,
 }))
-vi.mock('../../runtime.js', () => ({ useAppRuntime: () => ({ workspaceId: 'w1' }) }))
+vi.mock('../../runtime.js', () => ({ useAppRuntime: () => ({ dramaId: 'w1' }) }))
 vi.mock('../api.js', async (importOriginal) => ({
   ...await importOriginal<typeof import('../api.js')>(),
   getStageScene: vi.fn(),
@@ -47,19 +47,19 @@ vi.mock('../api.js', async (importOriginal) => ({
   updateStageScene: vi.fn(),
 }))
 
-const workspaceModel: ModelEntry = {
-  id: 'model_workspace',
+const dramaModel: ModelEntry = {
+  id: 'model_drama',
   kind: 'model',
   name: '工作区立方体',
   rig: 'static',
-  blobId: 'blob_workspace',
-  contentHash: 'hash_workspace',
+  blobId: 'blob_drama',
+  contentHash: 'hash_drama',
   boneCount: 0,
   vertexCount: 8,
   createdAt: 1,
 }
 const globalModel: ModelEntry = {
-  ...workspaceModel,
+  ...dramaModel,
   id: 'model_global',
   name: '公共椅子',
   blobId: 'blob_global',
@@ -100,9 +100,9 @@ function createApi() {
       selectObject: vi.fn().mockResolvedValue(undefined),
     },
     assets: {
-      list: vi.fn().mockResolvedValue([workspaceModel, globalModel]),
+      list: vi.fn().mockResolvedValue([dramaModel, globalModel]),
       importModels: vi.fn().mockResolvedValue({ jobId: 'job_import' }),
-      rename: vi.fn().mockResolvedValue(workspaceModel),
+      rename: vi.fn().mockResolvedValue(dramaModel),
       delete: vi.fn().mockResolvedValue({ deleted: true }),
     },
     jobs: {
@@ -112,7 +112,7 @@ function createApi() {
         state: 'succeeded',
         progress: 1,
         phase: 'loaded',
-        result: [workspaceModel],
+        result: [dramaModel],
         cancelable: false,
       }),
     },
@@ -158,11 +158,11 @@ function renderLibrary(api: CameraStudioApi, storage = createStorage()) {
       open
       onOpenChange={vi.fn()}
       api={api}
-      assets={[workspaceModel, globalModel]}
+      assets={[dramaModel, globalModel]}
       storage={storage}
       globalStorage={storage}
       baseUrl=""
-      workspaceId="w1"
+      dramaId="w1"
       onRefresh={onRefresh}
     />,
   )
@@ -217,17 +217,17 @@ describe('SceneTreePanel and PrimitiveToolbar', () => {
   test('failed unmounted models can be selected, retried, replaced, and deleted', async () => {
     const api = createApi()
     const failed = { ...sceneObject, id: 'model:broken' as const, key: 'broken', mounted: false }
-    render(<SceneTreePanel api={api} objects={[failed]} selectedObjectIds={[]} assets={[workspaceModel]} />)
+    render(<SceneTreePanel api={api} objects={[failed]} selectedObjectIds={[]} assets={[dramaModel]} />)
 
     fireEvent.click(screen.getByRole('button', { name: /^broken/ }))
     await waitFor(() => expect(api.selection.selectObject).toHaveBeenCalledWith({ objectId: 'model:broken' }))
     fireEvent.click(screen.getByRole('button', { name: '重试 broken' }))
     await waitFor(() => expect(api.models.retry).toHaveBeenCalledWith({ objectId: 'model:broken' }))
     fireEvent.change(screen.getByRole('combobox', { name: '替换 broken' }), {
-      target: { value: workspaceModel.id },
+      target: { value: dramaModel.id },
     })
     await waitFor(() => expect(api.models.replace).toHaveBeenCalledWith({
-      objectId: 'model:broken', assetId: workspaceModel.id,
+      objectId: 'model:broken', assetId: dramaModel.id,
     }))
     fireEvent.click(screen.getByRole('button', { name: '删除 broken' }))
     await waitFor(() => expect(api.objects.delete).toHaveBeenCalledWith({ objectId: 'model:broken' }))
@@ -266,48 +266,48 @@ describe('ModelLibraryDialog', () => {
     expect(api.jobs.get).toHaveBeenCalledWith({ jobId: 'job_import' })
   })
 
-  test('places a workspace model at the origin', async () => {
+  test('places a drama model at the origin', async () => {
     const api = createApi()
     renderLibrary(api)
     fireEvent.click(await screen.findByRole('button', { name: '放置 工作区立方体' }))
     await waitFor(() => expect(api.models.create).toHaveBeenCalledWith({
-      assetId: 'model_workspace',
+      assetId: 'model_drama',
       position: { x: 0, y: 0, z: 0 },
     }))
   })
 
-  test('renames, deletes, and publishes workspace entries', async () => {
+  test('renames, deletes, and publishes drama entries', async () => {
     const api = createApi()
     renderLibrary(api)
     const nameInput = await screen.findByLabelText('模型名称 工作区立方体')
     fireEvent.change(nameInput, { target: { value: '新立方体' } })
     fireEvent.click(screen.getByRole('button', { name: '重命名 工作区立方体' }))
     await waitFor(() => expect(api.assets.rename).toHaveBeenCalledWith({
-      assetId: 'model_workspace',
+      assetId: 'model_drama',
       name: '新立方体',
     }))
     fireEvent.click(screen.getByRole('button', { name: '删除 工作区立方体' }))
-    await waitFor(() => expect(api.assets.delete).toHaveBeenCalledWith({ assetId: 'model_workspace' }))
+    await waitFor(() => expect(api.assets.delete).toHaveBeenCalledWith({ assetId: 'model_drama' }))
     fireEvent.click(screen.getByRole('button', { name: '发布 工作区立方体' }))
     await waitFor(() => expect(publishStageLibraryEntry).toHaveBeenCalledWith(
-      { baseUrl: '', workspaceId: 'w1' },
-      'model_workspace',
+      { baseUrl: '', dramaId: 'w1' },
+      'model_drama',
     ))
   })
 
-  test('imports a global entry into the workspace', async () => {
+  test('imports a global entry into the drama', async () => {
     const api = createApi()
     renderLibrary(api)
     fireEvent.click(screen.getByRole('tab', { name: '全局' }))
     const panel = await screen.findByRole('tabpanel')
     fireEvent.click(await within(panel).findByRole('button', { name: '导入 公共椅子' }))
     await waitFor(() => expect(importStageLibraryEntry).toHaveBeenCalledWith(
-      { baseUrl: '', workspaceId: 'w1' },
+      { baseUrl: '', dramaId: 'w1' },
       'model_global',
     ))
   })
 
-  test('places a global entry only after import returns its workspace ID', async () => {
+  test('places a global entry only after import returns its drama ID', async () => {
     const api = createApi()
     const importCompletion = deferred<ModelEntry>()
     vi.mocked(importStageLibraryEntry).mockReturnValue(importCompletion.promise)
@@ -317,11 +317,11 @@ describe('ModelLibraryDialog', () => {
         open
         onOpenChange={vi.fn()}
         api={api}
-        assets={[workspaceModel]}
+        assets={[dramaModel]}
         storage={storage}
         globalStorage={storage}
         baseUrl=""
-        workspaceId="w1"
+        dramaId="w1"
         onRefresh={vi.fn().mockResolvedValue(undefined)}
       />,
     )
@@ -331,18 +331,18 @@ describe('ModelLibraryDialog', () => {
 
     await act(async () => {})
     expect(importStageLibraryEntry).toHaveBeenCalledWith(
-      { baseUrl: '', workspaceId: 'w1' },
+      { baseUrl: '', dramaId: 'w1' },
       'model_global',
     )
     expect(api.models.create).not.toHaveBeenCalled()
 
-    const imported = { ...globalModel, id: 'model_workspace_global' }
+    const imported = { ...globalModel, id: 'model_drama_global' }
     await act(async () => {
       importCompletion.resolve(imported)
       await importCompletion.promise
     })
     await waitFor(() => expect(api.models.create).toHaveBeenCalledWith({
-      assetId: 'model_workspace_global',
+      assetId: 'model_drama_global',
       position: { x: 0, y: 0, z: 0 },
     }))
     expect(vi.mocked(importStageLibraryEntry).mock.invocationCallOrder[0]).toBeLessThan(
@@ -496,9 +496,9 @@ describe('StageEditorView composition', () => {
     }))
     const scene: StageSceneDocument = {
       id: 'scene_1',
-      workspaceId: 'w1',
+      dramaId: 'w1',
       name: 'Scene One',
-      scope: 'workspace',
+      scope: 'drama',
       revision: 1,
       createdAt: 1,
       updatedAt: 1,

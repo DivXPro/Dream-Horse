@@ -15,7 +15,7 @@ import type { ImageGenProvider } from '../src/imagegen/types.js'
 import type { VideoGenProvider, VideoGenRequest } from '../src/videogen/types.js'
 import { unusedAgentApi } from './fixtures/unused-agent-api.js'
 
-const WS = 'workspace_dreamloom'
+const WS = 'dreamloom'
 const migrationsFolder = new URL('../drizzle', import.meta.url).pathname
 const TINY_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
@@ -57,7 +57,7 @@ beforeAll(() => {
   publishedKinds = []
   bus.subscribe(WS, (event) => publishedKinds.push(event.kinds))
   ctx = {
-    workspaceId: WS,
+    dramaId: WS,
     db: createDb(join(tmp, 'app.db'), migrationsFolder),
     storage: createLocalObjectStorage(join(tmp, 'assets')),
     imageGen: { providers: new Map([['fake', fakeImageProvider()]]), defaultProvider: 'fake' },
@@ -69,11 +69,11 @@ beforeAll(() => {
 afterAll(() => rmSync(tmp, { recursive: true, force: true }))
 
 const insertCharacter = (id: string) =>
-  ctx.db.insert(characters).values({ id, workspaceId: WS, name: '阿黎', color: 'slate', createdAt: 1, updatedAt: 1 })
+  ctx.db.insert(characters).values({ id, dramaId: WS, name: '阿黎', color: 'slate', createdAt: 1, updatedAt: 1 })
 const insertLocation = (id: string) =>
-  ctx.db.insert(locations).values({ id, workspaceId: WS, name: '旧货码头', createdAt: 1, updatedAt: 1 })
+  ctx.db.insert(locations).values({ id, dramaId: WS, name: '旧货码头', createdAt: 1, updatedAt: 1 })
 const insertProp = (id: string) =>
-  ctx.db.insert(props).values({ id, workspaceId: WS, name: '青铜罗经', createdAt: 1, updatedAt: 1 })
+  ctx.db.insert(props).values({ id, dramaId: WS, name: '青铜罗经', createdAt: 1, updatedAt: 1 })
 
 describe('generation / assets / preferences tools', () => {
   test('list_image_providers advertises capabilities', async () => {
@@ -203,12 +203,12 @@ describe('generation / assets / preferences tools', () => {
   test('generate_storyboard_image resolves reference images with a legend and binds the shot', async () => {
     // 参考资产必须真实存在(createJob 校验):场地堪景图 + 角色形象/定妆。
     const storage = { db: ctx.db, storage: ctx.storage }
-    const locImg = await storeAsset(storage, { workspaceId: WS, type: 'location_image', buffer: TINY_PNG, mimeType: 'image/png' })
-    const avatar = await storeAsset(storage, { workspaceId: WS, type: 'character_avatar', buffer: TINY_PNG, mimeType: 'image/png' })
-    const styling = await storeAsset(storage, { workspaceId: WS, type: 'character_styling', buffer: TINY_PNG, mimeType: 'image/png' })
-    await ctx.db.insert(locations).values({ id: 'location_sb_1', workspaceId: WS, name: '旧货码头', imageAssetId: locImg.assetId, createdAt: 1, updatedAt: 1 })
+    const locImg = await storeAsset(storage, { dramaId: WS, type: 'location_image', buffer: TINY_PNG, mimeType: 'image/png' })
+    const avatar = await storeAsset(storage, { dramaId: WS, type: 'character_avatar', buffer: TINY_PNG, mimeType: 'image/png' })
+    const styling = await storeAsset(storage, { dramaId: WS, type: 'character_styling', buffer: TINY_PNG, mimeType: 'image/png' })
+    await ctx.db.insert(locations).values({ id: 'location_sb_1', dramaId: WS, name: '旧货码头', imageAssetId: locImg.assetId, createdAt: 1, updatedAt: 1 })
     await ctx.db.insert(characters).values({
-      id: 'character_sb_1', workspaceId: WS, name: '老周', color: 'sage',
+      id: 'character_sb_1', dramaId: WS, name: '老周', color: 'sage',
       avatarAssetId: avatar.assetId, stylingAssetId: styling.assetId, createdAt: 1, updatedAt: 1,
     })
 
@@ -251,14 +251,14 @@ describe('generation / assets / preferences tools', () => {
 
   test('generate_storyboard_image truncates references to the provider cap, legend stays aligned', async () => {
     const storage = { db: ctx.db, storage: ctx.storage }
-    const locImg = await storeAsset(storage, { workspaceId: WS, type: 'location_image', buffer: TINY_PNG, mimeType: 'image/png' })
-    const a1 = await storeAsset(storage, { workspaceId: WS, type: 'character_avatar', buffer: TINY_PNG, mimeType: 'image/png' })
-    const s1 = await storeAsset(storage, { workspaceId: WS, type: 'character_styling', buffer: TINY_PNG, mimeType: 'image/png' })
-    const a2 = await storeAsset(storage, { workspaceId: WS, type: 'character_avatar', buffer: TINY_PNG, mimeType: 'image/png' })
-    const s2 = await storeAsset(storage, { workspaceId: WS, type: 'character_styling', buffer: TINY_PNG, mimeType: 'image/png' })
-    await ctx.db.insert(locations).values({ id: 'location_sb_2', workspaceId: WS, name: '茶馆', imageAssetId: locImg.assetId, createdAt: 1, updatedAt: 1 })
-    await ctx.db.insert(characters).values({ id: 'character_sb_2', workspaceId: WS, name: '甲', color: 'amber', avatarAssetId: a1.assetId, stylingAssetId: s1.assetId, createdAt: 1, updatedAt: 1 })
-    await ctx.db.insert(characters).values({ id: 'character_sb_3', workspaceId: WS, name: '乙', color: 'teal', avatarAssetId: a2.assetId, stylingAssetId: s2.assetId, createdAt: 1, updatedAt: 1 })
+    const locImg = await storeAsset(storage, { dramaId: WS, type: 'location_image', buffer: TINY_PNG, mimeType: 'image/png' })
+    const a1 = await storeAsset(storage, { dramaId: WS, type: 'character_avatar', buffer: TINY_PNG, mimeType: 'image/png' })
+    const s1 = await storeAsset(storage, { dramaId: WS, type: 'character_styling', buffer: TINY_PNG, mimeType: 'image/png' })
+    const a2 = await storeAsset(storage, { dramaId: WS, type: 'character_avatar', buffer: TINY_PNG, mimeType: 'image/png' })
+    const s2 = await storeAsset(storage, { dramaId: WS, type: 'character_styling', buffer: TINY_PNG, mimeType: 'image/png' })
+    await ctx.db.insert(locations).values({ id: 'location_sb_2', dramaId: WS, name: '茶馆', imageAssetId: locImg.assetId, createdAt: 1, updatedAt: 1 })
+    await ctx.db.insert(characters).values({ id: 'character_sb_2', dramaId: WS, name: '甲', color: 'amber', avatarAssetId: a1.assetId, stylingAssetId: s1.assetId, createdAt: 1, updatedAt: 1 })
+    await ctx.db.insert(characters).values({ id: 'character_sb_3', dramaId: WS, name: '乙', color: 'teal', avatarAssetId: a2.assetId, stylingAssetId: s2.assetId, createdAt: 1, updatedAt: 1 })
 
     const out = (await callTool('generate_storyboard_image', {
       shotId: 'shot_sb_2', sceneId: 'scene_sb_2', prompt: '甲乙对坐',

@@ -13,20 +13,20 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { deleteWorkspace, type WorkspaceSummary } from '../workspaces/api.js'
-import { RenameScriptDialog } from '../components/RenameScriptDialog.js'
+import { deleteDrama, type DramaSummary } from '../dramas/api.js'
+import { RenameDramaDialog } from '../components/RenameDramaDialog.js'
 
 type PortalViewProps = {
-  mode: 'scripts' | 'media'
-  workspaces: WorkspaceSummary[]
+  mode: 'dramas' | 'media'
+  dramas: DramaSummary[]
   loading: boolean
   error: string | null
-  onOpenWorkspace: (workspaceId: string) => void
-  onNewScript: () => void
-  onBackToScripts: () => void
+  onOpenDrama: (dramaId: string) => void
+  onNewDrama: () => void
+  onBackToDramas: () => void
   onRetry: () => void
-  onWorkspaceRenamed: (workspace: WorkspaceSummary) => void
-  onWorkspaceDeleted: (workspaceId: string) => void
+  onDramaRenamed: (drama: DramaSummary) => void
+  onDramaDeleted: (dramaId: string) => void
 }
 
 function formatCreatedAt(createdAt: number): string {
@@ -35,18 +35,18 @@ function formatCreatedAt(createdAt: number): string {
 
 export function PortalView({
   mode,
-  workspaces,
+  dramas,
   loading,
   error,
-  onOpenWorkspace,
-  onNewScript,
-  onBackToScripts,
+  onOpenDrama,
+  onNewDrama,
+  onBackToDramas,
   onRetry,
-  onWorkspaceRenamed,
-  onWorkspaceDeleted,
+  onDramaRenamed,
+  onDramaDeleted,
 }: PortalViewProps) {
-  const [renameTarget, setRenameTarget] = useState<WorkspaceSummary | null>(null)
-  const [deleteTarget, setDeleteTarget] = useState<WorkspaceSummary | null>(null)
+  const [renameTarget, setRenameTarget] = useState<DramaSummary | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<DramaSummary | null>(null)
   const [deleteConfirm, setDeleteConfirm] = useState('')
   const [deletePending, setDeletePending] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
@@ -56,8 +56,8 @@ export function PortalView({
     deleteTarget !== null && deleteName.length > 0 && deleteConfirm.trim() === deleteName
   const showDeleteMismatch = deleteConfirm.trim().length > 0 && !canDelete
 
-  const openDelete = (workspace: WorkspaceSummary) => {
-    setDeleteTarget(workspace)
+  const openDelete = (drama: DramaSummary) => {
+    setDeleteTarget(drama)
     setDeleteConfirm('')
     setDeleteError(null)
   }
@@ -73,11 +73,11 @@ export function PortalView({
     setDeletePending(true)
     setDeleteError(null)
     try {
-      await deleteWorkspace(deleteTarget.id)
-      onWorkspaceDeleted(deleteTarget.id)
+      await deleteDrama(deleteTarget.id)
+      onDramaDeleted(deleteTarget.id)
       closeDelete()
     } catch (cause) {
-      setDeleteError(cause instanceof Error ? cause.message : '剧本删除失败，请重试。')
+      setDeleteError(cause instanceof Error ? cause.message : '剧目删除失败，请重试。')
     } finally {
       setDeletePending(false)
     }
@@ -111,8 +111,8 @@ export function PortalView({
                   </span>
                 ))}
               </div>
-              <Button variant="outline" className="mt-9" onClick={onBackToScripts}>
-                <ArrowLeft data-icon="inline-start" /> 返回所有剧本
+              <Button variant="outline" className="mt-9" onClick={onBackToDramas}>
+                <ArrowLeft data-icon="inline-start" /> 返回所有剧目
               </Button>
             </div>
           </section>
@@ -124,40 +124,40 @@ export function PortalView({
                 <Button variant="outline" size="sm" className="mt-3" onClick={onRetry}>重试</Button>
               </div>
             ) : loading ? (
-              <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">正在加载剧本…</div>
+              <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">正在加载剧目…</div>
             ) : (
-              <div role="list" aria-label="剧本卡片列表" className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+              <div role="list" aria-label="剧目卡片列表" className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
                 <article role="listitem">
                   <button
                     type="button"
-                    onClick={onNewScript}
+                    onClick={onNewDrama}
                     className="flex aspect-[3/4] w-full flex-col items-center justify-center gap-3 rounded-lg border border-dashed bg-card/30 text-muted-foreground transition-colors hover:border-primary/50 hover:bg-accent/50 hover:text-foreground"
                   >
                     <span className="flex size-11 items-center justify-center rounded-full border bg-background">
                       <Plus aria-hidden="true" className="size-5" />
                     </span>
-                    <span className="text-sm font-medium">新建剧本</span>
+                    <span className="text-sm font-medium">新建剧目</span>
                   </button>
                 </article>
-                {workspaces.map((workspace) => (
-                  <article key={workspace.id} role="listitem" className="relative aspect-[3/4] overflow-hidden rounded-l-sm rounded-r-lg border bg-gradient-to-br from-card to-muted shadow-md transition-transform hover:-translate-y-0.5 hover:shadow-lg">
-                    <button type="button" aria-label={`打开剧本 ${workspace.name}`} onClick={() => onOpenWorkspace(workspace.id)} className="flex h-full w-full flex-col p-5 text-left">
+                {dramas.map((drama) => (
+                  <article key={drama.id} role="listitem" className="relative aspect-[3/4] overflow-hidden rounded-l-sm rounded-r-lg border bg-gradient-to-br from-card to-muted shadow-md transition-transform hover:-translate-y-0.5 hover:shadow-lg">
+                    <button type="button" aria-label={`打开剧目 ${drama.name}`} onClick={() => onOpenDrama(drama.id)} className="flex h-full w-full flex-col p-5 text-left">
                       <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1.5 bg-primary/25" />
                       <BookOpenText aria-hidden="true" className="size-6 text-muted-foreground" />
-                      <span className="my-auto line-clamp-3 text-lg font-semibold tracking-wide">{workspace.name}</span>
-                      <span className="text-xs text-muted-foreground">创建于 {formatCreatedAt(workspace.createdAt)}</span>
+                      <span className="my-auto line-clamp-3 text-lg font-semibold tracking-wide">{drama.name}</span>
+                      <span className="text-xs text-muted-foreground">创建于 {formatCreatedAt(drama.createdAt)}</span>
                     </button>
                     <div className="absolute top-2 right-2">
                       <DropdownMenu>
-                        <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={`剧本 ${workspace.name} 操作`}><MoreHorizontal /></Button>} />
+                        <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={`剧目 ${drama.name} 操作`}><MoreHorizontal /></Button>} />
                         <DropdownMenuContent align="end">
-                          <DropdownMenuItem onClick={() => setRenameTarget(workspace)}>重命名</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => setRenameTarget(drama)}>重命名</DropdownMenuItem>
                           <DropdownMenuItem
                             variant="destructive"
                             data-testid="script-delete-item"
-                            onClick={() => openDelete(workspace)}
+                            onClick={() => openDelete(drama)}
                           >
-                            删除剧本
+                            删除剧目
                           </DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
@@ -169,10 +169,10 @@ export function PortalView({
           </section>
         )}
       </div>
-      <RenameScriptDialog
-        workspace={renameTarget}
+      <RenameDramaDialog
+        drama={renameTarget}
         onOpenChange={(open) => { if (!open) setRenameTarget(null) }}
-        onRenamed={onWorkspaceRenamed}
+        onRenamed={onDramaRenamed}
       />
       <AlertDialog
         open={deleteTarget !== null}
@@ -182,21 +182,21 @@ export function PortalView({
       >
         <AlertDialogContent data-testid="script-delete-dialog">
           <AlertDialogHeader>
-            <AlertDialogTitle>删除剧本</AlertDialogTitle>
+            <AlertDialogTitle>删除剧目</AlertDialogTitle>
             <AlertDialogDescription>
-              该剧本的全部剧集、场次、人物、场地、分镜与素材将被删除，且不可恢复。请输入剧本名称以确认。
+              该剧目的全部剧集、场次、人物、场地、分镜与素材将被删除，且不可恢复。请输入剧目名称以确认。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="grid gap-1.5">
             <Input
               id="script-delete-confirm-name"
               data-testid="script-delete-input"
-              aria-label="剧本名称"
+              aria-label="剧目名称"
               aria-invalid={showDeleteMismatch || undefined}
               autoComplete="off"
               autoFocus
               disabled={deletePending}
-              placeholder="请输入剧本名称"
+              placeholder="请输入剧目名称"
               value={deleteConfirm}
               onChange={(event) => {
                 setDeleteConfirm(event.target.value)

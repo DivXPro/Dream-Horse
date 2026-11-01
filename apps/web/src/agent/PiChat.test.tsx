@@ -15,12 +15,12 @@ afterEach(cleanup)
 
 function makeRuntime(fetchFn: typeof fetch): AppRuntime {
   return {
-    workspaceId: 'workspace_dreamloom',
+    dramaId: 'dreamloom',
     session: undefined as never,
     entityStore: undefined as never,
     assetStore: undefined as never,
     persistence: undefined as never,
-    agent: { baseUrl: '/api', workspaceId: 'workspace_dreamloom', fetchFn },
+    agent: { baseUrl: '/api', dramaId: 'dreamloom', fetchFn },
   }
 }
 
@@ -29,7 +29,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 function makeSession(id: string, title: string, updatedAt: number): AgentSessionDto {
-  return { id, workspaceId: 'workspace_dreamloom', title, provider: null, model: null, createdAt: updatedAt, updatedAt }
+  return { id, dramaId: 'dreamloom', title, provider: null, model: null, createdAt: updatedAt, updatedAt }
 }
 
 function chatFetch(sessions: AgentSessionDto[]) {

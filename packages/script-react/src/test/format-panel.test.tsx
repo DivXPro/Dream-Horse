@@ -8,7 +8,7 @@ import { TextSelection } from '@tiptap/pm/state'
 import type { Editor } from '@tiptap/core'
 import {
   createMemoryEntityDictionary,
-  createWorkspaceSession,
+  createDramaSession,
   seedFeatureFilm,
   seedFeatureFilmEntities,
 } from '@dreamloom/script-core'
@@ -36,7 +36,7 @@ function renderEditor() {
   const editorRef: { current: Editor | null } = { current: null }
   render(
     <ScriptEditor
-      session={createWorkspaceSession(seedFeatureFilm())}
+      session={createDramaSession(seedFeatureFilm())}
       episodeId="episode_001"
       format="hollywood"
       entityDictionary={createMemoryEntityDictionary(seedFeatureFilmEntities())}

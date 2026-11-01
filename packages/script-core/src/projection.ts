@@ -1,4 +1,4 @@
-import type { WorkspaceSession } from './workspace.js'
+import type { DramaSession } from './drama.js'
 import type { EntityDictionary } from './entity-dictionary.js'
 import type {
   BlockId,
@@ -39,10 +39,10 @@ export type EpisodeProjection = {
   scenes: SceneProjection[]
   locations: { id: LocationId; name: string }[]
   warnings: ProjectionWarning[]
-  stats: WorkspaceStats
+  stats: DramaStats
 }
 
-export type WorkspaceStats = {
+export type DramaStats = {
   scenes: number
   characters: number
   locations: number
@@ -50,10 +50,10 @@ export type WorkspaceStats = {
   blocks: number
 }
 
-export function getWorkspaceStats(
-  session: WorkspaceSession,
+export function getDramaStats(
+  session: DramaSession,
   dictionary: EntityDictionary,
-): WorkspaceStats {
+): DramaStats {
   let scenes = 0
   let blocks = 0
   for (const episodeId of session.getEpisodeIds()) {
@@ -72,7 +72,7 @@ export function getWorkspaceStats(
 }
 
 export function getEpisodeProjection(
-  session: WorkspaceSession,
+  session: DramaSession,
   dictionary: EntityDictionary,
   episodeId: EpisodeId,
 ): EpisodeProjection {
@@ -124,12 +124,12 @@ export function getEpisodeProjection(
     scenes,
     locations: dictionary.getLocations().map((item) => ({ id: item.id, name: item.name })),
     warnings,
-    stats: getWorkspaceStats(session, dictionary),
+    stats: getDramaStats(session, dictionary),
   }
 }
 
 export function getSceneProjection(
-  session: WorkspaceSession,
+  session: DramaSession,
   dictionary: EntityDictionary,
   sceneId: SceneId,
 ): SceneProjection | undefined {
@@ -141,6 +141,6 @@ export function getSceneProjection(
   return undefined
 }
 
-export function setPreferredFormat(session: WorkspaceSession, format: ScriptFormat): void {
+export function setPreferredFormat(session: DramaSession, format: ScriptFormat): void {
   session.setPreferredFormat(format)
 }

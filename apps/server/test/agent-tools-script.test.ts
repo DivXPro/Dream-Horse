@@ -11,18 +11,18 @@ import { createLocalObjectStorage } from '../src/storage/local.js'
 import { buildAgentTools } from '../src/agent/tools/registry.js'
 import type { AgentLlmProvider } from '../src/agent/llm/index.js'
 import { unusedAgentApi } from './fixtures/unused-agent-api.js'
-import { registerTestWorkspaces } from './fixtures/register-workspaces.js'
+import { registerTestDramas } from './fixtures/register-dramas.js'
 
 // chunk type of the mock's doStream result, derived from MockLanguageModelV3
 // itself (ai v7 does not re-export LanguageModelV3StreamPart)
 type V3StreamPart = Awaited<ReturnType<MockLanguageModelV3['doStream']>>['stream'] extends ReadableStream<infer P> ? P : never
 
-const WS = 'workspace_dreamloom'
+const WS = 'dreamloom'
 
 describe('script tool declarations', () => {
   test('client script tools are declared without execute (client-executed)', () => {
     const tools = buildAgentTools({
-      workspaceId: WS,
+      dramaId: WS,
       db: undefined as never,
       storage: undefined as never,
       imageGen: { providers: new Map() },
@@ -80,7 +80,7 @@ describe('chat tool orchestration', () => {
       assetStorage: createLocalObjectStorage(join(tmp, 'assets')),
       agentLlm: { providers: new Map([['mock', orchestratingProvider()]]), defaultProvider: 'mock' },
     })
-    await registerTestWorkspaces(app, [WS])
+    await registerTestDramas(app, [WS])
   })
   afterAll(async () => {
     await app.close()
@@ -88,11 +88,11 @@ describe('chat tool orchestration', () => {
   })
 
   test('server tool executes inside the loop and final text streams', async () => {
-    const created = await app.inject({ method: 'POST', url: `/api/workspaces/${WS}/agent/sessions`, payload: {} })
+    const created = await app.inject({ method: 'POST', url: `/api/dramas/${WS}/agent/sessions`, payload: {} })
     const { session } = created.json()
     const res = await app.inject({
       method: 'POST',
-      url: `/api/workspaces/${WS}/agent/chat`,
+      url: `/api/dramas/${WS}/agent/chat`,
       payload: { sessionId: session.id, messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: '有哪些人物?' }] }] },
     })
     expect(res.statusCode).toBe(200)

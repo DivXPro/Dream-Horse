@@ -10,11 +10,11 @@ import { buildAgentTools } from '../src/agent/tools/registry.js'
 import type { AgentToolContext } from '../src/agent/tools/registry.js'
 import { createInjectAgentApi } from '../src/agent/tools/api.js'
 import { unusedDb } from './fixtures/unused-db.js'
-import { registerTestWorkspaces } from './fixtures/register-workspaces.js'
+import { registerTestDramas } from './fixtures/register-dramas.js'
 
 // 集成测试:工具经真实 buildServer + inject AgentApi 落库;ctx.db 置为
 // 访问即抛错的守卫,从测试侧坐实「工具不直写库」。
-const WS = 'workspace_dreamloom'
+const WS = 'dreamloom'
 let app: FastifyInstance
 let ctx: AgentToolContext
 let tmp: string
@@ -33,9 +33,9 @@ beforeAll(async () => {
     dbPath: join(tmp, 'app.db'),
     assetStorage: createLocalObjectStorage(join(tmp, 'assets')),
   })
-  await registerTestWorkspaces(app, [WS])
+  await registerTestDramas(app, [WS])
   ctx = {
-    workspaceId: WS,
+    dramaId: WS,
     db: unusedDb,
     storage: app.storage,
     imageGen: { providers: new Map() },
@@ -137,7 +137,7 @@ describe('entity tools', () => {
   test('upsert_location preserves the multi-view asset on update', async () => {
     const put = await app.inject({
       method: 'PUT',
-      url: `/api/workspaces/${WS}/locations/loc_agent_multi`,
+      url: `/api/dramas/${WS}/locations/loc_agent_multi`,
       payload: {
         id: 'loc_agent_multi',
         name: '旧名字',
@@ -160,7 +160,7 @@ describe('entity tools', () => {
 
     const withImage = await app.inject({
       method: 'PUT',
-      url: `/api/workspaces/${WS}/props/${created.prop.id}`,
+      url: `/api/dramas/${WS}/props/${created.prop.id}`,
       payload: {
         id: created.prop.id,
         name: '青铜罗经',

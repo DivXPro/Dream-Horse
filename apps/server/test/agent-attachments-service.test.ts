@@ -30,7 +30,7 @@ async function fixture() {
 test('upload persists bytes and metadata without exposing a caller-selected path', async () => {
   const { db, storage, session } = await fixture()
   const service = new AgentAttachmentService({ db, storage, presignTtlSeconds: 60, limits })
-  const scope = { workspaceId: 'w1', userId: LOCAL_USER_ID, sessionId: session.id }
+  const scope = { dramaId: 'w1', userId: LOCAL_USER_ID, sessionId: session.id }
   const row = await service.upload(scope, { originalName: '../note.txt', mimeType: 'text/plain', data: Buffer.from('hello') })
   expect(row.storageKey).toBe(`agent-attachments/w1/${session.id}/${row.id}`)
   expect(await storage.get(row.storageKey)).toEqual(Buffer.from('hello'))
@@ -41,9 +41,9 @@ test('upload persists bytes and metadata without exposing a caller-selected path
 test('delete refuses a persisted message reference and deletes an unreferenced upload', async () => {
   const { db, storage, session, sessions } = await fixture()
   const service = new AgentAttachmentService({ db, storage, presignTtlSeconds: 60, limits })
-  const scope = { workspaceId: 'w1', userId: LOCAL_USER_ID, sessionId: session.id }
+  const scope = { dramaId: 'w1', userId: LOCAL_USER_ID, sessionId: session.id }
   const row = await service.upload(scope, { originalName: 'note.txt', mimeType: 'text/plain', data: Buffer.from('hello') })
-  const url = `https://evil.invalid/api/workspaces/w1/agent/sessions/${session.id}/attachments/${row.id}/content`
+  const url = `https://evil.invalid/api/dramas/w1/agent/sessions/${session.id}/attachments/${row.id}/content`
   await sessions.putMessages('w1', LOCAL_USER_ID, session.id, [{ id: 'm1', role: 'user', parts: [{ type: 'file', url, mediaType: 'text/plain', filename: 'note.txt' }] }])
   await expect(service.delete(scope, row.id)).rejects.toMatchObject({ code: 'ATTACHMENT_IN_USE' })
   await sessions.putMessages('w1', LOCAL_USER_ID, session.id, [])
@@ -54,7 +54,7 @@ test('delete refuses a persisted message reference and deletes an unreferenced u
 test('quota, insert compensation and session cleanup preserve lifecycle invariants', async () => {
   const { db, storage, session, sessions } = await fixture()
   const service = new AgentAttachmentService({ db, storage, presignTtlSeconds: 60, limits })
-  const scope = { workspaceId: 'w1', userId: LOCAL_USER_ID, sessionId: session.id }
+  const scope = { dramaId: 'w1', userId: LOCAL_USER_ID, sessionId: session.id }
   await expect(service.upload(scope, { originalName: 'big.txt', mimeType: 'text/plain', data: Buffer.alloc(1025) })).rejects.toMatchObject({ code: 'FILE_TOO_LARGE' })
   await service.upload(scope, { originalName: 'a.txt', mimeType: 'text/plain', data: Buffer.alloc(1024) })
   await service.upload(scope, { originalName: 'b.txt', mimeType: 'text/plain', data: Buffer.alloc(1024) })
@@ -62,7 +62,7 @@ test('quota, insert compensation and session cleanup preserve lifecycle invarian
 
   const lifecycle = await fixture()
   const lifecycleService = new AgentAttachmentService({ db: lifecycle.db, storage: lifecycle.storage, presignTtlSeconds: 60, limits })
-  const lifecycleScope = { workspaceId: 'w1', userId: LOCAL_USER_ID, sessionId: lifecycle.session.id }
+  const lifecycleScope = { dramaId: 'w1', userId: LOCAL_USER_ID, sessionId: lifecycle.session.id }
   const put = vi.spyOn(lifecycle.storage, 'put')
   vi.spyOn(lifecycleService['repo'], 'insert').mockRejectedValueOnce(new Error('db failed'))
   await expect(lifecycleService.upload(lifecycleScope, { originalName: 'c.txt', mimeType: 'text/plain', data: Buffer.from('x') })).rejects.toThrow('db failed')

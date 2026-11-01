@@ -16,8 +16,8 @@ function invalidBody(reply: FastifyReply, message: string) {
 export function agentRoutes(app: FastifyInstance) {
   const sessions = new AgentSessionsStore(app.db)
 
-  // GET /api/workspaces/:workspaceId/agent/providers
-  app.get('/api/workspaces/:workspaceId/agent/providers', async () => ({
+  // GET /api/dramas/:dramaId/agent/providers
+  app.get('/api/dramas/:dramaId/agent/providers', async () => ({
     providers: [...app.agentLlm.providers.values()].map((p) => ({
       id: p.id,
       capabilities: p.capabilities,
@@ -25,65 +25,65 @@ export function agentRoutes(app: FastifyInstance) {
     defaultProvider: app.agentLlm.defaultProvider ?? null,
   }))
 
-  // GET /api/workspaces/:workspaceId/agent/sessions
-  app.get('/api/workspaces/:workspaceId/agent/sessions', async (request) => {
+  // GET /api/dramas/:dramaId/agent/sessions
+  app.get('/api/dramas/:dramaId/agent/sessions', async (request) => {
     const tenant = requireTenant(request)
-    return { sessions: await sessions.list(tenant.workspaceId, tenant.userId) }
+    return { sessions: await sessions.list(tenant.dramaId, tenant.userId) }
   })
 
-  // POST /api/workspaces/:workspaceId/agent/sessions
-  app.post('/api/workspaces/:workspaceId/agent/sessions', async (request) => {
+  // POST /api/dramas/:dramaId/agent/sessions
+  app.post('/api/dramas/:dramaId/agent/sessions', async (request) => {
     const tenant = requireTenant(request)
     const providerId = app.agentLlm.defaultProvider
     const provider = providerId ? app.agentLlm.providers.get(providerId) : undefined
     return {
-      session: await sessions.create(tenant.workspaceId, tenant.userId, {
+      session: await sessions.create(tenant.dramaId, tenant.userId, {
         ...(providerId ? { provider: providerId } : {}),
         ...(provider ? { model: provider.capabilities.models[0] } : {}),
       }),
     }
   })
 
-  // DELETE /api/workspaces/:workspaceId/agent/sessions/:sessionId
+  // DELETE /api/dramas/:dramaId/agent/sessions/:sessionId
   // Scoped session row delete plus best-effort attachment object cleanup.
-  app.delete('/api/workspaces/:workspaceId/agent/sessions/:sessionId', async (request, reply) => {
+  app.delete('/api/dramas/:dramaId/agent/sessions/:sessionId', async (request, reply) => {
     const tenant = requireTenant(request)
     const { sessionId } = request.params as { sessionId: string }
     await app.agentAttachments.deleteForSession({ ...tenant, sessionId })
     return reply.code(204).send()
   })
 
-  // GET /api/workspaces/:workspaceId/agent/sessions/:sessionId/messages
-  app.get('/api/workspaces/:workspaceId/agent/sessions/:sessionId/messages', async (request, reply) => {
+  // GET /api/dramas/:dramaId/agent/sessions/:sessionId/messages
+  app.get('/api/dramas/:dramaId/agent/sessions/:sessionId/messages', async (request, reply) => {
     const tenant = requireTenant(request)
     const { sessionId } = request.params as { sessionId: string }
-    const messages = await sessions.getMessages(tenant.workspaceId, tenant.userId, sessionId)
+    const messages = await sessions.getMessages(tenant.dramaId, tenant.userId, sessionId)
     if (messages === null) {
       return reply.code(404).send({ error: { code: 'SESSION_NOT_FOUND', message: 'agent session not found' } })
     }
     return { messages }
   })
 
-  // PUT /api/workspaces/:workspaceId/agent/sessions/:sessionId/messages
+  // PUT /api/dramas/:dramaId/agent/sessions/:sessionId/messages
   // Overwrite-style write-back from the web client (it owns the live transcript).
-  app.put('/api/workspaces/:workspaceId/agent/sessions/:sessionId/messages', async (request, reply) => {
+  app.put('/api/dramas/:dramaId/agent/sessions/:sessionId/messages', async (request, reply) => {
     const tenant = requireTenant(request)
     const { sessionId } = request.params as { sessionId: string }
     const body = request.body as { messages?: UIMessage[] }
     if (!body || !Array.isArray(body.messages)) return invalidBody(reply, 'messages array is required')
-    const ok = await sessions.putMessages(tenant.workspaceId, tenant.userId, sessionId, body.messages)
+    const ok = await sessions.putMessages(tenant.dramaId, tenant.userId, sessionId, body.messages)
     if (!ok) {
       return reply.code(404).send({ error: { code: 'SESSION_NOT_FOUND', message: 'agent session not found' } })
     }
     return reply.code(204).send()
   })
 
-  // POST /api/workspaces/:workspaceId/agent/chat
+  // POST /api/dramas/:dramaId/agent/chat
   // The system's first streaming endpoint: AI SDK UI message stream (SSE).
   // body.context (optional, ≤2000 chars): 前端上报的用户当前操作状态
-  // (正在编辑哪个剧本/场景/视图),拼入 system prompt 的「用户当前状态」节。
-  app.post('/api/workspaces/:workspaceId/agent/chat', async (request, reply) => {
-    const { workspaceId, userId } = requireTenant(request)
+  // (正在编辑哪个剧目/场景/视图),拼入 system prompt 的「用户当前状态」节。
+  app.post('/api/dramas/:dramaId/agent/chat', async (request, reply) => {
+    const { dramaId, userId } = requireTenant(request)
     const body = request.body as { sessionId?: string; messages?: UIMessage[]; context?: unknown }
     if (!body || typeof body.sessionId !== 'string' || !Array.isArray(body.messages)) {
       return invalidBody(reply, 'sessionId and messages are required')
@@ -97,7 +97,7 @@ export function agentRoutes(app: FastifyInstance) {
     // Session ownership holds even for text-only chats: attachment references
     // resolve through the same scope, so an invisible session must fail here —
     // before tools run and before the SSE below hijacks the reply.
-    const transcript = await sessions.getMessages(workspaceId, userId, body.sessionId)
+    const transcript = await sessions.getMessages(dramaId, userId, body.sessionId)
     if (transcript === null) {
       return reply.code(404).send({ error: { code: 'SESSION_NOT_FOUND', message: 'agent session not found' } })
     }
@@ -112,7 +112,7 @@ export function agentRoutes(app: FastifyInstance) {
     try {
       const resolved = await resolveAgentAttachmentMessages(body.messages, {
         service: app.agentAttachments,
-        scope: { workspaceId, userId, sessionId: body.sessionId },
+        scope: { dramaId, userId, sessionId: body.sessionId },
         maxPerMessage: app.agentAttachments.limits.maxPerMessage,
         nativeFileMediaTypes: provider.capabilities.nativeFileMediaTypes ?? [],
       })
@@ -124,16 +124,16 @@ export function agentRoutes(app: FastifyInstance) {
       return invalidBody(reply, err instanceof Error ? err.message : 'invalid messages')
     }
     const tools = buildAgentTools({
-      workspaceId,
+      dramaId,
       db: app.db,
       storage: app.storage,
       imageGen: app.imageGen,
       videoGen: app.videoGen,
       events: app.events,
-      agentApi: createInjectAgentApi(app, workspaceId),
+      agentApi: createInjectAgentApi(app, dramaId),
       attachmentContext: {
         service: app.agentAttachments,
-        scope: { workspaceId, userId, sessionId: body.sessionId },
+        scope: { dramaId, userId, sessionId: body.sessionId },
       },
     })
     const result = streamText({

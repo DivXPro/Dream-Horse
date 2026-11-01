@@ -1,5 +1,5 @@
 /**
- * Isomorphic Uint8Array ⇄ base64 helpers shared by the HTTP workspace store
+ * Isomorphic Uint8Array ⇄ base64 helpers shared by the HTTP drama store
  * and the server's DTO layer. `btoa`/`atob` exist in both Node ≥16 and
  * browsers, so no Buffer or DOM dependency is required. Chunking avoids
  * argument-count limits of `String.fromCharCode(...bytes)` on large updates.

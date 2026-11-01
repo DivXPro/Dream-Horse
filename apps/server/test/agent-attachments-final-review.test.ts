@@ -25,7 +25,7 @@ async function fixture(limits = { maxBytes: 32, maxPerMessage: 2, maxSessionByte
   const storage = createLocalObjectStorage(dir)
   const sessions = new AgentSessionsStore(db)
   const session = await sessions.create('w1', LOCAL_USER_ID)
-  const scope = { workspaceId: 'w1', userId: LOCAL_USER_ID, sessionId: session.id }
+  const scope = { dramaId: 'w1', userId: LOCAL_USER_ID, sessionId: session.id }
   const service = new AgentAttachmentService({ db, storage, limits })
   return { db, storage, sessions, session, scope, service }
 }
@@ -70,7 +70,7 @@ test('list rejects missing sessions and every foreign scope coordinate', async (
   const invalidScopes: AttachmentScope[] = [
     { ...scope, sessionId: 'missing' },
     { ...scope, sessionId: other.id },
-    { ...scope, workspaceId: 'other-workspace' },
+    { ...scope, dramaId: 'other-drama' },
     { ...scope, userId: 'other-user' },
   ]
   for (const invalid of invalidScopes) {

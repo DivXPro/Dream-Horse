@@ -3,27 +3,27 @@ import {
   createEpisode,
   createHttpAssetStore,
   createHttpEntityStore,
-  createHttpWorkspaceStore,
-  createWorkspaceSession,
-  restoreWorkspace,
+  createHttpDramaStore,
+  createDramaSession,
+  restoreDrama,
 } from '@dreamloom/script-core'
 import type {
   AssetStore,
   EntityStore,
   PersistenceHandle,
-  WorkspaceSession,
+  DramaSession,
 } from '@dreamloom/script-core'
 import { appConfig } from './config.js'
 
 export type AppBoot = {
-  workspaceId: string
-  session: WorkspaceSession
+  dramaId: string
+  session: DramaSession
   entityStore: EntityStore
   assetStore: AssetStore
   persistence: PersistenceHandle
-  videoGen: { baseUrl: string; workspaceId: string; fetchFn: typeof fetch }
-  imageGen: { baseUrl: string; workspaceId: string; fetchFn: typeof fetch }
-  agent: { baseUrl: string; workspaceId: string; fetchFn: typeof fetch }
+  videoGen: { baseUrl: string; dramaId: string; fetchFn: typeof fetch }
+  imageGen: { baseUrl: string; dramaId: string; fetchFn: typeof fetch }
+  agent: { baseUrl: string; dramaId: string; fetchFn: typeof fetch }
 }
 
 // 配置收口于 src/config.ts(SaaS 形态经 VITE_* 覆盖)。
@@ -39,13 +39,13 @@ const LEGACY_DB = 'dreamloom-web'
 const FLUSH_DEBOUNCE_MS = 500
 
 /**
- * Boots the explicitly selected DreamLoom workspace against the server.
+ * Boots the explicitly selected DreamLoom drama against the server.
  *
  * `fetchFn` is injectable for integration tests (node fetch needs absolute
  * URLs); the browser default is the ambient fetch.
  */
 export async function bootApp(
-  workspaceId: string,
+  dramaId: string,
   fetchFn: typeof fetch = fetch,
 ): Promise<AppBoot> {
   if (typeof indexedDB !== 'undefined') {
@@ -56,11 +56,11 @@ export async function bootApp(
     }
   }
 
-  const store = createHttpWorkspaceStore(API_BASE, workspaceId, fetchFn)
-  const snapshot = await store.readSnapshot(workspaceId)
+  const store = createHttpDramaStore(API_BASE, dramaId, fetchFn)
+  const snapshot = await store.readSnapshot(dramaId)
   const session = snapshot
-    ? await restoreWorkspace(store, workspaceId)
-    : createWorkspaceSession({ workspaceId, episodes: {} })
+    ? await restoreDrama(store, dramaId)
+    : createDramaSession({ dramaId, episodes: {} })
   if (!snapshot) createEpisode(session, { title: '第 1 集' })
   const persistence = attachPersistence(session, store)
   if (!snapshot) {
@@ -83,18 +83,18 @@ export async function bootApp(
     }, FLUSH_DEBOUNCE_MS)
   })
 
-  const entityStore = createHttpEntityStore(API_BASE, workspaceId, fetchFn)
+  const entityStore = createHttpEntityStore(API_BASE, dramaId, fetchFn)
   await entityStore.ready
-  const assetStore = createHttpAssetStore(API_BASE, workspaceId, fetchFn)
+  const assetStore = createHttpAssetStore(API_BASE, dramaId, fetchFn)
 
   return {
-    workspaceId,
+    dramaId,
     session,
     entityStore,
     assetStore,
     persistence,
-    videoGen: { baseUrl: API_BASE, workspaceId, fetchFn },
-    imageGen: { baseUrl: API_BASE, workspaceId, fetchFn },
-    agent: { baseUrl: API_BASE, workspaceId, fetchFn },
+    videoGen: { baseUrl: API_BASE, dramaId, fetchFn },
+    imageGen: { baseUrl: API_BASE, dramaId, fetchFn },
+    agent: { baseUrl: API_BASE, dramaId, fetchFn },
   }
 }

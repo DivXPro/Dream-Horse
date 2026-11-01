@@ -1,8 +1,9 @@
 # DreamLoom
 
-Local-first script editor. A browser-based editor whose React UI uses
-Tiptap/Loro, persists offline in IndexedDB, and immediately maintains structured
-scene and entity data.
+Local-first drama creation system: one drama carries its episodes, script,
+characters, locations and props all the way through storyboard and video
+production. The editor is browser-based; its React UI uses Tiptap/Loro, persists
+offline in IndexedDB, and immediately maintains structured scene and entity data.
 
 - One shared semantic document drives both Hollywood and Asian presentation
   formats; switching formats never mutates the semantic tree, IDs or references.
@@ -14,7 +15,7 @@ scene and entity data.
 ## Packages
 
 - **`@dreamloom/script-core`** — the framework-free domain core: Loro
-  workspace document, atomic domain commands, projections, IndexedDB storage,
+  drama document, atomic domain commands, projections, IndexedDB storage,
   parser suggestions, and the local sync/lease boundary. No React or ProseMirror
   dependency.
 - **`@dreamloom/script-react`** — the consumer-facing React package: Tiptap
@@ -23,7 +24,7 @@ scene and entity data.
   Playground is intentionally **not published**.
 - **`apps/web`** — the product web application shell (not published).
 
-## Workspace commands
+## Commands
 
 ```bash
 pnpm install                 # install all workspaces
@@ -56,6 +57,6 @@ changing it so its `dist` output is up to date as well.
 
 Stage routes:
 
-- `#/workspaces/workspace_dreamloom/stage` — workspace scene catalog
+- `#/dramas/dreamloom/stage` — drama scene catalog
 - `#/stage` — global scene and model library
 - `#/stage/:sceneId` — exact scene editor URL

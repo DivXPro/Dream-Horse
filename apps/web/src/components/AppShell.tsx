@@ -29,8 +29,8 @@ import { cn } from '@/lib/utils'
 import { useHashRoute } from '../router.js'
 import type { AppRoute } from '../router.js'
 import { AppRuntimeContext } from '../runtime.js'
-import { listWorkspaces } from '../workspaces/api.js'
-import type { WorkspaceSummary } from '../workspaces/api.js'
+import { listDramas } from '../dramas/api.js'
+import type { DramaSummary } from '../dramas/api.js'
 import { ScriptView } from '../views/ScriptView.js'
 import { CharactersView } from '../views/CharactersView.js'
 import { LocationsView } from '../views/LocationsView.js'
@@ -40,8 +40,8 @@ import { SettingsView } from '../views/SettingsView.js'
 import { ProductionView } from '../views/ProductionView.js'
 import { PortalView } from '../views/PortalView.js'
 import { StageGlobalView } from '../views/StageGlobalView.js'
-import { WorkspaceStageView } from '../views/WorkspaceStageView.js'
-import { CreateScriptDialog } from './CreateScriptDialog.js'
+import { DramaStageView } from '../views/DramaStageView.js'
+import { CreateDramaDialog } from './CreateDramaDialog.js'
 import { PiChat } from '../agent/PiChat.js'
 import { Toaster } from './ui/sonner.js'
 import { AccountMenu } from './AccountMenu.js'
@@ -58,7 +58,7 @@ const modules = [
   { route: { name: 'props' }, label: '道具', icon: Package },
   { route: { name: 'worldview' }, label: '世界观', icon: Earth },
   { route: { name: 'production' }, label: '制片', icon: Clapperboard },
-  { route: { name: 'stageWorkspace' }, label: '3D 场景', icon: Box },
+  { route: { name: 'stageDrama' }, label: '3D 场景', icon: Box },
 ] as const
 
 const emptySubscribe = () => () => {}
@@ -67,29 +67,29 @@ function formatCreatedAt(createdAt: number): string {
   return new Intl.DateTimeFormat('zh-CN', { month: 'short', day: 'numeric' }).format(createdAt)
 }
 
-/** Catalog navigation stays in the sidebar; workspace modules stay horizontal. */
-export function AppShell({ onSelectWorkspace }: { onSelectWorkspace?: (workspaceId: string) => void }) {
+/** Catalog navigation stays in the sidebar; drama modules stay horizontal. */
+export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) => void }) {
   const { route, navigate } = useHashRoute()
   const runtime = useContext(AppRuntimeContext)
   const entityStore = runtime?.entityStore
-  const workspaceId = runtime?.workspaceId
-  const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([])
+  const dramaId = runtime?.dramaId
+  const [dramas, setDramas] = useState<DramaSummary[]>([])
   const [catalogLoading, setCatalogLoading] = useState(false)
   const [catalogError, setCatalogError] = useState<string | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
   const isPortal =
     route.name === 'home' ||
-    route.name === 'scripts' ||
+    route.name === 'dramas' ||
     route.name === 'media' ||
     route.name === 'stageGlobal' ||
     route.name === 'settings'
-  const currentWorkspace = workspaces.find((item) => item.id === workspaceId)
+  const currentDrama = dramas.find((item) => item.id === dramaId)
 
-  const refreshWorkspaces = useCallback(async () => {
+  const refreshDramas = useCallback(async () => {
     setCatalogLoading(true)
     setCatalogError(null)
     try {
-      setWorkspaces(await listWorkspaces())
+      setDramas(await listDramas())
     } catch (error) {
       setCatalogError(error instanceof Error ? error.message : '作品列表加载失败')
     } finally {
@@ -98,8 +98,8 @@ export function AppShell({ onSelectWorkspace }: { onSelectWorkspace?: (workspace
   }, [])
 
   useEffect(() => {
-    void refreshWorkspaces()
-  }, [refreshWorkspaces])
+    void refreshDramas()
+  }, [refreshDramas])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -129,28 +129,28 @@ export function AppShell({ onSelectWorkspace }: { onSelectWorkspace?: (workspace
     () => entityStore?.getWorldSettings().length ?? 0,
   )
 
-  const openWorkspace = (id: string) => {
+  const openDrama = (id: string) => {
     if (!id) return
-    onSelectWorkspace?.(id)
-    runtime?.selectWorkspace?.(id)
-    navigate({ name: 'script', workspaceId: id })
+    onSelectDrama?.(id)
+    runtime?.selectDrama?.(id)
+    navigate({ name: 'script', dramaId: id })
   }
 
-  const onCreated = (workspace: WorkspaceSummary) => {
-    setWorkspaces((current) => [workspace, ...current.filter((item) => item.id !== workspace.id)])
-    onSelectWorkspace?.(workspace.id)
-    runtime?.selectWorkspace?.(workspace.id)
-    navigate({ name: 'script', workspaceId: workspace.id })
+  const onCreated = (drama: DramaSummary) => {
+    setDramas((current) => [drama, ...current.filter((item) => item.id !== drama.id)])
+    onSelectDrama?.(drama.id)
+    runtime?.selectDrama?.(drama.id)
+    navigate({ name: 'script', dramaId: drama.id })
   }
 
-  const onWorkspaceRenamed = (updated: WorkspaceSummary) => {
-    setWorkspaces((current) => current.map((item) => item.id === updated.id ? updated : item))
+  const onDramaRenamed = (updated: DramaSummary) => {
+    setDramas((current) => current.map((item) => item.id === updated.id ? updated : item))
   }
 
-  const onWorkspaceDeleted = (deletedId: string) => {
-    setWorkspaces((current) => current.filter((item) => item.id !== deletedId))
-    // 删除的是当前打开的剧本时退出工作区路由(运行时由 App 的 hash 监听卸载)。
-    if (deletedId === workspaceId) navigate({ name: 'scripts' })
+  const onDramaDeleted = (deletedId: string) => {
+    setDramas((current) => current.filter((item) => item.id !== deletedId))
+    // 删除的是当前打开的剧目时退出剧目路由(运行时由 App 的 hash 监听卸载)。
+    if (deletedId === dramaId) navigate({ name: 'dramas' })
   }
 
   const moduleItems = modules.map((item) => ({
@@ -172,7 +172,7 @@ export function AppShell({ onSelectWorkspace }: { onSelectWorkspace?: (workspace
       <aside className="flex w-14 shrink-0 flex-col items-center border-r border-border bg-sidebar px-1.5 py-3">
         <button
           type="button"
-          onClick={() => navigate({ name: 'scripts' })}
+          onClick={() => navigate({ name: 'dramas' })}
           className="mb-5 flex size-10 items-center justify-center rounded-lg text-left text-sm font-semibold hover:bg-sidebar-accent"
           aria-label="DreamLoom"
           title="DreamLoom"
@@ -180,17 +180,17 @@ export function AppShell({ onSelectWorkspace }: { onSelectWorkspace?: (workspace
           <BookOpenText className="size-4 shrink-0" />
         </button>
 
-        <nav aria-label="工作区" className="flex w-full flex-col items-center gap-1">
+        <nav aria-label="剧目" className="flex w-full flex-col items-center gap-1">
           <button
             type="button"
-            aria-label="影视剧本"
-            aria-current={route.name === 'home' || route.name === 'scripts' || !isPortal ? 'page' : undefined}
-            onClick={() => navigate({ name: 'scripts' })}
+            aria-label="剧目库"
+            aria-current={route.name === 'home' || route.name === 'dramas' || !isPortal ? 'page' : undefined}
+            onClick={() => navigate({ name: 'dramas' })}
             className={cn(
               'flex size-10 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground',
-              (route.name === 'home' || route.name === 'scripts' || !isPortal) && 'bg-sidebar-accent text-sidebar-accent-foreground',
+              (route.name === 'home' || route.name === 'dramas' || !isPortal) && 'bg-sidebar-accent text-sidebar-accent-foreground',
             )}
-            title="影视剧本"
+            title="剧目库"
           >
             <Clapperboard className="size-4" />
           </button>
@@ -232,19 +232,19 @@ export function AppShell({ onSelectWorkspace }: { onSelectWorkspace?: (workspace
           route.name === 'settings' ? (
             <SettingsView />
           ) : route.name === 'stageGlobal' ? (
-            <StageGlobalView workspaces={workspaces} />
+            <StageGlobalView dramas={dramas} />
           ) : (
             <PortalView
-              mode={route.name === 'media' ? 'media' : 'scripts'}
-              workspaces={workspaces}
+              mode={route.name === 'media' ? 'media' : 'dramas'}
+              dramas={dramas}
               loading={catalogLoading}
               error={catalogError}
-              onOpenWorkspace={openWorkspace}
-              onNewScript={() => setCreateOpen(true)}
-              onBackToScripts={() => navigate({ name: 'scripts' })}
-              onRetry={() => void refreshWorkspaces()}
-              onWorkspaceRenamed={onWorkspaceRenamed}
-              onWorkspaceDeleted={onWorkspaceDeleted}
+              onOpenDrama={openDrama}
+              onNewDrama={() => setCreateOpen(true)}
+              onBackToDramas={() => navigate({ name: 'dramas' })}
+              onRetry={() => void refreshDramas()}
+              onDramaRenamed={onDramaRenamed}
+              onDramaDeleted={onDramaDeleted}
             />
           )
         ) : route.name === 'stageEditor' ? (
@@ -260,8 +260,8 @@ export function AppShell({ onSelectWorkspace }: { onSelectWorkspace?: (workspace
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  aria-label="返回所有剧本"
-                  onClick={() => navigate({ name: 'scripts' })}
+                  aria-label="返回所有剧目"
+                  onClick={() => navigate({ name: 'dramas' })}
                 >
                   <ArrowLeft />
                 </Button>
@@ -269,36 +269,36 @@ export function AppShell({ onSelectWorkspace }: { onSelectWorkspace?: (workspace
                   <DropdownMenuTrigger
                     render={
                       <Button variant="outline" size="sm" className="ml-1 max-w-52 justify-between">
-                        <span className="truncate">{currentWorkspace?.name ?? '选择剧本'}</span>
+                        <span className="truncate">{currentDrama?.name ?? '选择剧目'}</span>
                         <ChevronDown data-icon="inline-end" />
                       </Button>
                     }
                   />
                   <DropdownMenuContent align="start" className="w-64">
                     <DropdownMenuGroup>
-                      <DropdownMenuLabel>切换剧本</DropdownMenuLabel>
-                      {workspaces.map((workspace) => (
-                        <DropdownMenuItem key={workspace.id} onClick={() => openWorkspace(workspace.id)}>
-                          <span className="min-w-0 flex-1 truncate">{workspace.name}</span>
-                          {workspace.id === workspaceId && <Check className="size-4" />}
+                      <DropdownMenuLabel>切换剧目</DropdownMenuLabel>
+                      {dramas.map((drama) => (
+                        <DropdownMenuItem key={drama.id} onClick={() => openDrama(drama.id)}>
+                          <span className="min-w-0 flex-1 truncate">{drama.name}</span>
+                          {drama.id === dramaId && <Check className="size-4" />}
                         </DropdownMenuItem>
                       ))}
                     </DropdownMenuGroup>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem onClick={() => setCreateOpen(true)}>
-                      <Plus /> 新建剧本
+                      <Plus /> 新建剧目
                     </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => navigate({ name: 'scripts' })}>
-                      <FolderOpen /> 查看所有剧本
+                    <DropdownMenuItem onClick={() => navigate({ name: 'dramas' })}>
+                      <FolderOpen /> 查看所有剧目
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
                 <span className="ml-auto hidden truncate text-xs text-muted-foreground sm:block">
-                  {currentWorkspace ? `创建于 ${formatCreatedAt(currentWorkspace.createdAt)}` : ''}
+                  {currentDrama ? `创建于 ${formatCreatedAt(currentDrama.createdAt)}` : ''}
                 </span>
               </div>
               <nav
-                aria-label="剧本模块导航"
+                aria-label="剧目模块导航"
                 className="flex h-11 items-center gap-1 overflow-x-auto px-3 sm:px-5"
               >
                 {moduleItems.map((item) => {
@@ -333,13 +333,13 @@ export function AppShell({ onSelectWorkspace }: { onSelectWorkspace?: (workspace
               {route.name === 'props' && <PropsView />}
               {route.name === 'worldview' && <WorldviewView />}
               {route.name === 'production' && <ProductionView />}
-              {route.name === 'stageWorkspace' && <WorkspaceStageView workspaceId={route.workspaceId ?? workspaceId ?? ''} />}
+              {route.name === 'stageDrama' && <DramaStageView dramaId={route.dramaId ?? dramaId ?? ''} />}
             </main>
           </>
         )}
       </div>
 
-      <CreateScriptDialog open={createOpen} onOpenChange={setCreateOpen} onCreated={onCreated} />
+      <CreateDramaDialog open={createOpen} onOpenChange={setCreateOpen} onCreated={onCreated} />
       {runtime && <PiChat />}
       <Toaster />
     </div>

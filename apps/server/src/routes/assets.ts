@@ -25,15 +25,15 @@ export function assetRoutes(app: FastifyInstance) {
     const tenant = requireTenant(request)
     app.events.publish({
       type: 'entities.changed',
-      workspaceId: tenant.workspaceId,
+      dramaId: tenant.dramaId,
       kinds: ['assets'],
       sourceUserId: tenant.userId,
     })
   }
 
-  // POST /api/workspaces/:workspaceId/assets?type=character_avatar|character_styling|location_image|prop_image|storyboard_shot|reference_audio
-  app.post('/api/workspaces/:workspaceId/assets', async (request, reply) => {
-    const { workspaceId } = request.params as { workspaceId: string }
+  // POST /api/dramas/:dramaId/assets?type=character_avatar|character_styling|location_image|prop_image|storyboard_shot|reference_audio
+  app.post('/api/dramas/:dramaId/assets', async (request, reply) => {
+    const { dramaId } = request.params as { dramaId: string }
     const { type } = request.query as { type?: string }
     if (!isAssetType(type)) {
       return badRequest(reply, 'INVALID_TYPE', `type must be one of ${ASSET_TYPES.join(', ')}`)
@@ -56,7 +56,7 @@ export function assetRoutes(app: FastifyInstance) {
     }
 
     const { assetId } = await storeAsset({ db, storage }, {
-      workspaceId,
+      dramaId,
       type,
       buffer,
       mimeType: file.mimetype,
@@ -65,13 +65,13 @@ export function assetRoutes(app: FastifyInstance) {
     return reply.code(201).send({ assetId })
   })
 
-  // GET /api/workspaces/:workspaceId/assets/:id
-  app.get('/api/workspaces/:workspaceId/assets/:id', async (request, reply) => {
-    const { workspaceId, id } = request.params as { workspaceId: string; id: string }
+  // GET /api/dramas/:dramaId/assets/:id
+  app.get('/api/dramas/:dramaId/assets/:id', async (request, reply) => {
+    const { dramaId, id } = request.params as { dramaId: string; id: string }
     const rows = await db
       .select()
       .from(assets)
-      .where(and(eq(assets.id, id), eq(assets.workspaceId, workspaceId)))
+      .where(and(eq(assets.id, id), eq(assets.dramaId, dramaId)))
     const row = rows[0]
     if (!row) return notFound(reply, 'asset not found')
     // Backends that can sign (S3) redirect straight to the object so the
@@ -83,27 +83,27 @@ export function assetRoutes(app: FastifyInstance) {
     return reply.header('content-type', row.mimeType).send(data)
   })
 
-  // DELETE /api/workspaces/:workspaceId/assets/:id
-  app.delete('/api/workspaces/:workspaceId/assets/:id', async (request, reply) => {
-    const { workspaceId, id } = request.params as { workspaceId: string; id: string }
+  // DELETE /api/dramas/:dramaId/assets/:id
+  app.delete('/api/dramas/:dramaId/assets/:id', async (request, reply) => {
+    const { dramaId, id } = request.params as { dramaId: string; id: string }
     const rows = await db
       .select()
       .from(assets)
-      .where(and(eq(assets.id, id), eq(assets.workspaceId, workspaceId)))
+      .where(and(eq(assets.id, id), eq(assets.dramaId, dramaId)))
     const row = rows[0]
     if (!row) return notFound(reply, 'asset not found')
-    // storyboard_shot assets are referenced only from inside the workspace
+    // storyboard_shot assets are referenced only from inside the drama
     // Loro snapshot, which the server cannot query — refuse rather than break
     // a doc that still points at them.
     if (row.type === 'storyboard_shot') {
-      return conflict(reply, 'ASSET_IN_USE', 'storyboard shot assets are owned by the workspace document and cannot be deleted here')
+      return conflict(reply, 'ASSET_IN_USE', 'storyboard shot assets are owned by the drama document and cannot be deleted here')
     }
     if (await assetIsReferenced(db, row.id)) {
       return conflict(reply, 'ASSET_IN_USE', 'asset is still referenced by a character, location or prop')
     }
     // Row first, object second: on a storage failure we leave an orphan blob
     // that no route can reach (they all key off the row), never a dangling row.
-    await db.delete(assets).where(and(eq(assets.id, id), eq(assets.workspaceId, workspaceId)))
+    await db.delete(assets).where(and(eq(assets.id, id), eq(assets.dramaId, dramaId)))
     await storage.delete(row.id)
     publishChanged(request)
     return reply.code(204).send()

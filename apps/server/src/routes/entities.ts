@@ -89,23 +89,23 @@ type CharacterRelationRow = typeof characterRelations.$inferInsert
 type LocationRelationRow = typeof locationRelations.$inferInsert
 
 function relationToRow(
-  workspaceId: string,
+  dramaId: string,
   relation: EntityRelation,
   kind: 'character',
 ): CharacterRelationRow
 function relationToRow(
-  workspaceId: string,
+  dramaId: string,
   relation: EntityRelation,
   kind: 'location',
 ): LocationRelationRow
 function relationToRow(
-  workspaceId: string,
+  dramaId: string,
   relation: EntityRelation,
   kind: 'character' | 'location',
 ): CharacterRelationRow | LocationRelationRow {
   const base = {
     id: relation.id,
-    workspaceId,
+    dramaId,
     label: relation.label,
     createdAt: relation.createdAt,
   }
@@ -137,7 +137,7 @@ export function entityRoutes(app: FastifyInstance) {
     const tenant = requireTenant(request)
     app.events.publish({
       type: 'entities.changed',
-      workspaceId: tenant.workspaceId,
+      dramaId: tenant.dramaId,
       kinds,
       sourceUserId: tenant.userId,
     })
@@ -146,9 +146,9 @@ export function entityRoutes(app: FastifyInstance) {
   // NOTE: relation routes are registered BEFORE /characters/:id and
   // /locations/:id so the static `relations` segment can never be shadowed.
 
-  // GET /api/workspaces/:workspaceId/characters/relations
-  app.get('/api/workspaces/:workspaceId/characters/relations', async (request) => {
-    const { workspaceId } = request.params as { workspaceId: string }
+  // GET /api/dramas/:dramaId/characters/relations
+  app.get('/api/dramas/:dramaId/characters/relations', async (request) => {
+    const { dramaId } = request.params as { dramaId: string }
     const rows = await db
       .select({
         id: characterRelations.id,
@@ -158,16 +158,16 @@ export function entityRoutes(app: FastifyInstance) {
         createdAt: characterRelations.createdAt,
       })
       .from(characterRelations)
-      .where(eq(characterRelations.workspaceId, workspaceId))
+      .where(eq(characterRelations.dramaId, dramaId))
       .orderBy(asc(characterRelations.createdAt))
     return { relations: rows.map(relationToDto) }
   })
 
-  // PUT /api/workspaces/:workspaceId/characters/relations/:id (upsert)
-  app.put('/api/workspaces/:workspaceId/characters/relations/:id', async (request, reply) => {
-    const { workspaceId, id } = request.params as { workspaceId: string; id: string }
+  // PUT /api/dramas/:dramaId/characters/relations/:id (upsert)
+  app.put('/api/dramas/:dramaId/characters/relations/:id', async (request, reply) => {
+    const { dramaId, id } = request.params as { dramaId: string; id: string }
     if (!isEntityRelationDto(request.body)) return invalidBody(reply, 'invalid relation body')
-    const row = relationToRow(workspaceId, request.body, 'character')
+    const row = relationToRow(dramaId, request.body, 'character')
     await db
       .insert(characterRelations)
       .values({ ...row, id })
@@ -179,30 +179,30 @@ export function entityRoutes(app: FastifyInstance) {
     return reply.code(204).send()
   })
 
-  // DELETE /api/workspaces/:workspaceId/characters/relations/:id
-  app.delete('/api/workspaces/:workspaceId/characters/relations/:id', async (request, reply) => {
-    const { workspaceId, id } = request.params as { workspaceId: string; id: string }
+  // DELETE /api/dramas/:dramaId/characters/relations/:id
+  app.delete('/api/dramas/:dramaId/characters/relations/:id', async (request, reply) => {
+    const { dramaId, id } = request.params as { dramaId: string; id: string }
     await db
       .delete(characterRelations)
-      .where(and(eq(characterRelations.workspaceId, workspaceId), eq(characterRelations.id, id)))
+      .where(and(eq(characterRelations.dramaId, dramaId), eq(characterRelations.id, id)))
     publishChanged(request, ['characterRelations'])
     return reply.code(204).send()
   })
 
-  // GET /api/workspaces/:workspaceId/characters
-  app.get('/api/workspaces/:workspaceId/characters', async (request) => {
-    const { workspaceId } = request.params as { workspaceId: string }
+  // GET /api/dramas/:dramaId/characters
+  app.get('/api/dramas/:dramaId/characters', async (request) => {
+    const { dramaId } = request.params as { dramaId: string }
     const rows = await db
       .select()
       .from(characters)
-      .where(eq(characters.workspaceId, workspaceId))
+      .where(eq(characters.dramaId, dramaId))
       .orderBy(asc(characters.createdAt))
     return { characters: rows.map(characterToDto) }
   })
 
-  // PUT /api/workspaces/:workspaceId/characters/:id (upsert, body is full Character)
-  app.put('/api/workspaces/:workspaceId/characters/:id', async (request, reply) => {
-    const { workspaceId, id } = request.params as { workspaceId: string; id: string }
+  // PUT /api/dramas/:dramaId/characters/:id (upsert, body is full Character)
+  app.put('/api/dramas/:dramaId/characters/:id', async (request, reply) => {
+    const { dramaId, id } = request.params as { dramaId: string; id: string }
     const parsed = CharacterSchema.safeParse(request.body)
     if (!parsed.success) return invalidBody(reply, 'invalid character body')
     const c = parsed.data
@@ -212,11 +212,11 @@ export function entityRoutes(app: FastifyInstance) {
       await db
         .select()
         .from(characters)
-        .where(and(eq(characters.id, id), eq(characters.workspaceId, workspaceId)))
+        .where(and(eq(characters.id, id), eq(characters.dramaId, dramaId)))
     )[0]
     const values = {
       id,
-      workspaceId,
+      dramaId,
       name: c.name,
       color: c.color,
       bio: c.bio ?? null,
@@ -249,18 +249,18 @@ export function entityRoutes(app: FastifyInstance) {
     return reply.code(204).send()
   })
 
-  // DELETE /api/workspaces/:workspaceId/characters/:id
-  app.delete('/api/workspaces/:workspaceId/characters/:id', async (request, reply) => {
-    const { workspaceId, id } = request.params as { workspaceId: string; id: string }
+  // DELETE /api/dramas/:dramaId/characters/:id
+  app.delete('/api/dramas/:dramaId/characters/:id', async (request, reply) => {
+    const { dramaId, id } = request.params as { dramaId: string; id: string }
     const prior = (
       await db
         .select()
         .from(characters)
-        .where(and(eq(characters.id, id), eq(characters.workspaceId, workspaceId)))
+        .where(and(eq(characters.id, id), eq(characters.dramaId, dramaId)))
     )[0]
     await db
       .delete(characters)
-      .where(and(eq(characters.workspaceId, workspaceId), eq(characters.id, id)))
+      .where(and(eq(characters.dramaId, dramaId), eq(characters.id, id)))
     if (prior) {
       await reaper(prior.avatarAssetId)
       await reaper(prior.stylingAssetId)
@@ -270,9 +270,9 @@ export function entityRoutes(app: FastifyInstance) {
     return reply.code(204).send()
   })
 
-  // GET /api/workspaces/:workspaceId/locations/relations
-  app.get('/api/workspaces/:workspaceId/locations/relations', async (request) => {
-    const { workspaceId } = request.params as { workspaceId: string }
+  // GET /api/dramas/:dramaId/locations/relations
+  app.get('/api/dramas/:dramaId/locations/relations', async (request) => {
+    const { dramaId } = request.params as { dramaId: string }
     const rows = await db
       .select({
         id: locationRelations.id,
@@ -282,16 +282,16 @@ export function entityRoutes(app: FastifyInstance) {
         createdAt: locationRelations.createdAt,
       })
       .from(locationRelations)
-      .where(eq(locationRelations.workspaceId, workspaceId))
+      .where(eq(locationRelations.dramaId, dramaId))
       .orderBy(asc(locationRelations.createdAt))
     return { relations: rows.map(relationToDto) }
   })
 
-  // PUT /api/workspaces/:workspaceId/locations/relations/:id (upsert)
-  app.put('/api/workspaces/:workspaceId/locations/relations/:id', async (request, reply) => {
-    const { workspaceId, id } = request.params as { workspaceId: string; id: string }
+  // PUT /api/dramas/:dramaId/locations/relations/:id (upsert)
+  app.put('/api/dramas/:dramaId/locations/relations/:id', async (request, reply) => {
+    const { dramaId, id } = request.params as { dramaId: string; id: string }
     if (!isEntityRelationDto(request.body)) return invalidBody(reply, 'invalid relation body')
-    const row = relationToRow(workspaceId, request.body, 'location')
+    const row = relationToRow(dramaId, request.body, 'location')
     await db
       .insert(locationRelations)
       .values({ ...row, id })
@@ -303,30 +303,30 @@ export function entityRoutes(app: FastifyInstance) {
     return reply.code(204).send()
   })
 
-  // DELETE /api/workspaces/:workspaceId/locations/relations/:id
-  app.delete('/api/workspaces/:workspaceId/locations/relations/:id', async (request, reply) => {
-    const { workspaceId, id } = request.params as { workspaceId: string; id: string }
+  // DELETE /api/dramas/:dramaId/locations/relations/:id
+  app.delete('/api/dramas/:dramaId/locations/relations/:id', async (request, reply) => {
+    const { dramaId, id } = request.params as { dramaId: string; id: string }
     await db
       .delete(locationRelations)
-      .where(and(eq(locationRelations.workspaceId, workspaceId), eq(locationRelations.id, id)))
+      .where(and(eq(locationRelations.dramaId, dramaId), eq(locationRelations.id, id)))
     publishChanged(request, ['locationRelations'])
     return reply.code(204).send()
   })
 
-  // GET /api/workspaces/:workspaceId/locations
-  app.get('/api/workspaces/:workspaceId/locations', async (request) => {
-    const { workspaceId } = request.params as { workspaceId: string }
+  // GET /api/dramas/:dramaId/locations
+  app.get('/api/dramas/:dramaId/locations', async (request) => {
+    const { dramaId } = request.params as { dramaId: string }
     const rows = await db
       .select()
       .from(locations)
-      .where(eq(locations.workspaceId, workspaceId))
+      .where(eq(locations.dramaId, dramaId))
       .orderBy(asc(locations.createdAt))
     return { locations: rows.map(locationToDto) }
   })
 
-  // PUT /api/workspaces/:workspaceId/locations/:id (upsert, body is full Location)
-  app.put('/api/workspaces/:workspaceId/locations/:id', async (request, reply) => {
-    const { workspaceId, id } = request.params as { workspaceId: string; id: string }
+  // PUT /api/dramas/:dramaId/locations/:id (upsert, body is full Location)
+  app.put('/api/dramas/:dramaId/locations/:id', async (request, reply) => {
+    const { dramaId, id } = request.params as { dramaId: string; id: string }
     const parsed = LocationSchema.safeParse(request.body)
     if (!parsed.success) return invalidBody(reply, 'invalid location body')
     const l = parsed.data
@@ -334,11 +334,11 @@ export function entityRoutes(app: FastifyInstance) {
       await db
         .select()
         .from(locations)
-        .where(and(eq(locations.id, id), eq(locations.workspaceId, workspaceId)))
+        .where(and(eq(locations.id, id), eq(locations.dramaId, dramaId)))
     )[0]
     const values = {
       id,
-      workspaceId,
+      dramaId,
       name: l.name,
       description: l.description ?? null,
       groupName: l.groupName ?? null,
@@ -362,18 +362,18 @@ export function entityRoutes(app: FastifyInstance) {
     return reply.code(204).send()
   })
 
-  // DELETE /api/workspaces/:workspaceId/locations/:id
-  app.delete('/api/workspaces/:workspaceId/locations/:id', async (request, reply) => {
-    const { workspaceId, id } = request.params as { workspaceId: string; id: string }
+  // DELETE /api/dramas/:dramaId/locations/:id
+  app.delete('/api/dramas/:dramaId/locations/:id', async (request, reply) => {
+    const { dramaId, id } = request.params as { dramaId: string; id: string }
     const prior = (
       await db
         .select()
         .from(locations)
-        .where(and(eq(locations.id, id), eq(locations.workspaceId, workspaceId)))
+        .where(and(eq(locations.id, id), eq(locations.dramaId, dramaId)))
     )[0]
     await db
       .delete(locations)
-      .where(and(eq(locations.workspaceId, workspaceId), eq(locations.id, id)))
+      .where(and(eq(locations.dramaId, dramaId), eq(locations.id, id)))
     if (prior) {
       await reaper(prior.imageAssetId)
       await reaper(prior.multiViewAssetId)
@@ -382,37 +382,37 @@ export function entityRoutes(app: FastifyInstance) {
     return reply.code(204).send()
   })
 
-  // GET /api/workspaces/:workspaceId/props
-  app.get('/api/workspaces/:workspaceId/props', async (request) => {
-    const { workspaceId } = request.params as { workspaceId: string }
+  // GET /api/dramas/:dramaId/props
+  app.get('/api/dramas/:dramaId/props', async (request) => {
+    const { dramaId } = request.params as { dramaId: string }
     const rows = await db.select().from(props)
-      .where(eq(props.workspaceId, workspaceId)).orderBy(asc(props.createdAt))
+      .where(eq(props.dramaId, dramaId)).orderBy(asc(props.createdAt))
     return { props: rows.map(propToDto) }
   })
 
-  // PUT /api/workspaces/:workspaceId/props/:id (upsert, body is full Prop)
-  app.put('/api/workspaces/:workspaceId/props/:id', async (request, reply) => {
-    const { workspaceId, id } = request.params as { workspaceId: string; id: string }
+  // PUT /api/dramas/:dramaId/props/:id (upsert, body is full Prop)
+  app.put('/api/dramas/:dramaId/props/:id', async (request, reply) => {
+    const { dramaId, id } = request.params as { dramaId: string; id: string }
     const parsed = PropSchema.safeParse(request.body)
     if (!parsed.success) return invalidBody(reply, 'invalid prop body')
     const p = parsed.data
     if (p.imageAssetId !== undefined) {
-      const asset = (await db.select({ workspaceId: assets.workspaceId }).from(assets)
+      const asset = (await db.select({ dramaId: assets.dramaId }).from(assets)
         .where(eq(assets.id, p.imageAssetId)))[0]
-      if (asset && asset.workspaceId !== workspaceId) {
-        return invalidBody(reply, 'prop image asset does not belong to workspace')
+      if (asset && asset.dramaId !== dramaId) {
+        return invalidBody(reply, 'prop image asset does not belong to drama')
       }
     }
     // Fetch the pre-existing row first (the upsert below can't tell us what
     // this update is replacing) so we can reap any asset it orphans.
-    const prior = (await db.select().from(props).where(and(eq(props.id, id), eq(props.workspaceId, workspaceId))))[0]
-    const values = { id, workspaceId, name: p.name, category: p.category ?? null,
+    const prior = (await db.select().from(props).where(and(eq(props.id, id), eq(props.dramaId, dramaId))))[0]
+    const values = { id, dramaId, name: p.name, category: p.category ?? null,
       description: p.description ?? null, imageAssetId: p.imageAssetId ?? null,
       createdAt: p.createdAt, updatedAt: Date.now() }
-    // setWhere 与 world-settings 同理:同 id 属于别的 workspace 时冲突不生效,
-    // 返回空即 404,杜绝跨 workspace 主键抢占。
+    // setWhere 与 world-settings 同理:同 id 属于别的 drama 时冲突不生效,
+    // 返回空即 404,杜绝跨 drama 主键抢占。
     const written = await db.insert(props).values(values).onConflictDoUpdate({
-      target: props.id, set: values, setWhere: eq(props.workspaceId, workspaceId),
+      target: props.id, set: values, setWhere: eq(props.dramaId, dramaId),
     }).returning({ id: props.id })
     if (written.length === 0) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'prop not found' } })
     if (prior) await reaper(prior.imageAssetId)
@@ -420,34 +420,34 @@ export function entityRoutes(app: FastifyInstance) {
     return reply.code(204).send()
   })
 
-  // DELETE /api/workspaces/:workspaceId/props/:id
-  app.delete('/api/workspaces/:workspaceId/props/:id', async (request, reply) => {
-    const { workspaceId, id } = request.params as { workspaceId: string; id: string }
-    const prior = (await db.select().from(props).where(and(eq(props.id, id), eq(props.workspaceId, workspaceId))))[0]
-    await db.delete(props).where(and(eq(props.workspaceId, workspaceId), eq(props.id, id)))
+  // DELETE /api/dramas/:dramaId/props/:id
+  app.delete('/api/dramas/:dramaId/props/:id', async (request, reply) => {
+    const { dramaId, id } = request.params as { dramaId: string; id: string }
+    const prior = (await db.select().from(props).where(and(eq(props.id, id), eq(props.dramaId, dramaId))))[0]
+    await db.delete(props).where(and(eq(props.dramaId, dramaId), eq(props.id, id)))
     if (prior) await reaper(prior.imageAssetId)
     publishChanged(request, ['props'])
     return reply.code(204).send()
   })
 
-  app.get('/api/workspaces/:workspaceId/world-settings', async (request) => {
-    const { workspaceId } = request.params as { workspaceId: string }
+  app.get('/api/dramas/:dramaId/world-settings', async (request) => {
+    const { dramaId } = request.params as { dramaId: string }
     const rows = await db.select().from(worldSettings)
-      .where(eq(worldSettings.workspaceId, workspaceId))
+      .where(eq(worldSettings.dramaId, dramaId))
       .orderBy(asc(worldSettings.sortOrder), asc(worldSettings.createdAt), asc(worldSettings.id))
     return { worldSettings: rows.map(worldSettingToDto) }
   })
 
-  app.put('/api/workspaces/:workspaceId/world-settings/:id', async (request, reply) => {
-    const { workspaceId, id } = request.params as { workspaceId: string; id: string }
+  app.put('/api/dramas/:dramaId/world-settings/:id', async (request, reply) => {
+    const { dramaId, id } = request.params as { dramaId: string; id: string }
     const parsed = WorldSettingSchema.safeParse(request.body)
     if (!parsed.success) return invalidBody(reply, 'invalid world setting body')
     const setting = parsed.data
-    const values = { ...setting, id, workspaceId, updatedAt: Date.now() }
+    const values = { ...setting, id, dramaId, updatedAt: Date.now() }
     const written = await db.insert(worldSettings).values(values).onConflictDoUpdate({
       target: worldSettings.id,
       set: { ...setting, id, updatedAt: values.updatedAt },
-      setWhere: eq(worldSettings.workspaceId, workspaceId),
+      setWhere: eq(worldSettings.dramaId, dramaId),
     }).returning({ id: worldSettings.id })
     if (written.length === 0) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'world setting not found' } })
@@ -456,10 +456,10 @@ export function entityRoutes(app: FastifyInstance) {
     return reply.code(204).send()
   })
 
-  app.delete('/api/workspaces/:workspaceId/world-settings/:id', async (request, reply) => {
-    const { workspaceId, id } = request.params as { workspaceId: string; id: string }
+  app.delete('/api/dramas/:dramaId/world-settings/:id', async (request, reply) => {
+    const { dramaId, id } = request.params as { dramaId: string; id: string }
     await db.delete(worldSettings).where(and(
-      eq(worldSettings.workspaceId, workspaceId),
+      eq(worldSettings.dramaId, dramaId),
       eq(worldSettings.id, id),
     ))
     publishChanged(request, ['worldSettings'])

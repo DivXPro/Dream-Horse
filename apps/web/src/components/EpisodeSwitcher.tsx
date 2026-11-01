@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { MoreHorizontal } from 'lucide-react'
 import { createEpisode, deleteEpisode, renameEpisode } from '@dreamloom/script-core'
-import type { EpisodeId, WorkspaceSession } from '@dreamloom/script-core'
+import type { EpisodeId, DramaSession } from '@dreamloom/script-core'
 import { HoverScrollText } from '@dreamloom/script-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -43,7 +43,7 @@ export function useGoEpisode() {
 }
 
 /** 新建一集并跳过去;标题按当前集数顺延(第 N 集)。 */
-export function createEpisodeAndGo(session: WorkspaceSession, goEpisode: (id: EpisodeId) => void) {
+export function createEpisodeAndGo(session: DramaSession, goEpisode: (id: EpisodeId) => void) {
   const id = createEpisode(session, { title: `第 ${session.getEpisodeIds().length + 1} 集` })
   goEpisode(id)
 }

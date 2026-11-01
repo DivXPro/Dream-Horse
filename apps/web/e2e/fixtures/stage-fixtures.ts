@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { createDb } from '../../../server/src/db/index.js'
-import { registerWorkspace } from '../../../server/src/tenancy.js'
+import { registerDrama } from '../../../server/src/tenancy.js'
 
 export type StageFixtures = {
   glb: string
@@ -97,13 +97,13 @@ export async function writeStageFixtures(directory: string): Promise<StageFixtur
   return { glb: glbPath, gltf: [gltfPath, binPath, pngPath] }
 }
 
-export async function registerStageSourceWorkspace(): Promise<void> {
+export async function registerStageSourceDrama(): Promise<void> {
   const db = createDb(
     '/tmp/dreamloom-e2e-data/app.db',
     new URL('../../../server/drizzle', import.meta.url).pathname,
   )
   try {
-    await registerWorkspace(db, 'workspace_dreamloom', '默认工作区')
+    await registerDrama(db, 'dreamloom', '默认剧目')
   } finally {
     db.$client.close()
   }

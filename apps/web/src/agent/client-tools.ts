@@ -232,8 +232,8 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
 }
 
 /**
- * Execute a client-side (script document) tool against the live workspace.
- * All document writes go through WorkspaceSession/commands, so they appear in
+ * Execute a client-side (script document) tool against the live drama.
+ * All document writes go through DramaSession/commands, so they appear in
  * the editor instantly and join the Loro undo stack.
  */
 export async function dispatchClientToolCall(

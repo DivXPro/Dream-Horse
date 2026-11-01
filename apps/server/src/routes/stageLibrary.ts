@@ -88,15 +88,15 @@ export function stageLibraryRoutes(app: FastifyInstance) {
   const db = app.db
   const storage = app.storage
 
-  app.post('/api/workspaces/:workspaceId/stage-library/entries/:entryId/publish', async (request, reply) => {
-    const { workspaceId, entryId } = request.params as { workspaceId: string; entryId: string }
-    const result = await publishStageLibraryEntry(db, workspaceId, entryId)
+  app.post('/api/dramas/:dramaId/stage-library/entries/:entryId/publish', async (request, reply) => {
+    const { dramaId, entryId } = request.params as { dramaId: string; entryId: string }
+    const result = await publishStageLibraryEntry(db, dramaId, entryId)
     if (!result.ok) return publishingError(reply, result)
     return reply.code(201).send({ entry: result.value.entryJson })
   })
 
-  app.post('/api/workspaces/:workspaceId/stage-library/import', async (request, reply) => {
-    const { workspaceId } = request.params as { workspaceId: string }
+  app.post('/api/dramas/:dramaId/stage-library/import', async (request, reply) => {
+    const { dramaId } = request.params as { dramaId: string }
     const body = request.body
     const sourceEntryId = typeof body === 'object' && body !== null && 'sourceEntryId' in body
       ? (body as { sourceEntryId: unknown }).sourceEntryId
@@ -104,20 +104,20 @@ export function stageLibraryRoutes(app: FastifyInstance) {
     if (typeof sourceEntryId !== 'string' || sourceEntryId.length === 0) {
       return badRequest(reply, 'sourceEntryId is required')
     }
-    const result = await importStageLibraryEntry(db, workspaceId, sourceEntryId)
+    const result = await importStageLibraryEntry(db, dramaId, sourceEntryId)
     if (!result.ok) return publishingError(reply, result)
     return reply.code(201).send({ entry: result.value.entryJson })
   })
 
-  app.get('/api/workspaces/:workspaceId/stage-library/entries', async (request, reply) => {
-    const { workspaceId } = request.params as { workspaceId: string }
+  app.get('/api/dramas/:dramaId/stage-library/entries', async (request, reply) => {
+    const { dramaId } = request.params as { dramaId: string }
     const { kind } = request.query as { kind?: string }
     if (kind !== undefined && !ENTRY_KINDS.has(kind)) {
       return badRequest(reply, 'kind must be model, pose or animation')
     }
     const conditions = [
       or(
-        eq(scene3dLibraryEntries.workspaceId, workspaceId),
+        eq(scene3dLibraryEntries.dramaId, dramaId),
         eq(scene3dLibraryEntries.scope, 'global'),
       ),
       stageCloneVisible(db, scene3dLibraryEntries.cloneGroupId),
@@ -133,8 +133,8 @@ export function stageLibraryRoutes(app: FastifyInstance) {
     return { entries: rows.map((row) => row.entry) }
   })
 
-  app.get('/api/workspaces/:workspaceId/stage-library/entries/:entryId', async (request, reply) => {
-    const { workspaceId, entryId } = request.params as { workspaceId: string; entryId: string }
+  app.get('/api/dramas/:dramaId/stage-library/entries/:entryId', async (request, reply) => {
+    const { dramaId, entryId } = request.params as { dramaId: string; entryId: string }
     const row = (
       await db
         .select({ entry: scene3dLibraryEntries.entryJson })
@@ -142,7 +142,7 @@ export function stageLibraryRoutes(app: FastifyInstance) {
         .where(and(
           eq(scene3dLibraryEntries.id, entryId),
           or(
-            eq(scene3dLibraryEntries.workspaceId, workspaceId),
+            eq(scene3dLibraryEntries.dramaId, dramaId),
             eq(scene3dLibraryEntries.scope, 'global'),
           ),
           stageCloneVisible(db, scene3dLibraryEntries.cloneGroupId),
@@ -152,8 +152,8 @@ export function stageLibraryRoutes(app: FastifyInstance) {
     return row
   })
 
-  app.put('/api/workspaces/:workspaceId/stage-library/entries/:entryId', async (request, reply) => {
-    const { workspaceId, entryId } = request.params as { workspaceId: string; entryId: string }
+  app.put('/api/dramas/:dramaId/stage-library/entries/:entryId', async (request, reply) => {
+    const { dramaId, entryId } = request.params as { dramaId: string; entryId: string }
     const parsed = parseEntryBody(request.body, entryId)
     if (!parsed) return badRequest(reply, 'entry and blobRefs are invalid')
     const existing = (
@@ -171,12 +171,12 @@ export function stageLibraryRoutes(app: FastifyInstance) {
     if (existing?.scope === 'global') {
       return conflict(reply, 'GLOBAL_ENTRY_READONLY', 'global library entries are read-only')
     }
-    if (existing && existing.workspaceId !== workspaceId) {
+    if (existing && existing.dramaId !== dramaId) {
       return notFound(reply, 'library entry not found')
     }
 
     const uniqueBlobIds = [...new Set(parsed.blobRefs.map((ref) => ref.blobId))]
-    const visibleBlobIds = await listVisibleStageBlobIds(db, workspaceId, true)
+    const visibleBlobIds = await listVisibleStageBlobIds(db, dramaId, true)
     if (uniqueBlobIds.some((blobId) => !visibleBlobIds.has(blobId))) {
       return badRequest(reply, 'blob reference is missing or not visible', 'INVALID_BLOB_REFERENCE')
     }
@@ -193,7 +193,7 @@ export function stageLibraryRoutes(app: FastifyInstance) {
     try {
       await db.insert(scene3dWriteOperations).values({
         id: operationId,
-        workspaceId,
+        dramaId,
         userId: LOCAL_USER_ID,
         ownerType: 'library_entry',
         ownerId: entryId,
@@ -201,7 +201,7 @@ export function stageLibraryRoutes(app: FastifyInstance) {
       })
       if (refs.size > 0) {
         await db.insert(scene3dBlobRefs).values([...refs.values()].map((ref) => ({
-          workspaceId,
+          dramaId,
           userId: LOCAL_USER_ID,
           ownerType: 'library_entry' as const,
           ownerId: entryId,
@@ -213,11 +213,11 @@ export function stageLibraryRoutes(app: FastifyInstance) {
       }
       await db.insert(scene3dLibraryEntries).values({
         id: entryId,
-        workspaceId,
+        dramaId,
         userId: LOCAL_USER_ID,
         kind: parsed.entry.kind,
         name: parsed.entry.name,
-        scope: 'workspace',
+        scope: 'drama',
         entryJson: parsed.entry,
         blobRefsJson: parsed.blobRefs,
         referenceOperationId: operationId,
@@ -265,8 +265,8 @@ export function stageLibraryRoutes(app: FastifyInstance) {
     return reply.code(204).send()
   })
 
-  app.delete('/api/workspaces/:workspaceId/stage-library/entries/:entryId', async (request, reply) => {
-    const { workspaceId, entryId } = request.params as { workspaceId: string; entryId: string }
+  app.delete('/api/dramas/:dramaId/stage-library/entries/:entryId', async (request, reply) => {
+    const { dramaId, entryId } = request.params as { dramaId: string; entryId: string }
     const existing = (
       await db.select().from(scene3dLibraryEntries).where(and(
         eq(scene3dLibraryEntries.id, entryId),
@@ -276,7 +276,7 @@ export function stageLibraryRoutes(app: FastifyInstance) {
     if (existing?.scope === 'global') {
       return conflict(reply, 'GLOBAL_ENTRY_READONLY', 'global library entries are read-only')
     }
-    if (!existing || existing.workspaceId !== workspaceId) {
+    if (!existing || existing.dramaId !== dramaId) {
       return notFound(reply, 'library entry not found')
     }
     await reconcileStageReferenceCaches(db, true)
@@ -284,8 +284,8 @@ export function stageLibraryRoutes(app: FastifyInstance) {
       .select({ libraryEntryIds: scene3dScenes.libraryEntryIdsJson })
       .from(scene3dScenes)
       .where(and(
-        eq(scene3dScenes.workspaceId, workspaceId),
-        eq(scene3dScenes.scope, 'workspace'),
+        eq(scene3dScenes.dramaId, dramaId),
+        eq(scene3dScenes.scope, 'drama'),
         stageCloneVisible(db, scene3dScenes.cloneGroupId),
       ))
     if (scenes.some((scene) => scene.libraryEntryIds.includes(entryId))) {
@@ -300,7 +300,7 @@ export function stageLibraryRoutes(app: FastifyInstance) {
       ))
     const removed = await db.delete(scene3dLibraryEntries).where(and(
       eq(scene3dLibraryEntries.id, entryId),
-      eq(scene3dLibraryEntries.workspaceId, workspaceId),
+      eq(scene3dLibraryEntries.dramaId, dramaId),
       stageCloneVisible(db, scene3dLibraryEntries.cloneGroupId),
       notExists(db.select().from(scene3dSceneLibraryEntries).where(
         eq(scene3dSceneLibraryEntries.entryId, entryId),
@@ -321,11 +321,11 @@ export function stageLibraryRoutes(app: FastifyInstance) {
     return reply.code(204).send()
   })
 
-  app.get('/api/workspaces/:workspaceId/stage-library/blobs', async (request, reply) => {
-    const { workspaceId } = request.params as { workspaceId: string }
+  app.get('/api/dramas/:dramaId/stage-library/blobs', async (request, reply) => {
+    const { dramaId } = request.params as { dramaId: string }
     await reconcileStageReferenceCaches(db, true)
     const blobs = await db.select({ id: scene3dBlobs.id }).from(scene3dBlobs).where(
-      eq(scene3dBlobs.workspaceId, workspaceId),
+      eq(scene3dBlobs.dramaId, dramaId),
     )
     const authoritative = await listAuthoritativeStageBlobIds(db)
     const cachedRefs = await db.select({ blobId: scene3dBlobRefs.blobId }).from(scene3dBlobRefs)
@@ -335,8 +335,8 @@ export function stageLibraryRoutes(app: FastifyInstance) {
     }
   })
 
-  app.post('/api/workspaces/:workspaceId/stage-library/blobs', async (request, reply) => {
-    const { workspaceId } = request.params as { workspaceId: string }
+  app.post('/api/dramas/:dramaId/stage-library/blobs', async (request, reply) => {
+    const { dramaId } = request.params as { dramaId: string }
     const file = await request.file()
     if (!file) return badRequest(reply, 'multipart request must contain a file', 'MISSING_FILE')
     let buffer: Buffer
@@ -351,15 +351,15 @@ export function stageLibraryRoutes(app: FastifyInstance) {
       throw error
     }
     return storeStageBlob({ db, storage }, {
-      workspaceId,
+      dramaId,
       buffer,
       mimeType: file.mimetype,
     })
   })
 
-  app.get('/api/workspaces/:workspaceId/stage-library/blobs/:blobId', async (request, reply) => {
-    const { workspaceId, blobId } = request.params as { workspaceId: string; blobId: string }
-    const visible = await listVisibleStageBlobIds(db, workspaceId)
+  app.get('/api/dramas/:dramaId/stage-library/blobs/:blobId', async (request, reply) => {
+    const { dramaId, blobId } = request.params as { dramaId: string; blobId: string }
+    const visible = await listVisibleStageBlobIds(db, dramaId)
     if (!visible.has(blobId)) return notFound(reply, 'stage blob not found')
     const row = (
       await db.select().from(scene3dBlobs).where(eq(scene3dBlobs.id, blobId))
@@ -372,13 +372,13 @@ export function stageLibraryRoutes(app: FastifyInstance) {
     return reply.header('content-type', row.mimeType).send(data)
   })
 
-  app.delete('/api/workspaces/:workspaceId/stage-library/blobs/:blobId', async (request, reply) => {
-    const { workspaceId, blobId } = request.params as { workspaceId: string; blobId: string }
+  app.delete('/api/dramas/:dramaId/stage-library/blobs/:blobId', async (request, reply) => {
+    const { dramaId, blobId } = request.params as { dramaId: string; blobId: string }
     await reconcileStageReferenceCaches(db, true)
     const row = (
       await db.select().from(scene3dBlobs).where(and(
         eq(scene3dBlobs.id, blobId),
-        eq(scene3dBlobs.workspaceId, workspaceId),
+        eq(scene3dBlobs.dramaId, dramaId),
       ))
     )[0]
     if (!row) return notFound(reply, 'stage blob not found')
@@ -388,7 +388,7 @@ export function stageLibraryRoutes(app: FastifyInstance) {
     }
     const removed = await db.delete(scene3dBlobs).where(and(
       eq(scene3dBlobs.id, blobId),
-      eq(scene3dBlobs.workspaceId, workspaceId),
+      eq(scene3dBlobs.dramaId, dramaId),
       notExists(db.select().from(scene3dBlobRefs).where(eq(scene3dBlobRefs.blobId, blobId))),
     )).returning({ storageKey: scene3dBlobs.storageKey })
     if (!removed[0]) {
@@ -398,24 +398,24 @@ export function stageLibraryRoutes(app: FastifyInstance) {
     return reply.code(204).send()
   })
 
-  app.get('/api/workspaces/:workspaceId/stage-library/rig-aliases', async (request) => {
-    const { workspaceId } = request.params as { workspaceId: string }
+  app.get('/api/dramas/:dramaId/stage-library/rig-aliases', async (request) => {
+    const { dramaId } = request.params as { dramaId: string }
     const row = (
       await db.select({ value: localPreferences.value }).from(localPreferences).where(and(
-        eq(localPreferences.workspaceId, workspaceId),
+        eq(localPreferences.dramaId, dramaId),
         eq(localPreferences.key, RIG_ALIASES_KEY),
       ))
     )[0]
     return { aliases: Array.isArray(row?.value) ? row.value : [] }
   })
 
-  app.put('/api/workspaces/:workspaceId/stage-library/rig-aliases/:rig', async (request, reply) => {
-    const { workspaceId, rig } = request.params as { workspaceId: string; rig: string }
+  app.put('/api/dramas/:dramaId/stage-library/rig-aliases/:rig', async (request, reply) => {
+    const { dramaId, rig } = request.params as { dramaId: string; rig: string }
     const alias = parseRigAlias(request.body, rig)
     if (!alias) return badRequest(reply, 'alias rig must match the route parameter')
     const row = (
       await db.select({ value: localPreferences.value }).from(localPreferences).where(and(
-        eq(localPreferences.workspaceId, workspaceId),
+        eq(localPreferences.dramaId, dramaId),
         eq(localPreferences.key, RIG_ALIASES_KEY),
       ))
     )[0]
@@ -425,11 +425,11 @@ export function stageLibraryRoutes(app: FastifyInstance) {
     ))
     aliases.push(alias)
     await db.insert(localPreferences).values({
-      workspaceId,
+      dramaId,
       key: RIG_ALIASES_KEY,
       value: aliases,
     }).onConflictDoUpdate({
-      target: [localPreferences.workspaceId, localPreferences.key],
+      target: [localPreferences.dramaId, localPreferences.key],
       set: { value: aliases },
     })
     return reply.code(204).send()

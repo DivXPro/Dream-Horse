@@ -1,18 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_FORMAT_CONFIG,
-  createWorkspaceSession,
+  createDramaSession,
   seedFeatureFilm,
 } from '../src/index.js'
 
 describe('format config', () => {
   it('defaults to scene numbers on, decimal style, start 1', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     expect(session.getFormatConfig()).toEqual(DEFAULT_FORMAT_CONFIG)
   })
 
   it('persists a custom config without touching the semantic episodes', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const before = session.exportSnapshot().episodes
 
     session.setFormatConfig({
@@ -38,9 +38,9 @@ describe('format config', () => {
   })
 
   it('round-trips through export/import updates', () => {
-    const source = createWorkspaceSession(seedFeatureFilm())
+    const source = createDramaSession(seedFeatureFilm())
     source.setFormatConfig({ ...DEFAULT_FORMAT_CONFIG, minimal: true })
-    const replica = createWorkspaceSession(seedFeatureFilm())
+    const replica = createDramaSession(seedFeatureFilm())
     replica.importUpdate(source.exportUpdate())
     expect(replica.getFormatConfig().minimal).toBe(true)
   })

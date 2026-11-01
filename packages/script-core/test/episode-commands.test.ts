@@ -4,9 +4,9 @@ import {
   CommandError,
   createEpisode,
   createMemoryEntityDictionary,
-  createWorkspaceSession,
+  createDramaSession,
   deleteEpisode,
-  exportWorkspaceSnapshot,
+  exportDramaSnapshot,
   renameEpisode,
   seedFeatureFilm,
 } from '../src/index.js'
@@ -14,7 +14,7 @@ import type { EpisodeId } from '../src/index.js'
 
 describe('episode commands', () => {
   it('creates an episode with one blank scene and one blank action block', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const episodeId = createEpisode(session, { title: '第 2 集' })
 
     expect(session.getEpisodeIds()).toContain(episodeId)
@@ -39,27 +39,32 @@ describe('episode commands', () => {
   })
 
   it('rejects a blank title on create', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     expect(() => createEpisode(session, { title: '  ' })).toThrowError(CommandError)
     expect(session.getEpisodeIds()).toHaveLength(1)
   })
 
-  it('getEpisodeIds returns ids in sorted order regardless of Loro key order', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
-    createEpisode(session, { title: '第 2 集' })
-    const ids = session.getEpisodeIds()
-    expect(ids).toEqual([...ids].sort())
-    expect(ids[0]).toBe('episode_001' as EpisodeId)
+  it('appends a created episode even when its random id sorts first', () => {
+    const session = createDramaSession(seedFeatureFilm())
+    const originalRandom = Math.random
+    Math.random = () => 26 / 36
+    try {
+      const episodeId = createEpisode(session, { title: '第 2 集' })
+      expect(episodeId).toBe('episode_000000000000')
+      expect(session.getEpisodeIds()).toEqual(['episode_001', episodeId])
+    } finally {
+      Math.random = originalRandom
+    }
   })
 
   it('renames an episode', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     renameEpisode(session, { episodeId: 'episode_001' as EpisodeId, title: '暗河·上' })
     expect(session.getEpisodeTitle('episode_001' as EpisodeId)).toBe('暗河·上')
   })
 
   it('rejects renaming a missing episode or a blank title', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     expect(() =>
       renameEpisode(session, { episodeId: 'episode_404' as EpisodeId, title: 'x' }),
     ).toThrowError(CommandError)
@@ -69,19 +74,19 @@ describe('episode commands', () => {
   })
 
   it('deletes an episode with its blocks; snapshot no longer contains it', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const doomed = createEpisode(session, { title: '第 2 集' })
     expect(session.getEpisodeIds()).toHaveLength(2)
 
     deleteEpisode(session, { episodeId: doomed })
     expect(session.getEpisodeIds()).toEqual(['episode_001'])
     expect(session.getEpisodeBlocks(doomed)).toEqual([])
-    const snapshot = exportWorkspaceSnapshot(session)
+    const snapshot = exportDramaSnapshot(session)
     expect(Object.keys(snapshot.episodes)).toEqual(['episode_001'])
   })
 
   it('rejects deleting a missing episode and the last episode', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     expect(() => deleteEpisode(session, { episodeId: 'episode_404' as EpisodeId })).toThrowError(
       CommandError,
     )
@@ -91,11 +96,19 @@ describe('episode commands', () => {
     expect(session.getEpisodeIds()).toEqual(['episode_001'])
   })
 
-  it('a created episode survives a snapshot export/re-seed roundtrip', () => {
-    const original = createWorkspaceSession(seedFeatureFilm())
-    const episodeId = createEpisode(original, { title: '第 2 集' })
-    const restored = createWorkspaceSession(exportWorkspaceSnapshot(original))
+  it('preserves episode order through a snapshot export/re-seed roundtrip', () => {
+    const original = createDramaSession(seedFeatureFilm())
+    const originalRandom = Math.random
+    Math.random = () => 26 / 36
+    let episodeId!: EpisodeId
+    try {
+      episodeId = createEpisode(original, { title: '第 2 集' })
+    } finally {
+      Math.random = originalRandom
+    }
+    const restored = createDramaSession(exportDramaSnapshot(original))
     expect(restored.getEpisodeTitle(episodeId)).toBe('第 2 集')
     expect(restored.getEpisodeBlocks(episodeId)).toHaveLength(2)
+    expect(restored.getEpisodeIds()).toEqual(['episode_001', episodeId])
   })
 })

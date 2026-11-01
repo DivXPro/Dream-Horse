@@ -69,8 +69,8 @@ function StageEditorContent({
   const studioRef = useRef<CameraStudioHandle | null>(null)
   const storage = useMemo(() => createHttpLibrarySource({
     baseUrl: libraryBaseUrl,
-    workspaceId: scene.workspaceId,
-  }), [scene.workspaceId])
+    dramaId: scene.dramaId,
+  }), [scene.dramaId])
 
   useEffect(() => {
     const flush = (): Promise<void> => {
@@ -152,7 +152,7 @@ function SceneBootGate({ scene }: { scene: StageSceneDocument }) {
 }
 
 export function StageEditorView({ sceneId }: { sceneId: string }) {
-  const { workspaceId } = useAppRuntime()
+  const { dramaId } = useAppRuntime()
   const [scene, setScene] = useState<StageSceneDocument | null>(null)
   const [error, setError] = useState<unknown>(null)
 
@@ -160,12 +160,12 @@ export function StageEditorView({ sceneId }: { sceneId: string }) {
     let disposed = false
     setScene(null)
     setError(null)
-    void getStageScene({ baseUrl: appConfig.apiBase.replace(/\/api\/?$/, ''), workspaceId }, sceneId).then(
+    void getStageScene({ baseUrl: appConfig.apiBase.replace(/\/api\/?$/, ''), dramaId }, sceneId).then(
       (value) => { if (!disposed) setScene(value) },
       (cause: unknown) => { if (!disposed) setError(cause) },
     )
     return () => { disposed = true }
-  }, [sceneId, workspaceId])
+  }, [sceneId, dramaId])
 
   if (error) {
     return (

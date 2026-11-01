@@ -2,11 +2,11 @@ export * from './schema.js'
 export * from './stage.js'
 export { seedFeatureFilm, seedFeatureFilmEntities } from './fixtures.js'
 export {
-  WorkspaceSession,
-  createWorkspaceSession,
-  exportWorkspaceSnapshot,
-} from './workspace.js'
-export type { EditorBinding } from './workspace.js'
+  DramaSession,
+  createDramaSession,
+  exportDramaSnapshot,
+} from './drama.js'
+export type { EditorBinding } from './drama.js'
 export {
   CommandError,
   appendBlocks,
@@ -25,16 +25,16 @@ export type { AppendBlockInput, AppendBlocksResult, CommandResult } from './comm
 export {
   getEpisodeProjection,
   getSceneProjection,
-  getWorkspaceStats,
+  getDramaStats,
   setPreferredFormat,
 } from './projection.js'
 export type {
   EpisodeProjection,
   ProjectionWarning,
   SceneProjection,
-  WorkspaceStats,
+  DramaStats,
 } from './projection.js'
-export { computeEntityStats, computeWorkspaceEntityStats } from './entity-stats.js'
+export { computeEntityStats, computeDramaEntityStats } from './entity-stats.js'
 export type {
   CharacterStats,
   EntitySceneRef,
@@ -42,12 +42,13 @@ export type {
   LocationStats,
 } from './entity-stats.js'
 export { COMPACTION_UPDATE_BYTES, COMPACTION_UPDATE_COUNT, shouldCompact } from './storage/compactor.js'
+export { DramaNotFoundError, DramaSnapshotInvalidError } from './errors.js'
 export {
   attachPersistence,
-  openWorkspaceStore,
-  restoreWorkspace,
+  openDramaStore,
+  restoreDrama,
 } from './storage/indexeddb-store.js'
-export { createHttpWorkspaceStore } from './storage/http-store.js'
+export { createHttpDramaStore } from './storage/http-store.js'
 export { createHttpAssetStore, createHttpEntityStore } from './storage/http-entity-store.js'
 export type { AssetStore } from './storage/http-entity-store.js'
 export { base64ToBytes, bytesToBase64 } from './storage/http-protocol.js'
@@ -58,9 +59,9 @@ export type {
   SnapshotRow,
   SuggestionRow,
   UpdateRow,
-  WorkspaceStore,
+  DramaStore,
 } from './storage/indexeddb-store.js'
-export type { RestoreWarning } from './workspace.js'
+export type { RestoreWarning } from './drama.js'
 export {
   ParserClient,
   acceptSuggestion,

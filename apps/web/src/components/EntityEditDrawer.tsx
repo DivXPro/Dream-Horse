@@ -3,7 +3,7 @@ import {
   CHARACTER_COLOR_PRESETS,
   CHARACTER_GENDER_OPTIONS,
   DEFAULT_CHARACTER_COLOR,
-  computeWorkspaceEntityStats,
+  computeDramaEntityStats,
   createId,
 } from '@dreamloom/script-core'
 import type {
@@ -259,7 +259,7 @@ export function EntityEditDrawer({
   // 道具不统计场次，跳过整份 stats 计算（删除确认直接走 deletePlain）。
   const sceneCount = useMemo(() => {
     if (kind === 'prop') return 0
-    const stats = computeWorkspaceEntityStats(session)
+    const stats = computeDramaEntityStats(session)
     return kind === 'character'
       ? (stats.characters.get(entityId as CharacterId)?.scenes.length ?? 0)
       : (stats.locations.get(entityId as LocationId)?.scenes.length ?? 0)

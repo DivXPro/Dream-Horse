@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_FORMAT_CONFIG,
-  createWorkspaceSession,
+  createDramaSession,
   seedFeatureFilm,
   setPreferredFormat,
   setSceneStatus,
@@ -12,7 +12,7 @@ const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 describe('script editor core', () => {
   it('uses the episode-specific Loro container and preserves block IDs after format change', async () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const editor = createScriptEditor({
       session,
       episodeId: 'episode_001',
@@ -29,7 +29,7 @@ describe('script editor core', () => {
   })
 
   it('drops associated rows when a scene block is deleted in normal editing', async () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     session.upsertShot({
       id: 'shot_cascade',
       episodeId: 'episode_001',
@@ -87,7 +87,7 @@ describe('script editor core', () => {
   })
 
   it('reflects a local insertion in a second editor bound to the same episode container', async () => {
-    const sessionA = createWorkspaceSession(seedFeatureFilm())
+    const sessionA = createDramaSession(seedFeatureFilm())
     const a = createScriptEditor({
       session: sessionA,
       episodeId: 'episode_001',
@@ -95,7 +95,7 @@ describe('script editor core', () => {
       element: document.createElement('div'),
     })
     await nextTick()
-    const sessionB = createWorkspaceSession(seedFeatureFilm())
+    const sessionB = createDramaSession(seedFeatureFilm())
     const b = createScriptEditor({
       session: sessionB,
       episodeId: 'episode_001',
@@ -118,7 +118,7 @@ describe('script editor core', () => {
   })
 
   it('undoes only the local insertion', async () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const editor = createScriptEditor({
       session,
       episodeId: 'episode_001',
@@ -141,7 +141,7 @@ describe('script editor core', () => {
   })
 
   it('parses and serializes custom nodes with their stable ID attributes', async () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const editor = createScriptEditor({
       session,
       episodeId: 'episode_001',
@@ -159,7 +159,7 @@ describe('script editor core', () => {
   })
 
   it('renders scene numbers in the editor without touching getJSON', async () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const editor = createScriptEditor({
       session,
       episodeId: 'episode_001',
@@ -201,7 +201,7 @@ describe('script editor core', () => {
   })
 
   it('shows the omitted text for an omitted scene', async () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     session.setFormatConfig({ ...DEFAULT_FORMAT_CONFIG, showSceneNumbers: true })
     const editor = createScriptEditor({
       session,
@@ -220,7 +220,7 @@ describe('script editor core', () => {
   })
 
   it('renders the heading as editable segments with the raw content kept in layout', async () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const editor = createScriptEditor({
       session,
       episodeId: 'episode_001',
@@ -245,7 +245,7 @@ describe('script editor core', () => {
   })
 
   it('keeps the formatted segments visible regardless of editor focus', async () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const editor = createScriptEditor({
       session,
       episodeId: 'episode_001',
@@ -278,7 +278,7 @@ describe('script editor core', () => {
   })
 
   it('switches the formatted heading when the format changes', async () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const editor = createScriptEditor({
       session,
       episodeId: 'episode_001',
@@ -301,7 +301,7 @@ describe('script editor core', () => {
   })
 
   it('appends the asian colon to character cues', async () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const editor = createScriptEditor({
       session,
       episodeId: 'episode_001',

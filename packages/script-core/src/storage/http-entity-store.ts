@@ -1,9 +1,10 @@
 import type { EntityRefreshKind, EntityRelation, EntityStore } from '../entity-store.js'
+import { throwIfDramaMissing } from '../errors.js'
 import type { Character, Location, Prop, WorldSetting } from '../schema.js'
 
 /**
  * Asset store backed by the DreamLoom server's asset routes
- * (`<baseUrl>/workspaces/<workspaceId>/assets`). `url()` is a pure local
+ * (`<baseUrl>/dramas/<dramaId>/assets`). `url()` is a pure local
  * string concat — asset bytes are fetched by the browser/<img> directly.
  */
 export interface AssetStore {
@@ -28,7 +29,7 @@ type WorldSettingListDto = { worldSettings: WorldSetting[] }
 
 /**
  * EntityStore backed by the DreamLoom server's entity routes
- * (`<baseUrl>/workspaces/<workspaceId>/characters|locations|props[/relations]|world-settings`).
+ * (`<baseUrl>/dramas/<dramaId>/characters|locations|props[/relations]|world-settings`).
  *
  * Write-through semantics (pinned by the EntityStore contract): upserts and
  * deletes mutate the local cache and notify subscribers SYNCHRONOUSLY, then
@@ -45,11 +46,11 @@ type WorldSettingListDto = { worldSettings: WorldSetting[] }
  */
 export function createHttpEntityStore(
   baseUrl: string,
-  workspaceId: string,
+  dramaId: string,
   fetchFn: typeof fetch = fetch,
 ): EntityStore {
   const root = baseUrl.replace(/\/+$/, '')
-  const base = `${root}/workspaces/${encodeURIComponent(workspaceId)}`
+  const base = `${root}/dramas/${encodeURIComponent(dramaId)}`
 
   const characters = new Map<string, Character>()
   const locations = new Map<string, Location>()
@@ -80,6 +81,7 @@ export function createHttpEntityStore(
     }
     const response = await fetchFn(`${base}${path}`, init)
     if (response.status < 200 || response.status >= 300) {
+      await throwIfDramaMissing(response)
       throw new Error(`HttpEntityStore: ${method} ${path} failed with status ${response.status}`)
     }
   }
@@ -87,6 +89,7 @@ export function createHttpEntityStore(
   async function getJson<T>(path: string): Promise<T> {
     const response = await fetchFn(`${base}${path}`)
     if (response.status !== 200) {
+      await throwIfDramaMissing(response)
       throw new Error(`HttpEntityStore: GET ${path} failed with status ${response.status}`)
     }
     return (await response.json()) as T
@@ -358,11 +361,11 @@ export function createHttpEntityStore(
  */
 export function createHttpAssetStore(
   baseUrl: string,
-  workspaceId: string,
+  dramaId: string,
   fetchFn: typeof fetch = fetch,
 ): AssetStore {
   const root = baseUrl.replace(/\/+$/, '')
-  const base = `${root}/workspaces/${encodeURIComponent(workspaceId)}`
+  const base = `${root}/dramas/${encodeURIComponent(dramaId)}`
   return {
     async upload(file, type) {
       const form = new FormData()
@@ -372,6 +375,7 @@ export function createHttpAssetStore(
         body: form,
       })
       if (response.status < 200 || response.status >= 300) {
+        await throwIfDramaMissing(response)
         throw new Error(`HttpAssetStore: POST /assets failed with status ${response.status}`)
       }
       return (await response.json()) as { assetId: string }

@@ -1,15 +1,15 @@
 /**
  * Client for the server's PI-agent API
- * (`<baseUrl>/workspaces/<workspaceId>/agent/...`). Mirrors the imageGen/videoGen
+ * (`<baseUrl>/dramas/<dramaId>/agent/...`). Mirrors the imageGen/videoGen
  * client: baseUrl is the API root ('/api' in the browser, absolute in tests),
- * workspaceId is path-encoded.
+ * dramaId is path-encoded.
  */
 import type { UIMessage } from 'ai'
 
 /** Coordinates of the agent API; mirrors the imageGen/videoGen client config. */
 export type AgentClientConfig = {
   baseUrl: string
-  workspaceId: string
+  dramaId: string
   fetchFn: typeof fetch
 }
 
@@ -20,7 +20,7 @@ export type AgentProviderDto = {
 
 export type AgentSessionDto = {
   id: string
-  workspaceId: string
+  dramaId: string
   title: string
   provider: string | null
   model: string | null
@@ -29,7 +29,7 @@ export type AgentSessionDto = {
 }
 
 function agentUrl(cfg: AgentClientConfig, path: string): string {
-  return `${cfg.baseUrl}/workspaces/${encodeURIComponent(cfg.workspaceId)}/agent${path}`
+  return `${cfg.baseUrl}/dramas/${encodeURIComponent(cfg.dramaId)}/agent${path}`
 }
 
 export async function request<T>(cfg: AgentClientConfig, path: string, init?: RequestInit): Promise<T> {

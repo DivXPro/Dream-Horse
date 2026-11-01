@@ -1,12 +1,12 @@
 import type { Character, EntityStore, Location, ProductionSettings, SceneProjection, Shot } from '@dreamloom/script-core'
 
 /**
- * Structured video-generation materials, assembled from the CRDT workspace
+ * Structured video-generation materials, assembled from the CRDT drama
  * (the server has no CRDT access — Laper-style, the client ships materials
  * and the server's composer agent synthesizes the final prompt).
  */
 export type VideoBriefCharacter = {
-  /** Workspace character id, used by the server to auto-bind video resources. */
+  /** Drama character id, used by the server to auto-bind video resources. */
   characterId?: string
   name: string
   appearance?: string

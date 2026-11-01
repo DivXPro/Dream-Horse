@@ -36,12 +36,12 @@ const EMPTY_STATE: RefImageState = {
 
 export type ImageGenClientConfig = {
   baseUrl: string
-  workspaceId: string
+  dramaId: string
   fetchFn?: typeof fetch
 }
 
 /**
- * Workspace image-gen jobs indexed by request.refId (characterId, locationId
+ * Drama image-gen jobs indexed by request.refId (characterId, locationId
  * or sceneId depending on the chain). Same lifecycle as useVideoGenJobs: one
  * hook per view, jobs load once on mount, then re-list every 2s only while any
  * job is running — the server advances async jobs on read (lazy poll), so
@@ -63,7 +63,7 @@ export function useImageGenJobs(config: ImageGenClientConfig | null) {
     const c = configRef.current
     if (!c) return
     try {
-      const serverJobs = await listImageJobs(c.baseUrl, c.workspaceId, LIST_LIMIT, c.fetchFn ?? fetch)
+      const serverJobs = await listImageJobs(c.baseUrl, c.dramaId, LIST_LIMIT, c.fetchFn ?? fetch)
       // 服务端列表不含仍在提交中的乐观占位——合并保留,否则首次轮询
       // 会把进度条抹掉。
       setJobs((prev) => [
@@ -76,16 +76,16 @@ export function useImageGenJobs(config: ImageGenClientConfig | null) {
   }, [])
 
   const baseUrl = config?.baseUrl
-  const workspaceId = config?.workspaceId
+  const dramaId = config?.dramaId
 
   // Initial load: provider capabilities (dialog options) + the job list.
   useEffect(() => {
-    if (!baseUrl || !workspaceId) return
+    if (!baseUrl || !dramaId) return
     const fetchFn = configRef.current?.fetchFn ?? fetch
     let cancelled = false
     void (async () => {
       try {
-        const advertised = await listImageGenProviders(baseUrl, workspaceId, fetchFn)
+        const advertised = await listImageGenProviders(baseUrl, dramaId, fetchFn)
         if (cancelled) return
         setProviders(advertised.providers)
         setDefaultProvider(advertised.defaultProvider)
@@ -97,7 +97,7 @@ export function useImageGenJobs(config: ImageGenClientConfig | null) {
     return () => {
       cancelled = true
     }
-  }, [baseUrl, workspaceId, refresh])
+  }, [baseUrl, dramaId, refresh])
 
   // Poll only while something can still advance.
   const hasRunning = jobs.some((job) => job.status === 'running')
@@ -116,7 +116,7 @@ export function useImageGenJobs(config: ImageGenClientConfig | null) {
     // 动进度条与按钮禁用;POST 返回后用真实任务替换,失败则撤掉占位。
     const optimistic: ImageGenJobDto = {
       id: `${OPTIMISTIC_PREFIX}${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      workspaceId: c.workspaceId,
+      dramaId: c.dramaId,
       provider: '',
       model: null,
       status: 'running',
@@ -128,7 +128,7 @@ export function useImageGenJobs(config: ImageGenClientConfig | null) {
     }
     setJobs((prev) => [optimistic, ...prev])
     try {
-      const job = await createAgentJob(c.baseUrl, c.workspaceId, body, c.fetchFn ?? fetch)
+      const job = await createAgentJob(c.baseUrl, c.dramaId, body, c.fetchFn ?? fetch)
       setJobs((prev) => [job, ...prev.filter((item) => item.id !== optimistic.id && item.id !== job.id)])
       return job
     } catch (err) {

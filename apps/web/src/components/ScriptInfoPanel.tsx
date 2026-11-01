@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { renderEpisodeText, useScriptFormatConfig } from '@dreamloom/script-react'
-import { exportWorkspaceSnapshot } from '@dreamloom/script-core'
+import { exportDramaSnapshot } from '@dreamloom/script-core'
 import type { EpisodeId, EpisodeProjection, ScriptFormat } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -57,7 +57,7 @@ export function ScriptInfoPanel(props: ScriptInfoPanelProps) {
   )
 
   const exportEpisode = (extension: 'txt' | 'md') => {
-    const episode = exportWorkspaceSnapshot(session).episodes[episodeId]
+    const episode = exportDramaSnapshot(session).episodes[episodeId]
     if (!episode) return
     const text = renderEpisodeText(episode, format, config, entityStore)
     const blob = new Blob([text], {

@@ -9,7 +9,7 @@ import { createTestRuntime, renderWithRuntime } from './helpers.js'
 function renderLocationsWithImageGen(fetchFn: typeof fetch) {
   const runtime = {
     ...createTestRuntime(),
-    imageGen: { baseUrl: '/api', workspaceId: 'workspace_dreamloom', fetchFn },
+    imageGen: { baseUrl: '/api', dramaId: 'dreamloom', fetchFn },
   }
   return {
     runtime,
@@ -43,7 +43,7 @@ function makeImageGenFetch(
       return jsonResponse({
         job: {
           id: 'job_1',
-          workspaceId: 'workspace_dreamloom',
+          dramaId: 'dreamloom',
           provider: 'mock',
           model: null,
           status: 'running',
@@ -118,7 +118,7 @@ test('挂载时只有主图，派生图出现后自动切到多视角', async ()
   const fetchFn = makeImageGenFetch([])
   const runtime = {
     ...createTestRuntime(),
-    imageGen: { baseUrl: '/api', workspaceId: 'workspace_dreamloom', fetchFn },
+    imageGen: { baseUrl: '/api', dramaId: 'dreamloom', fetchFn },
   }
   const location = runtime.entityStore.getLocation('location_001')!
   runtime.entityStore.upsertLocation({ ...location, imageAssetId: 'asset_main' })
@@ -147,7 +147,7 @@ test('多视角任务失败后重试直接重发派生链，不打开主图弹�
   const posted: Record<string, unknown>[] = []
   const failedJob = {
     id: 'job_failed_multi',
-    workspaceId: 'workspace_dreamloom',
+    dramaId: 'dreamloom',
     provider: 'mock',
     model: null,
     status: 'failed',
@@ -250,7 +250,7 @@ test('删除多视角保留主图并退回主图视图', async () => {
 test('场地生成任务运行中隐藏多视角生成重抽和删除并保留 busy 遮罩', async () => {
   const runningJob = {
     id: 'job_running',
-    workspaceId: 'workspace_dreamloom',
+    dramaId: 'dreamloom',
     provider: 'mock',
     model: null,
     status: 'running',

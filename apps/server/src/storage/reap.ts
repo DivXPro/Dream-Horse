@@ -5,8 +5,8 @@ import type { ObjectStorage } from './types.js'
 
 /**
  * Whether any character/location/prop still references `assetId`. Checks are
- * global (not workspace-scoped) because asset ids are unique across the app —
- * a cross-workspace reference is still a live reference we must respect.
+ * global (not drama-scoped) because asset ids are unique across the app —
+ * a cross-drama reference is still a live reference we must respect.
  */
 export async function assetIsReferenced(db: Db, assetId: string): Promise<boolean> {
   const characterHits = await db

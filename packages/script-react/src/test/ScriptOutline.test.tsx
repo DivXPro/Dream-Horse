@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import {
   createMemoryEntityDictionary,
-  createWorkspaceSession,
+  createDramaSession,
   getEpisodeProjection,
   seedFeatureFilm,
   seedFeatureFilmEntities,
@@ -10,7 +10,7 @@ import {
 import { ScriptOutline } from '../index.js'
 
 function renderOutline(format: 'hollywood' | 'asian' = 'hollywood') {
-  const session = createWorkspaceSession(seedFeatureFilm())
+  const session = createDramaSession(seedFeatureFilm())
   const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
   const projection = getEpisodeProjection(session, dictionary, 'episode_001')
   render(
@@ -45,7 +45,7 @@ describe('ScriptOutline 固定亚洲格式', () => {
   })
 
   it('falls back to the raw heading text when it does not parse', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
     // 自由文本场标题(无 内景./INT. 等标记),解析不出结构化字段
     session.insertSceneHeading({

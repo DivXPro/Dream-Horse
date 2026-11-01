@@ -9,15 +9,15 @@ import {
   createLocationAndAssignToScene,
   createMemoryEntityDictionary,
   createRecoveryDraft,
-  createWorkspaceSession,
+  createDramaSession,
   seedFeatureFilm,
 } from '../src/index.js'
 
 describe('sync boundary', () => {
   it('converges two sessions after updates arrive in reverse order', () => {
     const bus = new InMemoryUpdateBus()
-    const a = createWorkspaceSession(seedFeatureFilm())
-    const b = createWorkspaceSession(seedFeatureFilm())
+    const a = createDramaSession(seedFeatureFilm())
+    const b = createDramaSession(seedFeatureFilm())
     const dictionaryA = createMemoryEntityDictionary()
     const dictionaryB = createMemoryEntityDictionary()
     bus.attach(a)
@@ -38,7 +38,7 @@ describe('sync boundary', () => {
 
   it('never opens a network connection or sends updates', async () => {
     const transport = new LocalOnlyTransport()
-    await transport.connect('workspace_fixture')
+    await transport.connect('fixture')
     transport.sendUpdate(new Uint8Array([1, 2]))
     const unsubscribe = transport.onUpdate(() => {})
     expect(unsubscribe).toBeTypeOf('function')
@@ -49,7 +49,7 @@ describe('sync boundary', () => {
 describe('update-carried repair', () => {
   /** 绕过受控写入路径,直接造一个坏 sceneHeading 节点(缺稳定 id)。 */
   function insertRawSceneHeading(
-    session: ReturnType<typeof createWorkspaceSession>,
+    session: ReturnType<typeof createDramaSession>,
     attrs?: Record<string, string>,
   ): void {
     const binding = session.getEditorBinding('episode_001')
@@ -67,11 +67,11 @@ describe('update-carried repair', () => {
   it('heals a sceneHeading missing blockId arriving via an update, preserving its sceneId', () => {
     // 线上事故同形:坏块活在 CRDT 历史里随同步分发,接收方导入后必须自愈,
     // 否则严格导出校验让每个副本都炸。
-    const source = createWorkspaceSession(seedFeatureFilm())
+    const source = createDramaSession(seedFeatureFilm())
     insertRawSceneHeading(source, { sceneId: 'scene_b5l6zqhwozil' })
     const update = source.exportUpdate()
 
-    const replica = createWorkspaceSession(seedFeatureFilm())
+    const replica = createDramaSession(seedFeatureFilm())
     const notes = replica.importUpdate(update)
 
     const first = replica
@@ -86,11 +86,11 @@ describe('update-carried repair', () => {
   })
 
   it('heals a sceneHeading without any attributes arriving via an update', () => {
-    const source = createWorkspaceSession(seedFeatureFilm())
+    const source = createDramaSession(seedFeatureFilm())
     insertRawSceneHeading(source)
     const update = source.exportUpdate()
 
-    const replica = createWorkspaceSession(seedFeatureFilm())
+    const replica = createDramaSession(seedFeatureFilm())
     replica.importUpdate(update)
 
     const blocks = replica.getEpisodeBlocks('episode_001')
@@ -134,8 +134,8 @@ describe('write leases', () => {
   })
 
   it('keeps rejected local updates in a recovery draft instead of the shared replica', () => {
-    const shared = createWorkspaceSession(seedFeatureFilm())
-    const local = createWorkspaceSession(seedFeatureFilm())
+    const shared = createDramaSession(seedFeatureFilm())
+    const local = createDramaSession(seedFeatureFilm())
     const dictionary = createMemoryEntityDictionary()
 
     const locationId = createLocationAndAssignToScene(local, dictionary, {
@@ -144,7 +144,7 @@ describe('write leases', () => {
     })
 
     const draft = createRecoveryDraft(local, 'recovery-draft')
-    expect(draft.workspaceId).toBe('recovery-draft')
+    expect(draft.dramaId).toBe('recovery-draft')
     // The entity lives in the external dictionary; the rejected update is
     // preserved in the draft only as the scene reference on the Loro document.
     expect(dictionary.getLocations().map((item) => item.name)).toContain('草稿地点')

@@ -7,7 +7,7 @@ import type {
   EpisodeId,
   EpisodeProjection,
   ScriptFormat,
-  WorkspaceSession,
+  DramaSession,
 } from '@dreamloom/script-core'
 import { ScriptNodes } from '../extensions/script-nodes.js'
 import { createScriptExtensions } from '../extensions/script-commands.js'
@@ -23,7 +23,7 @@ import { useScriptProjection } from './useScriptProjection.js'
 const EMPTY_DICTIONARY = createMemoryEntityDictionary()
 
 export type UseScriptEditorOptions = {
-  session: WorkspaceSession
+  session: DramaSession
   episodeId: EpisodeId
   format: ScriptFormat
   editable?: boolean

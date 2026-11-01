@@ -1,29 +1,29 @@
 import {
   createMemoryEntityDictionary,
-  createWorkspaceSession,
+  createDramaSession,
   seedFeatureFilm,
   seedFeatureFilmEntities,
 } from '@dreamloom/script-core'
 import type {
   EntityDictionary,
-  WorkspaceSnapshot,
-  WorkspaceSession,
+  DramaSnapshot,
+  DramaSession,
 } from '@dreamloom/script-core'
 
 /** Fixed feature-film fixture shared with unit tests and the Web app. */
-export function createFixtureSession(): WorkspaceSession {
-  return createWorkspaceSession(seedFeatureFilm())
+export function createFixtureSession(): DramaSession {
+  return createDramaSession(seedFeatureFilm())
 }
 
-/** Feature-film fixture bound to a named workspace (e.g. for persistence). */
-export function createNamedFixtureSession(workspaceId: string): WorkspaceSession {
-  return createWorkspaceSession({ ...seedFeatureFilm(), workspaceId })
+/** Feature-film fixture bound to a named drama (e.g. for persistence). */
+export function createNamedFixtureSession(dramaId: string): DramaSession {
+  return createDramaSession({ ...seedFeatureFilm(), dramaId })
 }
 
-/** A blank workspace with one empty action block to type into. */
-export function createBlankSnapshot(): WorkspaceSnapshot {
+/** A blank drama with one empty action block to type into. */
+export function createBlankSnapshot(): DramaSnapshot {
   return {
-    workspaceId: 'workspace_blank',
+    dramaId: 'drama_blank',
     episodes: {
       episode_001: {
         episodeId: 'episode_001',

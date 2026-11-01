@@ -7,7 +7,7 @@ import {
   locateScene,
   useScriptProjection,
 } from '@dreamloom/script-react'
-import { exportWorkspaceSnapshot, setPreferredFormat } from '@dreamloom/script-core'
+import { exportDramaSnapshot, setPreferredFormat } from '@dreamloom/script-core'
 import type { EpisodeId, SceneId, ScriptFormat } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
 import { useAppRuntime } from '../runtime.js'
@@ -26,7 +26,7 @@ const SUB_NAV = [
  * the storyboard pages), and the right info panel (view-mode switch, format
  * switch, stats, export — script sub-view only). Prop-less by contract — everything comes
  * from AppRuntimeContext. The editor and storyboard sub-view are route-driven
- * beneath the selected workspace path.
+ * beneath the selected drama path.
  */
 export function ScriptView() {
   const { session, entityStore } = useAppRuntime()
@@ -63,7 +63,7 @@ export function ScriptView() {
   )
   const projection = useScriptProjection(session, entityStore, episodeId)
   const paged = route.name === 'script' && route.view === 'paged'
-  // 场景锚点深链(#/scripts/<workspaceId>/episodes/<episodeId>/<sceneId>):
+  // 场景锚点深链(#/dramas/<dramaId>/episodes/<episodeId>/<sceneId>):
   // 编辑器文档就绪后定位一次。hash 保留 sceneId 以便刷新/收藏;lastLocateKey
   // 防止投影每次更新都重新定位抢走滚动位置。
   const lastLocateKey = useRef<string | null>(null)
@@ -88,7 +88,7 @@ export function ScriptView() {
   // 字数: plain text-length sum over the episode blocks. Piggybacks on the
   // projection memo so it recomputes whenever the session changes.
   const charCount = useMemo(() => {
-    const episode = exportWorkspaceSnapshot(session).episodes[episodeId]
+    const episode = exportDramaSnapshot(session).episodes[episodeId]
     if (!episode) return 0
     return episode.blocks.reduce((sum, block) => sum + block.text.length, 0)
   }, [session, projection])

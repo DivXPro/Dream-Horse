@@ -9,7 +9,7 @@ import type { VideoResourceDto } from '../videogen/resources.js'
 function resource(over: Partial<VideoResourceDto>): VideoResourceDto {
   return {
     id: 'vres_1',
-    workspaceId: 'ws',
+    dramaId: 'ws',
     provider: 'kres',
     kind: 'subject',
     name: '林萧',
@@ -72,12 +72,12 @@ function harness(
   }) as unknown as typeof fetch
 
   const runtime = {
-    workspaceId: 'ws',
+    dramaId: 'ws',
     session: {} as never,
     entityStore: {} as never,
     assetStore: { upload, url: (id: string) => `/api/assets/${id}` },
     persistence: { flush: async () => {}, getStatus: () => ({}) as never, dispose: () => {} },
-    videoGen: { baseUrl: '/api', workspaceId: 'ws', fetchFn },
+    videoGen: { baseUrl: '/api', dramaId: 'ws', fetchFn },
   } as unknown as AppRuntime
 
   const wrapper = ({ children }: { children: ReactNode }) => (

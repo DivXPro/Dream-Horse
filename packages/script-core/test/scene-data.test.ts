@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createWorkspaceSession, seedFeatureFilm } from '../src/index.js'
+import { createDramaSession, seedFeatureFilm } from '../src/index.js'
 import type { ProductionRoll, ProductionShot, Shot } from '../src/index.js'
 
 function shot(overrides: Partial<Shot> = {}): Shot {
@@ -40,7 +40,7 @@ function productionShot(overrides: Partial<ProductionShot> = {}): ProductionShot
 
 describe('scene data cleanup', () => {
   it('removes storyboard and production data for removed scene ids', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     session.upsertShot(shot())
     session.upsertProductionRoll(productionRoll())
     session.upsertProductionShot(productionShot())
@@ -55,7 +55,7 @@ describe('scene data cleanup', () => {
   })
 
   it('leaves other scenes untouched', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     session.upsertShot(shot({ id: 'shot_other', sceneId: 'scene_003' }))
     session.upsertShot(shot())
 
@@ -66,7 +66,7 @@ describe('scene data cleanup', () => {
   })
 
   it('is a no-op for empty or unknown scene ids', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const before = session.exportSnapshot()
 
     expect(session.deleteSceneData([])).toEqual({

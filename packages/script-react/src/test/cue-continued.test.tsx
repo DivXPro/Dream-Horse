@@ -4,7 +4,7 @@ import { act } from 'react'
 import { render, screen } from '@testing-library/react'
 import {
   createMemoryEntityDictionary,
-  createWorkspaceSession,
+  createDramaSession,
   seedFeatureFilm,
   seedFeatureFilmEntities,
 } from '@dreamloom/script-core'
@@ -16,7 +16,7 @@ import { ScriptEditor, createScriptEditor } from '../index.js'
 const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 function createEditor() {
-  const session = createWorkspaceSession(seedFeatureFilm())
+  const session = createDramaSession(seedFeatureFilm())
   return createScriptEditor({
     session,
     episodeId: 'episode_001',
@@ -115,7 +115,7 @@ describe('isContinuedCue', () => {
 describe('cue CONT\'D marker rendering', () => {
   function renderEditor() {
     const editorRef: { current: Editor | null } = { current: null }
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     render(
       <ScriptEditor
         session={session}

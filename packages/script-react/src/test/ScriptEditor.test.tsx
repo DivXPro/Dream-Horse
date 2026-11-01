@@ -7,8 +7,8 @@ import type { Editor } from '@tiptap/core'
 import {
   acceptSuggestion,
   createMemoryEntityDictionary,
-  createWorkspaceSession,
-  openWorkspaceStore,
+  createDramaSession,
+  openDramaStore,
   seedFeatureFilm,
   seedFeatureFilmEntities,
 } from '@dreamloom/script-core'
@@ -23,7 +23,7 @@ describe('ScriptEditor', () => {
   it('maps the editorStyle prop onto --dl-* CSS variables on the root', () => {
     render(
       <ScriptEditor
-        session={createWorkspaceSession(seedFeatureFilm())}
+        session={createDramaSession(seedFeatureFilm())}
         episodeId="episode_001"
         format="hollywood"
         editorStyle={{
@@ -48,7 +48,7 @@ describe('ScriptEditor', () => {
   it('sets no text-style variables without the editorStyle prop', () => {
     render(
       <ScriptEditor
-        session={createWorkspaceSession(seedFeatureFilm())}
+        session={createDramaSession(seedFeatureFilm())}
         episodeId="episode_001"
         format="hollywood"
       />,
@@ -60,7 +60,7 @@ describe('ScriptEditor', () => {
   it('makes an unleased scene read-only', () => {
     render(
       <ScriptEditor
-        session={createWorkspaceSession(seedFeatureFilm())}
+        session={createDramaSession(seedFeatureFilm())}
         episodeId="episode_001"
         format="asian"
         lease={null}
@@ -70,7 +70,7 @@ describe('ScriptEditor', () => {
   })
 
   it('switches the root format class without mutating the semantic snapshot', async () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const { rerender } = render(
       <ScriptEditor session={session} episodeId="episode_001" format="hollywood" />,
     )
@@ -84,8 +84,8 @@ describe('ScriptEditor', () => {
   })
 
   it('invokes onSuggestionsChange with a scene-heading suggestion and accepting updates the projection', async () => {
-    const store = await openWorkspaceStore('react-suggestions-db')
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const store = await openDramaStore('react-suggestions-db')
+    const session = createDramaSession(seedFeatureFilm())
     const onSuggestionsChange = vi.fn()
     const editorRef = createRef<Editor | null>()
     render(
@@ -126,8 +126,8 @@ describe('ScriptEditor', () => {
   })
 
   it('does not re-render a selection subscriber when an unrelated scene text block changes', async () => {
-    const sessionA = createWorkspaceSession(seedFeatureFilm())
-    const sessionB = createWorkspaceSession(seedFeatureFilm())
+    const sessionA = createDramaSession(seedFeatureFilm())
+    const sessionB = createDramaSession(seedFeatureFilm())
     const editor = createScriptEditor({
       session: sessionA,
       episodeId: 'episode_001',
@@ -170,7 +170,7 @@ describe('paper style injection', () => {
     })
     render(
       <ScriptEditor
-        session={createWorkspaceSession(seedFeatureFilm())}
+        session={createDramaSession(seedFeatureFilm())}
         episodeId="episode_001"
         format="hollywood"
       />,
@@ -187,7 +187,7 @@ describe('paper style injection', () => {
   it('renders an unstyled sheet when no paper is registered', async () => {
     render(
       <ScriptEditor
-        session={createWorkspaceSession(seedFeatureFilm())}
+        session={createDramaSession(seedFeatureFilm())}
         episodeId="episode_001"
         format="hollywood"
       />,

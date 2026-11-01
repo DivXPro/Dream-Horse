@@ -4,7 +4,7 @@ import { ThemeProvider } from 'next-themes'
 import {
   createId,
   createMemoryEntityStore,
-  createWorkspaceSession,
+  createDramaSession,
   seedFeatureFilm,
   seedFeatureFilmEntities,
 } from '@dreamloom/script-core'
@@ -14,7 +14,7 @@ import type {
   ProductionShot,
   SceneId,
   Shot,
-  WorkspaceSession,
+  DramaSession,
 } from '@dreamloom/script-core'
 import { ProductionView } from './ProductionView.js'
 import { AppRuntimeContext } from '../runtime.js'
@@ -55,14 +55,14 @@ vi.mock('@xyflow/react', () => ({
 afterEach(cleanup)
 
 beforeEach(() => {
-  location.hash = '#/scripts/workspace_test/production'
+  location.hash = '#/dramas/drama_test/production'
 })
 
 /** fixture 三场的标题。 */
 const SCENE_HEADINGS = ['内景. 旧货码头 - 夜', '外景. 茶馆后门 - 日', '内景. 旧货码头 - 黄昏']
 
 function makeWorld() {
-  const session = createWorkspaceSession({ ...seedFeatureFilm(), workspaceId: 'workspace_test' })
+  const session = createDramaSession({ ...seedFeatureFilm(), dramaId: 'drama_test' })
   const entityStore = createMemoryEntityStore(seedFeatureFilmEntities())
   // scene_001 的剧本分镜:@林萧,出场人物推导与「引用剧本分镜」都要它。
   session.upsertShot({
@@ -132,7 +132,7 @@ function fakeApi(videoJobsList: () => VideoGenJobDto[]) {
       return json({
         job: {
           id: 'vjob_new',
-          workspaceId: 'ws',
+          dramaId: 'ws',
           provider: 'seedance',
           model: null,
           status: 'running',
@@ -155,7 +155,7 @@ function fakeApi(videoJobsList: () => VideoGenJobDto[]) {
 function sceneJob(over: Partial<VideoGenJobDto>): VideoGenJobDto {
   return {
     id: 'vjob_x',
-    workspaceId: 'ws',
+    dramaId: 'ws',
     provider: 'seedance',
     model: null,
     status: 'succeeded',
@@ -177,12 +177,12 @@ function sceneJob(over: Partial<VideoGenJobDto>): VideoGenJobDto {
 }
 
 function renderView(
-  session: WorkspaceSession,
+  session: DramaSession,
   entityStore: EntityStore,
   gen?: { fetchFn: typeof fetch },
 ) {
   const runtime: AppRuntime = {
-    workspaceId: 'workspace_test',
+    dramaId: 'drama_test',
     session,
     entityStore,
     assetStore: {
@@ -196,8 +196,8 @@ function renderView(
     },
     ...(gen
       ? {
-          videoGen: { baseUrl: '/api', workspaceId: 'ws', fetchFn: gen.fetchFn },
-          imageGen: { baseUrl: '/api', workspaceId: 'ws', fetchFn: gen.fetchFn },
+          videoGen: { baseUrl: '/api', dramaId: 'ws', fetchFn: gen.fetchFn },
+          imageGen: { baseUrl: '/api', dramaId: 'ws', fetchFn: gen.fetchFn },
         }
       : {}),
   }
@@ -209,7 +209,7 @@ function renderView(
 }
 
 const addRoll = (
-  session: WorkspaceSession,
+  session: DramaSession,
   over: Partial<ProductionRoll> & Pick<ProductionRoll, 'sceneId'>,
 ) => {
   const roll: ProductionRoll = {
@@ -224,7 +224,7 @@ const addRoll = (
 }
 
 const upsertProductionShot = (
-  session: WorkspaceSession,
+  session: DramaSession,
   over: Partial<ProductionShot> = {},
 ) => {
   const shot: ProductionShot = {
@@ -261,7 +261,7 @@ describe('ProductionView 场次导航与泳道', () => {
       'aria-current',
       'true',
     )
-    await waitFor(() => expect(location.hash).toBe('#/scripts/workspace_test/production/episode_001/scene_001'))
+    await waitFor(() => expect(location.hash).toBe('#/dramas/drama_test/production/episode_001/scene_001'))
   })
 
   test('点击导航切换场次,flow 只渲染当前场次的节点', async () => {
@@ -272,7 +272,7 @@ describe('ProductionView 场次导航与泳道', () => {
     renderView(session, entityStore)
 
     fireEvent.click(await screen.findByTestId('scene-rail-item-scene_002'))
-    await waitFor(() => expect(location.hash).toBe('#/scripts/workspace_test/production/episode_001/scene_002'))
+    await waitFor(() => expect(location.hash).toBe('#/dramas/drama_test/production/episode_001/scene_002'))
     // scene_002 有空卷(无制片分镜、无出场人物);有地点(茶馆后门)。
     expect(await screen.findByTestId('flow-location-location_002')).toBeInTheDocument()
     expect(screen.queryByTestId(/rf-node-shot:/)).not.toBeInTheDocument()
@@ -814,7 +814,7 @@ describe('ProductionView 主题与场次移除/恢复', () => {
       <ThemeProvider attribute="class" defaultTheme="dark">
         <AppRuntimeContext.Provider
           value={{
-            workspaceId: 'workspace_test',
+            dramaId: 'drama_test',
             session,
             entityStore,
             assetStore: { upload: async () => ({ assetId: 'a' }), url: (id: string) => `/api/assets/${id}` },

@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { createWorkspaceSession, seedFeatureFilm } from '../src/index.js'
-import type { ActionNodeSchema, WorkspaceSnapshot } from '../src/index.js'
+import { createDramaSession, seedFeatureFilm } from '../src/index.js'
+import type { ActionNodeSchema, DramaSnapshot } from '../src/index.js'
 import type { z } from 'zod'
 
 type ActionNode = z.infer<typeof ActionNodeSchema>
 
 /** The fixture with a character mention inserted mid-text into block_002. */
-function seedWithMention(): WorkspaceSnapshot {
+function seedWithMention(): DramaSnapshot {
   const snapshot = seedFeatureFilm()
   const action = snapshot.episodes.episode_001!.blocks.find(
     (block) => block.type === 'action',
@@ -18,7 +18,7 @@ function seedWithMention(): WorkspaceSnapshot {
 
 describe('inline character mentions in snapshots', () => {
   it('round-trips a mid-text mention through export → seed → export', () => {
-    const first = createWorkspaceSession(seedWithMention())
+    const first = createDramaSession(seedWithMention())
     const exported = first.exportSnapshot()
     const action = exported.episodes.episode_001!.blocks.find(
       (block) => block.type === 'action',
@@ -30,7 +30,7 @@ describe('inline character mentions in snapshots', () => {
     expect(action.mentions).toEqual([{ characterId: 'character_001', index: 2 }])
 
     // A session seeded from the exported snapshot decodes the same content.
-    const restored = createWorkspaceSession(exported)
+    const restored = createDramaSession(exported)
     const again = restored.exportSnapshot().episodes.episode_001!.blocks.find(
       (block) => block.type === 'action',
     ) as ActionNode
@@ -38,7 +38,7 @@ describe('inline character mentions in snapshots', () => {
   })
 
   it('keeps blocks without mentions free of the field', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const action = session
       .exportSnapshot()
       .episodes.episode_001!.blocks.find((block) => block.type === 'action')!

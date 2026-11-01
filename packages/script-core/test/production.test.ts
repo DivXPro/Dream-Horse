@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
-  createWorkspaceSession,
-  exportWorkspaceSnapshot,
+  createDramaSession,
+  exportDramaSnapshot,
   seedFeatureFilm,
 } from '../src/index.js'
 
-describe('workspace production (制片)', () => {
+describe('drama production (制片)', () => {
   it('scene production starts empty and patches merge', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     expect(session.getSceneProduction('scene_001')).toEqual({ sceneId: 'scene_001' })
 
     session.patchSceneProduction('scene_001', { storyboardAssetId: 'asset_sb_1' })
@@ -20,7 +20,7 @@ describe('workspace production (制片)', () => {
   })
 
   it('production records round-trip through the snapshot', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     session.patchSceneProduction('scene_001', {
       storyboardAssetId: 'asset_sb_1',
       videoSelectedAssetId: 'asset_v_2',
@@ -28,14 +28,14 @@ describe('workspace production (制片)', () => {
     })
     session.patchSceneProduction('scene_002', {})
 
-    const snapshot = exportWorkspaceSnapshot(session)
+    const snapshot = exportDramaSnapshot(session)
     expect(snapshot.production?.['scene_001']).toMatchObject({
       storyboardAssetId: 'asset_sb_1',
       videoSelectedAssetId: 'asset_v_2',
       continuity: 'lastFrame',
     })
 
-    const reloaded = createWorkspaceSession(snapshot)
+    const reloaded = createDramaSession(snapshot)
     // 加载迁移:已下沉字段从场级记录清除,带到按场合成的那一卷。
     const cleaned = reloaded.getSceneProduction('scene_001')
     expect(cleaned.videoSelectedAssetId).toBeUndefined()
@@ -50,7 +50,7 @@ describe('workspace production (制片)', () => {
   })
 
   it('production settings default to a 15s budget and persist overrides', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     expect(session.getProductionSettings()).toEqual({ budgetSec: 15 })
 
     session.setProductionSettings({
@@ -66,7 +66,7 @@ describe('workspace production (制片)', () => {
       budgetSec: 12,
     })
 
-    const reloaded = createWorkspaceSession(exportWorkspaceSnapshot(session))
+    const reloaded = createDramaSession(exportDramaSnapshot(session))
     expect(reloaded.getProductionSettings().productionLevel).toBe('ultra')
   })
 })

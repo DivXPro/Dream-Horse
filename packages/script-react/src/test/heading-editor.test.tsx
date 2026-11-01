@@ -6,7 +6,7 @@ import type { Editor } from '@tiptap/core'
 import {
   createMemoryEntityDictionary,
   createMemoryEntityStore,
-  createWorkspaceSession,
+  createDramaSession,
   seedFeatureFilm,
   seedFeatureFilmEntities,
 } from '@dreamloom/script-core'
@@ -32,7 +32,7 @@ const findPopupInput = () =>
   screen.findByLabelText(/搜索/) as Promise<HTMLInputElement>
 
 function createEditor() {
-  const session = createWorkspaceSession(seedFeatureFilm())
+  const session = createDramaSession(seedFeatureFilm())
   const dictionary = createMemoryEntityStore(seedFeatureFilmEntities())
   const editor = createScriptEditor({
     session,

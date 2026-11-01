@@ -14,9 +14,10 @@ import { generationTools } from './generation.js'
 import { preferenceTools } from './preferences.js'
 import { relationTools } from './relations.js'
 import { clientScriptToolDeclarations } from './script.js'
+import { skillTools } from './skills.js'
 
 export type AgentToolContext = {
-  workspaceId: string
+  dramaId: string
   db: Db
   storage: ObjectStorage
   imageGen: ImageGenEnvConfig
@@ -30,6 +31,7 @@ export type AgentToolContext = {
   /** 当前会话的附件服务与作用域:只读附件工具(list/read)的访问入口。
    *  可选——不构造附件工具集的工具测试可省略;生产装配点(agent.ts)必传。 */
   attachmentContext?: { service: AgentAttachmentService; scope: AttachmentScope }
+  agentSkillsDir?: URL
 }
 
 /**
@@ -43,6 +45,7 @@ export function buildAgentTools(ctx: AgentToolContext): Record<string, Tool> {
     ...assetTools(ctx),
     ...preferenceTools(ctx),
     ...relationTools(ctx),
+    ...skillTools(ctx.agentSkillsDir),
     ...clientScriptToolDeclarations(),
     ...(ctx.attachmentContext ? attachmentTools(ctx.attachmentContext) : {}),
   }

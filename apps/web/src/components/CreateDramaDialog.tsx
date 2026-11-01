@@ -3,16 +3,16 @@ import type { FormEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { createWorkspace } from '../workspaces/api.js'
-import type { WorkspaceSummary } from '../workspaces/api.js'
+import { createDrama } from '../dramas/api.js'
+import type { DramaSummary } from '../dramas/api.js'
 
-type CreateScriptDialogProps = {
+type CreateDramaDialogProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
-  onCreated: (workspace: WorkspaceSummary) => void
+  onCreated: (drama: DramaSummary) => void
 }
 
-export function CreateScriptDialog({ open, onOpenChange, onCreated }: CreateScriptDialogProps) {
+export function CreateDramaDialog({ open, onOpenChange, onCreated }: CreateDramaDialogProps) {
   const [name, setName] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -21,18 +21,18 @@ export function CreateScriptDialog({ open, onOpenChange, onCreated }: CreateScri
     event.preventDefault()
     const trimmed = name.trim()
     if (!trimmed) {
-      setError('请填写剧本名称。')
+      setError('请填写剧目名称。')
       return
     }
     setSaving(true)
     setError(null)
     try {
-      const workspace = await createWorkspace(trimmed)
+      const drama = await createDrama(trimmed)
       setName('')
-      onCreated(workspace)
+      onCreated(drama)
       onOpenChange(false)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '剧本创建失败，请重试。')
+      setError(cause instanceof Error ? cause.message : '剧目创建失败，请重试。')
     } finally {
       setSaving(false)
     }
@@ -47,13 +47,13 @@ export function CreateScriptDialog({ open, onOpenChange, onCreated }: CreateScri
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>新建剧本</DialogTitle>
-          <DialogDescription>创建一部独立作品，之后可以在作品中添加剧集。</DialogDescription>
+          <DialogTitle>新建剧目</DialogTitle>
+          <DialogDescription>创建一部独立剧目，之后可以在剧目中按集组织内容。</DialogDescription>
         </DialogHeader>
         <form onSubmit={(event) => void submit(event)} className="space-y-4">
           <div className="space-y-2">
             <label htmlFor="new-script-name" className="text-sm font-medium">
-              剧本名称
+              剧目名称
             </label>
             <Input
               id="new-script-name"

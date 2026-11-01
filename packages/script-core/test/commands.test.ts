@@ -6,16 +6,16 @@ import {
   createLocationAndAssignToScene,
   createMemoryEntityDictionary,
   createScene,
-  createWorkspaceSession,
+  createDramaSession,
   redo,
   seedFeatureFilm,
   undo,
 } from '../src/index.js'
 import type { Character, CharacterId, LocationId } from '../src/index.js'
 
-describe('workspace commands', () => {
+describe('drama commands', () => {
   it('creates a location and scene reference in one observable change', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const dictionary = createMemoryEntityDictionary()
     const events: number[] = []
     session.subscribe(() => events.push(1))
@@ -31,18 +31,18 @@ describe('workspace commands', () => {
   })
 
   it('keeps IDs unchanged when importing duplicate and out-of-order updates', () => {
-    const source = createWorkspaceSession(seedFeatureFilm())
+    const source = createDramaSession(seedFeatureFilm())
     const dictionary = createMemoryEntityDictionary()
     createLocationAndAssignToScene(source, dictionary, { sceneId: 'scene_001', name: '新地点' })
     const update = source.exportUpdate()
-    const replica = createWorkspaceSession(seedFeatureFilm())
+    const replica = createDramaSession(seedFeatureFilm())
     replica.importUpdate(update)
     replica.importUpdate(update)
     expect(replica.exportSnapshot()).toEqual(source.exportSnapshot())
   })
 
   it('undoes a location creation and restores the same stable location ID on redo', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const dictionary = createMemoryEntityDictionary()
     // Start from a fresh scene with no location so undo truly clears the ref.
     const created = createScene(session, {
@@ -70,8 +70,8 @@ describe('workspace commands', () => {
   })
 
   it('converges two replicas after importing updates in reverse order', () => {
-    const a = createWorkspaceSession(seedFeatureFilm())
-    const b = createWorkspaceSession(seedFeatureFilm())
+    const a = createDramaSession(seedFeatureFilm())
+    const b = createDramaSession(seedFeatureFilm())
     const dictionaryA = createMemoryEntityDictionary()
     const dictionaryB = createMemoryEntityDictionary()
 
@@ -93,7 +93,7 @@ describe('workspace commands', () => {
 
 describe('createScene location resolution', () => {
   it('links the scene to a freshly created location and writes canonical heading text', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const dictionary = createMemoryEntityDictionary()
 
     const result = createScene(session, {
@@ -113,7 +113,7 @@ describe('createScene location resolution', () => {
   })
 
   it('reuses an existing dictionary location matched by exact name', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const dictionary = createMemoryEntityDictionary()
     dictionary.upsertLocation({ id: 'location_x' as LocationId, name: '大堂', createdAt: Date.now() })
 
@@ -129,7 +129,7 @@ describe('createScene location resolution', () => {
   })
 
   it('keeps legacy bare-text behavior when only text is given', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
 
     const result = createScene(session, {
       episodeId: 'episode_001',
@@ -148,7 +148,7 @@ describe('createScene location resolution', () => {
 
 describe('appendBlocks', () => {
   it('appends content blocks at the end of a scene, before the next scene heading', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const dictionary = createMemoryEntityDictionary()
 
     const result = appendBlocks(session, dictionary, {
@@ -197,7 +197,7 @@ describe('appendBlocks', () => {
   })
 
   it('reuses an existing dictionary character matched by name', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const existing: Character = {
       id: 'character_001' as CharacterId,
       name: '老周',
@@ -223,7 +223,7 @@ describe('appendBlocks', () => {
   })
 
   it('inserts after afterBlockId instead of the scene end', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const dictionary = createMemoryEntityDictionary()
 
     const result = appendBlocks(session, dictionary, {
@@ -239,7 +239,7 @@ describe('appendBlocks', () => {
   })
 
   it('rejects an afterBlockId outside the target scene', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const dictionary = createMemoryEntityDictionary()
     // block_006 belongs to scene_002.
     const result = appendBlocks(session, dictionary, {
@@ -251,7 +251,7 @@ describe('appendBlocks', () => {
   })
 
   it('rejects a missing scene, empty batch, and blank text', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const dictionary = createMemoryEntityDictionary()
 
     expect(
@@ -289,7 +289,7 @@ describe('appendBlocks', () => {
   })
 
   it('undoes the whole batch as a single step', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const dictionary = createMemoryEntityDictionary()
     const before = session.getEpisodeBlocks('episode_001').length
 
@@ -317,7 +317,7 @@ describe('appendBlocks', () => {
 
 describe('createCharacterAndAssignCue color', () => {
   it('stores the explicit color and falls back to the default preset', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const dictionary = createMemoryEntityDictionary()
     const appended = appendBlocks(session, dictionary, {
       sceneId: 'scene_001',
@@ -350,7 +350,7 @@ describe('createCharacterAndAssignCue color', () => {
 
 describe('appendBlocks auto-created character color', () => {
   it('assigns a valid preset color instead of the old fixed default', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const dictionary = createMemoryEntityDictionary()
     const result = appendBlocks(session, dictionary, {
       sceneId: 'scene_001',

@@ -1,16 +1,16 @@
 import { cleanup, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { createWorkspaceSession, seedFeatureFilm } from '@dreamloom/script-core'
-import type { ProductionShot, ProductionShotId, Shot, ShotId, WorkspaceSession } from '@dreamloom/script-core'
+import { createDramaSession, seedFeatureFilm } from '@dreamloom/script-core'
+import type { ProductionShot, ProductionShotId, Shot, ShotId, DramaSession } from '@dreamloom/script-core'
 import type { ImageGenJobDto } from './api.js'
 import { useShotBindingBackfill } from './useShotBindingBackfill.js'
 
 afterEach(cleanup)
 
-const WS = 'workspace_dreamloom'
+const WS = 'dreamloom'
 
-function makeSession(): { session: WorkspaceSession; shot: Shot } {
-  const session = createWorkspaceSession({ ...seedFeatureFilm(), workspaceId: WS })
+function makeSession(): { session: DramaSession; shot: Shot } {
+  const session = createDramaSession({ ...seedFeatureFilm(), dramaId: WS })
   const shot: Shot = {
     id: 'shot_1' as ShotId,
     episodeId: 'episode_1' as Shot['episodeId'],
@@ -26,7 +26,7 @@ function makeSession(): { session: WorkspaceSession; shot: Shot } {
 function jobWith(partial: Partial<ImageGenJobDto> & { request: ImageGenJobDto['request'] }): ImageGenJobDto {
   return {
     id: 'imgjob_1',
-    workspaceId: WS,
+    dramaId: WS,
     provider: 'fake',
     model: null,
     status: 'succeeded',
@@ -56,8 +56,8 @@ function mockJobList(jobs: ImageGenJobDto[]) {
   return vi.fn(async () => new Response(JSON.stringify({ jobs }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
 }
 
-function renderBackfill(session: WorkspaceSession, fetchFn: typeof fetch) {
-  return renderHook(() => useShotBindingBackfill(session, { baseUrl: '', workspaceId: WS, fetchFn }, 'http://localhost/events'))
+function renderBackfill(session: DramaSession, fetchFn: typeof fetch) {
+  return renderHook(() => useShotBindingBackfill(session, { baseUrl: '', dramaId: WS, fetchFn }, 'http://localhost/events'))
 }
 
 describe('useShotBindingBackfill', () => {

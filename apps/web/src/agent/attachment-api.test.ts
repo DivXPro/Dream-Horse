@@ -13,7 +13,7 @@ const dto: AgentAttachmentDto = {
   mimeType: 'text/plain',
   sizeBytes: 5,
   createdAt: 1729999999,
-  downloadUrl: 'http://localhost/api/workspaces/workspace_dreamloom/agent/sessions/s1/attachments/att-1/content',
+  downloadUrl: 'http://localhost/api/dramas/dreamloom/agent/sessions/s1/attachments/att-1/content',
 }
 
 function jsonResponse(body: unknown, status = 200) {
@@ -24,7 +24,7 @@ function jsonResponse(body: unknown, status = 200) {
 }
 
 function config(fetchFn: typeof fetch): AgentClientConfig {
-  return { baseUrl: '/api', workspaceId: 'workspace_dreamloom', fetchFn }
+  return { baseUrl: '/api', dramaId: 'dreamloom', fetchFn }
 }
 
 describe('agent attachment api', () => {
@@ -33,7 +33,7 @@ describe('agent attachment api', () => {
     const out = await listAgentAttachments(config(fetchFn), 's1')
     expect(out.attachments).toHaveLength(1)
     const [url] = fetchFn.mock.calls[0]!
-    expect(String(url)).toBe('/api/workspaces/workspace_dreamloom/agent/sessions/s1/attachments')
+    expect(String(url)).toBe('/api/dramas/dreamloom/agent/sessions/s1/attachments')
   })
 
   test('upload sends multipart file without a manual content-type header', async () => {
@@ -65,7 +65,7 @@ describe('agent attachment api', () => {
     const fetchFn = vi.fn<typeof fetch>(async () => new Response(null, { status: 204 }))
     await deleteAgentAttachment(config(fetchFn), 's1', 'att-1')
     const [url, init] = fetchFn.mock.calls[0]!
-    expect(String(url)).toBe('/api/workspaces/workspace_dreamloom/agent/sessions/s1/attachments/att-1')
+    expect(String(url)).toBe('/api/dramas/dreamloom/agent/sessions/s1/attachments/att-1')
     expect(init?.method).toBe('DELETE')
   })
 

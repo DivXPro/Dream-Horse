@@ -4,7 +4,7 @@ import { fireEvent } from '@testing-library/react'
 import type { Editor } from '@tiptap/core'
 import {
   createMemoryEntityDictionary,
-  createWorkspaceSession,
+  createDramaSession,
   seedFeatureFilm,
   seedFeatureFilmEntities,
 } from '@dreamloom/script-core'
@@ -19,7 +19,7 @@ const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 function createEditor(pickers: PickerComponents) {
   const unregister = registerScriptComponents({ pickers })
-  const session = createWorkspaceSession(seedFeatureFilm())
+  const session = createDramaSession(seedFeatureFilm())
   const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
   const editor = createScriptEditor({
     session,
@@ -266,7 +266,7 @@ describe('injected pickers', () => {
   })
 
   it('falls back to the built-in pickers when nothing is injected', async () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
     const editor = createScriptEditor({
       session,

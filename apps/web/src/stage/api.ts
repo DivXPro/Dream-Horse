@@ -10,7 +10,7 @@ export { LibraryError } from '@dreamerbird/camera-studio/library-source'
 
 export type StageApiOptions = {
   baseUrl: string
-  workspaceId: string
+  dramaId: string
   fetchFn?: typeof fetch
 }
 
@@ -68,7 +68,7 @@ export async function stageFetch<T>(
 }
 
 function sceneRoot(options: StageApiOptions): string {
-  return `${options.baseUrl}/api/workspaces/${encodeURIComponent(options.workspaceId)}/scenes3d`
+  return `${options.baseUrl}/api/dramas/${encodeURIComponent(options.dramaId)}/scenes3d`
 }
 
 export async function listStageScenes(options: StageApiOptions): Promise<StageSceneSummary[]> {
@@ -174,7 +174,7 @@ export async function importStageScene(
 }
 
 function libraryRoot(options: StageApiOptions): string {
-  return `${options.baseUrl}/api/workspaces/${encodeURIComponent(options.workspaceId)}/stage-library`
+  return `${options.baseUrl}/api/dramas/${encodeURIComponent(options.dramaId)}/stage-library`
 }
 
 export async function publishStageLibraryEntry(

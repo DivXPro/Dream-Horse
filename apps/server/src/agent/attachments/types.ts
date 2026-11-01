@@ -1,7 +1,7 @@
 import { agentAttachments } from '../../db/schema.js'
 
 /** Tenant + owner + session the attachment belongs to. */
-export type AttachmentScope = { workspaceId: string; userId: string; sessionId: string }
+export type AttachmentScope = { dramaId: string; userId: string; sessionId: string }
 
 export type AgentAttachmentLimits = {
   maxBytes: number

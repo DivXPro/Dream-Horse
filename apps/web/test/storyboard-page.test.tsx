@@ -7,7 +7,7 @@ import { StoryboardPage } from '../src/views/StoryboardPage.js'
 import { renderWithRuntime } from './helpers.js'
 
 beforeEach(() => {
-  location.hash = '#/scripts/workspace_dreamloom'
+  location.hash = '#/dramas/dreamloom'
 })
 
 const seedShot = (
@@ -32,14 +32,14 @@ test('tabs are route-driven: clicking a tab writes the storyboard hash', () => {
   expect(screen.getByTestId('storyboard-view')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('tab', { name: '镜头表' }))
   expect(screen.getByTestId('shot-table')).toBeInTheDocument()
-  expect(location.hash).toBe('#/scripts/workspace_dreamloom/storyboard/episode_001/table')
+  expect(location.hash).toBe('#/dramas/dreamloom/storyboard/episode_001/table')
   fireEvent.click(screen.getByRole('tab', { name: '分镜板' }))
   expect(screen.getByTestId('storyboard-view')).toBeInTheDocument()
-  expect(location.hash).toBe('#/scripts/workspace_dreamloom/storyboard/episode_001/board')
+  expect(location.hash).toBe('#/dramas/dreamloom/storyboard/episode_001/board')
 })
 
 test('a storyboard hash deep link opens the matching tab', () => {
-  location.hash = '#/scripts/workspace_dreamloom/storyboard/episode_001/table'
+  location.hash = '#/dramas/dreamloom/storyboard/episode_001/table'
   renderWithRuntime(<StoryboardPage episodeId={'episode_001' as never} />)
   expect(screen.getByTestId('shot-table')).toBeInTheDocument()
 })
@@ -50,7 +50,7 @@ test('clicking a board shot jumps to the canvas focused on that card', async () 
   // The board card is a bare thumbnail: any click opens the canvas focused on it.
   fireEvent.click(screen.getByTestId(`shot-card-${shot.id}`))
   expect(await screen.findByTestId('storyboard-canvas')).toBeInTheDocument()
-  expect(location.hash).toBe('#/scripts/workspace_dreamloom/storyboard/episode_001/canvas/scene_001')
+  expect(location.hash).toBe('#/dramas/dreamloom/storyboard/episode_001/canvas/scene_001')
   const card = screen.getByTestId(`canvas-card-${shot.id}`)
   expect(card).toHaveTextContent('镜头甲')
   expect(card.className).toContain('ring-primary')
@@ -63,7 +63,7 @@ test('clicking a table row jumps to the canvas highlighting the shot', () => {
   fireEvent.click(screen.getByText('镜头甲'))
   expect(screen.getByTestId('storyboard-canvas')).toBeInTheDocument()
   expect(screen.getByText('镜头甲')).toBeInTheDocument()
-  expect(location.hash).toBe('#/scripts/workspace_dreamloom/storyboard/episode_001/canvas/scene_001')
+  expect(location.hash).toBe('#/dramas/dreamloom/storyboard/episode_001/canvas/scene_001')
 })
 
 test('clicking 打开 in a scene header jumps to the canvas with that scene', () => {
@@ -73,22 +73,22 @@ test('clicking 打开 in a scene header jumps to the canvas with that scene', ()
   expect(screen.getByTestId('storyboard-canvas')).toBeInTheDocument()
   // Canvas toolbar shows the opened scene: order + location + timeOfDay.
   expect(screen.getByText(/2\. 茶馆后门 日/)).toBeInTheDocument()
-  expect(location.hash).toBe('#/scripts/workspace_dreamloom/storyboard/episode_001/canvas/scene_002')
+  expect(location.hash).toBe('#/dramas/dreamloom/storyboard/episode_001/canvas/scene_002')
 })
 
 test('a canvas deep link opens the canvas with the URL scene', () => {
-  location.hash = '#/scripts/workspace_dreamloom/storyboard/episode_001/canvas/scene_002'
+  location.hash = '#/dramas/dreamloom/storyboard/episode_001/canvas/scene_002'
   renderWithRuntime(<StoryboardPage episodeId={'episode_001' as never} />)
   expect(screen.getByTestId('storyboard-canvas')).toBeInTheDocument()
   expect(screen.getByText(/2\. 茶馆后门 日/)).toBeInTheDocument()
 })
 
 test('entering the canvas without a scene auto-selects the first scene', () => {
-  location.hash = '#/scripts/workspace_dreamloom/storyboard/episode_001/canvas'
+  location.hash = '#/dramas/dreamloom/storyboard/episode_001/canvas'
   renderWithRuntime(<StoryboardPage episodeId={'episode_001' as never} />)
   expect(screen.getByTestId('storyboard-canvas')).toBeInTheDocument()
   // The resolved first scene is written back into the URL.
-  expect(location.hash).toBe('#/scripts/workspace_dreamloom/storyboard/episode_001/canvas/scene_001')
+  expect(location.hash).toBe('#/dramas/dreamloom/storyboard/episode_001/canvas/scene_001')
   expect(screen.getByText(/1\. 旧货码头 夜/)).toBeInTheDocument()
 })
 
@@ -96,10 +96,10 @@ test('the canvas tab restores the last opened scene across tab flips', () => {
   renderWithRuntime(<StoryboardPage episodeId={'episode_001' as never} />)
   const strip = screen.getByTestId('scene-strip-scene_002')
   fireEvent.click(within(strip).getByRole('button', { name: '打开' }))
-  expect(location.hash).toBe('#/scripts/workspace_dreamloom/storyboard/episode_001/canvas/scene_002')
+  expect(location.hash).toBe('#/dramas/dreamloom/storyboard/episode_001/canvas/scene_002')
   // Flip away and back: the canvas reopens the same scene, not the first.
   fireEvent.click(screen.getByRole('tab', { name: '分镜板' }))
   fireEvent.click(screen.getByRole('tab', { name: '画布' }))
   expect(screen.getByText(/2\. 茶馆后门 日/)).toBeInTheDocument()
-  expect(location.hash).toBe('#/scripts/workspace_dreamloom/storyboard/episode_001/canvas/scene_002')
+  expect(location.hash).toBe('#/dramas/dreamloom/storyboard/episode_001/canvas/scene_002')
 })

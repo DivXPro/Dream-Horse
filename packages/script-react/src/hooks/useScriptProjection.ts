@@ -3,7 +3,7 @@ import type {
   EntityDictionary,
   EpisodeId,
   EpisodeProjection,
-  WorkspaceSession,
+  DramaSession,
 } from '@dreamloom/script-core'
 
 /**
@@ -15,7 +15,7 @@ import type {
  * object.
  */
 export function useScriptProjection(
-  session: WorkspaceSession,
+  session: DramaSession,
   dictionary: EntityDictionary,
   episodeId: EpisodeId,
 ): EpisodeProjection {

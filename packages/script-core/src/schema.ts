@@ -10,7 +10,7 @@ import { z } from 'zod'
 declare const __brand: unique symbol
 type Brand<T extends string> = string & { readonly [__brand]?: T }
 
-export type WorkspaceId = Brand<'WorkspaceId'>
+export type DramaId = Brand<'DramaId'>
 export type EpisodeId = Brand<'EpisodeId'>
 export type SceneId = Brand<'SceneId'>
 export type BlockId = Brand<'BlockId'>
@@ -20,7 +20,7 @@ export type LocationId = Brand<'LocationId'>
 export type WorldSettingId = Brand<'WorldSettingId'>
 export type PropId = Brand<'PropId'>
 
-export const WorkspaceIdSchema: z.ZodType<WorkspaceId> = z.string()
+export const DramaIdSchema: z.ZodType<DramaId> = z.string()
 export const EpisodeIdSchema: z.ZodType<EpisodeId> = z.string()
 export const SceneIdSchema: z.ZodType<SceneId> = z.string()
 export const BlockIdSchema: z.ZodType<BlockId> = z.string()
@@ -285,7 +285,7 @@ export const characterColorHex = (colorName: string): string | undefined =>
   CHARACTER_COLOR_PRESETS.find((preset) => preset.name === colorName)?.hex
 
 /** Pick a character color preset name at random, preferring presets not
- *  already in `usedColors` so a workspace of characters stays distinguishable.
+ *  already in `usedColors` so a drama of characters stays distinguishable.
  *  When every preset is taken, falls back to a uniformly random preset.
  *  `random` is injectable for deterministic tests. */
 export function pickCharacterColor(
@@ -371,8 +371,8 @@ export const PropSchema = z
 export type Prop = z.infer<typeof PropSchema>
 
 /**
- * A storyboard shot. Metadata lives inside the workspace CRDT (see
- * WorkspaceSnapshot.shots); `number` is derived from scene/shot order at
+ * A storyboard shot. Metadata lives inside the drama CRDT (see
+ * DramaSnapshot.shots); `number` is derived from scene/shot order at
  * render time and intentionally not stored. Optional camera fields stay
  * strings — they are presentation labels, not an enum, so writers can type
  * free-form values later without a migration.
@@ -474,7 +474,7 @@ export type Scene = {
   status: SceneStatus
 }
 
-// ─── Workspace snapshot ──────────────────────────────────────────────────────
+// ─── Drama snapshot ──────────────────────────────────────────────────────
 
 /**
  * Per-scene production state: 场级保留 excludedFromProduction(软删除)与
@@ -516,12 +516,13 @@ export const DEFAULT_PRODUCTION_SETTINGS: ProductionSettings = { budgetSec: 15 }
 export const EpisodeSnapshotSchema = z.object({
   episodeId: EpisodeIdSchema,
   title: z.string(),
+  order: z.number().int().nonnegative().optional(),
   blocks: z.array(ScriptNodeSchema),
 })
 export type EpisodeSnapshot = z.infer<typeof EpisodeSnapshotSchema>
 
-export const WorkspaceSnapshotSchema = z.object({
-  workspaceId: WorkspaceIdSchema,
+export const DramaSnapshotSchema = z.object({
+  dramaId: DramaIdSchema,
   episodes: z.record(EpisodeIdSchema, EpisodeSnapshotSchema),
   shots: z.record(ShotIdSchema, ShotSchema).optional(),
   productionShots: z.record(ProductionShotIdSchema, ProductionShotSchema).optional(),
@@ -529,4 +530,4 @@ export const WorkspaceSnapshotSchema = z.object({
   production: z.record(SceneIdSchema, SceneProductionSchema).optional(),
   productionSettings: ProductionSettingsSchema.optional(),
 })
-export type WorkspaceSnapshot = z.infer<typeof WorkspaceSnapshotSchema>
+export type DramaSnapshot = z.infer<typeof DramaSnapshotSchema>

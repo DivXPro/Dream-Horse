@@ -8,7 +8,7 @@ type AttachmentInsert = typeof agentAttachments.$inferInsert
 
 function scopeFilter(scope: AttachmentScope) {
   return and(
-    eq(agentAttachments.workspaceId, scope.workspaceId),
+    eq(agentAttachments.dramaId, scope.dramaId),
     eq(agentAttachments.userId, scope.userId),
     eq(agentAttachments.sessionId, scope.sessionId),
   )
@@ -16,7 +16,7 @@ function scopeFilter(scope: AttachmentScope) {
 
 /**
  * Metadata persistence for agent attachments. All queries are scoped by
- * workspace + user + session; portable Drizzle only (no raw SQL, no
+ * drama + user + session; portable Drizzle only (no raw SQL, no
  * driver-specific terminators). Reference checks against persisted message
  * parts happen in JS (see references.ts), never via JSON SQL functions.
  */
@@ -48,7 +48,7 @@ export class AgentAttachmentRepository {
         target: agentAttachmentQuotaReservations.sessionId,
         set: { reservedBytes: sql`${agentAttachmentQuotaReservations.reservedBytes} + ${incomingBytes}` },
         where: and(
-          eq(agentAttachmentQuotaReservations.workspaceId, scope.workspaceId),
+          eq(agentAttachmentQuotaReservations.dramaId, scope.dramaId),
           eq(agentAttachmentQuotaReservations.userId, scope.userId),
           sql`${agentAttachmentQuotaReservations.reservedBytes} + ${incomingBytes} <= ${maxSessionBytes}`,
         )!,
@@ -65,7 +65,7 @@ export class AgentAttachmentRepository {
       .set({ reservedBytes: sql`${agentAttachmentQuotaReservations.reservedBytes} - ${bytes}` })
       .where(
         and(
-          eq(agentAttachmentQuotaReservations.workspaceId, scope.workspaceId),
+          eq(agentAttachmentQuotaReservations.dramaId, scope.dramaId),
           eq(agentAttachmentQuotaReservations.userId, scope.userId),
           eq(agentAttachmentQuotaReservations.sessionId, scope.sessionId),
         ),
@@ -107,7 +107,7 @@ export class AgentAttachmentRepository {
       .delete(agentSessions)
       .where(
         and(
-          eq(agentSessions.workspaceId, scope.workspaceId),
+          eq(agentSessions.dramaId, scope.dramaId),
           eq(agentSessions.userId, scope.userId),
           eq(agentSessions.id, scope.sessionId),
         ),
@@ -137,7 +137,7 @@ export class AgentAttachmentRepository {
         .from(agentSessions)
         .where(
           and(
-            eq(agentSessions.workspaceId, scope.workspaceId),
+            eq(agentSessions.dramaId, scope.dramaId),
             eq(agentSessions.userId, scope.userId),
             eq(agentSessions.id, scope.sessionId),
           ),

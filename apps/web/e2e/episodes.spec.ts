@@ -5,21 +5,21 @@ import { expect, test } from '@playwright/test'
  * 新建集 → 新集自带一个空场 → 写入内容 → 切回第一集内容互不影响 →
  * 落库确认后刷新仍停在新集（hash 持久）→ 删除新集回退第一集。
  *
- * 共享 workspace 注意：workers: 1 按文件名字典序串行，本 spec 排在
+ * 共享 drama 注意：workers: 1 按文件名字典序串行，本 spec 排在
  * app-flow 之后 —— app-flow 已给第一集（episode_001「暗河」）加过一场，
  * 因此第一集场次数不硬编码，统一用开场基线对比。
  */
 test('分集：新建/切换/持久/删除', async ({ page, request }) => {
   // 落库判定与 00-persistence.spec.ts 相同：轮询 server 端 updates 条数。
   // （persistence-status 仅在写失败时离开 idle，恒为 idle，不能当 flush 门。）
-  const metaUrl = '/api/workspaces/workspace_dreamloom/updates/meta'
+  const metaUrl = '/api/dramas/dreamloom/updates/meta'
   const updateCount = async (): Promise<number> => {
     const res = await request.get(metaUrl)
     if (!res.ok()) return -1
     return ((await res.json()) as { count: number }).count
   }
 
-  await page.goto('/#/scripts/workspace_dreamloom')
+  await page.goto('/#/dramas/dreamloom')
   await expect(page.getByTestId('script-view')).toBeVisible()
   // 基线：第一集场次数与 updates 条数。
   const headings = page.locator('.dl-scene-heading')
@@ -31,7 +31,7 @@ test('分集：新建/切换/持久/删除', async ({ page, request }) => {
 
   // ── 新建集：hash 跳到新集，自带 1 个空场 ─────────────────────────────────
   await page.getByTestId('episode-create').click()
-  await expect(page).toHaveURL(/#\/scripts\/workspace_dreamloom\/episodes\/episode_/)
+  await expect(page).toHaveURL(/#\/dramas\/dreamloom\/episodes\/episode_/)
   await expect(headings).toHaveCount(1)
 
   // ── 在新集写一行动作（空块 placeholder 是 CSS ::before，不进文档文本）─────
@@ -43,7 +43,7 @@ test('分集：新建/切换/持久/删除', async ({ page, request }) => {
 
   // ── 切回第一集：基线场次数，无新集内容 ──────────────────────────────────
   await page.getByRole('button', { name: '暗河', exact: true }).click()
-  await expect(page).toHaveURL(/#\/scripts\/workspace_dreamloom\/episodes\/episode_001$/)
+  await expect(page).toHaveURL(/#\/dramas\/dreamloom\/episodes\/episode_001$/)
   await expect(headings).toHaveCount(baselineScenes)
   await expect(page.locator('[data-block-type="action"]').first()).not.toHaveText(
     '第二集的开场。',
@@ -74,6 +74,6 @@ test('分集：新建/切换/持久/删除', async ({ page, request }) => {
   await page.getByRole('menuitem', { name: '删除本集' }).click()
   await expect(page.getByTestId('episode-delete-dialog')).toBeVisible()
   await page.getByTestId('episode-delete-confirm').click()
-  await expect(page).toHaveURL(/#\/scripts\/workspace_dreamloom\/episodes\/episode_001$/)
+  await expect(page).toHaveURL(/#\/dramas\/dreamloom\/episodes\/episode_001$/)
   await expect(headings).toHaveCount(baselineScenes)
 })

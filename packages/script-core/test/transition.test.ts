@@ -2,14 +2,14 @@ import { describe, expect, it } from 'vitest'
 import {
   TRANSITION_KINDS,
   TransitionNodeSchema,
-  createWorkspaceSession,
+  createDramaSession,
   renderTransitionText,
   seedFeatureFilm,
 } from '../src/index.js'
-import type { WorkspaceSnapshot } from '../src/index.js'
+import type { DramaSnapshot } from '../src/index.js'
 
 /** The fixture with a structured transition block appended. */
-function seedWithTransition(): WorkspaceSnapshot {
+function seedWithTransition(): DramaSnapshot {
   const snapshot = seedFeatureFilm()
   snapshot.episodes.episode_001!.blocks.push({
     type: 'transition',
@@ -54,7 +54,7 @@ describe('transition kinds', () => {
   })
 
   it('round-trips kind through export → seed → export', () => {
-    const first = createWorkspaceSession(seedWithTransition())
+    const first = createDramaSession(seedWithTransition())
     const exported = first.exportSnapshot()
     const transition = exported.episodes.episode_001!.blocks.find(
       (block) => block.type === 'transition',
@@ -65,7 +65,7 @@ describe('transition kinds', () => {
       kind: 'cut-to',
     })
 
-    const restored = createWorkspaceSession(exported)
+    const restored = createDramaSession(exported)
     const again = restored
       .exportSnapshot()
       .episodes.episode_001!.blocks.find((block) => block.type === 'transition')

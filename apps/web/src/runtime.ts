@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import type { AssetStore, EntityStore, PersistenceHandle, WorkspaceSession } from '@dreamloom/script-core'
+import type { AssetStore, EntityStore, PersistenceHandle, DramaSession } from '@dreamloom/script-core'
 import type { VideoGenClientConfig } from './videogen/useVideoGenJobs.js'
 import type { ImageGenClientConfig } from './imagegen/useImageGenJobs.js'
 import type { AgentClientConfig } from './agent/api.js'
@@ -8,9 +8,9 @@ import type { AgentClientConfig } from './agent/api.js'
  * Runtime services shared by every view (Tasks 12-16 consume this).
  */
 export type AppRuntime = {
-  workspaceId: string
-  selectWorkspace?: (workspaceId: string) => void
-  session: WorkspaceSession
+  dramaId: string
+  selectDrama?: (dramaId: string) => void
+  session: DramaSession
   entityStore: EntityStore
   assetStore: AssetStore
   persistence: PersistenceHandle

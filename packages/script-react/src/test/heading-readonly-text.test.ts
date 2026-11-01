@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createWorkspaceSession, seedFeatureFilm } from '@dreamloom/script-core'
+import { createDramaSession, seedFeatureFilm } from '@dreamloom/script-core'
 import type { Editor } from '@tiptap/core'
 import { Slice } from '@tiptap/pm/model'
 import { createScriptEditor } from '../index.js'
@@ -7,7 +7,7 @@ import { createScriptEditor } from '../index.js'
 const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 function createEditor() {
-  const session = createWorkspaceSession(seedFeatureFilm())
+  const session = createDramaSession(seedFeatureFilm())
   return createScriptEditor({
     session,
     episodeId: 'episode_001',

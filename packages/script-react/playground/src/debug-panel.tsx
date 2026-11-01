@@ -5,12 +5,12 @@ import type {
   EntityDictionary,
   EpisodeId,
   EpisodeProjection,
-  WorkspaceSession,
+  DramaSession,
   WriteLease,
 } from '@dreamloom/script-core'
 
 export type DebugPanelProps = {
-  session: WorkspaceSession
+  session: DramaSession
   episodeId: EpisodeId
   pending?: number
   lease?: WriteLease | null
@@ -40,9 +40,9 @@ export function DebugPanel(props: DebugPanelProps) {
   return (
     <aside className="debug-panel" data-testid="debug-panel">
       <h3>调试信息</h3>
-      <div>workspace: {session.workspaceId}</div>
+      <div>drama: {session.dramaId}</div>
       <div>
-        frontier: <code data-testid="workspace-frontier">{JSON.stringify(session.getFrontier())}</code>
+        frontier: <code data-testid="drama-frontier">{JSON.stringify(session.getFrontier())}</code>
       </div>
       {dictionary && (
         <div>
@@ -60,7 +60,7 @@ export function DebugPanel(props: DebugPanelProps) {
         lease: <code data-testid="lease-json">{lease ? JSON.stringify(lease) : 'null'}</code>
       </div>
       {onReset && (
-        <button type="button" data-testid="reset-workspace" onClick={onReset}>
+        <button type="button" data-testid="reset-drama" onClick={onReset}>
           重置数据
         </button>
       )}

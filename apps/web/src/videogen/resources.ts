@@ -1,6 +1,6 @@
 /**
  * Client for the server's video subject/voice resource API
- * (`<baseUrl>/workspaces/<workspaceId>/video-gen/resources/...`).
+ * (`<baseUrl>/dramas/<dramaId>/video-gen/resources/...`).
  */
 
 export type VideoResourceKind = 'subject' | 'voice'
@@ -8,7 +8,7 @@ export type VideoResourceStatus = 'processing' | 'succeeded' | 'failed'
 
 export type VideoResourceDto = {
   id: string
-  workspaceId: string
+  dramaId: string
   provider: string
   kind: VideoResourceKind
   name: string
@@ -73,14 +73,14 @@ async function request<T>(
   return payload as T
 }
 
-function base(baseUrl: string, workspaceId: string): string {
+function base(baseUrl: string, dramaId: string): string {
   const root = baseUrl.replace(/\/+$/, '')
-  return `${root}/workspaces/${encodeURIComponent(workspaceId)}/video-gen/resources`
+  return `${root}/dramas/${encodeURIComponent(dramaId)}/video-gen/resources`
 }
 
 export async function listVideoResources(
   baseUrl: string,
-  workspaceId: string,
+  dramaId: string,
   filters: { kind?: VideoResourceKind; characterId?: string } = {},
   fetchFn: typeof fetch = fetch,
 ): Promise<VideoResourceDto[]> {
@@ -92,21 +92,21 @@ export async function listVideoResources(
   const payload = await request<{ resources: VideoResourceDto[] }>(
     fetchFn,
     'GET',
-    `${base(baseUrl, workspaceId)}${suffix}`,
+    `${base(baseUrl, dramaId)}${suffix}`,
   )
   return payload.resources
 }
 
 export async function createVideoSubject(
   baseUrl: string,
-  workspaceId: string,
+  dramaId: string,
   body: CreateSubjectBody,
   fetchFn: typeof fetch = fetch,
 ): Promise<VideoResourceDto> {
   const payload = await request<{ resource: VideoResourceDto }>(
     fetchFn,
     'POST',
-    `${base(baseUrl, workspaceId)}/subjects`,
+    `${base(baseUrl, dramaId)}/subjects`,
     body,
   )
   return payload.resource
@@ -114,14 +114,14 @@ export async function createVideoSubject(
 
 export async function createVideoVoice(
   baseUrl: string,
-  workspaceId: string,
+  dramaId: string,
   body: CreateVoiceBody,
   fetchFn: typeof fetch = fetch,
 ): Promise<VideoResourceDto> {
   const payload = await request<{ resource: VideoResourceDto }>(
     fetchFn,
     'POST',
-    `${base(baseUrl, workspaceId)}/voices`,
+    `${base(baseUrl, dramaId)}/voices`,
     body,
   )
   return payload.resource
@@ -129,9 +129,9 @@ export async function createVideoVoice(
 
 export async function deleteVideoResource(
   baseUrl: string,
-  workspaceId: string,
+  dramaId: string,
   id: string,
   fetchFn: typeof fetch = fetch,
 ): Promise<void> {
-  await request(fetchFn, 'DELETE', `${base(baseUrl, workspaceId)}/${encodeURIComponent(id)}`)
+  await request(fetchFn, 'DELETE', `${base(baseUrl, dramaId)}/${encodeURIComponent(id)}`)
 }

@@ -18,10 +18,10 @@ export function isAssetType(value: unknown): value is AssetType {
  */
 export async function storeAsset(
   deps: { db: Db; storage: ObjectStorage },
-  input: { workspaceId: string; type: AssetType; buffer: Buffer; mimeType: string },
+  input: { dramaId: string; type: AssetType; buffer: Buffer; mimeType: string },
 ): Promise<{ assetId: string; width: number | null; height: number | null }> {
   const { db, storage } = deps
-  const { workspaceId, type, buffer, mimeType } = input
+  const { dramaId, type, buffer, mimeType } = input
 
   let width: number | null = null
   let height: number | null = null
@@ -37,7 +37,7 @@ export async function storeAsset(
   await storage.put(assetId, buffer, mimeType)
   await db.insert(assets).values({
     id: assetId,
-    workspaceId,
+    dramaId,
     type,
     mimeType,
     width,

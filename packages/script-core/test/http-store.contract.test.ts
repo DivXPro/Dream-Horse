@@ -4,9 +4,9 @@ import { join } from 'node:path'
 import { afterAll, beforeAll } from 'vitest'
 import { buildServer } from '@dreamloom/server/src/server.js'
 import { createLocalObjectStorage } from '@dreamloom/server/src/storage/local.js'
-import { registerWorkspace } from '@dreamloom/server/src/tenancy.js'
-import { describeWorkspaceStoreContract } from './contracts/workspace-store.contract.js'
-import { createHttpWorkspaceStore } from '../src/storage/http-store.js'
+import { registerDrama } from '@dreamloom/server/src/tenancy.js'
+import { describeDramaStoreContract } from './contracts/drama-store.contract.js'
+import { createHttpDramaStore } from '../src/storage/http-store.js'
 
 let baseUrl = ''
 let assetsDir = ''
@@ -26,17 +26,17 @@ afterAll(async () => {
   rmSync(assetsDir, { recursive: true, force: true })
 })
 
-// All contract cases share one server; each store gets a fresh workspace id so
+// All contract cases share one server; each store gets a fresh drama id so
 // no data leaks between cases (the suite reuses ids like 'w1' internally).
 // tenancy 钩子对未注册工作区一律 404:契约套件内部的逻辑 id('w1'/'w2')
 // 被 http store 拼成 `<boundId>~<id>`,这两个派生 id 一并注册('missing'
 // 只读,readSnapshot 把 404 视为 undefined,无需注册)。
-describeWorkspaceStoreContract('http', async () => {
-  const workspaceId = `w-${crypto.randomUUID()}`
-  await registerWorkspace(app.db, `${workspaceId}~w1`)
-  await registerWorkspace(app.db, `${workspaceId}~w2`)
+describeDramaStoreContract('http', async () => {
+  const dramaId = `w-${crypto.randomUUID()}`
+  await registerDrama(app.db, `${dramaId}~w1`)
+  await registerDrama(app.db, `${dramaId}~w2`)
   return {
-    store: createHttpWorkspaceStore(baseUrl, workspaceId),
+    store: createHttpDramaStore(baseUrl, dramaId),
     close: async () => {},
   }
 })

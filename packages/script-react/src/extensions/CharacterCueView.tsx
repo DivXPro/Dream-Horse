@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Editor, NodeViewProps } from '@tiptap/core'
 import { NodeViewContent, NodeViewWrapper } from '@tiptap/react'
-import type { CharacterId, EntityDictionary, WorkspaceSession } from '@dreamloom/script-core'
+import type { CharacterId, EntityDictionary, DramaSession } from '@dreamloom/script-core'
 import { CharacterCueEditor } from './heading-editor/CharacterCueEditor.js'
 import { isInternalFocusTarget } from './heading-editor/popup-focus.js'
 import { isContinuedCue } from './cue-continued.js'
@@ -11,7 +11,7 @@ import { StructuredBlockCaret } from './structured-caret.js'
 import { useStructuredTextSelection } from './structured-selection.js'
 
 type SessionBridge = {
-  session?: WorkspaceSession
+  session?: DramaSession
   dictionary?: EntityDictionary
 }
 

@@ -5,7 +5,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { LibraryError as CameraStudioLibraryError } from '@dreamerbird/camera-studio/library-source'
 import { buildServer } from '../../../server/src/server.js'
 import { createLocalObjectStorage } from '../../../server/src/storage/local.js'
-import { registerWorkspace } from '../../../server/src/tenancy.js'
+import { registerDrama } from '../../../server/src/tenancy.js'
 import {
   createStageScene,
   LibraryError,
@@ -22,7 +22,7 @@ import {
 
 let app: Awaited<ReturnType<typeof buildServer>>
 let assetsDir: string
-let options: { baseUrl: string; workspaceId: string; fetchFn: typeof fetch }
+let options: { baseUrl: string; dramaId: string; fetchFn: typeof fetch }
 
 beforeAll(async () => {
   assetsDir = mkdtempSync(join(tmpdir(), 'dreamloom-stage-api-'))
@@ -31,7 +31,7 @@ beforeAll(async () => {
     assetStorage: createLocalObjectStorage(assetsDir),
     migrationsFolder: resolve(process.cwd(), '../server/drizzle'),
   })
-  await registerWorkspace(app.db, 'w1')
+  await registerDrama(app.db, 'w1')
   const fetchFn: typeof fetch = async (input, init) => {
     const response = (await app.inject({
       method: init?.method ?? 'GET',
@@ -48,7 +48,7 @@ beforeAll(async () => {
       headers: response.headers as Record<string, string>,
     })
   }
-  options = { baseUrl: '', workspaceId: 'w1', fetchFn }
+  options = { baseUrl: '', dramaId: 'w1', fetchFn }
 })
 
 afterAll(async () => {
@@ -59,9 +59,9 @@ afterAll(async () => {
 test('scene CRUD and metadata use typed documents and summaries', async () => {
   const created = await createStageScene(options, '  码头夜景  ')
   expect(created).toMatchObject({
-    workspaceId: 'w1',
+    dramaId: 'w1',
     name: '码头夜景',
-    scope: 'workspace',
+    scope: 'drama',
     revision: 1,
     state: null,
     stateVersion: 1,
@@ -72,7 +72,7 @@ test('scene CRUD and metadata use typed documents and summaries', async () => {
   ])
   expect(await getStageScene(options, created.id)).toEqual(created)
   expect(await getStageSceneMetadata(options, created.id)).toEqual(
-    expect.objectContaining({ id: created.id, workspaceId: 'w1', revision: 1 }),
+    expect.objectContaining({ id: created.id, dramaId: 'w1', revision: 1 }),
   )
 
   const updated = await updateStageScene(options, created.id, {
@@ -94,14 +94,14 @@ test('publish and import return complete scene snapshots', async () => {
   expect(published).toMatchObject({
     sourceSceneId: original.id,
     scope: 'global',
-    workspaceId: 'global',
+    dramaId: 'global',
     revision: 1,
   })
   const imported = await importStageScene(options, published.id)
   expect(imported).toMatchObject({
     sourceSceneId: published.id,
-    scope: 'workspace',
-    workspaceId: 'w1',
+    scope: 'drama',
+    dramaId: 'w1',
     name: 'Original',
   })
 })
@@ -109,7 +109,7 @@ test('publish and import return complete scene snapshots', async () => {
 test('library publish and import return typed entries', async () => {
   const put = await app.inject({
     method: 'PUT',
-    url: '/api/workspaces/w1/stage-library/entries/model-1',
+    url: '/api/dramas/w1/stage-library/entries/model-1',
     payload: {
       entry: { id: 'model-1', kind: 'model', name: 'Model', rig: 'static' },
       blobRefs: [],

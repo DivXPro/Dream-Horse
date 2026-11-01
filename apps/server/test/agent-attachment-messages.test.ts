@@ -10,6 +10,7 @@ import { attachmentPath } from '../src/agent/attachments/references.js'
 import { resolveAgentAttachmentMessages } from '../src/agent/attachments/message-conversion.js'
 import { LOCAL_USER_ID } from '../src/identity.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
+import { pdfWithText } from './fixtures/pdf.js'
 
 const migrationsFolder = new URL('../drizzle', import.meta.url).pathname
 
@@ -35,10 +36,10 @@ async function uploadedFixture(filename: string, mimeType: string, data: Buffer)
   const sessions = new AgentSessionsStore(db)
   const session = await sessions.create('w1', LOCAL_USER_ID)
   const service = new AgentAttachmentService({ db, storage, presignTtlSeconds: 60, limits })
-  const scope = { workspaceId: 'w1', userId: LOCAL_USER_ID, sessionId: session.id }
+  const scope = { dramaId: 'w1', userId: LOCAL_USER_ID, sessionId: session.id }
   const row = await service.upload(scope, { originalName: filename, mimeType, data })
   // Persisted chat messages carry the absolute download URL, never the bytes.
-  const url = `https://app.test${attachmentPath({ workspaceId: 'w1', sessionId: session.id }, row.id)}`
+  const url = `https://app.test${attachmentPath({ dramaId: 'w1', sessionId: session.id }, row.id)}`
   const messages: UIMessage[] = [
     { id: 'm1', role: 'user', parts: [{ type: 'file', url, mediaType: mimeType, filename }] },
   ]
@@ -109,6 +110,13 @@ test('native conversion uses the database MIME and verifies PDF signatures', asy
 
   const badPdf = await uploadedFixture('fake.pdf', 'application/pdf', Buffer.from('not a pdf'))
   await expect(resolveAgentAttachmentMessages(badPdf.messages, { service: badPdf.service, scope: badPdf.scope, maxPerMessage: 10, nativeFileMediaTypes: ['application/pdf'] })).rejects.toMatchObject({ code: 'ATTACHMENT_INVALID_CONTENT' })
+})
+
+test('keeps PDFs readable through attachment tools when the model has no native PDF support', async () => {
+  const pdf = await uploadedFixture('doc.pdf', 'application/pdf', pdfWithText('Titanic'))
+  const resolved = await resolveAgentAttachmentMessages(pdf.messages, { service: pdf.service, scope: pdf.scope, maxPerMessage: 10, nativeFileMediaTypes: [] })
+  expect(resolved[0]?.parts[0]).toMatchObject({ type: 'text', text: expect.stringContaining(pdf.row.id) })
+  expect(resolved[0]?.parts[0]).toMatchObject({ type: 'text', text: expect.stringContaining('read_attachment') })
 })
 
 test('fails closed for declared native types without a signature checker', async () => {

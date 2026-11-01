@@ -16,7 +16,7 @@ const TABS: { key: StoryboardTab; label: string }[] = [
 /**
  * Storyboard page: hosts the three storyboard views (board / canvas / shot
  * table) behind a segmented tab control. The active tab and the canvas's open
- * scene are route-driven beneath the selected workspace path so they survive
+ * scene are route-driven beneath the selected drama path so they survive
  * reloads and deep links; only the transient focus-shot highlight
  * stays in memory. A ref remembers the last canvas scene so flipping away and
  * back to the canvas tab restores it instead of falling back to scene one.

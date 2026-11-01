@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   createMemoryEntityDictionary,
-  createWorkspaceSession,
+  createDramaSession,
   seedFeatureFilm,
   seedFeatureFilmEntities,
   setSceneStatus,
@@ -9,7 +9,7 @@ import {
 
 describe('scene status', () => {
   it('marks a scene omitted and reflects it in the projection', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
     const result = setSceneStatus(session, { sceneId: 'scene_002', status: 'omitted' })
 
@@ -20,7 +20,7 @@ describe('scene status', () => {
   })
 
   it('rejects an unknown scene without committing', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const before = session.exportSnapshot()
     const result = setSceneStatus(session, { sceneId: 'scene_missing', status: 'omitted' })
     expect(result.ok).toBe(false)

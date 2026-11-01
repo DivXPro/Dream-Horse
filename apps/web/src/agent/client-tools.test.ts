@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'vitest'
-import { CHARACTER_COLOR_PRESETS, createMemoryEntityStore, createWorkspaceSession, seedFeatureFilm, seedFeatureFilmEntities } from '@dreamloom/script-core'
+import { CHARACTER_COLOR_PRESETS, createMemoryEntityStore, createDramaSession, seedFeatureFilm, seedFeatureFilmEntities } from '@dreamloom/script-core'
 import type { AppRuntime } from '../runtime.js'
 import { CLIENT_TOOL_NAMES, dispatchClientToolCall } from './client-tools.js'
 
 function makeRuntime(withEntities = false): AppRuntime {
   return {
-    workspaceId: 'workspace_dreamloom',
-    session: createWorkspaceSession({ ...seedFeatureFilm(), workspaceId: 'workspace_dreamloom' }),
+    dramaId: 'dreamloom',
+    session: createDramaSession({ ...seedFeatureFilm(), dramaId: 'dreamloom' }),
     entityStore: createMemoryEntityStore(withEntities ? seedFeatureFilmEntities() : undefined),
     assetStore: undefined as never,
     persistence: undefined as never,

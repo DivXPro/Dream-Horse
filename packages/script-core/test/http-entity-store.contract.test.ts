@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { buildServer } from '@dreamloom/server/src/server.js'
 import { createLocalObjectStorage } from '@dreamloom/server/src/storage/local.js'
-import { registerWorkspace } from '@dreamloom/server/src/tenancy.js'
+import { registerDrama } from '@dreamloom/server/src/tenancy.js'
 import { describeEntityStoreContract } from './contracts/entity-store.contract.js'
 import { createHttpAssetStore, createHttpEntityStore } from '../src/storage/http-entity-store.js'
 
@@ -26,15 +26,15 @@ afterAll(async () => {
   rmSync(assetsDir, { recursive: true, force: true })
 })
 
-// All contract cases share one server; each store binds a fresh workspace id so
+// All contract cases share one server; each store binds a fresh drama id so
 // no data leaks between cases. The seed is applied through the store's own
 // write-through upserts — cache updates are synchronous, so the seeded reads
 // below stay implementation-agnostic (no direct route calls here).
 describeEntityStoreContract('http', async (seed) => {
   // tenancy 钩子对未注册工作区一律 404,每个用例的独立工作区先注册。
-  const workspaceId = `w-${crypto.randomUUID()}`
-  await registerWorkspace(app.db, workspaceId)
-  const store = createHttpEntityStore(baseUrl, workspaceId)
+  const dramaId = `w-${crypto.randomUUID()}`
+  await registerDrama(app.db, dramaId)
+  const store = createHttpEntityStore(baseUrl, dramaId)
   await store.ready
   for (const character of Object.values(seed?.characters ?? {})) store.upsertCharacter(character)
   for (const location of Object.values(seed?.locations ?? {})) store.upsertLocation(location)
@@ -48,19 +48,19 @@ const TINY_PNG_BASE64 =
 
 describe('HttpAssetStore', () => {
   test('upload posts multipart form data and returns the server asset id', async () => {
-    const workspaceId = `w-${crypto.randomUUID()}`
-    await registerWorkspace(app.db, workspaceId)
-    const store = createHttpAssetStore(baseUrl, workspaceId)
+    const dramaId = `w-${crypto.randomUUID()}`
+    await registerDrama(app.db, dramaId)
+    const store = createHttpAssetStore(baseUrl, dramaId)
     const bytes = Buffer.from(TINY_PNG_BASE64, 'base64')
     const { assetId } = await store.upload(new Blob([bytes], { type: 'image/png' }), 'character_avatar')
     expect(typeof assetId).toBe('string')
     expect(assetId).not.toBe('')
   })
 
-  test('url() synchronously concatenates baseUrl, workspace id and asset id', () => {
-    const workspaceId = `w-${crypto.randomUUID()}`
-    const store = createHttpAssetStore(baseUrl, workspaceId)
-    expect(store.url('asset_123')).toBe(`${baseUrl}/workspaces/${workspaceId}/assets/asset_123`)
+  test('url() synchronously concatenates baseUrl, drama id and asset id', () => {
+    const dramaId = `w-${crypto.randomUUID()}`
+    const store = createHttpAssetStore(baseUrl, dramaId)
+    expect(store.url('asset_123')).toBe(`${baseUrl}/dramas/${dramaId}/assets/asset_123`)
   })
 
   test('upload rejects when the server responds non-2xx', async () => {
@@ -84,16 +84,16 @@ describe('HttpEntityStore refresh', () => {
     return { promise, resolve, reject }
   }
 
-  async function makeWorkspace(fetchFn: typeof fetch = fetch) {
-    const workspaceId = `w-${crypto.randomUUID()}`
-    await registerWorkspace(app.db, workspaceId)
-    const store = createHttpEntityStore(baseUrl, workspaceId, fetchFn)
+  async function makeDrama(fetchFn: typeof fetch = fetch) {
+    const dramaId = `w-${crypto.randomUUID()}`
+    await registerDrama(app.db, dramaId)
+    const store = createHttpEntityStore(baseUrl, dramaId, fetchFn)
     await store.ready
-    return { workspaceId, store }
+    return { dramaId, store }
   }
 
-  async function putDirect(workspaceId: string, kind: 'characters' | 'locations', entity: { id: string }) {
-    const response = await fetch(`${baseUrl}/workspaces/${workspaceId}/${kind}/${entity.id}`, {
+  async function putDirect(dramaId: string, kind: 'characters' | 'locations', entity: { id: string }) {
+    const response = await fetch(`${baseUrl}/dramas/${dramaId}/${kind}/${entity.id}`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(entity),
@@ -101,8 +101,8 @@ describe('HttpEntityStore refresh', () => {
     expect(response.status).toBe(204)
   }
 
-  async function deleteDirect(workspaceId: string, kind: 'characters' | 'locations', id: string) {
-    const response = await fetch(`${baseUrl}/workspaces/${workspaceId}/${kind}/${id}`, {
+  async function deleteDirect(dramaId: string, kind: 'characters' | 'locations', id: string) {
+    const response = await fetch(`${baseUrl}/dramas/${dramaId}/${kind}/${id}`, {
       method: 'DELETE',
     })
     expect(response.status).toBe(204)
@@ -115,21 +115,21 @@ describe('HttpEntityStore refresh', () => {
   })
 
   test('ready initially loads existing world settings', async () => {
-    const workspaceId = `w-${crypto.randomUUID()}`
-    await registerWorkspace(app.db, workspaceId)
-    const response = await fetch(`${baseUrl}/workspaces/${workspaceId}/world-settings/world_ready`, {
+    const dramaId = `w-${crypto.randomUUID()}`
+    await registerDrama(app.db, dramaId)
+    const response = await fetch(`${baseUrl}/dramas/${dramaId}/world-settings/world_ready`, {
       method: 'PUT', headers: { 'content-type': 'application/json' },
       body: JSON.stringify(worldSetting('world_ready')),
     })
     expect(response.status).toBe(204)
-    const store = createHttpEntityStore(baseUrl, workspaceId)
+    const store = createHttpEntityStore(baseUrl, dramaId)
     await store.ready
     expect(store.getWorldSetting('world_ready')?.name).toBe('核心规则')
   })
 
   test('refresh(worldSettings) picks up route writes and deletions', async () => {
-    const { workspaceId, store } = await makeWorkspace()
-    const response = await fetch(`${baseUrl}/workspaces/${workspaceId}/world-settings/world_r1`, {
+    const { dramaId, store } = await makeDrama()
+    const response = await fetch(`${baseUrl}/dramas/${dramaId}/world-settings/world_r1`, {
       method: 'PUT', headers: { 'content-type': 'application/json' },
       body: JSON.stringify(worldSetting('world_r1')),
     })
@@ -137,32 +137,32 @@ describe('HttpEntityStore refresh', () => {
     await store.refresh(['worldSettings'])
     expect(store.getWorldSetting('world_r1')?.content).toBe('魔法需要代价')
 
-    await fetch(`${baseUrl}/workspaces/${workspaceId}/world-settings/world_r1`, { method: 'DELETE' })
+    await fetch(`${baseUrl}/dramas/${dramaId}/world-settings/world_r1`, { method: 'DELETE' })
     await store.refresh(['worldSettings'])
     expect(store.getWorldSetting('world_r1')).toBeUndefined()
   })
 
   async function makeExistingWorldSettingStore(id: string, fetchFn: typeof fetch) {
-    const workspaceId = `w-${crypto.randomUUID()}`
-    await registerWorkspace(app.db, workspaceId)
-    const response = await fetch(`${baseUrl}/workspaces/${workspaceId}/world-settings/${id}`, {
+    const dramaId = `w-${crypto.randomUUID()}`
+    await registerDrama(app.db, dramaId)
+    const response = await fetch(`${baseUrl}/dramas/${dramaId}/world-settings/${id}`, {
       method: 'PUT', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ ...worldSetting(id), name: '原值' }),
     })
     expect(response.status).toBe(204)
-    const store = createHttpEntityStore(baseUrl, workspaceId, fetchFn)
+    const store = createHttpEntityStore(baseUrl, dramaId, fetchFn)
     await store.ready
     return store
   }
 
   test('failed world setting write rolls back and reports onWriteError', async () => {
-    const workspaceId = `w-${crypto.randomUUID()}`
-    await registerWorkspace(app.db, workspaceId)
+    const dramaId = `w-${crypto.randomUUID()}`
+    await registerDrama(app.db, dramaId)
     const failingFetch: typeof fetch = (input, init) =>
       init?.method === 'PUT' && String(input).includes('/world-settings/')
         ? Promise.resolve(new Response('nope', { status: 500 }))
         : fetch(input, init)
-    const store = createHttpEntityStore(baseUrl, workspaceId, failingFetch)
+    const store = createHttpEntityStore(baseUrl, dramaId, failingFetch)
     await store.ready
     const errors: unknown[] = []
     store.onWriteError((error) => { errors.push(error) })
@@ -188,7 +188,7 @@ describe('HttpEntityStore refresh', () => {
       }
       return fetch(input, init)
     }
-    const { store } = await makeWorkspace(controlledFetch)
+    const { store } = await makeDrama(controlledFetch)
     deferRefresh = true
     const refreshing = store.refresh(['worldSettings'])
     await refreshStarted.promise
@@ -214,7 +214,7 @@ describe('HttpEntityStore refresh', () => {
       }
       return fetch(input, init)
     }
-    const { store } = await makeWorkspace(controlledFetch)
+    const { store } = await makeDrama(controlledFetch)
     const errors: unknown[] = []
     let notifications = 0
     store.onWriteError((error) => { errors.push(error) })
@@ -251,7 +251,7 @@ describe('HttpEntityStore refresh', () => {
       }
       return fetch(input, init)
     }
-    const { workspaceId, store } = await makeWorkspace(controlledFetch)
+    const { dramaId, store } = await makeDrama(controlledFetch)
 
     store.upsertWorldSetting({ ...worldSetting('world_write_queue'), name: 'A' })
     store.upsertWorldSetting({ ...worldSetting('world_write_queue'), name: 'B' })
@@ -263,7 +263,7 @@ describe('HttpEntityStore refresh', () => {
     secondPut.resolve()
 
     await vi.waitFor(async () => {
-      const response = await fetch(`${baseUrl}/workspaces/${workspaceId}/world-settings`)
+      const response = await fetch(`${baseUrl}/dramas/${dramaId}/world-settings`)
       const dto = await response.json()
       expect(dto.worldSettings[0]?.name).toBe('B')
     })
@@ -282,14 +282,14 @@ describe('HttpEntityStore refresh', () => {
       }
       return fetch(input, init)
     }
-    const workspaceId = `w-${crypto.randomUUID()}`
-    await registerWorkspace(app.db, workspaceId)
-    const original = await fetch(`${baseUrl}/workspaces/${workspaceId}/world-settings/world_double_fail`, {
+    const dramaId = `w-${crypto.randomUUID()}`
+    await registerDrama(app.db, dramaId)
+    const original = await fetch(`${baseUrl}/dramas/${dramaId}/world-settings/world_double_fail`, {
       method: 'PUT', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ ...worldSetting('world_double_fail'), name: '原值' }),
     })
     expect(original.status).toBe(204)
-    const store = createHttpEntityStore(baseUrl, workspaceId, controlledFetch)
+    const store = createHttpEntityStore(baseUrl, dramaId, controlledFetch)
     await store.ready
     const errors: unknown[] = []
     store.onWriteError((error) => { errors.push(error) })
@@ -302,7 +302,7 @@ describe('HttpEntityStore refresh', () => {
     await vi.waitFor(() => expect(errors).toHaveLength(2))
 
     expect(store.getWorldSetting('world_double_fail')?.name).toBe('原值')
-    const response = await fetch(`${baseUrl}/workspaces/${workspaceId}/world-settings`)
+    const response = await fetch(`${baseUrl}/dramas/${dramaId}/world-settings`)
     const dto = await response.json()
     expect(dto.worldSettings[0]?.name).toBe('原值')
     expect(putCount).toBe(2)
@@ -430,7 +430,7 @@ describe('HttpEntityStore refresh', () => {
       }
       return fetch(input, init)
     }
-    const { workspaceId, store } = await makeWorkspace(controlledFetch)
+    const { dramaId, store } = await makeDrama(controlledFetch)
 
     store.upsertProp({ id: 'prop_write_queue', name: 'A', createdAt: 1 })
     store.upsertProp({ id: 'prop_write_queue', name: 'B', createdAt: 1 })
@@ -442,7 +442,7 @@ describe('HttpEntityStore refresh', () => {
     await secondPutStarted.promise
 
     await vi.waitFor(async () => {
-      const response = await fetch(`${baseUrl}/workspaces/${workspaceId}/props`)
+      const response = await fetch(`${baseUrl}/dramas/${dramaId}/props`)
       const dto = await response.json()
       expect(dto.props[0]?.name).toBe('B')
     })
@@ -465,7 +465,7 @@ describe('HttpEntityStore refresh', () => {
       }
       return fetch(input, init)
     }
-    const { workspaceId, store } = await makeWorkspace(controlledFetch)
+    const { dramaId, store } = await makeDrama(controlledFetch)
     const errors: unknown[] = []
     let notifications = 0
     store.onWriteError((error) => { errors.push(error) })
@@ -480,7 +480,7 @@ describe('HttpEntityStore refresh', () => {
     await secondPutStarted.promise
 
     await vi.waitFor(async () => {
-      const response = await fetch(`${baseUrl}/workspaces/${workspaceId}/props`)
+      const response = await fetch(`${baseUrl}/dramas/${dramaId}/props`)
       const dto = await response.json()
       expect(dto.props[0]?.name).toBe('新值')
     })
@@ -504,7 +504,7 @@ describe('HttpEntityStore refresh', () => {
       }
       return fetch(input, init)
     }
-    const { store } = await makeWorkspace(controlledFetch)
+    const { store } = await makeDrama(controlledFetch)
     deferRefresh = true
     const refreshing = store.refresh(['props'])
     await refreshStarted.promise
@@ -520,17 +520,17 @@ describe('HttpEntityStore refresh', () => {
   })
 
   test('refresh() picks up characters written directly via the routes', async () => {
-    const { workspaceId, store } = await makeWorkspace()
+    const { dramaId, store } = await makeDrama()
     expect(store.getCharacter('character_r1')).toBeUndefined()
-    await putDirect(workspaceId, 'characters', character('character_r1'))
+    await putDirect(dramaId, 'characters', character('character_r1'))
     await store.refresh()
     expect(store.getCharacter('character_r1')?.name).toBe('阿黎')
   })
 
   test('refresh(kinds) only reloads the requested kinds', async () => {
-    const { workspaceId, store } = await makeWorkspace()
-    await putDirect(workspaceId, 'characters', character('character_r2'))
-    await putDirect(workspaceId, 'locations', location('location_r2'))
+    const { dramaId, store } = await makeDrama()
+    await putDirect(dramaId, 'characters', character('character_r2'))
+    await putDirect(dramaId, 'locations', location('location_r2'))
 
     await store.refresh(['characters'])
     expect(store.getCharacter('character_r2')).toBeDefined()
@@ -541,20 +541,20 @@ describe('HttpEntityStore refresh', () => {
   })
 
   test('refresh propagates deletions (replace, not merge)', async () => {
-    const { workspaceId, store } = await makeWorkspace()
-    await putDirect(workspaceId, 'characters', character('character_r3'))
+    const { dramaId, store } = await makeDrama()
+    await putDirect(dramaId, 'characters', character('character_r3'))
     await store.refresh(['characters'])
     expect(store.getCharacter('character_r3')).toBeDefined()
 
-    await deleteDirect(workspaceId, 'characters', 'character_r3')
+    await deleteDirect(dramaId, 'characters', 'character_r3')
     await store.refresh(['characters'])
     expect(store.getCharacter('character_r3')).toBeUndefined()
   })
 
   test('refresh notifies subscribers once even when several kinds reload', async () => {
-    const { workspaceId, store } = await makeWorkspace()
-    await putDirect(workspaceId, 'characters', character('character_r4'))
-    await putDirect(workspaceId, 'locations', location('location_r4'))
+    const { dramaId, store } = await makeDrama()
+    await putDirect(dramaId, 'characters', character('character_r4'))
+    await putDirect(dramaId, 'locations', location('location_r4'))
     let calls = 0
     store.subscribe(() => {
       calls += 1

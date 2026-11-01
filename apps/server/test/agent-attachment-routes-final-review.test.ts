@@ -7,9 +7,9 @@ import { buildServer } from '../src/server.js'
 import { AgentSessionsStore } from '../src/agent/sessions.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import type { ObjectStorage } from '../src/storage/types.js'
-import { registerTestWorkspaces } from './fixtures/register-workspaces.js'
+import { registerTestDramas } from './fixtures/register-dramas.js'
 
-const WS = 'workspace_attachments'
+const WS = 'drama_attachments'
 const apps: FastifyInstance[] = []
 const dirs: string[] = []
 
@@ -20,7 +20,7 @@ afterEach(async () => {
 })
 
 function base(sessionId: string) {
-  return `/api/workspaces/${WS}/agent/sessions/${sessionId}/attachments`
+  return `/api/dramas/${WS}/agent/sessions/${sessionId}/attachments`
 }
 
 function multipart(filename: string, data: Buffer) {
@@ -41,12 +41,12 @@ async function localApp() {
   const storage = createLocalObjectStorage(dir)
   const app = await buildServer({ dbPath: ':memory:', assetStorage: storage })
   apps.push(app)
-  await registerTestWorkspaces(app, [WS])
+  await registerTestDramas(app, [WS])
   return { app, storage }
 }
 
 async function createSession(app: FastifyInstance) {
-  const response = await app.inject({ method: 'POST', url: `/api/workspaces/${WS}/agent/sessions`, payload: {} })
+  const response = await app.inject({ method: 'POST', url: `/api/dramas/${WS}/agent/sessions`, payload: {} })
   expect(response.statusCode).toBe(200)
   return response.json().session.id as string
 }
@@ -66,7 +66,7 @@ async function upload(app: FastifyInstance, sessionId: string, filename = 'note.
 test('LIST returns the same session-not-found response for missing and foreign sessions', async () => {
   const { app } = await localApp()
   await createSession(app)
-  const foreign = await new AgentSessionsStore(app.db).create('another-workspace', 'another-user')
+  const foreign = await new AgentSessionsStore(app.db).create('another-drama', 'another-user')
   for (const url of [base('missing'), base(foreign.id)]) {
     const response = await app.inject({ method: 'GET', url })
     expect(response.statusCode).toBe(404)
@@ -102,7 +102,7 @@ test('signing storage is proxied with final nosniff and RFC5987 headers, and mis
   }
   const app = await buildServer({ dbPath: ':memory:', assetStorage: storage })
   apps.push(app)
-  await registerTestWorkspaces(app, [WS])
+  await registerTestDramas(app, [WS])
   const sessionId = await createSession(app)
   const bytes = Buffer.from([0, 255, 1, 128, 65, 0, 254])
   const attachment = await upload(app, sessionId, "qu'ote.bin", bytes)

@@ -20,7 +20,7 @@ function contentDisposition(filename: string): string {
 /** API shape: everything except the internal storage key, plus absolute download URL. */
 function toDto(
   attachment: AgentAttachment,
-  scope: Pick<AttachmentScope, 'workspaceId' | 'sessionId'>,
+  scope: Pick<AttachmentScope, 'dramaId' | 'sessionId'>,
   request: FastifyRequest,
 ) {
   const { storageKey: _omit, ...rest } = attachment
@@ -42,8 +42,8 @@ function attachmentError(reply: FastifyReply, error: unknown) {
 }
 
 export function agentAttachmentRoutes(app: FastifyInstance) {
-  // POST /api/workspaces/:workspaceId/agent/sessions/:sessionId/attachments
-  app.post('/api/workspaces/:workspaceId/agent/sessions/:sessionId/attachments', async (request, reply) => {
+  // POST /api/dramas/:dramaId/agent/sessions/:sessionId/attachments
+  app.post('/api/dramas/:dramaId/agent/sessions/:sessionId/attachments', async (request, reply) => {
     const tenant = requireTenant(request)
     const { sessionId } = request.params as SessionParams
     const file = await request.file({ limits: { fileSize: app.agentAttachments.limits.maxBytes } })
@@ -62,8 +62,8 @@ export function agentAttachmentRoutes(app: FastifyInstance) {
     }
   })
 
-  // GET /api/workspaces/:workspaceId/agent/sessions/:sessionId/attachments
-  app.get('/api/workspaces/:workspaceId/agent/sessions/:sessionId/attachments', async (request, reply) => {
+  // GET /api/dramas/:dramaId/agent/sessions/:sessionId/attachments
+  app.get('/api/dramas/:dramaId/agent/sessions/:sessionId/attachments', async (request, reply) => {
     const tenant = requireTenant(request)
     const { sessionId } = request.params as SessionParams
     const scope = { ...tenant, sessionId }
@@ -75,9 +75,9 @@ export function agentAttachmentRoutes(app: FastifyInstance) {
     }
   })
 
-  // GET /api/workspaces/:workspaceId/agent/sessions/:sessionId/attachments/:attachmentId/content
+  // GET /api/dramas/:dramaId/agent/sessions/:sessionId/attachments/:attachmentId/content
   app.get(
-    '/api/workspaces/:workspaceId/agent/sessions/:sessionId/attachments/:attachmentId/content',
+    '/api/dramas/:dramaId/agent/sessions/:sessionId/attachments/:attachmentId/content',
     async (request, reply) => {
       const tenant = requireTenant(request)
       const { sessionId, attachmentId } = request.params as AttachmentParams
@@ -94,9 +94,9 @@ export function agentAttachmentRoutes(app: FastifyInstance) {
     },
   )
 
-  // DELETE /api/workspaces/:workspaceId/agent/sessions/:sessionId/attachments/:attachmentId
+  // DELETE /api/dramas/:dramaId/agent/sessions/:sessionId/attachments/:attachmentId
   app.delete(
-    '/api/workspaces/:workspaceId/agent/sessions/:sessionId/attachments/:attachmentId',
+    '/api/dramas/:dramaId/agent/sessions/:sessionId/attachments/:attachmentId',
     async (request, reply) => {
       const tenant = requireTenant(request)
       const { sessionId, attachmentId } = request.params as AttachmentParams

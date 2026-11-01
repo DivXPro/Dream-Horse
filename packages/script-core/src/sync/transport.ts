@@ -1,5 +1,5 @@
-import type { WorkspaceId } from '../schema.js'
-import type { WorkspaceSession } from '../workspace.js'
+import type { DramaId } from '../schema.js'
+import type { DramaSession } from '../drama.js'
 
 /**
  * Transport contract for the collaboration boundary. The first release only
@@ -7,7 +7,7 @@ import type { WorkspaceSession } from '../workspace.js'
  * updates and ephemeral presence without interpreting script semantics.
  */
 export interface ScriptSyncTransport {
-  connect(workspaceId: WorkspaceId): Promise<void>
+  connect(dramaId: DramaId): Promise<void>
   sendUpdate(update: Uint8Array): void
   onUpdate(listener: (update: Uint8Array) => void): () => void
   disconnect(): void
@@ -20,7 +20,7 @@ export interface ScriptSyncTransport {
 export class LocalOnlyTransport implements ScriptSyncTransport {
   private listeners = new Set<(update: Uint8Array) => void>()
 
-  async connect(_workspaceId: WorkspaceId): Promise<void> {
+  async connect(_dramaId: DramaId): Promise<void> {
     // Deliberately no network connection.
   }
 
@@ -44,11 +44,11 @@ export class LocalOnlyTransport implements ScriptSyncTransport {
  * duplicated, proving that CRDT convergence is order- and duplicate-insensitive.
  */
 export class InMemoryUpdateBus {
-  private sessions = new Set<WorkspaceSession>()
-  private queued: { target: WorkspaceSession; update: Uint8Array }[] = []
-  private unsubscribes = new Map<WorkspaceSession, () => void>()
+  private sessions = new Set<DramaSession>()
+  private queued: { target: DramaSession; update: Uint8Array }[] = []
+  private unsubscribes = new Map<DramaSession, () => void>()
 
-  attach(session: WorkspaceSession): void {
+  attach(session: DramaSession): void {
     this.sessions.add(session)
     const unsubscribe = session.subscribeLocalUpdates((bytes) => {
       this.queued.push({ target: session, update: bytes })
@@ -56,7 +56,7 @@ export class InMemoryUpdateBus {
     this.unsubscribes.set(session, unsubscribe)
   }
 
-  detach(session: WorkspaceSession): void {
+  detach(session: DramaSession): void {
     this.unsubscribes.get(session)?.()
     this.unsubscribes.delete(session)
     this.sessions.delete(session)

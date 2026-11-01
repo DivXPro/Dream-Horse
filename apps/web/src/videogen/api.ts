@@ -1,8 +1,8 @@
 /**
  * Client for the server's video-generation job API
- * (`<baseUrl>/workspaces/<workspaceId>/video-gen/...`). URL building follows
+ * (`<baseUrl>/dramas/<dramaId>/video-gen/...`). URL building follows
  * the http-entity-store convention: baseUrl is the API root ('/api' in the
- * browser, absolute in tests), workspaceId is path-encoded.
+ * browser, absolute in tests), dramaId is path-encoded.
  */
 
 import type { VideoBrief } from './brief'
@@ -61,7 +61,7 @@ export type VideoGenJobRequest = {
 
 export type VideoGenJobDto = {
   id: string
-  workspaceId: string
+  dramaId: string
   provider: string
   model: string | null
   status: VideoGenJobStatus
@@ -179,29 +179,29 @@ async function request<T>(
   return payload as T
 }
 
-function base(baseUrl: string, workspaceId: string): string {
+function base(baseUrl: string, dramaId: string): string {
   const root = baseUrl.replace(/\/+$/, '')
-  return `${root}/workspaces/${encodeURIComponent(workspaceId)}/video-gen`
+  return `${root}/dramas/${encodeURIComponent(dramaId)}/video-gen`
 }
 
 export async function listVideoGenProviders(
   baseUrl: string,
-  workspaceId: string,
+  dramaId: string,
   fetchFn: typeof fetch = fetch,
 ): Promise<{ providers: VideoGenProviderDto[]; defaultProvider: string | null }> {
-  return request(fetchFn, 'GET', `${base(baseUrl, workspaceId)}/providers`)
+  return request(fetchFn, 'GET', `${base(baseUrl, dramaId)}/providers`)
 }
 
 export async function createVideoJob(
   baseUrl: string,
-  workspaceId: string,
+  dramaId: string,
   body: CreateVideoJobBody,
   fetchFn: typeof fetch = fetch,
 ): Promise<VideoGenJobDto> {
   const payload = await request<{ job: VideoGenJobDto }>(
     fetchFn,
     'POST',
-    `${base(baseUrl, workspaceId)}/jobs`,
+    `${base(baseUrl, dramaId)}/jobs`,
     body,
   )
   return payload.job
@@ -209,28 +209,28 @@ export async function createVideoJob(
 
 export async function getVideoJob(
   baseUrl: string,
-  workspaceId: string,
+  dramaId: string,
   jobId: string,
   fetchFn: typeof fetch = fetch,
 ): Promise<VideoGenJobDto> {
   const payload = await request<{ job: VideoGenJobDto }>(
     fetchFn,
     'GET',
-    `${base(baseUrl, workspaceId)}/jobs/${encodeURIComponent(jobId)}`,
+    `${base(baseUrl, dramaId)}/jobs/${encodeURIComponent(jobId)}`,
   )
   return payload.job
 }
 
 export async function listVideoJobs(
   baseUrl: string,
-  workspaceId: string,
+  dramaId: string,
   limit = 100,
   fetchFn: typeof fetch = fetch,
 ): Promise<VideoGenJobDto[]> {
   const payload = await request<{ jobs: VideoGenJobDto[] }>(
     fetchFn,
     'GET',
-    `${base(baseUrl, workspaceId)}/jobs?limit=${limit}`,
+    `${base(baseUrl, dramaId)}/jobs?limit=${limit}`,
   )
   return payload.jobs
 }

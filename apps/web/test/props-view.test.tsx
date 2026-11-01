@@ -63,7 +63,7 @@ function makeImageGenFetch(posted: Record<string, unknown>[]) {
       return jsonResponse({
         job: {
           id: 'job_1',
-          workspaceId: 'workspace_dreamloom',
+          dramaId: 'dreamloom',
           provider: 'mock',
           model: null,
           status: 'running',
@@ -195,7 +195,7 @@ test('生图打开 ImageGenDialog 预填名称/分类/描述，提交 prop_image
   const posted: Record<string, unknown>[] = []
   const runtime = {
     ...createTestRuntime(),
-    imageGen: { baseUrl: '/api', workspaceId: 'workspace_dreamloom', fetchFn: makeImageGenFetch(posted) },
+    imageGen: { baseUrl: '/api', dramaId: 'dreamloom', fetchFn: makeImageGenFetch(posted) },
   }
   seedProps(runtime, [PROP_WATCH, PROP_TICKET])
   render(

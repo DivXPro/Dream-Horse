@@ -1,6 +1,6 @@
 /**
  * Client for the server's agent attachment API
- * (`<baseUrl>/workspaces/<workspaceId>/agent/sessions/<sessionId>/attachments`).
+ * (`<baseUrl>/dramas/<dramaId>/agent/sessions/<sessionId>/attachments`).
  * Reuses the shared `request` helper for the free-fetch call and the standard
  * error envelope; upload bodies are multipart FormData.
  */

@@ -26,15 +26,15 @@ const json = (body: unknown, status = 200) =>
   })
 
 describe('video-gen api client', () => {
-  test('createVideoJob POSTs to the workspace video-gen jobs route', async () => {
+  test('createVideoJob POSTs to the drama video-gen jobs route', async () => {
     const job = { id: 'vidjob_1', status: 'running', request: { shotId: 'shot_1' } }
     const { fetchFn, calls } = fakeFetch((url) => {
-      expect(url).toBe('/api/workspaces/workspace_dreamloom/video-gen/jobs')
+      expect(url).toBe('/api/dramas/dreamloom/video-gen/jobs')
       return json({ job })
     })
     const result = await createVideoJob(
       '/api',
-      'workspace_dreamloom',
+      'dreamloom',
       {
         prompt: '推镜头：旧描述',
         mode: 'image_to_video',
@@ -61,8 +61,8 @@ describe('video-gen api client', () => {
     const { fetchFn, calls } = fakeFetch(() => json({ jobs: [] }))
     const jobs = await listVideoJobs('/api/', 'ws 1', 50, fetchFn)
     expect(jobs).toEqual([])
-    // trailing slash on baseUrl is trimmed; workspaceId is path-encoded
-    expect(calls[0]!.url).toBe('/api/workspaces/ws%201/video-gen/jobs?limit=50')
+    // trailing slash on baseUrl is trimmed; dramaId is path-encoded
+    expect(calls[0]!.url).toBe('/api/dramas/ws%201/video-gen/jobs?limit=50')
     expect(calls[0]!.init.method).toBe('GET')
     expect(calls[0]!.init.body).toBeUndefined()
   })
@@ -71,7 +71,7 @@ describe('video-gen api client', () => {
     const { fetchFn, calls } = fakeFetch(() => json({ job: { id: 'vidjob_9' } }))
     const job = await getVideoJob('/api', 'ws', 'vidjob_9', fetchFn)
     expect(job.id).toBe('vidjob_9')
-    expect(calls[0]!.url).toBe('/api/workspaces/ws/video-gen/jobs/vidjob_9')
+    expect(calls[0]!.url).toBe('/api/dramas/ws/video-gen/jobs/vidjob_9')
   })
 
   test('listVideoGenProviders returns providers and the default', async () => {
@@ -82,7 +82,7 @@ describe('video-gen api client', () => {
     const { fetchFn, calls } = fakeFetch(() => json(payload))
     const result = await listVideoGenProviders('/api', 'ws', fetchFn)
     expect(result).toEqual(payload)
-    expect(calls[0]!.url).toBe('/api/workspaces/ws/video-gen/providers')
+    expect(calls[0]!.url).toBe('/api/dramas/ws/video-gen/providers')
   })
 
   test('error envelopes surface code, message and status', async () => {

@@ -25,18 +25,18 @@ import type {
   Shot,
   ShotId,
   TransitionKind,
-  WorkspaceId,
-  WorkspaceSnapshot,
+  DramaId,
+  DramaSnapshot,
 } from './schema.js'
 import {
   getEpisodeProjection,
   getSceneProjection,
-  getWorkspaceStats,
+  getDramaStats,
 } from './projection.js'
 import type {
   EpisodeProjection,
   SceneProjection,
-  WorkspaceStats,
+  DramaStats,
 } from './projection.js'
 import type { EntityDictionary } from './entity-dictionary.js'
 
@@ -50,12 +50,18 @@ export type EditorBinding = {
   containerId: ContainerID
 }
 
-const WORKSPACE_KEY = 'workspace'
+const DRAMA_KEY = 'drama'
 const ROOT_NODE_NAME = 'script'
 const SEED_ORIGIN = 'sys:seed'
 
+type EpisodeMeta = {
+  episodeId: string
+  title: string
+  order?: number
+}
+
 /**
- * Recorded by `restoreWorkspace` when a stored update cannot be applied, or
+ * Recorded by `restoreDrama` when a stored update cannot be applied, or
  * when the snapshot itself had to be repaired to open. The last valid
  * snapshot still opens; only the malformed update is skipped / the repaired
  * blocks are reported.
@@ -95,17 +101,17 @@ function getScriptMap(doc: LoroDoc, episodeId: EpisodeId): LoroMap {
 
 /** The shared cross-peer map of all shots, keyed by ShotId. */
 function getShotsMap(doc: LoroDoc): LoroMap {
-  return doc.getMap(WORKSPACE_KEY).ensureMergeableMap('shots')
+  return doc.getMap(DRAMA_KEY).ensureMergeableMap('shots')
 }
 
 /** The shared cross-peer map of all production shots, keyed by ProductionShotId. */
 function getProductionShotsMap(doc: LoroDoc): LoroMap {
-  return doc.getMap(WORKSPACE_KEY).ensureMergeableMap('productionShots')
+  return doc.getMap(DRAMA_KEY).ensureMergeableMap('productionShots')
 }
 
 /** The shared cross-peer map of all production rolls, keyed by ProductionRollId. */
 function getProductionRollsMap(doc: LoroDoc): LoroMap {
-  return doc.getMap(WORKSPACE_KEY).ensureMergeableMap('productionRolls')
+  return doc.getMap(DRAMA_KEY).ensureMergeableMap('productionRolls')
 }
 
 function getScriptChildren(script: LoroMap): LoroList {
@@ -166,24 +172,24 @@ function setNodeText(node: LoroMap, text: string): void {
   textContainer.insert(0, text)
 }
 
-// ─── Workspace session ──────────────────────────────────────────────────────
+// ─── Drama session ──────────────────────────────────────────────────────
 
 /**
- * Owns one Loro `ProjectWorkspaceDoc` per project. Exposes domain commands
+ * Owns one Loro `ProjectDramaDoc` per project. Exposes domain commands
  * (via `commands.ts`), read-only selectors, subscriptions and the update
  * boundary. No raw Loro container leaks into the React UI.
  */
-export class WorkspaceSession {
-  readonly workspaceId: WorkspaceId
-  /** Warnings raised by `restoreWorkspace` when stored updates were skipped. */
+export class DramaSession {
+  readonly dramaId: DramaId
+  /** Warnings raised by `restoreDrama` when stored updates were skipped. */
   restoreWarnings: RestoreWarning[] = []
 
   private readonly doc: LoroDoc
   private readonly undoManager: UndoManager
   private readonly listeners = new Set<() => void>()
 
-  constructor(snapshot?: WorkspaceSnapshot, workspaceId?: WorkspaceId) {
-    this.workspaceId = (workspaceId ?? snapshot?.workspaceId ?? 'workspace_local') as WorkspaceId
+  constructor(snapshot?: DramaSnapshot, dramaId?: DramaId) {
+    this.dramaId = (dramaId ?? snapshot?.dramaId ?? 'local') as DramaId
     this.doc = new LoroDoc()
     if (snapshot) {
       this.doc.setPeerId(SEED_PEER)
@@ -276,18 +282,19 @@ export class WorkspaceSession {
     return notes
   }
 
-  exportSnapshot(): WorkspaceSnapshot {
-    const workspace = this.doc.getMap(WORKSPACE_KEY)
-    const workspaceId = workspace.get('workspaceId') as string
+  exportSnapshot(): DramaSnapshot {
+    const drama = this.doc.getMap(DRAMA_KEY)
+    const dramaId = drama.get('dramaId') as string
     const episodesRecord: Record<string, EpisodeSnapshot> = {}
-    const episodesMeta = workspace.get('episodes') as LoroMap | undefined
+    const episodesMeta = drama.get('episodes') as LoroMap | undefined
     if (episodesMeta) {
-      const episodeJson = episodesMeta.toJSON() as Record<string, { episodeId: string; title: string }>
+      const episodeJson = episodesMeta.toJSON() as Record<string, EpisodeMeta>
       for (const [episodeId, meta] of Object.entries(episodeJson)) {
         const script = getScriptMap(this.doc, episodeId as EpisodeId)
         episodesRecord[episodeId] = {
           episodeId: meta.episodeId,
           title: meta.title,
+          ...(meta.order !== undefined ? { order: meta.order } : {}),
           // 导出即持久化的第一步:严格校验,sceneHeading 缺稳定 id 当场炸,
           // 而不是把坏块静默固化进快照、留给下次启动的 zod 校验爆炸。
           blocks: decodeScriptTree(script, true),
@@ -295,28 +302,28 @@ export class WorkspaceSession {
       }
     }
 
-    const shotsRaw = this.doc.getMap(WORKSPACE_KEY).get('shots') as LoroMap | undefined
+    const shotsRaw = this.doc.getMap(DRAMA_KEY).get('shots') as LoroMap | undefined
     const shotsRecord = shotsRaw
       ? (shotsRaw.toJSON() as Record<string, Shot>)
       : undefined
 
-    const productionShotsRaw = workspace.get('productionShots') as LoroMap | undefined
+    const productionShotsRaw = drama.get('productionShots') as LoroMap | undefined
     const productionShotsRecord = productionShotsRaw
       ? (productionShotsRaw.toJSON() as Record<string, ProductionShot>)
       : undefined
 
-    const productionRollsRaw = workspace.get('productionRolls') as LoroMap | undefined
+    const productionRollsRaw = drama.get('productionRolls') as LoroMap | undefined
     const productionRollsRecord = productionRollsRaw
       ? (productionRollsRaw.toJSON() as Record<string, ProductionRoll>)
       : undefined
 
-    const productionRaw = workspace.get('production') as LoroMap | undefined
+    const productionRaw = drama.get('production') as LoroMap | undefined
     const productionRecord = productionRaw
       ? (productionRaw.toJSON() as Record<string, SceneProduction>)
       : undefined
 
     return {
-      workspaceId: workspaceId as WorkspaceId,
+      dramaId: dramaId as DramaId,
       episodes: episodesRecord,
       ...(shotsRecord && Object.keys(shotsRecord).length > 0 ? { shots: shotsRecord } : {}),
       ...(productionShotsRecord && Object.keys(productionShotsRecord).length > 0
@@ -405,7 +412,7 @@ export class WorkspaceSession {
     const shotsMap = getShotsMap(this.doc)
     const productionShotsMap = getProductionShotsMap(this.doc)
     const rollsMap = getProductionRollsMap(this.doc)
-    const production = this.doc.getMap(WORKSPACE_KEY).get('production') as LoroMap | undefined
+    const production = this.doc.getMap(DRAMA_KEY).get('production') as LoroMap | undefined
 
     const shotIds = new Set<string>()
     const productionShotIds = new Set<string>()
@@ -656,10 +663,19 @@ export class WorkspaceSession {
   }
 
   getEpisodeIds(): EpisodeId[] {
-    const workspace = this.doc.getMap(WORKSPACE_KEY)
-    const episodes = workspace.get('episodes') as LoroMap | undefined
-    // Loro map key order is not insertion order; sorted for deterministic consumption.
-    return episodes ? (Object.keys(episodes.toJSON()) as EpisodeId[]).sort() : []
+    const drama = this.doc.getMap(DRAMA_KEY)
+    const episodes = drama.get('episodes') as LoroMap | undefined
+    const metadata = episodes?.toJSON() as Record<string, EpisodeMeta> | undefined
+    if (!metadata) return []
+    const ids = Object.keys(metadata).sort() as EpisodeId[]
+    const legacyIds = ids.filter((id) => metadata[id]?.order === undefined)
+    const legacyOrders = new Map(legacyIds.map((id, index) => [id, index]))
+    return ids.sort((a, b) => {
+      const orderA = metadata[a]?.order ?? legacyOrders.get(a)!
+      const orderB = metadata[b]?.order ?? legacyOrders.get(b)!
+      if (orderA !== orderB) return orderA - orderB
+      return a === b ? 0 : a < b ? -1 : 1
+    })
   }
 
   /** Returns the block's node type name, or `undefined` if the block does not exist. */
@@ -674,38 +690,38 @@ export class WorkspaceSession {
   }
 
   getEpisodeTitle(episodeId: EpisodeId): string | undefined {
-    const workspace = this.doc.getMap(WORKSPACE_KEY)
-    const episodes = workspace.get('episodes') as LoroMap | undefined
-    const meta = episodes?.get(episodeId) as { episodeId: string; title: string } | undefined
+    const drama = this.doc.getMap(DRAMA_KEY)
+    const episodes = drama.get('episodes') as LoroMap | undefined
+    const meta = episodes?.get(episodeId) as EpisodeMeta | undefined
     return meta?.title
   }
 
   getPreferredFormat(): ScriptFormat {
-    const workspace = this.doc.getMap(WORKSPACE_KEY)
-    const settings = workspace.get('settings') as LoroMap | undefined
+    const drama = this.doc.getMap(DRAMA_KEY)
+    const settings = drama.get('settings') as LoroMap | undefined
     const value = settings?.get('preferredFormat')
     return value === 'asian' ? 'asian' : 'hollywood'
   }
 
   setPreferredFormat(format: ScriptFormat): void {
-    const workspace = this.doc.getMap(WORKSPACE_KEY)
-    const settings = workspace.ensureMergeableMap('settings')
+    const drama = this.doc.getMap(DRAMA_KEY)
+    const settings = drama.ensureMergeableMap('settings')
     this.transaction(() => {
       settings.set('preferredFormat', format)
     }, 'setPreferredFormat')
   }
 
   getFormatConfig(): ScriptFormatConfig {
-    const workspace = this.doc.getMap(WORKSPACE_KEY)
-    const settings = workspace.get('settings') as LoroMap | undefined
+    const drama = this.doc.getMap(DRAMA_KEY)
+    const settings = drama.get('settings') as LoroMap | undefined
     const stored = settings?.get('formatConfig') as Record<string, unknown> | undefined
     const parsed = ScriptFormatConfigSchema.safeParse(stored)
     return parsed.success ? parsed.data : { ...DEFAULT_FORMAT_CONFIG }
   }
 
   setFormatConfig(config: ScriptFormatConfig): void {
-    const workspace = this.doc.getMap(WORKSPACE_KEY)
-    const settings = workspace.ensureMergeableMap('settings')
+    const drama = this.doc.getMap(DRAMA_KEY)
+    const settings = drama.ensureMergeableMap('settings')
     this.transaction(() => {
       settings.set('formatConfig', { ...config })
     }, 'setFormatConfig')
@@ -715,15 +731,15 @@ export class WorkspaceSession {
 
   /** Per-scene roll state; every scene implicitly has one (empty until used). */
   getSceneProduction(sceneId: SceneId): SceneProduction {
-    const workspace = this.doc.getMap(WORKSPACE_KEY)
-    const production = workspace.get('production') as LoroMap | undefined
+    const drama = this.doc.getMap(DRAMA_KEY)
+    const production = drama.get('production') as LoroMap | undefined
     const raw = production?.get(sceneId) as Omit<SceneProduction, 'sceneId'> | undefined
     return { sceneId, ...(raw ?? {}) }
   }
 
   patchSceneProduction(sceneId: SceneId, patch: Partial<Omit<SceneProduction, 'sceneId'>>): void {
-    const workspace = this.doc.getMap(WORKSPACE_KEY)
-    const production = workspace.ensureMergeableMap('production')
+    const drama = this.doc.getMap(DRAMA_KEY)
+    const production = drama.ensureMergeableMap('production')
     this.transaction(() => {
       const current = this.getSceneProduction(sceneId)
       production.set(sceneId, { ...current, ...patch, sceneId })
@@ -731,8 +747,8 @@ export class WorkspaceSession {
   }
 
   getProductionSettings(): ProductionSettings {
-    const workspace = this.doc.getMap(WORKSPACE_KEY)
-    const settings = workspace.get('settings') as LoroMap | undefined
+    const drama = this.doc.getMap(DRAMA_KEY)
+    const settings = drama.get('settings') as LoroMap | undefined
     const stored = settings?.get('production') as Record<string, unknown> | undefined
     const parsed = ProductionSettingsSchema.safeParse(stored)
     return parsed.success
@@ -741,15 +757,15 @@ export class WorkspaceSession {
   }
 
   setProductionSettings(settings: ProductionSettings): void {
-    const workspace = this.doc.getMap(WORKSPACE_KEY)
-    const container = workspace.ensureMergeableMap('settings')
+    const drama = this.doc.getMap(DRAMA_KEY)
+    const container = drama.ensureMergeableMap('settings')
     this.transaction(() => {
       container.set('production', { ...settings })
     }, 'setProductionSettings')
   }
 
-  getWorkspaceStats(dictionary: EntityDictionary): WorkspaceStats {
-    return getWorkspaceStats(this, dictionary)
+  getDramaStats(dictionary: EntityDictionary): DramaStats {
+    return getDramaStats(this, dictionary)
   }
 
   getEpisodeProjection(dictionary: EntityDictionary, episodeId: EpisodeId): EpisodeProjection {
@@ -820,9 +836,13 @@ export class WorkspaceSession {
    */
   createEpisodeTree(input: { title: string }): { episodeId: EpisodeId } {
     const episodeId = createId('episode') as EpisodeId
-    const workspace = this.doc.getMap(WORKSPACE_KEY)
-    const episodes = workspace.ensureMergeableMap('episodes')
-    episodes.set(episodeId, { episodeId, title: input.title })
+    const drama = this.doc.getMap(DRAMA_KEY)
+    const episodes = drama.ensureMergeableMap('episodes')
+    const order = this.getEpisodeIds().reduce((max, id, index) => {
+      const meta = episodes.get(id) as EpisodeMeta | undefined
+      return Math.max(max, meta?.order ?? index)
+    }, -1) + 1
+    episodes.set(episodeId, { episodeId, title: input.title, order })
 
     const script = getScriptMap(this.doc, episodeId)
     script.set('nodeName', ROOT_NODE_NAME)
@@ -839,9 +859,9 @@ export class WorkspaceSession {
 
   /** Rename an episode's meta title. Call inside `transaction()`. */
   renameEpisodeMeta(input: { episodeId: EpisodeId; title: string }): void {
-    const workspace = this.doc.getMap(WORKSPACE_KEY)
-    const episodes = workspace.get('episodes') as LoroMap | undefined
-    const meta = episodes?.get(input.episodeId) as { episodeId: string; title: string } | undefined
+    const drama = this.doc.getMap(DRAMA_KEY)
+    const episodes = drama.get('episodes') as LoroMap | undefined
+    const meta = episodes?.get(input.episodeId) as EpisodeMeta | undefined
     if (!meta) throw new Error(`episode ${input.episodeId} not found`)
     episodes!.set(input.episodeId, { ...meta, title: input.title })
   }
@@ -854,8 +874,8 @@ export class WorkspaceSession {
    * `transaction()`.
    */
   deleteEpisodeTree(episodeId: EpisodeId): void {
-    const workspace = this.doc.getMap(WORKSPACE_KEY)
-    const episodes = workspace.get('episodes') as LoroMap | undefined
+    const drama = this.doc.getMap(DRAMA_KEY)
+    const episodes = drama.get('episodes') as LoroMap | undefined
     episodes?.delete(episodeId)
     const children = getScriptChildren(getScriptMap(this.doc, episodeId))
     if (children.length > 0) children.delete(0, children.length)
@@ -1015,45 +1035,49 @@ export class WorkspaceSession {
 
   // ── seeding ────────────────────────────────────────────────────────────
 
-  private seed(snapshot: WorkspaceSnapshot): void {
-    const workspace = this.doc.getMap(WORKSPACE_KEY)
-    workspace.set('workspaceId', snapshot.workspaceId)
+  private seed(snapshot: DramaSnapshot): void {
+    const drama = this.doc.getMap(DRAMA_KEY)
+    drama.set('dramaId', snapshot.dramaId)
 
     // Shared cross-peer containers: episode/settings metadata use
     // `ensureMergeable*` so two independently-seeded replicas converge.
-    const episodes = workspace.ensureMergeableMap('episodes')
-    const settings = workspace.ensureMergeableMap('settings')
+    const episodes = drama.ensureMergeableMap('episodes')
+    const settings = drama.ensureMergeableMap('settings')
     settings.set('preferredFormat', 'hollywood')
 
     for (const [episodeId, episode] of Object.entries(snapshot.episodes)) {
-      episodes.set(episodeId, { episodeId, title: episode.title })
+      episodes.set(episodeId, {
+        episodeId,
+        title: episode.title,
+        ...(episode.order !== undefined ? { order: episode.order } : {}),
+      })
       const script = this.doc.getMap(scriptKey(episodeId as EpisodeId))
       writeScriptTree(script, episode.blocks)
     }
 
     if (snapshot.shots) {
-      const shots = workspace.ensureMergeableMap('shots')
+      const shots = drama.ensureMergeableMap('shots')
       for (const [shotId, shot] of Object.entries(snapshot.shots)) {
         shots.set(shotId, { ...shot })
       }
     }
 
     if (snapshot.productionShots) {
-      const productionShots = workspace.ensureMergeableMap('productionShots')
+      const productionShots = drama.ensureMergeableMap('productionShots')
       for (const [shotId, shot] of Object.entries(snapshot.productionShots)) {
         productionShots.set(shotId, { ...shot })
       }
     }
 
     if (snapshot.productionRolls) {
-      const productionRolls = workspace.ensureMergeableMap('productionRolls')
+      const productionRolls = drama.ensureMergeableMap('productionRolls')
       for (const [rollId, roll] of Object.entries(snapshot.productionRolls)) {
         productionRolls.set(rollId, { ...roll })
       }
     }
 
     if (snapshot.production) {
-      const production = workspace.ensureMergeableMap('production')
+      const production = drama.ensureMergeableMap('production')
       for (const [sceneId, record] of Object.entries(snapshot.production)) {
         production.set(sceneId, { ...record, sceneId })
       }
@@ -1065,7 +1089,7 @@ export class WorkspaceSession {
       settings.set('production', { ...snapshot.productionSettings })
     }
 
-    this.doc.commit({ message: 'seed-workspace', origin: SEED_ORIGIN })
+    this.doc.commit({ message: 'seed-drama', origin: SEED_ORIGIN })
   }
 
   /**
@@ -1075,9 +1099,9 @@ export class WorkspaceSession {
    * 确定性推导,保证从同一快照种出的两个副本得到同一 Loro 图。
    */
   private migrateLegacyProductionRolls(): void {
-    const workspace = this.doc.getMap(WORKSPACE_KEY)
-    const shotsRaw = workspace.get('productionShots') as LoroMap | undefined
-    const productionRaw = workspace.get('production') as LoroMap | undefined
+    const drama = this.doc.getMap(DRAMA_KEY)
+    const shotsRaw = drama.get('productionShots') as LoroMap | undefined
+    const productionRaw = drama.get('production') as LoroMap | undefined
     const shotsJson = (shotsRaw?.toJSON() ?? {}) as Record<string, ProductionShot>
     const productionJson = (productionRaw?.toJSON() ?? {}) as Record<string, SceneProduction>
     const rollsJson = getProductionRollsMap(this.doc).toJSON() as Record<string, ProductionRoll>
@@ -1137,11 +1161,11 @@ export class WorkspaceSession {
 
 // ─── factory helpers ────────────────────────────────────────────────────────
 
-export function createWorkspaceSession(snapshot?: WorkspaceSnapshot): WorkspaceSession {
-  return new WorkspaceSession(snapshot)
+export function createDramaSession(snapshot?: DramaSnapshot): DramaSession {
+  return new DramaSession(snapshot)
 }
 
-export function exportWorkspaceSnapshot(session: WorkspaceSession): WorkspaceSnapshot {
+export function exportDramaSnapshot(session: DramaSession): DramaSnapshot {
   return session.exportSnapshot()
 }
 
@@ -1333,7 +1357,7 @@ function findBlockNode(
   doc: LoroDoc,
   blockId: BlockId,
 ): { episodeId: EpisodeId; children: LoroList; index: number; node: LoroMap } | undefined {
-  const episodes = doc.getMap(WORKSPACE_KEY).get('episodes') as LoroMap | undefined
+  const episodes = doc.getMap(DRAMA_KEY).get('episodes') as LoroMap | undefined
   if (!episodes) return undefined
   for (const episodeId of Object.keys(episodes.toJSON()) as EpisodeId[]) {
     const children = getScriptChildren(getScriptMap(doc, episodeId))

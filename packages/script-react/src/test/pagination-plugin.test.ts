@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createWorkspaceSession, seedFeatureFilm } from '@dreamloom/script-core'
+import { createDramaSession, seedFeatureFilm } from '@dreamloom/script-core'
 import type { ScriptFormat } from '@dreamloom/script-core'
 import { createScriptEditor } from '../index.js'
 import { scriptPaginationPluginKey } from '../pagination/pagination-plugin.js'
@@ -12,7 +12,7 @@ afterEach(() => {
 
 const createEditor = (format: ScriptFormat = 'hollywood') => {
   const editor = createScriptEditor({
-    session: createWorkspaceSession(seedFeatureFilm()),
+    session: createDramaSession(seedFeatureFilm()),
     episodeId: 'episode_001',
     format,
     element: document.createElement('div'),

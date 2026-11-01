@@ -16,7 +16,7 @@ const RUNNING: RefImageState = {
   ...IDLE,
   activeJob: {
     id: 'imgjob_1',
-    workspaceId: 'w',
+    dramaId: 'w',
     provider: 'p',
     model: null,
     status: 'running',

@@ -1,8 +1,8 @@
 /**
  * Client for the server's image-generation job API
- * (`<baseUrl>/workspaces/<workspaceId>/image-gen/...`). Mirrors the video-gen
+ * (`<baseUrl>/dramas/<dramaId>/image-gen/...`). Mirrors the video-gen
  * client: baseUrl is the API root ('/api' in the browser, absolute in tests),
- * workspaceId is path-encoded.
+ * dramaId is path-encoded.
  */
 
 export type ImageGenJobStatus = 'queued' | 'running' | 'succeeded' | 'failed'
@@ -73,7 +73,7 @@ export type ImageGenJobRequest = {
 
 export type ImageGenJobDto = {
   id: string
-  workspaceId: string
+  dramaId: string
   provider: string
   model: string | null
   status: ImageGenJobStatus
@@ -159,29 +159,29 @@ async function request<T>(
   return payload as T
 }
 
-function base(baseUrl: string, workspaceId: string): string {
+function base(baseUrl: string, dramaId: string): string {
   const root = baseUrl.replace(/\/+$/, '')
-  return `${root}/workspaces/${encodeURIComponent(workspaceId)}/image-gen`
+  return `${root}/dramas/${encodeURIComponent(dramaId)}/image-gen`
 }
 
 export async function listImageGenProviders(
   baseUrl: string,
-  workspaceId: string,
+  dramaId: string,
   fetchFn: typeof fetch = fetch,
 ): Promise<{ providers: ImageGenProviderDto[]; defaultProvider: string | null }> {
-  return request(fetchFn, 'GET', `${base(baseUrl, workspaceId)}/providers`)
+  return request(fetchFn, 'GET', `${base(baseUrl, dramaId)}/providers`)
 }
 
 export async function createImageJob(
   baseUrl: string,
-  workspaceId: string,
+  dramaId: string,
   body: CreateImageJobBody,
   fetchFn: typeof fetch = fetch,
 ): Promise<ImageGenJobDto> {
   const payload = await request<{ job: ImageGenJobDto }>(
     fetchFn,
     'POST',
-    `${base(baseUrl, workspaceId)}/jobs`,
+    `${base(baseUrl, dramaId)}/jobs`,
     body,
   )
   return payload.job
@@ -193,14 +193,14 @@ export async function createImageJob(
  */
 export async function createAgentJob(
   baseUrl: string,
-  workspaceId: string,
+  dramaId: string,
   body: CreateImageJobBody,
   fetchFn: typeof fetch = fetch,
 ): Promise<ImageGenJobDto> {
   const payload = await request<{ job: ImageGenJobDto }>(
     fetchFn,
     'POST',
-    `${base(baseUrl, workspaceId)}/agent-jobs`,
+    `${base(baseUrl, dramaId)}/agent-jobs`,
     body,
   )
   return payload.job
@@ -208,28 +208,28 @@ export async function createAgentJob(
 
 export async function getImageJob(
   baseUrl: string,
-  workspaceId: string,
+  dramaId: string,
   jobId: string,
   fetchFn: typeof fetch = fetch,
 ): Promise<ImageGenJobDto> {
   const payload = await request<{ job: ImageGenJobDto }>(
     fetchFn,
     'GET',
-    `${base(baseUrl, workspaceId)}/jobs/${encodeURIComponent(jobId)}`,
+    `${base(baseUrl, dramaId)}/jobs/${encodeURIComponent(jobId)}`,
   )
   return payload.job
 }
 
 export async function listImageJobs(
   baseUrl: string,
-  workspaceId: string,
+  dramaId: string,
   limit = 100,
   fetchFn: typeof fetch = fetch,
 ): Promise<ImageGenJobDto[]> {
   const payload = await request<{ jobs: ImageGenJobDto[] }>(
     fetchFn,
     'GET',
-    `${base(baseUrl, workspaceId)}/jobs?limit=${limit}`,
+    `${base(baseUrl, dramaId)}/jobs?limit=${limit}`,
   )
   return payload.jobs
 }

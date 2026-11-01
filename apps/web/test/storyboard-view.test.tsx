@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest'
 import { expect, test, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { act } from '@testing-library/react'
-import { createId, createMemoryEntityStore, createWorkspaceSession } from '@dreamloom/script-core'
+import { createId, createMemoryEntityStore, createDramaSession } from '@dreamloom/script-core'
 import type { Shot } from '@dreamloom/script-core'
 import { StoryboardView } from '../src/views/StoryboardView.js'
 import { AppRuntimeContext } from '../src/runtime.js'
@@ -116,8 +116,8 @@ test('adjacent cards have no order connector', async () => {
 })
 
 test('shows empty hint when episode has no scenes', async () => {
-  const session = createWorkspaceSession({
-    workspaceId: 'workspace_empty',
+  const session = createDramaSession({
+    dramaId: 'drama_empty',
     episodes: {
       episode_empty: { episodeId: 'episode_empty', title: '空剧集', blocks: [] },
     },

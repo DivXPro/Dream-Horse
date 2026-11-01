@@ -3,18 +3,19 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import {
   createMemoryEntityStore,
-  createWorkspaceSession,
+  createDramaSession,
   seedFeatureFilm,
   seedFeatureFilmEntities,
 } from '@dreamloom/script-core'
+import { DramaNotFoundError, DramaSnapshotInvalidError } from '@dreamloom/script-core'
 import { App } from './App.js'
 import { bootApp } from './boot.js'
 import { getStageSceneMetadata, LibraryError } from './stage/api.js'
 
 vi.mock('./boot.js', () => ({
-  bootApp: vi.fn(async (workspaceId: string) => ({
-    workspaceId,
-    session: createWorkspaceSession({ ...seedFeatureFilm(), workspaceId }),
+  bootApp: vi.fn(async (dramaId: string) => ({
+    dramaId,
+    session: createDramaSession({ ...seedFeatureFilm(), dramaId }),
     entityStore: createMemoryEntityStore(seedFeatureFilmEntities()),
     assetStore: {
       upload: async () => ({ assetId: 'asset_test' }),
@@ -34,7 +35,7 @@ vi.mock('./stage/api.js', async (importOriginal) => ({
 }))
 
 beforeEach(() => {
-  location.hash = '#/scripts/workspace_dreamloom'
+  location.hash = '#/dramas/dreamloom'
   vi.mocked(bootApp).mockClear()
   vi.mocked(getStageSceneMetadata).mockReset()
 })
@@ -46,12 +47,31 @@ function currentEpisodeMenu() {
   return within(currentRow).getByRole('button', { name: '集操作' })
 }
 
+test('剧目不存在时提示「剧目不存在」而不是服务未启动', async () => {
+  vi.mocked(bootApp).mockRejectedValueOnce(new DramaNotFoundError('dreamloom'))
+  render(<App />)
+  expect(await screen.findByText('剧目不存在')).toBeInTheDocument()
+  expect(screen.queryByText(/请确认本地服务已启动/)).not.toBeInTheDocument()
+})
+
+test('存档损坏时提示「剧目数据无法解析」', async () => {
+  vi.mocked(bootApp).mockRejectedValueOnce(new DramaSnapshotInvalidError())
+  render(<App />)
+  expect(await screen.findByText('剧目数据无法解析')).toBeInTheDocument()
+})
+
+test('网络失败时提示「无法连接服务」', async () => {
+  vi.mocked(bootApp).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+  render(<App />)
+  expect(await screen.findByText('无法连接服务')).toBeInTheDocument()
+})
+
 test('渲染图标轨道三项并默认进入写作区', async () => {
   render(<App />)
   expect(await screen.findByRole('button', { name: '写作' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: /^人物/ })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: /^场地/ })).toBeInTheDocument()
-  expect(within(screen.getByRole('navigation', { name: '剧本模块导航' })).getByRole('button', { name: '3D 场景' })).toBeInTheDocument()
+  expect(within(screen.getByRole('navigation', { name: '剧目模块导航' })).getByRole('button', { name: '3D 场景' })).toBeInTheDocument()
 })
 
 test('旧 #/3d 地址重定向到全局 3D 场景目录', async () => {
@@ -62,7 +82,7 @@ test('旧 #/3d 地址重定向到全局 3D 场景目录', async () => {
   expect(screen.queryByText('3D 场景即将上线')).not.toBeInTheDocument()
 })
 
-test('设置路由不会被重定向回剧本目录', async () => {
+test('设置路由不会被重定向回剧目目录', async () => {
   location.hash = '#/settings'
   render(<App />)
   expect(await screen.findByRole('heading', { name: '设置' })).toBeInTheDocument()
@@ -83,7 +103,7 @@ test('从工作区点击媒体集后停留在对应门户', async () => {
 
   await waitFor(() => expect(location.hash).toBe('#/media'))
   expect(await screen.findByRole('heading', { name: '媒体集即将上线', level: 1 })).toBeInTheDocument()
-  expect(screen.queryByRole('heading', { name: '所有剧本', level: 1 })).not.toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: '所有剧目', level: 1 })).not.toBeInTheDocument()
 })
 
 test('点击人物切换到人物区', async () => {
@@ -91,7 +111,7 @@ test('点击人物切换到人物区', async () => {
   fireEvent.click(await screen.findByRole('button', { name: /^人物/ }))
   expect(await screen.findByTestId('characters-view')).toBeInTheDocument()
   expect(await screen.findByText('林萧')).toBeInTheDocument()
-  expect(location.hash).toBe('#/scripts/workspace_dreamloom/characters')
+  expect(location.hash).toBe('#/dramas/dreamloom/characters')
 })
 
 test('点击世界观切换到设定页并显示导航计数', async () => {
@@ -100,7 +120,7 @@ test('点击世界观切换到设定页并显示导航计数', async () => {
   expect(navigation).toHaveTextContent('0')
   fireEvent.click(navigation)
   expect(await screen.findByTestId('worldview-view')).toBeInTheDocument()
-  expect(location.hash).toBe('#/scripts/workspace_dreamloom/worldview')
+  expect(location.hash).toBe('#/dramas/dreamloom/worldview')
 })
 
 test('人物、场地、道具和世界观面板不重复显示导航标题与计数', async () => {
@@ -120,28 +140,28 @@ test('人物、场地、道具和世界观面板不重复显示导航标题与�
 
 test('顶部剧本选择器打开后显示切换标题和菜单项', async () => {
   render(<App />)
-  fireEvent.click(await screen.findByRole('button', { name: '选择剧本' }))
-  expect(await screen.findByText('切换剧本')).toBeInTheDocument()
-  expect(screen.getByRole('menuitem', { name: '新建剧本' })).toBeInTheDocument()
-  expect(screen.getByRole('menuitem', { name: '查看所有剧本' })).toBeInTheDocument()
+  fireEvent.click(await screen.findByRole('button', { name: '选择剧目' }))
+  expect(await screen.findByText('切换剧目')).toBeInTheDocument()
+  expect(screen.getByRole('menuitem', { name: '新建剧目' })).toBeInTheDocument()
+  expect(screen.getByRole('menuitem', { name: '查看所有剧目' })).toBeInTheDocument()
 })
 
 test('顶部仅显示返回图标，点击回到剧本目录', async () => {
   render(<App />)
-  expect(await screen.findByRole('button', { name: '选择剧本' })).toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: '所有剧本' })).not.toBeInTheDocument()
+  expect(await screen.findByRole('button', { name: '选择剧目' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '所有剧目' })).not.toBeInTheDocument()
   expect(screen.queryByText('剧本创作')).not.toBeInTheDocument()
 
-  fireEvent.click(screen.getByRole('button', { name: '返回所有剧本' }))
-  expect(location.hash).toBe('#/scripts')
+  fireEvent.click(screen.getByRole('button', { name: '返回所有剧目' }))
+  expect(location.hash).toBe('#/dramas')
   await waitFor(() => {
-    expect(screen.queryByRole('button', { name: '返回所有剧本' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '返回所有剧目' })).not.toBeInTheDocument()
   })
-  expect(screen.queryByRole('heading', { name: '所有剧本' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: '所有剧目' })).not.toBeInTheDocument()
 })
 
-test('显式 workspace 路径进入第一集', async () => {
-  location.hash = '#/scripts/workspace_dreamloom'
+test('显式 drama 路径进入第一集', async () => {
+  location.hash = '#/dramas/dreamloom'
   render(<App />)
   // fixture 第一集标题 暗河,场景大纲渲染即视为命中第一集。
   expect(await screen.findByTestId('script-view')).toBeInTheDocument()
@@ -149,8 +169,8 @@ test('显式 workspace 路径进入第一集', async () => {
   expect((await screen.findAllByText('旧货码头')).length).toBeGreaterThan(0)
 })
 
-test('未知 episode id 回退第一集并保留 workspace ID', async () => {
-  location.hash = '#/scripts/workspace_dreamloom/episodes/episode_404'
+test('未知 episode id 回退第一集并保留 drama ID', async () => {
+  location.hash = '#/dramas/dreamloom/episodes/episode_404'
   render(<App />)
   // fixture 第一集标题 暗河,场景大纲渲染即视为回退成功。
   expect(await screen.findByTestId('script-view')).toBeInTheDocument()
@@ -171,15 +191,15 @@ test('集切换器:新建集并切换,删除后回退第一集,最后一集删�
 
   // 新建集(侧栏顶部面板):导航到新集 hash。
   fireEvent.click(screen.getByRole('button', { name: '新建集' }))
-  expect(location.hash).toMatch(/^#\/scripts\/workspace_dreamloom\/episodes\/episode_/)
-  expect(location.hash).not.toBe('#/scripts/workspace_dreamloom/episodes/episode_001')
+  expect(location.hash).toMatch(/^#\/dramas\/dreamloom\/episodes\/episode_/)
+  expect(location.hash).not.toBe('#/dramas/dreamloom/episodes/episode_001')
 
   // 集名称以列表行呈现;点击行切换回第一集,该行带选中态(参照「剧本/分镜」
   // 子导航:accent 底色高亮)。App 层路由经 hashchange 事件(macrotask)刷新:
   // 等待选中态落地再操作菜单。
   const firstEpisode = screen.getByRole('button', { name: '暗河' })
   fireEvent.click(firstEpisode)
-  expect(location.hash).toBe('#/scripts/workspace_dreamloom/episodes/episode_001')
+  expect(location.hash).toBe('#/dramas/dreamloom/episodes/episode_001')
   await screen.findByRole('button', { name: '暗河', current: 'page' })
   // 选中底色在行容器上,覆盖右侧 ⋯ 按钮位;标题按钮带中等字重。
   expect(firstEpisode.closest('li')).toHaveClass('bg-accent', 'text-accent-foreground')
@@ -195,12 +215,12 @@ test('集切换器:新建集并切换,删除后回退第一集,最后一集删�
 
   // 切到新建的「第 2 集」并删除,回退第一集。
   fireEvent.click(screen.getByRole('button', { name: '第 2 集' }))
-  expect(location.hash).toMatch(/^#\/scripts\/workspace_dreamloom\/episodes\/episode_/)
+  expect(location.hash).toMatch(/^#\/dramas\/dreamloom\/episodes\/episode_/)
   await screen.findByRole('button', { name: '第 2 集', current: 'page' })
   fireEvent.click(currentEpisodeMenu())
   fireEvent.click(await screen.findByRole('menuitem', { name: '删除本集' }))
   fireEvent.click(await screen.findByRole('button', { name: '删除' }))
-  expect(location.hash).toBe('#/scripts/workspace_dreamloom/episodes/episode_001')
+  expect(location.hash).toBe('#/dramas/dreamloom/episodes/episode_001')
 
   // 回到单集:删除再次禁用。
   fireEvent.click(currentEpisodeMenu())
@@ -215,7 +235,7 @@ test('人物徽章按全剧汇总(跨集合计)', async () => {
   fireEvent.click(await screen.findByRole('button', { name: /^人物/ }))
   const card = (await screen.findAllByText('林萧'))[0]!.closest('[data-testid^="entity-card-"]')!
   // fixture 基线:林萧 2 场 2 句(全部在第 1 集),徽章为纯数字。此用例锁定汇总口径入口已被
-  // 切换——具体跨集增量由 core 的 computeWorkspaceEntityStats 测试保证。
+  // 切换——具体跨集增量由 core 的 computeDramaEntityStats 测试保证。
   expect(card).toHaveTextContent('2')
 })
 
@@ -256,13 +276,13 @@ test('集切换器:行内重命名当前集,其他集保持可见,回车或失�
   expect(await screen.findByRole('button', { name: '暗河·终' })).toBeInTheDocument()
 })
 
-test('场景编辑器先通过元数据解析 workspace，再启动对应运行时', async () => {
+test('场景编辑器先通过元数据解析 drama，再启动对应运行时', async () => {
   location.hash = '#/stage/scene_1'
   vi.mocked(getStageSceneMetadata).mockResolvedValue({
     id: 'scene_1',
-    workspaceId: 'w1',
+    dramaId: 'w1',
     name: 'Scene One',
-    scope: 'workspace',
+    scope: 'drama',
     revision: 3,
     createdAt: 100,
     updatedAt: 200,
@@ -271,7 +291,7 @@ test('场景编辑器先通过元数据解析 workspace，再启动对应运行�
 
   await waitFor(() => expect(bootApp).toHaveBeenCalledWith('w1', fetch))
   expect(getStageSceneMetadata).toHaveBeenCalledWith(
-    { baseUrl: '', workspaceId: 'global' },
+    { baseUrl: '', dramaId: 'global' },
     'scene_1',
   )
   const metadataCall = vi.mocked(getStageSceneMetadata).mock.invocationCallOrder[0]!

@@ -1,4 +1,4 @@
-import type { WorkspaceSession } from './workspace.js'
+import type { DramaSession } from './drama.js'
 import type { CharacterId, EpisodeId, LocationId, SceneId } from './schema.js'
 
 /** A single scene appearance of a character or location. */
@@ -60,7 +60,7 @@ function newStatsAccum(): StatsAccum {
  *   character set. Headings without a `locationId` produce no location entry.
  */
 function accumulateEpisode(
-  session: WorkspaceSession,
+  session: DramaSession,
   episodeId: EpisodeId,
   accum: StatsAccum,
 ): void {
@@ -138,19 +138,19 @@ function finishStats(accum: StatsAccum): EntityStats {
  * Derives per-character and per-location statistics from an episode's blocks
  * in a single O(n) pass. Pure: no caching, no persistence, no side effects.
  */
-export function computeEntityStats(session: WorkspaceSession, episodeId: EpisodeId): EntityStats {
+export function computeEntityStats(session: DramaSession, episodeId: EpisodeId): EntityStats {
   const accum = newStatsAccum()
   accumulateEpisode(session, episodeId, accum)
   return finishStats(accum)
 }
 
 /**
- * Workspace-wide merge of `computeEntityStats`: counts sum across episodes,
+ * Drama-wide merge of `computeEntityStats`: counts sum across episodes,
  * scene refs concatenate in `getEpisodeIds()` order (sorted at the source; each
  * ref carries its `episodeId` and its per-episode `order`), and a location's
  * `characterCount` is the cross-episode UNION of appearing characters.
  */
-export function computeWorkspaceEntityStats(session: WorkspaceSession): EntityStats {
+export function computeDramaEntityStats(session: DramaSession): EntityStats {
   const accum = newStatsAccum()
   for (const episodeId of session.getEpisodeIds()) {
     accumulateEpisode(session, episodeId, accum)

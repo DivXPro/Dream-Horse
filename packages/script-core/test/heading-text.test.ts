@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
   createMemoryEntityDictionary,
-  createWorkspaceSession,
+  createDramaSession,
   seedFeatureFilm,
   seedFeatureFilmEntities,
 } from '../src/index.js'
 
 describe('scene projection heading text', () => {
   it('derives the raw heading text of each scene', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
     const projection = session.getEpisodeProjection(dictionary, 'episode_001')
     expect(projection.scenes[0]?.headingText).toBe('内景. 旧货码头 - 夜')

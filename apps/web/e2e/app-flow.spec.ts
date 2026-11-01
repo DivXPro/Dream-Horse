@@ -14,7 +14,7 @@ test('实体主流程：建角色→写戏→统计→关系→图谱', async ({
   // 落库门(与 00-persistence / episodes 相同):本 spec 的场景是 scene-anchor
   // 的播种数据,必须等防抖 flush 落库后才能结束 —— 否则测试在 500ms 防抖窗口
   // 内收尾,页面关闭带走未触发的 flush,后续 spec 看不到这场戏。
-  const metaUrl = '/api/workspaces/workspace_dreamloom/updates/meta'
+  const metaUrl = '/api/dramas/dreamloom/updates/meta'
   const updateCount = async (): Promise<number> => {
     const res = await request.get(metaUrl)
     if (!res.ok()) return -1
@@ -22,7 +22,7 @@ test('实体主流程：建角色→写戏→统计→关系→图谱', async ({
   }
 
   // ── 人物区：新建角色并改名 ──────────────────────────────────────────────
-  await page.goto('/#/scripts/workspace_dreamloom/characters')
+  await page.goto('/#/dramas/dreamloom/characters')
   await expect(page.getByTestId('characters-view')).toBeVisible()
   // 播种基线：林萧、老周两张卡。
   await expect(page.locator('[data-testid^="entity-card-"]')).toHaveCount(2)

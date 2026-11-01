@@ -1,6 +1,10 @@
 # 单机 ↔ SaaS 双形态兼容策略
 
 > 2026-09-17 定稿。约束性规则见根目录 `AGENTS.md`「双形态兼容」一节;本文是完整分析与背景,供查阅。
+>
+> 2026-11-01 术语更新:数据层已统一为 `dramas` / `dramaId`(见 `docs/glossary.md`)。
+> 文中出现的「工作区 / workspace」指**未来的租户作用域**;当前实现没有独立租户,
+> 一部剧目就是隔离域,两者 id 目前是同一个。
 
 ## 目标与总原则
 
@@ -19,7 +23,7 @@
 | 生成任务 | 进程内执行 + 读时懒轮询 | 外置 worker 消费同一张 jobs 表 | ✅ 表即队列记录,差执行器接口 |
 | PI agent | 进程内 inject | agent 服务 HTTP 调 app | ✅ AgentApi 端口已就位 |
 | LLM 配置 | 本机 env key | 按租户配额/自带 key | ✅ env 机制两态通用 |
-| 前端 | 打进单机包 | 托管 | ⚠️ workspaceId 写死,需登录态 |
+| 前端 | 打进单机包 | 托管 | ⚠️ dramaId 写死,需登录态 |
 
 ## 数据库专项:为什么 SaaS 目标定 Postgres 而非 MySQL
 
@@ -36,14 +40,14 @@
 
 1. DB 访问只走 drizzle 可移植子集:不新增裸 SQL,不用 `.run()`,冲突/返回子句保持 pg 兼容写法
 2. `createDb` 工厂化(**已落地**,src/db/index.ts):按连接串前缀分流——sqlite 路径/`:memory:` → better-sqlite3,`postgres://` → 抛「未实现」(SaaS 落地时在此接 pg 驱动)。调用点已全量 `await`,同步驱动换异步对业务透明
-3. 新表/新列永远带 `workspaceId`,用户体系落地后加 `userId`;单机版落固定 tenant/user。**数据模型缺"人"这一维是日后回填最痛的债**
+3. 新表/新列永远带 `dramaId`,用户体系落地后加 `userId`;单机版落固定 tenant/user。**数据模型缺"人"这一维是日后回填最痛的债**
 4. 一切写入收口在路由层:SaaS 的鉴权、配额、审计将来全挂这一层;多一条直写库的路径,将来就多一个漏口
 5. 配置全走 env,默认值即单机形态
 
 ## SaaS 缺口清单(评估于 2026-09)
 
-1. **用户体系(最大缺口)**:无 users 表、无登录、无鉴权;`workspaceId` 取自 URL 参数且不校验,谁拿到 id 就能读写谁的工作区。需 users + 认证(token/OAuth)+ 路由鉴权中间件 + workspace↔user 成员/权限表
-2. **PI session 归属**:`agent_sessions` 只有 workspaceId 没有 userId——共享工作区里所有人看到所有人的聊天。工具经 `AgentApi` 调路由时传身份头(端口已预留)
+1. **用户体系(最大缺口)**:无 users 表、无登录、无鉴权;`dramaId` 取自 URL 参数且不校验,谁拿到 id 就能读写谁的工作区。需 users + 认证(token/OAuth)+ 路由鉴权中间件 + workspace↔user 成员/权限表
+2. **PI session 归属**:`agent_sessions` 只有 dramaId 没有 userId——共享工作区里所有人看到所有人的聊天。工具经 `AgentApi` 调路由时传身份头(端口已预留)
 3. **前端单工作区写死**:`apps/web/src/boot.ts` 的 `WEB_WORKSPACE_ID` 常量;需登录态 + 工作区列表/切换
 4. **文档协作无实时通道**:无 WebSocket,同步靠 HTTP 推拉;多人同编一集靠轮询收敛能用,光标 presence/即时性需 WS 枢纽
 5. **生成任务**:状态在 DB、读时懒轮询(`imagegen/service.ts` 注释自述无后台 poller)——多实例兼容,但"没人读就永远 running",SaaS 需外置 worker

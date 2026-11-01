@@ -36,7 +36,7 @@ function relationWriteTools(channel: RelationChannel): { upsert: Tool; remove: T
         const ids = new Set(entities.value.map((e) => e.id))
         const missing = [fromId, toId].filter((id) => !ids.has(id))
         if (missing.length > 0) {
-          return { error: `端点不存在:${missing.join(', ')}(不是本工作区的${channel.noun})` }
+          return { error: `端点不存在:${missing.join(', ')}(不是本剧目的${channel.noun})` }
         }
         const relations = await channel.listRelations()
         if (!relations.ok) return { error: errText(relations) }

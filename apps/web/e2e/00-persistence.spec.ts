@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 /**
  * Fix-1 回归（review 指名要求）：编辑必须经防抖 flush 落库，刷新后仍在。
  *
- * 文件名的 `00-` 前缀是有意的：整套 spec 共享一个 server 端 workspace
+ * 文件名的 `00-` 前缀是有意的：整套 spec 共享一个 server 端 drama
  * （workers: 1，按文件名字典序串行），本测试必须第一个跑 —— 它用「编辑前
  * 的 updates 基线」判定自己的 flush 已落库，先跑则基线干净（首启 baseline
  * 是 snapshot 写入，updates count 从 0 开始），不受其他 spec 编辑的干扰。
@@ -13,14 +13,14 @@ import { expect, test } from '@playwright/test'
  * 即抓住回归。
  */
 test('编辑内容经防抖 flush 落库，刷新后仍在', async ({ page, request }) => {
-  const metaUrl = '/api/workspaces/workspace_dreamloom/updates/meta'
+  const metaUrl = '/api/dramas/dreamloom/updates/meta'
   const updateCount = async (): Promise<number> => {
     const res = await request.get(metaUrl)
     if (!res.ok()) return -1
     return ((await res.json()) as { count: number }).count
   }
 
-  await page.goto('/#/scripts/workspace_dreamloom')
+  await page.goto('/#/dramas/dreamloom')
   await expect(page.getByTestId('script-view')).toBeVisible()
 
   // 基线：编辑前的 update 条数（首个 spec → 通常为 0）。

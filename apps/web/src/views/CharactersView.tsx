@@ -3,7 +3,7 @@ import { Atom, Clapperboard, MessageSquare, Plus, UserRound } from 'lucide-react
 import {
   characterColorHex,
   characterGenderLabel,
-  computeWorkspaceEntityStats,
+  computeDramaEntityStats,
 } from '@dreamloom/script-core'
 import type { Character, CharacterId } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
@@ -100,7 +100,7 @@ export function CharactersView() {
 
   const characters = useMemo(() => entityStore.getCharacters(), [entityStore, version])
   const stats = useMemo(
-    () => computeWorkspaceEntityStats(session),
+    () => computeDramaEntityStats(session),
     // version is the invalidation signal for session-derived data.
     [session, version],
   )

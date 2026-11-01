@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { renderHook } from '@testing-library/react'
 import {
   createMemoryEntityStore,
-  createWorkspaceSession,
+  createDramaSession,
   seedFeatureFilm,
   seedFeatureFilmEntities,
 } from '@dreamloom/script-core'
@@ -113,7 +113,7 @@ describe('renderSceneHeading', () => {
 
 describe('renderEpisodeText', () => {
   it('renders a plain-text script with numbered headings when enabled', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const dictionary = createMemoryEntityStore(seedFeatureFilmEntities())
     const episode = session.exportSnapshot().episodes.episode_001!
     const config = { ...DEFAULT_FORMAT_CONFIG, showSceneNumbers: true }
@@ -123,7 +123,7 @@ describe('renderEpisodeText', () => {
   })
 
   it('renders headings without numbers by default', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const dictionary = createMemoryEntityStore(seedFeatureFilmEntities())
     const episode = session.exportSnapshot().episodes.episode_001!
     const text = renderEpisodeText(episode, 'hollywood', DEFAULT_FORMAT_CONFIG, dictionary)
@@ -132,7 +132,7 @@ describe('renderEpisodeText', () => {
   })
 
   it('exports the latest character name and an unknown placeholder after deletion', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const dictionary = createMemoryEntityStore(seedFeatureFilmEntities())
     const episode = session.exportSnapshot().episodes.episode_001!
 
@@ -160,7 +160,7 @@ describe('renderEpisodeText', () => {
 
 describe('useScriptFormatConfig', () => {
   it('returns the session config', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const { result } = renderHook(() => useScriptFormatConfig(session))
     expect(result.current).toEqual(DEFAULT_FORMAT_CONFIG)
   })

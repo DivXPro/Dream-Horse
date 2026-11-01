@@ -20,7 +20,7 @@ import {
 } from '../src/db/schema.js'
 import { reconcileStageReferenceCaches } from '../src/stage/blobs.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
-import { registerTestWorkspaces } from './fixtures/register-workspaces.js'
+import { registerTestDramas } from './fixtures/register-dramas.js'
 
 const legacyScenes = sqliteTable('scene3d_scenes', {
   id: text('id'),
@@ -43,6 +43,21 @@ const legacyBlobRefs = sqliteTable('scene3d_blob_refs', {
   blobId: text('blobId'),
   role: text('role'),
   operationId: text('operationId'),
+  createdAt: integer('createdAt'),
+})
+/** 0016 之前这两张表仍是 workspaceId 列，按迁移当时真实列名写入，0028 再统一改名。 */
+const legacyBlobs = sqliteTable('scene3d_blobs', {
+  id: text('id'),
+  workspaceId: text('workspaceId'),
+  sha256: text('sha256'),
+  mimeType: text('mimeType'),
+  sizeBytes: integer('sizeBytes'),
+  storageKey: text('storageKey'),
+  createdAt: integer('createdAt'),
+})
+const legacyBlobGrants = sqliteTable('scene3d_blob_grants', {
+  workspaceId: text('workspaceId'),
+  blobId: text('blobId'),
   createdAt: integer('createdAt'),
 })
 
@@ -74,7 +89,7 @@ async function upload(app: FastifyInstance, bytes: Buffer) {
   const { body, contentType } = multipartPayload(bytes)
   const response = await app.inject({
     method: 'POST',
-    url: '/api/workspaces/w1/stage-library/blobs',
+    url: '/api/dramas/w1/stage-library/blobs',
     headers: { 'content-type': contentType },
     payload: body,
   })
@@ -92,7 +107,7 @@ async function putEntry(app: FastifyInstance, blobId: string) {
   const blobRefs: StageBlobRef[] = [{ blobId, role: 'model' }]
   const response = await app.inject({
     method: 'PUT',
-    url: '/api/workspaces/w1/stage-library/entries/entry-stale-reconcile',
+    url: '/api/dramas/w1/stage-library/entries/entry-stale-reconcile',
     payload: { entry, blobRefs },
   })
   expect(response.statusCode).toBe(204)
@@ -108,7 +123,7 @@ test('torn authority/cache reads cannot delete a newer writer or reap its live b
   tempPaths.push(dir)
   const app = await buildServer({ dbPath: ':memory:', assetStorage: createLocalObjectStorage(dir) })
   apps.push(app)
-  await registerTestWorkspaces(app, ['w1'])
+  await registerTestDramas(app, ['w1'])
   const first = await upload(app, Buffer.from('first-generation'))
   const second = await upload(app, Buffer.from('second-generation'))
   await putEntry(app, first)
@@ -130,13 +145,13 @@ test('torn authority/cache reads cannot delete a newer writer or reap its live b
 
   const deleted = await app.inject({
     method: 'DELETE',
-    url: `/api/workspaces/w1/stage-library/blobs/${second}`,
+    url: `/api/dramas/w1/stage-library/blobs/${second}`,
   })
   expect(deleted.statusCode).toBe(409)
   expect(deleted.json().error.code).toBe('ASSET_IN_USE')
   const read = await app.inject({
     method: 'GET',
-    url: `/api/workspaces/w1/stage-library/blobs/${second}`,
+    url: `/api/dramas/w1/stage-library/blobs/${second}`,
   })
   expect(read.statusCode).toBe(200)
   expect(read.body).toBe('second-generation')
@@ -152,20 +167,20 @@ test('stale generation apply cannot resurrect refs or block valid blob and entry
   tempPaths.push(dir)
   const app = await buildServer({ dbPath: ':memory:', assetStorage: createLocalObjectStorage(dir) })
   apps.push(app)
-  await registerTestWorkspaces(app, ['w1'])
+  await registerTestDramas(app, ['w1'])
   const first = await upload(app, Buffer.from('stale-generation-blob'))
   const second = await upload(app, Buffer.from('current-generation-blob'))
   await putEntry(app, first)
   const created = await app.inject({
     method: 'POST',
-    url: '/api/workspaces/w1/scenes3d',
+    url: '/api/dramas/w1/scenes3d',
     payload: { name: 'Generation race' },
   })
   expect(created.statusCode).toBe(201)
   const sceneId = created.json().scene.id as string
   const sceneA = await app.inject({
     method: 'PUT',
-    url: `/api/workspaces/w1/scenes3d/${sceneId}`,
+    url: `/api/dramas/w1/scenes3d/${sceneId}`,
     payload: {
       name: 'Generation race',
       state: { entry: 'entry-stale-reconcile', texture: first },
@@ -177,7 +192,7 @@ test('stale generation apply cannot resurrect refs or block valid blob and entry
 
   const sceneB = await app.inject({
     method: 'PUT',
-    url: `/api/workspaces/w1/scenes3d/${sceneId}`,
+    url: `/api/dramas/w1/scenes3d/${sceneId}`,
     payload: { name: 'Generation race', state: {}, expectedRevision: 2 },
   })
   expect(sceneB.statusCode).toBe(200)
@@ -198,12 +213,12 @@ test('stale generation apply cannot resurrect refs or block valid blob and entry
 
   const deletedBlob = await app.inject({
     method: 'DELETE',
-    url: `/api/workspaces/w1/stage-library/blobs/${first}`,
+    url: `/api/dramas/w1/stage-library/blobs/${first}`,
   })
   expect(deletedBlob.statusCode).toBe(204)
   const deletedEntry = await app.inject({
     method: 'DELETE',
-    url: '/api/workspaces/w1/stage-library/entries/entry-stale-reconcile',
+    url: '/api/dramas/w1/stage-library/entries/entry-stale-reconcile',
   })
   expect(deletedEntry.statusCode).toBe(204)
 })
@@ -213,7 +228,7 @@ test('a writer removes only its explicitly superseded reference operation', asyn
   tempPaths.push(dir)
   const app = await buildServer({ dbPath: ':memory:', assetStorage: createLocalObjectStorage(dir) })
   apps.push(app)
-  await registerTestWorkspaces(app, ['w1'])
+  await registerTestDramas(app, ['w1'])
   const first = await upload(app, Buffer.from('superseded-operation'))
   const second = await upload(app, Buffer.from('current-operation'))
   await putEntry(app, first)
@@ -248,7 +263,7 @@ test('startup recovery removes stale and pending rows and rebuilds current autho
   tempPaths.push(dir)
   const app = await buildServer({ dbPath: ':memory:', assetStorage: createLocalObjectStorage(dir) })
   apps.push(app)
-  await registerTestWorkspaces(app, ['w1'])
+  await registerTestDramas(app, ['w1'])
   const current = await upload(app, Buffer.from('startup-current'))
   const stale = await upload(app, Buffer.from('startup-stale'))
   const pending = await upload(app, Buffer.from('startup-pending'))
@@ -257,7 +272,7 @@ test('startup recovery removes stale and pending rows and rebuilds current autho
   await app.db.insert(scene3dWriteOperations).values([
     {
       id: 'stale-operation',
-      workspaceId: 'w1',
+      dramaId: 'w1',
       ownerType: 'library_entry',
       ownerId: 'entry-stale-reconcile',
       state: 'committed',
@@ -265,7 +280,7 @@ test('startup recovery removes stale and pending rows and rebuilds current autho
     },
     {
       id: 'interrupted-operation',
-      workspaceId: 'w1',
+      dramaId: 'w1',
       ownerType: 'library_entry',
       ownerId: 'entry-stale-reconcile',
       createdAt: now,
@@ -273,7 +288,7 @@ test('startup recovery removes stale and pending rows and rebuilds current autho
   ])
   await app.db.insert(scene3dBlobRefs).values([
     {
-      workspaceId: 'w1',
+      dramaId: 'w1',
       ownerType: 'library_entry',
       ownerId: 'entry-stale-reconcile',
       blobId: stale,
@@ -283,7 +298,7 @@ test('startup recovery removes stale and pending rows and rebuilds current autho
       createdAt: now,
     },
     {
-      workspaceId: 'w1',
+      dramaId: 'w1',
       ownerType: 'library_entry',
       ownerId: 'entry-stale-reconcile',
       blobId: pending,
@@ -326,7 +341,7 @@ test('0016 does not promote stale cache and source recovery restores only commit
   const legacy = createDb(dbPath, legacyMigrations)
   const now = Date.now()
   for (const [id, workspaceId] of [['committed-blob', 'w1'], ['stale-blob', 'w2']] as const) {
-    await legacy.insert(scene3dBlobs).values({
+    await legacy.insert(legacyBlobs).values({
       id,
       workspaceId,
       sha256: id,
@@ -336,7 +351,7 @@ test('0016 does not promote stale cache and source recovery restores only commit
       createdAt: now,
     })
   }
-  await legacy.insert(scene3dBlobGrants).values({
+  await legacy.insert(legacyBlobGrants).values({
     workspaceId: 'w1',
     blobId: 'committed-blob',
     createdAt: now,
@@ -346,7 +361,7 @@ test('0016 does not promote stale cache and source recovery restores only commit
     workspaceId: 'w1',
     userId: 'user_local',
     name: 'Upgrade scene',
-    scope: 'workspace',
+    scope: 'drama',
     stateJson: { texture: 'committed-blob', stale: 'stale-blob' },
     stateVersion: 1,
     libraryEntryIdsJson: [],

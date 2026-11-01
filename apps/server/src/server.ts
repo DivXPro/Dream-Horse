@@ -5,7 +5,7 @@ import { createDb } from './db/index.js'
 import type { Db } from './db/index.js'
 import { ensureLocalUser } from './identity.js'
 import { registerTenancyHook } from './tenancy.js'
-import { workspaceRoutes } from './routes/workspace.js'
+import { dramaRoutes } from './routes/drama.js'
 import { stageRoutes } from './routes/stage.js'
 import { stageLibraryRoutes } from './routes/stageLibrary.js'
 import { entityRoutes } from './routes/entities.js'
@@ -87,7 +87,7 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   const migrationsFolder =
     opts.migrationsFolder ?? new URL('../drizzle', import.meta.url).pathname
   const db = createDb(opts.dbPath, migrationsFolder)
-  // 单机形态的隐式身份:所有工作区归属列落固定本地用户。
+  // 单机形态的隐式身份:所有剧目归属列落固定本地用户。
   await ensureLocalUser(db)
   // bodyLimit 10 MiB: the agent chat client re-sends the full transcript on
   // every turn, so long sessions easily exceed Fastify's 1 MiB default (413).
@@ -125,10 +125,10 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   providerSettings.applyTo(app)
   app.decorate('providerSettings', providerSettings)
   app.get('/api/health', async () => ({ ok: true }))
-  // 工作区注册校验 + 身份挂载(对所有 /api/workspaces/:workspaceId 路由,
+  // 剧目注册校验 + 身份挂载(对所有 /api/dramas/:dramaId 路由,
   // 含 AgentApi 的 inject 调用);须在业务路由注册之前挂上。
   registerTenancyHook(app, db)
-  await app.register(workspaceRoutes)
+  await app.register(dramaRoutes)
   await app.register(stageRoutes)
   await app.register(stageLibraryRoutes)
   await app.register(entityRoutes)

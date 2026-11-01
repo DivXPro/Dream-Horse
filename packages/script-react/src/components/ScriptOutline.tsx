@@ -5,7 +5,7 @@ import type {
   SceneId,
   SceneProjection,
   ScriptFormat,
-  WorkspaceSession,
+  DramaSession,
 } from '@dreamloom/script-core'
 import { deriveSceneNumber, parseHeadingFields, shortIntExt } from '../editor/format.js'
 import type { SceneRef } from '../editor/format.js'
@@ -30,7 +30,7 @@ export function ScriptOutline({
   selectedSceneId,
   onSelectScene,
 }: {
-  session: WorkspaceSession
+  session: DramaSession
   projection: EpisodeProjection
   editor: Editor | null
   /** 保留给调用方对称传参;大纲是导航列表,固定亚洲格式渲染,不随它切换。 */

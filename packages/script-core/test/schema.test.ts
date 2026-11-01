@@ -4,7 +4,7 @@ import {
   CharacterSchema,
   LocationSchema,
   ShotSchema,
-  WorkspaceSnapshotSchema,
+  DramaSnapshotSchema,
   characterColorHex,
   createId,
   pickCharacterColor,
@@ -18,14 +18,14 @@ describe('script schema', () => {
 
   it('accepts a seeded script without entity storage', () => {
     const snapshot = seedFeatureFilm()
-    expect(WorkspaceSnapshotSchema.parse(snapshot)).toMatchObject({
+    expect(DramaSnapshotSchema.parse(snapshot)).toMatchObject({
       episodes: expect.any(Object),
     })
     expect('entities' in snapshot).toBe(false)
   })
 
   it('rejects a scene heading without a block ID and scene ID', () => {
-    expect(() => WorkspaceSnapshotSchema.parse({ episodes: {} })).toThrow()
+    expect(() => DramaSnapshotSchema.parse({ episodes: {} })).toThrow()
   })
 
   it('character requires color and accepts avatarAssetId', () => {
@@ -126,10 +126,10 @@ describe('shot schema', () => {
     expect(minimal.mentions).toBeUndefined()
   })
 
-  it('workspace snapshot parses with and without shots (backward compat)', () => {
-    const bare = WorkspaceSnapshotSchema.parse(seedFeatureFilm())
+  it('drama snapshot parses with and without shots (backward compat)', () => {
+    const bare = DramaSnapshotSchema.parse(seedFeatureFilm())
     expect(bare.shots).toBeUndefined()
-    const withShots = WorkspaceSnapshotSchema.parse({
+    const withShots = DramaSnapshotSchema.parse({
       ...seedFeatureFilm(),
       shots: {
         shot_1: {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useChat } from '@ai-sdk/react'
-import { DefaultChatTransport } from 'ai'
+import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from 'ai'
 import type { UIMessage } from 'ai'
 import { ArrowUp, Paperclip, Square } from 'lucide-react'
 import { toast } from 'sonner'
@@ -134,7 +134,7 @@ function ChatSurface({
   const chat = useChat({
     messages: initialMessages,
     transport: new DefaultChatTransport({
-      api: `${agent.baseUrl}/workspaces/${encodeURIComponent(agent.workspaceId)}/agent/chat`,
+      api: `${agent.baseUrl}/dramas/${encodeURIComponent(agent.dramaId)}/agent/chat`,
       fetch: agent.fetchFn as typeof globalThis.fetch,
       // ai v7: the return type is `{ body, headers?, credentials?, api? }` and
       // this repo enables exactOptionalPropertyTypes, so spreading the input
@@ -144,7 +144,7 @@ function ChatSurface({
           ...body,
           sessionId: await getSessionId(),
           messages,
-          // 用户当前操作状态(编辑哪个剧本/场景/视图),服务端拼入 system prompt。
+          // 用户当前操作状态(编辑哪个剧目/场景/视图),服务端拼入 system prompt。
           ...(contextText ? { context: contextText } : {}),
         },
       }),
@@ -185,13 +185,12 @@ function ChatSurface({
     },
     // ai v7 (unlike the v5-era brief) does NOT auto-resubmit after
     // addToolOutput: without this, the model never sees client-tool outputs
-    // and the turn ends at the tool call. The only resend point is after the
-    // stream finishes, so the predicate must match parts already in a
-    // terminal state. Scoping it to tool calls WE dispatched (instead of the
-    // SDK's lastAssistantMessageIsCompleteWithToolCalls) avoids a redundant
-    // resubmit for server-executed tools, whose outputs the server-side
-    // streamText loop already handled within one response.
+    // and the turn ends at the tool call. The SDK helper limits resubmission
+    // to a latest step that still ends in tool calls, so completed client
+    // tools from earlier steps cannot trigger duplicate requests after text.
+    // The ID set excludes server-executed tools handled by streamText.
     sendAutomaticallyWhen: ({ messages }) => {
+      if (!lastAssistantMessageIsCompleteWithToolCalls({ messages })) return false
       const last = messages[messages.length - 1]
       if (!last || last.role !== 'assistant') return false
       return last.parts.some(

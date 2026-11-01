@@ -8,7 +8,7 @@ import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { storeAsset } from '../src/storage/assets.js'
 import { storeStageBlob } from '../src/stage/blobs.js'
-import { registerTestWorkspaces } from './fixtures/register-workspaces.js'
+import { registerTestDramas } from './fixtures/register-dramas.js'
 
 let app: FastifyInstance
 let assetsDir: string
@@ -17,7 +17,7 @@ beforeAll(async () => {
   assetsDir = mkdtempSync(join(tmpdir(), 'dreamloom-test-assets-'))
   storage = createLocalObjectStorage(assetsDir)
   app = await buildServer({ dbPath: ':memory:', assetStorage: storage })
-  await registerTestWorkspaces(app, ['w1', 'empty', 'missing', 'other', 'w-del', 'w-like', 'w-pref', 'w-prefdel', 'w-seq', 'w-up'])
+  await registerTestDramas(app, ['w1', 'empty', 'missing', 'other', 'w-del', 'w-like', 'w-pref', 'w-prefdel', 'w-seq', 'w-up'])
 })
 afterAll(async () => {
   await app.close()
@@ -25,48 +25,48 @@ afterAll(async () => {
 })
 
 test('GET /snapshot returns 404 when missing', async () => {
-  const res = await app.inject({ method: 'GET', url: '/api/workspaces/missing/snapshot' })
+  const res = await app.inject({ method: 'GET', url: '/api/dramas/missing/snapshot' })
   expect(res.statusCode).toBe(404)
   expect(res.json()).toEqual({ error: { code: 'NOT_FOUND', message: 'snapshot not found' } })
 })
 
 test('snapshot round-trip via HTTP', async () => {
   const dto = {
-    workspaceId: 'w1',
+    dramaId: 'w1',
     snapshotBytes: Buffer.from([1, 2, 3]).toString('base64'),
     frontier: '[]',
     version: Buffer.from([4]).toString('base64'),
     createdAt: 1,
   }
   expect(
-    (await app.inject({ method: 'PUT', url: '/api/workspaces/w1/snapshot', payload: dto }))
+    (await app.inject({ method: 'PUT', url: '/api/dramas/w1/snapshot', payload: dto }))
       .statusCode,
   ).toBe(204)
-  const res = await app.inject({ method: 'GET', url: '/api/workspaces/w1/snapshot' })
+  const res = await app.inject({ method: 'GET', url: '/api/dramas/w1/snapshot' })
   expect(res.statusCode).toBe(200)
   expect(res.json()).toEqual(dto)
 })
 
 test('PUT /snapshot upserts (overwrites existing row)', async () => {
   const first = {
-    workspaceId: 'w-up',
+    dramaId: 'w-up',
     snapshotBytes: Buffer.from([1]).toString('base64'),
     frontier: '[]',
     version: Buffer.from([1]).toString('base64'),
     createdAt: 1,
   }
   const second = { ...first, snapshotBytes: Buffer.from([9, 9]).toString('base64'), createdAt: 2 }
-  await app.inject({ method: 'PUT', url: '/api/workspaces/w-up/snapshot', payload: first })
-  await app.inject({ method: 'PUT', url: '/api/workspaces/w-up/snapshot', payload: second })
-  const res = await app.inject({ method: 'GET', url: '/api/workspaces/w-up/snapshot' })
+  await app.inject({ method: 'PUT', url: '/api/dramas/w-up/snapshot', payload: first })
+  await app.inject({ method: 'PUT', url: '/api/dramas/w-up/snapshot', payload: second })
+  const res = await app.inject({ method: 'GET', url: '/api/dramas/w-up/snapshot' })
   expect(res.json()).toEqual(second)
 })
 
 test('PUT /snapshot with invalid body returns 400', async () => {
   const res = await app.inject({
     method: 'PUT',
-    url: '/api/workspaces/w1/snapshot',
-    payload: { workspaceId: 'w1' },
+    url: '/api/dramas/w1/snapshot',
+    payload: { dramaId: 'w1' },
   })
   expect(res.statusCode).toBe(400)
   expect(res.json().error.code).toBe('BAD_REQUEST')
@@ -75,7 +75,7 @@ test('PUT /snapshot with invalid body returns 400', async () => {
 test('updates sequence assignment and meta', async () => {
   await app.inject({
     method: 'POST',
-    url: '/api/workspaces/w1/updates',
+    url: '/api/dramas/w1/updates',
     payload: {
       updates: [
         { bytes: 'AAE=', createdAt: 1 },
@@ -83,22 +83,22 @@ test('updates sequence assignment and meta', async () => {
       ],
     },
   })
-  const meta = await app.inject({ method: 'GET', url: '/api/workspaces/w1/updates/meta' })
+  const meta = await app.inject({ method: 'GET', url: '/api/dramas/w1/updates/meta' })
   expect(meta.json()).toEqual({ count: 2, bytes: 4, maxSequence: 2 })
-  const list = await app.inject({ method: 'GET', url: '/api/workspaces/w1/updates?since=1' })
+  const list = await app.inject({ method: 'GET', url: '/api/dramas/w1/updates?since=1' })
   expect(list.json().updates).toHaveLength(1) // sequence=2
 })
 
 test('POST /updates assigns contiguous sequences starting at maxSequence+1', async () => {
   const first = await app.inject({
     method: 'POST',
-    url: '/api/workspaces/w-seq/updates',
+    url: '/api/dramas/w-seq/updates',
     payload: { updates: [{ bytes: 'AAE=', createdAt: 1 }] },
   })
   expect(first.json()).toEqual({ sequences: [1] })
   const second = await app.inject({
     method: 'POST',
-    url: '/api/workspaces/w-seq/updates',
+    url: '/api/dramas/w-seq/updates',
     payload: {
       updates: [
         { bytes: 'AAI=', createdAt: 2 },
@@ -107,43 +107,43 @@ test('POST /updates assigns contiguous sequences starting at maxSequence+1', asy
     },
   })
   expect(second.json()).toEqual({ sequences: [2, 3] })
-  const list = await app.inject({ method: 'GET', url: '/api/workspaces/w-seq/updates' })
+  const list = await app.inject({ method: 'GET', url: '/api/dramas/w-seq/updates' })
   expect(list.json().updates.map((u: { sequence: number }) => u.sequence)).toEqual([1, 2, 3])
 })
 
 test('GET /updates returns full row shape ordered by sequence', async () => {
-  const res = await app.inject({ method: 'GET', url: '/api/workspaces/w1/updates' })
+  const res = await app.inject({ method: 'GET', url: '/api/dramas/w1/updates' })
   expect(res.statusCode).toBe(200)
   expect(res.json().updates[0]).toEqual({
-    workspaceId: 'w1',
+    dramaId: 'w1',
     sequence: 1,
     bytes: 'AAE=',
     createdAt: 1,
   })
 })
 
-test('GET /updates/meta on empty workspace returns zeros', async () => {
-  const res = await app.inject({ method: 'GET', url: '/api/workspaces/empty/updates/meta' })
+test('GET /updates/meta on empty drama returns zeros', async () => {
+  const res = await app.inject({ method: 'GET', url: '/api/dramas/empty/updates/meta' })
   expect(res.statusCode).toBe(200)
   expect(res.json()).toEqual({ count: 0, bytes: 0, maxSequence: 0 })
 })
 
-test('DELETE /updates clears all updates for the workspace', async () => {
+test('DELETE /updates clears all updates for the drama', async () => {
   await app.inject({
     method: 'POST',
-    url: '/api/workspaces/w-del/updates',
+    url: '/api/dramas/w-del/updates',
     payload: { updates: [{ bytes: 'AAE=', createdAt: 1 }] },
   })
-  const del = await app.inject({ method: 'DELETE', url: '/api/workspaces/w-del/updates' })
+  const del = await app.inject({ method: 'DELETE', url: '/api/dramas/w-del/updates' })
   expect(del.statusCode).toBe(204)
-  const meta = await app.inject({ method: 'GET', url: '/api/workspaces/w-del/updates/meta' })
+  const meta = await app.inject({ method: 'GET', url: '/api/dramas/w-del/updates/meta' })
   expect(meta.json()).toEqual({ count: 0, bytes: 0, maxSequence: 0 })
 })
 
 test('POST /updates with invalid body returns 400', async () => {
   const res = await app.inject({
     method: 'POST',
-    url: '/api/workspaces/w1/updates',
+    url: '/api/dramas/w1/updates',
     payload: { updates: [{ bytes: 'AAE=' }] },
   })
   expect(res.statusCode).toBe(400)
@@ -153,7 +153,7 @@ test('POST /updates with invalid body returns 400', async () => {
 test('GET /preferences/:key returns 404 when missing', async () => {
   const res = await app.inject({
     method: 'GET',
-    url: '/api/workspaces/w1/preferences/missing-key',
+    url: '/api/dramas/w1/preferences/missing-key',
   })
   expect(res.statusCode).toBe(404)
   expect(res.json()).toEqual({
@@ -167,12 +167,12 @@ test('preference round-trip via HTTP (arbitrary JSON value)', async () => {
     (
       await app.inject({
         method: 'PUT',
-        url: '/api/workspaces/w1/preferences/editor',
+        url: '/api/dramas/w1/preferences/editor',
         payload: { value },
       })
     ).statusCode,
   ).toBe(204)
-  const res = await app.inject({ method: 'GET', url: '/api/workspaces/w1/preferences/editor' })
+  const res = await app.inject({ method: 'GET', url: '/api/dramas/w1/preferences/editor' })
   expect(res.statusCode).toBe(200)
   expect(res.json()).toEqual({ value })
 })
@@ -180,15 +180,15 @@ test('preference round-trip via HTTP (arbitrary JSON value)', async () => {
 test('PUT /preferences/:key upserts existing key', async () => {
   await app.inject({
     method: 'PUT',
-    url: '/api/workspaces/w1/preferences/editor',
+    url: '/api/dramas/w1/preferences/editor',
     payload: { value: 'plain-string' },
   })
-  const res = await app.inject({ method: 'GET', url: '/api/workspaces/w1/preferences/editor' })
+  const res = await app.inject({ method: 'GET', url: '/api/dramas/w1/preferences/editor' })
   expect(res.json()).toEqual({ value: 'plain-string' })
 })
 
-test('preferences are scoped per workspace', async () => {
-  const res = await app.inject({ method: 'GET', url: '/api/workspaces/other/preferences/editor' })
+test('preferences are scoped per drama', async () => {
+  const res = await app.inject({ method: 'GET', url: '/api/dramas/other/preferences/editor' })
   expect(res.statusCode).toBe(404)
 })
 
@@ -196,7 +196,7 @@ test('GET /preferences?prefix= returns only keys starting with the prefix', asyn
   const put = (key: string, value: unknown) =>
     app.inject({
       method: 'PUT',
-      url: `/api/workspaces/w-pref/preferences/${encodeURIComponent(key)}`,
+      url: `/api/dramas/w-pref/preferences/${encodeURIComponent(key)}`,
       payload: { value },
     })
   await put('suggestion:block_1', { payload: { name: '陈默' }, sourceVersion: 1 })
@@ -205,7 +205,7 @@ test('GET /preferences?prefix= returns only keys starting with the prefix', asyn
 
   const res = await app.inject({
     method: 'GET',
-    url: '/api/workspaces/w-pref/preferences?prefix=suggestion:',
+    url: '/api/dramas/w-pref/preferences?prefix=suggestion:',
   })
   expect(res.statusCode).toBe(200)
   expect(res.json()).toEqual({
@@ -215,24 +215,24 @@ test('GET /preferences?prefix= returns only keys starting with the prefix', asyn
     ],
   })
 
-  const all = await app.inject({ method: 'GET', url: '/api/workspaces/w-pref/preferences' })
+  const all = await app.inject({ method: 'GET', url: '/api/dramas/w-pref/preferences' })
   expect(all.json().preferences).toHaveLength(3)
 })
 
 test('GET /preferences?prefix= treats % and _ in the prefix literally', async () => {
   await app.inject({
     method: 'PUT',
-    url: '/api/workspaces/w-like/preferences/s1%25x',
+    url: '/api/dramas/w-like/preferences/s1%25x',
     payload: { value: 1 },
   })
   await app.inject({
     method: 'PUT',
-    url: '/api/workspaces/w-like/preferences/s100',
+    url: '/api/dramas/w-like/preferences/s100',
     payload: { value: 2 },
   })
   const res = await app.inject({
     method: 'GET',
-    url: `/api/workspaces/w-like/preferences?prefix=${encodeURIComponent('s1%')}`,
+    url: `/api/dramas/w-like/preferences?prefix=${encodeURIComponent('s1%')}`,
   })
   expect(res.json()).toEqual({ preferences: [{ key: 's1%x', value: 1 }] })
 })
@@ -240,63 +240,63 @@ test('GET /preferences?prefix= treats % and _ in the prefix literally', async ()
 test('DELETE /preferences/:key removes the key', async () => {
   await app.inject({
     method: 'PUT',
-    url: '/api/workspaces/w-prefdel/preferences/doomed',
+    url: '/api/dramas/w-prefdel/preferences/doomed',
     payload: { value: 'x' },
   })
   const del = await app.inject({
     method: 'DELETE',
-    url: '/api/workspaces/w-prefdel/preferences/doomed',
+    url: '/api/dramas/w-prefdel/preferences/doomed',
   })
   expect(del.statusCode).toBe(204)
   const res = await app.inject({
     method: 'GET',
-    url: '/api/workspaces/w-prefdel/preferences/doomed',
+    url: '/api/dramas/w-prefdel/preferences/doomed',
   })
   expect(res.statusCode).toBe(404)
 })
 
-test('PATCH /api/workspaces/:workspaceId renames and persists the workspace', async () => {
-  const before = await app.inject({ method: 'GET', url: '/api/workspaces' })
-  const createdAt = before.json().workspaces.find((item: { id: string }) => item.id === 'w1').createdAt
+test('PATCH /api/dramas/:dramaId renames and persists the drama', async () => {
+  const before = await app.inject({ method: 'GET', url: '/api/dramas' })
+  const createdAt = before.json().dramas.find((item: { id: string }) => item.id === 'w1').createdAt
   const res = await app.inject({
     method: 'PATCH',
-    url: '/api/workspaces/w1',
+    url: '/api/dramas/w1',
     payload: { name: '  雨夜便利店  ' },
   })
   expect(res.statusCode).toBe(200)
   expect(res.json()).toEqual({ id: 'w1', name: '雨夜便利店', createdAt })
-  const after = await app.inject({ method: 'GET', url: '/api/workspaces' })
-  expect(after.json().workspaces.find((item: { id: string }) => item.id === 'w1').name).toBe('雨夜便利店')
+  const after = await app.inject({ method: 'GET', url: '/api/dramas' })
+  expect(after.json().dramas.find((item: { id: string }) => item.id === 'w1').name).toBe('雨夜便利店')
 })
 
-test('PATCH /api/workspaces/:workspaceId rejects invalid names', async () => {
+test('PATCH /api/dramas/:dramaId rejects invalid names', async () => {
   for (const name of ['', '   ', 'x'.repeat(121)]) {
-    const res = await app.inject({ method: 'PATCH', url: '/api/workspaces/w1', payload: { name } })
+    const res = await app.inject({ method: 'PATCH', url: '/api/dramas/w1', payload: { name } })
     expect(res.statusCode).toBe(400)
     expect(res.json().error.code).toBe('BAD_REQUEST')
   }
 })
 
-test('PATCH /api/workspaces/:workspaceId returns 404 for an unknown workspace', async () => {
-  const res = await app.inject({ method: 'PATCH', url: '/api/workspaces/unknown', payload: { name: '新名称' } })
+test('PATCH /api/dramas/:dramaId returns 404 for an unknown drama', async () => {
+  const res = await app.inject({ method: 'PATCH', url: '/api/dramas/unknown', payload: { name: '新名称' } })
   expect(res.statusCode).toBe(404)
 })
 
-test('DELETE /api/workspaces/:workspaceId removes the script and its data', async () => {
+test('DELETE /api/dramas/:dramaId removes the script and its data', async () => {
   const created = await app.inject({
     method: 'POST',
-    url: '/api/workspaces',
+    url: '/api/dramas',
     payload: { name: '待删除剧本' },
   })
   expect(created.statusCode).toBe(201)
-  const workspaceId = created.json().id as string
+  const dramaId = created.json().id as string
 
   // 各表都种一条,验证删除不是只摘掉目录项。
   await app.inject({
     method: 'PUT',
-    url: `/api/workspaces/${workspaceId}/snapshot`,
+    url: `/api/dramas/${dramaId}/snapshot`,
     payload: {
-      workspaceId,
+      dramaId,
       snapshotBytes: Buffer.from([1]).toString('base64'),
       frontier: '[]',
       version: Buffer.from([1]).toString('base64'),
@@ -305,41 +305,41 @@ test('DELETE /api/workspaces/:workspaceId removes the script and its data', asyn
   })
   await app.inject({
     method: 'POST',
-    url: `/api/workspaces/${workspaceId}/updates`,
+    url: `/api/dramas/${dramaId}/updates`,
     payload: { updates: [{ bytes: 'AAE=', createdAt: 1 }] },
   })
   await app.inject({
     method: 'PUT',
-    url: `/api/workspaces/${workspaceId}/preferences/editor`,
+    url: `/api/dramas/${dramaId}/preferences/editor`,
     payload: { value: { fontSize: 14 } },
   })
   await app.inject({
     method: 'PUT',
-    url: `/api/workspaces/${workspaceId}/characters/char_delete`,
+    url: `/api/dramas/${dramaId}/characters/char_delete`,
     payload: { id: 'char_delete', name: '待删角色', color: 'slate', createdAt: 1 },
   })
   const { assetId } = await storeAsset(
     { db: app.db, storage },
-    { workspaceId, type: 'character_avatar', buffer: Buffer.from([1, 2, 3]), mimeType: 'image/png' },
+    { dramaId, type: 'character_avatar', buffer: Buffer.from([1, 2, 3]), mimeType: 'image/png' },
   )
   const stageBytes = Buffer.from('stage-blob')
   await storeStageBlob(
     { db: app.db, storage },
-    { workspaceId, buffer: stageBytes, mimeType: 'application/octet-stream' },
+    { dramaId, buffer: stageBytes, mimeType: 'application/octet-stream' },
   )
   const stageStorageKey = `stage/${createHash('sha256').update(stageBytes).digest('hex')}`
 
-  const del = await app.inject({ method: 'DELETE', url: `/api/workspaces/${workspaceId}` })
+  const del = await app.inject({ method: 'DELETE', url: `/api/dramas/${dramaId}` })
   expect(del.statusCode).toBe(204)
 
-  const list = await app.inject({ method: 'GET', url: '/api/workspaces' })
-  expect(list.json().workspaces.some((item: { id: string }) => item.id === workspaceId)).toBe(false)
+  const list = await app.inject({ method: 'GET', url: '/api/dramas' })
+  expect(list.json().dramas.some((item: { id: string }) => item.id === dramaId)).toBe(false)
   // 工作区注册已删除:租户钩子对子路由统一 404。
   for (const url of [
-    `/api/workspaces/${workspaceId}/snapshot`,
-    `/api/workspaces/${workspaceId}/updates/meta`,
-    `/api/workspaces/${workspaceId}/characters`,
-    `/api/workspaces/${workspaceId}/assets/${assetId}`,
+    `/api/dramas/${dramaId}/snapshot`,
+    `/api/dramas/${dramaId}/updates/meta`,
+    `/api/dramas/${dramaId}/characters`,
+    `/api/dramas/${dramaId}/assets/${assetId}`,
   ]) {
     expect((await app.inject({ method: 'GET', url })).statusCode).toBe(404)
   }
@@ -348,8 +348,8 @@ test('DELETE /api/workspaces/:workspaceId removes the script and its data', asyn
   expect(await storage.get(stageStorageKey)).toBeNull()
 })
 
-test('DELETE /api/workspaces/:workspaceId returns 404 for an unknown workspace', async () => {
-  const res = await app.inject({ method: 'DELETE', url: '/api/workspaces/not-registered' })
+test('DELETE /api/dramas/:dramaId returns 404 for an unknown drama', async () => {
+  const res = await app.inject({ method: 'DELETE', url: '/api/dramas/not-registered' })
   expect(res.statusCode).toBe(404)
-  expect(res.json().error.code).toBe('WORKSPACE_NOT_FOUND')
+  expect(res.json().error.code).toBe('DRAMA_NOT_FOUND')
 })

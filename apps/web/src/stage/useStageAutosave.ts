@@ -31,7 +31,7 @@ export function useStageAutosave(scene: StageSceneDocument) {
       setStatus('saving')
       try {
         const next = await updateStageScene(
-          { baseUrl: appConfig.apiBase.replace(/\/api\/?$/, ''), workspaceId: scene.workspaceId },
+          { baseUrl: appConfig.apiBase.replace(/\/api\/?$/, ''), dramaId: scene.dramaId },
           scene.id,
           { name: scene.name, state: content, expectedRevision: revision.current },
         )
@@ -48,7 +48,7 @@ export function useStageAutosave(scene: StageSceneDocument) {
     })
     queue.current = request.catch(() => {})
     return request
-  }, [scene.id, scene.name, scene.workspaceId])
+  }, [scene.id, scene.name, scene.dramaId])
 
   const onStateChange = useCallback((content: unknown) => {
     latestState.current = content

@@ -4,59 +4,83 @@ export type StoryboardTab = 'board' | 'canvas' | 'table'
 
 export type AppRoute =
   | { name: 'home' }
-  | { name: 'scripts' }
+  | { name: 'dramas' }
   | { name: 'media' }
   | { name: 'stageGlobal' }
-  | { name: 'stageWorkspace'; workspaceId?: string }
+  | { name: 'stageDrama'; dramaId?: string }
   | { name: 'stageEditor'; sceneId: string }
   | { name: 'settings' }
-  | { name: 'script'; workspaceId?: string; episodeId?: string; sceneId?: string; view?: 'paged' }
-  | { name: 'storyboard'; workspaceId?: string; episodeId?: string; tab?: StoryboardTab; sceneId?: string }
-  | { name: 'characters'; workspaceId?: string }
-  | { name: 'locations'; workspaceId?: string }
-  | { name: 'props'; workspaceId?: string }
-  | { name: 'worldview'; workspaceId?: string }
-  | { name: 'production'; workspaceId?: string; episodeId?: string; sceneId?: string }
+  | { name: 'script'; dramaId?: string; episodeId?: string; sceneId?: string; view?: 'paged' }
+  | { name: 'storyboard'; dramaId?: string; episodeId?: string; tab?: StoryboardTab; sceneId?: string }
+  | { name: 'characters'; dramaId?: string }
+  | { name: 'locations'; dramaId?: string }
+  | { name: 'props'; dramaId?: string }
+  | { name: 'worldview'; dramaId?: string }
+  | { name: 'production'; dramaId?: string; episodeId?: string; sceneId?: string }
 
 const STORYBOARD_TABS: readonly StoryboardTab[] = ['board', 'canvas', 'table']
-const WORKSPACE_ROUTE_NAMES = new Set(['script', 'storyboard', 'characters', 'locations', 'props', 'worldview', 'production', 'stageWorkspace'])
+const DRAMA_ROUTE_NAMES = new Set(['script', 'storyboard', 'characters', 'locations', 'props', 'worldview', 'production', 'stageDrama'])
 
-export function workspaceIdFromHash(hash = location.hash): string | null {
-  const path = hash.split('?')[0] ?? ''
-  const match = /^#\/scripts\/([^/?#]+)/.exec(path)
-    ?? /^#\/workspaces\/([^/?#]+)\/stage$/.exec(path)
+const LEGACY_PATH_PREFIXES = ['#/scripts', '#/workspaces'] as const
+const DRAMA_PATH_PREFIX = '#/dramas'
+
+/**
+ * 旧路径 `#/scripts[/...]`（改名前）与 `#/workspaces/<id>/stage`（3D 场景旧入口）
+ * 一次迁移到 `#/dramas[/...]`，保留子路径与查询串；非旧路径返回 null。
+ */
+export function migrateLegacyHash(hash: string): string | null {
+  for (const prefix of LEGACY_PATH_PREFIXES) {
+    if (hash === prefix || hash.startsWith(`${prefix}/`) || hash.startsWith(`${prefix}?`)) {
+      return `${DRAMA_PATH_PREFIX}${hash.slice(prefix.length)}`
+    }
+  }
+  return null
+}
+
+/** 读取当前 hash；命中旧路径时就地 replaceState 改写，不额外留一条历史记录。 */
+function resolveHash(): string {
+  const migrated = migrateLegacyHash(location.hash)
+  if (!migrated) return location.hash
+  history.replaceState(null, '', migrated)
+  return migrated
+}
+
+export function dramaIdFromHash(hash = location.hash): string | null {
+  const path = (migrateLegacyHash(hash) ?? hash).split('?')[0] ?? ''
+  const match = /^#\/dramas\/([^/?#]+)/.exec(path)
+    ?? /^#\/dramas\/([^/?#]+)\/stage$/.exec(path)
   return match?.[1] ? decodeURIComponent(match[1]) : null
 }
 
-function parseHash(): AppRoute {
-  const parts = location.hash.split('?')
+function parseHash(hash = resolveHash()): AppRoute {
+  const parts = hash.split('?')
   const path = parts[0] || '#/'
   const query = parts[1]
   const paged = new URLSearchParams(query ?? '').get('view') === 'paged'
-  if (path === '#/scripts') return { name: 'scripts' }
+  if (path === '#/dramas') return { name: 'dramas' }
   if (path === '#/media') return { name: 'media' }
   if (path === '#/stage' || path === '#/3d') return { name: 'stageGlobal' }
   if (path === '#/settings') return { name: 'settings' }
-  const stageWorkspace = /^#\/workspaces\/([^/]+)\/stage$/.exec(path)
-  if (stageWorkspace?.[1]) return { name: 'stageWorkspace', workspaceId: decodeURIComponent(stageWorkspace[1]) }
+  const stageDrama = /^#\/dramas\/([^/]+)\/stage$/.exec(path)
+  if (stageDrama?.[1]) return { name: 'stageDrama', dramaId: decodeURIComponent(stageDrama[1]) }
   const stageEditor = /^#\/stage\/([^/]+)$/.exec(path)
   if (stageEditor?.[1]) return { name: 'stageEditor', sceneId: decodeURIComponent(stageEditor[1]) }
   if (path === '#/' || path === '#' || path === '') return { name: 'home' }
 
-  const scriptIndex = /^#\/scripts\/([^/]+)(?:\/(.*))?$/.exec(path)
+  const scriptIndex = /^#\/dramas\/([^/]+)(?:\/(.*))?$/.exec(path)
   if (!scriptIndex?.[1]) return { name: 'home' }
-  const workspaceId = decodeURIComponent(scriptIndex[1])
+  const dramaId = decodeURIComponent(scriptIndex[1])
   const rest = scriptIndex[2] ?? ''
-  if (!rest) return { name: 'script', workspaceId }
-  if (rest === 'characters') return { name: 'characters', workspaceId }
-  if (rest === 'locations') return { name: 'locations', workspaceId }
-  if (rest === 'props') return { name: 'props', workspaceId }
-  if (rest === 'worldview') return { name: 'worldview', workspaceId }
+  if (!rest) return { name: 'script', dramaId }
+  if (rest === 'characters') return { name: 'characters', dramaId }
+  if (rest === 'locations') return { name: 'locations', dramaId }
+  if (rest === 'props') return { name: 'props', dramaId }
+  if (rest === 'worldview') return { name: 'worldview', dramaId }
   const production = /^production(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(rest)
   if (production) {
     return {
       name: 'production',
-      workspaceId,
+      dramaId,
       ...(production[1] ? { episodeId: decodeURIComponent(production[1]) } : {}),
       ...(production[2] ? { sceneId: decodeURIComponent(production[2]) } : {}),
     }
@@ -66,7 +90,7 @@ function parseHash(): AppRoute {
     const tab = STORYBOARD_TABS.find((item) => item === storyboard[2]) ?? 'board'
     return {
       name: 'storyboard',
-      workspaceId,
+      dramaId,
       ...(storyboard[1] ? { episodeId: decodeURIComponent(storyboard[1]) } : {}),
       tab,
       ...(tab === 'canvas' && storyboard[3] ? { sceneId: decodeURIComponent(storyboard[3]) } : {}),
@@ -76,26 +100,26 @@ function parseHash(): AppRoute {
   if (episode?.[1]) {
     return {
       name: 'script',
-      workspaceId,
+      dramaId,
       episodeId: decodeURIComponent(episode[1]),
       ...(episode[2] ? { sceneId: decodeURIComponent(episode[2]) } : {}),
       ...(paged ? { view: 'paged' as const } : {}),
     }
   }
-  return { name: 'script', workspaceId, ...(paged ? { view: 'paged' as const } : {}) }
+  return { name: 'script', dramaId, ...(paged ? { view: 'paged' as const } : {}) }
 }
 
 function buildHash(route: AppRoute): string {
   if (route.name === 'home') return '#/'
-  if (route.name === 'scripts') return '#/scripts'
+  if (route.name === 'dramas') return '#/dramas'
   if (route.name === 'media') return '#/media'
   if (route.name === 'stageGlobal') return '#/stage'
   if (route.name === 'settings') return '#/settings'
   if (route.name === 'stageEditor') return `#/stage/${encodeURIComponent(route.sceneId)}`
-  const workspaceId = route.workspaceId
-  if (!workspaceId) return '#/scripts'
-  if (route.name === 'stageWorkspace') return `#/workspaces/${encodeURIComponent(workspaceId)}/stage`
-  const base = `#/scripts/${encodeURIComponent(workspaceId)}`
+  const dramaId = route.dramaId
+  if (!dramaId) return '#/dramas'
+  if (route.name === 'stageDrama') return `#/dramas/${encodeURIComponent(dramaId)}/stage`
+  const base = `#/dramas/${encodeURIComponent(dramaId)}`
   switch (route.name) {
     case 'script':
       return route.episodeId
@@ -127,19 +151,19 @@ function buildHash(route: AppRoute): string {
 }
 
 export function useHashRoute() {
-  const [route, setRoute] = useState<AppRoute>(parseHash)
+  const [route, setRoute] = useState<AppRoute>(() => parseHash())
   useEffect(() => {
     const onChange = () => setRoute(parseHash())
     addEventListener('hashchange', onChange)
     return () => removeEventListener('hashchange', onChange)
   }, [])
   const navigate = useCallback((next: AppRoute) => {
-    const workspaceId =
-      next.name === 'home' || next.name === 'scripts' || next.name === 'media' || next.name === 'stageGlobal' || next.name === 'stageEditor' || next.name === 'settings'
+    const dramaId =
+      next.name === 'home' || next.name === 'dramas' || next.name === 'media' || next.name === 'stageGlobal' || next.name === 'stageEditor' || next.name === 'settings'
         ? undefined
-        : ('workspaceId' in next ? next.workspaceId : undefined)
-          ?? ('workspaceId' in route ? route.workspaceId : undefined)
-    const target = WORKSPACE_ROUTE_NAMES.has(next.name) && workspaceId ? { ...next, workspaceId } : next
+        : ('dramaId' in next ? next.dramaId : undefined)
+          ?? ('dramaId' in route ? route.dramaId : undefined)
+    const target = DRAMA_ROUTE_NAMES.has(next.name) && dramaId ? { ...next, dramaId } : next
     location.hash = buildHash(target)
     setRoute(parseHash())
   }, [route])

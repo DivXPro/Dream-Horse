@@ -56,7 +56,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
               stylingNote: characters.stylingNote,
             })
             .from(characters)
-            .where(and(eq(characters.id, input.characterId), eq(characters.workspaceId, ctx.workspaceId)))
+            .where(and(eq(characters.id, input.characterId), eq(characters.dramaId, ctx.dramaId)))
         )[0]
         if (!row) throw new Error(`character not found: ${input.characterId}(先用 list_characters 确认 id)`)
         const isAvatar = input.slot === 'avatar'
@@ -76,7 +76,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
         if (prompt.length > 4000) {
           throw new Error(`形象描述 + 服化道描述 + prompt 超过 4000 字上限(当前 ${prompt.length}),请精简 prompt 或角色资料`)
         }
-        const job = await imageService.createJob(ctx.workspaceId, {
+        const job = await imageService.createJob(ctx.dramaId, {
           prompt,
           targetAssetType: isAvatar ? 'character_avatar' : 'character_styling',
           mode: isAvatar ? 'text_to_image' : 'image_to_image',
@@ -117,10 +117,10 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
           await ctx.db
             .select({ id: locations.id })
             .from(locations)
-            .where(and(eq(locations.id, input.locationId), eq(locations.workspaceId, ctx.workspaceId)))
+            .where(and(eq(locations.id, input.locationId), eq(locations.dramaId, ctx.dramaId)))
         )[0]
         if (!row) throw new Error(`location not found: ${input.locationId}(先用 list_locations 确认 id)`)
-        const job = await imageService.createJob(ctx.workspaceId, {
+        const job = await imageService.createJob(ctx.dramaId, {
           prompt: input.prompt,
           targetAssetType: 'location_image',
           ...(input.provider ? { provider: input.provider } : {}),
@@ -155,10 +155,10 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
           await ctx.db
             .select({ id: props.id })
             .from(props)
-            .where(and(eq(props.id, input.propId), eq(props.workspaceId, ctx.workspaceId)))
+            .where(and(eq(props.id, input.propId), eq(props.dramaId, ctx.dramaId)))
         )[0]
         if (!row) throw new Error(`prop not found: ${input.propId}(先用 list_props 确认 id)`)
-        const job = await imageService.createJob(ctx.workspaceId, {
+        const job = await imageService.createJob(ctx.dramaId, {
           prompt: input.prompt,
           targetAssetType: 'prop_image',
           ...(input.provider ? { provider: input.provider } : {}),
@@ -201,7 +201,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
               await ctx.db
                 .select()
                 .from(locations)
-                .where(and(eq(locations.id, input.locationId), eq(locations.workspaceId, ctx.workspaceId)))
+                .where(and(eq(locations.id, input.locationId), eq(locations.dramaId, ctx.dramaId)))
             )[0] ?? null)
           : null
         if (input.locationId && !location) {
@@ -213,7 +213,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
             await ctx.db
               .select()
               .from(characters)
-              .where(and(eq(characters.id, characterId), eq(characters.workspaceId, ctx.workspaceId)))
+              .where(and(eq(characters.id, characterId), eq(characters.dramaId, ctx.dramaId)))
           )[0]
           if (!row) throw new Error(`character not found: ${characterId}(先用 list_characters 确认 id)`)
           cast.push(row)
@@ -236,7 +236,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
           push(character.avatarAssetId, `角色「${character.name}」形象图`)
           push(character.stylingAssetId, `角色「${character.name}」定妆照`)
         }
-        const job = await imageService.createJob(ctx.workspaceId, {
+        const job = await imageService.createJob(ctx.dramaId, {
           prompt: input.prompt,
           targetAssetType: 'storyboard_shot',
           ...(referenceAssetIds.length > 0 ? { mode: 'image_to_image' as const, referenceAssetIds } : {}),
@@ -301,7 +301,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
           throw new Error('referenceAssetIds supports at most 2 entries (first/last frame)')
         }
         const keyframes = input.keyframeAssetIds ?? []
-        const job = await videoService.createJob(ctx.workspaceId, {
+        const job = await videoService.createJob(ctx.dramaId, {
           prompt: input.prompt,
           ...(input.provider ? { provider: input.provider } : {}),
           ...(input.model ? { model: input.model } : {}),
@@ -329,8 +329,8 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
       inputSchema: z.object({ kind: z.enum(['image', 'video']), jobId: z.string() }),
       execute: async ({ kind, jobId }) => {
         const job = kind === 'image'
-          ? await imageService.getJob(ctx.workspaceId, jobId)
-          : await videoService.getJob(ctx.workspaceId, jobId)
+          ? await imageService.getJob(ctx.dramaId, jobId)
+          : await videoService.getJob(ctx.dramaId, jobId)
         if (!job) return { found: false }
         return { found: true, status: job.status, assetIds: job.assetIds, error: job.error }
       },

@@ -67,7 +67,7 @@ describe('HttpEntityStore props', () => {
       expect(requests).toContainEqual(
         expect.objectContaining({
           method: 'PUT',
-          url: '/api/workspaces/w1/props/prop_watch',
+          url: '/api/dramas/w1/props/prop_watch',
         }),
       ),
     )
@@ -82,7 +82,7 @@ describe('HttpEntityStore props', () => {
       expect(requests).toContainEqual(
         expect.objectContaining({
           method: 'DELETE',
-          url: '/api/workspaces/w1/props/prop_watch',
+          url: '/api/dramas/w1/props/prop_watch',
         }),
       ),
     )
@@ -118,7 +118,7 @@ describe('HttpAssetStore prop_image', () => {
     expect(requests).toEqual([
       expect.objectContaining({
         method: 'POST',
-        url: '/api/workspaces/w1/assets?type=prop_image',
+        url: '/api/dramas/w1/assets?type=prop_image',
       }),
     ])
   })

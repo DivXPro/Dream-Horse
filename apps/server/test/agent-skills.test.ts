@@ -1,0 +1,101 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { buildAgentTools } from '../src/agent/tools/registry.js'
+import type { AgentToolContext } from '../src/agent/tools/registry.js'
+import { unusedAgentApi } from './fixtures/unused-agent-api.js'
+
+const toolOptions = { toolCallId: 'skill-test', messages: [], context: {} }
+
+type SkillResult = {
+  skillId?: string
+  version?: string
+  path?: string
+  content?: string
+  error?: { code: string; message: string }
+}
+
+function toolsFor(skillsDir?: URL) {
+  const ctx = {
+    dramaId: 'dreamloom',
+    db: undefined as never,
+    storage: undefined as never,
+    imageGen: { providers: new Map() },
+    videoGen: { providers: new Map() },
+    agentApi: unusedAgentApi,
+    ...(skillsDir ? { agentSkillsDir: skillsDir } : {}),
+  } as AgentToolContext & { agentSkillsDir?: URL }
+  return buildAgentTools(ctx)
+}
+
+async function callSkillTool(skillsDir: URL, input: { skillId: string; path?: string }): Promise<SkillResult> {
+  const skill = toolsFor(skillsDir)['load_agent_skill']
+  expect(skill, 'load_agent_skill must be registered').toBeDefined()
+  expect(skill?.execute, 'load_agent_skill must execute on the server').toBeTypeOf('function')
+  return await skill!.execute!(input, toolOptions) as SkillResult
+}
+
+describe('load_agent_skill', () => {
+  let tmp: string
+  let skillsDir: URL
+
+  beforeAll(() => {
+    tmp = mkdtempSync(join(tmpdir(), 'pi-skills-'))
+    skillsDir = new URL(`file://${tmp}/`)
+    mkdirSync(join(tmp, 'storyboarding', 'references'), { recursive: true })
+    writeFileSync(join(tmp, 'storyboarding', 'SKILL.md'), `---\nname: storyboarding\ndescription: Use when 测试分镜任务。\nmetadata:\n  version: "9.2.1"\n---\n\n# 测试入口\n\n[理论](references/theory.md)\n[缺失](references/missing.md)\n`)
+    writeFileSync(join(tmp, 'storyboarding', 'references', 'theory.md'), '# 按需理论')
+    writeFileSync(join(tmp, 'storyboarding', 'references', 'undeclared.md'), '# 不应开放')
+    mkdirSync(join(tmp, 'invalid'), { recursive: true })
+    writeFileSync(join(tmp, 'invalid', 'SKILL.md'), '# 无 frontmatter')
+  })
+
+  afterAll(() => rmSync(tmp, { recursive: true, force: true }))
+
+  test('loads SKILL.md with its package version', async () => {
+    const result = await callSkillTool(skillsDir, { skillId: 'storyboarding' })
+    expect(result).toMatchObject({ skillId: 'storyboarding', version: '9.2.1', path: 'SKILL.md' })
+    expect(result.content).toContain('测试入口')
+    expect(result.content).not.toContain('name: storyboarding')
+  })
+
+  test('loads a declared one-level reference on demand', async () => {
+    const result = await callSkillTool(skillsDir, { skillId: 'storyboarding', path: 'references/theory.md' })
+    expect(result).toMatchObject({ skillId: 'storyboarding', version: '9.2.1', path: 'references/theory.md' })
+    expect(result.content).toBe('# 按需理论')
+  })
+
+  test('rejects undeclared files and traversal instead of reading them', async () => {
+    const undeclared = await callSkillTool(skillsDir, { skillId: 'storyboarding', path: 'references/undeclared.md' })
+    const traversal = await callSkillTool(skillsDir, { skillId: 'storyboarding', path: '../screenwriting.md' })
+    expect(undeclared.error?.code).toBe('SKILL_PATH_NOT_ALLOWED')
+    expect(traversal.error?.code).toBe('SKILL_PATH_NOT_ALLOWED')
+  })
+
+  test('reports missing documents and invalid or unknown packages explicitly', async () => {
+    const missing = await callSkillTool(skillsDir, { skillId: 'storyboarding', path: 'references/missing.md' })
+    const invalid = await callSkillTool(skillsDir, { skillId: 'invalid' })
+    const unknown = await callSkillTool(skillsDir, { skillId: 'unknown' })
+    expect(missing.error?.code).toBe('SKILL_DOCUMENT_UNAVAILABLE')
+    expect(invalid.error?.code).toBe('SKILL_INVALID')
+    expect(unknown.error?.code).toBe('SKILL_NOT_FOUND')
+  })
+
+  test('ships a versioned storyboarding package with theory and system operation references', async () => {
+    const realDir = new URL('../agent-skills/', import.meta.url)
+    const main = await callSkillTool(realDir, { skillId: 'storyboarding' })
+    const theory = await callSkillTool(realDir, { skillId: 'storyboarding', path: 'references/theory.md' })
+    const operations = await callSkillTool(realDir, { skillId: 'storyboarding', path: 'references/system-operation.md' })
+    expect(main).toMatchObject({ skillId: 'storyboarding', path: 'SKILL.md' })
+    expect(main.version).toMatch(/^\d+\.\d+\.\d+$/)
+    expect(main.content).toContain('references/theory.md')
+    expect(main.content).toContain('references/system-operation.md')
+    expect(theory.content).toContain('定情绪')
+    expect(theory.content).toContain('30度规则')
+    expect(theory.content).toContain('掌控方使用仰拍')
+    expect(operations.content).toContain('get_shots_by_scene')
+    expect(operations.content).toContain('durationMs')
+    expect(operations.content).toContain('Rack Focus')
+  })
+})

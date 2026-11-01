@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Box, Download, Package, Upload } from 'lucide-react'
 import { toast } from 'sonner'
 import type { StageLibraryEntry, StageSceneSummary } from '@dreamloom/script-core'
-import type { WorkspaceSummary } from '../workspaces/api.js'
+import type { DramaSummary } from '../dramas/api.js'
 import { appConfig } from '../config.js'
 import {
   importStageLibraryEntry,
@@ -41,14 +41,14 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 type StageGlobalViewProps = {
-  workspaces: WorkspaceSummary[]
+  dramas: DramaSummary[]
   fetchFn?: typeof fetch
 }
 
-function apiOptions(workspaceId: string, fetchFn?: typeof fetch): StageApiOptions {
+function apiOptions(dramaId: string, fetchFn?: typeof fetch): StageApiOptions {
   return {
     baseUrl: appConfig.apiBase.replace(/\/api\/?$/, ''),
-    workspaceId,
+    dramaId,
     ...(fetchFn ? { fetchFn } : {}),
   }
 }
@@ -67,24 +67,24 @@ function EmptyCatalog({ title, description }: { title: string; description: stri
   )
 }
 
-export function StageGlobalView({ workspaces, fetchFn }: StageGlobalViewProps) {
+export function StageGlobalView({ dramas, fetchFn }: StageGlobalViewProps) {
   const targetSelectId = useId()
   const modelSelectId = useId()
   const [tab, setTab] = useState<'scenes' | 'models'>('scenes')
   const [scenes, setScenes] = useState<StageSceneSummary[]>([])
   const [globalModels, setGlobalModels] = useState<StageLibraryEntry[]>([])
   const [globalModelsLoaded, setGlobalModelsLoaded] = useState(false)
-  const [workspaceModels, setWorkspaceModels] = useState<{
-    workspaceId: string
+  const [dramaModels, setDramaModels] = useState<{
+    dramaId: string
     entries: StageLibraryEntry[]
   } | null>(null)
-  const workspaceModelsRequest = useRef(0)
-  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState(workspaces[0]?.id ?? '')
+  const dramaModelsRequest = useRef(0)
+  const [selectedDramaId, setSelectedDramaId] = useState(dramas[0]?.id ?? '')
   const [importTarget, setImportTarget] = useState<StageSceneSummary | null>(null)
-  const [importWorkspaceId, setImportWorkspaceId] = useState(workspaces[0]?.id ?? '')
+  const [importDramaId, setImportDramaId] = useState(dramas[0]?.id ?? '')
   const [publishTarget, setPublishTarget] = useState<{
     entry: StageLibraryEntry
-    workspaceId: string
+    dramaId: string
   } | null>(null)
   const [loading, setLoading] = useState(true)
   const [modelsLoading, setModelsLoading] = useState(true)
@@ -94,13 +94,13 @@ export function StageGlobalView({ workspaces, fetchFn }: StageGlobalViewProps) {
   const [operationError, setOperationError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!workspaces.some((workspace) => workspace.id === selectedWorkspaceId)) {
-      setSelectedWorkspaceId(workspaces[0]?.id ?? '')
+    if (!dramas.some((drama) => drama.id === selectedDramaId)) {
+      setSelectedDramaId(dramas[0]?.id ?? '')
     }
-    if (!workspaces.some((workspace) => workspace.id === importWorkspaceId)) {
-      setImportWorkspaceId(workspaces[0]?.id ?? '')
+    if (!dramas.some((drama) => drama.id === importDramaId)) {
+      setImportDramaId(dramas[0]?.id ?? '')
     }
-  }, [importWorkspaceId, selectedWorkspaceId, workspaces])
+  }, [importDramaId, selectedDramaId, dramas])
 
   const loadScenes = useCallback(async () => {
     setLoading(true)
@@ -129,20 +129,20 @@ export function StageGlobalView({ workspaces, fetchFn }: StageGlobalViewProps) {
     }
   }, [fetchFn])
 
-  const loadWorkspaceModels = useCallback(async () => {
-    const workspaceId = selectedWorkspaceId
-    const requestId = ++workspaceModelsRequest.current
-    setWorkspaceModels(null)
-    if (!workspaceId) return
+  const loadDramaModels = useCallback(async () => {
+    const dramaId = selectedDramaId
+    const requestId = ++dramaModelsRequest.current
+    setDramaModels(null)
+    if (!dramaId) return
     try {
-      const source = createHttpLibrarySource(apiOptions(workspaceId, fetchFn))
+      const source = createHttpLibrarySource(apiOptions(dramaId, fetchFn))
       const entries = await source.listEntries('model')
-      if (requestId !== workspaceModelsRequest.current) return
-      setWorkspaceModels({ workspaceId, entries })
+      if (requestId !== dramaModelsRequest.current) return
+      setDramaModels({ dramaId, entries })
     } catch (error) {
-      if (requestId === workspaceModelsRequest.current) setModelsError(errorMessage(error))
+      if (requestId === dramaModelsRequest.current) setModelsError(errorMessage(error))
     }
-  }, [fetchFn, selectedWorkspaceId])
+  }, [fetchFn, selectedDramaId])
 
   useEffect(() => {
     void loadScenes()
@@ -150,19 +150,19 @@ export function StageGlobalView({ workspaces, fetchFn }: StageGlobalViewProps) {
   }, [loadGlobalModels, loadScenes])
 
   useEffect(() => {
-    void loadWorkspaceModels()
+    void loadDramaModels()
     return () => {
-      workspaceModelsRequest.current += 1
+      dramaModelsRequest.current += 1
     }
-  }, [loadWorkspaceModels])
+  }, [loadDramaModels])
 
   const importScene = async () => {
-    if (!importTarget || !importWorkspaceId || pending) return
+    if (!importTarget || !importDramaId || pending) return
     setPending(true)
     setOperationError(null)
     try {
-      await importStageScene(apiOptions(importWorkspaceId, fetchFn), importTarget.id)
-      toast.success(`已将「${importTarget.name}」导入所选工作区`)
+      await importStageScene(apiOptions(importDramaId, fetchFn), importTarget.id)
+      toast.success(`已将「${importTarget.name}」导入所选剧目`)
       setImportTarget(null)
     } catch (error) {
       setOperationError(errorMessage(error))
@@ -172,14 +172,14 @@ export function StageGlobalView({ workspaces, fetchFn }: StageGlobalViewProps) {
   }
 
   const importModel = async (entry: StageLibraryEntry) => {
-    if (!selectedWorkspaceId || pending) return
-    const workspaceId = selectedWorkspaceId
-    const requestId = workspaceModelsRequest.current
+    if (!selectedDramaId || pending) return
+    const dramaId = selectedDramaId
+    const requestId = dramaModelsRequest.current
     setPending(true)
     setModelsError(null)
     try {
-      await importStageLibraryEntry(apiOptions(workspaceId, fetchFn), entry.id)
-      if (requestId === workspaceModelsRequest.current) await loadWorkspaceModels()
+      await importStageLibraryEntry(apiOptions(dramaId, fetchFn), entry.id)
+      if (requestId === dramaModelsRequest.current) await loadDramaModels()
       toast.success(`已导入模型「${entry.name}」`)
     } catch (error) {
       setModelsError(errorMessage(error))
@@ -190,11 +190,11 @@ export function StageGlobalView({ workspaces, fetchFn }: StageGlobalViewProps) {
 
   const publishModel = async () => {
     if (!publishTarget || pending) return
-    const { entry, workspaceId } = publishTarget
+    const { entry, dramaId } = publishTarget
     setPending(true)
     setOperationError(null)
     try {
-      await publishStageLibraryEntry(apiOptions(workspaceId, fetchFn), entry.id)
+      await publishStageLibraryEntry(apiOptions(dramaId, fetchFn), entry.id)
       await loadGlobalModels()
       toast.success(`已将模型「${entry.name}」发布到全局`)
       setPublishTarget(null)
@@ -205,37 +205,37 @@ export function StageGlobalView({ workspaces, fetchFn }: StageGlobalViewProps) {
     }
   }
 
-  const changeModelWorkspace = (workspaceId: string) => {
-    if (workspaceId === selectedWorkspaceId) return
-    workspaceModelsRequest.current += 1
-    setSelectedWorkspaceId(workspaceId)
-    setWorkspaceModels(null)
+  const changeModelDrama = (dramaId: string) => {
+    if (dramaId === selectedDramaId) return
+    dramaModelsRequest.current += 1
+    setSelectedDramaId(dramaId)
+    setDramaModels(null)
     setPublishTarget(null)
     setModelsError(null)
   }
 
-  const workspaceSelect = (value: string, onChange: (workspaceId: string) => void, id: string, label: string) => (
+  const dramaSelect = (value: string, onChange: (dramaId: string) => void, id: string, label: string) => (
     <div className="grid gap-2">
       <label htmlFor={id} className="text-sm font-medium">{label}</label>
       <Select value={value} onValueChange={(next) => onChange(next as string)}>
         <SelectTrigger id={id} aria-label={label} className="w-full">
-          <SelectValue placeholder="选择工作区">
-            {workspaces.find((workspace) => workspace.id === value)?.name ?? value}
+          <SelectValue placeholder="选择剧目">
+            {dramas.find((drama) => drama.id === value)?.name ?? value}
           </SelectValue>
         </SelectTrigger>
         <SelectContent>
-          {workspaces.map((workspace) => (
-            <SelectItem key={workspace.id} value={workspace.id}>{workspace.name}</SelectItem>
+          {dramas.map((drama) => (
+            <SelectItem key={drama.id} value={drama.id}>{drama.name}</SelectItem>
           ))}
         </SelectContent>
       </Select>
     </div>
   )
 
-  const workspaceModelsCurrent = globalModelsLoaded && workspaceModels?.workspaceId === selectedWorkspaceId
+  const dramaModelsCurrent = globalModelsLoaded && dramaModels?.dramaId === selectedDramaId
   const globalModelIds = new Set(globalModels.map((entry) => entry.id))
-  const ownedWorkspaceModels = workspaceModelsCurrent && workspaceModels
-    ? workspaceModels.entries.filter((entry) => !globalModelIds.has(entry.id))
+  const ownedDramaModels = dramaModelsCurrent && dramaModels
+    ? dramaModels.entries.filter((entry) => !globalModelIds.has(entry.id))
     : []
 
   return (
@@ -244,7 +244,7 @@ export function StageGlobalView({ workspaces, fetchFn }: StageGlobalViewProps) {
         <div className="mb-7">
           <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">DREAMLOOM STAGE</p>
           <h1 className="mt-2 text-2xl font-semibold tracking-tight">全局 3D 场景库</h1>
-          <p className="mt-1 text-sm text-muted-foreground">在作品之间复用已发布的场景与模型快照。</p>
+          <p className="mt-1 text-sm text-muted-foreground">在剧目之间复用已发布的场景与模型快照。</p>
         </div>
 
         <Tabs value={tab} onValueChange={(value) => setTab(value as 'scenes' | 'models')}>
@@ -262,7 +262,7 @@ export function StageGlobalView({ workspaces, fetchFn }: StageGlobalViewProps) {
             ) : loading ? (
               <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">正在加载全局场景…</div>
             ) : scenes.length === 0 ? (
-              <EmptyCatalog title="还没有全局场景" description="从工作区场景列表发布第一个可复用场景。" />
+              <EmptyCatalog title="还没有全局场景" description="从剧目场景列表发布第一个可复用场景。" />
             ) : (
               <div role="list" aria-label="全局场景列表" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {scenes.map((scene) => (
@@ -276,14 +276,14 @@ export function StageGlobalView({ workspaces, fetchFn }: StageGlobalViewProps) {
                       variant="outline"
                       size="sm"
                       className="mt-4 w-full"
-                      disabled={workspaces.length === 0}
+                      disabled={dramas.length === 0}
                       aria-label={`导入场景 ${scene.name}`}
                       onClick={() => {
                         setOperationError(null)
-                        setImportWorkspaceId(selectedWorkspaceId)
+                        setImportDramaId(selectedDramaId)
                         setImportTarget(scene)
                       }}
-                    ><Download data-icon="inline-start" />导入到工作区</Button>
+                    ><Download data-icon="inline-start" />导入到剧目</Button>
                   </article>
                 ))}
               </div>
@@ -292,7 +292,7 @@ export function StageGlobalView({ workspaces, fetchFn }: StageGlobalViewProps) {
 
           <TabsContent value="models" className="grid gap-6 pt-5">
             <div className="max-w-xs">
-              {workspaceSelect(selectedWorkspaceId, changeModelWorkspace, modelSelectId, '模型工作区')}
+              {dramaSelect(selectedDramaId, changeModelDrama, modelSelectId, '模型剧目')}
             </div>
             {modelsError && (
               <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-4">
@@ -306,7 +306,7 @@ export function StageGlobalView({ workspaces, fetchFn }: StageGlobalViewProps) {
                 <section aria-labelledby="global-models-heading">
                   <h2 id="global-models-heading" className="mb-3 text-sm font-semibold">全局模型</h2>
                   {globalModels.length === 0 ? (
-                    <EmptyCatalog title="还没有全局模型" description="从工作区模型发布一个可复用模型。" />
+                    <EmptyCatalog title="还没有全局模型" description="从剧目模型发布一个可复用模型。" />
                   ) : (
                     <div role="list" aria-label="全局模型列表" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                       {globalModels.map((entry) => (
@@ -317,7 +317,7 @@ export function StageGlobalView({ workspaces, fetchFn }: StageGlobalViewProps) {
                             variant="outline"
                             size="sm"
                             className="mt-4 w-full"
-                            disabled={!selectedWorkspaceId || pending}
+                            disabled={!selectedDramaId || pending}
                             aria-label={`导入模型 ${entry.name}`}
                             onClick={() => void importModel(entry)}
                           ><Download data-icon="inline-start" />导入</Button>
@@ -326,17 +326,17 @@ export function StageGlobalView({ workspaces, fetchFn }: StageGlobalViewProps) {
                     </div>
                   )}
                 </section>
-                <section aria-labelledby="workspace-models-heading">
-                  <h2 id="workspace-models-heading" className="mb-3 text-sm font-semibold">工作区模型</h2>
-                  {!workspaceModelsCurrent ? (
+                <section aria-labelledby="drama-models-heading">
+                  <h2 id="drama-models-heading" className="mb-3 text-sm font-semibold">剧目模型</h2>
+                  {!dramaModelsCurrent ? (
                     modelsError ? null : (
-                      <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">正在加载工作区模型…</div>
+                      <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">正在加载剧目模型…</div>
                     )
-                  ) : ownedWorkspaceModels.length === 0 ? (
-                    <EmptyCatalog title="当前工作区还没有模型" description="在场景编辑器中导入模型后，可在这里发布。" />
+                  ) : ownedDramaModels.length === 0 ? (
+                    <EmptyCatalog title="当前剧目还没有模型" description="在场景编辑器中导入模型后，可在这里发布。" />
                   ) : (
-                    <div role="list" aria-label="工作区模型列表" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                      {ownedWorkspaceModels.map((entry) => (
+                    <div role="list" aria-label="剧目模型列表" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                      {ownedDramaModels.map((entry) => (
                         <article key={entry.id} role="listitem" className="rounded-xl border bg-card p-4">
                           <Package className="size-5 text-muted-foreground" />
                           <h3 className="mt-3 truncate font-medium">{entry.name}</h3>
@@ -344,11 +344,11 @@ export function StageGlobalView({ workspaces, fetchFn }: StageGlobalViewProps) {
                             variant="outline"
                             size="sm"
                             className="mt-4 w-full"
-                            disabled={!selectedWorkspaceId || pending}
+                            disabled={!selectedDramaId || pending}
                             aria-label={`发布模型 ${entry.name}`}
                             onClick={() => {
                               setOperationError(null)
-                              setPublishTarget({ entry, workspaceId: selectedWorkspaceId })
+                              setPublishTarget({ entry, dramaId: selectedDramaId })
                             }}
                           ><Upload data-icon="inline-start" />发布到全局</Button>
                         </article>
@@ -368,16 +368,16 @@ export function StageGlobalView({ workspaces, fetchFn }: StageGlobalViewProps) {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>导入场景到工作区</DialogTitle>
-            <DialogDescription>为「{importTarget?.name}」创建一个独立的工作区副本。</DialogDescription>
+            <DialogTitle>导入场景到剧目</DialogTitle>
+            <DialogDescription>为「{importTarget?.name}」创建一个独立的剧目副本。</DialogDescription>
           </DialogHeader>
           <div className="py-2">
-            {workspaceSelect(importWorkspaceId, setImportWorkspaceId, targetSelectId, '目标工作区')}
+            {dramaSelect(importDramaId, setImportDramaId, targetSelectId, '目标剧目')}
           </div>
           {operationError && <p role="alert" className="text-sm text-destructive">{operationError}</p>}
           <DialogFooter>
             <Button variant="outline" disabled={pending} onClick={() => setImportTarget(null)}>取消</Button>
-            <Button disabled={!importWorkspaceId || pending} onClick={() => void importScene()}>
+            <Button disabled={!importDramaId || pending} onClick={() => void importScene()}>
               {pending ? '导入中…' : '导入'}
             </Button>
           </DialogFooter>

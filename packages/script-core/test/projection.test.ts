@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   createMemoryEntityDictionary,
-  createWorkspaceSession,
+  createDramaSession,
   getEpisodeProjection,
   moveBlock,
   seedFeatureFilm,
@@ -14,7 +14,7 @@ function featureFilmDictionary() {
 
 describe('script projections', () => {
   it('derives scene membership and counts from confirmed refs', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const dictionary = featureFilmDictionary()
     const projection = getEpisodeProjection(session, dictionary, 'episode_001')
 
@@ -23,14 +23,14 @@ describe('script projections', () => {
   })
 
   it('changes display format without mutating semantic nodes or IDs', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const before = session.exportSnapshot()
     session.setPreferredFormat('asian')
     expect(session.exportSnapshot().episodes).toEqual(before.episodes)
   })
 
   it('updates scene block membership when a dialogue moves between scenes', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     const result = moveBlock(session, {
       blockId: 'block_004',
       fromSceneId: 'scene_001',
@@ -47,7 +47,7 @@ describe('script projections', () => {
   })
 
   it('warns about a missing location reference while keeping the scene editable', () => {
-    const session = createWorkspaceSession(seedFeatureFilm())
+    const session = createDramaSession(seedFeatureFilm())
     // The dictionary omits location_001, so scene_001's reference dangles.
     const seed = seedFeatureFilmEntities()
     delete seed.locations.location_001

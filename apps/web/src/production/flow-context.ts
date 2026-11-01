@@ -10,7 +10,7 @@ import type {
   SceneProduction,
   SceneProjection,
   Shot,
-  WorkspaceSession,
+  DramaSession,
 } from '@dreamloom/script-core'
 import type { CreateImageJobBody, ImageGenJobDto } from '../imagegen/api.js'
 import type { RefImageState } from '../imagegen/useImageGenJobs.js'
@@ -34,7 +34,7 @@ export type RollFlowModel = {
 
 /** Everything a flow node needs; provided once by ProductionView. */
 export type ProductionFlowContextValue = {
-  session: WorkspaceSession
+  session: DramaSession
   entityStore: EntityStore
   assetStore: AssetStore
   settings: ProductionSettings
