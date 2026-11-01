@@ -33,22 +33,30 @@ function EntityEventsBridge() {
  * 把 boot 失败归到具体原因:用户据此决定「换一部剧目」「先起服务」还是
  * 「数据坏了要备份」,而不是笼统地以为服务没启动。
  */
-export function describeBootError(error: unknown): { title: string; detail: string } {
+export function describeBootError(error: unknown): {
+  title: string
+  detail: string
+  /** 只有「暂时性」失败才值得给重试入口:服务慢启动、进程刚重启。 */
+  retryable: boolean
+} {
   if (error instanceof DramaNotFoundError) {
-    return { title: '剧目不存在', detail: '它可能已被删除，或链接里的 ID 不完整。' }
+    return { title: '剧目不存在', detail: '它可能已被删除，或链接里的 ID 不完整。', retryable: false }
   }
   if (error instanceof DramaSnapshotInvalidError) {
-    return { title: '剧目数据无法解析', detail: '存档格式异常（旧版本或已损坏），需要备份后修复。' }
+    return { title: '剧目数据无法解析', detail: '存档格式异常（旧版本或已损坏），需要备份后修复。', retryable: false }
   }
   if (error instanceof TypeError) {
-    return { title: '无法连接服务', detail: '请确认本地服务已启动（pnpm dev）。' }
+    return { title: '无法连接服务', detail: '请确认本地服务已启动（pnpm dev）；服务起来后可以直接重试。', retryable: true }
   }
-  return { title: '剧目加载失败', detail: '请确认本地服务已启动；若已启动，请查看控制台日志。' }
+  return { title: '剧目加载失败', detail: '请确认本地服务已启动；若已启动，请查看控制台日志。', retryable: true }
 }
 
 export function App() {
   const [boot, setBoot] = useState<AppBoot | null>(null)
   const [bootError, setBootError] = useState<unknown>(null)
+  // 递增即重新 boot:开发时 web 常比 server 先就绪,首屏必然连不上,
+  // 用户不必手动刷新页面。
+  const [bootAttempt, setBootAttempt] = useState(0)
   const [dramaId, setDramaId] = useState<string | null>(() => dramaIdFromHash())
   const [stageSceneId, setStageSceneId] = useState<string | null>(() => {
     const match = /^#\/stage\/([^/]+)$/.exec(location.hash.split('?')[0] ?? '')
@@ -110,7 +118,7 @@ export function App() {
     return () => {
       disposed = true
     }
-  }, [dramaId, stageSceneId])
+  }, [dramaId, stageSceneId, bootAttempt])
 
   if (bootError instanceof LibraryError && bootError.code === 'not-found') {
     return (
@@ -125,23 +133,34 @@ export function App() {
   }
 
   if (bootError) {
-    const { title, detail } = describeBootError(bootError)
+    const { title, detail, retryable } = describeBootError(bootError)
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 p-6 text-center">
         <div className="space-y-1">
           <p className="text-sm font-medium text-destructive">{title}</p>
           <p className="text-xs text-muted-foreground">{detail}</p>
         </div>
-        <button
-          type="button"
-          className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
-          onClick={() => {
-            location.hash = '#/dramas'
-            setDramaId(null)
-          }}
-        >
-          返回所有剧目
-        </button>
+        <div className="flex items-center gap-4">
+          {retryable && (
+            <button
+              type="button"
+              className="text-sm font-medium underline underline-offset-4 hover:text-foreground"
+              onClick={() => setBootAttempt((attempt) => attempt + 1)}
+            >
+              重试
+            </button>
+          )}
+          <button
+            type="button"
+            className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
+            onClick={() => {
+              location.hash = '#/dramas'
+              setDramaId(null)
+            }}
+          >
+            返回所有剧目
+          </button>
+        </div>
       </div>
     )
   }

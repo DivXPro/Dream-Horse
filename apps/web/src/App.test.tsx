@@ -52,12 +52,24 @@ test('剧目不存在时提示「剧目不存在」而不是服务未启动', as
   render(<App />)
   expect(await screen.findByText('剧目不存在')).toBeInTheDocument()
   expect(screen.queryByText(/请确认本地服务已启动/)).not.toBeInTheDocument()
+  // 已删除的剧目重试也没用,不给重试入口。
+  expect(screen.queryByRole('button', { name: '重试' })).not.toBeInTheDocument()
 })
 
 test('存档损坏时提示「剧目数据无法解析」', async () => {
   vi.mocked(bootApp).mockRejectedValueOnce(new DramaSnapshotInvalidError())
   render(<App />)
   expect(await screen.findByText('剧目数据无法解析')).toBeInTheDocument()
+})
+
+test('连不上服务时可以重试,服务起来后无需刷新', async () => {
+  vi.mocked(bootApp).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+  render(<App />)
+  expect(await screen.findByText('无法连接服务')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '重试' }))
+  await waitFor(() => expect(vi.mocked(bootApp)).toHaveBeenCalledTimes(2))
+  expect(await screen.findByRole('navigation', { name: '剧目模块导航' })).toBeInTheDocument()
+  expect(screen.queryByText('无法连接服务')).not.toBeInTheDocument()
 })
 
 test('网络失败时提示「无法连接服务」', async () => {
