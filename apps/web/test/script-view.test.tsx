@@ -46,8 +46,8 @@ test('剧集列表选中与未选中项使用相同文字样式', async () => {
 
   const selected = await screen.findByRole('button', { name: '第 2 集', current: 'page' })
   const unselected = screen.getByRole('button', { name: '暗河' })
-  expect(selected).toHaveClass('font-medium', 'text-accent-foreground')
-  expect(unselected).toHaveClass('font-medium', 'text-accent-foreground')
+  expect(selected).toHaveClass('font-normal', 'text-accent-foreground')
+  expect(unselected).toHaveClass('font-normal', 'text-accent-foreground')
   expect(unselected.className).toBe(selected.className)
 })
 
@@ -60,6 +60,7 @@ test('sub-nav switches between 剧本 editor and 分镜 storyboard', async () =>
   // 切换器住在左侧栏(剧集/场次 sidebar)里,不在剧本区头部。
   const nav = screen.getByRole('navigation', { name: '写作模式' })
   expect(nav.closest('aside')).not.toBeNull()
+  expect(screen.getByRole('tab', { name: '剧本' })).toHaveClass('font-normal')
 
   // Switch to 分镜: the route carries the sub-view.
   fireEvent.click(screen.getByRole('tab', { name: '分镜' }))
@@ -113,10 +114,10 @@ test('creating an episode on a storyboard route stays on the storyboard', async 
 
 test('格式 panel only shows on the 剧本 sub-view', async () => {
   renderWithRuntime(<ScriptView />)
-  // Default 剧本: the right info panel (格式 heading) is visible.
+  // 打开剧本信息栏;切到分镜后整个右栏隐藏,切回时保留展开状态。
+  fireEvent.click(screen.getByTestId('script-right-action-info'))
   expect(await screen.findByRole('heading', { name: '格式' })).toBeInTheDocument()
 
-  // 分镜: panel hidden; back to 剧本: visible again.
   fireEvent.click(screen.getByRole('tab', { name: '分镜' }))
   expect(await screen.findByTestId('storyboard-view')).toBeInTheDocument()
   expect(screen.queryByRole('heading', { name: '格式' })).not.toBeInTheDocument()
@@ -124,23 +125,24 @@ test('格式 panel only shows on the 剧本 sub-view', async () => {
   expect(await screen.findByRole('heading', { name: '格式' })).toBeInTheDocument()
 })
 
-test('头部按钮收起并再次展开右侧栏', async () => {
+test('信息按钮收起并再次展开右侧栏', async () => {
   renderWithRuntime(<ScriptView />)
+  const trigger = screen.getByTestId('script-right-action-info')
+  fireEvent.click(trigger)
   expect(await screen.findByRole('heading', { name: '格式' })).toBeInTheDocument()
 
-  // 顶部栏按钮收起:面板消失,按钮变成"展开"。
-  fireEvent.click(screen.getByTestId('script-info-panel-toggle'))
-  expect(screen.queryByRole('heading', { name: '格式' })).not.toBeInTheDocument()
-  expect(screen.getByTestId('script-info-panel-toggle')).toHaveAccessibleName('展开右侧面板')
+  fireEvent.click(trigger)
+  expect(screen.getByTestId('script-right-panel')).toHaveAttribute('data-state', 'closed')
+  expect(trigger).toHaveAttribute('aria-expanded', 'false')
 
-  // 再点一次展开,面板恢复。
-  fireEvent.click(screen.getByTestId('script-info-panel-toggle'))
+  fireEvent.click(trigger)
   expect(await screen.findByRole('heading', { name: '格式' })).toBeInTheDocument()
 })
 
 test('场号开关控制场次块的场号显示', async () => {
   const { runtime } = renderWithRuntime(<ScriptView />)
   await screen.findByText('内景. 旧货码头 - 夜')
+  fireEvent.click(screen.getByTestId('script-right-action-info'))
   const sceneNo = () => document.querySelector('.dl-scene-no')
   // 默认隐藏:无场号文本。
   expect(sceneNo()).toHaveAttribute('hidden')
@@ -161,6 +163,7 @@ test('场号开关控制场次块的场号显示', async () => {
 test('剧本数据显示分镜数并随分镜增删刷新', async () => {
   const { runtime } = renderWithRuntime(<ScriptView />)
   await screen.findByText('内景. 旧货码头 - 夜')
+  fireEvent.click(screen.getByTestId('script-right-action-info'))
   const stat = () => screen.getByText('分镜数').parentElement!
   // fixture 没有分镜,初始为 0。
   expect(stat()).toHaveTextContent('分镜数0')
@@ -186,8 +189,10 @@ test('写作区渲染场次列表与格式切换', async () => {
   // 场次侧栏大纲渲染
   expect(screen.getByTestId('script-outline-sidebar')).toBeInTheDocument()
   // 格式切换仍可用(导出按钮已从侧栏移除,见 ScriptInfoPanel 的 scope 注释)。
+  fireEvent.click(screen.getByTestId('script-right-action-info'))
   fireEvent.click(screen.getByRole('tab', { name: '亚洲' }))
   expect(screen.getByRole('tab', { name: '亚洲' })).toHaveAttribute('aria-selected', 'true')
+  expect(screen.getByRole('tab', { name: '亚洲' })).toHaveClass('font-normal')
 })
 
 test('右侧栏在普通/分页模式间切换,路由带 view=paged', async () => {
@@ -195,6 +200,7 @@ test('右侧栏在普通/分页模式间切换,路由带 view=paged', async () =
   expect(await screen.findByTestId('script-view')).toBeInTheDocument()
   const editor = await screen.findByTestId('dl-script-editor')
   expect(editor).not.toHaveClass('dl-script-paged')
+  fireEvent.click(screen.getByTestId('script-right-action-info'))
   expect(screen.getByRole('tab', { name: '普通' })).toHaveAttribute('aria-selected', 'true')
 
   fireEvent.click(screen.getByRole('tab', { name: '分页' }))

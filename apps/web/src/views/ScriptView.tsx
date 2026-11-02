@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { Editor } from '@tiptap/core'
-import { PanelRightClose, PanelRightOpen, Plus, ScrollText, Clapperboard } from 'lucide-react'
+import { Clapperboard, Info, MessageCircle, Plus, ScrollText, Share2, X } from 'lucide-react'
 import {
   ScriptEditor,
   ScriptOutline,
@@ -13,6 +13,7 @@ import { exportDramaSnapshot, setPreferredFormat } from '@dreamloom/script-core'
 import type { EpisodeId, SceneId, ScriptFormat } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
 import { SegmentedTabs } from '@/components/SegmentedTabs'
+import { cn } from '@/lib/utils'
 import { useAppRuntime } from '../runtime.js'
 import { useHashRoute } from '../router.js'
 import { EpisodeSwitcher, createEpisodeAndGo, useGoEpisode } from '../components/EpisodeSwitcher.js'
@@ -27,9 +28,9 @@ const SUB_NAV = [
 /**
  * The writing view: a scene-outline sidebar, the embedded script editor (or
  * the storyboard pages), and the right info panel (view-mode switch, format
- * switch, stats, export — script sub-view only). Prop-less by contract — everything comes
- * from AppRuntimeContext. The editor and storyboard sub-view are route-driven
- * beneath the selected drama path.
+ * switch, stats, and share/info/comments tabs — script sub-view only. Runtime
+ * data comes from AppRuntimeContext; the editor and storyboard sub-view are
+ * route-driven beneath the selected drama path.
  */
 export function ScriptView() {
   const { session, entityStore } = useAppRuntime()
@@ -38,31 +39,22 @@ export function ScriptView() {
   const subView = route.name === 'storyboard' ? 'storyboard' : 'script'
   const [format, setFormat] = useState<ScriptFormat>(() => session.getPreferredFormat())
   const [editor, setEditor] = useState<Editor | null>(null)
-  const [infoPanelOpen, setInfoPanelOpen] = useState(true)
-  // 展开/收起按钮安在全局顶部栏右端的插槽(AppShell 的 [data-header-actions]),
-  // 右侧面板整体经 portal 挂到 AppShell 的 [data-info-panel-slot](display:contents,
-  // 顶边与顶部栏持平);单独挂载(测试/无 AppShell)时插槽不存在,按钮回退为
-  // 剧本区右上角悬浮,面板回退为本行内联 flex 项。
-  const [headerActionsSlot, setHeaderActionsSlot] = useState<HTMLElement | null>(null)
+  const [panelOpen, setPanelOpen] = useState(false)
+  const [shareOpen, setShareOpen] = useState(false)
+  const [activeTab, setActiveTab] = useState<'info' | 'comments'>('info')
   const [infoPanelSlot, setInfoPanelSlot] = useState<HTMLElement | null>(null)
   useEffect(() => {
-    setHeaderActionsSlot(document.querySelector<HTMLElement>('[data-header-actions]'))
     setInfoPanelSlot(document.querySelector<HTMLElement>('[data-info-panel-slot]'))
   }, [])
-  const infoPanelToggle: ReactNode = (
-    <Button
-      type="button"
-      size="icon-sm"
-      variant="ghost"
-      aria-label={infoPanelOpen ? '收起右侧面板' : '展开右侧面板'}
-      aria-expanded={infoPanelOpen}
-      title={infoPanelOpen ? '收起右侧面板' : '展开右侧面板'}
-      data-testid="script-info-panel-toggle"
-      onClick={() => setInfoPanelOpen((open) => !open)}
-    >
-      {infoPanelOpen ? <PanelRightClose /> : <PanelRightOpen />}
-    </Button>
-  )
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      setPanelOpen(false)
+      setShareOpen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
   // 集列表跟随 session 变化(新建/删除集后重算回退)。
   const [episodeVersion, setEpisodeVersion] = useState(0)
   useEffect(() => session.subscribe(() => setEpisodeVersion((v) => v + 1)), [session])
@@ -139,8 +131,8 @@ export function ScriptView() {
     })
   }
 
-  const infoPanel =
-    subView === 'script' && infoPanelOpen ? (
+  const panelContent =
+    activeTab === 'info' ? (
       <ScriptInfoPanel
         format={format}
         onFormatChange={changeFormat}
@@ -150,7 +142,100 @@ export function ScriptView() {
         charCount={charCount}
         shotCount={shotCount}
       />
-    ) : null
+    ) : (
+      <div className="min-h-0 flex-1 p-5" data-testid="script-comments-panel-content">
+        <h2 className="text-sm font-medium">评论</h2>
+        <p className="mt-2 text-xs text-muted-foreground">评论功能即将开放</p>
+      </div>
+    )
+
+  const panelAction = (kind: 'info' | 'comments') => {
+    const label = kind === 'comments' ? '评论' : '信息'
+    const expanded = panelOpen && activeTab === kind
+    const Icon = expanded ? X : kind === 'comments' ? MessageCircle : Info
+    const actionLabel = expanded ? `关闭${label}` : label
+    return (
+      <Button
+        key={kind}
+        type="button"
+        size="icon-sm"
+        variant="ghost"
+        aria-label={actionLabel}
+        aria-expanded={expanded}
+        aria-controls="script-right-panel"
+        title={actionLabel}
+        data-testid={`script-right-action-${kind}`}
+        onClick={() => {
+          setActiveTab(kind)
+          setPanelOpen((open) => (activeTab === kind ? !open : true))
+        }}
+        className={cn(expanded && 'bg-muted text-foreground')}
+      >
+        <Icon />
+      </Button>
+    )
+  }
+
+  const rightPanel: ReactNode = subView === 'script' ? (
+    <div
+      className={cn(
+        'relative h-full shrink-0 transition-[width] ease-in-out motion-reduce:transition-none',
+        panelOpen ? 'w-70 duration-400' : 'w-0 duration-350',
+      )}
+      data-testid="script-right-panel-shell"
+    >
+      <aside
+        id="script-right-panel"
+        aria-label="剧本侧边栏"
+        aria-hidden={!panelOpen}
+        inert={!panelOpen}
+        data-state={panelOpen ? 'open' : 'closed'}
+        data-testid="script-right-panel"
+        className={cn(
+          'absolute inset-y-0 right-0 flex w-70 flex-col border-l border-border bg-background pt-20 transition-transform motion-reduce:transition-none',
+          panelOpen
+            ? 'translate-y-0 duration-400 [transition-timing-function:cubic-bezier(0.22,1.18,0.36,1)]'
+            : 'translate-y-full duration-350 ease-in-out',
+        )}
+      >
+        {panelContent}
+      </aside>
+      <nav
+        aria-label="剧本快捷操作"
+        className="absolute top-4 right-5 z-20 flex h-[46px] items-center gap-1 rounded-[14px] border border-border bg-background/95 p-1.5 shadow-sm backdrop-blur-md"
+        data-testid="script-right-toolbar"
+      >
+        <div className="flex items-center">
+          <Button
+            type="button"
+            size={shareOpen ? 'icon-sm' : 'sm'}
+            variant="ghost"
+            aria-label={shareOpen ? '关闭分享' : '分享'}
+            aria-expanded={shareOpen}
+            title={shareOpen ? '关闭分享' : '分享'}
+            data-testid="script-right-action-share"
+            className={cn(shareOpen && 'bg-muted text-foreground')}
+            onClick={() => {
+              setShareOpen((open) => !open)
+            }}
+          >
+            {shareOpen ? <X /> : <><Share2 />分享</>}
+          </Button>
+          {shareOpen && (
+            <div
+              className="animate-in fade-in slide-in-from-left-2 overflow-hidden duration-250 motion-reduce:animate-none"
+              data-testid="script-share-content"
+            >
+              <span className="px-2 text-xs whitespace-nowrap text-muted-foreground">分享功能即将开放</span>
+            </div>
+          )}
+        </div>
+        <div className="mx-1 h-5 w-px bg-border" aria-hidden="true" />
+        {panelAction('info')}
+        {panelAction('comments')}
+      </nav>
+    </div>
+  ) : null
 
   return (
     <div className="dl-script-view flex h-full" data-testid="script-view">
@@ -158,6 +243,7 @@ export function ScriptView() {
         <nav aria-label="写作模式" className="shrink-0 px-2 pt-2" data-testid="script-subnav">
           <SegmentedTabs
             className="w-full"
+            triggerClassName="font-normal"
             options={SUB_NAV}
             value={subView}
             onChange={(key) =>
@@ -170,7 +256,7 @@ export function ScriptView() {
           />
         </nav>
         <div className="mt-2 flex h-7 shrink-0 items-center justify-between pl-4 pr-2">
-          <h1 className="text-sm font-semibold text-muted-foreground">剧集</h1>
+          <h1 className="text-sm font-medium text-muted-foreground">剧集</h1>
           <Button
             type="button"
             size="icon-sm"
@@ -185,7 +271,7 @@ export function ScriptView() {
         </div>
         <EpisodeSwitcher episodeId={episodeId} />
         <div className="flex min-h-0 flex-1 flex-col px-2 py-2" data-testid="script-outline-sidebar">
-          <h2 className="px-2 pb-2 text-sm font-semibold text-muted-foreground">场次</h2>
+          <h2 className="px-2 pb-2 text-sm font-medium text-muted-foreground">场次</h2>
           <div className="min-h-0 flex-1 overflow-auto">
             {(editor || subView === 'storyboard') && (
               <ScriptOutline
@@ -212,16 +298,10 @@ export function ScriptView() {
         </div>
       </aside>
       <section className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
-        {subView === 'script' &&
-          (headerActionsSlot ? (
-            createPortal(infoPanelToggle, headerActionsSlot)
-          ) : (
-            <div className="absolute right-3 top-3 z-10">{infoPanelToggle}</div>
-          ))}
         {subView === 'script' ? (
           <div className="flex min-h-0 flex-1">
             <div className="min-h-0 flex-1 overflow-auto">
-              <div className="p-4">
+              <div className="px-6 py-20">
                 <ScriptEditor
                   session={session}
                   episodeId={episodeId}
@@ -237,9 +317,7 @@ export function ScriptView() {
           <StoryboardPage episodeId={episodeId} />
         )}
       </section>
-      {subView === 'script' &&
-        infoPanel &&
-        (infoPanelSlot ? createPortal(infoPanel, infoPanelSlot) : infoPanel)}
+      {infoPanelSlot ? createPortal(rightPanel, infoPanelSlot) : rightPanel}
     </div>
   )
 }

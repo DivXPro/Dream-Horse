@@ -31,13 +31,13 @@ test('选中行的 accent 底色覆盖整行(含右侧 ⋯ 按钮位),非选中�
   expect(li1).toHaveClass('bg-accent', 'text-accent-foreground')
   expect(within(li1).getByTestId('episode-menu')).toBeInTheDocument()
   expect(row1).not.toHaveClass('bg-accent')
-  expect(row1).toHaveClass('font-medium')
+  expect(row1).toHaveClass('font-normal')
 
   // 非选中行:hover 只改变行容器底色,文字样式与选中行完全一致。
   const row2 = await screen.findByTestId(`episode-item-${episode2}`)
   expect(row2.closest('li')).toHaveClass('hover:bg-muted')
   expect(row2).not.toHaveClass('hover:bg-muted')
-  expect(row2).toHaveClass('font-medium', 'text-accent-foreground')
+  expect(row2).toHaveClass('font-normal', 'text-accent-foreground')
   expect(row2).not.toHaveClass('group-hover:text-foreground')
   expect(row2.className).toBe(row1.className)
 })

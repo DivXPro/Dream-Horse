@@ -16,6 +16,7 @@ export function SegmentedTabs<T extends string>(props: {
   value: T
   onChange: (key: T) => void
   className?: string
+  triggerClassName?: string
 }) {
   return (
     <Tabs value={props.value} onValueChange={(key) => props.onChange(key as T)}>
@@ -26,7 +27,7 @@ export function SegmentedTabs<T extends string>(props: {
             <TabsTrigger
               key={item.key}
               value={item.key}
-              className="rounded-full px-3 py-1 text-sm"
+              className={`rounded-full px-3 py-1 text-sm ${props.triggerClassName ?? ''}`}
             >
               {Icon && <Icon />}
               {item.label}

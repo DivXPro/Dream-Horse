@@ -213,9 +213,9 @@ test('集切换器:新建集并切换,删除后回退第一集,最后一集删�
   fireEvent.click(firstEpisode)
   expect(location.hash).toBe('#/dramas/dreamloom/episodes/episode_001')
   await screen.findByRole('button', { name: '暗河', current: 'page' })
-  // 选中底色在行容器上,覆盖右侧 ⋯ 按钮位;标题按钮带中等字重。
+  // 选中底色在行容器上,覆盖右侧 ⋯ 按钮位;标题按钮使用常规字重。
   expect(firstEpisode.closest('li')).toHaveClass('bg-accent', 'text-accent-foreground')
-  expect(firstEpisode).toHaveClass('font-medium')
+  expect(firstEpisode).toHaveClass('font-normal')
 
   // 两集时删除可用。
   fireEvent.click(currentEpisodeMenu())

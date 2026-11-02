@@ -130,7 +130,7 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
                     setRenameValue(session.getEpisodeTitle(id) ?? '')
                     setRenamingId(id)
                   }}
-                  className="min-w-0 flex-1 rounded-md px-2 py-1.5 text-left text-sm font-medium text-accent-foreground"
+                  className="min-w-0 flex-1 rounded-md px-2 py-1.5 text-left text-sm font-normal text-accent-foreground"
                 >
                   <HoverScrollText>{session.getEpisodeTitle(id) ?? id}</HoverScrollText>
                 </button>

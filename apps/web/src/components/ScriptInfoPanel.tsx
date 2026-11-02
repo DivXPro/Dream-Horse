@@ -1,5 +1,6 @@
 import { useScriptFormatConfig } from '@dreamloom/script-react'
 import type { EpisodeProjection, ScriptFormat } from '@dreamloom/script-core'
+import { cn } from '@/lib/utils'
 import { Switch } from '@/components/ui/switch'
 import { useAppRuntime } from '../runtime.js'
 import { SegmentedTabs } from './SegmentedTabs.js'
@@ -20,12 +21,8 @@ export type ScriptInfoPanelProps = {
  * presentation-format switch, episode stats (one per row), and the format
  * config's display-facing switches (scene numbers).
  *
- * Scope note (ledger ruling): the global format-config editor is a later
- * iteration — FormatPanel is a block-level conversion panel used on circled
- * selections inside the editor, so this panel only switches format and shows
- * the config. Plain-text export lived here and was removed with the sidebar
- * rework; the capability stays in script-core (`exportDramaSnapshot` /
- * `renderEpisodeText`) for a later entry point.
+ * The neighboring share and comments tabs reserve space for future workflows;
+ * their contents are intentionally empty in this interaction-only iteration.
  */
 export function ScriptInfoPanel(props: ScriptInfoPanelProps) {
   const { format, onFormatChange, paged, onPagedChange, projection, charCount } = props
@@ -41,11 +38,12 @@ export function ScriptInfoPanel(props: ScriptInfoPanelProps) {
   ]
 
   return (
-    <aside className="flex w-72 shrink-0 flex-col gap-4 overflow-auto border-l border-border p-4">
+    <aside className={cn('flex min-h-0 w-full min-w-0 flex-1 flex-col gap-4 overflow-auto p-4', props.className)}>
       <section>
-        <h2 className="mb-2 text-sm font-semibold">视图</h2>
+        <h2 className="mb-2 text-sm font-medium">视图</h2>
         <SegmentedTabs
           className='w-full'
+          triggerClassName="font-normal"
           options={[
             { key: 'normal', label: '普通' },
             { key: 'paged', label: '分页' },
@@ -56,9 +54,10 @@ export function ScriptInfoPanel(props: ScriptInfoPanelProps) {
       </section>
 
       <section>
-        <h2 className="mb-2 text-sm font-semibold">格式</h2>
+        <h2 className="mb-2 text-sm font-medium">格式</h2>
         <SegmentedTabs
         className='w-full'
+          triggerClassName="font-normal"
           options={[
             { key: 'hollywood', label: '好莱坞' },
             { key: 'asian', label: '亚洲' },
@@ -69,19 +68,19 @@ export function ScriptInfoPanel(props: ScriptInfoPanelProps) {
       </section>
 
       <section>
-        <h2 className="mb-2 text-sm font-semibold">剧本数据</h2>
+        <h2 className="mb-2 text-sm font-medium">剧本数据</h2>
         <dl className="flex flex-col gap-1 text-sm">
           {stats.map((item) => (
             <div key={item.label} className="flex items-baseline justify-between">
               <dt className="text-muted-foreground">{item.label}</dt>
-              <dd className="font-medium tabular-nums">{item.value}</dd>
+              <dd className="font-normal tabular-nums">{item.value}</dd>
             </div>
           ))}
         </dl>
       </section>
 
       <section>
-        <h2 className="mb-2 text-sm font-semibold">格式配置</h2>
+        <h2 className="mb-2 text-sm font-medium">格式配置</h2>
         <dl className="flex flex-col gap-1 text-sm">
           <div className="flex items-center justify-between">
             <dt className="text-muted-foreground">场号</dt>

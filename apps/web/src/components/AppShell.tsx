@@ -250,9 +250,8 @@ export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) 
             </Suspense>
           </StageEditorErrorBoundary>
         ) : (
-          <div className="flex min-w-0 flex-1 overflow-hidden">
-            <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-              <header className="flex h-12 shrink-0 items-center border-b border-border">
+          <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+            <header className="flex h-12 shrink-0 items-center border-b border-border">
               <div className="flex h-full w-64 shrink-0 items-center gap-1 border-r border-border px-3">
                 <Button
                   variant="ghost"
@@ -326,11 +325,9 @@ export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) 
                   )
                 })}
               </nav>
-              {/* 写作区操作插槽:ScriptView 经 portal 把右侧面板展开/收起按钮
-                  安在这里,右侧面板从顶部栏右端正下方展出。 */}
-              <div className="flex h-full shrink-0 items-center gap-1 pr-3" data-header-actions />
-              </header>
-              <main className="min-h-0 flex-1 overflow-hidden">
+            </header>
+            <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+              <main className="min-h-0 min-w-0 flex-1 overflow-hidden">
                 {(route.name === 'script' || route.name === 'storyboard') && <ScriptView />}
                 {route.name === 'characters' && <CharactersView />}
                 {route.name === 'locations' && <LocationsView />}
@@ -339,11 +336,9 @@ export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) 
                 {route.name === 'production' && <ProductionView />}
                 {route.name === 'stageDrama' && <DramaStageView dramaId={route.dramaId ?? dramaId ?? ''} />}
               </main>
+              {/* ScriptView 将顶部 Panel 下方的右侧操作栏 portal 到此 flex sibling。 */}
+              <div className="contents" data-info-panel-slot />
             </div>
-            {/* 右侧面板插槽:display:contents 让 portal 进来的面板直接成为
-                本行的 flex 项,顶边与全局顶部栏(最上方 Panel)持平贯通,
-                而不是被压在 header 之下。 */}
-            <div className="contents" data-info-panel-slot />
           </div>
         )}
       </div>

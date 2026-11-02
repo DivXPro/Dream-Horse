@@ -94,6 +94,18 @@ test('剧目选择区与下方右侧面板共享 256px 分隔线', async () => {
   expect(selectorPanel?.nextElementSibling).toBe(screen.getByRole('navigation', { name: '剧目模块导航' }))
 })
 
+test('剧本右侧栏从顶部 Panel 下方展开', async () => {
+  location.hash = '#/dramas/dreamloom'
+  const runtime = createTestRuntime()
+  render(<AppRuntimeContext.Provider value={runtime}><AppShell /></AppRuntimeContext.Provider>)
+
+  const banner = screen.getByRole('banner')
+  await screen.findByTestId('script-view')
+  const slot = document.querySelector('[data-info-panel-slot]')
+  expect(slot).not.toBeNull()
+  expect(banner.nextElementSibling).toContainElement(slot as HTMLElement)
+})
+
 const PROP_WATCH: Prop = { id: 'prop_watch' as PropId, name: '旧怀表', category: '随身物品', createdAt: 0 }
 const PROP_TICKET: Prop = { id: 'prop_ticket' as PropId, name: '褪色戏票', createdAt: 0 }
 
