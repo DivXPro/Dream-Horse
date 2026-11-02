@@ -481,6 +481,14 @@ export class DramaSession {
       .sort((a, b) => a.order - b.order)
   }
 
+  /** All storyboard shots of one episode (every scene's, unsorted). */
+  getShotsByEpisode(episodeId: EpisodeId): Shot[] {
+    const json = getShotsMap(this.doc).toJSON() as Record<string, Shot>
+    return Object.values(json)
+      .filter((shot) => shot.episodeId === episodeId)
+      .map((shot) => ({ ...shot }))
+  }
+
   upsertShot(shot: Shot): void {
     this.transaction(() => {
       getShotsMap(this.doc).set(shot.id, { ...shot })

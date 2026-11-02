@@ -401,7 +401,10 @@
 }
 
 .dl-scene-heading .dl-scene-no {
-  flex: none;
+  /* 普通行内文本(见 SceneHeadingView 的注释),vertical-align: baseline
+     与字段段天然共基线;右距用固定像素,不受 13px 字号影响。 */
+  vertical-align: baseline;
+  margin-right: 8px;
   user-select: none;
   color: var(--dl-muted-color, #6b7370);
   font-size: 13px;

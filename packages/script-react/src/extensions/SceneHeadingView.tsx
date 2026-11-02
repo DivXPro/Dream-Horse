@@ -434,11 +434,7 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
       data-block-type="scene-heading"
       data-picker-open={editingField !== null ? '' : undefined}
     >
-      <span className="dl-scene-no" contentEditable={false} hidden={hidden}>
-        {numberText}
-      </span>
-      <span
-        className="dl-scene-heading-area"
+      <span className="dl-scene-heading-area"
         onMouseDownCapture={(event) => {
           // Recorded for every press inside the heading (capture): a drag
           // releasing on a different child clicks through to that child (or
@@ -479,6 +475,13 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
           className="dl-scene-heading-formatted"
           contentEditable={false}
         >
+          {/* 场号必须是 formatted 里的普通行内文本(而非 flex 项/原子
+              inline-block):只有与字段段共享同一个行盒,浏览器才会按文本基线
+              对齐——实测 Blink 对嵌套 inline-block 结构算出的基线会偏低约
+              13px,flex/原子盒方案都会把场号压到文字线之下。 */}
+          <span className="dl-scene-no" contentEditable={false} hidden={hidden}>
+            {numberText}
+          </span>
           {(() => {
             // Placeholder segments: a field with no real value yet renders as
             // a placeholder chip (always-on background, mirroring the

@@ -1,8 +1,6 @@
-import { useSyncExternalStore } from 'react'
-import { renderEpisodeText, useScriptFormatConfig } from '@dreamloom/script-react'
-import { exportDramaSnapshot } from '@dreamloom/script-core'
-import type { EpisodeId, EpisodeProjection, ScriptFormat } from '@dreamloom/script-core'
-import { Button } from '@/components/ui/button'
+import { useScriptFormatConfig } from '@dreamloom/script-react'
+import type { EpisodeProjection, ScriptFormat } from '@dreamloom/script-core'
+import { Switch } from '@/components/ui/switch'
 import { useAppRuntime } from '../runtime.js'
 import { SegmentedTabs } from './SegmentedTabs.js'
 
@@ -13,46 +11,30 @@ export type ScriptInfoPanelProps = {
   onPagedChange: (paged: boolean) => void
   projection: EpisodeProjection
   charCount: number
-  episodeId: EpisodeId
+  shotCount: number
   className?: string
 }
 
 /**
  * Right-hand info panel for the writing view: view-mode switch (普通/分页),
- * presentation-format switch, save status, episode stats, read-only format
- * config, and plain-text export.
+ * presentation-format switch, episode stats (one per row), and the format
+ * config's display-facing switches (scene numbers).
  *
  * Scope note (ledger ruling): the global format-config editor is a later
  * iteration — FormatPanel is a block-level conversion panel used on circled
- * selections inside the editor, so this panel only switches format, shows the
- * config read-only, and exports.
+ * selections inside the editor, so this panel only switches format and shows
+ * the config. Plain-text export lived here and was removed with the sidebar
+ * rework; the capability stays in script-core (`exportDramaSnapshot` /
+ * `renderEpisodeText`) for a later entry point.
  */
 export function ScriptInfoPanel(props: ScriptInfoPanelProps) {
-  const { format, onFormatChange, paged, onPagedChange, projection, charCount, episodeId } = props
-  const { session, entityStore, persistence } = useAppRuntime()
+  const { format, onFormatChange, paged, onPagedChange, projection, charCount } = props
+  const { session } = useAppRuntime()
   const config = useScriptFormatConfig(session)
-  const persistenceState = useSyncExternalStore(
-    (onStoreChange) => session.subscribe(onStoreChange),
-    () => persistence.getStatus().state,
-  )
-
-  const exportEpisode = (extension: 'txt' | 'md') => {
-    const episode = exportDramaSnapshot(session).episodes[episodeId]
-    if (!episode) return
-    const text = renderEpisodeText(episode, format, config, entityStore)
-    const blob = new Blob([text], {
-      type: extension === 'md' ? 'text/markdown;charset=utf-8' : 'text/plain;charset=utf-8',
-    })
-    const url = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = `${episode.title}.${extension}`
-    anchor.click()
-    URL.revokeObjectURL(url)
-  }
 
   const stats: { label: string; value: number }[] = [
-    { label: '场景数', value: projection.stats.scenes },
+    { label: '场次数', value: projection.stats.scenes },
+    { label: '分镜数', value: props.shotCount },
     { label: '字数', value: charCount },
     { label: '人物', value: projection.stats.characters },
     { label: '场地', value: projection.stats.locations },
@@ -84,14 +66,11 @@ export function ScriptInfoPanel(props: ScriptInfoPanelProps) {
           value={format}
           onChange={onFormatChange}
         />
-        <p className="mt-2 text-xs text-muted-foreground">
-          <span data-testid="persistence-status">persistence: {persistenceState}</span>
-        </p>
       </section>
 
       <section>
         <h2 className="mb-2 text-sm font-semibold">剧本数据</h2>
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
+        <dl className="flex flex-col gap-1 text-sm">
           {stats.map((item) => (
             <div key={item.label} className="flex items-baseline justify-between">
               <dt className="text-muted-foreground">{item.label}</dt>
@@ -102,39 +81,27 @@ export function ScriptInfoPanel(props: ScriptInfoPanelProps) {
       </section>
 
       <section>
-        <h2 className="mb-2 text-sm font-semibold">导出</h2>
-        <div className="flex gap-2">
-          <Button type="button" size="sm" variant="outline" onClick={() => exportEpisode('txt')}>
-            导出 .txt
-          </Button>
-          <Button type="button" size="sm" variant="outline" onClick={() => exportEpisode('md')}>
-            导出 .md
-          </Button>
-        </div>
-      </section>
-
-      <section>
         <h2 className="mb-2 text-sm font-semibold">格式配置</h2>
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
-          <div className="flex items-baseline justify-between">
+        <dl className="flex flex-col gap-1 text-sm">
+          <div className="flex items-center justify-between">
             <dt className="text-muted-foreground">场号</dt>
-            <dd>{config.showSceneNumbers ? '显示' : '隐藏'}</dd>
+            <dd>
+              <Switch
+                size="sm"
+                checked={config.showSceneNumbers}
+                aria-label="显示场号"
+                data-testid="show-scene-numbers"
+                onCheckedChange={(checked) =>
+                  session.setFormatConfig({ ...config, showSceneNumbers: checked })
+                }
+              />
+            </dd>
           </div>
           <div className="flex items-baseline justify-between">
             <dt className="text-muted-foreground">编号风格</dt>
             <dd>{config.numberingStyle === 'asian' ? '第N场' : 'N.'}</dd>
           </div>
-          <div className="flex items-baseline justify-between">
-            <dt className="text-muted-foreground">省略文本</dt>
-            <dd>{config.omittedText}</dd>
-          </div>
         </dl>
-        <details className="mt-2 text-xs text-muted-foreground">
-          <summary className="cursor-pointer">块格式面板</summary>
-          <p className="mt-1">
-            块格式面板在编辑器内圈选时使用；全局格式配置的编辑入口将在后续迭代提供。
-          </p>
-        </details>
       </section>
     </aside>
   )

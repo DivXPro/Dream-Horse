@@ -1,28 +1,13 @@
 import '@testing-library/jest-dom/vitest'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { fireEvent, screen, within } from '@testing-library/react'
+import { beforeEach, expect, test } from 'vitest'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { createId } from '@dreamloom/script-core'
+import type { SceneId, Shot } from '@dreamloom/script-core'
 import { ScriptView } from '../src/views/ScriptView.js'
 import { renderWithRuntime } from './helpers.js'
 
-let capturedBlob: Blob | null = null
-let clickedAnchor: { href: string; download: string } | null = null
-
 beforeEach(() => {
   location.hash = '#/dramas/dreamloom'
-  capturedBlob = null
-  clickedAnchor = null
-  URL.createObjectURL = vi.fn((blob: Blob) => {
-    capturedBlob = blob
-    return 'blob:mock'
-  })
-  URL.revokeObjectURL = vi.fn()
-  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
-    clickedAnchor = { href: this.href, download: this.download }
-  })
-})
-
-afterEach(() => {
-  vi.restoreAllMocks()
 })
 
 test('新建集使用无边框的图标按钮', async () => {
@@ -153,24 +138,56 @@ test('头部按钮收起并再次展开右侧栏', async () => {
   expect(await screen.findByRole('heading', { name: '格式' })).toBeInTheDocument()
 })
 
-test('写作区渲染场次列表与格式切换，导出产生下载', async () => {
+test('场号开关控制场次块的场号显示', async () => {
+  const { runtime } = renderWithRuntime(<ScriptView />)
+  await screen.findByText('内景. 旧货码头 - 夜')
+  const sceneNo = () => document.querySelector('.dl-scene-no')
+  // 默认隐藏:无场号文本。
+  expect(sceneNo()).toHaveAttribute('hidden')
+  expect(sceneNo()).toHaveTextContent('')
+
+  // 打开开关:配置落库,场次块即时渲染场号。
+  fireEvent.click(screen.getByTestId('show-scene-numbers'))
+  await waitFor(() => expect(runtime.session.getFormatConfig().showSceneNumbers).toBe(true))
+  expect(sceneNo()).not.toHaveAttribute('hidden')
+  expect(sceneNo()).toHaveTextContent('1.')
+
+  // 关掉:场号收回。
+  fireEvent.click(screen.getByTestId('show-scene-numbers'))
+  await waitFor(() => expect(runtime.session.getFormatConfig().showSceneNumbers).toBe(false))
+  expect(sceneNo()).toHaveAttribute('hidden')
+})
+
+test('剧本数据显示分镜数并随分镜增删刷新', async () => {
+  const { runtime } = renderWithRuntime(<ScriptView />)
+  await screen.findByText('内景. 旧货码头 - 夜')
+  const stat = () => screen.getByText('分镜数').parentElement!
+  // fixture 没有分镜,初始为 0。
+  expect(stat()).toHaveTextContent('分镜数0')
+
+  const shot: Shot = {
+    id: createId('shot'),
+    episodeId: 'episode_001',
+    sceneId: 'scene_001' as SceneId,
+    order: 0,
+    description: '测试分镜',
+    createdAt: 0,
+  }
+  act(() => runtime.session.upsertShot(shot))
+  await waitFor(() => expect(stat()).toHaveTextContent('分镜数1'))
+
+  act(() => runtime.session.deleteShot(shot.id))
+  await waitFor(() => expect(stat()).toHaveTextContent('分镜数0'))
+})
+
+test('写作区渲染场次列表与格式切换', async () => {
   renderWithRuntime(<ScriptView />)
   expect(await screen.findByText('内景. 旧货码头 - 夜')).toBeInTheDocument() // fixture 场标
   // 场次侧栏大纲渲染
   expect(screen.getByTestId('script-outline-sidebar')).toBeInTheDocument()
+  // 格式切换仍可用(导出按钮已从侧栏移除,见 ScriptInfoPanel 的 scope 注释)。
   fireEvent.click(screen.getByRole('tab', { name: '亚洲' }))
-  expect(screen.getByTestId('persistence-status')).toBeInTheDocument() // 保存状态仍在
-  fireEvent.click(screen.getByRole('button', { name: '导出 .txt' }))
-  expect(URL.createObjectURL).toHaveBeenCalledTimes(1)
-  expect(clickedAnchor).toEqual({ href: 'blob:mock', download: '暗河.txt' })
-  const text = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(reader.result as string)
-    reader.onerror = () => reject(reader.error)
-    reader.readAsText(capturedBlob!)
-  })
-  // 导出在切换到亚洲格式之后，场标按亚洲格式渲染（旧货码头 夜 内）。
-  expect(text).toContain('旧货码头')
+  expect(screen.getByRole('tab', { name: '亚洲' })).toHaveAttribute('aria-selected', 'true')
 })
 
 test('右侧栏在普通/分页模式间切换,路由带 view=paged', async () => {

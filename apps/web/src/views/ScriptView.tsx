@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { Editor } from '@tiptap/core'
-import { PanelRightClose, PanelRightOpen, Plus } from 'lucide-react'
+import { PanelRightClose, PanelRightOpen, Plus, ScrollText, Clapperboard } from 'lucide-react'
 import {
   ScriptEditor,
   ScriptOutline,
@@ -20,8 +20,8 @@ import { ScriptInfoPanel } from '../components/ScriptInfoPanel.js'
 import { StoryboardPage } from './StoryboardPage.js'
 
 const SUB_NAV = [
-  { key: 'script', label: '剧本' },
-  { key: 'storyboard', label: '分镜' },
+  { key: 'script', label: '剧本', icon: ScrollText },
+  { key: 'storyboard', label: '分镜', icon: Clapperboard },
 ] as const
 
 /**
@@ -120,6 +120,9 @@ export function ScriptView() {
     if (!episode) return 0
     return episode.blocks.reduce((sum, block) => sum + block.text.length, 0)
   }, [session, projection])
+  // 分镜数:剧本侧 storyboard shot 总量。Piggybacks on the projection memo
+  // 同上——projection 在 session 任意变化时重建,计数随之刷新。
+  const shotCount = useMemo(() => session.getShotsByEpisode(episodeId).length, [session, projection])
 
   const changeFormat = (next: ScriptFormat) => {
     setPreferredFormat(session, next)
@@ -145,7 +148,7 @@ export function ScriptView() {
         onPagedChange={changePaged}
         projection={projection}
         charCount={charCount}
-        episodeId={episodeId}
+        shotCount={shotCount}
       />
     ) : null
 
