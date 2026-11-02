@@ -3,8 +3,8 @@ import { renderEpisodeText, useScriptFormatConfig } from '@dreamloom/script-reac
 import { exportDramaSnapshot } from '@dreamloom/script-core'
 import type { EpisodeId, EpisodeProjection, ScriptFormat } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useAppRuntime } from '../runtime.js'
+import { SegmentedTabs } from './SegmentedTabs.js'
 
 export type ScriptInfoPanelProps = {
   format: ScriptFormat
@@ -15,26 +15,6 @@ export type ScriptInfoPanelProps = {
   charCount: number
   episodeId: EpisodeId
   className?: string
-}
-
-/** 分段胶囊 tab:基于 shadcn Tabs(Base UI 原语),选中白底带影,未选中淡色文字;选中态经 aria-selected 暴露。 */
-function SegmentedTabs<T extends string>(props: {
-  options: readonly { key: T; label: string }[]
-  value: T
-  onChange: (key: T) => void
-  className?: string
-}) {
-  return (
-    <Tabs value={props.value} onValueChange={(key) => props.onChange(key as T)}>
-      <TabsList className={`rounded-full ${props.className}`}>
-        {props.options.map((item) => (
-          <TabsTrigger key={item.key} value={item.key} className="rounded-full px-3 py-1 text-sm">
-            {item.label}
-          </TabsTrigger>
-        ))}
-      </TabsList>
-    </Tabs>
-  )
 }
 
 /**

@@ -72,13 +72,17 @@ test('sub-nav switches between 剧本 editor and 分镜 storyboard', async () =>
   expect(await screen.findByTestId('script-view')).toBeInTheDocument()
   expect(screen.queryByTestId('storyboard-view')).not.toBeInTheDocument()
 
+  // 切换器住在左侧栏(剧集/场次 sidebar)里,不在剧本区头部。
+  const nav = screen.getByRole('navigation', { name: '写作模式' })
+  expect(nav.closest('aside')).not.toBeNull()
+
   // Switch to 分镜: the route carries the sub-view.
-  fireEvent.click(screen.getByRole('button', { name: '分镜' }))
+  fireEvent.click(screen.getByRole('tab', { name: '分镜' }))
   expect(await screen.findByTestId('storyboard-view')).toBeInTheDocument()
   expect(location.hash).toBe('#/dramas/dreamloom/storyboard/episode_001/board')
 
   // Switch back to 剧本.
-  fireEvent.click(screen.getByRole('button', { name: '剧本' }))
+  fireEvent.click(screen.getByRole('tab', { name: '剧本' }))
   expect(screen.queryByTestId('storyboard-view')).not.toBeInTheDocument()
   expect(location.hash).toBe('#/dramas/dreamloom/episodes/episode_001')
 })
@@ -128,10 +132,24 @@ test('格式 panel only shows on the 剧本 sub-view', async () => {
   expect(await screen.findByRole('heading', { name: '格式' })).toBeInTheDocument()
 
   // 分镜: panel hidden; back to 剧本: visible again.
-  fireEvent.click(screen.getByRole('button', { name: '分镜' }))
+  fireEvent.click(screen.getByRole('tab', { name: '分镜' }))
   expect(await screen.findByTestId('storyboard-view')).toBeInTheDocument()
   expect(screen.queryByRole('heading', { name: '格式' })).not.toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: '剧本' }))
+  fireEvent.click(screen.getByRole('tab', { name: '剧本' }))
+  expect(await screen.findByRole('heading', { name: '格式' })).toBeInTheDocument()
+})
+
+test('头部按钮收起并再次展开右侧栏', async () => {
+  renderWithRuntime(<ScriptView />)
+  expect(await screen.findByRole('heading', { name: '格式' })).toBeInTheDocument()
+
+  // 顶部栏按钮收起:面板消失,按钮变成"展开"。
+  fireEvent.click(screen.getByTestId('script-info-panel-toggle'))
+  expect(screen.queryByRole('heading', { name: '格式' })).not.toBeInTheDocument()
+  expect(screen.getByTestId('script-info-panel-toggle')).toHaveAccessibleName('展开右侧面板')
+
+  // 再点一次展开,面板恢复。
+  fireEvent.click(screen.getByTestId('script-info-panel-toggle'))
   expect(await screen.findByRole('heading', { name: '格式' })).toBeInTheDocument()
 })
 

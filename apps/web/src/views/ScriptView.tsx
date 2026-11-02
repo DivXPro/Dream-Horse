@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import type { Editor } from '@tiptap/core'
 import { PanelRightClose, PanelRightOpen, Plus } from 'lucide-react'
 import {
@@ -10,7 +12,7 @@ import {
 import { exportDramaSnapshot, setPreferredFormat } from '@dreamloom/script-core'
 import type { EpisodeId, SceneId, ScriptFormat } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
-import { cn } from '@/lib/utils'
+import { SegmentedTabs } from '@/components/SegmentedTabs'
 import { useAppRuntime } from '../runtime.js'
 import { useHashRoute } from '../router.js'
 import { EpisodeSwitcher, createEpisodeAndGo, useGoEpisode } from '../components/EpisodeSwitcher.js'
@@ -37,6 +39,30 @@ export function ScriptView() {
   const [format, setFormat] = useState<ScriptFormat>(() => session.getPreferredFormat())
   const [editor, setEditor] = useState<Editor | null>(null)
   const [infoPanelOpen, setInfoPanelOpen] = useState(true)
+  // 展开/收起按钮安在全局顶部栏右端的插槽(AppShell 的 [data-header-actions]),
+  // 右侧面板整体经 portal 挂到 AppShell 的 [data-info-panel-slot](display:contents,
+  // 顶边与顶部栏持平);单独挂载(测试/无 AppShell)时插槽不存在,按钮回退为
+  // 剧本区右上角悬浮,面板回退为本行内联 flex 项。
+  const [headerActionsSlot, setHeaderActionsSlot] = useState<HTMLElement | null>(null)
+  const [infoPanelSlot, setInfoPanelSlot] = useState<HTMLElement | null>(null)
+  useEffect(() => {
+    setHeaderActionsSlot(document.querySelector<HTMLElement>('[data-header-actions]'))
+    setInfoPanelSlot(document.querySelector<HTMLElement>('[data-info-panel-slot]'))
+  }, [])
+  const infoPanelToggle: ReactNode = (
+    <Button
+      type="button"
+      size="icon-sm"
+      variant="ghost"
+      aria-label={infoPanelOpen ? '收起右侧面板' : '展开右侧面板'}
+      aria-expanded={infoPanelOpen}
+      title={infoPanelOpen ? '收起右侧面板' : '展开右侧面板'}
+      data-testid="script-info-panel-toggle"
+      onClick={() => setInfoPanelOpen((open) => !open)}
+    >
+      {infoPanelOpen ? <PanelRightClose /> : <PanelRightOpen />}
+    </Button>
+  )
   // 集列表跟随 session 变化(新建/删除集后重算回退)。
   const [episodeVersion, setEpisodeVersion] = useState(0)
   useEffect(() => session.subscribe(() => setEpisodeVersion((v) => v + 1)), [session])
@@ -110,9 +136,36 @@ export function ScriptView() {
     })
   }
 
+  const infoPanel =
+    subView === 'script' && infoPanelOpen ? (
+      <ScriptInfoPanel
+        format={format}
+        onFormatChange={changeFormat}
+        paged={paged}
+        onPagedChange={changePaged}
+        projection={projection}
+        charCount={charCount}
+        episodeId={episodeId}
+      />
+    ) : null
+
   return (
     <div className="dl-script-view flex h-full" data-testid="script-view">
       <aside className="flex w-64 shrink-0 flex-col border-r border-border">
+        <nav aria-label="写作模式" className="shrink-0 px-2 pt-2" data-testid="script-subnav">
+          <SegmentedTabs
+            className="w-full"
+            options={SUB_NAV}
+            value={subView}
+            onChange={(key) =>
+              navigate(
+                key === 'storyboard'
+                  ? { name: 'storyboard', episodeId, tab: 'board' }
+                  : { name: 'script', episodeId },
+              )
+            }
+          />
+        </nav>
         <div className="mt-2 flex h-7 shrink-0 items-center justify-between pl-4 pr-2">
           <h1 className="text-sm font-semibold text-muted-foreground">剧集</h1>
           <Button
@@ -155,51 +208,13 @@ export function ScriptView() {
           </div>
         </div>
       </aside>
-      <section className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <div className="relative flex h-13 shrink-0 items-center justify-center border-b border-border">
-          <nav aria-label="写作模式" className="flex items-center rounded-full bg-muted p-1">
-            {SUB_NAV.map((item) => {
-              const active = subView === item.key
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  aria-current={active ? 'page' : undefined}
-                  onClick={() =>
-                    navigate(
-                      item.key === 'storyboard'
-                        ? { name: 'storyboard', episodeId, tab: 'board' }
-                        : { name: 'script', episodeId },
-                    )
-                  }
-                  className={cn(
-                    'rounded-full px-4 py-1.5 text-sm transition-colors',
-                    active
-                      ? 'bg-background font-medium text-foreground shadow-sm'
-                      : 'text-muted-foreground hover:text-foreground',
-                  )}
-                >
-                  {item.label}
-                </button>
-              )
-            })}
-          </nav>
-          {subView === 'script' && (
-            <Button
-              type="button"
-              size="icon-sm"
-              variant="ghost"
-              aria-label={infoPanelOpen ? '收起右侧面板' : '展开右侧面板'}
-              aria-expanded={infoPanelOpen}
-              title={infoPanelOpen ? '收起右侧面板' : '展开右侧面板'}
-              data-testid="script-info-panel-toggle"
-              className="absolute right-3"
-              onClick={() => setInfoPanelOpen((open) => !open)}
-            >
-              {infoPanelOpen ? <PanelRightClose /> : <PanelRightOpen />}
-            </Button>
-          )}
-        </div>
+      <section className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+        {subView === 'script' &&
+          (headerActionsSlot ? (
+            createPortal(infoPanelToggle, headerActionsSlot)
+          ) : (
+            <div className="absolute right-3 top-3 z-10">{infoPanelToggle}</div>
+          ))}
         {subView === 'script' ? (
           <div className="flex min-h-0 flex-1">
             <div className="min-h-0 flex-1 overflow-auto">
@@ -219,17 +234,9 @@ export function ScriptView() {
           <StoryboardPage episodeId={episodeId} />
         )}
       </section>
-      {subView === 'script' && infoPanelOpen && (
-        <ScriptInfoPanel
-          format={format}
-          onFormatChange={changeFormat}
-          paged={paged}
-          onPagedChange={changePaged}
-          projection={projection}
-          charCount={charCount}
-          episodeId={episodeId}
-        />
-      )}
+      {subView === 'script' &&
+        infoPanel &&
+        (infoPanelSlot ? createPortal(infoPanel, infoPanelSlot) : infoPanel)}
     </div>
   )
 }
