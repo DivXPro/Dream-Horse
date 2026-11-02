@@ -1,0 +1,39 @@
+---
+name: character-appearance
+description: Use when 用户要求生成、完善或重写人物形象描述/外貌设定（捏脸），或依据剧本、故事为人物定妆。从剧作取材，按九维度展开为具体、有辨识度、可稳定复现的视觉描述，并正确写入 appearance / stylingNote 等字段。
+metadata:
+  version: "1.0.0"
+---
+
+# 人物形象描述生成
+
+## Overview
+
+把剧作中的人物转化为具体、可拍、可稳定复现的视觉形象。先读剧本与人物字典取材，再按九维度展开，最后按系统字段写入；不凭空捏造与剧本矛盾的设定。
+
+## 工作流程
+
+1. 动笔前读取[九维度写作规范](references/dimensions.md)。
+2. 取材：先 `read_script` 读人物相关场次与台词，用 `list_characters` / `get_character` 查已有字典信息（bio、appearance、stylingNote），提取年龄感、时代地域、身份职业、性格与命运关键词。
+3. 把叙事信息翻译成视觉决策：性格与命运决定骨相气质底盘，身份职业决定妆容姿态，时代地域决定面孔与发型基准；按九维度逐维展开，质量线见 dimensions.md。
+4. 写入前读取[字段与工具规范](references/system-operation.md)，按映射把各维度落到 appearance / stylingNote / 独立字段。
+5. 写入用 `upsert_character`；已有实质内容只增补不覆盖，只传要改的字段。
+6. 用户明确提出生图时才用 `generate_character_image`；形象图不携带服化道，定妆照自动携带 stylingNote，完成后不手动回填 assetId。
+
+## Quick Reference
+
+| 任务 | 必须读取 |
+| --- | --- |
+| 生成或重写人物形象描述 | 两份 references |
+| 只调整妆容/服装/姿态等服化道 | `references/system-operation.md` + dimensions.md 妆容/姿态两维 |
+| 局部微调（加识别标记、改发型） | `references/system-operation.md`；维度密度参考 dimensions.md |
+| 生形象图 / 定妆照 | `references/system-operation.md` |
+
+## Common Mistakes
+
+- 凭空捏脸不读剧本：形象必须能从剧作中推导，先 read_script 再展开。
+- 用空泛形容词堆叠："气质出众、五官端正"等于没写；每维度都要具体到形状、尺寸、颜色（见 dimensions.md 质量线）。
+- 把人物写成全套完美五官：没有识别标记与轻微不对称的人物无法跨图一致，识别维度必须给。
+- 把性格、经历、职业写进 appearance：小传归 bio，服化道归 stylingNote，形象文本只写可见特征与视觉气场。
+- 局部更新重写全部字段：upsert_character 只传要改的字段，避免覆盖用户手改的内容。
+- 用户没有提出就发起生图：形象描述与生图是两步，先交付描述并确认。
