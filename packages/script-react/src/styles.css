@@ -113,7 +113,7 @@
 .dl-editor-pane .ProseMirror {
   /* Text style is injectable: the ScriptEditor `editorStyle` prop (or any
      ancestor) sets these CSS variables; the fallbacks keep the default look.
-     默认宋体优先(CJK 与西文同用宋体,不用黑体);好莱坞分页模式经
+     默认宋体优先(CJK 与西文同用宋体,不用黑体);好莱坞格式经
      --dl-font-family 覆盖为 Courier 等宽栈(见本文件下方规则)。 */
   font-family: var(
     --dl-font-family,
@@ -131,7 +131,19 @@
   outline: none;
 }
 
-/* Normalize tag-dependent browser margins; format rules add their own rhythm. */
+/* 块间 margin 不折叠:每个顶层块由 display:flow-root 的 wrapper(BFC)隔离,
+   相邻块间距 = 上前块 margin-bottom + 后块 margin-top(累加语义)。
+   普通块(action/dialogue/parenthetical/subtitle/note)的 wrapper 由
+   script-nodes 的 node view 产出(.dl-block-flow);React node view
+   (场标题/角色名/转场)的外层 .react-renderer 由 tiptap 渲染。只限定
+   ProseMirror 亲儿子,避免波及行内 mention 的 node view wrapper。 */
+.dl-block-flow,
+.dl-editor-pane .ProseMirror > .react-renderer {
+  display: flow-root;
+}
+
+/* Normalize tag-dependent browser margins; format rules add their own rhythm.
+   块 margin 只在与 wrapper 的 BFC 内生效,永不与兄弟块折叠。 */
 .dl-editor-pane [data-block-type] {
   margin-top: 0;
   margin-bottom: 0;
@@ -144,12 +156,14 @@
   display: none;
 }
 
-/* Hollywood */
+/* Hollywood。累加语义:普通块各贡献 1px,相邻两块间距 2px;场标题的
+   22pt/0.67em 是折叠语义下的实测量(laper.ai),按累加口径减去相邻块
+   的 1px 后视觉间距不变。 */
 .dl-format-hollywood [data-block-type] {
-  margin: 2px 0;
+  margin: 1px 0;
 }
 .dl-format-hollywood [data-block-type='scene-heading'] {
-  margin: 22pt 0 0.67em;
+  margin: calc(22pt - 1px) 0 calc(0.67em - 1px);
   font-weight: 500;
 }
 /* The speech group is narrowed into centered columns (laper.ai measurements
@@ -496,11 +510,12 @@
   visibility: visible;
 }
 /* Empty parenthetical: merge the hint INTO the opening bracket so the
-   brackets hug the full placeholder text. */
-.dl-format-hollywood [data-block-type='parenthetical'].dl-block-empty::before {
+   brackets hug the full placeholder text. 节点装饰落在 flow-root wrapper
+   上(.dl-block-empty),块元素在里面一层,用 :has(>) 关联。 */
+.dl-format-hollywood .dl-block-empty:has(> [data-block-type='parenthetical'])::before {
   content: '(' attr(data-placeholder);
 }
-.dl-format-asian [data-block-type='parenthetical'].dl-block-empty::before {
+.dl-format-asian .dl-block-empty:has(> [data-block-type='parenthetical'])::before {
   content: '（' attr(data-placeholder);
 }
 /* Placeholder segments: fields with no value yet keep the focused-style
@@ -957,8 +972,9 @@
   --dl-page-height: 1123px;
 }
 
-/* 好莱坞分页使用 Courier 西文与明确的中文衬线回退;普通模式保持默认字体。 */
-.dl-script-paged.dl-format-hollywood {
+/* 好莱坞两种视图(普通/分页)统一使用 Courier 西文与明确的中文衬线回退,
+   切换视图时字体不跳变;亚洲格式保持默认宋体栈。 */
+.dl-format-hollywood {
   --dl-font-family: 'Courier New', Courier, 'Noto Serif SC', 'Songti SC', 'Songti TC', SimSun, serif;
 }
 

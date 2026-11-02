@@ -1,4 +1,5 @@
 import { mergeAttributes, Node } from '@tiptap/core'
+import type { Node as PMNode } from '@tiptap/pm/model'
 import type { ViewMutationRecord } from '@tiptap/pm/view'
 import { ReactNodeViewRenderer } from '@tiptap/react'
 import type { EntityDictionary, DramaSession } from '@dreamloom/script-core'
@@ -53,6 +54,34 @@ export const ScriptDocument = Node.create({
 // (`rendered: false`) and instead emitted as `data-*` attributes so they
 // survive an HTML round trip.
 
+/**
+ * 块间 margin 不折叠:每个顶层块都包一层 display:flow-root 的 wrapper
+ * (BFC 隔离,相邻块间距 = 上下 margin 之和,不再取 max)。wrapper 只承担
+ * 布局隔离,块元素本身(含 data-block-type / data-block-id)原样作为
+ * contentDOM,parseHTML/renderHTML 与 DOM 查询契约不变。
+ */
+function flowRootBlockView(tag: string, dataType: string, sync?: (el: HTMLElement, node: PMNode) => void) {
+  return () => {
+    const wrapper = document.createElement('div')
+    wrapper.className = 'dl-block-flow'
+    const content = document.createElement(tag)
+    content.setAttribute('data-block-type', dataType)
+    // PM 要求 contentDOM 必须已是 dom 的后代(内容渲染进 contentDOM,
+    // 而不是由 PM 挂接),漏掉 append 会得到一个空 wrapper。
+    wrapper.append(content)
+    return {
+      dom: wrapper,
+      contentDOM: content,
+      update(node: PMNode) {
+        if (node.type.name !== dataType) return false
+        content.setAttribute('data-block-id', (node.attrs.blockId as string | null) ?? '')
+        sync?.(content, node)
+        return true
+      },
+    }
+  }
+}
+
 function defineSimpleBlock(name: string, dataType: string, tag: string) {
   return Node.create({
     name,
@@ -80,6 +109,9 @@ function defineSimpleBlock(name: string, dataType: string, tag: string) {
         }),
         0,
       ]
+    },
+    addNodeView() {
+      return flowRootBlockView(tag, dataType)
     },
   })
 }
@@ -277,6 +309,11 @@ export const Note = Node.create({
       }),
       0,
     ]
+  },
+  addNodeView() {
+    return flowRootBlockView('div', 'note', (el, node) => {
+      el.setAttribute('data-visibility', (node.attrs.visibility as string | null) ?? 'normal')
+    })
   },
 })
 

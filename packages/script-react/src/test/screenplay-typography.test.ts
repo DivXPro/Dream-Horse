@@ -22,9 +22,9 @@ afterEach(() => {
   document.body.replaceChildren()
 })
 
-function renderBlock(type: string, followingAction = false) {
+function renderBlock(type: string, followingAction = false, paged = true) {
   const root = document.createElement('div')
-  root.className = 'dl-script-editor dl-script-paged dl-format-hollywood'
+  root.className = `dl-script-editor ${paged ? 'dl-script-paged ' : ''}dl-format-hollywood`
   const pane = document.createElement('div')
   pane.className = 'dl-editor-pane'
   const proseMirror = document.createElement('div')
@@ -52,16 +52,44 @@ describe('Hollywood 剧本文字样式', () => {
     )
   })
 
-  test('普通块使用 2px 上下间距', () => {
+  test('普通视图与分页视图字体一致(切换模式不跳变)', () => {
+    // 回归:字体栈曾只挂在 .dl-script-paged 下,普通视图回落宋体栈,
+    // 切换 普通/分页 时整套字体跳变。两种模式必须解析到同一栈。
+    const paged = renderBlock('action', false, true).root
+    const normal = renderBlock('action', false, false).root
+    expect(getComputedStyle(normal).getPropertyValue('--dl-font-family')).toBe(
+      getComputedStyle(paged).getPropertyValue('--dl-font-family'),
+    )
+    expect(getComputedStyle(normal).getPropertyValue('--dl-font-family')).toContain('Courier New')
+    normal.remove()
+  })
+
+  test('普通块各贡献 1px,相邻两块间距 2px(累加口径)', () => {
     const { block } = renderBlock('action')
-    expect(getComputedStyle(block).marginTop).toBe('2px')
-    expect(getComputedStyle(block).marginBottom).toBe('2px')
+    expect(getComputedStyle(block).marginTop).toBe('1px')
+    expect(getComputedStyle(block).marginBottom).toBe('1px')
   })
 
   test('后续场标题使用独立间距与中等字重', () => {
     const { block } = renderBlock('scene-heading', true)
-    expect(getComputedStyle(block).marginTop).toBe('22pt')
-    expect(getComputedStyle(block).marginBottom).toBe('0.67em')
+    // jsdom 对 calc 的序列化不稳定(pt 项会解析成 px,em 项保留原样),按
+    // 单位逐项换算再求值:22pt = 29.3333px,0.67em(@16px)= 10.72px。
+    const calcPx = (cssValue: string, fontPx: number) => {
+      const pattern = /(-|\+)?\s*([\d.]+)(pt|px|em)/g
+      let sum = 0
+      let match: RegExpExecArray | null
+      while ((match = pattern.exec(cssValue)) !== null) {
+        const value =
+          Number(match[2]) * (match[3] === 'pt' ? 96 / 72 : match[3] === 'em' ? fontPx : 1)
+        sum += match[1] === '-' ? -value : value
+      }
+      return sum
+    }
+    // jsdom 不解析 var() 回退,继承的 font-size 取不到值;样式表默认
+    // 16px,这里直接按 16px 换算 em 项。
+    const fontPx = 16
+    expect(calcPx(getComputedStyle(block).marginTop, fontPx)).toBeCloseTo(28.3333, 2)
+    expect(calcPx(getComputedStyle(block).marginBottom, fontPx)).toBeCloseTo(9.72, 1)
     expect(getComputedStyle(block).fontWeight).toBe('500')
   })
 

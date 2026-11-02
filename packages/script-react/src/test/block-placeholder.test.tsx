@@ -45,6 +45,13 @@ function blockDom(editor: Editor, index: number): HTMLElement {
   return editor.view.dom.querySelectorAll('[data-block-type]')[index] as HTMLElement
 }
 
+/** 节点装饰落在 flow-root wrapper 上(块有 node view 时 PM 把外层 dom
+ * 当作装饰目标),断言装饰时需要从块元素爬到 wrapper。 */
+function decoratedDom(block: HTMLElement): HTMLElement {
+  const wrapper = block.parentElement
+  return wrapper?.classList.contains('dl-block-flow') ? wrapper : block
+}
+
 describe('empty prose block placeholders', () => {
   it('decorates only the empty block containing the cursor', async () => {
     const { editor } = createEditor()
@@ -74,7 +81,7 @@ describe('empty prose block placeholders', () => {
       editor.commands.setTextSelection(positions[index]!)
       await nextTick()
       for (const [otherIndex] of cases) {
-        const dom = blockDom(editor, otherIndex)
+        const dom = decoratedDom(blockDom(editor, otherIndex))
         const expected = otherIndex === index ? placeholder : null
         expect(dom.classList.contains('dl-block-empty')).toBe(expected !== null)
         expect(dom.getAttribute('data-placeholder')).toBe(expected)
@@ -92,7 +99,7 @@ describe('empty prose block placeholders', () => {
     }
     for (const format of ['hollywood', 'asian']) {
       expect(
-        declarations(`.dl-format-${format} [data-block-type='parenthetical'].dl-block-empty::before`),
+        declarations(`.dl-format-${format} .dl-block-empty:has(> [data-block-type='parenthetical'])::before`),
       ).toContain('attr(data-placeholder)')
     }
     for (const pseudo of ['::before', '::after']) {
@@ -114,12 +121,12 @@ describe('empty prose block placeholders', () => {
     editor.commands.setTextSelection(editor.state.doc.content.size - 1)
     await nextTick()
     const index = editor.view.dom.querySelectorAll('[data-block-type]').length - 1
-    expect(blockDom(editor, index).classList.contains('dl-block-empty')).toBe(true)
+    expect(decoratedDom(blockDom(editor, index)).classList.contains('dl-block-empty')).toBe(true)
 
     const pos = editor.state.doc.resolve(editor.state.doc.content.size)
     editor.commands.insertContentAt(pos.pos - 1, '雨夜。')
     await nextTick()
-    const dom = blockDom(editor, index)
+    const dom = decoratedDom(blockDom(editor, index))
     expect(dom.classList.contains('dl-block-empty')).toBe(false)
     expect(dom.getAttribute('data-placeholder')).toBeNull()
     editor.destroy()
