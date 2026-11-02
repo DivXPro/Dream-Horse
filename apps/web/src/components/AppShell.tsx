@@ -63,10 +63,6 @@ const modules = [
 
 const emptySubscribe = () => () => {}
 
-function formatCreatedAt(createdAt: number): string {
-  return new Intl.DateTimeFormat('zh-CN', { month: 'short', day: 'numeric' }).format(createdAt)
-}
-
 /** Catalog navigation stays in the sidebar; drama modules stay horizontal. */
 export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) => void }) {
   const { route, navigate } = useHashRoute()
@@ -255,51 +251,46 @@ export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) 
           </StageEditorErrorBoundary>
         ) : (
           <>
-            <header className="shrink-0 border-b border-border">
-              <div className="flex h-12 items-center gap-2 px-3 sm:px-5">
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="返回所有剧目"
-                  onClick={() => navigate({ name: 'dramas' })}
-                >
-                  <ArrowLeft />
-                </Button>
-                <DropdownMenu>
-                  <DropdownMenuTrigger
-                    render={
-                      <Button variant="outline" size="sm" className="ml-1 max-w-52 justify-between">
-                        <span className="truncate">{currentDrama?.name ?? '选择剧目'}</span>
-                        <ChevronDown data-icon="inline-end" />
-                      </Button>
-                    }
-                  />
-                  <DropdownMenuContent align="start" className="w-64">
-                    <DropdownMenuGroup>
-                      <DropdownMenuLabel>切换剧目</DropdownMenuLabel>
-                      {dramas.map((drama) => (
-                        <DropdownMenuItem key={drama.id} onClick={() => openDrama(drama.id)}>
-                          <span className="min-w-0 flex-1 truncate">{drama.name}</span>
-                          {drama.id === dramaId && <Check className="size-4" />}
-                        </DropdownMenuItem>
-                      ))}
-                    </DropdownMenuGroup>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem onClick={() => setCreateOpen(true)}>
-                      <Plus /> 新建剧目
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => navigate({ name: 'dramas' })}>
-                      <FolderOpen /> 查看所有剧目
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-                <span className="ml-auto hidden truncate text-xs text-muted-foreground sm:block">
-                  {currentDrama ? `创建于 ${formatCreatedAt(currentDrama.createdAt)}` : ''}
-                </span>
-              </div>
+            <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3 sm:px-5">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="返回所有剧目"
+                onClick={() => navigate({ name: 'dramas' })}
+              >
+                <ArrowLeft />
+              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button variant="outline" size="sm" className="ml-1 max-w-52 justify-between">
+                      <span className="truncate">{currentDrama?.name ?? '选择剧目'}</span>
+                      <ChevronDown data-icon="inline-end" />
+                    </Button>
+                  }
+                />
+                <DropdownMenuContent align="start" className="w-64">
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel>切换剧目</DropdownMenuLabel>
+                    {dramas.map((drama) => (
+                      <DropdownMenuItem key={drama.id} onClick={() => openDrama(drama.id)}>
+                        <span className="min-w-0 flex-1 truncate">{drama.name}</span>
+                        {drama.id === dramaId && <Check className="size-4" />}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuGroup>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => setCreateOpen(true)}>
+                    <Plus /> 新建剧目
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => navigate({ name: 'dramas' })}>
+                    <FolderOpen /> 查看所有剧目
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
               <nav
                 aria-label="剧目模块导航"
-                className="flex h-11 items-center gap-1 overflow-x-auto px-3 sm:px-5"
+                className="flex h-full min-w-0 flex-1 items-center gap-1 overflow-x-auto"
               >
                 {moduleItems.map((item) => {
                   const active =

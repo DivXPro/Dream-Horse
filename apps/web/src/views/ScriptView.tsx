@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Editor } from '@tiptap/core'
-import { Plus } from 'lucide-react'
+import { PanelRightClose, PanelRightOpen, Plus } from 'lucide-react'
 import {
   ScriptEditor,
   ScriptOutline,
@@ -10,6 +10,7 @@ import {
 import { exportDramaSnapshot, setPreferredFormat } from '@dreamloom/script-core'
 import type { EpisodeId, SceneId, ScriptFormat } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 import { useAppRuntime } from '../runtime.js'
 import { useHashRoute } from '../router.js'
 import { EpisodeSwitcher, createEpisodeAndGo, useGoEpisode } from '../components/EpisodeSwitcher.js'
@@ -35,6 +36,7 @@ export function ScriptView() {
   const subView = route.name === 'storyboard' ? 'storyboard' : 'script'
   const [format, setFormat] = useState<ScriptFormat>(() => session.getPreferredFormat())
   const [editor, setEditor] = useState<Editor | null>(null)
+  const [infoPanelOpen, setInfoPanelOpen] = useState(true)
   // 集列表跟随 session 变化(新建/删除集后重算回退)。
   const [episodeVersion, setEpisodeVersion] = useState(0)
   useEffect(() => session.subscribe(() => setEpisodeVersion((v) => v + 1)), [session])
@@ -127,34 +129,6 @@ export function ScriptView() {
           </Button>
         </div>
         <EpisodeSwitcher episodeId={episodeId} />
-        <nav className="flex flex-col gap-0.5 border-b border-border px-2 py-2">
-          {SUB_NAV.map((item) =>
-            subView === item.key ? (
-              <span
-                key={item.key}
-                aria-current="page"
-                className="rounded-md bg-accent px-2 py-1.5 text-sm font-medium text-accent-foreground"
-              >
-                {item.label}
-              </span>
-            ) : (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() =>
-                  navigate(
-                    item.key === 'storyboard'
-                      ? { name: 'storyboard', episodeId, tab: 'board' }
-                      : { name: 'script', episodeId },
-                  )
-                }
-                className="rounded-md px-2 py-1.5 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
-              >
-                {item.label}
-              </button>
-            ),
-          )}
-        </nav>
         <div className="min-h-0 flex-1 overflow-auto px-2 py-2" data-testid="script-outline-sidebar">
           {(editor || subView === 'storyboard') && (
             <ScriptOutline
@@ -179,9 +153,53 @@ export function ScriptView() {
           )}
         </div>
       </aside>
-      <section className="min-w-0 flex-1 overflow-hidden">
+      <section className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <div className="relative flex h-13 shrink-0 items-center justify-center border-b border-border">
+          <nav aria-label="写作模式" className="flex items-center rounded-full bg-muted p-1">
+            {SUB_NAV.map((item) => {
+              const active = subView === item.key
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() =>
+                    navigate(
+                      item.key === 'storyboard'
+                        ? { name: 'storyboard', episodeId, tab: 'board' }
+                        : { name: 'script', episodeId },
+                    )
+                  }
+                  className={cn(
+                    'rounded-full px-4 py-1.5 text-sm transition-colors',
+                    active
+                      ? 'bg-background font-medium text-foreground shadow-sm'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  {item.label}
+                </button>
+              )
+            })}
+          </nav>
+          {subView === 'script' && (
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              aria-label={infoPanelOpen ? '收起右侧面板' : '展开右侧面板'}
+              aria-expanded={infoPanelOpen}
+              title={infoPanelOpen ? '收起右侧面板' : '展开右侧面板'}
+              data-testid="script-info-panel-toggle"
+              className="absolute right-3"
+              onClick={() => setInfoPanelOpen((open) => !open)}
+            >
+              {infoPanelOpen ? <PanelRightClose /> : <PanelRightOpen />}
+            </Button>
+          )}
+        </div>
         {subView === 'script' ? (
-          <div className="flex h-full flex-col">
+          <div className="flex min-h-0 flex-1">
             <div className="min-h-0 flex-1 overflow-auto">
               <div className="p-4">
                 <ScriptEditor
@@ -199,7 +217,7 @@ export function ScriptView() {
           <StoryboardPage episodeId={episodeId} />
         )}
       </section>
-      {subView === 'script' && (
+      {subView === 'script' && infoPanelOpen && (
         <ScriptInfoPanel
           format={format}
           onFormatChange={changeFormat}
