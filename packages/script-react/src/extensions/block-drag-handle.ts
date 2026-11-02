@@ -310,7 +310,12 @@ class BlockDragHandleView {
     if (!this.container) return
     this.cancelHide()
     const containerRect = this.container.getBoundingClientRect()
-    const rect = blockDom.getBoundingClientRect()
+    // 对齐文字行而不是包裹层顶边:flow-root 包裹层(.react-renderer /
+    // .dl-block-flow)内含块的上外边距(场次块 22pt),直接量包裹层会让
+    // handle 悬在文字上方一大截;内层 [data-block-type] 元素的顶边才是
+    // 第一行文字。无内层块(兜底)时退回包裹层。
+    const contentDom = blockDom.querySelector<HTMLElement>('[data-block-type]') ?? blockDom
+    const rect = contentDom.getBoundingClientRect()
     this.handle.style.top = `${rect.top - containerRect.top + 2}px`
     this.handle.style.left = `${rect.left - containerRect.left - 26}px`
     this.typeHandle.style.top = this.handle.style.top
