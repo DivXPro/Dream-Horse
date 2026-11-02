@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, expect, test, vi } from 'vitest'
 import type { Prop, PropId } from '@dreamloom/script-core'
 import { AppShell } from './AppShell.js'
@@ -31,6 +31,67 @@ test('rename updates the catalog and the drama selector from the same state', as
   fireEvent.click(screen.getByRole('button', { name: '保存' }))
   fireEvent.click(await screen.findByRole('button', { name: '打开剧目 新暗河' }))
   expect(await screen.findByRole('button', { name: '新暗河' })).toBeInTheDocument()
+})
+
+test('DreamLoom 图标默认淡色并在 hover 时加深', async () => {
+  const runtime = createTestRuntime()
+  render(<AppRuntimeContext.Provider value={runtime}><AppShell /></AppRuntimeContext.Provider>)
+  await screen.findByRole('button', { name: '打开剧目 暗河' })
+
+  expect(screen.getByRole('button', { name: 'DreamLoom' })).toHaveClass(
+    'text-muted-foreground',
+    'hover:text-foreground',
+    'hover:bg-sidebar-accent',
+  )
+})
+
+test('剧目选择器默认隐藏边框，hover 和展开时显示边框', async () => {
+  location.hash = '#/dramas/dreamloom'
+  const runtime = createTestRuntime()
+  render(<AppRuntimeContext.Provider value={runtime}><AppShell /></AppRuntimeContext.Provider>)
+
+  const trigger = await within(screen.getByRole('banner')).findByRole('button', { name: '暗河' })
+  expect(trigger).toHaveClass('border-transparent', 'hover:border-input', 'aria-expanded:border-input')
+  expect(trigger).not.toHaveClass('border-border')
+})
+
+test('剧目选择箭头仅在 hover、聚焦或展开时显示', async () => {
+  location.hash = '#/dramas/dreamloom'
+  const runtime = createTestRuntime()
+  render(<AppRuntimeContext.Provider value={runtime}><AppShell /></AppRuntimeContext.Provider>)
+
+  const trigger = await within(screen.getByRole('banner')).findByRole('button', { name: '暗河' })
+  const arrow = trigger.querySelector('[data-icon="inline-end"]')
+  expect(arrow).toHaveClass(
+    'opacity-0',
+    'group-hover/button:opacity-100',
+    'group-focus-visible/button:opacity-100',
+    'group-aria-expanded/button:opacity-100',
+  )
+})
+
+test('剧目名称和模块导航使用调整后的字号与字重', async () => {
+  location.hash = '#/dramas/dreamloom'
+  const runtime = createTestRuntime()
+  render(<AppRuntimeContext.Provider value={runtime}><AppShell /></AppRuntimeContext.Provider>)
+
+  const banner = screen.getByRole('banner')
+  const trigger = await within(banner).findByRole('button', { name: '暗河' })
+  expect(trigger).toHaveClass('text-sm', 'font-semibold')
+
+  const moduleNav = screen.getByRole('navigation', { name: '剧目模块导航' })
+  expect(within(moduleNav).getByRole('button', { name: '写作' })).toHaveClass('text-xs')
+})
+
+test('剧目选择区与下方右侧面板共享 256px 分隔线', async () => {
+  location.hash = '#/dramas/dreamloom'
+  const runtime = createTestRuntime()
+  render(<AppRuntimeContext.Provider value={runtime}><AppShell /></AppRuntimeContext.Provider>)
+
+  const trigger = await within(screen.getByRole('banner')).findByRole('button', { name: '暗河' })
+  const selectorPanel = trigger.parentElement
+  expect(selectorPanel).toHaveClass('w-64', 'shrink-0', 'border-r', 'border-border')
+  expect(selectorPanel?.nextElementSibling).toBe(screen.getByRole('navigation', { name: '剧目模块导航' }))
 })
 
 const PROP_WATCH: Prop = { id: 'prop_watch' as PropId, name: '旧怀表', category: '随身物品', createdAt: 0 }

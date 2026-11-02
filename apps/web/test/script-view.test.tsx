@@ -25,6 +25,47 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+test('新建集使用无边框的图标按钮', async () => {
+  renderWithRuntime(<ScriptView />)
+  const button = await screen.findByRole('button', { name: '新建集' })
+
+  expect(button).toHaveClass('size-7', 'border-transparent', 'hover:bg-muted')
+  expect(button).not.toHaveClass('border-border', 'bg-background')
+})
+
+test('剧集标题使用淡色且下方没有分隔线', async () => {
+  renderWithRuntime(<ScriptView />)
+  expect(await screen.findByTestId('script-view')).toBeInTheDocument()
+
+  const heading = screen.queryByRole('heading', { name: '剧集', level: 1 })
+  expect(heading).not.toBeNull()
+  expect(heading).toHaveClass('text-muted-foreground')
+  expect(heading?.parentElement).not.toHaveClass('border-b')
+})
+
+test('场次列表带固定的淡色标题', async () => {
+  renderWithRuntime(<ScriptView />)
+  expect(await screen.findByTestId('script-view')).toBeInTheDocument()
+
+  const heading = screen.queryByRole('heading', { name: '场次', level: 2 })
+  expect(heading).not.toBeNull()
+  expect(heading).toHaveClass('text-muted-foreground')
+  expect(heading?.parentElement).toHaveAttribute('data-testid', 'script-outline-sidebar')
+  expect(heading?.nextElementSibling).toHaveClass('overflow-auto')
+})
+
+test('剧集列表选中与未选中项使用相同文字样式', async () => {
+  renderWithRuntime(<ScriptView />)
+  expect(await screen.findByTestId('episode-switcher')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '新建集' }))
+
+  const selected = await screen.findByRole('button', { name: '第 2 集', current: 'page' })
+  const unselected = screen.getByRole('button', { name: '暗河' })
+  expect(selected).toHaveClass('font-medium', 'text-accent-foreground')
+  expect(unselected).toHaveClass('font-medium', 'text-accent-foreground')
+  expect(unselected.className).toBe(selected.className)
+})
+
 test('sub-nav switches between 剧本 editor and 分镜 storyboard', async () => {
   renderWithRuntime(<ScriptView />)
   // Default: script editor visible, storyboard not.

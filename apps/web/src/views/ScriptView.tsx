@@ -113,14 +113,13 @@ export function ScriptView() {
   return (
     <div className="dl-script-view flex h-full" data-testid="script-view">
       <aside className="flex w-64 shrink-0 flex-col border-r border-border">
-        {/* h-13 keeps this header flush with the storyboard page's tab bar
-            (same height in StoryboardPage) so both top panels align. */}
-        <div className="flex h-13 shrink-0 items-center justify-between border-b border-border pl-4 pr-2">
-          <h1 className="text-sm font-semibold">剧集与场景</h1>
+        <div className="mt-2 flex h-7 shrink-0 items-center justify-between pl-4 pr-2">
+          <h1 className="text-sm font-semibold text-muted-foreground">剧集</h1>
           <Button
             type="button"
-            size="sm"
-            variant="outline"
+            size="icon-sm"
+            variant="ghost"
+            className="text-muted-foreground"
             aria-label="新建集"
             data-testid="episode-create"
             onClick={() => createEpisodeAndGo(session, goEpisode)}
@@ -129,28 +128,31 @@ export function ScriptView() {
           </Button>
         </div>
         <EpisodeSwitcher episodeId={episodeId} />
-        <div className="min-h-0 flex-1 overflow-auto px-2 py-2" data-testid="script-outline-sidebar">
-          {(editor || subView === 'storyboard') && (
-            <ScriptOutline
-              session={session}
-              projection={projection}
-              editor={editor}
-              format={format}
-              {...(subView === 'storyboard'
-                ? {
-                    // Outside the editor the outline mirrors the canvas: the
-                    // current item is the canvas's open scene (none on the
-                    // board/table), clicking a scene opens it in the canvas.
-                    selectedSceneId:
-                      route.name === 'storyboard' && route.tab === 'canvas'
-                        ? ((route.sceneId ?? null) as SceneId | null)
-                        : null,
-                    onSelectScene: (sceneId: SceneId) =>
-                      navigate({ name: 'storyboard', episodeId, tab: 'canvas', sceneId }),
-                  }
-                : {})}
-            />
-          )}
+        <div className="flex min-h-0 flex-1 flex-col px-2 py-2" data-testid="script-outline-sidebar">
+          <h2 className="px-2 pb-2 text-sm font-semibold text-muted-foreground">场次</h2>
+          <div className="min-h-0 flex-1 overflow-auto">
+            {(editor || subView === 'storyboard') && (
+              <ScriptOutline
+                session={session}
+                projection={projection}
+                editor={editor}
+                format={format}
+                {...(subView === 'storyboard'
+                  ? {
+                      // Outside the editor the outline mirrors the canvas: the
+                      // current item is the canvas's open scene (none on the
+                      // board/table), clicking a scene opens it in the canvas.
+                      selectedSceneId:
+                        route.name === 'storyboard' && route.tab === 'canvas'
+                          ? ((route.sceneId ?? null) as SceneId | null)
+                          : null,
+                      onSelectScene: (sceneId: SceneId) =>
+                        navigate({ name: 'storyboard', episodeId, tab: 'canvas', sceneId }),
+                    }
+                  : {})}
+              />
+            )}
+          </div>
         </div>
       </aside>
       <section className="flex min-w-0 flex-1 flex-col overflow-hidden">

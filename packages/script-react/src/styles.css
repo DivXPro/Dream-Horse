@@ -62,8 +62,8 @@
   min-width: 0;
 }
 
-/* 大纲行:整行可点,内边距与侧栏其他列表行(集列表)一致;未选中场用淡色。
-   场次名字号比正文小一号(0.875rem ≈ Tailwind text-sm)。 */
+/* 大纲行:整行可点,内边距与侧栏其他列表行(集列表)一致;
+   场次名字号比正文小一号(0.875rem ≈ Tailwind text-sm),所有行统一中等字重。 */
 .dl-outline button {
   display: block;
   width: 100%;
@@ -71,19 +71,18 @@
   border-radius: 6px;
   text-align: left;
   font-size: 0.875rem;
-  color: var(--muted-foreground, var(--dl-muted-color, #6b7370));
+  font-weight: 500;
+  color: var(--accent-foreground, #171a19);
 }
 
-/* 大纲选中态参照宿主「剧本/分镜」子导航:accent 底色高亮 + 中等字重;
-   未选中行 hover 时 muted 底色。宿主(apps/web)提供 accent/muted 令牌。 */
+/* 大纲选中/hover 态只改变底色,不再切换文字颜色或字重。
+   宿主(apps/web)提供 accent/muted 令牌。 */
 .dl-outline button:not(.dl-outline-current):hover {
   background-color: var(--muted, #e8eae9);
 }
 
 .dl-outline button.dl-outline-current {
-  color: var(--accent-foreground, #171a19);
   background-color: var(--accent, #e8eae9);
-  font-weight: 500;
 }
 
 /* 大纲行的元信息(日夜、场内外):用透明度做出比行色更浅一层的效果,

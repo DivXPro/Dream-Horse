@@ -33,11 +33,13 @@ test('选中行的 accent 底色覆盖整行(含右侧 ⋯ 按钮位),非选中�
   expect(row1).not.toHaveClass('bg-accent')
   expect(row1).toHaveClass('font-medium')
 
-  // 非选中行:hover 底色也在行容器上(覆盖 ⋯ 位),标题文字随行 hover 加深
+  // 非选中行:hover 只改变行容器底色,文字样式与选中行完全一致。
   const row2 = await screen.findByTestId(`episode-item-${episode2}`)
   expect(row2.closest('li')).toHaveClass('hover:bg-muted')
   expect(row2).not.toHaveClass('hover:bg-muted')
-  expect(row2).toHaveClass('group-hover:text-foreground')
+  expect(row2).toHaveClass('font-medium', 'text-accent-foreground')
+  expect(row2).not.toHaveClass('group-hover:text-foreground')
+  expect(row2.className).toBe(row1.className)
 })
 
 test('每行的 ⋯ 菜单常挂载:选中行常显,其余行 hover 显隐(opacity 由 group-hover 控制)', async () => {
@@ -45,8 +47,10 @@ test('每行的 ⋯ 菜单常挂载:选中行常显,其余行 hover 显隐(opaci
   const row1 = await screen.findByTestId('episode-item-episode_001')
   const row2 = await screen.findByTestId(`episode-item-${episode2}`)
 
-  // 选中行:无透明类,常显。
-  expect(menuButtonOf(row1)).not.toHaveClass('opacity-0')
+  // 选中行:无透明类,常显;图标默认淡色,hover 才显示底色并加深。
+  const menu1 = menuButtonOf(row1)
+  expect(menu1).not.toHaveClass('opacity-0')
+  expect(menu1).toHaveClass('size-7', 'text-muted-foreground', 'hover:bg-muted', 'hover:text-foreground')
   // 非选中行:默认透明,hover 行时由 group-hover 显示——不再用 invisible 整体摘除。
   const menu2 = menuButtonOf(row2)
   expect(menu2).toHaveClass('opacity-0')

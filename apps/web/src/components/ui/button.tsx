@@ -33,6 +33,13 @@ const buttonVariants = cva(
         "icon-lg": "size-9",
       },
     },
+    compoundVariants: [
+      {
+        size: ["icon", "icon-xs", "icon-sm", "icon-lg"],
+        class:
+          "border-transparent bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground aria-expanded:bg-transparent aria-expanded:text-muted-foreground aria-expanded:hover:bg-muted aria-expanded:hover:text-foreground dark:border-transparent dark:bg-transparent dark:hover:bg-muted/50 dark:aria-expanded:bg-transparent dark:aria-expanded:hover:bg-muted/50",
+      },
+    ],
     defaultVariants: {
       variant: "default",
       size: "default",

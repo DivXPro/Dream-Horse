@@ -49,8 +49,8 @@ export function createEpisodeAndGo(session: DramaSession, goEpisode: (id: Episod
 }
 
 /**
- * The episode list: one row per episode, the current one in the darkest ink
- * (the scene outline uses the same color-depth cue). Row-level operations
+ * The episode list: one row per episode, the current one with an accent
+ * background (the scene outline uses the same selection cue). Row-level operations
  * (rename, delete via AlertDialog — disabled on the last episode, the command
  * layer rejects it too) live in a menu on each row: hover any row to reveal
  * its trigger, no selection needed; the actions apply to that row. Creating
@@ -88,7 +88,7 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
   }
 
   return (
-    <div className="border-b border-border px-2 py-2" data-testid="episode-switcher">
+    <div className="border-b border-border px-2 pt-1 pb-2" data-testid="episode-switcher">
       <ul className="flex flex-col gap-0.5" aria-label="集列表">
         {episodeIds.map((id) => {
           const current = id === episodeId
@@ -130,12 +130,7 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
                     setRenameValue(session.getEpisodeTitle(id) ?? '')
                     setRenamingId(id)
                   }}
-                  className={cn(
-                    'min-w-0 flex-1 rounded-md px-2 py-1.5 text-left text-sm',
-                    // 底色在行容器上;按钮只管文字:选中中等字重,未选中随行
-                    // hover 加深(悬在 ⋯ 位上同样生效)。
-                    current ? 'font-medium' : 'text-muted-foreground group-hover:text-foreground',
-                  )}
+                  className="min-w-0 flex-1 rounded-md px-2 py-1.5 text-left text-sm font-medium text-accent-foreground"
                 >
                   <HoverScrollText>{session.getEpisodeTitle(id) ?? id}</HoverScrollText>
                 </button>
@@ -150,7 +145,7 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
                   render={
                     <Button
                       type="button"
-                      size="sm"
+                      size="icon-sm"
                       variant="ghost"
                       aria-label="集操作"
                       data-testid="episode-menu"

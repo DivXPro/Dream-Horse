@@ -169,7 +169,7 @@ export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) 
         <button
           type="button"
           onClick={() => navigate({ name: 'dramas' })}
-          className="mb-5 flex size-10 items-center justify-center rounded-lg text-left text-sm font-semibold hover:bg-sidebar-accent"
+          className="mb-5 flex size-10 items-center justify-center rounded-lg text-left text-sm font-semibold text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
           aria-label="DreamLoom"
           title="DreamLoom"
         >
@@ -251,46 +251,55 @@ export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) 
           </StageEditorErrorBoundary>
         ) : (
           <>
-            <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3 sm:px-5">
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="返回所有剧目"
-                onClick={() => navigate({ name: 'dramas' })}
-              >
-                <ArrowLeft />
-              </Button>
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={
-                    <Button variant="outline" size="sm" className="ml-1 max-w-52 justify-between">
-                      <span className="truncate">{currentDrama?.name ?? '选择剧目'}</span>
-                      <ChevronDown data-icon="inline-end" />
-                    </Button>
-                  }
-                />
-                <DropdownMenuContent align="start" className="w-64">
-                  <DropdownMenuGroup>
-                    <DropdownMenuLabel>切换剧目</DropdownMenuLabel>
-                    {dramas.map((drama) => (
-                      <DropdownMenuItem key={drama.id} onClick={() => openDrama(drama.id)}>
-                        <span className="min-w-0 flex-1 truncate">{drama.name}</span>
-                        {drama.id === dramaId && <Check className="size-4" />}
-                      </DropdownMenuItem>
-                    ))}
-                  </DropdownMenuGroup>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={() => setCreateOpen(true)}>
-                    <Plus /> 新建剧目
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => navigate({ name: 'dramas' })}>
-                    <FolderOpen /> 查看所有剧目
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+            <header className="flex h-12 shrink-0 items-center border-b border-border">
+              <div className="flex h-full w-64 shrink-0 items-center gap-1 border-r border-border px-3">
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="返回所有剧目"
+                  onClick={() => navigate({ name: 'dramas' })}
+                >
+                  <ArrowLeft />
+                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    render={
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="min-w-0 flex-1 justify-between border-transparent text-sm font-semibold hover:border-input aria-expanded:border-input"
+                      >
+                        <span className="truncate">{currentDrama?.name ?? '选择剧目'}</span>
+                        <ChevronDown
+                          data-icon="inline-end"
+                          className="opacity-0 group-hover/button:opacity-100 group-focus-visible/button:opacity-100 group-aria-expanded/button:opacity-100"
+                        />
+                      </Button>
+                    }
+                  />
+                  <DropdownMenuContent align="start" className="w-64">
+                    <DropdownMenuGroup>
+                      <DropdownMenuLabel>切换剧目</DropdownMenuLabel>
+                      {dramas.map((drama) => (
+                        <DropdownMenuItem key={drama.id} onClick={() => openDrama(drama.id)}>
+                          <span className="min-w-0 flex-1 truncate">{drama.name}</span>
+                          {drama.id === dramaId && <Check className="size-4" />}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuGroup>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onClick={() => setCreateOpen(true)}>
+                      <Plus /> 新建剧目
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => navigate({ name: 'dramas' })}>
+                      <FolderOpen /> 查看所有剧目
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
               <nav
                 aria-label="剧目模块导航"
-                className="flex h-full min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+                className="flex h-full min-w-0 flex-1 items-center gap-1 overflow-x-auto px-3 sm:px-5"
               >
                 {moduleItems.map((item) => {
                   const active =
@@ -305,7 +314,7 @@ export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) 
                       aria-current={active ? 'page' : undefined}
                       onClick={() => navigate(item.route as AppRoute)}
                       className={cn(
-                        'relative flex h-full shrink-0 items-center gap-1.5 px-3 text-sm text-muted-foreground after:absolute after:right-3 after:bottom-0 after:left-3 after:h-0.5 after:rounded-full after:bg-transparent hover:text-foreground',
+                        'relative flex h-full shrink-0 items-center gap-1.5 px-3 text-xs text-muted-foreground after:absolute after:right-3 after:bottom-0 after:left-3 after:h-0.5 after:rounded-full after:bg-transparent hover:text-foreground',
                         active && 'font-medium text-foreground after:bg-foreground',
                       )}
                     >
