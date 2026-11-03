@@ -48,7 +48,7 @@ export function EntityListTable({
                 />
               ) : (
                 <div className="flex size-10 items-center justify-center rounded-md border-2 border-dashed border-border bg-muted/40">
-                  <EmptyIcon className="size-4 text-muted-foreground" strokeWidth={1.5} />
+                  <EmptyIcon className="size-4 text-muted-foreground" />
                 </div>
               )}
             </td>

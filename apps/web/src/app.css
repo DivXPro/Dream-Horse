@@ -339,3 +339,9 @@
   min-height: 0;
   overflow: hidden;
 }
+
+/* Lucide 图标全局纤细线感:覆盖默认 stroke-width=2 的 presentation attribute,
+   线宽一处控制;个别图标需要加粗时用 inline style 覆盖。 */
+svg.lucide {
+  stroke-width: 1.5;
+}

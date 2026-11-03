@@ -598,7 +598,7 @@ function EntityCard({
                   className="flex h-full w-full flex-col items-center justify-center gap-1.5"
                   style={{ background: gradient }}
                 >
-                  <Shirt className="size-10 text-white/50" strokeWidth={1.5} />
+                  <Shirt className="size-10 text-white/50" />
                   <span className="text-xs text-white/70">尚无定妆照</span>
                 </div>
               )
@@ -635,7 +635,7 @@ function EntityCard({
                 className="flex h-full w-full items-center justify-center"
                 style={{ background: gradient }}
               >
-                <User className="size-12 text-white/50" strokeWidth={1.5} />
+                <User className="size-12 text-white/50" />
               </div>
             )}
             {/* 名字叠在色块/图片上(角色);虚线占位(场地)的名字在卡身 */}
