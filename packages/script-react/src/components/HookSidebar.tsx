@@ -91,7 +91,7 @@ export function HookSidebar({
   ...props
 }: HookSidebarProps) {
   const listRef = useRef<HTMLDivElement>(null)
-  const [centers, setCenters] = useState<number[]>([])
+  const [centers, setCenters] = useState<(number | null)[]>([])
   const [hoverIndex, setHoverIndex] = useState<number | null>(null)
   const [pointerInside, setPointerInside] = useState(false)
   const [focusInside, setFocusInside] = useState(false)
@@ -104,6 +104,11 @@ export function HookSidebar({
       setCenters(
         Array.from(list.querySelectorAll<HTMLElement>(ITEM_SELECTOR), (item) => {
           const rect = item.getBoundingClientRect()
+          // display:none 子树中的项报告全零矩形,其中心是随滚动偏移变化的
+          // 伪值,会把导轨画到容器边缘(ScriptView 隐藏编辑器内嵌大纲时
+          // 剧本容器左缘出现虚线的原因)。保留 null 占位以维持索引对齐,
+          // activeY/hoverY 对 null 即隐藏导轨。
+          if (rect.height === 0) return null
           return rect.top - bounds.top + rect.height / 2
         }),
       )

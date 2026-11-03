@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import type { SceneId } from '@dreamloom/script-core'
 import {
@@ -83,6 +83,14 @@ describe('ScriptOutline 固定亚洲格式', () => {
   })
 
   it('uses a hook rail for the selected scene and a dimmer rail on hover or focus', () => {
+    // jsdom 无布局,导轨可见性依赖几何信息;注入伪矩形模拟真实行高。
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      if (this.hasAttribute('data-hook-sidebar')) return new DOMRect(0, 100, 240, 400)
+      if (this.hasAttribute('data-hook-sidebar-item')) return new DOMRect(0, 100, 240, 30)
+      return new DOMRect(0, 0, 0, 0)
+    })
     const { outline } = renderOutline('asian', 'scene_002' as SceneId)
     const sidebar = outline.parentElement!
     const buttons = mainButtons(outline)
