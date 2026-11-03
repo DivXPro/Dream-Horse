@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { Editor } from '@tiptap/core'
-import { Clapperboard, Info, ScrollText, Share2, StickyNote, X } from 'lucide-react'
+import { Clapperboard, ClipboardPen, Info, ScrollText, Share2, X } from 'lucide-react'
 import {
   ScriptEditor,
   ScriptOutline,
@@ -151,7 +151,7 @@ export function ScriptView() {
   const panelAction = (kind: 'info' | 'notes') => {
     const label = kind === 'notes' ? '便签' : '信息'
     const expanded = panelOpen && activeTab === kind
-    const Icon = expanded ? X : kind === 'notes' ? StickyNote : Info
+    const Icon = expanded ? X : kind === 'notes' ? ClipboardPen : Info
     const actionLabel = expanded ? `关闭${label}` : label
     return (
       <Button
