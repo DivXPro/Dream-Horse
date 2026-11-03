@@ -157,7 +157,6 @@ export function RollStrip({
                     重命名
                   </DropdownMenuItem>
                   <DropdownMenuItem
-                    variant="destructive"
                     data-testid={`roll-delete-${roll.id}`}
                     onClick={() => remove(item)}
                   >

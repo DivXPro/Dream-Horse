@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { MoreHorizontal, Plus } from 'lucide-react'
+import { MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
 import { createEpisode, deleteEpisode, renameEpisode } from '@dreamloom/script-core'
 import type { EpisodeId, DramaSession } from '@dreamloom/script-core'
 import { HoverScrollText, HookSidebar } from '@dreamloom/script-react'
@@ -180,14 +180,15 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
                       setRenamingId(id)
                     }}
                   >
+                    <Pencil />
                     重命名
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     data-testid="episode-delete-item"
-                    variant="destructive"
                     disabled={lastOne}
                     onClick={() => setDeletingId(id)}
                   >
+                    <Trash2 />
                     删除本集
                   </DropdownMenuItem>
                 </DropdownMenuContent>

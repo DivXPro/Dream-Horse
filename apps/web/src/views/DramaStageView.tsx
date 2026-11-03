@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useState } from 'react'
-import { Box, MoreHorizontal, Plus, Upload } from 'lucide-react'
+import { Box, MoreHorizontal, Pencil, Plus, SquareArrowOutUpRight, Trash2, Upload } from 'lucide-react'
 import { toast } from 'sonner'
 import type { StageSceneDocument, StageSceneSummary } from '@dreamloom/script-core'
 import { appConfig } from '../config.js'
@@ -250,17 +250,26 @@ export function DramaStageView({ dramaId, fetchFn }: DramaStageViewProps) {
                   <DropdownMenu>
                     <DropdownMenuTrigger render={<Button variant="secondary" size="icon-sm" aria-label={`场景 ${scene.name} 操作`}><MoreHorizontal /></Button>} />
                     <DropdownMenuContent align="end">
-                      <DropdownMenuItem onClick={() => navigate({ name: 'stageEditor', sceneId: scene.id })}>打开</DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => setRenameTarget(scene)}>重命名</DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => navigate({ name: 'stageEditor', sceneId: scene.id })}>
+                        <SquareArrowOutUpRight />
+                        打开
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => setRenameTarget(scene)}>
+                        <Pencil />
+                        重命名
+                      </DropdownMenuItem>
                       <DropdownMenuItem onClick={() => {
                         setConfirmationError(null)
                         setConfirmation({ action: 'publish', scene })
                       }}><Upload />发布到全局</DropdownMenuItem>
                       <DropdownMenuSeparator />
-                      <DropdownMenuItem variant="destructive" onClick={() => {
+                      <DropdownMenuItem onClick={() => {
                         setConfirmationError(null)
                         setConfirmation({ action: 'delete', scene })
-                      }}>删除</DropdownMenuItem>
+                      }}>
+                        <Trash2 />
+                        删除
+                      </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
                 </div>

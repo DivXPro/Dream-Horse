@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
 import type { Shot } from '@dreamloom/script-core'
-import { ImagePlus, MoreHorizontal, Settings2, Sparkles } from 'lucide-react'
+import { Clapperboard, ImageOff, ImagePlus, ImageUp, MoreHorizontal, Settings2, Sparkles, Trash2 } from 'lucide-react'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -262,19 +262,25 @@ export function CanvasShotCard({
           </DropdownMenuTrigger>
           <DropdownMenuContent>
             <DropdownMenuItem onClick={() => fileInputRef.current?.click()}>
+              <ImageUp />
               上传图片
             </DropdownMenuItem>
             {shot.assetId && (
-              <DropdownMenuItem onClick={removeImage}>移除图片</DropdownMenuItem>
+              <DropdownMenuItem onClick={removeImage}>
+                <ImageOff />
+                移除图片
+              </DropdownMenuItem>
             )}
             {videoGen && (
               // Never gated: missing image degrades to text-to-video, missing
               // providers surface as the server's error inside the dialog.
               <DropdownMenuItem onClick={() => setVideoOpen(true)}>
+                <Clapperboard />
                 生成视频
               </DropdownMenuItem>
             )}
-            <DropdownMenuItem variant="destructive" onClick={() => setConfirmOpen(true)}>
+            <DropdownMenuItem onClick={() => setConfirmOpen(true)}>
+              <Trash2 />
               删除卡片
             </DropdownMenuItem>
           </DropdownMenuContent>

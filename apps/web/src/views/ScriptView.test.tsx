@@ -14,13 +14,13 @@ test('剧本初始只显示固定工具条，信息面板处于关闭状态', ()
   expect(screen.getByTestId('script-right-toolbar')).toBeInTheDocument()
   expect(screen.getByTestId('script-right-panel')).toHaveAttribute('data-state', 'closed')
   expect(screen.getByTestId('script-right-action-info')).toHaveAttribute('aria-expanded', 'false')
-  expect(screen.getByTestId('script-right-action-comments')).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.getByTestId('script-right-action-notes')).toHaveAttribute('aria-expanded', 'false')
 })
 
-test('信息和评论共用右栏，再次点击当前入口会收起', () => {
+test('信息和便签共用右栏，再次点击当前入口会收起', () => {
   renderWithRuntime(<ScriptView />)
   const info = screen.getByTestId('script-right-action-info')
-  const comments = screen.getByTestId('script-right-action-comments')
+  const comments = screen.getByTestId('script-right-action-notes')
 
   fireEvent.click(info)
   expect(screen.getByTestId('script-right-panel')).toHaveAttribute('data-state', 'open')
@@ -36,12 +36,12 @@ test('信息和评论共用右栏，再次点击当前入口会收起', () => {
   expect(comments).toHaveAttribute('aria-expanded', 'true')
   expect(comments.querySelector('svg')).toHaveClass('lucide-x')
   expect(comments).toHaveClass('bg-muted')
-  expect(screen.getByTestId('script-comments-panel-content')).toBeInTheDocument()
+  expect(screen.getByTestId('script-notes-panel-content')).toBeInTheDocument()
 
   fireEvent.click(comments)
   expect(screen.getByTestId('script-right-panel')).toHaveAttribute('data-state', 'closed')
   expect(comments).toHaveAttribute('aria-expanded', 'false')
-  expect(comments.querySelector('svg')).toHaveClass('lucide-message-circle')
+  expect(comments.querySelector('svg')).toHaveClass('lucide-sticky-note')
   expect(comments).not.toHaveClass('bg-muted')
 })
 
@@ -59,7 +59,7 @@ test('分享在工具条内向左展开，不打开信息侧栏', () => {
   expect(screen.queryByTestId('script-share-content')).not.toBeInTheDocument()
 })
 
-test('分享与信息、评论开关互不影响', () => {
+test('分享与信息、便签开关互不影响', () => {
   renderWithRuntime(<ScriptView />)
   const share = screen.getByTestId('script-right-action-share')
 
@@ -69,16 +69,16 @@ test('分享与信息、评论开关互不影响', () => {
   expect(screen.getByTestId('script-right-panel')).toHaveAttribute('data-state', 'open')
   expect(screen.getByTestId('script-right-action-info')).toHaveAttribute('aria-expanded', 'true')
 
-  fireEvent.click(screen.getByTestId('script-right-action-comments'))
+  fireEvent.click(screen.getByTestId('script-right-action-notes'))
   expect(share).toHaveAttribute('aria-expanded', 'true')
   expect(screen.getByTestId('script-share-content')).toBeInTheDocument()
   expect(screen.getByTestId('script-right-panel')).toHaveAttribute('data-state', 'open')
-  expect(screen.getByTestId('script-right-action-comments')).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByTestId('script-right-action-notes')).toHaveAttribute('aria-expanded', 'true')
 
   fireEvent.click(share)
   expect(share).toHaveAttribute('aria-expanded', 'false')
   expect(screen.getByTestId('script-right-panel')).toHaveAttribute('data-state', 'open')
-  expect(screen.getByTestId('script-right-action-comments')).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByTestId('script-right-action-notes')).toHaveAttribute('aria-expanded', 'true')
 })
 
 test('开关右栏不会重挂载工具条，Escape 会关闭当前展开内容', () => {

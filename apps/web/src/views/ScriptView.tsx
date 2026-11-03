@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { Editor } from '@tiptap/core'
-import { Clapperboard, Info, MessageCircle, ScrollText, Share2, X } from 'lucide-react'
+import { Clapperboard, Info, ScrollText, Share2, StickyNote, X } from 'lucide-react'
 import {
   ScriptEditor,
   ScriptOutline,
@@ -28,7 +28,7 @@ const SUB_NAV = [
 /**
  * The writing view: a scene-outline sidebar, the embedded script editor (or
  * the storyboard pages), and the right info panel (view-mode switch, format
- * switch, stats, and share/info/comments tabs — script sub-view only. Runtime
+ * switch, stats, and share/info/notes tabs — script sub-view only. Runtime
  * data comes from AppRuntimeContext; the editor and storyboard sub-view are
  * route-driven beneath the selected drama path.
  */
@@ -40,7 +40,7 @@ export function ScriptView() {
   const [editor, setEditor] = useState<Editor | null>(null)
   const [panelOpen, setPanelOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
-  const [activeTab, setActiveTab] = useState<'info' | 'comments'>('info')
+  const [activeTab, setActiveTab] = useState<'info' | 'notes'>('info')
   const [infoPanelSlot, setInfoPanelSlot] = useState<HTMLElement | null>(null)
   useEffect(() => {
     setInfoPanelSlot(document.querySelector<HTMLElement>('[data-info-panel-slot]'))
@@ -142,16 +142,16 @@ export function ScriptView() {
         shotCount={shotCount}
       />
     ) : (
-      <div className="min-h-0 flex-1 p-5" data-testid="script-comments-panel-content">
-        <h2 className="text-sm font-medium">评论</h2>
-        <p className="mt-2 text-xs text-muted-foreground">评论功能即将开放</p>
+      <div className="min-h-0 flex-1 p-5" data-testid="script-notes-panel-content">
+        <h2 className="text-sm font-medium">便签</h2>
+        <p className="mt-2 text-xs text-muted-foreground">便签功能即将开放</p>
       </div>
     )
 
-  const panelAction = (kind: 'info' | 'comments') => {
-    const label = kind === 'comments' ? '评论' : '信息'
+  const panelAction = (kind: 'info' | 'notes') => {
+    const label = kind === 'notes' ? '便签' : '信息'
     const expanded = panelOpen && activeTab === kind
-    const Icon = expanded ? X : kind === 'comments' ? MessageCircle : Info
+    const Icon = expanded ? X : kind === 'notes' ? StickyNote : Info
     const actionLabel = expanded ? `关闭${label}` : label
     return (
       <Button
@@ -231,7 +231,7 @@ export function ScriptView() {
         </div>
         <div className="mx-1 h-5 w-px bg-border" aria-hidden="true" />
         {panelAction('info')}
-        {panelAction('comments')}
+        {panelAction('notes')}
       </nav>
     </div>
   ) : null

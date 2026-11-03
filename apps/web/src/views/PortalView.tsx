@@ -1,4 +1,4 @@
-import { ArrowLeft, BookOpenText, Images, MoreHorizontal, Plus, Sparkles } from 'lucide-react'
+import { ArrowLeft, BookOpenText, Images, MoreHorizontal, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -151,12 +151,15 @@ export function PortalView({
                       <DropdownMenu>
                         <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={`剧目 ${drama.name} 操作`}><MoreHorizontal /></Button>} />
                         <DropdownMenuContent align="end">
-                          <DropdownMenuItem onClick={() => setRenameTarget(drama)}>重命名</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => setRenameTarget(drama)}>
+                            <Pencil />
+                            重命名
+                          </DropdownMenuItem>
                           <DropdownMenuItem
-                            variant="destructive"
                             data-testid="script-delete-item"
                             onClick={() => openDelete(drama)}
                           >
+                            <Trash2 />
                             删除剧目
                           </DropdownMenuItem>
                         </DropdownMenuContent>

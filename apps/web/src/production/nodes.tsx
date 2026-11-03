@@ -5,6 +5,7 @@ import {
   Check,
   Clapperboard,
   Ellipsis,
+  FolderInput,
   Image as ImageIcon,
   Loader2,
   MapPin,
@@ -200,6 +201,7 @@ export function ShotFlowNode({ data }: { data: { shot: ProductionShot; index: nu
                 <DropdownMenuSubTrigger
                   disabled={allRolls.filter((model) => model.roll.id !== shot.rollId).length === 0}
                 >
+                  <FolderInput />
                   移动到胶卷
                 </DropdownMenuSubTrigger>
                 <DropdownMenuSubContent>
