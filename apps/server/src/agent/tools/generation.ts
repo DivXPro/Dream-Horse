@@ -182,7 +182,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
     // 不是纯文本提交;参考说明写进 brief,让模型把参考图和名字对上号。
     generate_storyboard_image: tool({
       description:
-        '为一个分镜镜头生成画面图:以场地堪景图与出场人物形象/定妆照为参考(image_to_image),不是纯文本生成。' +
+        '为一个分镜镜头生成画面图:以场地堪景主图/多视角图与出场人物形象/定妆照为参考(image_to_image),不是纯文本生成。' +
         'characterIds 取自镜头描述的 @人物 引用(get_shots_by_scene 回执的 mentions),locationId 取自场景绑定;' +
         '完成后自动回填该镜头的图片,无需再调用任何回填工具。',
       inputSchema: z.object({
@@ -218,7 +218,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
           if (!row) throw new Error(`character not found: ${characterId}(先用 list_characters 确认 id)`)
           cast.push(row)
         }
-        // 参考收集与 web 同优先级:场地 → 各角色形象 → 定妆;超出 provider
+        // 参考收集与 web 同优先级:场地主图 → 多视角 → 各角色形象 → 定妆;超出 provider
         // 参考上限的按优先级截断(说明标签同步截断,保持同序)。
         const providerId = input.provider ?? ctx.imageGen.defaultProvider
         const maxRefs = providerId
@@ -232,6 +232,12 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
           labels.push(label)
         }
         if (location) push(location.imageAssetId, `场地「${location.name}」堪景图`)
+        let hasMultiViewReference = false
+        if (location) {
+          const previousCount = referenceAssetIds.length
+          push(location.multiViewAssetId, `场地「${location.name}」多视角图(空间结构与机位关系参考)`)
+          hasMultiViewReference = referenceAssetIds.length > previousCount
+        }
         for (const character of cast) {
           push(character.avatarAssetId, `角色「${character.name}」形象图`)
           push(character.stylingAssetId, `角色「${character.name}」定妆照`)
@@ -248,6 +254,9 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
             ...(location ? { location: location.name } : {}),
             ...(cast.length > 0 ? { characters: cast.map((c) => c.name) } : {}),
             ...(labels.length > 0 ? { references: labels } : {}),
+            ...(hasMultiViewReference
+              ? { note: '场地多视角图仅作空间参考；输出一个单一镜头画面，不要生成多宫格或多视角拼图。' }
+              : {}),
           },
           size: { width: input.width ?? 1920, height: input.height ?? 1080 },
         })

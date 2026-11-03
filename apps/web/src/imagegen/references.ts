@@ -1,7 +1,7 @@
 import type { Character, EntityDictionary, Location, Shot } from '@dreamloom/script-core'
 
 /**
- * 分镜类生图的参考图收集:场地图优先,其后按出场顺序每角色形象图 → 定妆照;
+ * 分镜类生图的参考图收集:场地主图 → 多视角图,其后按出场顺序每角色形象图 → 定妆照;
  * labels 与 ids 严格同序(brief.references 的「参考图N」说明按此对齐)。
  * 超过 maxReferences 的候选按优先级丢弃(openai 只收 3 张,seedream/imagen 14)。
  */
@@ -9,7 +9,7 @@ export function collectStoryboardReferences(
   location: Location | null,
   characters: readonly Character[],
   maxReferences: number = Number.POSITIVE_INFINITY,
-): { ids: string[]; labels: string[] } {
+): { ids: string[]; labels: string[]; note?: string } {
   const ids: string[] = []
   const labels: string[] = []
   const push = (assetId: string | undefined, label: string) => {
@@ -18,11 +18,23 @@ export function collectStoryboardReferences(
     labels.push(label)
   }
   if (location) push(location.imageAssetId, `场地「${location.name}」堪景图`)
+  let hasMultiViewReference = false
+  if (location) {
+    const previousCount = ids.length
+    push(location.multiViewAssetId, `场地「${location.name}」多视角图(空间结构与机位关系参考)`)
+    hasMultiViewReference = ids.length > previousCount
+  }
   for (const character of characters) {
     push(character.avatarAssetId, `角色「${character.name}」形象图`)
     push(character.stylingAssetId, `角色「${character.name}」定妆照`)
   }
-  return { ids, labels }
+  return {
+    ids,
+    labels,
+    ...(hasMultiViewReference
+      ? { note: '场地多视角图仅作空间参考；输出一个单一镜头画面，不要生成多宫格或多视角拼图。' }
+      : {}),
+  }
 }
 
 /** 镜头的出场人物:按 mention 在描述里的出现顺序去重。 */

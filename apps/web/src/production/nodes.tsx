@@ -131,7 +131,11 @@ export function ShotFlowNode({ data }: { data: { shot: ProductionShot; index: nu
 
   const submitGen = async (prompt: string) => {
     if (!imageGen) return
-    const { ids: referenceAssetIds, labels } = collectStoryboardReferences(location, characters)
+    const { ids: referenceAssetIds, labels, note } = collectStoryboardReferences(
+      location,
+      characters,
+      imageGen.maxReferences,
+    )
     const job = await imageGen.createJob({
       prompt,
       ...(referenceAssetIds.length > 0 ? { mode: 'image_to_image' as const, referenceAssetIds } : {}),
@@ -146,6 +150,7 @@ export function ShotFlowNode({ data }: { data: { shot: ProductionShot; index: nu
         ...(location ? { location: location.name } : {}),
         ...(characters.length > 0 ? { characters: characters.map((c) => c.name) } : {}),
         ...(labels.length > 0 ? { references: labels } : {}),
+        ...(note !== undefined ? { note } : {}),
       },
     })
     // 同步 provider 立即成功:直接落槽;异步 provider 由 binding 回填监听写。

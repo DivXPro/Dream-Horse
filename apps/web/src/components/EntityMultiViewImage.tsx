@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Images, RefreshCw, Trash2 } from 'lucide-react'
+import { Images, ImageUp, RefreshCw, Trash2 } from 'lucide-react'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -21,12 +21,16 @@ export function EntityMultiViewImage({
   mainImageUrl,
   multiView,
   busy,
+  mainActions,
+  onUpload,
 }: {
   entityId: string
   name: string
   mainImageUrl: string
   multiView: EntityCardMultiView
   busy: boolean
+  mainActions?: React.ReactNode
+  onUpload?: () => void
 }) {
   const hasMultiView = multiView.imageUrl !== undefined
   const [view, setView] = useState<'main' | 'multi'>(hasMultiView ? 'multi' : 'main')
@@ -34,6 +38,10 @@ export function EntityMultiViewImage({
   useEffect(() => setView(hasMultiView ? 'multi' : 'main'), [hasMultiView])
   const viewingMulti = view === 'multi' && hasMultiView
   const imageUrl = viewingMulti ? multiView.imageUrl! : mainImageUrl
+  const previewImages = [
+    { url: mainImageUrl, alt: name },
+    ...(hasMultiView ? [{ url: multiView.imageUrl!, alt: `${name}多视角` }] : []),
+  ]
   const requestGenerate = () => (hasMultiView ? setConfirmOpen(true) : multiView.onGenerate())
 
   const badge = hasMultiView ? (
@@ -62,6 +70,7 @@ export function EntityMultiViewImage({
 
   const actions = busy ? undefined : (
     <div className="absolute right-2 bottom-2 z-10 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+      {!viewingMulti && mainActions}
       {viewingMulti && multiView.onDelete !== undefined && (
         <Button
           variant="ghost"
@@ -73,6 +82,19 @@ export function EntityMultiViewImage({
           onClick={multiView.onDelete}
         >
           <Trash2 />
+        </Button>
+      )}
+      {onUpload !== undefined && (
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          aria-label="上传多视角"
+          title="上传多视角合成图"
+          className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
+          data-testid={`upload-multi-view-${entityId}`}
+          onClick={onUpload}
+        >
+          <ImageUp />
         </Button>
       )}
       <Button
@@ -95,6 +117,7 @@ export function EntityMultiViewImage({
         imageUrl={imageUrl}
         alt={viewingMulti ? `${name}多视角` : name}
         className="absolute inset-0"
+        previewImages={previewImages}
         {...(badge !== undefined ? { badge } : {})}
         {...(actions !== undefined ? { actions } : {})}
       />

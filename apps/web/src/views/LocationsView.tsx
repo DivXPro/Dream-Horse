@@ -133,6 +133,13 @@ export function LocationsView() {
     entityStore.upsertLocation(next)
   }
 
+  const uploadMultiView = async (location: Location, file: File) => {
+    const { assetId } = await assetStore.upload(file, 'location_image')
+    const current = entityStore.getLocation(location.id)
+    if (!current) return
+    entityStore.upsertLocation({ ...current, multiViewAssetId: assetId })
+  }
+
   const items = useMemo<EntityCardItem[]>(
     () =>
       visibleLocations.map((location) => {
@@ -160,6 +167,7 @@ export function LocationsView() {
                     ? { imageUrl: assetStore.url(location.multiViewAssetId) }
                     : {}),
                   onGenerate: () => void generateMultiView(location).catch(() => {}),
+                  onUpload: (file) => uploadMultiView(location, file),
                   ...(location.multiViewAssetId !== undefined
                     ? { onDelete: () => deleteMultiView(location) }
                     : {}),
@@ -206,6 +214,15 @@ export function LocationsView() {
     const location = entityStore.getLocation(item.id as LocationId)
     if (!location) return
     entityStore.upsertLocation({ ...location, imageAssetId: assetId })
+  }
+
+  const deleteImage = (item: EntityCardItem) => {
+    const location = entityStore.getLocation(item.id as LocationId)
+    if (!location) return
+    const next = { ...location }
+    delete next.imageAssetId
+    delete next.multiViewAssetId
+    entityStore.upsertLocation(next)
   }
 
   const genLocation = genTargetId !== null ? entityStore.getLocation(genTargetId) : undefined
@@ -268,7 +285,12 @@ export function LocationsView() {
         {visibleLocations.length === 0 ? (
           emptyState
         ) : (
-          <EntityCardGrid items={items} onEdit={(item) => setEditingId(item.id)} onUpload={uploadImage} />
+          <EntityCardGrid
+            items={items}
+            onEdit={(item) => setEditingId(item.id)}
+            onUpload={uploadImage}
+            onDeleteImage={deleteImage}
+          />
         )}
       </TabsContent>
       <TabsContent value="list" className="flex-1 overflow-auto p-6">

@@ -193,6 +193,17 @@ export function CharactersView() {
                     state: stateForRef(stylingRefId(character.id)),
                     // 定妆照链:需要先形象图作为参考图。
                     onGenerate: () => void generateStyling(character).catch(() => {}),
+                    onRetry: () => {
+                      const failedJob = stateForRef(stylingRefId(character.id)).failedJob
+                      if (
+                        failedJob?.request.binding?.entity === 'character' &&
+                        failedJob.request.binding.field === 'stylingThreeViewAssetId'
+                      ) {
+                        void generateThreeView(character).catch(() => {})
+                      } else {
+                        void generateStyling(character).catch(() => {})
+                      }
+                    },
                     ...(character.avatarAssetId === undefined
                       ? { disabledHint: '先生成或上传形象图' }
                       : {}),

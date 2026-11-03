@@ -119,9 +119,30 @@ function fakeApi(videoJobsList: () => VideoGenJobDto[]) {
     const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined
     calls.push({ url: u, ...(body !== undefined ? { body } : {}) })
     if (u.includes('/video-gen/providers')) return json(VIDEO_PROVIDERS)
-    if (u.includes('/image-gen/providers')) return json({ providers: [], defaultProvider: null })
+    if (u.includes('/image-gen/providers')) return json({
+      providers: [{
+        id: 'fake',
+        capabilities: {
+          modes: ['text_to_image', 'image_to_image'],
+          sizeHandling: 'arbitrary',
+          maxReferences: 3,
+          supports: { seed: false, negativePrompt: false, watermark: false, mask: false, series: false },
+          execution: 'sync',
+        },
+      }],
+      defaultProvider: 'fake',
+    })
     if (u.includes('/video-gen/jobs?')) return json({ jobs: videoJobsList() })
     if (u.includes('/image-gen/jobs?')) return json({ jobs: [] })
+    if (u.includes('/image-gen/agent-jobs') && init?.method === 'POST') {
+      return json({
+        job: {
+          id: 'ijob_new', dramaId: 'ws', provider: 'fake', model: null,
+          status: 'running', request: body, assetIds: null, error: null,
+          createdAt: 100, updatedAt: 100,
+        },
+      })
+    }
     if (u.includes('/video-gen/jobs') && init?.method === 'POST') {
       // 模拟服务端降级:timeline 带关键帧时落 keyframeDegraded(provider 不支持多关键帧)。
       const timeline = body?.['timeline']
@@ -331,6 +352,45 @@ describe('ProductionView 场次导航与泳道', () => {
     // 新分镜默认 1s,时长控制组件立即生成对应段块(两段分界柄出现)。
     expect(shots[1]!.durationMs).toBe(1000)
     expect(await screen.findByTestId(`flow-timeline-${roll.id}-divider-0`)).toBeInTheDocument()
+  })
+
+  test('制片分镜生图按 provider 上限携带场地主图、多视角和人物参考', async () => {
+    const { session, entityStore } = makeWorld()
+    const location = entityStore.getLocation('location_001')!
+    entityStore.upsertLocation({
+      ...location,
+      imageAssetId: 'asset_loc',
+      multiViewAssetId: 'asset_multi',
+    })
+    const character = entityStore.getCharacter('character_001')!
+    entityStore.upsertCharacter({
+      ...character,
+      avatarAssetId: 'asset_avatar',
+      stylingAssetId: 'asset_styling',
+    })
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    const shot = upsertProductionShot(session, { rollId: roll.id })
+    const api = fakeApi(() => [])
+    renderView(session, entityStore, api)
+
+    fireEvent.click(await screen.findByTestId(`flow-shot-gen-${shot.id}`))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: '生成' }))
+    await waitFor(() => {
+      expect(api.calls.some((call) => call.url.includes('/image-gen/agent-jobs'))).toBe(true)
+    })
+    const request = api.calls.find((call) => call.url.includes('/image-gen/agent-jobs'))?.body
+    expect(request).toMatchObject({
+      referenceAssetIds: ['asset_loc', 'asset_multi', 'asset_avatar'],
+      brief: {
+        references: [
+          '场地「旧货码头」堪景图',
+          '场地「旧货码头」多视角图(空间结构与机位关系参考)',
+          '角色「林萧」形象图',
+        ],
+        note: '场地多视角图仅作空间参考；输出一个单一镜头画面，不要生成多宫格或多视角拼图。',
+      },
+    })
   })
 
   test('「引用剧本分镜」以剧本文本创建并记录 sourceShotId,归属当前卷', async () => {

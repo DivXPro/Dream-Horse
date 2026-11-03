@@ -401,7 +401,7 @@ export function ProductionView() {
       imageGen:
         imageGen === undefined
           ? undefined
-          : { stateForRef, createJob: imageJobs.createJob },
+          : { stateForRef, createJob: imageJobs.createJob, maxReferences: imageJobs.maxReferences },
       videoGen:
         videoGen === undefined
           ? undefined
@@ -418,6 +418,7 @@ export function ProductionView() {
     imageGen,
     videoGen,
     imageJobs.createJob,
+    imageJobs.maxReferences,
     videoJobs.createJob,
   ])
 
