@@ -54,9 +54,9 @@ export function StoryboardPage({ episodeId }: { episodeId: EpisodeId }) {
           sit at the same height. */}
       <div className="flex h-13 shrink-0 items-center justify-center border-b border-border">
         <Tabs value={tab} onValueChange={(key) => goTab(key as StoryboardTab)}>
-          <TabsList className="rounded-full">
+          <TabsList className="h-11 rounded-lg p-0.5">
             {TABS.map((item) => (
-              <TabsTrigger key={item.key} value={item.key} className="rounded-full px-3 py-1 text-sm">
+              <TabsTrigger key={item.key} value={item.key} className="rounded-md px-5 py-1 text-sm">
                 {item.label}
               </TabsTrigger>
             ))}

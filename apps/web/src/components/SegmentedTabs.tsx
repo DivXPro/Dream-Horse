@@ -20,14 +20,14 @@ export function SegmentedTabs<T extends string>(props: {
 }) {
   return (
     <Tabs value={props.value} onValueChange={(key) => props.onChange(key as T)}>
-      <TabsList className={`rounded-full ${props.className ?? ''}`}>
+      <TabsList className={`h-11 rounded-lg p-0.5 ${props.className ?? ''}`}>
         {props.options.map((item) => {
           const Icon = item.icon
           return (
             <TabsTrigger
               key={item.key}
               value={item.key}
-              className={`rounded-full px-3 py-1 text-sm ${props.triggerClassName ?? ''}`}
+              className={`rounded-md px-5 py-1 text-sm ${props.triggerClassName ?? ''}`}
             >
               {Icon && <Icon />}
               {item.label}

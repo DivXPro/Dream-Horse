@@ -98,7 +98,7 @@ function TabsList({
         <span
           ref={indicatorRef}
           aria-hidden
-          className="absolute left-0 w-0 rounded-[inherit] bg-background opacity-0 shadow-sm transition-[transform,width,opacity] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)]"
+          className="absolute left-0 w-0 rounded-md bg-background opacity-0 shadow-sm transition-[transform,width,opacity] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)]"
         />
       )}
       {children}

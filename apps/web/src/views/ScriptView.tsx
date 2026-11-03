@@ -201,13 +201,13 @@ export function ScriptView() {
       </aside>
       <nav
         aria-label="剧本快捷操作"
-        className="absolute top-4 right-5 z-20 flex h-[46px] items-center gap-1 rounded-[14px] border border-border bg-background/95 p-1.5 shadow-sm backdrop-blur-md"
+        className="absolute top-4 right-5 z-20 flex h-9 items-center gap-1 rounded-xl border border-border bg-background/95 p-1 shadow-sm backdrop-blur-md"
         data-testid="script-right-toolbar"
       >
         <div className="flex items-center">
           <Button
             type="button"
-            size={shareOpen ? 'icon-sm' : 'sm'}
+            size="icon-sm"
             variant="ghost"
             aria-label={shareOpen ? '关闭分享' : '分享'}
             aria-expanded={shareOpen}
@@ -218,7 +218,7 @@ export function ScriptView() {
               setShareOpen((open) => !open)
             }}
           >
-            {shareOpen ? <X /> : <><Share2 />分享</>}
+            {shareOpen ? <X /> : <Share2 />}
           </Button>
           {shareOpen && (
             <div
@@ -286,7 +286,7 @@ export function ScriptView() {
         {subView === 'script' ? (
           <div className="flex min-h-0 flex-1">
             <div className="min-h-0 flex-1 overflow-auto">
-              <div className="px-6 py-20">
+              <div className="px-6 py-16">
                 <ScriptEditor
                   session={session}
                   episodeId={episodeId}

@@ -225,12 +225,12 @@ export function LocationsView() {
   return (
     <Tabs defaultValue="overview" className="flex h-full flex-col" data-testid="locations-view">
       <div className="relative flex items-center justify-between border-b border-border px-6 py-3">
-        <TabsList className="absolute left-1/2 -translate-x-1/2 rounded-full border border-border/60 p-0.5">
-          <TabsTrigger value="overview" className="rounded-full px-3 text-xs">
+        <TabsList className="absolute left-1/2 h-11 -translate-x-1/2 rounded-lg border border-border/60 p-0.5">
+          <TabsTrigger value="overview" className="rounded-md px-5 text-xs has-data-[icon=inline-start]:pl-5">
             <MapPin data-icon="inline-start" />
             总览
           </TabsTrigger>
-          <TabsTrigger value="list" className="rounded-full px-3 text-xs">
+          <TabsTrigger value="list" className="rounded-md px-5 text-xs has-data-[icon=inline-start]:pl-5">
             <List data-icon="inline-start" />
             场地清单
           </TabsTrigger>
