@@ -40,6 +40,8 @@ export type VideoGenJobRequest = {
   keyframeDegraded?: boolean
   /** 关键帧超过 provider 上限:已保留前 N-1 张 + 最后一张。 */
   keyframesTruncated?: boolean
+  /** 截断后实际保留的关键帧张数(UI 据此渲染提示文案)。 */
+  keyframesKept?: number
   /** 实际参与生成的关键帧素材(来自 timeline 或显式传入)。 */
   keyframeAssetIds?: string[]
   /** Omni 参考图(自动拼接或显式传入)。 */

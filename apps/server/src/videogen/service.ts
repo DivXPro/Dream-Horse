@@ -94,6 +94,8 @@ type PersistedRequest = Omit<
   autoReferences?: boolean
   /** Keyframes were capped at the provider limit (first N-1 + last kept). */
   keyframesTruncated?: boolean
+  /** How many keyframes actually survived the cap (drives the UI notice copy). */
+  keyframesKept?: number
   /** Structured materials the web client assembled from the drama. */
   brief?: VideoBrief
   /** Roll-level shot timeline (mirrored into the composed prompt). */
@@ -785,7 +787,7 @@ export class VideoGenService implements GenJobAdvancer {
       ...(brief ? { brief } : {}),
       ...(timeline ? { timeline } : {}),
       ...(keyframeDegraded ? { keyframeDegraded } : {}),
-      ...(keyframesTruncated ? { keyframesTruncated } : {}),
+      ...(keyframesTruncated ? { keyframesTruncated, keyframesKept: keyframeAssetIds.length } : {}),
       ...(artStyleBody ? { artStyle: artStyleBody } : {}),
       ...(productionLevel ? { productionLevel } : {}),
       ...(composedPrompt !== undefined ? { composedPrompt } : {}),

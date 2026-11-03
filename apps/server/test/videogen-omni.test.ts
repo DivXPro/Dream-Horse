@@ -163,6 +163,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     ])
     expect(res.json().job.request.keyframeAssetIds).toEqual([k1, k2, k3])
     expect(res.json().job.request.keyframesTruncated).toBeUndefined()
+    expect(res.json().job.request.keyframesKept).toBeUndefined()
   })
 
   test('keyframes above the provider cap keep the first N-1 plus the last', async () => {
@@ -181,6 +182,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     expect(recorder.requests[0]!.keyframeUrls).toHaveLength(10)
     expect(res.json().job.request.keyframeAssetIds).toHaveLength(10)
     expect(res.json().job.request.keyframesTruncated).toBe(true)
+    expect(res.json().job.request.keyframesKept).toBe(10)
   })
 
   test('auto references use brief materials, label them and skip keyframes', async () => {

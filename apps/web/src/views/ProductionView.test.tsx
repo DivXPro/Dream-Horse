@@ -137,7 +137,7 @@ function fakeApi(videoJobsList: () => VideoGenJobDto[]) {
           model: null,
           status: 'running',
           request: hasKeyframes
-            ? { ...body, keyframeDegraded: true, ...(keyframeCount > 10 ? { keyframesTruncated: true } : {}) }
+            ? { ...body, keyframeDegraded: true, ...(keyframeCount > 10 ? { keyframesTruncated: true, keyframesKept: 10 } : {}) }
             : body,
           assetIds: null,
           lastFrameAssetId: null,
@@ -768,7 +768,7 @@ describe('ProductionView 开拍链路(按卷)', () => {
       expect(calls.some((call) => call.url.includes('/video-gen/jobs') && call.body)).toBe(true)
     })
     expect(await screen.findByTestId(`flow-shoot-keyframes-truncated-${roll.id}`)).toHaveTextContent(
-      '关键帧超过模型上限',
+      '关键帧超过模型上限,已保留前 9 张与最后一张',
     )
   })
 
