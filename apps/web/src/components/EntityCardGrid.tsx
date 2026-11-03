@@ -18,6 +18,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ImageArea } from './ImageArea.js'
 import type { ImagePreviewItem } from './ImageArea.js'
 import { EntityMultiViewImage } from './EntityMultiViewImage.js'
+import { LocationImagePlaceholder } from './LocationImagePlaceholder.js'
 import { DitherField } from './DitherField.js'
 import type { RefImageState } from '../imagegen/useImageGenJobs.js'
 
@@ -638,9 +639,9 @@ function EntityCard({
             ) : item.placeholderVariant === 'dashed' ? (
               <div
                 data-placeholder-variant="dashed"
-                className="flex h-full w-full items-center justify-center rounded-xl border-2 border-dashed border-border bg-muted/40"
+                className="relative h-full w-full overflow-hidden rounded-xl border-2 border-dashed border-border bg-muted/40"
               >
-                <span className="text-xs font-medium text-muted-foreground">上传形象</span>
+                <LocationImagePlaceholder />
               </div>
             ) : (
               <div

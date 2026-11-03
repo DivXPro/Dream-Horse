@@ -434,6 +434,29 @@ test('取消新建场地不会创建空白卡片', async () => {
   expect(container.querySelectorAll('[data-testid^="entity-card-"]')).toHaveLength(2)
 })
 
+test('无图场地显示默认 SVG 场景插画，上传主图后自动替换', async () => {
+  const { runtime } = renderWithRuntime(<LocationsView />)
+  await screen.findByText('旧货码头')
+  const card = screen.getByTestId('entity-card-location_001')
+  const placeholder = within(card).getByRole('img', { name: '默认场地场景插画' })
+  expect(placeholder.tagName.toLowerCase()).toBe('svg')
+  expect(placeholder.querySelector('path[d^="M160 116"]')).toBeNull()
+  expect(placeholder.querySelector('circle[cx="160"][cy="148"]')).toBeNull()
+  expect(within(card).getByText('上传堪景图')).toBeInTheDocument()
+
+  fireEvent.change(screen.getByTestId('avatar-input-location_001'), {
+    target: { files: [new File(['x'], 'dock.png', { type: 'image/png' })] },
+  })
+  await waitFor(() => {
+    expect(runtime.entityStore.getLocation('location_001')?.imageAssetId).toBe('asset_test')
+  })
+  expect(within(card).queryByRole('img', { name: '默认场地场景插画' })).toBeNull()
+  expect(await within(card).findByRole('img', { name: '旧货码头' })).toHaveAttribute(
+    'src',
+    '/api/assets/asset_test',
+  )
+})
+
 test('上传场地图走 assetStore.upload 并更新场地卡片图片', async () => {
   const { runtime } = renderWithRuntime(<LocationsView />)
   await screen.findByText('旧货码头')
@@ -449,9 +472,10 @@ test('上传场地图走 assetStore.upload 并更新场地卡片图片', async (
   expect(uploadSpy).toHaveBeenCalledWith(file, 'location_image')
   const image = await screen.findByRole('img', { name: '旧货码头' })
   expect(image).toHaveAttribute('src', '/api/assets/asset_test')
-  // 未上传的茶馆后门仍是虚线占位，无 img。
+  // 未上传的茶馆后门仍是虚线占位与默认 SVG，没有实际场地图。
   const chaguanCard = screen.getByTestId('entity-card-location_002')
-  expect(within(chaguanCard).queryByRole('img')).not.toBeInTheDocument()
+  expect(within(chaguanCard).queryByRole('img', { name: '茶馆后门' })).not.toBeInTheDocument()
+  expect(within(chaguanCard).getByRole('img', { name: '默认场地场景插画' })).toBeInTheDocument()
 })
 
 test('编辑按钮打开场地抽屉，分组字段可编辑并保存', async () => {
