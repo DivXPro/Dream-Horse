@@ -45,29 +45,23 @@ test('DreamLoom 图标默认淡色并在 hover 时加深', async () => {
   )
 })
 
-test('剧目选择器默认隐藏边框，hover 和展开时显示边框', async () => {
+test('剧目选择器无边框,hover 仅背景高亮且宽度适应文字', async () => {
   location.hash = '#/dramas/dreamloom'
   const runtime = createTestRuntime()
   render(<AppRuntimeContext.Provider value={runtime}><AppShell /></AppRuntimeContext.Provider>)
 
   const trigger = await within(screen.getByRole('banner')).findByRole('button', { name: '暗河' })
-  expect(trigger).toHaveClass('border-transparent', 'hover:border-input', 'aria-expanded:border-input')
-  expect(trigger).not.toHaveClass('border-border')
+  expect(trigger).toHaveClass('hover:bg-sidebar-accent', 'hover:text-foreground')
+  expect(trigger).not.toHaveClass('flex-1', 'border-transparent', 'hover:border-input', 'aria-expanded:border-input', 'justify-between')
 })
 
-test('剧目选择箭头仅在 hover、聚焦或展开时显示', async () => {
+test('剧目选择器不显示下拉箭头', async () => {
   location.hash = '#/dramas/dreamloom'
   const runtime = createTestRuntime()
   render(<AppRuntimeContext.Provider value={runtime}><AppShell /></AppRuntimeContext.Provider>)
 
   const trigger = await within(screen.getByRole('banner')).findByRole('button', { name: '暗河' })
-  const arrow = trigger.querySelector('[data-icon="inline-end"]')
-  expect(arrow).toHaveClass(
-    'opacity-0',
-    'group-hover/button:opacity-100',
-    'group-focus-visible/button:opacity-100',
-    'group-aria-expanded/button:opacity-100',
-  )
+  expect(trigger.querySelector('svg')).toBeNull()
 })
 
 test('剧目名称和模块导航使用调整后的字号与字重', async () => {

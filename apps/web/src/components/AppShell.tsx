@@ -4,7 +4,6 @@ import {
   Box,
   BookOpenText,
   Check,
-  ChevronDown,
   Clapperboard,
   Earth,
   FolderOpen,
@@ -267,13 +266,9 @@ export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) 
                       <Button
                         variant="ghost"
                         size="sm"
-                        className="min-w-0 flex-1 justify-between border-transparent text-sm font-semibold hover:border-input aria-expanded:border-input"
+                        className="min-w-0 max-w-full shrink text-sm font-semibold hover:bg-sidebar-accent hover:text-foreground"
                       >
                         <span className="truncate">{currentDrama?.name ?? '选择剧目'}</span>
-                        <ChevronDown
-                          data-icon="inline-end"
-                          className="opacity-0 group-hover/button:opacity-100 group-focus-visible/button:opacity-100 group-aria-expanded/button:opacity-100"
-                        />
                       </Button>
                     }
                   />
