@@ -187,7 +187,7 @@ export function CanvasShotCard({
               variant="ghost"
               size="icon-xs"
               aria-label="上传图片"
-              className="absolute bottom-1.5 left-1.5 bg-background/80"
+              className="absolute bottom-1.5 left-1.5 bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
               onClick={() => fileInputRef.current?.click()}
             >
               <ImagePlus />

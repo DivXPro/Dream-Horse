@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { EntityCardGrid } from '../components/EntityCardGrid.js'
 import type { EntityCardItem } from '../components/EntityCardGrid.js'
+import { EntityEmptyState } from '../components/EntityEmptyState.js'
 import {
   ALL_EPISODES,
   EpisodeFilter,
@@ -294,6 +295,15 @@ export function CharactersView() {
     entityStore.upsertCharacter(next)
   }
 
+  /** 删除形象图:只清形象图,定妆照/三视图保留(生图参考换图后仍可重抽)。 */
+  const deleteAvatar = (item: EntityCardItem) => {
+    const character = entityStore.getCharacter(item.id as CharacterId)
+    if (!character) return
+    const next = { ...character }
+    delete next.avatarAssetId
+    entityStore.upsertCharacter(next)
+  }
+
   const handleDrawerClose = () => {
     setEditingId(null)
     setCreating(false)
@@ -372,8 +382,22 @@ export function CharactersView() {
         </div>
       </div>
       <TabsContent value="overview" className="flex-1 overflow-auto p-6">
-        {filteredEmptyTitle !== undefined && visibleCharacters.length === 0 ? (
-          <p className="text-sm text-muted-foreground">《{filteredEmptyTitle}》暂无出场角色</p>
+        {visibleCharacters.length === 0 ? (
+          filteredEmptyTitle !== undefined ? (
+            <EntityEmptyState
+              kind="character"
+              title={`《${filteredEmptyTitle}》暂无出场角色`}
+              description="当前筛选下没有角色，可切换其他剧集继续查看。"
+            />
+          ) : (
+            <EntityEmptyState
+              kind="character"
+              title="角色，从这里登场"
+              description="创建角色，记录形象、小传与服化道，让故事中的人物逐渐清晰。"
+              actionLabel="新建角色"
+              onAction={createCharacter}
+            />
+          )
         ) : (
           <EntityCardGrid
             items={items}
@@ -381,6 +405,7 @@ export function CharactersView() {
             onUpload={uploadAvatar}
             onUploadLook={uploadStyling}
             onDeleteLook={deleteStyling}
+            onDeleteImage={deleteAvatar}
           />
         )}
       </TabsContent>

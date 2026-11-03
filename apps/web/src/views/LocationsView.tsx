@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { EntityCardGrid } from '../components/EntityCardGrid.js'
 import type { EntityCardItem } from '../components/EntityCardGrid.js'
+import { EntityEmptyState } from '../components/EntityEmptyState.js'
 import {
   ALL_EPISODES,
   EpisodeFilter,
@@ -18,7 +19,6 @@ import { useAppRuntime } from '../runtime.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 
 const DESCRIPTION_FALLBACK = '暂无场地描述…'
-const EMPTY_HINT = '暂无场地，点击新建场地开始整理'
 
 /** 堪景图提示词预填:场地名 + 描述 + 影片美术风格(有则带上)。 */
 function locationPrompt(
@@ -222,6 +222,23 @@ export function LocationsView() {
     })
   }
 
+  const emptyState =
+    filteredEpisodeTitle !== undefined ? (
+      <EntityEmptyState
+        kind="location"
+        title={`《${filteredEpisodeTitle}》暂无场地`}
+        description="当前筛选下没有场地，可切换其他剧集继续查看。"
+      />
+    ) : (
+      <EntityEmptyState
+        kind="location"
+        title="为故事找到发生的地方"
+        description="创建场地，整理场景描述与堪景图，让每个世界都有清晰的模样。"
+        actionLabel="新建场地"
+        onAction={createLocation}
+      />
+    )
+
   return (
     <Tabs defaultValue="overview" className="flex h-full flex-col" data-testid="locations-view">
       <div className="relative flex items-center justify-between border-b border-border px-6 py-3">
@@ -248,19 +265,15 @@ export function LocationsView() {
         </div>
       </div>
       <TabsContent value="overview" className="flex-1 overflow-auto p-6">
-        {filteredEpisodeTitle !== undefined && visibleLocations.length === 0 ? (
-          <p className="text-sm text-muted-foreground">《{filteredEpisodeTitle}》暂无场地</p>
+        {visibleLocations.length === 0 ? (
+          emptyState
         ) : (
           <EntityCardGrid items={items} onEdit={(item) => setEditingId(item.id)} onUpload={uploadImage} />
         )}
       </TabsContent>
       <TabsContent value="list" className="flex-1 overflow-auto p-6">
         {visibleLocations.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            {filteredEpisodeTitle !== undefined
-              ? `《${filteredEpisodeTitle}》暂无场地`
-              : EMPTY_HINT}
-          </p>
+          emptyState
         ) : (
           <EntityListTable
             rows={visibleLocations.map((location) => ({

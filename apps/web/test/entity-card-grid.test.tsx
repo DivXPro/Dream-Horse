@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { EntityCardItem } from '../src/components/EntityCardGrid.js'
 import { EntityCardGrid } from '../src/components/EntityCardGrid.js'
@@ -34,6 +34,31 @@ const RUNNING: RefImageState = {
     error: null,
     createdAt: 1,
     updatedAt: 1,
+  },
+}
+
+const FAILED: RefImageState = {
+  ...IDLE,
+  failedJob: {
+    id: 'imgjob_failed_1',
+    dramaId: 'w',
+    provider: 'p',
+    model: null,
+    status: 'failed',
+    request: {
+      prompt: 'p',
+      mode: 'text_to_image',
+      size: { width: 1024, height: 1024 },
+      targetAssetType: 'character_avatar',
+      referenceAssetIds: [],
+      n: 1,
+      options: {},
+      refId: 'character_1',
+    },
+    assetIds: null,
+    error: { code: 'GENERATION_FAILED', message: '模型暂时不可用' },
+    createdAt: 2,
+    updatedAt: 2,
   },
 }
 
@@ -144,5 +169,53 @@ describe('EntityCardGrid 生图按钮显隐', () => {
   test('hideGen 为 true 时主图生图按钮整体不渲染', () => {
     render(<EntityCardGrid items={[makeItem({ gen: undefined, hideGen: true })]} onEdit={() => {}} onUpload={() => {}} />)
     expect(screen.queryByTestId('gen-image-character_1')).toBeNull()
+  })
+})
+
+describe('EntityCardGrid 生图失败弹窗', () => {
+  test('失败时弹出 AlertDialog 展示错误，卡片内不再渲染错误行，重试后关闭', async () => {
+    const onRetry = vi.fn()
+    render(
+      <EntityCardGrid
+        items={[makeItem({ gen: { state: FAILED, onGenerate: () => {}, onRetry } })]}
+        onEdit={() => {}}
+        onUpload={() => {}}
+      />,
+    )
+
+    const card = screen.getByTestId('entity-card-character_1')
+    expect(within(card).queryByRole('alert')).toBeNull()
+    const dialog = await screen.findByRole('alertdialog')
+    expect(dialog).toHaveTextContent('生图失败')
+    expect(dialog).toHaveTextContent('模型暂时不可用')
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '重试' }))
+    expect(onRetry).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+  })
+
+  test('关闭后同一失败任务不重复弹出，新失败任务会重新提示', async () => {
+    const item = makeItem({ gen: { state: FAILED, onGenerate: () => {} } })
+    const { rerender } = render(
+      <EntityCardGrid items={[item]} onEdit={() => {}} onUpload={() => {}} />,
+    )
+    const dialog = await screen.findByRole('alertdialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+
+    rerender(<EntityCardGrid items={[item]} onEdit={() => {}} onUpload={() => {}} />)
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+
+    const nextFailure = makeItem({
+      gen: {
+        state: {
+          ...FAILED,
+          failedJob: { ...FAILED.failedJob!, id: 'imgjob_failed_2' },
+        },
+        onGenerate: () => {},
+      },
+    })
+    rerender(<EntityCardGrid items={[nextFailure]} onEdit={() => {}} onUpload={() => {}} />)
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('模型暂时不可用')
   })
 })

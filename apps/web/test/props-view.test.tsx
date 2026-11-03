@@ -226,7 +226,7 @@ test('生图打开 ImageGenDialog 预填名称/分类/描述，提交 prop_image
 test('道具为空时两个 tab 都展示空状态提示', async () => {
   renderProps([])
   await screen.findByTestId('props-view')
-  expect(screen.getByText('暂无道具，点击新建道具开始整理')).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: '让小物件也有故事' })).toBeInTheDocument()
   fireEvent.click(screen.getByRole('tab', { name: '道具清单' }))
-  expect(screen.getByText('暂无道具，点击新建道具开始整理')).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: '让小物件也有故事' })).toBeInTheDocument()
 })

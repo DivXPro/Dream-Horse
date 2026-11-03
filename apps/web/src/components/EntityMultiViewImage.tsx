@@ -68,7 +68,7 @@ export function EntityMultiViewImage({
           size="icon-xs"
           aria-label="删除多视角"
           title="删除多视角(堪景图保留)"
-          className="bg-background/80"
+          className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
           data-testid={`delete-multi-view-${entityId}`}
           onClick={multiView.onDelete}
         >
@@ -80,7 +80,7 @@ export function EntityMultiViewImage({
         size="icon-xs"
         aria-label={hasMultiView ? '重抽多视角' : '生成多视角'}
         title={hasMultiView ? '以当前堪景图重抽多视角' : '以堪景图生成多视角'}
-        className="bg-background/80"
+        className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
         data-testid={`gen-multi-view-${entityId}`}
         onClick={requestGenerate}
       >

@@ -19,7 +19,6 @@ import { ImageArea } from './ImageArea.js'
 import type { ImagePreviewItem } from './ImageArea.js'
 import { EntityMultiViewImage } from './EntityMultiViewImage.js'
 import { DitherField } from './DitherField.js'
-import { GenErrorAlert } from './GenErrorAlert.js'
 import type { RefImageState } from '../imagegen/useImageGenJobs.js'
 
 /** Icon-labelled stat shown under the card media (e.g. Clapperboard + "2场"). */
@@ -122,6 +121,8 @@ export type EntityCardGridProps = {
   onUploadLook?: (item: EntityCardItem, file: File) => void | Promise<void>
   /** Delete the 定妆照 in the 服化道 tab. */
   onDeleteLook?: (item: EntityCardItem) => void
+  /** Delete the main image (角色形象 / 场景堪景图) in the 形象 tab. */
+  onDeleteImage?: (item: EntityCardItem) => void
 }
 
 const LOOK_NOTE_FALLBACK = '暂无服化道描述…'
@@ -246,16 +247,42 @@ function GenButton({
   )
 }
 
-/** Inline failure alert with retry (mirrors the shot card's video error row). */
+/** 生图失败用模态 Alert 提示;关闭只忽略当前任务,新失败仍会再次弹出。 */
 function GenError({ gen, testId }: { gen: EntityCardGen; testId: string }) {
-  if (!gen.state.failedJob || gen.state.activeJob) return null
+  const [dismissedJobId, setDismissedJobId] = useState<string | null>(null)
+  const failedJob = gen.state.failedJob
+  const open = failedJob !== null && gen.state.activeJob === null && dismissedJobId !== failedJob.id
+  const dismiss = () => {
+    if (failedJob) setDismissedJobId(failedJob.id)
+  }
   return (
-    <GenErrorAlert
-      testId={testId}
-      title="生图失败"
-      message={gen.state.failedJob.error?.message ?? '生图失败'}
-      onRetry={gen.onRetry ?? gen.onGenerate}
-    />
+    <AlertDialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) dismiss()
+      }}
+    >
+      <AlertDialogContent data-testid={testId}>
+        <AlertDialogHeader>
+          <AlertDialogTitle>生图失败</AlertDialogTitle>
+          <AlertDialogDescription>
+            {failedJob?.error?.message ?? '生图失败,请稍后重试。'}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>关闭</AlertDialogCancel>
+          <AlertDialogAction
+            onClick={() => {
+              const retry = gen.onRetry ?? gen.onGenerate
+              dismiss()
+              retry()
+            }}
+          >
+            重试
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   )
 }
 
@@ -265,12 +292,15 @@ function EntityCard({
   onUpload,
   onUploadLook,
   onDeleteLook,
+  onDeleteImage,
 }: {
   item: EntityCardItem
   onEdit: (item: EntityCardItem) => void
   onUpload: (item: EntityCardItem, file: File) => void
   onUploadLook?: (item: EntityCardItem, file: File) => void
   onDeleteLook?: (item: EntityCardItem) => void
+  /** 形象 tab 主图删除回调(服化道 tab 用 onDeleteLook)。 */
+  onDeleteImage?: (item: EntityCardItem) => void
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const lookInputRef = useRef<HTMLInputElement>(null)
@@ -368,7 +398,7 @@ function EntityCard({
             size="icon-xs"
             aria-label="删除三视图"
             title="删除三视图(定妆照保留)"
-            className="bg-background/80"
+            className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
             data-testid={`delete-three-view-${item.id}`}
             onClick={item.look.onThreeViewDelete}
           >
@@ -381,7 +411,7 @@ function EntityCard({
             size="icon-xs"
             aria-label="删除定妆照"
             title="删除定妆照(三视图一并删除)"
-            className="bg-background/80"
+            className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
             data-testid={`delete-styling-${item.id}`}
             onClick={() => onDeleteLook?.(item)}
           >
@@ -395,7 +425,7 @@ function EntityCard({
               size="icon-xs"
               aria-label="重抽三视图"
               title="以当前定妆照重抽三视图"
-              className="bg-background/80"
+              className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
               data-testid={`gen-three-view-${item.id}`}
               onClick={() => setThreeViewConfirm(true)}
             >
@@ -410,7 +440,7 @@ function EntityCard({
                 size="icon-xs"
                 aria-label="重抽定妆照"
                 title="以当前形象图重抽定妆照"
-                className="bg-background/80"
+                className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
                 data-testid={`regen-styling-${item.id}`}
                 onClick={() => stylingGen.onGenerate()}
               >
@@ -423,7 +453,7 @@ function EntityCard({
                 size="icon-xs"
                 aria-label="生成三视图"
                 title="以定妆照生成三视图"
-                className="bg-background/80"
+                className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
                 data-testid={`gen-three-view-${item.id}`}
                 onClick={() => setThreeViewConfirm(true)}
               >
@@ -431,6 +461,45 @@ function EntityCard({
               </Button>
             )}
           </>
+        )}
+      </div>
+    )
+  })()
+  // 形象 tab hover 操作组(媒体区右下,与服化道同一布局):删除形象图 +
+  // 重抽形象。multiView(堪景多视角)卡片有自己的操作组,不在此叠加。
+  const mainHoverActions = (() => {
+    if (lookActive || item.imageUrl === undefined || item.multiView !== undefined) return undefined
+    if (genRunning || uploadRunning) return undefined
+    const mainGen = item.gen
+    const canReRoll = mainGen !== undefined && mainGen.disabledHint === undefined
+    if (onDeleteImage === undefined && !canReRoll) return undefined
+    return (
+      <div className="absolute right-2 bottom-2 z-10 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+        {onDeleteImage !== undefined && (
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label="删除形象图"
+            title="删除形象图(定妆照保留)"
+            className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
+            data-testid={`delete-image-${item.id}`}
+            onClick={() => onDeleteImage(item)}
+          >
+            <Trash2 />
+          </Button>
+        )}
+        {canReRoll && (
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label="重抽形象图"
+            title="以人物形象提示词重抽形象图"
+            className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
+            data-testid={`regen-image-${item.id}`}
+            onClick={() => mainGen!.onGenerate()}
+          >
+            <RefreshCw />
+          </Button>
         )}
       </div>
     )
@@ -550,6 +619,7 @@ function EntityCard({
                   {...(item.previewImages !== undefined
                     ? { previewImages: item.previewImages }
                     : {})}
+                  {...(mainHoverActions !== undefined ? { actions: mainHoverActions } : {})}
                 />
               )
             ) : item.placeholderVariant === 'dashed' ? (
@@ -649,10 +719,6 @@ function EntityCard({
                 </p>
               )}
             </>
-          )}
-          {/* 生图失败行:跟随当前 tab 的生成链(形象/定妆照/堪景图) */}
-          {activeGen !== undefined && (
-            <GenError gen={activeGen} testId={`entity-card-gen-error-${item.id}`} />
           )}
         </CardContent>
         <CardFooter className="gap-2">
@@ -782,6 +848,10 @@ function EntityCard({
           )}
         </CardFooter>
       </Card>
+      {/* 生图失败弹窗跟随当前 tab 的生成链(形象/定妆照/堪景图)。 */}
+      {activeGen !== undefined && (
+        <GenError gen={activeGen} testId={`entity-card-gen-error-${item.id}`} />
+      )}
       {/* 三视图生成/重抽的二次确认:生成消耗一次生图调用;重抽会替换现有
           三视图(旧图回收)。 */}
       <AlertDialog open={threeViewConfirm} onOpenChange={setThreeViewConfirm}>
@@ -826,6 +896,7 @@ export function EntityCardGrid({
   onUpload,
   onUploadLook,
   onDeleteLook,
+  onDeleteImage,
 }: EntityCardGridProps) {
   return (
     <div
@@ -840,6 +911,7 @@ export function EntityCardGrid({
           onUpload={onUpload}
           {...(onUploadLook !== undefined ? { onUploadLook } : {})}
           {...(onDeleteLook !== undefined ? { onDeleteLook } : {})}
+          {...(onDeleteImage !== undefined ? { onDeleteImage } : {})}
         />
       ))}
     </div>

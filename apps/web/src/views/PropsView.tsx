@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { EntityCardGrid } from '../components/EntityCardGrid.js'
 import type { EntityCardItem } from '../components/EntityCardGrid.js'
+import { EntityEmptyState } from '../components/EntityEmptyState.js'
 import { EntityListTable } from '../components/EntityListTable.js'
 import { EntityEditDrawer } from '../components/EntityEditDrawer.js'
 import { ImageGenDialog } from '../components/ImageGenDialog.js'
@@ -13,7 +14,6 @@ import { useAppRuntime } from '../runtime.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 
 const DESCRIPTION_FALLBACK = '暂无描述…'
-const EMPTY_HINT = '暂无道具，点击新建道具开始整理'
 
 /** 道具设定图提示词预填:名称 + 分类 + 描述(有则带上)。 */
 function propPrompt(prop: Prop): string {
@@ -121,6 +121,16 @@ export function PropsView() {
     })
   }
 
+  const emptyState = (
+    <EntityEmptyState
+      kind="prop"
+      title="让小物件也有故事"
+      description="创建道具，集中管理分类、描述与设定图，完善故事中的每个细节。"
+      actionLabel="新建道具"
+      onAction={createProp}
+    />
+  )
+
   return (
     <Tabs defaultValue="overview" className="flex h-full flex-col" data-testid="props-view">
       <div className="relative flex items-center justify-between border-b border-border px-6 py-3">
@@ -141,7 +151,7 @@ export function PropsView() {
       </div>
       <TabsContent value="overview" className="flex-1 overflow-auto p-6">
         {props.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{EMPTY_HINT}</p>
+          emptyState
         ) : (
           <EntityCardGrid
             items={items}
@@ -152,7 +162,7 @@ export function PropsView() {
       </TabsContent>
       <TabsContent value="list" className="flex-1 overflow-auto p-6">
         {props.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{EMPTY_HINT}</p>
+          emptyState
         ) : (
           <EntityListTable
             rows={props.map((prop) => ({

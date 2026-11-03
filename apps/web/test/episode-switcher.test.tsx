@@ -1,10 +1,25 @@
 import '@testing-library/jest-dom/vitest'
-import { expect, test } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { fireEvent, screen, within } from '@testing-library/react'
 import { act } from 'react'
 import { createEpisode } from '@dreamloom/script-core'
 import { EpisodeSwitcher } from '../src/components/EpisodeSwitcher.js'
 import { renderWithRuntime } from './helpers.js'
+
+// jsdom 的 getBoundingClientRect 恒返回零矩形;导轨可见性判断依赖真实几何,
+// 按元素角色注入伪矩形模拟浏览器布局(与 script-react HookSidebar 测试一致)。
+beforeEach(() => {
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+    this: Element,
+  ) {
+    if (this.hasAttribute('data-hook-sidebar')) return new DOMRect(0, 100, 240, 400)
+    if (this.hasAttribute('data-hook-sidebar-item')) return new DOMRect(0, 100, 240, 30)
+    return new DOMRect(0, 0, 0, 0)
+  })
+})
+afterEach(() => {
+  vi.restoreAllMocks()
+})
 
 function renderSwitcher() {
   const { runtime, ...rest } = renderWithRuntime(<EpisodeSwitcher episodeId="episode_001" />)
