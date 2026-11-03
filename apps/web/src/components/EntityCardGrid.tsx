@@ -451,7 +451,10 @@ function EntityCard({
     >
       {/* 形象/服化道 tab:撑满卡宽;选中项与卡身无缝。未选中项的描边拆三件:
           before 画分隔线+底边直线段(距外角 12px 处收笔,避免横线穿出圆角),
-          after 在外下角画向下弯的肘形弧接续。 */}
+          after 在外下角画向下弯的肘形弧接续。
+          弧线下方/底边线以下必须是卡身色,否则按钮的 bg-muted/40 会从透明
+          伪元素透出(中间角)或显式铺满(after)形成漏色;故按钮叠一层径向渐变
+          把角盒内弧线外侧补成 var(--card),after 底色也用 card。 */}
       {hasLook && (
         <div role="tablist" aria-label={`${item.name}卡片视图`} className="flex">
           {(
@@ -472,12 +475,20 @@ function EntityCard({
                 tab === value
                   ? 'bg-card text-foreground'
                   : cn(
-                      'relative bg-muted/40 text-muted-foreground after:absolute after:top-full after:-mt-px after:h-3 after:w-3 after:border-t after:border-border/60 after:bg-muted/40 before:absolute before:inset-y-0 before:border-b before:border-border/60 hover:bg-muted/70 hover:text-foreground hover:after:bg-muted/70',
+                      'relative bg-muted/40 text-muted-foreground after:absolute after:top-full after:-mt-px after:h-3 after:w-3 after:border-t after:border-border/60 after:bg-card before:absolute before:inset-y-0 before:border-b before:border-border/60 hover:bg-muted/70 hover:text-foreground',
                       value === 'main'
-                        ? // 分隔线在右侧(border-r 顺 rounded-br 弯入底边线),外角在左
-                          'before:right-0 before:left-3 before:rounded-br-xl before:border-r after:left-0 after:rounded-tl-xl after:border-l'
-                        : // 分隔线在左侧(border-l 顺 rounded-bl 弯入底边线),外角在右
-                          'before:right-3 before:left-0 before:rounded-bl-xl before:border-l after:right-0 after:rounded-tr-xl after:border-r',
+                        ? // 分隔线在右侧(border-r 顺 rounded-br 弯入底边线),外角在左;
+                          // 角盒在右下角,渐变圆心对盒左上角
+                          cn(
+                            'before:right-0 before:left-3 before:rounded-br-xl before:border-r after:left-0 after:rounded-tl-xl after:border-l',
+                            '[background-image:radial-gradient(circle_at_0%_0%,transparent_0_12.5px,var(--card)_13px)] [background-size:14px_14px] [background-position:right_bottom] [background-repeat:no-repeat]',
+                          )
+                        : // 分隔线在左侧(border-l 顺 rounded-bl 弯入底边线),外角在右;
+                          // 角盒在左下角,渐变圆心对盒右上角
+                          cn(
+                            'before:right-3 before:left-0 before:rounded-bl-xl before:border-l after:right-0 after:rounded-tr-xl after:border-r',
+                            '[background-image:radial-gradient(circle_at_100%_0%,transparent_0_12.5px,var(--card)_13px)] [background-size:14px_14px] [background-position:left_bottom] [background-repeat:no-repeat]',
+                          ),
                     ),
               )}
             >
