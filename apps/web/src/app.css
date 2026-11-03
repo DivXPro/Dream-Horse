@@ -184,8 +184,8 @@
 
 /* The writing view renders the scene outline in its own sidebar column, so
    the outline embedded inside ScriptEditor is hidden in this layout. */
-.dl-script-view .dl-script-editor > .dl-outline {
-    display: none;
+.dl-script-view .dl-script-editor .dl-outline {
+  display: none;
 }
 
 /* Canvas order connectors: the dash pattern (2 10, set on the path) marches

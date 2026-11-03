@@ -13,6 +13,7 @@ import { locateScene } from '../editor/locate-scene.js'
 import { findCurrentScene } from '../extensions/script-commands.js'
 import { useScriptFormatConfig } from '../hooks/useScriptFormatConfig.js'
 import { HoverScrollText } from './HoverScrollText.js'
+import { HookSidebar } from './HookSidebar.js'
 
 /**
  * Renders scene headings from the episode projection. In the script editor the
@@ -102,33 +103,36 @@ function OutlineSceneList({
   })
 
   return (
-    <ul className="dl-outline" data-testid="dl-outline">
-      {projection.scenes.map((scene) => {
-        const current = scene.sceneId === currentSceneId
-        const number = numbers.get(scene.sceneId) ?? null
-        return (
-          <li key={scene.sceneId}>
-            <div className="dl-outline-row">
-              <button
-                type="button"
-                className={`dl-outline-main${current ? ' dl-outline-current' : ''}`}
-                aria-current={current ? 'true' : undefined}
-                onClick={onSelect ? () => onSelect(scene.sceneId) : undefined}
-              >
-                <HoverScrollText>
-                  {number !== null && (
-                    <>
-                      <span className="dl-outline-num">{number}.</span>{' '}
-                    </>
-                  )}
-                  <OutlineHeading scene={scene} omittedText={config.omittedText} />
-                </HoverScrollText>
-              </button>
-            </div>
-          </li>
-        )
-      })}
-    </ul>
+    <HookSidebar activeIndex={projection.scenes.findIndex((scene) => scene.sceneId === currentSceneId)}>
+      <ul className="dl-outline" data-testid="dl-outline">
+        {projection.scenes.map((scene) => {
+          const current = scene.sceneId === currentSceneId
+          const number = numbers.get(scene.sceneId) ?? null
+          return (
+            <li key={scene.sceneId}>
+              <div className="dl-outline-row">
+                <button
+                  type="button"
+                  className={`dl-outline-main${current ? ' dl-outline-current' : ''}`}
+                  data-hook-sidebar-item=""
+                  aria-current={current ? 'true' : undefined}
+                  onClick={onSelect ? () => onSelect(scene.sceneId) : undefined}
+                >
+                  <HoverScrollText>
+                    {number !== null && (
+                      <>
+                        <span className="dl-outline-num">{number}.</span>{' '}
+                      </>
+                    )}
+                    <OutlineHeading scene={scene} omittedText={config.omittedText} />
+                  </HoverScrollText>
+                </button>
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+    </HookSidebar>
   )
 }
 

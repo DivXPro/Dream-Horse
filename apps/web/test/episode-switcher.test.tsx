@@ -22,24 +22,44 @@ function menuButtonOf(rowEl: HTMLElement) {
   return within(li).getByTestId('episode-menu')
 }
 
-test('选中行的 accent 底色覆盖整行(含右侧 ⋯ 按钮位),非选中行 hover 底色同理', async () => {
+test('剧集列表用 HookSidebar 拐角导轨表达选中，不再使用整行底色', async () => {
   const { episode2 } = renderSwitcher()
   const row1 = await screen.findByTestId('episode-item-episode_001')
-  const li1 = row1.closest('li')!
+  const sidebar = screen.getByTestId('episode-hook-sidebar')
 
-  // 选中底色在行容器上:整行连续覆盖右侧 ⋯ 按钮,标题按钮不再单独成色块
-  expect(li1).toHaveClass('bg-accent', 'text-accent-foreground')
-  expect(within(li1).getByTestId('episode-menu')).toBeInTheDocument()
-  expect(row1).not.toHaveClass('bg-accent')
-  expect(row1).toHaveClass('font-normal')
+  expect(sidebar).toHaveAttribute('data-hook-sidebar')
+  expect(within(sidebar).getByTestId('hook-sidebar-active-rail')).toHaveAttribute(
+    'data-visible',
+    'true',
+  )
+  expect(row1.closest('li')).toHaveAttribute('data-hook-sidebar-item')
+  expect(row1).toHaveAttribute('aria-current', 'page')
+  expect(row1.closest('li')).not.toHaveClass('bg-accent', 'text-accent-foreground')
+  expect(row1).toHaveClass('font-normal', 'text-foreground')
 
-  // 非选中行:hover 只改变行容器底色,文字样式与选中行完全一致。
   const row2 = await screen.findByTestId(`episode-item-${episode2}`)
-  expect(row2.closest('li')).toHaveClass('hover:bg-muted')
-  expect(row2).not.toHaveClass('hover:bg-muted')
-  expect(row2).toHaveClass('font-normal', 'text-accent-foreground')
-  expect(row2).not.toHaveClass('group-hover:text-foreground')
-  expect(row2.className).toBe(row1.className)
+  expect(row2.closest('li')).toHaveAttribute('data-hook-sidebar-item')
+  expect(row2).not.toHaveAttribute('aria-current')
+  expect(row2.closest('li')).not.toHaveClass('hover:bg-muted')
+  expect(row2).toHaveClass('font-normal', 'text-muted-foreground')
+})
+
+test('悬停或聚焦非当前剧集时显示淡色导轨，离开后收起', async () => {
+  const { episode2 } = renderSwitcher()
+  const sidebar = screen.getByTestId('episode-hook-sidebar')
+  const row2 = await screen.findByTestId(`episode-item-${episode2}`)
+  const hoverRail = within(sidebar).getByTestId('hook-sidebar-hover-rail')
+
+  expect(hoverRail).toHaveAttribute('data-visible', 'false')
+  fireEvent.mouseOver(menuButtonOf(row2))
+  expect(hoverRail).toHaveAttribute('data-visible', 'true')
+  fireEvent.mouseLeave(sidebar)
+  expect(hoverRail).toHaveAttribute('data-visible', 'false')
+
+  fireEvent.focus(row2)
+  expect(hoverRail).toHaveAttribute('data-visible', 'true')
+  fireEvent.blur(row2)
+  expect(hoverRail).toHaveAttribute('data-visible', 'false')
 })
 
 test('每行的 ⋯ 菜单常挂载:选中行常显,其余行 hover 显隐(opacity 由 group-hover 控制)', async () => {

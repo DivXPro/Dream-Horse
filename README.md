@@ -60,3 +60,9 @@ Stage routes:
 - `#/dramas/dreamloom/stage` — drama scene catalog
 - `#/stage` — global scene and model library
 - `#/stage/:sceneId` — exact scene editor URL
+
+## UI credits
+
+- The shared HookSidebar is adapted from
+  [Rare UI's Hook Sidebar](https://www.rareui.com/components/hooksidebar), used
+  under its license with attribution as required by that license.

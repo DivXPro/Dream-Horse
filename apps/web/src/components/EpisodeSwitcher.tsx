@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { MoreHorizontal } from 'lucide-react'
+import { MoreHorizontal, Plus } from 'lucide-react'
 import { createEpisode, deleteEpisode, renameEpisode } from '@dreamloom/script-core'
 import type { EpisodeId, DramaSession } from '@dreamloom/script-core'
-import { HoverScrollText } from '@dreamloom/script-react'
+import { HoverScrollText, HookSidebar } from '@dreamloom/script-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -21,7 +21,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { cn } from '@/lib/utils'
 import { useAppRuntime } from '../runtime.js'
 import { useHashRoute } from '../router.js'
 
@@ -49,8 +48,8 @@ export function createEpisodeAndGo(session: DramaSession, goEpisode: (id: Episod
 }
 
 /**
- * The episode list: one row per episode, the current one with an accent
- * background (the scene outline uses the same selection cue). Row-level operations
+ * The episode list: one row per episode, with HookSidebar's springing corner
+ * rail marking the current episode (the scene outline uses the same cue).
  * (rename, delete via AlertDialog — disabled on the last episode, the command
  * layer rejects it too) live in a menu on each row: hover any row to reveal
  * its trigger, no selection needed; the actions apply to that row. Creating
@@ -88,22 +87,30 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
   }
 
   return (
-    <div className="border-b border-border px-2 pt-1 pb-2" data-testid="episode-switcher">
-      <ul className="flex flex-col gap-0.5" aria-label="集列表">
+    <div className="border-b border-border px-2 pt-2 pb-2" data-testid="episode-switcher">
+      <div className="flex h-8 items-start justify-between pl-0.5">
+        <h1 className="text-sm font-medium text-muted-foreground">剧集</h1>
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="ghost"
+          className="text-muted-foreground"
+          aria-label="新建集"
+          data-testid="episode-create"
+          onClick={() => createEpisodeAndGo(session, goEpisode)}
+        >
+          <Plus />
+        </Button>
+      </div>
+      <HookSidebar
+        activeIndex={episodeIds.indexOf(episodeId)}
+        data-testid="episode-hook-sidebar"
+      >
+        <ul className="flex flex-col gap-0.5" aria-label="集列表">
         {episodeIds.map((id) => {
           const current = id === episodeId
           return (
-            <li
-              key={id}
-              className={cn(
-                'group flex items-center gap-1 rounded-md',
-                // 选中/hover 底色放在行容器上:整行连续覆盖右侧 ⋯ 按钮位
-                // (参照「剧本/分镜」子导航的整行色块);行内重命名时不衬底,
-                // 避免输入框透出 accent 底色。
-                renamingId !== id &&
-                  (current ? 'bg-accent text-accent-foreground' : 'hover:bg-muted'),
-              )}
-            >
+            <li key={id} className="group flex items-center gap-1" data-hook-sidebar-item="">
               {renamingId === id ? (
                 /* 行内重命名:输入框顶替当前行,其他行不动;回车/失焦提交,
                    Esc 取消。 */
@@ -130,7 +137,9 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
                     setRenameValue(session.getEpisodeTitle(id) ?? '')
                     setRenamingId(id)
                   }}
-                  className="min-w-0 flex-1 rounded-md px-2 py-1.5 text-left text-sm font-normal text-accent-foreground"
+                  className={`min-w-0 flex-1 rounded-lg py-1.5 pl-5 pr-2 text-left text-sm font-normal transition-colors duration-150 motion-reduce:transition-none ${
+                    current ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
+                  }`}
                 >
                   <HoverScrollText>{session.getEpisodeTitle(id) ?? id}</HoverScrollText>
                 </button>
@@ -186,7 +195,8 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
             </li>
           )
         })}
-      </ul>
+        </ul>
+      </HookSidebar>
       <AlertDialog open={deletingId !== null} onOpenChange={(open) => { if (!open) setDeletingId(null) }}>
         <AlertDialogContent data-testid="episode-delete-dialog">
           <AlertDialogHeader>

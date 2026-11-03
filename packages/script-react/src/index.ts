@@ -75,6 +75,8 @@ export {
 } from './pagination/pagination-plugin.js'
 export { DefaultCharacterCard } from './components/DefaultCharacterCard.js'
 export { HoverScrollText } from './components/HoverScrollText.js'
+export { HookSidebar } from './components/HookSidebar.js'
+export type { HookSidebarProps } from './components/HookSidebar.js'
 export { FormatPanel } from './components/FormatPanel.js'
 export type {
   FormatPanelComponent,

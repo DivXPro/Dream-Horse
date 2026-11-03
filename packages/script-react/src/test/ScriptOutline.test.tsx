@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import type { SceneId } from '@dreamloom/script-core'
 import {
   createMemoryEntityDictionary,
   createDramaSession,
@@ -9,12 +10,21 @@ import {
 } from '@dreamloom/script-core'
 import { ScriptOutline } from '../index.js'
 
-function renderOutline(format: 'hollywood' | 'asian' = 'hollywood') {
+function renderOutline(
+  format: 'hollywood' | 'asian' = 'hollywood',
+  selectedSceneId?: SceneId,
+) {
   const session = createDramaSession(seedFeatureFilm())
   const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
   const projection = getEpisodeProjection(session, dictionary, 'episode_001')
   render(
-    <ScriptOutline session={session} projection={projection} editor={null} format={format} />,
+    <ScriptOutline
+      session={session}
+      projection={projection}
+      editor={null}
+      format={format}
+      selectedSceneId={selectedSceneId ?? null}
+    />,
   )
   return { outline: screen.getByTestId('dl-outline'), session, dictionary }
 }
@@ -70,5 +80,31 @@ describe('ScriptOutline 固定亚洲格式', () => {
     expect(text).toHaveClass('dl-hover-scroll-text')
     expect(text?.textContent).toBe('1. 旧货码头 夜 内')
     expect(text?.querySelector('.dl-outline-meta')?.textContent).toBe('夜 内')
+  })
+
+  it('uses a hook rail for the selected scene and a dimmer rail on hover or focus', () => {
+    const { outline } = renderOutline('asian', 'scene_002' as SceneId)
+    const sidebar = outline.parentElement!
+    const buttons = mainButtons(outline)
+
+    expect(sidebar).toHaveAttribute('data-hook-sidebar')
+    expect(within(sidebar).getByTestId('hook-sidebar-active-rail')).toHaveAttribute(
+      'data-visible',
+      'true',
+    )
+    expect(buttons[1]).toHaveAttribute('data-hook-sidebar-item')
+    expect(buttons[1]).toHaveAttribute('aria-current', 'true')
+
+    const hoverRail = within(sidebar).getByTestId('hook-sidebar-hover-rail')
+    expect(hoverRail).toHaveAttribute('data-visible', 'false')
+    fireEvent.mouseOver(buttons[0]!)
+    expect(hoverRail).toHaveAttribute('data-visible', 'true')
+    fireEvent.mouseLeave(sidebar)
+    expect(hoverRail).toHaveAttribute('data-visible', 'false')
+
+    fireEvent.focus(buttons[0]!)
+    expect(hoverRail).toHaveAttribute('data-visible', 'true')
+    fireEvent.blur(buttons[0]!)
+    expect(hoverRail).toHaveAttribute('data-visible', 'false')
   })
 })

@@ -37,6 +37,34 @@
   align-items: center;
 }
 
+/* HookSidebar: caller-owned rows with a springing active rail and a dimmer
+   hover/focus rail. The rail lives in the left padding, outside the text. */
+.dl-hook-sidebar {
+  position: relative;
+}
+
+.dl-hook-rail {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+}
+
+.dl-hook-rail-line {
+  position: absolute;
+  left: 2px;
+  width: 1px;
+}
+
+.dl-hook-rail-corner {
+  position: absolute;
+  left: 2px;
+}
+
+.dl-hook-rail-hover {
+  color: var(--muted-foreground, #737873);
+  color: color-mix(in oklab, var(--foreground, #171a19) 30%, transparent);
+}
+
 .dl-outline {
   list-style: none;
   margin: 0;
@@ -62,27 +90,32 @@
   min-width: 0;
 }
 
-/* 大纲行:整行可点,内边距与侧栏其他列表行(集列表)一致;
-   场次名字号比正文小一号(0.875rem ≈ Tailwind text-sm),所有行统一中等字重。 */
+/* 大纲行:左侧留出 HookSidebar 导轨位,文字保持常规字重。
+   选中态由拐角导轨表达,不再使用整行底色。 */
 .dl-outline button {
   display: block;
   width: 100%;
-  padding: 0.375rem 0.5rem;
+  padding: 0.375rem 0.5rem 0.375rem 1.25rem;
   border-radius: 6px;
   text-align: left;
   font-size: 0.875rem;
-  font-weight: 500;
-  color: var(--accent-foreground, #171a19);
+  font-weight: 400;
+  color: var(--muted-foreground, #737873);
+  transition: color 150ms ease-in-out;
 }
 
-/* 大纲选中/hover 态只改变底色,不再切换文字颜色或字重。
-   宿主(apps/web)提供 accent/muted 令牌。 */
 .dl-outline button:not(.dl-outline-current):hover {
-  background-color: var(--muted, #e8eae9);
+  color: var(--foreground, #171a19);
 }
 
 .dl-outline button.dl-outline-current {
-  background-color: var(--accent, #e8eae9);
+  color: var(--foreground, #171a19);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dl-outline button {
+    transition: none;
+  }
 }
 
 /* 大纲行的元信息(日夜、场内外):用透明度做出比行色更浅一层的效果,

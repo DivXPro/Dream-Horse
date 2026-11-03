@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { Editor } from '@tiptap/core'
-import { Clapperboard, Info, MessageCircle, Plus, ScrollText, Share2, X } from 'lucide-react'
+import { Clapperboard, Info, MessageCircle, ScrollText, Share2, X } from 'lucide-react'
 import {
   ScriptEditor,
   ScriptOutline,
@@ -16,7 +16,7 @@ import { SegmentedTabs } from '@/components/SegmentedTabs'
 import { cn } from '@/lib/utils'
 import { useAppRuntime } from '../runtime.js'
 import { useHashRoute } from '../router.js'
-import { EpisodeSwitcher, createEpisodeAndGo, useGoEpisode } from '../components/EpisodeSwitcher.js'
+import { EpisodeSwitcher } from '../components/EpisodeSwitcher.js'
 import { ScriptInfoPanel } from '../components/ScriptInfoPanel.js'
 import { StoryboardPage } from './StoryboardPage.js'
 
@@ -35,7 +35,6 @@ const SUB_NAV = [
 export function ScriptView() {
   const { session, entityStore } = useAppRuntime()
   const { route, navigate } = useHashRoute()
-  const goEpisode = useGoEpisode()
   const subView = route.name === 'storyboard' ? 'storyboard' : 'script'
   const [format, setFormat] = useState<ScriptFormat>(() => session.getPreferredFormat())
   const [editor, setEditor] = useState<Editor | null>(null)
@@ -255,23 +254,9 @@ export function ScriptView() {
             }
           />
         </nav>
-        <div className="mt-2 flex h-7 shrink-0 items-center justify-between pl-4 pr-2">
-          <h1 className="text-sm font-medium text-muted-foreground">剧集</h1>
-          <Button
-            type="button"
-            size="icon-sm"
-            variant="ghost"
-            className="text-muted-foreground"
-            aria-label="新建集"
-            data-testid="episode-create"
-            onClick={() => createEpisodeAndGo(session, goEpisode)}
-          >
-            <Plus />
-          </Button>
-        </div>
         <EpisodeSwitcher episodeId={episodeId} />
         <div className="flex min-h-0 flex-1 flex-col px-2 py-2" data-testid="script-outline-sidebar">
-          <h2 className="px-2 pb-2 text-sm font-medium text-muted-foreground">场次</h2>
+          <h2 className="px-0.5 pb-3 text-sm font-medium text-muted-foreground">场次</h2>
           <div className="min-h-0 flex-1 overflow-auto">
             {(editor || subView === 'storyboard') && (
               <ScriptOutline

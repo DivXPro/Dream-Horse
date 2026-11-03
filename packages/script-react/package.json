@@ -30,6 +30,7 @@
     "@dreamloom/script-core": "workspace:*",
     "@tiptap/suggestion": "^3.29.2",
     "loro-prosemirror": "^0.4.3",
+    "motion": "^13.4.4",
     "prosemirror-virtual-cursor": "0.4.2"
   },
   "peerDependencies": {
