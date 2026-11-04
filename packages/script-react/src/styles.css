@@ -442,6 +442,16 @@
   color: var(--dl-muted-color, #6b7370);
   font-size: 13px;
 }
+/* 可点击场号(场号菜单触发器):行内 span 换底为 Base UI Menu.Trigger,
+   保持行内排版的同时给出可点暗示。 */
+.dl-scene-heading .dl-scene-no[role='button'] {
+  cursor: pointer;
+  border-radius: 3px;
+}
+.dl-scene-heading .dl-scene-no[role='button']:hover {
+  color: var(--dl-primary-color, #2f6f5e);
+  text-decoration: underline dotted;
+}
 
 .dl-scene-heading .dl-scene-heading-area {
   position: relative;

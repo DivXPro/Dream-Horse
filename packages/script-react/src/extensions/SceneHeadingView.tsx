@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { Editor, NodeViewProps } from '@tiptap/core'
 import { NodeViewContent, NodeViewWrapper } from '@tiptap/react'
 import type { Node as PMNode } from '@tiptap/pm/model'
+import { Menu } from '@base-ui/react/menu'
 import type {
   EntityDictionary,
   IntExt,
@@ -11,6 +12,7 @@ import type {
   ScriptFormatConfig,
   DramaSession,
 } from '@dreamloom/script-core'
+import { setSceneStatus } from '@dreamloom/script-core'
 import { deriveSceneNumber, parseHeadingFields, shortIntExt } from '../editor/format.js'
 import type { SceneRef } from '../editor/format.js'
 import { applySceneHeadingFields } from './heading-editor/apply-fields.js'
@@ -399,11 +401,11 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
 
   const config = session?.getFormatConfig()
   const hidden = config ? config.minimal || !config.showSceneNumbers : false
+  const sceneId = node.attrs.sceneId as SceneId | null
+  const live = sceneId ? session?.getScene(sceneId) : undefined
+  const status = (live?.status ?? node.attrs.status) as SceneStatus
   let numberText = ''
   if (config && !hidden) {
-    const sceneId = node.attrs.sceneId as SceneId | null
-    const live = sceneId ? session!.getScene(sceneId) : undefined
-    const status = (live?.status ?? node.attrs.status) as SceneStatus
     if (status === 'omitted') {
       numberText = config.omittedText
     } else {
@@ -411,6 +413,17 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
       numberText =
         number === null ? '' : config.numberingStyle === 'asian' ? `第${number}场` : `${number}.`
     }
+  }
+
+  // 场号菜单:仅 OMITTED 开关。取消省略回到 draft(状态不记忆省略前的值)。
+  const [numberMenuOpen, setNumberMenuOpen] = useState(false)
+  const toggleOmitted = () => {
+    if (!session || !sceneId || !live) return
+    const result = setSceneStatus(session, {
+      sceneId,
+      status: live.status === 'omitted' ? 'draft' : 'omitted',
+    })
+    if (result.ok) setNumberMenuOpen(false)
   }
 
   // Keep a custom (non-preset) value selectable; an empty value is not an
@@ -478,10 +491,47 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
           {/* 场号必须是 formatted 里的普通行内文本(而非 flex 项/原子
               inline-block):只有与字段段共享同一个行盒,浏览器才会按文本基线
               对齐——实测 Blink 对嵌套 inline-block 结构算出的基线会偏低约
-              13px,flex/原子盒方案都会把场号压到文字线之下。 */}
-          <span className="dl-scene-no" contentEditable={false} hidden={hidden}>
-            {numberText}
-          </span>
+              13px,flex/原子盒方案都会把场号压到文字线之下。可点击的场号
+              同样保持行内 span(用 Base UI Menu 的 render prop 换底),
+              菜单浮层 portal 到 body。 */}
+          {hidden || !session || sceneId === null ? (
+            <span className="dl-scene-no" contentEditable={false} hidden={hidden}>
+              {numberText}
+            </span>
+          ) : (
+            <Menu.Root open={numberMenuOpen} onOpenChange={setNumberMenuOpen}>
+              <Menu.Trigger
+                render={
+                  <span
+                    className="dl-scene-no"
+                    contentEditable={false}
+                    role="button"
+                    aria-label={
+                      status === 'omitted'
+                        ? `${numberText}(已省略),点击恢复本场`
+                        : `场号 ${numberText},点击标记为 OMITTED`
+                    }
+                  />
+                }
+              >
+                {numberText}
+              </Menu.Trigger>
+              <Menu.Portal>
+                <Menu.Positioner
+                  className="dl-option-positioner"
+                  side="bottom"
+                  align="start"
+                  sideOffset={4}
+                >
+                  <Menu.Popup className="dl-option-popup dl-scene-no-popup">
+                    <Menu.Item className="dl-option-item" onClick={toggleOmitted}>
+                      {status === 'omitted' ? '取消 OMITTED' : '标记为 OMITTED'}
+                    </Menu.Item>
+                  </Menu.Popup>
+                </Menu.Positioner>
+              </Menu.Portal>
+            </Menu.Root>
+          )}
           {(() => {
             // Placeholder segments: a field with no real value yet renders as
             // a placeholder chip (always-on background, mirroring the
