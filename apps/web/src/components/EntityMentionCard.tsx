@@ -10,7 +10,6 @@ import { toast } from 'sonner'
 import { EntityCard } from './EntityCardGrid.js'
 import type { EntityCardItem } from './EntityCardGrid.js'
 import { EntityEditDrawer } from './EntityEditDrawer.js'
-import { ImageGenDialog } from './ImageGenDialog.js'
 import { avatarPrompt, propPrompt, stylingPrompt, stylingRefId } from './entityPrompts.js'
 import { useAppRuntime } from '../runtime.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
@@ -63,7 +62,6 @@ export function EntityMentionCard(props: EntityMentionCardProps) {
   const imageGenJobs = useImageGenJobs(imageGen ?? null)
   const { stateForRef } = imageGenJobs
   const [editing, setEditing] = useState(false)
-  const [genOpen, setGenOpen] = useState(false)
 
   // Version-counter subscription (same pattern as the overview views): any
   // entity-store or session write bumps the version and the item memo
@@ -127,11 +125,12 @@ export function EntityMentionCard(props: EntityMentionCardProps) {
 
   // ── Prop image chain (mirrors PropsView) ─────────────────────────────────
 
-  const submitPropGen = async (prompt: string) => {
+  /** 设定图链:点击直接以道具提示词生图,无弹窗(与 PropsView 一致)。
+   *  binding 完成时服务端自动回填 imageAssetId(并回收旧图)。 */
+  const generateProp = async () => {
     if (prop === undefined) return
-    // binding:完成时服务端自动回填 imageAssetId(并回收旧图)。
     await imageGenJobs.createJob({
-      prompt,
+      prompt: propPrompt(prop),
       targetAssetType: 'prop_image',
       refId: prop.id,
       binding: { entity: 'prop', entityId: prop.id, field: 'imageAssetId' },
@@ -253,14 +252,14 @@ export function EntityMentionCard(props: EntityMentionCardProps) {
         stats: [{ icon: Package, text: prop.category || '未分类' }],
         placeholderVariant: 'dashed',
         ...(prop.imageAssetId !== undefined ? { imageUrl: assetStore.url(prop.imageAssetId) } : {}),
-        // 设定图链:点击打开提示词弹窗(与 PropsView 一致)。未配置
+        // 设定图链:点击直接生成,无弹窗(与 PropsView 一致)。未配置
         // imageGen 时显式隐藏生图按钮。
         ...(imageGen !== undefined
           ? {
               gen: {
                 state: stateForRef(prop.id),
-                onGenerate: () => setGenOpen(true),
-                onRetry: () => setGenOpen(true),
+                onGenerate: () => void generateProp().catch(() => {}),
+                onRetry: () => void generateProp().catch(() => {}),
               },
             }
           : { hideGen: true }),
@@ -347,17 +346,6 @@ export function EntityMentionCard(props: EntityMentionCardProps) {
           onOpenChange={(open) => {
             if (!open) setEditing(false)
           }}
-        />
-      )}
-      {kind === 'prop' && genOpen && prop !== undefined && (
-        <ImageGenDialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setGenOpen(false)
-          }}
-          title={`生成${prop.name}道具设定图`}
-          defaultPrompt={propPrompt(prop)}
-          onSubmit={submitPropGen}
         />
       )}
     </div>

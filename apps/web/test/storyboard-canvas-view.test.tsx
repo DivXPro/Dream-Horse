@@ -114,8 +114,9 @@ test('分镜生图按 provider 上限截断场地与人物参考，并保留单�
     mentions: [{ characterId: 'character_001' as never, index: 0 }],
   })
 
-  fireEvent.click(await screen.findByRole('button', { name: '生成' }))
-  fireEvent.click(await screen.findByRole('button', { name: '生成画面' }))
+  // 直出模式:点击卡片「生成」直接出图,不弹提示词编辑弹窗。
+  fireEvent.click(await screen.findByTestId('shot-image-gen'))
+  expect(screen.queryByRole('dialog')).toBeNull()
   await waitFor(() => expect(posted).toHaveLength(1))
   expect(posted[0]).toMatchObject({
     referenceAssetIds: ['asset_loc', 'asset_multi', 'asset_avatar'],

@@ -221,7 +221,8 @@ export function StoryboardCanvasView({
 
   // 镜头画面生成:参考图 = 场地堪景主图/多视角 + 该镜头 @人物 的形象/定妆照;binding 为
   // shot,完成后的回填统一走 App 级 useShotBindingBackfill(Agent 发起的同理)。
-  const generateShotImage = async (shot: Shot, prompt: string) => {
+  // 提示词由镜头描述(mention 回填名字)+ 运镜标签拼装,点击直接出图,无弹窗。
+  const generateShotImage = async (shot: Shot) => {
     const location = scene.locationId
       ? (entityStore.getLocations().find((item) => item.id === scene.locationId) ?? null)
       : null
@@ -231,6 +232,14 @@ export function StoryboardCanvasView({
       characters,
       imageJobs.maxReferences,
     )
+    const prompt = [
+      shotPromptText(shot, entityStore),
+      [shot.framing, shot.angle, shot.movement, shot.lens]
+        .filter((tag): tag is string => typeof tag === 'string' && tag !== '')
+        .join(','),
+    ]
+      .filter((part) => part !== '')
+      .join(',')
     await imageJobs.createJob({
       prompt,
       ...(ids.length > 0 ? { mode: 'image_to_image' as const, referenceAssetIds: ids } : {}),
@@ -385,15 +394,7 @@ export function StoryboardCanvasView({
                       ? {
                           imageGen: {
                             state: imageJobs.stateForRef(shot.id),
-                            defaultPrompt: [
-                              shotPromptText(shot, entityStore),
-                              [shot.framing, shot.angle, shot.movement, shot.lens]
-                                .filter((tag): tag is string => typeof tag === 'string' && tag !== '')
-                                .join(','),
-                            ]
-                              .filter((part) => part !== '')
-                              .join(','),
-                            generate: (prompt) => generateShotImage(shot, prompt),
+                            generate: () => generateShotImage(shot),
                           },
                         }
                       : {})}

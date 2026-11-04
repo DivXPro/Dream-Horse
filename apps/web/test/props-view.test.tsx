@@ -191,7 +191,7 @@ test('上传失败显示错误提示并保留原道具图', async () => {
   expect(screen.getByRole('img', { name: '旧怀表' })).toHaveAttribute('src', '/api/assets/asset_watch')
 })
 
-test('生图打开 ImageGenDialog 预填名称/分类/描述，提交 prop_image 任务与绑定', async () => {
+test('生图直接以名称/分类/描述拼装提示词出图，提交 prop_image 任务与绑定', async () => {
   const posted: Record<string, unknown>[] = []
   const runtime = {
     ...createTestRuntime(),
@@ -206,13 +206,8 @@ test('生图打开 ImageGenDialog 预填名称/分类/描述，提交 prop_image
 
   const card = await screen.findByTestId('entity-card-prop_watch')
   fireEvent.click(within(card).getByRole('button', { name: '生图' }))
-  const dialog = await screen.findByTestId('image-gen-dialog')
-  const prompt = within(dialog).getByLabelText('生图提示词')
-  expect(prompt.value).toContain('旧怀表')
-  expect(prompt.value).toContain('随身物品')
-  expect(prompt.value).toContain('表盖内侧刻着一行小字')
-
-  fireEvent.click(within(dialog).getByRole('button', { name: '生成' }))
+  // 直出模式:不弹提示词编辑弹窗。
+  expect(screen.queryByTestId('image-gen-dialog')).toBeNull()
   await waitFor(() => expect(posted).toHaveLength(1))
   expect(posted[0]).toMatchObject({
     targetAssetType: 'prop_image',
@@ -221,6 +216,8 @@ test('生图打开 ImageGenDialog 预填名称/分类/描述，提交 prop_image
     size: { width: 1024, height: 1024 },
   })
   expect(String(posted[0].prompt)).toContain('旧怀表')
+  expect(String(posted[0].prompt)).toContain('随身物品')
+  expect(String(posted[0].prompt)).toContain('表盖内侧刻着一行小字')
 })
 
 test('道具为空时两个 tab 都展示空状态提示', async () => {

@@ -46,7 +46,6 @@ import {
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ImageArea } from '../components/ImageArea.js'
 import { GenErrorAlert } from '../components/GenErrorAlert.js'
-import { ImageGenDialog } from '../components/ImageGenDialog.js'
 import { ShotDescriptionEditor } from '../components/ShotDescriptionEditor.js'
 import { collectStoryboardReferences } from '../imagegen/references.js'
 import {
@@ -104,7 +103,6 @@ export function ShotFlowNode({ data }: { data: { shot: ProductionShot; index: nu
   const flow = useProductionFlow()
   const { session, entityStore, assetStore, settings, location, characters, imageGen, scene, allRolls } = flow
   const imageState = imageGen?.stateForRef(shot.id)
-  const [genOpen, setGenOpen] = useState(false)
 
   const commitText = (text: string, mentions: InlineMention[]) => {
     const latest = session.getProductionShot(shot.id)
@@ -129,8 +127,12 @@ export function ShotFlowNode({ data }: { data: { shot: ProductionShot; index: nu
     session.moveProductionShotToRoll(shot.id, rollId)
   }
 
-  const submitGen = async (prompt: string) => {
+  /** 分镜图链:点击直接以分镜文本(mention 回填名字)为提示词出图,无弹窗。 */
+  const generate = async () => {
     if (!imageGen) return
+    const prompt = resolveInlineMentionText(shot.text, shot.mentions, entityStore, {
+      missingCharacter: 'skip',
+    })
     const { ids: referenceAssetIds, labels, note } = collectStoryboardReferences(
       location,
       characters,
@@ -255,7 +257,7 @@ export function ShotFlowNode({ data }: { data: { shot: ProductionShot; index: nu
           <InlineGenError
             title="生图失败"
             message={imageState.failedJob.error?.message ?? '生图失败'}
-            onRetry={() => setGenOpen(true)}
+            onRetry={() => void generate().catch(() => {})}
           />
         )}
         <div className="flex items-center gap-2">
@@ -265,7 +267,7 @@ export function ShotFlowNode({ data }: { data: { shot: ProductionShot; index: nu
               size="xs"
               disabled={imageState?.activeJob != null}
               data-testid={`flow-shot-gen-${shot.id}`}
-              onClick={() => setGenOpen(true)}
+              onClick={() => void generate().catch(() => {})}
             >
               <ImageIcon data-icon="inline-start" />
               {shot.imageAssetId !== undefined ? '重新生成' : '生成分镜图'}
@@ -279,21 +281,6 @@ export function ShotFlowNode({ data }: { data: { shot: ProductionShot; index: nu
         </div>
       </NodeShell>
       <Handle type="source" position={Position.Right} className="opacity-0" />
-      {genOpen && (
-        <ImageGenDialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setGenOpen(false)
-          }}
-          title={`生成分镜 ${data.index} 分镜图`}
-          description="以堪景图与出场人物形象图为参考,每个分镜各一张图。"
-          defaultPrompt={resolveInlineMentionText(shot.text, shot.mentions, entityStore, {
-            missingCharacter: 'skip',
-          })}
-          submitLabel="生成"
-          onSubmit={submitGen}
-        />
-      )}
     </>
   )
 }
@@ -304,14 +291,18 @@ export function LocationFlowNode({ data }: { data: { locationId: string } }) {
   const { entityStore, assetStore, imageGen, settings } = flow
   const location = entityStore.getLocation(data.locationId) ?? null
   const imageState = imageGen?.stateForRef(data.locationId)
-  const [genOpen, setGenOpen] = useState(false)
   if (!location) return null
   const imageAssetId = location.imageAssetId ?? imageState?.assetId ?? null
 
-  const submitGen = async (prompt: string) => {
+  /** 堪景图链:点击直接以场地名 + 美术风格为提示词出图,无弹窗。 */
+  const generate = async () => {
     if (!imageGen) return
     await imageGen.createJob({
-      prompt,
+      prompt: `${location.name}场景堪景图${
+        settings.artStyle !== undefined && settings.artStyle !== ''
+          ? `,${settings.artStyle}风格`
+          : ''
+      }`,
       size: { width: 1024, height: 1024 },
       targetAssetType: 'location_image',
       refId: location.id,
@@ -341,7 +332,7 @@ export function LocationFlowNode({ data }: { data: { locationId: string } }) {
           <InlineGenError
             title="生图失败"
             message={imageState.failedJob.error?.message ?? '生图失败'}
-            onRetry={() => setGenOpen(true)}
+            onRetry={() => void generate().catch(() => {})}
           />
         )}
         {location.imageAssetId === undefined && imageGen && (
@@ -350,7 +341,7 @@ export function LocationFlowNode({ data }: { data: { locationId: string } }) {
             size="xs"
             disabled={imageState?.activeJob != null}
             data-testid={`flow-location-gen-${location.id}`}
-            onClick={() => setGenOpen(true)}
+            onClick={() => void generate().catch(() => {})}
           >
             {imageState?.activeJob != null ? (
               <Loader2 data-icon="inline-start" className="animate-spin" />
@@ -361,21 +352,6 @@ export function LocationFlowNode({ data }: { data: { locationId: string } }) {
           </Button>
         )}
       </NodeShell>
-      {genOpen && (
-        <ImageGenDialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setGenOpen(false)
-          }}
-          title={`生成${location.name}堪景图`}
-          defaultPrompt={`${location.name}场景堪景图${
-            settings.artStyle !== undefined && settings.artStyle !== ''
-              ? `,${settings.artStyle}风格`
-              : ''
-          }`}
-          onSubmit={submitGen}
-        />
-      )}
     </>
   )
 }
@@ -386,14 +362,14 @@ export function CharacterFlowNode({ data }: { data: { characterId: string } }) {
   const { entityStore, assetStore, imageGen } = flow
   const character = entityStore.getCharacter(data.characterId)
   const imageState = imageGen?.stateForRef(data.characterId)
-  const [genOpen, setGenOpen] = useState(false)
   if (!character) return null
   const avatarAssetId = character.avatarAssetId
 
-  const submitGen = async (prompt: string) => {
+  /** 形象图链:点击直接以人物名为提示词出图,无弹窗。 */
+  const generate = async () => {
     if (!imageGen) return
     await imageGen.createJob({
-      prompt,
+      prompt: `${character.name}人物形象图`,
       size: { width: 1024, height: 1024 },
       targetAssetType: 'character_avatar',
       refId: character.id,
@@ -427,7 +403,7 @@ export function CharacterFlowNode({ data }: { data: { characterId: string } }) {
           <InlineGenError
             title="生图失败"
             message={imageState.failedJob.error?.message ?? '生图失败'}
-            onRetry={() => setGenOpen(true)}
+            onRetry={() => void generate().catch(() => {})}
           />
         )}
         {avatarAssetId === undefined && imageGen && (
@@ -436,7 +412,7 @@ export function CharacterFlowNode({ data }: { data: { characterId: string } }) {
             size="xs"
             disabled={imageState?.activeJob != null}
             data-testid={`flow-character-gen-${character.id}`}
-            onClick={() => setGenOpen(true)}
+            onClick={() => void generate().catch(() => {})}
           >
             {imageState?.activeJob != null ? (
               <Loader2 data-icon="inline-start" className="animate-spin" />
@@ -447,17 +423,6 @@ export function CharacterFlowNode({ data }: { data: { characterId: string } }) {
           </Button>
         )}
       </NodeShell>
-      {genOpen && (
-        <ImageGenDialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setGenOpen(false)
-          }}
-          title={`生成${character.name}形象图`}
-          defaultPrompt={`${character.name}人物形象图`}
-          onSubmit={submitGen}
-        />
-      )}
     </>
   )
 }

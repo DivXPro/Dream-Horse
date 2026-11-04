@@ -302,7 +302,8 @@ test('场地多视角可直接上传并保留主图', async () => {
 })
 
 test('主图视图可重新生成堪景图并保留已有多视角', async () => {
-  const { runtime } = renderLocationsWithImageGen(makeImageGenFetch([]))
+  const posted: Record<string, unknown>[] = []
+  const { runtime } = renderLocationsWithImageGen(makeImageGenFetch(posted))
   await screen.findByText('旧货码头')
   const location = runtime.entityStore.getLocation('location_001')!
   act(() => {
@@ -315,7 +316,15 @@ test('主图视图可重新生成堪景图并保留已有多视角', async () =>
   const card = screen.getByTestId('entity-card-location_001')
   fireEvent.click(within(card).getByTestId('multi-view-main-location_001'))
   fireEvent.click(await within(card).findByRole('button', { name: '重抽堪景图' }))
-  expect(await screen.findByRole('dialog')).toHaveTextContent('生成旧货码头堪景图')
+  // 直出模式:不弹提示词编辑弹窗,直接提交堪景图任务。
+  expect(screen.queryByRole('dialog')).toBeNull()
+  await waitFor(() => expect(posted).toHaveLength(1))
+  expect(posted[0]).toMatchObject({
+    targetAssetType: 'location_image',
+    refId: 'location_001',
+    binding: { entity: 'location', entityId: 'location_001', field: 'imageAssetId' },
+  })
+  expect(String(posted[0].prompt)).toContain('旧货码头')
   expect(runtime.entityStore.getLocation('location_001')?.multiViewAssetId).toBe('asset_multi')
 })
 

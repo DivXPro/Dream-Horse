@@ -21,7 +21,6 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { ImageArea } from './ImageArea.js'
 import { GenErrorAlert } from './GenErrorAlert.js'
-import { ImageGenDialog } from './ImageGenDialog.js'
 import { ShotDescriptionEditor } from './ShotDescriptionEditor.js'
 import { ShotSettingsPopover } from './ShotSettingsPopover.js'
 import { VideoGenDialog, type VideoGenDialogInput } from './VideoGenDialog.js'
@@ -44,9 +43,8 @@ export type ShotVideoGen = {
 /** Everything the card needs to offer AI 生成镜头图 (provided by the canvas view). */
 export type ShotImageGen = {
   state: RefImageState
-  /** Prompt prefill (description with mention names re-inserted); editable in the dialog. */
-  defaultPrompt: string
-  generate(prompt: string): Promise<void>
+  /** Direct generation with the assembled prompt (no dialog), like entity cards. */
+  generate(): Promise<void>
 }
 
 export type CanvasShotCardProps = {
@@ -97,7 +95,6 @@ export function CanvasShotCard({
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [videoOpen, setVideoOpen] = useState(false)
-  const [imageOpen, setImageOpen] = useState(false)
 
   const videoState = videoGen?.state
   const imageState = imageGen?.state
@@ -196,14 +193,14 @@ export function CanvasShotCard({
         }
       />
 
-      {/* failed image job: message + retry (reopens the dialog) */}
+      {/* failed image job: message + retry (regenerates with the assembled prompt) */}
       {imageState?.failedJob && !imageState.activeJob && (
         <GenErrorAlert
           testId="shot-image-error"
           className="mx-3 mt-2"
           title="画面生成失败"
           message={imageState.failedJob.error?.message ?? '画面生成失败'}
-          onRetry={() => setImageOpen(true)}
+          onRetry={() => void imageGen?.generate().catch(() => {})}
         />
       )}
 
@@ -251,7 +248,7 @@ export function CanvasShotCard({
           disabled={!imageGen || imageState?.activeJob != null}
           title={imageGen ? '以场地与出场人物图片为参考生成镜头画面' : 'AI 生成即将上线'}
           data-testid="shot-image-gen"
-          onClick={() => setImageOpen(true)}
+          onClick={() => void imageGen?.generate().catch(() => {})}
         >
           <Sparkles data-icon="inline-start" />
           {imageState?.activeJob != null ? '生成中…' : '生成'}
@@ -310,18 +307,6 @@ export function CanvasShotCard({
             </details>
           )}
         </div>
-      )}
-
-      {imageGen && (
-        <ImageGenDialog
-          open={imageOpen}
-          onOpenChange={setImageOpen}
-          title={`生成 SHOT ${number} 画面`}
-          description="以堪景图与出场人物形象/定妆照为参考;完成后自动填到本镜头。"
-          defaultPrompt={imageGen.defaultPrompt}
-          submitLabel="生成画面"
-          onSubmit={imageGen.generate}
-        />
       )}
 
       {videoGen && (

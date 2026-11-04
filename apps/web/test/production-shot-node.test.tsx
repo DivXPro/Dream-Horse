@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { expect, test, vi } from 'vitest'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { ReactFlowProvider } from '@xyflow/react'
 import type { ProductionRoll, ProductionShot } from '@dreamloom/script-core'
 import { ShotFlowNode } from '../src/production/nodes.js'
@@ -75,8 +75,12 @@ test('production image default prompt resolves mixed mentions and deleted prop s
     await new Promise((resolve) => setTimeout(resolve, 0))
   })
   fireEvent.click(screen.getByTestId('flow-shot-gen-pshot_test'))
-  const prompt = screen.getByLabelText('生图提示词')
-  expect(prompt).toHaveValue('拿着旧怀表转身林萧')
-  expect(prompt).not.toHaveValue(expect.stringContaining('prop_gone'))
-  expect(prompt).not.toHaveValue(expect.stringContaining('character_001'))
+  // 直出模式:提示词在任务请求里,mention 回填展示名,失效快照跳过。
+  await waitFor(() => expect(context.imageGen.createJob).toHaveBeenCalled())
+  const request = vi.mocked(context.imageGen.createJob).mock.calls[0]![0] as {
+    prompt: string
+  }
+  expect(request.prompt).toBe('拿着旧怀表转身林萧')
+  expect(request.prompt).not.toContain('prop_gone')
+  expect(request.prompt).not.toContain('character_001')
 })

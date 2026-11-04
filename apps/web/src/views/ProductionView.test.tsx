@@ -374,8 +374,6 @@ describe('ProductionView 场次导航与泳道', () => {
     renderView(session, entityStore, api)
 
     fireEvent.click(await screen.findByTestId(`flow-shot-gen-${shot.id}`))
-    const dialog = await screen.findByRole('dialog')
-    fireEvent.click(within(dialog).getByRole('button', { name: '生成' }))
     await waitFor(() => {
       expect(api.calls.some((call) => call.url.includes('/image-gen/agent-jobs'))).toBe(true)
     })
