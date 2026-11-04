@@ -2,9 +2,10 @@ import { Extension } from '@tiptap/core'
 import type { CommandProps } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { createId } from '@dreamloom/script-core'
-import type { CharacterId, EntityDictionary } from '@dreamloom/script-core'
+import type { CharacterId, EntityDictionary, PropId } from '@dreamloom/script-core'
 import { parseHeadingFields } from '../editor/format.js'
 import { resolveCharacterName } from './character-name.js'
+import { resolvePropName } from './prop-name.js'
 
 /**
  * Block format conversion ("turn into"): convert every block touched by the
@@ -63,8 +64,9 @@ declare module '@tiptap/core' {
 }
 
 /**
- * Block text with inline character mentions resolved to their dictionary
- * display names (unknown ids render as 「未知角色」, matching the tag view).
+ * Block text with inline character/prop mentions resolved to their display
+ * names (unknown character ids render as 「未知角色」, matching the tag view;
+ * prop names prefer the dictionary and fall back to the atom's name snapshot).
  *
  * A linked character cue is resolved the same way: its name lives in the
  * dictionary, so the stored raw text may be stale after a rename/deletion. An
@@ -84,6 +86,12 @@ export function resolvedBlockText(
       text += child.text
     } else if (child.type.name === 'characterMention') {
       text += resolveCharacterName(dictionary, child.attrs.characterId as CharacterId)
+    } else if (child.type.name === 'propMention') {
+      text += resolvePropName(
+        dictionary,
+        child.attrs.propId as PropId,
+        (child.attrs.name as string | undefined) ?? '',
+      )
     }
   })
   return text

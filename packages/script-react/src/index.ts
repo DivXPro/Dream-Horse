@@ -40,7 +40,12 @@ export {
   registerScriptComponents,
   subscribeScriptComponents,
 } from './component-registry.js'
-export type { PaperStyle, ScriptComponents } from './component-registry.js'
+export type {
+  CreatePropArgs,
+  PaperStyle,
+  PropActions,
+  ScriptComponents,
+} from './component-registry.js'
 export type {
   CharacterCardComponent,
   CharacterCardProps,
@@ -48,8 +53,11 @@ export type {
 export {
   CharacterMention,
   CharacterMentionSuggestion,
+  EntityMentionSuggestion,
   mentionSuggestionPluginKey,
 } from './extensions/character-mention.js'
+export { PropMention } from './extensions/prop-mention.js'
+export { resolvePropName } from './extensions/prop-name.js'
 export type { PickerComponents } from './extensions/heading-editor/pickers.js'
 export { OptionSelect } from './extensions/heading-editor/OptionSelect.js'
 export type {

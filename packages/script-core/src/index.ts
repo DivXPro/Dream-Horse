@@ -97,3 +97,4 @@ export {
 export type { EntityRefreshKind, EntityRelation, EntityStore } from './entity-store.js'
 export { parseMentionMarkers } from './mention-markers.js'
 export type { MentionMarkerParse } from './mention-markers.js'
+export { resolveInlineMentionText } from './inline-mentions.js'

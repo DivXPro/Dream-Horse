@@ -138,6 +138,7 @@ export function ProductionView() {
         const characters: Character[] = []
         for (const shot of scriptShots) {
           for (const mention of shot.mentions ?? []) {
+            if (!('characterId' in mention)) continue
             if (seen.has(mention.characterId)) continue
             seen.add(mention.characterId)
             const character = entityStore.getCharacter(mention.characterId)

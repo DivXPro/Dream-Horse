@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { createMemoryEntityDictionary } from '@dreamloom/script-core'
-import type { Character, CharacterId, Location, LocationId, Shot } from '@dreamloom/script-core'
+import type { Character, CharacterId, Location, LocationId, Prop, PropId, Shot } from '@dreamloom/script-core'
 import { collectStoryboardReferences, shotMentionedCharacters, shotPromptText } from './references.js'
 
 const character = (id: string, name: string, assets: { avatar?: string; styling?: string } = {}): Character => ({
@@ -9,6 +9,12 @@ const character = (id: string, name: string, assets: { avatar?: string; styling?
   color: 'slate',
   ...(assets.avatar ? { avatarAssetId: assets.avatar } : {}),
   ...(assets.styling ? { stylingAssetId: assets.styling } : {}),
+  createdAt: 1,
+})
+
+const prop = (id: string, name: string): Prop => ({
+  id: id as PropId,
+  name,
   createdAt: 1,
 })
 
@@ -80,6 +86,18 @@ describe('shotMentionedCharacters', () => {
     const s = shot('甲', [{ characterId: 'char_gone' as CharacterId, index: 0 }])
     expect(shotMentionedCharacters(s, dictionary)).toEqual([])
   })
+
+  test('prop mentions never enter the character list', () => {
+    const dictionary = createMemoryEntityDictionary({
+      characters: { char_1: character('char_1', '老周') },
+      props: { prop_1: prop('prop_1', '旧怀表') },
+    })
+    const s = shot('甲拿起乙', [
+      { propId: 'prop_1' as PropId, name: '旧怀表', index: 1 },
+      { characterId: 'char_1' as CharacterId, index: 0 },
+    ])
+    expect(shotMentionedCharacters(s, dictionary).map((c) => c.id)).toEqual(['char_1'])
+  })
 })
 
 describe('shotPromptText', () => {
@@ -104,6 +122,24 @@ describe('shotPromptText', () => {
     ])
     expect(shotPromptText(s, dictionary)).toBe('老周与阿黎对峙,海风卷起衣角。')
     expect(shotPromptText(shot('空镜:雨中的霓虹招牌。'), dictionary)).toBe('空镜:雨中的霓虹招牌。')
+  })
+
+  test('mixed mentions insert current character and prop names at zero-width offsets', () => {
+    const dictionary = createMemoryEntityDictionary({
+      characters: { char_1: character('char_1', '老周') },
+      props: { prop_1: prop('prop_1', '黄铜罗盘') },
+    })
+    const s = shot('握着,看向。', [
+      { propId: 'prop_1' as PropId, name: '旧快照名', index: 0 },
+      { characterId: 'char_1' as CharacterId, index: 3 },
+    ])
+    expect(shotPromptText(s, dictionary)).toBe('黄铜罗盘握着,老周看向。')
+  })
+
+  test('a deleted prop falls back to its mention name snapshot', () => {
+    const dictionary = createMemoryEntityDictionary({ props: {} })
+    const s = shot('落在桌上。', [{ propId: 'prop_gone' as PropId, name: '旧怀表', index: 0 }])
+    expect(shotPromptText(s, dictionary)).toBe('旧怀表落在桌上。')
   })
 
   test('已删除的人物插入空串(名字由参考图说明兜底)', () => {

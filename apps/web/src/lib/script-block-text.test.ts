@@ -52,6 +52,27 @@ describe('displayBlockText', () => {
     expect(displayBlockText(block, store)).toBe('林萧')
   })
 
+  it('resolves mixed inline mentions in prose, including a deleted prop snapshot', () => {
+    const store = createMemoryEntityStore({
+      characters: {
+        character_001: { id: 'character_001', name: '林萧', color: 'amber', createdAt: 0 },
+      },
+    })
+    const block: ScriptNode = {
+      type: 'action',
+      blockId: 'block_002' as BlockId,
+      text: '拿起,走向。',
+      mentions: [
+        { propId: 'prop_gone' as never, name: '旧怀表', index: 2 },
+        { characterId: 'character_001' as never, index: 5 },
+      ],
+    }
+    const text = displayBlockText(block, store)
+    expect(text).toBe('拿起旧怀表,走向林萧。')
+    expect(text).not.toContain('prop_gone')
+    expect(text).not.toContain('character_001')
+  })
+
   it('keeps the raw text for non-cue blocks', () => {
     const store = createMemoryEntityStore()
     const block: ScriptNode = { type: 'action', blockId: 'block_002' as BlockId, text: '雨水顺着铁皮屋顶滴落。' }

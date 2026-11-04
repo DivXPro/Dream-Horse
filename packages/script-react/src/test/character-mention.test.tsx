@@ -66,11 +66,30 @@ const PlainParagraph = TiptapNode.create({
 })
 const PlainText = TiptapNode.create({ name: 'text', group: 'inline' })
 
-const popup = () => document.body.querySelector('.dl-mention-popup') as HTMLElement | null
+// Only the ACTIVE popup: closing elements stay in the body for ~120ms while
+// the close animation runs, so queries must ignore [data-closed] ghosts.
+const popup = () =>
+  document.body.querySelector('.dl-mention-popup:not([data-closed])') as HTMLElement | null
 const popupTexts = () =>
-  Array.from(document.body.querySelectorAll('.dl-mention-popup .dl-option-item')).map(
-    (item) => item.textContent,
+  Array.from(popup()?.querySelectorAll('.dl-option-item') ?? []).map((item) => item.textContent)
+const tabs = () => Array.from(popup()?.querySelectorAll('.dl-entity-tab') ?? []) as HTMLElement[]
+const activeTabText = () =>
+  tabs().find((tab) => tab.getAttribute('aria-selected') === 'true')?.textContent ?? null
+const queryMirror = () => popup()?.querySelector('.dl-entity-query')?.textContent ?? null
+const groupLabels = () =>
+  Array.from(popup()?.querySelectorAll('.dl-entity-group-label') ?? []).map(
+    (label) => label.textContent,
   )
+const createRow = () =>
+  popup()?.querySelector('.dl-entity-create') as HTMLElement | null
+const highlightedRow = () =>
+  popup()?.querySelector('[data-highlighted]') as HTMLElement | null
+
+/** The popup animates out before the element leaves the DOM (~120ms). */
+const popupClosed = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 150))
+  })
 
 const pressKey = (editor: Editor, key: string) => {
   editor.view.dom.dispatchEvent(
@@ -78,11 +97,29 @@ const pressKey = (editor: Editor, key: string) => {
   )
 }
 
+/** Dispatch a keydown marked as part of an IME composition. */
+const pressKeyComposing = (editor: Editor, key: string) => {
+  const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'isComposing', { value: true })
+  editor.view.dom.dispatchEvent(event)
+}
+
 const mentionNodes = (editor: Editor) => {
   const found: { characterId: string | null }[] = []
   editor.state.doc.descendants((node) => {
     if (node.type.name === 'characterMention') {
       found.push({ characterId: node.attrs.characterId as string | null })
+    }
+    return true
+  })
+  return found
+}
+
+const propMentionNodes = (editor: Editor) => {
+  const found: { propId: string | null; name: string | null }[] = []
+  editor.state.doc.descendants((node) => {
+    if (node.type.name === 'propMention') {
+      found.push({ propId: node.attrs.propId as string | null, name: node.attrs.name as string | null })
     }
     return true
   })
@@ -100,12 +137,17 @@ describe('character mention (@)', () => {
     })
     await nextTick()
     expect(popup()).not.toBeNull()
-    expect(popupTexts()).toEqual(['林萧', '老周'])
+    // 默认“全部”:空查询按 角色 → 道具 分组,沿用实体顺序。
+    expect(tabs().map((tab) => tab.textContent)).toEqual(['全部', '角色', '道具'])
+    expect(activeTabText()).toBe('全部')
+    expect(groupLabels()).toEqual(['角色', '道具'])
+    expect(popupTexts()).toEqual(['林萧', '老周', '怀表'])
 
     act(() => {
       editor.commands.insertContent('林')
     })
     await nextTick()
+    expect(queryMirror()).toBe('@林')
     expect(popupTexts()).toEqual(['林萧'])
     editor.destroy()
   })
@@ -123,6 +165,7 @@ describe('character mention (@)', () => {
       pressKey(editor, 'Enter')
     })
     await nextTick()
+    await popupClosed()
 
     expect(mentionNodes(editor)).toEqual([{ characterId: 'character_001' }])
     const actionPos = findFirstNodePos(editor, 'action')
@@ -163,6 +206,7 @@ describe('character mention (@)', () => {
       pressKey(editor, 'Enter')
     })
     await nextTick()
+    await popupClosed()
 
     expect(mentionNodes(editor)).toEqual([])
     const actionPos = findFirstNodePos(editor, 'action')
@@ -204,6 +248,7 @@ describe('character mention (@)', () => {
       pressKey(editor, 'Escape')
     })
     await nextTick()
+    await popupClosed()
 
     expect(popup()).toBeNull()
     expect(mentionNodes(editor)).toEqual([])
@@ -324,6 +369,251 @@ describe('character mention (@)', () => {
     })
     await nextTick()
     expect(popup()).not.toBeNull()
+    editor.destroy()
+  })
+})
+
+describe('unified @ entity suggestion', () => {
+  it('cycles 全部/角色/道具 with Tab and Shift+Tab, keeping the query', async () => {
+    const { editor } = createEditor()
+    await nextTick()
+
+    cursorToBlockEnd(editor, 'action')
+    act(() => {
+      editor.commands.insertContent('@怀')
+    })
+    await nextTick()
+    expect(popupTexts()).toEqual(['怀表'])
+    expect(queryMirror()).toBe('@怀')
+
+    act(() => {
+      pressKey(editor, 'Tab')
+    })
+    await nextTick()
+    expect(activeTabText()).toBe('角色')
+    // 查询词保留,角色分类里没有匹配「怀」的实体。
+    expect(queryMirror()).toBe('@怀')
+    expect(popupTexts()).toEqual([])
+
+    act(() => {
+      pressKey(editor, 'Tab')
+    })
+    await nextTick()
+    expect(activeTabText()).toBe('道具')
+    expect(queryMirror()).toBe('@怀')
+    expect(popupTexts()).toEqual(['怀表'])
+
+    act(() => {
+      pressKey(editor, 'Tab')
+    })
+    await nextTick()
+    expect(activeTabText()).toBe('全部')
+
+    act(() => {
+      editor.view.dom.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Tab',
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      )
+    })
+    await nextTick()
+    expect(activeTabText()).toBe('道具')
+    editor.destroy()
+  })
+
+  it('moves the highlight across visible rows only and Enter inserts it', async () => {
+    const { editor } = createEditor()
+    await nextTick()
+
+    cursorToBlockEnd(editor, 'action')
+    act(() => {
+      editor.commands.insertContent('@')
+    })
+    await nextTick()
+    expect(popupTexts()).toEqual(['林萧', '老周', '怀表'])
+    expect(highlightedRow()?.textContent).toBe('林萧')
+
+    act(() => {
+      pressKey(editor, 'ArrowDown')
+    })
+    await nextTick()
+    expect(highlightedRow()?.textContent).toBe('老周')
+
+    act(() => {
+      pressKey(editor, 'Enter')
+    })
+    await nextTick()
+    await popupClosed()
+    expect(mentionNodes(editor)).toEqual([{ characterId: 'character_002' }])
+    editor.destroy()
+  })
+
+  it('inserts a propMention with the name snapshot when a prop row is committed', async () => {
+    const { editor } = createEditor()
+    await nextTick()
+
+    cursorToBlockEnd(editor, 'action')
+    act(() => {
+      editor.commands.insertContent('@怀')
+    })
+    await nextTick()
+    expect(popupTexts()).toEqual(['怀表'])
+
+    act(() => {
+      pressKey(editor, 'Enter')
+    })
+    await nextTick()
+    await popupClosed()
+
+    expect(propMentionNodes(editor)).toEqual([{ propId: 'prop_001', name: '怀表' }])
+    const actionPos = findFirstNodePos(editor, 'action')
+    const actionNode = editor.state.doc.nodeAt(actionPos)!
+    expect(actionNode.textContent).not.toContain('@')
+    expect(actionNode.textContent.endsWith(' ')).toBe(true)
+    const { selection } = editor.state
+    expect(selection).toBeInstanceOf(TextSelection)
+    expect(selection.empty).toBe(true)
+    expect(selection.$from.parentOffset).toBe(actionNode.content.size)
+    editor.destroy()
+  })
+
+  it('closes on an outside mousedown and keeps the typed text', async () => {
+    const { editor } = createEditor()
+    await nextTick()
+
+    cursorToBlockEnd(editor, 'action')
+    act(() => {
+      editor.commands.insertContent('@林')
+    })
+    await nextTick()
+    expect(popup()).not.toBeNull()
+
+    act(() => {
+      document.body.dispatchEvent(
+        new MouseEvent('mousedown', { bubbles: true, cancelable: true }),
+      )
+    })
+    await nextTick()
+    await popupClosed()
+
+    expect(popup()).toBeNull()
+    expect(mentionNodes(editor)).toEqual([])
+    const actionPos = findFirstNodePos(editor, 'action')
+    expect(editor.state.doc.nodeAt(actionPos)!.textContent).toContain('@林')
+    editor.destroy()
+  })
+
+  it('exits after the trigger @ is deleted and does not reopen on further typing', async () => {
+    const { editor } = createEditor()
+    await nextTick()
+
+    cursorToBlockEnd(editor, 'action')
+    act(() => {
+      editor.commands.insertContent('@')
+    })
+    await nextTick()
+    expect(popup()).not.toBeNull()
+
+    // 删除触发用的 @(jsdom 没有原生 Backspace 编辑,直接走文档事务)。
+    const caret = editor.state.selection.from
+    act(() => {
+      editor.commands.deleteRange({ from: caret - 1, to: caret })
+    })
+    await nextTick()
+    await popupClosed()
+    expect(popup()).toBeNull()
+
+    act(() => {
+      editor.commands.insertContent('林')
+    })
+    await nextTick()
+    expect(popup()).toBeNull()
+    const actionPos = findFirstNodePos(editor, 'action')
+    expect(editor.state.doc.nodeAt(actionPos)!.textContent).toContain('林')
+    editor.destroy()
+  })
+
+  it('removes every popup ghost across rapid close → reopen → close cycles', async () => {
+    const { editor } = createEditor()
+    await nextTick()
+
+    cursorToBlockEnd(editor, 'action')
+    act(() => {
+      editor.commands.insertContent('@')
+    })
+    await nextTick()
+    expect(popup()).not.toBeNull()
+
+    act(() => {
+      pressKey(editor, 'Escape')
+    })
+    await nextTick()
+    // Active popup is gone; the closing ghost is still fading in the body.
+    expect(popup()).toBeNull()
+
+    // 在另一个位置重新触发(已 dismiss 的 range 不会重开)。
+    cursorToBlockEnd(editor, 'dialogue')
+    act(() => {
+      editor.commands.insertContent('@')
+    })
+    await nextTick()
+    expect(popup()).not.toBeNull()
+
+    act(() => {
+      pressKey(editor, 'Escape')
+    })
+    await nextTick()
+
+    // 两次关闭动画都结束后,body 上不允许残留任何弹层(包括第一次的 ghost)。
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200))
+    })
+    expect(document.body.querySelectorAll('.dl-mention-popup').length).toBe(0)
+    editor.destroy()
+  })
+
+  it('does not intercept Enter or navigation keys while composing', async () => {
+    const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: [
+        PlainDocument,
+        PlainParagraph,
+        PlainText,
+        CharacterMention,
+        CharacterMentionSuggestion,
+      ],
+    })
+    ;(editor.extensionStorage as Record<string, unknown>).scriptSessionBridge = { dictionary }
+    await nextTick()
+
+    editor.commands.setTextSelection(1)
+    act(() => {
+      editor.commands.insertContent('@林')
+    })
+    await nextTick()
+    expect(popup()).not.toBeNull()
+    expect(highlightedRow()?.textContent).toBe('林萧')
+
+    // 组合期间的导航键:suggestion 插件不接管,高亮不动,面板保持打开。
+    act(() => {
+      pressKeyComposing(editor, 'ArrowDown')
+    })
+    await nextTick()
+    expect(highlightedRow()?.textContent).toBe('林萧')
+    expect(popup()).not.toBeNull()
+
+    // 组合期间的 Enter:suggestion 既不插入 mention 也不走“原文”退出路径。
+    // (PM 基础 keymap 仍会按默认编辑行为处理按键,但那不属于本插件。)
+    act(() => {
+      pressKeyComposing(editor, 'Enter')
+    })
+    await nextTick()
+    expect(mentionNodes(editor)).toEqual([])
+    expect(editor.state.doc.textContent).toContain('@林')
     editor.destroy()
   })
 })

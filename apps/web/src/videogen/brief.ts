@@ -1,3 +1,4 @@
+import { resolveInlineMentionText } from '@dreamloom/script-core'
 import type { Character, EntityStore, Location, ProductionSettings, SceneProjection, Shot } from '@dreamloom/script-core'
 
 /**
@@ -73,6 +74,7 @@ function collectMentionedCharacters(
   const characters: VideoBriefCharacter[] = []
   for (const shot of shots) {
     for (const mention of shot.mentions ?? []) {
+      if (!('characterId' in mention)) continue
       if (seen.has(mention.characterId)) continue
       seen.add(mention.characterId)
       const character = entityStore.getCharacter(mention.characterId)
@@ -108,7 +110,10 @@ export function assembleVideoBrief(
   const locationEntity = sceneLocationId ? entityStore.getLocation(sceneLocationId) : undefined
   const location: VideoBrief['location'] = locationEntity ? briefLocation(locationEntity) : null
 
-  return { shotDescription: shot.description, camera, characters, location }
+  const shotDescription = resolveInlineMentionText(shot.description, shot.mentions, entityStore, {
+    missingCharacter: 'skip',
+  })
+  return { shotDescription, camera, characters, location }
 }
 
 /**
@@ -132,7 +137,9 @@ export function assembleRollBrief(
   const location: VideoBrief['location'] = locationEntity ? briefLocation(locationEntity) : null
 
   const timeline: VideoBriefShot[] = shots.map((shot) => ({
-    text: shot.description,
+    text: resolveInlineMentionText(shot.description, shot.mentions, entityStore, {
+      missingCharacter: 'skip',
+    }),
     durationSec: (shot.durationMs ?? 0) / 1000,
     shotId: shot.id,
   }))

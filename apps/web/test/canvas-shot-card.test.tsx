@@ -250,6 +250,24 @@ test('生成视频 is never gated: opens the dialog even without an image (文�
   expect(within(dialog).getByLabelText('提示词')).toHaveValue('固定镜头：旧描述')
 })
 
+test('生成视频 seeds mixed inline mention names and deleted-prop snapshots, never ids', async () => {
+  const mentionedShot: Shot = {
+    ...shot,
+    description: '拿起,转身。',
+    mentions: [
+      { propId: 'prop_gone' as never, name: '旧怀表', index: 2 },
+      { characterId: 'character_001' as never, index: 5 },
+    ],
+  }
+  renderCard({ shot: mentionedShot, videoGen: videoGenFor() })
+  fireEvent.click(screen.getByRole('button', { name: '更多' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '生成视频' }))
+  const prompt = within(await screen.findByTestId('video-gen-dialog')).getByLabelText('提示词')
+  expect(prompt).toHaveValue('固定镜头：拿起旧怀表,转身林萧。')
+  expect(prompt).not.toHaveValue(expect.stringContaining('prop_gone'))
+  expect(prompt).not.toHaveValue(expect.stringContaining('character_001'))
+})
+
 test('生成视频 stays clickable while a job runs and with no providers configured', async () => {
   const running = videoGenFor({
     state: {

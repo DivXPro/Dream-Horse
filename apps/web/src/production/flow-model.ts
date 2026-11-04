@@ -1,5 +1,5 @@
-import { ROLL_MAX_SEC } from '@dreamloom/script-core'
-import type { Character, Location, ProductionRoll, ProductionShot } from '@dreamloom/script-core'
+import { ROLL_MAX_SEC, resolveInlineMentionText } from '@dreamloom/script-core'
+import type { Character, EntityDictionary, Location, ProductionRoll, ProductionShot } from '@dreamloom/script-core'
 
 /**
  * The scene flow model (pure): node/edge derivation for the production flow
@@ -193,10 +193,12 @@ export function firstFrameShot(shots: ProductionShot[]): ProductionShot | undefi
  *  无图段退化为纯文本 + 时长。 */
 export function videoTimeline(
   shots: ProductionShot[],
-  opts?: { keyframes?: boolean },
+  opts?: { keyframes?: boolean; dictionary?: EntityDictionary },
 ): { text: string; durationSec: number; shotId: string; keyframeAssetId?: string }[] {
   return shots.map((shot) => ({
-    text: shot.text,
+    text: opts?.dictionary
+      ? resolveInlineMentionText(shot.text, shot.mentions, opts.dictionary)
+      : shot.text,
     durationSec: (shot.durationMs ?? 0) / 1000,
     shotId: shot.id,
     ...(opts?.keyframes === true && shot.imageAssetId !== undefined

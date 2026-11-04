@@ -7,6 +7,7 @@ import { CharacterCueView } from './CharacterCueView.js'
 import { SceneHeadingView } from './SceneHeadingView.js'
 import { TransitionView } from './TransitionView.js'
 import { CharacterMention } from './character-mention.js'
+import { PropMention } from './prop-mention.js'
 
 /**
  * `ignoreMutation` for the structured node views. The heading/cue views render
@@ -329,4 +330,5 @@ export const ScriptNodes = [
   Subtitle,
   Note,
   CharacterMention,
+  PropMention,
 ]

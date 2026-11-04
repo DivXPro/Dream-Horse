@@ -47,6 +47,25 @@ test('groups shots by scene with counts and columns', () => {
   expect(screen.getByText('镜头乙')).toBeInTheDocument()
 })
 
+test('shot descriptions resolve mixed mentions and deleted prop snapshots without ids', () => {
+  const { runtime } = renderWithRuntime(
+    <ShotTableView episodeId={'episode_001' as never} onLocateShot={() => {}} />,
+  )
+  seedShot(runtime, {
+    sceneId: 'scene_001' as SceneId,
+    order: 0,
+    description: '拿起,走向。',
+    mentions: [
+      { propId: 'prop_gone' as never, name: '旧怀表', index: 2 },
+      { characterId: 'character_001' as never, index: 5 },
+    ],
+  })
+  const description = screen.getByText('拿起旧怀表,走向林萧。')
+  expect(description).toBeInTheDocument()
+  expect(description).not.toHaveTextContent('prop_gone')
+  expect(description).not.toHaveTextContent('character_001')
+})
+
 test('clicking a row locates the shot; group header collapses', () => {
   const onLocateShot = vi.fn()
   const { runtime } = renderWithRuntime(

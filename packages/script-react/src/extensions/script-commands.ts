@@ -19,7 +19,7 @@ import {
 } from 'loro-prosemirror'
 import type { LoroDocType } from 'loro-prosemirror'
 import { ScriptTabCycleExtension } from './script-tab-cycle.js'
-import { CharacterMentionSuggestion } from './character-mention.js'
+import { EntityMentionSuggestion } from './entity-mention-suggestion.js'
 import { BlockDragHandleExtension } from './block-drag-handle.js'
 import { BlockConvertExtension } from './block-convert.js'
 import { BlockPlaceholderExtension } from './block-placeholder.js'
@@ -255,8 +255,8 @@ export function createScriptExtensions(options: {
     LoroBridgeExtension(options.session, options.episodeId),
     SceneDataCascadeExtension(options.session),
     ScriptPagination(options.format ?? 'hollywood'),
-    // The @ mention suggestion needs the dictionary to list characters.
-    ...(options.dictionary ? [CharacterMentionSuggestion] : []),
+    // The unified @ mention suggestion needs the dictionary to list entities.
+    ...(options.dictionary ? [EntityMentionSuggestion] : []),
   ]
 }
 

@@ -13,7 +13,7 @@ import {
   Trash2,
   User,
 } from 'lucide-react'
-import { createId, ROLL_BUDGET_OPTIONS } from '@dreamloom/script-core'
+import { createId, resolveInlineMentionText, ROLL_BUDGET_OPTIONS } from '@dreamloom/script-core'
 import type { InlineMention, ProductionShot, Shot } from '@dreamloom/script-core'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
@@ -282,7 +282,9 @@ export function ShotFlowNode({ data }: { data: { shot: ProductionShot; index: nu
           }}
           title={`生成分镜 ${data.index} 分镜图`}
           description="以堪景图与出场人物形象图为参考,每个分镜各一张图。"
-          defaultPrompt={shot.text}
+          defaultPrompt={resolveInlineMentionText(shot.text, shot.mentions, entityStore, {
+            missingCharacter: 'skip',
+          })}
           submitLabel="生成"
           onSubmit={submitGen}
         />
@@ -460,7 +462,7 @@ const CONTINUITY_LABEL = { natural: '独立生成', lastFrame: '尾帧接力' } 
 /** 开拍/成片汇总节点(当前选中卷):添加分镜 + 时长轴 + 就绪清单 + 接力设置 + 开拍 + 成片播放与版本。 */
 export function ShootFlowNode() {
   const flow = useProductionFlow()
-  const { session, assetStore, settings, scene, characters, location, currentRoll, scriptShots, videoGen } = flow
+  const { session, entityStore, assetStore, settings, scene, characters, location, currentRoll, scriptShots, videoGen } = flow
   const [shooting, setShooting] = useState(false)
   const [shootError, setShootError] = useState<string | null>(null)
   const [keyframeNotice, setKeyframeNotice] = useState(false)
@@ -481,7 +483,10 @@ export function ShootFlowNode() {
   const canShoot = missing.length === 0
 
   const durationSec = videoDurationSec(shots, settings.budgetSec)
-  const timeline = videoTimeline(shots, { keyframes: keyframeMode === 'manual' })
+  const timeline = videoTimeline(shots, {
+    keyframes: keyframeMode === 'manual',
+    dictionary: entityStore,
+  })
 
   const selectedVersion =
     video.versions.find((version) => version.videoAssetId === roll.videoSelectedAssetId) ??

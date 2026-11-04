@@ -126,6 +126,19 @@ describe('shot schema', () => {
     expect(minimal.mentions).toBeUndefined()
   })
 
+  it('shot schema accepts prop mentions with a name snapshot', () => {
+    const shot = ShotSchema.parse({
+      id: 'shot_1',
+      episodeId: 'episode_001',
+      sceneId: 'scene_001',
+      order: 0,
+      description: '拿起旧怀表并看向老周',
+      mentions: [{ propId: 'prop_1', name: '旧怀表', index: 2 }],
+      createdAt: 0,
+    })
+    expect(shot.mentions).toEqual([{ propId: 'prop_1', name: '旧怀表', index: 2 }])
+  })
+
   it('drama snapshot parses with and without shots (backward compat)', () => {
     const bare = DramaSnapshotSchema.parse(seedFeatureFilm())
     expect(bare.shots).toBeUndefined()

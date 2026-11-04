@@ -7,6 +7,7 @@ import {
   seedFeatureFilmEntities,
 } from '@dreamloom/script-core'
 import {
+  createScriptEditor,
   DEFAULT_FORMAT_CONFIG,
   deriveSceneNumber,
   parseHeadingFields,
@@ -155,6 +156,63 @@ describe('renderEpisodeText', () => {
     expect(exported).not.toContain('萧林')
     expect(exported).toContain('我被跟踪了。')
     expect(exported).toContain('再会。')
+  })
+
+  it('reinserts character and prop names into prose blocks with mentions', async () => {
+    const session = createDramaSession(seedFeatureFilm())
+    const dictionary = createMemoryEntityStore(seedFeatureFilmEntities())
+    const editor = createScriptEditor({
+      session,
+      episodeId: 'episode_001',
+      format: 'hollywood',
+      dictionary,
+      element: document.createElement('div'),
+    })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    let actionPos = -1
+    editor.state.doc.forEach((node, pos) => {
+      if (actionPos === -1 && node.type.name === 'action') actionPos = pos
+    })
+    editor.commands.insertContentAt(actionPos + 1, [
+      { type: 'text', text: '他拿出' },
+      { type: 'propMention', attrs: { propId: 'prop_001', name: '怀表' } },
+      { type: 'text', text: '，朝' },
+      { type: 'characterMention', attrs: { characterId: 'character_001' } },
+      { type: 'text', text: '晃了晃。' },
+    ])
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    const episode = session.exportSnapshot().episodes.episode_001!
+
+    const text = renderEpisodeText(episode, 'hollywood', DEFAULT_FORMAT_CONFIG, dictionary)
+    expect(text).toContain('他拿出怀表，朝林萧晃了晃。')
+    // 导出不带内部 ID。
+    expect(text).not.toContain('prop_001')
+
+    // 道具改名后导出最新名;旧名的完整片段必须消失(仅断言 contain 会被
+    // "黄铜怀表" 里的子串 "怀表" 骗过)。
+    dictionary.upsertProp({ id: 'prop_001', name: '黄铜怀表', createdAt: 1 })
+    const renamed = renderEpisodeText(episode, 'hollywood', DEFAULT_FORMAT_CONFIG, dictionary)
+    expect(renamed).toContain('他拿出黄铜怀表，朝林萧晃了晃。')
+    expect(renamed).not.toContain('他拿出怀表，')
+
+    // 角色名同样走最新名。
+    dictionary.upsertCharacter({
+      id: 'character_001',
+      name: '萧林',
+      color: 'amber',
+      createdAt: 1,
+    })
+    const renamedBoth = renderEpisodeText(episode, 'hollywood', DEFAULT_FORMAT_CONFIG, dictionary)
+    expect(renamedBoth).toContain('他拿出黄铜怀表，朝萧林晃了晃。')
+    expect(renamedBoth).not.toContain('朝林萧晃了晃')
+
+    // 道具删除后回退到 mention 里的 name 快照,相邻标点不变。
+    dictionary.deleteProp('prop_001')
+    const restored = renderEpisodeText(episode, 'hollywood', DEFAULT_FORMAT_CONFIG, dictionary)
+    expect(restored).toContain('他拿出怀表，朝萧林晃了晃。')
+    expect(restored).not.toContain('prop_001')
+
+    editor.destroy()
   })
 })
 

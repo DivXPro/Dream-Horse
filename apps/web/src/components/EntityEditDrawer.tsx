@@ -54,6 +54,17 @@ export type EntityEditDrawerProps = {
   entityId?: string
   /** When true, the drawer creates a new entity on save. */
   isNew?: boolean
+  /**
+   * Prefilled name for the create flow (e.g. the typed @query from a prop
+   * mention). Only applied while `isNew`; existing-entity loads ignore it.
+   */
+  initialName?: string
+  /**
+   * Called with the actual entity id after a prop upsert succeeds, before the
+   * drawer closes. Creation callbacks own insertion/editor focus, so the
+   * drawer persists and reports without duplicating host logic.
+   */
+  onSaved?: (entityId: string) => void
   open: boolean
   onOpenChange(open: boolean): void
 }
@@ -153,6 +164,8 @@ export function EntityEditDrawer({
   kind,
   entityId,
   isNew = false,
+  initialName,
+  onSaved,
   open,
   onOpenChange,
 }: EntityEditDrawerProps) {
@@ -224,7 +237,7 @@ export function EntityEditDrawer({
     setRelationLabel('')
     if (kind === 'character') {
       const character = isNew ? undefined : entityStore.getCharacter(entityId as CharacterId)
-      setName(character?.name ?? '')
+      setName(character?.name ?? initialName ?? '')
       setColor(
         character?.color ??
           // 新建:随机分配一个色板颜色(保存前都可在抽屉里改)。
@@ -241,20 +254,20 @@ export function EntityEditDrawer({
       setAppearance(character?.appearance ?? '')
     } else if (kind === 'prop') {
       const prop = isNew ? undefined : entityStore.getProp(entityId as PropId)
-      setName(prop?.name ?? '')
+      setName(prop?.name ?? initialName ?? '')
       setColor('')
       setBio(prop?.description ?? '')
       setGroupName('')
       setCategory(prop?.category ?? '')
     } else {
       const location = isNew ? undefined : entityStore.getLocation(entityId as LocationId)
-      setName(location?.name ?? '')
+      setName(location?.name ?? initialName ?? '')
       setColor('')
       setBio(location?.description ?? '')
       setGroupName(location?.groupName ?? '')
       setCategory('')
     }
-  }, [open, entityId, kind, entityStore, isNew])
+  }, [open, entityId, kind, isNew, initialName, entityStore])
 
   // 道具不统计场次，跳过整份 stats 计算（删除确认直接走 deletePlain）。
   const sceneCount = useMemo(() => {
@@ -333,6 +346,7 @@ export function EntityEditDrawer({
       else next.category = categoryValue
       // 形象图(imageAssetId)不由本抽屉编辑,随 ...(current) 原样保留。
       entityStore.upsertProp(next)
+      onSaved?.(next.id)
       onOpenChange(false)
     } else {
       const current = entityStore.getLocation(entityId as LocationId)

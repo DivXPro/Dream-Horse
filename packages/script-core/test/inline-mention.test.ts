@@ -17,6 +17,38 @@ function seedWithMention(): DramaSnapshot {
 }
 
 describe('inline character mentions in snapshots', () => {
+  it('round-trips a character and a prop mention on the same action', () => {
+    const snapshot = seedFeatureFilm()
+    const action = snapshot.episodes.episode_001!.blocks.find(
+      (block) => block.type === 'action',
+    ) as ActionNode
+    // 「雨水|<prop>|<character>|顺着…」— two atoms split the text into
+    // three runs; the prop carries a name snapshot for invalid-reference
+    // fallback.
+    action.mentions = [
+      { characterId: 'character_001', index: 2 },
+      { propId: 'prop_1', name: '旧怀表', index: 4 },
+    ]
+
+    const first = createDramaSession(snapshot)
+    const exported = first.exportSnapshot()
+    const exportedAction = exported.episodes.episode_001!.blocks.find(
+      (block) => block.type === 'action',
+    ) as ActionNode
+
+    expect(exportedAction.text).toBe('雨水顺着铁皮屋顶滴落，昏黄的灯泡下堆满旧货。')
+    expect(exportedAction.mentions).toEqual([
+      { characterId: 'character_001', index: 2 },
+      { propId: 'prop_1', name: '旧怀表', index: 4 },
+    ])
+
+    const restored = createDramaSession(exported)
+    const again = restored.exportSnapshot().episodes.episode_001!.blocks.find(
+      (block) => block.type === 'action',
+    ) as ActionNode
+    expect(again).toEqual(exportedAction)
+  })
+
   it('round-trips a mid-text mention through export → seed → export', () => {
     const first = createDramaSession(seedWithMention())
     const exported = first.exportSnapshot()
