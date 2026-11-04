@@ -1220,7 +1220,7 @@ describe('entity popup scroll and viewport', () => {
     }
   })
 
-  it('caps measured popup height to the short viewport before flipping above the caret', async () => {
+  it('caps the popup height to the space above the caret on short viewports, locking the side above', async () => {
     const originalInnerHeight = Object.getOwnPropertyDescriptor(window, 'innerHeight')
     const originalOffsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight')
     Object.defineProperty(window, 'innerHeight', { configurable: true, value: 300 })
@@ -1250,9 +1250,62 @@ describe('entity popup scroll and viewport', () => {
       const root = document.body.querySelector(
         '.dl-mention-popup:not([data-closed])',
       ) as HTMLElement
-      expect(root.style.maxHeight).toBe('284px')
+      // 上方空间只有 100-4-8=88px:截断 + 列表内部滚动,而不是压回 caret。
+      expect(root.style.maxHeight).toBe('88px')
       expect(root.style.top).toBe('8px')
-      expect(root.offsetHeight).toBe(284)
+      expect(root.offsetHeight).toBe(88)
+      editor.destroy()
+    } finally {
+      if (originalInnerHeight) Object.defineProperty(window, 'innerHeight', originalInnerHeight)
+      if (originalOffsetHeight) {
+        Object.defineProperty(HTMLElement.prototype, 'offsetHeight', originalOffsetHeight)
+      }
+    }
+  })
+
+  it('locks the popup side while typing changes the content height (no above/below oscillation)', async () => {
+    const originalInnerHeight = Object.getOwnPropertyDescriptor(window, 'innerHeight')
+    const originalOffsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight')
+    // 视口 450px:360px 的满列表下方放不下(120+360+4+8 > 450),短内容
+    // 恰好放得下——旧实现会在内容变矮时从上方翻回下方。
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 450 })
+    let fakeHeight = 360
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+      configurable: true,
+      get(this: HTMLElement) {
+        if (!this.classList?.contains('dl-entity-popup')) return 0
+        return Math.min(fakeHeight, Number.parseFloat(this.style.maxHeight) || Infinity)
+      },
+    })
+    const editor = createLongListEditor(12)
+    vi.spyOn(editor.view, 'coordsAtPos').mockReturnValue({
+      left: 20,
+      right: 20,
+      top: 100,
+      bottom: 120,
+    } as DOMRect)
+    try {
+      await nextTick()
+      editor.commands.setTextSelection(1)
+      act(() => {
+        editor.commands.insertContent(' @')
+      })
+      await nextTick()
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(null)))
+
+      const root = () =>
+        document.body.querySelector('.dl-mention-popup:not([data-closed])') as HTMLElement
+      // 满列表 → 锁定上方(top 被夹到视口边距)。
+      expect(root().style.top).toBe('8px')
+
+      // 查询到无匹配:内容高度骤降,侧面必须保持上方(旧实现此时翻到下方)。
+      fakeHeight = 120
+      act(() => {
+        editor.commands.insertContent('不存在的名字xyz')
+      })
+      await nextTick()
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(null)))
+      expect(root().style.top).toBe('8px')
       editor.destroy()
     } finally {
       if (originalInnerHeight) Object.defineProperty(window, 'innerHeight', originalInnerHeight)

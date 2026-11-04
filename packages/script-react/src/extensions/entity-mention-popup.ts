@@ -390,8 +390,12 @@ export function createEntityMentionRenderer(pluginKey: PluginKey) {
   // falls back to the selection anchor when the decoration span is not in the
   // DOM yet — unreliable). Typing transiently re-lays out the node views for
   // a few frames, so the popup tracks the caret per animation frame while
-  // open instead of positioning once. Flips above the caret when there is not
-  // enough room below; keeps at least 8px from the viewport edges.
+  // open instead of positioning once.
+  //
+  // 侧面(上方/下方)在弹出时按面板的最大占位(≤360px)一次定死,与当前
+  // 内容高度无关:匹配数量变化只改变列表内容,绝不让面板上下抖动;空间
+  // 不足时靠本侧 max-height 截断 + 列表内部滚动消化,而不是翻转到另一侧。
+  let side: 'below' | 'above' | null = null
   const reposition = () => {
     if (!root || !props) return
     const rect = props.editor.view.coordsAtPos(props.range.to)
@@ -406,13 +410,29 @@ export function createEntityMentionRenderer(pluginKey: PluginKey) {
       Math.min(rect.left, window.innerWidth - width - VIEWPORT_MARGIN_PX),
     )
     root.style.left = `${left}px`
-    const availableHeight = Math.max(0, window.innerHeight - VIEWPORT_MARGIN_PX * 2)
-    root.style.maxHeight = `${Math.min(360, availableHeight)}px`
-    const height = root.offsetHeight || 0
-    const fitsBelow = rect.bottom + height + VIEWPORT_MARGIN_PX <= window.innerHeight
-    root.style.top = fitsBelow
-      ? `${rect.bottom + 4}px`
-      : `${Math.max(VIEWPORT_MARGIN_PX, rect.top - height - 4)}px`
+    const gap = 4
+    if (side === null) {
+      const availableHeight = Math.max(0, window.innerHeight - VIEWPORT_MARGIN_PX * 2)
+      const refHeight = Math.min(360, availableHeight)
+      side =
+        rect.bottom + refHeight + gap + VIEWPORT_MARGIN_PX <= window.innerHeight
+          ? 'below'
+          : 'above'
+    }
+    if (side === 'below') {
+      root.style.maxHeight = `${Math.min(
+        360,
+        Math.max(0, window.innerHeight - VIEWPORT_MARGIN_PX - rect.bottom - gap),
+      )}px`
+      root.style.top = `${rect.bottom + gap}px`
+    } else {
+      root.style.maxHeight = `${Math.min(
+        360,
+        Math.max(0, rect.top - gap - VIEWPORT_MARGIN_PX),
+      )}px`
+      const height = root.offsetHeight || 0
+      root.style.top = `${Math.max(VIEWPORT_MARGIN_PX, rect.top - height - gap)}px`
+    }
   }
   const trackCaret = () => {
     reposition()
@@ -423,6 +443,7 @@ export function createEntityMentionRenderer(pluginKey: PluginKey) {
     onStart(next: SuggestionProps<EntityMentionItem, EntityMentionSelection>) {
       props = next
       category = 'all'
+      side = null
       resetHighlight()
       root = document.createElement('div')
       root.className = 'dl-option-popup dl-mention-popup dl-entity-popup'
@@ -489,6 +510,7 @@ export function createEntityMentionRenderer(pluginKey: PluginKey) {
     },
     onExit() {
       cancelAnimationFrame(rafId)
+      side = null
       document.removeEventListener('mousedown', onDocMouseDown, true)
       if (editorEl) {
         editorEl.removeAttribute('aria-expanded')
