@@ -69,4 +69,15 @@ describe('drama production (制片)', () => {
     const reloaded = createDramaSession(exportDramaSnapshot(session))
     expect(reloaded.getProductionSettings().productionLevel).toBe('ultra')
   })
+
+  it('production settings round-trip an optional aspectRatio', () => {
+    const session = createDramaSession(seedFeatureFilm())
+    expect(session.getProductionSettings().aspectRatio).toBeUndefined()
+
+    session.setProductionSettings({ budgetSec: 15, aspectRatio: '9:16' })
+    expect(session.getProductionSettings().aspectRatio).toBe('9:16')
+
+    const reloaded = createDramaSession(exportDramaSnapshot(session))
+    expect(reloaded.getProductionSettings().aspectRatio).toBe('9:16')
+  })
 })

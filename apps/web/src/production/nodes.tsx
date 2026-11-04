@@ -9,6 +9,7 @@ import {
   Image as ImageIcon,
   Loader2,
   MapPin,
+  Package,
   Plus,
   Trash2,
   User,
@@ -28,6 +29,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -67,6 +69,26 @@ function InlineGenError({ title, message, onRetry }: { title: string; message: s
   return <GenErrorAlert title={title} message={message} onRetry={onRetry} />
 }
 
+/**
+ * 美术风格预设(影片级)。`__custom__` 选中时展开一个自由输入框,
+ * 输入内容即 artStyle;空串视为「无」(不存进设置)。
+ */
+const ART_STYLE_NONE = '__none__'
+const ART_STYLE_CUSTOM = '__custom__'
+const ART_STYLE_PRESETS = ['黑色电影', '长镜头', '音乐MV'] as const
+
+const RESOLUTION_DEFAULT = '__default__'
+const RESOLUTIONS = ['480p', '720p', '1080p'] as const
+
+const PRODUCTION_LEVELS = [
+  { value: 'classic', label: '自媒体' },
+  { value: 'ultra', label: '院线级' },
+] as const
+
+/** 画幅比例选项;「默认」不存设置,拍摄时不携带 aspectRatio(服务端 adaptive)。 */
+const ASPECT_RATIO_DEFAULT = '__default__'
+const ASPECT_RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4', 'adaptive'] as const
+
 function NodeShell({
   title,
   tone,
@@ -74,7 +96,7 @@ function NodeShell({
   testId,
 }: {
   title: string
-  tone: 'shot' | 'location' | 'character' | 'shoot'
+  tone: 'roll' | 'location' | 'character' | 'shoot'
   children: React.ReactNode
   testId?: string
 }) {
@@ -83,7 +105,7 @@ function NodeShell({
       data-testid={testId}
       className={cn(
         'w-72 rounded-xl bg-card shadow-sm ring-1 ring-foreground/10',
-        tone === 'shoot' && 'w-96',
+        (tone === 'shoot' || tone === 'roll') && 'w-96',
       )}
     >
       <div className="border-b border-border/60 px-3 py-2">
@@ -97,9 +119,9 @@ function NodeShell({
 const nodeChrome =
   'rounded-lg border border-border/60 bg-background/60 px-2.5 py-2 text-xs'
 
-/** 分镜节点:文本(可编辑、@角色 mention)+ 自己的分镜图 + 时长展示 + 移动到胶卷。 */
-export function ShotFlowNode({ data }: { data: { shot: ProductionShot; index: number } }) {
-  const { shot } = data
+/** 分镜卡(胶卷节点内部,非独立 flow 节点):文本(可编辑、@角色/道具 mention)
+ *  + 自己的分镜图 + 时长展示 + 移动到胶卷。 */
+function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
   const flow = useProductionFlow()
   const { session, entityStore, assetStore, settings, location, characters, imageGen, scene, allRolls } = flow
   const imageState = imageGen?.stateForRef(shot.id)
@@ -120,7 +142,7 @@ export function ShotFlowNode({ data }: { data: { shot: ProductionShot; index: nu
 
   const remove = () => {
     session.deleteProductionShot(shot.id)
-    toast.success(`已删除分镜 ${data.index}`)
+    toast.success(`已删除分镜 ${index}`)
   }
 
   const moveToRoll = (rollId: RollFlowModel['roll']['id']) => {
@@ -166,10 +188,14 @@ export function ShotFlowNode({ data }: { data: { shot: ProductionShot; index: nu
   }
 
   return (
-    <>
-      <Handle type="target" position={Position.Left} className="opacity-0" />
-      <NodeShell title={`分镜 ${data.index}`} tone="shot" testId={`flow-shot-${shot.id}`}>
-        {/* nodrag:在文本里划选/点 @ 弹窗不能触发节点拖拽。 */}
+    <div
+      data-testid={`flow-shot-${shot.id}`}
+      className="flex flex-col gap-2 rounded-lg border border-border/60 bg-background/60 px-2.5 py-2"
+    >
+      <span className="text-[11px] font-semibold tracking-wide text-muted-foreground">
+        分镜 {index}
+      </span>
+      {/* nodrag:在文本里划选/点 @ 弹窗不能触发节点拖拽。 */}
         <div className="nodrag flow-shot-editor rounded-md border border-border/60 px-2 py-1.5">
           <ShotDescriptionEditor
             description={shot.text}
@@ -186,7 +212,7 @@ export function ShotFlowNode({ data }: { data: { shot: ProductionShot; index: nu
               durationSec < SEGMENT_MIN_SEC ? 'text-destructive' : 'text-muted-foreground',
             )}
           >
-            <span className={cn('size-2 shrink-0 rounded-full', segmentColor(data.index - 1).dot)} />
+            <span className={cn('size-2 shrink-0 rounded-full', segmentColor(index - 1).dot)} />
             时长 {durationSec}s
           </span>
           <span className="flex-1" />
@@ -196,7 +222,7 @@ export function ShotFlowNode({ data }: { data: { shot: ProductionShot; index: nu
                 <Button
                   variant="ghost"
                   size="icon-xs"
-                  aria-label={`分镜 ${data.index} 更多操作`}
+                  aria-label={`分镜 ${index} 更多操作`}
                   data-testid={`flow-shot-menu-${shot.id}`}
                 />
               }
@@ -230,7 +256,7 @@ export function ShotFlowNode({ data }: { data: { shot: ProductionShot; index: nu
           <Button
             variant="ghost"
             size="icon-xs"
-            aria-label={`删除分镜 ${data.index}`}
+            aria-label={`删除分镜 ${index}`}
             data-testid={`flow-shot-remove-${shot.id}`}
             onClick={remove}
           >
@@ -240,7 +266,7 @@ export function ShotFlowNode({ data }: { data: { shot: ProductionShot; index: nu
         <div className="relative">
           <ImageArea
             imageUrl={shot.imageAssetId !== undefined ? assetStore.url(shot.imageAssetId) : null}
-            alt={`分镜 ${data.index} 分镜图`}
+            alt={`分镜 ${index} 分镜图`}
             placeholder="尚无分镜图"
             className="aspect-video w-full overflow-hidden rounded-lg border border-dashed border-border"
           />
@@ -279,9 +305,7 @@ export function ShotFlowNode({ data }: { data: { shot: ProductionShot; index: nu
             </Button>
           )}
         </div>
-      </NodeShell>
-      <Handle type="source" position={Position.Right} className="opacity-0" />
-    </>
+    </div>
   )
 }
 
@@ -429,39 +453,83 @@ export function CharacterFlowNode({ data }: { data: { characterId: string } }) {
 
 const CONTINUITY_LABEL = { natural: '独立生成', lastFrame: '尾帧接力' } as const
 
-/** 开拍/成片汇总节点(当前选中卷):添加分镜 + 时长轴 + 就绪清单 + 接力设置 + 开拍 + 成片播放与版本。 */
-export function ShootFlowNode() {
+/** 道具参考节点:道具图(分镜图/视频生成的参考素材)。 */
+export function PropFlowNode({ data }: { data: { propId: string } }) {
   const flow = useProductionFlow()
-  const { session, entityStore, assetStore, settings, scene, characters, location, currentRoll, scriptShots, videoGen } = flow
-  const [shooting, setShooting] = useState(false)
-  const [shootError, setShootError] = useState<string | null>(null)
-  const [keyframeNotice, setKeyframeNotice] = useState(false)
-  const [truncatedKept, setTruncatedKept] = useState<number | undefined>(undefined)
-  const model = currentRoll
-  const { roll, shots, video, prevLastFrameAssetId, isFirstRoll } = model
+  const { entityStore, assetStore, imageGen } = flow
+  const prop = entityStore.getProp(data.propId)
+  const imageState = imageGen?.stateForRef(data.propId)
+  if (!prop) return null
 
-  const locationBound = scene.locationId !== null && location !== null
+  /** 道具图链:点击直接以道具名为提示词出图,无弹窗。 */
+  const generate = async () => {
+    if (!imageGen) return
+    await imageGen.createJob({
+      prompt: `${prop.name}道具图`,
+      size: { width: 1024, height: 1024 },
+      targetAssetType: 'prop_image',
+      refId: prop.id,
+      binding: { entity: 'prop', entityId: prop.id, field: 'imageAssetId' },
+    })
+  }
+
+  return (
+    <>
+      <Handle type="source" position={Position.Right} className="opacity-0" />
+      <NodeShell title="道具(参考)" tone="character" testId={`flow-prop-${prop.id}`}>
+        <div className="flex items-center gap-2">
+          {prop.imageAssetId !== undefined ? (
+            <img
+              src={assetStore.url(prop.imageAssetId)}
+              alt={`${prop.name}道具图`}
+              className="size-8 shrink-0 rounded-md object-cover"
+            />
+          ) : (
+            <span className="grid size-8 shrink-0 place-items-center rounded-md bg-muted">
+              <Package className="size-4 text-muted-foreground" />
+            </span>
+          )}
+          <span className="min-w-0 flex-1 truncate text-xs font-medium">{prop.name}</span>
+        </div>
+        {imageState?.failedJob && !imageState.activeJob && (
+          <InlineGenError
+            title="生图失败"
+            message={imageState.failedJob.error?.message ?? '生图失败'}
+            onRetry={() => void generate().catch(() => {})}
+          />
+        )}
+        {prop.imageAssetId === undefined && imageGen && (
+          <Button
+            variant="outline"
+            size="xs"
+            disabled={imageState?.activeJob != null}
+            data-testid={`flow-prop-gen-${prop.id}`}
+            onClick={() => void generate().catch(() => {})}
+          >
+            {imageState?.activeJob != null ? (
+              <Loader2 data-icon="inline-start" className="animate-spin" />
+            ) : (
+              <ImageIcon data-icon="inline-start" />
+            )}
+            {imageState?.activeJob != null ? '生成中' : '生成道具图'}
+          </Button>
+        )}
+      </NodeShell>
+    </>
+  )
+}
+
+/** 胶卷节点(当前选中卷):分镜卡列表 + 总时长预算 + 时间轴 + 添加分镜。 */
+export function RollFlowNode() {
+  const flow = useProductionFlow()
+  const { session, scene, scriptShots, currentRoll } = flow
+  const { roll, shots, index } = currentRoll
+
   const budgetSec = rollBudgetSec(roll)
   const totalSec = rollTotalSec(shots)
-  const missing = missingShootPrerequisites({ locationBound, characters, shots, budgetSec })
   // 新分镜至少占 SEGMENT_MIN_SEC:剩余装不下一段时不能再新增(时长按整秒
   // 吸附,即现有分镜加总占满预算)。
   const rollFull = budgetSec - totalSec < SEGMENT_MIN_SEC - 1e-6
-  const continuity = roll.continuity ?? 'natural'
-  const keyframeMode = roll.keyframeMode ?? 'firstShot'
-  const lastFrameAvailable = prevLastFrameAssetId !== null
-  const canShoot = missing.length === 0
-
-  const durationSec = videoDurationSec(shots, settings.budgetSec)
-  const timeline = videoTimeline(shots, {
-    keyframes: keyframeMode === 'manual',
-    dictionary: entityStore,
-  })
-
-  const selectedVersion =
-    video.versions.find((version) => version.videoAssetId === roll.videoSelectedAssetId) ??
-    video.versions[0] ??
-    null
 
   const patchRoll = (patch: Partial<Omit<typeof roll, 'id' | 'episodeId' | 'sceneId'>>) => {
     const latest = session.getProductionRoll(roll.id)
@@ -485,6 +553,142 @@ export function ShootFlowNode() {
     })
   }
 
+  return (
+    <>
+      <NodeShell
+        title={rollDisplayName(roll, index)}
+        tone="roll"
+        testId={`flow-roll-node-${roll.id}`}
+      >
+        {shots.map((shot, shotIndex) => (
+          <ShotCard key={shot.id} shot={shot} index={shotIndex + 1} />
+        ))}
+        <div className="flex items-center gap-2">
+          <span className="shrink-0 text-xs text-muted-foreground">总时长</span>
+          <Tabs
+            value={String(budgetSec)}
+            onValueChange={(value) => {
+              const next = Number(value)
+              // 禁用项之外的兜底:小于现有 Σ 的预算一律拒绝。
+              if (next >= totalSec - 1e-6) patchRoll({ budgetSec: next })
+            }}
+          >
+            <TabsList className="h-7" aria-label="胶卷总时长">
+              {ROLL_BUDGET_OPTIONS.map((option) => {
+                const tooSmall = option < totalSec - 1e-6
+                return (
+                  <TabsTrigger
+                    key={option}
+                    value={String(option)}
+                    disabled={tooSmall}
+                    title={tooSmall ? `现有分镜已 ${totalSec}s,总时长不能比它小` : undefined}
+                    className="px-2 text-xs tabular-nums"
+                    data-testid={`flow-roll-budget-${roll.id}-${option}`}
+                  >
+                    {option}s
+                  </TabsTrigger>
+                )
+              })}
+            </TabsList>
+          </Tabs>
+        </div>
+        <RollTimeline shots={shots} budgetSec={budgetSec} testId={`flow-timeline-${roll.id}`} />
+        {/* 添加分镜收口在胶卷节点:新段立即上时长轴;占满预算后禁用。 */}
+        <div className="flex items-center gap-1.5" data-testid="flow-add-shot">
+          <Button
+            variant="outline"
+            size="xs"
+            disabled={rollFull}
+            title={
+              rollFull ? `已达 ${budgetSec}s 总长上限,先缩短现有分镜或调大总时长` : undefined
+            }
+            onClick={() => addShot('')}
+          >
+            <Plus data-icon="inline-start" />
+            空白分镜
+          </Button>
+          {scriptShots.length > 0 && (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    disabled={rollFull}
+                    data-testid={`flow-add-shot-script-${roll.id}`}
+                  />
+                }
+              >
+                引用剧本分镜
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                {scriptShots.map((scriptShot, scriptIndex) => (
+                  <DropdownMenuItem
+                    key={scriptShot.id}
+                    data-testid={`flow-add-shot-script-${roll.id}-${scriptShot.id}`}
+                    onClick={() => addShot(scriptShot.description, scriptShot.id)}
+                  >
+                    {scriptIndex + 1}. {scriptShot.description || '(空)'}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+          {rollFull && (
+            <span className="text-[10px] text-muted-foreground">
+              已达 {budgetSec}s 总长上限,不能再新增分镜
+            </span>
+          )}
+        </div>
+      </NodeShell>
+      <Handle type="source" position={Position.Right} className="opacity-0" />
+    </>
+  )
+}
+
+/** 拍摄节点(当前选中卷):就绪清单 + 拍摄设置(风格/画幅/清晰度/制作水平/
+ *  接力/关键帧) + 开拍 + 成片播放与版本。分镜与时间轴在胶卷节点。 */
+export function ShootFlowNode() {
+  const flow = useProductionFlow()
+  const { session, entityStore, assetStore, settings, updateSettings, scene, characters, location, currentRoll, videoGen } = flow
+  const [shooting, setShooting] = useState(false)
+  const [shootError, setShootError] = useState<string | null>(null)
+  const [keyframeNotice, setKeyframeNotice] = useState(false)
+  const [truncatedKept, setTruncatedKept] = useState<number | undefined>(undefined)
+  const model = currentRoll
+  const { roll, shots, video, prevLastFrameAssetId, isFirstRoll } = model
+
+  const locationBound = scene.locationId !== null && location !== null
+  const budgetSec = rollBudgetSec(roll)
+  const missing = missingShootPrerequisites({ locationBound, characters, shots, budgetSec })
+  const continuity = roll.continuity ?? 'natural'
+  const keyframeMode = roll.keyframeMode ?? 'firstShot'
+  const lastFrameAvailable = prevLastFrameAssetId !== null
+  const canShoot = missing.length === 0
+
+  const durationSec = videoDurationSec(shots, settings.budgetSec)
+  const timeline = videoTimeline(shots, {
+    keyframes: keyframeMode === 'manual',
+    dictionary: entityStore,
+  })
+
+  const selectedVersion =
+    video.versions.find((version) => version.videoAssetId === roll.videoSelectedAssetId) ??
+    video.versions[0] ??
+    null
+
+  const patchRoll = (patch: Partial<Omit<typeof roll, 'id' | 'episodeId' | 'sceneId'>>) => {
+    const latest = session.getProductionRoll(roll.id)
+    if (latest) session.upsertProductionRoll({ ...latest, ...patch })
+  }
+
+  const artStyleValue =
+    settings.artStyle === undefined || settings.artStyle === ''
+      ? ART_STYLE_NONE
+      : (ART_STYLE_PRESETS as readonly string[]).includes(settings.artStyle)
+        ? settings.artStyle
+        : ART_STYLE_CUSTOM
+
   const shoot = async () => {
     if (!videoGen || !canShoot || video.activeJob !== null) return
     const first = firstFrameShot(shots)
@@ -505,6 +709,8 @@ export function ShootFlowNode() {
         mode: 'image_to_video',
         durationSec,
         ...(settings.resolution !== undefined ? { resolution: settings.resolution } : {}),
+        // 仅用户显式选择画幅时才发送;未选择保留服务端 adaptive 行为。
+        ...(settings.aspectRatio !== undefined ? { aspectRatio: settings.aspectRatio } : {}),
         firstFrameAssetId,
         brief: assembleSceneRollBrief({ scene, characters, location, settings, timeline }),
         sceneId: scene.sceneId,
@@ -541,83 +747,134 @@ export function ShootFlowNode() {
   return (
     <>
       <Handle type="target" position={Position.Left} className="opacity-0" />
-      <NodeShell title="开拍 / 成片" tone="shoot" testId={`flow-shoot-node-${roll.id}`}>
-        <div className="flex items-center gap-2">
-          <span className="shrink-0 text-xs text-muted-foreground">总时长</span>
-          <Tabs
-            value={String(budgetSec)}
+      <NodeShell title={`拍摄 · ${rollDisplayName(roll, model.index)}`} tone="shoot" testId={`flow-shoot-node-${roll.id}`}>
+        {/* 拍摄设置:美术风格 / 画幅 / 清晰度 / 制作水平(接力与关键帧在下方)。 */}
+        <div className="flex items-center gap-2 text-xs">
+          <span className="shrink-0 text-muted-foreground">风格</span>
+          <Select
+            value={artStyleValue}
             onValueChange={(value) => {
-              const next = Number(value)
-              // 禁用项之外的兜底:小于现有 Σ 的预算一律拒绝。
-              if (next >= totalSec - 1e-6) patchRoll({ budgetSec: next })
+              if (value === null) return
+              if (value === ART_STYLE_NONE || value === ART_STYLE_CUSTOM) {
+                updateSettings({ artStyle: '' })
+              } else {
+                updateSettings({ artStyle: value })
+              }
             }}
           >
-            <TabsList className="h-7" aria-label="胶卷总时长">
-              {ROLL_BUDGET_OPTIONS.map((option) => {
-                const tooSmall = option < totalSec - 1e-6
-                return (
-                  <TabsTrigger
-                    key={option}
-                    value={String(option)}
-                    disabled={tooSmall}
-                    title={tooSmall ? `现有分镜已 ${totalSec}s,总时长不能比它小` : undefined}
-                    className="px-2 text-xs tabular-nums"
-                    data-testid={`flow-shoot-budget-${roll.id}-${option}`}
-                  >
-                    {option}s
-                  </TabsTrigger>
-                )
-              })}
-            </TabsList>
-          </Tabs>
+            <SelectTrigger
+              size="sm"
+              aria-label="美术风格"
+              className="h-6 flex-1 text-xs"
+              data-testid={`flow-shoot-art-style-${roll.id}`}
+            >
+              <span className="flex flex-1 truncate text-left">
+                {artStyleValue === ART_STYLE_NONE
+                  ? '无风格'
+                  : artStyleValue === ART_STYLE_CUSTOM
+                    ? '自定义'
+                    : artStyleValue}
+              </span>
+            </SelectTrigger>
+            <SelectContent alignItemWithTrigger={false}>
+              <SelectItem value={ART_STYLE_NONE}>无</SelectItem>
+              {ART_STYLE_PRESETS.map((preset) => (
+                <SelectItem key={preset} value={preset}>
+                  {preset}
+                </SelectItem>
+              ))}
+              <SelectItem value={ART_STYLE_CUSTOM}>自定义…</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
-        <RollTimeline shots={shots} budgetSec={budgetSec} testId={`flow-timeline-${roll.id}`} />
-        {/* 添加分镜收口在汇总节点:新段立即上时长轴;占满预算后禁用。 */}
-        <div className="flex items-center gap-1.5" data-testid="flow-add-shot">
-          <Button
-            variant="outline"
-            size="xs"
-            disabled={rollFull}
-            title={
-              rollFull ? `已达 ${budgetSec}s 总长上限,先缩短现有分镜或调大总时长` : undefined
-            }
-            onClick={() => addShot('')}
+        {artStyleValue === ART_STYLE_CUSTOM && (
+          <Input
+            aria-label="自定义美术风格"
+            placeholder="输入风格…"
+            className="h-6 text-xs"
+            value={settings.artStyle ?? ''}
+            onChange={(event) => updateSettings({ artStyle: event.target.value })}
+          />
+        )}
+        <div className="flex items-center gap-2 text-xs">
+          <span className="shrink-0 text-muted-foreground">画幅</span>
+          <Select
+            value={settings.aspectRatio ?? ASPECT_RATIO_DEFAULT}
+            onValueChange={(value) => {
+              if (value === null) return
+              if (value === ASPECT_RATIO_DEFAULT) {
+                updateSettings({ aspectRatio: undefined })
+              } else {
+                updateSettings({ aspectRatio: value as (typeof ASPECT_RATIOS)[number] })
+              }
+            }}
           >
-            <Plus data-icon="inline-start" />
-            空白分镜
-          </Button>
-          {scriptShots.length > 0 && (
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    disabled={rollFull}
-                    data-testid={`flow-add-shot-script-${roll.id}`}
-                  />
-                }
-              >
-                引用剧本分镜
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">
-                {scriptShots.map((scriptShot, index) => (
-                  <DropdownMenuItem
-                    key={scriptShot.id}
-                    data-testid={`flow-add-shot-script-${roll.id}-${scriptShot.id}`}
-                    onClick={() => addShot(scriptShot.description, scriptShot.id)}
-                  >
-                    {index + 1}. {scriptShot.description || '(空)'}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-          {rollFull && (
-            <span className="text-[10px] text-muted-foreground">
-              已达 {budgetSec}s 总长上限,不能再新增分镜
-            </span>
-          )}
+            <SelectTrigger
+              size="sm"
+              className="h-6 flex-1 text-xs"
+              aria-label="画幅比例"
+              data-testid={`flow-shoot-aspect-${roll.id}`}
+            >
+              <span className="flex flex-1 text-left">{settings.aspectRatio ?? '默认'}</span>
+            </SelectTrigger>
+            <SelectContent alignItemWithTrigger={false}>
+              <SelectItem value={ASPECT_RATIO_DEFAULT}>默认</SelectItem>
+              {ASPECT_RATIOS.map((ratio) => (
+                <SelectItem key={ratio} value={ratio}>
+                  {ratio}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="flex items-center gap-2 text-xs">
+          <span className="shrink-0 text-muted-foreground">清晰度</span>
+          <Select
+            value={settings.resolution ?? RESOLUTION_DEFAULT}
+            onValueChange={(value) => {
+              if (value === null) return
+              if (value === RESOLUTION_DEFAULT) {
+                updateSettings({ resolution: undefined })
+              } else {
+                updateSettings({ resolution: value as (typeof RESOLUTIONS)[number] })
+              }
+            }}
+          >
+            <SelectTrigger size="sm" className="h-6 flex-1 text-xs" aria-label="清晰度">
+              <span className="flex flex-1 text-left">{settings.resolution ?? '默认'}</span>
+            </SelectTrigger>
+            <SelectContent alignItemWithTrigger={false}>
+              <SelectItem value={RESOLUTION_DEFAULT}>默认</SelectItem>
+              {RESOLUTIONS.map((resolution) => (
+                <SelectItem key={resolution} value={resolution}>
+                  {resolution}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="flex items-center gap-2 text-xs">
+          <span className="shrink-0 text-muted-foreground">制作水平</span>
+          <Select
+            value={settings.productionLevel ?? 'classic'}
+            onValueChange={(value) => {
+              if (value === null) return
+              updateSettings({ productionLevel: value as 'classic' | 'ultra' })
+            }}
+          >
+            <SelectTrigger size="sm" className="h-6 flex-1 text-xs" aria-label="制作水平">
+              <span className="flex flex-1 text-left">
+                {settings.productionLevel === 'ultra' ? '院线级' : '自媒体'}
+              </span>
+            </SelectTrigger>
+            <SelectContent alignItemWithTrigger={false}>
+              {PRODUCTION_LEVELS.map((level) => (
+                <SelectItem key={level.value} value={level.value}>
+                  {level.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
         {canShoot ? (
           <p

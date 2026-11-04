@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createMemoryEntityStore } from '@dreamloom/script-core'
-import type { Character, CharacterId, Location, ProductionRoll, ProductionShot, PropId } from '@dreamloom/script-core'
+import type { Character, CharacterId, Location, ProductionRoll, ProductionShot, Prop, PropId } from '@dreamloom/script-core'
 import {
   buildSceneFlow,
   firstFrameShot,
@@ -37,61 +37,77 @@ const character = (id: string, over: Partial<Character> = {}): Character =>
 const location = (id: string): Location =>
   ({ id, name: '巷口便利店', createdAt: 1, updatedAt: 1 }) as Location
 
-describe('buildSceneFlow (单卷画布)', () => {
-  it('参考列在最左,分镜主列纵向并列,开拍在最右', () => {
+const prop = (id: string): Prop =>
+  ({ id, name: `道具${id}`, createdAt: 1, updatedAt: 1 }) as Prop
+
+describe('buildSceneFlow (素材列 → 胶卷节点 → 拍摄节点)', () => {
+  it('素材列在最左,胶卷节点居中,拍摄节点在最右', () => {
     const { nodes, edges } = buildSceneFlow({
       location: location('loc_1'),
       characters: [character('char_1'), character('char_2')],
+      props: [prop('prop_1')],
       shots: [shot('pshot_1'), shot('pshot_2'), shot('pshot_3')],
     })
     const byId = new Map(nodes.map((n) => [n.id, n]))
-    const shots = nodes.filter((n) => n.kind === 'shot')
-    const refs = nodes.filter((n) => n.kind === 'location' || n.kind === 'character')
 
-    // 参考列最左(x=0),分镜列右移且纵向并列。
-    expect(refs.every((n) => n.x === 0)).toBe(true)
-    expect(shots.map((n) => n.y)).toEqual([0, 360, 720])
-    expect(shots.every((n) => n.x > 0)).toBe(true)
-    // 开拍在分镜列右侧。
-    expect(byId.get('shoot')!.x).toBeGreaterThan(shots[0]!.x)
-    expect(byId.get('shoot')!.y).toBe(0)
-
-    // 分镜之间没有连线(并列,不串联);参考 → 分镜(虚线),分镜 → 开拍(箭头)。
-    const shotIds = new Set(shots.map((n) => n.id))
-    expect(edges.filter((e) => shotIds.has(e.source) && shotIds.has(e.target))).toEqual([])
-    expect(edges.filter((e) => e.kind === 'main').map((e) => e.target)).toEqual([
-      'shoot',
-      'shoot',
+    // 分镜不再是独立节点。
+    expect(nodes.some((n) => n.id.startsWith('shot:'))).toBe(false)
+    expect(nodes.map((n) => n.id).sort()).toEqual([
+      'character:char_1',
+      'character:char_2',
+      'location:loc_1',
+      'prop:prop_1',
+      'roll',
       'shoot',
     ])
-    expect(edges.filter((e) => e.kind === 'reference')).toHaveLength(3 * 3)
+
+    // 素材列最左(x=0),胶卷节点右移,拍摄节点更右。
+    const refs = nodes.filter((n) => ['location', 'character', 'prop'].includes(n.kind))
+    expect(refs.every((n) => n.x === 0)).toBe(true)
+    expect(byId.get('roll')!.x).toBeGreaterThan(0)
+    expect(byId.get('roll')!.y).toBe(0)
+    expect(byId.get('shoot')!.x).toBeGreaterThan(byId.get('roll')!.x)
+
+    // 连线:素材 → 拍摄(虚线 reference),胶卷 → 拍摄(实线 main)。
+    expect(edges.filter((e) => e.kind === 'main')).toEqual([
+      { id: 'roll->shoot', source: 'roll', target: 'shoot', kind: 'main' },
+    ])
+    expect(edges.filter((e) => e.kind === 'reference').map((e) => e.source).sort()).toEqual([
+      'character:char_1',
+      'character:char_2',
+      'location:loc_1',
+      'prop:prop_1',
+    ])
+    expect(edges.every((e) => e.target === 'shoot')).toBe(true)
   })
 
-  it('无参考时分镜列顶到最左;无分镜时连线为空', () => {
+  it('无素材时胶卷节点顶到最左;无分镜时仍保留胶卷节点与主线', () => {
     const { nodes, edges } = buildSceneFlow({
       location: null,
       characters: [],
+      props: [],
       shots: [shot('pshot_1')],
     })
     const byId = new Map(nodes.map((n) => [n.id, n]))
-    expect(byId.get('shot:pshot_1')!.x).toBe(0)
+    expect(byId.get('roll')!.x).toBe(0)
     expect(byId.get('shoot')!.x).toBeGreaterThan(0)
-    expect(edges).toEqual([{ id: 'shot:pshot_1->shoot', source: 'shot:pshot_1', target: 'shoot', kind: 'main' }])
+    expect(edges).toEqual([{ id: 'roll->shoot', source: 'roll', target: 'shoot', kind: 'main' }])
 
-    const empty = buildSceneFlow({ location: location('loc_1'), characters: [], shots: [] })
-    expect(empty.nodes.map((n) => n.kind).sort()).toEqual(['location', 'shoot'])
-    expect(empty.edges).toEqual([])
+    const empty = buildSceneFlow({ location: location('loc_1'), characters: [], props: [], shots: [] })
+    expect(empty.nodes.map((n) => n.kind).sort()).toEqual(['location', 'roll', 'shoot'])
+    expect(empty.edges.map((e) => e.kind).sort()).toEqual(['main', 'reference'])
   })
 
   it('applies persisted position overrides over the auto layout', () => {
     const { nodes } = buildSceneFlow({
       location: null,
       characters: [],
-      shots: [shot('pshot_1', { canvasX: 42, canvasY: 43 })],
-      overrides: { shoot: { x: 900, y: 50 } },
+      props: [],
+      shots: [shot('pshot_1')],
+      overrides: { shoot: { x: 900, y: 50 }, roll: { x: 100, y: 20 } },
     })
     const byId = new Map(nodes.map((n) => [n.id, n]))
-    expect(byId.get('shot:pshot_1')).toMatchObject({ x: 42, y: 43 })
+    expect(byId.get('roll')).toMatchObject({ x: 100, y: 20 })
     expect(byId.get('shoot')).toMatchObject({ x: 900, y: 50 })
   })
 })

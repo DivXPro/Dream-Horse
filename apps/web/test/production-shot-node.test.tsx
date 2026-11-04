@@ -3,7 +3,7 @@ import { expect, test, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { ReactFlowProvider } from '@xyflow/react'
 import type { ProductionRoll, ProductionShot } from '@dreamloom/script-core'
-import { ShotFlowNode } from '../src/production/nodes.js'
+import { RollFlowNode } from '../src/production/nodes.js'
 import {
   ProductionFlowContext,
   type ProductionFlowContextValue,
@@ -39,6 +39,7 @@ test('production image default prompt resolves mixed mentions and deleted prop s
     entityStore: runtime.entityStore,
     assetStore: runtime.assetStore,
     settings: runtime.session.getProductionSettings(),
+    updateSettings: vi.fn(),
     scene,
     location: null,
     characters: [runtime.entityStore.getCharacter('character_001' as never)!],
@@ -67,7 +68,8 @@ test('production image default prompt resolves mixed mentions and deleted prop s
   render(
     <ReactFlowProvider>
       <ProductionFlowContext.Provider value={context}>
-        <ShotFlowNode data={{ shot, index: 1 }} />
+        {/* 分镜卡收在胶卷节点内,经 RollFlowNode 渲染。 */}
+        <RollFlowNode />
       </ProductionFlowContext.Provider>
     </ReactFlowProvider>,
   )

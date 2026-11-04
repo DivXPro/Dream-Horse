@@ -38,6 +38,8 @@ export type ProductionFlowContextValue = {
   entityStore: EntityStore
   assetStore: AssetStore
   settings: ProductionSettings
+  /** 拍摄节点设置区写影片级设置(风格/画幅/清晰度/制作水平)。 */
+  updateSettings(patch: Partial<ProductionSettings>): void
   scene: SceneProjection
   location: Location | null
   /** 出场人物(本场剧本分镜 mentions 并集,按出场顺序去重)。 */

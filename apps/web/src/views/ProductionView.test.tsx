@@ -7,6 +7,7 @@ import {
   createDramaSession,
   seedFeatureFilm,
   seedFeatureFilmEntities,
+  setSceneStatus,
 } from '@dreamloom/script-core'
 import type {
   EntityStore,
@@ -43,7 +44,6 @@ vi.mock('@xyflow/react', () => ({
     </div>
   ),
   Background: () => null,
-  MiniMap: () => null,
   Controls: () => null,
   Handle: () => null,
   Position: { Left: 'left', Right: 'right' },
@@ -270,7 +270,7 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(within(view).queryByRole('heading', { level: 1 })).not.toBeInTheDocument()
   })
 
-  test('导航列出所有未移除场次,默认打开第一场并回写路由', async () => {
+  test('导航列出所有场次,默认打开第一场并回写路由', async () => {
     const { session, entityStore } = makeWorld()
     renderView(session, entityStore)
 
@@ -283,6 +283,16 @@ describe('ProductionView 场次导航与泳道', () => {
       'true',
     )
     await waitFor(() => expect(location.hash).toBe('#/dramas/drama_test/production/episode_001/scene_001'))
+  })
+
+  test('场次 tab 只显示序号与场名,不显示就绪/成片状态图标', async () => {
+    const { session, entityStore } = makeWorld()
+    renderView(session, entityStore)
+
+    // scene_002 无制片分镜,旧逻辑会在 tab 上显示 ⚠;状态图标移除后 tab 内
+    // 不应再有任何图标(就绪清单仍在开拍节点里展示)。
+    const item = await screen.findByTestId('scene-rail-item-scene_002')
+    expect(item.querySelectorAll('svg')).toHaveLength(0)
   })
 
   test('点击导航切换场次,flow 只渲染当前场次的节点', async () => {
@@ -462,7 +472,7 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(addButton()).toBeEnabled()
 
     // 切到 5s 预算:roll 落库;Σ 5s 达到预算 → 新增禁用 + 提示;末尾柄上限变 5。
-    fireEvent.click(screen.getByTestId(`flow-shoot-budget-${roll.id}-5`))
+    fireEvent.click(screen.getByTestId(`flow-roll-budget-${roll.id}-5`))
     expect(session.getProductionRoll(roll.id)!.budgetSec).toBe(5)
     expect(addButton()).toBeDisabled()
     expect(screen.getByTestId('flow-add-shot')).toHaveTextContent('已达 5s 总长上限')
@@ -473,7 +483,7 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(screen.getByTestId(`roll-duration-${roll.id}`)).toHaveTextContent('Σ 5s / 5s')
 
     // 调大到 10s:恢复可新增。
-    fireEvent.click(screen.getByTestId(`flow-shoot-budget-${roll.id}-10`))
+    fireEvent.click(screen.getByTestId(`flow-roll-budget-${roll.id}-10`))
     expect(addButton()).toBeEnabled()
     expect(screen.getByTestId(`roll-duration-${roll.id}`)).toHaveTextContent('Σ 5s / 10s')
   })
@@ -489,17 +499,17 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(screen.getByTestId(`roll-duration-${roll.id}`)).toHaveTextContent('超出上限')
 
     // Σ 6s:5s 选项禁用(Base UI 用 aria-disabled;点击不改预算),8s/10s/15s 可选。
-    const tab5 = screen.getByTestId(`flow-shoot-budget-${roll.id}-5`)
+    const tab5 = screen.getByTestId(`flow-roll-budget-${roll.id}-5`)
     expect(tab5).toHaveAttribute('aria-disabled', 'true')
     fireEvent.click(tab5)
     expect(session.getProductionRoll(roll.id)!.budgetSec).toBe(5)
     for (const option of [8, 10, 15]) {
-      expect(screen.getByTestId(`flow-shoot-budget-${roll.id}-${option}`)).not.toHaveAttribute(
+      expect(screen.getByTestId(`flow-roll-budget-${roll.id}-${option}`)).not.toHaveAttribute(
         'aria-disabled',
         'true',
       )
     }
-    fireEvent.click(screen.getByTestId(`flow-shoot-budget-${roll.id}-8`))
+    fireEvent.click(screen.getByTestId(`flow-roll-budget-${roll.id}-8`))
     expect(session.getProductionRoll(roll.id)!.budgetSec).toBe(8)
   })
 
@@ -699,13 +709,75 @@ describe('ProductionView 开拍链路(按卷)', () => {
     expect(brief.shots).toHaveLength(2)
     expect(brief.characters?.map((character) => character.name)).toEqual(['林萧'])
     expect(brief.location?.name).toBe('旧货码头')
-    // 默认设置:不带 artStyle/productionLevel/resolution。
+    // 默认设置:不带 artStyle/productionLevel/resolution/aspectRatio。
     expect(body).not.toHaveProperty('artStyle')
     expect(body).not.toHaveProperty('productionLevel')
     expect(body).not.toHaveProperty('resolution')
+    expect(body).not.toHaveProperty('aspectRatio')
 
     // POST 回显进入任务列表 → 开拍节点进入「拍摄中」。
     await screen.findByText('拍摄中…')
+  })
+
+  test('拍摄节点设置画幅后,开拍携带 aspectRatio', async () => {
+    const { session, entityStore, roll } = shootableWorld()
+    upsertProductionShot(session, {
+      rollId: roll.id,
+      durationMs: 5000,
+      imageAssetId: 'asset_sb_1',
+    })
+    const { fetchFn, calls } = fakeApi(() => [])
+    renderView(session, entityStore, { fetchFn })
+
+    // 设置区收在拍摄节点上(顶部工具条不再重复提供)。
+    const shootNode = await screen.findByTestId(`flow-shoot-node-${roll.id}`)
+    const aspectTrigger = within(shootNode).getByTestId(`flow-shoot-aspect-${roll.id}`)
+    fireEvent.click(aspectTrigger)
+    const aspectOption = await screen.findByRole('option', { name: '9:16' })
+    fireEvent.pointerDown(aspectOption)
+    fireEvent.click(aspectOption)
+    await waitFor(() => expect(aspectTrigger).toHaveTextContent('9:16'))
+
+    expect(await screen.findByTestId(`flow-shoot-ready-${roll.id}`)).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId(`flow-shoot-${roll.id}`))
+    await waitFor(() => {
+      expect(calls.some((call) => call.url.includes('/video-gen/jobs') && call.body)).toBe(true)
+    })
+    const body = calls.find((call) => call.url.includes('/video-gen/jobs') && call.body)!.body!
+    expect(body.aspectRatio).toBe('9:16')
+  })
+
+  test('道具参考卡按当前卷分镜 @道具 收集,切卷跟随变化', async () => {
+    const { session, entityStore } = makeWorld()
+    entityStore.upsertProp({ id: 'prop_001' as never, name: '手提灯', createdAt: 1 })
+    entityStore.upsertProp({ id: 'prop_002' as never, name: '黄铜罗盘', createdAt: 1 })
+    const rollA = addRoll(session, { sceneId: 'scene_001' as SceneId, order: 0 })
+    const rollB = addRoll(session, { sceneId: 'scene_001' as SceneId, order: 1 })
+    // rollA 两个分镜 @同一道具:去重;rollB @另一个。
+    upsertProductionShot(session, {
+      rollId: rollA.id,
+      order: 0,
+      mentions: [{ propId: 'prop_001' as never, name: '手提灯', index: 0 }],
+    })
+    upsertProductionShot(session, {
+      rollId: rollA.id,
+      order: 1,
+      mentions: [{ propId: 'prop_001' as never, name: '手提灯', index: 0 }],
+    })
+    upsertProductionShot(session, {
+      rollId: rollB.id,
+      order: 0,
+      mentions: [{ propId: 'prop_002' as never, name: '黄铜罗盘', index: 0 }],
+    })
+    renderView(session, entityStore)
+
+    expect(await screen.findByTestId('flow-prop-prop_001')).toBeInTheDocument()
+    expect(screen.queryByTestId('flow-prop-prop_002')).not.toBeInTheDocument()
+
+    // 切到 rollB:道具卡换成本卷 @到的。
+    fireEvent.click(screen.getByTestId(`roll-select-${rollB.id}`))
+    expect(await screen.findByTestId('flow-prop-prop_002')).toBeInTheDocument()
+    expect(screen.queryByTestId('flow-prop-prop_001')).not.toBeInTheDocument()
   })
 
   test('尾帧接力:同场第二卷以第一卷最近成片的尾帧为首帧', async () => {
@@ -863,7 +935,7 @@ describe('ProductionView 开拍链路(按卷)', () => {
   })
 })
 
-describe('ProductionView 主题与场次移除/恢复', () => {
+describe('ProductionView 主题与 OMITTED 过滤', () => {
   test('画布 colorMode 跟随应用主题(深色 → dark)', async () => {
     const { session, entityStore } = makeWorld()
     addRoll(session, { sceneId: 'scene_001' as SceneId })
@@ -899,47 +971,38 @@ describe('ProductionView 主题与场次移除/恢复', () => {
     expect(await screen.findByTestId('react-flow')).toHaveAttribute('data-colormode', 'system')
   })
 
-  test('被标记 excludedFromProduction 的场次不进导航,出现在「已移除」列表', async () => {
+  test('OMITTED 场次默认不出现在场次导航', async () => {
     const { session, entityStore } = makeWorld()
-    session.patchSceneProduction('scene_002' as SceneId, { excludedFromProduction: true })
+    setSceneStatus(session, { sceneId: 'scene_002' as SceneId, status: 'omitted' })
     renderView(session, entityStore)
 
     const rail = await screen.findByTestId('scene-rail')
     expect(within(rail).getByText(SCENE_HEADINGS[0]!)).toBeInTheDocument()
     expect(within(rail).queryByText(SCENE_HEADINGS[1]!)).not.toBeInTheDocument()
     expect(within(rail).getByText(SCENE_HEADINGS[2]!)).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: /已移除/ }))
-    expect(await screen.findByText(SCENE_HEADINGS[1]!)).toBeInTheDocument()
+    // 过滤器入口常显,并给出已省略场数。
+    expect(screen.getByRole('button', { name: /已省略 \(1\)/ })).toBeInTheDocument()
   })
 
-  test('从「已移除」列表恢复后,场次回到导航', async () => {
+  test('打开「显示已省略」后 OMITTED 场次置灰出现在导航,点选后画布照常显示', async () => {
     const { session, entityStore } = makeWorld()
-    session.patchSceneProduction('scene_002' as SceneId, { excludedFromProduction: true })
+    setSceneStatus(session, { sceneId: 'scene_002' as SceneId, status: 'omitted' })
     renderView(session, entityStore)
 
-    fireEvent.click(screen.getByRole('button', { name: /已移除/ }))
-    const item = (await screen.findByText(SCENE_HEADINGS[1]!)).closest('li')!
-    fireEvent.click(within(item).getByRole('button', { name: '恢复' }))
-
+    fireEvent.click(screen.getByRole('button', { name: /已省略/ }))
     const rail = await screen.findByTestId('scene-rail')
-    expect(within(rail).getByText(SCENE_HEADINGS[1]!)).toBeInTheDocument()
-    expect(session.getSceneProduction('scene_002' as SceneId).excludedFromProduction).toBeFalsy()
+    const item = within(rail).getByTestId('scene-rail-item-scene_002')
+    expect(item.closest('[data-omitted="true"]')).not.toBeNull()
+
+    fireEvent.click(item)
+    // 画布照常:本场无卷,显示「还没有胶卷」引导即算选中成功。
+    expect(await screen.findByTestId('production-no-roll')).toBeInTheDocument()
   })
 
-  test('全部移除后空态之外仍有「已移除」入口,可恢复', async () => {
+  test('场次导航没有「从制片中移除」入口', async () => {
     const { session, entityStore } = makeWorld()
-    for (const sceneId of ['scene_001', 'scene_002', 'scene_003']) {
-      session.patchSceneProduction(sceneId as SceneId, { excludedFromProduction: true })
-    }
     renderView(session, entityStore)
-
-    expect(screen.queryByTestId('scene-rail')).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /已移除/ }))
-    const item = (await screen.findByText(SCENE_HEADINGS[0]!)).closest('li')!
-    fireEvent.click(within(item).getByRole('button', { name: '恢复' }))
-
     const rail = await screen.findByTestId('scene-rail')
-    expect(within(rail).getByText(SCENE_HEADINGS[0]!)).toBeInTheDocument()
+    expect(within(rail).queryByRole('button', { name: /从制片中移除/ })).not.toBeInTheDocument()
   })
 })

@@ -488,10 +488,10 @@ export type Scene = {
 // ─── Drama snapshot ──────────────────────────────────────────────────────
 
 /**
- * Per-scene production state: 场级保留 excludedFromProduction(软删除)与
- * nodePositions(非分镜节点坐标)。keyframeMode/continuity/videoSelectedAssetId
- * 已下沉到 ProductionRoll——字段保留仅为解析旧快照,加载迁移会把旧值带到
- * 合成的那一卷并从这里清除;storyboardAssetId 封存不读。
+ * Per-scene production state: 场级保留 nodePositions(非分镜节点坐标)。
+ * keyframeMode/continuity/videoSelectedAssetId 已下沉到 ProductionRoll——
+ * 字段保留仅为解析旧快照,加载迁移会把旧值带到合成的那一卷并从这里清除;
+ * storyboardAssetId 封存不读。
  */
 export const SceneProductionSchema = z.object({
   sceneId: SceneIdSchema,
@@ -501,7 +501,7 @@ export const SceneProductionSchema = z.object({
   videoSelectedAssetId: z.string().optional(),
   /** 旧字段,读取见 ProductionRoll.continuity。 */
   continuity: z.enum(['natural', 'lastFrame']).optional(),
-  /** 从制片中移除(软删除):胶卷带隐藏该场,剧本正文与制片数据保留,可恢复。 */
+  /** 旧字段:软删除标记已废弃,制片页改为按剧本 OMITTED 状态过滤显示。 */
   excludedFromProduction: z.boolean().optional(),
   /** 旧字段,读取见 ProductionRoll.keyframeMode。 */
   keyframeMode: z.enum(['firstShot', 'manual']).optional(),
@@ -517,6 +517,8 @@ export const ProductionSettingsSchema = z.object({
   artStyle: z.string().optional(),
   resolution: z.enum(['480p', '720p', '1080p']).optional(),
   productionLevel: z.enum(['classic', 'ultra']).optional(),
+  /** 画幅比例;未设置时客户端不传,保留服务端 adaptive/默认行为。 */
+  aspectRatio: z.enum(['16:9', '9:16', '1:1', '4:3', '3:4', 'adaptive']).optional(),
   /** 胶卷总时长预算(秒);各镜头时长之和必须正好等于它。 */
   budgetSec: z.number().int().min(1).max(60),
 })

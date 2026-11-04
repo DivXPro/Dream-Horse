@@ -1,51 +1,52 @@
 import { ROLL_MAX_SEC, resolveInlineMentionText } from '@dreamloom/script-core'
-import type { Character, EntityDictionary, Location, ProductionRoll, ProductionShot } from '@dreamloom/script-core'
+import type { Character, EntityDictionary, Location, ProductionRoll, ProductionShot, Prop } from '@dreamloom/script-core'
 
 /**
  * The scene flow model (pure): node/edge derivation for the production flow
  * canvas, plus the shoot node's readiness/duration/timeline logic. Kept free
  * of React Flow types so it is unit-testable without a DOM.
  *
- * 布局(参考 Laper,输出方向左→右):一个画布只画**当前选中胶卷**——
- * 地点/人物参考列在最左(场级共享),分镜并列主列在中,开拍/成片节点
- * 在右聚合输出;胶卷的选择与管理在画布上方的胶卷卡条(RollStrip)。
+ * 布局(输出方向左→右):一个画布只画**当前选中胶卷**——素材参考列在最左
+ * (场地/人物/道具),胶卷节点居中(分镜卡列表 + 时间轴 + 添加分镜),
+ * 拍摄节点在最右(就绪清单 + 拍摄设置 + 开拍 + 成片)。素材与胶卷节点全部
+ * 汇入拍摄节点;胶卷的选择与管理在画布上方的胶卷卡条(RollStrip)。
  */
 
-export type FlowNodeKind = 'shot' | 'location' | 'character' | 'shoot'
+export type FlowNodeKind = 'roll' | 'location' | 'character' | 'prop' | 'shoot'
 
 export type FlowNodeModel = {
-  /** React Flow node id: `shot:<id>` / `location:<id>` / `character:<id>` / `shoot`. */
+  /** React Flow node id: `roll` / `location:<id>` / `character:<id>` / `prop:<id>` / `shoot`. */
   id: string
   kind: FlowNodeKind
   x: number
   y: number
-  shot?: ProductionShot
   character?: Character
+  prop?: Prop
 }
 
 export type FlowEdgeModel = {
   id: string
   source: string
   target: string
-  /** reference = 参考图关系(虚线弱样式);main = 分镜汇入开拍的主线(箭头)。 */
+  /** reference = 素材参考关系(虚线弱样式);main = 胶卷汇入拍摄的主线(箭头)。 */
   kind: 'reference' | 'main'
 }
 
-/** 参考列 x(最左);分镜主列在有参考时右移。 */
+/** 素材列 x(最左);胶卷节点在有素材时右移。 */
 const REF_X = 0
-const SHOT_X_WITH_REFS = 380
-/** 开拍节点相对分镜列的横向偏移。 */
-const SHOOT_DX = 540
-/** 分镜行的纵向步长。 */
-const SHOT_ROW_DY = 360
-/** 参考列内的纵向步长。 */
+const ROLL_X_WITH_REFS = 380
+/** 拍摄节点相对胶卷节点的横向偏移。 */
+const SHOOT_DX = 640
+/** 素材列内的纵向步长。 */
 const LOCATION_ROW_DY = 260
 const CHARACTER_ROW_DY = 240
 
 export type SceneFlowInput = {
   location: Location | null
   characters: Character[]
-  /** 当前选中胶卷的分镜(卷内 order 排序)。 */
+  /** 当前选中卷 @到的道具(参考素材列)。 */
+  props: Prop[]
+  /** 当前选中胶卷的分镜(卷内 order 排序),胶卷节点内容。 */
   shots: ProductionShot[]
   /** Persisted positions for non-shot nodes (SceneProduction.nodePositions). */
   overrides?: Record<string, { x: number; y: number }> | undefined
@@ -59,7 +60,7 @@ export function buildSceneFlow(input: SceneFlowInput): {
   const edges: FlowEdgeModel[] = []
   const overrides = input.overrides ?? {}
 
-  // 参考列(场级共享):地点 + 出场人物,固定最左。
+  // 素材列:场地 + 出场人物 + 道具,固定最左。
   const refNodes: FlowNodeModel[] = []
   if (input.location) {
     refNodes.push({
@@ -80,48 +81,47 @@ export function buildSceneFlow(input: SceneFlowInput): {
       character,
     })
   }
-  nodes.push(...refNodes)
-
-  const shotX = refNodes.length > 0 ? SHOT_X_WITH_REFS : REF_X
-
-  // 主列:本卷分镜纵向并列,持久化坐标优先;添加分镜收口在开拍汇总节点上。
-  for (const [index, shot] of input.shots.entries()) {
-    nodes.push({
-      id: `shot:${shot.id}`,
-      kind: 'shot',
-      x: shot.canvasX ?? shotX,
-      y: shot.canvasY ?? index * SHOT_ROW_DY,
-      shot,
+  const propBaseY =
+    (input.location ? LOCATION_ROW_DY : 0) + input.characters.length * CHARACTER_ROW_DY
+  for (const [index, prop] of input.props.entries()) {
+    refNodes.push({
+      id: `prop:${prop.id}`,
+      kind: 'prop',
+      x: overrides[`prop:${prop.id}`]?.x ?? REF_X,
+      y: overrides[`prop:${prop.id}`]?.y ?? propBaseY + index * CHARACTER_ROW_DY,
+      prop,
     })
   }
+  nodes.push(...refNodes)
 
-  // 最右:本卷开拍/成片。
+  const rollX = refNodes.length > 0 ? ROLL_X_WITH_REFS : REF_X
+
+  // 居中:本卷胶卷节点(分镜卡 + 时间轴在节点内部)。
+  nodes.push({
+    id: 'roll',
+    kind: 'roll',
+    x: overrides['roll']?.x ?? rollX,
+    y: overrides['roll']?.y ?? 0,
+  })
+
+  // 最右:本卷拍摄节点。
   nodes.push({
     id: 'shoot',
     kind: 'shoot',
-    x: overrides['shoot']?.x ?? shotX + SHOOT_DX,
+    x: overrides['shoot']?.x ?? rollX + SHOOT_DX,
     y: overrides['shoot']?.y ?? 0,
   })
 
-  // 连线:参考 → 各分镜(虚线);各分镜 → 开拍(箭头)。
+  // 连线:素材 → 拍摄(虚线);胶卷 → 拍摄(箭头)。
   for (const ref of refNodes) {
-    for (const shot of input.shots) {
-      edges.push({
-        id: `${ref.id}->shot:${shot.id}`,
-        source: ref.id,
-        target: `shot:${shot.id}`,
-        kind: 'reference',
-      })
-    }
-  }
-  for (const shot of input.shots) {
     edges.push({
-      id: `shot:${shot.id}->shoot`,
-      source: `shot:${shot.id}`,
+      id: `${ref.id}->shoot`,
+      source: ref.id,
       target: 'shoot',
-      kind: 'main',
+      kind: 'reference',
     })
   }
+  edges.push({ id: 'roll->shoot', source: 'roll', target: 'shoot', kind: 'main' })
 
   return { nodes, edges }
 }

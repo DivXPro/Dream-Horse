@@ -5,7 +5,6 @@ import {
   BackgroundVariant,
   Controls,
   MarkerType,
-  MiniMap,
   ReactFlow,
   type Edge,
   type Node,
@@ -13,7 +12,7 @@ import {
   type OnNodesChange,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { ArchiveRestore, BarChart3 } from 'lucide-react'
+import { BarChart3, EyeOff } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import { createId } from '@dreamloom/script-core'
 import type {
@@ -22,9 +21,9 @@ import type {
   ProductionRoll,
   ProductionSettings,
   ProductionShot,
+  Prop,
   SceneId,
 } from '@dreamloom/script-core'
-import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
 import {
   Select,
@@ -37,7 +36,7 @@ import { useAppRuntime } from '../runtime.js'
 import { useHashRoute } from '../router.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 import { useVideoGenJobs } from '../videogen/useVideoGenJobs.js'
-import { buildSceneFlow, missingShootPrerequisites } from '../production/flow-model.js'
+import { buildSceneFlow } from '../production/flow-model.js'
 import {
   ProductionFlowContext,
   type ProductionFlowContextValue,
@@ -46,46 +45,33 @@ import {
 import {
   CharacterFlowNode,
   LocationFlowNode,
+  PropFlowNode,
+  RollFlowNode,
   ShootFlowNode,
-  ShotFlowNode,
 } from '../production/nodes.js'
 import { RollStrip } from '../production/RollStrip.js'
 import { SceneRail, type SceneRailItem } from '../production/SceneRail.js'
 
-/**
- * 美术风格预设(影片级)。`__custom__` 选中时展开一个自由输入框,
- * 输入内容即 artStyle;空串视为「无」(不存进设置)。
- */
-const ART_STYLE_NONE = '__none__'
-const ART_STYLE_CUSTOM = '__custom__'
-const ART_STYLE_PRESETS = ['黑色电影', '长镜头', '音乐MV'] as const
-
-const RESOLUTION_DEFAULT = '__default__'
-const RESOLUTIONS = ['480p', '720p', '1080p'] as const
-
-const PRODUCTION_LEVELS = [
-  { value: 'classic', label: '自媒体' },
-  { value: 'ultra', label: '院线级' },
-] as const
-
 const nodeTypes: NodeTypes = {
-  shot: ShotFlowNode,
+  roll: RollFlowNode,
   location: LocationFlowNode,
   character: CharacterFlowNode,
+  prop: PropFlowNode,
   shoot: ShootFlowNode,
 }
 
 /**
- * 制片主页(参考 Laper 三层结构):顶部场次 tabs → 胶卷卡条(每卷一卡,
- * 点击选中) → 当前选中卷的 flow 画布(参考列在左,分镜并列主列在中,
- * 开拍/成片节点在右)。胶卷手动管理(卡条末尾「+ 添加胶卷」),一卷 = 一次
- * 视频生成(Σ 分镜时长 ≤ 15s)。节点可拖动,位置随 CRDT 持久化。
+ * 制片主页(三层结构):顶部场次 tabs → 胶卷卡条(每卷一卡,点击选中) →
+ * 当前选中卷的 flow 画布(素材参考列在左:场地/人物/道具;胶卷节点居中:
+ * 分镜卡 + 时间轴;拍摄节点在右:拍摄设置 + 开拍 + 成片,全部输入汇入它)。
+ * 胶卷手动管理(卡条末尾「+ 添加胶卷」),一卷 = 一次视频生成
+ * (Σ 分镜时长 ≤ 15s)。节点可拖动,位置随 CRDT 持久化。
  */
 export function ProductionView() {
   const { session, entityStore, assetStore, imageGen, videoGen } = useAppRuntime()
   const { route, navigate } = useHashRoute()
   // 画布跟随应用主题(而非 OS):React Flow 的 colorMode 驱动其自带
-  // chrome(Controls/MiniMap/背景点)的明暗;未挂载时回落 system。
+  // chrome(Controls/背景点)的明暗;未挂载时回落 system。
   const { resolvedTheme } = useTheme()
   const colorMode = resolvedTheme === 'dark' || resolvedTheme === 'light' ? resolvedTheme : 'system'
   const imageJobs = useImageGenJobs(imageGen ?? null)
@@ -150,24 +136,30 @@ export function ProductionView() {
     [scenes, session, entityStore, version],
   )
 
-  // 软删除分流:excludedFromProduction 的场次不进导航/统计/接力链,
-  // 只出现在顶部「已移除」列表里等恢复。
-  const activeInputs = useMemo(
-    () => sceneInputs.filter((input) => input.production.excludedFromProduction !== true),
-    [sceneInputs],
+  // 场次分流:导航默认隐藏剧本里标为 OMITTED 的场,顶部「已省略」开关可
+  // 临时显示(置灰);OMITTED 场始终不进接力链与统计。
+  const activeInputs = sceneInputs
+  const [showOmitted, setShowOmitted] = useState(false)
+  const railInputs = useMemo(
+    () =>
+      showOmitted
+        ? activeInputs
+        : activeInputs.filter((input) => input.scene.status !== 'omitted'),
+    [activeInputs, showOmitted],
   )
-  const removedInputs = useMemo(
-    () => sceneInputs.filter((input) => input.production.excludedFromProduction === true),
-    [sceneInputs],
+  const sequenceInputs = useMemo(
+    () => activeInputs.filter((input) => input.scene.status !== 'omitted'),
+    [activeInputs],
   )
+  const omittedCount = activeInputs.length - sequenceInputs.length
 
   // 当前场次:路由 sceneId 有效则用之,否则回落第一场并回写 URL。
   const currentInput = useMemo(() => {
     const requested = route.name === 'production' ? route.sceneId : undefined
     return (
-      activeInputs.find((input) => input.scene.sceneId === requested) ?? activeInputs[0] ?? null
+      railInputs.find((input) => input.scene.sceneId === requested) ?? railInputs[0] ?? null
     )
-  }, [activeInputs, route])
+  }, [railInputs, route])
   const currentSceneId = currentInput?.scene.sceneId ?? null
   useEffect(() => {
     if (
@@ -182,14 +174,14 @@ export function ProductionView() {
   // 全剧胶卷全局序列(场 order, 卷 order):尾帧接力在卷间与跨场次传递。
   const rollSequence = useMemo(
     () =>
-      activeInputs.flatMap((input) =>
+      sequenceInputs.flatMap((input) =>
         input.rolls.map((roll, index) => ({
           sceneId: input.scene.sceneId,
           roll,
           isFirstOfScene: index === 0,
         })),
       ),
-    [activeInputs],
+    [sequenceInputs],
   )
 
   // 每卷的视频视图:新 job 按 rollId 分组;无 rollId 的旧 job 归到该场第一卷。
@@ -258,16 +250,33 @@ export function ProductionView() {
     }
   }, [currentInput, selectedRoll, rollSequence, rollVideo, rollShots])
 
+  // 当前卷 @到的道具(参考素材列):mentions 并集,按出场顺序去重。
+  const currentProps = useMemo(() => {
+    if (!currentRollModel) return []
+    const seen = new Set<string>()
+    const props: Prop[] = []
+    for (const shot of currentRollModel.shots) {
+      for (const mention of shot.mentions ?? []) {
+        if (!('propId' in mention) || seen.has(mention.propId)) continue
+        seen.add(mention.propId)
+        const prop = entityStore.getProp(mention.propId)
+        if (prop) props.push(prop)
+      }
+    }
+    return props
+  }, [currentRollModel, entityStore, version])
+
   // flow 节点/边(纯模型):只画当前选中卷。
   const flow = useMemo(() => {
     if (!currentInput || !currentRollModel) return { nodes: [], edges: [] }
     return buildSceneFlow({
       location: currentInput.location,
       characters: currentInput.characters,
+      props: currentProps,
       shots: currentRollModel.shots,
       overrides: currentInput.production.nodePositions,
     })
-  }, [currentInput, currentRollModel])
+  }, [currentInput, currentRollModel, currentProps])
 
   const [rfNodes, setRfNodes] = useState<Node[]>([])
   useEffect(() => {
@@ -276,19 +285,16 @@ export function ProductionView() {
       type: node.kind,
       position: { x: node.x, y: node.y },
       data:
-        node.kind === 'shot'
-          ? {
-              shot: node.shot,
-              index: (currentRollModel?.shots.findIndex((s) => s.id === node.shot!.id) ?? -1) + 1,
-            }
-          : node.kind === 'location'
-            ? { locationId: node.id.slice('location:'.length) }
-            : node.kind === 'character'
-              ? { characterId: node.character!.id }
+        node.kind === 'location'
+          ? { locationId: node.id.slice('location:'.length) }
+          : node.kind === 'character'
+            ? { characterId: node.character!.id }
+            : node.kind === 'prop'
+              ? { propId: node.prop!.id }
               : {},
     }))
     setRfNodes(nodes)
-  }, [flow, currentRollModel])
+  }, [flow])
 
   const rfEdges = useMemo<Edge[]>(
     () =>
@@ -304,8 +310,7 @@ export function ProductionView() {
     [flow.edges],
   )
 
-  // 拖动落盘:分镜写自己的 canvasX/Y,其余节点(开拍/参考)写
-  // SceneProduction.nodePositions。
+  // 拖动落盘:所有节点(胶卷/拍摄/素材)都写 SceneProduction.nodePositions。
   const onNodesChange = useCallback<OnNodesChange>((changes) => {
     setRfNodes((nodes) => applyNodeChanges(changes, nodes))
   }, [])
@@ -313,12 +318,6 @@ export function ProductionView() {
     (_event: unknown, node: Node) => {
       if (!currentInput) return
       const position = { x: node.position.x, y: node.position.y }
-      if (node.id.startsWith('shot:')) {
-        const shotId = node.id.slice('shot:'.length)
-        const shot = currentInput.shots.find((item) => item.id === shotId)
-        if (shot) session.upsertProductionShot({ ...shot, ...position })
-        return
-      }
       const latest = session.getSceneProduction(currentInput.scene.sceneId)
       session.patchSceneProduction(currentInput.scene.sceneId, {
         nodePositions: { ...(latest.nodePositions ?? {}), [node.id]: position },
@@ -327,62 +326,43 @@ export function ProductionView() {
     [currentInput, session],
   )
 
-  // 导航项:就绪状态按各卷开拍前置检查聚合(无卷时按空卷计)。
+  // 导航项:序号/场名/分镜数;就绪状态不在这里展示(见开拍节点就绪清单)。
   const railItems = useMemo<SceneRailItem[]>(
     () =>
-      activeInputs.map((input) => {
-        const locationBound = input.scene.locationId !== null && input.location !== null
-        const issues =
-          input.rolls.length === 0
-            ? missingShootPrerequisites({ locationBound, characters: input.characters, shots: [] })
-                .length
-            : input.rolls.reduce(
-                (sum, roll) =>
-                  sum +
-                  missingShootPrerequisites({
-                    locationBound,
-                    characters: input.characters,
-                    shots: input.shots.filter((shot) => shot.rollId === roll.id),
-                  }).length,
-                0,
-              )
-        return {
-          sceneId: input.scene.sceneId,
-          title: input.scene.headingText,
-          shotCount: input.shots.length,
-          issues,
-          filmed: stateForScene(input.scene.sceneId).versions.length > 0,
-        }
-      }),
-    [activeInputs, stateForScene],
+      railInputs.map((input) => ({
+        sceneId: input.scene.sceneId,
+        title: input.scene.headingText,
+        shotCount: input.shots.length,
+        omitted: input.scene.status === 'omitted',
+      })),
+    [railInputs],
   )
 
-  // 影片统计:场次数 / 制片分镜数 / 有图分镜 / 已成片(只算未移除的)。
+  // 影片统计:场次数 / 制片分镜数 / 有图分镜 / 已成片(OMITTED 场不计)。
   const stats = useMemo(() => {
     let shotCount = 0
     let imaged = 0
     let filmed = 0
-    for (const input of activeInputs) {
+    for (const input of sequenceInputs) {
       shotCount += input.shots.length
       imaged += input.shots.filter((shot) => shot.imageAssetId !== undefined).length
       if (stateForScene(input.scene.sceneId).versions.length > 0) filmed += 1
     }
-    return { rolls: activeInputs.length, shots: shotCount, imaged, filmed }
-  }, [activeInputs, stateForScene])
+    return { rolls: sequenceInputs.length, shots: shotCount, imaged, filmed }
+  }, [sequenceInputs, stateForScene])
 
-  const updateSettings = (patch: Partial<ProductionSettings>) => {
-    const next: ProductionSettings = { ...settings, ...patch }
-    // 空串等价于未设置,保持 CRDT 里的存储干净。
-    if (next.artStyle === '') delete next.artStyle
-    session.setProductionSettings(next)
-  }
-
-  const artStyleValue =
-    settings.artStyle === undefined || settings.artStyle === ''
-      ? ART_STYLE_NONE
-      : (ART_STYLE_PRESETS as readonly string[]).includes(settings.artStyle)
-        ? settings.artStyle
-        : ART_STYLE_CUSTOM
+  const updateSettings = useCallback(
+    (patch: Partial<ProductionSettings>) => {
+      const latest = session.getProductionSettings()
+      const next: ProductionSettings = { ...latest, ...patch }
+      // 空串/undefined 等价于未设置,保持 CRDT 里的存储干净。
+      if (next.artStyle === '') delete next.artStyle
+      if (next.aspectRatio === undefined) delete next.aspectRatio
+      if (next.resolution === undefined) delete next.resolution
+      session.setProductionSettings(next)
+    },
+    [session],
+  )
 
   // 尾帧接力的全局序列与每卷视图见上方 rollSequence/rollVideo/currentRollModel。
   const flowContext = useMemo<ProductionFlowContextValue | null>(() => {
@@ -392,6 +372,7 @@ export function ProductionView() {
       entityStore,
       assetStore,
       settings,
+      updateSettings,
       scene: currentInput.scene,
       location: currentInput.location,
       characters: currentInput.characters,
@@ -415,6 +396,7 @@ export function ProductionView() {
     entityStore,
     assetStore,
     settings,
+    updateSettings,
     stateForRef,
     imageGen,
     videoGen,
@@ -463,136 +445,19 @@ export function ProductionView() {
               </SelectContent>
             </Select>
           )}
-          <Select
-            value={artStyleValue}
-            onValueChange={(value) => {
-              if (value === null) return
-              if (value === ART_STYLE_NONE || value === ART_STYLE_CUSTOM) {
-                updateSettings({ artStyle: '' })
-              } else {
-                updateSettings({ artStyle: value })
-              }
-            }}
+          {/* 拍摄设置(风格/画幅/清晰度/制作水平)收口在画布拍摄节点上。 */}
+          <Button
+            variant="outline"
+            size="sm"
+            aria-pressed={showOmitted}
+            aria-label={`已省略 (${omittedCount})`}
+            data-testid="production-show-omitted"
+            disabled={omittedCount === 0}
+            onClick={() => setShowOmitted((value) => !value)}
           >
-            <SelectTrigger size="sm" aria-label="美术风格" className="w-28">
-              <span className="flex flex-1 truncate text-left">
-                {artStyleValue === ART_STYLE_NONE
-                  ? '无风格'
-                  : artStyleValue === ART_STYLE_CUSTOM
-                    ? '自定义'
-                    : artStyleValue}
-              </span>
-            </SelectTrigger>
-            <SelectContent alignItemWithTrigger={false}>
-              <SelectItem value={ART_STYLE_NONE}>无</SelectItem>
-              {ART_STYLE_PRESETS.map((preset) => (
-                <SelectItem key={preset} value={preset}>
-                  {preset}
-                </SelectItem>
-              ))}
-              <SelectItem value={ART_STYLE_CUSTOM}>自定义…</SelectItem>
-            </SelectContent>
-          </Select>
-          {artStyleValue === ART_STYLE_CUSTOM && (
-            <Input
-              aria-label="自定义美术风格"
-              placeholder="输入风格…"
-              className="h-7 w-32 text-xs"
-              value={settings.artStyle ?? ''}
-              onChange={(event) => updateSettings({ artStyle: event.target.value })}
-            />
-          )}
-          <Select
-            value={settings.resolution ?? RESOLUTION_DEFAULT}
-            onValueChange={(value) => {
-              if (value === null) return
-              if (value === RESOLUTION_DEFAULT) {
-                const next = { ...settings }
-                delete next.resolution
-                session.setProductionSettings(next)
-              } else {
-                updateSettings({ resolution: value as (typeof RESOLUTIONS)[number] })
-              }
-            }}
-          >
-            <SelectTrigger size="sm" aria-label="清晰度" className="w-24">
-              <span className="flex flex-1 text-left">{settings.resolution ?? '清晰度'}</span>
-            </SelectTrigger>
-            <SelectContent alignItemWithTrigger={false}>
-              <SelectItem value={RESOLUTION_DEFAULT}>默认</SelectItem>
-              {RESOLUTIONS.map((resolution) => (
-                <SelectItem key={resolution} value={resolution}>
-                  {resolution}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select
-            value={settings.productionLevel ?? 'classic'}
-            onValueChange={(value) => {
-              if (value === null) return
-              updateSettings({ productionLevel: value as 'classic' | 'ultra' })
-            }}
-          >
-            <SelectTrigger size="sm" aria-label="制作水平" className="w-24">
-              <span className="flex flex-1 text-left">
-                {settings.productionLevel === 'ultra' ? '院线级' : '自媒体'}
-              </span>
-            </SelectTrigger>
-            <SelectContent alignItemWithTrigger={false}>
-              {PRODUCTION_LEVELS.map((level) => (
-                <SelectItem key={level.value} value={level.value}>
-                  {level.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {removedInputs.length > 0 && (
-            <Popover>
-              <PopoverTrigger
-                render={
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    aria-label={`已移除的胶卷(${removedInputs.length})`}
-                    data-testid="production-removed"
-                  />
-                }
-              >
-                <ArchiveRestore data-icon="inline-start" />
-                已移除 {removedInputs.length}
-              </PopoverTrigger>
-              <PopoverContent align="end" className="w-64">
-                <PopoverTitle>已移除的胶卷</PopoverTitle>
-                <p className="mt-1 text-[11px] text-muted-foreground">
-                  剧本正文不受影响,恢复后镜头与定稿原样回来。
-                </p>
-                <ol className="mt-2 flex flex-col gap-0.5" data-testid="production-removed-list">
-                  {removedInputs.map((input) => (
-                    <li
-                      key={input.scene.sceneId}
-                      className="flex items-center gap-1.5 rounded-md px-1.5 py-1 text-xs hover:bg-muted/40"
-                    >
-                      <span className="min-w-0 flex-1 truncate" title={input.scene.headingText}>
-                        {input.scene.headingText}
-                      </span>
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        onClick={() =>
-                          session.patchSceneProduction(input.scene.sceneId, {
-                            excludedFromProduction: false,
-                          })
-                        }
-                      >
-                        恢复
-                      </Button>
-                    </li>
-                  ))}
-                </ol>
-              </PopoverContent>
-            </Popover>
-          )}
+            <EyeOff data-icon="inline-start" />
+            已省略 {omittedCount}
+          </Button>
           <Popover>
             <PopoverTrigger
               render={
@@ -631,7 +496,7 @@ export function ProductionView() {
         <p className="px-6 py-10 text-sm text-muted-foreground">
           {scenes.length === 0
             ? '本集还没有场次,去剧本里写一场戏,这里会自动生成胶卷。'
-            : '所有场次都已移除,可在顶部「已移除」列表恢复。'}
+            : '本集的场次都在剧本里标为 OMITTED,打开顶部「已省略」开关即可查看。'}
         </p>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col">
@@ -642,9 +507,6 @@ export function ProductionView() {
               if (episodeId === undefined) return
               navigate({ name: 'production', episodeId, sceneId: sceneId as SceneId })
             }}
-            onRemove={(sceneId) =>
-              session.patchSceneProduction(sceneId as SceneId, { excludedFromProduction: true })
-            }
           />
           {currentInput && (
             <RollStrip
@@ -683,7 +545,6 @@ export function ProductionView() {
                     colorMode={colorMode}
                   >
                     <Background variant={BackgroundVariant.Dots} gap={24} size={2} />
-                    <MiniMap pannable zoomable className="!bg-background" />
                     <Controls showInteractive={false} />
                   </ReactFlow>
                 </ProductionFlowContext.Provider>
