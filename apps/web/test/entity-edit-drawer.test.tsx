@@ -267,6 +267,64 @@ test('道具抽屉新建:保存前无实体,空名称存为「未命名道具」
   expect(onOpenChange).toHaveBeenCalledWith(false)
 })
 
+test('道具抽屉新建:initialName 预填名称,保存后 onSaved 收到实际新 ID 且字段完整', async () => {
+  const onSaved = vi.fn()
+  const onOpenChange = vi.fn()
+  const { runtime } = renderWithRuntime(
+    <EntityEditDrawer
+      kind="prop"
+      isNew
+      initialName="青铜剑"
+      open
+      onOpenChange={onOpenChange}
+      onSaved={onSaved}
+    />,
+  )
+
+  // 新建打开即预填查询名。
+  expect(screen.getByLabelText('道具名称')).toHaveValue('青铜剑')
+
+  fireEvent.change(screen.getByLabelText('道具分类'), { target: { value: '兵器' } })
+  fireEvent.change(screen.getByLabelText('道具描述'), { target: { value: '战国青铜短剑,刃身布满铜绿' } })
+  fireEvent.click(screen.getByRole('button', { name: '保存' }))
+
+  const created = runtime.entityStore.getProps().find((prop) => prop.id !== 'prop_001')
+  expect(created).toMatchObject({
+    name: '青铜剑',
+    category: '兵器',
+    description: '战国青铜短剑,刃身布满铜绿',
+  })
+  expect(onSaved).toHaveBeenCalledTimes(1)
+  expect(onSaved).toHaveBeenCalledWith(created!.id)
+  expect(onOpenChange).toHaveBeenCalledWith(false)
+})
+
+test('道具抽屉新建:取消不写库、不调用 onSaved', async () => {
+  const onSaved = vi.fn()
+  const onOpenChange = vi.fn()
+  const { runtime } = renderWithRuntime(
+    <EntityEditDrawer
+      kind="prop"
+      isNew
+      initialName="青铜剑"
+      open
+      onOpenChange={onOpenChange}
+      onSaved={onSaved}
+    />,
+  )
+  expect(screen.getByLabelText('道具名称')).toHaveValue('青铜剑')
+
+  // 新建无实体可删:删除按钮退化为「取消创建」确认。
+  fireEvent.click(screen.getByRole('button', { name: '删除' }))
+  expect(await screen.findByText('确定取消创建吗？未保存的信息将丢失。')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '确认删除' }))
+
+  // 不写库、不触发 onSaved,只关闭抽屉。
+  expect(runtime.entityStore.getProps()).toHaveLength(1)
+  expect(onSaved).not.toHaveBeenCalled()
+  expect(onOpenChange).toHaveBeenCalledWith(false)
+})
+
 test('道具抽屉删除需确认,确认后实体移除并关闭抽屉', async () => {
   const { runtime, onOpenChange } = renderPropDrawer('prop_1', { id: 'prop_1', name: '旧怀表' })
   await screen.findByLabelText('道具名称')

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ChevronDown, ChevronRight, ImageOff } from 'lucide-react'
-import type { EpisodeId, SceneId, ShotId, Shot } from '@dreamloom/script-core'
+import { resolveInlineMentionText } from '@dreamloom/script-core'
+import type { EntityDictionary, EpisodeId, SceneId, ShotId, Shot } from '@dreamloom/script-core'
 import type { SceneProjection } from '@dreamloom/script-core'
 import { useScriptProjection } from '@dreamloom/script-react'
 import { useAppRuntime } from '../runtime.js'
@@ -79,6 +80,7 @@ export function ShotTableView({
               onToggle={() =>
                 setCollapsed((prev) => ({ ...prev, [scene.sceneId]: !prev[scene.sceneId] }))
               }
+              dictionary={entityStore}
               imageUrlOf={(assetId) => assetStore.url(assetId)}
               onLocateShot={onLocateShot}
             />
@@ -94,6 +96,7 @@ function FragmentGroup({
   shots,
   collapsed,
   onToggle,
+  dictionary,
   imageUrlOf,
   onLocateShot,
 }: {
@@ -101,6 +104,7 @@ function FragmentGroup({
   shots: Shot[]
   collapsed: boolean
   onToggle(): void
+  dictionary: EntityDictionary
   imageUrlOf(assetId: string): string
   onLocateShot(sceneId: SceneId, shotId: ShotId): void
 }) {
@@ -147,7 +151,9 @@ function FragmentGroup({
             <td className="px-2 py-2">{shot.movement ?? '-'}</td>
             <td className="px-2 py-2">{shot.lens ?? '-'}</td>
             <td className="px-2 py-2">{formatDuration(shot.durationMs)}</td>
-            <td className="max-w-64 truncate px-2 py-2">{shot.description}</td>
+            <td className="max-w-64 truncate px-2 py-2">
+              {resolveInlineMentionText(shot.description, shot.mentions, dictionary)}
+            </td>
           </tr>
         ))}
     </>

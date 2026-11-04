@@ -1,3 +1,4 @@
+import { resolveInlineMentionText } from '@dreamloom/script-core'
 import type { Character, EntityDictionary, Location, Shot } from '@dreamloom/script-core'
 
 /**
@@ -31,6 +32,7 @@ export function shotMentionedCharacters(shot: Shot, dictionary: EntityDictionary
   const ordered = [...(shot.mentions ?? [])].sort((a, b) => a.index - b.index)
   const characters: Character[] = []
   for (const mention of ordered) {
+    if (!('characterId' in mention)) continue
     if (seen.has(mention.characterId)) continue
     seen.add(mention.characterId)
     const character = dictionary.getCharacters().find((c) => c.id === mention.characterId)
@@ -45,15 +47,7 @@ export function shotMentionedCharacters(shot: Shot, dictionary: EntityDictionary
  * 把人物真名插回去。已删除的人物跳过(名字由参考图说明兜底)。
  */
 export function shotPromptText(shot: Shot, dictionary: EntityDictionary): string {
-  const mentions = [...(shot.mentions ?? [])].sort((a, b) => a.index - b.index)
-  if (mentions.length === 0) return shot.description
-  let out = ''
-  let cursor = 0
-  for (const mention of mentions) {
-    out += shot.description.slice(cursor, mention.index)
-    out += dictionary.getCharacters().find((c) => c.id === mention.characterId)?.name ?? ''
-    cursor = mention.index
-  }
-  out += shot.description.slice(cursor)
-  return out
+  return resolveInlineMentionText(shot.description, shot.mentions, dictionary, {
+    missingCharacter: 'skip',
+  })
 }

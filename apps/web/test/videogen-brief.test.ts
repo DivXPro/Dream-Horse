@@ -36,6 +36,9 @@ const meetingRoom: Location = {
 const store = createMemoryEntityStore({
   characters: { char_lin: linWan, char_zhou: zhouZheng },
   locations: { loc_meeting: meetingRoom },
+  props: {
+    prop_watch: { id: 'prop_watch' as never, name: '怀表', createdAt: 0 },
+  },
 })
 
 const baseShot: Shot = {
@@ -47,10 +50,10 @@ const baseShot: Shot = {
   angle: '平视',
   movement: '推',
   lens: '35mm',
-  description: '林晚冲进会议室',
+  description: '冲进会议室',
   mentions: [
     { characterId: 'char_lin', index: 0 },
-    { characterId: 'char_zhou', index: 3 },
+    { characterId: 'char_zhou', index: 1 },
   ],
   createdAt: 0,
 }
@@ -58,7 +61,7 @@ const baseShot: Shot = {
 describe('assembleVideoBrief', () => {
   it('maps mentions to characters in order with full fields', () => {
     const brief = assembleVideoBrief(baseShot, 'loc_meeting', store)
-    expect(brief.shotDescription).toBe('林晚冲进会议室')
+    expect(brief.shotDescription).toBe('林晚冲周正进会议室')
     expect(brief.characters).toEqual([
       {
         characterId: 'char_lin',
@@ -106,6 +109,34 @@ describe('assembleVideoBrief', () => {
     }
     const brief = assembleVideoBrief(shot, null, store)
     expect(brief.characters.map((c) => c.name)).toEqual(['林晚', '周正'])
+  })
+
+  it('resolves mixed character and prop mentions in generation text without leaking ids', () => {
+    const shot: Shot = {
+      ...baseShot,
+      description: '拿起,转身走向。',
+      mentions: [
+        { propId: 'prop_gone', name: '旧怀表', index: 2 },
+        { characterId: 'char_lin', index: 7 },
+      ],
+    }
+    const brief = assembleVideoBrief(shot, null, store)
+    expect(brief.shotDescription).toBe('拿起旧怀表,转身走向林晚。')
+    expect(brief.shotDescription).not.toContain('prop_gone')
+    expect(brief.shotDescription).not.toContain('char_lin')
+    expect(brief.characters.map((character) => character.characterId)).toEqual(['char_lin'])
+  })
+
+  it('skips prop mentions instead of treating them as characters', () => {
+    const shot: Shot = {
+      ...baseShot,
+      mentions: [
+        { propId: 'prop_watch', name: '怀表', index: 0 },
+        { characterId: 'char_zhou', index: 1 },
+      ],
+    }
+    const brief = assembleVideoBrief(shot, null, store)
+    expect(brief.characters.map((c) => c.characterId)).toEqual(['char_zhou'])
   })
 
   it('resolves the location only when the id resolves to an entity', () => {

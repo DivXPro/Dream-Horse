@@ -8,6 +8,7 @@ import {
   seedFeatureFilmEntities,
 } from '@dreamloom/script-core'
 import { createScriptEditor } from '../index.js'
+import { resolvedBlockText } from '../extensions/block-convert.js'
 
 const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
@@ -62,6 +63,68 @@ describe('block format conversion', () => {
       (child) => child.type.name === 'characterMention',
     )
     expect(mention?.attrs.characterId).toBe('character_001')
+    editor.destroy()
+  })
+
+  it('prose → prose keeps both character and prop mention atoms', async () => {
+    const { editor } = createEditor()
+    await nextTick()
+    const action = blocks(editor).find((b) => b.node.type.name === 'action')!
+    editor.commands.insertContentAt(action.pos + 1, [
+      { type: 'text', text: '他拿出' },
+      { type: 'characterMention', attrs: { characterId: 'character_001' } },
+      { type: 'text', text: '又收起' },
+      { type: 'propMention', attrs: { propId: 'prop_001', name: '怀表' } },
+      { type: 'text', text: '。' },
+    ])
+    await nextTick()
+
+    const index = blocks(editor).findIndex((b) => b.node.type.name === 'action')
+    selectBlocks(editor, index, index)
+    editor.commands.convertBlocksToFormat('dialogue')
+    await nextTick()
+
+    const converted = editor.state.doc.child(index)
+    expect(converted.type.name).toBe('dialogue')
+    const childTypes = converted.content.content.map((child) => child.type.name)
+    expect(childTypes).toContain('characterMention')
+    expect(childTypes).toContain('propMention')
+    const prop = converted.content.content.find((child) => child.type.name === 'propMention')
+    expect(prop?.attrs.propId).toBe('prop_001')
+    expect(prop?.attrs.name).toBe('怀表')
+    editor.destroy()
+  })
+
+  it('resolvedBlockText resolves mixed mentions to the latest names, with a prop snapshot fallback', async () => {
+    const { dictionary, editor } = createEditor()
+    await nextTick()
+    const action = blocks(editor).find((b) => b.node.type.name === 'action')!
+    editor.commands.insertContentAt(action.pos + action.node.nodeSize, [
+      {
+        type: 'action',
+        attrs: { blockId: 'block_mixed_mentions' },
+        content: [
+          { type: 'text', text: '他拿出' },
+          { type: 'propMention', attrs: { propId: 'prop_001', name: '怀表' } },
+          { type: 'text', text: '，朝' },
+          { type: 'characterMention', attrs: { characterId: 'character_001' } },
+          { type: 'text', text: '晃了晃。' },
+        ],
+      },
+    ])
+    await nextTick()
+    const node = editor.state.doc.child(
+      blocks(editor).findIndex((b) => b.node.attrs.blockId === 'block_mixed_mentions'),
+    )
+
+    expect(resolvedBlockText(node, dictionary)).toBe('他拿出怀表，朝林萧晃了晃。')
+
+    dictionary.upsertProp({ id: 'prop_001', name: '黄铜怀表', createdAt: 1 })
+    expect(resolvedBlockText(node, dictionary)).toBe('他拿出黄铜怀表，朝林萧晃了晃。')
+
+    // 道具删除后回退到 atom 里的 name 快照,相邻标点保持原位。
+    dictionary.deleteProp('prop_001')
+    expect(resolvedBlockText(node, dictionary)).toBe('他拿出怀表，朝林萧晃了晃。')
     editor.destroy()
   })
 

@@ -1,4 +1,4 @@
-import { resolveCharacterName } from '@dreamloom/script-core'
+import { resolveCharacterName, resolveInlineMentionText } from '@dreamloom/script-core'
 import type { EntityDictionary, ScriptNode } from '@dreamloom/script-core'
 
 /**
@@ -7,7 +7,12 @@ import type { EntityDictionary, ScriptNode } from '@dreamloom/script-core'
  * `!= null` 同时兜住缺字段的旧文档/脏数据,与未链接同样回退到块文本。
  */
 export function displayBlockText(block: ScriptNode, dictionary: EntityDictionary): string {
-  return block.type === 'characterCue' && block.characterId != null
-    ? resolveCharacterName(dictionary, block.characterId)
-    : block.text
+  if (block.type === 'characterCue' && block.characterId != null) {
+    return resolveCharacterName(dictionary, block.characterId)
+  }
+  return resolveInlineMentionText(
+    block.text,
+    'mentions' in block ? block.mentions : undefined,
+    dictionary,
+  )
 }

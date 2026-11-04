@@ -2,10 +2,10 @@ import { useEffect } from 'react'
 import { useEditor, EditorContent } from '@tiptap/react'
 import { Extension, Node as TiptapNode } from '@tiptap/core'
 import type { JSONContent } from '@tiptap/core'
-import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
+import { Plugin, PluginKey, NodeSelection, TextSelection } from '@tiptap/pm/state'
 import type { EditorState, Transaction } from '@tiptap/pm/state'
-import { Placeholder } from '@tiptap/extensions'
-import { CharacterMention, CharacterMentionSuggestion, mentionSuggestionPluginKey } from '@dreamloom/script-react'
+import { Placeholder, UndoRedo } from '@tiptap/extensions'
+import { CharacterMention, CharacterMentionSuggestion, PropMention, mentionSuggestionPluginKey } from '@dreamloom/script-react'
 import type { EntityDictionary, InlineMention } from '@dreamloom/script-core'
 
 // @tiptap/core does not export Document/Paragraph/Text and the extension-*
@@ -49,6 +49,10 @@ export type ShotDescriptionEditorProps = {
 // 入存储的 description。
 const CARET_HOST = '\uFEFF'
 
+function isInlineMentionNode(node: { type: { name: string } } | null | undefined): boolean {
+  return node?.type.name === 'characterMention' || node?.type.name === 'propMention'
+}
+
 /**
  * 计算一份修复事务（无修复返回 null）：
  * - 段落末尾是 mention 原子 → 在其后插入宿主 ZWSP；
@@ -67,7 +71,7 @@ function computeCaretHostFix(state: EditorState): Transaction | null {
       const valid =
         index === node.childCount - 1 &&
         child.text === CARET_HOST &&
-        node.child(index - 1).type.name === 'characterMention'
+        isInlineMentionNode(node.child(index - 1))
       if (valid) return
       const text = child.text ?? ''
       for (let i = 0; i < text.length; i++) {
@@ -76,7 +80,7 @@ function computeCaretHostFix(state: EditorState): Transaction | null {
         }
       }
     })
-    if (node.lastChild?.type.name === 'characterMention') {
+    if (isInlineMentionNode(node.lastChild)) {
       insertions.push(contentStart + node.content.size)
     }
     return true
@@ -142,18 +146,23 @@ const TrailingMentionCaretGuard = Extension.create({
           return false
         }
         // 找到终点恰好是宿主字符起点的 mention 原子。
-        let atomOffset = -1
+        const atoms: Array<{ offset: number; type: string }> = []
         $from.parent.forEach((child, offset) => {
-          if (
-            offset + child.nodeSize === $from.parentOffset - 1 &&
-            child.type.name === 'characterMention'
-          ) {
-            atomOffset = offset
+          if (offset + child.nodeSize === $from.parentOffset - 1 && isInlineMentionNode(child)) {
+            atoms.push({ offset, type: child.type.name })
           }
         })
-        if (atomOffset < 0) return false
-        const from = $from.start() + atomOffset
-        editor.view.dispatch(state.tr.delete(from, $from.pos))
+        const atom = atoms[0]
+        if (!atom) return false
+        const from = $from.start() + atom.offset
+        if (atom.type === 'propMention') {
+          // Props follow the screenplay editor's two-stage deletion: select
+          // the atom first; core deleteSelection removes it on the next key.
+          editor.view.dispatch(state.tr.setSelection(NodeSelection.create(state.doc, from)))
+        } else {
+          // Preserve the existing character behavior: one key deletes atom+host.
+          editor.view.dispatch(state.tr.delete(from, $from.pos))
+        }
         return true
       },
     }
@@ -177,7 +186,14 @@ function buildContent(description: string, mentions: InlineMention[]): JSONConte
     if (mention.index > cursor) {
       pushText(description.slice(cursor, mention.index))
     }
-    content.push({ type: 'characterMention', attrs: { characterId: mention.characterId } })
+    content.push(
+      'characterId' in mention
+        ? { type: 'characterMention', attrs: { characterId: mention.characterId } }
+        : {
+            type: 'propMention',
+            attrs: { propId: mention.propId, name: mention.name },
+          },
+    )
     cursor = mention.index
   }
   if (cursor < description.length) {
@@ -204,6 +220,12 @@ function extractContent(doc: JSONContent): { text: string; mentions: InlineMenti
       const characterId = node.attrs?.characterId as string | undefined
       if (characterId) {
         mentions.push({ characterId, index: text.length })
+      }
+    } else if (node.type === 'propMention') {
+      const propId = node.attrs?.propId as string | undefined
+      const name = node.attrs?.name
+      if (propId && typeof name === 'string') {
+        mentions.push({ propId, name, index: text.length })
       }
     } else if (node.content) {
       for (const child of node.content) {
@@ -234,7 +256,9 @@ export function ShotDescriptionEditor({
       PlainText,
       PlainHardBreak,
       CharacterMention,
+      PropMention,
       CharacterMentionSuggestion,
+      UndoRedo,
       TrailingMentionCaretGuard,
       Placeholder.configure({
         placeholder: '填写镜头描述…',

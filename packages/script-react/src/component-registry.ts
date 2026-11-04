@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import type { CSSProperties } from 'react'
+import type { PropId } from '@dreamloom/script-core'
 import type { CharacterCardComponent } from './extensions/character-mention.js'
 import type { BlockDragStyles } from './extensions/block-drag-handle.js'
 import type { PickerComponents } from './extensions/heading-editor/pickers.js'
@@ -31,6 +32,34 @@ export type PaperStyle = {
   style?: CSSProperties | undefined
 }
 
+/**
+ * Host-owned prop creation flow (e.g. the app's EntityEditDrawer). The host
+ * MUST call exactly one of `onCreated` (prop saved) / `onClose` (flow aborted)
+ * when the flow finishes, so the editor can bind or dismiss the pending
+ * reference and restore the previous writing position.
+ */
+export type CreatePropArgs = {
+  /** Prefilled name: the typed @query or the mention's current display name. */
+  name: string
+  /** Called once after save with the actual persisted identity and name. Legacy ID-only hosts remain supported. */
+  onCreated: (created: { id: PropId; name: string } | PropId) => void
+  /** Called when the host closes the create flow without saving. */
+  onClose: () => void
+}
+
+/**
+ * Host actions for prop mentions. Both are optional: without them the action
+ * card hides the entries that need a host (查看/新建) while 替换引用/取消引用
+ * keep working. Task 3 (unified @ suggestion) and the host bridge consume the
+ * same interface.
+ */
+export type PropActions = {
+  /** Open the existing prop detail view (host-owned drawer/page). */
+  openProp?: ((propId: PropId) => void) | undefined
+  /** Open the host prop creation flow. */
+  createProp?: ((args: CreatePropArgs) => void) | undefined
+}
+
 export type ScriptComponents = {
   /**
    * Hover card for character mention tags. Omit to use the built-in
@@ -53,6 +82,8 @@ export type ScriptComponents = {
    * the built-in panel.
    */
   formatPanel?: FormatPanelComponent | undefined
+  /** Host actions for prop mentions (查看详情 / 新建道具). */
+  propActions?: PropActions | undefined
 }
 
 let current: ScriptComponents = {}
@@ -84,12 +115,19 @@ export function registerScriptComponents(
   if (components.blockDrag?.handle) blockDrag.handle = components.blockDrag.handle
   if (components.blockDrag?.typeIcon) blockDrag.typeIcon = components.blockDrag.typeIcon
   if (components.blockDrag?.typeHandle) blockDrag.typeHandle = components.blockDrag.typeHandle
+  // Per-key merge for `propActions`; undefined values never wipe existing entries.
+  const propActions: PropActions = { ...current.propActions }
+  if (components.propActions?.openProp) propActions.openProp = components.propActions.openProp
+  if (components.propActions?.createProp) {
+    propActions.createProp = components.propActions.createProp
+  }
   current = {
     characterCard: components.characterCard ?? current.characterCard,
     blockDrag,
     formatPanel: components.formatPanel ?? current.formatPanel,
     paper: components.paper ?? current.paper,
     pickers,
+    propActions,
   }
   notify()
   return () => {

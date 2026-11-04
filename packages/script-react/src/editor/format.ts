@@ -7,6 +7,7 @@ import type {
   ScriptFormat,
   ScriptFormatConfig,
 } from '@dreamloom/script-core'
+import { resolveInlineMentionText } from '@dreamloom/script-core'
 import { resolveCharacterName } from '../extensions/character-name.js'
 
 export type SceneRef = { intExt: IntExt; locationId: LocationId | null }
@@ -137,7 +138,11 @@ export function renderEpisodeText(
         : block.text
       lines.push(renderCharacterCueText(name, format))
     } else {
-      lines.push(block.text)
+      // Prose blocks: reinsert the inline mention names (latest dictionary
+      // name, snapshot fallback for deleted props) into the zero-width text.
+      // (The transition snapshot block is text-only and carries no mentions.)
+      const mentions = 'mentions' in block ? block.mentions : undefined
+      lines.push(resolveInlineMentionText(block.text, mentions, dictionary))
     }
   }
   return lines.join('\n')

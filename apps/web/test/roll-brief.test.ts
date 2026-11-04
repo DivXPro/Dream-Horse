@@ -98,6 +98,36 @@ describe('assembleRollBrief', () => {
     ])
   })
 
+  it('resolves mixed mentions in the roll timeline, including deleted prop snapshots', () => {
+    const mentionStore = createMemoryEntityStore({
+      characters: { char_lin: linWan },
+      props: {
+        prop_compass: { id: 'prop_compass' as never, name: '黄铜罗盘', createdAt: 0 },
+      },
+    })
+    const shots = [
+      shot({
+        id: 'shot_1',
+        order: 0,
+        description: '举起,再握住,看向。',
+        durationMs: 5000,
+        mentions: [
+          { propId: 'prop_compass' as never, name: '旧罗盘', index: 2 },
+          { propId: 'prop_gone' as never, name: '旧怀表', index: 6 },
+          { characterId: 'char_lin', index: 9 },
+        ],
+      }),
+    ]
+    const brief = assembleRollBrief(scene, shots, mentionStore, settings)
+    expect(brief.shots).toEqual([
+      { text: '举起黄铜罗盘,再握住旧怀表,看向林晚。', durationSec: 5, shotId: 'shot_1' },
+    ])
+    expect(brief.shots?.[0]?.text).not.toContain('prop_compass')
+    expect(brief.shots?.[0]?.text).not.toContain('prop_gone')
+    expect(brief.shots?.[0]?.text).not.toContain('char_lin')
+    expect(brief.characters.map((character) => character.characterId)).toEqual(['char_lin'])
+  })
+
   it('builds the shot timeline (order-sorted text + durationSec + shotId)', () => {
     const shots = [
       shot({ id: 'shot_b', order: 1, description: '第二镜', durationMs: 6500 }),

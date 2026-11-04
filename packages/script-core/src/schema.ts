@@ -171,15 +171,26 @@ export const SceneHeadingNodeSchema = z.object({
   text: z.string(),
 })
 /**
- * An inline character mention inside a prose block. `index` is the UTF-16
+ * An inline entity mention inside a prose block. `index` is the UTF-16
  * offset in the block's plain `text` where the mention atom sits; the atom
- * itself contributes no characters to `text`. Only the character id is
- * stored — the display name is dictionary-resolved at render time.
+ * itself contributes no characters to `text`.
+ *
+ * Two shapes: a character mention stores only the character id — the
+ * display name is dictionary-resolved at render time. A prop mention stores
+ * a stable `propId` plus a `name` snapshot, so a deleted or renamed prop
+ * can still render something meaningful (the snapshot) instead of a broken
+ * reference.
  */
-export const InlineMentionSchema = z.object({
+export const CharacterMentionSchema = z.object({
   characterId: CharacterIdSchema,
   index: z.number().int().min(0),
 })
+export const PropMentionSchema = z.object({
+  propId: PropIdSchema,
+  name: z.string(),
+  index: z.number().int().min(0),
+})
+export const InlineMentionSchema = z.union([CharacterMentionSchema, PropMentionSchema])
 export type InlineMention = z.infer<typeof InlineMentionSchema>
 const mentionsField = z.array(InlineMentionSchema).optional()
 
@@ -389,7 +400,7 @@ export const ShotSchema = z.object({
   lens: z.string().optional(),
   durationMs: z.number().optional(),
   description: z.string(),
-  /** Inline character mentions: offsets into `description` (UTF-16). */
+  /** Inline mentions: offsets into `description` (UTF-16). */
   mentions: z.array(InlineMentionSchema).optional(),
   assetId: z.string().optional(),
   canvasX: z.number().optional(),
@@ -416,7 +427,7 @@ export const ProductionShotSchema = z.object({
   order: z.number().int().min(0),
   /** 制片视角分镜文本,独立编辑。 */
   text: z.string(),
-  /** Inline character mentions: offsets into `text` (UTF-16),与剧本分镜同一约定。 */
+  /** Inline mentions: offsets into `text` (UTF-16),与剧本分镜同一约定。 */
   mentions: z.array(InlineMentionSchema).optional(),
   /** 用于视频时间轴。 */
   durationMs: z.number().optional(),

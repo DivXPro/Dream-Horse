@@ -6,6 +6,7 @@ import { appConfig } from './config.js'
 import { AppRuntimeContext, useAppRuntime } from './runtime.js'
 import { dramaIdFromHash } from './router.js'
 import { AppShell } from './components/AppShell.js'
+import { PropMentionBridge } from './components/PropMentionBridge.js'
 import { useEntityEvents } from './realtime/useEntityEvents.js'
 import { useShotBindingBackfill } from './imagegen/useShotBindingBackfill.js'
 import { getStageSceneMetadata, LibraryError } from './stage/api.js'
@@ -188,6 +189,7 @@ export function App() {
       }}
     >
       <EntityEventsBridge />
+      <PropMentionBridge />
       <AppShell />
     </AppRuntimeContext.Provider>
   )

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { Character, Location, ProductionRoll, ProductionShot } from '@dreamloom/script-core'
+import { createMemoryEntityStore } from '@dreamloom/script-core'
+import type { Character, CharacterId, Location, ProductionRoll, ProductionShot, PropId } from '@dreamloom/script-core'
 import {
   buildSceneFlow,
   firstFrameShot,
@@ -232,6 +233,33 @@ describe('video duration & timeline', () => {
       { text: '分镜 pshot_1', durationSec: 3, shotId: 'pshot_1', keyframeAssetId: 'a1' },
       { text: '分镜 pshot_2', durationSec: 1.5, shotId: 'pshot_2' },
       { text: '分镜 pshot_3', durationSec: 2, shotId: 'pshot_3', keyframeAssetId: 'a3' },
+    ])
+  })
+
+  it('videoTimeline resolves mixed mentions with a dictionary without changing timing, order or keyframes', () => {
+    const dictionary = createMemoryEntityStore({
+      characters: { char_1: character('char_1', { name: '林晚' }) },
+      props: { prop_1: { id: 'prop_1' as PropId, name: '黄铜罗盘', createdAt: 1 } },
+    })
+    expect(
+      videoTimeline(
+        [
+          shot('pshot_1', {
+            text: '拿起,转身。',
+            mentions: [
+              { propId: 'prop_1' as PropId, name: '旧怀表', index: 0 },
+              { characterId: 'char_1' as CharacterId, index: 3 },
+            ],
+            durationMs: 3000,
+            imageAssetId: 'a1',
+          }),
+          shot('pshot_2', { text: '空镜。', durationMs: 1500 }),
+        ],
+        { keyframes: true, dictionary },
+      ),
+    ).toEqual([
+      { text: '黄铜罗盘拿起,林晚转身。', durationSec: 3, shotId: 'pshot_1', keyframeAssetId: 'a1' },
+      { text: '空镜。', durationSec: 1.5, shotId: 'pshot_2' },
     ])
   })
 })

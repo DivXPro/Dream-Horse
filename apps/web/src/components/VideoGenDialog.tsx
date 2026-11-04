@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { resolveInlineMentionText } from '@dreamloom/script-core'
 import type { Shot } from '@dreamloom/script-core'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -61,7 +62,7 @@ export function VideoGenDialog({
   defaultProvider: string | null
   onGenerate(input: VideoGenDialogInput): Promise<void>
 }) {
-  const { assetStore } = useAppRuntime()
+  const { assetStore, entityStore } = useAppRuntime()
   const [prompt, setPrompt] = useState('')
   const [durationSec, setDurationSec] = useState(5)
   const [resolutionRaw, setResolutionRaw] = useState('720p')
@@ -73,14 +74,17 @@ export function VideoGenDialog({
   // Seed fields each time the dialog opens (a fresh attempt, not a resume).
   useEffect(() => {
     if (!open) return
-    setPrompt([shot.movement ? `${shot.movement}镜头` : '', shot.description].filter(Boolean).join('：'))
+    const description = resolveInlineMentionText(shot.description, shot.mentions, entityStore, {
+      missingCharacter: 'skip',
+    })
+    setPrompt([shot.movement ? `${shot.movement}镜头` : '', description].filter(Boolean).join('：'))
     setDurationSec(5)
     setResolutionRaw('720p')
     setAspectRatioRaw('16:9')
     setProviderId(defaultProvider ?? providers[0]?.id ?? '')
     setSubmitting(false)
     setError(null)
-  }, [open, shot, providers, defaultProvider])
+  }, [open, shot, providers, defaultProvider, entityStore])
 
   const provider =
     providers.find((item) => item.id === providerId) ??

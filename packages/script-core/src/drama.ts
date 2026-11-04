@@ -14,6 +14,7 @@ import type {
   ProductionRollId,
   ProductionShot,
   ProductionShotId,
+  PropId,
   Scene,
   SceneId,
   SceneProduction,
@@ -126,8 +127,8 @@ function getNodeText(node: LoroMap): string {
   const children = node.get('children') as LoroList | undefined
   if (!children || children.length === 0) return ''
   // A block's inline content is a list of LoroText runs interleaved with
-  // atom LoroMaps (character mentions); the plain text is the concatenation
-  // of the runs — atoms contribute no characters.
+  // atom LoroMaps (character/prop mentions); the plain text is the
+  // concatenation of the runs — atoms contribute no characters.
   let text = ''
   for (let i = 0; i < children.length; i++) {
     const child = children.get(i)
@@ -136,7 +137,7 @@ function getNodeText(node: LoroMap): string {
   return text
 }
 
-/** Inline character mentions of a block, with offsets into its plain text. */
+/** Inline character/prop mentions of a block, with offsets into its plain text. */
 function getNodeMentions(node: LoroMap): InlineMention[] {
   const children = node.get('children') as LoroList | undefined
   if (!children) return []
@@ -146,10 +147,16 @@ function getNodeMentions(node: LoroMap): InlineMention[] {
     const child = children.get(i)
     if (child instanceof LoroText) {
       textLength += child.length
-    } else if (child instanceof LoroMap && child.get('nodeName') === 'characterMention') {
+    } else if (child instanceof LoroMap) {
       const attrs = child.get('attributes') as LoroMap | undefined
-      const characterId = attrs?.get('characterId') as CharacterId | undefined
-      if (characterId) mentions.push({ characterId, index: textLength })
+      if (child.get('nodeName') === 'characterMention') {
+        const characterId = attrs?.get('characterId') as CharacterId | undefined
+        if (characterId) mentions.push({ characterId, index: textLength })
+      } else if (child.get('nodeName') === 'propMention') {
+        const propId = attrs?.get('propId') as PropId | undefined
+        const name = attrs?.get('name')
+        if (propId && typeof name === 'string') mentions.push({ propId, name, index: textLength })
+      }
     }
   }
   return mentions
@@ -1238,10 +1245,11 @@ function writeNode(node: LoroMap, block: ScriptNode): void {
 }
 
 /**
- * Write a block's inline content: the plain text plus any character-mention
- * atoms interleaved at their text offsets, matching the loro-prosemirror
- * encoding (LoroText runs and atom LoroMaps in one `children` list) so the
- * editor binding reads back the identical node structure.
+ * Write a block's inline content: the plain text plus any mention atoms
+ * (character or prop) interleaved at their text offsets, matching the
+ * loro-prosemirror encoding (LoroText runs and atom LoroMaps in one
+ * `children` list) so the editor binding reads back the identical node
+ * structure.
  */
 function writeNodeContent(node: LoroMap, block: ScriptNode): void {
   const mentions =
@@ -1261,8 +1269,15 @@ function writeNodeContent(node: LoroMap, block: ScriptNode): void {
       run.insert(0, block.text.slice(cursor, index))
     }
     const atom = children.insertContainer(children.length, new LoroMap()).getAttached()!
-    atom.set('nodeName', 'characterMention')
-    getNodeAttrs(atom).set('characterId', mention.characterId)
+    if ('characterId' in mention) {
+      atom.set('nodeName', 'characterMention')
+      getNodeAttrs(atom).set('characterId', mention.characterId)
+    } else {
+      atom.set('nodeName', 'propMention')
+      const attrs = getNodeAttrs(atom)
+      attrs.set('propId', mention.propId)
+      attrs.set('name', mention.name)
+    }
     atom.getOrCreateContainer('children', new LoroList())
     cursor = index
   }

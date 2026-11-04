@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest'
 import { expect, test, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createMemoryEntityStore, seedFeatureFilmEntities } from '@dreamloom/script-core'
+import type { InlineMention, PropId } from '@dreamloom/script-core'
 import { ShotDescriptionEditor } from '../src/components/ShotDescriptionEditor.js'
 
 const dictionary = createMemoryEntityStore(seedFeatureFilmEntities())
@@ -24,6 +25,36 @@ test('renders initial text and a character mention tag', async () => {
   await waitFor(() => {
     expect(screen.getByText('林萧')).toBeInTheDocument()
   })
+})
+
+test('renders mixed character/prop mentions and round-trips zero-width offsets across a newline', async () => {
+  const onCommit = vi.fn()
+  const mentions: InlineMention[] = [
+    { characterId: 'character_001', index: 0 },
+    { propId: 'prop_001', name: '怀表', index: 5 },
+  ]
+  render(
+    <ShotDescriptionEditor
+      description={'开场\n拿出'}
+      mentions={mentions}
+      dictionary={dictionary}
+      onCommit={onCommit}
+    />,
+  )
+  await waitFor(() => {
+    expect(screen.getByText('林萧')).toBeInTheDocument()
+    expect(screen.getByText('怀表')).toBeInTheDocument()
+  })
+  const editor = screen.getByRole('textbox')
+  expect(editor.querySelector('br')).not.toBeNull()
+  // The trailing prop receives a caret host, but neither atoms nor that host
+  // may change the stored plain text or UTF-16 mention indexes.
+  await waitFor(() => {
+    expect(editor.querySelector('p')!.textContent).toContain('﻿')
+  })
+  editor.focus()
+  fireEvent.blur(editor)
+  expect(onCommit).toHaveBeenCalledWith('开场\n拿出', mentions)
 })
 
 test('shows the placeholder when description is empty', () => {
@@ -76,7 +107,39 @@ test('typing @ opens the character picker and Enter inserts a mention', async ()
   await waitFor(() => {
     expect(editor.querySelector('.dl-character-mention')?.textContent).toBe('林萧')
   })
-  expect(document.body.querySelector('.dl-mention-popup')).toBeNull()
+  expect(document.body.querySelector('.dl-mention-popup:not([data-closed])')).toBeNull()
+})
+
+test('typing @ inserts a prop mention and blur commits its id, snapshot and offset', async () => {
+  const onCommit = vi.fn()
+  render(
+    <ShotDescriptionEditor
+      description=""
+      mentions={[]}
+      dictionary={dictionary}
+      onCommit={onCommit}
+    />,
+  )
+  const editor = screen.getByRole('textbox')
+  fireEvent.focus(editor)
+  const paragraph = editor.querySelector('p')!
+  paragraph.textContent = '@怀'
+  placeCaret(paragraph.firstChild!, 2)
+  fireEvent.input(editor)
+
+  await waitFor(() => {
+    expect(document.body.querySelector('.dl-mention-popup')).not.toBeNull()
+  })
+  expect(screen.getByText('怀表')).toBeInTheDocument()
+  fireEvent.keyDown(editor, { key: 'Enter' })
+  await waitFor(() => {
+    expect(editor.querySelector('.dl-prop-mention')?.textContent).toBe('怀表')
+  })
+
+  fireEvent.blur(editor)
+  expect(onCommit).toHaveBeenLastCalledWith(' ', [
+    { propId: 'prop_001', name: '怀表', index: 0 },
+  ])
 })
 
 test('a multi-line description renders with a br and round-trips on blur', () => {
@@ -318,4 +381,96 @@ test('backspacing the trailing space behind a mention moves the caret past the n
   const selection = window.getSelection()!
   expect(selection.anchorNode).toBe(paragraph.lastChild)
   expect(selection.anchorOffset).toBe(1)
+})
+
+test('a trailing prop gets a caret host; first Backspace selects it and the second deletes it', async () => {
+  const onCommit = vi.fn()
+  render(
+    <ShotDescriptionEditor
+      description="拿"
+      mentions={[{ propId: 'prop_001', name: '怀表', index: 1 }]}
+      dictionary={dictionary}
+      onCommit={onCommit}
+    />,
+  )
+  const editor = screen.getByRole('textbox')
+  const paragraph = editor.querySelector('p')!
+  await waitFor(() => {
+    expect(paragraph.textContent).toBe('拿怀表﻿')
+  })
+  editor.focus()
+  placeCaret(paragraph.lastChild!, 1)
+
+  fireEvent.keyDown(editor, { key: 'Backspace' })
+  expect(editor.querySelector('.dl-prop-mention')?.textContent).toBe('怀表')
+  expect(paragraph.textContent).toBe('拿怀表﻿')
+
+  fireEvent.keyDown(editor, { key: 'Backspace' })
+  await waitFor(() => {
+    expect(editor.querySelector('.dl-prop-mention')).toBeNull()
+  })
+  expect(paragraph.textContent).toBe('拿')
+  fireEvent.blur(editor)
+  expect(onCommit).toHaveBeenLastCalledWith('拿', [])
+})
+
+test('local undo/redo restores prop insertion, replacement and unreference', async () => {
+  const localDictionary = createMemoryEntityStore({
+    characters: {},
+    locations: {},
+    props: {
+      prop_001: { id: 'prop_001' as PropId, name: '怀表', createdAt: 0 },
+      prop_002: { id: 'prop_002' as PropId, name: '黄铜罗盘', createdAt: 0 },
+    },
+  })
+  render(
+    <ShotDescriptionEditor
+      description=""
+      mentions={[]}
+      dictionary={localDictionary}
+      onCommit={() => {}}
+    />,
+  )
+  const editor = screen.getByRole('textbox')
+  const paragraph = editor.querySelector('p')!
+  const tag = () => editor.querySelector('.dl-prop-mention') as HTMLElement | null
+  const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true }
+  const undo = () => fireEvent.keyDown(editor, { key: 'z', ...mod })
+  const redo = () => fireEvent.keyDown(editor, { key: 'z', shiftKey: true, ...mod })
+
+  fireEvent.focus(editor)
+  paragraph.textContent = '@怀'
+  placeCaret(paragraph.firstChild!, 2)
+  fireEvent.input(editor)
+  await waitFor(() => {
+    expect(screen.getByText('怀表')).toBeInTheDocument()
+  })
+  fireEvent.keyDown(editor, { key: 'Enter' })
+  await waitFor(() => {
+    expect(tag()?.textContent).toBe('怀表')
+  })
+
+  undo()
+  await waitFor(() => expect(tag()).toBeNull())
+  redo()
+  await waitFor(() => expect(tag()?.textContent).toBe('怀表'))
+
+  fireEvent.click(tag()!)
+  fireEvent.click(await screen.findByText('替换引用'))
+  fireEvent.click(await screen.findByText('黄铜罗盘'))
+  await waitFor(() => expect(tag()?.textContent).toBe('黄铜罗盘'))
+  undo()
+  await waitFor(() => expect(tag()?.textContent).toBe('怀表'))
+  redo()
+  await waitFor(() => expect(tag()?.textContent).toBe('黄铜罗盘'))
+
+  fireEvent.click(tag()!)
+  fireEvent.click(await screen.findByText('取消引用'))
+  await waitFor(() => expect(tag()).toBeNull())
+  expect(paragraph.textContent).toBe('黄铜罗盘 ')
+  undo()
+  await waitFor(() => expect(tag()?.textContent).toBe('黄铜罗盘'))
+  redo()
+  await waitFor(() => expect(tag()).toBeNull())
+  expect(paragraph.textContent).toBe('黄铜罗盘 ')
 })
