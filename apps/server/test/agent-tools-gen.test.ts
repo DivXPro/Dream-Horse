@@ -204,9 +204,10 @@ describe('generation / assets / preferences tools', () => {
     // 参考资产必须真实存在(createJob 校验):场地堪景图 + 角色形象/定妆。
     const storage = { db: ctx.db, storage: ctx.storage }
     const locImg = await storeAsset(storage, { dramaId: WS, type: 'location_image', buffer: TINY_PNG, mimeType: 'image/png' })
+    const multiView = await storeAsset(storage, { dramaId: WS, type: 'location_image', buffer: TINY_PNG, mimeType: 'image/png' })
     const avatar = await storeAsset(storage, { dramaId: WS, type: 'character_avatar', buffer: TINY_PNG, mimeType: 'image/png' })
     const styling = await storeAsset(storage, { dramaId: WS, type: 'character_styling', buffer: TINY_PNG, mimeType: 'image/png' })
-    await ctx.db.insert(locations).values({ id: 'location_sb_1', dramaId: WS, name: '旧货码头', imageAssetId: locImg.assetId, createdAt: 1, updatedAt: 1 })
+    await ctx.db.insert(locations).values({ id: 'location_sb_1', dramaId: WS, name: '旧货码头', imageAssetId: locImg.assetId, multiViewAssetId: multiView.assetId, createdAt: 1, updatedAt: 1 })
     await ctx.db.insert(characters).values({
       id: 'character_sb_1', dramaId: WS, name: '老周', color: 'sage',
       avatarAssetId: avatar.assetId, stylingAssetId: styling.assetId, createdAt: 1, updatedAt: 1,
@@ -230,13 +231,15 @@ describe('generation / assets / preferences tools', () => {
       binding: unknown
       composedPrompt: string
     }
-    // 参考图按 场地 → 形象 → 定妆 顺序提交,说明标签同序。
+    // 参考图按 场地主图 → 多视角 → 形象 → 定妆 顺序提交,说明标签同序。
     expect(request.refId).toBe('shot_sb_1')
-    expect(request.referenceAssetIds).toEqual([locImg.assetId, avatar.assetId, styling.assetId])
+    expect(request.referenceAssetIds).toEqual([locImg.assetId, multiView.assetId, avatar.assetId, styling.assetId])
     expect(request.binding).toEqual({ entity: 'shot', entityId: 'shot_sb_1', sceneId: 'scene_sb_1' })
     expect(request.composedPrompt).toContain('参考图1:场地「旧货码头」堪景图')
-    expect(request.composedPrompt).toContain('参考图2:角色「老周」形象图')
-    expect(request.composedPrompt).toContain('参考图3:角色「老周」定妆照')
+    expect(request.composedPrompt).toContain('参考图2:场地「旧货码头」多视角图(空间结构与机位关系参考)')
+    expect(request.composedPrompt).toContain('参考图3:角色「老周」形象图')
+    expect(request.composedPrompt).toContain('参考图4:角色「老周」定妆照')
+    expect(request.composedPrompt).toContain('规划说明:场地多视角图仅作空间参考；输出一个单一镜头画面，不要生成多宫格或多视角拼图。')
     // shot 在客户端 CRDT,服务端只广播 assets 事件(回填由客户端监听完成)。
     expect(publishedKinds).toContainEqual(['assets'])
   })
@@ -252,11 +255,12 @@ describe('generation / assets / preferences tools', () => {
   test('generate_storyboard_image truncates references to the provider cap, legend stays aligned', async () => {
     const storage = { db: ctx.db, storage: ctx.storage }
     const locImg = await storeAsset(storage, { dramaId: WS, type: 'location_image', buffer: TINY_PNG, mimeType: 'image/png' })
+    const multiView = await storeAsset(storage, { dramaId: WS, type: 'location_image', buffer: TINY_PNG, mimeType: 'image/png' })
     const a1 = await storeAsset(storage, { dramaId: WS, type: 'character_avatar', buffer: TINY_PNG, mimeType: 'image/png' })
     const s1 = await storeAsset(storage, { dramaId: WS, type: 'character_styling', buffer: TINY_PNG, mimeType: 'image/png' })
     const a2 = await storeAsset(storage, { dramaId: WS, type: 'character_avatar', buffer: TINY_PNG, mimeType: 'image/png' })
     const s2 = await storeAsset(storage, { dramaId: WS, type: 'character_styling', buffer: TINY_PNG, mimeType: 'image/png' })
-    await ctx.db.insert(locations).values({ id: 'location_sb_2', dramaId: WS, name: '茶馆', imageAssetId: locImg.assetId, createdAt: 1, updatedAt: 1 })
+    await ctx.db.insert(locations).values({ id: 'location_sb_2', dramaId: WS, name: '茶馆', imageAssetId: locImg.assetId, multiViewAssetId: multiView.assetId, createdAt: 1, updatedAt: 1 })
     await ctx.db.insert(characters).values({ id: 'character_sb_2', dramaId: WS, name: '甲', color: 'amber', avatarAssetId: a1.assetId, stylingAssetId: s1.assetId, createdAt: 1, updatedAt: 1 })
     await ctx.db.insert(characters).values({ id: 'character_sb_3', dramaId: WS, name: '乙', color: 'teal', avatarAssetId: a2.assetId, stylingAssetId: s2.assetId, createdAt: 1, updatedAt: 1 })
 
@@ -266,9 +270,9 @@ describe('generation / assets / preferences tools', () => {
     })) as { jobId: string }
     const job = (await ctx.db.select().from(imageGenJobs)).find((row) => row.id === out.jobId)
     const request = job?.requestJson as { referenceAssetIds: string[]; composedPrompt: string }
-    // fake provider 上限 4:场地 + 甲(形象+定妆) + 乙形象,乙定妆被截断。
-    expect(request.referenceAssetIds).toEqual([locImg.assetId, a1.assetId, s1.assetId, a2.assetId])
-    expect(request.composedPrompt).toContain('参考图4:角色「乙」形象图')
+    // fake provider 上限 4:场地主图 + 多视角 + 甲(形象+定妆),乙的参考被截断。
+    expect(request.referenceAssetIds).toEqual([locImg.assetId, multiView.assetId, a1.assetId, s1.assetId])
+    expect(request.composedPrompt).toContain('参考图4:角色「甲」定妆照')
     expect(request.composedPrompt).not.toContain('参考图5')
   })
 

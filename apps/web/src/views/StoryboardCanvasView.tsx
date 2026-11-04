@@ -219,14 +219,18 @@ export function StoryboardCanvasView({
     .getEpisodeBlocks(episodeId)
     .filter((block) => scene.blockIds.includes(block.blockId))
 
-  // 镜头画面生成:参考图 = 场地堪景图 + 该镜头 @人物 的形象/定妆照;binding 为
+  // 镜头画面生成:参考图 = 场地堪景主图/多视角 + 该镜头 @人物 的形象/定妆照;binding 为
   // shot,完成后的回填统一走 App 级 useShotBindingBackfill(Agent 发起的同理)。
   const generateShotImage = async (shot: Shot, prompt: string) => {
     const location = scene.locationId
       ? (entityStore.getLocations().find((item) => item.id === scene.locationId) ?? null)
       : null
     const characters = shotMentionedCharacters(shot, entityStore)
-    const { ids, labels } = collectStoryboardReferences(location, characters)
+    const { ids, labels, note } = collectStoryboardReferences(
+      location,
+      characters,
+      imageJobs.maxReferences,
+    )
     await imageJobs.createJob({
       prompt,
       ...(ids.length > 0 ? { mode: 'image_to_image' as const, referenceAssetIds: ids } : {}),
@@ -237,6 +241,7 @@ export function StoryboardCanvasView({
         ...(location ? { location: location.name } : {}),
         ...(characters.length > 0 ? { characters: characters.map((c) => c.name) } : {}),
         ...(labels.length > 0 ? { references: labels } : {}),
+        ...(note !== undefined ? { note } : {}),
       },
       binding: { entity: 'shot', entityId: shot.id, sceneId: shot.sceneId },
     })

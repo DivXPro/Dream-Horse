@@ -26,7 +26,11 @@ function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 }
 
-function makeImageGenFetch(posted: Record<string, unknown>[], jobGate?: Promise<void>) {
+function makeImageGenFetch(
+  posted: Record<string, unknown>[],
+  jobGate?: Promise<void>,
+  initialJobs: Record<string, unknown>[] = [],
+) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     if (url.includes('/image-gen/providers')) {
@@ -51,7 +55,7 @@ function makeImageGenFetch(posted: Record<string, unknown>[], jobGate?: Promise<
         },
       })
     }
-    if (url.includes('/image-gen/jobs')) return jsonResponse({ jobs: [] })
+    if (url.includes('/image-gen/jobs')) return jsonResponse({ jobs: initialJobs })
     return jsonResponse({}, 404)
   }) as unknown as typeof fetch
 }
@@ -217,6 +221,66 @@ test('服化道三视图:有定妆照后 hover 浮层追加生成,以定妆照�
   expect(String(posted[0].prompt)).toContain('禁止只生成两人或缺失视角')
   expect(String(posted[0].prompt)).toContain('身体完整无裁切')
   expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+test('三视图任务失败后重试仍走三视图生成链，不覆盖单人定妆照', async () => {
+  const posted: Record<string, unknown>[] = []
+  const failedJob = {
+    id: 'job_failed_three_view',
+    dramaId: 'dreamloom',
+    provider: 'mock',
+    model: null,
+    status: 'failed',
+    request: {
+      prompt: '林萧三视图定妆照',
+      mode: 'image_to_image',
+      targetAssetType: 'character_styling',
+      refId: 'character_001:styling',
+      referenceAssetIds: ['asset_styling'],
+      size: { width: 1536, height: 1024 },
+      n: 1,
+      options: {},
+      binding: {
+        entity: 'character',
+        entityId: 'character_001',
+        field: 'stylingThreeViewAssetId',
+      },
+    },
+    assetIds: null,
+    error: { code: 'GENERATION_FAILED', message: '三视图生成失败' },
+    createdAt: 1,
+    updatedAt: 1,
+  }
+  const { runtime } = renderCharactersWithImageGen(
+    makeImageGenFetch(posted, undefined, [failedJob]),
+  )
+  await screen.findByText('林萧')
+  const character = runtime.entityStore.getCharacter('character_001')!
+  act(() => {
+    runtime.entityStore.upsertCharacter({
+      ...character,
+      avatarAssetId: 'asset_avatar',
+      stylingAssetId: 'asset_styling',
+    })
+  })
+  const card = screen.getByTestId('entity-card-character_001')
+  fireEvent.click(within(card).getByRole('tab', { name: '服化道' }))
+  const errorDialog = await screen.findByRole('alertdialog')
+  expect(errorDialog).toHaveTextContent('三视图生成失败')
+  fireEvent.click(within(errorDialog).getByRole('button', { name: '重试' }))
+
+  await waitFor(() => expect(posted).toHaveLength(1))
+  expect(posted[0]).toMatchObject({
+    referenceAssetIds: ['asset_styling'],
+    binding: {
+      entity: 'character',
+      entityId: 'character_001',
+      field: 'stylingThreeViewAssetId',
+    },
+    size: { width: 1536, height: 1024 },
+  })
+  expect(String(posted[0].prompt)).toContain('林萧三视图定妆照')
+  expect(runtime.entityStore.getCharacter('character_001')?.stylingAssetId).toBe('asset_styling')
 })
 
 test('服化道配对:三视图与单人定妆照并存切换,删除定妆照时配对清除', async () => {

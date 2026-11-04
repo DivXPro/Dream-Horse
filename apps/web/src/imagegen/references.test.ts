@@ -18,10 +18,16 @@ const prop = (id: string, name: string): Prop => ({
   createdAt: 1,
 })
 
-const location = (id: string, name: string, imageAssetId?: string): Location => ({
+const location = (
+  id: string,
+  name: string,
+  imageAssetId?: string,
+  multiViewAssetId?: string,
+): Location => ({
   id: id as LocationId,
   name,
   ...(imageAssetId ? { imageAssetId } : {}),
+  ...(multiViewAssetId ? { multiViewAssetId } : {}),
   createdAt: 1,
 })
 
@@ -45,6 +51,31 @@ describe('collectStoryboardReferences', () => {
     expect(labels).toEqual(['场地「旧货码头」堪景图', '角色「老周」形象图', '角色「老周」定妆照', '角色「阿黎」形象图'])
   })
 
+  test('场地有多视角图时紧随主图提交，并说明只输出单镜头画面', () => {
+    const { ids, labels, note } = collectStoryboardReferences(
+      location('loc_1', '旧货码头', 'asset_loc', 'asset_multi'),
+      [character('char_1', '老周', { avatar: 'asset_a1', styling: 'asset_s1' })],
+    )
+    expect(ids).toEqual(['asset_loc', 'asset_multi', 'asset_a1', 'asset_s1'])
+    expect(labels).toEqual([
+      '场地「旧货码头」堪景图',
+      '场地「旧货码头」多视角图(空间结构与机位关系参考)',
+      '角色「老周」形象图',
+      '角色「老周」定妆照',
+    ])
+    expect(note).toBe('场地多视角图仅作空间参考；输出一个单一镜头画面，不要生成多宫格或多视角拼图。')
+  })
+
+  test('多视角被参考上限截掉时不添加对应说明', () => {
+    const { ids, note } = collectStoryboardReferences(
+      location('loc_1', '旧货码头', 'asset_loc', 'asset_multi'),
+      [],
+      1,
+    )
+    expect(ids).toEqual(['asset_loc'])
+    expect(note).toBeUndefined()
+  })
+
   test('缺图/缺场地时跳过对应槽位', () => {
     const { ids, labels } = collectStoryboardReferences(null, [character('char_1', '老周')])
     expect(ids).toEqual([])
@@ -61,6 +92,16 @@ describe('collectStoryboardReferences', () => {
       3,
     )
     expect(ids).toEqual(['asset_loc', 'asset_a1', 'asset_s1'])
+    expect(labels).toHaveLength(3)
+  })
+
+  test('多视角占用参考槽位，超过 maxReferences 仍按既定优先级丢弃', () => {
+    const { ids, labels } = collectStoryboardReferences(
+      location('loc_1', '旧货码头', 'asset_loc', 'asset_multi'),
+      [character('char_1', '老周', { avatar: 'asset_a1', styling: 'asset_s1' })],
+      3,
+    )
+    expect(ids).toEqual(['asset_loc', 'asset_multi', 'asset_a1'])
     expect(labels).toHaveLength(3)
   })
 })

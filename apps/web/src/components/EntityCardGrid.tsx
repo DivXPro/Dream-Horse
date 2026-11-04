@@ -18,6 +18,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ImageArea } from './ImageArea.js'
 import type { ImagePreviewItem } from './ImageArea.js'
 import { EntityMultiViewImage } from './EntityMultiViewImage.js'
+import { LocationImagePlaceholder } from './LocationImagePlaceholder.js'
 import { DitherField } from './DitherField.js'
 import type { RefImageState } from '../imagegen/useImageGenJobs.js'
 
@@ -45,6 +46,7 @@ export type EntityCardGen = {
 export type EntityCardMultiView = {
   imageUrl?: string
   onGenerate: () => void
+  onUpload?: (file: File) => void | Promise<void>
   onDelete?: () => void
 }
 
@@ -304,20 +306,22 @@ function EntityCard({
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const lookInputRef = useRef<HTMLInputElement>(null)
+  const multiViewInputRef = useRef<HTMLInputElement>(null)
   const hasLook = item.look !== undefined && onUploadLook !== undefined
   const [tab, setTab] = useState<'main' | 'look'>('main')
   const lookActive = hasLook && tab === 'look'
   // 上传与生图互斥:卡内任一链在跑/在传时,另一侧禁用。
-  const [uploading, setUploading] = useState<null | 'main' | 'look'>(null)
+  const [uploading, setUploading] = useState<null | 'main' | 'look' | 'multiView'>(null)
   const genRunning = item.gen?.state.activeJob != null || item.look?.gen?.state.activeJob != null
   const uploadRunning = uploading !== null
 
-  const runUpload = async (which: 'main' | 'look', file: File) => {
+  const runUpload = async (which: 'main' | 'look' | 'multiView', file: File) => {
     if (uploadRunning || genRunning) return
     setUploading(which)
     try {
       if (which === 'main') await onUpload(item, file)
-      else await onUploadLook?.(item, file)
+      else if (which === 'look') await onUploadLook?.(item, file)
+      else await item.multiView?.onUpload?.(file)
     } catch {
       // 失败也复位按钮;错误呈现由视图层负责。
     } finally {
@@ -465,22 +469,23 @@ function EntityCard({
       </div>
     )
   })()
-  // 形象 tab hover 操作组(媒体区右下,与服化道同一布局):删除形象图 +
-  // 重抽形象。multiView(堪景多视角)卡片有自己的操作组,不在此叠加。
-  const mainHoverActions = (() => {
-    if (lookActive || item.imageUrl === undefined || item.multiView !== undefined) return undefined
+  // 形象/堪景图 hover 按钮。多视角卡片在主图视图复用同一组按钮。
+  const isLocationCard = item.placeholderVariant === 'dashed'
+  const mainImageLabel = isLocationCard ? '堪景图' : '形象图'
+  const mainHoverActionButtons = (() => {
+    if (lookActive || item.imageUrl === undefined) return undefined
     if (genRunning || uploadRunning) return undefined
     const mainGen = item.gen
     const canReRoll = mainGen !== undefined && mainGen.disabledHint === undefined
     if (onDeleteImage === undefined && !canReRoll) return undefined
     return (
-      <div className="absolute right-2 bottom-2 z-10 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+      <>
         {onDeleteImage !== undefined && (
           <Button
             variant="ghost"
             size="icon-xs"
-            aria-label="删除形象图"
-            title="删除形象图(定妆照保留)"
+            aria-label={`删除${mainImageLabel}`}
+            title={isLocationCard ? '删除堪景图(多视角一并删除)' : '删除形象图(定妆照保留)'}
             className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
             data-testid={`delete-image-${item.id}`}
             onClick={() => onDeleteImage(item)}
@@ -492,8 +497,8 @@ function EntityCard({
           <Button
             variant="ghost"
             size="icon-xs"
-            aria-label="重抽形象图"
-            title="以人物形象提示词重抽形象图"
+            aria-label={`重抽${mainImageLabel}`}
+            title={isLocationCard ? '重新生成堪景图(多视角保留)' : '以人物形象提示词重抽形象图'}
             className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
             data-testid={`regen-image-${item.id}`}
             onClick={() => mainGen!.onGenerate()}
@@ -501,9 +506,14 @@ function EntityCard({
             <RefreshCw />
           </Button>
         )}
-      </div>
+      </>
     )
   })()
+  const mainHoverActions = mainHoverActionButtons !== undefined ? (
+    <div className="absolute right-2 bottom-2 z-10 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+      {mainHoverActionButtons}
+    </div>
+  ) : undefined
   // Laper 式双色渐变:角色色 → 加深 68%,底部足够深,白字无需黑纱。
   const gradientColor = item.placeholderColor ?? '#64748b'
   const gradient = `linear-gradient(${gradientColor} 0%, color-mix(in srgb, ${gradientColor} 68%, black) 100%)`
@@ -610,6 +620,10 @@ function EntityCard({
                   mainImageUrl={item.imageUrl}
                   multiView={item.multiView}
                   busy={genRunning || uploadRunning}
+                  mainActions={mainHoverActionButtons}
+                  {...(item.multiView.onUpload !== undefined
+                    ? { onUpload: () => multiViewInputRef.current?.click() }
+                    : {})}
                 />
               ) : (
                 <ImageArea
@@ -625,9 +639,9 @@ function EntityCard({
             ) : item.placeholderVariant === 'dashed' ? (
               <div
                 data-placeholder-variant="dashed"
-                className="flex h-full w-full items-center justify-center rounded-xl border-2 border-dashed border-border bg-muted/40"
+                className="relative h-full w-full overflow-hidden rounded-xl border-2 border-dashed border-border bg-muted/40"
               >
-                <span className="text-xs font-medium text-muted-foreground">上传形象</span>
+                <LocationImagePlaceholder />
               </div>
             ) : (
               <div
@@ -832,6 +846,20 @@ function EntityCard({
               event.target.value = ''
             }}
           />
+          {item.multiView?.onUpload !== undefined && (
+            <input
+              ref={multiViewInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              data-testid={`multi-view-input-${item.id}`}
+              onChange={(event) => {
+                const file = event.target.files?.[0]
+                if (file) void runUpload('multiView', file)
+                event.target.value = ''
+              }}
+            />
+          )}
           {hasLook && (
             <input
               ref={lookInputRef}

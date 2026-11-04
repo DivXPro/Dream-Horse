@@ -1,9 +1,10 @@
 import '@testing-library/jest-dom/vitest'
 import { expect, test, vi } from 'vitest'
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { createId } from '@dreamloom/script-core'
 import type { SceneId, Shot } from '@dreamloom/script-core'
 import { StoryboardCanvasView } from '../src/views/StoryboardCanvasView.js'
+import { AppRuntimeContext } from '../src/runtime.js'
 import { createTestRuntime, renderWithRuntime } from './helpers.js'
 
 const seedShot = (
@@ -42,6 +43,91 @@ test('renders current scene shots at grid positions, toolbar shows scene heading
   expect(screen.getByText('SHOT 02')).toBeInTheDocument()
   // Toolbar heading: scene order + location + timeOfDay from the projection.
   expect(screen.getByText(/1\./)).toBeInTheDocument()
+})
+
+test('分镜生图按 provider 上限截断场地与人物参考，并保留单画面说明', async () => {
+  const runtime = createTestRuntime()
+  const location = runtime.entityStore.getLocation('location_001')!
+  runtime.entityStore.upsertLocation({
+    ...location,
+    imageAssetId: 'asset_loc',
+    multiViewAssetId: 'asset_multi',
+  })
+  const character = runtime.entityStore.getCharacter('character_001')!
+  runtime.entityStore.upsertCharacter({
+    ...character,
+    avatarAssetId: 'asset_avatar',
+    stylingAssetId: 'asset_styling',
+  })
+  const posted: Record<string, unknown>[] = []
+  const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url.includes('/image-gen/providers')) {
+      return new Response(JSON.stringify({
+        providers: [{
+          id: 'fake',
+          capabilities: {
+            modes: ['text_to_image', 'image_to_image'],
+            sizeHandling: 'arbitrary',
+            maxReferences: 3,
+            supports: { seed: false, negativePrompt: false, watermark: false, mask: false, series: false },
+            execution: 'sync',
+          },
+        }],
+        defaultProvider: 'fake',
+      }), {
+        headers: { 'content-type': 'application/json' },
+      })
+    }
+    if (url.includes('/image-gen/agent-jobs') && init?.method === 'POST') {
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>
+      posted.push(body)
+      return new Response(JSON.stringify({
+        job: {
+          id: 'job_storyboard', dramaId: 'dreamloom', provider: 'mock', model: null,
+          status: 'running', request: body, assetIds: null, error: null,
+          createdAt: 1, updatedAt: 1,
+        },
+      }), { headers: { 'content-type': 'application/json' } })
+    }
+    if (url.includes('/image-gen/jobs')) {
+      return new Response(JSON.stringify({ jobs: [] }), {
+        headers: { 'content-type': 'application/json' },
+      })
+    }
+    return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } })
+  }) as typeof fetch
+  render(
+    <AppRuntimeContext.Provider value={{ ...runtime, imageGen: { baseUrl: '/api', dramaId: 'dreamloom', fetchFn } }}>
+      <StoryboardCanvasView
+        episodeId={'episode_001' as never}
+        sceneId={'scene_001' as never}
+        focusShotId={null}
+        onSceneChange={() => {}}
+      />
+    </AppRuntimeContext.Provider>,
+  )
+  seedShot(runtime, {
+    sceneId: 'scene_001' as SceneId,
+    order: 0,
+    description: '林萧提灯穿过码头',
+    mentions: [{ characterId: 'character_001' as never, index: 0 }],
+  })
+
+  fireEvent.click(await screen.findByRole('button', { name: '生成' }))
+  fireEvent.click(await screen.findByRole('button', { name: '生成画面' }))
+  await waitFor(() => expect(posted).toHaveLength(1))
+  expect(posted[0]).toMatchObject({
+    referenceAssetIds: ['asset_loc', 'asset_multi', 'asset_avatar'],
+    brief: {
+      references: [
+        '场地「旧货码头」堪景图',
+        '场地「旧货码头」多视角图(空间结构与机位关系参考)',
+        '角色「林萧」形象图',
+      ],
+      note: '场地多视角图仅作空间参考；输出一个单一镜头画面，不要生成多宫格或多视角拼图。',
+    },
+  })
 })
 
 test('drag handle + pointer move + up persists canvas coordinates', async () => {

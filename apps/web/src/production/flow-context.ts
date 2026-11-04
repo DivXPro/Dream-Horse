@@ -53,6 +53,7 @@ export type ProductionFlowContextValue = {
     | {
         stateForRef(refId: string): RefImageState
         createJob(body: CreateImageJobBody): Promise<ImageGenJobDto>
+        maxReferences: number
       }
     | undefined
   videoGen?:
