@@ -14,13 +14,13 @@ import {
 } from '../components/EpisodeFilter.js'
 import { EntityEditDrawer } from '../components/EntityEditDrawer.js'
 import { EntityListTable } from '../components/EntityListTable.js'
-import { ImageGenDialog } from '../components/ImageGenDialog.js'
 import { useAppRuntime } from '../runtime.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 
 const DESCRIPTION_FALLBACK = '暂无场地描述…'
 
-/** 堪景图提示词预填:场地名 + 描述 + 影片美术风格(有则带上)。 */
+/** 堪景图提示词:场地名 + 描述 + 影片美术风格(有则带上)。点击生图
+ * 直接以该提示词出图,不弹窗编辑(与人物卡片形象图一致)。 */
 function locationPrompt(
   location: Location,
   artStyle: string | undefined,
@@ -52,7 +52,6 @@ export function LocationsView() {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [episodeFilter, setEpisodeFilter] = useState<EpisodeFilterValue>(ALL_EPISODES)
-  const [genTargetId, setGenTargetId] = useState<LocationId | null>(null)
   const imageGenJobs = useImageGenJobs(imageGen ?? null)
   const { stateForRef } = imageGenJobs
 
@@ -111,6 +110,19 @@ export function LocationsView() {
       : (episodes.find((episode) => episode.id === episodeFilter)?.title ?? '该集')
 
   // 堪景图回填在服务端完成(job binding),SSE 刷新后新图自然出现;本视图只渲染字段。
+
+  /** 堪景图链:点击直接以场地提示词生图(text-to-image),无弹窗。
+   *  binding 声明完成时服务端自动回填 imageAssetId(并回收旧图)。 */
+  const generateLocation = async (location: Location) => {
+    if (imageGen === undefined) return
+    await imageGenJobs.createJob({
+      prompt: locationPrompt(location, session.getProductionSettings().artStyle),
+      targetAssetType: 'location_image',
+      refId: location.id,
+      binding: { entity: 'location', entityId: location.id, field: 'imageAssetId' },
+      size: { width: 1024, height: 1024 },
+    })
+  }
 
   const generateMultiView = async (location: Location) => {
     if (imageGen === undefined || location.imageAssetId === undefined) return
@@ -174,12 +186,12 @@ export function LocationsView() {
                 },
               }
             : {}),
-          // 堪景图链(refId = locationId)。
+          // 堪景图链(refId = locationId):点击直接生成,无弹窗(与人物形象图一致)。
           ...(imageGen !== undefined
             ? {
                 gen: {
                   state: stateForRef(location.id),
-                  onGenerate: () => setGenTargetId(location.id),
+                  onGenerate: () => void generateLocation(location).catch(() => {}),
                   onRetry: () => {
                     const failedJob = stateForRef(location.id).failedJob
                     if (
@@ -188,7 +200,7 @@ export function LocationsView() {
                     ) {
                       void generateMultiView(location).catch(() => {})
                     } else {
-                      setGenTargetId(location.id)
+                      void generateLocation(location).catch(() => {})
                     }
                   },
                 },
@@ -223,20 +235,6 @@ export function LocationsView() {
     delete next.imageAssetId
     delete next.multiViewAssetId
     entityStore.upsertLocation(next)
-  }
-
-  const genLocation = genTargetId !== null ? entityStore.getLocation(genTargetId) : undefined
-
-  const submitGen = async (prompt: string) => {
-    if (genTargetId === null) return
-    // binding:完成时服务端自动回填 imageAssetId(并回收旧图)。
-    await imageGenJobs.createJob({
-      prompt,
-      targetAssetType: 'location_image',
-      refId: genTargetId,
-      binding: { entity: 'location', entityId: genTargetId, field: 'imageAssetId' },
-      size: { width: 1024, height: 1024 },
-    })
   }
 
   const emptyState =
@@ -329,17 +327,6 @@ export function LocationsView() {
           onOpenChange={(open) => {
             if (!open) handleDrawerClose()
           }}
-        />
-      )}
-      {genTargetId !== null && genLocation !== undefined && (
-        <ImageGenDialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setGenTargetId(null)
-          }}
-          title={`生成${genLocation.name}堪景图`}
-          defaultPrompt={locationPrompt(genLocation, session.getProductionSettings().artStyle)}
-          onSubmit={submitGen}
         />
       )}
     </Tabs>

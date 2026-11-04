@@ -9,7 +9,6 @@ import type { EntityCardItem } from '../components/EntityCardGrid.js'
 import { EntityEmptyState } from '../components/EntityEmptyState.js'
 import { EntityListTable } from '../components/EntityListTable.js'
 import { EntityEditDrawer } from '../components/EntityEditDrawer.js'
-import { ImageGenDialog } from '../components/ImageGenDialog.js'
 import { propPrompt } from '../components/entityPrompts.js'
 import { useAppRuntime } from '../runtime.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
@@ -21,14 +20,14 @@ const DESCRIPTION_FALLBACK = '暂无描述…'
  * no color/stats, so cards use the grid's dashed placeholder variant and the
  * category rides the icon stat badge; the 道具清单 tab renders a semantic
  * table over the same store data. Create/edit go through the shared
- * EntityEditDrawer (kind='prop'); 设定图生成 opens ImageGenDialog and binds
- * the job back to imageAssetId (server-side fill on completion).
+ * EntityEditDrawer (kind='prop'); 设定图生成 clicks straight to a job with
+ * the assembled prompt (no dialog), binding it back to imageAssetId
+ * (server-side fill on completion).
  */
 export function PropsView() {
   const { entityStore, assetStore, imageGen } = useAppRuntime()
   const [editingId, setEditingId] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
-  const [genTargetId, setGenTargetId] = useState<PropId | null>(null)
   const imageGenJobs = useImageGenJobs(imageGen ?? null)
   const { stateForRef } = imageGenJobs
 
@@ -46,6 +45,21 @@ export function PropsView() {
   // 生成结果的字段回填在服务端完成(job binding),SSE 刷新后新图自然出现;
   // 本视图只渲染字段。
 
+  /** 设定图链:点击直接以道具提示词生图(text-to-image),无弹窗(与人物
+   *  形象图/场地堪景图一致)。binding 完成时服务端自动回填 imageAssetId。 */
+  const generateProp = async (propId: PropId) => {
+    if (imageGen === undefined) return
+    const prop = entityStore.getProp(propId)
+    if (prop === undefined) return
+    await imageGenJobs.createJob({
+      prompt: propPrompt(prop),
+      targetAssetType: 'prop_image',
+      refId: prop.id,
+      binding: { entity: 'prop', entityId: prop.id, field: 'imageAssetId' },
+      size: { width: 1024, height: 1024 },
+    })
+  }
+
   const items = useMemo<EntityCardItem[]>(
     () =>
       props.map((prop) => ({
@@ -62,14 +76,14 @@ export function PropsView() {
         ...(prop.imageAssetId !== undefined
           ? { imageUrl: assetStore.url(prop.imageAssetId) }
           : {}),
-        // 设定图链(refId = propId):点击打开提示词弹窗。未配置 imageGen 时
+        // 设定图链(refId = propId):点击直接生成,无弹窗。未配置 imageGen 时
         // 显式隐藏生图按钮(不渲染「即将上线」占位)。
         ...(imageGen !== undefined
           ? {
               gen: {
                 state: stateForRef(prop.id),
-                onGenerate: () => setGenTargetId(prop.id),
-                onRetry: () => setGenTargetId(prop.id),
+                onGenerate: () => void generateProp(prop.id).catch(() => {}),
+                onRetry: () => void generateProp(prop.id).catch(() => {}),
               },
             }
           : { hideGen: true }),
@@ -95,20 +109,6 @@ export function PropsView() {
     } catch {
       toast.error('道具图片上传失败，请重试')
     }
-  }
-
-  const genProp = genTargetId !== null ? entityStore.getProp(genTargetId) : undefined
-
-  const submitGen = async (prompt: string) => {
-    if (genTargetId === null) return
-    // binding:完成时服务端自动回填 imageAssetId(并回收旧图)。
-    await imageGenJobs.createJob({
-      prompt,
-      targetAssetType: 'prop_image',
-      refId: genTargetId,
-      binding: { entity: 'prop', entityId: genTargetId, field: 'imageAssetId' },
-      size: { width: 1024, height: 1024 },
-    })
   }
 
   const emptyState = (
@@ -186,17 +186,6 @@ export function PropsView() {
           onOpenChange={(open) => {
             if (!open) handleDrawerClose()
           }}
-        />
-      )}
-      {genTargetId !== null && genProp !== undefined && (
-        <ImageGenDialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setGenTargetId(null)
-          }}
-          title={`生成${genProp.name}道具设定图`}
-          defaultPrompt={propPrompt(genProp)}
-          onSubmit={submitGen}
         />
       )}
     </Tabs>
