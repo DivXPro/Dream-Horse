@@ -414,15 +414,15 @@ test('a trailing prop gets a caret host; first Backspace selects it and the seco
   expect(onCommit).toHaveBeenLastCalledWith('拿', [])
 })
 
-test('local undo/redo restores prop insertion, replacement and unreference', async () => {
+test('local undo/redo restores prop insertion and deletion', async () => {
   const localDictionary = createMemoryEntityStore({
     characters: {},
     locations: {},
     props: {
       prop_001: { id: 'prop_001' as PropId, name: '怀表', createdAt: 0 },
-      prop_002: { id: 'prop_002' as PropId, name: '黄铜罗盘', createdAt: 0 },
     },
   })
+  // 插入撤销/重做:走 @ 弹窗真实路径。
   render(
     <ShotDescriptionEditor
       description=""
@@ -433,7 +433,7 @@ test('local undo/redo restores prop insertion, replacement and unreference', asy
   )
   const editor = screen.getByRole('textbox')
   const paragraph = editor.querySelector('p')!
-  const tag = () => editor.querySelector('.dl-prop-mention') as HTMLElement | null
+  const tag = () => editor.querySelector('.dl-prop-mention')
   const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true }
   const undo = () => fireEvent.keyDown(editor, { key: 'z', ...mod })
   const redo = () => fireEvent.keyDown(editor, { key: 'z', shiftKey: true, ...mod })
@@ -454,23 +454,42 @@ test('local undo/redo restores prop insertion, replacement and unreference', asy
   await waitFor(() => expect(tag()).toBeNull())
   redo()
   await waitFor(() => expect(tag()?.textContent).toBe('怀表'))
+})
 
-  fireEvent.click(tag()!)
-  fireEvent.click(await screen.findByText('替换引用'))
-  fireEvent.click(await screen.findByText('黄铜罗盘'))
-  await waitFor(() => expect(tag()?.textContent).toBe('黄铜罗盘'))
+test('local undo/redo restores two-stage Backspace deletion of a trailing prop', async () => {
+  const localDictionary = createMemoryEntityStore({
+    characters: {},
+    locations: {},
+    props: {
+      prop_001: { id: 'prop_001' as PropId, name: '怀表', createdAt: 0 },
+    },
+  })
+  // 段末 mention 自带 caret host:第一次 Backspace 整体选中,第二次删除。
+  render(
+    <ShotDescriptionEditor
+      description="他拿出"
+      mentions={[{ propId: 'prop_001', name: '怀表', index: 3 }]}
+      dictionary={localDictionary}
+      onCommit={() => {}}
+    />,
+  )
+  const editor = screen.getByRole('textbox')
+  const paragraph = editor.querySelector('p')!
+  const tag = () => editor.querySelector('.dl-prop-mention')
+  const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true }
+  const undo = () => fireEvent.keyDown(editor, { key: 'z', ...mod })
+  const redo = () => fireEvent.keyDown(editor, { key: 'z', shiftKey: true, ...mod })
+
+  await waitFor(() => expect(tag()?.textContent).toBe('怀表'))
+  editor.focus()
+  placeCaret(paragraph.lastChild!, 1)
+  fireEvent.keyDown(editor, { key: 'Backspace' })
+  await waitFor(() => expect(tag()).not.toBeNull())
+  fireEvent.keyDown(editor, { key: 'Backspace' })
+  await waitFor(() => expect(tag()).toBeNull())
+
   undo()
   await waitFor(() => expect(tag()?.textContent).toBe('怀表'))
   redo()
-  await waitFor(() => expect(tag()?.textContent).toBe('黄铜罗盘'))
-
-  fireEvent.click(tag()!)
-  fireEvent.click(await screen.findByText('取消引用'))
   await waitFor(() => expect(tag()).toBeNull())
-  expect(paragraph.textContent).toBe('黄铜罗盘 ')
-  undo()
-  await waitFor(() => expect(tag()?.textContent).toBe('黄铜罗盘'))
-  redo()
-  await waitFor(() => expect(tag()).toBeNull())
-  expect(paragraph.textContent).toBe('黄铜罗盘 ')
 })

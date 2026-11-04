@@ -95,20 +95,6 @@ test('createProp 取消只调用 onClose 恰好一次(遮罩关闭),不写库', 
   expect(runtime.entityStore.getProps()).toHaveLength(1)
 })
 
-test('openProp 打开对应已有道具详情', async () => {
-  renderBridge()
-
-  const openProp = getScriptComponents().propActions?.openProp
-  if (!openProp) throw new Error('propActions.openProp not registered')
-  act(() => {
-    openProp('prop_001' as PropId)
-  })
-
-  const drawer = await screen.findByTestId('entity-edit-drawer')
-  expect(drawer).toHaveTextContent('编辑道具')
-  expect(screen.getByLabelText('道具名称')).toHaveValue('怀表')
-})
-
 test('连续两次 createProp 生成两个不同 ID 的道具', async () => {
   const createdIds: PropId[] = []
   const { runtime } = renderBridge()

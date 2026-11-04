@@ -410,7 +410,13 @@ export function EntityEditDrawer({
           AlertDialog is open we must keep the sheet alive so that the
           dialog's own backdrop/outside press only dismisses itself. */}
       <Sheet open={open} onOpenChange={onOpenChange} disablePointerDismissal={confirmOpen}>
-        <SheetContent className={`overflow-y-auto ${config.widthClass}`} data-testid="entity-edit-drawer">
+        <SheetContent
+          className={`overflow-y-auto ${config.widthClass}`}
+          data-testid="entity-edit-drawer"
+          // 由 @mention tag 卡片打开时属于卡片会话:tag 卡片的外点关闭逻辑
+          // 忽略 data-dl-mention-aux 内的交互(浮层 portal 在卡片 DOM 之外)。
+          data-dl-mention-aux=""
+        >
           <SheetHeader>
             <SheetTitle>
               {isNew

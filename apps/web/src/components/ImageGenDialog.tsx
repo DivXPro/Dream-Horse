@@ -71,7 +71,12 @@ export function ImageGenDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent data-testid="image-gen-dialog">
+      <DialogContent
+        data-testid="image-gen-dialog"
+        // 由 @mention tag 卡片打开时属于卡片会话:tag 卡片的外点关闭逻辑
+        // 忽略 data-dl-mention-aux 内的交互(浮层 portal 在卡片 DOM 之外)。
+        data-dl-mention-aux=""
+      >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           {description !== undefined && <DialogDescription>{description}</DialogDescription>}

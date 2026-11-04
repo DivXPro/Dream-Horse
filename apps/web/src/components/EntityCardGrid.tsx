@@ -288,7 +288,7 @@ function GenError({ gen, testId }: { gen: EntityCardGen; testId: string }) {
   )
 }
 
-function EntityCard({
+export function EntityCard({
   item,
   onEdit,
   onUpload,

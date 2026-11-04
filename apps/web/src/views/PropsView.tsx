@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { List, Package, Plus } from 'lucide-react'
 import { toast } from 'sonner'
-import type { Prop, PropId } from '@dreamloom/script-core'
+import type { PropId } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { EntityCardGrid } from '../components/EntityCardGrid.js'
@@ -10,21 +10,11 @@ import { EntityEmptyState } from '../components/EntityEmptyState.js'
 import { EntityListTable } from '../components/EntityListTable.js'
 import { EntityEditDrawer } from '../components/EntityEditDrawer.js'
 import { ImageGenDialog } from '../components/ImageGenDialog.js'
+import { propPrompt } from '../components/entityPrompts.js'
 import { useAppRuntime } from '../runtime.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 
 const DESCRIPTION_FALLBACK = '暂无描述…'
-
-/** 道具设定图提示词预填:名称 + 分类 + 描述(有则带上)。 */
-function propPrompt(prop: Prop): string {
-  return [
-    `${prop.name}道具设定图,单个道具完整展示,纯色背景`,
-    prop.category ? `分类:${prop.category}` : undefined,
-    prop.description || undefined,
-  ]
-    .filter((part) => part !== undefined)
-    .join(',')
-}
 
 /**
  * Props overview + 清单: a field-mapped sibling of LocationsView. Props have

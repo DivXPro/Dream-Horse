@@ -15,6 +15,7 @@ import {
   CharacterMentionSuggestion,
 } from '../extensions/character-mention.js'
 import type { CharacterCardProps } from '../extensions/character-mention.js'
+import type { PropCardProps } from '../extensions/prop-mention.js'
 import { registerScriptComponents } from '../component-registry.js'
 
 const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -133,7 +134,7 @@ describe('character mention (@)', () => {
 
     cursorToBlockEnd(editor, 'action')
     act(() => {
-      editor.commands.insertContent('@')
+      editor.commands.insertContent(' @')
     })
     await nextTick()
     expect(popup()).not.toBeNull()
@@ -158,7 +159,7 @@ describe('character mention (@)', () => {
 
     cursorToBlockEnd(editor, 'action')
     act(() => {
-      editor.commands.insertContent('@林')
+      editor.commands.insertContent(' @林')
     })
     await nextTick()
     act(() => {
@@ -196,7 +197,7 @@ describe('character mention (@)', () => {
 
     cursorToBlockEnd(editor, 'action')
     act(() => {
-      editor.commands.insertContent('@无名氏')
+      editor.commands.insertContent(' @无名氏')
     })
     await nextTick()
     expect(popup()).not.toBeNull()
@@ -235,13 +236,98 @@ describe('character mention (@)', () => {
     editor.destroy()
   })
 
+  it('only triggers at text start or after whitespace', async () => {
+    const { editor } = createEditor()
+    await nextTick()
+
+    // 紧跟 CJK 文本(无空白)不触发。
+    cursorToBlockEnd(editor, 'action')
+    act(() => {
+      editor.commands.insertContent('@')
+    })
+    await nextTick()
+    expect(popup()).toBeNull()
+    act(() => {
+      editor.commands.insertContent('林')
+    })
+    await nextTick()
+    expect(popup()).toBeNull()
+    expect(mentionNodes(editor)).toEqual([])
+
+    // 半角/全角空格后触发。
+    act(() => {
+      editor.commands.insertContent(' @')
+    })
+    await nextTick()
+    expect(popup()).not.toBeNull()
+    act(() => {
+      pressKey(editor, 'Escape')
+    })
+    await nextTick()
+    await popupClosed()
+    act(() => {
+      editor.commands.insertContent('　@')
+    })
+    await nextTick()
+    expect(popup()).not.toBeNull()
+    act(() => {
+      pressKey(editor, 'Escape')
+    })
+    await nextTick()
+    await popupClosed()
+    editor.destroy()
+  })
+
+  it('does not reopen when the caret merely moves onto an existing @', async () => {
+    const { editor } = createEditor()
+    await nextTick()
+
+    cursorToBlockEnd(editor, 'action')
+    act(() => {
+      editor.commands.insertContent(' @林')
+    })
+    await nextTick()
+    expect(popup()).not.toBeNull()
+
+    const actionPos = findFirstNodePos(editor, 'action')
+    const blockText = editor.state.doc.nodeAt(actionPos)!.textContent
+    // 光标离开(选区变化,无 doc 变化)→ 关闭;此路径不记 dismissedRange。
+    editor.commands.setTextSelection(actionPos + 1)
+    await nextTick()
+    expect(popup()).toBeNull()
+
+    // 光标移回 '@' 之后:选择器不得重新弹出。
+    const atPos = actionPos + 1 + blockText.indexOf('@') + 1
+    editor.commands.setTextSelection(atPos)
+    await nextTick()
+    expect(popup()).toBeNull()
+
+    // 真正键入仍可用:删掉重打(分步等待,避免 close→reopen 竞态留下 popup 幽灵)。
+    act(() => {
+      editor.commands.deleteRange({ from: atPos - 1, to: atPos })
+    })
+    await nextTick()
+    await popupClosed()
+    act(() => {
+      editor.commands.insertContent(' @')
+    })
+    await nextTick()
+    expect(popup()).not.toBeNull()
+    act(() => {
+      pressKey(editor, 'Escape')
+    })
+    await nextTick()
+    await popupClosed()
+    editor.destroy()
+  })
+
   it('Escape closes the popup and keeps the typed text', async () => {
     const { editor } = createEditor()
     await nextTick()
 
     cursorToBlockEnd(editor, 'action')
     act(() => {
-      editor.commands.insertContent('@林')
+      editor.commands.insertContent(' @林')
     })
     await nextTick()
     act(() => {
@@ -263,7 +349,7 @@ describe('character mention (@)', () => {
 
     cursorToBlockEnd(editor, 'action')
     act(() => {
-      editor.commands.insertContent('@林')
+      editor.commands.insertContent(' @林')
     })
     await nextTick()
     act(() => {
@@ -299,7 +385,7 @@ describe('character mention (@)', () => {
 
     cursorToBlockEnd(editor, 'action')
     act(() => {
-      editor.commands.insertContent('@林')
+      editor.commands.insertContent(' @林')
     })
     await nextTick()
     act(() => {
@@ -380,7 +466,7 @@ describe('unified @ entity suggestion', () => {
 
     cursorToBlockEnd(editor, 'action')
     act(() => {
-      editor.commands.insertContent('@怀')
+      editor.commands.insertContent(' @怀')
     })
     await nextTick()
     expect(popupTexts()).toEqual(['怀表'])
@@ -430,7 +516,7 @@ describe('unified @ entity suggestion', () => {
 
     cursorToBlockEnd(editor, 'action')
     act(() => {
-      editor.commands.insertContent('@')
+      editor.commands.insertContent(' @')
     })
     await nextTick()
     expect(popupTexts()).toEqual(['林萧', '老周', '怀表'])
@@ -457,7 +543,7 @@ describe('unified @ entity suggestion', () => {
 
     cursorToBlockEnd(editor, 'action')
     act(() => {
-      editor.commands.insertContent('@怀')
+      editor.commands.insertContent(' @怀')
     })
     await nextTick()
     expect(popupTexts()).toEqual(['怀表'])
@@ -486,7 +572,7 @@ describe('unified @ entity suggestion', () => {
 
     cursorToBlockEnd(editor, 'action')
     act(() => {
-      editor.commands.insertContent('@林')
+      editor.commands.insertContent(' @林')
     })
     await nextTick()
     expect(popup()).not.toBeNull()
@@ -512,7 +598,7 @@ describe('unified @ entity suggestion', () => {
 
     cursorToBlockEnd(editor, 'action')
     act(() => {
-      editor.commands.insertContent('@')
+      editor.commands.insertContent(' @')
     })
     await nextTick()
     expect(popup()).not.toBeNull()
@@ -542,7 +628,7 @@ describe('unified @ entity suggestion', () => {
 
     cursorToBlockEnd(editor, 'action')
     act(() => {
-      editor.commands.insertContent('@')
+      editor.commands.insertContent(' @')
     })
     await nextTick()
     expect(popup()).not.toBeNull()
@@ -557,7 +643,7 @@ describe('unified @ entity suggestion', () => {
     // 在另一个位置重新触发(已 dismiss 的 range 不会重开)。
     cursorToBlockEnd(editor, 'dialogue')
     act(() => {
-      editor.commands.insertContent('@')
+      editor.commands.insertContent(' @')
     })
     await nextTick()
     expect(popup()).not.toBeNull()
@@ -592,7 +678,7 @@ describe('unified @ entity suggestion', () => {
 
     editor.commands.setTextSelection(1)
     act(() => {
-      editor.commands.insertContent('@林')
+      editor.commands.insertContent(' @林')
     })
     await nextTick()
     expect(popup()).not.toBeNull()
@@ -701,5 +787,423 @@ describe('character hover card (injected)', () => {
     const card = document.body.querySelector('[data-testid="dl-character-card"]')
     expect(card?.textContent).toContain(character.name)
     editor.destroy()
+  })
+
+  it('clicking the tag pins the hover card until an outside mousedown', async () => {
+    const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
+    const character = dictionary.getCharacters()[0]!
+    const Card = ({ name }: CharacterCardProps) => (
+      <div data-testid="stub-card">卡片:{name}</div>
+    )
+    const session = createDramaSession(seedFeatureFilm())
+    const element = document.createElement('div')
+    document.body.appendChild(element)
+    const unregister = registerScriptComponents({ characterCard: Card })
+    const editor = createScriptEditor({
+      session,
+      episodeId: 'episode_001',
+      format: 'hollywood',
+      dictionary,
+      element,
+    })
+    try {
+      await nextTick()
+      const pos = findFirstNodePos(editor, 'action')
+      editor.commands.insertContentAt(pos + 1, {
+        type: 'characterMention',
+        attrs: { characterId: character.id },
+      })
+      await nextTick()
+      await nextTick()
+      const tag = element.querySelector('.dl-character-mention') as HTMLElement | null
+
+      act(() => {
+        tag!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+      })
+      await nextTick()
+      expect(document.body.querySelector('[data-testid="stub-card"]')).not.toBeNull()
+
+      // Pinned: mouse-out no longer closes it.
+      act(() => {
+        tag!.dispatchEvent(
+          new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }),
+        )
+      })
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 250))
+      })
+      expect(document.body.querySelector('[data-testid="stub-card"]')).not.toBeNull()
+
+      // Clicking elsewhere closes the pinned card.
+      act(() => {
+        document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+      })
+      await nextTick()
+      expect(document.body.querySelector('[data-testid="stub-card"]')).toBeNull()
+    } finally {
+      editor.destroy()
+      element.remove()
+      unregister()
+    }
+  })
+
+  it('pinned card closes on Escape; clicking the tag again unpins and closes', async () => {
+    const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
+    const character = dictionary.getCharacters()[0]!
+    const Card = ({ name }: CharacterCardProps) => (
+      <div data-testid="stub-card">卡片:{name}</div>
+    )
+    const session = createDramaSession(seedFeatureFilm())
+    const element = document.createElement('div')
+    document.body.appendChild(element)
+    const unregister = registerScriptComponents({ characterCard: Card })
+    const editor = createScriptEditor({
+      session,
+      episodeId: 'episode_001',
+      format: 'hollywood',
+      dictionary,
+      element,
+    })
+    try {
+      await nextTick()
+      const pos = findFirstNodePos(editor, 'action')
+      editor.commands.insertContentAt(pos + 1, {
+        type: 'characterMention',
+        attrs: { characterId: character.id },
+      })
+      await nextTick()
+      await nextTick()
+      const tag = element.querySelector('.dl-character-mention') as HTMLElement | null
+      const clickTag = () =>
+        act(() => {
+          tag!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+        })
+
+      // Hover opens unpinned; clicking then pins (does NOT close).
+      act(() => {
+        tag!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      })
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 300))
+      })
+      expect(document.body.querySelector('[data-testid="stub-card"]')).not.toBeNull()
+      clickTag()
+      await nextTick()
+      expect(document.body.querySelector('[data-testid="stub-card"]')).not.toBeNull()
+
+      // Escape closes the pinned card.
+      act(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      })
+      await nextTick()
+      expect(document.body.querySelector('[data-testid="stub-card"]')).toBeNull()
+
+      // Click → pin again; second click → close.
+      clickTag()
+      await nextTick()
+      expect(document.body.querySelector('[data-testid="stub-card"]')).not.toBeNull()
+      clickTag()
+      await nextTick()
+      expect(document.body.querySelector('[data-testid="stub-card"]')).toBeNull()
+    } finally {
+      editor.destroy()
+      element.remove()
+      unregister()
+    }
+  })
+})
+
+describe('mention card exclusivity and scroll', () => {
+  const stubCard = () => document.body.querySelector('[data-testid="stub-card"]')
+  const stubPropCard = () => document.body.querySelector('[data-testid="stub-prop-card"]')
+
+  function setupThreeTags() {
+    const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
+    const [charA, charB] = dictionary.getCharacters()
+    const Card = ({ name }: CharacterCardProps) => <div data-testid="stub-card">卡片:{name}</div>
+    const PropCard = ({ name }: PropCardProps) => (
+      <div data-testid="stub-prop-card">道具卡:{name}</div>
+    )
+    const session = createDramaSession(seedFeatureFilm())
+    const element = document.createElement('div')
+    document.body.appendChild(element)
+    const unregister = registerScriptComponents({
+      characterCard: Card,
+      propCard: PropCard,
+    })
+    const editor = createScriptEditor({
+      session,
+      episodeId: 'episode_001',
+      format: 'hollywood',
+      dictionary,
+      element,
+    })
+    return { dictionary, element, editor, unregister, charA: charA!, charB: charB! }
+  }
+
+  async function insertThreeTags(
+    editor: Editor,
+    charA: { id: string },
+    charB: { id: string },
+  ) {
+    // 会话投影异步落盘,文档就绪需要等一个 tick。
+    await nextTick()
+    const pos = findFirstNodePos(editor, 'action')
+    editor.commands.insertContentAt(pos + 1, [
+      { type: 'characterMention', attrs: { characterId: charA.id } },
+      { type: 'propMention', attrs: { propId: 'prop_001', name: '怀表' } },
+      { type: 'characterMention', attrs: { characterId: charB.id } },
+    ])
+    await nextTick()
+    await nextTick()
+  }
+
+  /** DOM 顺序:角色A、道具、角色B。 */
+  const characterTags = (element: HTMLElement) =>
+    Array.from(element.querySelectorAll('.dl-character-mention')) as HTMLElement[]
+  const propTag = (element: HTMLElement) =>
+    element.querySelector('.dl-prop-mention') as HTMLElement | null
+
+  const hover = (el: HTMLElement) =>
+    act(() => {
+      el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    })
+  const click = (el: HTMLElement) =>
+    act(() => {
+      el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    })
+  const wait = (ms: number) =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, ms))
+    })
+  const outsideMousedown = () =>
+    act(() => {
+      document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    })
+
+  it('hovering other tags does not open their cards while one is pinned', async () => {
+    const { element, editor, unregister, charA, charB } = setupThreeTags()
+    try {
+      await insertThreeTags(editor, charA, charB)
+      const tags = characterTags(element)
+      const tagA = tags[0]!
+      const tagB = tags[1]!
+
+      click(tagA)
+      await nextTick()
+      expect(stubCard()?.textContent).toBe(`卡片:${charA.name}`)
+      expect(stubPropCard()).toBeNull()
+
+      // 固化期间 hover 道具 tag 与另一个角色 tag:都不弹出。
+      hover(propTag(element)!)
+      await wait(300)
+      expect(stubPropCard()).toBeNull()
+      hover(tagB)
+      await wait(300)
+      expect(document.body.querySelectorAll('[data-testid="stub-card"]')).toHaveLength(1)
+      expect(stubCard()?.textContent).toBe(`卡片:${charA.name}`)
+    } finally {
+      outsideMousedown()
+      editor.destroy()
+      element.remove()
+      unregister()
+    }
+  })
+
+  it('clicking another tag takes the session over; closing it re-enables hover', async () => {
+    const { element, editor, unregister, charA, charB } = setupThreeTags()
+    try {
+      await insertThreeTags(editor, charA, charB)
+      const tags = characterTags(element)
+      const tagA = tags[0]!
+      const tagB = tags[1]!
+
+      click(tagA)
+      await nextTick()
+      expect(stubCard()?.textContent).toBe(`卡片:${charA.name}`)
+
+      // 点击道具 tag:接管会话,角色 A 的卡片关闭。
+      click(propTag(element)!)
+      await nextTick()
+      expect(stubCard()).toBeNull()
+      expect(stubPropCard()?.textContent).toBe('道具卡:怀表')
+
+      // 关掉道具卡后,hover 角色 B 恢复正常。
+      outsideMousedown()
+      await nextTick()
+      expect(stubPropCard()).toBeNull()
+      hover(tagB)
+      await wait(300)
+      expect(stubCard()?.textContent).toBe(`卡片:${charB.name}`)
+    } finally {
+      outsideMousedown()
+      editor.destroy()
+      element.remove()
+      unregister()
+    }
+  })
+
+  it('scrolling the page closes the pinned card; scrolling inside the card does not', async () => {
+    const { element, editor, unregister, charA, charB } = setupThreeTags()
+    try {
+      await insertThreeTags(editor, charA, charB)
+      const tagA = characterTags(element)[0]!
+
+      click(tagA)
+      await nextTick()
+      const popover = document.body.querySelector(
+        '[data-testid="dl-character-card-popover"]',
+      ) as HTMLElement | null
+      expect(popover).not.toBeNull()
+
+      // 卡片自身内容的滚动不算外点。
+      act(() => {
+        popover!.dispatchEvent(new Event('scroll'))
+      })
+      await nextTick()
+      expect(stubCard()).not.toBeNull()
+
+      // 页面/编辑器任意滚动:卡片消失(滚动不冒泡,监听挂在捕获阶段)。
+      act(() => {
+        document.dispatchEvent(new Event('scroll'))
+      })
+      await nextTick()
+      expect(stubCard()).toBeNull()
+    } finally {
+      editor.destroy()
+      element.remove()
+      unregister()
+    }
+  })
+})
+
+describe('mention card positioning', () => {
+  const CARD_HEIGHT = 200
+  const CARD_WIDTH = 320
+  const GAP = 6
+  const MARGIN = 8
+
+  it('places the card below/above the tag without covering it, centering horizontally with edge clamps', async () => {
+    const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
+    const character = dictionary.getCharacters()[0]!
+    const Card = ({ name }: CharacterCardProps) => <div data-testid="stub-card">卡片:{name}</div>
+    const session = createDramaSession(seedFeatureFilm())
+    const element = document.createElement('div')
+    document.body.appendChild(element)
+    const unregister = registerScriptComponents({ characterCard: Card })
+    const editor = createScriptEditor({
+      session,
+      episodeId: 'episode_001',
+      format: 'hollywood',
+      dictionary,
+      element,
+    })
+
+    // jsdom 没有真实布局:tag 的 rect 与卡片尺寸走 mock。
+    const rect = (top: number, left: number, width: number, height: number) =>
+      ({
+        x: left,
+        y: top,
+        top,
+        left,
+        right: left + width,
+        bottom: top + height,
+        width,
+        height,
+        toJSON: () => ({}),
+      }) as DOMRect
+    let tag = { left: 200, top: 100, width: 40, height: 20 }
+    const originalRect = Element.prototype.getBoundingClientRect
+    const originalOffsetHeight = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      'offsetHeight',
+    )
+    const originalOffsetWidth = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      'offsetWidth',
+    )
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      if (this.classList?.contains('dl-character-mention')) {
+        return rect(tag.top, tag.left, tag.width, tag.height)
+      }
+      return rect(0, 0, 0, 0)
+    }
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.classList?.contains('dl-character-card-popover') ? CARD_HEIGHT : 0
+      },
+    })
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.classList?.contains('dl-character-card-popover') ? CARD_WIDTH : 0
+      },
+    })
+
+    const popover = () =>
+      document.body.querySelector('[data-testid="dl-character-card-popover"]') as HTMLElement | null
+    const clickTag = () =>
+      act(() => {
+        element
+          .querySelector('.dl-character-mention')!
+          .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+      })
+    const closeByOutsideClick = () =>
+      act(() => {
+        document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+      })
+
+    try {
+      await nextTick()
+      const pos = findFirstNodePos(editor, 'action')
+      editor.commands.insertContentAt(pos + 1, {
+        type: 'characterMention',
+        attrs: { characterId: character.id },
+      })
+      await nextTick()
+      await nextTick()
+
+      // 默认:卡片在 tag 下方(不遮盖 tag),水平中点对齐。
+      clickTag()
+      await nextTick()
+      expect(popover()?.style.top).toBe(`${tag.top + tag.height + GAP}px`)
+      expect(popover()?.style.left).toBe(`${tag.left + tag.width / 2 - CARD_WIDTH / 2}px`)
+
+      // tag 靠近屏幕底部:下方放不下,翻到 tag 上方。
+      closeByOutsideClick()
+      await nextTick()
+      tag = { left: 200, top: window.innerHeight - 60, width: 40, height: 20 }
+      clickTag()
+      await nextTick()
+      expect(popover()?.style.top).toBe(`${tag.top - GAP - CARD_HEIGHT}px`)
+
+      // 水平中点对齐会越右界:右缘留边距。
+      closeByOutsideClick()
+      await nextTick()
+      tag = { left: window.innerWidth - 100, top: 100, width: 40, height: 20 }
+      clickTag()
+      await nextTick()
+      expect(popover()?.style.left).toBe(`${window.innerWidth - MARGIN - CARD_WIDTH}px`)
+
+      // 水平中点对齐会越左界:左缘留边距。
+      closeByOutsideClick()
+      await nextTick()
+      tag = { left: 0, top: 100, width: 40, height: 20 }
+      clickTag()
+      await nextTick()
+      expect(popover()?.style.left).toBe(`${MARGIN}px`)
+    } finally {
+      editor.destroy()
+      element.remove()
+      unregister()
+      Element.prototype.getBoundingClientRect = originalRect
+      for (const [name, descriptor] of [
+        ['offsetHeight', originalOffsetHeight],
+        ['offsetWidth', originalOffsetWidth],
+      ] as const) {
+        if (descriptor) Object.defineProperty(HTMLElement.prototype, name, descriptor)
+      }
+    }
   })
 })

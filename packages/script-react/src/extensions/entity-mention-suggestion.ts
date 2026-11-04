@@ -1,5 +1,6 @@
 import { Extension } from '@tiptap/core'
 import { PluginKey } from '@tiptap/pm/state'
+import { ReplaceStep } from '@tiptap/pm/transform'
 import { Suggestion } from '@tiptap/suggestion'
 import type { Character, CharacterId, Prop, PropId } from '@dreamloom/script-core'
 import { createEntityMentionRenderer } from './entity-mention-popup.js'
@@ -37,12 +38,8 @@ const MENTION_BLOCK_TYPES = [
   'paragraph',
 ]
 
-/**
- * Chars that make a trailing `@` part of an email-like token (`name@host`)
- * rather than a mention trigger. Anything else (start of text, whitespace,
- * CJK, punctuation) lets the suggestion open.
- */
-const EMAIL_LOCAL_PART = /[A-Za-z0-9._%+\-]/
+/** Whitespace prefixes that allow @ to trigger: half/full-width space. */
+const ALLOWED_PREFIXES = [' ', '　']
 
 type SessionBridge = {
   session?: unknown
@@ -60,20 +57,37 @@ export const EntityMentionSuggestion = Extension.create({
   name: 'entityMentionSuggestion',
   addProseMirrorPlugins() {
     const editor = this.editor
+    // 弹出判定需要插件的 prev 状态,而 apply 期间 editor.state 仍是 dispatch
+    // 前的旧 state(appendTransaction 级联中尤甚),getState 拿不到 apply#1
+    // 写入的新状态。allow 与 shouldShow 在同一条求值链中先后被调用且
+    // allow 收到 isActive=prev.active,用闭包在两者间传递。
+    let wasActive = false
     return [
       Suggestion<EntityMentionItem, EntityMentionSelection>({
         pluginKey: mentionSuggestionPluginKey,
         editor,
         char: '@',
-        // The default prefix gate (start-of-text/whitespace only) would block
-        // legitimate CJK prefixes like `。@`; allow any prefix here and let
-        // `allow` below reject email-like tokens instead.
-        allowedPrefixes: null,
-        allow: ({ state, range }) => {
+        // 只在文本开头或(半/全角)空格后触发:默认前缀门控即"起始或空白",
+        // 显式列出是为了纳入全角空格。
+        allowedPrefixes: ALLOWED_PREFIXES,
+        allow: ({ state, range, isActive }) => {
+          wasActive = isActive === true
           const $from = state.doc.resolve(range.from)
-          if (!MENTION_BLOCK_TYPES.includes($from.parent.type.name)) return false
-          const before = state.doc.textBetween(Math.max(0, range.from - 1), range.from)
-          return !EMAIL_LOCAL_PART.test(before)
+          return MENTION_BLOCK_TYPES.includes($from.parent.type.name)
+        },
+        // 弹出时机:光标移动/选区变化(无 doc 变化)绝不弹出——否则把光标
+        // 移到一个已有的 @ 上会重新打开选择器;已弹出(键入查询、IME 组合、
+        // 脚本编辑器 appendTransaction 的选区修正)则保持。
+        shouldShow: ({ transaction }) => {
+          if (wasActive) return true
+          if (!transaction.docChanged) return false
+          return transaction.steps.some(
+            (step) =>
+              step instanceof ReplaceStep &&
+              step.slice.content
+                .textBetween(0, step.slice.content.size, '\0', '\0')
+                .includes('@'),
+          )
         },
         items: ({ query }) => {
           const dictionary = (

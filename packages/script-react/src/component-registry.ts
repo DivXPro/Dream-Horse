@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { CSSProperties } from 'react'
 import type { PropId } from '@dreamloom/script-core'
+import type { PropCardComponent } from './extensions/prop-mention.js'
 import type { CharacterCardComponent } from './extensions/character-mention.js'
 import type { BlockDragStyles } from './extensions/block-drag-handle.js'
 import type { PickerComponents } from './extensions/heading-editor/pickers.js'
@@ -48,14 +49,12 @@ export type CreatePropArgs = {
 }
 
 /**
- * Host actions for prop mentions. Both are optional: without them the action
- * card hides the entries that need a host (查看/新建) while 替换引用/取消引用
- * keep working. Task 3 (unified @ suggestion) and the host bridge consume the
- * same interface.
+ * Host actions for prop mentions. `createProp` backs the unified @
+ * suggestion's explicit creation entry; the tag itself no longer offers a
+ * host-action menu (变更引用 = 删除后重新录入,host card 的编辑入口走
+ * `propCard` 注册槽)。
  */
 export type PropActions = {
-  /** Open the existing prop detail view (host-owned drawer/page). */
-  openProp?: ((propId: PropId) => void) | undefined
   /** Open the host prop creation flow. */
   createProp?: ((args: CreatePropArgs) => void) | undefined
 }
@@ -66,6 +65,11 @@ export type ScriptComponents = {
    * DefaultCharacterCard (name/bio/profile fields from the dictionary).
    */
   characterCard?: CharacterCardComponent | undefined
+  /**
+   * Hover card for prop mention tags. Omit to use the built-in
+   * DefaultPropCard (name/category/description from the dictionary).
+   */
+  propCard?: PropCardComponent | undefined
   /** Picker overrides for the structured editors. */
   pickers?: PickerComponents | undefined
   /**
@@ -82,7 +86,7 @@ export type ScriptComponents = {
    * the built-in panel.
    */
   formatPanel?: FormatPanelComponent | undefined
-  /** Host actions for prop mentions (查看详情 / 新建道具). */
+  /** Host actions for prop mentions (新建道具 flow). */
   propActions?: PropActions | undefined
 }
 
@@ -117,12 +121,12 @@ export function registerScriptComponents(
   if (components.blockDrag?.typeHandle) blockDrag.typeHandle = components.blockDrag.typeHandle
   // Per-key merge for `propActions`; undefined values never wipe existing entries.
   const propActions: PropActions = { ...current.propActions }
-  if (components.propActions?.openProp) propActions.openProp = components.propActions.openProp
   if (components.propActions?.createProp) {
     propActions.createProp = components.propActions.createProp
   }
   current = {
     characterCard: components.characterCard ?? current.characterCard,
+    propCard: components.propCard ?? current.propCard,
     blockDrag,
     formatPanel: components.formatPanel ?? current.formatPanel,
     paper: components.paper ?? current.paper,

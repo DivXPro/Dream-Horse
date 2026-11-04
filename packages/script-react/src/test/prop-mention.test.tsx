@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { URL as NodeURL } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
 import { act, createElement, Fragment, useSyncExternalStore } from 'react'
+import type { ReactElement } from 'react'
 import { Editor, Extension, Node as TiptapNode } from '@tiptap/core'
 import { NodeSelection } from '@tiptap/pm/state'
 import { loroUndoPluginKey } from 'loro-prosemirror'
@@ -19,6 +20,7 @@ import {
 import type { EntityDictionary, EntityStore, PropId } from '@dreamloom/script-core'
 import { createScriptEditor } from '../index.js'
 import { PropMention } from '../extensions/prop-mention.js'
+import type { PropCardProps } from '../extensions/prop-mention.js'
 import { resolvePropName } from '../extensions/prop-name.js'
 import { renderEntityMentionOption } from '../extensions/entity-mention-popup.js'
 import {
@@ -139,16 +141,6 @@ const click = (el: Element) =>
     el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
   })
 
-const card = () => document.body.querySelector('.dl-prop-mention-card')
-const cardItems = () =>
-  Array.from(document.body.querySelectorAll('.dl-prop-mention-card-item'))
-const cardItemByText = (text: string) =>
-  cardItems().find((item) => item.textContent === text) as HTMLElement | undefined
-const replaceRows = () =>
-  Array.from(document.body.querySelectorAll('.dl-prop-mention-card .dl-option-item')).map(
-    (row) => row.textContent,
-  )
-
 const pressKey = (editor: Editor, key: string) => {
   editor.view.dom.dispatchEvent(
     new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
@@ -216,8 +208,8 @@ describe('prop mention lifecycle', () => {
     expect(el).not.toBeNull()
     expect(el!.textContent).toBe('旧怀表')
     expect(el!.getAttribute('data-mention-prop-id')).toBe('prop_1')
-    // 道具图标是视觉结构的一部分(与角色 tag 区分)。
-    expect(el!.querySelector('.dl-prop-mention-icon')).not.toBeNull()
+    // tag 为纯名字文本:无 @ 前缀(CSS 不再生成),也不渲染 icon。
+    expect(el!.querySelector('svg')).toBeNull()
     editor.destroy()
   })
 
@@ -282,294 +274,228 @@ describe('prop mention lifecycle', () => {
   })
 })
 
-describe('prop action card', () => {
-  it('opens on click; 查看道具 calls the host openProp and closes the card', async () => {
+describe('prop hover card (injected)', () => {
+  const popoverCard = () => document.body.querySelector('.dl-prop-card-popover')
+  const stubCard = () => document.body.querySelector('[data-testid="stub-prop-card"]')
+
+  function setup(Card?: (props: PropCardProps) => ReactElement) {
     const dictionary = createStore()
     const editor = createPlainEditor(dictionary)
     insertMention(editor, { propId: 'prop_1', name: '旧怀表' })
-    await nextTick()
+    const unregister = Card ? registerScriptComponents({ propCard: Card }) : undefined
+    return { dictionary, editor, unregister }
+  }
 
-    const openProp = vi.fn()
-    const unregister = registerScriptComponents({
-      propActions: { openProp },
-    })
+  it('opens the injected card below the tag on hover and closes on leave', async () => {
+    const Card = ({ name }: PropCardProps) => <div data-testid="stub-prop-card">卡片:{name}</div>
+    const { editor, unregister } = setup(Card)
     try {
-      click(tag(editor)!)
       await nextTick()
-      expect(card()).not.toBeNull()
-      expect(cardItems().map((item) => item.textContent)).toEqual([
-        '查看道具',
-        '替换引用',
-        '取消引用',
-      ])
+      const el = tag(editor)!
+      expect(stubCard()).toBeNull()
 
-      click(cardItemByText('查看道具')!)
-      await nextTick()
-      expect(openProp).toHaveBeenCalledTimes(1)
-      expect(openProp).toHaveBeenCalledWith('prop_1')
-      expect(card()).toBeNull()
+      act(() => {
+        el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      })
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 300))
+      })
+      expect(stubCard()?.textContent).toBe('卡片:旧怀表')
+      expect(popoverCard()).not.toBeNull()
+
+      act(() => {
+        el.dispatchEvent(
+          new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }),
+        )
+      })
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 250))
+      })
+      expect(stubCard()).toBeNull()
     } finally {
-      unregister()
       editor.destroy()
+      unregister?.()
     }
   })
 
-  it('hides 查看道具 without host actions; replace and unreference still work', async () => {
-    const dictionary = createStore()
-    const editor = createPlainEditor(dictionary)
-    insertMention(editor, { propId: 'prop_1', name: '旧怀表' })
-    await nextTick()
+  it('clicking the tag pins the card: it survives mouseout and closes on an outside mousedown', async () => {
+    const Card = ({ name }: PropCardProps) => <div data-testid="stub-prop-card">卡片:{name}</div>
+    const { editor, unregister } = setup(Card)
+    try {
+      await nextTick()
+      const el = tag(editor)!
+      click(el)
+      await nextTick()
+      expect(stubCard()).not.toBeNull()
 
-    expect(getScriptComponents().propActions).toBeUndefined()
-    click(tag(editor)!)
-    await nextTick()
-    expect(cardItems().map((item) => item.textContent)).toEqual(['替换引用', '取消引用'])
-    editor.destroy()
+      // Pinned: leaving the tag (and the card) keeps it open.
+      act(() => {
+        el.dispatchEvent(
+          new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }),
+        )
+      })
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 250))
+      })
+      expect(stubCard()).not.toBeNull()
+
+      // Clicking anywhere else closes it.
+      act(() => {
+        document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+      })
+      await nextTick()
+      expect(stubCard()).toBeNull()
+    } finally {
+      editor.destroy()
+      unregister?.()
+    }
   })
 
-  it('merges propActions per key and restores on unregister', () => {
-    const openProp = vi.fn()
-    const createProp = vi.fn()
-    const first = registerScriptComponents({ propActions: { openProp } })
+  it('clicking the tag again closes the pinned card', async () => {
+    const Card = ({ name }: PropCardProps) => <div data-testid="stub-prop-card">卡片:{name}</div>
+    const { editor, unregister } = setup(Card)
     try {
-      const second = registerScriptComponents({ propActions: { createProp } })
-      expect(getScriptComponents().propActions?.openProp).toBe(openProp)
+      await nextTick()
+      const el = tag(editor)!
+      click(el)
+      await nextTick()
+      expect(stubCard()).not.toBeNull()
+      click(el)
+      await nextTick()
+      expect(stubCard()).toBeNull()
+    } finally {
+      editor.destroy()
+      unregister?.()
+    }
+  })
+
+  it('Escape closes the pinned card', async () => {
+    const Card = ({ name }: PropCardProps) => <div data-testid="stub-prop-card">卡片:{name}</div>
+    const { editor, unregister } = setup(Card)
+    try {
+      await nextTick()
+      click(tag(editor)!)
+      await nextTick()
+      expect(stubCard()).not.toBeNull()
+      act(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      })
+      await nextTick()
+      expect(stubCard()).toBeNull()
+    } finally {
+      editor.destroy()
+      unregister?.()
+    }
+  })
+
+  it('mousedown inside a data-dl-mention-aux surface keeps the pinned card open', async () => {
+    const Card = ({ name }: PropCardProps) => <div data-testid="stub-prop-card">卡片:{name}</div>
+    const { editor, unregister } = setup(Card)
+    const aux = document.createElement('div')
+    aux.setAttribute('data-dl-mention-aux', '')
+    document.body.appendChild(aux)
+    try {
+      await nextTick()
+      click(tag(editor)!)
+      await nextTick()
+      expect(stubCard()).not.toBeNull()
+
+      // 卡片打开的抽屉/对话框 portal 在卡片 DOM 之外,但属于同一会话:
+      // 与它们的交互不得关闭卡片(否则浮层随卡片一并卸载)。
+      act(() => {
+        aux.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+      })
+      await nextTick()
+      expect(stubCard()).not.toBeNull()
+
+      // 真正的外点仍然关闭。
+      act(() => {
+        document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+      })
+      await nextTick()
+      expect(stubCard()).toBeNull()
+    } finally {
+      aux.remove()
+      editor.destroy()
+      unregister?.()
+    }
+  })
+
+  it('scrolling the page closes the pinned card; scrolling inside the card does not', async () => {
+    const Card = ({ name }: PropCardProps) => <div data-testid="stub-prop-card">卡片:{name}</div>
+    const { editor, unregister } = setup(Card)
+    try {
+      await nextTick()
+      click(tag(editor)!)
+      await nextTick()
+      const popover = document.body.querySelector(
+        '[data-testid="dl-prop-card-popover"]',
+      ) as HTMLElement | null
+      expect(popover).not.toBeNull()
+
+      act(() => {
+        popover!.dispatchEvent(new Event('scroll'))
+      })
+      await nextTick()
+      expect(stubCard()).not.toBeNull()
+
+      act(() => {
+        document.dispatchEvent(new Event('scroll'))
+      })
+      await nextTick()
+      expect(stubCard()).toBeNull()
+    } finally {
+      editor.destroy()
+      unregister?.()
+    }
+  })
+
+  it('falls back to the built-in default card when nothing is registered', async () => {
+    const { editor } = setup()
+    try {
+      await nextTick()
+      const el = tag(editor)!
+      click(el)
+      await nextTick()
+      const card = document.body.querySelector('[data-testid="dl-prop-card"]')
+      expect(card?.textContent).toContain('旧怀表')
+    } finally {
+      editor.destroy()
+    }
+  })
+})
+
+describe('mention tag hover affordance', () => {
+  it('character and prop tags share the same pointer cursor', () => {
+    const style = document.createElement('style')
+    style.textContent = readFileSync(new NodeURL('../styles.css', import.meta.url), 'utf8')
+    document.head.appendChild(style)
+    const character = document.createElement('span')
+    character.className = 'dl-character-mention'
+    const prop = document.createElement('span')
+    prop.className = 'dl-prop-mention'
+    document.body.append(character, prop)
+    try {
+      expect(getComputedStyle(prop).cursor).toBe('pointer')
+      expect(getComputedStyle(character).cursor).toBe(getComputedStyle(prop).cursor)
+    } finally {
+      character.remove()
+      prop.remove()
+      style.remove()
+    }
+  })
+})
+
+describe('prop mention card registry', () => {
+  it('merges propActions per key and restores on unregister', () => {
+    const createProp = vi.fn()
+    const first = registerScriptComponents({ propActions: { createProp } })
+    try {
       expect(getScriptComponents().propActions?.createProp).toBe(createProp)
-      second()
-      expect(getScriptComponents().propActions?.openProp).toBe(openProp)
-      expect(getScriptComponents().propActions?.createProp).toBeUndefined()
     } finally {
       first()
     }
     expect(getScriptComponents().propActions).toBeUndefined()
-  })
-
-  it('替换引用 lists props only and updates the reference in place', async () => {
-    const dictionary = createStore()
-    const editor = createPlainEditor(dictionary)
-    insertMention(editor, { propId: 'prop_1', name: '旧怀表' })
-    await nextTick()
-
-    click(tag(editor)!)
-    await nextTick()
-    click(cardItemByText('替换引用')!)
-    await nextTick()
-
-    // 固定为道具的列表:只有道具,没有角色等其他实体。
-    expect(replaceRows()).toEqual(['旧怀表', '黄铜罗盘'])
-    expect(card()!.querySelector('[role="listbox"]')).not.toBeNull()
-    expect(card()!.querySelectorAll('[role="option"]')).toHaveLength(2)
-    expect(card()!.querySelector('input[aria-label="搜索道具"]')).not.toBeNull()
-
-    click(
-      Array.from(document.body.querySelectorAll('.dl-prop-mention-card [role="option"]')).find(
-        (row) => row.textContent === '黄铜罗盘',
-      )!,
-    )
-    await nextTick()
-
-    expect(propMentionNodes(editor)).toEqual([{ propId: 'prop_2', name: '黄铜罗盘' }])
-    // 原位替换:相邻正文不受影响,卡片关闭。
-    expect(editor.state.doc.textContent).toBe('他拿出')
-    expect(tag(editor)!.getAttribute('data-mention-prop-id')).toBe('prop_2')
-    expect(card()).toBeNull()
-    editor.destroy()
-  })
-
-  it('替换引用 supports search, ArrowUp/ArrowDown and Enter with prop-only options', async () => {
-    const dictionary = createStore()
-    const editor = createPlainEditor(dictionary)
-    insertMention(editor, { propId: 'prop_1', name: '旧怀表' })
-    await nextTick()
-
-    click(tag(editor)!)
-    await nextTick()
-    click(cardItemByText('替换引用')!)
-    await nextTick()
-    const search = card()!.querySelector('input[aria-label="搜索道具"]') as HTMLInputElement
-    expect(search).not.toBeNull()
-    expect(card()!.querySelector('[role="listbox"]')!.getAttribute('aria-label')).toBe('道具列表')
-
-    fireEvent.keyDown(search, { key: 'ArrowDown' })
-    expect(replaceRows()).toEqual(['旧怀表', '黄铜罗盘'])
-    expect(card()!.querySelectorAll('[role="option"]')[1]!.getAttribute('aria-selected')).toBe('true')
-    fireEvent.keyDown(search, { key: 'ArrowUp' })
-    expect(card()!.querySelectorAll('[role="option"]')[0]!.getAttribute('aria-selected')).toBe('true')
-
-    fireEvent.change(search, { target: { value: '罗盘' } })
-    expect(replaceRows()).toEqual(['黄铜罗盘'])
-    fireEvent.keyDown(search, { key: 'Enter' })
-    await nextTick()
-
-    expect(propMentionNodes(editor)).toEqual([{ propId: 'prop_2', name: '黄铜罗盘' }])
-    expect(card()).toBeNull()
-    editor.destroy()
-  })
-
-  it('替换引用 ignores navigation and Enter while an IME composition is active', async () => {
-    const dictionary = createStore()
-    const editor = createPlainEditor(dictionary)
-    insertMention(editor, { propId: 'prop_1', name: '旧怀表' })
-    await nextTick()
-
-    click(tag(editor)!)
-    await nextTick()
-    click(cardItemByText('替换引用')!)
-    await nextTick()
-    const search = card()!.querySelector('input[aria-label="搜索道具"]') as HTMLInputElement
-
-    fireEvent.keyDown(search, { key: 'ArrowDown', isComposing: true })
-    fireEvent.keyDown(search, { key: 'Enter', isComposing: true })
-    await nextTick()
-
-    expect(card()).not.toBeNull()
-    expect(replaceRows()).toEqual(['旧怀表', '黄铜罗盘'])
-    expect(card()!.querySelectorAll('[role="option"]')[0]!.getAttribute('aria-selected')).toBe('true')
-    expect(propMentionNodes(editor)).toEqual([{ propId: 'prop_1', name: '旧怀表' }])
-    editor.destroy()
-  })
-
-  it('替换引用 can repair an invalid reference without losing its position', async () => {
-    const dictionary = createStore()
-    const editor = createPlainEditor(dictionary)
-    insertMention(editor, { propId: 'prop_1', name: '旧怀表' })
-    act(() => {
-      dictionary.deleteProp('prop_1' as PropId)
-    })
-    await nextTick()
-    expect(tag(editor)!.getAttribute('data-invalid')).toBe('true')
-
-    click(tag(editor)!)
-    await nextTick()
-    click(cardItemByText('替换引用')!)
-    await nextTick()
-    const search = card()!.querySelector('input[aria-label="搜索道具"]') as HTMLInputElement
-    fireEvent.change(search, { target: { value: '黄铜' } })
-    fireEvent.keyDown(search, { key: 'Enter' })
-    await nextTick()
-
-    expect(propMentionNodes(editor)).toEqual([{ propId: 'prop_2', name: '黄铜罗盘' }])
-    expect(editor.state.doc.textContent).toBe('他拿出')
-    expect(tag(editor)!.getAttribute('data-invalid')).toBeNull()
-    editor.destroy()
-  })
-
-  it('替换引用 preserves scroll and reveals the highlighted row in a long prop list', async () => {
-    const ROW_HEIGHT = 44
-    const VIEWPORT_ROWS = 5
-    const RESULTS_TOP = 40
-    const dictionary = createStore()
-    act(() => {
-      for (let i = 0; i < 10; i += 1) {
-        dictionary.upsertProp({ id: `extra_${i}` as PropId, name: `道具${i}号`, createdAt: 0 })
-      }
-    })
-    const scrollValues = new WeakMap<HTMLElement, number>()
-    const resultsEl = () =>
-      document.body.querySelector('.dl-prop-replacement-results') as HTMLElement
-    const resultsScroll = () => scrollValues.get(resultsEl()) ?? 0
-    const rect = (top: number, height: number) =>
-      ({
-        x: 0,
-        y: top,
-        top,
-        left: 0,
-        right: 0,
-        bottom: top + height,
-        width: 0,
-        height,
-        toJSON: () => ({}),
-      }) as DOMRect
-    const originalRect = Element.prototype.getBoundingClientRect
-    const originalClientHeight = Object.getOwnPropertyDescriptor(
-      HTMLElement.prototype,
-      'clientHeight',
-    )
-    const originalScrollTop = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollTop')
-    Element.prototype.getBoundingClientRect = function (this: Element) {
-      const el = this as HTMLElement
-      if (el.classList?.contains('dl-prop-replacement-results')) {
-        return rect(RESULTS_TOP, ROW_HEIGHT * VIEWPORT_ROWS)
-      }
-      const index = el.id?.split('-option-')[1]
-      if (index !== undefined) {
-        return rect(RESULTS_TOP + Number(index) * ROW_HEIGHT - resultsScroll(), ROW_HEIGHT)
-      }
-      return rect(0, 0)
-    }
-    Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
-      configurable: true,
-      get(this: HTMLElement) {
-        return this.classList?.contains('dl-prop-replacement-results')
-          ? ROW_HEIGHT * VIEWPORT_ROWS
-          : 0
-      },
-    })
-    Object.defineProperty(HTMLElement.prototype, 'scrollTop', {
-      configurable: true,
-      get(this: HTMLElement) {
-        return scrollValues.get(this) ?? 0
-      },
-      set(this: HTMLElement, value: number) {
-        scrollValues.set(this, value)
-      },
-    })
-
-    const editor = createPlainEditor(dictionary)
-    try {
-      insertMention(editor, { propId: 'prop_1', name: '旧怀表' })
-      await nextTick()
-      click(tag(editor)!)
-      await nextTick()
-      click(cardItemByText('替换引用')!)
-      await nextTick()
-      expect(replaceRows()).toHaveLength(12)
-      const search = card()!.querySelector('input[aria-label="搜索道具"]') as HTMLInputElement
-
-      for (let i = 0; i < 5; i += 1) {
-        fireEvent.keyDown(search, { key: 'ArrowDown' })
-      }
-      expect(resultsScroll()).toBe(ROW_HEIGHT)
-      for (let i = 0; i < 3; i += 1) {
-        fireEvent.keyDown(search, { key: 'ArrowDown' })
-      }
-      expect(resultsScroll()).toBe(ROW_HEIGHT * 4)
-      for (let i = 0; i < 8; i += 1) {
-        fireEvent.keyDown(search, { key: 'ArrowUp' })
-      }
-      expect(resultsScroll()).toBe(0)
-    } finally {
-      editor.destroy()
-      Element.prototype.getBoundingClientRect = originalRect
-      for (const [name, descriptor] of [
-        ['clientHeight', originalClientHeight],
-        ['scrollTop', originalScrollTop],
-      ] as const) {
-        if (descriptor) Object.defineProperty(HTMLElement.prototype, name, descriptor)
-      }
-    }
-  })
-
-  it('取消引用 converts the atom to plain text of the resolved name', async () => {
-    const dictionary = createStore()
-    const editor = createPlainEditor(dictionary)
-    insertMention(editor, { propId: 'prop_1', name: '旧怀表' })
-    await nextTick()
-
-    act(() => {
-      dictionary.upsertProp({ id: 'prop_1', name: '父亲的怀表', createdAt: 0 })
-    })
-    await nextTick()
-
-    click(tag(editor)!)
-    await nextTick()
-    click(cardItemByText('取消引用')!)
-    await nextTick()
-
-    expect(propMentionNodes(editor)).toEqual([])
-    expect(editor.state.doc.textContent).toBe('他拿出父亲的怀表')
-    expect(card()).toBeNull()
-    editor.destroy()
   })
 
   it('serializes to external plain text as @当前名称 without the internal id', async () => {
@@ -609,7 +535,7 @@ describe('prop mention in the screenplay editor (undo/redo)', () => {
     return { session, editor, element }
   }
 
-  it('insert, replace and unreference each undo and redo with adjacent text intact', async () => {
+  it('insert and delete each undo and redo with adjacent text intact', async () => {
     const dictionary = createStore()
     const { editor, element } = createScreenplayEditor(dictionary)
     await nextTick()
@@ -636,45 +562,25 @@ describe('prop mention in the screenplay editor (undo/redo)', () => {
     await nextTick()
     expect(propMentionNodes(editor)).toEqual([{ propId: 'prop_1', name: '旧怀表' }])
 
-    // 替换(经操作卡片)。
-    click(tag(editor)!)
+    // 删除(光标贴 atom:第一次 Backspace 整体选中,第二次删除)。
+    const atomPos = findFirstNodePos(editor, 'propMention')
+    editor.commands.setTextSelection(atomPos + editor.state.doc.nodeAt(atomPos)!.nodeSize)
+    pressKey(editor, 'Backspace')
+    expect(editor.state.selection).toBeInstanceOf(NodeSelection)
+    pressKey(editor, 'Backspace')
     await nextTick()
-    click(cardItemByText('替换引用')!)
-    await nextTick()
-    click(
-      Array.from(document.body.querySelectorAll('.dl-prop-mention-card .dl-option-item')).find(
-        (row) => row.textContent === '黄铜罗盘',
-      )!,
-    )
-    await nextTick()
-    expect(propMentionNodes(editor)).toEqual([{ propId: 'prop_2', name: '黄铜罗盘' }])
+    expect(propMentionNodes(editor)).toEqual([])
+    expect(editor.state.doc.textContent).toContain('他拿出')
 
     editor.commands.undo()
     await nextTick()
     expect(propMentionNodes(editor)).toEqual([{ propId: 'prop_1', name: '旧怀表' }])
     editor.commands.redo()
     await nextTick()
-    expect(propMentionNodes(editor)).toEqual([{ propId: 'prop_2', name: '黄铜罗盘' }])
-
-    // 取消引用。
-    click(tag(editor)!)
-    await nextTick()
-    click(cardItemByText('取消引用')!)
-    await nextTick()
     expect(propMentionNodes(editor)).toEqual([])
-    expect(editor.state.doc.textContent).toContain('他拿出黄铜罗盘')
-
-    editor.commands.undo()
-    await nextTick()
-    expect(propMentionNodes(editor)).toEqual([{ propId: 'prop_2', name: '黄铜罗盘' }])
-    editor.commands.redo()
-    await nextTick()
-    expect(propMentionNodes(editor)).toEqual([])
-    expect(editor.state.doc.textContent).toContain('他拿出黄铜罗盘')
+    expect(editor.state.doc.textContent).toContain('他拿出')
 
     // 全部撤销到底,文档与初始一致。
-    editor.commands.undo()
-    await nextTick()
     editor.commands.undo()
     await nextTick()
     editor.commands.undo()
@@ -737,7 +643,7 @@ describe('unified @ suggestion: prop creation flow', () => {
       await nextTick()
       cursorToActionEnd(editor)
       act(() => {
-        editor.commands.insertContent('@雾隐罗盘')
+        editor.commands.insertContent(' @雾隐罗盘')
       })
       await nextTick()
       // 无结果:全部/道具分类显示显式创建入口,但默认不高亮它。
@@ -769,7 +675,7 @@ describe('unified @ suggestion: prop creation flow', () => {
       await nextTick()
       cursorToActionEnd(editor)
       act(() => {
-        editor.commands.insertContent('@雾隐罗盘')
+        editor.commands.insertContent(' @雾隐罗盘')
       })
       await nextTick()
       expect(activeTabText()).toBe('全部')
@@ -807,7 +713,7 @@ describe('unified @ suggestion: prop creation flow', () => {
       await nextTick()
       cursorToActionEnd(editor)
       act(() => {
-        editor.commands.insertContent('@雾隐罗盘')
+        editor.commands.insertContent(' @雾隐罗盘')
       })
       await nextTick()
       expect(rows()).toEqual([])
@@ -856,7 +762,7 @@ describe('unified @ suggestion: prop creation flow', () => {
         await nextTick()
         cursorToActionEnd(editor)
         act(() => {
-          editor.commands.insertContent('@原始查询')
+          editor.commands.insertContent(' @原始查询')
         })
         await nextTick()
         act(() => {
@@ -898,7 +804,7 @@ describe('unified @ suggestion: prop creation flow', () => {
       await nextTick()
       cursorToActionEnd(editor)
       act(() => {
-        editor.commands.insertContent('@黄铜灯')
+        editor.commands.insertContent(' @黄铜灯')
       })
       await nextTick()
       expect(createRow()?.textContent).toBe('新建道具「黄铜灯」')
@@ -986,7 +892,7 @@ describe('unified @ suggestion: prop creation flow', () => {
 
       editor.commands.setTextSelection(1)
       act(() => {
-        editor.commands.insertContent('@雾隐罗盘')
+        editor.commands.insertContent(' @雾隐罗盘')
       })
       await nextTick()
       const active = document.body.querySelector(
@@ -1043,7 +949,7 @@ describe('pending create flow: range safety', () => {
     const node = editor.state.doc.nodeAt(pos)!
     editor.commands.setTextSelection(pos + node.nodeSize - 1)
     act(() => {
-      editor.commands.insertContent('@雾隐罗盘')
+      editor.commands.insertContent(' @雾隐罗盘')
     })
     await nextTick()
     act(() => {
@@ -1083,9 +989,10 @@ describe('pending create flow: range safety', () => {
 
       // 插入仍精确替换 @查询词,前置编辑完好(整段文本逐字断言,
       // 防止旧 range 位移后误替换别的字符;atom 无文本内容,名称不入 textContent)。
+      // 末尾两空格 = 触发符前的空格 + 提交命令补的尾随空格。
       expect(propMentionNodes(editor)).toEqual([{ propId: 'prop_new', name: '雾隐罗盘' }])
       const actionNode = editor.state.doc.nodeAt(findFirstNodePos(editor, 'action'))!
-      expect(actionNode.textContent).toBe('抬头,雨水顺着铁皮屋顶滴落，昏黄的灯泡下堆满旧货。 ')
+      expect(actionNode.textContent).toBe('抬头,雨水顺着铁皮屋顶滴落，昏黄的灯泡下堆满旧货。  ')
     } finally {
       cleanup()
     }
@@ -1150,7 +1057,8 @@ describe('pending create flow: range safety', () => {
       const dialogueAfter = editor.state.doc.nodeAt(findFirstNodePos(editor, 'dialogue'))!
       expect(dialogueAfter.textContent).toContain('a@雾隐罗盘')
       const actionNode = editor.state.doc.nodeAt(findFirstNodePos(editor, 'action'))!
-      expect(actionNode.textContent).toBe('雨水顺着铁皮屋顶滴落，昏黄的灯泡下堆满旧货。 ')
+      // 末尾两空格 = 触发符前的空格 + 提交命令补的尾随空格。
+      expect(actionNode.textContent).toBe('雨水顺着铁皮屋顶滴落，昏黄的灯泡下堆满旧货。  ')
 
       // onClose 同样不把焦点移交给重复文本所在位置。
       act(() => {
@@ -1270,7 +1178,7 @@ describe('entity popup scroll and viewport', () => {
       await nextTick()
       editor.commands.setTextSelection(1)
       act(() => {
-        editor.commands.insertContent('@')
+        editor.commands.insertContent(' @')
       })
       await nextTick()
       expect(
@@ -1334,7 +1242,7 @@ describe('entity popup scroll and viewport', () => {
       await nextTick()
       editor.commands.setTextSelection(1)
       act(() => {
-        editor.commands.insertContent('@')
+        editor.commands.insertContent(' @')
       })
       await nextTick()
       await new Promise((resolve) => requestAnimationFrame(() => resolve(null)))
@@ -1362,7 +1270,7 @@ describe('entity popup scroll and viewport', () => {
       await nextTick()
       editor.commands.setTextSelection(1)
       act(() => {
-        editor.commands.insertContent('@')
+        editor.commands.insertContent(' @')
       })
       await nextTick()
       // 等一帧让 RAF 定位跑完。

@@ -3,17 +3,18 @@ import type { Editor } from '@tiptap/core'
 import { NodeSelection, Plugin, PluginKey } from '@tiptap/pm/state'
 import { NodeViewWrapper, ReactNodeViewRenderer } from '@tiptap/react'
 import type { NodeViewProps } from '@tiptap/react'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { ComponentType } from 'react'
 import { createPortal } from 'react-dom'
-import type { EntityDictionary, Prop, PropId } from '@dreamloom/script-core'
+import type { EntityDictionary, PropId } from '@dreamloom/script-core'
 import { useScriptComponents } from '../component-registry.js'
+import { DefaultPropCard } from '../components/DefaultPropCard.js'
 import { resolvePropName } from './prop-name.js'
 import {
-  filterEntityMentionItems,
-  renderEntityMentionOption,
-  scrollEntityMentionRowIntoView,
-  stepEntityMentionHighlight,
-} from './entity-mention-popup.js'
+  closeMentionCardSession,
+  hasOpenMentionCard,
+  openMentionCardSession,
+} from './mention-card-session.js'
 
 type SessionBridge = {
   session?: unknown
@@ -24,145 +25,39 @@ function bridge(editor: Editor): SessionBridge | undefined {
   return (editor.extensionStorage as unknown as Record<string, SessionBridge>).scriptSessionBridge
 }
 
-/** Estimated card height used only for the above/below flip decision. */
-const CARD_FLIP_ESTIMATE_PX = 220
+// ─── Hover prop card (externally injected) ───────────────────────────────────
 
-function PropGlyphIcon() {
-  return (
-    <svg
-      className="dl-prop-mention-icon"
-      width="14"
-      height="14"
-      viewBox="0 0 16 16"
-      fill="none"
-      aria-hidden="true"
-    >
-      <path
-        d="M8 1.6 13.4 4v8L8 14.4 2.6 12V4L8 1.6Z"
-        stroke="currentColor"
-        strokeWidth="1.2"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M2.6 4 8 6.4 13.4 4M8 6.4v8"
-        stroke="currentColor"
-        strokeWidth="1.2"
-        strokeLinejoin="round"
-      />
-    </svg>
-  )
+/**
+ * Props handed to the injected prop card. The card itself is owned by the
+ * consuming app — this package only provides the hover popover mechanics
+ * (delay, positioning, portal outside the ProseMirror content) and the
+ * click-to-pin behavior. Surfaces the card opens that portal outside it
+ * (drawers/dialogs) should carry `data-dl-mention-aux` so interacting with
+ * them doesn't close the pinned card (and unmount the surface).
+ */
+export type PropCardProps = {
+  propId: PropId
+  /** Display name resolved from the dictionary at render time. */
+  name: string
+  /** The entity dictionary the editor is wired to, for richer cards. */
+  dictionary?: EntityDictionary | undefined
+  /** Close the popover (for actions inside the card). */
+  close: () => void
 }
 
-function PropWarningIcon() {
-  return (
-    <svg
-      className="dl-prop-mention-icon"
-      width="14"
-      height="14"
-      viewBox="0 0 16 16"
-      fill="none"
-      aria-hidden="true"
-    >
-      <path
-        d="M8 2 14.5 13h-13L8 2Z"
-        stroke="currentColor"
-        strokeWidth="1.2"
-        strokeLinejoin="round"
-      />
-      <path d="M8 6.4v3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-      <circle cx="8" cy="11.3" r="0.9" fill="currentColor" />
-    </svg>
-  )
-}
+export type PropCardComponent = ComponentType<PropCardProps>
 
-function PropReplacementSelector({
-  props,
-  onSelect,
-}: {
-  props: readonly Prop[]
-  onSelect: (prop: Prop) => void
-}) {
-  const [query, setQuery] = useState('')
-  const [highlighted, setHighlighted] = useState(0)
-  const listboxId = useId()
-  const resultsRef = useRef<HTMLDivElement | null>(null)
-  const allItems = props.map((prop) => ({ kind: 'prop' as const, prop }))
-  const visible = filterEntityMentionItems(allItems, query, 'prop')
+const CARD_OPEN_DELAY_MS = 200
+const CARD_CLOSE_DELAY_MS = 150
+/** 卡片与 tag 的纵向间距。 */
+const CARD_GAP_PX = 6
+/** 卡片与屏幕四边(及水平夹取时)的最小间距(贴边会显得局促)。 */
+const VIEWPORT_MARGIN_PX = 8
 
-  useEffect(() => {
-    const results = resultsRef.current
-    if (!results) return
-    const previousScrollTop = results.scrollTop
-    results.innerHTML = ''
-    if (visible.length === 0) {
-      const empty = document.createElement('div')
-      empty.className = 'dl-option-empty'
-      empty.textContent = '无匹配道具'
-      results.appendChild(empty)
-    } else {
-      visible.forEach((item, index) => {
-        renderEntityMentionOption(results, item, index, highlighted, listboxId, (selected) => {
-          if (selected.kind === 'prop') onSelect(selected.prop)
-        })
-      })
-    }
-    results.scrollTop = previousScrollTop
-    if (highlighted >= 0) {
-      const row = results.querySelector<HTMLElement>(`#${listboxId}-option-${highlighted}`)
-      if (row) scrollEntityMentionRowIntoView(results, row)
-    }
-  })
-
-  const updateQuery = (next: string) => {
-    setQuery(next)
-    setHighlighted(filterEntityMentionItems(allItems, next, 'prop').length > 0 ? 0 : -1)
-  }
-
-  return (
-    <div className="dl-prop-replacement">
-      <input
-        className="dl-prop-replacement-search"
-        aria-label="搜索道具"
-        aria-autocomplete="list"
-        aria-expanded="true"
-        aria-controls={listboxId}
-        aria-activedescendant={
-          highlighted >= 0 && highlighted < visible.length
-            ? `${listboxId}-option-${highlighted}`
-            : undefined
-        }
-        autoFocus
-        value={query}
-        onChange={(event) => updateQuery(event.target.value)}
-        onKeyDown={(event) => {
-          // IME 组合期间的导航/确认交给输入法,不得替换或关闭卡片。
-          if (event.nativeEvent.isComposing) return
-          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-            event.preventDefault()
-            setHighlighted((current) =>
-              stepEntityMentionHighlight(current, event.key === 'ArrowDown' ? 1 : -1, visible.length),
-            )
-          } else if (event.key === 'Enter') {
-            event.preventDefault()
-            const selected = visible[highlighted]
-            if (selected?.kind === 'prop') onSelect(selected.prop)
-          }
-        }}
-      />
-      <div
-        ref={resultsRef}
-        id={listboxId}
-        className="dl-entity-results dl-prop-replacement-results"
-        role="listbox"
-        aria-label="道具列表"
-      />
-    </div>
-  )
-}
-
-function PropMentionView({ node, editor, getPos }: NodeViewProps) {
+function PropMentionView({ node, editor }: NodeViewProps) {
   const dictionary = bridge(editor)?.dictionary
-  const propActions = useScriptComponents().propActions
+  // Registered card wins; the built-in default keeps hover useful otherwise.
+  const Card = useScriptComponents().propCard ?? DefaultPropCard
   const [, setTick] = useState(0)
   useEffect(() => dictionary?.subscribe(() => setTick((tick) => tick + 1)), [dictionary])
 
@@ -177,64 +72,141 @@ function PropMentionView({ node, editor, getPos }: NodeViewProps) {
 
   const wrapperRef = useRef<HTMLSpanElement | null>(null)
   const cardRef = useRef<HTMLDivElement | null>(null)
-  const [card, setCard] = useState<'actions' | 'replace' | null>(null)
-  const [popover, setPopover] = useState<{ top: number; left: number; above: boolean } | null>(
-    null,
+  const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // measuring:先渲染一次量出真实高度,再在 layout effect 里定最终位置
+  // (与 tag 垂直居中,越界时偏移回屏内)。
+  const [popover, setPopover] = useState<{
+    top: number
+    left: number
+    measuring: boolean
+  } | null>(null)
+  // 点击 tag 固定卡片:fixed 的卡片不再随鼠标移出关闭,直到点在别处、按
+  // Escape 或页面滚动。变更引用不做「替换」入口——要换就删除后重新录入。
+  // 卡片全局互斥:固定期间 hover 其他 tag 不再弹出。
+  const [pinned, setPinned] = useState(false)
+  // 会话身份:每个 tag 实例一个稳定函数,内部转调最新的 close。
+  const closeRef = useRef(close)
+  closeRef.current = close
+  const sessionSelf = useRef<() => void>(() => closeRef.current())
+
+  useEffect(
+    () => () => {
+      if (openTimer.current) clearTimeout(openTimer.current)
+      if (closeTimer.current) clearTimeout(closeTimer.current)
+      // 组件卸载(编辑器销毁/卡片仍固定时 tag 被删)时释放互斥会话,否则
+      // 其他 tag 的 hover 会永远被一张已不存在的卡片挡住。
+      closeMentionCardSession(sessionSelf.current)
+    },
+    [],
   )
 
-  const closeCard = () => setCard(null)
-  const openCard = (next: 'actions' | 'replace') => {
+  function close() {
+    if (openTimer.current) clearTimeout(openTimer.current)
+    if (closeTimer.current) clearTimeout(closeTimer.current)
+    closeMentionCardSession(sessionSelf.current)
+    setPinned(false)
+    setPopover(null)
+  }
+  const cancelClose = () => {
+    if (closeTimer.current) {
+      clearTimeout(closeTimer.current)
+      closeTimer.current = null
+    }
+  }
+  const scheduleClose = () => {
+    if (pinned) return
+    cancelClose()
+    closeTimer.current = setTimeout(() => {
+      closeTimer.current = null
+      // 正常 hover 收起:释放互斥会话(接管方会先走 close() 清掉这个定时器,
+      // 能走到这里说明仍是持有者)。
+      closeMentionCardSession(sessionSelf.current)
+      setPopover(null)
+    }, CARD_CLOSE_DELAY_MS)
+  }
+  const openNow = (source: 'hover' | 'click') => {
+    // 互斥:hover 只在没有任何卡片打开时弹出;click 接管会话(先关闭上一张)。
+    if (source === 'hover' && hasOpenMentionCard(sessionSelf.current)) return
+    openMentionCardSession(sessionSelf.current)
+    if (openTimer.current) clearTimeout(openTimer.current)
+    openTimer.current = null
+    cancelClose()
     const rect = wrapperRef.current?.getBoundingClientRect()
     if (!rect) return
-    const above = rect.bottom + CARD_FLIP_ESTIMATE_PX > window.innerHeight
-    setPopover({ top: above ? rect.top - 6 : rect.bottom + 6, left: rect.left, above })
-    setCard(next)
+    setPopover({ top: 0, left: rect.left, measuring: true })
+  }
+  // 测量完成后定位:串字型——卡片在 tag 上方或下方,不遮盖 tag;水平方向
+  // 尽量两者中点对齐,越界(或上下空间不足)时优先保证与屏幕边距的距离。
+  useLayoutEffect(() => {
+    if (!popover?.measuring) return
+    const card = cardRef.current
+    const rect = wrapperRef.current?.getBoundingClientRect()
+    if (!card || !rect) return
+    const height = card.offsetHeight
+    const width = card.offsetWidth
+    const margin = VIEWPORT_MARGIN_PX
+    const maxTop = window.innerHeight - margin - height
+    const spaceBelow = window.innerHeight - margin - (rect.bottom + CARD_GAP_PX)
+    const spaceAbove = rect.top - CARD_GAP_PX - margin
+    let top: number
+    if (height <= spaceBelow) {
+      top = rect.bottom + CARD_GAP_PX
+    } else if (height <= spaceAbove) {
+      top = rect.top - CARD_GAP_PX - height
+    } else if (spaceBelow >= spaceAbove) {
+      // 两侧都放不下:挑空间更大的一侧,并夹回屏内留边距(超高卡片可能
+      // 回压 tag,属于边距优先的取舍)。
+      top = Math.max(margin, Math.min(rect.bottom + CARD_GAP_PX, maxTop))
+    } else {
+      top = Math.min(Math.max(rect.top - CARD_GAP_PX - height, margin), maxTop)
+    }
+    const maxLeft = window.innerWidth - margin - width
+    const left = Math.max(margin, Math.min(rect.left + rect.width / 2 - width / 2, maxLeft))
+    setPopover({ top, left, measuring: false })
+  }, [popover])
+  const scheduleOpen = () => {
+    if (popover) return
+    cancelClose()
+    if (openTimer.current) clearTimeout(openTimer.current)
+    openTimer.current = setTimeout(() => {
+      openTimer.current = null
+      openNow('hover')
+    }, CARD_OPEN_DELAY_MS)
   }
 
-  // 卡片打开期间:面板外点击与 Escape 关闭。对 tag 自身的点击交给
-  // onClick 处理(toggle),不在此处关闭。
+  // 卡片打开期间:面板外 mousedown / Escape / 任意滚动关闭(滚动用捕获,
+  // 编辑器滚动容器不冒泡;卡片自身内容的滚动不算)。对 tag 自身的点击交给
+  // onClick(toggle/pin),不在此处关闭。
   useEffect(() => {
-    if (!card) return
+    if (!popover) return
     const onMouseDown = (event: MouseEvent) => {
       const target = event.target
       if (!(target instanceof Node)) return
       if (cardRef.current?.contains(target)) return
       if (wrapperRef.current?.contains(target)) return
-      setCard(null)
+      // 卡片打开的附属浮层(抽屉/对话框等 portal 到 body 的表面)带有
+      // data-dl-mention-aux:与卡片的交互不关闭卡片,否则浮层随卡片一并卸载。
+      if (target instanceof Element && target.closest('[data-dl-mention-aux]')) return
+      close()
     }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setCard(null)
+      if (event.key === 'Escape') close()
+    }
+    const onScroll = (event: Event) => {
+      const target = event.target
+      if (target instanceof Node && cardRef.current?.contains(target)) return
+      close()
     }
     document.addEventListener('mousedown', onMouseDown, true)
     document.addEventListener('keydown', onKeyDown)
+    document.addEventListener('scroll', onScroll, true)
     return () => {
       document.removeEventListener('mousedown', onMouseDown, true)
       document.removeEventListener('keydown', onKeyDown)
+      document.removeEventListener('scroll', onScroll, true)
     }
-  }, [card])
-
-  const unreference = () => {
-    // 取消引用 = 把 atom 原位替换为当前解析名的普通文本,走标准事务,
-    // 现有历史记录(Loro UndoManager)可以整体撤销。
-    const pos = getPos()
-    if (pos === undefined) return
-    editor.chain().insertContentAt({ from: pos, to: pos + node.nodeSize }, name).run()
-    setCard(null)
-  }
-
-  const replaceWith = (next: Prop) => {
-    const pos = getPos()
-    if (pos === undefined) return
-    editor
-      .chain()
-      .setNodeSelection(pos)
-      .updateAttributes('propMention', { propId: next.id, name: next.name })
-      .run()
-    setCard(null)
-  }
-
-  // 固定为道具的替换列表:只列现有道具,不混角色等其他实体。
-  const propList = dictionary?.getProps() ?? []
+  })
 
   return (
     <NodeViewWrapper
@@ -243,60 +215,40 @@ function PropMentionView({ node, editor, getPos }: NodeViewProps) {
       className="dl-prop-mention"
       data-mention-prop-id={propId}
       {...(invalid ? { 'data-invalid': 'true' } : {})}
+      onMouseEnter={scheduleOpen}
+      onMouseLeave={scheduleClose}
       onClick={() => {
-        if (card) closeCard()
-        else openCard('actions')
+        if (pinned) {
+          close()
+        } else {
+          if (!popover) openNow('click')
+          setPinned(true)
+        }
       }}
     >
-      {invalid ? <PropWarningIcon /> : <PropGlyphIcon />}
+      {/* 纯名字 tag:无 @ 前缀(CSS 不再生成)、无 icon;失效引用靠
+          data-invalid 的虚线样式区分。 */}
       {name}
-      {card &&
-        popover &&
+      {popover &&
+        Card &&
         createPortal(
           <div
             ref={cardRef}
-            className="dl-prop-mention-card"
+            className="dl-prop-card-popover"
+            data-testid="dl-prop-card-popover"
             // Portal 点击会沿 React 树冒泡回 NodeViewWrapper 的 onClick
             // (toggle 关卡片),在这里截断。
             onClick={(event) => event.stopPropagation()}
             style={{
               top: popover.top,
               left: popover.left,
-              ...(popover.above ? { transform: 'translateY(-100%)' } : {}),
+              // 测量阶段不可见,避免在最终定位算好之前闪一下。
+              ...(popover.measuring ? { visibility: 'hidden' } : {}),
             }}
+            onMouseEnter={cancelClose}
+            onMouseLeave={scheduleClose}
           >
-            {card === 'actions' ? (
-              <>
-                {propActions?.openProp && (
-                  <button
-                    type="button"
-                    className="dl-prop-mention-card-item"
-                    onClick={() => {
-                      propActions.openProp!(propId)
-                      closeCard()
-                    }}
-                  >
-                    查看道具
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="dl-prop-mention-card-item"
-                  onClick={() => openCard('replace')}
-                >
-                  替换引用
-                </button>
-                <button
-                  type="button"
-                  className="dl-prop-mention-card-item"
-                  onClick={unreference}
-                >
-                  取消引用
-                </button>
-              </>
-            ) : (
-              <PropReplacementSelector props={propList} onSelect={replaceWith} />
-            )}
+            <Card propId={propId} name={name} dictionary={dictionary} close={close} />
           </div>,
           document.body,
         )}

@@ -855,11 +855,8 @@
   color: color-mix(in srgb, var(--dl-mention-color) 68%, #1c1c1a);
   background: color-mix(in srgb, var(--dl-mention-color) 9%, transparent);
   white-space: nowrap;
-}
-
-/* 标签显示 @ 前缀(纯展示:textContent/复制语义仍是纯角色名)。 */
-.dl-character-mention::before {
-  content: '@';
+  /* 与道具 tag 同一交互语义(hover 出卡片/点击固定):手型光标。 */
+  cursor: pointer;
 }
 
 /* 暗色纸面:文字向白色混,保持可读。 */
@@ -868,17 +865,13 @@
   background: color-mix(in srgb, var(--dl-mention-color) 16%, transparent);
 }
 
-/* Prop mention: an inline atom rendered as a warm-tinted tag with a prop
-   glyph, distinguished from the character tag by color (no per-entity
-   palette) and icon. The document stores propId + a name snapshot; the name
-   is dictionary-resolved at render time (see prop-name.ts). Layout mirrors
-   the character tag (@ prefix via ::before, nowrap) so it never raises the
-   line height. */
+/* Prop mention: an inline atom rendered as a warm-tinted tag, distinguished
+   from the character tag by color (no per-entity palette). The document
+   stores propId + a name snapshot; the name is dictionary-resolved at render
+   time (see prop-name.ts). 与角色 tag 同口径:纯名字文本,无 @ 前缀、无
+   icon;nowrap 保证不撑高行。 */
 .dl-prop-mention {
   --dl-prop-mention-color: #b45309;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
   border: 1px solid color-mix(in srgb, var(--dl-prop-mention-color) 55%, transparent);
   border-radius: 6px;
   padding: 0 6px;
@@ -888,17 +881,6 @@
   line-height: inherit;
   vertical-align: baseline;
   cursor: pointer;
-}
-
-/* 标签显示 @ 前缀(纯展示:textContent/复制语义由 renderText 输出)。 */
-.dl-prop-mention::before {
-  content: '@';
-}
-
-.dl-prop-mention-icon {
-  flex: none;
-  /* 14px 图标在 inline-flex 基线上略偏高,微下移对齐文字基线。 */
-  transform: translateY(1px);
 }
 
 /* 暗色纸面:文字向白色混,保持可读。 */
@@ -919,97 +901,12 @@
   border-style: dashed;
 }
 
-/* Prop action card: fixed-positioned body portal anchored at the tag, same
-   popover tokens / radius / shadow family as the option popups. Open is a
-   150ms fade + 0.98 scale (open-slow token); reduced motion disables it. */
-.dl-prop-mention-card {
+/* Prop hover card popover: positioning shell only — the card content and
+   its look are injected by the consumer (`propCard` registry slot) or the
+   built-in default. Same body-portal shell family as the character popover. */
+.dl-prop-card-popover {
   position: fixed;
   z-index: 30;
-  min-width: 8rem;
-  max-height: min(16rem, var(--available-height, 16rem));
-  overflow-y: auto;
-  background: var(--popover, #fff);
-  border: 1px solid var(--border, #d8dcd9);
-  border-radius: var(--radius-lg, 6px);
-  box-shadow: var(--shadow-md, 0 4px 16px rgba(0, 0, 0, 0.12));
-  padding: var(--spacing, 0.25rem);
-  font-size: 0.875rem;
-  font-weight: normal;
-  text-transform: none;
-  letter-spacing: normal;
-  color: var(--popover-foreground, #2a2f2c);
-  animation: dlPropCardIn 150ms ease-out;
-}
-
-@keyframes dlPropCardIn {
-  from {
-    opacity: 0;
-    translate: 0 -2px;
-    scale: 0.98;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .dl-prop-mention-card {
-    animation: none;
-  }
-}
-
-.dl-prop-mention-card-item {
-  display: block;
-  width: 100%;
-  border: none;
-  background: none;
-  padding: calc(var(--spacing, 0.25rem) * 1.5) calc(var(--spacing, 0.25rem) * 2);
-  border-radius: var(--radius-md, 4px);
-  font: inherit;
-  color: inherit;
-  text-align: left;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.dl-prop-mention-card-item:hover {
-  background: var(--accent, rgba(107, 115, 112, 0.14));
-}
-
-.dl-prop-mention-card-empty {
-  padding: calc(var(--spacing, 0.25rem) * 1.5) calc(var(--spacing, 0.25rem) * 2);
-  color: var(--dl-muted-color, #6b7370);
-  white-space: nowrap;
-}
-
-/* 替换列表复用统一实体选择器的搜索、行渲染与键盘导航。 */
-.dl-prop-replacement {
-  display: flex;
-  flex-direction: column;
-  width: 264px;
-  max-width: calc(100vw - 16px);
-  max-height: 240px;
-}
-
-.dl-prop-replacement-search {
-  box-sizing: border-box;
-  flex: none;
-  height: 32px;
-  margin: 0 4px 4px;
-  padding: 0 8px;
-  border: 1px solid var(--border, #d8dcd9);
-  border-radius: var(--radius-md, 4px);
-  outline: none;
-  background: var(--background, #fff);
-  color: inherit;
-  font: inherit;
-  font-size: 13px;
-}
-
-.dl-prop-replacement-search:focus {
-  border-color: var(--ring, #6b7370);
-}
-
-.dl-prop-replacement-results {
-  min-height: 0;
-  max-height: 196px;
 }
 
 /* The @-mention suggestion popup is positioned manually (fixed at the caret
@@ -1272,6 +1169,33 @@
 }
 .dl-character-card-attr dd {
   margin: 0;
+}
+
+/* Built-in prop hover card (DefaultPropCard). Rendered inside the popover
+   shell (a body portal), never in the ProseMirror content. */
+.dl-prop-card {
+  background: #fff;
+  border: 1px solid #d8dcd9;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  padding: 10px 12px;
+  min-width: 12rem;
+  max-width: 16rem;
+  font-size: 13px;
+  color: #2a2f2c;
+}
+.dl-prop-card-name {
+  font-weight: 600;
+  font-size: 14px;
+}
+.dl-prop-card-meta {
+  margin-top: 2px;
+  color: var(--dl-muted-color, #6b7370);
+  font-size: 12px;
+}
+.dl-prop-card-desc {
+  margin: 6px 0 0;
+  line-height: 1.5;
 }
 
 /* ─── 纸张容器(普通/分页共用) ─────────────────────────────────────────

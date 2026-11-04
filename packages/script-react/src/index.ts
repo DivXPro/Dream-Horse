@@ -57,6 +57,7 @@ export {
   mentionSuggestionPluginKey,
 } from './extensions/character-mention.js'
 export { PropMention } from './extensions/prop-mention.js'
+export type { PropCardComponent, PropCardProps } from './extensions/prop-mention.js'
 export { resolvePropName } from './extensions/prop-name.js'
 export type { PickerComponents } from './extensions/heading-editor/pickers.js'
 export { OptionSelect } from './extensions/heading-editor/OptionSelect.js'
