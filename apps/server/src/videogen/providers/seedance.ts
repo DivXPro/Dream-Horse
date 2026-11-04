@@ -227,7 +227,8 @@ export function createSeedanceVideoProvider(config: SeedanceProviderConfig): Vid
         ratio,
         duration: operation === 'edit' ? -1 : clampDuration(request.durationSec, CAPABILITIES.durationRange),
         resolution: mapResolution(request.resolution, SEEDANCE_RESOLUTIONS),
-        generate_audio: request.options.audio ?? false,
+        // 同步音频不额外计费(官方与网关口径一致),默认开启;显式 options.audio=false 关闭。
+        generate_audio: request.options.audio ?? true,
         watermark: request.options.watermark ?? false,
         camera_fixed: request.options.cameraFixed ?? false,
       }

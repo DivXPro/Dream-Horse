@@ -44,12 +44,19 @@ describe('seedance 2.5 video provider (ark tasks)', () => {
       ratio: '16:9',
       duration: 30,
       resolution: '1080p',
-      generate_audio: false,
+      generate_audio: true,
       watermark: false,
       camera_fixed: false,
     })
     expect(body.omni_reference_task_type).toBeUndefined()
     expect(body.content).toEqual([{ type: 'text', text: '海鸥掠过黄昏的海面' }])
+  })
+
+  test('audio defaults on (sync audio is bill-neutral) and options.audio=false opts out', async () => {
+    const { fetchFn, calls } = fakeFetch(() => okJson({ id: 'cgt-a' }))
+    const p = createSeedanceVideoProvider({ apiKey: 'k', fetchFn })
+    await p.generate(baseRequest({ options: { audio: false } }))
+    expect(JSON.parse(String(calls[0]!.init.body)).generate_audio).toBe(false)
   })
 
   test('first/last frames use adaptive ratio and avoid the reference task type', async () => {
