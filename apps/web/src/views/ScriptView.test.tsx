@@ -41,7 +41,7 @@ test('信息和便签共用右栏，再次点击当前入口会收起', () => {
   fireEvent.click(comments)
   expect(screen.getByTestId('script-right-panel')).toHaveAttribute('data-state', 'closed')
   expect(comments).toHaveAttribute('aria-expanded', 'false')
-  expect(comments.querySelector('svg')).toHaveClass('lucide-sticky-note')
+  expect(comments.querySelector('svg')).toHaveClass('lucide-clipboard-pen')
   expect(comments).not.toHaveClass('bg-muted')
 })
 
