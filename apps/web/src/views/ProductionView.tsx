@@ -405,6 +405,16 @@ export function ProductionView() {
       order: currentInput.rolls.length,
       createdAt: Date.now(),
     })
+    session.upsertProductionShot({
+      id: createId('pshot') as ProductionShot['id'],
+      episodeId,
+      sceneId: currentInput.scene.sceneId,
+      rollId: id,
+      order: 0,
+      text: '',
+      durationMs: 5000,
+      createdAt: Date.now(),
+    })
     setSelectedRollId(id)
   }
 

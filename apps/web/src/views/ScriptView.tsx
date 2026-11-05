@@ -201,7 +201,7 @@ export function ScriptView() {
       </aside>
       <nav
         aria-label="剧本快捷操作"
-        className="absolute top-4 right-5 z-20 flex h-9 items-center gap-1 rounded-xl border border-border bg-background/95 p-1 shadow-sm backdrop-blur-md"
+        className="absolute top-4 right-5 z-20 flex h-9 items-center gap-1 rounded-xl border border-border bg-sidebar p-1 shadow-sm backdrop-blur-md"
         data-testid="script-right-toolbar"
       >
         <div className="flex items-center">

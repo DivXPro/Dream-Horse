@@ -1,5 +1,20 @@
 import { describe, expect, it } from 'vitest'
-import { moveBoundary, trimLastSegment } from './roll-timeline.js'
+import { moveBoundary, segmentColor, trimLastSegment } from './roll-timeline.js'
+
+describe('segmentColor', () => {
+  it('交错冷暖色相,相邻分镜及循环边界都不使用相近色', () => {
+    expect(Array.from({ length: 8 }, (_, index) => segmentColor(index).dot)).toEqual([
+      'bg-sky-500',
+      'bg-amber-500',
+      'bg-violet-500',
+      'bg-emerald-500',
+      'bg-rose-500',
+      'bg-cyan-500',
+      'bg-orange-600',
+      'bg-sky-500',
+    ])
+  })
+})
 
 describe('moveBoundary', () => {
   it('扩展左段先挪用剩余余额:总长变长,右段宽度不变', () => {

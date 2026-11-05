@@ -2,9 +2,11 @@ import { useRef, useState } from 'react'
 import { Handle, Position } from '@xyflow/react'
 import {
   AlertTriangle,
+  AtSign,
   Check,
   ChevronRight,
   Clapperboard,
+  Clock,
   Ellipsis,
   FolderInput,
   Image as ImageIcon,
@@ -220,17 +222,24 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
     >
       <div className="flex min-w-0 flex-col">
         <div className="mb-2 flex items-center gap-1.5">
-          <span className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
-            <span className={cn('size-2 shrink-0 rounded-full', segmentColor(index - 1).dot)} />
-            分镜 {index}
+          <span
+            aria-label={`分镜 ${index}`}
+            data-testid={`flow-shot-number-${shot.id}`}
+            className={cn(
+              'inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-[10px] font-semibold tabular-nums',
+              segmentColor(index - 1).segment,
+            )}
+          >
+            {index}
           </span>
           <span
             className={cn(
-              'text-[11px] tabular-nums',
+              'inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] tabular-nums',
               durationSec < SEGMENT_MIN_SEC ? 'text-destructive' : 'text-muted-foreground',
             )}
           >
-            时长 {durationSec}s
+            <Clock className="size-3" aria-hidden="true" />
+            {durationSec}s
           </span>
           <span className="flex-1" />
           <DropdownMenu>
@@ -268,19 +277,16 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
                     ))}
                 </DropdownMenuSubContent>
               </DropdownMenuSub>
+              <DropdownMenuItem
+                data-testid={`flow-shot-remove-${shot.id}`}
+                onClick={remove}
+              >
+                <Trash2 />
+                删除分镜
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label={`删除分镜 ${index}`}
-            data-testid={`flow-shot-remove-${shot.id}`}
-            onClick={remove}
-          >
-            <Trash2 />
-          </Button>
         </div>
-        <span className="mb-1 text-[10px] text-muted-foreground">分镜提示词</span>
         {/* nodrag:在文本里划选/点 @ 弹窗不能触发节点拖拽。 */}
         <div className="nodrag flow-shot-editor">
           <ShotDescriptionEditor
@@ -290,15 +296,16 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
             onCommit={commitText}
           />
         </div>
-        <span className="mt-auto pt-2 text-[10px] text-muted-foreground/70">
-          支持 @ 引用人物、地点与道具
+        <span className="mt-auto flex items-center gap-1 pt-2 text-[10px] text-muted-foreground/60">
+          <AtSign className="size-3" aria-hidden="true" />
+          引用
         </span>
       </div>
       <div data-testid={`flow-shot-image-${shot.id}`} className="relative self-start">
         <ImageArea
           imageUrl={shot.imageAssetId !== undefined ? assetStore.url(shot.imageAssetId) : null}
           alt={`分镜 ${index} 分镜图`}
-          placeholder="尚无分镜图"
+          placeholder="暂无图片"
           className="aspect-video w-full overflow-hidden rounded-lg border border-dashed border-border"
           actions={
             <div
@@ -325,9 +332,10 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
         {imageState?.activeJob != null && (
           <div
             data-testid={`flow-shot-progress-${shot.id}`}
-            className="pointer-events-none absolute inset-0 grid place-items-center rounded-lg bg-background/70 text-xs text-muted-foreground"
+            className="pointer-events-none absolute inset-0 flex items-center justify-center gap-1.5 rounded-lg bg-background/70 text-xs text-muted-foreground"
           >
-            分镜图生成中…
+            <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+            生成中…
           </div>
         )}
         {imageState?.failedJob && !imageState.activeJob && (
@@ -521,7 +529,7 @@ export function RollFlowNode() {
         <RollTimeline shots={shots} budgetSec={budgetSec} testId={`flow-timeline-${roll.id}`} />
         <div
           data-testid={`flow-shot-list-${roll.id}`}
-          className="relative overflow-hidden rounded-lg border border-border/60"
+          className="relative overflow-hidden rounded-none border border-border/60"
         >
           <div
             aria-hidden="true"
@@ -553,7 +561,7 @@ export function RollFlowNode() {
             <ShotCard key={shot.id} shot={shot} index={shotIndex + 1} />
           ))}
           {/* 添加分镜是列表的新增行;新段立即上时长轴,占满预算后禁用。 */}
-          <div className="mx-6 flex items-center gap-1.5 px-4 py-2.5" data-testid="flow-add-shot">
+          <div className="mx-6 flex items-center justify-center gap-1.5 px-4 py-2.5" data-testid="flow-add-shot">
             <Button
               variant="ghost"
               size="xs"

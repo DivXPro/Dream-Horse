@@ -17,6 +17,13 @@ test('剧本初始只显示固定工具条，信息面板处于关闭状态', ()
   expect(screen.getByTestId('script-right-action-notes')).toHaveAttribute('aria-expanded', 'false')
 })
 
+test('剧本快捷操作药丸使用与顶部 Panel 一致的表面色', () => {
+  renderWithRuntime(<ScriptView />)
+
+  expect(screen.getByTestId('script-right-toolbar')).toHaveClass('bg-sidebar')
+  expect(screen.getByTestId('script-right-toolbar')).not.toHaveClass('bg-background/95')
+})
+
 test('信息和便签共用右栏，再次点击当前入口会收起', () => {
   renderWithRuntime(<ScriptView />)
   const info = screen.getByTestId('script-right-action-info')

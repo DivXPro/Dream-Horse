@@ -10,14 +10,15 @@ import { SEGMENT_MIN_SEC } from './flow-model.js'
 /** 段间分界/末尾柄的键盘步进(秒):时间最小单位是 1s。 */
 export const TIMELINE_STEP_SEC = 1
 
-/** 分镜段配色:彩色六色循环(0 起取模),segment=时间轴段块,dot=分镜节点时长前的小标签。 */
+/** 分镜段配色:七色循环(0 起取模),segment=时间轴段块与分镜数字徽标,dot=旧圆点样式。 */
 export const SEGMENT_PALETTE = [
   { segment: 'bg-sky-500/25 text-sky-800 dark:text-sky-200', dot: 'bg-sky-500' },
-  { segment: 'bg-emerald-500/25 text-emerald-800 dark:text-emerald-200', dot: 'bg-emerald-500' },
   { segment: 'bg-amber-500/30 text-amber-800 dark:text-amber-200', dot: 'bg-amber-500' },
   { segment: 'bg-violet-500/25 text-violet-800 dark:text-violet-200', dot: 'bg-violet-500' },
+  { segment: 'bg-emerald-500/25 text-emerald-800 dark:text-emerald-200', dot: 'bg-emerald-500' },
   { segment: 'bg-rose-500/25 text-rose-800 dark:text-rose-200', dot: 'bg-rose-500' },
   { segment: 'bg-cyan-500/25 text-cyan-800 dark:text-cyan-200', dot: 'bg-cyan-500' },
+  { segment: 'bg-orange-500/25 text-orange-800 dark:text-orange-200', dot: 'bg-orange-600' },
 ] as const
 
 /** 卷内第 index 段(0 起)的配色。 */

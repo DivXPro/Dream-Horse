@@ -495,9 +495,11 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(node).toHaveTextContent('林萧把灯放在柜台上')
     expect(within(node).getByRole('textbox')).toBeInTheDocument()
 
-    // 添加入口位于分镜列表内部。
+    // 添加入口位于分镜列表内部并居中。
+    const addShotRow = screen.getByTestId('flow-add-shot')
+    expect(addShotRow).toHaveClass('justify-center')
     fireEvent.click(
-      within(screen.getByTestId('flow-add-shot')).getByRole('button', { name: /添加分镜/ }),
+      within(addShotRow).getByRole('button', { name: /添加分镜/ }),
     )
     const shots = session.getProductionShotsByRoll(roll.id)
     expect(shots).toHaveLength(2)
@@ -506,6 +508,31 @@ describe('ProductionView 场次导航与泳道', () => {
     // 新分镜默认 1s,时长控制组件立即生成对应段块(两段分界柄出现)。
     expect(shots[1]!.durationMs).toBe(1000)
     expect(await screen.findByTestId(`flow-timeline-${roll.id}-divider-0`)).toBeInTheDocument()
+  })
+
+  test('分镜卡精简操作入口与提示文字,placeholder 使用浅色短文案', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    const shot = upsertProductionShot(session, { rollId: roll.id, durationMs: 5000 })
+    renderView(session, entityStore)
+
+    const card = await screen.findByTestId(`flow-shot-${shot.id}`)
+    const number = within(card).getByTestId(`flow-shot-number-${shot.id}`)
+    expect(number).toHaveTextContent('1')
+    expect(number).not.toHaveTextContent('分镜')
+    expect(number).toHaveClass('bg-sky-500/25')
+    const duration = within(card).getByText('5s')
+    expect(duration).toHaveClass('inline-flex', 'items-center', 'whitespace-nowrap')
+    expect(within(card).queryByText('时长 5s')).not.toBeInTheDocument()
+    expect(within(card).queryByText('分镜提示词')).not.toBeInTheDocument()
+    expect(within(card).getByText('引用')).toBeInTheDocument()
+    expect(within(card).queryByText('支持 @ 引用人物、地点与道具')).not.toBeInTheDocument()
+    expect(within(card).getByText('暂无图片')).toHaveClass('text-muted-foreground/40')
+    expect(within(card).queryByRole('button', { name: '删除分镜 1' })).not.toBeInTheDocument()
+    expect(screen.getByTestId(`flow-shot-list-${roll.id}`)).toHaveClass('rounded-none')
+
+    fireEvent.click(within(card).getByTestId(`flow-shot-menu-${shot.id}`))
+    expect(await screen.findByRole('menuitem', { name: '删除分镜' })).toBeInTheDocument()
   })
 
   test('分镜按提示词左图片右排列,时长与时间轴在列表上方,图片操作使用浮层图标', async () => {
@@ -863,7 +890,7 @@ describe('ProductionView 场次导航与泳道', () => {
 })
 
 describe('ProductionView 胶卷管理(卡条)', () => {
-  test('「添加胶卷」在当前场次末尾追加一卷并选中它,空卷允许存在', async () => {
+  test('「添加胶卷」在当前场次末尾追加一卷并选中它,默认含一个 5 秒分镜', async () => {
     const { session, entityStore } = makeWorld()
     const rollA = addRoll(session, { sceneId: 'scene_001' as SceneId })
     upsertProductionShot(session, { rollId: rollA.id })
@@ -873,13 +900,16 @@ describe('ProductionView 胶卷管理(卡条)', () => {
     const rolls = session.getProductionRollsByScene('scene_001' as SceneId)
     expect(rolls).toHaveLength(2)
     expect(rolls[1]!.order).toBe(1)
-    // 新卷被选中:卡条高亮 + 画布显示空卷(无分镜)。
+    const defaultShots = session.getProductionShotsByRoll(rolls[1]!.id)
+    expect(defaultShots).toHaveLength(1)
+    expect(defaultShots[0]).toMatchObject({ text: '', durationMs: 5000, order: 0 })
+    // 新卷被选中:卡条高亮,画布立即显示默认分镜。
     expect(await screen.findByTestId(`roll-card-${rolls[1]!.id}`)).toHaveAttribute(
       'aria-current',
       'true',
     )
-    expect(screen.queryByTestId(/rf-node-shot:/)).not.toBeInTheDocument()
-    expect(screen.getByTestId(`roll-duration-${rolls[1]!.id}`)).toHaveTextContent('空卷')
+    expect(await screen.findByTestId(`flow-shot-${defaultShots[0]!.id}`)).toBeInTheDocument()
+    expect(screen.getByTestId(`roll-duration-${rolls[1]!.id}`)).toHaveTextContent('Σ 5s / 15s')
   })
 
   test('无胶卷时画布显示空态提示', async () => {

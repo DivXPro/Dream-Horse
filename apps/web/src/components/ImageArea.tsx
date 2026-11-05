@@ -227,7 +227,7 @@ export function ImageArea({
       {imageUrl ? (
         <img ref={imageRef} src={imageUrl} alt={alt} className="h-full w-full object-cover" />
       ) : (
-        <span className="flex flex-col items-center gap-1 text-xs text-muted-foreground">
+        <span className="flex flex-col items-center gap-1 text-xs text-muted-foreground/40">
           <ImageOff className="size-5" />
           {placeholder}
         </span>
