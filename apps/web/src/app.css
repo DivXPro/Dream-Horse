@@ -155,13 +155,15 @@
     --chart-3: oklch(0.55 0.22 263);
     --chart-4: oklch(0.49 0.22 264);
     --chart-5: oklch(0.42 0.18 266);
-    --sidebar: #0000004d;
+    /* Dark 面板不能再用半透明黑(Light 是白叠灰,黑叠黑不可见):
+     * 面板 = 比页底亮一档的卡片表面,等价 Light 的白面板浮在灰底上。 */
+    --sidebar: #191918b3;
     --sidebar-foreground: #eeeeec;
     --sidebar-primary: #eeeeec;
     --sidebar-primary-foreground: #111110;
     --sidebar-accent: #fafaf223;
     --sidebar-accent-foreground: #eeeeec;
-    --sidebar-border: #fafaf223;
+    --sidebar-border: #fafaf22e;
     --sidebar-ring: #7c7b74;
     --fill-hover: #fafaf223;
     --fill-selected: #fbfbef2a;
