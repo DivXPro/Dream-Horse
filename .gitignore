@@ -36,3 +36,7 @@ apps/server/data/
 
 # Playwright MCP browser scratch
 .playwright-mcp/
+
+# Claude Code local scratch: one-off debug probes + local permission settings
+.claude/*.mjs
+.claude/settings.local.json
