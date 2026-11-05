@@ -251,7 +251,7 @@ export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) 
           </StageEditorErrorBoundary>
         ) : (
           <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-            <header className="flex h-12 shrink-0 items-center border-b border-border">
+            <header className="flex h-12 shrink-0 items-center border-b border-border bg-sidebar backdrop-blur-xl">
               <div className="flex h-full w-64 shrink-0 items-center gap-1 border-r border-border px-3">
                 <Button
                   variant="ghost"

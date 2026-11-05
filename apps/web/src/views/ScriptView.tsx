@@ -191,7 +191,7 @@ export function ScriptView() {
         data-state={panelOpen ? 'open' : 'closed'}
         data-testid="script-right-panel"
         className={cn(
-          'absolute inset-y-0 right-0 flex w-70 flex-col border-l border-border bg-background pt-20 transition-transform motion-reduce:transition-none',
+          'absolute inset-y-0 right-0 flex w-70 flex-col border-l border-border bg-sidebar pt-20 backdrop-blur-xl transition-transform motion-reduce:transition-none',
           panelOpen
             ? 'translate-y-0 duration-400 [transition-timing-function:cubic-bezier(0.22,1.18,0.36,1)]'
             : 'translate-y-full duration-350 ease-in-out',
@@ -238,7 +238,7 @@ export function ScriptView() {
 
   return (
     <div className="dl-script-view flex h-full" data-testid="script-view">
-      <aside className="flex w-64 shrink-0 flex-col border-r border-border">
+      <aside className="flex w-64 shrink-0 flex-col border-r border-border bg-sidebar backdrop-blur-xl">
         <nav aria-label="写作模式" className="shrink-0 px-2 pt-2" data-testid="script-subnav">
           <SegmentedTabs
             className="w-full"

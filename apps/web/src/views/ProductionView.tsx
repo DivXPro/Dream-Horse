@@ -425,7 +425,7 @@ export function ProductionView() {
 
   return (
     <div className="flex h-full flex-col" data-testid="production-view">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-6 py-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-sidebar px-6 py-3 backdrop-blur-xl">
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {episodeId !== undefined && (
             <Select

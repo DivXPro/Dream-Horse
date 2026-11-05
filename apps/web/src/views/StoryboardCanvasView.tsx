@@ -265,7 +265,7 @@ export function StoryboardCanvasView({
   return (
     <div className="flex h-full flex-col" data-testid="storyboard-canvas">
       {/* toolbar */}
-      <div className="flex items-center gap-2 border-b border-border px-4 py-2">
+      <div className="flex items-center gap-2 border-b border-border bg-sidebar px-4 py-2 backdrop-blur-xl">
         <Button variant="ghost" size="icon-xs" aria-label="上一场" onClick={() => gotoScene(-1)}>
           <ChevronLeft />
         </Button>
@@ -428,7 +428,7 @@ export function StoryboardCanvasView({
         {scriptOpen && (
           <aside
             data-testid="scene-script-panel"
-            className="w-72 shrink-0 overflow-y-auto border-l border-border p-4"
+            className="w-72 shrink-0 overflow-y-auto border-l border-border bg-sidebar p-4 backdrop-blur-xl"
           >
             <h3 className="mb-2 text-sm font-semibold">本场剧本</h3>
             {sceneBlocks.length === 0 ? (

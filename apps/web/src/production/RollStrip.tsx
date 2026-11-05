@@ -88,7 +88,7 @@ export function RollStrip({
     <div
       aria-label="胶卷卡条"
       data-testid="roll-strip"
-      className="flex items-stretch gap-2 overflow-x-auto border-b border-border px-6 py-2"
+      className="flex items-stretch gap-2 overflow-x-auto border-b border-border bg-sidebar px-6 py-2 backdrop-blur-xl"
     >
       {items.map((item) => {
         const { roll, index, shots } = item

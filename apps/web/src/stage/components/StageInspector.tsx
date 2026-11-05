@@ -15,7 +15,7 @@ export function StageInspector({
   const selected = snapshot.objects.find((object) => object.id === selectedId)
 
   return (
-    <aside className="min-h-0 overflow-y-auto border-l bg-background" aria-label="场景检查器">
+    <aside className="min-h-0 overflow-y-auto border-l bg-sidebar backdrop-blur-xl" aria-label="场景检查器">
       <div className="border-b px-3 py-2.5">
         <h2 className="text-sm font-medium">检查器</h2>
         <p className="mt-0.5 truncate text-xs text-muted-foreground">{selected?.key ?? '未选择对象'}</p>

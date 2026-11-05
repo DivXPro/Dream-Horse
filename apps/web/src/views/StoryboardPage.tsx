@@ -52,7 +52,7 @@ export function StoryboardPage({ episodeId }: { episodeId: EpisodeId }) {
     <div className="flex h-full flex-col" data-testid="storyboard-page">
       {/* h-13 matches the sidebar header (ScriptView) so the two top panels
           sit at the same height. */}
-      <div className="flex h-13 shrink-0 items-center justify-center border-b border-border">
+      <div className="flex h-13 shrink-0 items-center justify-center border-b border-border bg-sidebar backdrop-blur-xl">
         <Tabs value={tab} onValueChange={(key) => goTab(key as StoryboardTab)}>
           <TabsList className="h-11 rounded-lg p-0.5">
             {TABS.map((item) => (
