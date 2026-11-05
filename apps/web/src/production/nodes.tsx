@@ -8,11 +8,8 @@ import {
   FolderInput,
   Image as ImageIcon,
   Loader2,
-  MapPin,
-  Package,
   Plus,
   Trash2,
-  User,
 } from 'lucide-react'
 import { createId, resolveInlineMentionText, ROLL_BUDGET_OPTIONS } from '@dreamloom/script-core'
 import type { InlineMention, ProductionShot, Shot } from '@dreamloom/script-core'
@@ -47,6 +44,7 @@ import {
 } from '@/components/ui/select'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ImageArea } from '../components/ImageArea.js'
+import { EntityCardById } from '../components/EntityMentionCard.js'
 import { GenErrorAlert } from '../components/GenErrorAlert.js'
 import { ShotDescriptionEditor } from '../components/ShotDescriptionEditor.js'
 import { collectStoryboardReferences } from '../imagegen/references.js'
@@ -309,213 +307,78 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
   )
 }
 
-/** 地点参考节点:堪景图(分镜图生成的参考素材)。 */
-export function LocationFlowNode({ data }: { data: { locationId: string } }) {
-  const flow = useProductionFlow()
-  const { entityStore, assetStore, imageGen, settings } = flow
-  const location = entityStore.getLocation(data.locationId) ?? null
-  const imageState = imageGen?.stateForRef(data.locationId)
-  if (!location) return null
-  const imageAssetId = location.imageAssetId ?? imageState?.assetId ?? null
-
-  /** 堪景图链:点击直接以场地名 + 美术风格为提示词出图,无弹窗。 */
-  const generate = async () => {
-    if (!imageGen) return
-    await imageGen.createJob({
-      prompt: `${location.name}场景堪景图${
-        settings.artStyle !== undefined && settings.artStyle !== ''
-          ? `,${settings.artStyle}风格`
-          : ''
-      }`,
-      size: { width: 1024, height: 1024 },
-      targetAssetType: 'location_image',
-      refId: location.id,
-      binding: { entity: 'location', entityId: location.id, field: 'imageAssetId' },
-    })
-  }
-
+function EntityFlowNodeShell({
+  title,
+  testId,
+  children,
+}: {
+  title: string
+  testId: string
+  children: React.ReactNode
+}) {
   return (
     <>
       <Handle type="source" position={Position.Right} className="opacity-0" />
-      <NodeShell title="场景地点(参考)" tone="location" testId={`flow-location-${location.id}`}>
-        <div className="flex items-center gap-2">
-          {imageAssetId !== null ? (
-            <img
-              src={assetStore.url(imageAssetId)}
-              alt={`${location.name}堪景图`}
-              className="size-8 shrink-0 rounded-md object-cover"
-            />
-          ) : (
-            <span className="grid size-8 shrink-0 place-items-center rounded-md bg-muted">
-              <MapPin className="size-4 text-muted-foreground" />
-            </span>
-          )}
-          <span className="min-w-0 flex-1 truncate text-xs font-medium">{location.name}</span>
+      <div data-testid={testId} className="w-72">
+        <div className="px-2 pb-1 text-[11px] font-semibold tracking-wide text-muted-foreground">
+          {title}
         </div>
-        {imageState?.failedJob && !imageState.activeJob && (
-          <InlineGenError
-            title="生图失败"
-            message={imageState.failedJob.error?.message ?? '生图失败'}
-            onRetry={() => void generate().catch(() => {})}
-          />
-        )}
-        {location.imageAssetId === undefined && imageGen && (
-          <Button
-            variant="outline"
-            size="xs"
-            disabled={imageState?.activeJob != null}
-            data-testid={`flow-location-gen-${location.id}`}
-            onClick={() => void generate().catch(() => {})}
-          >
-            {imageState?.activeJob != null ? (
-              <Loader2 data-icon="inline-start" className="animate-spin" />
-            ) : (
-              <ImageIcon data-icon="inline-start" />
-            )}
-            {imageState?.activeJob != null ? '生成中' : '生成堪景图'}
-          </Button>
-        )}
-      </NodeShell>
+        {/* 卡片内部交互不触发画布拖拽;节点仍可拖动上方标题。 */}
+        <div className="nodrag">{children}</div>
+      </div>
     </>
   )
 }
 
-/** 出场人物参考节点:形象图(分镜图生成的参考素材)。 */
-export function CharacterFlowNode({ data }: { data: { characterId: string } }) {
-  const flow = useProductionFlow()
-  const { entityStore, assetStore, imageGen } = flow
-  const character = entityStore.getCharacter(data.characterId)
-  const imageState = imageGen?.stateForRef(data.characterId)
-  if (!character) return null
-  const avatarAssetId = character.avatarAssetId
-
-  /** 形象图链:点击直接以人物名为提示词出图,无弹窗。 */
-  const generate = async () => {
-    if (!imageGen) return
-    await imageGen.createJob({
-      prompt: `${character.name}人物形象图`,
-      size: { width: 1024, height: 1024 },
-      targetAssetType: 'character_avatar',
-      refId: character.id,
-      binding: { entity: 'character', entityId: character.id, field: 'avatarAssetId' },
-    })
-  }
-
+/** 场景参考节点:与场景总览共用完整卡片、编辑抽屉及堪景图链。 */
+export function LocationFlowNode({ data }: { data: { locationId: string } }) {
+  const { entityStore, imageGen } = useProductionFlow()
+  const location = entityStore.getLocation(data.locationId)
+  if (!location) return null
   return (
-    <>
-      <Handle type="source" position={Position.Right} className="opacity-0" />
-      <NodeShell
-        title="出场人物(参考)"
-        tone="character"
-        testId={`flow-character-${character.id}`}
-      >
-        <div className="flex items-center gap-2">
-          {avatarAssetId !== undefined ? (
-            <img
-              src={assetStore.url(avatarAssetId)}
-              alt={`${character.name}形象图`}
-              className="size-8 shrink-0 rounded-md object-cover"
-            />
-          ) : (
-            <span className="grid size-8 shrink-0 place-items-center rounded-md bg-muted">
-              <User className="size-4 text-muted-foreground" />
-            </span>
-          )}
-          <span className="min-w-0 flex-1 truncate text-xs font-medium">{character.name}</span>
-        </div>
-        {imageState?.failedJob && !imageState.activeJob && (
-          <InlineGenError
-            title="生图失败"
-            message={imageState.failedJob.error?.message ?? '生图失败'}
-            onRetry={() => void generate().catch(() => {})}
-          />
-        )}
-        {avatarAssetId === undefined && imageGen && (
-          <Button
-            variant="outline"
-            size="xs"
-            disabled={imageState?.activeJob != null}
-            data-testid={`flow-character-gen-${character.id}`}
-            onClick={() => void generate().catch(() => {})}
-          >
-            {imageState?.activeJob != null ? (
-              <Loader2 data-icon="inline-start" className="animate-spin" />
-            ) : (
-              <ImageIcon data-icon="inline-start" />
-            )}
-            {imageState?.activeJob != null ? '生成中' : '生成形象图'}
-          </Button>
-        )}
-      </NodeShell>
-    </>
+    <EntityFlowNodeShell title="场景地点" testId={`flow-location-${location.id}`}>
+      <EntityCardById
+        kind="location"
+        locationId={location.id}
+        name={location.name}
+        {...(imageGen ? { imageJobs: imageGen } : {})}
+      />
+    </EntityFlowNodeShell>
+  )
+}
+
+/** 人物参考节点:与人物总览共用完整卡片、服化道 tab 及编辑交互。 */
+export function CharacterFlowNode({ data }: { data: { characterId: string } }) {
+  const { entityStore, imageGen } = useProductionFlow()
+  const character = entityStore.getCharacter(data.characterId)
+  if (!character) return null
+  return (
+    <EntityFlowNodeShell title="出场人物" testId={`flow-character-${character.id}`}>
+      <EntityCardById
+        characterId={character.id}
+        name={character.name}
+        {...(imageGen ? { imageJobs: imageGen } : {})}
+      />
+    </EntityFlowNodeShell>
   )
 }
 
 const CONTINUITY_LABEL = { natural: '独立生成', lastFrame: '尾帧接力' } as const
 
-/** 道具参考节点:道具图(分镜图/视频生成的参考素材)。 */
+/** 道具参考节点:与道具总览共用完整卡片、设定图链及编辑交互。 */
 export function PropFlowNode({ data }: { data: { propId: string } }) {
-  const flow = useProductionFlow()
-  const { entityStore, assetStore, imageGen } = flow
+  const { entityStore, imageGen } = useProductionFlow()
   const prop = entityStore.getProp(data.propId)
-  const imageState = imageGen?.stateForRef(data.propId)
   if (!prop) return null
-
-  /** 道具图链:点击直接以道具名为提示词出图,无弹窗。 */
-  const generate = async () => {
-    if (!imageGen) return
-    await imageGen.createJob({
-      prompt: `${prop.name}道具图`,
-      size: { width: 1024, height: 1024 },
-      targetAssetType: 'prop_image',
-      refId: prop.id,
-      binding: { entity: 'prop', entityId: prop.id, field: 'imageAssetId' },
-    })
-  }
-
   return (
-    <>
-      <Handle type="source" position={Position.Right} className="opacity-0" />
-      <NodeShell title="道具(参考)" tone="character" testId={`flow-prop-${prop.id}`}>
-        <div className="flex items-center gap-2">
-          {prop.imageAssetId !== undefined ? (
-            <img
-              src={assetStore.url(prop.imageAssetId)}
-              alt={`${prop.name}道具图`}
-              className="size-8 shrink-0 rounded-md object-cover"
-            />
-          ) : (
-            <span className="grid size-8 shrink-0 place-items-center rounded-md bg-muted">
-              <Package className="size-4 text-muted-foreground" />
-            </span>
-          )}
-          <span className="min-w-0 flex-1 truncate text-xs font-medium">{prop.name}</span>
-        </div>
-        {imageState?.failedJob && !imageState.activeJob && (
-          <InlineGenError
-            title="生图失败"
-            message={imageState.failedJob.error?.message ?? '生图失败'}
-            onRetry={() => void generate().catch(() => {})}
-          />
-        )}
-        {prop.imageAssetId === undefined && imageGen && (
-          <Button
-            variant="outline"
-            size="xs"
-            disabled={imageState?.activeJob != null}
-            data-testid={`flow-prop-gen-${prop.id}`}
-            onClick={() => void generate().catch(() => {})}
-          >
-            {imageState?.activeJob != null ? (
-              <Loader2 data-icon="inline-start" className="animate-spin" />
-            ) : (
-              <ImageIcon data-icon="inline-start" />
-            )}
-            {imageState?.activeJob != null ? '生成中' : '生成道具图'}
-          </Button>
-        )}
-      </NodeShell>
-    </>
+    <EntityFlowNodeShell title="道具" testId={`flow-prop-${prop.id}`}>
+      <EntityCardById
+        kind="prop"
+        propId={prop.id}
+        name={prop.name}
+        {...(imageGen ? { imageJobs: imageGen } : {})}
+      />
+    </EntityFlowNodeShell>
   )
 }
 
@@ -523,7 +386,7 @@ export function PropFlowNode({ data }: { data: { propId: string } }) {
 export function RollFlowNode() {
   const flow = useProductionFlow()
   const { session, scene, scriptShots, currentRoll } = flow
-  const { roll, shots, index } = currentRoll
+  const { roll, shots } = currentRoll
 
   const budgetSec = rollBudgetSec(roll)
   const totalSec = rollTotalSec(shots)
@@ -556,7 +419,7 @@ export function RollFlowNode() {
   return (
     <>
       <NodeShell
-        title={rollDisplayName(roll, index)}
+        title="画面分镜"
         tone="roll"
         testId={`flow-roll-node-${roll.id}`}
       >

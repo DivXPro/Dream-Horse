@@ -1,18 +1,28 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Clapperboard, MessageSquare, Package } from 'lucide-react'
+import { Clapperboard, MessageSquare, Package, Users } from 'lucide-react'
 import {
   characterColorHex,
   characterGenderLabel,
   computeDramaEntityStats,
 } from '@dreamloom/script-core'
-import type { Character, CharacterId, EntityDictionary, Prop, PropId } from '@dreamloom/script-core'
+import type {
+  Character,
+  CharacterId,
+  EntityDictionary,
+  Location,
+  LocationId,
+  Prop,
+  PropId,
+} from '@dreamloom/script-core'
 import { toast } from 'sonner'
 import { EntityCard } from './EntityCardGrid.js'
 import type { EntityCardItem } from './EntityCardGrid.js'
 import { EntityEditDrawer } from './EntityEditDrawer.js'
-import { avatarPrompt, propPrompt, stylingPrompt, stylingRefId } from './entityPrompts.js'
+import { avatarPrompt, locationPrompt, propPrompt, stylingPrompt, stylingRefId } from './entityPrompts.js'
 import { useAppRuntime } from '../runtime.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
+import type { RefImageState } from '../imagegen/useImageGenJobs.js'
+import type { CreateImageJobBody, ImageGenJobDto } from '../imagegen/api.js'
 
 const BIO_FALLBACK = '暂无人物小传…'
 const DESCRIPTION_FALLBACK = '暂无描述…'
@@ -42,6 +52,23 @@ export type EntityMentionCardProps =
       close: () => void
     }
 
+export type EntityCardImageJobs = {
+  stateForRef(refId: string): RefImageState
+  createJob(body: CreateImageJobBody): Promise<ImageGenJobDto>
+}
+
+export type EntityCardByIdProps = (
+  | { kind?: 'character'; characterId: CharacterId; name?: string }
+  | { kind: 'location'; locationId: LocationId; name?: string }
+  | { kind: 'prop'; propId: PropId; name?: string }
+) & {
+  /** Share the surrounding view's job store instead of polling once per card. */
+  imageJobs?: EntityCardImageJobs
+  className?: string
+  missingClassName?: string
+  testId?: string
+}
+
 /** Laper 式档案行:性别 · 年龄 · 职业(与 CharactersView 同一口径)。 */
 function profileMeta(character: Character): string | undefined {
   const parts = [
@@ -52,14 +79,17 @@ function profileMeta(character: Character): string | undefined {
   return parts.length > 0 ? parts.join(' · ') : undefined
 }
 
-export function EntityMentionCard(props: EntityMentionCardProps) {
+export function EntityCardById(props: EntityCardByIdProps) {
   const kind = props.kind ?? 'character'
   const id =
     kind === 'character'
       ? (props as { characterId: CharacterId }).characterId
-      : (props as { propId: PropId }).propId
+      : kind === 'location'
+        ? (props as { locationId: LocationId }).locationId
+        : (props as { propId: PropId }).propId
   const { session, entityStore, assetStore, imageGen } = useAppRuntime()
-  const imageGenJobs = useImageGenJobs(imageGen ?? null)
+  const ownImageGenJobs = useImageGenJobs(props.imageJobs === undefined ? (imageGen ?? null) : null)
+  const imageGenJobs = props.imageJobs ?? ownImageGenJobs
   const { stateForRef } = imageGenJobs
   const [editing, setEditing] = useState(false)
 
@@ -78,6 +108,7 @@ export function EntityMentionCard(props: EntityMentionCardProps) {
   }, [entityStore, session])
 
   const character = kind === 'character' ? entityStore.getCharacter(id as CharacterId) : undefined
+  const location = kind === 'location' ? entityStore.getLocation(id as LocationId) : undefined
   const prop = kind === 'prop' ? entityStore.getProp(id as PropId) : undefined
   // version is the invalidation signal for session-derived stats.
   const stats = useMemo(() => computeDramaEntityStats(session), [session, version])
@@ -121,6 +152,46 @@ export function EntityMentionCard(props: EntityMentionCardProps) {
       binding: { entity: 'character', entityId: target.id, field: 'stylingThreeViewAssetId' },
       size: { width: 1536, height: 1024 },
     })
+  }
+
+  // ── Location image chains (mirrors LocationsView) ────────────────────────
+
+  const generateLocation = async (target: Location) => {
+    if (imageGen === undefined) return
+    await imageGenJobs.createJob({
+      prompt: locationPrompt(target, session.getProductionSettings().artStyle),
+      targetAssetType: 'location_image',
+      refId: target.id,
+      binding: { entity: 'location', entityId: target.id, field: 'imageAssetId' },
+      size: { width: 1024, height: 1024 },
+    })
+  }
+
+  const generateMultiView = async (target: Location) => {
+    if (imageGen === undefined || target.imageAssetId === undefined) return
+    await imageGenJobs.createJob({
+      prompt: locationPrompt(target, session.getProductionSettings().artStyle, true),
+      mode: 'image_to_image',
+      targetAssetType: 'location_image',
+      refId: target.id,
+      referenceAssetIds: [target.imageAssetId],
+      binding: { entity: 'location', entityId: target.id, field: 'multiViewAssetId' },
+      size: { width: 1024, height: 1024 },
+    })
+  }
+
+  const uploadMultiView = async (target: Location, file: File) => {
+    const { assetId } = await assetStore.upload(file, 'location_image')
+    const current = entityStore.getLocation(target.id)
+    if (current) entityStore.upsertLocation({ ...current, multiViewAssetId: assetId })
+  }
+
+  const deleteMultiView = (target: Location) => {
+    const current = entityStore.getLocation(target.id)
+    if (!current) return
+    const next = { ...current }
+    delete next.multiViewAssetId
+    entityStore.upsertLocation(next)
   }
 
   // ── Prop image chain (mirrors PropsView) ─────────────────────────────────
@@ -239,6 +310,59 @@ export function EntityMentionCard(props: EntityMentionCardProps) {
           : {}),
       }
     }
+    if (kind === 'location') {
+      if (location === undefined) return null
+      const locationStats = stats.locations.get(location.id)
+      return {
+        id: location.id,
+        name: location.name,
+        subtitle:
+          location.description !== undefined && location.description !== ''
+            ? location.description
+            : '暂无场地描述…',
+        stats: [
+          { icon: Clapperboard, text: `${locationStats?.sceneCount ?? 0}` },
+          { icon: Users, text: `${locationStats?.characterCount ?? 0}` },
+        ],
+        placeholderVariant: 'dashed',
+        ...(location.imageAssetId !== undefined
+          ? { imageUrl: assetStore.url(location.imageAssetId) }
+          : {}),
+        ...(imageGen !== undefined && location.imageAssetId !== undefined
+          ? {
+              multiView: {
+                ...(location.multiViewAssetId !== undefined
+                  ? { imageUrl: assetStore.url(location.multiViewAssetId) }
+                  : {}),
+                onGenerate: () => void generateMultiView(location).catch(() => {}),
+                onUpload: (file: File) => uploadMultiView(location, file),
+                ...(location.multiViewAssetId !== undefined
+                  ? { onDelete: () => deleteMultiView(location) }
+                  : {}),
+              },
+            }
+          : {}),
+        ...(imageGen !== undefined
+          ? {
+              gen: {
+                state: stateForRef(location.id),
+                onGenerate: () => void generateLocation(location).catch(() => {}),
+                onRetry: () => {
+                  const failedJob = stateForRef(location.id).failedJob
+                  if (
+                    failedJob?.request.binding?.entity === 'location' &&
+                    failedJob.request.binding.field === 'multiViewAssetId'
+                  ) {
+                    void generateMultiView(location).catch(() => {})
+                  } else {
+                    void generateLocation(location).catch(() => {})
+                  }
+                },
+              },
+            }
+          : {}),
+      }
+    }
     if (kind === 'prop') {
       if (prop === undefined) return null
       return {
@@ -267,14 +391,19 @@ export function EntityMentionCard(props: EntityMentionCardProps) {
     }
     return null
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kind, character, prop, stats, assetStore, imageGen, stateForRef, version])
+  }, [kind, character, location, prop, stats, assetStore, imageGen, stateForRef, version])
 
   if (item === null) {
     // 实体已删除(失效引用):只给名字快照,不提供操作。
     return (
-      <div className="dl-entity-mention-card dl-entity-mention-card-missing" data-testid="dl-entity-mention-card">
-        <div className="text-sm font-medium">{props.name}</div>
-        <div className="text-xs text-muted-foreground">该{kind === 'character' ? '人物' : '道具'}已被删除</div>
+      <div
+        className={`${props.className ?? ''} ${props.missingClassName ?? ''}`.trim()}
+        data-testid={props.testId}
+      >
+        <div className="text-sm font-medium">{props.name ?? ''}</div>
+        <div className="text-xs text-muted-foreground">
+          该{kind === 'character' ? '人物' : kind === 'location' ? '场景' : '道具'}已被删除
+        </div>
       </div>
     )
   }
@@ -285,6 +414,12 @@ export function EntityMentionCard(props: EntityMentionCardProps) {
       const current = entityStore.getCharacter(id as CharacterId)
       if (!current) return
       entityStore.upsertCharacter({ ...current, avatarAssetId: assetId })
+      return
+    }
+    if (kind === 'location') {
+      const { assetId } = await assetStore.upload(file, 'location_image')
+      const current = entityStore.getLocation(id as LocationId)
+      if (current) entityStore.upsertLocation({ ...current, imageAssetId: assetId })
       return
     }
     try {
@@ -313,6 +448,15 @@ export function EntityMentionCard(props: EntityMentionCardProps) {
   }
 
   const deleteMainImage = () => {
+    if (kind === 'location') {
+      const current = entityStore.getLocation(id as LocationId)
+      if (!current) return
+      const next = { ...current }
+      delete next.imageAssetId
+      delete next.multiViewAssetId
+      entityStore.upsertLocation(next)
+      return
+    }
     const current = entityStore.getCharacter(id as CharacterId)
     if (!current) return
     const next = { ...current }
@@ -329,18 +473,20 @@ export function EntityMentionCard(props: EntityMentionCardProps) {
   }
 
   return (
-    <div className="dl-entity-mention-card" data-testid="dl-entity-mention-card">
+    <div className={props.className} data-testid={props.testId}>
       <EntityCard
         item={item}
         onEdit={() => setEditing(true)}
         onUpload={uploadMain}
         {...(kind === 'character'
           ? { onUploadLook: uploadLook, onDeleteLook: deleteLook, onDeleteImage: deleteMainImage }
-          : {})}
+          : kind === 'location'
+            ? { onDeleteImage: deleteMainImage }
+            : {})}
       />
       {editing && (
         <EntityEditDrawer
-          kind={kind === 'character' ? 'character' : 'prop'}
+          kind={kind}
           entityId={id}
           open
           onOpenChange={(open) => {
@@ -349,5 +495,16 @@ export function EntityMentionCard(props: EntityMentionCardProps) {
         />
       )}
     </div>
+  )
+}
+
+export function EntityMentionCard(props: EntityMentionCardProps) {
+  return (
+    <EntityCardById
+      {...props}
+      className="dl-entity-mention-card"
+      missingClassName="dl-entity-mention-card-missing"
+      testId="dl-entity-mention-card"
+    />
   )
 }

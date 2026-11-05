@@ -340,6 +340,36 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(screen.getByTestId(`roll-card-${rollB.id}`)).toHaveAttribute('aria-current', 'true')
   })
 
+  test('包含分镜与时间轴的节点命名为「画面分镜」', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    const shot = upsertProductionShot(session, { rollId: roll.id })
+    renderView(session, entityStore)
+
+    const node = await screen.findByTestId(`flow-roll-node-${roll.id}`)
+    expect(within(node).getByText('画面分镜')).toBeInTheDocument()
+    expect(within(node).queryByText('胶卷 1')).not.toBeInTheDocument()
+    expect(within(node).getByTestId(`flow-shot-${shot.id}`)).toBeInTheDocument()
+    expect(within(node).getByTestId(`flow-timeline-${roll.id}`)).toBeInTheDocument()
+  })
+
+  test('场景与人物节点复用完整实体卡片并保留编辑交互', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    upsertProductionShot(session, { rollId: roll.id })
+    renderView(session, entityStore)
+
+    const locationNode = await screen.findByTestId('flow-location-location_001')
+    expect(within(locationNode).getByTestId('entity-card-location_001')).toBeInTheDocument()
+    const characterNode = screen.getByTestId('flow-character-character_001')
+    const characterCard = within(characterNode).getByTestId('entity-card-character_001')
+    expect(within(characterCard).getByRole('tab', { name: '形象' })).toBeInTheDocument()
+    expect(within(characterCard).getByRole('tab', { name: '服化道' })).toBeInTheDocument()
+
+    fireEvent.click(within(characterCard).getByRole('button', { name: '编辑' }))
+    expect(await screen.findByTestId('entity-edit-drawer')).toHaveTextContent('编辑角色')
+  })
+
   test('分镜节点渲染文本与时长;「空白分镜」追加到当前卷末尾并带上 1s 时长块', async () => {
     const { session, entityStore } = makeWorld()
     const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })

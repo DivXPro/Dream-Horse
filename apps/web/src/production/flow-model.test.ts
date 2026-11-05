@@ -98,6 +98,26 @@ describe('buildSceneFlow (素材列 → 胶卷节点 → 拍摄节点)', () => {
     expect(empty.edges.map((e) => e.kind).sort()).toEqual(['main', 'reference'])
   })
 
+  it('完整素材卡片默认纵向排列时保留不重叠的间距', () => {
+    const { nodes } = buildSceneFlow({
+      location: location('loc_1'),
+      characters: [character('char_1'), character('char_2')],
+      props: [prop('prop_1')],
+      shots: [],
+    })
+    const byId = new Map(nodes.map((node) => [node.id, node]))
+    const ordered = [
+      byId.get('location:loc_1')!,
+      byId.get('character:char_1')!,
+      byId.get('character:char_2')!,
+      byId.get('prop:prop_1')!,
+    ]
+
+    for (let index = 1; index < ordered.length; index += 1) {
+      expect(ordered[index]!.y - ordered[index - 1]!.y).toBeGreaterThanOrEqual(500)
+    }
+  })
+
   it('applies persisted position overrides over the auto layout', () => {
     const { nodes } = buildSceneFlow({
       location: null,

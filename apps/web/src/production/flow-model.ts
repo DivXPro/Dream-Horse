@@ -37,9 +37,9 @@ const REF_X = 0
 const ROLL_X_WITH_REFS = 380
 /** 拍摄节点相对胶卷节点的横向偏移。 */
 const SHOOT_DX = 640
-/** 素材列内的纵向步长。 */
-const LOCATION_ROW_DY = 260
-const CHARACTER_ROW_DY = 240
+/** 完整实体卡片(图片、描述与操作区)的默认纵向步长,避免相邻卡片重叠。 */
+const LOCATION_ROW_DY = 520
+const CHARACTER_ROW_DY = 520
 
 export type SceneFlowInput = {
   location: Location | null

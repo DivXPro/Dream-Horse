@@ -14,30 +14,11 @@ import {
 } from '../components/EpisodeFilter.js'
 import { EntityEditDrawer } from '../components/EntityEditDrawer.js'
 import { EntityListTable } from '../components/EntityListTable.js'
+import { locationPrompt } from '../components/entityPrompts.js'
 import { useAppRuntime } from '../runtime.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 
 const DESCRIPTION_FALLBACK = '暂无场地描述…'
-
-/** 堪景图提示词:场地名 + 描述 + 影片美术风格(有则带上)。点击生图
- * 直接以该提示词出图,不弹窗编辑(与人物卡片形象图一致)。 */
-function locationPrompt(
-  location: Location,
-  artStyle: string | undefined,
-  multiView = false,
-): string {
-  return [
-    multiView
-      ? `${location.name}场景多视角堪景图(全景、正面、侧面、俯视),保持同一场景的空间布局、建筑风格、材质、光照与关键道具一致`
-      : `${location.name}场景堪景图`,
-    location.description !== undefined && location.description !== ''
-      ? location.description
-      : undefined,
-    artStyle !== undefined && artStyle !== '' ? `${artStyle}风格` : undefined,
-  ]
-    .filter((part) => part !== undefined)
-    .join(',')
-}
 
 /**
  * Locations overview + 清单: a field-mapped sibling of CharactersView. Locations have

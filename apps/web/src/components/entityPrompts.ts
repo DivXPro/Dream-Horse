@@ -1,4 +1,4 @@
-import type { Character, Prop } from '@dreamloom/script-core'
+import type { Character, Location, Prop } from '@dreamloom/script-core'
 
 /**
  * Shared prompt builders + chain conventions for the entity cards (grid
@@ -32,6 +32,25 @@ export function stylingPrompt(character: Character, threeView: boolean): string 
     character.stylingNote !== undefined && character.stylingNote !== ''
       ? `服化道:${character.stylingNote}`
       : undefined,
+  ]
+    .filter((part) => part !== undefined)
+    .join(',')
+}
+
+/** 堪景图提示词:场地名 + 描述 + 影片美术风格;多视角沿用同一空间设定。 */
+export function locationPrompt(
+  location: Location,
+  artStyle: string | undefined,
+  multiView = false,
+): string {
+  return [
+    multiView
+      ? `${location.name}场景多视角堪景图(全景、正面、侧面、俯视),保持同一场景的空间布局、建筑风格、材质、光照与关键道具一致`
+      : `${location.name}场景堪景图`,
+    location.description !== undefined && location.description !== ''
+      ? location.description
+      : undefined,
+    artStyle !== undefined && artStyle !== '' ? `${artStyle}风格` : undefined,
   ]
     .filter((part) => part !== undefined)
     .join(',')
