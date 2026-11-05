@@ -28,7 +28,7 @@ export function SceneRail({
     <nav
       aria-label="场次导航"
       data-testid="scene-rail"
-      className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border px-6 py-1.5"
+      className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border px-6 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       {items.map((item, index) => {
         const active = item.sceneId === activeSceneId
