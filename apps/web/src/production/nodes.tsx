@@ -119,7 +119,7 @@ function NodeShell({
     <div
       data-testid={testId}
       className={cn(
-        'w-72 rounded-xl bg-card shadow-sm ring-1 ring-foreground/10',
+        'dl-flow-card w-72',
         tone === 'roll' && 'w-[47.5rem]',
         tone === 'shoot' && 'w-96',
       )}
@@ -352,8 +352,10 @@ function EntityFlowNodeShell({
   return (
     <>
       <Handle type="source" position={Position.Right} className="opacity-0" />
-      {/* 卡片主体可拖动;按钮、tab、输入区在卡片内部局部标记 nodrag。 */}
-      <div data-testid={testId} className="w-72">
+      {/* 卡片主体可拖动;按钮、tab、输入区在卡片内部局部标记 nodrag。
+          dl-flow-node-frame 只承担画布选中聚焦环,卡身样式由复用的
+          EntityCard 自带。 */}
+      <div data-testid={testId} className="dl-flow-node-frame w-72">
         {children}
       </div>
     </>

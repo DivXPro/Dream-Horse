@@ -303,6 +303,8 @@ export function ProductionView() {
         target: edge.target,
         type: 'bezier',
         style: {
+          // 连线颜色走主题 token(--canvas-edge),不再吃 React Flow 默认值。
+          stroke: 'var(--canvas-edge)',
           strokeWidth: 2,
           ...(edge.kind === 'reference' ? { opacity: 0.45 } : {}),
         },
@@ -546,7 +548,15 @@ export function ProductionView() {
                     proOptions={{ hideAttribution: true }}
                     colorMode={colorMode}
                   >
-                    <Background variant={BackgroundVariant.Dots} gap={24} size={2} />
+                    {/* 点阵调小到 1.5px、颜色走 --canvas-grid-dot:参照 Flora,
+                        点阵只在画布上提供微弱的空间参照,不抢卡片视觉。 */}
+                    <Background
+                      variant={BackgroundVariant.Dots}
+                      gap={24}
+                      size={1.5}
+                      color="var(--canvas-grid-dot)"
+                      bgColor="transparent"
+                    />
                     <Controls showInteractive={false} />
                   </ReactFlow>
                 </ProductionFlowContext.Provider>

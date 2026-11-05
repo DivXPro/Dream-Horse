@@ -41,6 +41,12 @@
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-ring: var(--sidebar-ring);
+    --color-fill-hover: var(--fill-hover);
+    --color-fill-selected: var(--fill-selected);
+    --color-fill-subtle: var(--fill-subtle);
+    --color-outline-active: var(--outline-active);
+    --color-canvas-grid-dot: var(--canvas-grid-dot);
+    --color-canvas-edge: var(--canvas-edge);
     --radius-sm: calc(var(--radius) - 4px);
     --radius-md: calc(var(--radius) - 2px);
     --radius-lg: var(--radius);
@@ -55,39 +61,51 @@
     --shadow-2xl: var(--shadow-2xl);
 }
 
+/*
+ * 暖中性色骨架(app.flora.ai 参考):
+ * Light 页面底 #F0F0F0 + 白卡片;Dark 暖黑 #090908 + #191918 卡片。
+ * 选中/聚焦不用品牌色,用 --outline-active 中性色;侧栏是半透明填充
+ * (--sidebar),与内容同一背景体系,靠透明度分层。
+ */
 :root {
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
+    --background: #f0f0f0;
+    --foreground: #21201c;
+    --card: #ffffff;
+    --card-foreground: #21201c;
+    --popover: #ffffff;
+    --popover-foreground: #21201c;
+    --primary: #21201c;
+    --primary-foreground: #fdfdfc;
+    --secondary: #e9e8e6;
+    --secondary-foreground: #63635e;
+    --muted: #e9e8e6;
+    --muted-foreground: #63635e;
+    --accent: #20100010;
+    --accent-foreground: #21201c;
     --destructive: oklch(0.577 0.245 27.325);
     --destructive-foreground: oklch(1 0 0);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.708 0 0);
+    --border: #00000026;
+    --input: #00000026;
+    --ring: #63635e;
     --chart-1: oklch(0.81 0.1 252);
     --chart-2: oklch(0.62 0.19 260);
     --chart-3: oklch(0.55 0.22 263);
     --chart-4: oklch(0.49 0.22 264);
     --chart-5: oklch(0.42 0.18 266);
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
+    --sidebar: #ffffff99;
+    --sidebar-foreground: #21201c;
+    --sidebar-primary: #21201c;
+    --sidebar-primary-foreground: #fdfdfc;
+    --sidebar-accent: #20100010;
+    --sidebar-accent-foreground: #21201c;
+    --sidebar-border: #00000026;
+    --sidebar-ring: #63635e;
+    --fill-hover: #20100010;
+    --fill-selected: #19130029;
+    --fill-subtle: #25250007;
+    --outline-active: #63635e;
+    --canvas-grid-dot: #0000007c;
+    --canvas-edge: #21201c8c;
     --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
     --font-serif: ui-serif, Georgia, Cambria, 'Times New Roman', Times, serif;
     --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
@@ -108,41 +126,50 @@
     --shadow-2xl: 0 1px 3px 0px hsl(0 0% 0% / 0.25);
     --tracking-normal: 0em;
     --spacing: 0.25rem;
+    /* 制片画布卡片阴影:Light 柔和双层,Dark 用全透明占位便于选中环复合。 */
+    --shadow-flow-card: 0 2px 8px -2px rgb(0 0 0 / 0.06), 0 10px 28px -6px rgb(0 0 0 / 0.1);
 }
 
 .dark {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.269 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.922 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.371 0 0);
-    --accent-foreground: oklch(0.985 0 0);
+    --background: #090908;
+    --foreground: #eeeeec;
+    --card: #191918;
+    --card-foreground: #eeeeec;
+    --popover: #1f1f1e;
+    --popover-foreground: #eeeeec;
+    --primary: #eeeeec;
+    --primary-foreground: #111110;
+    --secondary: #2a2a28;
+    --secondary-foreground: #b5b3ad;
+    --muted: #2a2a28;
+    --muted-foreground: #b5b3ad;
+    --accent: #fafaf223;
+    --accent-foreground: #eeeeec;
     --destructive: oklch(0.704 0.191 22.216);
     --destructive-foreground: oklch(0.985 0 0);
-    --border: oklch(0.275 0 0);
-    --input: oklch(0.325 0 0);
-    --ring: oklch(0.556 0 0);
+    --border: #fafaf223;
+    --input: #fafaf22e;
+    --ring: #b5b3ad;
     --chart-1: oklch(0.81 0.1 252);
     --chart-2: oklch(0.62 0.19 260);
     --chart-3: oklch(0.55 0.22 263);
     --chart-4: oklch(0.49 0.22 264);
     --chart-5: oklch(0.42 0.18 266);
-    --sidebar: oklch(0.205 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.488 0.243 264.376);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.269 0 0);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(0.275 0 0);
-    --sidebar-ring: oklch(0.439 0 0);
+    --sidebar: #0000004d;
+    --sidebar-foreground: #eeeeec;
+    --sidebar-primary: #eeeeec;
+    --sidebar-primary-foreground: #111110;
+    --sidebar-accent: #fafaf223;
+    --sidebar-accent-foreground: #eeeeec;
+    --sidebar-border: #fafaf223;
+    --sidebar-ring: #7c7b74;
+    --fill-hover: #fafaf223;
+    --fill-selected: #fbfbef2a;
+    --fill-subtle: #fafaf214;
+    --outline-active: #b5b3ad;
+    --canvas-grid-dot: #fdf8ec5d;
+    --canvas-edge: #eeeeec73;
+    --shadow-flow-card: 0 0 0 0 rgb(0 0 0 / 0);
 }
 
 @layer base {
@@ -221,6 +248,69 @@
      backdrop 裁剪回圆角形状内。 */
   border-radius: inherit;
   backdrop-filter: blur(3px) saturate(0.85);
+}
+
+/* 制片画布卡片(Flora 参考的中性卡片):统一底色/边框/圆角,Light 带柔和
+ * 阴影,Dark 无阴影;hover 只提高边框对比。选中时叠加 2px 中性聚焦边线
+ * (--outline-active),不占布局、不改底色、不用类型色/发光。 */
+.dl-flow-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  box-shadow: var(--shadow-flow-card);
+  transition:
+    border-color 150ms ease-out,
+    box-shadow 150ms ease-out;
+}
+
+.dl-flow-card:hover {
+  border-color: color-mix(in oklab, var(--foreground) 30%, transparent);
+}
+
+/* 选中聚焦边线:box-shadow 画在盒外 2px,与卡片阴影复合;Dark 的阴影占位
+ * 是全透明层,复合后只剩聚焦环。 */
+.react-flow__node.selected .dl-flow-card {
+  box-shadow:
+    0 0 0 2px var(--outline-active),
+    var(--shadow-flow-card);
+}
+
+/* 实体参考节点复用 EntityCard(自带外壳),flow 包装层只负责选中聚焦环;
+ * 圆角与卡身 rounded-3xl 对齐,环贴在卡片外缘。 */
+.dl-flow-node-frame {
+  border-radius: 1.5rem;
+  transition: box-shadow 150ms ease-out;
+}
+
+.react-flow__node.selected .dl-flow-node-frame {
+  box-shadow: 0 0 0 2px var(--outline-active);
+}
+
+/* React Flow 自带缩放控件:改半透明浮动面板(Flora 式),细边框 + 轻背景 +
+ * backdrop blur;仅制片画布使用 Controls,不影响自绘分镜画布。 */
+.react-flow__controls {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  box-shadow: var(--shadow-flow-card);
+}
+
+.react-flow__controls-button {
+  background: color-mix(in oklab, var(--card) 80%, transparent);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--border);
+}
+
+.react-flow__controls-button:last-child {
+  border-bottom: 0;
+}
+
+.react-flow__controls-button:hover {
+  background: var(--fill-hover);
+}
+
+.react-flow__controls-button svg {
+  fill: var(--foreground);
 }
 
 @media (prefers-reduced-motion: reduce) {

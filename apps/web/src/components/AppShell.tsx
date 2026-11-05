@@ -164,7 +164,8 @@ export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) 
 
   return (
     <div className="flex h-screen bg-background text-foreground">
-      <aside className="flex w-14 shrink-0 flex-col items-center border-r border-border bg-sidebar px-1.5 py-3">
+      {/* --sidebar 是半透明填充(Flora 式),靠 backdrop blur 与内容区分层。 */}
+      <aside className="flex w-14 shrink-0 flex-col items-center border-r border-border bg-sidebar px-1.5 py-3 backdrop-blur-xl">
         <button
           type="button"
           onClick={() => navigate({ name: 'dramas' })}
