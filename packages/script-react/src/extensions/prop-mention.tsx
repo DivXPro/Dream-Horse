@@ -47,7 +47,7 @@ export type PropCardProps = {
 
 export type PropCardComponent = ComponentType<PropCardProps>
 
-const CARD_OPEN_DELAY_MS = 200
+const CARD_OPEN_DELAY_MS = 500
 const CARD_CLOSE_DELAY_MS = 150
 /** 卡片与 tag 的纵向间距。 */
 const CARD_GAP_PX = 6
@@ -116,6 +116,10 @@ function PropMentionView({ node, editor }: NodeViewProps) {
   }
   const scheduleClose = () => {
     if (pinned) return
+    if (openTimer.current) {
+      clearTimeout(openTimer.current)
+      openTimer.current = null
+    }
     cancelClose()
     closeTimer.current = setTimeout(() => {
       closeTimer.current = null

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { Editor, Node as TiptapNode } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
@@ -735,32 +735,74 @@ describe('character hover card (injected)', () => {
     expect(tag).not.toBeNull()
     expect(document.body.querySelector('[data-testid="stub-card"]')).toBeNull()
 
-    // Hover: the card opens after the intent delay, in a body portal.
-    act(() => {
-      tag!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
-    })
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 300))
-    })
-    const card = document.body.querySelector('[data-testid="stub-card"]')
-    expect(card?.textContent).toBe(`卡片:${character.name}`)
-    // The shell is a body portal (positioning comes from its CSS class).
-    expect(document.body.querySelector('.dl-character-card-popover')).not.toBeNull()
+    // Hover: fake timers 精确验证 500ms 边界,避免真实计时器调度误差。
+    vi.useFakeTimers()
+    try {
+      act(() => {
+        tag!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      })
+      act(() => {
+        vi.advanceTimersByTime(499)
+      })
+      expect(document.body.querySelector('[data-testid="stub-card"]')).toBeNull()
+      act(() => {
+        vi.advanceTimersByTime(1)
+      })
+      const card = document.body.querySelector('[data-testid="stub-card"]')
+      expect(card?.textContent).toBe(`卡片:${character.name}`)
+      // The shell is a body portal (positioning comes from its CSS class).
+      expect(document.body.querySelector('.dl-character-card-popover')).not.toBeNull()
 
-    // Leaving the tag closes the card after the grace delay.
-    act(() => {
-      tag!.dispatchEvent(
-        new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }),
-      )
-    })
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 250))
-    })
-    expect(document.body.querySelector('[data-testid="stub-card"]')).toBeNull()
+      // Leaving the tag closes the card after the grace delay.
+      act(() => {
+        tag!.dispatchEvent(
+          new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }),
+        )
+      })
+      act(() => {
+        vi.advanceTimersByTime(250)
+      })
+      expect(document.body.querySelector('[data-testid="stub-card"]')).toBeNull()
+    } finally {
+      editor.destroy()
+      element.remove()
+      unregister()
+      vi.useRealTimers()
+    }
+  })
 
-    editor.destroy()
-    element.remove()
-    unregister()
+  it('cancels a pending hover card when the pointer leaves before 500ms', async () => {
+    const { dictionary, editor } = createEditor()
+    const character = dictionary.getCharacters()[0]!
+    try {
+      await nextTick()
+      const pos = findFirstNodePos(editor, 'action')
+      editor.commands.insertContentAt(pos + 1, {
+        type: 'characterMention',
+        attrs: { characterId: character.id },
+      })
+      await nextTick()
+      await nextTick()
+      const tag = editor.view.dom.querySelector('.dl-character-mention') as HTMLElement
+
+      act(() => {
+        tag.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      })
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      })
+      act(() => {
+        tag.dispatchEvent(
+          new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }),
+        )
+      })
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 450))
+      })
+      expect(document.body.querySelector('[data-testid="dl-character-card"]')).toBeNull()
+    } finally {
+      editor.destroy()
+    }
   })
 
   it('falls back to the built-in default card when nothing is registered', async () => {
@@ -782,7 +824,7 @@ describe('character hover card (injected)', () => {
       tag!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
     })
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 300))
+      await new Promise((resolve) => setTimeout(resolve, 500))
     })
     const card = document.body.querySelector('[data-testid="dl-character-card"]')
     expect(card?.textContent).toContain(character.name)
@@ -884,7 +926,7 @@ describe('character hover card (injected)', () => {
         tag!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
       })
       await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 300))
+        await new Promise((resolve) => setTimeout(resolve, 500))
       })
       expect(document.body.querySelector('[data-testid="stub-card"]')).not.toBeNull()
       clickTag()
@@ -996,10 +1038,10 @@ describe('mention card exclusivity and scroll', () => {
 
       // 固化期间 hover 道具 tag 与另一个角色 tag:都不弹出。
       hover(propTag(element)!)
-      await wait(300)
+      await wait(500)
       expect(stubPropCard()).toBeNull()
       hover(tagB)
-      await wait(300)
+      await wait(500)
       expect(document.body.querySelectorAll('[data-testid="stub-card"]')).toHaveLength(1)
       expect(stubCard()?.textContent).toBe(`卡片:${charA.name}`)
     } finally {
@@ -1033,7 +1075,7 @@ describe('mention card exclusivity and scroll', () => {
       await nextTick()
       expect(stubPropCard()).toBeNull()
       hover(tagB)
-      await wait(300)
+      await wait(500)
       expect(stubCard()?.textContent).toBe(`卡片:${charB.name}`)
     } finally {
       outsideMousedown()

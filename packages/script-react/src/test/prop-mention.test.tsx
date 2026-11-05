@@ -294,11 +294,16 @@ describe('prop hover card (injected)', () => {
       const el = tag(editor)!
       expect(stubCard()).toBeNull()
 
+      vi.useFakeTimers()
       act(() => {
         el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
       })
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 300))
+      act(() => {
+        vi.advanceTimersByTime(499)
+      })
+      expect(stubCard()).toBeNull()
+      act(() => {
+        vi.advanceTimersByTime(1)
       })
       expect(stubCard()?.textContent).toBe('卡片:旧怀表')
       expect(popoverCard()).not.toBeNull()
@@ -308,8 +313,36 @@ describe('prop hover card (injected)', () => {
           new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }),
         )
       })
+      act(() => {
+        vi.advanceTimersByTime(250)
+      })
+      expect(stubCard()).toBeNull()
+    } finally {
+      editor.destroy()
+      unregister?.()
+      vi.useRealTimers()
+    }
+  })
+
+  it('cancels a pending hover card when the pointer leaves before 500ms', async () => {
+    const Card = ({ name }: PropCardProps) => <div data-testid="stub-prop-card">卡片:{name}</div>
+    const { editor, unregister } = setup(Card)
+    try {
+      await nextTick()
+      const el = tag(editor)!
+      act(() => {
+        el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      })
       await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 250))
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      })
+      act(() => {
+        el.dispatchEvent(
+          new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }),
+        )
+      })
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 450))
       })
       expect(stubCard()).toBeNull()
     } finally {
@@ -481,6 +514,25 @@ describe('mention tag hover affordance', () => {
     } finally {
       character.remove()
       prop.remove()
+      style.remove()
+    }
+  })
+
+  it('character and prop tags use a background-only treatment without borders', () => {
+    const style = document.createElement('style')
+    style.textContent = readFileSync(new NodeURL('../styles.css', import.meta.url), 'utf8')
+    document.head.appendChild(style)
+    try {
+      const rules = Array.from(style.sheet?.cssRules ?? [])
+      const ruleFor = (selector: string) =>
+        rules.find(
+          (rule): rule is CSSStyleRule =>
+            rule instanceof CSSStyleRule && rule.selectorText === selector,
+        )
+      expect(ruleFor('.dl-character-mention')?.style.border).toBe('none')
+      expect(ruleFor('.dl-prop-mention')?.style.border).toBe('none')
+      expect(ruleFor(".dl-prop-mention[data-invalid='true']")?.style.borderStyle).toBeUndefined()
+    } finally {
       style.remove()
     }
   })

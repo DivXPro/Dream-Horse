@@ -851,7 +851,7 @@
   opacity: 0.55;
 }
 
-/* Character mention: an inline atom rendered as a colored-border tag. The
+/* Character mention: an inline atom rendered as a background-only tag. The
    document stores only the character id; the name is dictionary-resolved at
    render time. The tag's main color follows the character's palette pick —
    the node view sets --dl-mention-color per mention; the green fallback
@@ -859,7 +859,7 @@
    color-mix so bright presets (amber etc.) stay readable on paper. */
 .dl-character-mention {
   --dl-mention-color: #3d8b68;
-  border: 1px solid var(--dl-mention-color);
+  border: none;
   border-radius: 4px;
   padding: 0 2px;
   color: color-mix(in srgb, var(--dl-mention-color) 68%, #1c1c1a);
@@ -882,7 +882,7 @@
    icon;nowrap 保证不撑高行。 */
 .dl-prop-mention {
   --dl-prop-mention-color: #b45309;
-  border: 1px solid color-mix(in srgb, var(--dl-prop-mention-color) 55%, transparent);
+  border: none;
   border-radius: 6px;
   padding: 0 6px;
   color: color-mix(in srgb, var(--dl-prop-mention-color) 78%, #1c1c1a);
@@ -905,10 +905,9 @@
   outline-offset: 1px;
 }
 
-/* 失效引用(道具已删除):虚线边框 + 警告色,节点与原名称保留在正文中。 */
+/* 失效引用(道具已删除):警告色背景,节点与原名称保留在正文中。 */
 .dl-prop-mention[data-invalid='true'] {
   --dl-prop-mention-color: #c2410c;
-  border-style: dashed;
 }
 
 /* Prop hover card popover: positioning shell only — the card content and
