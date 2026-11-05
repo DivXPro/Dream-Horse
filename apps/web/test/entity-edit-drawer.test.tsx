@@ -60,6 +60,13 @@ test('抽屉内添加关系后显示在关系列表', async () => {
   // 选对方角色（林萧之外只剩老周）+ 输入标签「师徒」→ 添加 → 关系行可见
   fireEvent.click(screen.getByRole('combobox', { name: '对方角色' }))
   fireEvent.click(await screen.findByRole('option', { name: '老周' }))
+  // 选中后触发器显示角色名(label),不是 character_002 这样的 id(value)。
+  await waitFor(() =>
+    expect(screen.getByRole('combobox', { name: '对方角色' })).toHaveTextContent('老周'),
+  )
+  expect(screen.getByRole('combobox', { name: '对方角色' })).not.toHaveTextContent(
+    'character_002',
+  )
   fireEvent.change(screen.getByLabelText('关系标签'), { target: { value: '师徒' } })
   fireEvent.click(screen.getByRole('button', { name: '添加关系' }))
 

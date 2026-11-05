@@ -235,8 +235,16 @@ export function VideoGenDialog({
           {providers.length > 1 && (
             <label className="flex flex-col gap-1.5">
               <span className="text-xs text-muted-foreground">生成服务</span>
-              <Select value={provider?.id ?? ''} onValueChange={(next) => setProviderId(next ?? '')}>
-                <SelectTrigger aria-label="生成服务" size="sm" className="w-full">
+              <Select
+                // Base UI 的 Select.Value 只从 items 解析 label;value=id 的
+                // 选择必须传 items,否则触发器显示 seedance 这样的原始 id。
+                items={providers.map((item) => ({
+                  value: item.id,
+                  label: PROVIDER_LABELS[item.id] ?? item.id,
+                }))}
+                value={provider?.id ?? ''}
+                onValueChange={(next) => setProviderId(next ?? '')}
+              >                <SelectTrigger aria-label="生成服务" size="sm" className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent alignItemWithTrigger={false}>

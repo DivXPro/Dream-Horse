@@ -626,8 +626,13 @@ export function EntityEditDrawer({
                     )
                   })}
                   <div className="flex items-center gap-2">
-                    <Select value={relationTo} onValueChange={(value) => setRelationTo(value)}>
-                      <SelectTrigger aria-label={config.relationTargetLabel} className="w-36">
+                    <Select
+                      // Base UI 的 Select.Value 只从 items 解析 label;
+                      // 不传会把选中值原样显示成 character_002 这样的 id。
+                      items={peers.map((peer) => ({ value: peer.id, label: peer.name }))}
+                      value={relationTo}
+                      onValueChange={(value) => setRelationTo(value)}
+                    >                      <SelectTrigger aria-label={config.relationTargetLabel} className="w-36">
                         <SelectValue placeholder={`选择${config.relationTargetLabel.slice(2)}`} />
                       </SelectTrigger>
                       <SelectContent alignItemWithTrigger={false}>
