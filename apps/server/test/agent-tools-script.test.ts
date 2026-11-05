@@ -29,7 +29,7 @@ describe('script tool declarations', () => {
       videoGen: { providers: new Map() },
       agentApi: unusedAgentApi,
     })
-    for (const name of ['read_script', 'create_scene', 'append_blocks', 'create_character_cue', 'set_scene_status', 'move_block', 'get_shots_by_scene', 'create_storyboard_shots', 'update_storyboard_shot', 'delete_storyboard_shot', 'delete_storyboard_shots']) {
+    for (const name of ['read_script', 'create_scene', 'append_blocks', 'create_character_cue', 'set_scene_status', 'move_block', 'get_shots_by_scene', 'create_storyboard_shots', 'create_production_shots', 'update_storyboard_shot', 'delete_storyboard_shot', 'delete_storyboard_shots']) {
       expect(tools[name], name).toBeDefined()
       expect(tools[name]?.execute, `${name} must be client-executed`).toBeUndefined()
     }

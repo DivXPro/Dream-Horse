@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
-import { CHARACTER_COLOR_PRESETS, createMemoryEntityStore, createDramaSession, seedFeatureFilm, seedFeatureFilmEntities } from '@dreamloom/script-core'
+import { CHARACTER_COLOR_PRESETS, createId, createMemoryEntityStore, createDramaSession, seedFeatureFilm, seedFeatureFilmEntities } from '@dreamloom/script-core'
+import type { ProductionRoll, ProductionShot } from '@dreamloom/script-core'
 import type { AppRuntime } from '../runtime.js'
 import { CLIENT_TOOL_NAMES, dispatchClientToolCall } from './client-tools.js'
 
@@ -11,6 +12,18 @@ function makeRuntime(withEntities = false): AppRuntime {
     assetStore: undefined as never,
     persistence: undefined as never,
   }
+}
+
+function addProductionRoll(runtime: AppRuntime): ProductionRoll {
+  const roll: ProductionRoll = {
+    id: createId('proll') as ProductionRoll['id'],
+    episodeId: 'episode_001' as ProductionRoll['episodeId'],
+    sceneId: 'scene_001' as ProductionRoll['sceneId'],
+    order: 0,
+    createdAt: 1,
+  }
+  runtime.session.upsertProductionRoll(roll)
+  return roll
 }
 
 describe('client script tools', () => {
@@ -288,12 +301,97 @@ describe('client script tools', () => {
     ).rejects.toThrow(/append_blocks failed/)
   })
 
-  test('CLIENT_TOOL_NAMES covers exactly the eleven client script tools', () => {
+  test('create_production_shots 向指定胶卷追加并解析 @人物', async () => {
+    const runtime = makeRuntime(true)
+    const roll = addProductionRoll(runtime)
+    const existing: ProductionShot = {
+      id: createId('pshot') as ProductionShot['id'],
+      episodeId: roll.episodeId,
+      sceneId: roll.sceneId,
+      rollId: roll.id,
+      order: 0,
+      text: '已有分镜',
+      durationMs: 1000,
+      createdAt: 1,
+    }
+    runtime.session.upsertProductionShot(existing)
+
+    const out = (await dispatchClientToolCall(runtime, 'create_production_shots', {
+      rollId: roll.id,
+      shots: [
+        { description: '@林萧 抬头望向吊机', durationMs: 2000 },
+        { description: '手提灯在雾中摇晃', durationMs: 3000 },
+      ],
+    })) as { shotIds: string[] }
+    expect(out.shotIds).toHaveLength(2)
+    const shots = runtime.session.getProductionShotsByRoll(roll.id)
+    expect(shots.map((shot) => shot.order)).toEqual([0, 1, 2])
+    expect(shots[1]).toMatchObject({
+      episodeId: roll.episodeId,
+      sceneId: roll.sceneId,
+      rollId: roll.id,
+      text: ' 抬头望向吊机',
+      durationMs: 2000,
+      mentions: [{ characterId: 'character_001', index: 0 }],
+    })
+    expect(shots[2]?.text).toBe('手提灯在雾中摇晃')
+  })
+
+  test('create_production_shots 拒绝未知人物且不写入悬空 mention', async () => {
+    const runtime = makeRuntime(true)
+    const roll = addProductionRoll(runtime)
+    await expect(
+      dispatchClientToolCall(runtime, 'create_production_shots', {
+        rollId: roll.id,
+        shots: [{ description: '@无名氏 推门而入', durationMs: 1000 }],
+      }),
+    ).rejects.toThrow(/不在人物字典中/)
+    expect(runtime.session.getProductionShotsByRoll(roll.id)).toEqual([])
+  })
+
+  test('create_production_shots 在现有与新增总时长超过胶卷预算时整批拒绝', async () => {
+    const runtime = makeRuntime(true)
+    const roll = addProductionRoll(runtime)
+    runtime.session.upsertProductionRoll({ ...roll, budgetSec: 5 })
+    runtime.session.upsertProductionShot({
+      id: createId('pshot') as ProductionShot['id'],
+      episodeId: roll.episodeId,
+      sceneId: roll.sceneId,
+      rollId: roll.id,
+      order: 0,
+      text: '已有四秒分镜',
+      durationMs: 4000,
+      createdAt: 1,
+    })
+
+    await expect(
+      dispatchClientToolCall(runtime, 'create_production_shots', {
+        rollId: roll.id,
+        shots: [{ description: '超出预算的两秒分镜', durationMs: 2000 }],
+      }),
+    ).rejects.toThrow(/总时长|预算/)
+    expect(runtime.session.getProductionShotsByRoll(roll.id)).toHaveLength(1)
+  })
+
+  test('create_production_shots 拒绝超过空胶卷预算的整批分镜', async () => {
+    const runtime = makeRuntime(true)
+    const roll = addProductionRoll(runtime)
+    await expect(
+      dispatchClientToolCall(runtime, 'create_production_shots', {
+        rollId: roll.id,
+        shots: [{ description: '十六秒分镜', durationMs: 16000 }],
+      }),
+    ).rejects.toThrow(/总时长|预算/)
+    expect(runtime.session.getProductionShotsByRoll(roll.id)).toEqual([])
+  })
+
+  test('CLIENT_TOOL_NAMES covers exactly the twelve client script tools', () => {
     expect([...CLIENT_TOOL_NAMES].sort()).toEqual(
       [
         'append_blocks',
         'create_character_cue',
         'create_scene',
+        'create_production_shots',
         'create_storyboard_shots',
         'delete_storyboard_shot',
         'delete_storyboard_shots',

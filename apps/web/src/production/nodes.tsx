@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Handle, Position } from '@xyflow/react'
 import {
   AlertTriangle,
@@ -13,7 +13,9 @@ import {
   Plus,
   RectangleHorizontal,
   RectangleVertical,
+  RefreshCw,
   Settings2,
+  Sparkles,
   Square,
   Trash2,
 } from 'lucide-react'
@@ -43,7 +45,12 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from '@/components/ui/select'
 import { ImageArea } from '../components/ImageArea.js'
 import { EntityCardById } from '../components/EntityMentionCard.js'
 import { GenErrorAlert } from '../components/GenErrorAlert.js'
@@ -60,8 +67,9 @@ import {
   videoTimeline,
 } from './flow-model.js'
 import { RollTimeline, segmentColor } from './roll-timeline.js'
-import { useProductionFlow, type RollFlowModel } from './flow-context.js'
+import { useProductionFlow, type ProductionFlowContextValue, type RollFlowModel } from './flow-context.js'
 import { assembleSceneRollBrief } from '../videogen/brief.js'
+import { requestAgentPrompt } from '../agent/prompt-request.js'
 
 /** 行内失败 Alert + 重试(与卡片/分镜卡统一的错误提示)。 */
 function InlineGenError({ title, message, onRetry }: { title: string; message: string; onRetry(): void }) {
@@ -69,7 +77,14 @@ function InlineGenError({ title, message, onRetry }: { title: string; message: s
 }
 
 /** 美术风格预设(影片级);空串表示「无风格」,不写入影片设置。 */
-const ART_STYLE_PRESETS = ['无风格', '黑色电影', '复古胶片', '日系清新', '写实电影', '赛璐珞动画'] as const
+const ART_STYLE_PRESETS = [
+  { name: '无风格', description: '不附加风格，保留原始画面' },
+  { name: '黑色电影', description: '高对比光影与冷峻氛围' },
+  { name: '复古胶片', description: '柔和颗粒与怀旧色彩' },
+  { name: '日系清新', description: '明亮通透与自然空气感' },
+  { name: '写实电影', description: '自然质感与克制电影光' },
+  { name: '赛璐珞动画', description: '平涂上色与清晰手绘轮廓' },
+] as const
 
 const RESOLUTIONS = [
   { value: '720p', label: '720p' },
@@ -105,7 +120,8 @@ function NodeShell({
       data-testid={testId}
       className={cn(
         'w-72 rounded-xl bg-card shadow-sm ring-1 ring-foreground/10',
-        (tone === 'shoot' || tone === 'roll') && 'w-96',
+        tone === 'roll' && 'w-[47.5rem]',
+        tone === 'shoot' && 'w-96',
       )}
     >
       <div className="border-b border-border/60 px-3 py-2">
@@ -121,11 +137,53 @@ function NodeShell({
 const nodeChrome =
   'rounded-lg border border-border/60 bg-background/60 px-2.5 py-2 text-xs'
 
+/** 单张与批量生图共用同一请求链，确保 references、binding 与同步回填一致。 */
+async function generateProductionShotImage(
+  flow: ProductionFlowContextValue,
+  shot: ProductionShot,
+): Promise<void> {
+  const { session, entityStore, settings, location, characters, imageGen, scene } = flow
+  if (!imageGen) return
+  const prompt = resolveInlineMentionText(shot.text, shot.mentions, entityStore, {
+    missingCharacter: 'skip',
+  })
+  const { ids: referenceAssetIds, labels, note } = collectStoryboardReferences(
+    location,
+    characters,
+    imageGen.maxReferences,
+  )
+  const job = await imageGen.createJob({
+    prompt,
+    ...(referenceAssetIds.length > 0 ? { mode: 'image_to_image' as const, referenceAssetIds } : {}),
+    size: { width: 1920, height: 1080 },
+    targetAssetType: 'production_shot',
+    refId: shot.id,
+    binding: { entity: 'productionShot', entityId: shot.id, sceneId: scene.sceneId },
+    brief: {
+      ...(settings.artStyle !== undefined && settings.artStyle !== ''
+        ? { artStyle: settings.artStyle }
+        : {}),
+      ...(location ? { location: location.name } : {}),
+      ...(characters.length > 0 ? { characters: characters.map((c) => c.name) } : {}),
+      ...(labels.length > 0 ? { references: labels } : {}),
+      ...(note !== undefined ? { note } : {}),
+    },
+  })
+  // 同步 provider 立即成功:直接落槽;异步 provider 由 binding 回填监听写。
+  const assetId = job.assetIds?.[0]
+  if (job.status === 'succeeded' && assetId !== undefined) {
+    const latest = session.getProductionShot(shot.id)
+    if (latest && latest.imageAssetId !== assetId) {
+      session.upsertProductionShot({ ...latest, imageAssetId: assetId })
+    }
+  }
+}
+
 /** 分镜卡(胶卷节点内部,非独立 flow 节点):文本(可编辑、@角色/道具 mention)
  *  + 自己的分镜图 + 时长展示 + 移动到胶卷。 */
 function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
   const flow = useProductionFlow()
-  const { session, entityStore, assetStore, settings, location, characters, imageGen, scene, allRolls } = flow
+  const { session, entityStore, assetStore, imageGen, allRolls } = flow
   const imageState = imageGen?.stateForRef(shot.id)
 
   const commitText = (text: string, mentions: InlineMention[]) => {
@@ -152,69 +210,26 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
   }
 
   /** 分镜图链:点击直接以分镜文本(mention 回填名字)为提示词出图,无弹窗。 */
-  const generate = async () => {
-    if (!imageGen) return
-    const prompt = resolveInlineMentionText(shot.text, shot.mentions, entityStore, {
-      missingCharacter: 'skip',
-    })
-    const { ids: referenceAssetIds, labels, note } = collectStoryboardReferences(
-      location,
-      characters,
-      imageGen.maxReferences,
-    )
-    const job = await imageGen.createJob({
-      prompt,
-      ...(referenceAssetIds.length > 0 ? { mode: 'image_to_image' as const, referenceAssetIds } : {}),
-      size: { width: 1920, height: 1080 },
-      targetAssetType: 'production_shot',
-      refId: shot.id,
-      binding: { entity: 'productionShot', entityId: shot.id, sceneId: scene.sceneId },
-      brief: {
-        ...(settings.artStyle !== undefined && settings.artStyle !== ''
-          ? { artStyle: settings.artStyle }
-          : {}),
-        ...(location ? { location: location.name } : {}),
-        ...(characters.length > 0 ? { characters: characters.map((c) => c.name) } : {}),
-        ...(labels.length > 0 ? { references: labels } : {}),
-        ...(note !== undefined ? { note } : {}),
-      },
-    })
-    // 同步 provider 立即成功:直接落槽;异步 provider 由 binding 回填监听写。
-    const assetId = job.assetIds?.[0]
-    if (job.status === 'succeeded' && assetId !== undefined) {
-      const latest = session.getProductionShot(shot.id)
-      if (latest && latest.imageAssetId !== assetId) {
-        session.upsertProductionShot({ ...latest, imageAssetId: assetId })
-      }
-    }
-  }
+  const generate = () => generateProductionShotImage(flow, shot)
 
   return (
     <div
+      data-film-frame="true"
       data-testid={`flow-shot-${shot.id}`}
-      className="flex flex-col gap-2 rounded-lg border border-border/60 bg-background/60 px-2.5 py-2"
+      className="mx-6 grid grid-cols-[minmax(0,1fr)_250px] gap-4 border-b border-border/60 px-4 py-4"
     >
-      <span className="text-[11px] font-semibold tracking-wide text-muted-foreground">
-        分镜 {index}
-      </span>
-      {/* nodrag:在文本里划选/点 @ 弹窗不能触发节点拖拽。 */}
-        <div className="nodrag flow-shot-editor rounded-md border border-border/60 px-2 py-1.5">
-          <ShotDescriptionEditor
-            description={shot.text}
-            mentions={shot.mentions ?? []}
-            dictionary={entityStore}
-            onCommit={commitText}
-          />
-        </div>
-        <div className="flex items-center gap-1.5">
-          {/* 时长统一在开拍节点的 RollTimeline 设置,这里只读展示;色点与时间轴分段同色。 */}
+      <div className="flex min-w-0 flex-col">
+        <div className="mb-2 flex items-center gap-1.5">
+          <span className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
+            <span className={cn('size-2 shrink-0 rounded-full', segmentColor(index - 1).dot)} />
+            分镜 {index}
+          </span>
           <span
             className={cn(
-              'flex items-center gap-1 text-[11px] tabular-nums',
+              'text-[11px] tabular-nums',
               durationSec < SEGMENT_MIN_SEC ? 'text-destructive' : 'text-muted-foreground',
             )}
           >
-            <span className={cn('size-2 shrink-0 rounded-full', segmentColor(index - 1).dot)} />
             时长 {durationSec}s
           </span>
           <span className="flex-1" />
@@ -265,22 +280,56 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
             <Trash2 />
           </Button>
         </div>
-        <div className="relative">
-          <ImageArea
-            imageUrl={shot.imageAssetId !== undefined ? assetStore.url(shot.imageAssetId) : null}
-            alt={`分镜 ${index} 分镜图`}
-            placeholder="尚无分镜图"
-            className="aspect-video w-full overflow-hidden rounded-lg border border-dashed border-border"
+        <span className="mb-1 text-[10px] text-muted-foreground">分镜提示词</span>
+        {/* nodrag:在文本里划选/点 @ 弹窗不能触发节点拖拽。 */}
+        <div className="nodrag flow-shot-editor">
+          <ShotDescriptionEditor
+            description={shot.text}
+            mentions={shot.mentions ?? []}
+            dictionary={entityStore}
+            onCommit={commitText}
           />
-          {imageState?.activeJob != null && (
-            <div
-              data-testid={`flow-shot-progress-${shot.id}`}
-              className="absolute inset-0 grid place-items-center rounded-lg bg-background/70 text-xs text-muted-foreground"
-            >
-              分镜图生成中…
-            </div>
-          )}
         </div>
+        <span className="mt-auto pt-2 text-[10px] text-muted-foreground/70">
+          支持 @ 引用人物、地点与道具
+        </span>
+      </div>
+      <div data-testid={`flow-shot-image-${shot.id}`} className="relative self-start">
+        <ImageArea
+          imageUrl={shot.imageAssetId !== undefined ? assetStore.url(shot.imageAssetId) : null}
+          alt={`分镜 ${index} 分镜图`}
+          placeholder="尚无分镜图"
+          className="aspect-video w-full overflow-hidden rounded-lg border border-dashed border-border"
+          actions={
+            <div
+              className={cn(
+                'nodrag absolute bottom-2 right-2 z-10 flex items-center gap-1 transition-opacity focus-within:opacity-100',
+                shot.imageAssetId !== undefined && 'opacity-0 group-hover:opacity-100',
+              )}
+            >
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                disabled={!imageGen || imageState?.activeJob != null}
+                aria-label={shot.imageAssetId !== undefined ? '重新生成分镜图' : '生成分镜图'}
+                title={shot.imageAssetId !== undefined ? '重新生成分镜图' : '生成分镜图'}
+                className="bg-black/50! text-white hover:bg-black/60! hover:text-white!"
+                data-testid={`flow-shot-gen-${shot.id}`}
+                onClick={() => void generate().catch(() => {})}
+              >
+                {shot.imageAssetId !== undefined ? <RefreshCw /> : <ImageIcon />}
+              </Button>
+            </div>
+          }
+        />
+        {imageState?.activeJob != null && (
+          <div
+            data-testid={`flow-shot-progress-${shot.id}`}
+            className="pointer-events-none absolute inset-0 grid place-items-center rounded-lg bg-background/70 text-xs text-muted-foreground"
+          >
+            分镜图生成中…
+          </div>
+        )}
         {imageState?.failedJob && !imageState.activeJob && (
           <InlineGenError
             title="生图失败"
@@ -288,25 +337,7 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
             onRetry={() => void generate().catch(() => {})}
           />
         )}
-        <div className="flex items-center gap-2">
-          {imageGen ? (
-            <Button
-              variant="outline"
-              size="xs"
-              disabled={imageState?.activeJob != null}
-              data-testid={`flow-shot-gen-${shot.id}`}
-              onClick={() => void generate().catch(() => {})}
-            >
-              <ImageIcon data-icon="inline-start" />
-              {shot.imageAssetId !== undefined ? '重新生成' : '生成分镜图'}
-            </Button>
-          ) : (
-            <Button variant="outline" size="xs" disabled title="AI 生图即将上线">
-              <ImageIcon data-icon="inline-start" />
-              生成分镜图
-            </Button>
-          )}
-        </div>
+      </div>
     </div>
   )
 }
@@ -384,6 +415,8 @@ export function RollFlowNode() {
   const flow = useProductionFlow()
   const { session, scene, scriptShots, currentRoll } = flow
   const { roll, shots } = currentRoll
+  const [batchSubmitting, setBatchSubmitting] = useState(false)
+  const batchSubmittingRef = useRef(false)
 
   const budgetSec = rollBudgetSec(roll)
   const totalSec = rollTotalSec(shots)
@@ -413,19 +446,42 @@ export function RollFlowNode() {
     })
   }
 
+  const missingImageShots = shots.filter(
+    (shot) =>
+      shot.imageAssetId === undefined && flow.imageGen?.stateForRef(shot.id).activeJob == null,
+  )
+  const generateImages = async () => {
+    if (batchSubmittingRef.current) return
+    batchSubmittingRef.current = true
+    setBatchSubmitting(true)
+    try {
+      const results = await Promise.allSettled(
+        missingImageShots.map((shot) => generateProductionShotImage(flow, shot)),
+      )
+      const failed = results.filter((result) => result.status === 'rejected').length
+      if (failed > 0) {
+        toast.error(`${failed} 张分镜图提交失败，其他分镜不受影响`)
+      } else {
+        toast.success(`已提交 ${missingImageShots.length} 张分镜图生成`)
+      }
+    } finally {
+      batchSubmittingRef.current = false
+      setBatchSubmitting(false)
+    }
+  }
+
+  const requestSmartShots = () => {
+    requestAgentPrompt(
+      `请阅读当前场景剧本，自动拆分画面分镜并追加到当前制片胶卷（episodeId: ${scene.episodeId}，sceneId: ${scene.sceneId}，rollId: ${roll.id}）。本卷总时长 ${budgetSec} 秒，每段至少 1 秒，追加分镜后总时长不得超过预算；人物使用字典中已有的 @真名。`,
+    )
+  }
+
   return (
     <>
-      <NodeShell
-        title="画面分镜"
-        tone="roll"
-        testId={`flow-roll-node-${roll.id}`}
-      >
-        {shots.map((shot, shotIndex) => (
-          <ShotCard key={shot.id} shot={shot} index={shotIndex + 1} />
-        ))}
-        <div className="flex items-center gap-2">
+      <NodeShell title="画面分镜" tone="roll" testId={`flow-roll-node-${roll.id}`}>
+        <div className="flex items-center gap-3">
           <span className="shrink-0 text-xs text-muted-foreground">总时长</span>
-          <Tabs
+          <Select
             value={String(budgetSec)}
             onValueChange={(value) => {
               const next = Number(value)
@@ -433,72 +489,137 @@ export function RollFlowNode() {
               if (next >= totalSec - 1e-6) patchRoll({ budgetSec: next })
             }}
           >
-            <TabsList className="h-7" aria-label="胶卷总时长">
+            <SelectTrigger
+              size="sm"
+              aria-label="胶卷总时长"
+              className="nodrag w-24 text-xs tabular-nums"
+              data-testid={`flow-roll-budget-${roll.id}`}
+            >
+              {budgetSec}s
+            </SelectTrigger>
+            <SelectContent align="start" alignItemWithTrigger={false}>
               {ROLL_BUDGET_OPTIONS.map((option) => {
                 const tooSmall = option < totalSec - 1e-6
                 return (
-                  <TabsTrigger
+                  <SelectItem
                     key={option}
                     value={String(option)}
                     disabled={tooSmall}
                     title={tooSmall ? `现有分镜已 ${totalSec}s,总时长不能比它小` : undefined}
-                    className="px-2 text-xs tabular-nums"
+                    className="text-xs tabular-nums"
                     data-testid={`flow-roll-budget-${roll.id}-${option}`}
                   >
                     {option}s
-                  </TabsTrigger>
+                  </SelectItem>
                 )
               })}
-            </TabsList>
-          </Tabs>
+            </SelectContent>
+          </Select>
         </div>
         <RollTimeline shots={shots} budgetSec={budgetSec} testId={`flow-timeline-${roll.id}`} />
-        {/* 添加分镜收口在胶卷节点:新段立即上时长轴;占满预算后禁用。 */}
-        <div className="flex items-center gap-1.5" data-testid="flow-add-shot">
-          <Button
-            variant="outline"
-            size="xs"
-            disabled={rollFull}
-            title={
-              rollFull ? `已达 ${budgetSec}s 总长上限,先缩短现有分镜或调大总时长` : undefined
-            }
-            onClick={() => addShot('')}
+        <div
+          data-testid={`flow-shot-list-${roll.id}`}
+          className="relative overflow-hidden rounded-lg border border-border/60"
+        >
+          <div
+            aria-hidden="true"
+            data-testid={`flow-film-rail-left-${roll.id}`}
+            className="pointer-events-none absolute bottom-0 left-0 top-0 flex w-6 justify-center border-r border-border/50 bg-muted/40"
           >
-            <Plus data-icon="inline-start" />
-            空白分镜
+            <div
+              className="h-full w-[7px] opacity-70"
+              style={{
+                background:
+                  'repeating-linear-gradient(180deg, transparent 0 10px, var(--muted-foreground) 10px 17px, transparent 17px 29px)',
+              }}
+            />
+          </div>
+          <div
+            aria-hidden="true"
+            data-testid={`flow-film-rail-right-${roll.id}`}
+            className="pointer-events-none absolute bottom-0 right-0 top-0 flex w-6 justify-center border-l border-border/50 bg-muted/40"
+          >
+            <div
+              className="h-full w-[7px] opacity-70"
+              style={{
+                background:
+                  'repeating-linear-gradient(180deg, transparent 0 10px, var(--muted-foreground) 10px 17px, transparent 17px 29px)',
+              }}
+            />
+          </div>
+          {shots.map((shot, shotIndex) => (
+            <ShotCard key={shot.id} shot={shot} index={shotIndex + 1} />
+          ))}
+          {/* 添加分镜是列表的新增行;新段立即上时长轴,占满预算后禁用。 */}
+          <div className="mx-6 flex items-center gap-1.5 px-4 py-2.5" data-testid="flow-add-shot">
+            <Button
+              variant="ghost"
+              size="xs"
+              disabled={rollFull}
+              title={rollFull ? `已达 ${budgetSec}s 总长上限,先缩短现有分镜或调大总时长` : undefined}
+              onClick={() => addShot('')}
+            >
+              <Plus data-icon="inline-start" />
+              添加分镜
+            </Button>
+            {scriptShots.length > 0 && (
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      disabled={rollFull}
+                      data-testid={`flow-add-shot-script-${roll.id}`}
+                    />
+                  }
+                >
+                  引用剧本分镜
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start">
+                  {scriptShots.map((scriptShot, scriptIndex) => (
+                    <DropdownMenuItem
+                      key={scriptShot.id}
+                      data-testid={`flow-add-shot-script-${roll.id}-${scriptShot.id}`}
+                      onClick={() => addShot(scriptShot.description, scriptShot.id)}
+                    >
+                      {scriptIndex + 1}. {scriptShot.description || '(空)'}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+            {rollFull && (
+              <span className="text-[10px] text-muted-foreground">
+                已达 {budgetSec}s 总长上限,不能再新增分镜
+              </span>
+            )}
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <Button
+            size="sm"
+            className="w-full"
+            disabled={rollFull}
+            title={rollFull ? '当前胶卷已满，请先缩短分镜或调大总时长' : undefined}
+            data-testid={`flow-roll-smart-${roll.id}`}
+            onClick={requestSmartShots}
+          >
+            <Sparkles data-icon="inline-start" />
+            智能分镜
           </Button>
-          {scriptShots.length > 0 && (
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    disabled={rollFull}
-                    data-testid={`flow-add-shot-script-${roll.id}`}
-                  />
-                }
-              >
-                引用剧本分镜
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">
-                {scriptShots.map((scriptShot, scriptIndex) => (
-                  <DropdownMenuItem
-                    key={scriptShot.id}
-                    data-testid={`flow-add-shot-script-${roll.id}-${scriptShot.id}`}
-                    onClick={() => addShot(scriptShot.description, scriptShot.id)}
-                  >
-                    {scriptIndex + 1}. {scriptShot.description || '(空)'}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-          {rollFull && (
-            <span className="text-[10px] text-muted-foreground">
-              已达 {budgetSec}s 总长上限,不能再新增分镜
-            </span>
-          )}
+          <Button
+            size="sm"
+            variant="secondary"
+            className="w-full"
+            disabled={!flow.imageGen || missingImageShots.length === 0 || batchSubmitting}
+            title={missingImageShots.length === 0 ? '当前卷分镜均已有图片' : '为所有缺图分镜批量生成图片'}
+            data-testid={`flow-roll-generate-images-${roll.id}`}
+            onClick={() => void generateImages()}
+          >
+            <ImageIcon data-icon="inline-start" />
+            生成分镜图
+          </Button>
         </div>
       </NodeShell>
       <Handle type="source" position={Position.Right} className="opacity-0" />
@@ -701,37 +822,49 @@ export function ShootFlowNode() {
                 >
                   <Palette />
                 </PopoverTrigger>
-                <PopoverContent align="end" sideOffset={8} className="w-[25rem] p-3">
+                <PopoverContent
+                  align="end"
+                  sideOffset={8}
+                  className="w-[36rem] max-w-[calc(100vw-2rem)] p-3"
+                >
                   <PopoverTitle className="mb-2 text-xs font-medium">画面风格</PopoverTitle>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-2 gap-2.5">
                     {ART_STYLE_PRESETS.map((preset) => {
                       const selected =
-                        preset === '无风格'
+                        preset.name === '无风格'
                           ? settings.artStyle === undefined || settings.artStyle === ''
-                          : settings.artStyle === preset
+                          : settings.artStyle === preset.name
                       return (
                         <button
-                          key={preset}
+                          key={preset.name}
                           type="button"
                           aria-pressed={selected}
-                          data-testid={`flow-shoot-style-${roll.id}-${preset}`}
+                          data-testid={`flow-shoot-style-${roll.id}-${preset.name}`}
                           className={cn(
-                            'overflow-hidden rounded-lg border bg-background text-left outline-none transition-colors hover:border-primary/50 focus-visible:ring-2 focus-visible:ring-ring/50',
+                            'relative aspect-video overflow-hidden rounded-lg border bg-muted text-left outline-none transition-colors hover:border-primary/50 focus-visible:ring-2 focus-visible:ring-ring/50',
                             selected ? 'border-primary ring-1 ring-primary/30' : 'border-border/60',
                           )}
                           onClick={() =>
-                            updateSettings({ artStyle: preset === '无风格' ? '' : preset })
+                            updateSettings({ artStyle: preset.name === '无风格' ? '' : preset.name })
                           }
                         >
                           <span
-                            data-testid={`flow-style-thumb-${roll.id}-${preset}`}
+                            data-testid={`flow-style-thumb-${roll.id}-${preset.name}`}
                             aria-hidden="true"
-                            className="block aspect-video w-full bg-muted/40"
+                            className="absolute inset-0 block bg-muted/60"
                           />
-                          <span className="flex items-center justify-between gap-2 px-2.5 py-2 text-xs">
-                            {preset}
-                            {selected && <Check className="size-3.5 shrink-0 text-primary" />}
+                          <span
+                            data-testid={`flow-style-overlay-${roll.id}-${preset.name}`}
+                            className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-3 pb-2.5 pt-8 text-white"
+                          >
+                            <span className="block text-sm font-medium">{preset.name}</span>
+                            <span className="mt-0.5 block text-[11px] leading-snug text-white/75">
+                              {preset.description}
+                            </span>
                           </span>
+                          {selected && (
+                            <Check className="absolute right-2 top-2 size-4 rounded-full bg-primary p-0.5 text-primary-foreground" />
+                          )}
                         </button>
                       )
                     })}

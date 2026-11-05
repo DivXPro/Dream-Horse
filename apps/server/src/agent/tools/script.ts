@@ -137,6 +137,17 @@ export function clientScriptToolDeclarations() {
       }),
     }),
 
+    create_production_shots: clientTool({
+      description: '智能分镜:向指定制片胶卷追加画面分镜。先读取剧本与目标胶卷,按用户给定的总时长拆分;只写制片分镜,不写剧本分镜。',
+      inputSchema: z.object({
+        rollId: z.string().describe('目标制片胶卷 ID'),
+        shots: z.array(z.object({
+          description: z.string().min(1).describe('可拍的画面描述;人物用 @真名 标记,人物须已在字典中'),
+          durationMs: z.number().int().min(1000).max(15000),
+        })).min(1).max(12),
+      }),
+    }),
+
     update_storyboard_shot: clientTool({
       description: '局部更新一个既有分镜的文本/配置,只传要改的字段。调整分镜用此工具,不要删除重建(重建会丢镜头图)。',
       inputSchema: z.object({

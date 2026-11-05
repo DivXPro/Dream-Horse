@@ -6,6 +6,7 @@ import {
   moveBlock,
   parseMentionMarkers,
   pickCharacterColor,
+  ROLL_MAX_SEC,
   setSceneStatus,
 } from '@dreamloom/script-core'
 import type {
@@ -15,6 +16,7 @@ import type {
   EntityDictionary,
   InlineMention,
   IntExt,
+  ProductionShot,
   SceneId,
   SceneStatus,
   Shot,
@@ -40,6 +42,7 @@ export const CLIENT_TOOL_NAMES: ReadonlySet<string> = new Set([
   'move_block',
   'get_shots_by_scene',
   'create_storyboard_shots',
+  'create_production_shots',
   'update_storyboard_shot',
   'delete_storyboard_shot',
   'delete_storyboard_shots',
@@ -189,6 +192,45 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
       ctx.session.upsertShot(shot)
       shotIds.push(shot.id)
     }
+    return { shotIds }
+  },
+
+  create_production_shots: (
+    ctx,
+    input: { rollId: string; shots: { description: string; durationMs: number }[] },
+  ) => {
+    const rollId = input.rollId as NonNullable<ProductionShot['rollId']>
+    const roll = ctx.session.getProductionRoll(rollId)
+    if (!roll) throw new Error('create_production_shots failed: roll not found')
+    // 先完整解析再写入:任一未知 @人物 都不得留下半批分镜或悬空引用。
+    const parsedShots = input.shots.map((shot) => parseShotDescription(ctx, shot.description))
+    const existingShots = ctx.session.getProductionShotsByRoll(rollId)
+    const budgetMs = (roll.budgetSec ?? ROLL_MAX_SEC) * 1000
+    const existingMs = existingShots.reduce((total, shot) => total + (shot.durationMs ?? 0), 0)
+    const incomingMs = input.shots.reduce((total, shot) => total + shot.durationMs, 0)
+    if (existingMs + incomingMs > budgetMs) {
+      throw new Error(
+        `create_production_shots failed: 分镜总时长 ${(existingMs + incomingMs) / 1000}s 超过胶卷预算 ${budgetMs / 1000}s`,
+      )
+    }
+    let order = existingShots.length
+    const shotIds: string[] = []
+    input.shots.forEach((shot, index) => {
+      const parsed = parsedShots[index]!
+      const productionShot: ProductionShot = {
+        id: createId('pshot') as ProductionShot['id'],
+        episodeId: roll.episodeId,
+        sceneId: roll.sceneId,
+        rollId,
+        order: order++,
+        text: parsed.text,
+        ...(parsed.mentions.length > 0 ? { mentions: parsed.mentions } : {}),
+        durationMs: shot.durationMs,
+        createdAt: Date.now(),
+      }
+      ctx.session.upsertProductionShot(productionShot)
+      shotIds.push(productionShot.id)
+    })
     return { shotIds }
   },
 
