@@ -28,7 +28,7 @@ export type FlowEdgeModel = {
   id: string
   source: string
   target: string
-  /** reference = 素材参考关系(虚线弱样式);main = 胶卷汇入拍摄的主线(箭头)。 */
+  /** reference = 素材参考关系(弱样式);main = 胶卷汇入拍摄的主线。 */
   kind: 'reference' | 'main'
 }
 
@@ -112,7 +112,7 @@ export function buildSceneFlow(input: SceneFlowInput): {
     y: overrides['shoot']?.y ?? 0,
   })
 
-  // 连线:素材 → 拍摄(虚线);胶卷 → 拍摄(箭头)。
+  // 连线:素材 → 拍摄(弱样式);胶卷 → 拍摄(主线)。
   for (const ref of refNodes) {
     edges.push({
       id: `${ref.id}->shoot`,

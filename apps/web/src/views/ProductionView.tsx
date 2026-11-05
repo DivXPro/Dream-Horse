@@ -4,7 +4,6 @@ import {
   Background,
   BackgroundVariant,
   Controls,
-  MarkerType,
   ReactFlow,
   type Edge,
   type Node,
@@ -303,9 +302,10 @@ export function ProductionView() {
         source: edge.source,
         target: edge.target,
         type: 'bezier',
-        ...(edge.kind === 'reference'
-          ? { style: { strokeDasharray: '4 4', opacity: 0.45 } }
-          : { markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 } }),
+        style: {
+          strokeWidth: 2,
+          ...(edge.kind === 'reference' ? { opacity: 0.45 } : {}),
+        },
       })),
     [flow.edges],
   )

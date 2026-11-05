@@ -30,8 +30,23 @@ vi.mock('sonner', () => ({
 // jsdom 里 React Flow 真身无法布局(需要 ResizeObserver/DOM 测量),
 // 用渲染节点组件的桩替代;节点组件本身仍走完整逻辑。
 vi.mock('@xyflow/react', () => ({
-  ReactFlow: ({ nodes, nodeTypes, colorMode }: never) => (
+  ReactFlow: ({ nodes, nodeTypes, colorMode, edges }: never) => (
     <div data-testid="react-flow" data-colormode={(colorMode as string) ?? 'system'}>
+      {(edges as {
+        id: string
+        style?: { strokeWidth?: number; strokeDasharray?: string }
+        markerStart?: unknown
+        markerEnd?: unknown
+      }[]).map((edge) => (
+        <div
+          key={edge.id}
+          data-testid={`rf-edge-${edge.id}`}
+          data-stroke-width={edge.style?.strokeWidth}
+          data-stroke-dasharray={edge.style?.strokeDasharray}
+          data-marker-start={edge.markerStart === undefined ? undefined : JSON.stringify(edge.markerStart)}
+          data-marker-end={edge.markerEnd === undefined ? undefined : JSON.stringify(edge.markerEnd)}
+        />
+      ))}
       {(nodes as { id: string; type: string; data: unknown }[]).map((node) => {
         const NodeComponent = (nodeTypes as Record<string, React.ComponentType<{ data: unknown }>>)[
           node.type
@@ -357,6 +372,23 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(screen.queryByTestId(`flow-shot-${shotA.id}`)).not.toBeInTheDocument()
     expect(screen.getByTestId(`flow-shoot-${rollB.id}`)).toBeInTheDocument()
     expect(screen.getByTestId(`roll-card-${rollB.id}`)).toHaveAttribute('aria-current', 'true')
+  })
+
+  test('画布连线统一为 2px 实线且不带箭头', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    upsertProductionShot(session, { rollId: roll.id })
+    renderView(session, entityStore)
+
+    const canvas = await screen.findByTestId('react-flow')
+    const edges = within(canvas).getAllByTestId(/^rf-edge-/)
+    expect(edges.length).toBeGreaterThan(1)
+    for (const edge of edges) {
+      expect(edge).toHaveAttribute('data-stroke-width', '2')
+      expect(edge).not.toHaveAttribute('data-stroke-dasharray')
+      expect(edge).not.toHaveAttribute('data-marker-start')
+      expect(edge).not.toHaveAttribute('data-marker-end')
+    }
   })
 
   test('包含分镜与时间轴的节点命名为「画面分镜」', async () => {
