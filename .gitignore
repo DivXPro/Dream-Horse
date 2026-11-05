@@ -40,3 +40,6 @@ apps/server/data/
 # Claude Code local scratch: one-off debug probes + local permission settings
 .claude/*.mjs
 .claude/settings.local.json
+
+# Superpowers skill-generated design docs (kept local)
+docs/superpowers/
