@@ -52,6 +52,7 @@ export type KlingVideoProviderConfig = {
 }
 
 const DEFAULT_BASE = 'https://api-beijing.klingai.com'
+const DEFAULT_MODEL = 'kling-4.0-flash'
 
 type CreateTaskResponse = {
   code?: number
@@ -87,11 +88,12 @@ function isOk(code: number | undefined): boolean {
 }
 
 /**
- * Kling 4.0 via the official Kling API (API-key auth, model in the path).
+ * Kling 4 Flash (Standard) / 4.0 (Pro) via the official Kling API
+ * (API-key auth, model in the path).
  *
  * Lifecycle:
- *   POST /text-to-video/kling-4.0 | /image-to-video/kling-4.0 |
- *        /omni-video/kling-4.0            → data.id
+ *   POST /text-to-video/<model> | /image-to-video/<model> |
+ *        /omni-video/<model>                       → data.id
  *   GET  /tasks?task_ids=<id>              → data[] with status and outputs
  *   succeeded → outputs[type=video].url (30-day retention, downloaded at once)
  *
@@ -218,10 +220,12 @@ export function createKlingVideoProvider(config: KlingVideoProviderConfig): Vide
 
   return {
     id: 'kling-video',
+    defaultModel: DEFAULT_MODEL,
     capabilities: CAPABILITIES,
     resources: createKlingResources({ apiKey: config.apiKey, baseUrl: base, fetchFn }),
 
     async generate(request): Promise<VideoGenResult> {
+      const model = encodeURIComponent(request.model ?? DEFAULT_MODEL)
       const keyframes = keyframeInputs(request)
       const hasFrames = keyframes.length > 0
       const hasOmni =
@@ -247,10 +251,10 @@ export function createKlingVideoProvider(config: KlingVideoProviderConfig): Vide
       }
 
       const endpoint = hasOmni
-        ? '/omni-video/kling-4.0'
+        ? `/omni-video/${model}`
         : hasFrames
-          ? '/image-to-video/kling-4.0'
-          : '/text-to-video/kling-4.0'
+          ? `/image-to-video/${model}`
+          : `/text-to-video/${model}`
       const payload = hasFrames || hasOmni
         ? { contents: buildContents(request, keyframes), settings, options }
         : { prompt: buildPrompt(request), settings, options }

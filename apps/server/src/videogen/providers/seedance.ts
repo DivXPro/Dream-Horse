@@ -197,6 +197,7 @@ export function createSeedanceVideoProvider(config: SeedanceProviderConfig): Vid
 
   return {
     id: 'seedance',
+    defaultModel,
     capabilities: CAPABILITIES,
 
     async generate(request): Promise<VideoGenResult> {

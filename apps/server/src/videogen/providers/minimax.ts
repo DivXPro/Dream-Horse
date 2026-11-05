@@ -70,6 +70,7 @@ export function createMiniMaxVideoProvider(config: MiniMaxVideoProviderConfig): 
 
   return {
     id: 'minimax-video',
+    defaultModel,
     capabilities: CAPABILITIES,
 
     async generate(request): Promise<VideoGenResult> {

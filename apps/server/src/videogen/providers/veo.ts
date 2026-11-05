@@ -75,6 +75,7 @@ export function createVeoProvider(config: VeoProviderConfig): VideoGenProvider {
 
   return {
     id: 'veo',
+    defaultModel,
     capabilities: CAPABILITIES,
 
     async generate(request): Promise<VideoGenResult> {

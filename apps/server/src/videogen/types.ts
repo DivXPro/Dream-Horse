@@ -152,6 +152,8 @@ export interface VideoGenResourceProvider {
 
 export interface VideoGenProvider {
   id: string // one of VIDEO_GEN_PROVIDER_IDS
+  /** Provider 默认模型 ID,供拍摄界面展示 Standard 的实际模型。 */
+  defaultModel?: string
   capabilities: VideoGenCapabilities
   /** Submit a generation; all v1 providers are async and resolve 'pending'. */
   generate(request: VideoGenRequest): Promise<VideoGenResult>

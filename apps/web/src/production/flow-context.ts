@@ -14,7 +14,7 @@ import type {
 } from '@dreamloom/script-core'
 import type { CreateImageJobBody, ImageGenJobDto } from '../imagegen/api.js'
 import type { RefImageState } from '../imagegen/useImageGenJobs.js'
-import type { CreateVideoJobBody, VideoGenJobDto } from '../videogen/api.js'
+import type { CreateVideoJobBody, VideoGenJobDto, VideoGenProviderDto } from '../videogen/api.js'
 import type { SceneVideoState } from '../videogen/useVideoGenJobs.js'
 
 /** 一卷的画布数据:胶卷 + 卷内分镜 + 视频任务状态 + 接力上下文。 */
@@ -61,6 +61,8 @@ export type ProductionFlowContextValue = {
   videoGen?:
     | {
         createJob(body: CreateVideoJobBody): Promise<VideoGenJobDto>
+        providers: VideoGenProviderDto[]
+        defaultProvider: string | null
       }
     | undefined
 }

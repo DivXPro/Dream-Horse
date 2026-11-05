@@ -25,6 +25,7 @@ function fakeAsyncProvider(id = 'fake-vid') {
   let polls = 0
   const provider: VideoGenProvider & { polls: () => number } = {
     id,
+    defaultModel: 'fake-standard-v1',
     polls: () => polls,
     capabilities: {
       modes: ['text_to_video', 'image_to_video'],
@@ -150,6 +151,23 @@ describe('video-gen routes', () => {
       resolutions: ['480p', '720p', '1080p'],
       maxFrames: 2,
     })
+    // Standard 使用 Provider 默认模型;未配置 Pro 时明确广告为不可用。
+    expect(providers[0].modelModes).toEqual([
+      {
+        id: 'standard',
+        label: 'Standard',
+        model: 'fake-standard-v1',
+        available: true,
+        capabilities: providers[0].capabilities,
+      },
+      {
+        id: 'pro',
+        label: 'Pro',
+        model: null,
+        available: false,
+        capabilities: providers[0].capabilities,
+      },
+    ])
   })
 
   test('async provider: POST → running, first GET pending, second GET finalized', async () => {
@@ -696,6 +714,14 @@ describe('video-gen routes', () => {
   test('productionLevel ultra picks the env-overridden tier model; classic stays default', async () => {
     process.env['VIDEO_GEN_ULTRA_MODEL_FAKE_VID'] = 'fake-ultra-v1'
     try {
+      const advertised = await app.inject({ method: 'GET', url: '/api/dramas/w-tier/video-gen/providers' })
+      expect(advertised.json().providers[0].modelModes[1]).toMatchObject({
+        id: 'pro',
+        label: 'Pro',
+        model: 'fake-ultra-v1',
+        available: true,
+      })
+
       const ultra = await app.inject({
         method: 'POST',
         url: '/api/dramas/w-tier/video-gen/jobs',

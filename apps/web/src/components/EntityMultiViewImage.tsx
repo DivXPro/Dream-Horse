@@ -48,7 +48,7 @@ export function EntityMultiViewImage({
     <Tabs value={view} onValueChange={(value) => setView(value as 'main' | 'multi')}>
       <TabsList
         aria-label={`${name}堪景图视图`}
-        className="absolute top-2 left-2 z-10 rounded-full bg-black/45 p-0.5 text-white opacity-0 backdrop-blur-sm transition-opacity focus-within:opacity-100 group-hover:opacity-100"
+        className="nodrag absolute top-2 left-2 z-10 rounded-full bg-black/45 p-0.5 text-white opacity-0 backdrop-blur-sm transition-opacity focus-within:opacity-100 group-hover:opacity-100"
       >
         <TabsTrigger
           value="main"
@@ -69,7 +69,7 @@ export function EntityMultiViewImage({
   ) : undefined
 
   const actions = busy ? undefined : (
-    <div className="absolute right-2 bottom-2 z-10 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+    <div className="nodrag absolute right-2 bottom-2 z-10 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
       {!viewingMulti && mainActions}
       {viewingMulti && multiView.onDelete !== undefined && (
         <Button

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { createKlingVideoProvider } from '../src/videogen/providers/kling.js'
+import { proModelForProvider } from '../src/videogen/service.js'
 import type { VideoGenRequest } from '../src/videogen/types.js'
 
 type Call = { url: string; init: RequestInit }
@@ -32,13 +33,13 @@ function baseRequest(overrides: Partial<VideoGenRequest> = {}): VideoGenRequest 
 const subOk = () =>
   okJson({ code: 0, message: 'ok', request_id: 'req_1', data: { id: 'task_1', status: 'submitted' } })
 
-describe('kling video provider (official 4.0)', () => {
-  test('text-to-video posts the 4.0 endpoint with settings and auth', async () => {
+describe('kling video provider (4 Flash / 4.0)', () => {
+  test('text-to-video posts the Flash endpoint with settings and auth', async () => {
     const { fetchFn, calls } = fakeFetch(subOk)
     const p = createKlingVideoProvider({ apiKey: 'k', fetchFn })
     const result = await p.generate(baseRequest())
     expect(result).toEqual({ kind: 'pending', providerTaskId: 'task_1' })
-    expect(calls[0]!.url).toBe('https://api-beijing.klingai.com/text-to-video/kling-4.0')
+    expect(calls[0]!.url).toBe('https://api-beijing.klingai.com/text-to-video/kling-4.0-flash')
     const headers = calls[0]!.init.headers as Record<string, string>
     expect(headers['authorization']).toBe('Bearer k')
     const body = JSON.parse(String(calls[0]!.init.body))
@@ -49,11 +50,32 @@ describe('kling video provider (official 4.0)', () => {
     })
   })
 
+  test('model tiers advertise Flash for Standard and 4.0 for Pro', () => {
+    const envKey = 'VIDEO_GEN_ULTRA_MODEL_KLING_VIDEO'
+    const previous = process.env[envKey]
+    delete process.env[envKey]
+    try {
+      const p = createKlingVideoProvider({ apiKey: 'k', fetchFn: fakeFetch(subOk).fetchFn })
+      expect(p.defaultModel).toBe('kling-4.0-flash')
+      expect(proModelForProvider('kling-video')).toBe('kling-4.0')
+    } finally {
+      if (previous === undefined) delete process.env[envKey]
+      else process.env[envKey] = previous
+    }
+  })
+
+  test('request.model selects the endpoint model instead of the Flash default', async () => {
+    const { fetchFn, calls } = fakeFetch(subOk)
+    const p = createKlingVideoProvider({ apiKey: 'k', fetchFn })
+    await p.generate(baseRequest({ model: 'kling-custom-test' }))
+    expect(calls[0]!.url).toBe('https://api-beijing.klingai.com/text-to-video/kling-custom-test')
+  })
+
   test('base url override is honoured', async () => {
     const { fetchFn, calls } = fakeFetch(subOk)
     const p = createKlingVideoProvider({ apiKey: 'k', baseUrl: 'https://api-singapore.klingai.com/', fetchFn })
     await p.generate(baseRequest())
-    expect(calls[0]!.url).toBe('https://api-singapore.klingai.com/text-to-video/kling-4.0')
+    expect(calls[0]!.url).toBe('https://api-singapore.klingai.com/text-to-video/kling-4.0-flash')
   })
 
   test('image-to-video sends first/last frames as contents without aspect_ratio', async () => {
@@ -67,7 +89,7 @@ describe('kling video provider (official 4.0)', () => {
         frameUrls: { first: 'https://my.host/a1', last: 'https://my.host/a2' },
       }),
     )
-    expect(calls[0]!.url).toBe('https://api-beijing.klingai.com/image-to-video/kling-4.0')
+    expect(calls[0]!.url).toBe('https://api-beijing.klingai.com/image-to-video/kling-4.0-flash')
     const body = JSON.parse(String(calls[0]!.init.body))
     expect(body.settings).toEqual({ resolution: '1080p', duration: 5 })
     expect(body.contents).toEqual([
@@ -119,7 +141,7 @@ describe('kling video provider (official 4.0)', () => {
         options: { negativePrompt: '模糊' },
       }),
     )
-    expect(calls[0]!.url).toBe('https://api-beijing.klingai.com/omni-video/kling-4.0')
+    expect(calls[0]!.url).toBe('https://api-beijing.klingai.com/omni-video/kling-4.0-flash')
     const body = JSON.parse(String(calls[0]!.init.body))
     expect(body.contents.map((item: { type: string }) => item.type)).toEqual([
       'prompt',
@@ -209,7 +231,7 @@ describe('kling video provider (official 4.0)', () => {
         referenceImageLabels: ['角色「林萧」形象图'],
       }),
     )
-    expect(calls[0]!.url).toBe('https://api-beijing.klingai.com/omni-video/kling-4.0')
+    expect(calls[0]!.url).toBe('https://api-beijing.klingai.com/omni-video/kling-4.0-flash')
     const body = JSON.parse(String(calls[0]!.init.body))
     expect(body.contents[1]).toEqual({
       type: 'refer_image',

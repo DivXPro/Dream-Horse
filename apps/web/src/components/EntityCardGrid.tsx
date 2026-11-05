@@ -180,7 +180,7 @@ function LookNoteEditor({
     <textarea
       data-testid={testId}
       aria-label="服化道描述"
-      className="min-h-15 w-full resize-none rounded-lg border border-border/60 bg-transparent p-2 text-[13px] leading-5 text-foreground placeholder:text-muted-foreground/70"
+      className="nodrag min-h-15 w-full resize-none rounded-lg border border-border/60 bg-transparent p-2 text-[13px] leading-5 text-foreground placeholder:text-muted-foreground/70"
       placeholder={LOOK_NOTE_PLACEHOLDER}
       value={draft}
       onChange={(event) => {
@@ -354,7 +354,7 @@ export function EntityCard({
       >
         <TabsList
           aria-label={`${item.name}定妆照视图`}
-          className="absolute top-2 left-2 z-10 rounded-full bg-black/45 p-0.5 text-white opacity-0 backdrop-blur-sm transition-opacity focus-within:opacity-100 group-hover:opacity-100"
+          className="nodrag absolute top-2 left-2 z-10 rounded-full bg-black/45 p-0.5 text-white opacity-0 backdrop-blur-sm transition-opacity focus-within:opacity-100 group-hover:opacity-100"
         >
           {(
             [
@@ -395,7 +395,7 @@ export function EntityCard({
       return undefined
     }
     return (
-      <div className="absolute right-2 bottom-2 z-10 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+      <div className="nodrag absolute right-2 bottom-2 z-10 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
         {showThreeViewDelete && (
           <Button
             variant="ghost"
@@ -510,7 +510,7 @@ export function EntityCard({
     )
   })()
   const mainHoverActions = mainHoverActionButtons !== undefined ? (
-    <div className="absolute right-2 bottom-2 z-10 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+    <div className="nodrag absolute right-2 bottom-2 z-10 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
       {mainHoverActionButtons}
     </div>
   ) : undefined
@@ -535,7 +535,7 @@ export function EntityCard({
           伪元素透出(中间角)或显式铺满(after)形成漏色;故按钮叠一层径向渐变
           把角盒内弧线外侧补成 var(--card),after 底色也用 card。 */}
       {hasLook && (
-        <div role="tablist" aria-label={`${item.name}卡片视图`} className="flex">
+        <div role="tablist" aria-label={`${item.name}卡片视图`} className="nodrag flex">
           {(
             [
               ['main', '形象'],
@@ -735,7 +735,7 @@ export function EntityCard({
             </>
           )}
         </CardContent>
-        <CardFooter className="gap-2">
+        <CardFooter className="nodrag gap-2">
           {lookActive ? (
             <>
               {/* 服化道 tab:仅图片操作——无定妆照「上传」,有定妆照「上传/删除」,

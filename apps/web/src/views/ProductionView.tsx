@@ -387,7 +387,7 @@ export function ProductionView() {
       videoGen:
         videoGen === undefined
           ? undefined
-          : { createJob: videoJobs.createJob },
+          : { createJob: videoJobs.createJob, providers: videoJobs.providers, defaultProvider: videoJobs.defaultProvider },
     }
   }, [
     currentInput,
@@ -403,6 +403,8 @@ export function ProductionView() {
     imageJobs.createJob,
     imageJobs.maxReferences,
     videoJobs.createJob,
+    videoJobs.providers,
+    videoJobs.defaultProvider,
   ])
 
   // 胶卷手动管理:在当前场次末尾追加一卷(空卷允许存在),并选中新卷。

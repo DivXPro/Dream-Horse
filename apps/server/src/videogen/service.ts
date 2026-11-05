@@ -131,9 +131,17 @@ const PRODUCTION_LEVELS: ProductionLevel[] = ['classic', 'ultra']
  */
 const ULTRA_MODELS: Record<string, string | undefined> = {
   seedance: undefined,
-  'kling-video': undefined,
+  'kling-video': 'kling-4.0',
   veo: undefined,
   'minimax-video': undefined,
+}
+
+/** Pro 模型配置是能力广告与实际选型的共同来源,避免 UI 与服务端判断漂移。 */
+export function proModelForProvider(providerId: string): string | undefined {
+  return (
+    process.env[`VIDEO_GEN_ULTRA_MODEL_${providerId.toUpperCase().replace(/-/g, '_')}`] ??
+    ULTRA_MODELS[providerId]
+  )
 }
 
 function briefString(value: unknown, field: string, max: number): string | undefined {
@@ -389,10 +397,7 @@ export class VideoGenService implements GenJobAdvancer {
     // 制作水平: ultra swaps in the provider's tier model unless the caller
     // passed an explicit model; unknown tiers fall back to the default.
     const explicitModel = typeof b['model'] === 'string' ? b['model'] : undefined
-    const ultraModel =
-      productionLevel === 'ultra'
-        ? process.env[`VIDEO_GEN_ULTRA_MODEL_${provider.id.toUpperCase().replace(/-/g, '_')}`] ?? ULTRA_MODELS[provider.id]
-        : undefined
+    const ultraModel = productionLevel === 'ultra' ? proModelForProvider(provider.id) : undefined
     const model = explicitModel ?? ultraModel
 
     if (!caps.modes.includes(mode)) {

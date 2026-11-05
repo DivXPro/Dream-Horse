@@ -77,40 +77,52 @@ export type VideoGenJobDto = {
   updatedAt: number
 }
 
+export type VideoGenCapabilitiesDto = {
+  modes: Array<'text_to_video' | 'image_to_video'>
+  aspectRatios: string[]
+  durationRange: [number, number]
+  resolutions: string[]
+  maxFrames: 0 | 1 | 2
+  frameInput: 'bytes' | 'url'
+  /** Advanced, capability-gated limits (omitted = unsupported). */
+  maxKeyframes?: number
+  maxReferenceImages?: number
+  maxReferenceVideos?: number
+  maxSubjects?: number
+  maxVoices?: number
+  maxTotalImages?: number
+  maxTotalReferences?: number
+  supports: {
+    seed: boolean
+    negativePrompt: boolean
+    watermark: boolean
+    audio: boolean
+    cameraFixed: boolean
+    lastFrame: boolean
+    /** 多关键帧拼接(见 server VideoGenCapabilities.supports.keyframes)。 */
+    keyframes: boolean
+    videoEdit?: boolean
+    videoExtend?: boolean
+    mixedReferences?: boolean
+  }
+  execution: 'async'
+}
+
+/** Standard/Pro 模型模式;能力随模式返回,未配置的 Pro 为 available=false。 */
+export type VideoGenModelModeDto = {
+  id: 'standard' | 'pro'
+  label: 'Standard' | 'Pro'
+  model: string | null
+  available: boolean
+  capabilities: VideoGenCapabilitiesDto
+}
+
 export type VideoGenProviderDto = {
   id: string
   /** Whether the provider exposes subject/voice resources. */
   resources?: boolean
-  capabilities: {
-    modes: Array<'text_to_video' | 'image_to_video'>
-    aspectRatios: string[]
-    durationRange: [number, number]
-    resolutions: string[]
-    maxFrames: 0 | 1 | 2
-    frameInput: 'bytes' | 'url'
-    /** Advanced, capability-gated limits (omitted = unsupported). */
-    maxKeyframes?: number
-    maxReferenceImages?: number
-    maxReferenceVideos?: number
-    maxSubjects?: number
-    maxVoices?: number
-    maxTotalImages?: number
-    maxTotalReferences?: number
-    supports: {
-      seed: boolean
-      negativePrompt: boolean
-      watermark: boolean
-      audio: boolean
-      cameraFixed: boolean
-      lastFrame: boolean
-      /** 多关键帧拼接(见 server VideoGenCapabilities.supports.keyframes)。 */
-      keyframes: boolean
-      videoEdit?: boolean
-      videoExtend?: boolean
-      mixedReferences?: boolean
-    }
-    execution: 'async'
-  }
+  capabilities: VideoGenCapabilitiesDto
+  modelModes: VideoGenModelModeDto[]
 }
 
 /** Body for createVideoJob — the fields the shot-card dialog produces. */

@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { isVideoGenError, VideoGenError } from '../videogen/errors.js'
-import { VideoGenService } from '../videogen/service.js'
+import { proModelForProvider, VideoGenService } from '../videogen/service.js'
 
 function errorEnvelope(reply: FastifyReply, err: VideoGenError) {
   switch (err.code) {
@@ -21,11 +21,31 @@ export function videoGenRoutes(app: FastifyInstance) {
   // GET /api/dramas/:dramaId/video-gen/providers
   // Capability advertisement for the UI (dialog options are capability-driven).
   app.get('/api/dramas/:dramaId/video-gen/providers', async () => ({
-    providers: [...app.videoGen.providers.values()].map((p) => ({
-      id: p.id,
-      capabilities: p.capabilities,
-      resources: p.resources !== undefined,
-    })),
+    providers: [...app.videoGen.providers.values()].map((p) => {
+      const proModel = proModelForProvider(p.id)
+      return {
+        id: p.id,
+        capabilities: p.capabilities,
+        resources: p.resources !== undefined,
+        // Standard/Pro 各自携带能力,UI 只按所选模型决定选项可用性。
+        modelModes: [
+          {
+            id: 'standard',
+            label: 'Standard',
+            model: p.defaultModel ?? null,
+            available: true,
+            capabilities: p.capabilities,
+          },
+          {
+            id: 'pro',
+            label: 'Pro',
+            model: proModel ?? null,
+            available: proModel !== undefined,
+            capabilities: p.capabilities,
+          },
+        ],
+      }
+    }),
     defaultProvider: app.videoGen.defaultProvider ?? null,
   }))
 

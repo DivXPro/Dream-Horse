@@ -515,7 +515,7 @@ export type SceneProduction = z.infer<typeof SceneProductionSchema>
 /** Film-level production settings (美术风格/清晰度/制作水平/胶卷时长预算). */
 export const ProductionSettingsSchema = z.object({
   artStyle: z.string().optional(),
-  resolution: z.enum(['480p', '720p', '1080p']).optional(),
+  resolution: z.enum(['480p', '720p', '1080p', '4k']).optional(),
   productionLevel: z.enum(['classic', 'ultra']).optional(),
   /** 画幅比例;未设置时客户端不传,保留服务端 adaptive/默认行为。 */
   aspectRatio: z.enum(['16:9', '9:16', '1:1', '4:3', '3:4', 'adaptive']).optional(),
