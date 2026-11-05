@@ -304,6 +304,22 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(within(view).queryByRole('heading', { level: 1 })).not.toBeInTheDocument()
   })
 
+  test('剧集选择与场次导航合并在同一面板,并移除影片统计入口', async () => {
+    const { session, entityStore } = makeWorld()
+    renderView(session, entityStore)
+
+    const panel = await screen.findByTestId('production-navigation-panel')
+    expect(within(panel).getByRole('combobox', { name: '选择剧集' })).toBeInTheDocument()
+    expect(within(panel).getByTestId('scene-rail')).toBeInTheDocument()
+    expect(within(panel).getByTestId('production-show-omitted')).toBeInTheDocument()
+    const episode = within(panel).getByRole('combobox', { name: '选择剧集' })
+    const omitted = within(panel).getByTestId('production-show-omitted')
+    const rail = within(panel).getByTestId('scene-rail')
+    expect(episode.compareDocumentPosition(omitted) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+    expect(omitted.compareDocumentPosition(rail) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+    expect(screen.queryByTestId('production-stats')).not.toBeInTheDocument()
+  })
+
   test('导航列出所有场次,默认打开第一场并回写路由', async () => {
     const { session, entityStore } = makeWorld()
     renderView(session, entityStore)
@@ -319,13 +335,17 @@ describe('ProductionView 场次导航与泳道', () => {
     await waitFor(() => expect(location.hash).toBe('#/dramas/drama_test/production/episode_001/scene_001'))
   })
 
-  test('场次 tab 只显示序号与场名,不显示就绪/成片状态图标', async () => {
+  test('场次 tab 只显示序号与场名,不显示分镜数或就绪/成片状态图标', async () => {
     const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    upsertProductionShot(session, { rollId: roll.id })
     renderView(session, entityStore)
 
+    const sceneWithShot = await screen.findByTestId('scene-rail-item-scene_001')
+    expect(sceneWithShot).not.toHaveTextContent('1镜')
     // scene_002 无制片分镜,旧逻辑会在 tab 上显示 ⚠;状态图标移除后 tab 内
     // 不应再有任何图标(就绪清单仍在开拍节点里展示)。
-    const item = await screen.findByTestId('scene-rail-item-scene_002')
+    const item = screen.getByTestId('scene-rail-item-scene_002')
     expect(item.querySelectorAll('svg')).toHaveLength(0)
   })
 
@@ -1353,6 +1373,18 @@ describe('ProductionView 主题与 OMITTED 过滤', () => {
     expect(await screen.findByTestId('react-flow')).toHaveAttribute('data-colormode', 'system')
   })
 
+  test('没有 OMITTED 场次时筛选仍可操作', async () => {
+    const { session, entityStore } = makeWorld()
+    renderView(session, entityStore)
+
+    const trigger = await screen.findByTestId('production-show-omitted')
+    expect(trigger).toBeEnabled()
+    fireEvent.click(trigger)
+    expect(trigger).toHaveAttribute('aria-label', 'OMITTED 场次已显示')
+    expect(trigger.querySelector('.lucide-eye')).not.toBeNull()
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
   test('OMITTED 场次默认不出现在场次导航', async () => {
     const { session, entityStore } = makeWorld()
     setSceneStatus(session, { sceneId: 'scene_002' as SceneId, status: 'omitted' })
@@ -1362,8 +1394,9 @@ describe('ProductionView 主题与 OMITTED 过滤', () => {
     expect(within(rail).getByText(SCENE_HEADINGS[0]!)).toBeInTheDocument()
     expect(within(rail).queryByText(SCENE_HEADINGS[1]!)).not.toBeInTheDocument()
     expect(within(rail).getByText(SCENE_HEADINGS[2]!)).toBeInTheDocument()
-    // 过滤器入口常显,并给出已省略场数。
-    expect(screen.getByRole('button', { name: /已省略 \(1\)/ })).toBeInTheDocument()
+    // 过滤器使用图标表达当前隐藏状态,不再显示计数文本。
+    const trigger = screen.getByRole('button', { name: 'OMITTED 场次已隐藏' })
+    expect(trigger.querySelector('.lucide-eye-off')).not.toBeNull()
   })
 
   test('打开「显示已省略」后 OMITTED 场次置灰出现在导航,点选后画布照常显示', async () => {
@@ -1371,10 +1404,13 @@ describe('ProductionView 主题与 OMITTED 过滤', () => {
     setSceneStatus(session, { sceneId: 'scene_002' as SceneId, status: 'omitted' })
     renderView(session, entityStore)
 
-    fireEvent.click(screen.getByRole('button', { name: /已省略/ }))
+    const trigger = screen.getByTestId('production-show-omitted')
+    fireEvent.click(trigger)
     const rail = await screen.findByTestId('scene-rail')
     const item = within(rail).getByTestId('scene-rail-item-scene_002')
     expect(item.closest('[data-omitted="true"]')).not.toBeNull()
+    expect(trigger).toHaveAttribute('aria-label', 'OMITTED 场次已显示')
+    expect(trigger.querySelector('.lucide-eye')).not.toBeNull()
 
     fireEvent.click(item)
     // 画布照常:本场无卷,显示「还没有胶卷」引导即算选中成功。

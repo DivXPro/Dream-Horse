@@ -11,7 +11,7 @@ import {
   type OnNodesChange,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { BarChart3, EyeOff } from 'lucide-react'
+import { Eye, EyeOff } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import { createId } from '@dreamloom/script-core'
 import type {
@@ -23,7 +23,7 @@ import type {
   Prop,
   SceneId,
 } from '@dreamloom/script-core'
-import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   Select,
   SelectContent,
@@ -76,7 +76,7 @@ export function ProductionView() {
   const imageJobs = useImageGenJobs(imageGen ?? null)
   const videoJobs = useVideoGenJobs(videoGen ?? null)
   const { stateForRef } = imageJobs
-  const { stateForScene, stateForRoll } = videoJobs
+  const { stateForRoll } = videoJobs
 
   // 版本计数:session/entityStore 任何写入都触发派生数据重算。
   const [version, setVersion] = useState(0)
@@ -135,8 +135,8 @@ export function ProductionView() {
     [scenes, session, entityStore, version],
   )
 
-  // 场次分流:导航默认隐藏剧本里标为 OMITTED 的场,顶部「已省略」开关可
-  // 临时显示(置灰);OMITTED 场始终不进接力链与统计。
+  // 场次分流:导航默认隐藏剧本里标为 OMITTED 的场,顶部眼睛图标可
+  // 临时切换显示(置灰);OMITTED 场始终不进接力链。
   const activeInputs = sceneInputs
   const [showOmitted, setShowOmitted] = useState(false)
   const railInputs = useMemo(
@@ -150,7 +150,6 @@ export function ProductionView() {
     () => activeInputs.filter((input) => input.scene.status !== 'omitted'),
     [activeInputs],
   )
-  const omittedCount = activeInputs.length - sequenceInputs.length
 
   // 当前场次:路由 sceneId 有效则用之,否则回落第一场并回写 URL。
   const currentInput = useMemo(() => {
@@ -328,30 +327,16 @@ export function ProductionView() {
     [currentInput, session],
   )
 
-  // 导航项:序号/场名/分镜数;就绪状态不在这里展示(见开拍节点就绪清单)。
+  // 导航项:序号/场名;分镜数与就绪状态不在这里展示。
   const railItems = useMemo<SceneRailItem[]>(
     () =>
       railInputs.map((input) => ({
         sceneId: input.scene.sceneId,
         title: input.scene.headingText,
-        shotCount: input.shots.length,
         omitted: input.scene.status === 'omitted',
       })),
     [railInputs],
   )
-
-  // 影片统计:场次数 / 制片分镜数 / 有图分镜 / 已成片(OMITTED 场不计)。
-  const stats = useMemo(() => {
-    let shotCount = 0
-    let imaged = 0
-    let filmed = 0
-    for (const input of sequenceInputs) {
-      shotCount += input.shots.length
-      imaged += input.shots.filter((shot) => shot.imageAssetId !== undefined).length
-      if (stateForScene(input.scene.sceneId).versions.length > 0) filmed += 1
-    }
-    return { rolls: sequenceInputs.length, shots: shotCount, imaged, filmed }
-  }, [sequenceInputs, stateForScene])
 
   const updateSettings = useCallback(
     (patch: Partial<ProductionSettings>) => {
@@ -425,9 +410,12 @@ export function ProductionView() {
 
   return (
     <div className="flex h-full flex-col" data-testid="production-view">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-sidebar px-6 py-3 backdrop-blur-xl">
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          {episodeId !== undefined && (
+      <div
+        className="flex shrink-0 items-center gap-2 border-b border-border bg-sidebar px-4 py-2 backdrop-blur-xl"
+        data-testid="production-navigation-panel"
+      >
+        {episodeId !== undefined && (
+          <>
             <Select
               value={episodeId}
               onValueChange={(value) => {
@@ -435,7 +423,7 @@ export function ProductionView() {
                 navigate({ name: 'production', episodeId: value })
               }}
             >
-              <SelectTrigger size="sm" aria-label="选择剧集" className="w-28">
+              <SelectTrigger size="sm" aria-label="选择剧集" className="w-28 shrink-0">
                 <span className="flex flex-1 truncate text-left">
                   {session.getEpisodeTitle(episodeId) ?? '未命名'}
                 </span>
@@ -448,51 +436,36 @@ export function ProductionView() {
                 ))}
               </SelectContent>
             </Select>
-          )}
-          {/* 拍摄设置(风格/画幅/清晰度/制作水平)收口在画布拍摄节点上。 */}
-          <Button
-            variant="outline"
-            size="sm"
-            aria-pressed={showOmitted}
-            aria-label={`已省略 (${omittedCount})`}
-            data-testid="production-show-omitted"
-            disabled={omittedCount === 0}
-            onClick={() => setShowOmitted((value) => !value)}
-          >
-            <EyeOff data-icon="inline-start" />
-            已省略 {omittedCount}
-          </Button>
-          <Popover>
-            <PopoverTrigger
-              render={
-                <Button variant="outline" size="sm" aria-label="影片统计" data-testid="production-stats" />
-              }
-            >
-              <BarChart3 data-icon="inline-start" />
-              统计
-            </PopoverTrigger>
-            <PopoverContent align="end" className="w-48">
-              <PopoverTitle>影片统计</PopoverTitle>
-              <dl className="mt-2 flex flex-col gap-1 text-xs">
-                {(
-                  [
-                    ['场次数', stats.rolls],
-                    ['制片分镜', stats.shots],
-                    ['有图分镜', stats.imaged],
-                    ['已成片', stats.filmed],
-                  ] as const
-                ).map(([label, value]) => (
-                  <div key={label} className="flex items-center justify-between">
-                    <dt className="text-muted-foreground">{label}</dt>
-                    <dd className="font-medium" data-testid={`production-stat-${label}`}>
-                      {value}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </PopoverContent>
-          </Popover>
-        </div>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={showOmitted ? 'OMITTED 场次已显示' : 'OMITTED 场次已隐藏'}
+                    aria-pressed={showOmitted}
+                    data-testid="production-show-omitted"
+                    onClick={() => setShowOmitted((value) => !value)}
+                  />
+                }
+              >
+                {showOmitted ? <Eye /> : <EyeOff />}
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                {showOmitted ? '隐藏 OMITTED 场次' : '显示 OMITTED 场次'}
+              </TooltipContent>
+            </Tooltip>
+            <div aria-hidden="true" className="h-5 w-px shrink-0 bg-border" />
+          </>
+        )}
+        <SceneRail
+          items={railItems}
+          activeSceneId={currentSceneId}
+          onSelect={(sceneId) => {
+            if (episodeId === undefined) return
+            navigate({ name: 'production', episodeId, sceneId: sceneId as SceneId })
+          }}
+        />
       </div>
       {episodeId === undefined ? (
         <p className="px-6 py-10 text-sm text-muted-foreground">还没有剧集,去写作页新建一集。</p>
@@ -500,18 +473,10 @@ export function ProductionView() {
         <p className="px-6 py-10 text-sm text-muted-foreground">
           {scenes.length === 0
             ? '本集还没有场次,去剧本里写一场戏,这里会自动生成胶卷。'
-            : '本集的场次都在剧本里标为 OMITTED,打开顶部「已省略」开关即可查看。'}
+            : '本集的场次都在剧本里标为 OMITTED,点击顶部眼睛图标即可显示。'}
         </p>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col">
-          <SceneRail
-            items={railItems}
-            activeSceneId={currentSceneId}
-            onSelect={(sceneId) => {
-              if (episodeId === undefined) return
-              navigate({ name: 'production', episodeId, sceneId: sceneId as SceneId })
-            }}
-          />
           {currentInput && (
             <RollStrip
               items={currentInput.rolls.map((roll, index) => ({
