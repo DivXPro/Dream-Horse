@@ -105,6 +105,7 @@ export class AgentSessionsStore {
       id: r.id,
       role: r.role,
       parts: r.partsJson as UIMessage['parts'],
+      ...(r.metadataJson !== null ? { metadata: r.metadataJson as UIMessage['metadata'] } : {}),
     }))
   }
 
@@ -129,6 +130,7 @@ export class AgentSessionsStore {
           sessionId,
           role: m.role as 'user' | 'assistant' | 'system',
           partsJson: m.parts,
+          metadataJson: m.metadata ?? null,
           createdAt: now + i, // preserve order on identical-ms writes
         })),
       )

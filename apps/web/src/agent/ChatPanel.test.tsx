@@ -458,6 +458,55 @@ describe('ChatPanel', () => {
     )
   })
 
+  test('隐性节点引用只进入消息 metadata,聊天文本与界面不显示节点 ID', async () => {
+    let chatBody: Record<string, unknown> | null = null
+    let savedBody: Record<string, unknown> | null = null
+    const reference = {
+      type: 'production-node',
+      nodeType: 'location',
+      label: '旧货码头',
+      entityId: 'location_001',
+      episodeId: 'episode_001',
+      sceneId: 'scene_001',
+      rollId: 'roll_001',
+    } as const
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/agent/chat')) {
+        chatBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+        return sseChatResponse('已调整')
+      }
+      if (url.endsWith('/messages') && init?.method === 'PUT') {
+        savedBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+        return new Response(null, { status: 204 })
+      }
+      if (url.includes('/messages')) return jsonResponse({ messages: [] })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+    render(
+      <AppRuntimeContext.Provider value={makeRuntime(fetchFn)}>
+        <ChatPanel
+          agent={{ baseUrl: '/api', dramaId: 'dreamloom', fetchFn }}
+          sessionId="s1"
+          ensureSession={vi.fn(async () => ({ id: 's1' }))}
+          activateSession={vi.fn()}
+          pendingPrompt={{ text: '调整氛围', references: [reference] }}
+          onPendingPromptSent={vi.fn()}
+        />
+      </AppRuntimeContext.Provider>,
+    )
+    await screen.findByText('已调整')
+    await waitFor(() => expect(chatBody).not.toBeNull())
+    const messages = (chatBody as unknown as Record<string, unknown>).messages as UIMessage[]
+    expect(messages.at(-1)?.parts).toEqual([{ type: 'text', text: '调整氛围' }])
+    expect(messages.at(-1)?.metadata).toEqual({ references: [reference] })
+    expect(screen.queryByText(/location_001/)).toBeNull()
+    await waitFor(() => expect(savedBody).not.toBeNull())
+    const savedMessages = (savedBody as unknown as Record<string, unknown>).messages as UIMessage[]
+    expect(savedMessages[0]?.metadata).toEqual({ references: [reference] })
+  })
+
   test('自动提示词等待当前回答结束再发送,并保留输入草稿', async () => {
     const prompt = '请使用 storyboarding Skill 自动分镜'
     const chatBodies: Array<Record<string, unknown>> = []

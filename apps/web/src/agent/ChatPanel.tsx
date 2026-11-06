@@ -12,6 +12,7 @@ import type { AgentAttachmentDto, DraftAttachment } from './attachment-api.js'
 import { AttachmentChips } from './AttachmentChips.js'
 import { CLIENT_TOOL_NAMES, dispatchClientToolCall } from './client-tools.js'
 import { MessageList } from './MessageList.js'
+import type { AgentPromptRequest } from './prompt-request.js'
 
 /**
  * The live chat surface: useChat against the agent SSE endpoint, client-side
@@ -33,7 +34,7 @@ export function ChatPanel({
   activateSession: (sessionId: string) => void
   /** 用户当前操作状态(背景提示),随每次请求提交给服务端拼入 system prompt。 */
   contextText?: string
-  pendingPrompt?: string | undefined
+  pendingPrompt?: AgentPromptRequest | string | undefined
   onPendingPromptSent?: (() => void) | undefined
 }) {
   const runtime = useAppRuntime()
@@ -110,7 +111,7 @@ function ChatSurface({
   getSessionId: () => Promise<string>
   activateSession: (sessionId: string) => void
   contextText?: string | undefined
-  pendingPrompt: string | undefined
+  pendingPrompt: AgentPromptRequest | string | undefined
   onPendingPromptSent: (() => void) | undefined
 }) {
   const [input, setInput] = useState('')
@@ -204,7 +205,7 @@ function ChatSurface({
   })
 
   const busy = chat.status === 'submitted' || chat.status === 'streaming'
-  const sentPendingPrompt = useRef<string | null>(null)
+  const sentPendingPrompt = useRef<AgentPromptRequest | string | null>(null)
   useEffect(() => {
     if (!pendingPrompt) {
       sentPendingPrompt.current = null
@@ -212,7 +213,11 @@ function ChatSurface({
     }
     if (busy || sentPendingPrompt.current === pendingPrompt) return
     sentPendingPrompt.current = pendingPrompt
-    void chat.sendMessage({ parts: [{ type: 'text', text: pendingPrompt }] })
+    const request = typeof pendingPrompt === 'string' ? { text: pendingPrompt } : pendingPrompt
+    void chat.sendMessage({
+      parts: [{ type: 'text', text: request.text }],
+      ...(request.references?.length ? { metadata: { references: request.references } } : {}),
+    })
     onPendingPromptSent?.()
   }, [busy, chat, pendingPrompt, onPendingPromptSent])
 

@@ -51,6 +51,28 @@ describe('AgentSessionsStore', () => {
     expect(titled?.title.length).toBeLessThanOrEqual(30)
   })
 
+  test('putMessages round-trips hidden node references in message metadata', async () => {
+    const { store } = makeStore()
+    const s = await store.create(WS, USER)
+    const reference = {
+      type: 'production-node',
+      nodeType: 'location',
+      label: '旧货码头',
+      entityId: 'location_001',
+      episodeId: 'episode_001',
+      sceneId: 'scene_001',
+      rollId: 'roll_001',
+    }
+    await store.putMessages(WS, USER, s.id, [
+      { ...userMessage('m1', '调整氛围'), metadata: { references: [reference] } },
+      userMessage('m2', '再暗一点'),
+    ])
+    expect(await store.getMessages(WS, USER, s.id)).toEqual([
+      { ...userMessage('m1', '调整氛围'), metadata: { references: [reference] } },
+      userMessage('m2', '再暗一点'),
+    ])
+  })
+
   test('file-only first message titles the session from its filename', async () => {
     const { store } = makeStore()
     const s = await store.create(WS, USER)

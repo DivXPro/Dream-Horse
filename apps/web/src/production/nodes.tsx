@@ -70,6 +70,7 @@ import { RollTimeline, segmentColor } from './roll-timeline.js'
 import { useProductionFlow, type ProductionFlowContextValue } from './flow-context.js'
 import { assembleSceneRollBrief } from '../videogen/brief.js'
 import { requestAgentPrompt } from '../agent/prompt-request.js'
+import type { AgentNodeReference } from '../agent/prompt-request.js'
 
 /** 行内失败 Alert + 重试(与卡片/分镜卡统一的错误提示)。 */
 function InlineGenError({ title, message, onRetry }: { title: string; message: string; onRetry(): void }) {
@@ -107,14 +108,14 @@ function FlowNodeFrame({
   className,
   children,
   selected = false,
-  agentPrompt,
+  agentReference,
   onRemove,
 }: {
   testId: string
   className?: string
   children: React.ReactNode
   selected?: boolean | undefined
-  agentPrompt: string
+  agentReference: AgentNodeReference
   onRemove?: () => void
 }) {
   const [hovered, setHovered] = useState(false)
@@ -124,7 +125,7 @@ function FlowNodeFrame({
   const sendToAgent = () => {
     const message = draft.trim()
     if (!message) return
-    requestAgentPrompt(`${agentPrompt}\n\n${message}`)
+    requestAgentPrompt({ text: message, references: [agentReference] })
     setDraft('')
     setChatOpen(false)
   }
@@ -236,7 +237,7 @@ function NodeShell({
   testId,
   header,
   selected,
-  agentPrompt,
+  agentReference,
 }: {
   title: string
   tone: 'roll' | 'location' | 'character' | 'shoot'
@@ -244,13 +245,13 @@ function NodeShell({
   testId: string
   header?: React.ReactNode
   selected?: boolean | undefined
-  agentPrompt: string
+  agentReference: AgentNodeReference
 }) {
   return (
     <FlowNodeFrame
       testId={testId}
       selected={selected}
-      agentPrompt={agentPrompt}
+      agentReference={agentReference}
       className={cn(
         'dl-flow-card w-72',
         tone === 'roll' && 'w-[47.5rem]',
@@ -447,13 +448,13 @@ function EntityFlowNodeShell({
   testId,
   children,
   selected,
-  agentPrompt,
+  agentReference,
   onRemove,
 }: {
   testId: string
   children: React.ReactNode
   selected?: boolean | undefined
-  agentPrompt: string
+  agentReference: AgentNodeReference
   onRemove(): void
 }) {
   return (
@@ -466,7 +467,7 @@ function EntityFlowNodeShell({
         testId={testId}
         className="dl-flow-node-frame w-72"
         selected={selected}
-        agentPrompt={agentPrompt}
+        agentReference={agentReference}
         onRemove={onRemove}
       >
         {children}
@@ -490,7 +491,15 @@ export function LocationFlowNode({
     <EntityFlowNodeShell
       testId={`flow-location-${location.id}`}
       selected={selected}
-      agentPrompt={`引用制片场地节点：「${location.name}」（locationId: ${location.id}，episodeId: ${scene.episodeId}，sceneId: ${scene.sceneId}，rollId: ${currentRoll.roll.id}）。`}
+      agentReference={{
+        type: 'production-node',
+        nodeType: 'location',
+        label: location.name,
+        entityId: location.id,
+        episodeId: scene.episodeId,
+        sceneId: scene.sceneId,
+        rollId: currentRoll.roll.id,
+      }}
       onRemove={() => removeNode(`location:${location.id}`)}
     >
       <EntityCardById
@@ -518,7 +527,15 @@ export function CharacterFlowNode({
     <EntityFlowNodeShell
       testId={`flow-character-${character.id}`}
       selected={selected}
-      agentPrompt={`引用制片人物节点：「${character.name}」（characterId: ${character.id}，episodeId: ${scene.episodeId}，sceneId: ${scene.sceneId}，rollId: ${currentRoll.roll.id}）。`}
+      agentReference={{
+        type: 'production-node',
+        nodeType: 'character',
+        label: character.name,
+        entityId: character.id,
+        episodeId: scene.episodeId,
+        sceneId: scene.sceneId,
+        rollId: currentRoll.roll.id,
+      }}
       onRemove={() => removeNode(`character:${character.id}`)}
     >
       <EntityCardById
@@ -545,7 +562,15 @@ export function PropFlowNode({
     <EntityFlowNodeShell
       testId={`flow-prop-${prop.id}`}
       selected={selected}
-      agentPrompt={`引用制片道具节点：「${prop.name}」（propId: ${prop.id}，episodeId: ${scene.episodeId}，sceneId: ${scene.sceneId}，rollId: ${currentRoll.roll.id}）。`}
+      agentReference={{
+        type: 'production-node',
+        nodeType: 'prop',
+        label: prop.name,
+        entityId: prop.id,
+        episodeId: scene.episodeId,
+        sceneId: scene.sceneId,
+        rollId: currentRoll.roll.id,
+      }}
       onRemove={() => removeNode(`prop:${prop.id}`)}
     >
       <EntityCardById
@@ -631,7 +656,13 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
         tone="roll"
         testId={`flow-roll-node-${roll.id}`}
         selected={selected}
-        agentPrompt={`引用制片画面分镜节点（episodeId: ${scene.episodeId}，sceneId: ${scene.sceneId}，rollId: ${roll.id}）。`}
+        agentReference={{
+          type: 'production-node',
+          nodeType: 'roll',
+          episodeId: scene.episodeId,
+          sceneId: scene.sceneId,
+          rollId: roll.id,
+        }}
         header={
           <div
             className="flex items-center justify-between gap-3"
@@ -882,7 +913,13 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
         tone="shoot"
         testId={`flow-shoot-node-${roll.id}`}
         selected={selected}
-        agentPrompt={`引用制片拍摄节点（episodeId: ${scene.episodeId}，sceneId: ${scene.sceneId}，rollId: ${roll.id}）。`}
+        agentReference={{
+          type: 'production-node',
+          nodeType: 'shoot',
+          episodeId: scene.episodeId,
+          sceneId: scene.sceneId,
+          rollId: roll.id,
+        }}
         header={
           <div className="flex items-center gap-2">
             <div className="min-w-0">

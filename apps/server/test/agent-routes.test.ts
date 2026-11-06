@@ -186,6 +186,84 @@ describe('agent routes', () => {
     }
   })
 
+  test('chat restores references from earlier message metadata for follow-up prompts', async () => {
+    let capturedPrompt: unknown[] = []
+    const capturing: AgentLlmProvider = {
+      id: 'mock',
+      capabilities: { models: ['mock-1'], toolCalling: true },
+      model: () =>
+        new MockLanguageModelV3({
+          doStream: async (options) => {
+            capturedPrompt = options.prompt
+            return {
+              stream: simulateReadableStream({
+                chunks: [
+                  { type: 'text-start', id: 't1' },
+                  { type: 'text-delta', id: 't1', delta: 'ok' },
+                  { type: 'text-end', id: 't1' },
+                  {
+                    type: 'finish',
+                    finishReason: { unified: 'stop' as const, raw: 'stop' },
+                    usage: {
+                      inputTokens: { total: 3, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+                      outputTokens: { total: 3, text: undefined, reasoning: undefined },
+                    },
+                  },
+                ],
+              }),
+            }
+          },
+        }),
+    }
+    const local = await buildServer({
+      dbPath: join(tmp, 'references.db'),
+      assetStorage: createLocalObjectStorage(join(tmp, 'assets-references')),
+      agentLlm: { providers: new Map([['mock', capturing]]), defaultProvider: 'mock' },
+    })
+    await registerTestDramas(local, [WS])
+    try {
+      const created = await local.inject({ method: 'POST', url: `/api/dramas/${WS}/agent/sessions`, payload: {} })
+      const { session } = created.json()
+      const res = await local.inject({
+        method: 'POST',
+        url: `/api/dramas/${WS}/agent/chat`,
+        payload: {
+          sessionId: session.id,
+          messages: [
+            {
+              id: 'm1',
+              role: 'user',
+              parts: [{ type: 'text', text: '调整氛围' }],
+              metadata: {
+                references: [{
+                  type: 'production-node',
+                  nodeType: 'location',
+                  label: '旧货码头',
+                  entityId: 'location_001',
+                  episodeId: 'episode_001',
+                  sceneId: 'scene_001',
+                  rollId: 'roll_001',
+                }],
+              },
+            },
+            { id: 'a1', role: 'assistant', parts: [{ type: 'text', text: '已调整' }] },
+            { id: 'm2', role: 'user', parts: [{ type: 'text', text: '再暗一点' }] },
+          ],
+        },
+      })
+      expect(res.statusCode).toBe(200)
+      const serialized = JSON.stringify(capturedPrompt)
+      expect(serialized).toContain('旧货码头')
+      expect(serialized).toContain('location_001')
+      expect(serialized).toContain('roll_001')
+      const users = capturedPrompt.filter((message) => (message as { role?: string }).role === 'user')
+      expect(JSON.stringify(users.at(-1))).toContain('再暗一点')
+      expect(JSON.stringify(users.at(-1))).not.toContain('location_001')
+    } finally {
+      await local.close()
+    }
+  })
+
   test('chat without any provider configured replies PROVIDER_NOT_CONFIGURED', async () => {
     const bare = await buildServer({
       dbPath: join(tmp, 'bare.db'),

@@ -242,6 +242,8 @@ export const agentMessages = sqliteTable(
     role: text('role', { enum: ['user', 'assistant', 'system'] }).notNull(),
     /** UIMessage parts 全量(文本 + tool 调用 + 结果),JSON 序列化。 */
     partsJson: text('partsJson', { mode: 'json' }).notNull(),
+    /** 隐性引用等 UIMessage metadata;不进入聊天文本展示。 */
+    metadataJson: text('metadataJson', { mode: 'json' }),
     createdAt: integer('createdAt').notNull(),
   },
   (t) => [index('agent_messages_session_idx').on(t.sessionId, t.createdAt)],

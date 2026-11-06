@@ -1,5 +1,21 @@
 export const AGENT_PROMPT_EVENT = 'dreamloom:agent-prompt'
 
-export function requestAgentPrompt(prompt: string) {
+export type AgentNodeReference = {
+  type: 'production-node'
+  nodeType: 'location' | 'character' | 'prop' | 'roll' | 'shoot'
+  label?: string | undefined
+  entityId?: string | undefined
+  episodeId: string
+  sceneId: string
+  rollId: string
+}
+
+export type AgentPromptRequest = {
+  text: string
+  references?: AgentNodeReference[] | undefined
+}
+
+/** 字符串参数保留给已有的一键提示词;节点对话用文字 + 隐性结构化引用。 */
+export function requestAgentPrompt(prompt: string | AgentPromptRequest) {
   window.dispatchEvent(new CustomEvent(AGENT_PROMPT_EVENT, { detail: prompt }))
 }

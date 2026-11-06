@@ -11,6 +11,7 @@ import { buildAgentContext } from './context.js'
 import { groupSessionsByRecency, useAgentSessions } from './sessions.js'
 import { ChatPanel } from './ChatPanel.js'
 import { AGENT_PROMPT_EVENT } from './prompt-request.js'
+import type { AgentPromptRequest } from './prompt-request.js'
 
 /**
  * The global PI chat: a floating bubble (bottom-right) that expands into a
@@ -22,7 +23,7 @@ export function PiChat() {
   const [open, setOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [configured, setConfigured] = useState<boolean | null>(null)
-  const [pendingPrompt, setPendingPrompt] = useState<string | null>(null)
+  const [pendingPrompt, setPendingPrompt] = useState<AgentPromptRequest | null>(null)
   const agent = runtime.agent
   // 用户当前操作状态(编辑哪个剧目/场景、哪个视图),随每次 chat 请求作为
   // 背景提示提交,让 agent 无需反问「哪一集」。
@@ -46,8 +47,15 @@ export function PiChat() {
   useEffect(() => {
     const onPrompt = (event: Event) => {
       const prompt = (event as CustomEvent<unknown>).detail
-      if (typeof prompt !== 'string' || !prompt.trim()) return
-      setPendingPrompt(prompt)
+      if (typeof prompt === 'string') {
+        if (!prompt.trim()) return
+        setPendingPrompt({ text: prompt })
+      } else {
+        if (!prompt || typeof prompt !== 'object') return
+        const request = prompt as Partial<AgentPromptRequest>
+        if (typeof request.text !== 'string' || !request.text.trim()) return
+        setPendingPrompt(request as AgentPromptRequest)
+      }
       setHistoryOpen(false)
       setOpen(true)
     }

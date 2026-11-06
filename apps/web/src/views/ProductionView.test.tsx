@@ -693,8 +693,12 @@ describe('ProductionView 场次导航与泳道', () => {
     const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
     upsertProductionShot(session, { rollId: roll.id })
     renderView(session, entityStore)
-    const prompts: string[] = []
-    const onPrompt = (event: Event) => prompts.push((event as CustomEvent<string>).detail)
+    const prompts: Array<{
+      text: string
+      references: Array<Record<string, string>>
+    }> = []
+    const onPrompt = (event: Event) =>
+      prompts.push((event as CustomEvent<(typeof prompts)[number]>).detail)
     window.addEventListener(AGENT_PROMPT_EVENT, onPrompt)
     try {
       const testIds = [
@@ -728,15 +732,28 @@ describe('ProductionView 场次导航与泳道', () => {
         expect(within(toolbar).queryByRole('textbox', { name: '发送给 Agent 的消息' })).not.toBeInTheDocument()
         fireEvent.mouseLeave(node)
       }
-      expect(prompts[0]).toContain('旧货码头')
-      expect(prompts[0]).toContain('locationId: location_001')
-      expect(prompts[1]).toContain('画面分镜')
-      expect(prompts[2]).toContain('拍摄')
-      for (const [index, prompt] of prompts.entries()) {
-        expect(prompt).toContain(userMessages[index])
-        expect(prompt).toContain('episodeId: episode_001')
-        expect(prompt).toContain('sceneId: scene_001')
-        expect(prompt).toContain(`rollId: ${roll.id}`)
+      expect(prompts.map((prompt) => prompt.text)).toEqual(userMessages)
+      expect(prompts[0]?.references).toEqual([
+        {
+          type: 'production-node',
+          nodeType: 'location',
+          label: '旧货码头',
+          entityId: 'location_001',
+          episodeId: 'episode_001',
+          sceneId: 'scene_001',
+          rollId: roll.id,
+        },
+      ])
+      expect(prompts[1]?.references[0]).toMatchObject({ nodeType: 'roll' })
+      expect(prompts[2]?.references[0]).toMatchObject({ nodeType: 'shoot' })
+      for (const prompt of prompts) {
+        expect(prompt.text).not.toContain('location_001')
+        expect(prompt.references[0]).toMatchObject({
+          type: 'production-node',
+          episodeId: 'episode_001',
+          sceneId: 'scene_001',
+          rollId: roll.id,
+        })
       }
     } finally {
       window.removeEventListener(AGENT_PROMPT_EVENT, onPrompt)

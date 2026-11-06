@@ -8,6 +8,7 @@ import { AgentSessionsStore } from '../agent/sessions.js'
 import { buildAgentTools } from '../agent/tools/registry.js'
 import { requireTenant } from '../tenancy.js'
 import { createInjectAgentApi } from '../agent/tools/api.js'
+import { injectAgentReferences } from '../agent/references.js'
 
 function invalidBody(reply: FastifyReply, message: string) {
   return reply.code(400).send({ error: { code: 'INVALID_BODY', message } })
@@ -110,7 +111,7 @@ export function agentRoutes(app: FastifyInstance) {
     }
     let messages
     try {
-      const resolved = await resolveAgentAttachmentMessages(body.messages, {
+      const resolved = await resolveAgentAttachmentMessages(injectAgentReferences(body.messages), {
         service: app.agentAttachments,
         scope: { dramaId, userId, sessionId: body.sessionId },
         maxPerMessage: app.agentAttachments.limits.maxPerMessage,
