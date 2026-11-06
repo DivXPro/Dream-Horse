@@ -61,10 +61,10 @@ const nodeTypes: NodeTypes = {
 }
 
 /**
- * 制片主页(三层结构):顶部场次 tabs → 胶卷卡条(每卷一卡,点击选中) →
- * 当前选中卷的 flow 画布(素材参考列在左:场地/人物/道具;胶卷节点居中:
+ * 制片主页(三层结构):顶部场次 tabs → 胶片卡条(每卷一卡,点击选中) →
+ * 当前选中卷的 flow 画布(素材参考列在左:场地/人物/道具;胶片节点居中:
  * 分镜卡 + 时间轴;拍摄节点在右:拍摄设置 + 开拍 + 成片,全部输入汇入它)。
- * 胶卷手动管理(卡条末尾「+ 添加胶卷」),一卷 = 一次视频生成
+ * 胶片手动管理(卡条末尾「+ 添加胶片」),一卷 = 一次视频生成
  * (Σ 分镜时长 ≤ 15s)。节点可拖动,位置随 CRDT 持久化。
  */
 export function ProductionView() {
@@ -108,7 +108,7 @@ export function ProductionView() {
 
   const settings = useMemo(() => session.getProductionSettings(), [session, version])
 
-  // 每场的派生输入:制片胶卷 / 制片分镜 / 剧本分镜 / 制片状态 / 地点 / 出场人物
+  // 每场的派生输入:制片胶片 / 制片分镜 / 剧本分镜 / 制片状态 / 地点 / 出场人物
   // (剧本分镜 mentions 并集,按出场顺序去重)。
   const sceneInputs = useMemo(
     () =>
@@ -170,7 +170,7 @@ export function ProductionView() {
     }
   }, [currentSceneId, episodeId, route, navigate])
 
-  // 全剧胶卷全局序列(场 order, 卷 order):尾帧接力在卷间与跨场次传递。
+  // 全剧胶片全局序列(场 order, 卷 order):尾帧接力在卷间与跨场次传递。
   const rollSequence = useMemo(
     () =>
       sequenceInputs.flatMap((input) =>
@@ -273,6 +273,7 @@ export function ProductionView() {
       characters: currentInput.characters,
       props: currentProps,
       shots: currentRollModel.shots,
+      hiddenNodeIds: currentRollModel.roll.hiddenNodeIds,
       overrides: {
         // 旧场级坐标作为兼容基线,当前卷的拖动只覆盖自己的节点。
         ...currentInput.production.nodePositions,
@@ -296,7 +297,10 @@ export function ProductionView() {
               ? { propId: node.prop!.id }
               : {},
     }))
-    setRfNodes(nodes)
+    setRfNodes((previous) => {
+      const selectedById = new Map(previous.map((node) => [node.id, node.selected]))
+      return nodes.map((node) => ({ ...node, selected: selectedById.get(node.id) ?? false }))
+    })
   }, [flow])
 
   const rfEdges = useMemo<Edge[]>(
@@ -310,14 +314,14 @@ export function ProductionView() {
           // 连线颜色走主题 token(--canvas-edge),不再吃 React Flow 默认值。
           stroke: 'var(--canvas-edge)',
           strokeWidth: 2,
-          // 素材参考与胶卷主线统一同一档弱化(参照 Flora:连线不分级)。
+          // 素材参考与胶片主线统一同一档弱化(参照 Flora:连线不分级)。
           opacity: 0.45,
         },
       })),
     [flow.edges],
   )
 
-  // 拖动落盘:所有节点(胶卷/拍摄/素材)只写当前卷的 nodePositions。
+  // 拖动落盘:所有节点(胶片/拍摄/素材)只写当前卷的 nodePositions。
   const onNodesChange = useCallback<OnNodesChange>((changes) => {
     setRfNodes((nodes) => applyNodeChanges(changes, nodes))
   }, [])
@@ -330,6 +334,20 @@ export function ProductionView() {
       session.upsertProductionRoll({
         ...latest,
         nodePositions: { ...(latest.nodePositions ?? {}), [node.id]: position },
+      })
+    },
+    [currentRollModel, session],
+  )
+
+  // 素材移除只隐藏当前卷的节点,不修改实体、剧本分镜或其他胶片。
+  const removeNode = useCallback(
+    (nodeId: string) => {
+      if (!currentRollModel) return
+      const latest = session.getProductionRoll(currentRollModel.roll.id)
+      if (!latest || latest.hiddenNodeIds?.includes(nodeId)) return
+      session.upsertProductionRoll({
+        ...latest,
+        hiddenNodeIds: [...(latest.hiddenNodeIds ?? []), nodeId],
       })
     },
     [currentRollModel, session],
@@ -375,6 +393,7 @@ export function ProductionView() {
       currentRoll: currentRollModel,
       scriptShots: currentInput.scriptShots,
       production: currentInput.production,
+      removeNode,
       imageGen:
         imageGen === undefined
           ? undefined
@@ -387,6 +406,7 @@ export function ProductionView() {
   }, [
     currentInput,
     currentRollModel,
+    removeNode,
     session,
     entityStore,
     assetStore,
@@ -402,7 +422,7 @@ export function ProductionView() {
     videoJobs.defaultProvider,
   ])
 
-  // 胶卷手动管理:在当前场次末尾追加一卷(空卷允许存在),并选中新卷。
+  // 胶片手动管理:在当前场次末尾追加一卷(空卷允许存在),并选中新卷。
   const addRoll = () => {
     if (!currentInput || episodeId === undefined) return
     const id = createId('proll') as ProductionRoll['id']
@@ -490,7 +510,7 @@ export function ProductionView() {
       ) : activeInputs.length === 0 ? (
         <p className="px-6 py-10 text-sm text-muted-foreground">
           {scenes.length === 0
-            ? '本集还没有场次,去剧本里写一场戏,这里会自动生成胶卷。'
+            ? '本集还没有场次,去剧本里写一场戏,这里会自动生成胶片。'
             : '本集的场次都在剧本里标为 OMITTED,点击顶部眼睛图标即可显示。'}
         </p>
       ) : (

@@ -40,8 +40,8 @@ const location = (id: string): Location =>
 const prop = (id: string): Prop =>
   ({ id, name: `道具${id}`, createdAt: 1, updatedAt: 1 }) as Prop
 
-describe('buildSceneFlow (素材列 → 胶卷节点 → 拍摄节点)', () => {
-  it('素材列在最左,胶卷节点居中,拍摄节点在最右', () => {
+describe('buildSceneFlow (素材列 → 胶片节点 → 拍摄节点)', () => {
+  it('素材列在最左,胶片节点居中,拍摄节点在最右', () => {
     const { nodes, edges } = buildSceneFlow({
       location: location('loc_1'),
       characters: [character('char_1'), character('char_2')],
@@ -61,14 +61,14 @@ describe('buildSceneFlow (素材列 → 胶卷节点 → 拍摄节点)', () => {
       'shoot',
     ])
 
-    // 素材列最左(x=0),胶卷节点右移,拍摄节点更右。
+    // 素材列最左(x=0),胶片节点右移,拍摄节点更右。
     const refs = nodes.filter((n) => ['location', 'character', 'prop'].includes(n.kind))
     expect(refs.every((n) => n.x === 0)).toBe(true)
     expect(byId.get('roll')!.x).toBeGreaterThan(0)
     expect(byId.get('roll')!.y).toBe(0)
     expect(byId.get('shoot')!.x).toBeGreaterThan(byId.get('roll')!.x)
 
-    // 连线:素材 → 拍摄(虚线 reference),胶卷 → 拍摄(实线 main)。
+    // 连线:素材 → 拍摄(虚线 reference),胶片 → 拍摄(实线 main)。
     expect(edges.filter((e) => e.kind === 'main')).toEqual([
       { id: 'roll->shoot', source: 'roll', target: 'shoot', kind: 'main' },
     ])
@@ -81,7 +81,7 @@ describe('buildSceneFlow (素材列 → 胶卷节点 → 拍摄节点)', () => {
     expect(edges.every((e) => e.target === 'shoot')).toBe(true)
   })
 
-  it('无素材时胶卷节点顶到最左;无分镜时仍保留胶卷节点与主线', () => {
+  it('无素材时胶片节点顶到最左;无分镜时仍保留胶片节点与主线', () => {
     const { nodes, edges } = buildSceneFlow({
       location: null,
       characters: [],
@@ -116,6 +116,28 @@ describe('buildSceneFlow (素材列 → 胶卷节点 → 拍摄节点)', () => {
     for (let index = 1; index < ordered.length; index += 1) {
       expect(ordered[index]!.y - ordered[index - 1]!.y).toBeGreaterThanOrEqual(500)
     }
+  })
+
+  it('隐藏当前卷移除的素材节点及其连线,不影响其他素材', () => {
+    const { nodes, edges } = buildSceneFlow({
+      location: location('loc_1'),
+      characters: [character('char_1'), character('char_2')],
+      props: [prop('prop_1')],
+      shots: [shot('pshot_1')],
+      hiddenNodeIds: ['character:char_1', 'prop:prop_1'],
+    })
+
+    expect(nodes.map((node) => node.id)).toEqual([
+      'location:loc_1',
+      'character:char_2',
+      'roll',
+      'shoot',
+    ])
+    expect(edges.map((edge) => edge.id)).toEqual([
+      'location:loc_1->shoot',
+      'character:char_2->shoot',
+      'roll->shoot',
+    ])
   })
 
   it('applies persisted position overrides over the auto layout', () => {
@@ -182,7 +204,7 @@ describe('missingShootPrerequisites', () => {
           shot('pshot_2', { durationMs: 8000 }),
         ],
       }),
-    ).toEqual(['胶卷总时长超出 15s 上限'])
+    ).toEqual(['胶片总时长超出 15s 上限'])
     // 恰好 15s 可以开拍。
     expect(
       missingShootPrerequisites({
@@ -204,7 +226,7 @@ describe('missingShootPrerequisites', () => {
         shots: [shot('pshot_1', { durationMs: 6000, imageAssetId: 'a' })],
         budgetSec: 5,
       }),
-    ).toEqual(['胶卷总时长超出 5s 上限'])
+    ).toEqual(['胶片总时长超出 5s 上限'])
     // 同样的分镜在默认预算(15s)下不超。
     expect(
       missingShootPrerequisites({
@@ -224,10 +246,10 @@ describe('roll helpers', () => {
     expect(rollTotalSec([])).toBe(0)
   })
 
-  it('rollDisplayName 用自定义名,缺省「胶卷 N」(1 起)', () => {
-    expect(rollDisplayName(roll('proll_1'), 1)).toBe('胶卷 1')
+  it('rollDisplayName 用自定义名,缺省「胶片 N」(1 起)', () => {
+    expect(rollDisplayName(roll('proll_1'), 1)).toBe('胶片 1')
     expect(rollDisplayName(roll('proll_1', { name: '高潮段' }), 2)).toBe('高潮段')
-    expect(rollDisplayName(roll('proll_1', { name: '  ' }), 3)).toBe('胶卷 3')
+    expect(rollDisplayName(roll('proll_1', { name: '  ' }), 3)).toBe('胶片 3')
   })
 
   it('rollBudgetSec 用自定义预算,缺省 15s', () => {

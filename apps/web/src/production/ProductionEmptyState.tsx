@@ -1,11 +1,11 @@
 import { Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
-/** 无胶卷时的整页空态；胶片插画仅作装饰，语义由标题与说明承担。 */
+/** 无胶片时的整页空态；胶片插画仅作装饰，语义由标题与说明承担。 */
 export function ProductionEmptyState({ onAdd }: { onAdd: () => void }) {
   return (
     <div
-      className="flex min-h-full flex-1 flex-col items-center justify-center px-6 py-14 text-center"
+      className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 py-14 text-center"
       data-testid="production-no-roll"
     >
       <svg
@@ -69,13 +69,13 @@ export function ProductionEmptyState({ onAdd }: { onAdd: () => void }) {
         </g>
         <ellipse cx="160" cy="177" rx="71" ry="5" fill="var(--muted)" fillOpacity="0.75" />
       </svg>
-      <h2 className="mt-2 text-base font-medium tracking-tight text-foreground/90">本场还没有胶卷</h2>
+      <h2 className="mt-2 text-base font-medium tracking-tight text-foreground/90">本场还没有胶片</h2>
       <p className="mt-2 max-w-80 text-sm leading-6 text-muted-foreground">
         添加第一卷，开始组织这场戏的画面分镜。
       </p>
       <Button className="mt-6" size="sm" onClick={onAdd}>
         <Plus data-icon="inline-start" />
-        添加胶卷
+        添加胶片
       </Button>
     </div>
   )

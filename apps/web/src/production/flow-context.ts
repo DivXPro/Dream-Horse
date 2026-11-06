@@ -17,10 +17,10 @@ import type { RefImageState } from '../imagegen/useImageGenJobs.js'
 import type { CreateVideoJobBody, VideoGenJobDto, VideoGenProviderDto } from '../videogen/api.js'
 import type { SceneVideoState } from '../videogen/useVideoGenJobs.js'
 
-/** 一卷的画布数据:胶卷 + 卷内分镜 + 视频任务状态 + 接力上下文。 */
+/** 一卷的画布数据:胶片 + 卷内分镜 + 视频任务状态 + 接力上下文。 */
 export type RollFlowModel = {
   roll: ProductionRoll
-  /** 场内顺序(1 起),用于默认名「胶卷 N」。 */
+  /** 场内顺序(1 起),用于默认名「胶片 N」。 */
   index: number
   /** 卷内制片分镜(order 排序)。 */
   shots: ProductionShot[]
@@ -44,13 +44,15 @@ export type ProductionFlowContextValue = {
   location: Location | null
   /** 出场人物(本场剧本分镜 mentions 并集,按出场顺序去重)。 */
   characters: Character[]
-  /** 本场所有胶卷(场内 order 排序),供分镜「移动到胶卷」菜单枚举。 */
+  /** 本场所有胶片(场内 order 排序),供分镜「移动到胶片」菜单枚举。 */
   allRolls: { roll: ProductionRoll; index: number }[]
-  /** 当前选中胶卷的画布数据;画布只画这一卷。 */
+  /** 当前选中胶片的画布数据;画布只画这一卷。 */
   currentRoll: RollFlowModel
   /** 本场剧本分镜(添加制片分镜时引用,仅溯源)。 */
   scriptShots: Shot[]
   production: SceneProduction
+  /** 仅从当前胶片画布隐藏素材节点,不删除实体或剧本引用。 */
+  removeNode(nodeId: string): void
   imageGen?:
     | {
         stateForRef(refId: string): RefImageState

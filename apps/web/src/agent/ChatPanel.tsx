@@ -383,7 +383,7 @@ function ChatSurface({
             }}
             rows={1}
             placeholder="让 PI 帮你读剧本、改文档、自动分镜…"
-            className="block w-full resize-none bg-transparent px-1 pt-1 text-[15px] leading-6 outline-none placeholder:text-muted-foreground"
+            className="block w-full resize-none bg-transparent px-1 pt-1 text-[15px] leading-6 outline-none placeholder:text-muted-foreground/50"
           />
           <div className="mt-1 flex items-center justify-between">
             {/* 隐藏的多选文件 input:回形针按钮代为触发;选完后清空 value,

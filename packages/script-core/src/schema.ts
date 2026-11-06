@@ -421,7 +421,7 @@ export const ProductionShotSchema = z.object({
   id: ProductionShotIdSchema,
   episodeId: EpisodeIdSchema,
   sceneId: SceneIdSchema,
-  /** 所属胶卷;旧快照缺省时由加载迁移按场合成单卷补齐。 */
+  /** 所属胶片;旧快照缺省时由加载迁移按场合成单卷补齐。 */
   rollId: ProductionRollIdSchema.optional(),
   /** Display order within the roll (卷内顺序). */
   order: z.number().int().min(0),
@@ -444,11 +444,11 @@ export type ProductionShot = z.infer<typeof ProductionShotSchema>
 /** 模型单次可生成的一段视频的上限(秒);一卷的分镜时长加总不得超过它。 */
 export const ROLL_MAX_SEC = 15
 
-/** 胶卷总时长的可选预设(秒),最大即 ROLL_MAX_SEC。 */
+/** 胶片总时长的可选预设(秒),最大即 ROLL_MAX_SEC。 */
 export const ROLL_BUDGET_OPTIONS = [5, 8, 10, 15] as const
 
 /**
- * A production roll (胶卷): one scene can hold several rolls; each roll is one
+ * A production roll (胶片): one scene can hold several rolls; each roll is one
  * video generation unit — its shots are the segment descriptions of a single
  * generated video (Σ durations ≤ roll.budgetSec ≤ ROLL_MAX_SEC).
  */
@@ -458,7 +458,7 @@ export const ProductionRollSchema = z.object({
   sceneId: SceneIdSchema,
   /** Display order within the scene (场内顺序). */
   order: z.number().int().min(0),
-  /** 自定义名称;缺省展示「胶卷 N」。 */
+  /** 自定义名称;缺省展示「胶片 N」。 */
   name: z.string().optional(),
   /** 整卷总时长预算(秒),取值见 ROLL_BUDGET_OPTIONS;缺省 = ROLL_MAX_SEC。分镜时长加总不得超过它。 */
   budgetSec: z.number().int().min(1).max(ROLL_MAX_SEC).optional(),
@@ -468,6 +468,12 @@ export const ProductionRollSchema = z.object({
   continuity: z.enum(['natural', 'lastFrame']).optional(),
   /** 历史版本里选中的成片 asset id. */
   videoSelectedAssetId: z.string().optional(),
+  /** 本卷独立的 flow 节点坐标;未拖动的节点可继承 SceneProduction 旧场级坐标。 */
+  nodePositions: z
+    .record(z.string(), z.object({ x: z.number(), y: z.number() }))
+    .optional(),
+  /** 仅从本卷画布隐藏的素材节点 id;不删除实体或剧本引用。 */
+  hiddenNodeIds: z.array(z.string()).optional(),
   createdAt: z.number(),
 })
 export type ProductionRoll = z.infer<typeof ProductionRollSchema>
@@ -488,14 +494,15 @@ export type Scene = {
 // ─── Drama snapshot ──────────────────────────────────────────────────────
 
 /**
- * Per-scene production state: 场级保留 nodePositions(非分镜节点坐标)。
+ * Per-scene production state: nodePositions 仅作旧数据的布局兼容基线,
+ * 新拖动写入 ProductionRoll.nodePositions。
  * keyframeMode/continuity/videoSelectedAssetId 已下沉到 ProductionRoll——
  * 字段保留仅为解析旧快照,加载迁移会把旧值带到合成的那一卷并从这里清除;
  * storyboardAssetId 封存不读。
  */
 export const SceneProductionSchema = z.object({
   sceneId: SceneIdSchema,
-  /** 封存:旧胶卷级分镜图,不再读取。 */
+  /** 封存:旧胶片级分镜图,不再读取。 */
   storyboardAssetId: z.string().optional(),
   /** 旧字段,读取见 ProductionRoll.videoSelectedAssetId。 */
   videoSelectedAssetId: z.string().optional(),
@@ -505,21 +512,21 @@ export const SceneProductionSchema = z.object({
   excludedFromProduction: z.boolean().optional(),
   /** 旧字段,读取见 ProductionRoll.keyframeMode。 */
   keyframeMode: z.enum(['firstShot', 'manual']).optional(),
-  /** 非分镜 flow 节点(地点/人物/开拍)的画布坐标,按 flow 节点 id 记录。 */
+  /** 旧场级画布坐标:仅作各卷未覆盖节点的兼容基线。 */
   nodePositions: z
     .record(z.string(), z.object({ x: z.number(), y: z.number() }))
     .optional(),
 })
 export type SceneProduction = z.infer<typeof SceneProductionSchema>
 
-/** Film-level production settings (美术风格/清晰度/制作水平/胶卷时长预算). */
+/** Film-level production settings (美术风格/清晰度/制作水平/胶片时长预算). */
 export const ProductionSettingsSchema = z.object({
   artStyle: z.string().optional(),
   resolution: z.enum(['480p', '720p', '1080p', '4k']).optional(),
   productionLevel: z.enum(['classic', 'ultra']).optional(),
   /** 画幅比例;未设置时客户端不传,保留服务端 adaptive/默认行为。 */
   aspectRatio: z.enum(['16:9', '9:16', '1:1', '4:3', '3:4', 'adaptive']).optional(),
-  /** 胶卷总时长预算(秒);各镜头时长之和必须正好等于它。 */
+  /** 胶片总时长预算(秒);各镜头时长之和必须正好等于它。 */
   budgetSec: z.number().int().min(1).max(60),
 })
 export type ProductionSettings = z.infer<typeof ProductionSettingsSchema>

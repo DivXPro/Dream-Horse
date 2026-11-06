@@ -180,7 +180,7 @@ function LookNoteEditor({
     <textarea
       data-testid={testId}
       aria-label="服化道描述"
-      className="nodrag min-h-15 w-full resize-none rounded-lg border border-border/60 bg-transparent p-2 text-[13px] leading-5 text-foreground placeholder:text-muted-foreground/70"
+      className="nodrag min-h-15 w-full resize-none rounded-lg border border-border/60 bg-transparent p-2 text-[13px] leading-5 text-foreground placeholder:text-muted-foreground/50"
       placeholder={LOOK_NOTE_PLACEHOLDER}
       value={draft}
       onChange={(event) => {

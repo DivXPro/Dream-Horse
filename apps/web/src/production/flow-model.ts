@@ -6,10 +6,10 @@ import type { Character, EntityDictionary, Location, ProductionRoll, ProductionS
  * canvas, plus the shoot node's readiness/duration/timeline logic. Kept free
  * of React Flow types so it is unit-testable without a DOM.
  *
- * 布局(输出方向左→右):一个画布只画**当前选中胶卷**——素材参考列在最左
- * (场地/人物/道具),胶卷节点居中(分镜卡列表 + 时间轴 + 添加分镜),
- * 拍摄节点在最右(就绪清单 + 拍摄设置 + 开拍 + 成片)。素材与胶卷节点全部
- * 汇入拍摄节点;胶卷的选择与管理在画布上方的胶卷卡条(RollStrip)。
+ * 布局(输出方向左→右):一个画布只画**当前选中胶片**——素材参考列在最左
+ * (场地/人物/道具),胶片节点居中(分镜卡列表 + 时间轴 + 添加分镜),
+ * 拍摄节点在最右(就绪清单 + 拍摄设置 + 开拍 + 成片)。素材与胶片节点全部
+ * 汇入拍摄节点;胶片的选择与管理在画布上方的胶片卡条(RollStrip)。
  */
 
 export type FlowNodeKind = 'roll' | 'location' | 'character' | 'prop' | 'shoot'
@@ -28,14 +28,14 @@ export type FlowEdgeModel = {
   id: string
   source: string
   target: string
-  /** reference = 素材参考关系(弱样式);main = 胶卷汇入拍摄的主线。 */
+  /** reference = 素材参考关系(弱样式);main = 胶片汇入拍摄的主线。 */
   kind: 'reference' | 'main'
 }
 
-/** 素材列 x(最左);胶卷节点在有素材时右移。 */
+/** 素材列 x(最左);胶片节点在有素材时右移。 */
 const REF_X = 0
 const ROLL_X_WITH_REFS = 380
-/** 拍摄节点相对胶卷节点的横向偏移。 */
+/** 拍摄节点相对胶片节点的横向偏移。 */
 const SHOOT_DX = 640
 /** 完整实体卡片(图片、描述与操作区)的默认纵向步长,避免相邻卡片重叠。 */
 const LOCATION_ROW_DY = 520
@@ -46,10 +46,12 @@ export type SceneFlowInput = {
   characters: Character[]
   /** 当前选中卷 @到的道具(参考素材列)。 */
   props: Prop[]
-  /** 当前选中胶卷的分镜(卷内 order 排序),胶卷节点内容。 */
+  /** 当前选中胶片的分镜(卷内 order 排序),胶片节点内容。 */
   shots: ProductionShot[]
-  /** Persisted positions for non-shot nodes (SceneProduction.nodePositions). */
+  /** 当前卷合并后的持久化节点坐标(旧场级基线 + 卷级覆盖)。 */
   overrides?: Record<string, { x: number; y: number }> | undefined
+  /** 仅从当前卷画布移除的素材节点 id。 */
+  hiddenNodeIds?: string[] | undefined
 }
 
 export function buildSceneFlow(input: SceneFlowInput): {
@@ -92,11 +94,13 @@ export function buildSceneFlow(input: SceneFlowInput): {
       prop,
     })
   }
-  nodes.push(...refNodes)
+  const hiddenNodeIds = new Set(input.hiddenNodeIds ?? [])
+  const visibleRefNodes = refNodes.filter((node) => !hiddenNodeIds.has(node.id))
+  nodes.push(...visibleRefNodes)
 
-  const rollX = refNodes.length > 0 ? ROLL_X_WITH_REFS : REF_X
+  const rollX = visibleRefNodes.length > 0 ? ROLL_X_WITH_REFS : REF_X
 
-  // 居中:本卷胶卷节点(分镜卡 + 时间轴在节点内部)。
+  // 居中:本卷胶片节点(分镜卡 + 时间轴在节点内部)。
   nodes.push({
     id: 'roll',
     kind: 'roll',
@@ -112,8 +116,8 @@ export function buildSceneFlow(input: SceneFlowInput): {
     y: overrides['shoot']?.y ?? 0,
   })
 
-  // 连线:素材 → 拍摄(弱样式);胶卷 → 拍摄(主线)。
-  for (const ref of refNodes) {
+  // 连线:素材 → 拍摄(弱样式);胶片 → 拍摄(主线)。
+  for (const ref of visibleRefNodes) {
     edges.push({
       id: `${ref.id}->shoot`,
       source: ref.id,
@@ -156,7 +160,7 @@ export function missingShootPrerequisites(input: {
     missing.push(`存在不足 ${SEGMENT_MIN_SEC}s 的分镜段`)
   }
   if (rollTotalSec(input.shots) > budgetSec) {
-    missing.push(`胶卷总时长超出 ${budgetSec}s 上限`)
+    missing.push(`胶片总时长超出 ${budgetSec}s 上限`)
   }
   return missing
 }
@@ -171,10 +175,10 @@ export function rollTotalSec(shots: ProductionShot[]): number {
   return shots.reduce((sum, shot) => sum + (shot.durationMs ?? 0), 0) / 1000
 }
 
-/** 胶卷展示名:自定义名优先,缺省「胶卷 N」(index 1 起)。 */
+/** 胶片展示名:自定义名优先,缺省「胶片 N」(index 1 起)。 */
 export function rollDisplayName(roll: ProductionRoll, index: number): string {
   const name = roll.name?.trim()
-  return name !== undefined && name !== '' ? name : `胶卷 ${index}`
+  return name !== undefined && name !== '' ? name : `胶片 ${index}`
 }
 
 /** 视频时长 = Σ制片分镜时长;无分镜或全 0 时回落预算。 */

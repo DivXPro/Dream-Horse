@@ -39,7 +39,14 @@ describe('drama production rolls', () => {
     const session = createDramaSession(seedFeatureFilm())
     session.upsertProductionRoll(makeRoll({ id: 'proll_b', sceneId: 'scene_001', order: 1 }))
     session.upsertProductionRoll(
-      makeRoll({ id: 'proll_a', sceneId: 'scene_001', order: 0, name: '开场卷' }),
+      makeRoll({
+        id: 'proll_a',
+        sceneId: 'scene_001',
+        order: 0,
+        name: '开场卷',
+        nodePositions: { roll: { x: 420, y: 80 } },
+        hiddenNodeIds: ['character:character_001'],
+      }),
     )
     session.upsertProductionRoll(makeRoll({ id: 'proll_c', sceneId: 'scene_002', order: 0 }))
 
@@ -55,6 +62,12 @@ describe('drama production rolls', () => {
       reloaded.getProductionRollsByScene('scene_001' as SceneId).map((r) => r.id),
     ).toEqual(['proll_a', 'proll_b'])
     expect(reloaded.getProductionRoll('proll_a' as ProductionRollId)?.name).toBe('开场卷')
+    expect(reloaded.getProductionRoll('proll_a' as ProductionRollId)?.nodePositions).toEqual({
+      roll: { x: 420, y: 80 },
+    })
+    expect(reloaded.getProductionRoll('proll_a' as ProductionRollId)?.hiddenNodeIds).toEqual([
+      'character:character_001',
+    ])
   })
 
   it('a fresh drama has no rolls', () => {
@@ -71,11 +84,15 @@ describe('drama production rolls', () => {
         keyframeMode: 'manual',
         continuity: 'lastFrame',
         videoSelectedAssetId: 'asset_1',
+        nodePositions: { roll: { x: 420, y: 80 } },
+        hiddenNodeIds: ['character:character_001'],
       }),
     )
     expect(parsed.keyframeMode).toBe('manual')
     expect(parsed.continuity).toBe('lastFrame')
     expect(parsed.videoSelectedAssetId).toBe('asset_1')
+    expect(parsed.nodePositions).toEqual({ roll: { x: 420, y: 80 } })
+    expect(parsed.hiddenNodeIds).toEqual(['character:character_001'])
     expect(ROLL_MAX_SEC).toBe(15)
   })
 

@@ -195,13 +195,13 @@
 
 .shot-description-editor p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);
-  color: var(--muted-foreground);
+  color: color-mix(in oklab, var(--muted-foreground) 50%, transparent);
   float: left;
   height: 0;
   pointer-events: none;
 }
 
-/* 胶卷卡的镜头行是紧凑列表,编辑器压到两行高即可。 */
+/* 胶片卡的镜头行是紧凑列表,编辑器压到两行高即可。 */
 .roll-shot-editor .shot-description-editor {
   min-height: 2rem;
 }

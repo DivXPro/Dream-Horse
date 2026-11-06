@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { Handle, Position } from '@xyflow/react'
 import {
   AlertTriangle,
+  ArrowUp,
   AtSign,
   Check,
   ChevronRight,
@@ -11,6 +12,7 @@ import {
   FolderInput,
   Image as ImageIcon,
   Loader2,
+  MessageSquare,
   Palette,
   Plus,
   RectangleHorizontal,
@@ -37,6 +39,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
 import {
   DropdownMenu,
@@ -104,22 +107,155 @@ const ASPECT_RATIOS = [
   { value: 'adaptive', direction: '自适应', Icon: RectangleHorizontal },
 ] as const
 
+function FlowNodeFrame({
+  testId,
+  className,
+  children,
+  selected = false,
+  agentPrompt,
+  onRemove,
+}: {
+  testId: string
+  className?: string
+  children: React.ReactNode
+  selected?: boolean | undefined
+  agentPrompt: string
+  onRemove?: () => void
+}) {
+  const [hovered, setHovered] = useState(false)
+  const [chatOpen, setChatOpen] = useState(false)
+  const [draft, setDraft] = useState('')
+
+  const sendToAgent = () => {
+    const message = draft.trim()
+    if (!message) return
+    requestAgentPrompt(`${agentPrompt}\n\n${message}`)
+    setDraft('')
+    setChatOpen(false)
+  }
+
+  return (
+    <div
+      data-testid={testId}
+      className={cn('relative', className)}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+    >
+      {(hovered || selected) && (
+        <div className="absolute bottom-full right-0 z-50 pb-2">
+          <div
+            role="toolbar"
+            aria-label="节点操作"
+            data-testid={`${testId}-toolbar`}
+            className="nodrag animate-in fade-in zoom-in-95 flex items-center gap-0.5 rounded-lg border border-border bg-sidebar p-1 text-sidebar-foreground shadow-lg duration-150"
+            onMouseDown={(event) => event.stopPropagation()}
+            onBlur={(event) => {
+              const nextTarget = event.relatedTarget
+              if (nextTarget instanceof Node && event.currentTarget.contains(nextTarget)) return
+              setChatOpen(false)
+            }}
+          >
+            {chatOpen && (
+              <form
+                className="animate-in fade-in slide-in-from-right-2 flex items-center gap-1 duration-200"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  sendToAgent()
+                }}
+              >
+                <Input
+                  autoFocus
+                  value={draft}
+                  onChange={(event) => setDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Escape') return
+                    event.stopPropagation()
+                    setChatOpen(false)
+                  }}
+                  aria-label="发送给 Agent 的消息"
+                  placeholder="告诉我你要做什么"
+                  className="h-7 w-52 bg-background/70 text-xs focus-visible:border-input focus-visible:ring-0"
+                />
+                <Button
+                  type="submit"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label="发送到 Agent"
+                  title="发送到 Agent"
+                  disabled={!draft.trim()}
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <ArrowUp />
+                </Button>
+              </form>
+            )}
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-label="与 Agent 讨论"
+              aria-expanded={chatOpen}
+              title="引用节点并与 Agent 讨论"
+              onClick={(event) => {
+                event.stopPropagation()
+                setChatOpen((open) => !open)
+              }}
+            >
+              <MessageSquare />
+            </Button>
+            {onRemove && (
+              <>
+                <span
+                  role="separator"
+                  aria-orientation="vertical"
+                  className="mx-0.5 h-4 w-px shrink-0 bg-border"
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label="从当前胶片移除"
+                  title="仅从当前胶片移除"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    onRemove()
+                  }}
+                >
+                  <Trash2 />
+                </Button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+      {children}
+    </div>
+  )
+}
+
 function NodeShell({
   title,
   tone,
   children,
   testId,
   header,
+  selected,
+  agentPrompt,
 }: {
   title: string
   tone: 'roll' | 'location' | 'character' | 'shoot'
   children: React.ReactNode
-  testId?: string
+  testId: string
   header?: React.ReactNode
+  selected?: boolean | undefined
+  agentPrompt: string
 }) {
   return (
-    <div
-      data-testid={testId}
+    <FlowNodeFrame
+      testId={testId}
+      selected={selected}
+      agentPrompt={agentPrompt}
       className={cn(
         'dl-flow-card w-72',
         tone === 'roll' && 'w-[47.5rem]',
@@ -132,7 +268,7 @@ function NodeShell({
         )}
       </div>
       <div className="flex flex-col gap-2 px-3 py-2.5">{children}</div>
-    </div>
+    </FlowNodeFrame>
   )
 }
 
@@ -181,8 +317,8 @@ async function generateProductionShotImage(
   }
 }
 
-/** 分镜卡(胶卷节点内部,非独立 flow 节点):文本(可编辑、@角色/道具 mention)
- *  + 自己的分镜图 + 时长展示 + 移动到胶卷。 */
+/** 分镜卡(胶片节点内部,非独立 flow 节点):文本(可编辑、@角色/道具 mention)
+ *  + 自己的分镜图 + 时长展示 + 移动到胶片。 */
 function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
   const flow = useProductionFlow()
   const { session, entityStore, assetStore, imageGen, allRolls } = flow
@@ -261,7 +397,7 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
                   disabled={allRolls.filter((model) => model.roll.id !== shot.rollId).length === 0}
                 >
                   <FolderInput />
-                  移动到胶卷
+                  移动到胶片
                 </DropdownMenuSubTrigger>
                 <DropdownMenuSubContent>
                   {allRolls
@@ -353,9 +489,15 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
 function EntityFlowNodeShell({
   testId,
   children,
+  selected,
+  agentPrompt,
+  onRemove,
 }: {
   testId: string
   children: React.ReactNode
+  selected?: boolean | undefined
+  agentPrompt: string
+  onRemove(): void
 }) {
   return (
     <>
@@ -363,20 +505,37 @@ function EntityFlowNodeShell({
       {/* 卡片主体可拖动;按钮、tab、输入区在卡片内部局部标记 nodrag。
           dl-flow-node-frame 只承担画布选中聚焦环,卡身样式由复用的
           EntityCard 自带。 */}
-      <div data-testid={testId} className="dl-flow-node-frame w-72">
+      <FlowNodeFrame
+        testId={testId}
+        className="dl-flow-node-frame w-72"
+        selected={selected}
+        agentPrompt={agentPrompt}
+        onRemove={onRemove}
+      >
         {children}
-      </div>
+      </FlowNodeFrame>
     </>
   )
 }
 
 /** 场景参考节点:与场景总览共用完整卡片、编辑抽屉及堪景图链。 */
-export function LocationFlowNode({ data }: { data: { locationId: string } }) {
-  const { entityStore, imageGen } = useProductionFlow()
+export function LocationFlowNode({
+  data,
+  selected,
+}: {
+  data: { locationId: string }
+  selected?: boolean | undefined
+}) {
+  const { entityStore, imageGen, scene, currentRoll, removeNode } = useProductionFlow()
   const location = entityStore.getLocation(data.locationId)
   if (!location) return null
   return (
-    <EntityFlowNodeShell testId={`flow-location-${location.id}`}>
+    <EntityFlowNodeShell
+      testId={`flow-location-${location.id}`}
+      selected={selected}
+      agentPrompt={`引用制片场地节点：「${location.name}」（locationId: ${location.id}，episodeId: ${scene.episodeId}，sceneId: ${scene.sceneId}，rollId: ${currentRoll.roll.id}）。`}
+      onRemove={() => removeNode(`location:${location.id}`)}
+    >
       <EntityCardById
         kind="location"
         locationId={location.id}
@@ -388,12 +547,23 @@ export function LocationFlowNode({ data }: { data: { locationId: string } }) {
 }
 
 /** 人物参考节点:与人物总览共用完整卡片、服化道 tab 及编辑交互。 */
-export function CharacterFlowNode({ data }: { data: { characterId: string } }) {
-  const { entityStore, imageGen } = useProductionFlow()
+export function CharacterFlowNode({
+  data,
+  selected,
+}: {
+  data: { characterId: string }
+  selected?: boolean | undefined
+}) {
+  const { entityStore, imageGen, scene, currentRoll, removeNode } = useProductionFlow()
   const character = entityStore.getCharacter(data.characterId)
   if (!character) return null
   return (
-    <EntityFlowNodeShell testId={`flow-character-${character.id}`}>
+    <EntityFlowNodeShell
+      testId={`flow-character-${character.id}`}
+      selected={selected}
+      agentPrompt={`引用制片人物节点：「${character.name}」（characterId: ${character.id}，episodeId: ${scene.episodeId}，sceneId: ${scene.sceneId}，rollId: ${currentRoll.roll.id}）。`}
+      onRemove={() => removeNode(`character:${character.id}`)}
+    >
       <EntityCardById
         characterId={character.id}
         name={character.name}
@@ -404,12 +574,23 @@ export function CharacterFlowNode({ data }: { data: { characterId: string } }) {
 }
 
 /** 道具参考节点:与道具总览共用完整卡片、设定图链及编辑交互。 */
-export function PropFlowNode({ data }: { data: { propId: string } }) {
-  const { entityStore, imageGen } = useProductionFlow()
+export function PropFlowNode({
+  data,
+  selected,
+}: {
+  data: { propId: string }
+  selected?: boolean | undefined
+}) {
+  const { entityStore, imageGen, scene, currentRoll, removeNode } = useProductionFlow()
   const prop = entityStore.getProp(data.propId)
   if (!prop) return null
   return (
-    <EntityFlowNodeShell testId={`flow-prop-${prop.id}`}>
+    <EntityFlowNodeShell
+      testId={`flow-prop-${prop.id}`}
+      selected={selected}
+      agentPrompt={`引用制片道具节点：「${prop.name}」（propId: ${prop.id}，episodeId: ${scene.episodeId}，sceneId: ${scene.sceneId}，rollId: ${currentRoll.roll.id}）。`}
+      onRemove={() => removeNode(`prop:${prop.id}`)}
+    >
       <EntityCardById
         kind="prop"
         propId={prop.id}
@@ -420,8 +601,8 @@ export function PropFlowNode({ data }: { data: { propId: string } }) {
   )
 }
 
-/** 胶卷节点(当前选中卷):分镜卡列表 + 总时长预算 + 时间轴 + 添加分镜。 */
-export function RollFlowNode() {
+/** 胶片节点(当前选中卷):分镜卡列表 + 总时长预算 + 时间轴 + 添加分镜。 */
+export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
   const flow = useProductionFlow()
   const { session, scene, scriptShots, currentRoll } = flow
   const { roll, shots } = currentRoll
@@ -482,13 +663,19 @@ export function RollFlowNode() {
 
   const requestSmartShots = () => {
     requestAgentPrompt(
-      `请阅读当前场景剧本，自动拆分画面分镜并追加到当前制片胶卷（episodeId: ${scene.episodeId}，sceneId: ${scene.sceneId}，rollId: ${roll.id}）。本卷总时长 ${budgetSec} 秒，每段至少 1 秒，追加分镜后总时长不得超过预算；人物使用字典中已有的 @真名。`,
+      `请阅读当前场景剧本，自动拆分画面分镜并追加到当前制片胶片（episodeId: ${scene.episodeId}，sceneId: ${scene.sceneId}，rollId: ${roll.id}）。本卷总时长 ${budgetSec} 秒，每段至少 1 秒，追加分镜后总时长不得超过预算；人物使用字典中已有的 @真名。`,
     )
   }
 
   return (
     <>
-      <NodeShell title="画面分镜" tone="roll" testId={`flow-roll-node-${roll.id}`}>
+      <NodeShell
+        title="画面分镜"
+        tone="roll"
+        testId={`flow-roll-node-${roll.id}`}
+        selected={selected}
+        agentPrompt={`引用制片画面分镜节点（episodeId: ${scene.episodeId}，sceneId: ${scene.sceneId}，rollId: ${roll.id}）。`}
+      >
         <div className="flex items-center gap-3">
           <span className="shrink-0 text-xs text-muted-foreground">总时长</span>
           <Select
@@ -501,7 +688,7 @@ export function RollFlowNode() {
           >
             <SelectTrigger
               size="sm"
-              aria-label="胶卷总时长"
+              aria-label="胶片总时长"
               className="nodrag w-24 text-xs tabular-nums"
               data-testid={`flow-roll-budget-${roll.id}`}
             >
@@ -611,7 +798,7 @@ export function RollFlowNode() {
             size="sm"
             className="w-full"
             disabled={rollFull}
-            title={rollFull ? '当前胶卷已满，请先缩短分镜或调大总时长' : undefined}
+            title={rollFull ? '当前胶片已满，请先缩短分镜或调大总时长' : undefined}
             data-testid={`flow-roll-smart-${roll.id}`}
             onClick={requestSmartShots}
           >
@@ -639,7 +826,7 @@ export function RollFlowNode() {
 
 /** 拍摄节点(当前选中卷):就绪清单 + 独立风格/参数弹层 + 开拍 +
  *  成片播放与版本。尾帧接力与各段关键帧完全由分镜素材自动决定。 */
-export function ShootFlowNode() {
+export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) {
   const flow = useProductionFlow()
   const { session, entityStore, assetStore, settings, updateSettings, scene, characters, location, currentRoll, videoGen } = flow
   const [shooting, setShooting] = useState(false)
@@ -752,6 +939,8 @@ export function ShootFlowNode() {
         title="拍摄"
         tone="shoot"
         testId={`flow-shoot-node-${roll.id}`}
+        selected={selected}
+        agentPrompt={`引用制片拍摄节点（episodeId: ${scene.episodeId}，sceneId: ${scene.sceneId}，rollId: ${roll.id}）。`}
         header={
           <div className="flex items-center gap-2">
             <div className="min-w-0">
