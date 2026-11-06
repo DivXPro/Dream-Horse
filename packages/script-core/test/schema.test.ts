@@ -35,9 +35,9 @@ describe('script schema', () => {
     expect(ok.success).toBe(true)
   })
 
-  it('location accepts image and multi-view asset ids, rejects groupId', () => {
+  it('location accepts image, top-view and multi-view asset ids, rejects groupId', () => {
     const value = {
-      id: 'l1', name: '码头', imageAssetId: 'a1', multiViewAssetId: 'a2',
+      id: 'l1', name: '码头', imageAssetId: 'a1', topViewAssetId: 'a2', multiViewAssetId: 'a3',
       groupName: '码头区', createdAt: 0,
     }
     expect(LocationSchema.parse(value)).toEqual(value)

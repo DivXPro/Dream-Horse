@@ -22,13 +22,13 @@ export type EntityImageBinding =
       entityId: string
       field: 'avatarAssetId' | 'stylingAssetId' | 'stylingThreeViewAssetId'
     }
-  | { entity: 'location'; entityId: string; field: 'imageAssetId' | 'multiViewAssetId' }
+  | { entity: 'location'; entityId: string; field: 'imageAssetId' | 'topViewAssetId' | 'multiViewAssetId' }
   | { entity: 'prop'; entityId: string; field: 'imageAssetId' }
   | { entity: 'shot'; entityId: string; sceneId: string }
   | { entity: 'productionShot'; entityId: string; sceneId: string }
 
 const CHARACTER_FIELDS = new Set(['avatarAssetId', 'stylingAssetId', 'stylingThreeViewAssetId'])
-const LOCATION_FIELDS = new Set(['imageAssetId', 'multiViewAssetId'])
+const LOCATION_FIELDS = new Set(['imageAssetId', 'topViewAssetId', 'multiViewAssetId'])
 const PROP_FIELDS = new Set(['imageAssetId'])
 
 /**
@@ -56,7 +56,7 @@ export function parseEntityImageBinding(value: unknown): EntityImageBinding | un
     return {
       entity: 'location',
       entityId,
-      field: b['field'] as 'imageAssetId' | 'multiViewAssetId',
+      field: b['field'] as 'imageAssetId' | 'topViewAssetId' | 'multiViewAssetId',
     }
   }
   if (b['entity'] === 'prop' && typeof b['field'] === 'string' && PROP_FIELDS.has(b['field'])) {
@@ -78,7 +78,7 @@ export function parseEntityImageBinding(value: unknown): EntityImageBinding | un
   }
   throw new ImageGenError(
     'INVALID_REQUEST',
-    'binding must be {entity:"character", field:"avatarAssetId"|"stylingAssetId"|"stylingThreeViewAssetId"}, {entity:"location", field:"imageAssetId"|"multiViewAssetId"}, {entity:"prop", field:"imageAssetId"}, {entity:"shot", sceneId} or {entity:"productionShot", sceneId}',
+    'binding must be {entity:"character", field:"avatarAssetId"|"stylingAssetId"|"stylingThreeViewAssetId"}, {entity:"location", field:"imageAssetId"|"topViewAssetId"|"multiViewAssetId"}, {entity:"prop", field:"imageAssetId"}, {entity:"shot", sceneId} or {entity:"productionShot", sceneId}',
   )
 }
 
@@ -141,8 +141,22 @@ export function createEntityImageBindingApplier(deps: {
       const row = (await db.select().from(locations).where(where))[0]
       if (!row) return
       const previous = row[binding.field]
-      await db.update(locations).set({ [binding.field]: assetId, updatedAt: Date.now() }).where(where)
-      await reaper(previous)
+      const replacingMain = binding.field === 'imageAssetId'
+      const replacingTop = binding.field === 'topViewAssetId' && row.topViewAssetId !== null
+      await db.update(locations)
+        .set({
+          [binding.field]: assetId,
+          ...(replacingMain ? { topViewAssetId: null, multiViewAssetId: null } : {}),
+          ...(replacingTop ? { multiViewAssetId: null } : {}),
+          updatedAt: Date.now(),
+        })
+        .where(where)
+      const orphaned = [
+        previous,
+        ...(replacingMain ? [row.topViewAssetId, row.multiViewAssetId] : []),
+        ...(replacingTop ? [row.multiViewAssetId] : []),
+      ]
+      for (const oldAssetId of new Set(orphaned)) await reaper(oldAssetId)
       events.publish({
         type: 'entities.changed',
         dramaId,

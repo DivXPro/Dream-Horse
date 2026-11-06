@@ -189,6 +189,7 @@ export class AgentImagePlanner {
           )[0]
           if (!row) throw new Error(`location not found: ${id}(先用 list_locations 确认 id)`)
           if (row.imageAssetId) collected.push({ assetId: row.imageAssetId, label: `场地「${row.name}」堪景图` })
+          if (row.topViewAssetId) collected.push({ assetId: row.topViewAssetId, label: `场地「${row.name}」俯视布局图` })
           if (!row.imageAssetId) missing.push(`场地「${row.name}」`)
         }
         for (const id of input.propIds ?? []) {

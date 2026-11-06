@@ -219,7 +219,7 @@ export function StoryboardCanvasView({
     .getEpisodeBlocks(episodeId)
     .filter((block) => scene.blockIds.includes(block.blockId))
 
-  // 镜头画面生成:参考图 = 场地堪景主图/多视角 + 该镜头 @人物 的形象/定妆照;binding 为
+  // 镜头画面生成:参考图 = 场地堪景主图/多视角/俯视布局 + 该镜头 @人物 的形象/定妆照;binding 为
   // shot,完成后的回填统一走 App 级 useShotBindingBackfill(Agent 发起的同理)。
   // 提示词由镜头描述(mention 回填名字)+ 运镜标签拼装,点击直接出图,无弹窗。
   const generateShotImage = async (shot: Shot) => {

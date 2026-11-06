@@ -100,13 +100,16 @@ async function seedEntityImage(
   kind: 'character' | 'location' | 'prop',
   id: string,
   name: string,
-  field: 'avatarAssetId' | 'stylingAssetId' | 'imageAssetId',
+  field: 'avatarAssetId' | 'stylingAssetId' | 'imageAssetId' | 'topViewAssetId',
 ) {
   const base = { id, dramaId: WS, name, createdAt: 1, updatedAt: 1 }
   if (kind === 'character') {
     await db.insert(characters).values({ ...base, color: 'slate' })
   } else if (kind === 'location') {
-    await db.insert(locations).values(base)
+    const existing = field === 'topViewAssetId'
+      ? (await db.select().from(locations).where(eq(locations.id, id)))[0]
+      : undefined
+    if (!existing) await db.insert(locations).values(base)
   } else {
     await db.insert(props).values(base)
   }
@@ -130,6 +133,7 @@ const storage = () => createLocalObjectStorage(join(tmp, 'assets'))
 test('Agent 选中实体:参考图含角色/场地/道具绑定图,mode=image_to_image,brief 标签同序', async () => {
   const charAsset = await seedEntityImage('character', 'character_p1', '阿黎', 'avatarAssetId')
   const locAsset = await seedEntityImage('location', 'location_p1', '旧货码头', 'imageAssetId')
+  const locTopAsset = await seedEntityImage('location', 'location_p1', '旧货码头', 'topViewAssetId')
   const propAsset = await seedEntityImage('prop', 'prop_p1', '青铜罗经', 'imageAssetId')
   const plan = new AgentImagePlanner({
     db,
@@ -162,8 +166,13 @@ test('Agent 选中实体:参考图含角色/场地/道具绑定图,mode=image_to
     brief?: { references?: string[]; note?: string }
   }
   expect(req.mode).toBe('image_to_image')
-  expect(req.referenceAssetIds).toEqual([charAsset, locAsset, propAsset])
-  expect(req.brief?.references).toEqual(['角色「阿黎」形象图', '场地「旧货码头」堪景图', '道具「青铜罗经」设定图'])
+  expect(req.referenceAssetIds).toEqual([charAsset, locAsset, locTopAsset, propAsset])
+  expect(req.brief?.references).toEqual([
+    '角色「阿黎」形象图',
+    '场地「旧货码头」堪景图',
+    '场地「旧货码头」俯视布局图',
+    '道具「青铜罗经」设定图',
+  ])
   expect(req.brief?.note).toBe('提示词提到了三者')
 })
 
@@ -187,6 +196,36 @@ test('规划说明追加到多视角参考提示之后而不是覆盖', async ()
   const note = (job.request as { brief?: { note?: string } }).brief?.note
   expect(note).toContain('多视角参考仅用于空间关系，不要生成拼贴图')
   expect(note).toContain('保留场地锚点')
+})
+
+test('场地多视角入口未提供锚定标签时仍能创建任务', async () => {
+  const anchor = await seedEntityImage('location', 'location_multiview_unlabeled', '码头', 'imageAssetId')
+  const plan = new AgentImagePlanner({
+    db,
+    storage: storage(),
+    imageGen: fakeImageGen(),
+    llm: {
+      providers: new Map([['mock', fakeLlm([toolCallStep({}), textStep('ok')])]]),
+      defaultProvider: 'mock',
+    },
+    planTimeoutMs: 2000,
+  })
+  const job = await plan.createAgentJob(WS, {
+    prompt: '码头三视图',
+    mode: 'image_to_image',
+    targetAssetType: 'location_image',
+    refId: 'location_multiview_unlabeled',
+    referenceAssetIds: [anchor],
+    binding: { entity: 'location', entityId: 'location_multiview_unlabeled', field: 'multiViewAssetId' },
+    size: { width: 1024, height: 1024 },
+  })
+  expect(job.status).toBe('succeeded')
+  const request = job.request as {
+    referenceAssetIds: string[]
+    brief?: { references?: string[] }
+  }
+  expect(request.referenceAssetIds).toEqual([anchor])
+  expect(request.brief?.references).toEqual(['锚定参考图'])
 })
 
 test('Agent 空选择:退化为 text_to_image', async () => {

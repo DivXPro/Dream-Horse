@@ -1061,13 +1061,34 @@ describe('ProductionView 场次导航与泳道', () => {
     })
   })
 
-  test('Agent 分镜生图只锚定场地主图与多视角,人物由当次提示词动态选择', async () => {
+  test('场地俯视布局图可加入胶片显性参考', async () => {
     const { session, entityStore } = makeWorld()
     const location = entityStore.getLocation('location_001')!
     entityStore.upsertLocation({
       ...location,
       imageAssetId: 'asset_loc',
       multiViewAssetId: 'asset_multi',
+      topViewAssetId: 'asset_top',
+    })
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId, referenceMode: 'manual' })
+    renderView(session, entityStore)
+
+    const region = await screen.findByTestId(`flow-roll-references-${roll.id}`)
+    fireEvent.click(within(region).getByTestId(`flow-reference-add-${roll.id}`))
+    fireEvent.click(await screen.findByTestId('flow-reference-option-asset_top'))
+    expect(session.getProductionRoll(roll.id)?.referenceAssets).toEqual([
+      { assetId: 'asset_top', label: '场地「旧货码头」俯视布局图' },
+    ])
+  })
+
+  test('Agent 分镜生图锚定场地主图、多视角与俯视图,人物由当次提示词动态选择', async () => {
+    const { session, entityStore } = makeWorld()
+    const location = entityStore.getLocation('location_001')!
+    entityStore.upsertLocation({
+      ...location,
+      imageAssetId: 'asset_loc',
+      multiViewAssetId: 'asset_multi',
+      topViewAssetId: 'asset_top',
     })
     const character = entityStore.getCharacter('character_001')!
     entityStore.upsertCharacter({
@@ -1086,13 +1107,14 @@ describe('ProductionView 场次导航与泳道', () => {
     })
     const request = api.calls.find((call) => call.url.includes('/image-gen/agent-jobs'))?.body
     expect(request).toMatchObject({
-      referenceAssetIds: ['asset_loc', 'asset_multi'],
+      referenceAssetIds: ['asset_loc', 'asset_multi', 'asset_top'],
       referenceMissingPolicy: 'skip',
       size: { width: 1920, height: 1080 },
       brief: {
         references: [
           '场地「旧货码头」堪景图',
           '场地「旧货码头」多视角图(空间结构与机位关系参考)',
+          '场地「旧货码头」俯视布局图(平面结构与动线参考)',
         ],
         note: '场地多视角图仅作空间参考；输出一个单一镜头画面，不要生成多宫格或多视角拼图。',
       },

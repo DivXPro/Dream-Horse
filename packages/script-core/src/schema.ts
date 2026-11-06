@@ -353,6 +353,8 @@ export const LocationSchema = z
     name: z.string(),
     description: z.string().optional(),
     imageAssetId: z.string().optional(),
+    /** 俯视布局图 asset id — 以堪景主图派生,供多视角锁定平面关系。 */
+    topViewAssetId: z.string().optional(),
     multiViewAssetId: z.string().optional(),
     groupName: z.string().optional(),
     createdAt: z.number(),

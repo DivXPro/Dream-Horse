@@ -31,14 +31,14 @@ describe('mergeAgentReferences', () => {
     expect(out.referenceLabels).toEqual(['锚1', '锚2', '角色图'])
   })
 
-  test('anchorLabels 缺失时补空字符串,保持同序', () => {
+  test('anchorLabels 缺失或为空时补非空兜底,保持同序', () => {
     const out = mergeAgentReferences({
-      anchorAssetIds: ['a1', 'a2'],
-      anchorLabels: ['锚1'],
+      anchorAssetIds: ['a1', 'a2', 'a3'],
+      anchorLabels: ['锚1', ''],
       collected: [],
       maxReferences: 4,
     })
-    expect(out.referenceLabels).toEqual(['锚1', ''])
+    expect(out.referenceLabels).toEqual(['锚1', '锚定参考图', '锚定参考图'])
   })
 
   test('空输入返回空数组', () => {

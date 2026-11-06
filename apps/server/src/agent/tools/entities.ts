@@ -158,6 +158,7 @@ export function entityTools(ctx: AgentToolContext): Record<string, Tool> {
           ...(input.description !== undefined ? { description: input.description } : prior?.description != null ? { description: prior.description } : {}),
           ...(input.groupName !== undefined ? { groupName: input.groupName } : prior?.groupName != null ? { groupName: prior.groupName } : {}),
           ...(prior?.imageAssetId != null ? { imageAssetId: prior.imageAssetId } : {}),
+          ...(prior?.topViewAssetId != null ? { topViewAssetId: prior.topViewAssetId } : {}),
           ...(prior?.multiViewAssetId != null ? { multiViewAssetId: prior.multiViewAssetId } : {}),
           createdAt: prior?.createdAt ?? Date.now(),
         })

@@ -43,6 +43,7 @@ function locationToDto(row: LocationRow): Location {
     name: row.name,
     ...(row.description != null ? { description: row.description } : {}),
     ...(row.imageAssetId != null ? { imageAssetId: row.imageAssetId } : {}),
+    ...(row.topViewAssetId != null ? { topViewAssetId: row.topViewAssetId } : {}),
     ...(row.multiViewAssetId != null ? { multiViewAssetId: row.multiViewAssetId } : {}),
     ...(row.groupName != null ? { groupName: row.groupName } : {}),
     createdAt: row.createdAt,
@@ -336,14 +337,22 @@ export function entityRoutes(app: FastifyInstance) {
         .from(locations)
         .where(and(eq(locations.id, id), eq(locations.dramaId, dramaId)))
     )[0]
+    const nextImageAssetId = l.imageAssetId ?? null
+    const nextTopViewAssetId = l.topViewAssetId ?? null
+    const mainChanged = prior !== undefined && prior.imageAssetId !== nextImageAssetId
+    const topReplaced =
+      prior?.topViewAssetId != null &&
+      nextTopViewAssetId !== null &&
+      prior.topViewAssetId !== nextTopViewAssetId
     const values = {
       id,
       dramaId,
       name: l.name,
       description: l.description ?? null,
       groupName: l.groupName ?? null,
-      imageAssetId: l.imageAssetId ?? null,
-      multiViewAssetId: l.multiViewAssetId ?? null,
+      imageAssetId: nextImageAssetId,
+      topViewAssetId: mainChanged ? null : nextTopViewAssetId,
+      multiViewAssetId: mainChanged || topReplaced ? null : (l.multiViewAssetId ?? null),
       createdAt: l.createdAt,
       updatedAt: l.createdAt,
     }
@@ -356,6 +365,7 @@ export function entityRoutes(app: FastifyInstance) {
       })
     if (prior) {
       await reaper(prior.imageAssetId)
+      await reaper(prior.topViewAssetId)
       await reaper(prior.multiViewAssetId)
     }
     publishChanged(request, ['locations'])
@@ -376,6 +386,7 @@ export function entityRoutes(app: FastifyInstance) {
       .where(and(eq(locations.dramaId, dramaId), eq(locations.id, id)))
     if (prior) {
       await reaper(prior.imageAssetId)
+      await reaper(prior.topViewAssetId)
       await reaper(prior.multiViewAssetId)
     }
     publishChanged(request, ['locations'])
