@@ -532,7 +532,9 @@ svg.lucide {
 /* Card resize 的 grid 变体:条件挂载内容的展开收起(手风琴)。
  * 外层 .t-resize-rows 过渡 grid-template-rows,内层固定 .t-resize-rows-content
  * (min-height:0 + overflow:hidden)收进 0fr 轨道;与 .t-resize 共享 --resize-*
- * 令牌。折叠时调用方自行补 inert/aria-hidden,内容仍在 DOM 内。 */
+ * 令牌。折叠时调用方自行补 inert/aria-hidden,内容仍在 DOM 内。
+ * 注意:只收高度;若内容横向占宽(如 nowrap 文本),0fr 行不会压缩宽度,
+ * 需要同时过渡 grid-template-columns 或改用条件挂载。 */
 .t-resize-rows {
   display: grid;
   transition: grid-template-rows var(--resize-dur) var(--resize-ease);

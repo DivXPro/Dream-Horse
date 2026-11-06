@@ -40,7 +40,6 @@ export function ScriptView() {
   const [format, setFormat] = useState<ScriptFormat>(() => session.getPreferredFormat())
   const [editor, setEditor] = useState<Editor | null>(null)
   const [panelOpen, setPanelOpen] = useState(false)
-  const [shareOpen, setShareOpen] = useState(false)
   const [activeTab, setActiveTab] = useState<'info' | 'notes'>('info')
   const [infoPanelSlot, setInfoPanelSlot] = useState<HTMLElement | null>(null)
   useEffect(() => {
@@ -50,7 +49,6 @@ export function ScriptView() {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       setPanelOpen(false)
-      setShareOpen(false)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
@@ -209,34 +207,18 @@ export function ScriptView() {
         data-testid="script-right-toolbar"
       >
         <div className="flex items-center">
+          {/* 分享功能尚未实现,先置灰不可点;开放后恢复 IconSwap 展开开关。 */}
           <Button
             type="button"
             size="icon-sm"
             variant="ghost"
-            aria-label={shareOpen ? '关闭分享' : '分享'}
-            aria-expanded={shareOpen}
-            title={shareOpen ? '关闭分享' : '分享'}
+            disabled
+            aria-label="分享"
+            title="分享功能即将开放"
             data-testid="script-right-action-share"
-            className={cn(shareOpen && 'bg-muted text-foreground')}
-            onClick={() => {
-              setShareOpen((open) => !open)
-            }}
           >
-            <IconSwap state={shareOpen ? 'a' : 'b'} iconA={<X />} iconB={<Share2 />} />
+            <Share2 />
           </Button>
-          {/* 分享内容始终挂载,折叠收进 0fr 轨道(card-resize 的 grid 变体);
-              inert 让折叠态内容退出键盘/读屏导航。 */}
-          <div
-            className={cn('t-resize-rows', shareOpen ? '[grid-template-rows:1fr]' : '[grid-template-rows:0fr]')}
-          >
-            <div
-              className="t-resize-rows-content"
-              data-testid="script-share-content"
-              {...(shareOpen ? {} : { inert: true })}
-            >
-              <span className="px-2 text-xs whitespace-nowrap text-muted-foreground">分享功能即将开放</span>
-            </div>
-          </div>
         </div>
         <div className="mx-1 h-5 w-px bg-border" aria-hidden="true" />
         {panelAction('info')}

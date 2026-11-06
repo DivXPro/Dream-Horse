@@ -52,40 +52,26 @@ test('信息和便签共用右栏，再次点击当前入口会收起', () => {
   expect(comments).not.toHaveClass('bg-muted')
 })
 
-test('分享在工具条内向左展开，不打开信息侧栏', () => {
+test('分享功能未实现，按钮置灰不可点', () => {
   renderWithRuntime(<ScriptView />)
 
-  fireEvent.click(screen.getByTestId('script-right-action-share'))
-
-  expect(screen.getByTestId('script-share-content')).toBeInTheDocument()
+  const share = screen.getByTestId('script-right-action-share')
+  expect(share).toBeDisabled()
+  fireEvent.click(share)
+  // 点击不展开任何内容,也不影响右栏。
   expect(screen.getByTestId('script-right-panel')).toHaveAttribute('data-state', 'closed')
-  expect(screen.getByTestId('script-right-action-share')).toHaveAttribute('aria-expanded', 'true')
-  expect(screen.getByTestId('script-right-action-share')).toHaveClass('bg-muted')
-  expect(screen.getByTestId('script-right-action-share').querySelector('svg')).toHaveClass('lucide-x')
-  fireEvent.click(screen.getByRole('button', { name: '关闭分享' }))
-  // 分享内容始终挂载做尺寸动画,折叠态以 inert 退出交互。
-  expect(screen.getByTestId('script-share-content')).toHaveAttribute('inert')
 })
 
-test('分享与信息、便签开关互不影响', () => {
+test('信息与便签开关互不影响', () => {
   renderWithRuntime(<ScriptView />)
-  const share = screen.getByTestId('script-right-action-share')
 
   fireEvent.click(screen.getByTestId('script-right-action-info'))
-  fireEvent.click(share)
-  expect(share).toHaveAttribute('aria-expanded', 'true')
   expect(screen.getByTestId('script-right-panel')).toHaveAttribute('data-state', 'open')
   expect(screen.getByTestId('script-right-action-info')).toHaveAttribute('aria-expanded', 'true')
 
   fireEvent.click(screen.getByTestId('script-right-action-notes'))
-  expect(share).toHaveAttribute('aria-expanded', 'true')
-  expect(screen.getByTestId('script-share-content')).toBeInTheDocument()
   expect(screen.getByTestId('script-right-panel')).toHaveAttribute('data-state', 'open')
-  expect(screen.getByTestId('script-right-action-notes')).toHaveAttribute('aria-expanded', 'true')
-
-  fireEvent.click(share)
-  expect(share).toHaveAttribute('aria-expanded', 'false')
-  expect(screen.getByTestId('script-right-panel')).toHaveAttribute('data-state', 'open')
+  expect(screen.getByTestId('script-right-action-info')).toHaveAttribute('aria-expanded', 'false')
   expect(screen.getByTestId('script-right-action-notes')).toHaveAttribute('aria-expanded', 'true')
 })
 
@@ -97,8 +83,4 @@ test('开关右栏不会重挂载工具条，Escape 会关闭当前展开内容'
   expect(screen.getByTestId('script-right-toolbar')).toBe(toolbar)
   fireEvent.keyDown(window, { key: 'Escape' })
   expect(screen.getByTestId('script-right-panel')).toHaveAttribute('data-state', 'closed')
-
-  fireEvent.click(screen.getByTestId('script-right-action-share'))
-  fireEvent.keyDown(window, { key: 'Escape' })
-  expect(screen.getByTestId('script-share-content')).toHaveAttribute('inert')
 })
