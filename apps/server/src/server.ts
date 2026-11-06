@@ -33,6 +33,8 @@ import type { ImageGenEnvConfig } from './imagegen/index.js'
 import type { VideoGenEnvConfig } from './videogen/index.js'
 import type { AgentLlmEnvConfig } from './agent/llm/index.js'
 import { dirname, join } from 'node:path'
+import { createHash, timingSafeEqual } from 'node:crypto'
+import { DEFAULT_AGENT_SKILLS_DIR } from './agent/skills.js'
 
 export type BuildServerOptions = {
   dbPath: string
@@ -65,6 +67,17 @@ export type BuildServerOptions = {
   providerEnv?: Record<string, string | undefined>
   /** Explicit 32-byte AES key for provider settings; tests only. */
   providerSettingsKey?: Buffer
+  /**
+   * Agent Skills 目录(bundling 后 import.meta.url 不可信,由宿主注入)。
+   * 默认 {@link DEFAULT_AGENT_SKILLS_DIR}(基于 import.meta.url,仅未打包场景安全)。
+   */
+  agentSkillsDir?: URL
+  /**
+   * 本地 API 访问令牌:桌面宿主(Electron main)内嵌 buildServer 时注入,
+   * 仅接受 127.0.0.1 回环 + `x-dreamloom-local-token` 头(常量时间比较)。
+   * 未设置时不注册任何守卫——既有 dev/测试行为不变。
+   */
+  localApiToken?: string
 }
 
 declare module 'fastify' {
@@ -78,10 +91,44 @@ declare module 'fastify' {
     agentAttachments: AgentAttachmentService
     events: EventBus
     providerSettings: ProviderSettingsService
+    agentSkillsDir: URL
   }
 }
 
 export const DEFAULT_MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+
+const LOCAL_TOKEN_HEADER = 'x-dreamloom-local-token'
+const LOOPBACK_HOST = /^127\.0\.0\.1:\d+$/
+
+/** 常量时间比较令牌:先哈希成等长摘要再 timingSafeEqual,长度不等也安全。 */
+function localTokenMatches(provided: string, expected: string): boolean {
+  const a = createHash('sha256').update(provided).digest()
+  const b = createHash('sha256').update(expected).digest()
+  return timingSafeEqual(a, b)
+}
+
+/**
+ * 本地访问守卫:仅当注入 localApiToken 时注册(在所有业务路由之前)。
+ * Host 必须指向本机回环——已 listen 时精确匹配绑定的 127.0.0.1:<port>;
+ * 未 listen 的 inject 场景 address() 为 null,退化为接受任意 127.0.0.1:<port>。
+ */
+function registerLocalApiGuard(app: FastifyInstance, localApiToken: string): void {
+  const unauthorized = (reply: import('fastify').FastifyReply) =>
+    reply.code(401).send({
+      error: { code: 'UNAUTHORIZED_LOCAL_ACCESS', message: 'missing or invalid local token, or non-loopback host' },
+    })
+  app.addHook('onRequest', async (request, reply) => {
+    const host = request.headers.host
+    const address = app.server.address()
+    const bound = typeof address === 'object' && address !== null ? address.port : null
+    const hostOk = typeof host === 'string' && (bound !== null ? host === `127.0.0.1:${bound}` : LOOPBACK_HOST.test(host))
+    if (!hostOk) return unauthorized(reply)
+    const provided = request.headers[LOCAL_TOKEN_HEADER]
+    if (typeof provided !== 'string' || !localTokenMatches(provided, localApiToken)) {
+      return unauthorized(reply)
+    }
+  })
+}
 
 export async function buildServer(opts: BuildServerOptions): Promise<FastifyInstance> {
   const migrationsFolder =
@@ -124,6 +171,13 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   await providerSettings.load()
   providerSettings.applyTo(app)
   app.decorate('providerSettings', providerSettings)
+  app.decorate('agentSkillsDir', opts.agentSkillsDir ?? DEFAULT_AGENT_SKILLS_DIR)
+  if (opts.localApiToken) registerLocalApiGuard(app, opts.localApiToken)
+  // 宿主关闭(含 Electron main 退出)时同步释放 better-sqlite3 连接。
+  app.addHook('onClose', async () => {
+    const client = (db as { $client?: { open: boolean; close: () => void } }).$client
+    if (client && client.open) client.close()
+  })
   app.get('/api/health', async () => ({ ok: true }))
   // 剧目注册校验 + 身份挂载(对所有 /api/dramas/:dramaId 路由,
   // 含 AgentApi 的 inject 调用);须在业务路由注册之前挂上。
