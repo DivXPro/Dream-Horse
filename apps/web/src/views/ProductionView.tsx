@@ -313,7 +313,7 @@ export function ProductionView() {
         style: {
           // 连线颜色走主题 token(--canvas-edge),不再吃 React Flow 默认值。
           stroke: 'var(--canvas-edge)',
-          strokeWidth: 2,
+          strokeWidth: 3,
           // 素材参考与胶片主线统一同一档弱化(参照 Flora:连线不分级)。
           opacity: 0.45,
         },

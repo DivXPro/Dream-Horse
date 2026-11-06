@@ -512,7 +512,7 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(screen.getByTestId('rf-node-roll')).toHaveAttribute('data-y', '140')
   })
 
-  test('画布连线统一为 2px 实线、统一 0.45 弱化且不带箭头', async () => {
+  test('画布连线统一为 3px 实线、统一 0.45 弱化且不带箭头', async () => {
     const { session, entityStore } = makeWorld()
     const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
     upsertProductionShot(session, { rollId: roll.id })
@@ -522,7 +522,7 @@ describe('ProductionView 场次导航与泳道', () => {
     const edges = within(canvas).getAllByTestId(/^rf-edge-/)
     expect(edges.length).toBeGreaterThan(1)
     for (const edge of edges) {
-      expect(edge).toHaveAttribute('data-stroke-width', '2')
+      expect(edge).toHaveAttribute('data-stroke-width', '3')
       expect(edge).toHaveAttribute('data-opacity', '0.45')
       expect(edge).not.toHaveAttribute('data-stroke-dasharray')
       expect(edge).not.toHaveAttribute('data-marker-start')
