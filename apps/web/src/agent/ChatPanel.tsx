@@ -350,12 +350,19 @@ function ChatSurface({
   )
 
   // 输入条随内容自动长高,封顶 6 行(与 Metal Prompt Bar 的 maxRows 一致)。
+  // 空值不能按 scrollHeight 测量:placeholder 也会占行并折行,输入后便会突然变矮。
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
     const el = textareaRef.current
     if (!el) return
+    const style = getComputedStyle(el)
+    const line = parseFloat(style.lineHeight) || 24
+    if (input === '') {
+      const verticalPadding = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0)
+      el.style.height = `${line + verticalPadding}px`
+      return
+    }
     el.style.height = '0px'
-    const line = parseFloat(getComputedStyle(el).lineHeight) || 24
     el.style.height = `${Math.min(el.scrollHeight, line * 6)}px`
   }, [input])
 

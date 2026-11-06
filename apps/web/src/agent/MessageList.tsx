@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowDown, ChevronDown, ChevronUp, Paperclip, Pencil, RotateCcw, TriangleAlert } from 'lucide-react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -88,8 +88,21 @@ function userTextOf(message: UIMessage): string {
  * 直接渲染就是「一下子打印出来」;这里对已到达的文本做显示节奏控制,
  * 数据不延迟,流结束后立即补齐(详见 smoothed-text.ts)。
  */
-function AssistantText({ text, streaming }: { text: string; streaming: boolean }) {
+function AssistantText({
+  text,
+  streaming,
+  onContentChange,
+}: {
+  text: string
+  streaming: boolean
+  onContentChange: () => void
+}) {
   const shown = useSmoothedText(text, streaming)
+  // smoothed text 的补字不会改变 messages;在绘制前同步贴底,消除等待
+  // ResizeObserver 异步回调期间短暂露出的尾部。是否跟随仍由父层意图决定。
+  useLayoutEffect(() => {
+    onContentChange()
+  }, [shown, onContentChange])
   return (
     <div className={cn('text-sm', markdownClass)}>
       <MarkdownBlock text={shown} />
@@ -206,6 +219,10 @@ export function MessageList({
     el.scrollTop = el.scrollHeight
   }, [])
 
+  const pinIfStuck = useCallback(() => {
+    if (stickRef.current) pin()
+  }, [pin])
+
   useEffect(() => {
     const last = messages[messages.length - 1]
     if (messages.length > messageCountRef.current && last?.role === 'user') {
@@ -225,11 +242,11 @@ export function MessageList({
     const content = contentRef.current
     if (!content) return
     const observer = new ResizeObserver(() => {
-      if (stickRef.current) pin()
+      pinIfStuck()
     })
     observer.observe(content)
     return () => observer.disconnect()
-  }, [pin])
+  }, [pinIfStuck])
 
   // 向上滚的意图是同步感知的,比任何位置判断都早一帧 —— 这是「不被抢」的关键。
   // 全部 passive:只观察,不接管原生滚动。
@@ -299,7 +316,12 @@ export function MessageList({
                     return isUser ? (
                       <UserText key={i} text={part.text} />
                     ) : (
-                      <AssistantText key={i} text={part.text} streaming={m.id === streamingTailId} />
+                      <AssistantText
+                        key={i}
+                        text={part.text}
+                        streaming={m.id === streamingTailId}
+                        onContentChange={pinIfStuck}
+                      />
                     )
                   }
                   if (part.type.startsWith('tool-')) {

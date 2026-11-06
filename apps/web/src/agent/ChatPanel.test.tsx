@@ -247,6 +247,31 @@ describe('ChatPanel', () => {
     expect(send).toBeDisabled()
   })
 
+  test('空白占位文本折行时,输入一行文字不改变输入框高度', async () => {
+    const layoutStyle = document.createElement('style')
+    layoutStyle.textContent = 'textarea { line-height: 24px; padding-top: 4px; padding-bottom: 0; }'
+    document.head.append(layoutStyle)
+    const scrollHeight = vi.spyOn(HTMLTextAreaElement.prototype, 'scrollHeight', 'get').mockImplementation(function () {
+      return this.value === '' ? 52 : 28
+    })
+    try {
+      const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.includes('/messages')) return jsonResponse({ messages: [] })
+        return jsonResponse({}, 404)
+      }) as unknown as typeof fetch
+      renderPanel(fetchFn)
+      await screen.findByText(/我是 Dream Loom（织梦机）/)
+      const textarea = screen.getByPlaceholderText(/让 Dream Loom（织梦机）帮你/)
+      const emptyHeight = textarea.style.height
+      fireEvent.change(textarea, { target: { value: '测' } })
+      expect(textarea.style.height).toBe(emptyHeight)
+    } finally {
+      scrollHeight.mockRestore()
+      layoutStyle.remove()
+    }
+  })
+
   test('选择文件后先建会话,上传完成可仅附件发送', async () => {
     let chatBody: Record<string, unknown> | null = null
     const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {

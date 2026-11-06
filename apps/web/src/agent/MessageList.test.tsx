@@ -230,6 +230,27 @@ describe('MessageList', () => {
       expect(el.scrollTop).toBe(1400)
     })
 
+    test('smoothed assistant text growth stays pinned without a messages update', async () => {
+      const messages: UIMessage[] = [{
+        id: 'a1',
+        role: 'assistant',
+        parts: [{ type: 'text', text: '港口在深夜醒着。'.repeat(20) }],
+      }]
+      const { container } = render(<MessageList messages={messages} status="streaming" />)
+      const el = scrollEl(container)
+      const assistant = container.querySelector('[data-role="assistant"]')!
+      Object.defineProperty(el, 'clientHeight', { configurable: true, value: 200 })
+      Object.defineProperty(el, 'scrollHeight', {
+        configurable: true,
+        get: () => 200 + (assistant.textContent?.length ?? 0) * 20,
+      })
+
+      await waitFor(() => expect(assistant.textContent!.length).toBeGreaterThan(8))
+      // jsdom 不会把 scrollTop 钳制到 scrollHeight - clientHeight;与上方
+      // 滚动测试一致,断言 pin 写入的值,真实浏览器会自行钳制到最大位置。
+      expect(el.scrollTop).toBe(el.scrollHeight)
+    })
+
     test('wheeling up detaches at once, so the next chunk leaves the view alone', () => {
       const { container, rerender } = render(<MessageList messages={chat(3)} status="streaming" />)
       const el = scrollEl(container)
