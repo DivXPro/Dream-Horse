@@ -69,6 +69,13 @@ function fakeImageGen(maxReferences = 4): {
   }
 }
 
+function fakeImageGenWithoutReferences() {
+  const config = fakeImageGen(0)
+  const provider = config.providers.get('fake')!
+  provider.capabilities = { ...provider.capabilities, modes: ['text_to_image'], maxReferences: 0 }
+  return config
+}
+
 function fakeLlm(steps: GenerateResult[]): AgentLlmProvider {
   const model = new MockLanguageModelV4({ doGenerate: steps })
   return {
@@ -160,6 +167,28 @@ test('Agent 选中实体:参考图含角色/场地/道具绑定图,mode=image_to
   expect(req.brief?.note).toBe('提示词提到了三者')
 })
 
+test('规划说明追加到多视角参考提示之后而不是覆盖', async () => {
+  const anchor = await seedEntityImage('location', 'location_multiview_note', '码头', 'imageAssetId')
+  const plan = new AgentImagePlanner({
+    db,
+    storage: storage(),
+    imageGen: fakeImageGen(),
+    llm: {
+      providers: new Map([['mock', fakeLlm([toolCallStep({ note: '保留场地锚点' }), textStep('ok')])]]),
+      defaultProvider: 'mock',
+    },
+  })
+  const job = await plan.createAgentJob(WS, {
+    prompt: '码头全景',
+    targetAssetType: 'production_shot',
+    referenceAssetIds: [anchor],
+    brief: { references: ['场地多视角'], note: '多视角参考仅用于空间关系，不要生成拼贴图' },
+  })
+  const note = (job.request as { brief?: { note?: string } }).brief?.note
+  expect(note).toContain('多视角参考仅用于空间关系，不要生成拼贴图')
+  expect(note).toContain('保留场地锚点')
+})
+
 test('Agent 空选择:退化为 text_to_image', async () => {
   const plan = new AgentImagePlanner({
     db,
@@ -231,6 +260,63 @@ test('LLM 超时:降级机械模式', async () => {
   expect(job.status).toBe('succeeded')
 })
 
+test('生图工具创建成功后后续规划报错,不重复降级创建任务', async () => {
+  let llmCalls = 0
+  const failingAfterSubmit = new MockLanguageModelV4({
+    doGenerate: async () => {
+      llmCalls += 1
+      if (llmCalls === 1) return toolCallStep({ note: '首次提交成功' })
+      throw new Error('工具后规划失败')
+    },
+  })
+  const plan = new AgentImagePlanner({
+    db,
+    storage: storage(),
+    imageGen: fakeImageGen(),
+    llm: {
+      providers: new Map([['mock', { id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => failingAfterSubmit }]]),
+      defaultProvider: 'mock',
+    },
+    planTimeoutMs: 2000,
+  })
+  const before = await db.select().from(imageGenJobs).where(eq(imageGenJobs.dramaId, WS))
+  const job = await plan.createAgentJob(WS, { prompt: '成功后模型报错仍只创建一次', targetAssetType: 'location_image' })
+  const after = await db.select().from(imageGenJobs).where(eq(imageGenJobs.dramaId, WS))
+
+  expect(after).toHaveLength(before.length + 1)
+  expect((job.request as { brief?: { note?: string } }).brief?.note).toBe('首次提交成功')
+})
+
+test('生图提交进行中发生规划超时,等待原提交且不重复创建任务', async () => {
+  const imageGen = fakeImageGen()
+  const provider = imageGen.providers.get('fake')!
+  let generateCalls = 0
+  provider.generate = async () => {
+    generateCalls += 1
+    if (generateCalls === 1) await new Promise((resolve) => setTimeout(resolve, 80))
+    return { kind: 'completed', images: [{ data: TINY_PNG, mimeType: 'image/png' as const }] }
+  }
+  const submitting = new MockLanguageModelV4({ doGenerate: async () => toolCallStep({ note: '提交中' }) })
+  const plan = new AgentImagePlanner({
+    db,
+    storage: storage(),
+    imageGen,
+    llm: {
+      providers: new Map([['mock', { id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => submitting }]]),
+      defaultProvider: 'mock',
+    },
+    planTimeoutMs: 20,
+  })
+  const before = await db.select().from(imageGenJobs).where(eq(imageGenJobs.dramaId, WS))
+  const job = await plan.createAgentJob(WS, { prompt: '提交中超时仍只创建一次', targetAssetType: 'location_image' })
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  const after = await db.select().from(imageGenJobs).where(eq(imageGenJobs.dramaId, WS))
+
+  expect(generateCalls).toBe(1)
+  expect(after).toHaveLength(before.length + 1)
+  expect((job.request as { brief?: { note?: string } }).brief?.note).toBe('提交中')
+})
+
 test('Agent 未调用 submit_image_job:降级并记录 note', async () => {
   const plan = new AgentImagePlanner({
     db,
@@ -245,27 +331,7 @@ test('Agent 未调用 submit_image_job:降级并记录 note', async () => {
 })
 
 test('provider 不支持参考图:跳过 LLM 直接提交,并丢弃 provider 不接受的参考参数', async () => {
-  const noRefImageGen = {
-    providers: new Map<string, ImageGenProvider>([
-      [
-        'fake',
-        {
-          id: 'fake',
-          capabilities: {
-            modes: ['text_to_image'],
-            sizeHandling: 'arbitrary',
-            maxReferences: 0,
-            supports: { seed: false, negativePrompt: false, watermark: false, mask: false, series: false },
-            execution: 'sync',
-          },
-          async generate() {
-            return { kind: 'completed', images: [{ data: TINY_PNG, mimeType: 'image/png' }] }
-          },
-        },
-      ],
-    ]),
-    defaultProvider: 'fake',
-  }
+  const noRefImageGen = fakeImageGenWithoutReferences()
   let generateCalls = 0
   const counting = new MockLanguageModelV4({
     doGenerate: async () => {
@@ -282,13 +348,48 @@ test('provider 不支持参考图:跳过 LLM 直接提交,并丢弃 provider 不
       defaultProvider: 'mock',
     },
   })
-  const job = await plan.createAgentJob(WS, { prompt: '任意画面', targetAssetType: 'location_image', referenceAssetIds: ['asset_anchor'] })
+  const job = await plan.createAgentJob(WS, {
+    prompt: '任意画面',
+    targetAssetType: 'location_image',
+    referenceAssetIds: ['asset_anchor'],
+    brief: { references: ['不应保留的参考标签'] },
+  })
   expect(job.status).toBe('succeeded')
   expect(generateCalls).toBe(0)
-  const req = job.request as { referenceAssetIds: string[]; mode: string; brief?: { note?: string } }
+  const req = job.request as { referenceAssetIds: string[]; mode: string; brief?: { note?: string; references?: string[] } }
   expect(req.referenceAssetIds).toEqual([])
+  expect(req.brief?.references).toEqual([])
   expect(req.mode).toBe('text_to_image')
   expect(req.brief?.note).toContain('不支持参考图')
+})
+
+test('adaptive + 无参考 provider + 未配置 LLM 仍去参考生成并同步清空标签', async () => {
+  const plan = new AgentImagePlanner({
+    db,
+    storage: storage(),
+    imageGen: fakeImageGenWithoutReferences(),
+    llm: { providers: new Map() },
+  })
+  const job = await plan.createAgentJob(WS, {
+    prompt: '竖向灯塔',
+    targetAssetType: 'production_shot',
+    aspectRatio: 'adaptive',
+    mode: 'image_to_image',
+    referenceAssetIds: ['asset_anchor'],
+    brief: { references: ['场地锚点'], note: '多视角参考仅用于空间关系，不要拼贴' },
+  })
+  expect(job.status).toBe('succeeded')
+  const request = job.request as {
+    mode: string
+    referenceAssetIds?: string[]
+    brief?: { references?: string[]; note?: string }
+  }
+  expect(request.mode).toBe('text_to_image')
+  expect(request.referenceAssetIds ?? []).toEqual([])
+  expect(request.brief?.references).toEqual([])
+  expect(request.brief?.note).toContain('不支持参考图')
+  expect(request.brief?.note).toContain('未配置 Agent LLM')
+  expect(request.brief?.note).toContain('多视角参考仅用于空间关系')
 })
 
 test('未配置 LLM:降级并记录 note', async () => {
@@ -327,6 +428,99 @@ test('无效实体 id:工具报错回喂,Agent 修正后成功', async () => {
   const job = await plan.createAgentJob(WS, { prompt: '黄铜怀表特写', targetAssetType: 'prop_image' })
   const row = (await db.select().from(imageGenJobs).where(eq(imageGenJobs.id, job.id)))[0]
   expect((row!.requestJson as { referenceAssetIds: string[] }).referenceAssetIds).toEqual([propAsset])
+})
+
+test('adaptive Agent 按提示词选择画幅并映射实际尺寸', async () => {
+  const plan = new AgentImagePlanner({
+    db,
+    storage: storage(),
+    imageGen: fakeImageGen(),
+    llm: {
+      providers: new Map([['mock', fakeLlm([toolCallStep({ aspectRatio: '9:16' }), textStep('竖构图')])]]),
+      defaultProvider: 'mock',
+    },
+    planTimeoutMs: 2000,
+  })
+  const job = await plan.createAgentJob(WS, {
+    prompt: '高耸衣柜的竖向特写',
+    targetAssetType: 'production_shot',
+    aspectRatio: 'adaptive',
+    size: { width: 1920, height: 1080 },
+  })
+  expect((job.request as { size: { width: number; height: number } }).size).toEqual({ width: 1080, height: 1920 })
+})
+
+test('adaptive 显性模式只规划画幅,参考集合锁定为入口手动卡片', async () => {
+  const anchor = await seedEntityImage('character', 'character_manual_anchor', '锚点', 'avatarAssetId')
+  await seedEntityImage('character', 'character_manual_extra', '不应加入', 'avatarAssetId')
+  const plan = new AgentImagePlanner({
+    db,
+    storage: storage(),
+    imageGen: fakeImageGen(),
+    llm: {
+      providers: new Map([
+        ['mock', fakeLlm([toolCallStep({ aspectRatio: '1:1', characterIds: ['character_manual_extra'] }), textStep('ok')])],
+      ]),
+      defaultProvider: 'mock',
+    },
+    planTimeoutMs: 2000,
+  })
+  const job = await plan.createAgentJob(WS, {
+    prompt: '人物特写',
+    targetAssetType: 'production_shot',
+    referenceMode: 'manual',
+    aspectRatio: 'adaptive',
+    referenceAssetIds: [anchor],
+    brief: { references: ['手动角色'] },
+  })
+  const request = job.request as { size: unknown; referenceAssetIds: string[]; brief?: { references?: string[] } }
+  expect(request.size).toEqual({ width: 1024, height: 1024 })
+  expect(request.referenceAssetIds).toEqual([anchor])
+  expect(request.brief?.references).toEqual(['手动角色'])
+})
+
+test('Agent 选中的实体缺少图片时仍生成并记录缺少参考图', async () => {
+  await db.insert(characters).values({
+    id: 'character_without_image',
+    dramaId: WS,
+    name: '无图角色',
+    color: 'slate',
+    createdAt: 1,
+    updatedAt: 1,
+  })
+  const plan = new AgentImagePlanner({
+    db,
+    storage: storage(),
+    imageGen: fakeImageGen(),
+    llm: {
+      providers: new Map([['mock', fakeLlm([toolCallStep({ characterIds: ['character_without_image'] }), textStep('ok')])]]),
+      defaultProvider: 'mock',
+    },
+    planTimeoutMs: 2000,
+  })
+  const job = await plan.createAgentJob(WS, { prompt: '无图角色走过', targetAssetType: 'production_shot' })
+  expect(job.status).toBe('succeeded')
+  expect((job.request as { brief?: { note?: string } }).brief?.note).toContain('缺少参考图')
+})
+
+test('固定画幅不接受 Agent 工具覆盖尺寸', async () => {
+  const plan = new AgentImagePlanner({
+    db,
+    storage: storage(),
+    imageGen: fakeImageGen(),
+    llm: {
+      providers: new Map([['mock', fakeLlm([toolCallStep({ aspectRatio: '9:16' }), textStep('ok')])]]),
+      defaultProvider: 'mock',
+    },
+    planTimeoutMs: 2000,
+  })
+  const job = await plan.createAgentJob(WS, {
+    prompt: '横幅画面',
+    targetAssetType: 'production_shot',
+    aspectRatio: '16:9',
+    size: { width: 1920, height: 1080 },
+  })
+  expect((job.request as { size: unknown }).size).toEqual({ width: 1920, height: 1080 })
 })
 
 test('入口锚定与 Agent 选择合并去重,超上限按优先级截断', async () => {

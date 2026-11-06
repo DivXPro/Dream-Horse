@@ -42,6 +42,10 @@ export type VideoBrief = {
   artStyle?: string
   /** Roll-level shot timeline; present for 胶片级 jobs, absent for per-shot. */
   shots?: VideoBriefShot[]
+  /** 与 referenceImageAssetIds 同序的外观参考说明。 */
+  references?: string[]
+  /** Agent 选择说明或缺参考/能力降级原因。 */
+  note?: string
 }
 
 export type ComposeInput = {
@@ -91,6 +95,7 @@ export function templateCompose(input: ComposeInput): ComposeResult {
     ].filter((part): part is string => typeof part === 'string' && part !== '')
     lines.push(`角色:${parts.join(',')}`)
   }
+  brief?.references?.forEach((label, index) => lines.push(`参考图${index + 1}:${label}`))
   const camera = brief?.camera
   const cameraTerms = [
     camera?.movement ? `${camera.movement}镜头` : '',
@@ -107,6 +112,7 @@ export function templateCompose(input: ComposeInput): ComposeResult {
       lines.push(`${index + 1}. ${shot.durationSec}s ${shot.text}`)
     })
   }
+  if (brief?.note) lines.push(`规划说明:${brief.note}`)
   lines.push(`内容:${prompt.trim()}`)
   lines.push(`画幅 ${aspectRatio},时长约 ${durationSec} 秒。`)
   return { prompt: clampPrompt(lines.join('\n')), engine: 'template' }

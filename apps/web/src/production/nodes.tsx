@@ -13,17 +13,13 @@ import {
   MessageSquare,
   Palette,
   Plus,
-  RectangleHorizontal,
-  RectangleVertical,
   RefreshCw,
   Settings2,
   Sparkles,
-  Square,
   Trash2,
 } from 'lucide-react'
 import { createId, resolveInlineMentionText, ROLL_BUDGET_OPTIONS } from '@dreamloom/script-core'
 import type { InlineMention, ProductionShot, Shot } from '@dreamloom/script-core'
-import type { VideoGenModelModeDto } from '../videogen/api.js'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import {
@@ -56,7 +52,13 @@ import { ImageArea } from '../components/ImageArea.js'
 import { EntityCardById } from '../components/EntityMentionCard.js'
 import { GenErrorAlert } from '../components/GenErrorAlert.js'
 import { ShotDescriptionEditor } from '../components/ShotDescriptionEditor.js'
-import { collectStoryboardReferences } from '../imagegen/references.js'
+import { collectLocationReferences } from '../imagegen/references.js'
+import { imageSizeForAspectRatio, rollReferenceMode, rollShootSettings } from './reference-config.js'
+import {
+  ShootGenerationSettings,
+  ShootStyleGrid,
+  resolveShootProviderSettings,
+} from './ShootSettingsControls.js'
 import {
   SEGMENT_MIN_SEC,
   firstFrameShot,
@@ -68,6 +70,7 @@ import {
   videoTimeline,
 } from './flow-model.js'
 import { RollTimeline, segmentColor } from './roll-timeline.js'
+import { RollReferences } from './RollReferences.js'
 import { useProductionFlow, type ProductionFlowContextValue } from './flow-context.js'
 import { assembleSceneRollBrief } from '../videogen/brief.js'
 import { requestAgentPrompt } from '../agent/prompt-request.js'
@@ -77,32 +80,6 @@ import type { AgentNodeReference } from '../agent/prompt-request.js'
 function InlineGenError({ title, message, onRetry }: { title: string; message: string; onRetry(): void }) {
   return <GenErrorAlert title={title} message={message} onRetry={onRetry} />
 }
-
-/** 美术风格预设(影片级);空串表示「无风格」,不写入影片设置。 */
-const ART_STYLE_PRESETS = [
-  { name: '无风格', description: '不附加风格，保留原始画面' },
-  { name: '黑色电影', description: '高对比光影与冷峻氛围' },
-  { name: '复古胶片', description: '柔和颗粒与怀旧色彩' },
-  { name: '日系清新', description: '明亮通透与自然空气感' },
-  { name: '写实电影', description: '自然质感与克制电影光' },
-  { name: '赛璐珞动画', description: '平涂上色与清晰手绘轮廓' },
-] as const
-
-const RESOLUTIONS = [
-  { value: '720p', label: '720p' },
-  { value: '1080p', label: '1080p' },
-  { value: '4k', label: '4K' },
-] as const
-
-/** 画幅固定展示;是否可选完全由所选模型模式的 capabilities 决定。 */
-const ASPECT_RATIOS = [
-  { value: '16:9', direction: '横屏', Icon: RectangleHorizontal },
-  { value: '9:16', direction: '竖屏', Icon: RectangleVertical },
-  { value: '1:1', direction: '方形', Icon: Square },
-  { value: '4:3', direction: '横屏', Icon: RectangleHorizontal },
-  { value: '3:4', direction: '竖屏', Icon: RectangleVertical },
-  { value: 'adaptive', direction: '自适应', Icon: RectangleHorizontal },
-] as const
 
 function FlowNodeFrame({
   testId,
@@ -277,33 +254,48 @@ async function generateProductionShotImage(
   flow: ProductionFlowContextValue,
   shot: ProductionShot,
 ): Promise<void> {
-  const { session, entityStore, settings, location, characters, imageGen, scene } = flow
-  if (!imageGen) return
+  const { session, entityStore, settings, location, characters, imageGen, scene, currentRoll } = flow
+  if (!imageGen?.capabilitiesReady) return
   const prompt = resolveInlineMentionText(shot.text, shot.mentions, entityStore, {
     missingCharacter: 'skip',
   })
-  const { ids: referenceAssetIds, labels, note } = collectStoryboardReferences(
-    location,
-    characters,
-    imageGen.maxReferences,
-  )
+  const roll = currentRoll.roll
+  const shootSettings = rollShootSettings(roll, settings)
+  const referenceMode = rollReferenceMode(roll)
+  const references = referenceMode === 'manual'
+    ? {
+        ids: (roll.referenceAssets ?? []).slice(0, imageGen.maxReferences).map((item) => item.assetId),
+        labels: (roll.referenceAssets ?? []).slice(0, imageGen.maxReferences).map((item) => item.label),
+        note: undefined,
+      }
+    : collectLocationReferences(location, imageGen.maxReferences)
+  const { ids: referenceAssetIds, labels, note } = references
+  const aspectRatio = shootSettings.aspectRatio
   const job = await imageGen.createJob({
     prompt,
     ...(referenceAssetIds.length > 0 ? { mode: 'image_to_image' as const, referenceAssetIds } : {}),
-    size: { width: 1920, height: 1080 },
+    referenceMissingPolicy: 'skip',
+    ...(referenceMode === 'manual' ? { referenceMode } : {}),
+    ...(aspectRatio !== undefined ? { aspectRatio } : {}),
+    size: imageSizeForAspectRatio(aspectRatio),
     targetAssetType: 'production_shot',
     refId: shot.id,
     binding: { entity: 'productionShot', entityId: shot.id, sceneId: scene.sceneId },
     brief: {
-      ...(settings.artStyle !== undefined && settings.artStyle !== ''
-        ? { artStyle: settings.artStyle }
+      ...(shootSettings.artStyle !== undefined && shootSettings.artStyle !== ''
+        ? { artStyle: shootSettings.artStyle }
         : {}),
       ...(location ? { location: location.name } : {}),
       ...(characters.length > 0 ? { characters: characters.map((c) => c.name) } : {}),
       ...(labels.length > 0 ? { references: labels } : {}),
       ...(note !== undefined ? { note } : {}),
     },
-  })
+  }, { agent: referenceMode === 'agent' || aspectRatio === 'adaptive' })
+  const actualReferences = job.request.referenceAssetIds ?? []
+  const planningNote = job.request.brief?.note
+  if (actualReferences.length === 0 || /缺少参考图|规划降级|不支持参考图|失效素材/.test(planningNote ?? '')) {
+    toast.info('缺少参考图，已继续生成')
+  }
   // 同步 provider 立即成功:直接落槽;异步 provider 由 binding 回填监听写。
   const assetId = job.assetIds?.[0]
   if (job.status === 'succeeded' && assetId !== undefined) {
@@ -412,7 +404,7 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
               <Button
                 variant="ghost"
                 size="icon-xs"
-                disabled={!imageGen || imageState?.activeJob != null}
+                disabled={!imageGen?.capabilitiesReady || imageState?.activeJob != null}
                 aria-label={shot.imageAssetId !== undefined ? '重新生成分镜图' : '生成分镜图'}
                 title={shot.imageAssetId !== undefined ? '重新生成分镜图' : '生成分镜图'}
                 className="bg-black/50! text-white hover:bg-black/60! hover:text-white!"
@@ -629,7 +621,7 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
       shot.imageAssetId === undefined && flow.imageGen?.stateForRef(shot.id).activeJob == null,
   )
   const generateImages = async () => {
-    if (batchSubmittingRef.current) return
+    if (batchSubmittingRef.current || !flow.imageGen?.capabilitiesReady) return
     batchSubmittingRef.current = true
     setBatchSubmitting(true)
     try {
@@ -715,6 +707,7 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
         }
       >
         <RollTimeline shots={shots} budgetSec={budgetSec} testId={`flow-timeline-${roll.id}`} />
+        <RollReferences />
         <div
           data-testid={`flow-shot-list-${roll.id}`}
           className="flex flex-col gap-2"
@@ -787,7 +780,7 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
             size="sm"
             variant="secondary"
             className="w-full"
-            disabled={!flow.imageGen || missingImageShots.length === 0 || batchSubmitting}
+            disabled={!flow.imageGen?.capabilitiesReady || missingImageShots.length === 0 || batchSubmitting}
             title={missingImageShots.length === 0 ? '当前卷分镜均已有图片' : '为所有缺图分镜批量生成图片'}
             data-testid={`flow-roll-generate-images-${roll.id}`}
             onClick={() => void generateImages()}
@@ -806,7 +799,7 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
  *  成片播放与版本。尾帧接力与各段关键帧完全由分镜素材自动决定。 */
 export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) {
   const flow = useProductionFlow()
-  const { session, entityStore, assetStore, settings, updateSettings, scene, characters, location, currentRoll, videoGen } = flow
+  const { session, entityStore, assetStore, settings, scene, characters, location, currentRoll, videoGen } = flow
   const [shooting, setShooting] = useState(false)
   const [shootError, setShootError] = useState<string | null>(null)
   const [keyframeNotice, setKeyframeNotice] = useState(false)
@@ -814,6 +807,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
   const [expandedVersionRoll, setExpandedVersionRoll] = useState<string | null>(null)
   const model = currentRoll
   const { roll, shots, video, prevLastFrameAssetId } = model
+  const shootSettings = rollShootSettings(roll, settings)
 
   const locationBound = scene.locationId !== null && location !== null
   const budgetSec = rollBudgetSec(roll)
@@ -824,21 +818,15 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
   const provider =
     videoGen?.providers.find((item) => item.id === videoGen.defaultProvider) ??
     videoGen?.providers[0]
-  const standardMode = provider?.modelModes.find((mode) => mode.id === 'standard')
-  const proMode = provider?.modelModes.find((mode) => mode.id === 'pro')
-  const selectedMode: VideoGenModelModeDto | undefined =
-    settings.productionLevel === 'ultra' && proMode?.available === true ? proMode : standardMode
-  const capabilities = selectedMode?.capabilities ?? provider?.capabilities
-  const effectiveAspectRatio =
-    settings.aspectRatio !== undefined && capabilities?.aspectRatios.includes(settings.aspectRatio)
-      ? settings.aspectRatio
-      : undefined
-  const effectiveResolution =
-    settings.resolution !== undefined && capabilities?.resolutions.includes(settings.resolution)
-      ? settings.resolution
-      : undefined
+  const {
+    selectedMode,
+    capabilities,
+    capabilitiesReady,
+    effectiveAspectRatio,
+    effectiveResolution,
+  } = resolveShootProviderSettings(shootSettings, provider)
 
-  const durationSec = videoDurationSec(shots, settings.budgetSec)
+  const durationSec = videoDurationSec(shots, shootSettings.budgetSec)
   const timeline = videoTimeline(shots, {
     keyframes: true,
     dictionary: entityStore,
@@ -861,17 +849,50 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
   }
 
   const shoot = async () => {
-    if (!videoGen || !canShoot || video.activeJob !== null) return
+    if (!videoGen || !canShoot || !capabilitiesReady || video.activeJob !== null) return
     const first = firstFrameShot(shots)
     const firstFrameAssetId = prevLastFrameAssetId ?? first?.imageAssetId
     if (firstFrameAssetId === undefined) return
     setShootError(null)
     setShooting(true)
     try {
+      const referenceMode = rollReferenceMode(roll)
+      const useAgent = referenceMode === 'agent' || effectiveAspectRatio === 'adaptive'
+      const maxReferences = capabilities?.maxReferenceImages ?? 0
+      const keyframeCount = capabilities?.supports.keyframes === true
+        ? timeline.filter((entry) => entry.keyframeAssetId !== undefined).length
+        : 0
+      const referenceCap = capabilities?.maxTotalImages !== undefined
+        ? Math.max(0, Math.min(maxReferences, capabilities.maxTotalImages - keyframeCount))
+        : maxReferences
+      const locationReferences = collectLocationReferences(location)
+      const desiredReferences = referenceMode === 'agent'
+        ? locationReferences.ids.map((assetId, index) => ({ assetId, label: locationReferences.labels[index]! }))
+        : (roll.referenceAssets ?? []).filter(
+            (asset, index, all) => all.findIndex((item) => item.assetId === asset.assetId) === index,
+          )
+      const cappedReferences = desiredReferences.slice(0, referenceCap)
+      const hasFrames = firstFrameAssetId !== undefined || timeline.some((entry) => entry.keyframeAssetId !== undefined)
+      const unsupportedReferences = desiredReferences.length > 0 && maxReferences === 0
+      const mixedReferencesDegraded =
+        cappedReferences.length > 0 && hasFrames && capabilities?.supports.mixedReferences !== true
+      const capabilityNote = unsupportedReferences
+        ? '当前模型不支持参考图,已继续生成'
+        : mixedReferencesDegraded
+          ? '当前模型不能混用外观参考与首帧/关键帧,已保留帧并继续生成'
+          : undefined
+      const actualReferences = capabilityNote ? [] : cappedReferences
+      const missingLocationReference =
+        referenceMode === 'agent' && location !== null && locationReferences.ids.length === 0
+      const planningNote = [
+        capabilityNote,
+        ...(missingLocationReference ? ['缺少参考图:当前场地没有可用图片'] : []),
+      ].filter(Boolean).join(';') || undefined
+      const baseBrief = assembleSceneRollBrief({ scene, characters, location, settings: shootSettings, timeline })
       const job = await videoGen.createJob({
         prompt: `${scene.headingText},${durationSec}s,${
-          settings.artStyle !== undefined && settings.artStyle !== ''
-            ? `${settings.artStyle}风格`
+          shootSettings.artStyle !== undefined && shootSettings.artStyle !== ''
+            ? `${shootSettings.artStyle}风格`
             : '按分镜拍摄'
         }`,
         mode: 'image_to_video',
@@ -880,17 +901,32 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
         // 仅提交所选模型支持的画幅;旧设置失效时保留服务端 adaptive 行为。
         ...(effectiveAspectRatio !== undefined ? { aspectRatio: effectiveAspectRatio } : {}),
         firstFrameAssetId,
-        brief: assembleSceneRollBrief({ scene, characters, location, settings, timeline }),
+        brief: {
+          ...baseBrief,
+          references: actualReferences.map((asset) => asset.label),
+          ...(planningNote ? { note: planningNote } : {}),
+        },
         sceneId: scene.sceneId,
         rollId: roll.id,
         timeline,
-        ...(settings.artStyle !== undefined && settings.artStyle !== ''
-          ? { artStyle: settings.artStyle }
+        ...(shootSettings.artStyle !== undefined && shootSettings.artStyle !== ''
+          ? { artStyle: shootSettings.artStyle }
           : {}),
         ...(selectedMode?.id === 'pro' ? { productionLevel: 'ultra' as const } : {}),
-        // Kling 4 / Omni: let the server promote brief materials to references.
-        autoReferences: true,
-      })
+        referenceMode,
+        referenceImageAssetIds: actualReferences.map((asset) => asset.assetId),
+        referenceMissingPolicy: 'skip',
+        autoReferences: false,
+      }, { agent: useAgent })
+      if (capabilityNote) {
+        toast.info(
+          mixedReferencesDegraded
+            ? '当前模型不支持外观参考与关键帧混用，已保留关键帧并继续生成'
+            : '当前模型不支持外观参考，已继续生成',
+        )
+      } else if (missingLocationReference || job.request.brief?.note?.includes('缺少参考图')) {
+        toast.info('缺少参考图，已继续生成')
+      }
       // 服务端降级/截断明示。
       setKeyframeNotice(job.request.keyframeDegraded === true)
       setTruncatedKept(job.request.keyframesTruncated === true ? job.request.keyframesKept : undefined)
@@ -1011,47 +1047,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
                   className="w-[36rem] max-w-[calc(100vw-2rem)] p-3"
                 >
                   <PopoverTitle className="mb-2 text-xs font-medium">画面风格</PopoverTitle>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    {ART_STYLE_PRESETS.map((preset) => {
-                      const selected =
-                        preset.name === '无风格'
-                          ? settings.artStyle === undefined || settings.artStyle === ''
-                          : settings.artStyle === preset.name
-                      return (
-                        <button
-                          key={preset.name}
-                          type="button"
-                          aria-pressed={selected}
-                          data-testid={`flow-shoot-style-${roll.id}-${preset.name}`}
-                          className={cn(
-                            'relative aspect-video overflow-hidden rounded-lg border bg-muted text-left outline-none transition-colors hover:border-primary/50 focus-visible:ring-2 focus-visible:ring-ring/50',
-                            selected ? 'border-primary ring-1 ring-primary/30' : 'border-border/60',
-                          )}
-                          onClick={() =>
-                            updateSettings({ artStyle: preset.name === '无风格' ? '' : preset.name })
-                          }
-                        >
-                          <span
-                            data-testid={`flow-style-thumb-${roll.id}-${preset.name}`}
-                            aria-hidden="true"
-                            className="absolute inset-0 block bg-muted/60"
-                          />
-                          <span
-                            data-testid={`flow-style-overlay-${roll.id}-${preset.name}`}
-                            className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-3 pb-2.5 pt-8 text-white"
-                          >
-                            <span className="block text-sm font-medium">{preset.name}</span>
-                            <span className="mt-0.5 block text-[11px] leading-snug text-white/75">
-                              {preset.description}
-                            </span>
-                          </span>
-                          {selected && (
-                            <Check className="absolute right-2 top-2 size-4 rounded-full bg-primary p-0.5 text-primary-foreground" />
-                          )}
-                        </button>
-                      )
-                    })}
-                  </div>
+                  <ShootStyleGrid rollId={roll.id} settings={shootSettings} onChange={patchRoll} />
                 </PopoverContent>
               </Popover>
               <Popover>
@@ -1077,111 +1073,12 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
                       </span>
                     )}
                   </div>
-                  <div className="flex flex-col gap-3">
-                    <section>
-                      <h4 className="mb-1.5 text-[11px] text-muted-foreground">画幅比例</h4>
-                      <div className="grid grid-cols-3 gap-1.5">
-                        {ASPECT_RATIOS.map(({ value, direction, Icon }) => {
-                          const disabled = !capabilities?.aspectRatios.includes(value)
-                          return (
-                            <button
-                              key={value}
-                              type="button"
-                              disabled={disabled}
-                              aria-label={`${direction} ${value}`}
-                              aria-pressed={effectiveAspectRatio === value}
-                              title={disabled ? '所选模型不支持此画幅' : undefined}
-                              data-testid={`flow-shoot-aspect-${roll.id}-${value}`}
-                              className={cn(
-                                'flex items-center justify-center gap-1.5 rounded-md border px-2 py-1.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-35',
-                                effectiveAspectRatio === value
-                                  ? 'border-primary bg-primary/10 text-primary'
-                                  : 'border-border/60 hover:bg-muted/50',
-                              )}
-                              onClick={() => updateSettings({ aspectRatio: value })}
-                            >
-                              <Icon className="size-3.5" />
-                              {value}
-                            </button>
-                          )
-                        })}
-                      </div>
-                    </section>
-                    <section>
-                      <h4 className="mb-1.5 text-[11px] text-muted-foreground">分辨率</h4>
-                      <div className="grid grid-cols-3 gap-1.5">
-                        {RESOLUTIONS.map(({ value, label }) => {
-                          const disabled = !capabilities?.resolutions.includes(value)
-                          return (
-                            <button
-                              key={value}
-                              type="button"
-                              disabled={disabled}
-                              aria-pressed={effectiveResolution === value}
-                              title={disabled ? '所选模型不支持此分辨率' : undefined}
-                              data-testid={`flow-shoot-resolution-${roll.id}-${value}`}
-                              className={cn(
-                                'rounded-md border px-2 py-1.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-35',
-                                effectiveResolution === value
-                                  ? 'border-primary bg-primary/10 text-primary'
-                                  : 'border-border/60 hover:bg-muted/50',
-                              )}
-                              onClick={() => updateSettings({ resolution: value })}
-                            >
-                              {label}
-                            </button>
-                          )
-                        })}
-                      </div>
-                    </section>
-                    <section>
-                      <h4 className="mb-1.5 text-[11px] text-muted-foreground">模型模式</h4>
-                      <div className="flex flex-col gap-1.5">
-                        {[standardMode, proMode].map((mode) => {
-                          if (!mode) return null
-                          const selected = selectedMode?.id === mode.id
-                          return (
-                            <button
-                              key={mode.id}
-                              type="button"
-                              disabled={!mode.available}
-                              aria-pressed={selected}
-                              data-testid={`flow-shoot-model-${roll.id}-${mode.id}`}
-                              className={cn(
-                                'flex items-start gap-2 rounded-md border px-2.5 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50',
-                                selected
-                                  ? 'border-primary bg-primary/10'
-                                  : 'border-border/60 hover:bg-muted/50',
-                              )}
-                              onClick={() =>
-                                updateSettings({
-                                  productionLevel: mode.id === 'pro' ? 'ultra' : 'classic',
-                                })
-                              }
-                            >
-                              <span
-                                className={cn(
-                                  'mt-1 size-2.5 shrink-0 rounded-full border',
-                                  selected ? 'border-primary bg-primary' : 'border-muted-foreground/50',
-                                )}
-                              />
-                              <span className="min-w-0 flex-1">
-                                <span className="flex items-center justify-between gap-2 text-xs font-medium">
-                                  {mode.label}
-                                  {!mode.available && (
-                                    <span className="text-[10px] font-normal text-muted-foreground">未配置</span>
-                                  )}
-                                </span>
-                                <span className="mt-0.5 block break-all text-[10px] text-muted-foreground">
-                                  {mode.model ?? (mode.id === 'pro' ? '未配置 Pro 模型' : 'Provider 默认模型')}
-                                </span>
-                              </span>
-                            </button>
-                          )
-                        })}
-                      </div>
-                    </section>
-                  </div>
+                  <ShootGenerationSettings
+                    rollId={roll.id}
+                    settings={shootSettings}
+                    provider={provider}
+                    onChange={patchRoll}
+                  />
                 </PopoverContent>
               </Popover>
             </div>
@@ -1192,8 +1089,8 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
           <div className="flex items-center gap-2 text-[10px]">
             <span className="w-7 shrink-0 text-muted-foreground">风格</span>
             <span className="rounded-md border border-border/60 bg-muted/30 px-1.5 py-0.5 text-muted-foreground">
-              {settings.artStyle !== undefined && settings.artStyle !== ''
-                ? settings.artStyle
+              {shootSettings.artStyle !== undefined && shootSettings.artStyle !== ''
+                ? shootSettings.artStyle
                 : '无风格'}
             </span>
           </div>
@@ -1213,7 +1110,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
         {videoGen ? (
           <Button
             size="sm"
-            disabled={!canShoot || video.activeJob !== null || shooting}
+            disabled={!canShoot || !capabilitiesReady || video.activeJob !== null || shooting}
             data-testid={`flow-shoot-${roll.id}`}
             onClick={() => void shoot()}
           >

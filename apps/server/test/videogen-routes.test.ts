@@ -396,6 +396,10 @@ describe('video-gen routes', () => {
           ...jobBody,
           referenceImageAssetIds: [img1, img2],
           referenceAudioAssetIds: [audio],
+          brief: {
+            shotDescription: '参考资源测试', camera: {}, characters: [], location: null,
+            references: ['角色甲', '角色乙'], note: '显性选择',
+          },
         },
       })
       expect(res.statusCode).toBe(200)
@@ -404,9 +408,105 @@ describe('video-gen routes', () => {
       expect(seen!.referenceImages).toHaveLength(2)
       expect(seen!.referenceAudios?.[0]?.data).toBeDefined()
       expect(seen!.referenceAudios?.[0]?.url).toBeUndefined()
+      expect(res.json().job.request.brief).toMatchObject({ references: ['角色甲', '角色乙'], note: '显性选择' })
+
+      const skipped = await bytesApp.inject({
+        method: 'POST',
+        url: '/api/dramas/wp/video-gen/jobs',
+        payload: {
+          ...jobBody,
+          referenceImageAssetIds: ['asset_missing', img1],
+          referenceMissingPolicy: 'skip',
+          brief: {
+            shotDescription: '失效参考降级', camera: {}, characters: [], location: null,
+            references: ['失效参考', '有效参考'],
+          },
+        },
+      })
+      expect(skipped.statusCode).toBe(200)
+      expect(skipped.json().job.request.referenceImageAssetIds).toEqual([img1])
+      expect(skipped.json().job.request.brief.references).toEqual(['有效参考'])
+      expect(skipped.json().job.request.brief.note).toContain('缺少参考图')
+
+      const strict = await bytesApp.inject({
+        method: 'POST',
+        url: '/api/dramas/wp/video-gen/jobs',
+        payload: { ...jobBody, referenceImageAssetIds: ['asset_missing'] },
+      })
+      expect(strict.statusCode).toBe(400)
+
+      rmSync(join(dir, img2))
+      const fileMissing = await bytesApp.inject({
+        method: 'POST',
+        url: '/api/dramas/wp/video-gen/jobs',
+        payload: {
+          ...jobBody,
+          referenceImageAssetIds: [img2],
+          referenceMissingPolicy: 'skip',
+          brief: { shotDescription: '文件失效', camera: {}, characters: [], location: null, references: ['失效文件'] },
+        },
+      })
+      expect(fileMissing.statusCode).toBe(200)
+      expect(fileMissing.json().job.request.referenceImageAssetIds ?? []).toEqual([])
+      expect(fileMissing.json().job.request.brief.references).toEqual([])
+      expect(fileMissing.json().job.request.brief.note).toContain('缺少参考图')
     } finally {
       await bytesApp.close()
       rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('POST agent-jobs 保留安全参考,禁用二次自动拼接并记录未配置 LLM 降级', async () => {
+    const provider: VideoGenProvider = {
+      id: 'agent-video-route',
+      capabilities: {
+        modes: ['text_to_video', 'image_to_video'],
+        aspectRatios: ['16:9', 'adaptive'],
+        durationRange: [4, 30],
+        resolutions: ['720p'],
+        maxFrames: 2,
+        frameInput: 'bytes',
+        maxReferenceImages: 4,
+        supports: { seed: false, negativePrompt: false, watermark: false, audio: false, cameraFixed: false, lastFrame: true, keyframes: false, mixedReferences: true },
+        execution: 'async',
+      },
+      async generate() {
+        return { kind: 'pending', providerTaskId: 'agent_video_route_task' }
+      },
+      async checkTask(taskId) {
+        return { kind: 'pending', providerTaskId: taskId }
+      },
+    }
+    const agentDir = mkdtempSync(join(tmpdir(), 'dreamloom-videogen-agent-route-'))
+    const agentApp = await buildServer({
+      dbPath: ':memory:',
+      assetStorage: createLocalObjectStorage(agentDir),
+      videoGen: { providers: new Map([['agent-video-route', provider]]), defaultProvider: 'agent-video-route', frameExtractor: async () => null },
+    })
+    await registerTestDramas(agentApp, ['w-agent-video'])
+    try {
+      const anchor = await seedFrameAsset(agentApp, 'w-agent-video')
+      const res = await agentApp.inject({
+        method: 'POST',
+        url: '/api/dramas/w-agent-video/video-gen/agent-jobs',
+        payload: {
+          ...jobBody,
+          referenceImageAssetIds: [anchor],
+          brief: {
+            shotDescription: 'Agent 路由', camera: {}, characters: [], location: null, references: ['场地锚点'],
+          },
+        },
+      })
+      expect(res.statusCode).toBe(200)
+      expect(res.json().job.request).toMatchObject({
+        referenceImageAssetIds: [anchor],
+        autoReferences: false,
+        brief: { references: ['场地锚点'] },
+      })
+      expect(res.json().job.request.brief.note).toContain('未配置 Agent LLM')
+    } finally {
+      await agentApp.close()
+      rmSync(agentDir, { recursive: true, force: true })
     }
   })
 
@@ -550,6 +650,16 @@ describe('video-gen routes', () => {
       payload: { ...jobBody, brief: 'not-an-object' },
     })
     expect(r3.statusCode).toBe(400)
+    const r4 = await app.inject({
+      method: 'POST', url: '/api/dramas/w1/video-gen/jobs',
+      payload: { ...jobBody, brief: { shotDescription: 'x', characters: [], note: 'n'.repeat(201) } },
+    })
+    expect(r4.statusCode).toBe(400)
+    const r5 = await app.inject({
+      method: 'POST', url: '/api/dramas/w1/video-gen/jobs',
+      payload: { ...jobBody, brief: { shotDescription: 'x', characters: [], references: Array.from({ length: 17 }, () => 'ref') } },
+    })
+    expect(r5.statusCode).toBe(400)
   })
 
   test('roll job: sceneId/timeline/artStyle persist and compose into the prompt', async () => {

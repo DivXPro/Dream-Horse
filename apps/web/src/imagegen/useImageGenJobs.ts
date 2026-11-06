@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   createAgentJob,
+  createImageJob,
   listImageGenProviders,
   listImageJobs,
   type CreateImageJobBody,
@@ -107,7 +108,10 @@ export function useImageGenJobs(config: ImageGenClientConfig | null) {
     return () => clearInterval(timer)
   }, [hasRunning, refresh])
 
-  const createJob = useCallback(async (body: CreateImageJobBody): Promise<ImageGenJobDto> => {
+  const createJob = useCallback(async (
+    body: CreateImageJobBody,
+    options?: { agent?: boolean },
+  ): Promise<ImageGenJobDto> => {
     const c = configRef.current
     if (!c) throw new Error('image generation is not configured')
     // 同步执行的 provider(minimax 等)在 POST 内跑完整个生成,返回时任务已
@@ -128,7 +132,8 @@ export function useImageGenJobs(config: ImageGenClientConfig | null) {
     }
     setJobs((prev) => [optimistic, ...prev])
     try {
-      const job = await createAgentJob(c.baseUrl, c.dramaId, body, c.fetchFn ?? fetch)
+      const submit = options?.agent === false ? createImageJob : createAgentJob
+      const job = await submit(c.baseUrl, c.dramaId, body, c.fetchFn ?? fetch)
       setJobs((prev) => [job, ...prev.filter((item) => item.id !== optimistic.id && item.id !== job.id)])
       return job
     } catch (err) {
@@ -172,9 +177,10 @@ export function useImageGenJobs(config: ImageGenClientConfig | null) {
     [byRef],
   )
 
+  const capabilitiesReady = providers.some((provider) => provider.id === defaultProvider)
   const maxReferences =
     providers.find((provider) => provider.id === defaultProvider)?.capabilities.maxReferences ??
     Number.POSITIVE_INFINITY
 
-  return { providers, defaultProvider, maxReferences, stateForRef, createJob, refresh }
+  return { providers, defaultProvider, capabilitiesReady, maxReferences, stateForRef, createJob, refresh }
 }

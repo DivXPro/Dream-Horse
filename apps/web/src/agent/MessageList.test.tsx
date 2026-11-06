@@ -19,7 +19,7 @@ describe('MessageList error & edit interactions', () => {
     fireEvent.click(screen.getByRole('button', { name: '重试' }))
     expect(onRetry).toHaveBeenCalledTimes(1)
     // error 态不再显示思考点
-    expect(screen.queryByRole('status', { name: 'PI 正在思考' })).toBeNull()
+    expect(screen.queryByRole('status', { name: 'Dream Loom（织梦机）正在思考' })).toBeNull()
   })
 
   test('pencil opens the inline editor with the full text; 发送 submits the edit', () => {
@@ -121,7 +121,7 @@ describe('MessageList', () => {
   test('streaming status shows the 16-dot matrix thinking loader', () => {
     const messages: UIMessage[] = []
     const { container } = render(<MessageList messages={messages} status="streaming" />)
-    const loader = screen.getByRole('status', { name: 'PI 正在思考' })
+    const loader = screen.getByRole('status', { name: 'Dream Loom（织梦机）正在思考' })
     expect(loader.querySelectorAll('.pi-thinking-dot')).toHaveLength(16)
     // 内圈 4 点(索引 5,6,9,10)先亮,外圈延迟 192ms 跟进
     const inner = [5, 6, 9, 10]

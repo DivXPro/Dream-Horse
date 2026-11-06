@@ -241,6 +241,51 @@ describe('image-gen routes', () => {
     }
   })
 
+  test('skip policy filters dangling references and aligned labels without blocking generation', async () => {
+    const valid = await seedReferenceAsset(app, 'w1')
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/dramas/w1/image-gen/jobs',
+      payload: {
+        prompt: '雨夜中的人物',
+        targetAssetType: 'production_shot',
+        mode: 'image_to_image',
+        referenceAssetIds: ['asset_missing', valid],
+        referenceMissingPolicy: 'skip',
+        brief: { references: ['失效参考', '有效参考'] },
+      },
+    })
+    expect(res.statusCode).toBe(200)
+    const request = res.json().job.request
+    expect(request.referenceAssetIds).toEqual([valid])
+    expect(request.brief.references).toEqual(['有效参考'])
+    expect(request.brief.note).toContain('缺少参考图')
+    expect(request.composedPrompt).toContain('有效参考')
+    expect(request.composedPrompt).not.toContain('失效参考')
+  })
+
+  test('skip policy falls back to text_to_image when every reference is dangling', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/dramas/w1/image-gen/jobs',
+      payload: {
+        prompt: '无参考也继续生成',
+        targetAssetType: 'production_shot',
+        mode: 'image_to_image',
+        referenceAssetIds: ['asset_missing'],
+        referenceMissingPolicy: 'skip',
+        brief: { references: ['失效参考'] },
+      },
+    })
+    expect(res.statusCode).toBe(200)
+    expect(res.json().job.request).toMatchObject({
+      mode: 'text_to_image',
+      referenceAssetIds: [],
+    })
+    expect(res.json().job.request.brief.references).toEqual([])
+    expect(res.json().job.request.brief.note).toContain('缺少参考图')
+  })
+
   test('unknown reference asset → INVALID_BODY 400', async () => {
     const res = await app.inject({
       method: 'POST',

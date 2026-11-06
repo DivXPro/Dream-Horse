@@ -447,6 +447,12 @@ export const ROLL_MAX_SEC = 15
 /** 胶片总时长的可选预设(秒),最大即 ROLL_MAX_SEC。 */
 export const ROLL_BUDGET_OPTIONS = [5, 8, 10, 15] as const
 
+export const ProductionReferenceAssetSchema = z.object({
+  assetId: z.string(),
+  label: z.string(),
+})
+export type ProductionReferenceAsset = z.infer<typeof ProductionReferenceAssetSchema>
+
 /**
  * A production roll (胶片): one scene can hold several rolls; each roll is one
  * video generation unit — its shots are the segment descriptions of a single
@@ -462,6 +468,15 @@ export const ProductionRollSchema = z.object({
   name: z.string().optional(),
   /** 整卷总时长预算(秒),取值见 ROLL_BUDGET_OPTIONS;缺省 = ROLL_MAX_SEC。分镜时长加总不得超过它。 */
   budgetSec: z.number().int().min(1).max(ROLL_MAX_SEC).optional(),
+  /** 参考资源模式;旧快照缺省为 Agent,每次生成动态选择。 */
+  referenceMode: z.enum(['agent', 'manual']).optional(),
+  /** 显性模式的有序参考卡片;切换模式时保留。 */
+  referenceAssets: z.array(ProductionReferenceAssetSchema).optional(),
+  /** 本卷拍摄参数;未设置的字段逐字段继承共享 ProductionSettings。空串表示显式无风格。 */
+  artStyle: z.string().optional(),
+  aspectRatio: z.enum(['16:9', '9:16', '1:1', '4:3', '3:4', 'adaptive']).optional(),
+  resolution: z.enum(['480p', '720p', '1080p', '4k']).optional(),
+  productionLevel: z.enum(['classic', 'ultra']).optional(),
   /** 首帧模式:firstShot = 首镜图作首帧(默认);manual = 手动关键帧拼接。 */
   keyframeMode: z.enum(['firstShot', 'manual']).optional(),
   /** 接力设置:尾帧接力 = previous roll's last frame as this roll's first frame. */

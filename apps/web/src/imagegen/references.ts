@@ -6,9 +6,8 @@ import type { Character, EntityDictionary, Location, Shot } from '@dreamloom/scr
  * labels 与 ids 严格同序(brief.references 的「参考图N」说明按此对齐)。
  * 超过 maxReferences 的候选按优先级丢弃(openai 只收 3 张,seedream/imagen 14)。
  */
-export function collectStoryboardReferences(
+export function collectLocationReferences(
   location: Location | null,
-  characters: readonly Character[],
   maxReferences: number = Number.POSITIVE_INFINITY,
 ): { ids: string[]; labels: string[]; note?: string } {
   const ids: string[] = []
@@ -25,10 +24,6 @@ export function collectStoryboardReferences(
     push(location.multiViewAssetId, `场地「${location.name}」多视角图(空间结构与机位关系参考)`)
     hasMultiViewReference = ids.length > previousCount
   }
-  for (const character of characters) {
-    push(character.avatarAssetId, `角色「${character.name}」形象图`)
-    push(character.stylingAssetId, `角色「${character.name}」定妆照`)
-  }
   return {
     ids,
     labels,
@@ -36,6 +31,26 @@ export function collectStoryboardReferences(
       ? { note: '场地多视角图仅作空间参考；输出一个单一镜头画面，不要生成多宫格或多视角拼图。' }
       : {}),
   }
+}
+
+export function collectStoryboardReferences(
+  location: Location | null,
+  characters: readonly Character[],
+  maxReferences: number = Number.POSITIVE_INFINITY,
+): { ids: string[]; labels: string[]; note?: string } {
+  const locationRefs = collectLocationReferences(location, maxReferences)
+  const ids = [...locationRefs.ids]
+  const labels = [...locationRefs.labels]
+  const push = (assetId: string | undefined, label: string) => {
+    if (assetId === undefined || ids.length >= maxReferences) return
+    ids.push(assetId)
+    labels.push(label)
+  }
+  for (const character of characters) {
+    push(character.avatarAssetId, `角色「${character.name}」形象图`)
+    push(character.stylingAssetId, `角色「${character.name}」定妆照`)
+  }
+  return { ids, labels, ...(locationRefs.note !== undefined ? { note: locationRefs.note } : {}) }
 }
 
 /** 镜头的出场人物:按 mention 在描述里的出现顺序去重。 */

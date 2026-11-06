@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { Ellipsis, Film, Pencil, Plus, Trash2 } from 'lucide-react'
-import type { ProductionRoll, ProductionShot, DramaSession } from '@dreamloom/script-core'
+import { Ellipsis, Film, Pencil, Plus, Settings2, Trash2 } from 'lucide-react'
+import type { ProductionRoll, ProductionSettings, ProductionShot, DramaSession } from '@dreamloom/script-core'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import {
@@ -21,6 +21,20 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import type { VideoGenProviderDto } from '../videogen/api.js'
+import { rollShootSettings } from './reference-config.js'
+import {
+  ShootGenerationSettings,
+  ShootStyleGrid,
+  type ShootSettingsPatch,
+} from './ShootSettingsControls.js'
 import { rollBudgetSec, rollDisplayName, rollTotalSec } from './flow-model.js'
 
 export type RollStripItem = {
@@ -46,18 +60,27 @@ export function RollStrip({
   items,
   activeRollId,
   session,
+  settings,
+  provider,
   onSelect,
   onAdd,
 }: {
   items: RollStripItem[]
   activeRollId: string | null
   session: DramaSession
+  settings: ProductionSettings
+  provider: VideoGenProviderDto | undefined
   onSelect(rollId: string): void
   onAdd(): void
 }) {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [confirmId, setConfirmId] = useState<string | null>(null)
+  const [shootSettingsId, setShootSettingsId] = useState<string | null>(null)
   const confirmItem = items.find((item) => item.roll.id === confirmId) ?? null
+  const shootSettingsItem = items.find((item) => item.roll.id === shootSettingsId) ?? null
+  const effectiveShootSettings = shootSettingsItem
+    ? rollShootSettings(shootSettingsItem.roll, settings)
+    : null
 
   const commitName = (item: RollStripItem, raw: string) => {
     setEditingId(null)
@@ -69,6 +92,11 @@ export function RollStrip({
     if (next === '') delete updated.name
     else updated.name = next
     session.upsertProductionRoll(updated)
+  }
+
+  const patchShootSettings = (rollId: ProductionRoll['id'], patch: ShootSettingsPatch) => {
+    const latest = session.getProductionRoll(rollId)
+    if (latest) session.upsertProductionRoll({ ...latest, ...patch })
   }
 
   const remove = (item: RollStripItem) => {
@@ -163,15 +191,26 @@ export function RollStrip({
                         size="icon-xs"
                         aria-label={`${name} 菜单`}
                         data-testid={`roll-menu-${roll.id}`}
+                        onClick={(event) => event.stopPropagation()}
                       />
                     }
                   >
                     <Ellipsis />
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
+                  <DropdownMenuContent align="end" onClick={(event) => event.stopPropagation()}>
+                    <DropdownMenuItem
+                      data-testid={`roll-shoot-settings-${roll.id}`}
+                      onClick={() => setShootSettingsId(roll.id)}
+                    >
+                      <Settings2 data-icon="inline-start" />
+                      拍摄参数
+                    </DropdownMenuItem>
                     <DropdownMenuItem
                       data-testid={`roll-rename-${roll.id}`}
-                      onClick={() => setEditingId(roll.id)}
+                      onClick={() => {
+                        // 等菜单完成关闭与焦点归还后再挂载输入框,避免 autoFocus 随即被 blur 提交。
+                        setTimeout(() => setEditingId(roll.id), 0)
+                      }}
                     >
                       <Pencil data-icon="inline-start" />
                       重命名
@@ -217,6 +256,39 @@ export function RollStrip({
           添加胶片
         </button>
       </div>
+
+      <Dialog
+        open={shootSettingsItem !== null}
+        onOpenChange={(open) => !open && setShootSettingsId(null)}
+      >
+        {shootSettingsItem && effectiveShootSettings && (
+          <DialogContent
+            className="max-h-[calc(100dvh-2rem)] max-w-xl overflow-y-auto"
+            data-testid={`roll-shoot-settings-dialog-${shootSettingsItem.roll.id}`}
+          >
+            <DialogHeader>
+              <DialogTitle>拍摄参数</DialogTitle>
+              <DialogDescription>
+                {rollDisplayName(shootSettingsItem.roll, shootSettingsItem.index)} · 未单独设置的项目沿用共享默认值
+              </DialogDescription>
+            </DialogHeader>
+            <section>
+              <h3 className="mb-2 text-xs font-medium">画面风格</h3>
+              <ShootStyleGrid
+                rollId={shootSettingsItem.roll.id}
+                settings={effectiveShootSettings}
+                onChange={(patch) => patchShootSettings(shootSettingsItem.roll.id, patch)}
+              />
+            </section>
+            <ShootGenerationSettings
+              rollId={shootSettingsItem.roll.id}
+              settings={effectiveShootSettings}
+              provider={provider}
+              onChange={(patch) => patchShootSettings(shootSettingsItem.roll.id, patch)}
+            />
+          </DialogContent>
+        )}
+      </Dialog>
 
       <AlertDialog open={confirmItem !== null} onOpenChange={(open) => !open && setConfirmId(null)}>
         <AlertDialogContent data-testid={confirmItem ? `roll-confirm-${confirmItem.roll.id}` : undefined}>

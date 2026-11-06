@@ -26,7 +26,7 @@ function shortIntExt(intExt: SceneProjection['intExt']): string {
  * panel's shots in a horizontal scrollable row.
  * Layout follows Laper's board — a clapper-stripe-topped header holding the
  * scene's SCENE/I/E/LOCATION/D·N label grid and the only two header actions
- * (打开 jumps to the canvas, 自动分镜 asks PI to storyboard the scene) — rotated
+ * (打开 jumps to the canvas, 自动分镜 asks Dream Loom to storyboard the scene) — rotated
  * so shots run horizontally. The board is the read-only overview: cards don't
  * edit here, clicking one opens the canvas focused on that shot, and 新增
  * creates the shot immediately then jumps there the same way. Shot metadata
@@ -137,7 +137,7 @@ export function StoryboardView({
                         <Button
                           size="sm"
                           className="flex-1"
-                          title="让 PI 为此场景自动分镜"
+                          title="让 Dream Loom（织梦机）为此场景自动分镜"
                           onClick={() =>
                             requestAgentPrompt(
                               buildAutoStoryboardPrompt({

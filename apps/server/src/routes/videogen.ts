@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { isVideoGenError, VideoGenError } from '../videogen/errors.js'
+import { AgentVideoPlanner } from '../videogen/agent-planner.js'
 import { proModelForProvider, VideoGenService } from '../videogen/service.js'
 
 function errorEnvelope(reply: FastifyReply, err: VideoGenError) {
@@ -54,6 +55,25 @@ export function videoGenRoutes(app: FastifyInstance) {
     const { dramaId } = request.params as { dramaId: string }
     try {
       const job = await createService().createJob(dramaId, request.body)
+      return { job }
+    } catch (err) {
+      if (isVideoGenError(err)) return errorEnvelope(reply, err)
+      throw err
+    }
+  })
+
+  // POST /api/dramas/:dramaId/video-gen/agent-jobs
+  // 动态参考/自适应画幅规划;完整普通创建 body 由 planner 透传给同一 service。
+  app.post('/api/dramas/:dramaId/video-gen/agent-jobs', async (request, reply) => {
+    const { dramaId } = request.params as { dramaId: string }
+    try {
+      const planner = new AgentVideoPlanner({
+        db: app.db,
+        storage: app.storage,
+        videoGen: app.videoGen,
+        llm: app.agentLlm,
+      })
+      const job = await planner.createAgentJob(dramaId, request.body)
       return { job }
     } catch (err) {
       if (isVideoGenError(err)) return errorEnvelope(reply, err)

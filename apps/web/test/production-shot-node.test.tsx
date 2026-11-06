@@ -39,7 +39,6 @@ test('production image default prompt resolves mixed mentions and deleted prop s
     entityStore: runtime.entityStore,
     assetStore: runtime.assetStore,
     settings: runtime.session.getProductionSettings(),
-    updateSettings: vi.fn(),
     scene,
     location: null,
     characters: [runtime.entityStore.getCharacter('character_001' as never)!],
@@ -62,6 +61,8 @@ test('production image default prompt resolves mixed mentions and deleted prop s
         failedJob: null,
       }),
       createJob: vi.fn(),
+      maxReferences: 4,
+      capabilitiesReady: true,
     },
   }
 

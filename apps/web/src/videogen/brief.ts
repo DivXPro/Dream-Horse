@@ -36,6 +36,10 @@ export type VideoBrief = {
   artStyle?: string
   /** Roll-level shot timeline; present for 胶片级 jobs, absent for per-shot. */
   shots?: VideoBriefShot[]
+  /** 与 referenceImageAssetIds 同序的外观参考说明。 */
+  references?: string[]
+  /** Agent 选择说明或缺参考/能力降级原因。 */
+  note?: string
 }
 
 function briefCharacter(character: Character): VideoBriefCharacter {

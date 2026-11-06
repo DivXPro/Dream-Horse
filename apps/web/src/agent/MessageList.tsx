@@ -162,7 +162,7 @@ function UserMessageEditor({
   )
 }
 
-/** The scrollable transcript: user right / PI left, tool calls inline. */
+/** The scrollable transcript: user right / Dream Loom left, tool calls inline. */
 export function MessageList({
   messages,
   status,
@@ -287,7 +287,7 @@ export function MessageList({
         <div ref={contentRef} className="space-y-3">
           {messages.length === 0 && (
             <p className="pt-8 text-center text-sm text-muted-foreground">
-              我是 PI,可以帮你读剧本、改文档、自动分镜、发起生图/生视频任务。
+              我是 Dream Loom（织梦机）,可以帮你读剧本、改文档、自动分镜、发起生图/生视频任务。
             </p>
           )}
           {messages.map((m) => {

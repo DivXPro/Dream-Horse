@@ -21,7 +21,7 @@
 | 身份 | 隐式单用户(固定 user) | 认证 + userId 归属 | ❌ 全缺,现在动手最便宜 |
 | 文档同步 | HTTP 推拉 Loro update | HTTP + WS 实时枢纽 | ✅ 接口兼容,WS 日后加 |
 | 生成任务 | 进程内执行 + 读时懒轮询 | 外置 worker 消费同一张 jobs 表 | ✅ 表即队列记录,差执行器接口 |
-| PI agent | 进程内 inject | agent 服务 HTTP 调 app | ✅ AgentApi 端口已就位 |
+| Dream Loom agent | 进程内 inject | agent 服务 HTTP 调 app | ✅ AgentApi 端口已就位 |
 | LLM 配置 | 本机 env key | 按租户配额/自带 key | ✅ env 机制两态通用 |
 | 前端 | 打进单机包 | 托管 | ⚠️ dramaId 写死,需登录态 |
 
@@ -47,7 +47,7 @@
 ## SaaS 缺口清单(评估于 2026-09)
 
 1. **用户体系(最大缺口)**:无 users 表、无登录、无鉴权;`dramaId` 取自 URL 参数且不校验,谁拿到 id 就能读写谁的工作区。需 users + 认证(token/OAuth)+ 路由鉴权中间件 + workspace↔user 成员/权限表
-2. **PI session 归属**:`agent_sessions` 只有 dramaId 没有 userId——共享工作区里所有人看到所有人的聊天。工具经 `AgentApi` 调路由时传身份头(端口已预留)
+2. **Dream Loom session 归属**:`agent_sessions` 只有 dramaId 没有 userId——共享工作区里所有人看到所有人的聊天。工具经 `AgentApi` 调路由时传身份头(端口已预留)
 3. **前端单工作区写死**:`apps/web/src/boot.ts` 的 `WEB_WORKSPACE_ID` 常量;需登录态 + 工作区列表/切换
 4. **文档协作无实时通道**:无 WebSocket,同步靠 HTTP 推拉;多人同编一集靠轮询收敛能用,光标 presence/即时性需 WS 枢纽
 5. **生成任务**:状态在 DB、读时懒轮询(`imagegen/service.ts` 注释自述无后台 poller)——多实例兼容,但"没人读就永远 running",SaaS 需外置 worker

@@ -119,6 +119,8 @@ const BRIEF_NAME_MAX = 100
 const BRIEF_LONG_MAX = 500
 const BRIEF_CHARACTERS_MAX = 8
 const BRIEF_SHOTS_MAX = 24
+const BRIEF_REFERENCES_MAX = 16
+const BRIEF_NOTE_MAX = 200
 
 /** 制作水平: production level selects the model tier when no explicit model is given. */
 export type ProductionLevel = 'classic' | 'ultra'
@@ -265,6 +267,20 @@ export function parseVideoBrief(value: unknown): VideoBrief {
     })
   }
 
+  const rawReferences = b['references']
+  let references: string[] | undefined
+  if (rawReferences !== undefined && rawReferences !== null) {
+    if (!Array.isArray(rawReferences) || rawReferences.length > BRIEF_REFERENCES_MAX) {
+      throw new VideoGenError('INVALID_REQUEST', `brief.references must be an array of at most ${BRIEF_REFERENCES_MAX}`)
+    }
+    references = rawReferences.map((entry, index) => {
+      const label = briefString(entry, `references[${index}]`, BRIEF_NAME_MAX)
+      if (!label) throw new VideoGenError('INVALID_REQUEST', `brief.references[${index}] must be a non-empty string`)
+      return label
+    })
+  }
+  const note = briefString(b['note'], 'note', BRIEF_NOTE_MAX)
+
   return {
     shotDescription,
     camera,
@@ -272,6 +288,8 @@ export function parseVideoBrief(value: unknown): VideoBrief {
     location,
     ...(artStyle !== undefined ? { artStyle } : {}),
     ...(shots !== undefined ? { shots } : {}),
+    ...(references !== undefined ? { references } : {}),
+    ...(note !== undefined ? { note } : {}),
   }
 }
 
@@ -354,7 +372,11 @@ export class VideoGenService implements GenJobAdvancer {
     const lastFrameAssetId = typeof b['lastFrameAssetId'] === 'string' ? (b['lastFrameAssetId'] as string) : undefined
     const seed = typeof b['seed'] === 'number' ? (b['seed'] as number) : undefined
     const options = (typeof b['options'] === 'object' && b['options'] !== null ? b['options'] : {}) as VideoGenRequest['options']
-    const brief = b['brief'] !== undefined && b['brief'] !== null ? parseVideoBrief(b['brief']) : undefined
+    let brief = b['brief'] !== undefined && b['brief'] !== null ? parseVideoBrief(b['brief']) : undefined
+    const referenceMissingPolicy = b['referenceMissingPolicy']
+    if (referenceMissingPolicy !== undefined && referenceMissingPolicy !== 'skip') {
+      throw new VideoGenError('INVALID_REQUEST', 'referenceMissingPolicy must be "skip"')
+    }
 
     // Roll-level fields (制片胶片): timeline/artStyle mirror into the brief
     // when no explicit brief ships, so composition always sees them.
@@ -532,14 +554,52 @@ export class VideoGenService implements GenJobAdvancer {
     let referenceImageAssetIds: string[] = []
     let referenceImageLabels: string[] = []
     if (explicitReferenceImageIds !== undefined) {
-      if (explicitReferenceImageIds.length > maxReferenceImages) {
+      const unique = explicitReferenceImageIds.filter((id, index) => explicitReferenceImageIds.indexOf(id) === index)
+      let kept = unique
+      let keptIndexes = unique.map((_, index) => index)
+      if (referenceMissingPolicy === 'skip') {
+        kept = []
+        keptIndexes = []
+        for (const [index, assetId] of unique.entries()) {
+          const row = (
+            await this.deps.db
+              .select()
+              .from(assets)
+              .where(and(eq(assets.id, assetId), eq(assets.dramaId, dramaId)))
+          )[0]
+          const data = row ? await this.deps.storage.get(assetId) : null
+          if (!row || data === null) continue
+          kept.push(assetId)
+          keptIndexes.push(index)
+        }
+        const missingCount = unique.length - kept.length
+        if (missingCount > 0) {
+          const priorLabels = brief?.references
+          const labels = priorLabels
+            ? keptIndexes.map((index) => priorLabels[index]).filter((label): label is string => label !== undefined)
+            : undefined
+          const missingNote = `缺少参考图:已跳过 ${missingCount} 个失效素材`
+          brief = {
+            shotDescription: brief?.shotDescription ?? (b['prompt'] as string),
+            camera: brief?.camera ?? {},
+            characters: brief?.characters ?? [],
+            location: brief?.location ?? null,
+            ...brief,
+            ...(labels ? { references: labels } : {}),
+            note: brief?.note ? `${brief.note};${missingNote}`.slice(0, BRIEF_NOTE_MAX) : missingNote,
+          }
+        }
+      }
+      if (kept.length > maxReferenceImages) {
         throw new VideoGenError(
           'INVALID_REQUEST',
           `provider "${provider.id}" accepts at most ${maxReferenceImages} reference images`,
         )
       }
-      referenceImageAssetIds = [...new Set(explicitReferenceImageIds)]
-      referenceImageLabels = referenceImageAssetIds.map((_, index) => `参考图 ${index + 1}`)
+      referenceImageAssetIds = kept
+      referenceImageLabels = brief?.references
+        ? referenceImageAssetIds.map((_, index) => brief?.references?.[index] ?? `参考图 ${index + 1}`)
+        : referenceImageAssetIds.map((_, index) => `参考图 ${index + 1}`)
     } else if (
       autoReferences &&
       maxReferenceImages > 0 &&
@@ -620,7 +680,9 @@ export class VideoGenService implements GenJobAdvancer {
         `provider "${provider.id}" accepts at most ${caps.maxTotalReferences} reference materials`,
       )
     }
-    if (hasFrames && totalReferences > 0 && caps.supports.mixedReferences !== true) {
+    const nonFrameReferences =
+      referenceImageAssetIds.length + videoCount + subjectRefs.length + voiceRefs.length + referenceAudioAssetIds.length
+    if (hasFrames && nonFrameReferences > 0 && caps.supports.mixedReferences !== true) {
       throw new VideoGenError(
         'INVALID_REQUEST',
         `provider "${provider.id}" does not allow keyframes together with reference materials`,

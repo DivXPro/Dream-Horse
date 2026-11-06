@@ -12,7 +12,7 @@ test('Agent 会话附件上传、发送、刷新恢复并下载', async ({ page 
   await page.route(`**/api/dramas/${WS}/agent/providers`, (route) => route.fulfill({ json: { providers: [{ id: 'mock', capabilities: { models: ['mock'], toolCalling: true } }], defaultProvider: 'mock' } }))
   await page.route(`**/api/dramas/${WS}/agent/chat`, (route) => route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' }, body: sse }))
   await page.goto(`/#/dramas/${WS}`)
-  await page.getByRole('button', { name: 'PI', exact: true }).click()
+  await page.getByRole('button', { name: 'Dream Loom（织梦机）', exact: true }).click()
   await page.getByLabel('选择附件').setInputFiles('apps/web/e2e/fixtures/agent-note.txt')
   await expect(page.getByTestId('pi-attachments')).toContainText('agent-note.txt')
   await expect(page.getByRole('button', { name: '发送' })).toBeEnabled()
@@ -21,7 +21,7 @@ test('Agent 会话附件上传、发送、刷新恢复并下载', async ({ page 
   await expect(page.getByRole('link', { name: /agent-note.txt/ })).toBeVisible()
 
   await page.reload()
-  await page.getByRole('button', { name: 'PI', exact: true }).click()
+  await page.getByRole('button', { name: 'Dream Loom（织梦机）', exact: true }).click()
   await page.getByRole('button', { name: '会话历史' }).click()
   // 侧栏容器自身是 pi-session-list,与条目共享 pi-session- 前缀:必须在容器内
   //  scope,否则 strict mode 下容器(同样含该文本)与条目一起命中两个元素。

@@ -210,7 +210,7 @@ export class ImageGenService implements GenJobAdvancer {
     }
     const targetAssetType = b['targetAssetType'] as AssetType
 
-    const mode = (b['mode'] ?? 'text_to_image') as ImageGenMode
+    let mode = (b['mode'] ?? 'text_to_image') as ImageGenMode
     if (!MODES.includes(mode)) throw new ImageGenError('INVALID_REQUEST', `mode must be one of ${MODES.join(', ')}`)
 
     const sizeRaw = b['size'] as { width?: number; height?: number } | undefined
@@ -220,11 +220,16 @@ export class ImageGenService implements GenJobAdvancer {
       throw new ImageGenError('INVALID_REQUEST', 'size.width/height must be within 256..4096')
     }
 
-    const referenceAssetIds = Array.isArray(b['referenceAssetIds'])
+    const rawReferenceAssetIds = Array.isArray(b['referenceAssetIds'])
       ? (b['referenceAssetIds'] as unknown[])
       : []
-    if (referenceAssetIds.some((x) => typeof x !== 'string')) {
+    if (rawReferenceAssetIds.some((x) => typeof x !== 'string')) {
       throw new ImageGenError('INVALID_REQUEST', 'referenceAssetIds must be an array of asset id strings')
+    }
+    let referenceAssetIds = rawReferenceAssetIds as string[]
+    const referenceMissingPolicy = b['referenceMissingPolicy']
+    if (referenceMissingPolicy !== undefined && referenceMissingPolicy !== 'skip') {
+      throw new ImageGenError('INVALID_REQUEST', 'referenceMissingPolicy must be "skip"')
     }
     const maskAssetId = typeof b['maskAssetId'] === 'string' ? b['maskAssetId'] : undefined
     const n = typeof b['n'] === 'number' ? Math.min(Math.max(Math.floor(b['n']), 1), 10) : 1
@@ -236,16 +241,47 @@ export class ImageGenService implements GenJobAdvancer {
     if (b['refId'] !== undefined && refId === undefined) {
       throw new ImageGenError('INVALID_REQUEST', 'refId must be a string of at most 100 chars')
     }
-    const brief = b['brief'] !== undefined && b['brief'] !== null ? parseImageBrief(b['brief']) : undefined
+    let brief = b['brief'] !== undefined && b['brief'] !== null ? parseImageBrief(b['brief']) : undefined
     const binding = parseEntityImageBinding(b['binding'])
     const rawPrompt = b['prompt'] as string
-    const briefPrompt = brief ? composeImageBrief(brief, rawPrompt) : undefined
-    const composedPrompt = targetAssetType === 'character_avatar'
-      ? `${briefPrompt ?? rawPrompt.trim()}\n构图:肩部以上的人物头像,面部占据画面主体,清晰呈现五官、脸型、发型与辨识特征,不要生成全身像。`
-      : briefPrompt
 
     const provider = this.providerFor(typeof b['provider'] === 'string' ? b['provider'] : undefined)
     const model = typeof b['model'] === 'string' ? b['model'] : undefined
+
+    // Resolve reference assets: row gives the true mimeType + existence
+    // check, storage gives the bytes. URLs are built for URL-only providers.
+    const references: { mimeType: string; data: Buffer }[] = []
+    const keptReferenceIndexes: number[] = []
+    let missingReferenceCount = 0
+    for (const [index, assetId] of referenceAssetIds.entries()) {
+      const row = (await this.deps.db.select().from(assets).where(eq(assets.id, assetId)))[0]
+      const data = row ? await this.deps.storage.get(assetId) : null
+      if (!row || data === null) {
+        if (referenceMissingPolicy !== 'skip') {
+          if (!row) throw new ImageGenError('INVALID_REQUEST', `reference asset not found: ${assetId}`)
+          throw new ImageGenError('INVALID_REQUEST', `reference asset file missing: ${assetId}`)
+        }
+        missingReferenceCount += 1
+        continue
+      }
+      references.push({ mimeType: row.mimeType, data })
+      keptReferenceIndexes.push(index)
+    }
+    if (missingReferenceCount > 0) {
+      referenceAssetIds = keptReferenceIndexes.map((index) => referenceAssetIds[index]!)
+      const priorLabels = brief?.references
+      const labels = priorLabels
+        ? keptReferenceIndexes.map((index) => priorLabels[index]).filter((label): label is string => label !== undefined)
+        : undefined
+      const missingNote = `缺少参考图:已跳过 ${missingReferenceCount} 个失效素材`
+      const priorNote = brief?.note
+      brief = {
+        ...brief,
+        ...(labels ? { references: labels } : {}),
+        note: priorNote ? `${priorNote};${missingNote}`.slice(0, BRIEF_NOTE_MAX) : missingNote,
+      }
+      if (referenceAssetIds.length === 0 && mode === 'image_to_image') mode = 'text_to_image'
+    }
 
     if (!provider.capabilities.modes.includes(mode)) {
       throw new ImageGenError('INVALID_REQUEST', `provider "${provider.id}" does not support mode "${mode}"`)
@@ -257,16 +293,10 @@ export class ImageGenService implements GenJobAdvancer {
       throw new ImageGenError('INVALID_REQUEST', `provider "${provider.id}" does not support masks`)
     }
 
-    // Resolve reference assets: row gives the true mimeType + existence
-    // check, storage gives the bytes. URLs are built for URL-only providers.
-    const references: { mimeType: string; data: Buffer }[] = []
-    for (const assetId of referenceAssetIds) {
-      const row = (await this.deps.db.select().from(assets).where(eq(assets.id, assetId as string)))[0]
-      if (!row) throw new ImageGenError('INVALID_REQUEST', `reference asset not found: ${assetId}`)
-      const data = await this.deps.storage.get(assetId as string)
-      if (data === null) throw new ImageGenError('INVALID_REQUEST', `reference asset file missing: ${assetId}`)
-      references.push({ mimeType: row.mimeType, data })
-    }
+    const briefPrompt = brief ? composeImageBrief(brief, rawPrompt) : undefined
+    const composedPrompt = targetAssetType === 'character_avatar'
+      ? `${briefPrompt ?? rawPrompt.trim()}\n构图:肩部以上的人物头像,面部占据画面主体,清晰呈现五官、脸型、发型与辨识特征,不要生成全身像。`
+      : briefPrompt
     let mask: { mimeType: string; data: Buffer } | undefined
     if (maskAssetId) {
       const row = (await this.deps.db.select().from(assets).where(eq(assets.id, maskAssetId)))[0]

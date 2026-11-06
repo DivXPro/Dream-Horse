@@ -8,7 +8,7 @@ const INNER = [5, 6, 9, 10]
 
 export function ThinkingDots() {
   return (
-    <div role="status" aria-label="PI 正在思考" className="grid h-[14px] w-[14px] grid-cols-4 gap-[2px]">
+    <div role="status" aria-label="Dream Loom（织梦机）正在思考" className="grid h-[14px] w-[14px] grid-cols-4 gap-[2px]">
       {Array.from({ length: 16 }, (_, i) => (
         <span
           key={i}
@@ -16,7 +16,7 @@ export function ThinkingDots() {
           style={{ '--d': INNER.includes(i) ? 0 : 192 } as CSSProperties}
         />
       ))}
-      <span className="sr-only">PI 正在思考…</span>
+      <span className="sr-only">Dream Loom（织梦机）正在思考…</span>
     </div>
   )
 }

@@ -109,7 +109,13 @@ export type CreateImageJobBody = {
   mode?: 'text_to_image' | 'image_to_image' | 'edit'
   size?: { width: number; height: number }
   targetAssetType: ImageGenTargetType
+  /** 制片参考模式;manual 在 adaptive 规划中锁定入口参考集合。 */
+  referenceMode?: 'agent' | 'manual'
+  /** adaptive 时由 Agent 选画幅;固定值仅作审计,尺寸仍以 size 为准。 */
+  aspectRatio?: '16:9' | '9:16' | '1:1' | '4:3' | '3:4' | 'adaptive'
   referenceAssetIds?: string[]
+  /** 制片双模式链路:跳过失效参考并记录提示,而不是让整任务失败。 */
+  referenceMissingPolicy?: 'skip'
   maskAssetId?: string
   n?: number
   seed?: number

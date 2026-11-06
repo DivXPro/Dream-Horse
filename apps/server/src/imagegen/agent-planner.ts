@@ -15,6 +15,18 @@ import type { JobDto } from './service.js'
 import { mergeAgentReferences } from './agent-references.js'
 import type { CollectedReference } from './agent-references.js'
 
+const ASPECT_RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4'] as const
+
+function imageSizeForAspectRatio(value: (typeof ASPECT_RATIOS)[number]) {
+  switch (value) {
+    case '9:16': return { width: 1080, height: 1920 }
+    case '1:1': return { width: 1024, height: 1024 }
+    case '4:3': return { width: 1440, height: 1080 }
+    case '3:4': return { width: 1080, height: 1440 }
+    case '16:9': return { width: 1920, height: 1080 }
+  }
+}
+
 const PLANNER_SYSTEM = [
   '你是生图参考图规划器。用户要生成一张图,提示词由用户给定,你的唯一任务是判断提示词中提到了哪些已登记的角色、场地、道具,然后调用 submit_image_job 提交生图。',
   '规则:',
@@ -31,11 +43,29 @@ const PLANNER_SYSTEM = [
  * 就先出图」;其余入口参数原样保留。
  */
 function withoutReferences(body: Record<string, unknown>): Record<string, unknown> {
-  const next = { ...body }
-  delete next['referenceAssetIds']
+  const priorBrief = (body['brief'] as Record<string, unknown> | undefined) ?? {}
+  const next: Record<string, unknown> = {
+    ...body,
+    referenceAssetIds: [],
+    brief: { ...priorBrief, references: [] },
+  }
   delete next['maskAssetId']
   if (next['mode'] === 'image_to_image' || next['mode'] === 'edit') next['mode'] = 'text_to_image'
   return next
+}
+
+/** 规划信息追加在入口提示之后;截断尾部以保留多视角等前置强制说明。 */
+function withBriefNote(body: Record<string, unknown>, note?: string): Record<string, unknown> {
+  if (!note) return body
+  const priorBrief = (body['brief'] as Record<string, unknown> | undefined) ?? {}
+  const priorNote = typeof priorBrief['note'] === 'string' ? priorBrief['note'] : undefined
+  return {
+    ...body,
+    brief: {
+      ...priorBrief,
+      note: (priorNote ? `${priorNote};${note}` : note).slice(0, 200),
+    },
+  }
 }
 
 /**
@@ -69,8 +99,15 @@ export class AgentImagePlanner {
 
   /** 规划失败/超时的统一出口:带审计 note 走机械模式,能出图先出图。 */
   private async directCreate(dramaId: string, body: Record<string, unknown>, note?: string) {
-    const withNote = note ? { ...body, brief: { ...((body['brief'] as object | undefined) ?? {}), note } } : body
-    return this.imageService.createJob(dramaId, withNote)
+    const provider = this.resolveImageProvider(body)
+    const unsupportedReferences = provider !== null &&
+      (!provider.capabilities.modes.includes('image_to_image') || provider.capabilities.maxReferences === 0)
+    const capabilityNote = unsupportedReferences && provider
+      ? `(规划降级:provider ${provider.id} 不支持参考图)`
+      : undefined
+    const sanitized = unsupportedReferences ? withoutReferences(body) : body
+    const combinedNote = [note, capabilityNote].filter(Boolean).join(';') || undefined
+    return this.imageService.createJob(dramaId, withBriefNote(sanitized, combinedNote))
   }
 
   private resolveImageProvider(body: Record<string, unknown>) {
@@ -92,16 +129,17 @@ export class AgentImagePlanner {
     }
 
     const provider = this.resolveImageProvider(b)
+    const adaptiveAspectRatio = b['aspectRatio'] === 'adaptive'
+    const referenceMode = b['referenceMode'] === 'manual' ? 'manual' : 'agent'
     // provider 解析失败交给 service 抛同款错误(可能是未配置,应暴露而非降级)。
     if (!provider) return this.directCreate(dramaId, b)
 
-    // Provider 不支持参考图:规划毫无意义,直接机械模式,省一次 LLM 调用。
-    if (!provider.capabilities.modes.includes('image_to_image') || provider.capabilities.maxReferences === 0) {
-      return this.directCreate(
-        dramaId,
-        withoutReferences(b),
-        `(规划跳过:provider ${provider.id} 不支持参考图)`,
-      )
+    // 固定画幅且 provider 不支持参考图时无需 LLM;adaptive 仍需规划画幅。
+    if (
+      !adaptiveAspectRatio &&
+      (!provider.capabilities.modes.includes('image_to_image') || provider.capabilities.maxReferences === 0)
+    ) {
+      return this.directCreate(dramaId, b)
     }
 
     const llmProviderId = this.deps.llm.defaultProvider
@@ -115,6 +153,7 @@ export class AgentImagePlanner {
     const maxReferences = provider.capabilities.maxReferences
     const db = this.deps.db
     let submitted: JobDto | null = null
+    let submission: Promise<JobDto> | null = null
 
     const submitTool = tool({
       description:
@@ -124,11 +163,14 @@ export class AgentImagePlanner {
         characterIds: z.array(z.string().min(1).max(100)).max(8).optional(),
         locationIds: z.array(z.string().min(1).max(100)).max(4).optional(),
         propIds: z.array(z.string().min(1).max(100)).max(8).optional(),
+        aspectRatio: z.enum(ASPECT_RATIOS).optional().describe('仅 adaptive 请求需要:按提示词选择画幅'),
         note: z.string().max(200).optional().describe('你对本次选择的简要说明(≤200字)'),
       }),
       execute: async (input) => {
-        if (submitted) throw new Error('submit_image_job 只能调用一次')
+        if (submission) throw new Error('submit_image_job 只能调用一次')
         const collected: CollectedReference[] = []
+        const missing: string[] = []
+        if (referenceMode === 'agent') {
         for (const id of input.characterIds ?? []) {
           const row = (
             await db
@@ -139,6 +181,7 @@ export class AgentImagePlanner {
           if (!row) throw new Error(`character not found: ${id}(先用 list_characters 确认 id)`)
           if (row.avatarAssetId) collected.push({ assetId: row.avatarAssetId, label: `角色「${row.name}」形象图` })
           if (row.stylingAssetId) collected.push({ assetId: row.stylingAssetId, label: `角色「${row.name}」定妆照` })
+          if (!row.avatarAssetId && !row.stylingAssetId) missing.push(`角色「${row.name}」`)
         }
         for (const id of input.locationIds ?? []) {
           const row = (
@@ -146,26 +189,43 @@ export class AgentImagePlanner {
           )[0]
           if (!row) throw new Error(`location not found: ${id}(先用 list_locations 确认 id)`)
           if (row.imageAssetId) collected.push({ assetId: row.imageAssetId, label: `场地「${row.name}」堪景图` })
+          if (!row.imageAssetId) missing.push(`场地「${row.name}」`)
         }
         for (const id of input.propIds ?? []) {
           const row = (await db.select().from(props).where(and(eq(props.id, id), eq(props.dramaId, dramaId))))[0]
           if (!row) throw new Error(`prop not found: ${id}(先用 list_props 确认 id)`)
           if (row.imageAssetId) collected.push({ assetId: row.imageAssetId, label: `道具「${row.name}」设定图` })
+          if (!row.imageAssetId) missing.push(`道具「${row.name}」`)
         }
-        const merged = mergeAgentReferences({ anchorAssetIds, anchorLabels, collected, maxReferences })
+        }
+        const merged = referenceMode === 'manual'
+          ? mergeAgentReferences({ anchorAssetIds, anchorLabels, collected: [], maxReferences })
+          : mergeAgentReferences({ anchorAssetIds, anchorLabels, collected, maxReferences })
         const priorBrief = (b['brief'] as Record<string, unknown> | undefined) ?? {}
-        submitted = await this.imageService.createJob(dramaId, {
+        const capabilityNote = !provider.capabilities.modes.includes('image_to_image') || provider.capabilities.maxReferences === 0
+          ? `provider ${provider.id} 不支持参考图`
+          : undefined
+        const selectionNote = [
+          input.note,
+          ...(missing.length > 0 ? [`缺少参考图:${missing.join('、')}`] : []),
+          capabilityNote,
+        ].filter(Boolean).join(';').slice(0, 200) || undefined
+        const jobBody = {
           ...b,
+          ...(adaptiveAspectRatio && input.aspectRatio
+            ? { size: imageSizeForAspectRatio(input.aspectRatio) }
+            : {}),
           referenceAssetIds: merged.referenceAssetIds,
           // 零参考的 image_to_image 对部分 provider(MiniMax)非法;空选择时
           // 一律回到纯文生图,不继承入口自带的 i2i/edit 模式。
           mode: merged.referenceAssetIds.length > 0 ? 'image_to_image' : 'text_to_image',
           brief: {
             ...priorBrief,
-            ...(merged.referenceLabels.length > 0 ? { references: merged.referenceLabels } : {}),
-            ...(input.note ? { note: input.note } : {}),
+            references: merged.referenceLabels,
           },
-        })
+        }
+        submission = this.imageService.createJob(dramaId, withBriefNote(jobBody, selectionNote))
+        submitted = await submission
         return { jobId: submitted.id, status: submitted.status }
       },
     })
@@ -221,9 +281,13 @@ export class AgentImagePlanner {
     })
     const planning = generateText({
       model: llmProvider.model(),
-      system: PLANNER_SYSTEM,
+      system: [
+        PLANNER_SYSTEM,
+        ...(adaptiveAspectRatio ? ['当前画幅为 adaptive:根据画面内容在 submit_image_job.aspectRatio 选择 16:9/9:16/1:1/4:3/3:4。'] : []),
+        ...(referenceMode === 'manual' ? ['参考资源已锁定:不要选择或修改实体参考,只按需规划画幅。'] : []),
+      ].join('\n'),
       prompt: `要生成的画面提示词:\n${prompt}`,
-      tools: { ...readTools, submit_image_job: submitTool },
+      tools: { ...(referenceMode === 'agent' ? readTools : {}), submit_image_job: submitTool },
       stopWhen: stepCountIs(4),
       maxRetries: 1,
       abortSignal: controller.signal,
@@ -235,10 +299,13 @@ export class AgentImagePlanner {
       const result = await Promise.race([planning, timeout])
       const call = result.steps.flatMap((s) => s.toolCalls).find((tc) => tc.toolName === 'submit_image_job')
       if (!call || !submitted) {
+        if (submission) return submission
         return this.directCreate(dramaId, b, '(规划降级:Agent 未提交生图请求)')
       }
       return submitted
     } catch (err) {
+      // 工具可能已成功创建,或 provider 提交仍在进行;不得为同一次点击重复出图。
+      if (submission) return submission
       console.error('[imagegen] agent planning failed, falling back to direct submit:', err)
       return this.directCreate(
         dramaId,

@@ -150,6 +150,9 @@ export type CreateVideoJobBody = {
   keyframeAssetIds?: string[]
   autoReferences?: boolean
   referenceImageAssetIds?: string[]
+  /** 制片双模式:失效参考可跳过;manual 在 adaptive 规划中锁定参考。 */
+  referenceMissingPolicy?: 'skip'
+  referenceMode?: 'agent' | 'manual'
   referenceVideoAssetIds?: string[]
   referenceAudioAssetIds?: string[]
   baseVideoAssetId?: string
@@ -216,6 +219,21 @@ export async function createVideoJob(
     fetchFn,
     'POST',
     `${base(baseUrl, dramaId)}/jobs`,
+    body,
+  )
+  return payload.job
+}
+
+export async function createAgentVideoJob(
+  baseUrl: string,
+  dramaId: string,
+  body: CreateVideoJobBody,
+  fetchFn: typeof fetch = fetch,
+): Promise<VideoGenJobDto> {
+  const payload = await request<{ job: VideoGenJobDto }>(
+    fetchFn,
+    'POST',
+    `${base(baseUrl, dramaId)}/agent-jobs`,
     body,
   )
   return payload.job

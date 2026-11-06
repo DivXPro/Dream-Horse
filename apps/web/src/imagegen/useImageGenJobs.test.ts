@@ -127,6 +127,24 @@ describe('useImageGenJobs optimistic createJob', () => {
     await waitFor(() => expect(result.current.stateForRef('character_001').activeJob).toBeNull())
   })
 
+  test('agent:false uses the plain jobs endpoint without changing optimistic state', async () => {
+    const { fetchFn, calls } = mockFetch((url) => {
+      if (url.includes('/providers')) return Promise.resolve({ status: 200, json: { providers: [], defaultProvider: null } })
+      if (url.includes('/jobs?')) return Promise.resolve({ status: 200, json: { jobs: [] } })
+      if (url.endsWith('/image-gen/jobs')) return Promise.resolve({ status: 200, json: { job: succeededJob } })
+      return Promise.reject(new Error(`unexpected request: ${url}`))
+    })
+    const { result } = renderHook(() => useImageGenJobs({ ...CONFIG, fetchFn }))
+    await waitFor(() => expect(result.current.stateForRef('character_001').activeJob).toBeNull())
+
+    await act(async () => {
+      await result.current.createJob(BODY, { agent: false })
+    })
+    expect(calls.some((call) => call.url.endsWith('/image-gen/jobs') && call.init?.method === 'POST')).toBe(true)
+    expect(calls.some((call) => call.url.endsWith('/image-gen/agent-jobs'))).toBe(false)
+    expect(result.current.stateForRef('character_001').assetId).toBe('asset_1')
+  })
+
   test('failed POST removes the optimistic entry and rethrows', async () => {
     const { fetchFn } = mockFetch((url) => {
       if (url.includes('/providers')) return Promise.resolve({ status: 200, json: { providers: [], defaultProvider: null } })

@@ -24,7 +24,7 @@ function mockProvider(): AgentLlmProvider {
           stream: simulateReadableStream({
             chunks: [
               { type: 'text-start', id: 't1' },
-              { type: 'text-delta', id: 't1', delta: '你好,我是 PI' },
+              { type: 'text-delta', id: 't1', delta: '你好,我是 Dream Loom（织梦机）' },
               { type: 'text-end', id: 't1' },
               {
                 type: 'finish',
@@ -108,7 +108,7 @@ describe('agent routes', () => {
     expect(res.statusCode).toBe(200)
     expect(res.headers['content-type']).toContain('text/event-stream')
     expect(res.body).toContain('data:')
-    expect(res.body).toContain('你好,我是 PI')
+    expect(res.body).toContain('你好,我是 Dream Loom（织梦机）')
   })
 
   test('chat merges the client-sent context into the system prompt', async () => {

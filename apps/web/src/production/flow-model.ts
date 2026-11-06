@@ -35,8 +35,8 @@ export type FlowEdgeModel = {
 /** 素材列 x(最左);胶片节点在有素材时右移。 */
 const REF_X = 0
 const ROLL_X_WITH_REFS = 380
-/** 拍摄节点相对胶片节点的横向偏移。 */
-const SHOOT_DX = 640
+/** 拍摄节点相对胶片节点的横向偏移:760px 胶片宽度 + 40px 间距。 */
+const SHOOT_DX = 800
 /** 完整实体卡片(图片、描述与操作区)的默认纵向步长,避免相邻卡片重叠。 */
 const LOCATION_ROW_DY = 520
 const CHARACTER_ROW_DY = 520

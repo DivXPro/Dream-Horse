@@ -1,0 +1,448 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { eq } from 'drizzle-orm'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { MockLanguageModelV4 } from 'ai/test'
+import { createDb } from '../src/db/index.js'
+import { characters, locations, props, videoGenJobs } from '../src/db/schema.js'
+import { storeAsset } from '../src/storage/assets.js'
+import { createLocalObjectStorage } from '../src/storage/local.js'
+import { AgentVideoPlanner } from '../src/videogen/agent-planner.js'
+import type { AgentLlmProvider } from '../src/agent/llm/types.js'
+import type { VideoGenProvider } from '../src/videogen/types.js'
+
+const WS = 'drama_agent_video'
+const migrationsFolder = new URL('../drizzle', import.meta.url).pathname
+const TINY_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64',
+)
+
+type GenerateResult = Awaited<ReturnType<MockLanguageModelV4['doGenerate']>>
+const USAGE: GenerateResult['usage'] = {
+  inputTokens: { total: 0, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+  outputTokens: { total: 0, text: undefined, reasoning: undefined },
+}
+
+function toolCallStep(input: Record<string, unknown>): GenerateResult {
+  return {
+    content: [{ type: 'tool-call', toolCallId: 'c1', toolName: 'submit_video_job', input: JSON.stringify(input) }],
+    finishReason: { unified: 'tool-calls', raw: undefined },
+    usage: USAGE,
+    warnings: [],
+  }
+}
+const textStep = (text: string): GenerateResult => ({
+  content: [{ type: 'text', text }],
+  finishReason: { unified: 'stop', raw: undefined },
+  usage: USAGE,
+  warnings: [],
+})
+
+function fakeVideoGen(options: {
+  maxReferenceImages?: number
+  maxTotalImages?: number
+  mixedReferences?: boolean
+  keyframes?: boolean
+  aspectRatios?: VideoGenProvider['capabilities']['aspectRatios']
+} = {}): { providers: Map<string, VideoGenProvider>; defaultProvider: string } {
+  const maxReferenceImages = options.maxReferenceImages ?? 4
+  return {
+    providers: new Map([
+      [
+        'fake-video',
+        {
+          id: 'fake-video',
+          capabilities: {
+            modes: ['text_to_video', 'image_to_video'],
+            aspectRatios: options.aspectRatios ?? ['16:9', '9:16', '1:1', '4:3', '3:4', 'adaptive'],
+            durationRange: [1, 60],
+            resolutions: ['720p'],
+            maxFrames: 2,
+            maxKeyframes: options.keyframes === false ? 0 : 4,
+            maxReferenceImages,
+            ...(options.maxTotalImages !== undefined ? { maxTotalImages: options.maxTotalImages } : {}),
+            frameInput: 'bytes',
+            supports: {
+              seed: false,
+              negativePrompt: false,
+              watermark: false,
+              audio: false,
+              cameraFixed: false,
+              lastFrame: true,
+              keyframes: options.keyframes !== false,
+              mixedReferences: options.mixedReferences ?? true,
+            },
+            execution: 'async',
+          },
+          async generate() {
+            return { kind: 'pending', providerTaskId: 'fake_video_task' }
+          },
+          async checkTask(taskId) {
+            return { kind: 'pending', providerTaskId: taskId }
+          },
+        } satisfies VideoGenProvider,
+      ],
+    ]),
+    defaultProvider: 'fake-video',
+  }
+}
+
+function fakeLlm(steps: GenerateResult[]): AgentLlmProvider {
+  const model = new MockLanguageModelV4({ doGenerate: steps })
+  return {
+    id: 'mock',
+    capabilities: { models: ['mock'], toolCalling: true },
+    model: () => model,
+  }
+}
+
+function planner(llmSteps: GenerateResult[], videoGen = fakeVideoGen()) {
+  return new AgentVideoPlanner({
+    db,
+    storage: storage(),
+    videoGen,
+    llm: { providers: new Map([['mock', fakeLlm(llmSteps)]]), defaultProvider: 'mock' },
+    planTimeoutMs: 2000,
+  })
+}
+
+let tmp: string
+let db: ReturnType<typeof createDb>
+
+beforeAll(() => {
+  tmp = mkdtempSync(join(tmpdir(), 'dreamloom-agent-video-'))
+  db = createDb(join(tmp, 'app.db'), migrationsFolder)
+})
+afterAll(() => rmSync(tmp, { recursive: true, force: true }))
+
+const storage = () => createLocalObjectStorage(join(tmp, 'assets'))
+
+async function seedImage(type: 'storyboard_shot' | 'character_avatar' | 'location_image' | 'prop_image') {
+  const { assetId } = await storeAsset(
+    { db, storage: storage() },
+    { dramaId: WS, type, buffer: TINY_PNG, mimeType: 'image/png' },
+  )
+  return assetId
+}
+
+async function seedEntityImage(
+  kind: 'character' | 'location' | 'prop',
+  id: string,
+  name: string,
+  field: 'avatarAssetId' | 'stylingAssetId' | 'imageAssetId' = kind === 'character' ? 'avatarAssetId' : 'imageAssetId',
+) {
+  const base = { id, dramaId: WS, name, createdAt: 1, updatedAt: 1 }
+  if (kind === 'character') await db.insert(characters).values({ ...base, color: 'slate' })
+  else if (kind === 'location') await db.insert(locations).values(base)
+  else await db.insert(props).values(base)
+  const assetId = await seedImage(
+    kind === 'character' ? 'character_avatar' : kind === 'location' ? 'location_image' : 'prop_image',
+  )
+  if (kind === 'character') await db.update(characters).set({ [field]: assetId }).where(eq(characters.id, id))
+  else if (kind === 'location') await db.update(locations).set({ [field]: assetId }).where(eq(locations.id, id))
+  else await db.update(props).set({ [field]: assetId }).where(eq(props.id, id))
+  return assetId
+}
+
+function rollBrief(locationName = '旧码头', references?: string[]) {
+  return {
+    shotDescription: '码头追逐',
+    camera: { movement: '推镜' },
+    characters: [],
+    location: { name: locationName, description: '雨夜' },
+    shots: [{ text: '阿黎跑过栈桥', durationSec: 5, shotId: 'shot_1' }],
+    ...(references ? { references } : {}),
+  }
+}
+
+function rollBody(overrides: Record<string, unknown> = {}) {
+  return {
+    prompt: '雨夜码头,阿黎掏出青铜罗经',
+    mode: 'text_to_video',
+    aspectRatio: '16:9',
+    durationSec: 5,
+    resolution: '720p',
+    sceneId: 'scene_1',
+    rollId: 'roll_1',
+    timeline: [{ text: '阿黎跑过栈桥', durationSec: 5, shotId: 'shot_1' }],
+    brief: rollBrief(),
+    ...overrides,
+  }
+}
+
+test('Agent 按整卷提示词动态选人物道具,保留场地锚点且 IDs/labels 同序', async () => {
+  const locationAsset = await seedEntityImage('location', 'video_location_dynamic', '旧码头')
+  const characterAsset = await seedEntityImage('character', 'video_character_dynamic', '阿黎')
+  const propAsset = await seedEntityImage('prop', 'video_prop_dynamic', '青铜罗经')
+  const job = await planner([
+    toolCallStep({
+      characterIds: ['video_character_dynamic'],
+      locationIds: ['video_location_dynamic'],
+      propIds: ['video_prop_dynamic'],
+      note: '整卷提示词包含人物与道具',
+    }),
+    textStep('已提交'),
+  ]).createAgentJob(WS, rollBody({
+    referenceImageAssetIds: [locationAsset],
+    brief: rollBrief('旧码头', ['场地「旧码头」堪景图']),
+  }))
+
+  const request = job.request as {
+    referenceImageAssetIds: string[]
+    autoReferences: boolean
+    rollId: string
+    timeline: unknown[]
+    brief: { references: string[]; note: string; shots: unknown[] }
+  }
+  expect(request.referenceImageAssetIds).toEqual([locationAsset, characterAsset, propAsset])
+  expect(request.brief.references).toEqual([
+    '场地「旧码头」堪景图',
+    '角色「阿黎」形象图',
+    '道具「青铜罗经」设定图',
+  ])
+  expect(request.brief.note).toBe('整卷提示词包含人物与道具')
+  expect(request.autoReferences).toBe(false)
+  expect(request.rollId).toBe('roll_1')
+  expect(request.timeline).toHaveLength(1)
+  expect(request.brief.shots).toHaveLength(1)
+})
+
+test('同一 planner 的每次任务都按当次提示词重新选择,不复用上一卷参考', async () => {
+  const first = await seedEntityImage('character', 'video_character_first', '第一位')
+  const second = await seedEntityImage('character', 'video_character_second', '第二位')
+  const plan = planner([
+    toolCallStep({ characterIds: ['video_character_first'] }), textStep('第一次'),
+    toolCallStep({ characterIds: ['video_character_second'] }), textStep('第二次'),
+  ])
+  const firstJob = await plan.createAgentJob(WS, rollBody({ prompt: '第一位出场' }))
+  const secondJob = await plan.createAgentJob(WS, rollBody({ prompt: '第二位出场' }))
+  expect((firstJob.request as { referenceImageAssetIds: string[] }).referenceImageAssetIds).toEqual([first])
+  expect((secondJob.request as { referenceImageAssetIds: string[] }).referenceImageAssetIds).toEqual([second])
+})
+
+test('manual + adaptive 锁参考,只规划画幅且完整保留时间轴与首帧', async () => {
+  const manual = await seedImage('storyboard_shot')
+  const firstFrame = await seedImage('storyboard_shot')
+  const extra = await seedEntityImage('character', 'video_character_manual_extra', '不应加入')
+  const job = await planner([
+    toolCallStep({ aspectRatio: '9:16', characterIds: ['video_character_manual_extra'] }),
+    textStep('竖屏'),
+  ]).createAgentJob(WS, rollBody({
+    referenceMode: 'manual',
+    aspectRatio: 'adaptive',
+    mode: 'image_to_video',
+    firstFrameAssetId: firstFrame,
+    referenceImageAssetIds: [manual],
+    brief: rollBrief('旧码头', ['手动角色']),
+  }))
+  const request = job.request as {
+    aspectRatio: string
+    referenceImageAssetIds: string[]
+    firstFrameAssetId: string
+    timeline: unknown[]
+    brief: { references: string[] }
+  }
+  expect(request.aspectRatio).toBe('9:16')
+  expect(request.referenceImageAssetIds).toEqual([manual])
+  expect(request.referenceImageAssetIds).not.toContain(extra)
+  expect(request.firstFrameAssetId).toBe(firstFrame)
+  expect(request.timeline).toHaveLength(1)
+  expect(request.brief.references).toEqual(['手动角色'])
+})
+
+test('非原生 adaptive provider 不接受 Agent 提交的不受支持画幅', async () => {
+  const job = await planner([
+    toolCallStep({ aspectRatio: '4:3' }), textStep('选择了不受支持的画幅'),
+  ], fakeVideoGen({ aspectRatios: ['16:9', '9:16'] })).createAgentJob(WS, rollBody({
+    aspectRatio: 'adaptive',
+  }))
+  expect((job.request as { aspectRatio: string }).aspectRatio).toBe('16:9')
+})
+
+test('非原生 adaptive provider 未配置 LLM 时回退到受支持的具体画幅', async () => {
+  const plan = new AgentVideoPlanner({
+    db,
+    storage: storage(),
+    videoGen: fakeVideoGen({ aspectRatios: ['9:16', '16:9'] }),
+    llm: { providers: new Map() },
+  })
+  const job = await plan.createAgentJob(WS, rollBody({ aspectRatio: 'adaptive' }))
+  const request = job.request as { aspectRatio: string; brief: { note: string } }
+  expect(request.aspectRatio).toBe('16:9')
+  expect(request.brief.note).toContain('未配置 Agent LLM')
+})
+
+test('固定画幅不被 Agent 工具覆盖', async () => {
+  const job = await planner([
+    toolCallStep({ aspectRatio: '9:16' }), textStep('不应改画幅'),
+  ]).createAgentJob(WS, rollBody({ aspectRatio: '4:3' }))
+  expect((job.request as { aspectRatio: string }).aspectRatio).toBe('4:3')
+})
+
+test('选中实体缺少参考图仍创建视频任务并记录提示', async () => {
+  await db.insert(characters).values({
+    id: 'video_character_no_image', dramaId: WS, name: '无图角色', color: 'slate', createdAt: 1, updatedAt: 1,
+  })
+  const job = await planner([
+    toolCallStep({ characterIds: ['video_character_no_image'] }), textStep('继续'),
+  ]).createAgentJob(WS, rollBody({ prompt: '无图角色经过' }))
+  expect(job.status).toBe('running')
+  expect((job.request as { brief: { note: string } }).brief.note).toContain('缺少参考图')
+})
+
+test('未配置 Agent LLM 时保留入口安全参考并记录规划降级', async () => {
+  const anchor = await seedImage('storyboard_shot')
+  const plan = new AgentVideoPlanner({
+    db, storage: storage(), videoGen: fakeVideoGen(), llm: { providers: new Map() },
+  })
+  const job = await plan.createAgentJob(WS, rollBody({
+    referenceImageAssetIds: [anchor], brief: rollBrief('旧码头', ['场地锚点']),
+  }))
+  const request = job.request as { referenceImageAssetIds: string[]; autoReferences: boolean; brief: { note: string } }
+  expect(request.referenceImageAssetIds).toEqual([anchor])
+  expect(request.autoReferences).toBe(false)
+  expect(request.brief.note).toContain('未配置 Agent LLM')
+})
+
+test('规划超时后仍按原请求创建任务', async () => {
+  const hanging = new MockLanguageModelV4({ doGenerate: () => new Promise<GenerateResult>(() => {}) })
+  const plan = new AgentVideoPlanner({
+    db,
+    storage: storage(),
+    videoGen: fakeVideoGen(),
+    llm: {
+      providers: new Map([['mock', { id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => hanging }]]),
+      defaultProvider: 'mock',
+    },
+    planTimeoutMs: 50,
+  })
+  const job = await plan.createAgentJob(WS, rollBody())
+  expect(job.status).toBe('running')
+  expect((job.request as { brief: { note: string } }).brief.note).toContain('规划超时')
+})
+
+test('视频工具创建成功后后续规划报错,不重复降级创建任务', async () => {
+  let llmCalls = 0
+  const failingAfterSubmit = new MockLanguageModelV4({
+    doGenerate: async () => {
+      llmCalls += 1
+      if (llmCalls === 1) return toolCallStep({ note: '首次提交成功' })
+      throw new Error('工具后规划失败')
+    },
+  })
+  const plan = new AgentVideoPlanner({
+    db,
+    storage: storage(),
+    videoGen: fakeVideoGen(),
+    llm: {
+      providers: new Map([['mock', { id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => failingAfterSubmit }]]),
+      defaultProvider: 'mock',
+    },
+  })
+  const before = await db.select().from(videoGenJobs).where(eq(videoGenJobs.dramaId, WS))
+  const job = await plan.createAgentJob(WS, rollBody({ prompt: '成功后模型报错仍只创建一次' }))
+  const after = await db.select().from(videoGenJobs).where(eq(videoGenJobs.dramaId, WS))
+
+  expect(after).toHaveLength(before.length + 1)
+  expect((job.request as { brief: { note: string } }).brief.note).toBe('首次提交成功')
+})
+
+test('视频提交进行中发生规划超时,等待原提交且不重复创建任务', async () => {
+  const videoGen = fakeVideoGen()
+  const provider = videoGen.providers.get('fake-video')!
+  let generateCalls = 0
+  provider.generate = async () => {
+    generateCalls += 1
+    if (generateCalls === 1) await new Promise((resolve) => setTimeout(resolve, 80))
+    return { kind: 'pending', providerTaskId: `fake_task_${generateCalls}` }
+  }
+  const submitting = new MockLanguageModelV4({ doGenerate: async () => toolCallStep({ note: '提交中' }) })
+  const plan = new AgentVideoPlanner({
+    db,
+    storage: storage(),
+    videoGen,
+    llm: {
+      providers: new Map([['mock', { id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => submitting }]]),
+      defaultProvider: 'mock',
+    },
+    planTimeoutMs: 20,
+  })
+  const before = await db.select().from(videoGenJobs).where(eq(videoGenJobs.dramaId, WS))
+  const job = await plan.createAgentJob(WS, rollBody({ prompt: '提交中超时仍只创建一次' }))
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  const after = await db.select().from(videoGenJobs).where(eq(videoGenJobs.dramaId, WS))
+
+  expect(generateCalls).toBe(1)
+  expect(after).toHaveLength(before.length + 1)
+  expect((job.request as { brief: { note: string } }).brief.note).toBe('提交中')
+})
+
+test('provider 不支持外观参考时去参考继续生成', async () => {
+  const anchor = await seedImage('storyboard_shot')
+  let llmCalls = 0
+  const counting = new MockLanguageModelV4({
+    doGenerate: async () => { llmCalls += 1; return textStep('不应调用') },
+  })
+  const plan = new AgentVideoPlanner({
+    db,
+    storage: storage(),
+    videoGen: fakeVideoGen({ maxReferenceImages: 0 }),
+    llm: {
+      providers: new Map([['mock', { id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => counting }]]),
+      defaultProvider: 'mock',
+    },
+  })
+  const job = await plan.createAgentJob(WS, rollBody({ referenceImageAssetIds: [anchor] }))
+  const request = job.request as { referenceImageAssetIds?: string[]; brief: { note: string; references?: string[] } }
+  expect(request.referenceImageAssetIds ?? []).toEqual([])
+  expect(request.brief.references ?? []).toEqual([])
+  expect(request.brief.note).toContain('不支持参考图')
+  expect(llmCalls).toBe(0)
+})
+
+test('provider 禁止关键帧与外观参考混用时保留首帧和关键帧,仅去外观参考', async () => {
+  const firstFrame = await seedImage('storyboard_shot')
+  const keyframe = await seedImage('storyboard_shot')
+  const appearance = await seedImage('storyboard_shot')
+  const job = await planner([
+    toolCallStep({}), textStep('不应改写帧'),
+  ], fakeVideoGen({ mixedReferences: false })).createAgentJob(WS, rollBody({
+    mode: 'image_to_video',
+    firstFrameAssetId: firstFrame,
+    keyframeAssetIds: [keyframe],
+    referenceImageAssetIds: [appearance],
+    brief: rollBrief('旧码头', ['外观参考']),
+  }))
+  const request = job.request as {
+    firstFrameAssetId: string
+    keyframeAssetIds: string[]
+    referenceImageAssetIds?: string[]
+    brief: { note: string; references?: string[] }
+  }
+  expect(request.firstFrameAssetId).toBe(firstFrame)
+  expect(request.keyframeAssetIds).toEqual([keyframe])
+  expect(request.referenceImageAssetIds ?? []).toEqual([])
+  expect(request.brief.references ?? []).toEqual([])
+  expect(request.brief.note).toContain('不能混用')
+})
+
+test('场地锚点在参考上限内优先,Agent 追加项按顺序截断', async () => {
+  const location = await seedEntityImage('location', 'video_location_cap', '优先场地')
+  const character = await seedEntityImage('character', 'video_character_cap', '容量内角色')
+  await seedEntityImage('prop', 'video_prop_cap', '超上限道具')
+  const job = await planner([
+    toolCallStep({
+      locationIds: ['video_location_cap'],
+      characterIds: ['video_character_cap'],
+      propIds: ['video_prop_cap'],
+    }),
+    textStep('ok'),
+  ], fakeVideoGen({ maxReferenceImages: 2 })).createAgentJob(WS, rollBody({
+    referenceImageAssetIds: [location], brief: rollBrief('优先场地', ['场地「优先场地」堪景图']),
+  }))
+  const request = job.request as { referenceImageAssetIds: string[]; brief: { references: string[] } }
+  expect(request.referenceImageAssetIds).toEqual([location, character])
+  expect(request.brief.references).toEqual(['场地「优先场地」堪景图', '角色「容量内角色」形象图'])
+})

@@ -20,8 +20,9 @@ import type {
 import { ProductionView } from './ProductionView.js'
 import { AppRuntimeContext } from '../runtime.js'
 import type { AppRuntime } from '../runtime.js'
-import type { VideoGenJobDto } from '../videogen/api.js'
+import type { VideoGenJobDto, VideoGenProviderDto } from '../videogen/api.js'
 import { AGENT_PROMPT_EVENT } from '../agent/prompt-request.js'
+import { toast } from 'sonner'
 
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), info: vi.fn(), error: vi.fn() },
@@ -177,6 +178,29 @@ const VIDEO_PROVIDERS = {
   defaultProvider: 'seedance',
 }
 
+function videoProvidersWithReferences(options: { mixedReferences?: boolean } = {}) {
+  const providers = structuredClone(VIDEO_PROVIDERS) as {
+    providers: VideoGenProviderDto[]
+    defaultProvider: string
+  }
+  for (const provider of providers.providers) {
+    provider.capabilities = {
+      ...provider.capabilities,
+      maxReferenceImages: 4,
+      supports: { ...provider.capabilities.supports, mixedReferences: options.mixedReferences ?? true },
+    }
+    provider.modelModes = provider.modelModes.map((mode) => ({
+      ...mode,
+      capabilities: {
+        ...mode.capabilities,
+        maxReferenceImages: 4,
+        supports: { ...mode.capabilities.supports, mixedReferences: options.mixedReferences ?? true },
+      },
+    }))
+  }
+  return providers
+}
+
 /** Fake fetch covering both gen APIs; the POST echo carries the submitted body
  * as `request` so the hook indexes the new job under its rollId/refId. */
 function fakeApi(videoJobsList: () => VideoGenJobDto[], videoProviders = VIDEO_PROVIDERS) {
@@ -201,7 +225,10 @@ function fakeApi(videoJobsList: () => VideoGenJobDto[], videoProviders = VIDEO_P
     })
     if (u.includes('/video-gen/jobs?')) return json({ jobs: videoJobsList() })
     if (u.includes('/image-gen/jobs?')) return json({ jobs: [] })
-    if (u.includes('/image-gen/agent-jobs') && init?.method === 'POST') {
+    if (
+      (u.includes('/image-gen/agent-jobs') || u.endsWith('/image-gen/jobs')) &&
+      init?.method === 'POST'
+    ) {
       return json({
         job: {
           id: 'ijob_new', dramaId: 'ws', provider: 'fake', model: null,
@@ -210,7 +237,7 @@ function fakeApi(videoJobsList: () => VideoGenJobDto[], videoProviders = VIDEO_P
         },
       })
     }
-    if (u.includes('/video-gen/jobs') && init?.method === 'POST') {
+    if ((u.includes('/video-gen/jobs') || u.includes('/video-gen/agent-jobs')) && init?.method === 'POST') {
       // 模拟服务端降级:timeline 带关键帧时落 keyframeDegraded(provider 不支持多关键帧)。
       const timeline = body?.['timeline']
       const keyframeCount = Array.isArray(timeline)
@@ -238,6 +265,16 @@ function fakeApi(videoJobsList: () => VideoGenJobDto[], videoProviders = VIDEO_P
     throw new Error(`unexpected request: ${u}`)
   }) as unknown as typeof fetch
   return { fetchFn, calls }
+}
+
+function delayedProviders(fetchFn: typeof fetch) {
+  let release!: () => void
+  const pending = new Promise<void>((resolve) => { release = resolve })
+  const delayed = (async (...args: Parameters<typeof fetch>) => {
+    if (String(args[0]).includes('/providers')) await pending
+    return fetchFn(...args)
+  }) as typeof fetch
+  return { fetchFn: delayed, release }
 }
 
 function sceneJob(over: Partial<VideoGenJobDto>): VideoGenJobDto {
@@ -957,7 +994,74 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(screen.getByTestId('flow-add-shot')).not.toHaveClass('mx-6')
   })
 
-  test('制片分镜生图按 provider 上限携带场地主图、多视角和人物参考', async () => {
+  test('胶片参考资源默认 Agent;显性模式可添加并按素材去重', async () => {
+    const { session, entityStore } = makeWorld()
+    const character = entityStore.getCharacter('character_001')!
+    entityStore.upsertCharacter({ ...character, avatarAssetId: 'asset_avatar' })
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    renderView(session, entityStore)
+
+    const region = await screen.findByTestId(`flow-roll-references-${roll.id}`)
+    expect(within(region).getByRole('radio', { name: 'Agent' })).toHaveAttribute('aria-checked', 'true')
+    expect(within(region).queryByTestId('flow-reference-card-asset_avatar')).not.toBeInTheDocument()
+
+    fireEvent.click(within(region).getByRole('radio', { name: '显性' }))
+    fireEvent.click(within(region).getByTestId(`flow-reference-add-${roll.id}`))
+    fireEvent.click(await screen.findByTestId('flow-reference-option-asset_avatar'))
+    expect(session.getProductionRoll(roll.id)?.referenceAssets).toEqual([
+      { assetId: 'asset_avatar', label: '角色「林萧」形象图' },
+    ])
+
+    fireEvent.click(screen.getByTestId(`flow-reference-add-${roll.id}`))
+    const duplicate = await screen.findByTestId('flow-reference-option-asset_avatar')
+    expect(duplicate).toBeDisabled()
+    fireEvent.click(duplicate)
+    expect(session.getProductionRoll(roll.id)?.referenceAssets).toHaveLength(1)
+  })
+
+  test('切换参考模式保留显性卡片,删除卡片只更新当前胶片', async () => {
+    const { session, entityStore } = makeWorld()
+    const character = entityStore.getCharacter('character_001')!
+    entityStore.upsertCharacter({ ...character, avatarAssetId: 'asset_avatar' })
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      referenceMode: 'manual',
+      referenceAssets: [{ assetId: 'asset_avatar', label: '角色「林萧」形象图' }],
+    })
+    renderView(session, entityStore)
+
+    const region = await screen.findByTestId(`flow-roll-references-${roll.id}`)
+    fireEvent.click(within(region).getByRole('radio', { name: 'Agent' }))
+    expect(within(region).queryByTestId('flow-reference-card-asset_avatar')).not.toBeInTheDocument()
+    fireEvent.click(within(region).getByRole('radio', { name: '显性' }))
+    expect(within(region).getByTestId('flow-reference-card-asset_avatar')).toBeInTheDocument()
+    fireEvent.click(within(region).getByTestId('flow-reference-remove-asset_avatar'))
+    expect(session.getProductionRoll(roll.id)?.referenceAssets).toEqual([])
+    expect(entityStore.getCharacter(character.id)?.avatarAssetId).toBe('asset_avatar')
+  })
+
+  test('两卷胶片的参考模式与资源卡片相互隔离', async () => {
+    const { session, entityStore } = makeWorld()
+    const rollA = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      order: 0,
+      referenceMode: 'manual',
+      referenceAssets: [{ assetId: 'asset_a', label: 'A 资源' }],
+    })
+    const rollB = addRoll(session, { sceneId: 'scene_001' as SceneId, order: 1 })
+    renderView(session, entityStore)
+
+    expect((await screen.findByTestId(`flow-roll-references-${rollA.id}`))).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId(`roll-select-${rollB.id}`))
+    const regionB = await screen.findByTestId(`flow-roll-references-${rollB.id}`)
+    expect(within(regionB).getByRole('radio', { name: 'Agent' })).toHaveAttribute('aria-checked', 'true')
+    expect(session.getProductionRoll(rollA.id)).toMatchObject({
+      referenceMode: 'manual',
+      referenceAssets: [{ assetId: 'asset_a', label: 'A 资源' }],
+    })
+  })
+
+  test('Agent 分镜生图只锚定场地主图与多视角,人物由当次提示词动态选择', async () => {
     const { session, entityStore } = makeWorld()
     const location = entityStore.getLocation('location_001')!
     entityStore.upsertLocation({
@@ -982,16 +1086,117 @@ describe('ProductionView 场次导航与泳道', () => {
     })
     const request = api.calls.find((call) => call.url.includes('/image-gen/agent-jobs'))?.body
     expect(request).toMatchObject({
-      referenceAssetIds: ['asset_loc', 'asset_multi', 'asset_avatar'],
+      referenceAssetIds: ['asset_loc', 'asset_multi'],
+      referenceMissingPolicy: 'skip',
+      size: { width: 1920, height: 1080 },
       brief: {
         references: [
           '场地「旧货码头」堪景图',
           '场地「旧货码头」多视角图(空间结构与机位关系参考)',
-          '角色「林萧」形象图',
         ],
         note: '场地多视角图仅作空间参考；输出一个单一镜头画面，不要生成多宫格或多视角拼图。',
       },
     })
+  })
+
+  test('显性分镜生图只使用手动卡片,并跟随拍摄节点固定画幅', async () => {
+    const { session, entityStore } = makeWorld()
+    const location = entityStore.getLocation('location_001')!
+    entityStore.upsertLocation({ ...location, imageAssetId: 'asset_loc' })
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      referenceMode: 'manual',
+      referenceAssets: [{ assetId: 'asset_manual', label: '手动道具' }],
+    })
+    const shot = upsertProductionShot(session, { rollId: roll.id, text: '手动道具特写' })
+    const api = fakeApi(() => [])
+    renderView(session, entityStore, api)
+
+    const shootNode = await screen.findByTestId(`flow-shoot-node-${roll.id}`)
+    fireEvent.click(within(shootNode).getByTestId(`flow-shoot-settings-${roll.id}`))
+    fireEvent.click(await screen.findByTestId(`flow-shoot-aspect-${roll.id}-9:16`))
+    fireEvent.click(screen.getByTestId(`flow-shot-gen-${shot.id}`))
+
+    await waitFor(() => expect(api.calls.some((call) => call.url.endsWith('/image-gen/jobs'))).toBe(true))
+    const request = api.calls.find((call) => call.url.endsWith('/image-gen/jobs'))?.body
+    expect(request).toMatchObject({
+      referenceAssetIds: ['asset_manual'],
+      referenceMissingPolicy: 'skip',
+      aspectRatio: '9:16',
+      size: { width: 1080, height: 1920 },
+      brief: { references: ['手动道具'] },
+    })
+    expect(api.calls.some((call) => call.url.includes('/image-gen/agent-jobs'))).toBe(false)
+  })
+
+  test('provider 能力未加载时禁用生图,加载后按真实参考上限提交', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      referenceMode: 'manual',
+      referenceAssets: [1, 2, 3, 4].map((index) => ({ assetId: `asset_manual_${index}`, label: `手动 ${index}` })),
+    })
+    const shot = upsertProductionShot(session, { rollId: roll.id, text: '手动参考生图' })
+    const api = fakeApi(() => [], videoProvidersWithReferences())
+    const delayed = delayedProviders(api.fetchFn)
+    renderView(session, entityStore, { fetchFn: delayed.fetchFn })
+
+    const generate = await screen.findByTestId(`flow-shot-gen-${shot.id}`)
+    expect(generate).toBeDisabled()
+    fireEvent.click(generate)
+    expect(api.calls.some((call) => call.url.includes('/image-gen/jobs') && call.body)).toBe(false)
+
+    delayed.release()
+    await waitFor(() => expect(generate).toBeEnabled())
+    fireEvent.click(generate)
+    await waitFor(() => expect(api.calls.some((call) => call.url.endsWith('/image-gen/jobs') && call.body)).toBe(true))
+    const post = api.calls.find((call) => call.url.endsWith('/image-gen/jobs') && call.body)!
+    expect(post.body?.referenceAssetIds).toEqual(['asset_manual_1', 'asset_manual_2', 'asset_manual_3'])
+  })
+
+  test('显性 + adaptive 走 Agent 画幅规划但锁定手动参考', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      referenceMode: 'manual',
+      referenceAssets: [{ assetId: 'asset_manual', label: '手动角色' }],
+    })
+    const shot = upsertProductionShot(session, { rollId: roll.id, text: '竖向人物特写' })
+    const api = fakeApi(() => [], VIDEO_PROVIDERS)
+    renderView(session, entityStore, api)
+
+    const shootNode = await screen.findByTestId(`flow-shoot-node-${roll.id}`)
+    fireEvent.click(within(shootNode).getByTestId(`flow-shoot-settings-${roll.id}`))
+    fireEvent.click(await screen.findByTestId(`flow-shoot-aspect-${roll.id}-adaptive`))
+    fireEvent.click(screen.getByTestId(`flow-shot-gen-${shot.id}`))
+
+    await waitFor(() => expect(api.calls.some((call) => call.url.includes('/image-gen/agent-jobs'))).toBe(true))
+    const request = api.calls.find((call) => call.url.includes('/image-gen/agent-jobs'))?.body
+    expect(request).toMatchObject({
+      referenceMode: 'manual',
+      aspectRatio: 'adaptive',
+      referenceAssetIds: ['asset_manual'],
+      referenceMissingPolicy: 'skip',
+      size: { width: 1920, height: 1080 },
+    })
+  })
+
+  test('Agent + adaptive 仍按当镜提示词规划并携带 adaptive 标记', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    const shot = upsertProductionShot(session, { rollId: roll.id, text: '云层俯拍' })
+    const api = fakeApi(() => [], VIDEO_PROVIDERS)
+    renderView(session, entityStore, api)
+
+    const shootNode = await screen.findByTestId(`flow-shoot-node-${roll.id}`)
+    fireEvent.click(within(shootNode).getByTestId(`flow-shoot-settings-${roll.id}`))
+    fireEvent.click(await screen.findByTestId(`flow-shoot-aspect-${roll.id}-adaptive`))
+    fireEvent.click(screen.getByTestId(`flow-shot-gen-${shot.id}`))
+
+    await waitFor(() => expect(api.calls.some((call) => call.url.includes('/image-gen/agent-jobs'))).toBe(true))
+    const request = api.calls.find((call) => call.url.includes('/image-gen/agent-jobs'))?.body
+    expect(request).toMatchObject({ prompt: '云层俯拍', aspectRatio: 'adaptive', referenceMissingPolicy: 'skip' })
+    expect(request).not.toHaveProperty('referenceMode')
   })
 
   test('「生成分镜图」批量提交所有缺图分镜并跳过已有图', async () => {
@@ -1016,6 +1221,10 @@ describe('ProductionView 场次导航与泳道', () => {
         expect.arrayContaining([shotA.id, shotB.id]),
       )
       expect(requests.map((call) => call.body?.['refId'])).not.toContain(shotC.id)
+      expect(requests.map((call) => call.body?.['prompt'])).toEqual(
+        expect.arrayContaining(['分镜 A', '分镜 B']),
+      )
+      for (const request of requests) expect(request.body).toMatchObject({ referenceMissingPolicy: 'skip' })
     })
   })
 
@@ -1061,7 +1270,7 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(await screen.findByTestId(`flow-roll-generate-images-${roll.id}`)).toBeDisabled()
   })
 
-  test('「智能分镜」向 PI 发送当前胶片与时长预算的创作意图', async () => {
+  test('「智能分镜」向 Dream Loom（织梦机）发送当前胶片与时长预算的创作意图', async () => {
     const { session, entityStore } = makeWorld()
     const roll = addRoll(session, {
       sceneId: 'scene_001' as SceneId,
@@ -1308,6 +1517,88 @@ describe('ProductionView 胶片管理(卡条)', () => {
     // 唯一一卷被删 → 画布空态。
     expect(await screen.findByTestId('production-no-roll')).toBeInTheDocument()
   })
+  test('非选中胶片菜单复用拍摄参数控件并只写目标卷', async () => {
+    const { session, entityStore } = makeWorld()
+    const shared = {
+      budgetSec: 15,
+      artStyle: '写实电影',
+      aspectRatio: '16:9',
+      resolution: '720p',
+      productionLevel: 'classic',
+    } as const
+    session.setProductionSettings(shared)
+    const rollA = addRoll(session, { sceneId: 'scene_001' as SceneId, order: 0 })
+    const rollB = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      order: 1,
+      budgetSec: 10,
+      referenceMode: 'manual',
+      referenceAssets: [{ assetId: 'asset_keep', label: '保留参考' }],
+    })
+    const api = fakeApi(() => [])
+    renderView(session, entityStore, api)
+
+    fireEvent.click(await screen.findByTestId(`roll-menu-${rollB.id}`))
+    fireEvent.click(await screen.findByTestId(`roll-shoot-settings-${rollB.id}`))
+    const dialog = await screen.findByTestId(`roll-shoot-settings-dialog-${rollB.id}`)
+    const inheritedAspect = within(dialog).getByTestId(`flow-shoot-aspect-${rollB.id}-16:9`)
+    await waitFor(() => expect(inheritedAspect).toBeEnabled())
+    expect(inheritedAspect).toHaveAttribute('aria-pressed', 'true')
+    expect(within(dialog).getByTestId(`flow-shoot-style-${rollB.id}-写实电影`)).toHaveAttribute('aria-pressed', 'true')
+    expect(within(dialog).getByTestId(`flow-shoot-aspect-${rollB.id}-4:3`)).toBeDisabled()
+    expect(within(dialog).getByTestId(`flow-shoot-resolution-${rollB.id}-4k`)).toBeDisabled()
+
+    fireEvent.click(within(dialog).getByTestId(`flow-shoot-aspect-${rollB.id}-9:16`))
+    fireEvent.click(within(dialog).getByTestId(`flow-shoot-style-${rollB.id}-无风格`))
+
+    expect(session.getProductionRoll(rollB.id)).toMatchObject({
+      aspectRatio: '9:16',
+      artStyle: '',
+      budgetSec: 10,
+      referenceMode: 'manual',
+      referenceAssets: [{ assetId: 'asset_keep', label: '保留参考' }],
+    })
+    expect(session.getProductionRoll(rollB.id)!.resolution).toBeUndefined()
+    expect(session.getProductionRoll(rollB.id)!.productionLevel).toBeUndefined()
+    expect(session.getProductionRoll(rollA.id)!.aspectRatio).toBeUndefined()
+    expect(session.getProductionRoll(rollA.id)!.artStyle).toBeUndefined()
+    expect(session.getProductionSettings()).toEqual(shared)
+    expect(screen.getByTestId(`roll-card-${rollA.id}`)).toHaveAttribute('aria-current', 'true')
+    expect(screen.getByTestId(`roll-card-${rollB.id}`)).not.toHaveAttribute('aria-current')
+  })
+
+  test('胶片菜单按本卷 Pro 覆盖切换画幅和分辨率能力', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      productionLevel: 'ultra',
+      aspectRatio: '4:3',
+      resolution: '4k',
+    })
+    const providers = structuredClone(VIDEO_PROVIDERS)
+    providers.providers[0]!.modelModes[1] = {
+      ...providers.providers[0]!.modelModes[1]!,
+      model: 'seedance-pro-v1',
+      available: true,
+      capabilities: {
+        ...VIDEO_CAPABILITIES,
+        aspectRatios: ['4:3'],
+        resolutions: ['4k'],
+      },
+    }
+    const api = fakeApi(() => [], providers)
+    renderView(session, entityStore, api)
+
+    fireEvent.click(await screen.findByTestId(`roll-menu-${roll.id}`))
+    fireEvent.click(await screen.findByTestId(`roll-shoot-settings-${roll.id}`))
+    const dialog = await screen.findByTestId(`roll-shoot-settings-dialog-${roll.id}`)
+    const aspect = within(dialog).getByTestId(`flow-shoot-aspect-${roll.id}-4:3`)
+    await waitFor(() => expect(aspect).toBeEnabled())
+    expect(aspect).toHaveAttribute('aria-pressed', 'true')
+    expect(within(dialog).getByTestId(`flow-shoot-resolution-${roll.id}-4k`)).toBeEnabled()
+    expect(within(dialog).getByTestId(`flow-shoot-resolution-${roll.id}-4k`)).toHaveAttribute('aria-pressed', 'true')
+    expect(within(dialog).getByTestId(`flow-shoot-model-${roll.id}-pro`)).toHaveAttribute('aria-pressed', 'true')
+  })
 })
 
 describe('ProductionView 开拍链路(按卷)', () => {
@@ -1381,9 +1672,9 @@ describe('ProductionView 开拍链路(按卷)', () => {
     fireEvent.click(screen.getByTestId(`flow-shoot-${roll.id}`))
 
     await waitFor(() => {
-      expect(calls.some((call) => call.url.includes('/video-gen/jobs') && call.body)).toBe(true)
+      expect(calls.some((call) => (call.url.includes('/video-gen/jobs') || call.url.includes('/video-gen/agent-jobs')) && call.body)).toBe(true)
     })
-    const body = calls.find((call) => call.url.includes('/video-gen/jobs') && call.body)!.body!
+    const body = calls.find((call) => (call.url.includes('/video-gen/jobs') || call.url.includes('/video-gen/agent-jobs')) && call.body)!.body!
     expect(body).toMatchObject({
       sceneId: 'scene_001',
       rollId: roll.id,
@@ -1415,6 +1706,319 @@ describe('ProductionView 开拍链路(按卷)', () => {
     await screen.findByText('拍摄中…')
   })
 
+  test('provider 能力未加载时禁用开拍,加载后保留手动参考提交', async () => {
+    const { session, entityStore, roll } = shootableWorld()
+    upsertProductionShot(session, { rollId: roll.id, durationMs: 5000, imageAssetId: 'asset_sb_delayed' })
+    session.upsertProductionRoll({
+      ...roll,
+      referenceMode: 'manual',
+      referenceAssets: [{ assetId: 'asset_manual_delayed', label: '手动参考' }],
+    })
+    const api = fakeApi(() => [], videoProvidersWithReferences())
+    const delayed = delayedProviders(api.fetchFn)
+    renderView(session, entityStore, { fetchFn: delayed.fetchFn })
+
+    const shoot = await screen.findByTestId(`flow-shoot-${roll.id}`)
+    expect(shoot).toBeDisabled()
+    fireEvent.click(shoot)
+    expect(api.calls.some((call) => call.body?.rollId === roll.id)).toBe(false)
+
+    delayed.release()
+    await waitFor(() => expect(shoot).toBeEnabled())
+    fireEvent.click(shoot)
+    await waitFor(() => expect(api.calls.some((call) => call.body?.rollId === roll.id)).toBe(true))
+    const post = api.calls.find((call) => call.body?.rollId === roll.id)!
+    expect(post.body).toMatchObject({
+      referenceMode: 'manual',
+      referenceImageAssetIds: ['asset_manual_delayed'],
+      firstFrameAssetId: 'asset_sb_delayed',
+    })
+  })
+
+  test('拍摄 Agent 模式只锚定场地并走 agent-jobs,人物留给当次动态规划', async () => {
+    const { session, entityStore, roll } = shootableWorld()
+    upsertProductionShot(session, {
+      rollId: roll.id, durationMs: 5000, imageAssetId: 'asset_sb_agent', text: '林萧穿过码头',
+    })
+    const locationEntity = entityStore.getLocation('location_001')!
+    entityStore.upsertLocation({ ...locationEntity, imageAssetId: 'asset_video_loc', multiViewAssetId: 'asset_video_multi' })
+    const character = entityStore.getCharacter('character_001')!
+    entityStore.upsertCharacter({ ...character, avatarAssetId: 'asset_video_character' })
+    const { fetchFn, calls } = fakeApi(() => [], videoProvidersWithReferences())
+    renderView(session, entityStore, { fetchFn })
+
+    fireEvent.click(await screen.findByTestId(`flow-shoot-${roll.id}`))
+    await waitFor(() => expect(calls.some((call) => call.body?.rollId === roll.id)).toBe(true))
+    const post = calls.find((call) => call.body?.rollId === roll.id)!
+    expect(post.url).toContain('/video-gen/agent-jobs')
+    expect(post.body).toMatchObject({
+      referenceMode: 'agent',
+      referenceMissingPolicy: 'skip',
+      referenceImageAssetIds: ['asset_video_loc', 'asset_video_multi'],
+      autoReferences: false,
+      firstFrameAssetId: 'asset_sb_agent',
+    })
+    const brief = post.body!.brief as { references: string[]; characters: unknown[] }
+    expect(brief.references).toEqual([
+      '场地「旧货码头」堪景图',
+      '场地「旧货码头」多视角图(空间结构与机位关系参考)',
+    ])
+    expect(brief.references.join()).not.toContain('林萧')
+    expect(brief.characters).toHaveLength(1)
+    expect(post.body!.timeline).toEqual([
+      { text: '林萧穿过码头', durationSec: 5, shotId: expect.any(String), keyframeAssetId: 'asset_sb_agent' },
+    ])
+  })
+
+  test('拍摄显性固定画幅精确使用手动卡片并走普通 jobs', async () => {
+    const { session, entityStore, roll } = shootableWorld()
+    upsertProductionShot(session, { rollId: roll.id, durationMs: 5000, imageAssetId: 'asset_sb_manual' })
+    const locationEntity = entityStore.getLocation('location_001')!
+    entityStore.upsertLocation({ ...locationEntity, imageAssetId: 'asset_video_loc_not_manual' })
+    session.upsertProductionRoll({
+      ...roll,
+      referenceMode: 'manual',
+      referenceAssets: [
+        { assetId: 'asset_manual_a', label: '角色「林萧」形象图' },
+        { assetId: 'asset_manual_b', label: '道具「手提灯」设定图' },
+      ],
+    })
+    const { fetchFn, calls } = fakeApi(() => [], videoProvidersWithReferences())
+    renderView(session, entityStore, { fetchFn })
+
+    fireEvent.click(await screen.findByTestId(`flow-shoot-${roll.id}`))
+    await waitFor(() => expect(calls.some((call) => call.body?.rollId === roll.id)).toBe(true))
+    const post = calls.find((call) => call.body?.rollId === roll.id)!
+    expect(post.url).toContain('/video-gen/jobs')
+    expect(post.url).not.toContain('/video-gen/agent-jobs')
+    expect(post.body).toMatchObject({
+      referenceMode: 'manual',
+      referenceMissingPolicy: 'skip',
+      referenceImageAssetIds: ['asset_manual_a', 'asset_manual_b'],
+      autoReferences: false,
+      firstFrameAssetId: 'asset_sb_manual',
+    })
+    expect((post.body!.brief as { references: string[] }).references).toEqual([
+      '角色「林萧」形象图', '道具「手提灯」设定图',
+    ])
+  })
+
+  test('拍摄 Agent adaptive 走 Agent 并保留场地锚点', async () => {
+    const { session, entityStore, roll } = shootableWorld()
+    upsertProductionShot(session, { rollId: roll.id, durationMs: 5000, imageAssetId: 'asset_sb_adaptive_agent' })
+    const locationEntity = entityStore.getLocation('location_001')!
+    entityStore.upsertLocation({ ...locationEntity, imageAssetId: 'asset_adaptive_loc' })
+    const { fetchFn, calls } = fakeApi(() => [], videoProvidersWithReferences())
+    renderView(session, entityStore, { fetchFn })
+
+    fireEvent.click(await screen.findByTestId(`flow-shoot-settings-${roll.id}`))
+    fireEvent.click(await screen.findByTestId(`flow-shoot-aspect-${roll.id}-adaptive`))
+    fireEvent.click(screen.getByTestId(`flow-shoot-${roll.id}`))
+    await waitFor(() => expect(calls.some((call) => call.body?.rollId === roll.id)).toBe(true))
+    const post = calls.find((call) => call.body?.rollId === roll.id)!
+    expect(post.url).toContain('/video-gen/agent-jobs')
+    expect(post.body).toMatchObject({
+      aspectRatio: 'adaptive', referenceMode: 'agent', referenceImageAssetIds: ['asset_adaptive_loc'],
+    })
+  })
+
+  test('拍摄显性 adaptive 走 Agent 但锁手动参考集合', async () => {
+    const { session, entityStore, roll } = shootableWorld()
+    upsertProductionShot(session, { rollId: roll.id, durationMs: 5000, imageAssetId: 'asset_sb_adaptive_manual' })
+    session.upsertProductionRoll({
+      ...roll,
+      referenceMode: 'manual',
+      referenceAssets: [{ assetId: 'asset_manual_adaptive', label: '手动参考' }],
+    })
+    const { fetchFn, calls } = fakeApi(() => [], videoProvidersWithReferences())
+    renderView(session, entityStore, { fetchFn })
+
+    fireEvent.click(await screen.findByTestId(`flow-shoot-settings-${roll.id}`))
+    fireEvent.click(await screen.findByTestId(`flow-shoot-aspect-${roll.id}-adaptive`))
+    fireEvent.click(screen.getByTestId(`flow-shoot-${roll.id}`))
+    await waitFor(() => expect(calls.some((call) => call.body?.rollId === roll.id)).toBe(true))
+    const post = calls.find((call) => call.body?.rollId === roll.id)!
+    expect(post.url).toContain('/video-gen/agent-jobs')
+    expect(post.body).toMatchObject({
+      aspectRatio: 'adaptive',
+      referenceMode: 'manual',
+      referenceImageAssetIds: ['asset_manual_adaptive'],
+      firstFrameAssetId: 'asset_sb_adaptive_manual',
+      autoReferences: false,
+    })
+    expect((post.body!.brief as { references: string[] }).references).toEqual(['手动参考'])
+  })
+
+  test('模型禁止帧与外观参考混用时保留首帧和时间轴关键帧,清参考并提示', async () => {
+    const { session, entityStore, roll } = shootableWorld()
+    upsertProductionShot(session, { rollId: roll.id, durationMs: 5000, imageAssetId: 'asset_sb_mixed' })
+    session.upsertProductionRoll({
+      ...roll,
+      referenceMode: 'manual',
+      referenceAssets: [{ assetId: 'asset_manual_mixed', label: '外观参考' }],
+    })
+    const { fetchFn, calls } = fakeApi(
+      () => [], videoProvidersWithReferences({ mixedReferences: false }),
+    )
+    renderView(session, entityStore, { fetchFn })
+
+    fireEvent.click(await screen.findByTestId(`flow-shoot-${roll.id}`))
+    await waitFor(() => expect(calls.some((call) => call.body?.rollId === roll.id)).toBe(true))
+    const post = calls.find((call) => call.body?.rollId === roll.id)!
+    expect(post.body).toMatchObject({
+      firstFrameAssetId: 'asset_sb_mixed', referenceImageAssetIds: [], autoReferences: false,
+    })
+    expect((post.body!.timeline as { keyframeAssetId?: string }[])[0]?.keyframeAssetId).toBe('asset_sb_mixed')
+    expect((post.body!.brief as { references: string[]; note: string }).references).toEqual([])
+    expect((post.body!.brief as { note: string }).note).toContain('不能混用')
+    expect(vi.mocked(toast.info)).toHaveBeenCalledWith('当前模型不支持外观参考与关键帧混用，已保留关键帧并继续生成')
+  })
+
+  test('拍摄场地缺少参考图时提示但仍创建任务', async () => {
+    const { session, entityStore, roll } = shootableWorld()
+    upsertProductionShot(session, { rollId: roll.id, durationMs: 5000, imageAssetId: 'asset_sb_no_location_ref' })
+    const { fetchFn, calls } = fakeApi(() => [], videoProvidersWithReferences())
+    renderView(session, entityStore, { fetchFn })
+
+    fireEvent.click(await screen.findByTestId(`flow-shoot-${roll.id}`))
+    await waitFor(() => expect(calls.some((call) => call.body?.rollId === roll.id)).toBe(true))
+    const post = calls.find((call) => call.body?.rollId === roll.id)!
+    expect(post.body!.referenceImageAssetIds).toEqual([])
+    expect(vi.mocked(toast.info)).toHaveBeenCalledWith('缺少参考图，已继续生成')
+    expect(await screen.findByText('拍摄中…')).toBeInTheDocument()
+  })
+
+  test('拍摄参数单字段只写当前胶片,切卷继承与覆盖互不影响', async () => {
+    const { session, entityStore } = makeWorld()
+    const shared = {
+      budgetSec: 15,
+      artStyle: '写实电影',
+      aspectRatio: '16:9',
+      resolution: '720p',
+      productionLevel: 'classic',
+    } as const
+    session.setProductionSettings(shared)
+    const rollA = addRoll(session, { sceneId: 'scene_001' as SceneId, order: 0 })
+    const rollB = addRoll(session, { sceneId: 'scene_001' as SceneId, order: 1 })
+    const api = fakeApi(() => [])
+    renderView(session, entityStore, api)
+
+    fireEvent.click(await screen.findByTestId(`flow-shoot-settings-${rollA.id}`))
+    const aspectA = await screen.findByTestId(`flow-shoot-aspect-${rollA.id}-9:16`)
+    await waitFor(() => expect(aspectA).toBeEnabled())
+    fireEvent.click(aspectA)
+
+    expect(session.getProductionRoll(rollA.id)).toMatchObject({ aspectRatio: '9:16' })
+    expect(session.getProductionRoll(rollA.id)!.artStyle).toBeUndefined()
+    expect(session.getProductionRoll(rollA.id)!.resolution).toBeUndefined()
+    expect(session.getProductionRoll(rollA.id)!.productionLevel).toBeUndefined()
+    expect(session.getProductionRoll(rollB.id)!.aspectRatio).toBeUndefined()
+    expect(session.getProductionSettings()).toEqual(shared)
+
+    fireEvent.click(screen.getByTestId(`roll-select-${rollB.id}`))
+    fireEvent.click(await screen.findByTestId(`flow-shoot-settings-${rollB.id}`))
+    expect(await screen.findByTestId(`flow-shoot-aspect-${rollB.id}-16:9`)).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByTestId(`flow-shoot-aspect-${rollB.id}-9:16`)).toHaveAttribute('aria-pressed', 'false')
+
+    fireEvent.click(screen.getByTestId(`roll-select-${rollA.id}`))
+    fireEvent.click(await screen.findByTestId(`flow-shoot-settings-${rollA.id}`))
+    expect(await screen.findByTestId(`flow-shoot-aspect-${rollA.id}-9:16`)).toHaveAttribute('aria-pressed', 'true')
+    expect(session.getProductionSettings()).toEqual(shared)
+  })
+
+  test('两卷的分镜生图与开拍请求分别使用胶片覆盖、共享继承和显式无风格', async () => {
+    const { session, entityStore } = shootableWorld()
+    session.setProductionSettings({
+      budgetSec: 15,
+      artStyle: '写实电影',
+      aspectRatio: '16:9',
+      resolution: '720p',
+      productionLevel: 'classic',
+    })
+    const rollA = session.getProductionRollsByScene('scene_001' as SceneId)[0]!
+    session.upsertProductionRoll({
+      ...rollA,
+      artStyle: '复古胶片',
+      aspectRatio: '9:16',
+      resolution: '1080p',
+      productionLevel: 'ultra',
+    })
+    const rollB = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      order: 1,
+      artStyle: '',
+      aspectRatio: '1:1',
+      resolution: '720p',
+      productionLevel: 'classic',
+    })
+    const shotA = upsertProductionShot(session, {
+      rollId: rollA.id,
+      durationMs: 5000,
+      imageAssetId: 'asset_sb_roll_a',
+      text: 'A 卷画面',
+    })
+    const shotB = upsertProductionShot(session, {
+      rollId: rollB.id,
+      durationMs: 5000,
+      imageAssetId: 'asset_sb_roll_b',
+      text: 'B 卷画面',
+    })
+    const providers = structuredClone(VIDEO_PROVIDERS)
+    providers.providers[0]!.modelModes[1] = {
+      ...providers.providers[0]!.modelModes[1]!,
+      model: 'seedance-pro-v1',
+      available: true,
+    }
+    const { fetchFn, calls } = fakeApi(() => [], providers)
+    renderView(session, entityStore, { fetchFn })
+
+    expect(await screen.findByTestId(`flow-shoot-ready-${rollA.id}`)).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId(`flow-shot-gen-${shotA.id}`))
+    fireEvent.click(screen.getByTestId(`flow-shoot-${rollA.id}`))
+    await waitFor(() => {
+      expect(calls.some((call) => call.body?.refId === shotA.id)).toBe(true)
+      expect(calls.some((call) => call.body?.rollId === rollA.id)).toBe(true)
+    })
+
+    fireEvent.click(screen.getByTestId(`roll-select-${rollB.id}`))
+    expect(await screen.findByTestId(`flow-shoot-ready-${rollB.id}`)).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId(`flow-shot-gen-${shotB.id}`))
+    fireEvent.click(screen.getByTestId(`flow-shoot-${rollB.id}`))
+    await waitFor(() => {
+      expect(calls.some((call) => call.body?.refId === shotB.id)).toBe(true)
+      expect(calls.some((call) => call.body?.rollId === rollB.id)).toBe(true)
+    })
+
+    const imageA = calls.find((call) => call.body?.refId === shotA.id)!.body!
+    expect(imageA).toMatchObject({
+      aspectRatio: '9:16',
+      size: { width: 1080, height: 1920 },
+      brief: { artStyle: '复古胶片' },
+    })
+    const videoA = calls.find((call) => call.body?.rollId === rollA.id)!.body!
+    expect(videoA).toMatchObject({
+      aspectRatio: '9:16',
+      resolution: '1080p',
+      productionLevel: 'ultra',
+      artStyle: '复古胶片',
+      brief: { artStyle: '复古胶片' },
+    })
+    expect(videoA.prompt).toContain('复古胶片风格')
+
+    const imageB = calls.find((call) => call.body?.refId === shotB.id)!.body!
+    expect(imageB).toMatchObject({
+      aspectRatio: '1:1',
+      size: { width: 1024, height: 1024 },
+    })
+    expect(imageB.brief).not.toHaveProperty('artStyle')
+    const videoB = calls.find((call) => call.body?.rollId === rollB.id)!.body!
+    expect(videoB).toMatchObject({ aspectRatio: '1:1', resolution: '720p' })
+    expect(videoB).not.toHaveProperty('productionLevel')
+    expect(videoB).not.toHaveProperty('artStyle')
+    expect(videoB.brief).not.toHaveProperty('artStyle')
+    expect(videoB.prompt).not.toContain('写实电影')
+  })
+
   test('拍摄节点设置画幅后,开拍携带 aspectRatio', async () => {
     const { session, entityStore, roll } = shootableWorld()
     upsertProductionShot(session, {
@@ -1442,9 +2046,9 @@ describe('ProductionView 开拍链路(按卷)', () => {
     expect(await screen.findByTestId(`flow-shoot-ready-${roll.id}`)).toBeInTheDocument()
     fireEvent.click(screen.getByTestId(`flow-shoot-${roll.id}`))
     await waitFor(() => {
-      expect(calls.some((call) => call.url.includes('/video-gen/jobs') && call.body)).toBe(true)
+      expect(calls.some((call) => (call.url.includes('/video-gen/jobs') || call.url.includes('/video-gen/agent-jobs')) && call.body)).toBe(true)
     })
-    const body = calls.find((call) => call.url.includes('/video-gen/jobs') && call.body)!.body!
+    const body = calls.find((call) => (call.url.includes('/video-gen/jobs') || call.url.includes('/video-gen/agent-jobs')) && call.body)!.body!
     expect(body.aspectRatio).toBe('9:16')
   })
 
@@ -1472,9 +2076,9 @@ describe('ProductionView 开拍链路(按卷)', () => {
     fireEvent.click(screen.getByTestId(`flow-shoot-${roll.id}`))
 
     await waitFor(() => {
-      expect(calls.some((call) => call.url.includes('/video-gen/jobs') && call.body)).toBe(true)
+      expect(calls.some((call) => (call.url.includes('/video-gen/jobs') || call.url.includes('/video-gen/agent-jobs')) && call.body)).toBe(true)
     })
-    const body = calls.find((call) => call.url.includes('/video-gen/jobs') && call.body)!.body!
+    const body = calls.find((call) => (call.url.includes('/video-gen/jobs') || call.url.includes('/video-gen/agent-jobs')) && call.body)!.body!
     expect(body.artStyle).toBe('复古胶片')
     expect((body.brief as { artStyle?: string }).artStyle).toBe('复古胶片')
   })
@@ -1510,9 +2114,9 @@ describe('ProductionView 开拍链路(按卷)', () => {
     fireEvent.click(screen.getByTestId(`flow-shoot-${roll.id}`))
 
     await waitFor(() => {
-      expect(calls.some((call) => call.url.includes('/video-gen/jobs') && call.body)).toBe(true)
+      expect(calls.some((call) => (call.url.includes('/video-gen/jobs') || call.url.includes('/video-gen/agent-jobs')) && call.body)).toBe(true)
     })
-    const body = calls.find((call) => call.url.includes('/video-gen/jobs') && call.body)!.body!
+    const body = calls.find((call) => (call.url.includes('/video-gen/jobs') || call.url.includes('/video-gen/agent-jobs')) && call.body)!.body!
     expect(body.productionLevel).toBe('ultra')
     expect(body.resolution).toBe('4k')
   })
@@ -1600,7 +2204,7 @@ describe('ProductionView 开拍链路(按卷)', () => {
     await waitFor(() => {
       expect(
         calls.some(
-          (call) => call.url.includes('/video-gen/jobs') && call.body?.rollId === rollB.id,
+          (call) => (call.url.includes('/video-gen/jobs') || call.url.includes('/video-gen/agent-jobs')) && call.body?.rollId === rollB.id,
         ),
       ).toBe(true)
     })
@@ -1637,7 +2241,7 @@ describe('ProductionView 开拍链路(按卷)', () => {
     await waitFor(() => {
       expect(
         calls.some(
-          (call) => call.url.includes('/video-gen/jobs') && call.body?.rollId === rollB.id,
+          (call) => (call.url.includes('/video-gen/jobs') || call.url.includes('/video-gen/agent-jobs')) && call.body?.rollId === rollB.id,
         ),
       ).toBe(true)
     })
@@ -1662,7 +2266,7 @@ describe('ProductionView 开拍链路(按卷)', () => {
     fireEvent.click(screen.getByTestId(`flow-shoot-${roll.id}`))
 
     await waitFor(() => {
-      expect(calls.some((call) => call.url.includes('/video-gen/jobs') && call.body)).toBe(true)
+      expect(calls.some((call) => (call.url.includes('/video-gen/jobs') || call.url.includes('/video-gen/agent-jobs')) && call.body)).toBe(true)
     })
     expect(await screen.findByTestId(`flow-shoot-keyframes-truncated-${roll.id}`)).toHaveTextContent(
       '关键帧超过模型上限,已保留前 9 张与最后一张',
@@ -1686,9 +2290,9 @@ describe('ProductionView 开拍链路(按卷)', () => {
     fireEvent.click(screen.getByTestId(`flow-shoot-${roll.id}`))
 
     await waitFor(() => {
-      expect(calls.some((call) => call.url.includes('/video-gen/jobs') && call.body)).toBe(true)
+      expect(calls.some((call) => (call.url.includes('/video-gen/jobs') || call.url.includes('/video-gen/agent-jobs')) && call.body)).toBe(true)
     })
-    const body = calls.find((call) => call.url.includes('/video-gen/jobs') && call.body)!.body!
+    const body = calls.find((call) => (call.url.includes('/video-gen/jobs') || call.url.includes('/video-gen/agent-jobs')) && call.body)!.body!
     expect(body.timeline).toEqual([
       { text: '林萧把灯放在柜台上', durationSec: 5, shotId: first.id, keyframeAssetId: 'asset_sb_1' },
       { text: '林萧把灯放在柜台上', durationSec: 5, shotId: expect.any(String) },

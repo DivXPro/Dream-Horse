@@ -81,6 +81,18 @@ describe('buildSceneFlow (素材列 → 胶片节点 → 拍摄节点)', () => {
     expect(edges.every((e) => e.target === 'shoot')).toBe(true)
   })
 
+  it('默认拍摄节点位于 760px 宽胶片之外并保留 40px 间距', () => {
+    const { nodes } = buildSceneFlow({
+      location: location('loc_1'),
+      characters: [],
+      props: [],
+      shots: [shot('pshot_1')],
+    })
+    const byId = new Map(nodes.map((node) => [node.id, node]))
+
+    expect(byId.get('shoot')!.x - byId.get('roll')!.x).toBe(760 + 40)
+  })
+
   it('无素材时胶片节点顶到最左;无分镜时仍保留胶片节点与主线', () => {
     const { nodes, edges } = buildSceneFlow({
       location: null,

@@ -66,7 +66,10 @@ function fakeApi(jobsList: () => VideoGenJobDto[]) {
     calls.push({ url: u, init: init ?? {} })
     if (u.endsWith('/providers')) return json(PROVIDERS)
     if (u.includes('/jobs?')) return json({ jobs: jobsList() })
-    if (init?.method === 'POST') return json({ job: job({ id: 'vidjob_new' }) })
+    if (init?.method === 'POST') {
+      const request = init.body ? (JSON.parse(String(init.body)) as VideoGenJobDto['request']) : undefined
+      return json({ job: job({ id: 'vidjob_new', ...(request ? { request } : {}) }) })
+    }
     throw new Error(`unexpected request: ${u}`)
   }) as unknown as typeof fetch
   return { fetchFn, calls }
@@ -204,6 +207,23 @@ describe('useVideoGenJobs', () => {
     const post = calls.find((c) => c.init.method === 'POST')
     expect(post?.url).toBe('/api/dramas/ws/video-gen/jobs')
     expect(result.current.stateForShot('shot_1').activeJob?.id).toBe('vidjob_new')
+  })
+
+  test('createJob with agent:true posts to agent-jobs and indexes the returned job', async () => {
+    const { fetchFn, calls } = fakeApi(() => [])
+    const { result } = renderHook(() => useVideoGenJobs(config(fetchFn)))
+    await act(async () => {})
+
+    await act(async () => {
+      await result.current.createJob({
+        prompt: '按整卷内容动态选参考',
+        sceneId: 'scene_1',
+        rollId: 'roll_1',
+      }, { agent: true })
+    })
+    const post = calls.find((call) => call.init.method === 'POST')
+    expect(post?.url).toBe('/api/dramas/ws/video-gen/agent-jobs')
+    expect(result.current.stateForRoll('roll_1').activeJob?.id).toBe('vidjob_new')
   })
 
   test('latestComposedPrompt comes from the latest succeeded job', async () => {

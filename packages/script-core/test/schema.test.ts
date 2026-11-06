@@ -3,6 +3,7 @@ import {
   CHARACTER_COLOR_PRESETS,
   CharacterSchema,
   LocationSchema,
+  ProductionRollSchema,
   ShotSchema,
   DramaSnapshotSchema,
   characterColorHex,
@@ -72,6 +73,58 @@ describe('角色颜色色板', () => {
     for (const r of [0, 0.25, 0.5, 0.75, 0.999]) {
       expect(presetNames).toContain(pickCharacterColor([], () => r))
     }
+  })
+})
+
+describe('production roll reference schema', () => {
+  it('keeps old rolls mode-less and persists ordered manual reference cards', () => {
+    const oldRoll = {
+      id: 'roll_1',
+      episodeId: 'episode_1',
+      sceneId: 'scene_1',
+      order: 0,
+      createdAt: 0,
+    }
+    expect(ProductionRollSchema.parse(oldRoll).referenceMode).toBeUndefined()
+    expect(
+      ProductionRollSchema.parse({
+        ...oldRoll,
+        referenceMode: 'manual',
+        referenceAssets: [{ assetId: 'a1', label: '角色' }],
+      }).referenceAssets,
+    ).toEqual([{ assetId: 'a1', label: '角色' }])
+  })
+})
+
+describe('production roll shoot settings schema', () => {
+  it('keeps old rolls unset and round-trips independent optional shoot overrides', () => {
+    const oldRoll = {
+      id: 'roll_1',
+      episodeId: 'episode_1',
+      sceneId: 'scene_1',
+      order: 0,
+      createdAt: 0,
+    }
+    const parsedOld = ProductionRollSchema.parse(oldRoll)
+    expect(parsedOld.artStyle).toBeUndefined()
+    expect(parsedOld.aspectRatio).toBeUndefined()
+    expect(parsedOld.resolution).toBeUndefined()
+    expect(parsedOld.productionLevel).toBeUndefined()
+
+    expect(
+      ProductionRollSchema.parse({
+        ...oldRoll,
+        artStyle: '',
+        aspectRatio: '9:16',
+        resolution: '4k',
+        productionLevel: 'ultra',
+      }),
+    ).toMatchObject({
+      artStyle: '',
+      aspectRatio: '9:16',
+      resolution: '4k',
+      productionLevel: 'ultra',
+    })
   })
 })
 

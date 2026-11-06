@@ -18,7 +18,7 @@ export type AppRuntime = {
   videoGen?: VideoGenClientConfig
   /** Image-gen API coordinates; absent in tests (the hook stays inert). */
   imageGen?: ImageGenClientConfig
-  /** Agent (PI) API coordinates; absent in tests (the chat stays inert). */
+  /** Agent (Dream Loom) API coordinates; absent in tests (the chat stays inert). */
   agent?: AgentClientConfig
 }
 

@@ -8,6 +8,9 @@ describe('buildAgentSystemPrompt', () => {
   test('real skills dir: persona + two guides + storyboarding metadata only', () => {
     const prompt = buildAgentSystemPrompt()
     expect(prompt).toContain('DreamLoom')
+    expect(prompt).toContain('你是 Dream Loom（织梦机）')
+    expect(prompt).toContain('必须先调用 list_world_settings')
+    expect(prompt).toContain('同一创作任务只需读取一次')
     expect(prompt).toContain('道具')
     expect(prompt).toContain('系统操作指南')
     expect(prompt).toContain('剧本创作原则')

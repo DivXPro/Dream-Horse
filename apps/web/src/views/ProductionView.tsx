@@ -18,7 +18,6 @@ import type {
   Character,
   EpisodeId,
   ProductionRoll,
-  ProductionSettings,
   ProductionShot,
   Prop,
   SceneId,
@@ -365,19 +364,6 @@ export function ProductionView() {
     [railInputs],
   )
 
-  const updateSettings = useCallback(
-    (patch: Partial<ProductionSettings>) => {
-      const latest = session.getProductionSettings()
-      const next: ProductionSettings = { ...latest, ...patch }
-      // 空串/undefined 等价于未设置,保持 CRDT 里的存储干净。
-      if (next.artStyle === '') delete next.artStyle
-      if (next.aspectRatio === undefined) delete next.aspectRatio
-      if (next.resolution === undefined) delete next.resolution
-      session.setProductionSettings(next)
-    },
-    [session],
-  )
-
   // 尾帧接力的全局序列与每卷视图见上方 rollSequence/rollVideo/currentRollModel。
   const flowContext = useMemo<ProductionFlowContextValue | null>(() => {
     if (!currentInput || !currentRollModel) return null
@@ -386,7 +372,6 @@ export function ProductionView() {
       entityStore,
       assetStore,
       settings,
-      updateSettings,
       scene: currentInput.scene,
       location: currentInput.location,
       characters: currentInput.characters,
@@ -398,7 +383,12 @@ export function ProductionView() {
       imageGen:
         imageGen === undefined
           ? undefined
-          : { stateForRef, createJob: imageJobs.createJob, maxReferences: imageJobs.maxReferences },
+          : {
+              stateForRef,
+              createJob: imageJobs.createJob,
+              maxReferences: imageJobs.maxReferences,
+              capabilitiesReady: imageJobs.capabilitiesReady,
+            },
       videoGen:
         videoGen === undefined
           ? undefined
@@ -412,12 +402,12 @@ export function ProductionView() {
     entityStore,
     assetStore,
     settings,
-    updateSettings,
     stateForRef,
     imageGen,
     videoGen,
     imageJobs.createJob,
     imageJobs.maxReferences,
+    imageJobs.capabilitiesReady,
     videoJobs.createJob,
     videoJobs.providers,
     videoJobs.defaultProvider,
@@ -525,6 +515,11 @@ export function ProductionView() {
               }))}
               activeRollId={selectedRoll?.id ?? null}
               session={session}
+              settings={settings}
+              provider={
+                videoJobs.providers.find((provider) => provider.id === videoJobs.defaultProvider) ??
+                videoJobs.providers[0]
+              }
               onSelect={setSelectedRollId}
               onAdd={addRoll}
             />

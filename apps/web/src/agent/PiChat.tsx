@@ -15,7 +15,7 @@ import { AGENT_PROMPT_EVENT } from './prompt-request.js'
 import type { AgentPromptRequest } from './prompt-request.js'
 
 /**
- * The global PI chat: a floating bubble (bottom-right) that expands into a
+ * The global Dream Loom（织梦机） chat: a floating bubble (bottom-right) that expands into a
  * chat panel above every view. Mounted once in AppShell.
  */
 export function PiChat() {
@@ -217,7 +217,7 @@ export function PiChat() {
           {configured === false ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-sm text-muted-foreground">
               <p className="font-medium text-foreground">未配置模型</p>
-              <p>在设置页配置 Agent 大模型，或在服务端 .env 中设置 DEEPSEEK_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY / KIMI_API_KEY，PI 即可使用。</p>
+              <p>在设置页配置 Agent 大模型，或在服务端 .env 中设置 DEEPSEEK_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY / KIMI_API_KEY，Dream Loom（织梦机）即可使用。</p>
             </div>
           ) : configured === true && agent ? (
             <ChatPanel
@@ -236,11 +236,11 @@ export function PiChat() {
         </div>
         </div>
       )}
-      {/* 面板展开时收起浮动入口,避免两个 PI 入口同屏。 */}
+      {/* 面板展开时收起浮动入口,避免两个 Dream Loom（织梦机） 入口同屏。 */}
       {!open && (
         <button
           type="button"
-          aria-label="PI"
+          aria-label="Dream Loom（织梦机）"
           onClick={() => setOpen(true)}
           className="fixed bottom-4 right-4 z-50 flex size-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition-transform hover:scale-105"
         >

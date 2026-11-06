@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  createAgentVideoJob,
   createVideoJob,
   listVideoGenProviders,
   listVideoJobs,
@@ -126,10 +127,14 @@ export function useVideoGenJobs(config: VideoGenClientConfig | null) {
     return () => clearInterval(timer)
   }, [hasRunning, refresh])
 
-  const createJob = useCallback(async (body: CreateVideoJobBody): Promise<VideoGenJobDto> => {
+  const createJob = useCallback(async (
+    body: CreateVideoJobBody,
+    options?: { agent?: boolean },
+  ): Promise<VideoGenJobDto> => {
     const c = configRef.current
     if (!c) throw new Error('video generation is not configured')
-    const job = await createVideoJob(c.baseUrl, c.dramaId, body, c.fetchFn ?? fetch)
+    const create = options?.agent === true ? createAgentVideoJob : createVideoJob
+    const job = await create(c.baseUrl, c.dramaId, body, c.fetchFn ?? fetch)
     setJobs((prev) => [job, ...prev.filter((item) => item.id !== job.id)])
     return job
   }, [])

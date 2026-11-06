@@ -112,6 +112,19 @@ describe('templateCompose', () => {
     expect(prompt).not.toContain('美术风格')
     expect(prompt).not.toContain('镜头表')
   })
+  it('emits aligned reference labels and planning note without treating them as keyframes', () => {
+    const { prompt } = templateCompose({
+      brief: {
+        shotDescription: 'x', camera: {}, characters: [], location: null,
+        references: ['场地「码头」堪景图', '角色「林晚」形象图'],
+        note: '缺少参考图:道具未配置',
+      },
+      prompt: '生成一整卷', durationSec: 5, aspectRatio: '16:9',
+    })
+    expect(prompt).toContain('参考图1:场地「码头」堪景图\n参考图2:角色「林晚」形象图')
+    expect(prompt).toContain('规划说明:缺少参考图:道具未配置')
+    expect(prompt).not.toContain('关键帧')
+  })
 })
 
 describe('createMiniMaxChatComposer', () => {

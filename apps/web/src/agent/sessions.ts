@@ -50,7 +50,7 @@ export function groupSessionsByRecency(
   return groups
 }
 
-/** Session list + active selection for the PI chat panel. */
+/** Session list + active selection for the Dream Loom chat panel. */
 export function useAgentSessions(cfg: AgentClientConfig) {
   const [sessions, setSessions] = useState<AgentSessionDto[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)

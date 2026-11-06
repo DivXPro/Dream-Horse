@@ -77,7 +77,7 @@ export const PROVIDER_MODULES: ProviderModuleKey[] = ['agentLlm', 'imageGen', 'v
 export const PROVIDER_CATALOG: Record<ProviderModuleKey, ProviderModuleCatalog> = {
   agentLlm: {
     label: 'Agent 大模型',
-    description: 'PI 对话、分镜规划和图片/视频 Agent 使用的大模型。',
+    description: 'Dream Loom（织梦机）对话、分镜规划和图片/视频 Agent 使用的大模型。',
     defaultProviderEnv: 'AGENT_LLM_DEFAULT_PROVIDER',
     providers: [
       {

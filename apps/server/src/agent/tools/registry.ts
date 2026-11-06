@@ -35,7 +35,7 @@ export type AgentToolContext = {
 }
 
 /**
- * All PI tools: server-executed tools (entities/generation/assets/preferences)
+ * All Dream Loom tools: server-executed tools (entities/generation/assets/preferences)
  * plus schema-only declarations for client-executed script tools (Task 7).
  */
 export function buildAgentTools(ctx: AgentToolContext): Record<string, Tool> {
