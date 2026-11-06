@@ -37,7 +37,6 @@ const WORKSPACE_VERSIONS = {
   '@dreamerbird/studio': '1.0.0',
   '@dreamerbird/sync-server': '1.0.0',
   '@dreamerbird/utils': '0.7.0',
-  '@dreamerbird/app': '1.0.0',
 }
 
 /**

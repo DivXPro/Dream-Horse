@@ -735,8 +735,6 @@ packages:
     resolution: {integrity: sha512-x4FKx7Pn/EmPEZWryU6E3LzYlYFUbRvM1t2BKaGLyuoiZTY2WZbTlff7rs96lfhjFMpjSYYdjXBFzVUwHep/Ig==, tarball: file:vendor/dreamerbird/dreamerbird-camera-studio-0.2.0.tgz}
     version: 0.2.0
     peerDependencies:
-      '@dreamerbird/core': file:/Users/huhui/Projects/DreamLoom/.worktrees/desktop-release/vendor/dreamerbird/dreamerbird-core-1.0.0.tgz
-      '@dreamerbird/studio': file:/Users/huhui/Projects/DreamLoom/.worktrees/desktop-release/vendor/dreamerbird/dreamerbird-studio-1.0.0.tgz
       '@react-three/fiber': ^9.0.0
       react: '>=19'
       react-dom: '>=19'
@@ -754,8 +752,6 @@ packages:
     resolution: {integrity: sha512-zYq0AEErxA+X5h35sbUjWkdQ6O5VRkpkUlJFeMkLHNhUIX38ldk6NVj+G44GYgo+q7mBilNhM4UCCvXjNMNxHg==, tarball: file:vendor/dreamerbird/dreamerbird-r3f-1.0.0.tgz}
     version: 1.0.0
     peerDependencies:
-      '@dreamerbird/core': file:/Users/huhui/Projects/DreamLoom/.worktrees/desktop-release/vendor/dreamerbird/dreamerbird-core-1.0.0.tgz
-      '@dreamerbird/studio': file:/Users/huhui/Projects/DreamLoom/.worktrees/desktop-release/vendor/dreamerbird/dreamerbird-studio-1.0.0.tgz
       '@react-three/fiber': ^9.0.0
       react: '>=19.0.0'
       react-dom: '>=19.0.0'
@@ -775,8 +771,6 @@ packages:
   '@dreamerbird/studio@file:vendor/dreamerbird/dreamerbird-studio-1.0.0.tgz':
     resolution: {integrity: sha512-v9HKJ3VBAraJAickRmch46bDmEwXbMkYYabt9ESELNAfqp6wW6YR49GPbtXotJNnf051p/0zrXcwb0hUa44lTw==, tarball: file:vendor/dreamerbird/dreamerbird-studio-1.0.0.tgz}
     version: 1.0.0
-    peerDependencies:
-      '@dreamerbird/core': file:/Users/huhui/Projects/DreamLoom/.worktrees/desktop-release/vendor/dreamerbird/dreamerbird-core-1.0.0.tgz
 
   '@dreamerbird/sync-server@file:vendor/dreamerbird/dreamerbird-sync-server-1.0.0.tgz':
     resolution: {integrity: sha512-XaY4DUEhlh1jNP41zYn+KFCHtWt3+XNniXva7kbp+R3I++CfgldRX+NA8wjOk7FJpbN8YcCmThvHRb/EeGQvFw==, tarball: file:vendor/dreamerbird/dreamerbird-sync-server-1.0.0.tgz}

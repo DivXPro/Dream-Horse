@@ -18,6 +18,10 @@ const readWebPackageJson = (): Record<string, string> =>
 const readViteConfigSource = (): string =>
   readFileSync(join(webRoot, 'vite.config.ts'), 'utf8')
 
+// Two levels up from apps/web: the workspace root, where pnpm-lock.yaml lives.
+const readLockfileSource = (): string =>
+  readFileSync(join(webRoot, '..', '..', 'pnpm-lock.yaml'), 'utf8')
+
 const DIRECT_DREAMERBIRD_DEPS = [
   '@dreamerbird/camera-studio',
   '@dreamerbird/core',
@@ -45,6 +49,17 @@ describe('reproducible build', () => {
     const source = readViteConfigSource()
     expect(source).not.toContain('/Users/')
     expect(source).not.toContain('../theatre')
+  })
+
+  it('pnpm-lock.yaml contains no machine-local absolute paths', () => {
+    const source = readLockfileSource()
+    // No user-home or other absolute paths may leak into the lockfile: it must
+    // resolve identically on any machine (the vendored @dreamerbird tarballs
+    // are referenced by relative `file:vendor/...` specifiers only).
+    expect(source).not.toContain('/Users/')
+    // An absolute file: specifier starts with `file:/`; relative ones such as
+    // `file:vendor/dreamerbird/...` are expected and fine.
+    expect(source).not.toMatch(/file:\//)
   })
 
   it.each(DIRECT_DREAMERBIRD_DEPS)('resolves %s from installed packages', (name) => {
