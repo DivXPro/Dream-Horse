@@ -26,14 +26,14 @@ export function segmentColor(index: number): (typeof SEGMENT_PALETTE)[number] {
   return SEGMENT_PALETTE[((index % SEGMENT_PALETTE.length) + SEGMENT_PALETTE.length) % SEGMENT_PALETTE.length]!
 }
 
-/** 分界柄与末尾柄共用同一套样式:平时矮(after:inset-y-2.5),拖动中长高但不顶满,白色不变。 */
+/** 分界柄与末尾柄共用同一套样式:平时适中(after:inset-y-1.5),拖动中长高但不顶满,白色不变。 */
 const HANDLE_CLASS = cn(
   'absolute inset-y-0 z-10 w-3 -translate-x-1/2 cursor-ew-resize touch-none outline-none',
   'after:absolute after:left-1/2 after:w-1 after:-translate-x-1/2 after:rounded-full',
   'after:transition-[top,bottom] after:duration-150',
   'after:bg-white after:shadow-sm',
 )
-const HANDLE_IDLE = 'after:inset-y-2.5'
+const HANDLE_IDLE = 'after:inset-y-1.5'
 const HANDLE_ACTIVE = 'after:inset-y-1'
 
 /** 拖动中是不吸附的浮点秒,显示四舍五入到整数——与松手吸附后的落库值一致。 */

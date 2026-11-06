@@ -530,14 +530,18 @@ describe('ProductionView 场次导航与泳道', () => {
     }
   })
 
-  test('包含分镜与时间轴的节点命名为「画面分镜」', async () => {
+  test('「画面分镜」标题与总时长在同一行左右分布', async () => {
     const { session, entityStore } = makeWorld()
     const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
     const shot = upsertProductionShot(session, { rollId: roll.id })
     renderView(session, entityStore)
 
     const node = await screen.findByTestId(`flow-roll-node-${roll.id}`)
-    expect(within(node).getByText('画面分镜')).toBeInTheDocument()
+    const header = within(node).getByTestId(`flow-roll-header-${roll.id}`)
+    const title = within(header).getByText('画面分镜')
+    const budget = within(header).getByRole('combobox', { name: '胶片总时长' })
+    expect(header).toHaveClass('flex', 'items-center', 'justify-between')
+    expect(title.compareDocumentPosition(budget)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
     expect(within(node).queryByText('胶片 1')).not.toBeInTheDocument()
     expect(within(node).getByTestId(`flow-shot-${shot.id}`)).toBeInTheDocument()
     expect(within(node).getByTestId(`flow-timeline-${roll.id}`)).toBeInTheDocument()
@@ -820,7 +824,7 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(await screen.findByTestId(`flow-timeline-${roll.id}-divider-0`)).toBeInTheDocument()
   })
 
-  test('分镜卡精简操作入口与提示文字,placeholder 使用浅色短文案', async () => {
+  test('分镜卡提供直接删除入口,不再使用省略号菜单', async () => {
     const { session, entityStore } = makeWorld()
     const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
     const shot = upsertProductionShot(session, { rollId: roll.id, durationMs: 5000 })
@@ -838,11 +842,10 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(within(card).getByText('引用')).toBeInTheDocument()
     expect(within(card).queryByText('支持 @ 引用人物、地点与道具')).not.toBeInTheDocument()
     expect(within(card).getByText('暂无图片')).toHaveClass('text-muted-foreground/40')
-    expect(within(card).queryByRole('button', { name: '删除分镜 1' })).not.toBeInTheDocument()
-    expect(screen.getByTestId(`flow-shot-list-${roll.id}`)).toHaveClass('rounded-none')
+    expect(within(card).queryByTestId(`flow-shot-menu-${shot.id}`)).not.toBeInTheDocument()
 
-    fireEvent.click(within(card).getByTestId(`flow-shot-menu-${shot.id}`))
-    expect(await screen.findByRole('menuitem', { name: '删除分镜' })).toBeInTheDocument()
+    fireEvent.click(within(card).getByRole('button', { name: '删除分镜 1' }))
+    expect(session.getProductionShotsByRoll(roll.id)).toEqual([])
   })
 
   test('分镜按提示词左图片右排列,时长与时间轴在列表上方,图片操作使用浮层图标', async () => {
@@ -889,6 +892,18 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(within(screen.getByTestId('flow-add-shot')).getByTestId(`flow-add-shot-script-${roll.id}`)).toBeInTheDocument()
   })
 
+  test('添加分镜与底部操作区之间有分割线', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    upsertProductionShot(session, { rollId: roll.id })
+    renderView(session, entityStore)
+
+    const addShot = await screen.findByTestId('flow-add-shot')
+    const actions = screen.getByTestId(`flow-roll-actions-${roll.id}`)
+    expect(actions).toHaveClass('-mx-3', 'border-t', 'border-border/60', 'px-3')
+    expect(addShot.compareDocumentPosition(actions)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+
   test('总时长下拉以普通菜单模式锚定触发器,不对齐当前选项', async () => {
     const { session, entityStore } = makeWorld()
     addRoll(session, { sceneId: 'scene_001' as SceneId })
@@ -902,7 +917,7 @@ describe('ProductionView 场次导航与泳道', () => {
     )
   })
 
-  test('分镜列表是一条竖向胶片,左右齿孔连续且每个分镜占一格', async () => {
+  test('分镜列表使用分离的圆角块,不使用竖向胶片齿孔', async () => {
     const { session, entityStore } = makeWorld()
     const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
     const shotA = upsertProductionShot(session, { rollId: roll.id, order: 0 })
@@ -910,22 +925,17 @@ describe('ProductionView 场次导航与泳道', () => {
     renderView(session, entityStore)
 
     const list = await screen.findByTestId(`flow-shot-list-${roll.id}`)
-    expect(within(list).getByTestId(`flow-film-rail-left-${roll.id}`)).toHaveClass(
-      'absolute',
-      'top-0',
-      'bottom-0',
-      'left-0',
-      'w-6',
-    )
-    expect(within(list).getByTestId(`flow-film-rail-right-${roll.id}`)).toHaveClass(
-      'absolute',
-      'top-0',
-      'bottom-0',
-      'right-0',
-      'w-6',
-    )
-    expect(screen.getByTestId(`flow-shot-${shotA.id}`)).toHaveAttribute('data-film-frame', 'true')
-    expect(screen.getByTestId(`flow-shot-${shotB.id}`)).toHaveAttribute('data-film-frame', 'true')
+    expect(list).toHaveClass('flex', 'flex-col', 'gap-2')
+    expect(list).not.toHaveClass('border')
+    expect(within(list).queryByTestId(`flow-film-rail-left-${roll.id}`)).not.toBeInTheDocument()
+    expect(within(list).queryByTestId(`flow-film-rail-right-${roll.id}`)).not.toBeInTheDocument()
+    for (const shot of [shotA, shotB]) {
+      const card = screen.getByTestId(`flow-shot-${shot.id}`)
+      expect(card).not.toHaveAttribute('data-film-frame')
+      expect(card).toHaveClass('rounded-lg', 'border', 'border-border/60')
+      expect(card).not.toHaveClass('border-b', 'mx-6')
+    }
+    expect(screen.getByTestId('flow-add-shot')).not.toHaveClass('mx-6')
   })
 
   test('制片分镜生图按 provider 上限携带场地主图、多视角和人物参考', async () => {
@@ -1084,6 +1094,7 @@ describe('ProductionView 场次导航与泳道', () => {
 
     const divider = await screen.findByTestId(`flow-timeline-${roll.id}-divider-0`)
     // aria:now = 左段 3s;max = 3 + 余额 8 + 右段可让 3 = 14。
+    expect(divider).toHaveClass('after:inset-y-1.5')
     expect(divider).toHaveAttribute('aria-valuenow', '3')
     expect(divider).toHaveAttribute('aria-valuemax', '14')
 
@@ -1179,23 +1190,6 @@ describe('ProductionView 场次导航与泳道', () => {
     fireEvent.pointerDown(option8)
     fireEvent.click(option8)
     expect(session.getProductionRoll(roll.id)!.budgetSec).toBe(8)
-  })
-
-  test('「移动到胶片」把分镜移到另一卷尾部', async () => {
-    const { session, entityStore } = makeWorld()
-    const rollA = addRoll(session, { sceneId: 'scene_001' as SceneId, order: 0 })
-    const rollB = addRoll(session, { sceneId: 'scene_001' as SceneId, order: 1 })
-    const shot = upsertProductionShot(session, { rollId: rollA.id, order: 0 })
-    renderView(session, entityStore)
-
-    fireEvent.click(await screen.findByTestId(`flow-shot-menu-${shot.id}`))
-    fireEvent.click(await screen.findByText('移动到胶片'))
-    fireEvent.click(await screen.findByTestId(`flow-shot-move-${shot.id}-${rollB.id}`))
-
-    expect(session.getProductionShotsByRoll(rollA.id)).toHaveLength(0)
-    const moved = session.getProductionShotsByRoll(rollB.id)
-    expect(moved.map((s) => s.id)).toEqual([shot.id])
-    expect(moved[0]!.order).toBe(0)
   })
 })
 

@@ -8,8 +8,6 @@ import {
   ChevronRight,
   Clapperboard,
   Clock,
-  Ellipsis,
-  FolderInput,
   Image as ImageIcon,
   Loader2,
   MessageSquare,
@@ -45,9 +43,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import {
@@ -72,7 +67,7 @@ import {
   videoTimeline,
 } from './flow-model.js'
 import { RollTimeline, segmentColor } from './roll-timeline.js'
-import { useProductionFlow, type ProductionFlowContextValue, type RollFlowModel } from './flow-context.js'
+import { useProductionFlow, type ProductionFlowContextValue } from './flow-context.js'
 import { assembleSceneRollBrief } from '../videogen/brief.js'
 import { requestAgentPrompt } from '../agent/prompt-request.js'
 
@@ -318,10 +313,10 @@ async function generateProductionShotImage(
 }
 
 /** 分镜卡(胶片节点内部,非独立 flow 节点):文本(可编辑、@角色/道具 mention)
- *  + 自己的分镜图 + 时长展示 + 移动到胶片。 */
+ *  + 自己的分镜图 + 时长展示 + 直接删除。 */
 function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
   const flow = useProductionFlow()
-  const { session, entityStore, assetStore, imageGen, allRolls } = flow
+  const { session, entityStore, assetStore, imageGen } = flow
   const imageState = imageGen?.stateForRef(shot.id)
 
   const commitText = (text: string, mentions: InlineMention[]) => {
@@ -343,18 +338,13 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
     toast.success(`已删除分镜 ${index}`)
   }
 
-  const moveToRoll = (rollId: RollFlowModel['roll']['id']) => {
-    session.moveProductionShotToRoll(shot.id, rollId)
-  }
-
   /** 分镜图链:点击直接以分镜文本(mention 回填名字)为提示词出图,无弹窗。 */
   const generate = () => generateProductionShotImage(flow, shot)
 
   return (
     <div
-      data-film-frame="true"
       data-testid={`flow-shot-${shot.id}`}
-      className="mx-6 grid grid-cols-[minmax(0,1fr)_250px] gap-4 border-b border-border/60 px-4 py-4"
+      className="grid grid-cols-[minmax(0,1fr)_250px] gap-4 rounded-lg border border-border/60 px-4 py-4"
     >
       <div className="flex min-w-0 flex-col">
         <div className="mb-2 flex items-center gap-1.5">
@@ -378,50 +368,17 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
             {durationSec}s
           </span>
           <span className="flex-1" />
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={`分镜 ${index} 更多操作`}
-                  data-testid={`flow-shot-menu-${shot.id}`}
-                />
-              }
-            >
-              <Ellipsis />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger
-                  disabled={allRolls.filter((model) => model.roll.id !== shot.rollId).length === 0}
-                >
-                  <FolderInput />
-                  移动到胶片
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent>
-                  {allRolls
-                    .filter((model) => model.roll.id !== shot.rollId)
-                    .map((model) => (
-                      <DropdownMenuItem
-                        key={model.roll.id}
-                        data-testid={`flow-shot-move-${shot.id}-${model.roll.id}`}
-                        onClick={() => moveToRoll(model.roll.id)}
-                      >
-                        {rollDisplayName(model.roll, model.index)}
-                      </DropdownMenuItem>
-                    ))}
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-              <DropdownMenuItem
-                data-testid={`flow-shot-remove-${shot.id}`}
-                onClick={remove}
-              >
-                <Trash2 />
-                删除分镜
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label={`删除分镜 ${index}`}
+            title={`删除分镜 ${index}`}
+            className="nodrag text-muted-foreground hover:text-destructive"
+            data-testid={`flow-shot-remove-${shot.id}`}
+            onClick={remove}
+          >
+            <Trash2 />
+          </Button>
         </div>
         {/* nodrag:在文本里划选/点 @ 弹窗不能触发节点拖拽。 */}
         <div className="nodrag flow-shot-editor">
@@ -675,80 +632,62 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
         testId={`flow-roll-node-${roll.id}`}
         selected={selected}
         agentPrompt={`引用制片画面分镜节点（episodeId: ${scene.episodeId}，sceneId: ${scene.sceneId}，rollId: ${roll.id}）。`}
-      >
-        <div className="flex items-center gap-3">
-          <span className="shrink-0 text-xs text-muted-foreground">总时长</span>
-          <Select
-            value={String(budgetSec)}
-            onValueChange={(value) => {
-              const next = Number(value)
-              // 禁用项之外的兜底:小于现有 Σ 的预算一律拒绝。
-              if (next >= totalSec - 1e-6) patchRoll({ budgetSec: next })
-            }}
+        header={
+          <div
+            className="flex items-center justify-between gap-3"
+            data-testid={`flow-roll-header-${roll.id}`}
           >
-            <SelectTrigger
-              size="sm"
-              aria-label="胶片总时长"
-              className="nodrag w-24 text-xs tabular-nums"
-              data-testid={`flow-roll-budget-${roll.id}`}
-            >
-              {budgetSec}s
-            </SelectTrigger>
-            <SelectContent align="start" alignItemWithTrigger={false}>
-              {ROLL_BUDGET_OPTIONS.map((option) => {
-                const tooSmall = option < totalSec - 1e-6
-                return (
-                  <SelectItem
-                    key={option}
-                    value={String(option)}
-                    disabled={tooSmall}
-                    title={tooSmall ? `现有分镜已 ${totalSec}s,总时长不能比它小` : undefined}
-                    className="text-xs tabular-nums"
-                    data-testid={`flow-roll-budget-${roll.id}-${option}`}
-                  >
-                    {option}s
-                  </SelectItem>
-                )
-              })}
-            </SelectContent>
-          </Select>
-        </div>
+            <span className="text-[11px] font-semibold tracking-wide text-muted-foreground">画面分镜</span>
+            <div className="flex items-center gap-2">
+              <span className="shrink-0 text-xs text-muted-foreground">总时长</span>
+              <Select
+                value={String(budgetSec)}
+                onValueChange={(value) => {
+                  const next = Number(value)
+                  // 禁用项之外的兜底:小于现有 Σ 的预算一律拒绝。
+                  if (next >= totalSec - 1e-6) patchRoll({ budgetSec: next })
+                }}
+              >
+                <SelectTrigger
+                  size="sm"
+                  aria-label="胶片总时长"
+                  className="nodrag w-24 text-xs tabular-nums"
+                  data-testid={`flow-roll-budget-${roll.id}`}
+                >
+                  {budgetSec}s
+                </SelectTrigger>
+                <SelectContent align="start" alignItemWithTrigger={false}>
+                  {ROLL_BUDGET_OPTIONS.map((option) => {
+                    const tooSmall = option < totalSec - 1e-6
+                    return (
+                      <SelectItem
+                        key={option}
+                        value={String(option)}
+                        disabled={tooSmall}
+                        title={tooSmall ? `现有分镜已 ${totalSec}s,总时长不能比它小` : undefined}
+                        className="text-xs tabular-nums"
+                        data-testid={`flow-roll-budget-${roll.id}-${option}`}
+                      >
+                        {option}s
+                      </SelectItem>
+                    )
+                  })}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+        }
+      >
         <RollTimeline shots={shots} budgetSec={budgetSec} testId={`flow-timeline-${roll.id}`} />
         <div
           data-testid={`flow-shot-list-${roll.id}`}
-          className="relative overflow-hidden rounded-none border border-border/60"
+          className="flex flex-col gap-2"
         >
-          <div
-            aria-hidden="true"
-            data-testid={`flow-film-rail-left-${roll.id}`}
-            className="pointer-events-none absolute bottom-0 left-0 top-0 flex w-6 justify-center border-r border-border/50 bg-muted/40"
-          >
-            <div
-              className="h-full w-[7px] opacity-70"
-              style={{
-                background:
-                  'repeating-linear-gradient(180deg, transparent 0 10px, var(--muted-foreground) 10px 17px, transparent 17px 29px)',
-              }}
-            />
-          </div>
-          <div
-            aria-hidden="true"
-            data-testid={`flow-film-rail-right-${roll.id}`}
-            className="pointer-events-none absolute bottom-0 right-0 top-0 flex w-6 justify-center border-l border-border/50 bg-muted/40"
-          >
-            <div
-              className="h-full w-[7px] opacity-70"
-              style={{
-                background:
-                  'repeating-linear-gradient(180deg, transparent 0 10px, var(--muted-foreground) 10px 17px, transparent 17px 29px)',
-              }}
-            />
-          </div>
           {shots.map((shot, shotIndex) => (
             <ShotCard key={shot.id} shot={shot} index={shotIndex + 1} />
           ))}
           {/* 添加分镜是列表的新增行;新段立即上时长轴,占满预算后禁用。 */}
-          <div className="mx-6 flex items-center justify-center gap-1.5 px-4 py-2.5" data-testid="flow-add-shot">
+          <div className="flex items-center justify-center gap-1.5 px-4 py-2.5" data-testid="flow-add-shot">
             <Button
               variant="ghost"
               size="xs"
@@ -793,7 +732,10 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
             )}
           </div>
         </div>
-        <div className="grid grid-cols-2 gap-2">
+        <div
+          className="-mx-3 grid grid-cols-2 gap-2 border-t border-border/60 px-3 pt-2"
+          data-testid={`flow-roll-actions-${roll.id}`}
+        >
           <Button
             size="sm"
             className="w-full"
