@@ -273,7 +273,11 @@ export function ProductionView() {
       characters: currentInput.characters,
       props: currentProps,
       shots: currentRollModel.shots,
-      overrides: currentInput.production.nodePositions,
+      overrides: {
+        // 旧场级坐标作为兼容基线,当前卷的拖动只覆盖自己的节点。
+        ...currentInput.production.nodePositions,
+        ...currentRollModel.roll.nodePositions,
+      },
     })
   }, [currentInput, currentRollModel, currentProps])
 
@@ -306,26 +310,29 @@ export function ProductionView() {
           // 连线颜色走主题 token(--canvas-edge),不再吃 React Flow 默认值。
           stroke: 'var(--canvas-edge)',
           strokeWidth: 2,
-          ...(edge.kind === 'reference' ? { opacity: 0.45 } : {}),
+          // 素材参考与胶卷主线统一同一档弱化(参照 Flora:连线不分级)。
+          opacity: 0.45,
         },
       })),
     [flow.edges],
   )
 
-  // 拖动落盘:所有节点(胶卷/拍摄/素材)都写 SceneProduction.nodePositions。
+  // 拖动落盘:所有节点(胶卷/拍摄/素材)只写当前卷的 nodePositions。
   const onNodesChange = useCallback<OnNodesChange>((changes) => {
     setRfNodes((nodes) => applyNodeChanges(changes, nodes))
   }, [])
   const onNodeDragStop = useCallback(
     (_event: unknown, node: Node) => {
-      if (!currentInput) return
+      if (!currentRollModel) return
       const position = { x: node.position.x, y: node.position.y }
-      const latest = session.getSceneProduction(currentInput.scene.sceneId)
-      session.patchSceneProduction(currentInput.scene.sceneId, {
+      const latest = session.getProductionRoll(currentRollModel.roll.id)
+      if (!latest) return
+      session.upsertProductionRoll({
+        ...latest,
         nodePositions: { ...(latest.nodePositions ?? {}), [node.id]: position },
       })
     },
-    [currentInput, session],
+    [currentRollModel, session],
   )
 
   // 导航项:序号/场名;分镜数与就绪状态不在这里展示。

@@ -30,11 +30,11 @@ vi.mock('sonner', () => ({
 // jsdom 里 React Flow 真身无法布局(需要 ResizeObserver/DOM 测量),
 // 用渲染节点组件的桩替代;节点组件本身仍走完整逻辑。
 vi.mock('@xyflow/react', () => ({
-  ReactFlow: ({ nodes, nodeTypes, colorMode, edges }: never) => (
+  ReactFlow: ({ nodes, nodeTypes, colorMode, edges, onNodeDragStop }: never) => (
     <div data-testid="react-flow" data-colormode={(colorMode as string) ?? 'system'}>
       {(edges as {
         id: string
-        style?: { strokeWidth?: number; strokeDasharray?: string }
+        style?: { strokeWidth?: number; strokeDasharray?: string; opacity?: number }
         markerStart?: unknown
         markerEnd?: unknown
       }[]).map((edge) => (
@@ -43,17 +43,35 @@ vi.mock('@xyflow/react', () => ({
           data-testid={`rf-edge-${edge.id}`}
           data-stroke-width={edge.style?.strokeWidth}
           data-stroke-dasharray={edge.style?.strokeDasharray}
+          data-opacity={edge.style?.opacity}
           data-marker-start={edge.markerStart === undefined ? undefined : JSON.stringify(edge.markerStart)}
           data-marker-end={edge.markerEnd === undefined ? undefined : JSON.stringify(edge.markerEnd)}
         />
       ))}
-      {(nodes as { id: string; type: string; data: unknown }[]).map((node) => {
+      {(nodes as { id: string; type: string; data: unknown; position: { x: number; y: number } }[]).map((node) => {
         const NodeComponent = (nodeTypes as Record<string, React.ComponentType<{ data: unknown }>>)[
           node.type
         ]!
         return (
-          <div key={node.id} data-testid={`rf-node-${node.id}`}>
+          <div
+            key={node.id}
+            data-testid={`rf-node-${node.id}`}
+            data-x={node.position.x}
+            data-y={node.position.y}
+          >
             <NodeComponent data={node.data} />
+            <button
+              type="button"
+              data-testid={`rf-drag-stop-${node.id}`}
+              onClick={() =>
+                (onNodeDragStop as (event: unknown, node: unknown) => void)(null, {
+                  ...node,
+                  position: { x: 460, y: 140 },
+                })
+              }
+            >
+              拖动结束
+            </button>
           </div>
         )
       })}
@@ -364,6 +382,31 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(screen.queryByTestId(/rf-node-roll:/)).not.toBeInTheDocument()
   })
 
+  test('胶卷卡条以连续横向胶片呈现,每卷和新增入口各占一个画格', async () => {
+    const { session, entityStore } = makeWorld()
+    const rollA = addRoll(session, { sceneId: 'scene_001' as SceneId, order: 0 })
+    const rollB = addRoll(session, { sceneId: 'scene_001' as SceneId, order: 1 })
+    renderView(session, entityStore)
+
+    const strip = await screen.findByTestId('roll-strip')
+    expect(strip).toHaveClass('bg-neutral-800', 'dark:bg-neutral-700', 'shrink-0')
+    expect(within(strip).getByTestId('roll-strip-perforations-top')).toHaveAttribute('aria-hidden', 'true')
+    expect(within(strip).getByTestId('roll-strip-perforations-bottom')).toHaveAttribute('aria-hidden', 'true')
+
+    const frames = within(strip).getByTestId('roll-strip-frames')
+    const nameButton = within(frames).getByTestId(`roll-select-${rollA.id}`)
+    expect(nameButton).toHaveTextContent('胶片 1')
+    expect(nameButton).not.toHaveClass('hover:bg-muted/60')
+    for (const frame of [
+      within(frames).getByTestId(`roll-card-${rollA.id}`),
+      within(frames).getByTestId(`roll-card-${rollB.id}`),
+      within(frames).getByTestId('production-add-roll'),
+    ]) {
+      expect(frame).toHaveAttribute('data-film-frame', 'horizontal')
+      expect(frame).toHaveClass('rounded-sm')
+    }
+  })
+
   test('胶卷卡条选中卷,画布只画该卷的分镜与开拍节点', async () => {
     const { session, entityStore } = makeWorld()
     const rollA = addRoll(session, { sceneId: 'scene_001' as SceneId, order: 0 })
@@ -372,10 +415,10 @@ describe('ProductionView 场次导航与泳道', () => {
     const shotB = upsertProductionShot(session, { rollId: rollB.id, durationMs: 3000, text: 'B 卷分镜' })
     renderView(session, entityStore)
 
-    // 卡条:两卷各一卡(默认名「胶卷 1/2」)+ 末尾「+ 添加胶卷」。
+    // 卡条:两卷各占一画格(默认名「胶片 1/2」)+ 末尾「+ 添加胶卷」。
     const strip = await screen.findByTestId('roll-strip')
-    expect(within(strip).getByTestId(`roll-select-${rollA.id}`)).toHaveTextContent('胶卷 1')
-    expect(within(strip).getByTestId(`roll-select-${rollB.id}`)).toHaveTextContent('胶卷 2')
+    expect(within(strip).getByTestId(`roll-select-${rollA.id}`)).toHaveTextContent('胶片 1')
+    expect(within(strip).getByTestId(`roll-select-${rollB.id}`)).toHaveTextContent('胶片 2')
     expect(within(strip).getByTestId('production-add-roll')).toBeInTheDocument()
     // 时长 badge:rollA Σ 5s,rollB Σ 3s。
     expect(screen.getByTestId(`roll-duration-${rollA.id}`)).toHaveTextContent('Σ 5s / 15s')
@@ -386,15 +429,54 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(screen.queryByTestId(`flow-shot-${shotB.id}`)).not.toBeInTheDocument()
     expect(screen.queryByTestId(/rf-node-roll:/)).not.toBeInTheDocument()
 
-    // 选中第二卷 → 画布换成 B 卷分镜;开拍节点数据跟随(testid 仍按卷)。
-    fireEvent.click(screen.getByTestId(`roll-select-${rollB.id}`))
+    // 点击画格任意非控件区域也应选中第二卷 → 画布换成 B 卷分镜;
+    // 开拍节点数据跟随(testid 仍按卷)。
+    fireEvent.click(screen.getByTestId(`roll-card-${rollB.id}`))
     expect(await screen.findByTestId(`flow-shot-${shotB.id}`)).toBeInTheDocument()
     expect(screen.queryByTestId(`flow-shot-${shotA.id}`)).not.toBeInTheDocument()
     expect(screen.getByTestId(`flow-shoot-${rollB.id}`)).toBeInTheDocument()
     expect(screen.getByTestId(`roll-card-${rollB.id}`)).toHaveAttribute('aria-current', 'true')
   })
 
-  test('画布连线统一为 2px 实线且不带箭头', async () => {
+  test('不同胶卷独立保存节点布局,并继承旧场级坐标', async () => {
+    const { session, entityStore } = makeWorld()
+    const rollA = addRoll(session, { sceneId: 'scene_001' as SceneId, order: 0 })
+    const rollB = addRoll(session, { sceneId: 'scene_001' as SceneId, order: 1 })
+    upsertProductionShot(session, { rollId: rollA.id })
+    upsertProductionShot(session, { rollId: rollB.id })
+    session.patchSceneProduction('scene_001' as SceneId, {
+      nodePositions: { roll: { x: 120, y: 20 }, shoot: { x: 900, y: 60 } },
+    })
+    renderView(session, entityStore)
+
+    // 旧数据没有卷级坐标时,每卷先沿用场级布局,避免升级后节点跳位。
+    expect(await screen.findByTestId('rf-node-roll')).toHaveAttribute('data-x', '120')
+    expect(screen.getByTestId('rf-node-roll')).toHaveAttribute('data-y', '20')
+    expect(screen.getByTestId('rf-node-shoot')).toHaveAttribute('data-x', '900')
+
+    // 拖动 A 卷只写 A 卷;B 卷与旧场级基线都不被改动。
+    fireEvent.click(screen.getByTestId('rf-drag-stop-roll'))
+    await waitFor(() => expect(screen.getByTestId('rf-node-roll')).toHaveAttribute('data-x', '460'))
+    expect(screen.getByTestId('rf-node-roll')).toHaveAttribute('data-y', '140')
+    expect(session.getProductionRoll(rollA.id)?.nodePositions).toEqual({
+      roll: { x: 460, y: 140 },
+    })
+    expect(session.getProductionRoll(rollB.id)?.nodePositions).toBeUndefined()
+    expect(session.getSceneProduction('scene_001' as SceneId).nodePositions).toEqual({
+      roll: { x: 120, y: 20 },
+      shoot: { x: 900, y: 60 },
+    })
+
+    fireEvent.click(screen.getByTestId(`roll-card-${rollB.id}`))
+    await waitFor(() => expect(screen.getByTestId('rf-node-roll')).toHaveAttribute('data-x', '120'))
+    expect(screen.getByTestId('rf-node-roll')).toHaveAttribute('data-y', '20')
+
+    fireEvent.click(screen.getByTestId(`roll-card-${rollA.id}`))
+    await waitFor(() => expect(screen.getByTestId('rf-node-roll')).toHaveAttribute('data-x', '460'))
+    expect(screen.getByTestId('rf-node-roll')).toHaveAttribute('data-y', '140')
+  })
+
+  test('画布连线统一为 2px 实线、统一 0.45 弱化且不带箭头', async () => {
     const { session, entityStore } = makeWorld()
     const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
     upsertProductionShot(session, { rollId: roll.id })
@@ -405,6 +487,7 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(edges.length).toBeGreaterThan(1)
     for (const edge of edges) {
       expect(edge).toHaveAttribute('data-stroke-width', '2')
+      expect(edge).toHaveAttribute('data-opacity', '0.45')
       expect(edge).not.toHaveAttribute('data-stroke-dasharray')
       expect(edge).not.toHaveAttribute('data-marker-start')
       expect(edge).not.toHaveAttribute('data-marker-end')
@@ -920,8 +1003,9 @@ describe('ProductionView 胶卷管理(卡条)', () => {
     expect(within(emptyState).getByRole('heading', { name: '本场还没有胶卷' })).toBeInTheDocument()
     expect(within(emptyState).getByText('添加第一卷，开始组织这场戏的画面分镜。')).toBeInTheDocument()
     expect(emptyState.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
-    expect(emptyState).toHaveClass('min-h-full', 'items-center', 'justify-center')
-    expect(screen.getByTestId('roll-strip')).toBeInTheDocument()
+    expect(emptyState).toHaveClass('min-h-0', 'flex-1', 'items-center', 'justify-center')
+    expect(emptyState).not.toHaveClass('min-h-full')
+    expect(screen.getByTestId('roll-strip')).toHaveClass('shrink-0')
 
     fireEvent.click(within(emptyState).getByRole('button', { name: '添加胶卷' }))
     expect(session.getProductionRollsByScene('scene_001' as SceneId)).toHaveLength(1)
