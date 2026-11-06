@@ -1,38 +1,27 @@
-import { mkdirSync } from 'node:fs'
-import { join, resolve } from 'node:path'
-import { buildServer } from './server.js'
-import { createObjectStorageFromEnv } from './storage/index.js'
-import { createImageGenProvidersFromEnv } from './imagegen/index.js'
-import { createVideoGenProvidersFromEnv } from './videogen/index.js'
-import { createAgentLlmProvidersFromEnv } from './agent/llm/index.js'
-import { agentAttachmentLimitsFromEnv } from './agent/attachments/config.js'
+import { resolve } from 'node:path'
+import { createServerRuntime, listenOptionsFromEnv } from './runtime.js'
 
-// The data dir always holds the sqlite db; the local storage backend just
-// happens to default its object directory into it.
+// CLI 入口:装配逻辑在 runtime.ts,桌面宿主(Electron main)复用同一模块。
+// 监听参数仍可由 HOST/PORT 覆盖;SIGINT/SIGTERM 优雅关闭(sweep + sqlite)。
+
 const dataDir = resolve(process.env['DATA_DIR'] ?? './data')
-mkdirSync(dataDir, { recursive: true })
+const runtime = await createServerRuntime({ dataDir })
+const { app } = runtime
 
-const { storage, presignTtlSeconds } = createObjectStorageFromEnv({
-  env: process.env,
-  defaultLocalDir: join(dataDir, 'assets'),
-})
-const imageGen = createImageGenProvidersFromEnv(process.env)
-const videoGen = createVideoGenProvidersFromEnv(process.env)
-const agentLlm = createAgentLlmProvidersFromEnv(process.env)
+let shuttingDown = false
+async function shutdown(): Promise<void> {
+  if (shuttingDown) return
+  shuttingDown = true
+  await runtime.close()
+  process.exit(0)
+}
+process.on('SIGINT', () => void shutdown())
+process.on('SIGTERM', () => void shutdown())
 
-const app = await buildServer({
-  dbPath: join(dataDir, 'app.db'),
-  assetStorage: storage,
-  presignTtlSeconds,
-  imageGen,
-  videoGen,
-  agentLlm,
-  agentAttachmentLimits: agentAttachmentLimitsFromEnv(process.env),
-})
-
+const { host, port } = listenOptionsFromEnv(process.env)
 try {
-  await app.listen({ port: 8787, host: '127.0.0.1' })
-  console.log(`@dreamloom/server listening on http://127.0.0.1:8787 (data: ${dataDir})`)
+  await app.listen({ host, port })
+  console.log(`@dreamloom/server listening on http://${host}:${port} (data: ${dataDir})`)
 } catch (err) {
   console.error(err)
   process.exit(1)

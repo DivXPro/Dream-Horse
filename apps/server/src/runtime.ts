@@ -1,0 +1,128 @@
+import { mkdirSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import type { FastifyInstance } from 'fastify'
+import { buildServer } from './server.js'
+import { createObjectStorageFromEnv } from './storage/index.js'
+import { createImageGenProvidersFromEnv } from './imagegen/index.js'
+import { createVideoGenProvidersFromEnv } from './videogen/index.js'
+import { createAgentLlmProvidersFromEnv } from './agent/llm/index.js'
+import { agentAttachmentLimitsFromEnv } from './agent/attachments/config.js'
+import { ImageGenService } from './imagegen/service.js'
+import { VideoGenService } from './videogen/service.js'
+import { createGenJobSweep } from './genjobs.js'
+
+/**
+ * 可复用的应用装配:CLI 入口(src/index.ts)与桌面宿主(Electron main,
+ * Task 4)共用同一份「目录 → Storage → Provider → buildServer」流水线。
+ * 本模块只负责装配,绝不 listen——由调用方决定监听参数与生命周期。
+ */
+export type CreateServerRuntimeOptions = {
+  /** 数据目录:sqlite db 与 local assets 都落在其下(自动创建)。 */
+  dataDir: string
+  /** 环境变量来源(存储/Provider/附件限制工厂);默认 process.env。 */
+  env?: Record<string, string | undefined>
+  migrationsFolder?: string
+  agentSkillsDir?: URL
+  localApiToken?: string
+  /**
+   * 后台任务推进:定时驱动 advanceRunningJobs,兜住「无人读取的任务」。
+   * 单机 CLI 默认不启用(保持懒轮询语义);桌面宿主按需打开。
+   */
+  enableJobSweep?: boolean
+  /** sweep 轮询间隔;默认 15000,测试可缩短。 */
+  jobSweepIntervalMs?: number
+}
+
+export type ServerRuntime = {
+  app: FastifyInstance
+  /** 幂等:停止 sweep 并关闭 app(onClose 释放 sqlite);重复调用安全。 */
+  close(): Promise<void>
+}
+
+export async function createServerRuntime(
+  opts: CreateServerRuntimeOptions,
+): Promise<ServerRuntime> {
+  const env = opts.env ?? process.env
+  const dataDir = resolve(opts.dataDir)
+  mkdirSync(dataDir, { recursive: true })
+
+  let app: FastifyInstance | undefined
+  try {
+    const { storage, presignTtlSeconds } = createObjectStorageFromEnv({
+      env,
+      defaultLocalDir: join(dataDir, 'assets'),
+    })
+    app = await buildServer({
+      dbPath: join(dataDir, 'app.db'),
+      assetStorage: storage,
+      presignTtlSeconds,
+      imageGen: createImageGenProvidersFromEnv(env),
+      videoGen: createVideoGenProvidersFromEnv(env),
+      agentLlm: createAgentLlmProvidersFromEnv(env),
+      agentAttachmentLimits: agentAttachmentLimitsFromEnv(env),
+      ...(opts.migrationsFolder ? { migrationsFolder: opts.migrationsFolder } : {}),
+      ...(opts.agentSkillsDir ? { agentSkillsDir: opts.agentSkillsDir } : {}),
+      ...(opts.localApiToken ? { localApiToken: opts.localApiToken } : {}),
+    })
+  } catch (err) {
+    // 装配失败:尽力释放已建资源(如 buildServer 中途抛错时其 onClose
+    // 会关 sqlite),再原样上抛。
+    if (app) await app.close().catch(() => {})
+    throw err
+  }
+
+  // 推进器每轮现读 app.imageGen/app.videoGen 新建 Service——与路由层
+  // 「每请求新建 Service」同理:设置页热更新 Provider 后下一轮立即生效,
+  // 不得捕获启动时的配置快照。
+  const sweep = createGenJobSweep(
+    [
+      {
+        advanceRunningJobs: () =>
+          new ImageGenService({
+            db: app.db,
+            storage: app.storage,
+            config: app.imageGen,
+            events: app.events,
+          }).advanceRunningJobs(),
+      },
+      {
+        advanceRunningJobs: () =>
+          new VideoGenService({
+            db: app.db,
+            storage: app.storage,
+            config: app.videoGen,
+          }).advanceRunningJobs(),
+      },
+    ],
+    { intervalMs: opts.jobSweepIntervalMs ?? 15_000 },
+  )
+  if (opts.enableJobSweep) sweep.start()
+
+  let closed = false
+  return {
+    app,
+    async close() {
+      if (closed) return
+      closed = true
+      sweep.stop()
+      await app.close()
+    },
+  }
+}
+
+/**
+ * CLI 入口的监听参数:HOST/PORT 可覆盖,默认 127.0.0.1:8787。
+ * 非法 PORT(非整数、<0、>65535)抛错;PORT=0 允许(随机端口)。
+ */
+export function listenOptionsFromEnv(
+  env: Record<string, string | undefined>,
+): { host: string; port: number } {
+  const host = env['HOST'] ?? '127.0.0.1'
+  const raw = env['PORT']
+  if (raw === undefined || raw === '') return { host, port: 8787 }
+  const port = Number(raw)
+  if (!Number.isInteger(port) || port < 0 || port > 65_535) {
+    throw new Error(`invalid PORT: ${JSON.stringify(raw)} (expected integer 0..65535)`)
+  }
+  return { host, port }
+}
