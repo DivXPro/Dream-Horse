@@ -31,6 +31,17 @@
     "vitest": "^3.0.0"
   },
   "pnpm": {
+    "overrides": {
+      "@dreamerbird/camera-studio": "file:vendor/dreamerbird/dreamerbird-camera-studio-0.2.0.tgz",
+      "@dreamerbird/core": "file:vendor/dreamerbird/dreamerbird-core-1.0.0.tgz",
+      "@dreamerbird/dataverse": "file:vendor/dreamerbird/dreamerbird-dataverse-1.0.0.tgz",
+      "@dreamerbird/r3f": "file:vendor/dreamerbird/dreamerbird-r3f-1.0.0.tgz",
+      "@dreamerbird/react": "file:vendor/dreamerbird/dreamerbird-react-1.0.0.tgz",
+      "@dreamerbird/saaz": "file:vendor/dreamerbird/dreamerbird-saaz-1.0.0.tgz",
+      "@dreamerbird/studio": "file:vendor/dreamerbird/dreamerbird-studio-1.0.0.tgz",
+      "@dreamerbird/sync-server": "file:vendor/dreamerbird/dreamerbird-sync-server-1.0.0.tgz",
+      "@dreamerbird/utils": "file:vendor/dreamerbird/dreamerbird-utils-0.7.0.tgz"
+    },
     "onlyBuiltDependencies": [
       "better-sqlite3",
       "esbuild"
