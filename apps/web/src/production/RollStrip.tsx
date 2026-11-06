@@ -123,7 +123,7 @@ export function RollStrip({
               aria-current={active ? 'true' : undefined}
               onClick={() => onSelect(roll.id)}
               className={cn(
-                'flex w-52 shrink-0 cursor-pointer flex-col gap-1 rounded-sm bg-card px-3 py-2 ring-1 transition-[opacity,box-shadow] duration-150',
+                'flex w-44 shrink-0 cursor-pointer flex-col gap-1 rounded-sm bg-card px-3 py-2 ring-1 transition-[opacity,box-shadow] duration-150',
                 active
                   ? 'ring-2 ring-(--outline-active) shadow-sm'
                   : 'opacity-70 ring-white/15 hover:opacity-100 hover:ring-white/30',

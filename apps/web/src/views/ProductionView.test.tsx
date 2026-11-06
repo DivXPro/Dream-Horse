@@ -412,6 +412,8 @@ describe('ProductionView 场次导航与泳道', () => {
     const nameButton = within(frames).getByTestId(`roll-select-${rollA.id}`)
     expect(nameButton).toHaveTextContent('胶片 1')
     expect(nameButton).not.toHaveClass('hover:bg-muted/60')
+    expect(within(frames).getByTestId(`roll-card-${rollA.id}`)).toHaveClass('w-44')
+    expect(within(frames).getByTestId(`roll-card-${rollB.id}`)).toHaveClass('w-44')
     for (const frame of [
       within(frames).getByTestId(`roll-card-${rollA.id}`),
       within(frames).getByTestId(`roll-card-${rollB.id}`),
