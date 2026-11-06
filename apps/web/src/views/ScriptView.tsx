@@ -197,8 +197,8 @@ export function ScriptView() {
         className={cn(
           'absolute inset-y-0 right-0 flex w-70 flex-col border-l border-border bg-sidebar pt-20 backdrop-blur-xl transition-transform motion-reduce:transition-none',
           panelOpen
-            ? 'translate-y-0 duration-400 [transition-timing-function:cubic-bezier(0.22,1.18,0.36,1)]'
-            : 'translate-y-full duration-350 ease-in-out',
+            ? 'translate-x-0 duration-400 [transition-timing-function:cubic-bezier(0.22,1.18,0.36,1)]'
+            : 'translate-x-full duration-350 ease-in-out',
         )}
       >
         {panelContent}

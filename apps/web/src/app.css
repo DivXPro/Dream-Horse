@@ -136,6 +136,13 @@
     /* Card resize 动效令牌(transitions.dev card-resize 默认值)。 */
     --resize-dur: 300ms;
     --resize-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    /* Toast open/close 动效令牌(transitions.dev toast 默认值,open/close 非对称)。 */
+    --toast-open: 350ms;
+    --toast-close: 250ms;
+    --toast-distance: 16px;
+    --toast-blur: 2px;
+    --toast-scale: 0.97;
+    --toast-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .dark {
@@ -538,6 +545,70 @@ svg.lucide {
 
 @media (prefers-reduced-motion: reduce) {
   .t-resize-rows {
+    transition: none !important;
+  }
+}
+
+/* Toast open/close(transitions.dev toast 同款配方):淡入 + 交叉模糊 +
+ * 微缩放,open 慢(350ms)close 快(250ms),单一 class 靠 transition
+ * 取值切换制造非对称。 */
+.t-toast {
+  opacity: 0;
+  transform: translateY(var(--toast-distance)) scale(var(--toast-scale));
+  filter: blur(var(--toast-blur));
+  will-change: transform, opacity, filter;
+  transition:
+    opacity var(--toast-close) var(--toast-ease),
+    transform var(--toast-close) var(--toast-ease),
+    filter var(--toast-close) var(--toast-ease);
+}
+
+.t-toast.is-open {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  filter: blur(0);
+  transition:
+    opacity var(--toast-open) var(--toast-ease),
+    transform var(--toast-open) var(--toast-ease),
+    filter var(--toast-open) var(--toast-ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .t-toast {
+    transition: none !important;
+  }
+}
+
+/* 把 toast 配方接到 sonner 上:sonner 用 data-mounted/data-removed 驱动,
+ * 位移沿用它的 var(--y)(多条堆叠的位置偏移由 JS 内联,不能覆盖),
+ * 时长/缓动/模糊/缩放换成本项目令牌。选择器特异性高于 sonner 注入的
+ * 规则;swipe-out 走它自己的 keyframe 动画,不受影响。 */
+[data-sonner-toaster] [data-sonner-toast] {
+  opacity: 0;
+  filter: blur(var(--toast-blur));
+  transform: var(--y) scale(var(--toast-scale));
+  transition:
+    opacity var(--toast-close) var(--toast-ease),
+    transform var(--toast-close) var(--toast-ease),
+    filter var(--toast-close) var(--toast-ease),
+    height 400ms,
+    box-shadow 200ms;
+}
+
+[data-sonner-toaster] [data-sonner-toast][data-mounted='true']:not([data-removed='true']) {
+  opacity: 1;
+  filter: blur(0);
+  transform: var(--y) scale(1);
+  transition:
+    opacity var(--toast-open) var(--toast-ease),
+    transform var(--toast-open) var(--toast-ease),
+    filter var(--toast-open) var(--toast-ease),
+    height 400ms,
+    box-shadow 200ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-sonner-toaster] [data-sonner-toast] {
     transition: none !important;
   }
 }
