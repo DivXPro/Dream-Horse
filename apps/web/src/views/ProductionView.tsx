@@ -31,6 +31,7 @@ import {
   SelectTrigger,
 } from '@/components/ui/select'
 import { Button } from '@/components/ui/button'
+import { IconSwap } from '@/components/ui/icon-swap'
 import { useAppRuntime } from '../runtime.js'
 import { useHashRoute } from '../router.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
@@ -487,7 +488,7 @@ export function ProductionView() {
                   />
                 }
               >
-                {showOmitted ? <Eye /> : <EyeOff />}
+                <IconSwap state={showOmitted ? 'a' : 'b'} iconA={<Eye />} iconB={<EyeOff />} />
               </TooltipTrigger>
               <TooltipContent side="bottom">
                 {showOmitted ? '隐藏 OMITTED 场次' : '显示 OMITTED 场次'}

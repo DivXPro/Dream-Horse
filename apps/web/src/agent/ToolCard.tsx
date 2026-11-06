@@ -1,4 +1,5 @@
 import { Loader2, Wrench } from 'lucide-react'
+import { IconSwap } from '@/components/ui/icon-swap'
 import { cn } from '@/lib/utils'
 
 /** AI SDK tool part: `type` is `tool-<name>`. */
@@ -90,7 +91,11 @@ export function ToolCard({ part }: { part: ToolPart }) {
         failed ? 'border-destructive/50 bg-destructive/10 text-destructive' : 'border-border bg-muted/50 text-muted-foreground',
       )}
     >
-      {running ? <Loader2 className="mt-0.5 size-3.5 animate-spin" /> : <Wrench className="mt-0.5 size-3.5" />}
+      <IconSwap
+        state={running ? 'a' : 'b'}
+        iconA={<Loader2 className="mt-0.5 size-3.5 animate-spin" />}
+        iconB={<Wrench className="mt-0.5 size-3.5" />}
+      />
       <div className="min-w-0">
         <span className="font-medium text-foreground">{label}</span>
         {running && <span className="ml-2">执行中…</span>}

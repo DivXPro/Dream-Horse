@@ -37,6 +37,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { IconSwap } from '@/components/ui/icon-swap'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
 import {
@@ -418,7 +419,11 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
                 data-testid={`flow-shot-gen-${shot.id}`}
                 onClick={() => void generate().catch(() => {})}
               >
-                {shot.imageAssetId !== undefined ? <RefreshCw /> : <ImageIcon />}
+                <IconSwap
+                  state={shot.imageAssetId !== undefined ? 'a' : 'b'}
+                  iconA={<RefreshCw />}
+                  iconB={<ImageIcon />}
+                />
               </Button>
             </div>
           }

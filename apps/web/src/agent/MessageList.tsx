@@ -5,6 +5,7 @@ import remarkGfm from 'remark-gfm'
 import type { UIMessage } from 'ai'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
+import { IconSwap } from '@/components/ui/icon-swap'
 import { ToolCard } from './ToolCard.js'
 import type { ToolPart } from './ToolCard.js'
 import { ThinkingDots } from './ThinkingDots.js'
@@ -68,7 +69,7 @@ function UserText({ text }: { text: string }) {
         }}
         className="mt-0.5 flex h-5 w-5 items-center justify-center opacity-70 hover:opacity-100"
       >
-        {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+        <IconSwap state={expanded ? 'a' : 'b'} iconA={<ChevronUp size={14} />} iconB={<ChevronDown size={14} />} />
       </button>
     </>
   )

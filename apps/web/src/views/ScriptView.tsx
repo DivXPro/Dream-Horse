@@ -12,6 +12,7 @@ import {
 import { exportDramaSnapshot, setPreferredFormat } from '@dreamloom/script-core'
 import type { EpisodeId, SceneId, ScriptFormat } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
+import { IconSwap } from '@/components/ui/icon-swap'
 import { SegmentedTabs } from '@/components/SegmentedTabs'
 import { cn } from '@/lib/utils'
 import { useAppRuntime } from '../runtime.js'
@@ -151,7 +152,6 @@ export function ScriptView() {
   const panelAction = (kind: 'info' | 'notes') => {
     const label = kind === 'notes' ? '便签' : '信息'
     const expanded = panelOpen && activeTab === kind
-    const Icon = expanded ? X : kind === 'notes' ? ClipboardPen : Info
     const actionLabel = expanded ? `关闭${label}` : label
     return (
       <Button
@@ -170,7 +170,11 @@ export function ScriptView() {
         }}
         className={cn(expanded && 'bg-muted text-foreground')}
       >
-        <Icon />
+        <IconSwap
+          state={expanded ? 'b' : 'a'}
+          iconA={kind === 'notes' ? <ClipboardPen /> : <Info />}
+          iconB={<X />}
+        />
       </Button>
     )
   }
@@ -218,7 +222,7 @@ export function ScriptView() {
               setShareOpen((open) => !open)
             }}
           >
-            {shareOpen ? <X /> : <Share2 />}
+            <IconSwap state={shareOpen ? 'a' : 'b'} iconA={<X />} iconB={<Share2 />} />
           </Button>
           {shareOpen && (
             <div

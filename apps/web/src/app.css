@@ -128,6 +128,11 @@
     --spacing: 0.25rem;
     /* 制片画布卡片阴影:Light 柔和双层,Dark 用全透明占位便于选中环复合。 */
     --shadow-flow-card: 0 2px 8px -2px rgb(0 0 0 / 0.06), 0 10px 28px -6px rgb(0 0 0 / 0.1);
+    /* Icon swap 动效令牌(transitions.dev icon-swap 默认值,motion-token 规范对齐)。 */
+    --icon-swap-dur: 250ms;
+    --icon-swap-blur: 2px;
+    --icon-swap-start-scale: 0.25;
+    --icon-swap-ease: ease-in-out;
 }
 
 .dark {
@@ -457,4 +462,42 @@ svg.lucide {
   border: 1px solid var(--border, #d8dcd9);
   border-radius: 8px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+}
+
+/* Icon swap(transitions.dev icon-swap 同款配方):两个图标叠在同一 grid 单元,
+ * 由外层 data-state="a"/"b" 切换——匹配的图标淡入,另一枚以 blur+scale 淡出。
+ * 动效令牌与 motion-token 规范一致:250ms ease-in-out 对称。
+ * 不要加 will-change:它会把每枚图标的光栅冻结在 0.25 起始缩放,
+ * 大图标放大时会模糊像素化。 */
+.t-icon-swap {
+  position: relative;
+  display: inline-grid;
+}
+
+.t-icon-swap .t-icon {
+  grid-area: 1 / 1;
+  transition:
+    opacity   var(--icon-swap-dur) var(--icon-swap-ease),
+    filter    var(--icon-swap-dur) var(--icon-swap-ease),
+    transform var(--icon-swap-dur) var(--icon-swap-ease);
+}
+
+.t-icon-swap[data-state='a'] .t-icon[data-icon='a'],
+.t-icon-swap[data-state='b'] .t-icon[data-icon='b'] {
+  opacity: 1;
+  filter: blur(0);
+  transform: scale(1);
+}
+
+.t-icon-swap[data-state='a'] .t-icon[data-icon='b'],
+.t-icon-swap[data-state='b'] .t-icon[data-icon='a'] {
+  opacity: 0;
+  filter: blur(var(--icon-swap-blur));
+  transform: scale(var(--icon-swap-start-scale));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .t-icon-swap .t-icon {
+    transition: none !important;
+  }
 }

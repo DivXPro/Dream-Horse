@@ -4,6 +4,7 @@ import { resolveInlineMentionText } from '@dreamloom/script-core'
 import type { EntityDictionary, EpisodeId, SceneId, ShotId, Shot } from '@dreamloom/script-core'
 import type { SceneProjection } from '@dreamloom/script-core'
 import { useScriptProjection } from '@dreamloom/script-react'
+import { IconSwap } from '@/components/ui/icon-swap'
 import { useAppRuntime } from '../runtime.js'
 
 const pad = (value: number) => String(value).padStart(2, '0')
@@ -118,7 +119,11 @@ function FragmentGroup({
             className="flex items-center gap-1 text-xs font-semibold"
             onClick={onToggle}
           >
-            {collapsed ? <ChevronRight className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+            <IconSwap
+              state={collapsed ? 'a' : 'b'}
+              iconA={<ChevronRight className="size-3.5" />}
+              iconB={<ChevronDown className="size-3.5" />}
+            />
             {pad(scene.order + 1)} - {shortIntExt(scene.intExt)}.{scene.locationName ?? ''}{' '}
             {scene.timeOfDay} ({shots.length})
           </button>

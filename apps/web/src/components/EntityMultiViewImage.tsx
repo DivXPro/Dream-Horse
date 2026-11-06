@@ -11,6 +11,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { IconSwap } from '@/components/ui/icon-swap'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ImageArea } from './ImageArea.js'
 import type { EntityCardMultiView } from './EntityCardGrid.js'
@@ -106,7 +107,7 @@ export function EntityMultiViewImage({
         data-testid={`gen-multi-view-${entityId}`}
         onClick={requestGenerate}
       >
-        {hasMultiView ? <RefreshCw /> : <Images />}
+        <IconSwap state={hasMultiView ? 'a' : 'b'} iconA={<RefreshCw />} iconB={<Images />} />
       </Button>
     </div>
   )

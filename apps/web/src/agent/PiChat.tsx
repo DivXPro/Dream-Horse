@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Menu, MessageSquarePlus, Sparkles, Trash2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '../components/ui/button.js'
+import { IconSwap } from '../components/ui/icon-swap.js'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js'
 import { useAppRuntime } from '../runtime.js'
 import { useHashRoute } from '../router.js'
@@ -180,24 +181,8 @@ export function PiChat() {
                   />
                 }
               >
-                {/* 历史侧栏开关:三横条 ↔ 关闭,icon-swap 交叉模糊(250ms 对称)。
-                    两图标同时挂载,离开时淡出+2px 模糊,进入时还原。 */}
-                <span className="relative flex size-4 items-center justify-center">
-                  <Menu
-                    aria-hidden
-                    className={cn(
-                      'absolute transition-all duration-[250ms] ease-in-out',
-                      historyOpen ? 'opacity-0 blur-[2px]' : 'opacity-100 blur-0',
-                    )}
-                  />
-                  <X
-                    aria-hidden
-                    className={cn(
-                      'absolute transition-all duration-[250ms] ease-in-out',
-                      historyOpen ? 'opacity-100 blur-0' : 'opacity-0 blur-[2px]',
-                    )}
-                  />
-                </span>
+                {/* 历史侧栏开关:三横条 ↔ 关闭,共享 IconSwap(transitions.dev icon-swap 配方)。 */}
+                <IconSwap state={historyOpen ? 'b' : 'a'} iconA={<Menu />} iconB={<X />} />
               </TooltipTrigger>
               <TooltipContent>会话历史</TooltipContent>
             </Tooltip>
