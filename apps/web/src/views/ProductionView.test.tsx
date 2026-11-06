@@ -912,11 +912,20 @@ describe('ProductionView 胶卷管理(卡条)', () => {
     expect(screen.getByTestId(`roll-duration-${rolls[1]!.id}`)).toHaveTextContent('Σ 5s / 15s')
   })
 
-  test('无胶卷时画布显示空态提示', async () => {
+  test('无胶卷时画布显示带装饰插画和新建入口的整页空态', async () => {
     const { session, entityStore } = makeWorld()
     renderView(session, entityStore)
-    expect(await screen.findByTestId('production-no-roll')).toHaveTextContent('添加胶卷')
+
+    const emptyState = await screen.findByTestId('production-no-roll')
+    expect(within(emptyState).getByRole('heading', { name: '本场还没有胶卷' })).toBeInTheDocument()
+    expect(within(emptyState).getByText('添加第一卷，开始组织这场戏的画面分镜。')).toBeInTheDocument()
+    expect(emptyState.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+    expect(emptyState).toHaveClass('min-h-full', 'items-center', 'justify-center')
     expect(screen.getByTestId('roll-strip')).toBeInTheDocument()
+
+    fireEvent.click(within(emptyState).getByRole('button', { name: '添加胶卷' }))
+    expect(session.getProductionRollsByScene('scene_001' as SceneId)).toHaveLength(1)
+    expect(await screen.findByTestId('production-flow')).toBeInTheDocument()
   })
 
   test('胶卷卡菜单重命名,空名回落默认名', async () => {

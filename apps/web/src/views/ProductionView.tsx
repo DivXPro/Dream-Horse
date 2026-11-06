@@ -48,6 +48,7 @@ import {
   RollFlowNode,
   ShootFlowNode,
 } from '../production/nodes.js'
+import { ProductionEmptyState } from '../production/ProductionEmptyState.js'
 import { RollStrip } from '../production/RollStrip.js'
 import { SceneRail, type SceneRailItem } from '../production/SceneRail.js'
 
@@ -501,12 +502,7 @@ export function ProductionView() {
             />
           )}
           {currentRollModel === null ? (
-            <p
-              className="px-6 py-10 text-sm text-muted-foreground"
-              data-testid="production-no-roll"
-            >
-              本场还没有胶卷,点上方「+ 添加胶卷」新建一卷。
-            </p>
+            <ProductionEmptyState onAdd={addRoll} />
           ) : (
             flowContext && (
               <div className="min-h-0 flex-1" data-testid="production-flow">
