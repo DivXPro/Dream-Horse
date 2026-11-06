@@ -40,7 +40,7 @@ export type SceneVideoVersion = {
   createdAt: number
 }
 
-/** Per-scene (胶卷) view of the job list — what the flow shoot node renders. */
+/** Per-scene (胶片) view of the job list — what the flow shoot node renders. */
 export type SceneVideoState = {
   /** Latest running roll job — drives the 拍摄中 overlay. */
   activeJob: VideoGenJobDto | null

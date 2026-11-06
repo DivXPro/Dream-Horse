@@ -68,7 +68,7 @@ test('production image default prompt resolves mixed mentions and deleted prop s
   render(
     <ReactFlowProvider>
       <ProductionFlowContext.Provider value={context}>
-        {/* 分镜卡收在胶卷节点内,经 RollFlowNode 渲染。 */}
+        {/* 分镜卡收在胶片节点内,经 RollFlowNode 渲染。 */}
         <RollFlowNode />
       </ProductionFlowContext.Provider>
     </ReactFlowProvider>,

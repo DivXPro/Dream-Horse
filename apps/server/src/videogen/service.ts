@@ -69,9 +69,9 @@ type PersistedRequest = Omit<
   | 'voices'
 > & {
   shotId?: string
-  /** 制片胶卷: scene the roll belongs to. */
+  /** 制片胶片: scene the roll belongs to. */
   sceneId?: string
-  /** 制片胶卷: roll the job was shot from; groups jobs into one roll's versions. */
+  /** 制片胶片: roll the job was shot from; groups jobs into one roll's versions. */
   rollId?: string
   firstFrameAssetId?: string
   lastFrameAssetId?: string
@@ -356,7 +356,7 @@ export class VideoGenService implements GenJobAdvancer {
     const options = (typeof b['options'] === 'object' && b['options'] !== null ? b['options'] : {}) as VideoGenRequest['options']
     const brief = b['brief'] !== undefined && b['brief'] !== null ? parseVideoBrief(b['brief']) : undefined
 
-    // Roll-level fields (制片胶卷): timeline/artStyle mirror into the brief
+    // Roll-level fields (制片胶片): timeline/artStyle mirror into the brief
     // when no explicit brief ships, so composition always sees them.
     const artStyleBody = typeof b['artStyle'] === 'string' && b['artStyle'].length <= 100 ? (b['artStyle'] as string) : undefined
     if (b['artStyle'] !== undefined && artStyleBody === undefined) {

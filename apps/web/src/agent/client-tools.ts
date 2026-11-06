@@ -210,7 +210,7 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
     const incomingMs = input.shots.reduce((total, shot) => total + shot.durationMs, 0)
     if (existingMs + incomingMs > budgetMs) {
       throw new Error(
-        `create_production_shots failed: 分镜总时长 ${(existingMs + incomingMs) / 1000}s 超过胶卷预算 ${budgetMs / 1000}s`,
+        `create_production_shots failed: 分镜总时长 ${(existingMs + incomingMs) / 1000}s 超过胶片预算 ${budgetMs / 1000}s`,
       )
     }
     let order = existingShots.length

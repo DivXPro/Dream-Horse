@@ -301,7 +301,7 @@ describe('client script tools', () => {
     ).rejects.toThrow(/append_blocks failed/)
   })
 
-  test('create_production_shots 向指定胶卷追加并解析 @人物', async () => {
+  test('create_production_shots 向指定胶片追加并解析 @人物', async () => {
     const runtime = makeRuntime(true)
     const roll = addProductionRoll(runtime)
     const existing: ProductionShot = {
@@ -349,7 +349,7 @@ describe('client script tools', () => {
     expect(runtime.session.getProductionShotsByRoll(roll.id)).toEqual([])
   })
 
-  test('create_production_shots 在现有与新增总时长超过胶卷预算时整批拒绝', async () => {
+  test('create_production_shots 在现有与新增总时长超过胶片预算时整批拒绝', async () => {
     const runtime = makeRuntime(true)
     const roll = addProductionRoll(runtime)
     runtime.session.upsertProductionRoll({ ...roll, budgetSec: 5 })
@@ -373,7 +373,7 @@ describe('client script tools', () => {
     expect(runtime.session.getProductionShotsByRoll(roll.id)).toHaveLength(1)
   })
 
-  test('create_production_shots 拒绝超过空胶卷预算的整批分镜', async () => {
+  test('create_production_shots 拒绝超过空胶片预算的整批分镜', async () => {
     const runtime = makeRuntime(true)
     const roll = addProductionRoll(runtime)
     await expect(

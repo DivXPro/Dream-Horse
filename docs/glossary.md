@@ -11,7 +11,7 @@ Drama（剧目）
     ├── Script（剧本）── Scene（场次）
     ├── Character / Location / Prop / World setting（人物 / 场地 / 道具 / 世界观）
     └── Storyboard → Shot（分镜 → 镜头）
-        └── Production → Film roll → Cut（制片 → 胶卷 → 成片）
+        └── Production → Film roll → Cut（制片 → 胶片 → 成片）
 ```
 
 「剧本」是 Drama 里的一份文档，不是容器。容器承载写作、资产、分镜、制片与视频生成，
@@ -28,7 +28,7 @@ Drama（剧目）
 | 场次 | Scene | `SceneId`、`sceneIndex`、`SceneRail` |
 | 分镜 | Storyboard | `storyboard` 路由与标签页 |
 | 镜头 | Shot | `Shot`（剧本侧分镜）、`ProductionShot`（制片侧镜头） |
-| 胶卷 | Film roll | `ProductionRoll`、`rollId` |
+| 胶片 | Film roll | `ProductionRoll`、`rollId` |
 | 制片 | Production | `ProductionView`、`production` 路由 |
 | 成片 | Cut | videogen 产出，落 `assets` |
 | 人物 | Character | `characters` |

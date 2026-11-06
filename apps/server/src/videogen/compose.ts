@@ -40,7 +40,7 @@ export type VideoBrief = {
   location: { name: string; description?: string; imageAssetId?: string } | null
   /** 美术风格 (production-level). */
   artStyle?: string
-  /** Roll-level shot timeline; present for 胶卷级 jobs, absent for per-shot. */
+  /** Roll-level shot timeline; present for 胶片级 jobs, absent for per-shot. */
   shots?: VideoBriefShot[]
 }
 
@@ -99,7 +99,7 @@ export function templateCompose(input: ComposeInput): ComposeResult {
     camera?.lens,
   ].filter((term): term is string => typeof term === 'string' && term !== '')
   if (cameraTerms.length > 0) lines.push(`镜头:${cameraTerms.join(',')}`)
-  // Roll-level timeline: 镜头表 with per-shot beats (胶卷级整条视频).
+  // Roll-level timeline: 镜头表 with per-shot beats (胶片级整条视频).
   if (brief?.shots && brief.shots.length > 0) {
     const total = brief.shots.reduce((sum, shot) => sum + shot.durationSec, 0)
     lines.push(`镜头表:${brief.shots.length} 个镜头,共 ${total} 秒。`)

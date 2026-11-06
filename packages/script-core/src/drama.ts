@@ -563,7 +563,7 @@ export class DramaSession {
     }, 'resetSceneCanvas')
   }
 
-  // ── production rolls (制片胶卷) ─────────────────────────────────────────
+  // ── production rolls (制片胶片) ─────────────────────────────────────────
 
   getProductionRoll(rollId: ProductionRollId): ProductionRoll | undefined {
     const raw = getProductionRollsMap(this.doc).get(rollId) as ProductionRoll | undefined

@@ -138,9 +138,9 @@ export function clientScriptToolDeclarations() {
     }),
 
     create_production_shots: clientTool({
-      description: '智能分镜:向指定制片胶卷追加画面分镜。先读取剧本与目标胶卷,按用户给定的总时长拆分;只写制片分镜,不写剧本分镜。',
+      description: '智能分镜:向指定制片胶片追加画面分镜。先读取剧本与目标胶片,按用户给定的总时长拆分;只写制片分镜,不写剧本分镜。',
       inputSchema: z.object({
-        rollId: z.string().describe('目标制片胶卷 ID'),
+        rollId: z.string().describe('目标制片胶片 ID'),
         shots: z.array(z.object({
           description: z.string().min(1).describe('可拍的画面描述;人物用 @真名 标记,人物须已在字典中'),
           durationMs: z.number().int().min(1000).max(15000),

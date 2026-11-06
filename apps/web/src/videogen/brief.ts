@@ -34,7 +34,7 @@ export type VideoBrief = {
   location: { name: string; description?: string; imageAssetId?: string } | null
   /** 美术风格 (production-level). */
   artStyle?: string
-  /** Roll-level shot timeline; present for 胶卷级 jobs, absent for per-shot. */
+  /** Roll-level shot timeline; present for 胶片级 jobs, absent for per-shot. */
   shots?: VideoBriefShot[]
 }
 
@@ -117,7 +117,7 @@ export function assembleVideoBrief(
 }
 
 /**
- * Build the brief for a whole roll (胶卷级整条视频, one scene = one roll):
+ * Build the brief for a whole roll (胶片级整条视频, one scene = one roll):
  * - characters are the union of every shot's @-mentions, deduped in
  *   first-occurrence order across the ordered shot list
  * - location comes from the scene heading's locationId, when it resolves

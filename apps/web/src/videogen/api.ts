@@ -26,9 +26,9 @@ export type VideoGenJobRequest = {
   composedPrompt?: string
   /** Which composer produced composedPrompt ('template' | 'minimax-chat'). */
   composerEngine?: string
-  /** 制片胶卷: the scene this roll-level job belongs to. */
+  /** 制片胶片: the scene this roll-level job belongs to. */
   sceneId?: string
-  /** 制片胶卷: the roll this job was shot from (多胶卷分组键). */
+  /** 制片胶片: the roll this job was shot from (多胶片分组键). */
   rollId?: string
   /** 文字分镜 timeline driving the roll video. */
   timeline?: { text: string; durationSec: number; shotId?: string; keyframeAssetId?: string }[]
@@ -140,7 +140,7 @@ export type CreateVideoJobBody = {
   seed?: number
   /** Structured materials (v2) — the server composes the final prompt from it. */
   brief?: VideoBrief
-  /** 制片胶卷 roll-level fields (the production view's 开机拍摄). */
+  /** 制片胶片 roll-level fields (the production view's 开机拍摄). */
   sceneId?: string
   rollId?: string
   timeline?: { text: string; durationSec: number; shotId?: string; keyframeAssetId?: string }[]
