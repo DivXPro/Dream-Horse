@@ -1,0 +1,87 @@
+import { randomBytes } from 'node:crypto'
+import { mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { createServerRuntime } from '@dreamloom/server/runtime'
+import fastifyStatic from '@fastify/static'
+
+/**
+ * 桌面宿主(Electron main,Task 5)内嵌的应用 runtime:
+ * 启动 server、把 web 构建产物托管在同一 origin、并强制本地令牌。
+ * 本模块是纯 Node(不触碰 Electron API),可在 vitest 下直接单测。
+ */
+export type StartDesktopRuntimeOptions = {
+  /** 数据目录:sqlite db 与 local assets 落在其下(自动创建)。 */
+  userDataDir: string
+  /** 打包资源目录:包含 drizzle/ 与 agent-skills/ 子目录。 */
+  resourcesDir: string
+  /** web 构建产物目录:包含 index.html。 */
+  webDistDir: string
+  /** 额外环境变量(覆盖 process.env;如存储/Provider 配置)。 */
+  env?: Record<string, string | undefined>
+}
+
+export type DesktopRuntime = {
+  /** http://127.0.0.1:<port>(port 由 OS 分配,保证不撞 8787)。 */
+  origin: string
+  /** base64url,32 随机字节;Electron 窗口加载 origin 时注入请求头。 */
+  token: string
+  /** 幂等:重复调用安全。 */
+  close(): Promise<void>
+}
+
+export async function startDesktopRuntime(
+  opts: StartDesktopRuntimeOptions,
+): Promise<DesktopRuntime> {
+  const userDataDir = opts.userDataDir
+  await mkdir(userDataDir, { recursive: true })
+  // local storage 是惰性建目录;桌面数据布局要确定(打包/卸载依赖),
+  // 启动时即建好 assets。
+  await mkdir(join(userDataDir, 'assets'), { recursive: true })
+
+  const token = randomBytes(32).toString('base64url')
+
+  const runtime = await createServerRuntime({
+    dataDir: userDataDir,
+    env: {
+      ...process.env,
+      ...opts.env,
+      ASSET_STORAGE: 'local',
+      ASSET_DIR: join(userDataDir, 'assets'),
+    },
+    migrationsFolder: join(opts.resourcesDir, 'drizzle'),
+    agentSkillsDir: pathToFileURL(join(opts.resourcesDir, 'agent-skills') + '/'),
+    localApiToken: token,
+    enableJobSweep: true,
+    jobSweepIntervalMs: 15_000,
+  })
+
+  try {
+    // API 路由已在 createServerRuntime 内注册;静态托管后注册,
+    // /api/* 优先匹配,不会落入 index.html。
+    await runtime.app.register(fastifyStatic, { root: opts.webDistDir })
+    await runtime.app.listen({ host: '127.0.0.1', port: 0 })
+  } catch (err) {
+    // 监听/静态托管失败:尽力释放 runtime(sweep + sqlite)再原样上抛。
+    await runtime.close().catch(() => {})
+    throw err
+  }
+
+  const address = runtime.app.server.address()
+  if (typeof address !== 'object' || address === null || typeof address.port !== 'number') {
+    await runtime.close().catch(() => {})
+    throw new Error(`unexpected server address: ${JSON.stringify(address)}`)
+  }
+  const origin = `http://127.0.0.1:${address.port}`
+
+  let closed = false
+  return {
+    origin,
+    token,
+    async close() {
+      if (closed) return
+      closed = true
+      await runtime.close()
+    },
+  }
+}

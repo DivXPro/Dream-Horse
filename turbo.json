@@ -31,6 +31,15 @@
     "@dreamloom/script-react#test": {
       "dependsOn": ["^build", "@dreamloom/script-core#test"],
       "outputs": []
+    },
+    // Desktop runtime tests spin up a real server on a random loopback port
+    // and are fully self-contained (own vitest root under apps/desktop, no
+    // dependency on workspace build outputs — server build is a no-op tsc).
+    // Keep them free of ^build so they never race script-react's shared root
+    // vitest cache.
+    "@dreamloom/desktop#test": {
+      "dependsOn": [],
+      "outputs": []
     }
   }
 }
