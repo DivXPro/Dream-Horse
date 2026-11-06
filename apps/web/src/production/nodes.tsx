@@ -1291,8 +1291,16 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
               <span>历史版本({video.versions.length})</span>
               {selectedVersionNumber !== null && <span>· 当前 V{selectedVersionNumber}</span>}
             </button>
-            {versionsExpanded && (
-              <ol className="flex flex-col gap-0.5" data-testid={`flow-versions-${roll.id}`}>
+            {/* 历史版本列表始终挂载,折叠收进 0fr 轨道(card-resize 的 grid 变体);
+                inert 让折叠态内容退出键盘/读屏导航。 */}
+            <div
+              className={cn('t-resize-rows', versionsExpanded ? '[grid-template-rows:1fr]' : '[grid-template-rows:0fr]')}
+            >
+              <ol
+                className="t-resize-rows-content flex flex-col gap-0.5"
+                data-testid={`flow-versions-${roll.id}`}
+                {...(versionsExpanded ? {} : { inert: true })}
+              >
               {video.versions.map((version, versionIndex) => {
                 const selected = version.videoAssetId === selectedVersion?.videoAssetId
                 return (
@@ -1332,7 +1340,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
                 )
               })}
               </ol>
-            )}
+            </div>
           </div>
         )}
       </NodeShell>

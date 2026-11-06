@@ -224,14 +224,19 @@ export function ScriptView() {
           >
             <IconSwap state={shareOpen ? 'a' : 'b'} iconA={<X />} iconB={<Share2 />} />
           </Button>
-          {shareOpen && (
+          {/* 分享内容始终挂载,折叠收进 0fr 轨道(card-resize 的 grid 变体);
+              inert 让折叠态内容退出键盘/读屏导航。 */}
+          <div
+            className={cn('t-resize-rows', shareOpen ? '[grid-template-rows:1fr]' : '[grid-template-rows:0fr]')}
+          >
             <div
-              className="animate-in fade-in slide-in-from-left-2 overflow-hidden duration-250 motion-reduce:animate-none"
+              className="t-resize-rows-content"
               data-testid="script-share-content"
+              {...(shareOpen ? {} : { inert: true })}
             >
               <span className="px-2 text-xs whitespace-nowrap text-muted-foreground">分享功能即将开放</span>
             </div>
-          )}
+          </div>
         </div>
         <div className="mx-1 h-5 w-px bg-border" aria-hidden="true" />
         {panelAction('info')}

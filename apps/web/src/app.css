@@ -133,6 +133,9 @@
     --icon-swap-blur: 2px;
     --icon-swap-start-scale: 0.25;
     --icon-swap-ease: ease-in-out;
+    /* Card resize 动效令牌(transitions.dev card-resize 默认值)。 */
+    --resize-dur: 300ms;
+    --resize-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .dark {
@@ -498,6 +501,43 @@ svg.lucide {
 
 @media (prefers-reduced-motion: reduce) {
   .t-icon-swap .t-icon {
+    transition: none !important;
+  }
+}
+
+/* Card resize(transitions.dev card-resize 同款配方):容器尺寸状态切换时
+ * 补间 width/height。只在 width/height 有显式值时生效;条件挂载内容
+ * 的展开收起请用 grid-template-rows 0fr↔1fr 技巧,本类不适用。
+ * 配方自带 will-change,仅用于频繁尺寸切换的卡片,静态卡片别挂。 */
+.t-resize {
+  transition:
+    width  var(--resize-dur) var(--resize-ease),
+    height var(--resize-dur) var(--resize-ease);
+  will-change: width, height;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .t-resize {
+    transition: none !important;
+  }
+}
+
+/* Card resize 的 grid 变体:条件挂载内容的展开收起(手风琴)。
+ * 外层 .t-resize-rows 过渡 grid-template-rows,内层固定 .t-resize-rows-content
+ * (min-height:0 + overflow:hidden)收进 0fr 轨道;与 .t-resize 共享 --resize-*
+ * 令牌。折叠时调用方自行补 inert/aria-hidden,内容仍在 DOM 内。 */
+.t-resize-rows {
+  display: grid;
+  transition: grid-template-rows var(--resize-dur) var(--resize-ease);
+}
+
+.t-resize-rows > .t-resize-rows-content {
+  min-height: 0;
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .t-resize-rows {
     transition: none !important;
   }
 }

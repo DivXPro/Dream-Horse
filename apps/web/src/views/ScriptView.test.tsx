@@ -32,23 +32,23 @@ test('信息和便签共用右栏，再次点击当前入口会收起', () => {
   fireEvent.click(info)
   expect(screen.getByTestId('script-right-panel')).toHaveAttribute('data-state', 'open')
   expect(info).toHaveAttribute('aria-expanded', 'true')
-  expect(info.querySelector('svg')).toHaveClass('lucide-x')
+  expect(info.querySelector('[data-icon="b"] svg')).toHaveClass('lucide-x')
   expect(info).toHaveClass('bg-muted')
   expect(screen.getByText('剧本数据')).toBeInTheDocument()
 
   fireEvent.click(comments)
   expect(screen.getByTestId('script-right-panel')).toHaveAttribute('data-state', 'open')
   expect(info).toHaveAttribute('aria-expanded', 'false')
-  expect(info.querySelector('svg')).toHaveClass('lucide-info')
+  expect(info.querySelector('[data-icon="a"] svg')).toHaveClass('lucide-info')
   expect(comments).toHaveAttribute('aria-expanded', 'true')
-  expect(comments.querySelector('svg')).toHaveClass('lucide-x')
+  expect(comments.querySelector('[data-icon="b"] svg')).toHaveClass('lucide-x')
   expect(comments).toHaveClass('bg-muted')
   expect(screen.getByTestId('script-notes-panel-content')).toBeInTheDocument()
 
   fireEvent.click(comments)
   expect(screen.getByTestId('script-right-panel')).toHaveAttribute('data-state', 'closed')
   expect(comments).toHaveAttribute('aria-expanded', 'false')
-  expect(comments.querySelector('svg')).toHaveClass('lucide-clipboard-pen')
+  expect(comments.querySelector('[data-icon="a"] svg')).toHaveClass('lucide-clipboard-pen')
   expect(comments).not.toHaveClass('bg-muted')
 })
 
@@ -63,7 +63,8 @@ test('分享在工具条内向左展开，不打开信息侧栏', () => {
   expect(screen.getByTestId('script-right-action-share')).toHaveClass('bg-muted')
   expect(screen.getByTestId('script-right-action-share').querySelector('svg')).toHaveClass('lucide-x')
   fireEvent.click(screen.getByRole('button', { name: '关闭分享' }))
-  expect(screen.queryByTestId('script-share-content')).not.toBeInTheDocument()
+  // 分享内容始终挂载做尺寸动画,折叠态以 inert 退出交互。
+  expect(screen.getByTestId('script-share-content')).toHaveAttribute('inert')
 })
 
 test('分享与信息、便签开关互不影响', () => {
@@ -99,5 +100,5 @@ test('开关右栏不会重挂载工具条，Escape 会关闭当前展开内容'
 
   fireEvent.click(screen.getByTestId('script-right-action-share'))
   fireEvent.keyDown(window, { key: 'Escape' })
-  expect(screen.queryByTestId('script-share-content')).not.toBeInTheDocument()
+  expect(screen.getByTestId('script-share-content')).toHaveAttribute('inert')
 })

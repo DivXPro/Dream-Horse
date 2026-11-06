@@ -1589,8 +1589,8 @@ describe('ProductionView 开拍链路(按卷)', () => {
     const versionsToggle = within(shootA).getByRole('button', {
       name: /历史版本\(1\).*当前 V1/,
     })
-    // 历史版本默认折叠,点击后才展开列表。
-    expect(screen.queryByTestId(`flow-versions-${rollA.id}`)).not.toBeInTheDocument()
+    // 历史版本默认折叠(内容始终挂载做尺寸动画,折叠态以 inert 退出交互)。
+    expect(screen.getByTestId(`flow-versions-${rollA.id}`)).toHaveAttribute('inert')
     fireEvent.click(versionsToggle)
     expect(await screen.findByTestId(`flow-versions-${rollA.id}`)).toBeInTheDocument()
 
