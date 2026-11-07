@@ -109,6 +109,37 @@ node apps/desktop/scripts/win-launch-smoke.mjs   # Windows 最小冒烟
 > `DREAMLOOM_USER_DATA_DIR` 生效之前获取,同机已有实例会让临时副本立即退出。
 > CI runner 上没有这个冲突。
 
+## 原生 OCR helper
+
+扫描版 PDF 的 OCR 引擎按平台分发,相关源文件在 `apps/desktop/native-src/`:
+
+| 平台 | helper | 构建方式 | 打包位置 |
+|---|---|---|---|
+| macOS | `vision-ocr`(Vision.framework) | `scripts/build-native-helpers.mjs` 在 darwin 上用 `swiftc` 分别编译 arm64 / x86_64,再 `lipo` 成 universal binary,权限 0755;需要 Xcode CLT | `Contents/Resources/app.asar.unpacked/native/vision-ocr` |
+| Windows | `windows-ocr.ps1`(Windows.Media.Ocr) | 所有平台直接复制,不需要编译 | `resources/app.asar.unpacked/native/windows-ocr.ps1` |
+
+- `pnpm build`(`apps/desktop`)会先跑 `build-native-helpers.mjs` 生成 `native/`;
+  `electron-builder.yml` 通过 `files: native/**` 收进 asar,并用
+  `asarUnpack: native/**` 解包到 `app.asar.unpacked/`——asar 虚拟路径虽然
+  `existsSync` 为真,但 `child_process` 无法执行。
+- 运行时 `src/runtime.ts` 的 `resolveNativeAsset` **优先**返回 unpacked 路径,
+  注入 `OCR_VISION_CMD` / `OCR_WINDOWS_SCRIPT`;同时注入
+  `OCR_CACHE_DIR=<userData>/ocr` 与 `OCR_AUTO_INSTALL=1`(见
+  `docs/desktop-release-checklist.md` 第 4 节的行为说明)。
+- 签名构建中 helper 位于 App bundle 内,electron-builder 会随嵌套二进制一起
+  签名;`codesign --verify --deep --strict` 覆盖它。签名/公证配置见下文。
+- 打包冒烟:`apps/desktop/scripts/check-ocr-helper.mjs <DreamLoom.app>` 断言
+  unpacked helper 存在且可执行、用 `@napi-rs/canvas` 生成含「内景 火车车厢」
+  的 PNG 送入 helper 并校验中文返回、已签名构建验签通过(未签名明确跳过)。
+  `smoke-packaged.sh` 在给临时副本改 bundle/重签**之前**调用它,并默认使用
+  `release/` 下唯一的 mac zip:
+
+  ```bash
+  cd apps/desktop
+  node scripts/check-ocr-helper.mjs /path/to/DreamLoom.app   # 单独校验
+  bash scripts/smoke-packaged.sh                              # 解包 + 应用启动冒烟
+  ```
+
 ## 数据目录(dev / 正式隔离)
 
 | 形态 | 应用文件夹 |

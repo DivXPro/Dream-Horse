@@ -1,11 +1,28 @@
 #!/bin/bash
 # 未签名打包产物冒烟测试(Task 6 验证):
-# 解包 zip → 剥签名/隔离 quarantine → 给临时副本的 main.cjs 打探针
+# 解包 zip → 校验原生 OCR helper → 剥签名/隔离 quarantine → 给临时副本的 main.cjs 打探针
 # (dist/main.cjs 经 asarUnpack 在 app.asar.unpacked 下,直接改)→
 # 隔离 userData 启动 → 断言 /api/health 200、UI index 可达、sqlite db 建立。
 set -euo pipefail
 
-SRC_ZIP="$1"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# 不带参数时使用 release/ 下唯一的 mac zip(package:mac 产物)。
+if [ "$#" -ge 1 ]; then
+  SRC_ZIP="$1"
+else
+  shopt -s nullglob
+  CANDIDATES=("$SCRIPT_DIR/../release"/DreamLoom-*-mac-*.zip)
+  shopt -u nullglob
+  if [ "${#CANDIDATES[@]}" -ne 1 ]; then
+    echo "usage: bash scripts/smoke-packaged.sh <DreamLoom-*-mac-*.zip>" >&2
+    echo "found ${#CANDIDATES[@]} matching archives in apps/desktop/release (need exactly 1)" >&2
+    exit 2
+  fi
+  SRC_ZIP="${CANDIDATES[0]}"
+fi
+test -f "$SRC_ZIP" || { echo "FAIL: package not found: $SRC_ZIP" >&2; exit 1; }
+
 WORK="$(mktemp -d /tmp/dreamloom-smoke.XXXXXX)"
 trap 'pkill -f "$WORK/DreamLoom.app/Contents/MacOS" 2>/dev/null || true; rm -rf "$WORK"' EXIT
 
@@ -16,6 +33,10 @@ MAIN_CJS="$APP/Contents/Resources/app.asar.unpacked/dist/main.cjs"
 
 test -x "$BIN" || { echo "FAIL: binary missing"; exit 1; }
 test -f "$MAIN_CJS" || { echo "FAIL: main entry not unpacked from asar"; exit 1; }
+
+# OCR helper 必须在 app.asar.unpacked/native/ 下真实存在、可执行并能识别中文;
+# 已签名构建还必须验签通过(未签名构建明确跳过)。此步必须在改 bundle/重签之前。
+node "$SCRIPT_DIR/check-ocr-helper.mjs" "$APP"
 
 # 本地令牌只经 webRequest 注入、不进日志:给临时副本注入探针才能从外部拿到 200。
 node -e '
@@ -37,7 +58,9 @@ codesign --force --deep --sign - "$APP"
 xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
 
 export DREAMLOOM_USER_DATA_DIR="$WORK/userdata"
-"$BIN" >"$WORK/app.log" 2>&1 &
+# --user-data-dir 让单实例锁也落在隔离目录:同机已安装的 DreamLoom 正在运行时,
+# 临时副本不会因共享默认 userData 而立刻退出(锁在 env 覆盖生效前获取)。
+"$BIN" --user-data-dir="$WORK/userdata" >"$WORK/app.log" 2>&1 &
 APP_PID=$!
 
 ORIGIN=""

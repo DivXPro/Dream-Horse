@@ -22,8 +22,9 @@
       虚拟机/新系统用户)上,对每个目标平台(macOS arm64 / macOS x64 /
       Windows x64)用正式安装包走完整流程:**安装 → 首次启动迁移 → 创建剧目
       → 配置 Provider Key → Agent SSE 对话 → 直接上传/base64 型图像生成
-      → 文本型 PDF 解析 → 退出重启后剧目/设置/资产全部保留**。任一步失败
-      即 blocker,修复后重跑。验收记录附在发布记录(第 2 节表格)中。
+      → 文本型 PDF 解析 → **扫描版(图片型)PDF OCR(行为见第 4 节,各平台
+      按本节 Windows 手工 smoke 验证)** → 退出重启后剧目/设置/资产全部保留**。
+      任一步失败即 blocker,修复后重跑。验收记录附在发布记录(第 2 节表格)中。
 - [ ] **全量回归通过**(在本机执行并留痕,模板见文末「回归记录」):
 
       ```bash
@@ -44,6 +45,11 @@
       (CI 内嵌自动断言,缺任一 arch 即失败)。**发布前人工复核** Release
       资产中的 `latest-mac.yml` 同时列出 `-mac-arm64.zip` 与 `-mac-x64.zip`
       并留痕;只列出一个 = 另一 arch 的 Mac 会被提供错误架构的包,禁止发布。
+- [ ] **OCR 运行时资产已发布**(Task 9):`ocr-runtime-v1` Release 可访问
+      (`curl -fsSL .../releases/download/ocr-runtime-v1/manifest.json`),且
+      manifest `assets` 含 `darwin-arm64` / `darwin-x64` / `win32-x64` 三个键。
+      Windows 系统 OCR 不可用时按需下载依赖它;资产或版本变更只能发新 tag
+      (见 [desktop-ocr-assets.md](desktop-ocr-assets.md)),禁止就地改已发布资产。
 - [ ] **图标资产已替换**(仅正式对外分发要求):当前仍是 electron-builder
       默认图标(Task 6 deferred minor),需补 `apps/desktop/build/icon.icns`
       与 `icon.ico`。内部测试发布不阻塞;面向真实用户的分发**必须**完成,
@@ -113,9 +119,42 @@
   版本中宣称支持自动更新。验收未过前,Release notes 与对外物料不得提及
   自动更新;测试/排查可用 `DREAMLOOM_DISABLE_AUTO_UPDATE=1` 彻底关闭
   updater(不注册监听、不发网络请求)。
-- **Tesseract OCR 未打包**:文本型 PDF 解析正常;扫描版(图片型)PDF 提取
-  文本时会报出明确错误(缺少 tesseract),App 其余功能不受影响、可继续
-  使用。桌面安装包不捆绑 tesseract,也不要求用户机器预装。
+- **OCR(扫描版/图片型 PDF)**:文本型 PDF 仍直接解析文字层;扫描版按平台走
+  以下链路,失败时返回明确错误码,App 其余功能不受影响、可继续使用:
+  - **macOS**:系统 Vision 内置(随包编译为 `vision-ocr` helper,经
+    `app.asar.unpacked/native/` 分发并随 App 一起签名),开箱即用,
+    **不下载**任何组件、不需要联网。
+  - **Windows**:优先用系统自带 Windows.Media.Ocr(同样**不下载**);仅当
+    系统 OCR 不可用时,首次需要才从 GitHub Releases 下载原生 tesseract 到
+    `<用户数据目录>/ocr/`(需联网)。安装包本身**不预置** tesseract 二进制,
+    也不要求用户机器预装。资产构建与发布见
+    [desktop-ocr-assets.md](desktop-ocr-assets.md)。
+  - **错误码**(`read_attachment` 返回值):
+    - `OCR_ENGINE_UNAVAILABLE`:没有任何可用引擎(系统 OCR 不可用、无缓存、
+      清单无当前平台资产,或自动下载未启用);
+    - `OCR_LANGUAGE_MISSING`:引擎存在但缺少请求的语言数据(如 tesseract
+      无 `chi_sim`/`eng`);
+    - `OCR_DOWNLOAD_FAILED`:自动下载/解压 OCR 组件失败(离线且无缓存时通常
+      是它)。
+  - **离线说明**:离线时 macOS 不受影响;Windows 在系统 OCR 可用或 tesseract
+    已缓存时也不受影响。离线 + 系统 OCR 不可用 + 无缓存时,会先尝试下载并
+    按失败环节返回上述错误码之一(不会静默成功或崩溃)。
+  - **Windows 手工 smoke(发布前在干净 Windows x64 机器执行)**:
+    - *有中文语言包*:确认系统已安装「中文(简体,中国)」语言及其 OCR
+      可选功能(Settings → Time & language → Language & region → 中文 →
+      Language options → Optional language features,或
+      `Get-WindowsCapability -Online | Where-Object Name -like 'Language.OCR*'`
+      应看到 `zh-CN` 已安装)。导入一份中文扫描版 PDF 并让 Agent 读取附件
+      → 应返回中文文本;`%APPDATA%\DreamLoom\ocr\` 不因该次读取生成
+      tesseract(证明系统 OCR 优先、无下载)。
+    - *无中文语言包*:移除中文语言/OCR 组件(仅留英文),启动前设置
+      `OCR_LANG=chi_sim` 强制请求中文;断网后读取同一附件 → 不得崩溃或卡住,
+      应返回明确错误码(`OCR_ENGINE_UNAVAILABLE` 或 `OCR_DOWNLOAD_FAILED`,
+      取决于是否走到下载);恢复联网重试 → 应自动下载 tesseract 到
+      `%APPDATA%\DreamLoom\ocr\` 并在再次读取时成功识别(之后断网仍可用,
+      命中缓存)。
+    - 两轮都确认 App 其余功能(新建剧目、文本型 PDF、Provider 配置)不受
+      影响;把结果与错误码记入发布记录。
 - **需要公网素材 URL 的 Provider 不可用**:桌面端 server 只监听
   `127.0.0.1`(随机端口 + 本地令牌),设置页的「素材公网地址」
   (`IMAGE_GEN_PUBLIC_BASE_URL` / `VIDEO_GEN_PUBLIC_BASE_URL`)在桌面端
