@@ -47,9 +47,11 @@
       并留痕;只列出一个 = 另一 arch 的 Mac 会被提供错误架构的包,禁止发布。
 - [ ] **OCR 运行时资产已发布**(Task 9):`ocr-runtime-v1` Release 可访问
       (`curl -fsSL .../releases/download/ocr-runtime-v1/manifest.json`),且
-      manifest `assets` 含 `darwin-arm64` / `darwin-x64` / `win32-x64` 三个键。
-      Windows 系统 OCR 不可用时按需下载依赖它;资产或版本变更只能发新 tag
-      (见 [desktop-ocr-assets.md](desktop-ocr-assets.md)),禁止就地改已发布资产。
+      manifest `assets` 含 `win32-x64` 键。**macOS 不发布也不下载** tesseract
+      资产(Vision 即兜底);Windows 系统 OCR 不可用时依赖该资产,桌面启动即
+      后台预热下载。资产或版本变更只能发新 tag 并 bump `OCR_ASSET_VERSION`
+      (见 [desktop-ocr-assets.md](desktop-ocr-assets.md)),禁止就地改已发布
+      资产。
 - [ ] **图标资产已替换**(仅正式对外分发要求):当前仍是 electron-builder
       默认图标(Task 6 deferred minor),需补 `apps/desktop/build/icon.icns`
       与 `icon.ico`。内部测试发布不阻塞;面向真实用户的分发**必须**完成,
@@ -123,11 +125,12 @@
   以下链路,失败时返回明确错误码,App 其余功能不受影响、可继续使用:
   - **macOS**:系统 Vision 内置(随包编译为 `vision-ocr` helper,经
     `app.asar.unpacked/native/` 分发并随 App 一起签名),开箱即用,
-    **不下载**任何组件、不需要联网。
-  - **Windows**:优先用系统自带 Windows.Media.Ocr(同样**不下载**);仅当
-    系统 OCR 不可用时,首次需要才从 GitHub Releases 下载原生 tesseract 到
-    `<用户数据目录>/ocr/`(需联网)。安装包本身**不预置** tesseract 二进制,
-    也不要求用户机器预装。资产构建与发布见
+    **不下载**任何 OCR 组件、不需要联网。桌面启动的后台预热可能探测一次
+    manifest,但 macOS 没有对应资产,不会产生下载。
+  - **Windows**:优先用系统自带 Windows.Media.Ocr。桌面**启动即在后台预热**
+    下载原生 tesseract(失败只记日志,不影响启动);系统 OCR 不可用(含
+    缺少中文语言包)时直接使用缓存里的 bundle,无需再等下载。安装包本身
+    **不预置** tesseract 二进制,也不要求用户机器预装。资产构建与发布见
     [desktop-ocr-assets.md](desktop-ocr-assets.md)。
   - **错误码**(`read_attachment` 返回值):
     - `OCR_ENGINE_UNAVAILABLE`:没有任何可用引擎(系统 OCR 不可用、无缓存、
@@ -140,19 +143,22 @@
     已缓存时也不受影响。离线 + 系统 OCR 不可用 + 无缓存时,会先尝试下载并
     按失败环节返回上述错误码之一(不会静默成功或崩溃)。
   - **Windows 手工 smoke(发布前在干净 Windows x64 机器执行)**:
+    - 说明:桌面启动会**创建** `%APPDATA%\DreamLoom\ocr\` 并在后台预热下载
+      tesseract(成功时落在 `ocr\tesseract\1\win32-x64\`)。目录存在本身不再
+      能证明「本次读取走了系统 OCR / 没有下载」,按下面两轮的**返回文本与是否
+      阻塞**判断。
     - *有中文语言包*:确认系统已安装「中文(简体,中国)」语言及其 OCR
       可选功能(Settings → Time & language → Language & region → 中文 →
       Language options → Optional language features,或
       `Get-WindowsCapability -Online | Where-Object Name -like 'Language.OCR*'`
       应看到 `zh-CN` 已安装)。导入一份中文扫描版 PDF 并让 Agent 读取附件
-      → 应返回中文文本;`%APPDATA%\DreamLoom\ocr\` 不因该次读取生成
-      tesseract(证明系统 OCR 优先、无下载)。
+      → 应返回中文文本,且读取不因等待下载而卡住(系统引擎是链上第一个)。
     - *无中文语言包*:移除中文语言/OCR 组件(仅留英文),启动前设置
-      `OCR_LANG=chi_sim` 强制请求中文;断网后读取同一附件 → 不得崩溃或卡住,
-      应返回明确错误码(`OCR_ENGINE_UNAVAILABLE` 或 `OCR_DOWNLOAD_FAILED`,
-      取决于是否走到下载);恢复联网重试 → 应自动下载 tesseract 到
-      `%APPDATA%\DreamLoom\ocr\` 并在再次读取时成功识别(之后断网仍可用,
-      命中缓存)。
+      `OCR_LANG=chi_sim` 强制请求中文;断网启动后读取同一附件 → 不得崩溃或
+      卡住,应返回明确错误码(`OCR_ENGINE_UNAVAILABLE` 或
+      `OCR_DOWNLOAD_FAILED`,取决于下载是否已进行到可映射的失败);恢复联网,
+      等后台预热完成后再次读取 → 应命中 `%APPDATA%\DreamLoom\ocr\tesseract\`
+      下的 tesseract 并成功识别(之后断网仍可用)。
     - 两轮都确认 App 其余功能(新建剧目、文本型 PDF、Provider 配置)不受
       影响;把结果与错误码记入发布记录。
 - **需要公网素材 URL 的 Provider 不可用**:桌面端 server 只监听

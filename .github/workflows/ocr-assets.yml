@@ -3,13 +3,14 @@ name: OCR Assets
 # 构建并发布按需安装的 Tesseract OCR 运行时资产(见 docs/desktop-ocr-assets.md)。
 #
 # 触发:
-# - push tag `ocr-runtime-*`:构建三平台归档,合并 manifest.json 后创建/更新
+# - push tag `ocr-runtime-*`:构建归档,写入 manifest.json 后创建/更新
 #   对应 tag 的 GitHub Release(资产与默认清单地址同源)。
 # - workflow_dispatch        :只构建并上传 Actions artifacts,不发布 Release。
 #
-# 每平台只在自己的 runner 上构建:System Tesseract 与 otool 依赖解析不可交叉。
-# manifest 的 URL 在构建时写成 `.../download/ocr-runtime-v<version>/<file>`,
-# version 来自 tag(`ocr-runtime-v2` → `2`)或手动输入的 version。
+# 按 spec 决策,macOS 不发布 tesseract 资产(Vision 即兜底);本矩阵只构建
+# Windows x64。manifest 的 URL 在构建时写成
+# `.../download/ocr-runtime-v<version>/<file>`,version 来自 tag
+# (`ocr-runtime-v2` → `2`)或手动输入的 version。
 
 on:
   push:
@@ -37,12 +38,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14
-            platform: darwin
-            arch: arm64
-          - os: macos-15-intel
-            platform: darwin
-            arch: x64
           - os: windows-latest
             platform: win32
             arch: x64
@@ -71,13 +66,6 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       # tesseract 主体只带 eng/osd;中文需要 tesseract-lang 提供 chi_sim。
-      - name: Install Tesseract (macOS)
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          set -euo pipefail
-          brew install tesseract tesseract-lang
-
       # 使用 UB Mannheim 的 Chocolatey 包(默认装在 C:\Program Files\Tesseract-OCR),
       # 再从 tessdata_fast 补齐脚本要求的语言(安装包不一定带 chi_sim)。
       - name: Install Tesseract (Windows)
@@ -106,27 +94,7 @@ jobs:
             "--version=${{ steps.version.outputs.version }}" \
             "--base-url=$BASE_URL"
 
-      # 发布前门禁:解压实测二进制,确保没有悬空 dylib/缺失 traineddata。
-      - name: Smoke test bundle (macOS)
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          set -euo pipefail
-          smoke="$RUNNER_TEMP/ocr-smoke"
-          rm -rf "$smoke"
-          mkdir -p "$smoke"
-          tar xzf dist/ocr/tesseract-darwin-*.tar.gz -C "$smoke"
-          export TESSDATA_PREFIX="$smoke/share/tessdata"
-          export DYLD_LIBRARY_PATH="$smoke/lib"
-          langs="$("$smoke/bin/tesseract" --list-langs)"
-          printf '%s\n' "$langs"
-          for lang in eng chi_sim; do
-            if ! printf '%s\n' "$langs" | grep -qx "$lang"; then
-              echo "bundle is missing language: $lang" >&2
-              exit 1
-            fi
-          done
-
+      # 发布前门禁:解压实测二进制,确保没有缺失 dll/traineddata。
       - name: Smoke test bundle (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -156,7 +124,7 @@ jobs:
           path: dist/ocr
           if-no-files-found: error
 
-  # 仅 tag push:汇总三个归档与各自的清单片段,合并 manifest.json 后发布。
+  # 仅 tag push:汇总 Windows 归档与清单片段,写入 manifest.json 后发布。
   release:
     name: Publish OCR runtime assets
     if: startsWith(github.ref, 'refs/tags/ocr-runtime-')
@@ -200,7 +168,7 @@ jobs:
             --out=dist \
             "--version=${{ steps.version.outputs.version }}"
 
-      # 发布门禁:manifest 必须覆盖矩阵的三个键,否则 provisioner 会漏平台。
+      # 发布门禁:manifest 必须覆盖 Windows x64,否则 provisioner 会漏平台。
       - name: Verify manifest covers all platforms
         shell: bash
         run: |
@@ -208,7 +176,7 @@ jobs:
           node --input-type=module -e "
             import { readFileSync } from 'node:fs'
             const manifest = JSON.parse(readFileSync('dist/manifest.json', 'utf8'))
-            const expected = ['darwin-arm64', 'darwin-x64', 'win32-x64']
+            const expected = ['win32-x64']
             for (const key of expected) {
               if (!manifest.assets[key]) throw new Error('manifest is missing ' + key)
             }
@@ -228,7 +196,6 @@ jobs:
             Native Tesseract OCR runtime bundles consumed by DreamLoom's on-demand OCR installer.
             Do not edit these assets by hand; see docs/desktop-ocr-assets.md.
           files: |
-            dist/ocr-assets-*/*.tar.gz
             dist/ocr-assets-*/*.zip
             dist/manifest.json
           fail_on_unmatched_files: true

@@ -41,20 +41,36 @@ function Await($Operation, [Type]$ResultType) {
     return $task.Result
 }
 
+# 语言包必须与已安装的 recognizer 语言匹配:显式 -Lang 时前缀匹配
+# (zh-Hans 可匹配 zh-Hans-CN);未指定时要求存在 zh-Hans* 引擎,
+# 只有英文包就按缺语言处理,不能静默接受乱码。
+$available = @(
+    [Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages |
+        ForEach-Object { $_.LanguageTag }
+)
+
 if ($Lang -ne '') {
-    # 只按请求的语言创建引擎;语言包缺失时不能悄悄回退到别的语言。
-    try {
-        $language = New-Object Windows.Globalization.Language $Lang
-        $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($language)
-    } catch {
-        $engine = $null
-    }
+    $matchedTag = $available | Where-Object {
+        $_ -eq $Lang -or $_.StartsWith("$Lang-")
+    } | Select-Object -First 1
 } else {
-    $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+    $matchedTag = $available | Where-Object { $_ -like 'zh-Hans*' } | Select-Object -First 1
+}
+
+if (-not $matchedTag) {
+    [Console]::Error.WriteLine("no OCR engine available for language '$Lang' (available: $($available -join ', '))")
+    exit 3
+}
+
+try {
+    $language = New-Object Windows.Globalization.Language $matchedTag
+    $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($language)
+} catch {
+    $engine = $null
 }
 
 if ($null -eq $engine) {
-    [Console]::Error.WriteLine("no OCR engine available for language '$Lang'")
+    [Console]::Error.WriteLine("failed to create OCR engine for language '$matchedTag'")
     exit 3
 }
 

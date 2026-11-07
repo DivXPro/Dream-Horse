@@ -140,7 +140,7 @@ describe('desktop OCR wiring', () => {
     const env = desktopOcrEnv('/data', pkg, 'darwin')
     expect(env['OCR_VISION_CMD']).toBe(join(pkg, 'native', 'vision-ocr'))
     expect(env['OCR_WINDOWS_SCRIPT']).toBeUndefined()
-    expect(env['OCR_CACHE_DIR']).toBe('/data/ocr')
+    expect(env['OCR_CACHE_DIR']).toBe(join('/data', 'ocr'))
     expect(env['OCR_AUTO_INSTALL']).toBe('1')
   })
 })
