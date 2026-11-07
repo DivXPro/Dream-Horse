@@ -12,7 +12,8 @@ const pkg = JSON.parse(readFileSync(join(desktopDir, 'package.json'), 'utf8')) a
   dependencies: Record<string, string>
   devDependencies: Record<string, string>
 }
-const buildScript: string = pkg.scripts.build
+const buildScript: string = pkg.scripts.build as string
+expect(buildScript, 'package.json scripts.build must exist').toBeTypeOf('string')
 const builder = parse(
   readFileSync(join(desktopDir, 'electron-builder.yml'), 'utf8'),
 ) as Record<string, unknown>
