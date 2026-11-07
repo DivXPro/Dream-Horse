@@ -4,7 +4,12 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import http from 'node:http'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { startDesktopRuntime, type DesktopRuntime } from '../src/runtime.js'
+import {
+  desktopOcrEnv,
+  resolveNativeAsset,
+  startDesktopRuntime,
+  type DesktopRuntime,
+} from '../src/runtime.js'
 
 /** 指向真实 server 资源(测试文件相对定位,worktree 内稳定)。 */
 const serverResourcesDir = fileURLToPath(new URL('../../server', import.meta.url))
@@ -109,6 +114,33 @@ describe('startDesktopRuntime', () => {
         headers: { 'x-dreamloom-local-token': runtime.token },
       }),
     ).rejects.toThrow()
+  })
+})
+
+describe('desktop OCR wiring', () => {
+  it('resolves a native helper beside the bundle and prefers the unpacked copy', async () => {
+    const pkg = join(workDir, 'pkg')
+    await mkdir(join(pkg, 'native'), { recursive: true })
+    await writeFile(join(pkg, 'native', 'vision-ocr'), '')
+    expect(resolveNativeAsset('vision-ocr', pkg)).toBe(join(pkg, 'native', 'vision-ocr'))
+    expect(resolveNativeAsset('windows-ocr.ps1', pkg)).toBeNull()
+
+    const asarPkg = join(workDir, 'asar-pkg')
+    await mkdir(join(asarPkg, 'app.asar.unpacked', 'native'), { recursive: true })
+    await writeFile(join(asarPkg, 'app.asar.unpacked', 'native', 'vision-ocr'), '')
+    expect(resolveNativeAsset('vision-ocr', join(asarPkg, 'app.asar')))
+      .toBe(join(asarPkg, 'app.asar.unpacked', 'native', 'vision-ocr'))
+  })
+
+  it('desktopOcrEnv advertises helper paths, cache dir and auto install', async () => {
+    const pkg = join(workDir, 'pkg-env')
+    await mkdir(join(pkg, 'native'), { recursive: true })
+    await writeFile(join(pkg, 'native', 'vision-ocr'), '')
+    const env = desktopOcrEnv('/data', pkg, 'darwin')
+    expect(env['OCR_VISION_CMD']).toBe(join(pkg, 'native', 'vision-ocr'))
+    expect(env['OCR_WINDOWS_SCRIPT']).toBeUndefined()
+    expect(env['OCR_CACHE_DIR']).toBe('/data/ocr')
+    expect(env['OCR_AUTO_INSTALL']).toBe('1')
   })
 })
 

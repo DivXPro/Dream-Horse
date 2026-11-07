@@ -1,8 +1,8 @@
 import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
-import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { dirname, join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createServerRuntime } from '@dreamloom/server/runtime'
 import fastifyStatic from '@fastify/static'
 
@@ -23,6 +23,54 @@ function resolveNativeBinding(): string | null {
   const unpacked = electronNativeBinding.replace(/app\.asar(?=$|\/)/, 'app.asar.unpacked')
   if (unpacked !== electronNativeBinding && existsSync(unpacked)) return unpacked
   return electronNativeBinding
+}
+
+// 模块目录:vitest 下是 <pkg>/src,bundle 里内联进 <pkg>/dist——都只需上跳一级即包根。
+const packageDir =
+  typeof __dirname === 'undefined'
+    ? join(dirname(fileURLToPath(import.meta.url)), '..')
+    : join(__dirname, '..')
+
+/**
+ * 解析随包分发的原生 OCR helper(<pkg>/native/<name>)。
+ * 打包后 native/** 在 asarUnpack 之下,真实文件位于 app.asar.unpacked;
+ * 与 resolveNativeBinding 同一套 asar 改写:存在 unpacked 副本时优先使用。
+ */
+export function resolveNativeAsset(
+  name: string,
+  pkgDir: string = packageDir,
+): string | null {
+  const candidate = join(pkgDir, 'native', name)
+  // 先看 unpacked:asar 虚拟路径即使 existsSync 为真,child_process 也无法执行。
+  const unpacked = candidate.replace(/app\.asar(?=$|\/)/, 'app.asar.unpacked')
+  if (unpacked !== candidate && existsSync(unpacked)) return unpacked
+  if (existsSync(candidate)) return candidate
+  return null
+}
+
+/**
+ * 桌面宿主的 OCR 环境变量:缓存目录与按需下载固定开启;
+ * 原生 helper 仅在对应平台且文件确实存在时注入(缺文件不能给 server 一个假路径)。
+ * 平台判断留在这个桌面适配层,server 只按 env 读取。
+ */
+export function desktopOcrEnv(
+  userDataDir: string,
+  pkgDir: string,
+  platform: NodeJS.Platform,
+): Record<string, string> {
+  const env: Record<string, string> = {
+    OCR_CACHE_DIR: join(userDataDir, 'ocr'),
+    OCR_AUTO_INSTALL: '1',
+  }
+  if (platform === 'darwin') {
+    const visionCmd = resolveNativeAsset('vision-ocr', pkgDir)
+    if (visionCmd) env['OCR_VISION_CMD'] = visionCmd
+  }
+  if (platform === 'win32') {
+    const windowsScript = resolveNativeAsset('windows-ocr.ps1', pkgDir)
+    if (windowsScript) env['OCR_WINDOWS_SCRIPT'] = windowsScript
+  }
+  return env
 }
 
 /**
@@ -71,6 +119,8 @@ export async function startDesktopRuntime(
     dataDir: userDataDir,
     env: {
       ...process.env,
+      // OCR 默认值在 opts.env 之前:调用方显式提供的同名键优先。
+      ...desktopOcrEnv(userDataDir, packageDir, process.platform),
       ...opts.env,
       ASSET_STORAGE: 'local',
       ASSET_DIR: join(userDataDir, 'assets'),
@@ -80,6 +130,8 @@ export async function startDesktopRuntime(
     localApiToken: token,
     enableJobSweep: true,
     jobSweepIntervalMs: 15_000,
+    // 桌面启动即预热 OCR 原生资产:首次导入附件时无需等待下载。
+    enableOcrPrefetch: true,
   })
 
   try {
