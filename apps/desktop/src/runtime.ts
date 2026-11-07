@@ -1,9 +1,19 @@
 import { randomBytes } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createServerRuntime } from '@dreamloom/server/runtime'
 import fastifyStatic from '@fastify/static'
+
+// Electron 的 ABI 与仓库内 Node 不同:better-sqlite3 需要独立的预编译副本
+// (scripts/ensure-electron-native.mjs 产物,落在 <pkg>/native/)。
+// 仅在 Electron 宿主下注入(process.versions.electron 判别;vitest/node 下为 null);
+// 本文件在 vitest 下是 <pkg>/src,bundle 里内联进 <pkg>/dist——深度一致。
+const electronNativeBinding =
+  process.versions.electron != null && typeof __dirname !== 'undefined'
+    ? join(__dirname, '..', 'native', 'better_sqlite3.node')
+    : null
 
 /**
  * 桌面宿主(Electron main,Task 5)内嵌的应用 runtime:
@@ -38,6 +48,11 @@ export async function startDesktopRuntime(
   // local storage 是惰性建目录;桌面数据布局要确定(打包/卸载依赖),
   // 启动时即建好 assets。
   await mkdir(join(userDataDir, 'assets'), { recursive: true })
+
+  // 桌面宿主(Electron)下注入 Electron ABI 的绑定路径;显式 env 优先。
+  if (electronNativeBinding && existsSync(electronNativeBinding)) {
+    process.env.BETTER_SQLITE3_BINDING ??= electronNativeBinding
+  }
 
   const token = randomBytes(32).toString('base64url')
 

@@ -6,10 +6,20 @@ import { createCanvas } from '@napi-rs/canvas'
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import type { PDFPageProxy } from 'pdfjs-dist'
 
-const require = createRequire(import.meta.url)
-const pdfjsRoot = join(dirname(require.resolve('pdfjs-dist/legacy/build/pdf.mjs')), '../..')
-const standardFontDataUrl = `${join(pdfjsRoot, 'standard_fonts')}/`
-const wasmUrl = `${join(pdfjsRoot, 'wasm')}/`
+// 惰性解析 pdfjs 资源路径:import.meta.url 在 CJS bundle 里不可用,
+// 顶层 createRequire 会让桌面宿主在模块加载时就崩。
+let cachedPdfjsAssetUrls: { standardFontDataUrl: string; wasmUrl: string } | null = null
+function pdfjsAssetUrls(): { standardFontDataUrl: string; wasmUrl: string } {
+  if (!cachedPdfjsAssetUrls) {
+    const require = createRequire(import.meta.url)
+    const pdfjsRoot = join(dirname(require.resolve('pdfjs-dist/legacy/build/pdf.mjs')), '../..')
+    cachedPdfjsAssetUrls = {
+      standardFontDataUrl: `${join(pdfjsRoot, 'standard_fonts')}/`,
+      wasmUrl: `${join(pdfjsRoot, 'wasm')}/`,
+    }
+  }
+  return cachedPdfjsAssetUrls
+}
 const textCache = new Map<string, Promise<string>>()
 
 export type PdfOcrOptions = {
@@ -50,7 +60,7 @@ async function recognizePage({ page }: { pageNumber: number; page: PDFPageProxy 
 async function extractUncached(data: Buffer, options: PdfOcrOptions): Promise<string> {
   const configuredBudget = Number(process.env['PDF_OCR_TIMEOUT_MS'] ?? 300000)
   const deadline = Date.now() + (Number.isFinite(configuredBudget) && configuredBudget > 0 ? configuredBudget : 300000)
-  const loadingTask = getDocument({ data: new Uint8Array(data), disableFontFace: true, standardFontDataUrl, wasmUrl })
+  const loadingTask = getDocument({ data: new Uint8Array(data), disableFontFace: true, ...pdfjsAssetUrls() })
   const document = await loadingTask.promise
   try {
     const pages: string[] = []

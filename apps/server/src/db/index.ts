@@ -15,7 +15,13 @@ export function createDb(dbPath: string, migrationsFolder: string) {
     // SaaS 形态落地时在此接入 drizzle-orm/node-postgres + 对应 migrator。
     throw new Error(`postgres 方言尚未实现,无法连接: ${dbPath.replace(/\/\/[^@]*@/, '//***@')}`)
   }
-  const sqlite = new Database(dbPath)
+  // BETTER_SQLITE3_BINDING:指向为宿主 ABI 编译的 better_sqlite3.node 绝对路径。
+  // 桌面宿主(Electron)与仓库内 Node 的 ABI 不同,宿主会预编译独立副本并经
+  // 此环境变量注入;未设置时走 better-sqlite3 默认的绑定解析。
+  const nativeBinding = process.env.BETTER_SQLITE3_BINDING
+  const sqlite = nativeBinding
+    ? new Database(dbPath, { nativeBinding })
+    : new Database(dbPath)
   sqlite.pragma('journal_mode = WAL')
   // better-sqlite3 默认关闭外键;声明了 ON DELETE cascade 的表(如 agent_messages)依赖它。
   sqlite.pragma('foreign_keys = ON')

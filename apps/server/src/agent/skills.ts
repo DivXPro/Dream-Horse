@@ -2,7 +2,14 @@ import { readdirSync, readFileSync } from 'node:fs'
 import type { Dirent } from 'node:fs'
 import { parse } from 'yaml'
 
-export const DEFAULT_AGENT_SKILLS_DIR = new URL('../../agent-skills/', import.meta.url)
+/**
+ * 默认 Agent Skills 目录(基于 import.meta.url,仅未打包场景安全;
+ * bundling 后 import.meta.url 不可信,宿主应显式注入 skillsDir)。
+ * 用函数而非顶层常量,避免 CJS bundle 在模块加载时就求值。
+ */
+export function defaultAgentSkillsDir(): URL {
+  return new URL('../../agent-skills/', import.meta.url)
+}
 
 const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const SKILL_REFERENCE = /^references\/[A-Za-z0-9][A-Za-z0-9._-]*\.md$/
@@ -73,7 +80,7 @@ function readPackage(skillId: string, skillsDir: URL): AgentSkillPackage {
   }
 }
 
-export function discoverAgentSkills(skillsDir: URL = DEFAULT_AGENT_SKILLS_DIR): AgentSkillSummary[] {
+export function discoverAgentSkills(skillsDir: URL = defaultAgentSkillsDir()): AgentSkillSummary[] {
   let entries: Dirent[]
   try {
     entries = readdirSync(skillsDir, { withFileTypes: true })
@@ -96,7 +103,7 @@ export function discoverAgentSkills(skillsDir: URL = DEFAULT_AGENT_SKILLS_DIR): 
 export function loadAgentSkillDocument(
   skillId: string,
   path: string = 'SKILL.md',
-  skillsDir: URL = DEFAULT_AGENT_SKILLS_DIR,
+  skillsDir: URL = defaultAgentSkillsDir(),
 ): AgentSkillDocument {
   const skill = readPackage(skillId, skillsDir)
   if (path === 'SKILL.md') {

@@ -34,7 +34,7 @@ import type { VideoGenEnvConfig } from './videogen/index.js'
 import type { AgentLlmEnvConfig } from './agent/llm/index.js'
 import { dirname, join } from 'node:path'
 import { createHash, timingSafeEqual } from 'node:crypto'
-import { DEFAULT_AGENT_SKILLS_DIR } from './agent/skills.js'
+import { defaultAgentSkillsDir } from './agent/skills.js'
 
 export type BuildServerOptions = {
   dbPath: string
@@ -69,7 +69,7 @@ export type BuildServerOptions = {
   providerSettingsKey?: Buffer
   /**
    * Agent Skills 目录(bundling 后 import.meta.url 不可信,由宿主注入)。
-   * 默认 {@link DEFAULT_AGENT_SKILLS_DIR}(基于 import.meta.url,仅未打包场景安全)。
+   * 默认 {@link defaultAgentSkillsDir()}(基于 import.meta.url,仅未打包场景安全)。
    */
   agentSkillsDir?: URL
   /**
@@ -171,7 +171,7 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   await providerSettings.load()
   providerSettings.applyTo(app)
   app.decorate('providerSettings', providerSettings)
-  app.decorate('agentSkillsDir', opts.agentSkillsDir ?? DEFAULT_AGENT_SKILLS_DIR)
+  app.decorate('agentSkillsDir', opts.agentSkillsDir ?? defaultAgentSkillsDir())
   if (opts.localApiToken) registerLocalApiGuard(app, opts.localApiToken)
   // 宿主关闭(含 Electron main 退出)时同步释放 better-sqlite3 连接。
   app.addHook('onClose', async () => {

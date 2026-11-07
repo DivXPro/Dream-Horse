@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { DEFAULT_AGENT_SKILLS_DIR, discoverAgentSkills } from './skills.js'
+import { defaultAgentSkillsDir, discoverAgentSkills } from './skills.js'
 
 const AGENT_PERSONA = `你是 Dream Loom（织梦机）,DreamLoom 的内置制片与创作助理。你可以读取与修改用户的剧本文档、维护人物、场地、道具与世界观设定、发起生图/生视频任务,并以创作顾问的身份讨论剧本与分镜。
 
@@ -18,7 +18,7 @@ const GUIDE_FILES = [
   ['screenwriting.md', '剧本创作原则'],
 ] as const
 
-export function buildAgentSystemPrompt(skillsDir: URL = DEFAULT_AGENT_SKILLS_DIR): string {
+export function buildAgentSystemPrompt(skillsDir: URL = defaultAgentSkillsDir()): string {
   const sections = [AGENT_PERSONA]
   for (const [file, title] of GUIDE_FILES) {
     try {
