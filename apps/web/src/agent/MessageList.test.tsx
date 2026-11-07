@@ -93,6 +93,13 @@ describe('MessageList error & edit interactions', () => {
 })
 
 describe('MessageList', () => {
+  test('empty conversation introduces creative collaboration', () => {
+    render(<MessageList messages={[]} status="ready" />)
+    expect(screen.getByText(/你的创作搭档/)).toBeDefined()
+    expect(screen.getByText(/梳理故事、打磨人物/)).toBeDefined()
+    expect(screen.getByText(/设计分镜和镜头/)).toBeDefined()
+  })
+
   test('user messages align right, assistant renders markdown text', () => {
     const messages: UIMessage[] = [
       { id: 'm1', role: 'user', parts: [{ type: 'text', text: '帮我分镜' }] },

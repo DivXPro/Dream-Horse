@@ -87,6 +87,17 @@ function typeAndSend(text: string) {
 }
 
 describe('ChatPanel', () => {
+  test('composer invites creative work instead of document operations', async () => {
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/attachments')) return jsonResponse({ attachments: [] })
+      if (url.includes('/messages')) return jsonResponse({ messages: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+    renderPanel(fetchFn)
+    expect(await screen.findByPlaceholderText(/梳理故事、打磨人物、设计分镜/)).toBeDefined()
+  })
+
   test('流式错误出现重试按钮,点击 regenerate 重新请求', async () => {
     let chatCalls = 0
     const fetchFn = vi.fn(async (input: RequestInfo | URL) => {

@@ -304,7 +304,7 @@ export function MessageList({
         <div ref={contentRef} className="space-y-3">
           {messages.length === 0 && (
             <p className="pt-8 text-center text-sm text-muted-foreground">
-              我是 Dream Loom（织梦机）,可以帮你读剧本、改文档、自动分镜、发起生图/生视频任务。
+              我是 Dream Loom（织梦机）,你的创作搭档。可以一起梳理故事、打磨人物、修改场景和对白,也能设计分镜和镜头。
             </p>
           )}
           {messages.map((m) => {

@@ -24,6 +24,15 @@ describe('buildAgentSystemPrompt', () => {
     expect(prompt).not.toContain('导演构思的三维检索思维')
   })
 
+  test('persona frames capabilities and feedback as filmmaking collaboration', () => {
+    const prompt = buildAgentSystemPrompt()
+    expect(prompt).toContain('懂剧作也懂拍摄表达的创作搭档')
+    expect(prompt).toContain('从创作工作而不是系统操作介绍能力')
+    expect(prompt).toContain('人物欲望、冲突、潜台词、节奏、场景调度和画面表达')
+    expect(prompt).toContain('说明作品发生了什么变化')
+    expect(prompt).toContain('建了几个场景、完成了哪些内容、新建了哪些人物')
+  })
+
   const tmp = mkdtempSync(join(tmpdir(), 'pi-prompt-'))
   afterAll(() => rmSync(tmp, { recursive: true, force: true }))
 
