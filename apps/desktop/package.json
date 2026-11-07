@@ -8,7 +8,7 @@
     "./runtime": "./src/runtime.ts"
   },
   "scripts": {
-    "build": "esbuild src/main.ts --bundle --platform=node --format=cjs --target=node22 --supported:dynamic-import=false --outfile=dist/main.cjs --external:electron --external:better-sqlite3 --external:@napi-rs/canvas --external:loro-crdt --external:pdfjs-dist",
+    "build": "node scripts/build-native-helpers.mjs && esbuild src/main.ts --bundle --platform=node --format=cjs --target=node22 --supported:dynamic-import=false --outfile=dist/main.cjs --external:electron --external:better-sqlite3 --external:@napi-rs/canvas --external:loro-crdt --external:pdfjs-dist",
     "dev:shell": "pnpm build && node scripts/dev-shell.mjs",
     "start:embedded": "pnpm build && node scripts/start-embedded.mjs",
     "test": "vitest run",
