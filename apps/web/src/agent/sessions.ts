@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { AgentClientConfig, AgentSessionDto } from './api.js'
 import { createAgentSession, deleteAgentSession, listAgentSessions } from './api.js'
@@ -53,12 +53,25 @@ export function groupSessionsByRecency(
 /** Session list + active selection for the Dream Loom chat panel. */
 export function useAgentSessions(cfg: AgentClientConfig) {
   const [sessions, setSessions] = useState<AgentSessionDto[]>([])
+  // 历史列表高亮的会话。activate 只改它,不重建面板。
   const [activeId, setActiveId] = useState<string | null>(null)
+  // 面板实际挂载的会话 + 挂载版本。只有显式导航(选历史会话 / 新会话 / 删除
+  // 当前会话)才切换或重建面板。activate 把 materialize 出来的会话设为 active
+  // 时绝不能再动它:首回合常以客户端工具(read_script 等)收尾,useChat 会在流
+  // 结束后自动续发一轮请求;此时 remount 会把续跑的流式输出丢进已卸载的
+  // useChat 实例,用户只看到「我先读一下…」就结束了。
+  const [panel, setPanel] = useState<{ id: string | null; version: number }>({ id: null, version: 0 })
+  const panelInitialized = useRef(false)
 
   const reload = useCallback(async () => {
     const { sessions: list } = await listAgentSessions(cfg)
     setSessions(list)
     setActiveId((current) => current ?? list[0]?.id ?? null)
+    // 仅首次加载自动挂载最近会话;之后的 reload(如删除失败回滚)不打断当前面板。
+    if (!panelInitialized.current) {
+      panelInitialized.current = true
+      setPanel((current) => ({ id: list[0]?.id ?? null, version: current.version }))
+    }
   }, [cfg])
 
   useEffect(() => {
@@ -67,38 +80,70 @@ export function useAgentSessions(cfg: AgentClientConfig) {
 
   // 「新会话」不落盘:只切到空白信息流(activeId=null)——空白会话不该产生
   // 真正的 session 行。首条消息提交时由 materialize 创建会话,首回合保存
-  // 成功后经 activate 激活,此时它才出现在历史列表里。
+  // 成功后经 activate 把它设为 active,此时它才出现在历史列表里。
   const createNew = useCallback(() => {
+    panelInitialized.current = true
     setActiveId(null)
+    setPanel((current) => ({ id: null, version: current.version + 1 }))
   }, [])
 
   // Materialize a session WITHOUT activating it. ChatPanel calls this when the
-  // first message of a fresh chat is sent; setActiveId here would change the
-  // panel's key in PiChat, remount it mid-stream and abort the request.
-  // Activation happens via `activate` after the turn is safely persisted.
+  // first message of a fresh chat is sent; switching the panel here would
+  // remount it mid-stream and abort the request.
   const materialize = useCallback(async () => {
     const { session } = await createAgentSession(cfg)
     setSessions((prev) => [session, ...prev])
     return session
   }, [cfg])
 
-  const activate = useCallback((sessionId: string) => setActiveId(sessionId), [])
+  // 首回合安全落库后才激活:更新历史高亮,并把面板的会话 id 补上(不换
+  // version,面板保持挂载、可能正在自动续跑)。补 id 让关闭再打开面板时仍能
+  // 按会话重新加载消息。
+  const activate = useCallback((sessionId: string) => {
+    setActiveId(sessionId)
+    setPanel((current) => (current.id === null ? { ...current, id: sessionId } : current))
+  }, [])
+
+  // 选择历史会话:切到另一段对话才重建面板;重复点当前会话保持现状,
+  // 不打断可能正在流式输出的回合。
+  const select = useCallback((sessionId: string | null) => {
+    panelInitialized.current = true
+    setActiveId(sessionId)
+    setPanel((current) =>
+      current.id === sessionId ? current : { id: sessionId, version: current.version + 1 },
+    )
+  }, [])
 
   // 乐观删除:立即从列表移除;删的是当前会话则马上切到空白新会话
   // (activeId=null,与「新会话」同一条懒物化路径),不等服务端往返——先 await
   // 再更新曾让被删会话挂在屏上,表现为卡点。服务端删除后台发,失败回滚
-  // 列表并提示。
+  // 列表并提示。面板正在展示该会话(含刚 activate、面板 id 仍为 null 的首回合
+  // 会话)时才强制重建为空白会话。
   const remove = useCallback(
     (sessionId: string) => {
       setSessions((prev) => prev.filter((s) => s.id !== sessionId))
       setActiveId((current) => (current === sessionId ? null : current))
+      if (panel.id === sessionId || (panel.id === null && activeId === sessionId)) {
+        setPanel((current) => ({ id: null, version: current.version + 1 }))
+      }
       void deleteAgentSession(cfg, sessionId).catch(() => {
         toast.error('删除会话失败,请重试')
         void reload().catch(() => {})
       })
     },
-    [cfg, reload],
+    [activeId, cfg, panel.id, reload],
   )
 
-  return { sessions, activeId, select: setActiveId, createNew, materialize, activate, remove, reload }
+  return {
+    sessions,
+    activeId,
+    panelSessionId: panel.id,
+    panelKey: panel.version,
+    select,
+    createNew,
+    materialize,
+    activate,
+    remove,
+    reload,
+  }
 }

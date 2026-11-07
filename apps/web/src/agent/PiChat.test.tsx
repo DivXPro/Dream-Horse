@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { createUIMessageStreamResponse } from 'ai'
+import type { UIMessageChunk } from 'ai'
 import { toast } from 'sonner'
 import { PiChat } from './PiChat.js'
 import { AppRuntimeContext } from '../runtime.js'
@@ -26,6 +27,17 @@ function makeRuntime(fetchFn: typeof fetch): AppRuntime {
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+}
+
+function sseResponse(chunks: UIMessageChunk[]): Response {
+  return createUIMessageStreamResponse({
+    stream: new ReadableStream({
+      start(controller) {
+        for (const chunk of chunks) controller.enqueue(chunk)
+        controller.close()
+      },
+    }),
+  })
 }
 
 function makeSession(id: string, title: string, updatedAt: number): AgentSessionDto {
@@ -340,5 +352,76 @@ describe('PiChat', () => {
       role: 'user',
       parts: [{ type: 'text', text: prompt }],
     })
+  })
+
+  test('新会话首轮客户端工具续跑不因激活会话而丢失', async () => {
+    // 首轮:模型先说话并调用客户端工具 read_script;服务端拿不到它的输出,本段流
+    // 到此结束,由 useChat 的 sendAutomaticallyWhen 自动续发第二轮。新会话在第一轮
+    // 保存成功后才被激活(activeId 从 null 变为会话 id)。修复前激活会切换 PiChat
+    // 的面板 key 强制 remount——若发生在续发请求的流式过程中,续跑结果就再也回不到
+    // 可见的对话里,表现为「我先读一下…」之后对话结束。
+    let chatCalls = 0
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/agent/providers')) {
+        return jsonResponse({ providers: [{ id: 'mock', capabilities: { models: ['m'], toolCalling: true } }], defaultProvider: 'mock' })
+      }
+      if (url.includes('/agent/chat')) {
+        chatCalls += 1
+        if (chatCalls === 1) {
+          return sseResponse([
+            { type: 'start', messageId: 'a1' },
+            { type: 'start-step' },
+            { type: 'text-start', id: 't1' },
+            { type: 'text-delta', id: 't1', delta: '我先读一下剧本。' },
+            { type: 'text-end', id: 't1' },
+            { type: 'tool-input-available', toolCallId: 'read-1', toolName: 'read_script', input: {} },
+            { type: 'finish-step' },
+            { type: 'finish', finishReason: 'tool-calls' },
+          ])
+        }
+        return sseResponse([
+          { type: 'start', messageId: 'a2' },
+          { type: 'start-step' },
+          { type: 'text-start', id: 't2' },
+          { type: 'text-delta', id: 't2', delta: '续跑完成' },
+          { type: 'text-end', id: 't2' },
+          { type: 'finish-step' },
+          { type: 'finish', finishReason: 'stop' },
+        ])
+      }
+      if (url.endsWith('/agent/sessions') && init?.method === 'POST') {
+        return jsonResponse({ session: makeSession('s-new', '新会话', Date.now()) })
+      }
+      if (url.endsWith('/agent/sessions')) return jsonResponse({ sessions: [] })
+      if (url.endsWith('/messages') && init?.method === 'PUT') return new Response(null, { status: 204 })
+      if (url.includes('/messages')) return jsonResponse({ messages: [] })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+
+    const runtime: AppRuntime = {
+      ...makeRuntime(fetchFn),
+      session: { getEpisodeIds: () => [], getEpisodeTitle: () => undefined } as never,
+    }
+    render(
+      <AppRuntimeContext.Provider value={runtime}>
+        <PiChat />
+      </AppRuntimeContext.Provider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Dream Loom（织梦机）/ }))
+    await screen.findByPlaceholderText(/梳理故事、打磨人物、设计分镜/)
+    fireEvent.change(screen.getByPlaceholderText(/梳理故事、打磨人物、设计分镜/), {
+      target: { value: '读一下剧本' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '发送' }))
+    await waitFor(() => expect(chatCalls).toBe(2))
+    // 续跑请求结束后等一拍,让可能发生的 remount 完成;结果必须仍然可见。
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 150))
+    })
+    expect(screen.getByText('续跑完成')).toBeDefined()
+    // 激活只补面板的会话 id(供关闭/重开时重新加载),不换 key 重建对话。
+    expect(fetchFn).toHaveBeenCalledWith(expect.stringContaining('/sessions/s-new/messages'), undefined)
   })
 })

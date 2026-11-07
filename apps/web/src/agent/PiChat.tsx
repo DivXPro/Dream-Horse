@@ -221,9 +221,11 @@ export function PiChat() {
             </div>
           ) : configured === true && agent ? (
             <ChatPanel
-              key={sessions.activeId ?? 'new'}
+              // 只有显式导航才换 key 重建面板;activate(首回合后把会话设为
+              // active)只更历史高亮,不能 remount 正在自动续跑的对话。
+              key={sessions.panelKey}
               agent={agent}
-              sessionId={sessions.activeId}
+              sessionId={sessions.panelSessionId}
               ensureSession={sessions.materialize}
               activateSession={sessions.activate}
               contextText={contextText}
