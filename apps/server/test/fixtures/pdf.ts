@@ -1,13 +1,24 @@
-export function pdfWithText(text: string): Buffer {
-  const escaped = text.replace(/([\\()])/g, '\\$1')
-  const stream = `BT /F1 18 Tf 72 720 Td (${escaped}) Tj ET`
-  const objects = [
+export function pdfPages(texts: string[]): Buffer {
+  const fontId = 3
+  const objects: string[] = [
     '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    '',
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-    `<< /Length ${Buffer.byteLength(stream, 'latin1')} >>\nstream\n${stream}\nendstream`,
   ]
+  const pageIds: number[] = []
+  for (const text of texts) {
+    const escaped = text.replace(/([\\()])/g, '\\$1')
+    const stream = `BT /F1 18 Tf 72 720 Td (${escaped}) Tj ET`
+    const pageId = objects.length + 1
+    const contentId = pageId + 1
+    pageIds.push(pageId)
+    objects.push(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${fontId} 0 R >> >> /Contents ${contentId} 0 R >>`,
+    )
+    objects.push(`<< /Length ${Buffer.byteLength(stream, 'latin1')} >>\nstream\n${stream}\nendstream`)
+  }
+  objects[1] = `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${texts.length} >>`
+
   let source = '%PDF-1.4\n'
   const offsets: number[] = []
   for (const [index, body] of objects.entries()) {
@@ -19,4 +30,8 @@ export function pdfWithText(text: string): Buffer {
   source += offsets.map((offset) => `${String(offset).padStart(10, '0')} 00000 n \n`).join('')
   source += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`
   return Buffer.from(source, 'latin1')
+}
+
+export function pdfWithText(text: string): Buffer {
+  return pdfPages([text])
 }

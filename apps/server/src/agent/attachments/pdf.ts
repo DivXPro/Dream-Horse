@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
@@ -6,6 +5,9 @@ import { pathToFileURL } from 'node:url'
 import { createCanvas } from '@napi-rs/canvas'
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import type { PDFPageProxy } from 'pdfjs-dist'
+import { runOcrChain } from './ocr/chain.js'
+import { OcrEngineUnavailableError } from './ocr/types.js'
+import type { OcrEngine, OcrPage } from './ocr/types.js'
 
 // 惰性解析 pdfjs 资源路径:顶层 createRequire 会让桌面宿主在模块加载时就崩。
 // ESM(tsx/vitest)下 import.meta.url 可用;esbuild CJS bundle 把 import.meta
@@ -29,51 +31,60 @@ function pdfjsAssetUrls(): { standardFontDataUrl: string; wasmUrl: string } {
   }
   return cachedPdfjsAssetUrls
 }
-const textCache = new Map<string, Promise<string>>()
 
-export type PdfOcrOptions = {
-  recognizePage?: (input: { pageNumber: number; page: PDFPageProxy }) => Promise<string>
-}
+/** 每次渲染并送检的页数上限:限制同时驻留内存的 PNG 数量。 */
+export const OCR_PAGE_CHUNK_SIZE = 8
 
-export function runTesseract(png: Buffer): Promise<string> {
-  const command = process.env['TESSERACT_CMD'] ?? 'tesseract'
-  const language = process.env['TESSERACT_LANG'] ?? 'eng'
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, ['stdin', 'stdout', '-l', language], { timeout: 30000 })
-    let stdout = ''
-    let stderr = ''
-    child.stdout.setEncoding('utf8')
-    child.stderr.setEncoding('utf8')
-    child.stdout.on('data', (chunk: string) => { stdout += chunk })
-    child.stderr.on('data', (chunk: string) => { stderr += chunk })
-    child.on('error', reject)
-    child.stdin.on('error', () => {})
-    child.on('close', (code) => {
-      if (code === 0) resolve(stdout.trim())
-      else reject(new Error(`tesseract exited with ${code}: ${stderr.trim()}`))
-    })
-    child.stdin.end(png)
-  })
-}
+/** PDF 提取结果:合并后的文本,以及 OCR 链最终未能识别的页码(升序)。 */
+export type ExtractedPdfText = { text: string; failedPages: number[] }
 
-async function recognizePage({ page }: { pageNumber: number; page: PDFPageProxy }): Promise<string> {
-  const viewport = page.getViewport({ scale: 2 })
+const textCache = new Map<string, Promise<ExtractedPdfText>>()
+
+async function renderPagePng(page: PDFPageProxy, scale: number): Promise<Buffer> {
+  const viewport = page.getViewport({ scale })
   const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height))
   const context = canvas.getContext('2d')
   context.fillStyle = '#ffffff'
   context.fillRect(0, 0, canvas.width, canvas.height)
   await page.render({ canvas: canvas as never, viewport, background: '#ffffff' }).promise
-  return runTesseract(canvas.toBuffer('image/png'))
+  return canvas.toBuffer('image/png')
 }
 
-async function extractUncached(data: Buffer, options: PdfOcrOptions): Promise<string> {
-  const configuredBudget = Number(process.env['PDF_OCR_TIMEOUT_MS'] ?? 300000)
-  const deadline = Date.now() + (Number.isFinite(configuredBudget) && configuredBudget > 0 ? configuredBudget : 300000)
-  const loadingTask = getDocument({ data: new Uint8Array(data), disableFontFace: true, ...pdfjsAssetUrls() })
+/** 把指定页码渲染为 PNG;每次调用自行加载并释放 PDF 文档,仅保留本批次位图。 */
+export async function renderPdfPages(data: Buffer, pages: number[], scale = 2): Promise<OcrPage[]> {
+  const loadingTask = getDocument({
+    data: new Uint8Array(data),
+    disableFontFace: true,
+    ...pdfjsAssetUrls(),
+  })
   const document = await loadingTask.promise
   try {
+    const rendered: OcrPage[] = []
+    for (const pageNumber of pages) {
+      const page = await document.getPage(pageNumber)
+      rendered.push({ pageNumber, png: await renderPagePng(page, scale) })
+    }
+    return rendered
+  } finally {
+    await loadingTask.destroy()
+  }
+}
+
+async function extractUncached(
+  data: Buffer,
+  options: { engines?: OcrEngine[] },
+): Promise<ExtractedPdfText> {
+  const loadingTask = getDocument({
+    data: new Uint8Array(data),
+    disableFontFace: true,
+    ...pdfjsAssetUrls(),
+  })
+  const document = await loadingTask.promise
+  let numPages: number
+  try {
+    numPages = document.numPages
     const pages: string[] = []
-    for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber += 1) {
+    for (let pageNumber = 1; pageNumber <= numPages; pageNumber += 1) {
       const page = await document.getPage(pageNumber)
       const content = await page.getTextContent()
       let text = ''
@@ -85,22 +96,46 @@ async function extractUncached(data: Buffer, options: PdfOcrOptions): Promise<st
       pages.push(text.trim())
     }
     const textPages = pages.filter((page) => page.replace(/\s/g, '').length >= 20).length
-    if (textPages * 2 >= document.numPages) return `${pages.join('\n\n')}\n`
-    const recognize = options.recognizePage ?? recognizePage
-    const ocrPages: string[] = []
-    for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber += 1) {
-      if (Date.now() >= deadline) throw new Error(`PDF OCR exceeded ${configuredBudget}ms`)
-      const page = await document.getPage(pageNumber)
-      ocrPages.push(await recognize({ pageNumber, page }))
-    }
-    return `${ocrPages.join('\n\n')}\n`
+    if (textPages * 2 >= numPages) return { text: `${pages.join('\n\n')}\n`, failedPages: [] }
   } finally {
     await loadingTask.destroy()
   }
+
+  const engines = options.engines ?? []
+  if (engines.length === 0) throw new OcrEngineUnavailableError('no OCR engine produced text')
+
+  const texts = new Map<number, string>()
+  const failedPages: number[] = []
+  for (let start = 1; start <= numPages; start += OCR_PAGE_CHUNK_SIZE) {
+    const pageNumbers: number[] = []
+    for (let pageNumber = start; pageNumber < Math.min(start + OCR_PAGE_CHUNK_SIZE, numPages + 1); pageNumber += 1) {
+      pageNumbers.push(pageNumber)
+    }
+    const chunk = await renderPdfPages(data, pageNumbers)
+    try {
+      const result = await runOcrChain(engines, chunk)
+      for (const [pageNumber, text] of result.texts) texts.set(pageNumber, text)
+      failedPages.push(...result.failedPages)
+    } catch (error) {
+      // 单个分块全军覆没不代表整篇失败:记下本批页码,继续处理后续分块。
+      if (!(error instanceof OcrEngineUnavailableError)) throw error
+      failedPages.push(...pageNumbers)
+    }
+  }
+
+  if (texts.size === 0) throw new OcrEngineUnavailableError('no OCR engine produced text')
+
+  // 无文本(含识别失败)的页占位为空串,保证页序与页数不变。
+  const joined = Array.from({ length: numPages }, (_, index) => texts.get(index + 1) ?? '')
+  return { text: `${joined.join('\n\n')}\n`, failedPages }
 }
 
-export async function extractPdfText(data: Buffer, options: PdfOcrOptions = {}): Promise<string> {
-  if (options.recognizePage) return extractUncached(data, options)
+export async function extractPdfText(
+  data: Buffer,
+  options: { engines?: OcrEngine[] } = {},
+): Promise<ExtractedPdfText> {
+  // 注入 engines(上层显式调度/测试)时绕过缓存,保证结果只取决于本次引擎。
+  if (options.engines !== undefined) return extractUncached(data, options)
   const key = createHash('sha256').update(data).digest('hex')
   const cached = textCache.get(key)
   if (cached) return cached

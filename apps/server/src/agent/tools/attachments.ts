@@ -36,7 +36,8 @@ export function attachmentTools(ctx: { service: AgentAttachmentService; scope: A
         let decoded = decodeUtf8Attachment(attachment, data)
         if (decoded === null && attachment.mimeType === 'application/pdf') {
           try {
-            decoded = await extractPdfText(data)
+            const { text } = await extractPdfText(data)
+            decoded = text
           } catch (error) {
             console.error('[agent-attachments] PDF text extraction failed', { attachmentId, error })
             return { code: 'ATTACHMENT_TEXT_UNSUPPORTED', attachmentId }
