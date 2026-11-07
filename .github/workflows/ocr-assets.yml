@@ -1,0 +1,191 @@
+name: OCR Assets
+
+# 构建并发布按需安装的 Tesseract OCR 运行时资产(见 docs/desktop-ocr-assets.md)。
+#
+# 触发:
+# - push tag `ocr-runtime-*`:构建三平台归档,合并 manifest.json 后创建/更新
+#   对应 tag 的 GitHub Release(资产与默认清单地址同源)。
+# - workflow_dispatch        :只构建并上传 Actions artifacts,不发布 Release。
+#
+# 每平台只在自己的 runner 上构建:System Tesseract 与 otool 依赖解析不可交叉。
+# manifest 的 URL 在构建时写成 `.../download/ocr-runtime-v<version>/<file>`,
+# version 来自 tag(`ocr-runtime-v2` → `2`)或手动输入的 version。
+
+on:
+  push:
+    tags:
+      - 'ocr-runtime-*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Asset version (artifacts only; push an ocr-runtime-v<version> tag to publish)'
+        required: true
+        default: '1'
+
+concurrency:
+  group: ocr-assets-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.platform }}-${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            platform: darwin
+            arch: arm64
+          - os: macos-13
+            platform: darwin
+            arch: x64
+          - os: windows-latest
+            platform: win32
+            arch: x64
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Resolve asset version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "push" ]; then
+            version="${GITHUB_REF_NAME#ocr-runtime-}"
+            version="${version#v}"
+          else
+            version="${{ inputs.version }}"
+          fi
+          if [ -z "$version" ]; then
+            echo "could not resolve OCR asset version" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # tesseract 主体只带 eng/osd;中文需要 tesseract-lang 提供 chi_sim。
+      - name: Install Tesseract (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew install tesseract tesseract-lang
+
+      # 使用 UB Mannheim 的 Chocolatey 包(默认装在 C:\Program Files\Tesseract-OCR),
+      # 再从 tessdata_fast 补齐脚本要求的语言(安装包不一定带 chi_sim)。
+      - name: Install Tesseract (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          choco install tesseract --yes --no-progress
+          $tessdata = 'C:\Program Files\Tesseract-OCR\tessdata'
+          New-Item -ItemType Directory -Force -Path $tessdata | Out-Null
+          foreach ($lang in @('eng', 'chi_sim')) {
+            $url = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/$lang.traineddata"
+            Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile (Join-Path $tessdata "$lang.traineddata")
+          }
+
+      - name: Build OCR asset
+        shell: bash
+        env:
+          BASE_URL: https://github.com/${{ github.repository }}/releases/download/ocr-runtime-v${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          node apps/desktop/scripts/build-ocr-assets.mjs \
+            "--platform=${{ matrix.platform }}" \
+            "--arch=${{ matrix.arch }}" \
+            --out=dist/ocr \
+            "--version=${{ steps.version.outputs.version }}" \
+            "--base-url=$BASE_URL"
+
+      - name: Upload ${{ matrix.platform }}-${{ matrix.arch }} asset
+        uses: actions/upload-artifact@v4
+        with:
+          name: ocr-assets-${{ matrix.platform }}-${{ matrix.arch }}
+          path: dist/ocr
+          if-no-files-found: error
+
+  # 仅 tag push:汇总三个归档与各自的清单片段,合并 manifest.json 后发布。
+  release:
+    name: Publish OCR runtime assets
+    if: startsWith(github.ref, 'refs/tags/ocr-runtime-')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # 每个 artifact 落到独立子目录,避免同名 manifest.json 互相覆盖。
+      - name: Download OCR assets
+        uses: actions/download-artifact@v4
+        with:
+          pattern: ocr-assets-*
+          path: dist
+
+      - name: Resolve asset version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#ocr-runtime-}"
+          version="${version#v}"
+          if [ -z "$version" ]; then
+            echo "could not resolve OCR asset version from ${GITHUB_REF_NAME}" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Merge manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          node apps/desktop/scripts/build-ocr-assets.mjs \
+            --merge=dist \
+            --out=dist \
+            "--version=${{ steps.version.outputs.version }}"
+
+      # 发布门禁:manifest 必须覆盖矩阵的三个键,否则 provisioner 会漏平台。
+      - name: Verify manifest covers all platforms
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module -e "
+            import { readFileSync } from 'node:fs'
+            const manifest = JSON.parse(readFileSync('dist/manifest.json', 'utf8'))
+            const expected = ['darwin-arm64', 'darwin-x64', 'win32-x64']
+            for (const key of expected) {
+              if (!manifest.assets[key]) throw new Error('manifest is missing ' + key)
+            }
+            if (manifest.version !== '${{ steps.version.outputs.version }}') {
+              throw new Error('unexpected manifest version: ' + manifest.version)
+            }
+            console.log('manifest covers ' + expected.join(', '))
+          "
+
+      - name: Create or update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ocr-runtime-v${{ steps.version.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: OCR runtime assets v${{ steps.version.outputs.version }}
+          body: |
+            Native Tesseract OCR runtime bundles consumed by DreamLoom's on-demand OCR installer.
+            Do not edit these assets by hand; see docs/desktop-ocr-assets.md.
+          files: |
+            dist/ocr-assets-*/*.tar.gz
+            dist/ocr-assets-*/*.zip
+            dist/manifest.json
+          fail_on_unmatched_files: true
