@@ -47,3 +47,4 @@ docs/superpowers/
 # Electron ABI 预编译产物(scripts/ensure-electron-native.mjs 生成)
 apps/desktop/native/
 apps/desktop/dist/
+apps/desktop/release/

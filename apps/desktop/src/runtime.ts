@@ -15,6 +15,16 @@ const electronNativeBinding =
     ? join(__dirname, '..', 'native', 'better_sqlite3.node')
     : null
 
+// 打包后 native/** 在 asarUnpack 之下,真实文件位于 app.asar.unpacked。
+// better-sqlite3 对该路径做 require + dlopen,直接给 asar 内的虚拟路径不可靠,
+// 存在 unpacked 副本时优先使用。
+function resolveNativeBinding(): string | null {
+  if (!electronNativeBinding) return null
+  const unpacked = electronNativeBinding.replace(/app\.asar(?=$|\/)/, 'app.asar.unpacked')
+  if (unpacked !== electronNativeBinding && existsSync(unpacked)) return unpacked
+  return electronNativeBinding
+}
+
 /**
  * 桌面宿主(Electron main,Task 5)内嵌的应用 runtime:
  * 启动 server、把 web 构建产物托管在同一 origin、并强制本地令牌。
@@ -50,8 +60,9 @@ export async function startDesktopRuntime(
   await mkdir(join(userDataDir, 'assets'), { recursive: true })
 
   // 桌面宿主(Electron)下注入 Electron ABI 的绑定路径;显式 env 优先。
-  if (electronNativeBinding && existsSync(electronNativeBinding)) {
-    process.env.BETTER_SQLITE3_BINDING ??= electronNativeBinding
+  const nativeBinding = resolveNativeBinding()
+  if (nativeBinding && existsSync(nativeBinding)) {
+    process.env.BETTER_SQLITE3_BINDING ??= nativeBinding
   }
 
   const token = randomBytes(32).toString('base64url')

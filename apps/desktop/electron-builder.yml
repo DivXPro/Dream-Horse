@@ -1,0 +1,63 @@
+appId: com.dreamloom.app
+productName: DreamLoom
+artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+
+directories:
+  output: release
+
+# 只打 main bundle、清单、原生影子副本与生产 node_modules(@dreamloom/server
+# 已内联进 dist/main.cjs;external 运行时依赖见下方 esbuild external 白名单测试)。
+files:
+  - dist/main.cjs
+  - package.json
+  - native/**
+  - node_modules/**
+
+# asar 内无法 dlopen / 安全读取 wasm 与 pdfjs 字体:
+# 统一 unpack,运行期 require/读文件经 app.asar.unpacked 透明重定向。
+# dist/main.cjs 必须 unpack:它是 bundle 唯一入口,require('pdfjs-dist/...pdf.mjs')
+# 的 require-ESM interop 以 parent module URL 解析,asar 虚拟路径会让
+# Electron 的 ESM loader 永久阻塞(见 scripts/smoke-packaged.sh)。
+asarUnpack:
+  - dist/main.cjs
+  - native/**
+  - "**/*.node"
+  - "**/pdfjs-dist/**"
+  - "**/loro-crdt/**"
+  - "**/standard_fonts/**"
+  - "**/wasm/**"
+
+# 打包资源布局(消费方:src/paths.ts):
+#   resources/web                  → webDistDir
+#   resources/server-resources/    → resourcesDir(drizzle/ + agent-skills/)
+extraResources:
+  - from: ../web/dist
+    to: web
+  - from: ../server/drizzle
+    to: server-resources/drizzle
+  - from: ../server/agent-skills
+    to: server-resources/agent-skills
+
+# 原生模块由 scripts/ensure-electron-native.mjs 按 Electron ABI 自管,不走 electron-rebuild。
+npmRebuild: false
+nodeGypRebuild: false
+
+mac:
+  category: public.app-category.productivity
+  hardenedRuntime: true
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  target:
+    - target: dmg
+      arch: [x64, arm64]
+    - target: zip
+      arch: [x64, arm64]
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
