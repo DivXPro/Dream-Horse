@@ -65,7 +65,7 @@ try {
       `--arch=${process.arch}`,
       '--dist-url=https://electronjs.org/headers',
     ],
-    { cwd: scratch, stdio: 'inherit', env: { ...process.env, ...{} } },
+    { cwd: scratch, stdio: 'inherit', env: process.env },
   )
 } catch {
   console.error('[desktop] better-sqlite3 编译失败:需要 Xcode CLT、python3 与 electronjs.org 网络访问。')

@@ -2,17 +2,26 @@ import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { createCanvas } from '@napi-rs/canvas'
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import type { PDFPageProxy } from 'pdfjs-dist'
 
-// 惰性解析 pdfjs 资源路径:import.meta.url 在 CJS bundle 里不可用,
-// 顶层 createRequire 会让桌面宿主在模块加载时就崩。
+// 惰性解析 pdfjs 资源路径:顶层 createRequire 会让桌面宿主在模块加载时就崩。
+// ESM(tsx/vitest)下 import.meta.url 可用;esbuild CJS bundle 把 import.meta
+// 编译成 {},url 为 undefined,此时退回 CJS 的 __filename(bundle 路径,从包根部
+// 解析 pdfjs-dist——bundle 里 pdfjs-dist 是 external,走 node_modules 正常加载)。
+export function resolvePdfjsRoot(cjsFilename?: string): string {
+  const metaUrl = (import.meta as { url?: string }).url
+  const baseUrl = metaUrl ?? pathToFileURL(cjsFilename ?? __filename).href
+  const require = createRequire(baseUrl)
+  return join(dirname(require.resolve('pdfjs-dist/legacy/build/pdf.mjs')), '../..')
+}
+
 let cachedPdfjsAssetUrls: { standardFontDataUrl: string; wasmUrl: string } | null = null
 function pdfjsAssetUrls(): { standardFontDataUrl: string; wasmUrl: string } {
   if (!cachedPdfjsAssetUrls) {
-    const require = createRequire(import.meta.url)
-    const pdfjsRoot = join(dirname(require.resolve('pdfjs-dist/legacy/build/pdf.mjs')), '../..')
+    const pdfjsRoot = resolvePdfjsRoot()
     cachedPdfjsAssetUrls = {
       standardFontDataUrl: `${join(pdfjsRoot, 'standard_fonts')}/`,
       wasmUrl: `${join(pdfjsRoot, 'wasm')}/`,
