@@ -2,6 +2,8 @@
 
 本文档覆盖桌面版(Electron)的 CI 构建、签名/notarization、发布流程与故障排查。
 实现细节见 Task 1–8(`.superpowers/sdd/2026-11-07-desktop-release/`)。
+发布前门禁、发布/回滚 runbook、首版已知限制与用户数据备份见
+[desktop-release-checklist.md](desktop-release-checklist.md)。
 
 ## CI 工作流
 

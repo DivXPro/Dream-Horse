@@ -24,6 +24,21 @@ offline in IndexedDB, and immediately maintains structured scene and entity data
   Playground is intentionally **not published**.
 - **`apps/web`** — the product web application shell (not published).
 
+## Desktop app
+
+An Electron desktop build lives in `apps/desktop`: the same web UI served by an
+embedded local server (sqlite + local asset storage in the Electron user-data
+directory, loopback-only with a per-launch token).
+
+- Build, packaging, signing and CI: [docs/desktop-packaging.md](docs/desktop-packaging.md)
+- Release gates, release/rollback runbook, first-version limitations and
+  user data backup: [docs/desktop-release-checklist.md](docs/desktop-release-checklist.md)
+
+```bash
+pnpm --filter @dreamloom/desktop package:mac   # unsigned local build (this machine's arch)
+pnpm --filter @dreamloom/desktop test:packaged # Playwright E2E against the packaged app
+```
+
 ## Commands
 
 ```bash
