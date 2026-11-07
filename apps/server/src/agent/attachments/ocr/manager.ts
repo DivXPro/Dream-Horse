@@ -5,7 +5,7 @@ import { provisionerFor } from './provision.js'
 import type { OcrProvisioned } from './provision.js'
 import { createTesseractEngine, tesseractLanguages } from './tesseract.js'
 import type { TesseractInstall } from './tesseract.js'
-import { OcrEngineUnavailableError, OcrLanguageMissingError } from './types.js'
+import { OcrDownloadError, OcrEngineUnavailableError, OcrLanguageMissingError } from './types.js'
 import type { OcrChainResult, OcrConfig, OcrEngine, OcrPage } from './types.js'
 import { createVisionEngine } from './vision.js'
 import { createWindowsOcrEngine } from './windows.js'
@@ -49,25 +49,28 @@ export function langToWindowsLang(lang: string | undefined): string | undefined 
   return first ? VISION_LANGS[first] : undefined
 }
 
-/** 在给定时限内等待供给结果;超时/失败都视为「没有安装」。 */
+/** 在给定时限内等待供给结果;超时视为「没有安装」,失败则原样上抛。 */
 function provisionWithin(
   pending: Promise<OcrProvisioned | null>,
   timeoutMs: number,
 ): Promise<OcrProvisioned | null> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const timer = setTimeout(() => resolve(null), timeoutMs)
     pending.then(
       (value) => {
         clearTimeout(timer)
         resolve(value)
       },
-      () => {
+      (error) => {
         clearTimeout(timer)
-        resolve(null)
+        reject(error)
       },
     )
   })
 }
+
+/** 一次供给尝试;`background` 区分启动预热与按需下载的错误语义。 */
+type ProvisioningAttempt = { promise: Promise<OcrProvisioned | null>; background: boolean }
 
 /**
  * OCR 引擎调度入口:按平台/配置组装引擎链,并按需预热原生 tesseract 下载。
@@ -77,13 +80,14 @@ function provisionWithin(
  * PATH/常见安装目录的 tesseract → 自动供给的 tesseract。
  */
 export class OcrManager {
-  private provisioning: Promise<OcrProvisioned | null> | undefined
+  private provisioning: ProvisioningAttempt | undefined
 
   constructor(private readonly config: OcrConfig) {}
 
-  /** 后台预热一次供给流程;失败只记日志,后续 engines() 仍可给出诚实错误。 */
+  /** 后台预热一次供给流程;失败只记日志,后续读取可以重新尝试。 */
   prefetch(): void {
-    void this.ensureProvisioning().catch(() => {})
+    if (this.provisioning) return
+    void this.startProvisioning(true).promise.catch(() => {})
   }
 
   async engines(): Promise<OcrEngine[]> {
@@ -122,11 +126,20 @@ export class OcrManager {
       else languageMissing = true
     }
 
-    if (config.autoInstall) {
-      const installed = await provisionWithin(
-        this.ensureProvisioning(),
-        config.provisionWaitMs ?? DEFAULT_PROVISION_WAIT_MS,
-      )
+    // 已有可用引擎时不等待下载:Vision/tesseract 主机不该被供给阻塞。
+    if (config.autoInstall && engines.length === 0) {
+      const attempt = this.provisioning ?? this.startProvisioning(false)
+      let installed: OcrProvisioned | null = null
+      try {
+        installed = await provisionWithin(
+          attempt.promise,
+          config.provisionWaitMs ?? DEFAULT_PROVISION_WAIT_MS,
+        )
+      } catch (error) {
+        // 后台预热失败在本次读取里按「没有引擎」处理(已记日志);
+        // 按需下载失败要如实上抛,工具层才能映射 OCR_DOWNLOAD_FAILED。
+        if (!attempt.background && error instanceof OcrDownloadError) throw error
+      }
       if (installed) {
         tesseractSeen = true
         const lang = resolveTesseractLang(installed.languages, config.lang)
@@ -151,17 +164,23 @@ export class OcrManager {
     })
   }
 
-  /** 同一配置只启动一次供给;失败也保留 promise,避免每次读附件重复下载。 */
-  private ensureProvisioning(): Promise<OcrProvisioned | null> {
-    if (!this.provisioning) {
-      this.provisioning = provisionerFor(this.config)
+  /**
+   * 启动一次供给并缓存到本次尝试。失败时清空缓存(不把瞬时故障永久固化),
+   * 后台预热失败记录唯一一条日志。
+   */
+  private startProvisioning(background: boolean): ProvisioningAttempt {
+    const attempt: ProvisioningAttempt = {
+      background,
+      promise: provisionerFor(this.config)
         .ensure()
         .catch((error: unknown) => {
-          console.error('[agent-ocr] prefetch failed', error)
+          if (background) console.error('[agent-ocr] prefetch failed', error)
+          this.provisioning = undefined
           throw error
-        })
+        }),
     }
-    return this.provisioning
+    this.provisioning = attempt
+    return attempt
   }
 }
 

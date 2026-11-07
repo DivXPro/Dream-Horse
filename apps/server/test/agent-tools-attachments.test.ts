@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { createDb } from '../src/db/index.js'
 import { AgentSessionsStore } from '../src/agent/sessions.js'
 import { AgentAttachmentService } from '../src/agent/attachments/service.js'
+import { OcrManager } from '../src/agent/attachments/ocr/manager.js'
 import { attachmentTools } from '../src/agent/tools/attachments.js'
 import { buildAgentTools } from '../src/agent/tools/registry.js'
 import type { AgentToolContext } from '../src/agent/tools/registry.js'
@@ -101,6 +102,40 @@ test('registry exposes attachment tools only when attachmentContext is provided'
   const tools = buildAgentTools({ ...base, attachmentContext: { service, scope, ocr: fakeOcr() } })
   expect(tools).toHaveProperty('list_session_attachments')
   expect(tools).toHaveProperty('read_attachment')
+})
+
+test('keeps a text-layer PDF readable without resolving OCR engines', async () => {
+  const { service, scope, row } = await uploadedFixture('text.pdf', 'application/pdf', pdfWithText('Titanic by James Cameron again'))
+  const engines = vi.fn(async () => { throw Object.assign(new Error('no engine'), { name: 'OcrEngineUnavailableError' }) })
+  const tools = attachmentTools({ service, scope, ocr: { engines } as never })
+  const result = await executable(tools, 'read_attachment')({ attachmentId: row.id, offset: 0, length: 7 }, toolOptions)
+  expect(result).toMatchObject({ content: 'Titanic' })
+  expect(engines).not.toHaveBeenCalled()
+})
+
+test('reports a corrupt PDF as unsupported without resolving OCR engines', async () => {
+  const { service, scope, row } = await uploadedFixture('broken.pdf', 'application/pdf', Buffer.from('definitely not a pdf'))
+  const engines = vi.fn(async () => { throw Object.assign(new Error('no engine'), { name: 'OcrEngineUnavailableError' }) })
+  const tools = attachmentTools({ service, scope, ocr: { engines } as never })
+  const result = await executable(tools, 'read_attachment')({ attachmentId: row.id, offset: 0, length: 10 }, toolOptions)
+  expect(result).toMatchObject({ code: 'ATTACHMENT_TEXT_UNSUPPORTED' })
+  expect(engines).not.toHaveBeenCalled()
+})
+
+test('reads a text-layer PDF end to end with a real manager that has no engine', async () => {
+  const { service, scope, row } = await uploadedFixture('real.pdf', 'application/pdf', pdfWithText('DreamLoom real manager text'))
+  const ocr = new OcrManager({
+    platform: process.platform,
+    arch: process.arch,
+    autoInstall: false,
+    cacheDir: join(tmpdir(), 'ocr-manager-unused'),
+    pathValue: '/nonexistent',
+    discoveryCandidates: [],
+  })
+  const tools = attachmentTools({ service, scope, ocr })
+  const result = await executable(tools, 'read_attachment')({ attachmentId: row.id, offset: 0, length: 100 }, toolOptions)
+  expect(result).toMatchObject({ failedPages: [] })
+  expect(String(result.content)).toContain('DreamLoom real manager text')
 })
 
 test('maps a missing OCR engine to a distinct error code', async () => {

@@ -73,7 +73,7 @@ export async function renderPdfPages(data: Buffer, pages: number[], scale = 2): 
 
 async function extractUncached(
   data: Buffer,
-  options: { engines?: OcrEngine[] },
+  options: { engines?: OcrEngine[]; ocr?: OcrManager },
 ): Promise<ExtractedPdfText> {
   const loadingTask = getDocument({
     data: new Uint8Array(data),
@@ -102,7 +102,8 @@ async function extractUncached(
     await loadingTask.destroy()
   }
 
-  const engines = options.engines ?? []
+  // 引擎只在确认需要 OCR 后才解析:文字层 PDF 与解析失败的 PDF 都不触发下载/探测。
+  const engines = options.engines ?? (options.ocr ? await options.ocr.engines() : [])
   if (engines.length === 0) throw new OcrEngineUnavailableError('no OCR engine produced text')
 
   const texts = new Map<number, string>()
@@ -131,23 +132,8 @@ async function extractUncached(
   return { text: joined.join('\n\n').trim(), failedPages }
 }
 
-/** 显式 `engines` 是测试/上层注入;`ocr` 由 manager 统一调度。 */
+/** 显式 `engines` 是测试/上层注入;`ocr` 由 manager 统一调度(仅在需要 OCR 时解析)。 */
 export type PdfExtractOptions = { engines?: OcrEngine[]; ocr?: OcrManager }
-
-/** 解析本次提取要用的引擎:注入优先,其次询问 manager;都没有则交给链报错。 */
-async function resolveEngines(options: PdfExtractOptions): Promise<OcrEngine[] | undefined> {
-  if (options.engines !== undefined) return options.engines
-  if (options.ocr) return options.ocr.engines()
-  return undefined
-}
-
-async function extractWithResolvedEngines(
-  data: Buffer,
-  options: PdfExtractOptions,
-): Promise<ExtractedPdfText> {
-  const engines = await resolveEngines(options)
-  return extractUncached(data, engines !== undefined ? { engines } : {})
-}
 
 export async function extractPdfText(
   data: Buffer,
@@ -158,7 +144,7 @@ export async function extractPdfText(
   const key = createHash('sha256').update(data).digest('hex')
   const cached = textCache.get(key)
   if (cached) return cached
-  const pending = extractWithResolvedEngines(data, options)
+  const pending = extractUncached(data, options)
   if (textCache.size >= 4) textCache.delete(textCache.keys().next().value!)
   textCache.set(key, pending)
   try {

@@ -52,6 +52,18 @@ test('prefetch downloads once and is shared with later engine resolution', async
   await expect(manager.engines()).rejects.toMatchObject({ name: 'OcrEngineUnavailableError' })
 })
 
+test('preserves a real download failure instead of reporting no engine', async () => {
+  const download = vi.fn(async () => { throw new Error('offline') })
+  const manager = new OcrManager(baseConfig({
+    autoInstall: true,
+    manifestUrl: 'http://x/manifest.json',
+    download,
+    pathValue: '/nonexistent',
+    discoveryCandidates: [],
+  }))
+  await expect(manager.engines()).rejects.toMatchObject({ name: 'OcrDownloadError' })
+})
+
 test('gives up waiting for a stuck download within the provision wait window', async () => {
   const download = () => new Promise<Buffer>(() => {})
   const manager = new OcrManager(baseConfig({
