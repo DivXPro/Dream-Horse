@@ -45,8 +45,23 @@ export function locationPrompt(
 ): string {
   return [
     multiView
-      ? `${location.name}场景多视角堪景图(全景、正面、侧面、俯视),保持同一场景的空间布局、建筑风格、材质、光照与关键道具一致`
-      : `${location.name}场景堪景图`,
+      ? `${location.name}场景多视角堪景空镜(全景、正面、侧面、俯视),保持同一场景的空间布局、建筑风格、材质、光照与关键道具一致`
+      : `${location.name}场景堪景空镜`,
+    '画面中不出现任何人物，完整展示场地空间与关键环境，布局简洁清晰，避免繁复陈设和遮挡',
+    location.description !== undefined && location.description !== ''
+      ? location.description
+      : undefined,
+    artStyle !== undefined && artStyle !== '' ? `${artStyle}风格` : undefined,
+  ]
+    .filter((part) => part !== undefined)
+    .join(',')
+}
+
+/** 俯视布局图:以堪景主图为外观锚点,只补齐平面方位与动线信息。 */
+export function locationTopViewPrompt(location: Location, artStyle: string | undefined): string {
+  return [
+    `${location.name}场景俯视布局图，正俯视完整展示场地平面结构、出入口、动线与关键陈设位置，室内使用无顶俯视避免屋顶遮挡`,
+    '画面中不出现任何人物，保持堪景主图的空间布局、建筑风格、材质与光照一致，布局简洁清晰，避免繁复陈设和遮挡',
     location.description !== undefined && location.description !== ''
       ? location.description
       : undefined,

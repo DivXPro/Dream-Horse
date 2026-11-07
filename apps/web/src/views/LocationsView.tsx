@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Clapperboard, List, MapPin, Plus, Users } from 'lucide-react'
+import { toast } from 'sonner'
 import { computeDramaEntityStats } from '@dreamloom/script-core'
 import type { Location, LocationId } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
@@ -14,9 +15,10 @@ import {
 } from '../components/EpisodeFilter.js'
 import { EntityEditDrawer } from '../components/EntityEditDrawer.js'
 import { EntityListTable } from '../components/EntityListTable.js'
-import { locationPrompt } from '../components/entityPrompts.js'
+import { locationPrompt, locationTopViewPrompt } from '../components/entityPrompts.js'
 import { useAppRuntime } from '../runtime.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
+import { waitForImageJob } from '../imagegen/waitForImageJob.js'
 
 const DESCRIPTION_FALLBACK = '暂无场地描述…'
 
@@ -105,17 +107,73 @@ export function LocationsView() {
     })
   }
 
+  const generateTopView = async (location: Location): Promise<string> => {
+    if (imageGen === undefined || location.imageAssetId === undefined) {
+      throw new Error('请先生成或上传堪景图')
+    }
+    const job = await imageGenJobs.createJob({
+      prompt: locationTopViewPrompt(location, session.getProductionSettings().artStyle),
+      mode: 'image_to_image',
+      targetAssetType: 'location_image',
+      refId: location.id,
+      referenceAssetIds: [location.imageAssetId],
+      binding: { entity: 'location', entityId: location.id, field: 'topViewAssetId' },
+      size: { width: 1024, height: 1024 },
+    })
+    const completed = await waitForImageJob(imageGen, job)
+    const assetId = completed.assetIds?.[0]
+    if (assetId === undefined) throw new Error('俯视图生成完成但未返回图片')
+    return assetId
+  }
+
   const generateMultiView = async (location: Location) => {
     if (imageGen === undefined || location.imageAssetId === undefined) return
+    const topViewAssetId = location.topViewAssetId ?? (await generateTopView(location))
     await imageGenJobs.createJob({
       prompt: locationPrompt(location, session.getProductionSettings().artStyle, true),
       mode: 'image_to_image',
       targetAssetType: 'location_image',
       refId: location.id,
-      referenceAssetIds: [location.imageAssetId],
+      referenceAssetIds: [location.imageAssetId, topViewAssetId],
       binding: { entity: 'location', entityId: location.id, field: 'multiViewAssetId' },
+      brief: {
+        references: [`场地「${location.name}」堪景图`, `场地「${location.name}」俯视布局图`],
+      },
       size: { width: 1024, height: 1024 },
     })
+  }
+
+  const submitTopView = (location: Location) => {
+    void generateTopView(location).catch((error: unknown) => {
+      toast.error('俯视图生成任务提交失败', {
+        description: error instanceof Error ? error.message : '请稍后重试',
+      })
+    })
+  }
+
+  const submitMultiView = (location: Location) => {
+    void generateMultiView(location).catch((error: unknown) => {
+      toast.error('多视角生成任务提交失败', {
+        description: error instanceof Error ? error.message : '请稍后重试',
+      })
+    })
+  }
+
+  const deleteTopView = (location: Location) => {
+    const current = entityStore.getLocation(location.id)
+    if (!current) return
+    const next = { ...current }
+    delete next.topViewAssetId
+    entityStore.upsertLocation(next)
+  }
+
+  const uploadTopView = async (location: Location, file: File) => {
+    const { assetId } = await assetStore.upload(file, 'location_image')
+    const current = entityStore.getLocation(location.id)
+    if (!current) return
+    const next = { ...current, topViewAssetId: assetId }
+    delete next.multiViewAssetId
+    entityStore.upsertLocation(next)
   }
 
   const deleteMultiView = (location: Location) => {
@@ -155,11 +213,21 @@ export function LocationsView() {
             : {}),
           ...(imageGen !== undefined && location.imageAssetId !== undefined
             ? {
+                topView: {
+                  ...(location.topViewAssetId !== undefined
+                    ? { imageUrl: assetStore.url(location.topViewAssetId) }
+                    : {}),
+                  onGenerate: () => submitTopView(location),
+                  onUpload: (file) => uploadTopView(location, file),
+                  ...(location.topViewAssetId !== undefined
+                    ? { onDelete: () => deleteTopView(location) }
+                    : {}),
+                },
                 multiView: {
                   ...(location.multiViewAssetId !== undefined
                     ? { imageUrl: assetStore.url(location.multiViewAssetId) }
                     : {}),
-                  onGenerate: () => void generateMultiView(location).catch(() => {}),
+                  onGenerate: () => submitMultiView(location),
                   onUpload: (file) => uploadMultiView(location, file),
                   ...(location.multiViewAssetId !== undefined
                     ? { onDelete: () => deleteMultiView(location) }
@@ -179,7 +247,12 @@ export function LocationsView() {
                       failedJob?.request.binding?.entity === 'location' &&
                       failedJob.request.binding.field === 'multiViewAssetId'
                     ) {
-                      void generateMultiView(location).catch(() => {})
+                      submitMultiView(location)
+                    } else if (
+                      failedJob?.request.binding?.entity === 'location' &&
+                      failedJob.request.binding.field === 'topViewAssetId'
+                    ) {
+                      submitTopView(location)
                     } else {
                       void generateLocation(location).catch(() => {})
                     }
@@ -206,7 +279,10 @@ export function LocationsView() {
     const { assetId } = await assetStore.upload(file, 'location_image')
     const location = entityStore.getLocation(item.id as LocationId)
     if (!location) return
-    entityStore.upsertLocation({ ...location, imageAssetId: assetId })
+    const next = { ...location, imageAssetId: assetId }
+    delete next.topViewAssetId
+    delete next.multiViewAssetId
+    entityStore.upsertLocation(next)
   }
 
   const deleteImage = (item: EntityCardItem) => {
@@ -214,6 +290,7 @@ export function LocationsView() {
     if (!location) return
     const next = { ...location }
     delete next.imageAssetId
+    delete next.topViewAssetId
     delete next.multiViewAssetId
     entityStore.upsertLocation(next)
   }

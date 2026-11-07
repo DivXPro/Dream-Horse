@@ -23,11 +23,13 @@ const location = (
   name: string,
   imageAssetId?: string,
   multiViewAssetId?: string,
+  topViewAssetId?: string,
 ): Location => ({
   id: id as LocationId,
   name,
   ...(imageAssetId ? { imageAssetId } : {}),
   ...(multiViewAssetId ? { multiViewAssetId } : {}),
+  ...(topViewAssetId ? { topViewAssetId } : {}),
   createdAt: 1,
 })
 
@@ -51,15 +53,16 @@ describe('collectStoryboardReferences', () => {
     expect(labels).toEqual(['场地「旧货码头」堪景图', '角色「老周」形象图', '角色「老周」定妆照', '角色「阿黎」形象图'])
   })
 
-  test('场地有多视角图时紧随主图提交，并说明只输出单镜头画面', () => {
+  test('场地有俯视图时排在多视角后提交，labels 与 ids 同序', () => {
     const { ids, labels, note } = collectStoryboardReferences(
-      location('loc_1', '旧货码头', 'asset_loc', 'asset_multi'),
+      location('loc_1', '旧货码头', 'asset_loc', 'asset_multi', 'asset_top'),
       [character('char_1', '老周', { avatar: 'asset_a1', styling: 'asset_s1' })],
     )
-    expect(ids).toEqual(['asset_loc', 'asset_multi', 'asset_a1', 'asset_s1'])
+    expect(ids).toEqual(['asset_loc', 'asset_multi', 'asset_top', 'asset_a1', 'asset_s1'])
     expect(labels).toEqual([
       '场地「旧货码头」堪景图',
       '场地「旧货码头」多视角图(空间结构与机位关系参考)',
+      '场地「旧货码头」俯视布局图(平面结构与动线参考)',
       '角色「老周」形象图',
       '角色「老周」定妆照',
     ])
@@ -95,13 +98,13 @@ describe('collectStoryboardReferences', () => {
     expect(labels).toHaveLength(3)
   })
 
-  test('多视角占用参考槽位，超过 maxReferences 仍按既定优先级丢弃', () => {
+  test('参考槽位不足时按主图、多视角、俯视图、角色的顺序截断', () => {
     const { ids, labels } = collectStoryboardReferences(
-      location('loc_1', '旧货码头', 'asset_loc', 'asset_multi'),
-      [character('char_1', '老周', { avatar: 'asset_a1', styling: 'asset_s1' })],
+      location('loc_1', '旧货码头', 'asset_loc', 'asset_multi', 'asset_top'),
+      [character('char_1', '老周', { avatar: 'asset_a1' })],
       3,
     )
-    expect(ids).toEqual(['asset_loc', 'asset_multi', 'asset_a1'])
+    expect(ids).toEqual(['asset_loc', 'asset_multi', 'asset_top'])
     expect(labels).toHaveLength(3)
   })
 })

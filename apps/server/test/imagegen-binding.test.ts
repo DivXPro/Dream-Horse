@@ -69,13 +69,14 @@ const insertCharacter = (id: string, avatarAssetId?: string) =>
     updatedAt: 1,
   })
 
-const insertLocation = (id: string, imageAssetId?: string, multiViewAssetId?: string) =>
+const insertLocation = (id: string, imageAssetId?: string, multiViewAssetId?: string, topViewAssetId?: string) =>
   db.insert(locations).values({
     id,
     dramaId: WS,
     name: '集装箱迷宫',
     ...(imageAssetId ? { imageAssetId } : {}),
     ...(multiViewAssetId ? { multiViewAssetId } : {}),
+    ...(topViewAssetId ? { topViewAssetId } : {}),
     createdAt: 1,
     updatedAt: 1,
   })
@@ -105,6 +106,11 @@ describe('parseEntityImageBinding', () => {
       entity: 'location',
       entityId: 'l1',
       field: 'imageAssetId',
+    })
+    expect(parseEntityImageBinding({ entity: 'location', entityId: 'l1', field: 'topViewAssetId' })).toEqual({
+      entity: 'location',
+      entityId: 'l1',
+      field: 'topViewAssetId',
     })
     expect(parseEntityImageBinding({ entity: 'location', entityId: 'l1', field: 'multiViewAssetId' })).toEqual({
       entity: 'location',
@@ -225,6 +231,58 @@ describe('ImageGenService binding application', () => {
     expect(row?.multiViewAssetId).toBe(job.assetIds?.[0])
     expect((await db.select().from(assets).where(eq(assets.id, old.assetId)))[0]).toBeUndefined()
     expect((await db.select().from(assets).where(eq(assets.id, main.assetId)))[0]).toBeDefined()
+  })
+
+  test('replacing a location main image clears and reaps both derived assets', async () => {
+    const [main, top, multi] = await Promise.all(
+      ['main', 'top', 'multi'].map(() =>
+        storeAsset(
+          { db, storage },
+          { dramaId: WS, type: 'location_image', buffer: TINY_PNG, mimeType: 'image/png' },
+        ),
+      ),
+    )
+    await insertLocation('location_bind_main_cascade', main!.assetId, multi!.assetId, top!.assetId)
+
+    const job = await service.createJob(WS, {
+      prompt: '新堪景主图',
+      targetAssetType: 'location_image',
+      binding: { entity: 'location', entityId: 'location_bind_main_cascade', field: 'imageAssetId' },
+    })
+
+    const row = (await db.select().from(locations).where(eq(locations.id, 'location_bind_main_cascade')))[0]
+    expect(row?.imageAssetId).toBe(job.assetIds?.[0])
+    expect(row?.topViewAssetId).toBeNull()
+    expect(row?.multiViewAssetId).toBeNull()
+    for (const old of [main!, top!, multi!]) {
+      expect((await db.select().from(assets).where(eq(assets.id, old.assetId)))[0]).toBeUndefined()
+    }
+  })
+
+  test('replacing a location top view clears multi-view but keeps the main image', async () => {
+    const [main, top, multi] = await Promise.all(
+      ['main', 'top', 'multi'].map(() =>
+        storeAsset(
+          { db, storage },
+          { dramaId: WS, type: 'location_image', buffer: TINY_PNG, mimeType: 'image/png' },
+        ),
+      ),
+    )
+    await insertLocation('location_bind_top_cascade', main!.assetId, multi!.assetId, top!.assetId)
+
+    const job = await service.createJob(WS, {
+      prompt: '新俯视布局图',
+      targetAssetType: 'location_image',
+      binding: { entity: 'location', entityId: 'location_bind_top_cascade', field: 'topViewAssetId' },
+    })
+
+    const row = (await db.select().from(locations).where(eq(locations.id, 'location_bind_top_cascade')))[0]
+    expect(row?.imageAssetId).toBe(main!.assetId)
+    expect(row?.topViewAssetId).toBe(job.assetIds?.[0])
+    expect(row?.multiViewAssetId).toBeNull()
+    expect((await db.select().from(assets).where(eq(assets.id, main!.assetId)))[0]).toBeDefined()
+    expect((await db.select().from(assets).where(eq(assets.id, top!.assetId)))[0]).toBeUndefined()
+    expect((await db.select().from(assets).where(eq(assets.id, multi!.assetId)))[0]).toBeUndefined()
   })
 
   test('a prop binding fills imageAssetId, reaps the replaced asset and publishes ["props"]', async () => {

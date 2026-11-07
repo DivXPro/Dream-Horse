@@ -104,6 +104,7 @@ export type EntityCardItem = {
   imageUrl?: string
   previewImages?: readonly ImagePreviewItem[]
   look?: EntityCardLook
+  topView?: EntityCardMultiView
   multiView?: EntityCardMultiView
   /** Main-image 生图 chain (角色形象 / 场景堪景图). */
   gen?: EntityCardGen
@@ -307,20 +308,22 @@ export function EntityCard({
   const fileInputRef = useRef<HTMLInputElement>(null)
   const lookInputRef = useRef<HTMLInputElement>(null)
   const multiViewInputRef = useRef<HTMLInputElement>(null)
+  const topViewInputRef = useRef<HTMLInputElement>(null)
   const hasLook = item.look !== undefined && onUploadLook !== undefined
   const [tab, setTab] = useState<'main' | 'look'>('main')
   const lookActive = hasLook && tab === 'look'
   // 上传与生图互斥:卡内任一链在跑/在传时,另一侧禁用。
-  const [uploading, setUploading] = useState<null | 'main' | 'look' | 'multiView'>(null)
+  const [uploading, setUploading] = useState<null | 'main' | 'look' | 'topView' | 'multiView'>(null)
   const genRunning = item.gen?.state.activeJob != null || item.look?.gen?.state.activeJob != null
   const uploadRunning = uploading !== null
 
-  const runUpload = async (which: 'main' | 'look' | 'multiView', file: File) => {
+  const runUpload = async (which: 'main' | 'look' | 'topView' | 'multiView', file: File) => {
     if (uploadRunning || genRunning) return
     setUploading(which)
     try {
       if (which === 'main') await onUpload(item, file)
       else if (which === 'look') await onUploadLook?.(item, file)
+      else if (which === 'topView') await item.topView?.onUpload?.(file)
       else await item.multiView?.onUpload?.(file)
     } catch {
       // 失败也复位按钮;错误呈现由视图层负责。
@@ -618,11 +621,15 @@ export function EntityCard({
                   entityId={item.id}
                   name={item.name}
                   mainImageUrl={item.imageUrl}
+                  topView={item.topView ?? { onGenerate: item.multiView.onGenerate }}
                   multiView={item.multiView}
                   busy={genRunning || uploadRunning}
                   mainActions={mainHoverActionButtons}
+                  {...(item.topView?.onUpload !== undefined
+                    ? { onUploadTop: () => topViewInputRef.current?.click() }
+                    : {})}
                   {...(item.multiView.onUpload !== undefined
-                    ? { onUpload: () => multiViewInputRef.current?.click() }
+                    ? { onUploadMulti: () => multiViewInputRef.current?.click() }
                     : {})}
                 />
               ) : (
@@ -846,6 +853,20 @@ export function EntityCard({
               event.target.value = ''
             }}
           />
+          {item.topView?.onUpload !== undefined && (
+            <input
+              ref={topViewInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              data-testid={`top-view-input-${item.id}`}
+              onChange={(event) => {
+                const file = event.target.files?.[0]
+                if (file) void runUpload('topView', file)
+                event.target.value = ''
+              }}
+            />
+          )}
           {item.multiView?.onUpload !== undefined && (
             <input
               ref={multiViewInputRef}

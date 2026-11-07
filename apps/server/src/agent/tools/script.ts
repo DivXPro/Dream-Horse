@@ -2,6 +2,9 @@ import { tool } from 'ai'
 import type { Tool } from 'ai'
 import { z } from 'zod'
 
+const STORYBOARD_PEOPLE_POLICY =
+  'description 须按剧情、场地和时间写清主要人物与背景人物；背景人物写清大致数量、位置和动作，明确无人的镜头不强行添加人物。'
+
 /**
  * Schema-only client tool. OUTPUT is pinned to `any` (instead of the inferred
  * `never`) so the declaration stays assignable to the SDK's `ToolSet` under
@@ -122,7 +125,9 @@ export function clientScriptToolDeclarations() {
     }),
 
     create_storyboard_shots: clientTool({
-      description: '自动分镜:为一个场景批量写入分镜。每个镜头一个信息点;description 必须具体可视化,是后续生图的 prompt 基础。追加语义——场景已有分镜时先 get_shots_by_scene 确认,避免重复写入。',
+      description:
+        '自动分镜:为一个场景批量写入分镜。每个镜头一个信息点;description 必须具体可视化,是后续生图的 prompt 基础。追加语义——场景已有分镜时先 get_shots_by_scene 确认,避免重复写入。' +
+        STORYBOARD_PEOPLE_POLICY,
       inputSchema: z.object({
         episodeId: z.string(),
         sceneId: z.string(),
@@ -138,7 +143,9 @@ export function clientScriptToolDeclarations() {
     }),
 
     create_production_shots: clientTool({
-      description: '智能分镜:向指定制片胶片追加画面分镜。先读取剧本与目标胶片,按用户给定的总时长拆分;只写制片分镜,不写剧本分镜。',
+      description:
+        '智能分镜:向指定制片胶片追加画面分镜。先读取剧本与目标胶片,按用户给定的总时长拆分;只写制片分镜,不写剧本分镜。' +
+        STORYBOARD_PEOPLE_POLICY,
       inputSchema: z.object({
         rollId: z.string().describe('目标制片胶片 ID'),
         shots: z.array(z.object({
@@ -149,7 +156,9 @@ export function clientScriptToolDeclarations() {
     }),
 
     update_storyboard_shot: clientTool({
-      description: '局部更新一个既有分镜的文本/配置,只传要改的字段。调整分镜用此工具,不要删除重建(重建会丢镜头图)。',
+      description:
+        '局部更新一个既有分镜的文本/配置,只传要改的字段。调整分镜用此工具,不要删除重建(重建会丢镜头图)。' +
+        STORYBOARD_PEOPLE_POLICY,
       inputSchema: z.object({
         shotId: z.string(),
         description: z.string().min(1).optional().describe('可拍的画面描述;人物用 @真名 标记,引用台词用弯引号'),

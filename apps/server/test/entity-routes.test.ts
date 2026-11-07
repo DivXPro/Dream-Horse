@@ -42,6 +42,7 @@ const location = {
   description: '废弃的货运码头',
   groupName: '城市',
   imageAssetId: 'asset_2',
+  topViewAssetId: 'asset_top_view',
   multiViewAssetId: 'asset_multi_view',
   createdAt: 2000,
 }
@@ -563,7 +564,62 @@ test('location multi-view replacement and deletion reap only orphaned assets', a
   expect(await assetRow('reap_loc_multi_b')).toBeUndefined()
 })
 
-test('an asset shared by location image and multi-view survives until both references are cleared', async () => {
+test('location main replacement clears derived fields even when stale ids are submitted', async () => {
+  for (const id of ['reap_main_old', 'reap_main_top', 'reap_main_multi', 'reap_main_new']) {
+    await seedAsset(id, 'location_image')
+  }
+  const base = { id: 'loc_main_cascade', name: '码头', createdAt: 1 }
+  await putLocation('w-reap', {
+    ...base,
+    imageAssetId: 'reap_main_old',
+    topViewAssetId: 'reap_main_top',
+    multiViewAssetId: 'reap_main_multi',
+  })
+  await putLocation('w-reap', {
+    ...base,
+    imageAssetId: 'reap_main_new',
+    topViewAssetId: 'reap_main_top',
+    multiViewAssetId: 'reap_main_multi',
+  })
+
+  const res = await app.inject({ method: 'GET', url: '/api/dramas/w-reap/locations' })
+  const row = res.json().locations.find((item: { id: string }) => item.id === base.id)
+  expect(row.imageAssetId).toBe('reap_main_new')
+  expect(row.topViewAssetId).toBeUndefined()
+  expect(row.multiViewAssetId).toBeUndefined()
+  for (const id of ['reap_main_old', 'reap_main_top', 'reap_main_multi']) {
+    expect(await assetRow(id)).toBeUndefined()
+  }
+  expect(await assetRow('reap_main_new')).toBeDefined()
+})
+
+test('location top replacement clears multi-view, while top deletion preserves it', async () => {
+  for (const id of ['reap_top_main', 'reap_top_a', 'reap_top_b', 'reap_top_multi']) {
+    await seedAsset(id, 'location_image')
+  }
+  const base = { id: 'loc_top_cascade', name: '码头', imageAssetId: 'reap_top_main', createdAt: 1 }
+  await putLocation('w-reap', { ...base, topViewAssetId: 'reap_top_a', multiViewAssetId: 'reap_top_multi' })
+  await putLocation('w-reap', { ...base, topViewAssetId: 'reap_top_b', multiViewAssetId: 'reap_top_multi' })
+
+  let res = await app.inject({ method: 'GET', url: '/api/dramas/w-reap/locations' })
+  let row = res.json().locations.find((item: { id: string }) => item.id === base.id)
+  expect(row).toMatchObject({ imageAssetId: 'reap_top_main', topViewAssetId: 'reap_top_b' })
+  expect(row.multiViewAssetId).toBeUndefined()
+  expect(await assetRow('reap_top_a')).toBeUndefined()
+  expect(await assetRow('reap_top_multi')).toBeUndefined()
+
+  await seedAsset('reap_top_multi_kept', 'location_image')
+  await putLocation('w-reap', { ...base, topViewAssetId: 'reap_top_b', multiViewAssetId: 'reap_top_multi_kept' })
+  await putLocation('w-reap', { ...base, multiViewAssetId: 'reap_top_multi_kept' })
+  res = await app.inject({ method: 'GET', url: '/api/dramas/w-reap/locations' })
+  row = res.json().locations.find((item: { id: string }) => item.id === base.id)
+  expect(row.topViewAssetId).toBeUndefined()
+  expect(row.multiViewAssetId).toBe('reap_top_multi_kept')
+  expect(await assetRow('reap_top_b')).toBeUndefined()
+  expect(await assetRow('reap_top_multi_kept')).toBeDefined()
+})
+
+test('an asset shared by location image and multi-view is reaped when main deletion cascades', async () => {
   await seedAsset('reap_loc_shared', 'location_image')
   const base = { id: 'loc_shared_reap', name: '码头', createdAt: 1 }
   await putLocation('w-reap', {
@@ -572,9 +628,11 @@ test('an asset shared by location image and multi-view survives until both refer
     multiViewAssetId: 'reap_loc_shared',
   })
   await putLocation('w-reap', { ...base, multiViewAssetId: 'reap_loc_shared' })
-  expect(await assetRow('reap_loc_shared')).toBeDefined()
-  await putLocation('w-reap', base)
   expect(await assetRow('reap_loc_shared')).toBeUndefined()
+  const res = await app.inject({ method: 'GET', url: '/api/dramas/w-reap/locations' })
+  const row = res.json().locations.find((item: { id: string }) => item.id === base.id)
+  expect(row.imageAssetId).toBeUndefined()
+  expect(row.multiViewAssetId).toBeUndefined()
 })
 
 test('an entity referencing a never-uploaded asset id still PUTs cleanly', async () => {

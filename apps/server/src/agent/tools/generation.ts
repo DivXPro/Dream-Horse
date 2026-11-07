@@ -104,7 +104,8 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
 
     generate_location_image: tool({
       description:
-        '为场地生成或重新生成场景图。任务完成后服务端自动替换场地的 imageAssetId 并回收旧图,无需再调用任何回填/更新工具。',
+        '为场地生成或重新生成场景图。prompt 必须使用无人物空镜，完整展示场地空间，布局简洁清晰，避免人物遮挡与复杂陈设。' +
+        '任务完成后服务端自动替换场地的 imageAssetId 并回收旧图,无需再调用任何回填/更新工具。',
       inputSchema: z.object({
         locationId: z.string().min(1).max(100),
         prompt: z.string().min(1).max(4000),
@@ -182,8 +183,9 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
     // 不是纯文本提交;参考说明写进 brief,让模型把参考图和名字对上号。
     generate_storyboard_image: tool({
       description:
-        '为一个分镜镜头生成画面图:以场地堪景主图/多视角图与出场人物形象/定妆照为参考(image_to_image),不是纯文本生成。' +
+        '为一个分镜镜头生成画面图:以场地堪景主图/多视角图/俯视布局图与出场人物形象/定妆照为参考(image_to_image),不是纯文本生成。' +
         'characterIds 取自镜头描述的 @人物 引用(get_shots_by_scene 回执的 mentions),locationId 取自场景绑定;' +
+        'prompt 按剧情、场地和时间完整保留主要人物及背景人物，背景路人只写入画面描述、不加入 characterIds；明确无人的镜头不强行加人。' +
         '完成后自动回填该镜头的图片,无需再调用任何回填工具。',
       inputSchema: z.object({
         shotId: z.string().min(1).max(100),
@@ -218,7 +220,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
           if (!row) throw new Error(`character not found: ${characterId}(先用 list_characters 确认 id)`)
           cast.push(row)
         }
-        // 参考收集与 web 同优先级:场地主图 → 多视角 → 各角色形象 → 定妆;超出 provider
+        // 参考收集与 web 同优先级:场地主图 → 多视角 → 俯视布局 → 各角色形象 → 定妆;超出 provider
         // 参考上限的按优先级截断(说明标签同步截断,保持同序)。
         const providerId = input.provider ?? ctx.imageGen.defaultProvider
         const maxRefs = providerId
@@ -238,6 +240,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
           push(location.multiViewAssetId, `场地「${location.name}」多视角图(空间结构与机位关系参考)`)
           hasMultiViewReference = referenceAssetIds.length > previousCount
         }
+        if (location) push(location.topViewAssetId, `场地「${location.name}」俯视布局图(平面结构与动线参考)`)
         for (const character of cast) {
           push(character.avatarAssetId, `角色「${character.name}」形象图`)
           push(character.stylingAssetId, `角色「${character.name}」定妆照`)

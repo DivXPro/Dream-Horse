@@ -35,6 +35,7 @@ export function RollReferences() {
   for (const location of entityStore.getLocations()) {
     if (location.imageAssetId) candidates.push({ assetId: location.imageAssetId, label: `场地「${location.name}」堪景图` })
     if (location.multiViewAssetId) candidates.push({ assetId: location.multiViewAssetId, label: `场地「${location.name}」多视角图` })
+    if (location.topViewAssetId) candidates.push({ assetId: location.topViewAssetId, label: `场地「${location.name}」俯视布局图` })
   }
   for (const prop of entityStore.getProps()) {
     if (prop.imageAssetId) candidates.push({ assetId: prop.imageAssetId, label: `道具「${prop.name}」设定图` })

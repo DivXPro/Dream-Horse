@@ -2,7 +2,7 @@ import { resolveInlineMentionText } from '@dreamloom/script-core'
 import type { Character, EntityDictionary, Location, Shot } from '@dreamloom/script-core'
 
 /**
- * 分镜类生图的参考图收集:场地主图 → 多视角图,其后按出场顺序每角色形象图 → 定妆照;
+ * 分镜类生图的参考图收集:场地主图 → 多视角图 → 俯视布局图,其后按出场顺序每角色形象图 → 定妆照;
  * labels 与 ids 严格同序(brief.references 的「参考图N」说明按此对齐)。
  * 超过 maxReferences 的候选按优先级丢弃(openai 只收 3 张,seedream/imagen 14)。
  */
@@ -24,6 +24,7 @@ export function collectLocationReferences(
     push(location.multiViewAssetId, `场地「${location.name}」多视角图(空间结构与机位关系参考)`)
     hasMultiViewReference = ids.length > previousCount
   }
+  if (location) push(location.topViewAssetId, `场地「${location.name}」俯视布局图(平面结构与动线参考)`)
   return {
     ids,
     labels,

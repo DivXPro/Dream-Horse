@@ -20,7 +20,7 @@ export function mergeAgentReferences(args: {
     referenceAssetIds.push(assetId)
     referenceLabels.push(label)
   }
-  args.anchorAssetIds.forEach((id, index) => push(id, args.anchorLabels[index] ?? ''))
+  args.anchorAssetIds.forEach((id, index) => push(id, args.anchorLabels[index] || '锚定参考图'))
   for (const ref of args.collected) push(ref.assetId, ref.label)
   return { referenceAssetIds, referenceLabels }
 }

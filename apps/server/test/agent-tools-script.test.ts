@@ -34,6 +34,23 @@ describe('script tool declarations', () => {
       expect(tools[name]?.execute, `${name} must be client-executed`).toBeUndefined()
     }
   })
+
+  test('storyboard writing tools require plot-driven cast and background people', () => {
+    const tools = buildAgentTools({
+      dramaId: WS,
+      db: undefined as never,
+      storage: undefined as never,
+      imageGen: { providers: new Map() },
+      videoGen: { providers: new Map() },
+      agentApi: unusedAgentApi,
+    })
+    for (const name of ['create_storyboard_shots', 'create_production_shots', 'update_storyboard_shot']) {
+      expect(tools[name]?.description, name).toContain('主要人物')
+      expect(tools[name]?.description, name).toContain('背景人物')
+      expect(tools[name]?.description, name).toContain('剧情、场地和时间')
+      expect(tools[name]?.description, name).toContain('无人')
+    }
+  })
 })
 
 describe('chat tool orchestration', () => {
