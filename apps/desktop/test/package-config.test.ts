@@ -71,16 +71,16 @@ describe('electron-builder config', () => {
     expect(builder.nodeGypRebuild).toBe(false)
   })
 
-  it('targets dmg/zip on mac (x64+arm64) and nsis on win (x64)', () => {
+  it('leaves macOS architecture selection to the CLI', () => {
     const mac = builder.mac as {
       category: string
-      target: { target: string; arch: string[] }[]
+      target: string[]
     }
     expect(mac.category).toBe('public.app-category.productivity')
-    expect(mac.target).toEqual([
-      { target: 'dmg', arch: ['x64', 'arm64'] },
-      { target: 'zip', arch: ['x64', 'arm64'] },
-    ])
+    // target 不预置双 arch:否则 electron-builder 即使收到 --arm64 也会继续
+    // 构建 x64,并把当前 host 的 SQLite 绑定错误地带进另一 arch 的包。
+    expect(mac.target).toEqual(['dmg', 'zip'])
+
     const win = builder.win as { target: { target: string; arch: string[] }[] }
     expect(win.target).toEqual([{ target: 'nsis', arch: ['x64'] }])
   })

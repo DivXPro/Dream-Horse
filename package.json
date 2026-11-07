@@ -8,7 +8,11 @@
     "lint": "turbo run lint",
     "playground": "pnpm --filter @dreamloom/script-react playground",
     "test": "turbo run test",
-    "package:desktop": "pnpm --filter @dreamloom/desktop package:mac",
+    "package:desktop": "node apps/desktop/scripts/build-local.mjs",
+    "package:desktop:win": "node apps/desktop/scripts/build-local.mjs --target=win",
+    "package:desktop:mac": "node apps/desktop/scripts/build-local.mjs --target=mac",
+    "package:desktop:mac:x64": "node apps/desktop/scripts/build-local.mjs --target=mac --arch=x64",
+    "package:desktop:mac:arm64": "node apps/desktop/scripts/build-local.mjs --target=mac --arch=arm64",
     "test:e2e": "playwright test",
     "test:e2e:app": "rm -rf /tmp/dreamloom-e2e-data && playwright test -c playwright.app.config.ts"
   },

@@ -23,9 +23,9 @@
 
 每个 job 的步骤:`checkout → pnpm 10 setup(+cache)→ pnpm install --frozen-lockfile → pnpm test(turbo 全仓 vitest)→ 签名准备(条件)→ package → packaged E2E → SHA-256 checksums → 上传产物`。任一原生启动/迁移失败都会阻塞 Release。
 
-### 为什么禁止交叉构建
+### 为什么 CI 禁止交叉构建
 
-每个平台只在自己的 runner 上构建自己的产物,不用 `--mac --win` 之类的跨平台参数:
+CI 每个平台只在自己的 runner 上构建自己的产物,不用 `--mac --win` 之类的跨平台参数:
 
 1. **better-sqlite3 ABI**:原生绑定按 Node ABI 预编译,Electron 使用不同 ABI。`scripts/ensure-electron-native.mjs` 在**当前** runner 上按 Electron headers 编译**当前 arch** 的影子副本(`apps/desktop/native/better_sqlite3.node`),经 `BETTER_SQLITE3_BINDING` 注入。一台机器交叉产出另一 arch/平台的包,会用错绑定(启动即崩溃)。
 2. **平台原生依赖**:`@napi-rs/canvas` 等平台包通过 optionalDependencies 按**安装时**平台解析;交叉构建拿不到目标平台的二进制。
@@ -64,21 +64,50 @@ base64 -i DeveloperID.p12 | pbcopy
 
 ## 本地未签名构建
 
+在仓库根目录运行:
+
 ```bash
-pnpm install
-pnpm --filter @dreamloom/desktop package:mac        # 本机 arch 的 dmg + zip(强制未签名)
-pnpm --filter @dreamloom/desktop package:mac:arm64  # 仅 arm64
-pnpm --filter @dreamloom/desktop package:mac:x64    # 仅 x64
-pnpm --filter @dreamloom/desktop package:win        # Windows 需在 Windows 机器上执行
+pnpm package:desktop            # 自动识别当前系统,构建本机 arch
+pnpm package:desktop:mac        # macOS 本机 arch 的 dmg + zip
+pnpm package:desktop:mac:x64    # macOS Intel(x64);可在 arm64 或 x64 Mac 上运行
+pnpm package:desktop:mac:arm64  # macOS Apple Silicon;可在任一 macOS 主机上运行
+pnpm package:desktop:win        # Windows x64 NSIS;可在 Windows 或 macOS 上运行
 ```
 
-mac 脚本内置 `CSC_IDENTITY_AUTO_DISCOVERY=false`(不碰钥匙串,产物未签名)。
+脚本自动完成 `pnpm install --frozen-lockfile --ignore-scripts` → script-core/Web/main
+构建 → Electron 原生模块准备 → electron-builder → 必备资源与原生架构校验 →
+SHA-256 输出 → 清理中间产物。electron-builder 始终带 `--publish never`,并设置
+`CSC_IDENTITY_AUTO_DISCOVERY=false`;产物和 `SHA256SUMS-local-<target>-<arch>.txt`
+位于 `apps/desktop/release/`。
+
+构建结束后 `release/` 只保留最终安装包与校验文件;`win-unpacked/`、`mac-*/`、
+`*.blockmap`、`*.exe.zip`、`latest*.yml` 与 `builder-debug.yml` 会在校验完成后删除。
+需要打包产物 E2E 或 Windows 启动冒烟时,请在删除前运行(CI 保持现有完整流程)。
+
+- Windows 本机构建按 Electron ABI 编译 `better-sqlite3`,需要 Visual Studio C++
+  Build Tools 与 python3。
+- macOS → Windows x64 构建从 `better-sqlite3` 官方 GitHub Release 下载匹配
+  Electron ABI 的预编译模块,并校验 PE x64 格式;需要访问 GitHub。底层
+  `pnpm --filter @dreamloom/desktop package:win` 仍只应在 Windows 上直接执行,
+  Mac 请使用上面的根目录脚本。
+- macOS 本机构建(目标 arch 与主机一致)按 Electron ABI 编译 `better-sqlite3`,
+  需要 Xcode CLT 与 python3。
+- macOS 跨 arch 构建(如 arm64 主机产 Intel 包)从 `better-sqlite3` 官方 GitHub
+  Release 下载匹配 Electron ABI 的预编译模块,并校验 SQLite、canvas 与主程序的
+  Mach-O arch;需要访问 GitHub。
+- native 缓存同时记录 Electron 版本、目标平台、架构和准备方式,切换目标时会自动
+  重新准备,不会把 Mac 二进制打进 Windows 包。
+
 本地跑打包产物 E2E:
 
 ```bash
 pnpm --filter @dreamloom/desktop test:packaged   # 产物缺失时整体 skip
 node apps/desktop/scripts/win-launch-smoke.mjs   # Windows 最小冒烟
 ```
+
+> 本地跑 `test:packaged` 前需退出已安装运行的 DreamLoom:单实例锁在
+> `DREAMLOOM_USER_DATA_DIR` 生效之前获取,同机已有实例会让临时副本立即退出。
+> CI runner 上没有这个冲突。
 
 ## 数据目录(dev / 正式隔离)
 

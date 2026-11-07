@@ -55,11 +55,12 @@ mac:
   hardenedRuntime: true
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
+  # 不在此预置 arch:指定 --arm64/--x64 时 electron-builder 仍会按这里的
+  # 双 arch 列表继续构建另一架构,并把本机 SQLite 绑定带进错误 arch 的包。
+  # 架构由命令行(--arm64 / --x64,或默认 host arch)唯一决定。
   target:
-    - target: dmg
-      arch: [x64, arm64]
-    - target: zip
-      arch: [x64, arm64]
+    - dmg
+    - zip
 
 win:
   target:
