@@ -33,7 +33,8 @@ beforeAll(async () => {
     userDataDir,
     resourcesDir: serverResourcesDir,
     webDistDir,
-    env: {},
+    // 关闭自动安装:仍走 prefetch 路径,但 provisioning 立即返回,测试不发真实网络请求。
+    env: { OCR_AUTO_INSTALL: '0' },
   })
 }, 60_000)
 
@@ -152,13 +153,15 @@ describe('concurrent runtimes', () => {
       userDataDir: dirA,
       resourcesDir: serverResourcesDir,
       webDistDir,
-      env: {},
+      // 关闭自动安装:仍走 prefetch 路径,但 provisioning 立即返回,测试不发真实网络请求。
+      env: { OCR_AUTO_INSTALL: '0' },
     })
     const b = await startDesktopRuntime({
       userDataDir: dirB,
       resourcesDir: serverResourcesDir,
       webDistDir,
-      env: {},
+      // 关闭自动安装:仍走 prefetch 路径,但 provisioning 立即返回,测试不发真实网络请求。
+      env: { OCR_AUTO_INSTALL: '0' },
     })
     try {
       expect(a.origin).not.toBe(b.origin)
