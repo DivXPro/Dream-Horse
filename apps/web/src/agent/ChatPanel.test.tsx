@@ -251,7 +251,7 @@ describe('ChatPanel', () => {
     const layoutStyle = document.createElement('style')
     layoutStyle.textContent = 'textarea { line-height: 24px; padding-top: 4px; padding-bottom: 0; }'
     document.head.append(layoutStyle)
-    const scrollHeight = vi.spyOn(HTMLTextAreaElement.prototype, 'scrollHeight', 'get').mockImplementation(function () {
+    const scrollHeight = vi.spyOn(HTMLTextAreaElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLTextAreaElement) {
       return this.value === '' ? 52 : 28
     })
     try {
