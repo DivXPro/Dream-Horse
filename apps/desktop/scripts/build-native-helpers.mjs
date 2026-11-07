@@ -44,12 +44,11 @@ export function helperBuildPlan(platform, pkgDir) {
   }
 }
 
-/** 复制平台无关的 helper;源文件尚未落地时跳过(便于本地增量构建)。 */
+/** 复制平台无关的 helper;源文件缺失必须让构建失败,否则 Windows 包会静默缺脚本。 */
 function copyHelpers(plan) {
   for (const { from, to } of plan.copy) {
     if (!existsSync(from)) {
-      console.warn(`[native-helpers] skip ${from} (not found)`)
-      continue
+      throw new Error(`[native-helpers] missing required helper source: ${from}`)
     }
     mkdirSync(dirname(to), { recursive: true })
     copyFileSync(from, to)
