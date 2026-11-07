@@ -13,6 +13,7 @@
     "start:embedded": "pnpm build && node scripts/start-embedded.mjs",
     "test": "vitest run",
     "test:e2e": "node scripts/ensure-electron-native.mjs && pnpm build && playwright test",
+    "test:packaged": "playwright test -c playwright.packaged.config.ts",
     "lint": "tsc --noEmit",
     "package:mac": "pnpm --filter @dreamloom/web build && node scripts/ensure-electron-native.mjs && pnpm build && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac --publish never",
     "package:win": "pnpm --filter @dreamloom/web build && node scripts/ensure-electron-native.mjs && pnpm build && electron-builder --win --publish never"
