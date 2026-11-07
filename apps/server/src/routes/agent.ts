@@ -136,6 +136,7 @@ export function agentRoutes(app: FastifyInstance) {
       attachmentContext: {
         service: app.agentAttachments,
         scope: { dramaId, userId, sessionId: body.sessionId },
+        ocr: app.ocr,
       },
     })
     const result = streamText({

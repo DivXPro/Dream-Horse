@@ -18,6 +18,9 @@ import { agentAttachmentRoutes } from './routes/agentAttachments.js'
 import { AgentAttachmentService } from './agent/attachments/service.js'
 import { DEFAULT_AGENT_ATTACHMENT_LIMITS } from './agent/attachments/config.js'
 import type { AgentAttachmentLimits } from './agent/attachments/types.js'
+import { OcrManager } from './agent/attachments/ocr/manager.js'
+import { ocrConfigFromEnv } from './agent/attachments/ocr/config.js'
+import type { OcrConfig } from './agent/attachments/ocr/types.js'
 import { eventRoutes } from './routes/events.js'
 import { settingsRoutes } from './routes/settings.js'
 import { accountRoutes } from './routes/account.js'
@@ -63,6 +66,11 @@ export type BuildServerOptions = {
    * quota, inline-text cap). Defaults to {@link DEFAULT_AGENT_ATTACHMENT_LIMITS}.
    */
   agentAttachmentLimits?: AgentAttachmentLimits
+  /**
+   * OCR 引擎配置;缺省时由 `process.env` + `<dbPath 所在目录>/ocr` 推导。
+   * 宿主(桌面/测试)可注入显式 helper 路径与缓存目录。
+   */
+  ocrConfig?: OcrConfig
   /** Env used as the fallback layer under DB provider settings. */
   providerEnv?: Record<string, string | undefined>
   /** Explicit 32-byte AES key for provider settings; tests only. */
@@ -89,6 +97,7 @@ declare module 'fastify' {
     videoGen: VideoGenEnvConfig
     agentLlm: AgentLlmEnvConfig
     agentAttachments: AgentAttachmentService
+    ocr: OcrManager
     events: EventBus
     providerSettings: ProviderSettingsService
     agentSkillsDir: URL
@@ -155,6 +164,10 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
     limits: opts.agentAttachmentLimits ?? DEFAULT_AGENT_ATTACHMENT_LIMITS,
   }))
   app.decorate('events', createEventBus())
+  app.decorate(
+    'ocr',
+    new OcrManager(opts.ocrConfig ?? ocrConfigFromEnv(process.env, dirname(opts.dbPath))),
+  )
   const settingsKey =
     opts.providerSettingsKey ??
     loadSettingsKey(opts.dbPath === ':memory:' ? undefined : join(dirname(opts.dbPath), 'provider-settings.key'))

@@ -51,6 +51,8 @@ function runScript(
       child = spawnImpl(POWERSHELL, args, {
         timeout: timeoutMs,
         stdio: ['ignore', 'pipe', 'pipe'],
+        // 桌面宿主是 GUI 进程:不隐藏控制台会闪出 PowerShell 窗口。
+        windowsHide: true,
       })
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') fail(error)

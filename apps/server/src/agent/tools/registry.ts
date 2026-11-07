@@ -6,6 +6,7 @@ import type { ImageGenEnvConfig } from '../../imagegen/index.js'
 import type { VideoGenEnvConfig } from '../../videogen/index.js'
 import type { AgentAttachmentService } from '../attachments/service.js'
 import type { AttachmentScope } from '../attachments/types.js'
+import type { OcrManager } from '../attachments/ocr/manager.js'
 import type { AgentApi } from './api.js'
 import { assetTools } from './assets.js'
 import { attachmentTools } from './attachments.js'
@@ -30,7 +31,7 @@ export type AgentToolContext = {
   agentApi: AgentApi
   /** 当前会话的附件服务与作用域:只读附件工具(list/read)的访问入口。
    *  可选——不构造附件工具集的工具测试可省略;生产装配点(agent.ts)必传。 */
-  attachmentContext?: { service: AgentAttachmentService; scope: AttachmentScope }
+  attachmentContext?: { service: AgentAttachmentService; scope: AttachmentScope; ocr: OcrManager }
   agentSkillsDir?: URL
 }
 

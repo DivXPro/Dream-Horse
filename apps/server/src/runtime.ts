@@ -7,6 +7,7 @@ import { createImageGenProvidersFromEnv } from './imagegen/index.js'
 import { createVideoGenProvidersFromEnv } from './videogen/index.js'
 import { createAgentLlmProvidersFromEnv } from './agent/llm/index.js'
 import { agentAttachmentLimitsFromEnv } from './agent/attachments/config.js'
+import { ocrConfigFromEnv } from './agent/attachments/ocr/config.js'
 import { ImageGenService } from './imagegen/service.js'
 import { VideoGenService } from './videogen/service.js'
 import { createGenJobSweep } from './genjobs.js'
@@ -31,6 +32,11 @@ export type CreateServerRuntimeOptions = {
   enableJobSweep?: boolean
   /** sweep 轮询间隔;默认 15000,测试可缩短。 */
   jobSweepIntervalMs?: number
+  /**
+   * 启动时预热 OCR 原生资产下载(桌面宿主开启);
+   * 单机 CLI 保持惰性,避免无网络启动变慢。
+   */
+  enableOcrPrefetch?: boolean
 }
 
 export type ServerRuntime = {
@@ -60,6 +66,7 @@ export async function createServerRuntime(
       videoGen: createVideoGenProvidersFromEnv(env),
       agentLlm: createAgentLlmProvidersFromEnv(env),
       agentAttachmentLimits: agentAttachmentLimitsFromEnv(env),
+      ocrConfig: ocrConfigFromEnv(env, dataDir),
       ...(opts.migrationsFolder ? { migrationsFolder: opts.migrationsFolder } : {}),
       ...(opts.agentSkillsDir ? { agentSkillsDir: opts.agentSkillsDir } : {}),
       ...(opts.localApiToken ? { localApiToken: opts.localApiToken } : {}),
@@ -70,6 +77,8 @@ export async function createServerRuntime(
     if (app) await app.close().catch(() => {})
     throw err
   }
+
+  if (opts.enableOcrPrefetch) app.ocr.prefetch()
 
   // 推进器每轮现读 app.imageGen/app.videoGen 新建 Service——与路由层
   // 「每请求新建 Service」同理:设置页热更新 Provider 后下一轮立即生效,

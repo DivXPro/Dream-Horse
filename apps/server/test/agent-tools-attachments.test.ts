@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import type { Tool } from 'ai'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -12,7 +12,12 @@ import type { AgentToolContext } from '../src/agent/tools/registry.js'
 import type { AgentApi } from '../src/agent/tools/api.js'
 import { LOCAL_USER_ID } from '../src/identity.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
-import { pdfWithText } from './fixtures/pdf.js'
+import { pdfPages, pdfWithText } from './fixtures/pdf.js'
+
+/** 不参与 OCR 的用例只需要满足类型的最小 manager 替身。 */
+function fakeOcr() {
+  return { engines: async () => [] } as never
+}
 
 const migrationsFolder = new URL('../drizzle', import.meta.url).pathname
 
@@ -44,7 +49,7 @@ function executable(tools: Record<string, Tool>, name: string) {
 
 test('lists metadata and reads Unicode text by code-point range', async () => {
   const { service, scope, row } = await uploadedFixture('note.txt', 'text/plain', Buffer.from('甲🙂乙'))
-  const tools = attachmentTools({ service, scope })
+  const tools = attachmentTools({ service, scope, ocr: fakeOcr() })
   const listed = await executable(tools, 'list_session_attachments')({}, toolOptions)
   expect(listed.attachments[0]).toMatchObject({ originalName: 'note.txt', sizeBytes: 10 })
   const result = await executable(tools, 'read_attachment')({ attachmentId: row.id, offset: 1, length: 1 }, toolOptions)
@@ -53,7 +58,7 @@ test('lists metadata and reads Unicode text by code-point range', async () => {
 
 test('reads PDF text by Unicode range without native model file support', async () => {
   const { service, scope, row } = await uploadedFixture('doc.pdf', 'application/pdf', pdfWithText('Titanic by James Cameron'))
-  const tools = attachmentTools({ service, scope })
+  const tools = attachmentTools({ service, scope, ocr: fakeOcr() })
   const result = await executable(tools, 'read_attachment')({ attachmentId: row.id, offset: 0, length: 7 }, toolOptions)
   expect(result).toMatchObject({ content: 'Titanic', hasMore: true })
   expect(result.totalChars).toBeGreaterThan(7)
@@ -61,7 +66,7 @@ test('reads PDF text by Unicode range without native model file support', async 
 
 test('binary attachment returns an explicit unsupported result', async () => {
   const { service, scope, row } = await uploadedFixture('archive.zip', 'application/zip', Buffer.from([0x50, 0x4b, 0, 0]))
-  const tools = attachmentTools({ service, scope })
+  const tools = attachmentTools({ service, scope, ocr: fakeOcr() })
   await expect(
     executable(tools, 'read_attachment')({ attachmentId: row.id, offset: 0, length: 20 }, toolOptions),
   ).resolves.toMatchObject({ code: 'ATTACHMENT_TEXT_UNSUPPORTED' })
@@ -69,7 +74,7 @@ test('binary attachment returns an explicit unsupported result', async () => {
 
 test('list metadata exposes display fields only — never storageKey', async () => {
   const { service, scope, row } = await uploadedFixture('note.txt', 'text/plain', Buffer.from('hello'))
-  const tools = attachmentTools({ service, scope })
+  const tools = attachmentTools({ service, scope, ocr: fakeOcr() })
   const listed = await executable(tools, 'list_session_attachments')({}, toolOptions)
   expect(listed.attachments).toHaveLength(1)
   expect(listed.attachments[0]).toEqual({
@@ -93,7 +98,57 @@ test('registry exposes attachment tools only when attachmentContext is provided'
   } satisfies AgentToolContext
   expect(buildAgentTools(base)).not.toHaveProperty('list_session_attachments')
   expect(buildAgentTools(base)).not.toHaveProperty('read_attachment')
-  const tools = buildAgentTools({ ...base, attachmentContext: { service, scope } })
+  const tools = buildAgentTools({ ...base, attachmentContext: { service, scope, ocr: fakeOcr() } })
   expect(tools).toHaveProperty('list_session_attachments')
   expect(tools).toHaveProperty('read_attachment')
+})
+
+test('maps a missing OCR engine to a distinct error code', async () => {
+  const { service, scope, row } = await uploadedFixture('scan.pdf', 'application/pdf', pdfPages(['']))
+  const ocr = { engines: async () => { throw Object.assign(new Error('no engine'), { name: 'OcrEngineUnavailableError' }) } } as never
+  const tools = attachmentTools({ service, scope, ocr })
+  const result = await executable(tools, 'read_attachment')({ attachmentId: row.id, offset: 0, length: 100 }, toolOptions)
+  expect(result).toMatchObject({ code: 'OCR_ENGINE_UNAVAILABLE' })
+  expect(String(result.message)).toContain('OCR')
+})
+
+test('maps an engine that lacks the requested language to OCR_LANGUAGE_MISSING', async () => {
+  const { service, scope, row } = await uploadedFixture('scan.pdf', 'application/pdf', pdfPages(['']))
+  const ocr = { engines: async () => { throw Object.assign(new Error('chi_sim missing'), { name: 'OcrLanguageMissingError' }) } } as never
+  const tools = attachmentTools({ service, scope, ocr })
+  const result = await executable(tools, 'read_attachment')({ attachmentId: row.id, offset: 0, length: 100 }, toolOptions)
+  expect(result).toMatchObject({ code: 'OCR_LANGUAGE_MISSING' })
+})
+
+test('maps download failures to OCR_DOWNLOAD_FAILED', async () => {
+  const { service, scope, row } = await uploadedFixture('scan.pdf', 'application/pdf', pdfPages(['']))
+  const ocr = { engines: async () => { throw Object.assign(new Error('offline'), { name: 'OcrDownloadError' }) } } as never
+  const tools = attachmentTools({ service, scope, ocr })
+  const result = await executable(tools, 'read_attachment')({ attachmentId: row.id, offset: 0, length: 100 }, toolOptions)
+  expect(result).toMatchObject({ code: 'OCR_DOWNLOAD_FAILED' })
+})
+
+test('returns failedPages alongside extracted PDF text', async () => {
+  const { service, scope, row } = await uploadedFixture('scan.pdf', 'application/pdf', pdfPages(['', '']))
+  const engine = { id: 'vision', async recognize(pages: { pageNumber: number }[]) { return pages.map((p) => (p.pageNumber === 1 ? 'SCENE' : null)) } }
+  const ocr = { engines: async () => [engine] } as never
+  const tools = attachmentTools({ service, scope, ocr })
+  const result = await executable(tools, 'read_attachment')({ attachmentId: row.id, offset: 0, length: 100 }, toolOptions)
+  expect(result).toMatchObject({ content: 'SCENE', failedPages: [2] })
+})
+
+test('keeps non-PDF binary attachments on the unsupported path without touching OCR', async () => {
+  const { service, scope, row } = await uploadedFixture('notes.bin', 'application/octet-stream', Buffer.from([0, 1, 2]))
+  const engines = vi.fn()
+  const tools = attachmentTools({ service, scope, ocr: { engines } as never })
+  const result = await executable(tools, 'read_attachment')({ attachmentId: row.id, offset: 0, length: 10 }, toolOptions)
+  expect(result).toMatchObject({ code: 'ATTACHMENT_TEXT_UNSUPPORTED' })
+  expect(engines).not.toHaveBeenCalled()
+})
+
+test('reports a corrupt PDF as unsupported instead of crashing', async () => {
+  const { service, scope, row } = await uploadedFixture('broken.pdf', 'application/pdf', Buffer.from('not a pdf'))
+  const tools = attachmentTools({ service, scope, ocr: { engines: async () => [] } as never })
+  const result = await executable(tools, 'read_attachment')({ attachmentId: row.id, offset: 0, length: 10 }, toolOptions)
+  expect(result).toMatchObject({ code: 'ATTACHMENT_TEXT_UNSUPPORTED' })
 })

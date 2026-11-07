@@ -6,6 +6,7 @@ import { createCanvas } from '@napi-rs/canvas'
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import type { PDFPageProxy } from 'pdfjs-dist'
 import { runOcrChain } from './ocr/chain.js'
+import type { OcrManager } from './ocr/manager.js'
 import { OcrEngineUnavailableError } from './ocr/types.js'
 import type { OcrEngine, OcrPage } from './ocr/types.js'
 
@@ -96,7 +97,7 @@ async function extractUncached(
       pages.push(text.trim())
     }
     const textPages = pages.filter((page) => page.replace(/\s/g, '').length >= 20).length
-    if (textPages * 2 >= numPages) return { text: `${pages.join('\n\n')}\n`, failedPages: [] }
+    if (textPages * 2 >= numPages) return { text: pages.join('\n\n').trim(), failedPages: [] }
   } finally {
     await loadingTask.destroy()
   }
@@ -127,19 +128,37 @@ async function extractUncached(
 
   // 无文本(含识别失败)的页占位为空串,保证页序与页数不变。
   const joined = Array.from({ length: numPages }, (_, index) => texts.get(index + 1) ?? '')
-  return { text: `${joined.join('\n\n')}\n`, failedPages }
+  return { text: joined.join('\n\n').trim(), failedPages }
+}
+
+/** 显式 `engines` 是测试/上层注入;`ocr` 由 manager 统一调度。 */
+export type PdfExtractOptions = { engines?: OcrEngine[]; ocr?: OcrManager }
+
+/** 解析本次提取要用的引擎:注入优先,其次询问 manager;都没有则交给链报错。 */
+async function resolveEngines(options: PdfExtractOptions): Promise<OcrEngine[] | undefined> {
+  if (options.engines !== undefined) return options.engines
+  if (options.ocr) return options.ocr.engines()
+  return undefined
+}
+
+async function extractWithResolvedEngines(
+  data: Buffer,
+  options: PdfExtractOptions,
+): Promise<ExtractedPdfText> {
+  const engines = await resolveEngines(options)
+  return extractUncached(data, engines !== undefined ? { engines } : {})
 }
 
 export async function extractPdfText(
   data: Buffer,
-  options: { engines?: OcrEngine[] } = {},
+  options: PdfExtractOptions = {},
 ): Promise<ExtractedPdfText> {
   // 注入 engines(上层显式调度/测试)时绕过缓存,保证结果只取决于本次引擎。
-  if (options.engines !== undefined) return extractUncached(data, options)
+  if (options.engines !== undefined) return extractUncached(data, { engines: options.engines })
   const key = createHash('sha256').update(data).digest('hex')
   const cached = textCache.get(key)
   if (cached) return cached
-  const pending = extractUncached(data, options)
+  const pending = extractWithResolvedEngines(data, options)
   if (textCache.size >= 4) textCache.delete(textCache.keys().next().value!)
   textCache.set(key, pending)
   try {
