@@ -27,9 +27,17 @@ test('finds an executable on PATH and skips missing candidates', () => {
   expect(found).toBe(bin)
 })
 
-test('prefers an explicit candidate path over PATH', () => {
+test('falls back to common candidates when the binary is not on PATH', () => {
   const bin = fakeBinary('tesseract')
-  expect(findExecutable('tesseract', '/nonexistent', [bin], 'darwin')).toBe(bin)
+  const emptyPathDir = mkdtempSync(join(tmpdir(), 'ocr-path-'))
+  dirs.push(emptyPathDir)
+  expect(findExecutable('tesseract', emptyPathDir, [bin], 'darwin')).toBe(bin)
+})
+
+test('prefers PATH over common candidates', () => {
+  const pathBin = fakeBinary('tesseract')
+  const candidateBin = fakeBinary('tesseract')
+  expect(findExecutable('tesseract', join(pathBin, '..'), [candidateBin], 'darwin')).toBe(pathBin)
 })
 
 test('returns null when nothing is found', () => {
