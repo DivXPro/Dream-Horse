@@ -35,3 +35,8 @@ export function pdfPages(texts: string[]): Buffer {
 export function pdfWithText(text: string): Buffer {
   return pdfPages([text])
 }
+
+/** 生成 `pageCount` 页全空文本的「扫描版」PDF(测试 OCR 链路与分块边界)。 */
+export function scannedPdf(pageCount: number): Buffer {
+  return pdfPages(Array.from({ length: pageCount }, () => ''))
+}

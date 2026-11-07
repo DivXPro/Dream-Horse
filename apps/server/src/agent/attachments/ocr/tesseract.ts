@@ -6,26 +6,29 @@ import type { OcrEngine, OcrPage } from './types.js'
 export type TesseractInstall = { bin: string; tessdataDir?: string; libDir?: string }
 
 const DEFAULT_TIMEOUT_MS = 30_000
+const LANGUAGES_TIMEOUT_MS = 10_000
 
-/** 判断安装目标是否为 Windows 布局(当前平台或 exe/反斜杠路径)。 */
-function isWindowsInstall(install: TesseractInstall): boolean {
-  return process.platform === 'win32' || /\.exe$/i.test(install.bin) || install.bin.includes('\\')
+/** 判断安装目标是否为 Windows 布局(显式平台,或 exe/反斜杠路径)。 */
+function isWindowsInstall(install: TesseractInstall, platform: NodeJS.Platform): boolean {
+  return platform === 'win32' || /\.exe$/i.test(install.bin) || install.bin.includes('\\')
 }
 
 /**
  * 为子进程构造环境变量:tessdata 用 `TESSDATA_PREFIX` 指路;
  * Windows 把库目录前插到 PATH,macOS/Linux 用同名动态库变量。
+ * `platform` 显式传入(默认当前平台),测试可跨宿主断言两种布局。
  */
 export function tesseractEnv(
   install: TesseractInstall,
   base: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform = process.platform,
 ): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...base }
   if (install.tessdataDir) env['TESSDATA_PREFIX'] = install.tessdataDir
   if (install.libDir) {
-    if (isWindowsInstall(install)) {
+    if (isWindowsInstall(install, platform)) {
       env['PATH'] = [install.libDir, env['PATH']].filter(Boolean).join(';')
-    } else if (process.platform === 'darwin') {
+    } else if (platform === 'darwin') {
       env['DYLD_LIBRARY_PATH'] = install.libDir
     } else {
       env['LD_LIBRARY_PATH'] = install.libDir
@@ -34,8 +37,14 @@ export function tesseractEnv(
   return env
 }
 
-/** 读取已安装语言包;执行失败、超时或输出无法解析都返回空数组。 */
-export async function tesseractLanguages(command: string): Promise<string[]> {
+/**
+ * 读取已安装语言包;执行失败、超时(默认 10s,超时即 kill)或输出无法解析
+ * 都返回空数组,避免一个卡住的二进制阻塞引擎选择。
+ */
+export async function tesseractLanguages(
+  command: string,
+  timeoutMs: number = LANGUAGES_TIMEOUT_MS,
+): Promise<string[]> {
   return new Promise((resolve) => {
     let settled = false
     const finish = (langs: string[]) => {
@@ -45,7 +54,11 @@ export async function tesseractLanguages(command: string): Promise<string[]> {
     }
 
     try {
-      const child = spawn(command, ['--list-langs'], { stdio: ['ignore', 'pipe', 'pipe'] })
+      const child = spawn(command, ['--list-langs'], {
+        stdio: ['ignore', 'pipe', 'pipe'],
+        timeout: timeoutMs,
+        windowsHide: true,
+      })
       let output = ''
       child.stdout?.setEncoding('utf8')
       child.stdout?.on('data', (chunk: string) => {

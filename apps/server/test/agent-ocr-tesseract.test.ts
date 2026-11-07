@@ -7,7 +7,7 @@ import {
   findExecutable,
   resolveTesseractLang,
 } from '../src/agent/attachments/ocr/discovery.js'
-import { createTesseractEngine, tesseractEnv } from '../src/agent/attachments/ocr/tesseract.js'
+import { createTesseractEngine, tesseractEnv, tesseractLanguages } from '../src/agent/attachments/ocr/tesseract.js'
 
 const dirs: string[] = []
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
@@ -82,10 +82,21 @@ test('spawns the binary per page and returns text; failures become null', async 
   expect(spawnImpl).toHaveBeenCalledWith('/fake/tesseract', ['stdin', 'stdout', '-l', 'chi_sim'], expect.objectContaining({ timeout: 30_000 }))
 })
 
+test.skipIf(process.platform === 'win32')('kills a hung --list-langs probe after the timeout', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ocr-bin-'))
+  dirs.push(dir)
+  const bin = join(dir, 'tesseract')
+  writeFileSync(bin, '#!/bin/sh\nexec sleep 5\n', 'utf8')
+  chmodSync(bin, 0o755)
+  const started = Date.now()
+  expect(await tesseractLanguages(bin, 50)).toEqual([])
+  expect(Date.now() - started).toBeLessThan(2000)
+})
+
 test('injects TESSDATA_PREFIX and platform library paths', () => {
-  const mac = tesseractEnv({ bin: '/b/tesseract', tessdataDir: '/t', libDir: '/l' }, { PATH: '/usr/bin' })
+  const mac = tesseractEnv({ bin: '/b/tesseract', tessdataDir: '/t', libDir: '/l' }, { PATH: '/usr/bin' }, 'darwin')
   expect(mac['TESSDATA_PREFIX']).toBe('/t')
   expect(mac['DYLD_LIBRARY_PATH']).toBe('/l')
-  const win = tesseractEnv({ bin: 'C:\\ocr\\tesseract.exe', tessdataDir: 'C:\\ocr\\tessdata', libDir: 'C:\\ocr' }, { PATH: 'C:\\Windows' })
+  const win = tesseractEnv({ bin: 'C:\\ocr\\tesseract.exe', tessdataDir: 'C:\\ocr\\tessdata', libDir: 'C:\\ocr' }, { PATH: 'C:\\Windows' }, 'win32')
   expect(win['PATH']?.startsWith('C:\\ocr')).toBe(true)
 })

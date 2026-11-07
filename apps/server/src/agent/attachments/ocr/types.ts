@@ -27,6 +27,8 @@ export type OcrConfig = {
   autoInstall: boolean
   cacheDir: string
   manifestUrl?: string
+  /** 资产缓存版本:bump 后换用新缓存目录,实现离线升级(默认 `'1'`)。 */
+  assetVersion?: string
   pdfBudgetMs?: number
   provisionWaitMs?: number
   download?: (url: string) => Promise<Buffer>

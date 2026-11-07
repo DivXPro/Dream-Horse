@@ -23,6 +23,7 @@ function positiveInt(value: string | undefined, fallback: number): number {
  *   OCR_AUTO_INSTALL      '1' 时按需下载原生 tesseract
  *   OCR_CACHE_DIR         资产缓存目录(默认 <dataDir>/ocr)
  *   OCR_MANIFEST_URL      资产清单地址
+ *   OCR_ASSET_VERSION     资产缓存版本(默认 1);bump 后换用新缓存目录
  *   OCR_PDF_TIMEOUT_MS    单篇 PDF 的 OCR 预算(默认 300000)
  */
 export function ocrConfigFromEnv(
@@ -45,6 +46,7 @@ export function ocrConfigFromEnv(
     autoInstall: env['OCR_AUTO_INSTALL'] === '1',
     cacheDir: env['OCR_CACHE_DIR'] || join(dataDir, 'ocr'),
     manifestUrl: manifestUrl || DEFAULT_OCR_MANIFEST_URL,
+    assetVersion: env['OCR_ASSET_VERSION'] || '1',
     pdfBudgetMs: positiveInt(env['OCR_PDF_TIMEOUT_MS'], 300_000),
   }
 }

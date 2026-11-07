@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest'
 import { extractPdfText, OCR_PAGE_CHUNK_SIZE } from '../src/agent/attachments/pdf.js'
+import type { OcrManager } from '../src/agent/attachments/ocr/manager.js'
 import type { OcrEngine, OcrPage } from '../src/agent/attachments/ocr/types.js'
-import { pdfPages, pdfWithText } from './fixtures/pdf.js'
+import { pdfPages, pdfWithText, scannedPdf } from './fixtures/pdf.js'
 
 function echoEngine(id: OcrEngine['id'], text: (page: number) => string | null): OcrEngine {
   return { id, async recognize(pages: OcrPage[]) { return pages.map((p) => text(p.pageNumber)) } }
@@ -31,6 +32,31 @@ test('accepts an empty page as success and does not fail the document', async ()
 test('throws when every page fails on every engine', async () => {
   const engine = echoEngine('vision', () => null)
   await expect(extractPdfText(pdfPages(['', '']), { engines: [engine] }))
+    .rejects.toMatchObject({ name: 'OcrEngineUnavailableError' })
+})
+
+test('returns partial text across a chunk boundary when one page fails', async () => {
+  const engine = echoEngine('vision', (page) => (page === 9 ? null : `page ${page}`))
+  const result = await extractPdfText(scannedPdf(10), { engines: [engine] })
+  expect(result.text).toContain('page 1')
+  expect(result.text).toContain('page 10')
+  expect(result.failedPages).toEqual([9])
+})
+
+test('keeps later text after an earlier chunk fails completely', async () => {
+  const engine = echoEngine('vision', (page) =>
+    page > OCR_PAGE_CHUNK_SIZE ? `page ${page}` : null,
+  )
+  const result = await extractPdfText(scannedPdf(10), { engines: [engine] })
+  expect(result.text).toContain('page 9')
+  expect(result.text).toContain('page 10')
+  expect(result.failedPages).toEqual([1, 2, 3, 4, 5, 6, 7, 8])
+})
+
+test('stops rendering and marks pages failed once the PDF budget is exhausted', async () => {
+  const engine = echoEngine('vision', (page) => `page ${page}`)
+  const ocr = { engines: async () => [engine], budgetMs: -1 } as unknown as OcrManager
+  await expect(extractPdfText(scannedPdf(10), { ocr }))
     .rejects.toMatchObject({ name: 'OcrEngineUnavailableError' })
 })
 

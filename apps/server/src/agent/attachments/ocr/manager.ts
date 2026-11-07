@@ -1,7 +1,7 @@
 import { accessSync, constants, existsSync } from 'node:fs'
 import { runOcrChain } from './chain.js'
 import { commonTesseractCandidates, findExecutable, resolveTesseractLang } from './discovery.js'
-import { provisionerFor } from './provision.js'
+import { provisionerFor, cachedProvisioned } from './provision.js'
 import type { OcrProvisioned } from './provision.js'
 import { createTesseractEngine, tesseractLanguages } from './tesseract.js'
 import type { TesseractInstall } from './tesseract.js'
@@ -10,7 +10,8 @@ import type { OcrChainResult, OcrConfig, OcrEngine, OcrPage } from './types.js'
 import { createVisionEngine } from './vision.js'
 import { createWindowsOcrEngine } from './windows.js'
 
-const DEFAULT_PDF_BUDGET_MS = 300_000
+/** 单篇 PDF 的默认 OCR 预算;exported 供 `extractPdfText` 在无 manager 时回退。 */
+export const DEFAULT_PDF_BUDGET_MS = 300_000
 const DEFAULT_PROVISION_WAIT_MS = 180_000
 
 /** Vision helper 只接受 BCP-47;tesseract 的 `chi_sim`/`eng` 在这里翻译。 */
@@ -49,13 +50,19 @@ export function langToWindowsLang(lang: string | undefined): string | undefined 
   return first ? VISION_LANGS[first] : undefined
 }
 
-/** 在给定时限内等待供给结果;超时视为「没有安装」,失败则原样上抛。 */
+/**
+ * 在给定时限内等待供给结果;超时按下载失败处理(工具层映射
+ * `OCR_DOWNLOAD_FAILED`),底层 promise 异常则原样上抛。
+ */
 function provisionWithin(
   pending: Promise<OcrProvisioned | null>,
   timeoutMs: number,
 ): Promise<OcrProvisioned | null> {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => resolve(null), timeoutMs)
+    const timer = setTimeout(
+      () => reject(new OcrDownloadError('timed out waiting for the OCR download')),
+      timeoutMs,
+    )
     pending.then(
       (value) => {
         clearTimeout(timer)
@@ -81,8 +88,15 @@ type ProvisioningAttempt = { promise: Promise<OcrProvisioned | null>; background
  */
 export class OcrManager {
   private provisioning: ProvisioningAttempt | undefined
+  /** 已解析的供给结果;`undefined` 表示尚未 settle(不缓存瞬时状态)。 */
+  private provisioned: OcrProvisioned | null | undefined
 
   constructor(private readonly config: OcrConfig) {}
+
+  /** 单篇 PDF 的 OCR 预算,供 `extractPdfText` 在渲染循环里逐块检查。 */
+  get budgetMs(): number {
+    return this.config.pdfBudgetMs ?? DEFAULT_PDF_BUDGET_MS
+  }
 
   /** 后台预热一次供给流程;失败只记日志,后续读取可以重新尝试。 */
   prefetch(): void {
@@ -126,19 +140,28 @@ export class OcrManager {
       else languageMissing = true
     }
 
-    // 已有可用引擎时不等待下载:Vision/tesseract 主机不该被供给阻塞。
-    if (config.autoInstall && engines.length === 0) {
-      const attempt = this.provisioning ?? this.startProvisioning(false)
-      let installed: OcrProvisioned | null = null
-      try {
-        installed = await provisionWithin(
-          attempt.promise,
-          config.provisionWaitMs ?? DEFAULT_PROVISION_WAIT_MS,
-        )
-      } catch (error) {
-        // 后台预热失败在本次读取里按「没有引擎」处理(已记日志);
-        // 按需下载失败要如实上抛,工具层才能映射 OCR_DOWNLOAD_FAILED。
-        if (!attempt.background && error instanceof OcrDownloadError) throw error
+    // 自动供给作为链上最后一个引擎:系统引擎存在时也不跳过,
+    // 但只有链上已无可用引擎时才阻塞等待下载。
+    if (config.autoInstall) {
+      // 已落盘/已解析的安装优先;两者都为空时再同步看一眼缓存
+      // (另一进程可能刚好完成下载)。
+      const settled = this.provisioned ?? cachedProvisioned(config)
+      const attempt = this.provisioning ?? this.startProvisioning(engines.length > 0)
+      // 已有引擎时不阻塞:后台尝试继续跑,失败只记日志,别变成 unhandled rejection。
+      if (engines.length > 0) void attempt.promise.catch(() => {})
+      let installed: OcrProvisioned | null = settled ?? null
+      if (engines.length === 0) {
+        try {
+          installed = await provisionWithin(
+            attempt.promise,
+            config.provisionWaitMs ?? DEFAULT_PROVISION_WAIT_MS,
+          )
+        } catch (error) {
+          // 后台预热失败在本次读取里按「没有引擎」处理(已记日志);
+          // 按需下载失败要如实上抛,工具层才能映射 OCR_DOWNLOAD_FAILED。
+          if (!attempt.background && error instanceof OcrDownloadError) throw error
+          installed = settled ?? null
+        }
       }
       if (installed) {
         tesseractSeen = true
@@ -160,7 +183,7 @@ export class OcrManager {
 
   async recognize(pages: OcrPage[]): Promise<OcrChainResult> {
     return runOcrChain(await this.engines(), pages, {
-      deadline: Date.now() + (this.config.pdfBudgetMs ?? DEFAULT_PDF_BUDGET_MS),
+      deadline: Date.now() + this.budgetMs,
     })
   }
 
@@ -173,7 +196,12 @@ export class OcrManager {
       background,
       promise: provisionerFor(this.config)
         .ensure()
+        .then((value) => {
+          this.provisioned = value
+          return value
+        })
         .catch((error: unknown) => {
+          this.provisioned = undefined
           if (background) console.error('[agent-ocr] prefetch failed', error)
           this.provisioning = undefined
           throw error

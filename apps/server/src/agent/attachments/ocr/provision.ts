@@ -6,10 +6,10 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
-  readdirSync,
   renameSync,
   rmdirSync,
   rmSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs'
@@ -55,6 +55,9 @@ const DOWNLOAD_TIMEOUT_MS = 300_000
 const LOCK_POLL_MS = 200
 const DEFAULT_LOCK_TIMEOUT_MS = 120_000
 const META_FILE = '.ocr-install.json'
+const DEFAULT_ASSET_VERSION = '1'
+/** 锁文件超过下载预算仍未释放,视为崩溃残留,可直接接管。 */
+const STALE_LOCK_MS = DOWNLOAD_TIMEOUT_MS
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -203,32 +206,49 @@ function readCachedInstall(installDir: string): OcrProvisioned | null {
 }
 
 /**
- * 无网络地扫描缓存:缓存布局 `<cacheDir>/tesseract/<version>/<assetKey>/`,
- * 版本目录从高到低,资产键按候选顺序查找第一个完整安装。
+ * 资产版本:缓存路径的一部分。默认 `'1'`;要强制客户端换包时 bump
+ * `OCR_ASSET_VERSION`,无需清空用户缓存目录。
  */
-function cachedInstall(cacheDir: string, assetKeys: string[]): OcrProvisioned | null {
-  const root = join(cacheDir, 'tesseract')
-  let versions: string[]
-  try {
-    versions = readdirSync(root, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
-      .map((entry) => entry.name)
-  } catch {
-    return null
-  }
-  versions.sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
-  for (const version of versions) {
-    for (const assetKey of assetKeys) {
-      const install = readCachedInstall(join(root, version, assetKey))
-      if (install) return install
-    }
+export function resolveAssetVersion(config: OcrConfig): string {
+  return config.assetVersion || DEFAULT_ASSET_VERSION
+}
+
+/**
+ * 无网络地读取指定资产版本的缓存:
+ * `<cacheDir>/tesseract/<assetVersion>/<assetKey>/`。
+ */
+function cachedInstall(
+  cacheDir: string,
+  assetVersion: string,
+  assetKeys: string[],
+): OcrProvisioned | null {
+  const root = join(cacheDir, 'tesseract', assetVersion)
+  for (const assetKey of assetKeys) {
+    const install = readCachedInstall(join(root, assetKey))
+    if (install) return install
   }
   return null
 }
 
+/** 同步读取已落盘安装(不触网);供已有引擎的链做非阻塞补链。 */
+export function cachedProvisioned(config: OcrConfig): OcrProvisioned | null {
+  if (!config.autoInstall) return null
+  return cachedInstall(config.cacheDir, resolveAssetVersion(config), assetKeyCandidates(config))
+}
+
+/** 锁文件 mtime 超过下载预算即视为崩溃残留,不再无限等待。 */
+function isStaleLock(lockPath: string): boolean {
+  try {
+    return Date.now() - statSync(lockPath).mtimeMs > STALE_LOCK_MS
+  } catch {
+    return false
+  }
+}
+
 /**
  * 抢占缓存锁:创建成功即持有;已被占用时每 200 ms 轮询,
- * 超时抛 `OcrDownloadError`。返回释放函数,重复调用无副作用。
+ * 超过下载预算的残留锁直接接管,其余超时抛 `OcrDownloadError`。
+ * 返回释放函数,重复调用无副作用。
  */
 async function acquireLock(lockPath: string, timeoutMs: number): Promise<() => void> {
   const deadline = Date.now() + timeoutMs
@@ -246,6 +266,14 @@ async function acquireLock(lockPath: string, timeoutMs: number): Promise<() => v
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
         throw new OcrDownloadError(`failed to lock OCR cache: ${errorMessage(error)}`)
+      }
+      if (isStaleLock(lockPath)) {
+        try {
+          unlinkSync(lockPath)
+        } catch {
+          // 另一个进程已接管;下一轮重新竞争。
+        }
+        continue
       }
       if (Date.now() >= deadline) {
         throw new OcrDownloadError('timed out waiting for another OCR download')
@@ -315,9 +343,10 @@ function pruneEmptyDirs(paths: string[]): void {
  */
 export async function provisionTesseract(config: OcrConfig): Promise<OcrProvisioned | null> {
   if (!config.autoInstall) return null
+  const assetVersion = resolveAssetVersion(config)
   const assetKeys = assetKeyCandidates(config)
 
-  const cached = cachedInstall(config.cacheDir, assetKeys)
+  const cached = cachedInstall(config.cacheDir, assetVersion, assetKeys)
   if (cached) return cached
 
   const manifest = await readManifest(config)
@@ -326,9 +355,9 @@ export async function provisionTesseract(config: OcrConfig): Promise<OcrProvisio
   if (!isAsset(resolved.asset)) throw new OcrDownloadError('invalid OCR manifest asset')
   const { asset } = resolved
 
-  const root = join(config.cacheDir, 'tesseract')
-  const versionDir = join(root, manifest.version)
-  const installDir = join(versionDir, resolved.key)
+  const tesseractRoot = join(config.cacheDir, 'tesseract')
+  const root = join(tesseractRoot, assetVersion)
+  const installDir = join(root, resolved.key)
   const meta = toMeta(asset)
 
   // 清单缓存布局中的既有安装(没有元数据文件时也能复用)。
@@ -350,7 +379,8 @@ export async function provisionTesseract(config: OcrConfig): Promise<OcrProvisio
     )
 
     // 等锁期间别的进程可能已完成安装。
-    const raced = cachedInstall(config.cacheDir, assetKeys) ?? resolveInstall(installDir, meta)
+    const raced =
+      cachedInstall(config.cacheDir, assetVersion, assetKeys) ?? resolveInstall(installDir, meta)
     if (raced) return raced
 
     const bytes = await downloadAsset(config, asset.url)
@@ -371,7 +401,6 @@ export async function provisionTesseract(config: OcrConfig): Promise<OcrProvisio
     }
 
     writeFileSync(join(extractDir, META_FILE), JSON.stringify(meta), 'utf8')
-    mkdirSync(versionDir, { recursive: true })
     try {
       renameSync(extractDir, installDir)
       extractDir = undefined
@@ -398,8 +427,8 @@ export async function provisionTesseract(config: OcrConfig): Promise<OcrProvisio
     if (extractDir) rmSync(extractDir, { recursive: true, force: true })
     if (failed) {
       pruneEmptyDirs([
-        versionDir,
-        ...(createdRoot ? [root] : []),
+        root,
+        ...(createdRoot ? [tesseractRoot] : []),
         ...(createdCacheDir ? [config.cacheDir] : []),
       ])
     }

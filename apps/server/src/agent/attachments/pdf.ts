@@ -6,6 +6,7 @@ import { createCanvas } from '@napi-rs/canvas'
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import type { PDFPageProxy } from 'pdfjs-dist'
 import { runOcrChain } from './ocr/chain.js'
+import { DEFAULT_PDF_BUDGET_MS } from './ocr/manager.js'
 import type { OcrManager } from './ocr/manager.js'
 import { OcrEngineUnavailableError } from './ocr/types.js'
 import type { OcrEngine, OcrPage } from './ocr/types.js'
@@ -106,6 +107,8 @@ async function extractUncached(
   const engines = options.engines ?? (options.ocr ? await options.ocr.engines() : [])
   if (engines.length === 0) throw new OcrEngineUnavailableError('no OCR engine produced text')
 
+  // 整份 PDF 共享一个预算;渲染与识别都计入,超时后的分块直接记为失败页。
+  const deadline = Date.now() + (options.ocr?.budgetMs ?? DEFAULT_PDF_BUDGET_MS)
   const texts = new Map<number, string>()
   const failedPages: number[] = []
   for (let start = 1; start <= numPages; start += OCR_PAGE_CHUNK_SIZE) {
@@ -113,9 +116,21 @@ async function extractUncached(
     for (let pageNumber = start; pageNumber < Math.min(start + OCR_PAGE_CHUNK_SIZE, numPages + 1); pageNumber += 1) {
       pageNumbers.push(pageNumber)
     }
-    const chunk = await renderPdfPages(data, pageNumbers)
+    if (Date.now() >= deadline) {
+      failedPages.push(...pageNumbers)
+      continue
+    }
+    let chunk: OcrPage[]
     try {
-      const result = await runOcrChain(engines, chunk)
+      chunk = await renderPdfPages(data, pageNumbers)
+    } catch (error) {
+      // 单块渲染失败不应中断整篇:记失败页,继续处理后续分块,保留已有文本。
+      console.error('[agent-ocr] failed to render PDF pages', { pages: pageNumbers, error })
+      failedPages.push(...pageNumbers)
+      continue
+    }
+    try {
+      const result = await runOcrChain(engines, chunk, { deadline })
       for (const [pageNumber, text] of result.texts) texts.set(pageNumber, text)
       failedPages.push(...result.failedPages)
     } catch (error) {

@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import http from 'node:http'
@@ -53,7 +53,7 @@ beforeAll(async () => {
 })
 
 afterAll(async () => { await new Promise<void>((resolve) => server.close(() => resolve())); rmSync(workDir, { recursive: true, force: true }) })
-afterEach(() => { for (const name of ['cache', 'cache-bad']) rmSync(join(workDir, name), { recursive: true, force: true }) })
+afterEach(() => { for (const name of ['cache', 'cache-bad', 'cache-stale']) rmSync(join(workDir, name), { recursive: true, force: true }) })
 
 function config(overrides: Partial<OcrConfig> = {}): OcrConfig {
   return {
@@ -77,6 +77,31 @@ test('reuses the cached install without fetching', async () => {
   const first = await provisionTesseract(config())
   const second = await provisionTesseract(config({ manifestUrl: 'http://127.0.0.1:1/never.json' }))
   expect(second).toEqual(first)
+})
+
+test('isolates cached installs by OCR_ASSET_VERSION', async () => {
+  const first = await provisionTesseract(config())
+  expect(first!.bin).toBe(join(workDir, 'cache', 'tesseract', '1', 'test-arch', 'bin', 'tesseract'))
+
+  const second = await provisionTesseract(config({ assetVersion: '2' }))
+  expect(second!.bin).toBe(join(workDir, 'cache', 'tesseract', '2', 'test-arch', 'bin', 'tesseract'))
+
+  // 旧版本缓存仍然离线可用(不会因新版本安装而失效)。
+  const offline = await provisionTesseract(config({ manifestUrl: 'http://127.0.0.1:1/never.json' }))
+  expect(offline).toEqual(first)
+})
+
+test('takes over a stale provisioning lock instead of waiting forever', async () => {
+  const cacheDir = join(workDir, 'cache-stale')
+  const root = join(cacheDir, 'tesseract', '1')
+  mkdirSync(root, { recursive: true })
+  const lock = join(root, '.lock')
+  writeFileSync(lock, '')
+  const old = new Date(Date.now() - 10 * 60_000)
+  utimesSync(lock, old, old)
+
+  const installed = await provisionTesseract(config({ cacheDir, provisionWaitMs: 500 }))
+  expect(installed!.bin).toBe(join(root, 'test-arch', 'bin', 'tesseract'))
 })
 
 test('rejects a SHA-256 mismatch and cleans the partial download', async () => {
@@ -109,7 +134,7 @@ test('rejects an archive missing the declared bin without poisoning the cache', 
     }
     return badArtifact
   }
-  await expect(provisionTesseract(config({ download: brokenDownload })))
+  await expect(provisionTesseract(config({ assetVersion: '2', download: brokenDownload })))
     .rejects.toMatchObject({ name: 'OcrDownloadError' })
   expect(existsSync(join(workDir, 'cache'))).toBe(false)
 
@@ -122,7 +147,7 @@ test('rejects an archive missing the declared bin without poisoning the cache', 
     }
     return artifact
   }
-  const installed = await provisionTesseract(config({ download: fixedDownload }))
+  const installed = await provisionTesseract(config({ assetVersion: '2', download: fixedDownload }))
   expect(installed).toMatchObject({ bin: join(workDir, 'cache', 'tesseract', '2', 'test-arch', 'bin', 'tesseract') })
   expect(existsSync(installed!.bin)).toBe(true)
 })
