@@ -5,13 +5,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import http from 'node:http'
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
-import { provisionTesseract } from '../src/agent/attachments/ocr/provision.js'
+import { provisionTesseract, tempArchiveName } from '../src/agent/attachments/ocr/provision.js'
 import type { OcrConfig } from '../src/agent/attachments/ocr/types.js'
 
 let server: http.Server
 let baseUrl: string
 let artifact: Buffer
 let sha256: string
+let badArtifact: Buffer
+let badSha256: string
 let workDir: string
 
 beforeAll(async () => {
@@ -24,6 +26,13 @@ beforeAll(async () => {
   execFileSync('tar', ['czf', join(workDir, 'asset.tar.gz'), '-C', src, 'bin', 'share'])
   artifact = readFileSync(join(workDir, 'asset.tar.gz'))
   sha256 = createHash('sha256').update(artifact).digest('hex')
+
+  const badSrc = join(workDir, 'bad-tesseract')
+  mkdirSync(join(badSrc, 'share', 'tessdata'), { recursive: true })
+  writeFileSync(join(badSrc, 'share', 'tessdata', 'eng.traineddata'), 'x')
+  execFileSync('tar', ['czf', join(workDir, 'bad.tar.gz'), '-C', badSrc, 'share'])
+  badArtifact = readFileSync(join(workDir, 'bad.tar.gz'))
+  badSha256 = createHash('sha256').update(badArtifact).digest('hex')
 
   const manifest = {
     version: '1',
@@ -83,4 +92,37 @@ test('rejects a SHA-256 mismatch and cleans the partial download', async () => {
 test('returns null when auto install is off or the platform has no asset', async () => {
   expect(await provisionTesseract(config({ autoInstall: false }))).toBeNull()
   expect(await provisionTesseract(config({ platform: 'plan9' as never }))).toBeNull()
+})
+
+test('names the temp archive with an extension matching the asset format', () => {
+  expect(tempArchiveName('zip', 'abc')).toBe('.tmp-abc.zip')
+  expect(tempArchiveName('tar.gz', 'abc')).toBe('.tmp-abc.tar.gz')
+})
+
+test('rejects an archive missing the declared bin without poisoning the cache', async () => {
+  const brokenDownload = async (url: string) => {
+    if (url.endsWith('/manifest.json')) {
+      return Buffer.from(JSON.stringify({
+        version: '2',
+        assets: { 'test-arch': { url: `${baseUrl}/bad.tar.gz`, sha256: badSha256, format: 'tar.gz', bin: 'bin/tesseract', tessdataDir: 'share/tessdata', languages: ['eng'] } },
+      }))
+    }
+    return badArtifact
+  }
+  await expect(provisionTesseract(config({ download: brokenDownload })))
+    .rejects.toMatchObject({ name: 'OcrDownloadError' })
+  expect(existsSync(join(workDir, 'cache'))).toBe(false)
+
+  const fixedDownload = async (url: string) => {
+    if (url.endsWith('/manifest.json')) {
+      return Buffer.from(JSON.stringify({
+        version: '2',
+        assets: { 'test-arch': { url: `${baseUrl}/asset.tar.gz`, sha256, format: 'tar.gz', bin: 'bin/tesseract', tessdataDir: 'share/tessdata', languages: ['eng'] } },
+      }))
+    }
+    return artifact
+  }
+  const installed = await provisionTesseract(config({ download: fixedDownload }))
+  expect(installed).toMatchObject({ bin: join(workDir, 'cache', 'tesseract', '2', 'test-arch', 'bin', 'tesseract') })
+  expect(existsSync(installed!.bin)).toBe(true)
 })

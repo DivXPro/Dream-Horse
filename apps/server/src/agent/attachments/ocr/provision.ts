@@ -64,6 +64,14 @@ function psQuote(value: string): string {
   return `'${value.replace(/'/g, "''")}'`
 }
 
+/**
+ * 临时压缩包文件名。必须保留与格式一致的扩展名:Windows 的 `Expand-Archive`
+ * 依据 `.zip` 后缀识别归档,无扩展名的临时文件会解压失败。
+ */
+export function tempArchiveName(format: OcrManifestAsset['format'], id: string): string {
+  return format === 'zip' ? `.tmp-${id}.zip` : `.tmp-${id}.tar.gz`
+}
+
 /** 有代理时走 curl(它自己读取代理环境变量,行为与 updater 一致)。 */
 export function defaultDownload(url: string): Promise<Buffer> {
   return process.env['HTTPS_PROXY'] || process.env['HTTP_PROXY']
@@ -346,7 +354,7 @@ export async function provisionTesseract(config: OcrConfig): Promise<OcrProvisio
     if (raced) return raced
 
     const bytes = await downloadAsset(config, asset.url)
-    tempFile = join(root, `.tmp-${randomUUID()}`)
+    tempFile = join(root, tempArchiveName(asset.format, randomUUID()))
     writeFileSync(tempFile, bytes)
 
     const actual = createHash('sha256').update(bytes).digest('hex')
@@ -355,6 +363,12 @@ export async function provisionTesseract(config: OcrConfig): Promise<OcrProvisio
     extractDir = join(root, `.tmp-extract-${randomUUID()}`)
     mkdirSync(extractDir, { recursive: true })
     extract(asset.format, tempFile, extractDir, config.platform)
+
+    // 先校验解压结果再发布:清单与归档布局不符时不能把残缺目录 rename 进缓存,
+    // 否则后续安装会因目标已存在(ENOTEMPTY/EPERM)而永久失败。
+    if (!resolveInstall(extractDir, meta)) {
+      throw new OcrDownloadError('extracted OCR asset is incomplete')
+    }
 
     writeFileSync(join(extractDir, META_FILE), JSON.stringify(meta), 'utf8')
     mkdirSync(versionDir, { recursive: true })
@@ -369,7 +383,11 @@ export async function provisionTesseract(config: OcrConfig): Promise<OcrProvisio
     }
 
     const installed = resolveInstall(installDir, meta)
-    if (!installed) throw new OcrDownloadError('extracted OCR asset is incomplete')
+    if (!installed) {
+      // 兜底:发布后校验失败时移除刚写入的目录,避免污染缓存。
+      rmSync(installDir, { recursive: true, force: true })
+      throw new OcrDownloadError('extracted OCR asset is incomplete')
+    }
     return installed
   } catch (error) {
     failed = true
