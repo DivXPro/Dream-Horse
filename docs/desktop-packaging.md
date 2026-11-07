@@ -1,0 +1,98 @@
+# DreamLoom 桌面端打包与发布
+
+本文档覆盖桌面版(Electron)的 CI 构建、签名/notarization、发布流程与故障排查。
+实现细节见 Task 1–8(`.superpowers/sdd/2026-11-07-desktop-release/`)。
+
+## CI 工作流
+
+`.github/workflows/desktop-release.yml`,三目标**原生**矩阵:
+
+| Job | Runner | 产物 |
+|---|---|---|
+| `mac-arm64` | `macos-14` | `DreamLoom-<version>-mac-arm64.dmg` / `.zip` |
+| `mac-x64` | `macos-13` | `DreamLoom-<version>-mac-x64.dmg` / `.zip` |
+| `win-x64` | `windows-latest` | `DreamLoom-<version>-win-x64.exe`(NSIS) |
+
+触发方式:
+
+- **push tag `v*`** — 正式构建;签名 secrets 存在时签名 + notarize,全部成功后创建/更新 GitHub Release(汇总三平台产物 + SHA256SUMS)。
+- **workflow_dispatch** — 手动构建;`signed=true` 时按同上规则签名。
+- **pull_request** — 仅未签名构建 + 全量测试(`pnpm test`)+ packaged E2E;**不读取任何签名 secrets**,无 secrets 也必须全绿。
+
+每个 job 的步骤:`checkout → pnpm 10 setup(+cache)→ pnpm install --frozen-lockfile → pnpm test(turbo 全仓 vitest)→ 签名准备(条件)→ package → packaged E2E → SHA-256 checksums → 上传产物`。任一原生启动/迁移失败都会阻塞 Release。
+
+### 为什么禁止交叉构建
+
+每个平台只在自己的 runner 上构建自己的产物,不用 `--mac --win` 之类的跨平台参数:
+
+1. **better-sqlite3 ABI**:原生绑定按 Node ABI 预编译,Electron 使用不同 ABI。`scripts/ensure-electron-native.mjs` 在**当前** runner 上按 Electron headers 编译**当前 arch** 的影子副本(`apps/desktop/native/better_sqlite3.node`),经 `BETTER_SQLITE3_BINDING` 注入。一台机器交叉产出另一 arch/平台的包,会用错绑定(启动即崩溃)。
+2. **平台原生依赖**:`@napi-rs/canvas` 等平台包通过 optionalDependencies 按**安装时**平台解析;交叉构建拿不到目标平台的二进制。
+3. mac 的 `--mac` 脚本固定不带 win target;win 反之。矩阵中 mac 两个 arch 也是分开的 runner(`macos-14` 是 arm64,`macos-13` 是 x64),由 `--arm64` / `--x64` 限定 electron-builder arch。
+
+## 签名与 Notarization
+
+签名步骤**仅在**(tag push,或 dispatch 且 `signed=true)**且**对应 secrets 存在时运行(fork/PR 上 secrets 为空,自动跳过)。secrets 只经 step `env` 映射注入,绝不写入仓库、日志或产物;证书 decode 到 runner 临时目录,`CSC_LINK`/`CSC_KEY_PASSWORD` 经 `GITHUB_ENV` 传递。
+
+- **macOS**:electron-builder 用 `CSC_LINK`(Developer ID Application 证书的 base64 p12 文件)+ `CSC_KEY_PASSWORD` 签名(hardened runtime + entitlements 已在 `electron-builder.yml` 配置);`APPLE_ID` / `APPLE_APP_SPECIFIC_PASSWORD` / `APPLE_TEAM_ID` 存在时自动 notarize 并 staple(dmg + zip 都会处理)。
+- **Windows**:electron-builder 用 `CSC_LINK`(base64 pfx)+ `CSC_KEY_PASSWORD` 对 NSIS 安装包与 exe 做 Authenticode 签名。
+
+### Secrets 清单
+
+| 名称 | 内容 | 提供方 | 续期 |
+|---|---|---|---|
+| `MAC_CERTS` | Developer ID Application 证书(p12,base64) | Apple Developer Program 管理员 | 证书 1 年有效;Developer ID 证书在 Apple Developer 后台续期后重新导出 p12 |
+| `MAC_CERTS_PASSWORD` | 上述 p12 的导出密码 | 同上 | 随证书导出设置 |
+| `APPLE_ID` | 开发者 Apple ID 邮箱 | 同上 | — |
+| `APPLE_APP_SPECIFIC_PASSWORD` | Apple ID 应用专用密码 | 同上 | [appleid.apple.com](https://appleid.apple.com) 生成;泄露或换设备时吊销重发 |
+| `APPLE_TEAM_ID` | Developer Team ID(10 位) | 同上 | — |
+| `WIN_CERTS` | 代码签名证书(pfx,base64) | 证书持有者(建议 EV 证书避免 SmartScreen 声誉累积) | 1–3 年,到期前向 CA 续期并重导出 pfx |
+| `WIN_CERTS_PASSWORD` | 上述 pfx 的导出密码 | 同上 | 随证书导出设置 |
+
+导出为 base64:
+
+```bash
+# macOS
+base64 -i DeveloperID.p12 | pbcopy
+# Windows(PowerShell)
+[Convert]::ToBase64String([IO.File]::ReadAllBytes('codesigning.pfx')) | Set-Clipboard
+```
+
+> 注意:`apps/desktop/package.json` 当前 version 为 `0.0.0`,产物名随之为
+> `DreamLoom-0.0.0-...`。打正式 tag 前应先提升该版本号(Workflow 不会代做)。
+
+## 本地未签名构建
+
+```bash
+pnpm install
+pnpm --filter @dreamloom/desktop package:mac        # 本机 arch 的 dmg + zip(强制未签名)
+pnpm --filter @dreamloom/desktop package:mac:arm64  # 仅 arm64
+pnpm --filter @dreamloom/desktop package:mac:x64    # 仅 x64
+pnpm --filter @dreamloom/desktop package:win        # Windows 需在 Windows 机器上执行
+```
+
+mac 脚本内置 `CSC_IDENTITY_AUTO_DISCOVERY=false`(不碰钥匙串,产物未签名)。
+本地跑打包产物 E2E:
+
+```bash
+pnpm --filter @dreamloom/desktop test:packaged   # 产物缺失时整体 skip
+node apps/desktop/scripts/win-launch-smoke.mjs   # Windows 最小冒烟
+```
+
+## Windows E2E 范围(有意收窄)
+
+mac 两个 job 跑完整 packaged Playwright 规格(4 个测试:中文路径持久化、令牌隔离、单实例、Stage 路由无未捕获异常,见 Task 7)。Windows job 只跑 `scripts/win-launch-smoke.mjs`:启动 `win-unpacked/DreamLoom.exe` → 等待 userData 目录内 `app.db` 出现(证明 Electron ABI 的 better-sqlite3 绑定与迁移成功)→ 确认进程存活 → 结束。
+
+原因:Task 7 的启动策略中「去 quarantine + ad-hoc 重签」是 mac 专属;`_electron.launch` 驱动在 Windows runner 上未经真实验证。**这是有记录的缺口**,不是遗漏——未来在 Windows runner 上验证通过后,把 Windows job 的 E2E 步骤换成 `pnpm --filter @dreamloom/desktop test:packaged`(布局表 `e2e/executable.ts` 已含 `win32/x64` 条目)。
+
+## 故障排查
+
+- **`ensure-electron-native` 编译失败**:mac 需 Xcode CLT + `python3`(`xcode-select --install`;GitHub `macos-*` runner 自带);Windows 需 Visual Studio Build Tools(C++ 工作负载)与 `python3`(`windows-latest` 自带)。
+- **`pnpm install --frozen-lockfile` 失败**:lockfile 漂移,重新生成并提交 `pnpm-lock.yaml`。
+- **mac E2E 起不来(arm64)**:未签名/ad-hoc 产物被 Gatekeeper 拦;E2E 已内置复制 + 去 quarantine + 重签,CI 无需人工干预。
+- **notarize 超时/被拒**:确认 `APPLE_TEAM_ID` 与证书 Team 一致、app-specific password 未过期;`xcrun notarytool history --apple-id ... --team-id ...` 查状态。
+- **Windows 签名被跳过**:检查 `WIN_CERTS`(base64 无换行)与 `WIN_CERTS_PASSWORD`;electron-builder 对 NSIS 只签安装包与 uninstaller。
+
+## 已知遗留
+
+- **图标仍是 electron-builder 默认**(Task 6 deferred minor):正式发布前需补 `build/icon.icns` / `icon.ico`;不阻塞构建与签名,只影响观感。
+- **updater 元数据未发布**(Task 10):Release 目前只含安装包与 checksums,无 `latest-mac.yml` / `latest.yml` 等 electron-updater 通道文件。

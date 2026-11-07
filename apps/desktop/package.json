@@ -16,6 +16,8 @@
     "test:packaged": "playwright test -c playwright.packaged.config.ts",
     "lint": "tsc --noEmit",
     "package:mac": "pnpm --filter @dreamloom/web build && node scripts/ensure-electron-native.mjs && pnpm build && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac --publish never",
+    "package:mac:arm64": "pnpm --filter @dreamloom/web build && node scripts/ensure-electron-native.mjs && pnpm build && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac --arm64 --publish never",
+    "package:mac:x64": "pnpm --filter @dreamloom/web build && node scripts/ensure-electron-native.mjs && pnpm build && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac --x64 --publish never",
     "package:win": "pnpm --filter @dreamloom/web build && node scripts/ensure-electron-native.mjs && pnpm build && electron-builder --win --publish never"
   },
   "dependencies": {

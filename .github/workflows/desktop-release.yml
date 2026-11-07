@@ -1,0 +1,191 @@
+name: Desktop Release
+
+# 三目标原生构建:macOS arm64 / macOS x64 / Windows x64。
+#
+# 触发:
+# - push tag `v*`        : 正式构建;签名 secrets 存在时签名 + notarize。
+# - workflow_dispatch    : 手动构建;`signed=true` 且 secrets 存在时签名。
+# - pull_request         : 仅未签名构建 + 全量测试 + packaged E2E,不读取签名 secrets。
+#
+# 每个平台只在自己的 runner 上构建原生产物: better-sqlite3 按 Electron ABI
+# 由 scripts/ensure-electron-native.mjs 编译当前 arch 的影子副本
+# (apps/desktop/native/),跨平台/跨 arch 构建会破坏该布局。
+# 详见 docs/desktop-packaging.md。
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      signed:
+        description: 'Sign and notarize the builds (requires signing secrets)'
+        type: boolean
+        default: false
+  pull_request:
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # 未签名默认值;签名步骤按需经 GITHUB_ENV 覆盖 CSC_LINK/CSC_KEY_PASSWORD。
+  # 只关闭 keychain 身份自动发现,不影响 electron-builder 使用显式 CSC_LINK。
+  CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+jobs:
+  build:
+    name: ${{ matrix.slug }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - slug: mac-arm64
+            os: macos-14
+            arch: arm64
+            package_script: package:mac:arm64
+          - slug: mac-x64
+            os: macos-13
+            arch: x64
+            package_script: package:mac:x64
+          - slug: win-x64
+            os: windows-latest
+            arch: x64
+            package_script: package:win
+    env:
+      # 签名材料可用性(fork/PR 上 secrets 为空,全部签名步骤据此跳过)。
+      MACOS_CERTS_READY: ${{ secrets.MAC_CERTS != '' && secrets.MAC_CERTS_PASSWORD != '' }}
+      WIN_CERTS_READY: ${{ secrets.WIN_CERTS != '' && secrets.WIN_CERTS_PASSWORD != '' }}
+      # Apple notarization 环境(electron-builder 约定变量名);
+      # 全部为空时 electron-builder 自动跳过 notarize。
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+          run_install: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      # --frozen-lockfile: 锁定依赖漂移;pnpm 10 + onlyBuiltDependencies
+      # (better-sqlite3/esbuild)已在仓库根配置好。
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run repo tests
+        run: pnpm test
+
+      # 签名证书准备:仅在「正式 tag」或「dispatch 且 signed=true」且
+      # 对应 secrets 存在时运行。secrets 只经 env 映射注入,绝不写入仓库/日志;
+      # 证书写到 runner 临时目录并经 GITHUB_ENV 传递 CSC_LINK/CSC_KEY_PASSWORD。
+      - name: Prepare macOS signing certificate
+        if: ${{ runner.os == 'macOS' && env.MACOS_CERTS_READY == 'true' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.signed)) }}
+        shell: bash
+        env:
+          MAC_CERTS: ${{ secrets.MAC_CERTS }}
+          MAC_CERTS_PASSWORD: ${{ secrets.MAC_CERTS_PASSWORD }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$MAC_CERTS" | base64 --decode > "$RUNNER_TEMP/dreamloom-developer-id.p12"
+          {
+            echo "CSC_LINK=$RUNNER_TEMP/dreamloom-developer-id.p12"
+            echo "CSC_KEY_PASSWORD=$MAC_CERTS_PASSWORD"
+          } >> "$GITHUB_ENV"
+
+      - name: Prepare Windows signing certificate
+        if: ${{ runner.os == 'Windows' && env.WIN_CERTS_READY == 'true' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.signed)) }}
+        shell: pwsh
+        env:
+          WIN_CERTS: ${{ secrets.WIN_CERTS }}
+          WIN_CERTS_PASSWORD: ${{ secrets.WIN_CERTS_PASSWORD }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP 'dreamloom-code-signing.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WIN_CERTS))
+          Add-Content -Path $env:GITHUB_ENV -Value "CSC_LINK=$pfx"
+          Add-Content -Path $env:GITHUB_ENV -Value "CSC_KEY_PASSWORD=$env:WIN_CERTS_PASSWORD"
+
+      # 打包脚本内含: web build → ensure-electron-native(按本 runner 的
+      # Electron ABI/arch 编译 better-sqlite3 影子副本)→ desktop build →
+      # electron-builder。CSC_LINK 存在时 electron-builder 自动签名;
+      # mac 上 APPLE_ID 等存在时自动 notarize(staple 由 electron-builder 完成)。
+      - name: Package ${{ matrix.slug }}
+        run: pnpm --filter @dreamloom/desktop ${{ matrix.package_script }}
+
+      # packaged E2E:mac 跑完整 Playwright 规格(4 测试,Task 7);
+      # Windows 只跑最小启动冒烟(布局与范围见 docs/desktop-packaging.md)。
+      - name: Packaged E2E (macOS)
+        if: runner.os == 'macOS'
+        run: pnpm --filter @dreamloom/desktop test:packaged
+
+      - name: Packaged launch smoke (Windows)
+        if: runner.os == 'Windows'
+        run: node apps/desktop/scripts/win-launch-smoke.mjs
+
+      - name: Upload Playwright results (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-results-${{ matrix.slug }}
+          path: apps/desktop/test-results
+          if-no-files-found: ignore
+
+      - name: Generate checksums (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        working-directory: apps/desktop/release
+        run: shasum -a 256 DreamLoom-* > "SHA256SUMS-${{ matrix.slug }}.txt"
+
+      - name: Generate checksums (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $release = 'apps/desktop/release'
+          $lines = Get-ChildItem $release -File -Filter 'DreamLoom-*' | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$hash  $($_.Name)"
+          }
+          $lines | Set-Content -Path (Join-Path $release "SHA256SUMS-${{ matrix.slug }}.txt") -Encoding ascii
+
+      - name: Upload ${{ matrix.slug }} artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dreamloom-desktop-${{ matrix.slug }}
+          path: |
+            apps/desktop/release/*.dmg
+            apps/desktop/release/*.zip
+            apps/desktop/release/*.exe
+            apps/desktop/release/SHA256SUMS-${{ matrix.slug }}.txt
+          if-no-files-found: error
+
+  # 仅正式 tag:汇总三平台产物创建/更新 GitHub Release。
+  # 首版不发布 updater 元数据(electron-updater 通道为 Task 10)。
+  release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: dreamloom-desktop-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
+          generate_release_notes: true
