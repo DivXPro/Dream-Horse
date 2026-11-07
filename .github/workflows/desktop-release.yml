@@ -3,7 +3,8 @@ name: Desktop Release
 # 三目标原生构建:macOS arm64 / macOS x64 / Windows x64。
 #
 # 触发:
-# - push tag `v*`        : 正式构建;签名 secrets 存在时签名 + notarize。
+# - push tag `v*`        : 正式构建;签名 secrets 存在时签名 + notarize,全部成功后创建/更新
+#                          GitHub Release(汇总三平台产物 + SHA256SUMS + updater 元数据)。
 # - workflow_dispatch    : 手动构建;`signed=true` 且 secrets 存在时签名。
 # - pull_request         : 仅未签名构建 + 全量测试 + packaged E2E,不读取签名 secrets。
 #
@@ -167,8 +168,22 @@ jobs:
             apps/desktop/release/SHA256SUMS-${{ matrix.slug }}.txt
           if-no-files-found: error
 
+      # electron-updater 元数据(latest-mac.yml / latest.yml):publish 配置存在时
+      # electron-builder 在「任何」构建(含 PR 的 --publish never)都会生成到
+      # release/,所以这里按 tag 显式收口——PR/未签名构建的 artifacts 里不得
+      # 出现元数据。单独命名 artifact,release job 的 `dreamloom-desktop-*`
+      # 下载模式 + merge-multiple 会把它并入同一目录,随 Release 资产发布。
+      - name: Upload updater metadata (tag builds only)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: actions/upload-artifact@v4
+        with:
+          name: dreamloom-desktop-${{ matrix.slug }}-updater-meta
+          path: apps/desktop/release/latest-*.yml
+          if-no-files-found: error
+
   # 仅正式 tag:汇总三平台产物创建/更新 GitHub Release。
-  # 首版不发布 updater 元数据(electron-updater 通道为 Task 10)。
+  # 产物除安装包与 checksums 外,还含各平台 updater 元数据(latest-*.yml,
+  # 由上方 tag-only 步骤并入;electron-updater 读取通道,Task 10)。
   release:
     name: Publish GitHub Release
     if: startsWith(github.ref, 'refs/tags/')

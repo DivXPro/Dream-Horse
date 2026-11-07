@@ -5,11 +5,11 @@
 细节见 [desktop-packaging.md](desktop-packaging.md);实现历程见
 `.superpowers/sdd/2026-11-07-desktop-release/`。
 
-> **首版范围声明**:这是第一个桌面版本。它是「手动下载安装包 + 手动更新」
-> 的形态,不是带自动更新的正式分发渠道。自动更新(electron-updater)是
-> Task 10,且被「真实上一版升级验收」门禁阻塞——首版不存在旧桌面包,该
-> 验收在本版发布后、下一版开发前完成。任何对外表述不得暗示本版支持自动
-> 更新或「所有 Provider 桌面可用」。
+> **首版范围声明**:这是第一个桌面版本。它是「手动下载安装包」形态。自动更新
+> 代码(electron-updater,Task 10)已随本版激活,但**保持 OFF 状态对外**:
+> 它被「真实上一版升级验收」门禁阻塞——首版不存在旧桌面包,客户端检查不到
+> 任何更新元数据;该验收在本版发布后、下一版开发前完成并记录,通过前任何
+> 对外表述不得暗示本版支持自动更新或「所有 Provider 桌面可用」。
 
 ## 1. 发布前门禁(全部通过才可打 tag)
 
@@ -17,6 +17,13 @@
       **`0.0.0`**(占位值)。Workflow 不会代做版本提升;产物文件名
       (`DreamLoom-<version>-...`)、GitHub Release tag 都以它为准。打正式
       tag 前必须改成真实的 `X.Y.Z`。
+- [ ] **干净机器人工验收**(Task 9 评审 deferred Minor,逐目标平台执行):
+      在**未装 Node/pnpm/Tesseract**、未跑过本项目的干净机器(或等价干净
+      虚拟机/新系统用户)上,对每个目标平台(macOS arm64 / macOS x64 /
+      Windows x64)用正式安装包走完整流程:**安装 → 首次启动迁移 → 创建剧目
+      → 配置 Provider Key → Agent SSE 对话 → 直接上传/base64 型图像生成
+      → 文本型 PDF 解析 → 退出重启后剧目/设置/资产全部保留**。任一步失败
+      即 blocker,修复后重跑。验收记录附在发布记录(第 2 节表格)中。
 - [ ] **全量回归通过**(在本机执行并留痕,模板见文末「回归记录」):
 
       ```bash
@@ -47,8 +54,10 @@
    全部成功后,`release` job 汇总产物创建/更新 **GitHub Release**。
 3. **产物落点**:GitHub Release 资产,命名
    `DreamLoom-<version>-mac-arm64.dmg` / `-mac-x64.dmg` /
-   `-win-x64.exe`(NSIS)+ 各平台 zip 与 `SHA256SUMS-*.txt`。
-   本版**不含** updater 元数据(`latest-mac.yml` / `latest.yml`,Task 10)。
+   `-win-x64.exe`(NSIS)+ 各平台 zip、`SHA256SUMS-*.txt`,以及 updater
+   元数据 `latest-mac.yml`(mac,含 blockmap)与 `latest.yml`(Windows)。
+   元数据只由正式 tag 构建经 CI 上传(tag-only 步骤),PR/未签名构建的
+   `release/latest-*.yml` 不得外传(机制见 desktop-packaging.md「自动更新」)。
 4. **发布记录**(每次发布填写,发布文件本身不入 Git):
 
    | 项 | 值 |
@@ -89,9 +98,13 @@
 
 ## 4. 首版已知限制(对外明示,不写营销话术)
 
-- **手动下载更新**:本版无自动更新;更新 = 下载新安装包重装。自动更新是
-  Task 10,且只有在「安装上一正式版 → 升到新版 → 数据/设置/资产全可用」的
-  真实升级验收通过后才开放。
+- **自动更新保持 OFF(门禁未过)**:updater 代码已内置(Task 10),但首个
+  版本**不对外开放自动更新**——更新仍 = 下载新安装包重装。只有在「安装上一
+  正式版 → 升到新版 → 数据迁移、Provider 设置、剧目与资产全部可用,且签名
+  无效更新包被拒绝安装」的**真实上一版升级验收**通过并记录后,才可在后续
+  版本中宣称支持自动更新。验收未过前,Release notes 与对外物料不得提及
+  自动更新;测试/排查可用 `DREAMLOOM_DISABLE_AUTO_UPDATE=1` 彻底关闭
+  updater(不注册监听、不发网络请求)。
 - **Tesseract OCR 未打包**:文本型 PDF 解析正常;扫描版(图片型)PDF 提取
   文本时会报出明确错误(缺少 tesseract),App 其余功能不受影响、可继续
   使用。桌面安装包不捆绑 tesseract,也不要求用户机器预装。

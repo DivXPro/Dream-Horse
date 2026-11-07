@@ -38,6 +38,7 @@ const mocks = vi.hoisted(() => {
       resourcesDir: '/mock/resources',
       webDistDir: '/mock/web-dist',
     })),
+    startAutoUpdates: vi.fn(),
   }
 })
 
@@ -49,6 +50,7 @@ vi.mock('electron', () => ({
 vi.mock('../src/window.js', () => ({ createMainWindow: mocks.createMainWindow }))
 vi.mock('../src/runtime.js', () => ({ startDesktopRuntime: mocks.startDesktopRuntime }))
 vi.mock('../src/paths.js', () => ({ resolveDesktopPaths: mocks.resolveDesktopPaths }))
+vi.mock('../src/updater.js', () => ({ startAutoUpdates: mocks.startAutoUpdates }))
 
 import type { DesktopRuntime } from '../src/runtime.js'
 
@@ -80,6 +82,8 @@ describe('bootstrap single-instance semantics', () => {
     expect(mocks.startDesktopRuntime).toHaveBeenCalledTimes(1)
     expect(mocks.createMainWindow).toHaveBeenCalledTimes(1)
     expect(mocks.resolveDesktopPaths).toHaveBeenCalledWith(mocks.app)
+    expect(mocks.startAutoUpdates).toHaveBeenCalledTimes(1)
+    expect(mocks.startAutoUpdates).toHaveBeenCalledWith(mocks.win)
   })
 
   it('quits immediately when the single-instance lock is denied', async () => {

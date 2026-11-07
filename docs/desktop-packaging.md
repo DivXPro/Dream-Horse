@@ -86,6 +86,40 @@ mac 两个 job 跑完整 packaged Playwright 规格(4 个测试:中文路径持�
 
 原因:Task 7 的启动策略中「去 quarantine + ad-hoc 重签」是 mac 专属;`_electron.launch` 驱动在 Windows runner 上未经真实验证。**这是有记录的缺口**,不是遗漏——未来在 Windows runner 上验证通过后,把 Windows job 的 E2E 步骤换成 `pnpm --filter @dreamloom/desktop test:packaged`(布局表 `e2e/executable.ts` 已含 `win32/x64` 条目)。
 
+## 自动更新(electron-updater)
+
+打包产物内置 electron-updater(`apps/desktop/src/updater.ts`,`startAutoUpdates`,
+由 `main.ts` 在窗口创建后调用,整体 try/catch——updater 故障永不阻塞启动)。
+
+**激活条件(同时满足)**:已打包运行(`app.isPackaged`)**且**未设置
+`DREAMLOOM_DISABLE_AUTO_UPDATE=1`。开发模式、测试与显式禁用均整体 no-op:
+不注册事件监听、不发任何网络请求(packaged E2E 与 Windows 启动冒烟都带
+`DREAMLOOM_DISABLE_AUTO_UPDATE=1` 运行)。
+
+**行为与安全约定**:
+
+- `autoDownload = true`:发现新版本后台下载。
+- `autoInstallOnAppQuit = false`(恒):**绝不**自动退出正在写作的 App。
+- `update-downloaded` 后弹系统对话框「立即重启安装 / 稍后」;只有用户点确认
+  才 `quitAndInstall()`。「稍后」则保持现状,下次启动不受影响(更新已就位,
+  下次确认仍可装——electron-updater 对已下载更新的重启安装幂等)。
+- `error` 只 `console.error`,不弹窗、不崩溃。
+- 首版到第二版之间:更新只走已签名 Release 元数据;签名/公证不符的更新包
+  electron-updater 会直接拒绝(不认领)。
+
+**元数据发布机制**:`electron-builder.yml` 的 `publish` 配置(github provider,
+owner/repo 取本仓库 remote)使每次构建——包括 `--publish never` 的 PR/本地
+构建——都在 `release/` 生成 `latest-mac.yml` / `latest.yml`(含版本、
+SHA-512、签名块信息)。因此 **PR/未签名构建绝不能把这些文件外传**:
+workflow 用单独的 tag-only 上传步骤(`dreamloom-desktop-<slug>-updater-meta`)
+收口,只有正式 tag 构建的元数据经 release job 挂到 GitHub Release;
+本地未签名构建的 `release/latest-*.yml` 不得手工上传。已发布的
+`latest-*.yml` 与对应安装包必须来自同一次 CI 构建。
+
+**开放门禁**:代码自 Task 10 起激活,但对外宣称/依赖自动更新前,必须先通过
+「真实上一版升级验收」(见 desktop-release-checklist.md 第 1 节与第 4 节)。
+首版不存在旧桌面包,客户端找不到任何更新元数据,天然处于「检查无结果」状态。
+
 ## 故障排查
 
 - **`ensure-electron-native` 编译失败**:mac 需 Xcode CLT + `python3`(`xcode-select --install`;GitHub `macos-*` runner 自带);Windows 需 Visual Studio Build Tools(C++ 工作负载)与 `python3`(`windows-latest` 自带)。
@@ -97,4 +131,4 @@ mac 两个 job 跑完整 packaged Playwright 规格(4 个测试:中文路径持�
 ## 已知遗留
 
 - **图标仍是 electron-builder 默认**(Task 6 deferred minor):正式发布前需补 `build/icon.icns` / `icon.ico`;不阻塞构建与签名,只影响观感。
-- **updater 元数据未发布**(Task 10):Release 目前只含安装包与 checksums,无 `latest-mac.yml` / `latest.yml` 等 electron-updater 通道文件。
+- **自动更新未对外开放**(Task 10 代码已激活,门禁未过):updater 通道与元数据发布已就绪,但「真实上一版升级验收」通过前不得对用户宣称自动更新可用;测试可用 `DREAMLOOM_DISABLE_AUTO_UPDATE=1` 完全关闭(见上文「自动更新」)。
