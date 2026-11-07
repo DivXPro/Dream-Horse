@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => {
       requestSingleInstanceLock: vi.fn(() => true),
       quit: vi.fn(),
       exit: vi.fn(),
+      setName: vi.fn(),
       getPath: vi.fn(() => '/mock/user-data'),
       isPackaged: false,
       on: vi.fn((event: string, cb: (...args: unknown[]) => void) => {
@@ -84,6 +85,20 @@ describe('bootstrap single-instance semantics', () => {
     expect(mocks.resolveDesktopPaths).toHaveBeenCalledWith(mocks.app)
     expect(mocks.startAutoUpdates).toHaveBeenCalledTimes(1)
     expect(mocks.startAutoUpdates).toHaveBeenCalledWith(mocks.win)
+  })
+
+  it('sets the dev app name so data lands in the DreamLoom Dev folder', async () => {
+    const { bootstrap } = await importMain()
+    await bootstrap()
+    expect(mocks.app.setName).toHaveBeenCalledWith('DreamLoom Dev')
+  })
+
+  it('keeps the production app name when packaged', async () => {
+    mocks.app.isPackaged = true
+    const { bootstrap } = await importMain()
+    await bootstrap()
+    expect(mocks.app.setName).not.toHaveBeenCalled()
+    mocks.app.isPackaged = false
   })
 
   it('quits immediately when the single-instance lock is denied', async () => {

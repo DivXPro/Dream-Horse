@@ -80,6 +80,18 @@ pnpm --filter @dreamloom/desktop test:packaged   # 产物缺失时整体 skip
 node apps/desktop/scripts/win-launch-smoke.mjs   # Windows 最小冒烟
 ```
 
+## 数据目录(dev / 正式隔离)
+
+| 形态 | 应用文件夹 |
+|------|-----------|
+| 正式打包 app | macOS `~/Library/Application Support/DreamLoom`;Windows `%APPDATA%\DreamLoom` |
+| dev shell / 本地未打包验证 | 同名位置的 `DreamLoom Dev` 文件夹(与正式文件夹并列) |
+
+机制:非打包启动时 `main.ts` 在首次读取 `getPath('userData')` 之前调用
+`app.setName('DreamLoom Dev')`,Electron 全部路径随即落到独立的 Dev 应用文件夹,
+测试数据不会混进正式数据目录。两边均可用 `DREAMLOOM_USER_DATA_DIR` 环境变量整体
+覆盖(测试隔离专用,见 `apps/desktop/test/paths.test.ts`)。
+
 ## Windows E2E 范围(有意收窄)
 
 mac 两个 job 跑完整 packaged Playwright 规格(4 个测试:中文路径持久化、令牌隔离、单实例、Stage 路由无未捕获异常,见 Task 7)。Windows job 只跑 `scripts/win-launch-smoke.mjs`:启动 `win-unpacked/DreamLoom.exe` → 等待 userData 目录内 `app.db` 出现(证明 Electron ABI 的 better-sqlite3 绑定与迁移成功)→ 确认进程存活 → 结束。

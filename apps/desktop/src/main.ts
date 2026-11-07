@@ -43,6 +43,14 @@ export async function bootstrap(): Promise<void> {
     return
   }
 
+  // 数据目录隔离:非打包(dev shell / 本地内嵌验证)把 Electron 应用名改为
+  // 'DreamLoom Dev',使 userData 落到独立的 DreamLoom Dev 应用文件夹,与正式
+  // 发布的 DreamLoom 文件夹并列,避免测试数据混进正式数据目录。
+  // 必须在首次读取 getPath('userData')(下方的 resolveDesktopPaths)之前调用。
+  if (!app.isPackaged) {
+    app.setName('DreamLoom Dev')
+  }
+
   app.on('second-instance', () => {
     if (!mainWindow) return
     if (mainWindow.isMinimized()) mainWindow.restore()

@@ -1,0 +1,48 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import { resolveDesktopPaths } from '../src/paths.js'
+
+function fakeApp(overrides: { isPackaged: boolean; userData?: string }) {
+  return {
+    isPackaged: overrides.isPackaged,
+    getPath: () => overrides.userData ?? '/home/user/.config/DreamLoom',
+  } as never
+}
+
+let savedEnv: string | undefined
+let savedResourcesPath: string | undefined
+afterEach(() => {
+  if (savedEnv === undefined) delete process.env.DREAMLOOM_USER_DATA_DIR
+  else process.env.DREAMLOOM_USER_DATA_DIR = savedEnv
+  savedEnv = undefined
+  if (savedResourcesPath === undefined) delete (process as unknown as Record<string, unknown>).resourcesPath
+  else (process as unknown as Record<string, unknown>).resourcesPath = savedResourcesPath
+  savedResourcesPath = undefined
+})
+
+function stubResourcesPath() {
+  // packaged 分支会 join(process.resourcesPath, ...),Node 下该属性不存在,需补齐。
+  savedResourcesPath = (process as unknown as Record<string, unknown>).resourcesPath as string | undefined
+  ;(process as unknown as Record<string, unknown>).resourcesPath = '/mock/resources'
+}
+
+describe('resolveDesktopPaths data-dir isolation', () => {
+  it('dev mode uses the (DreamLoom Dev-renamed) userData dir directly, no nesting', () => {
+    const paths = resolveDesktopPaths(fakeApp({ isPackaged: false, userData: '/cfg/DreamLoom Dev' }))
+    expect(paths.userDataDir).toBe('/cfg/DreamLoom Dev')
+    expect(paths.userDataDir).not.toContain('dev/')
+  })
+
+  it('packaged mode uses the DreamLoom userData dir directly', () => {
+    stubResourcesPath()
+    const paths = resolveDesktopPaths(fakeApp({ isPackaged: true, userData: '/cfg/DreamLoom' }))
+    expect(paths.userDataDir).toBe('/cfg/DreamLoom')
+  })
+
+  it('DREAMLOOM_USER_DATA_DIR overrides both modes (test isolation)', () => {
+    stubResourcesPath()
+    savedEnv = process.env.DREAMLOOM_USER_DATA_DIR
+    process.env.DREAMLOOM_USER_DATA_DIR = '/tmp/隔离 测试目录'
+    expect(resolveDesktopPaths(fakeApp({ isPackaged: false })).userDataDir).toBe('/tmp/隔离 测试目录')
+    expect(resolveDesktopPaths(fakeApp({ isPackaged: true })).userDataDir).toBe('/tmp/隔离 测试目录')
+  })
+})

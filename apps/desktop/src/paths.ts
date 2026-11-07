@@ -22,14 +22,17 @@ const repoRoot = join(pkgDir, '..', '..', '..')
 
 /**
  * 桌面数据/资源路径解析。
- * - dev(未打包):数据落在 userData/dev,资源直接复用仓库内 apps/server 与 apps/web/dist。
+ * - dev(未打包):数据目录直接用 getPath('userData')——main.ts 在非打包时已把
+ *   应用名设为 'DreamLoom Dev',因此落在独立的 DreamLoom Dev 应用文件夹,
+ *   与正式发布应用的 DreamLoom 文件夹并列隔离;资源复用仓库内 apps/server
+ *   与 apps/web/dist。
  * - packaged(Task 6 布局):资源由 process.resourcesPath 提供。
  */
 export function resolveDesktopPaths(app: App): DesktopPaths {
   const envUserDataDir = process.env.DREAMLOOM_USER_DATA_DIR
   if (!app.isPackaged) {
     return {
-      userDataDir: envUserDataDir ?? join(app.getPath('userData'), 'dev'),
+      userDataDir: envUserDataDir ?? app.getPath('userData'),
       resourcesDir: join(repoRoot, 'apps', 'server'),
       webDistDir: join(repoRoot, 'apps', 'web', 'dist'),
     }
