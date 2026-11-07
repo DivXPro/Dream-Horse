@@ -104,6 +104,10 @@ mac 两个 job 跑完整 packaged Playwright 规格(4 个测试:中文路径持�
   才 `quitAndInstall()`。「稍后」则保持现状,下次启动不受影响(更新已就位,
   下次确认仍可装——electron-updater 对已下载更新的重启安装幂等)。
 - `error` 只 `console.error`,不弹窗、不崩溃。
+- **确认安装后的「空窗期」是正常的**:用户点「立即重启安装」到进程真正退出
+  之间,Squirrel(mac)会把已下载的 zip 经一个 localhost 代理复制到位——
+  这段时间没有任何进度 UI,App 看似空闲(数秒)后直接终止。验收测试与客服
+  话术都不要把它误判为卡死或崩溃。
 - 首版到第二版之间:更新只走已签名 Release 元数据;签名/公证不符的更新包
   electron-updater 会直接拒绝(不认领)。
 
@@ -112,8 +116,11 @@ owner/repo 取本仓库 remote)使每次构建——包括 `--publish never` 的
 构建——都在 `release/` 生成 `latest-mac.yml` / `latest.yml`(含版本、
 SHA-512、签名块信息)。因此 **PR/未签名构建绝不能把这些文件外传**:
 workflow 用单独的 tag-only 上传步骤(`dreamloom-desktop-<slug>-updater-meta`)
-收口,只有正式 tag 构建的元数据经 release job 挂到 GitHub Release;
-本地未签名构建的 `release/latest-*.yml` 不得手工上传。已发布的
+收口,只有正式 tag 构建的元数据经 release job 挂到 GitHub Release。mac 上
+electron-builder 不区分 arch 命名(两个 mac job 各产一份只含本 arch 的
+`latest-mac.yml`),release job 按 slug 分目录下载后由
+`apps/desktop/scripts/merge-updater-meta.mjs` 合并 files[](并断言双 arch
+zip 齐全)再发布;本地未签名构建的 `release/latest-*.yml` 不得手工上传。已发布的
 `latest-*.yml` 与对应安装包必须来自同一次 CI 构建。
 
 **开放门禁**:代码自 Task 10 起激活,但对外宣称/依赖自动更新前,必须先通过

@@ -27,7 +27,11 @@ export function startAutoUpdates(win: BrowserWindow | null): void {
 
   autoUpdater.on('update-downloaded', (info: UpdateInfo) => {
     console.log(`[updater] update downloaded: ${info.version}`)
-    void promptInstallRestart(win, info.version)
+    // 窗口可能已在下载完成后、弹窗前销毁:拒绝必须收口,保持「updater
+    // 错误只记录、不影响使用」的约定。
+    void promptInstallRestart(win, info.version).catch((err: unknown) => {
+      console.error('[updater] promptInstallRestart failed:', err)
+    })
   })
 
   autoUpdater.on('error', (err: Error) => {

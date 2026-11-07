@@ -171,8 +171,8 @@ jobs:
       # electron-updater 元数据(latest-mac.yml / latest.yml):publish 配置存在时
       # electron-builder 在「任何」构建(含 PR 的 --publish never)都会生成到
       # release/,所以这里按 tag 显式收口——PR/未签名构建的 artifacts 里不得
-      # 出现元数据。单独命名 artifact,release job 的 `dreamloom-desktop-*`
-      # 下载模式 + merge-multiple 会把它并入同一目录,随 Release 资产发布。
+      # 出现元数据。单独命名 artifact;release job 按 slug 分目录下载后由
+      # merge-updater-meta 合并(mac 双 arch 同名 yml,直接合并会互相覆盖)。
       - name: Upload updater metadata (tag builds only)
         if: startsWith(github.ref, 'refs/tags/')
         uses: actions/upload-artifact@v4
@@ -183,7 +183,10 @@ jobs:
 
   # 仅正式 tag:汇总三平台产物创建/更新 GitHub Release。
   # 产物除安装包与 checksums 外,还含各平台 updater 元数据(latest-*.yml,
-  # 由上方 tag-only 步骤并入;electron-updater 读取通道,Task 10)。
+  # Task 10)。注意:electron-builder 在 mac 上固定产出 latest-mac.yml(arch
+  # 前缀只存在于 Linux),两个 mac job 各有一份只引用本 arch zip 的同名 yml——
+  # 必须先按 slug 分目录下载,再由 merge-updater-meta 合并 files[] 后发布,
+  # 否则后写覆盖先写,一个 arch 的 Mac 会被提供错误架构的 zip。
   release:
     name: Publish GitHub Release
     if: startsWith(github.ref, 'refs/tags/')
@@ -192,12 +195,82 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Download all platform artifacts
+      # 二进制产物按 slug 精确下载(不能用 dreamloom-desktop-* 通配 + merge-multiple:
+      # 它同样匹配 *-updater-meta artifact,会把同名的 latest-mac.yml 互相覆盖)。
+      - name: Download mac-arm64 artifacts
         uses: actions/download-artifact@v4
         with:
-          pattern: dreamloom-desktop-*
+          name: dreamloom-desktop-mac-arm64
           path: release-assets
-          merge-multiple: true
+
+      - name: Download mac-x64 artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: dreamloom-desktop-mac-x64
+          path: release-assets
+
+      - name: Download win-x64 artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: dreamloom-desktop-win-x64
+          path: release-assets
+
+      # updater 元数据按 slug 分目录下载,保留两份 latest-mac.yml 供合并。
+      - name: Download mac-arm64 updater metadata
+        uses: actions/download-artifact@v4
+        with:
+          name: dreamloom-desktop-mac-arm64-updater-meta
+          path: updater-meta/mac-arm64
+
+      - name: Download mac-x64 updater metadata
+        uses: actions/download-artifact@v4
+        with:
+          name: dreamloom-desktop-mac-x64-updater-meta
+          path: updater-meta/mac-x64
+
+      - name: Download win-x64 updater metadata
+        uses: actions/download-artifact@v4
+        with:
+          name: dreamloom-desktop-win-x64-updater-meta
+          path: updater-meta/win-x64
+
+      # 合并脚本依赖 apps/desktop 的 yaml devDep;--ignore-scripts 跳过
+      # better-sqlite3 等原生编译(本 job 只做元数据合并,不需要)。
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+          run_install: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies (no native builds)
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      # 合并双 arch 的 latest-mac.yml(files[] 并入 arm64 + x64 条目);
+      # 缺少任一 arch 的 zip 时脚本非零退出,阻断发布。latest.yml(Windows,
+      # 单 arch)原样透传。
+      - name: Merge updater metadata
+        run: |
+          node apps/desktop/scripts/merge-updater-meta.mjs \
+            updater-meta release-assets \
+            --require-archs arm64,x64
+
+      # 发布门禁:合并后的 latest-mac.yml 必须同时引用两个 mac zip。
+      - name: Verify merged latest-mac.yml covers both mac arches
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f release-assets/latest-mac.yml
+          test -f release-assets/latest.yml
+          grep -q -- '-arm64\.zip' release-assets/latest-mac.yml
+          grep -q -- '-x64\.zip' release-assets/latest-mac.yml
+          echo "latest-mac.yml references both mac arch zips:"
+          grep -- '-.*\.zip' release-assets/latest-mac.yml
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2

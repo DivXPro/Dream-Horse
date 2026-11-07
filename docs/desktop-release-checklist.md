@@ -38,6 +38,12 @@
       全量测试 + packaged E2E。**重点观察首个 Windows job**——本分支是
       第一次跑 `windows-latest` job,签名 secrets、NSIS 打包与启动冒烟都有
       首跑风险;如失败,按 desktop-packaging.md「故障排查」处理后再合。
+- [ ] **latest-mac.yml 双 arch 已合并**(Critical 门禁):electron-builder
+      在 mac 上不区分 arch 命名,两个 mac job 各产出一份只引用本 arch zip
+      的 `latest-mac.yml`;release job 已按 slug 分目录下载并合并 files[]
+      (CI 内嵌自动断言,缺任一 arch 即失败)。**发布前人工复核** Release
+      资产中的 `latest-mac.yml` 同时列出 `-mac-arm64.zip` 与 `-mac-x64.zip`
+      并留痕;只列出一个 = 另一 arch 的 Mac 会被提供错误架构的包,禁止发布。
 - [ ] **图标资产已替换**(仅正式对外分发要求):当前仍是 electron-builder
       默认图标(Task 6 deferred minor),需补 `apps/desktop/build/icon.icns`
       与 `icon.ico`。内部测试发布不阻塞;面向真实用户的分发**必须**完成,
@@ -58,6 +64,8 @@
    元数据 `latest-mac.yml`(mac,含 blockmap)与 `latest.yml`(Windows)。
    元数据只由正式 tag 构建经 CI 上传(tag-only 步骤),PR/未签名构建的
    `release/latest-*.yml` 不得外传(机制见 desktop-packaging.md「自动更新」)。
+   `latest-mac.yml` 由 release job 合并两个 mac job 的同名文件而成,
+   files[] 必须同时含 arm64 与 x64 的 zip(见第 1 节门禁)。
 4. **发布记录**(每次发布填写,发布文件本身不入 Git):
 
    | 项 | 值 |

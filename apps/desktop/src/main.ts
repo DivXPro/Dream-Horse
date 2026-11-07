@@ -65,8 +65,14 @@ export async function bootstrap(): Promise<void> {
   app.on('before-quit', (event) => {
     event.preventDefault()
     runtimeCloseStarted ??= (async () => {
-      await runtime?.close()
-      app.exit(0)
+      try {
+        await runtime?.close()
+        app.exit(0)
+      } catch (err) {
+        // runtime.close() 失败也不能挂起退出路径:带非零码硬退。
+        console.error('[main] runtime close failed during quit:', err)
+        app.exit(1)
+      }
     })()
   })
 
