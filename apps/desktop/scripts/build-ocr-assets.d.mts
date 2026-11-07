@@ -31,7 +31,11 @@ export interface OcrManifest {
 
 export const OCR_LANGUAGES: string[]
 
+export type DependencyKind = 'system' | 'bundled' | 'unresolved'
+
 export function assetKey(platform: string, arch: string): string
+
+export function classifyDependency(resolvedPath: string | null): DependencyKind
 
 export function releaseBaseUrl(version: string, repositoryBase?: string): string
 

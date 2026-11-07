@@ -131,7 +131,7 @@ cd apps/desktop && npx vitest run test/ocr-assets.test.ts
 
 工作流 `.github/workflows/ocr-assets.yml`:
 
-- 矩阵:`macos-14`(arm64)、`macos-13`(x64)、`windows-latest`(x64)。
+- 矩阵:`macos-14`(arm64)、`macos-15-intel`(x64)、`windows-latest`(x64)。
 - **push tag `ocr-runtime-*`**:三个 build job 成功后,release job 下载全部
   artifacts、合并 `manifest.json`、校验三个平台键齐全,再用
   `softprops/action-gh-release@v2` 创建/更新 `ocr-runtime-v<version>`
@@ -165,6 +165,9 @@ curl -fsSL https://github.com/DivXPro/Dream-Loom/releases/download/ocr-runtime-v
   变更就升版本。
 - 手动 dispatch 只上传 artifacts;要让用户可下载必须走 tag push(或手动基于
   artifacts 发布 Release,但需自行保证 manifest 已合并且三个平台齐全)。
-- `macos-13` 是 GitHub 上最后的 Intel macOS runner;若平台下线,需要换用
-  其他 x64 runner 或交叉构建方案(当前脚本依赖本机 `brew` / `otool`,不支持
-  交叉构建)。
+- 每个 build job 在归档后、上传前会解压实测(`bin/tesseract --list-langs` /
+  `tesseract.exe --list-langs`,带 bundle 自己的 `TESSDATA_PREFIX` 与库路径),
+  二进制无法启动、缺 dylib 或缺语言都会让 job 失败,不会进入 Release。
+- `macos-15-intel` 是 GitHub 当前支持的 Intel(x86_64)macOS runner(原
+  `macos-13` 已于 2025-12-04 退役)。当前脚本依赖本机 `brew` / `otool`,不支持
+  交叉构建;若该 runner 下线,需要另找原生 x64 macOS runner。

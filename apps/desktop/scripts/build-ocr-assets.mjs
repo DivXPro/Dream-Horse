@@ -198,7 +198,18 @@ function isSystemLibrary(path) {
 }
 
 /**
+ * 依赖分类(纯函数,供测试):系统库跳过,其余必须打进 lib/,解析失败必须让构建失败。
+ * @param {string | null} resolvedPath `resolveDependency` 的结果
+ * @returns {'system' | 'bundled' | 'unresolved'}
+ */
+export function classifyDependency(resolvedPath) {
+  if (resolvedPath === null) return 'unresolved'
+  return isSystemLibrary(resolvedPath) ? 'system' : 'bundled'
+}
+
+/**
  * 递归收集可执行文件依赖的 Homebrew dylib(含传递依赖),按 basename 建索引。
+ * 任何非系统依赖解析失败都直接抛错:带悬空 load command 的归档一旦发布不可修改。
  * @returns {Map<string, string>} basename -> 源文件绝对路径
  */
 function collectDylibs(binary) {
@@ -219,14 +230,16 @@ function collectDylibs(binary) {
 
     for (const dependency of otoolDependencies(current)) {
       const resolved = resolveDependency(current, dependency)
-      if (resolved === null) {
-        // @rpath 等无法静态解析的引用:Homebrew 瓶装包用绝对路径,出现即提示排查。
-        console.warn(`[ocr-assets] skipping unresolved dependency: ${dependency}`)
-        continue
+      const kind = classifyDependency(resolved)
+      if (kind === 'system') continue
+      if (kind === 'unresolved') {
+        throw new Error(
+          `unresolved dylib dependency ${dependency} referenced by ${current}; ` +
+            'refusing to build a bundle with dangling load commands',
+        )
       }
-      if (isSystemLibrary(resolved)) continue
       if (!existsSync(resolved)) {
-        throw new Error(`missing dylib dependency for ${current}: ${resolved}`)
+        throw new Error(`missing dylib dependency ${dependency} referenced by ${current}`)
       }
       const name = basename(resolved)
       const existing = dylibs.get(name)
@@ -259,8 +272,20 @@ function rewriteMachO(file, dylibs, ownName) {
     // dylib 的 otool 首行是它自己的 install name,不是加载命令,不能 -change。
     if (index === 0 && ownName && basename(dependency) === ownName) continue
     const resolved = resolveDependency(file, dependency)
-    const name = basename(resolved ?? dependency)
-    if (!dylibs.has(name)) continue
+    const kind = classifyDependency(resolved)
+    if (kind === 'system') continue
+    if (kind === 'unresolved') {
+      throw new Error(
+        `unresolved dylib dependency ${dependency} referenced by ${file}; ` +
+          'refusing to write a dangling load command',
+      )
+    }
+    const name = basename(resolved)
+    if (!dylibs.has(name)) {
+      throw new Error(
+        `dylib dependency ${dependency} referenced by ${file} was not collected into the bundle`,
+      )
+    }
     const target = libraryReference(name)
     if (dependency !== target) changes.push('-change', dependency, target)
   }

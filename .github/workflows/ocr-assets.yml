@@ -40,7 +40,7 @@ jobs:
           - os: macos-14
             platform: darwin
             arch: arm64
-          - os: macos-13
+          - os: macos-15-intel
             platform: darwin
             arch: x64
           - os: windows-latest
@@ -105,6 +105,49 @@ jobs:
             --out=dist/ocr \
             "--version=${{ steps.version.outputs.version }}" \
             "--base-url=$BASE_URL"
+
+      # 发布前门禁:解压实测二进制,确保没有悬空 dylib/缺失 traineddata。
+      - name: Smoke test bundle (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          smoke="$RUNNER_TEMP/ocr-smoke"
+          rm -rf "$smoke"
+          mkdir -p "$smoke"
+          tar xzf dist/ocr/tesseract-darwin-*.tar.gz -C "$smoke"
+          export TESSDATA_PREFIX="$smoke/share/tessdata"
+          export DYLD_LIBRARY_PATH="$smoke/lib"
+          langs="$("$smoke/bin/tesseract" --list-langs)"
+          printf '%s\n' "$langs"
+          for lang in eng chi_sim; do
+            if ! printf '%s\n' "$langs" | grep -qx "$lang"; then
+              echo "bundle is missing language: $lang" >&2
+              exit 1
+            fi
+          done
+
+      - name: Smoke test bundle (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $smoke = Join-Path $env:RUNNER_TEMP 'ocr-smoke'
+          Remove-Item -Recurse -Force $smoke -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $smoke | Out-Null
+          $zip = Get-ChildItem dist/ocr/*.zip | Select-Object -First 1
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $smoke -Force
+          $env:TESSDATA_PREFIX = Join-Path $smoke 'tessdata'
+          $env:PATH = "$smoke;$env:PATH"
+          $exe = Join-Path $smoke 'tesseract.exe'
+          & $exe --version
+          if ($LASTEXITCODE -ne 0) { throw 'tesseract.exe --version failed' }
+          $langs = & $exe --list-langs
+          if ($LASTEXITCODE -ne 0) { throw 'tesseract.exe --list-langs failed' }
+          $langs | Write-Output
+          foreach ($lang in @('eng', 'chi_sim')) {
+            if ($langs -notcontains $lang) { throw "bundle is missing language: $lang" }
+          }
 
       - name: Upload ${{ matrix.platform }}-${{ matrix.arch }} asset
         uses: actions/upload-artifact@v4
