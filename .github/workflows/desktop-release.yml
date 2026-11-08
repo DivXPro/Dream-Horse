@@ -85,6 +85,13 @@ jobs:
       - name: Run repo tests
         run: pnpm test
 
+      # 版本以 tag 为唯一真源:写入 apps/desktop/package.json 后,
+      # electron-builder 产物名、latest-*.yml 与运行期 app.getVersion() 一致。
+      # 只接受稳定的 vX.Y.Z,预发布/非法 tag 在此直接失败。
+      - name: Stamp release version from tag
+        if: startsWith(github.ref, 'refs/tags/')
+        run: node apps/desktop/scripts/set-release-version.mjs "${{ github.ref_name }}"
+
       # 签名证书准备:仅在「正式 tag」或「dispatch 且 signed=true」且
       # 对应 secrets 存在时运行。secrets 只经 env 映射注入,绝不写入仓库/日志;
       # 证书写到 runner 临时目录并经 GITHUB_ENV 传递 CSC_LINK/CSC_KEY_PASSWORD。

@@ -59,8 +59,12 @@ base64 -i DeveloperID.p12 | pbcopy
 [Convert]::ToBase64String([IO.File]::ReadAllBytes('codesigning.pfx')) | Set-Clipboard
 ```
 
-> 注意:`apps/desktop/package.json` 当前 version 为 `0.0.0`,产物名随之为
-> `DreamLoom-0.0.0-...`。打正式 tag 前应先提升该版本号(Workflow 不会代做)。
+> **版本号以 git tag 为唯一真源**:CI 在 tag 构建时执行
+> `node apps/desktop/scripts/set-release-version.mjs vX.Y.Z`,把 tag 写入
+> `apps/desktop/package.json`。产物名(`DreamLoom-<version>-...`)、
+> `latest-*.yml`、运行期 `app.getVersion()` 与设置页「关于」区块因此自动一致,
+> **不需要**手动改 package.json。只接受稳定的 `vX.Y.Z`;预发布或非法 tag
+> 会在构建开始前失败。PR / 未打 tag 的构建仍保持 `0.0.0`。
 
 ## 本地未签名构建
 
@@ -70,6 +74,7 @@ base64 -i DeveloperID.p12 | pbcopy
 pnpm package:desktop            # 自动识别当前系统,构建本机 arch
 pnpm package:desktop:mac        # macOS 本机 arch 的 dmg + zip
 pnpm package:desktop:mac:x64    # macOS Intel(x64);可在 arm64 或 x64 Mac 上运行
+node apps/desktop/scripts/build-local.mjs --version=1.2.3   # 本地验收时临时带版本;构建后自动还原 package.json
 pnpm package:desktop:mac:arm64  # macOS Apple Silicon;可在任一 macOS 主机上运行
 pnpm package:desktop:win        # Windows x64 NSIS;可在 Windows 或 macOS 上运行
 ```
