@@ -128,3 +128,23 @@ describe('listenOptionsFromEnv', () => {
     expect(() => listenOptionsFromEnv({ PORT: port })).toThrow(/invalid PORT/i)
   })
 })
+
+describe('createServerRuntime:应用版本信息', () => {
+  test('APP_VERSION/APP_RUNTIME 经 env 传到 /api/app-info', async () => {
+    tmp = mkdtempSync(join(tmpdir(), 'dreamloom-runtime-'))
+    const rt = await runtime({
+      dataDir: join(tmp, 'data'),
+      env: { APP_VERSION: '1.2.3', APP_RUNTIME: 'desktop' },
+    })
+    const res = await rt.app.inject({ method: 'GET', url: '/api/app-info' })
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({ version: '1.2.3', runtime: 'desktop' })
+  })
+
+  test('未配置时回落 0.0.0 / web', async () => {
+    tmp = mkdtempSync(join(tmpdir(), 'dreamloom-runtime-'))
+    const rt = await runtime({ dataDir: join(tmp, 'data'), env: {} })
+    const res = await rt.app.inject({ method: 'GET', url: '/api/app-info' })
+    expect(res.json()).toEqual({ version: '0.0.0', runtime: 'web' })
+  })
+})

@@ -180,3 +180,24 @@ describe('concurrent runtimes', () => {
     }
   }, 60_000)
 })
+
+describe('app-info through the embedded server', () => {
+  it('reports the injected version and runtime to the web UI', async () => {
+    const userDataDir = join(workDir, 'user-data-app-info')
+    const rt: DesktopRuntime = await startDesktopRuntime({
+      userDataDir,
+      resourcesDir: serverResourcesDir,
+      webDistDir,
+      env: { OCR_AUTO_INSTALL: '0', APP_VERSION: '2.0.0', APP_RUNTIME: 'desktop' },
+    })
+    try {
+      const res = await fetch(rt.origin + '/api/app-info', {
+        headers: { 'x-dreamloom-local-token': rt.token },
+      })
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({ version: '2.0.0', runtime: 'desktop' })
+    } finally {
+      await rt.close()
+    }
+  }, 60_000)
+})

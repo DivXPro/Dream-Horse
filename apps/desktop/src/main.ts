@@ -34,6 +34,8 @@ async function resolveRuntime(): Promise<DesktopRuntime> {
     userDataDir: paths.userDataDir,
     resourcesDir: paths.resourcesDir,
     webDistDir: paths.webDistDir,
+    // 关于页与 /api/app-info 读这里:打包版即 CI 从 tag 写入的版本。
+    env: { APP_VERSION: app.getVersion(), APP_RUNTIME: 'desktop' },
   })
 }
 

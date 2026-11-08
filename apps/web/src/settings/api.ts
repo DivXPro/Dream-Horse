@@ -92,3 +92,17 @@ export function saveProviderSettings(
 ): Promise<ProviderSettingsResponse> {
   return request<ProviderSettingsResponse>('PUT', input, fetchFn)
 }
+
+/** App version and form, served by `/api/app-info` for the About block. */
+export type AppInfo = {
+  version: string
+  runtime: 'desktop' | 'web'
+}
+
+export async function getAppInfo(fetchFn: typeof fetch = fetch): Promise<AppInfo> {
+  const response = await fetchFn(`${appConfig.apiBase}/app-info`)
+  if (!response.ok) {
+    throw new Error(`app info request failed with status ${response.status}`)
+  }
+  return (await response.json()) as AppInfo
+}

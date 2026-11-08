@@ -66,6 +66,10 @@ export async function createServerRuntime(
       videoGen: createVideoGenProvidersFromEnv(env),
       agentLlm: createAgentLlmProvidersFromEnv(env),
       agentAttachmentLimits: agentAttachmentLimitsFromEnv(env),
+      // 版本/形态由宿主注入(桌面 = app.getVersion()),不读包内 package.json:
+      // 打包后 server 源码在 asar 里,没有可靠的 package.json 路径。
+      ...(env['APP_VERSION']?.trim() ? { appVersion: env['APP_VERSION'].trim() } : {}),
+      appRuntime: env['APP_RUNTIME'] === 'desktop' ? 'desktop' : 'web',
       ocrConfig: ocrConfigFromEnv(env, dataDir),
       ...(opts.migrationsFolder ? { migrationsFolder: opts.migrationsFolder } : {}),
       ...(opts.agentSkillsDir ? { agentSkillsDir: opts.agentSkillsDir } : {}),

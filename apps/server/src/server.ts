@@ -67,6 +67,12 @@ export type BuildServerOptions = {
    */
   agentAttachmentLimits?: AgentAttachmentLimits
   /**
+   * 应用版本与形态:桌面宿主注入 `app.getVersion()` 与 `'desktop'`;
+   * 独立 server 默认 `0.0.0` / `'web'`。经 `/api/app-info` 供关于页读取。
+   */
+  appVersion?: string
+  appRuntime?: 'desktop' | 'web'
+  /**
    * OCR 引擎配置;缺省时由 `process.env` + `<dbPath 所在目录>/ocr` 推导。
    * 宿主(桌面/测试)可注入显式 helper 路径与缓存目录。
    */
@@ -98,6 +104,8 @@ declare module 'fastify' {
     agentLlm: AgentLlmEnvConfig
     agentAttachments: AgentAttachmentService
     ocr: OcrManager
+    appVersion: string
+    appRuntime: 'desktop' | 'web'
     events: EventBus
     providerSettings: ProviderSettingsService
     agentSkillsDir: URL
@@ -157,6 +165,8 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   app.decorate('imageGen', opts.imageGen ?? { providers: new Map() })
   app.decorate('videoGen', opts.videoGen ?? { providers: new Map() })
   app.decorate('agentLlm', opts.agentLlm ?? { providers: new Map() })
+  app.decorate('appVersion', opts.appVersion ?? '0.0.0')
+  app.decorate('appRuntime', opts.appRuntime ?? 'web')
   app.decorate('agentAttachments', new AgentAttachmentService({
     db,
     storage: opts.assetStorage,
@@ -192,6 +202,7 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
     if (client && client.open) client.close()
   })
   app.get('/api/health', async () => ({ ok: true }))
+  app.get('/api/app-info', async () => ({ version: app.appVersion, runtime: app.appRuntime }))
   // 剧目注册校验 + 身份挂载(对所有 /api/dramas/:dramaId 路由,
   // 含 AgentApi 的 inject 调用);须在业务路由注册之前挂上。
   registerTenancyHook(app, db)

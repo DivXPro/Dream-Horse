@@ -14,8 +14,10 @@ import {
 } from '@/components/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
+  getAppInfo,
   getProviderSettings,
   saveProviderSettings,
+  type AppInfo,
   type ProviderModuleKey,
   type ProviderModuleView,
   type ProviderSettingsInput,
@@ -312,6 +314,7 @@ export function SettingsView() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [appInfo, setAppInfo] = useState<AppInfo | null>(null)
   const draftRef = useRef<Draft | null>(null)
   const failedSignature = useRef<string | null>(null)
   const savingRef = useRef(false)
@@ -335,6 +338,19 @@ export function SettingsView() {
 
   useEffect(() => {
     void load()
+  }, [])
+
+  // 版本信息独立加载:拿不到就显示占位,不影响设置页的保存流程。
+  useEffect(() => {
+    let cancelled = false
+    void getAppInfo()
+      .then((info) => {
+        if (!cancelled) setAppInfo(info)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   const commit = useCallback(async (input: ProviderSettingsInput, signature: string) => {
@@ -467,6 +483,27 @@ export function SettingsView() {
                 )
               })}
             </Tabs>
+            <Card className="mt-6" data-testid="settings-about">
+              <CardHeader>
+                <CardTitle className="text-sm">关于</CardTitle>
+                <CardDescription className="text-xs">DreamLoom 版本信息</CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-3 text-sm sm:grid-cols-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-muted-foreground">版本</span>
+                  <span className="font-mono" data-testid="settings-version">
+                    {appInfo?.version ?? '—'}
+                  </span>
+                  {appInfo?.version === '0.0.0' && <Badge variant="outline">开发版</Badge>}
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-muted-foreground">形态</span>
+                  <span data-testid="settings-runtime">
+                    {appInfo ? (appInfo.runtime === 'desktop' ? '桌面版' : '网页版') : '—'}
+                  </span>
+                </div>
+              </CardContent>
+            </Card>
           </>
         )}
       </div>

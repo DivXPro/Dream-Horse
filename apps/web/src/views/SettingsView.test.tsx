@@ -92,10 +92,21 @@ function fixture(overrides: Partial<ProviderSettingsResponse['modules']['agentLl
   }
 }
 
-function mockFetch(initial: ProviderSettingsResponse) {
+const APP_INFO = { version: '1.2.3', runtime: 'desktop' as const }
+
+function mockFetch(
+  initial: ProviderSettingsResponse,
+  appInfo: { version: string; runtime: 'desktop' | 'web' } = APP_INFO,
+) {
   let current = initial
   const puts: unknown[] = []
-  const fetchFn = vi.fn(async (_url: unknown, init?: RequestInit) => {
+  const fetchFn = vi.fn(async (url: unknown, init?: RequestInit) => {
+    if (String(url).endsWith('/app-info')) {
+      return new Response(JSON.stringify(appInfo), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
     if ((init?.method ?? 'GET') === 'PUT') {
       const body = JSON.parse(String(init?.body))
       puts.push(body)
@@ -175,6 +186,23 @@ describe('SettingsView', () => {
     })
     // The typed key stays in the field so the eye toggle can reveal it.
     expect(input).toHaveValue('sk-new-key')
+  })
+
+  test('shows the app version and runtime in the about section', async () => {
+    mockFetch(fixture())
+    render(<SettingsView />)
+    const about = await screen.findByTestId('settings-about')
+    expect(within(about).getByText('1.2.3')).toBeInTheDocument()
+    expect(within(about).getByText('桌面版')).toBeInTheDocument()
+  })
+
+  test('labels a 0.0.0 build as a development build', async () => {
+    mockFetch(fixture(), { version: '0.0.0', runtime: 'web' as const })
+    render(<SettingsView />)
+    const about = await screen.findByTestId('settings-about')
+    expect(within(about).getByText('0.0.0')).toBeInTheDocument()
+    expect(within(about).getByText('开发版')).toBeInTheDocument()
+    expect(within(about).getByText('网页版')).toBeInTheDocument()
   })
 
   test('does not auto-save in a loop when the server normalizes a trailing slash', async () => {

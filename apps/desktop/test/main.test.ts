@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => {
       exit: vi.fn(),
       setName: vi.fn(),
       getPath: vi.fn(() => '/mock/user-data'),
+      getVersion: vi.fn(() => '0.0.0'),
       isPackaged: false,
       on: vi.fn((event: string, cb: (...args: unknown[]) => void) => {
         ;(handlers[event] ??= []).push(cb)
@@ -81,6 +82,12 @@ describe('bootstrap single-instance semantics', () => {
     await bootstrap()
     expect(mocks.app.quit).not.toHaveBeenCalled()
     expect(mocks.startDesktopRuntime).toHaveBeenCalledTimes(1)
+    // 关于页/更新版本来自 Electron 的 app.getVersion(),随包内 package.json。
+    expect(mocks.startDesktopRuntime).toHaveBeenCalledWith(
+      expect.objectContaining({
+        env: { APP_VERSION: '0.0.0', APP_RUNTIME: 'desktop' },
+      }),
+    )
     expect(mocks.createMainWindow).toHaveBeenCalledTimes(1)
     expect(mocks.resolveDesktopPaths).toHaveBeenCalledWith(mocks.app)
     expect(mocks.startAutoUpdates).toHaveBeenCalledTimes(1)
