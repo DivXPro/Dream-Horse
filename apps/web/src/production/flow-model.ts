@@ -46,12 +46,54 @@ export type SceneFlowInput = {
   characters: Character[]
   /** 当前选中卷 @到的道具(参考素材列)。 */
   props: Prop[]
+  /** 通过画布工具条手动补充的素材实体(与自动推导语义相同,按 id 去重)。 */
+  added?: {
+    locations?: Location[]
+    characters?: Character[]
+    props?: Prop[]
+  }
   /** 当前选中胶片的分镜(卷内 order 排序),胶片节点内容。 */
   shots: ProductionShot[]
   /** 当前卷合并后的持久化节点坐标(旧场级基线 + 卷级覆盖)。 */
   overrides?: Record<string, { x: number; y: number }> | undefined
   /** 仅从当前卷画布移除的素材节点 id。 */
   hiddenNodeIds?: string[] | undefined
+}
+
+/** 当前卷画布上可见的素材实体 = 显性参考(自动带出 + 手动添加,去掉隐藏)。 */
+export type RollReferenceEntities = {
+  locations: Location[]
+  characters: Character[]
+  props: Prop[]
+}
+
+export function resolveRollReferences(input: {
+  location: Location | null
+  characters: Character[]
+  props: Prop[]
+  added?: SceneFlowInput['added']
+  hiddenNodeIds?: string[] | undefined
+}): RollReferenceEntities {
+  const hidden = new Set(input.hiddenNodeIds ?? [])
+  const merge = <T extends { id: string }>(
+    kind: 'location' | 'character' | 'prop',
+    auto: T[],
+    added: T[] | undefined,
+  ): T[] => {
+    const seen = new Set<string>()
+    const result: T[] = []
+    for (const entity of [...auto, ...(added ?? [])]) {
+      if (seen.has(entity.id) || hidden.has(`${kind}:${entity.id}`)) continue
+      seen.add(entity.id)
+      result.push(entity)
+    }
+    return result
+  }
+  return {
+    locations: merge('location', input.location ? [input.location] : [], input.added?.locations),
+    characters: merge('character', input.characters, input.added?.characters),
+    props: merge('prop', input.props, input.added?.props),
+  }
 }
 
 export function buildSceneFlow(input: SceneFlowInput): {
@@ -62,30 +104,30 @@ export function buildSceneFlow(input: SceneFlowInput): {
   const edges: FlowEdgeModel[] = []
   const overrides = input.overrides ?? {}
 
-  // 素材列:场地 + 出场人物 + 道具,固定最左。
+  // 素材列:场地(场景主场地 + 手动添加) + 出场人物 + 道具,固定最左;
+  // 隐藏与去重由 resolveRollReferences 统一处理,与显性参考集合保持一致。
+  const references = resolveRollReferences(input)
   const refNodes: FlowNodeModel[] = []
-  if (input.location) {
+  for (const [index, loc] of references.locations.entries()) {
     refNodes.push({
-      id: `location:${input.location.id}`,
+      id: `location:${loc.id}`,
       kind: 'location',
-      x: overrides[`location:${input.location.id}`]?.x ?? REF_X,
-      y: overrides[`location:${input.location.id}`]?.y ?? 0,
+      x: overrides[`location:${loc.id}`]?.x ?? REF_X,
+      y: overrides[`location:${loc.id}`]?.y ?? index * LOCATION_ROW_DY,
     })
   }
-  for (const [index, character] of input.characters.entries()) {
+  const characterBaseY = references.locations.length * LOCATION_ROW_DY
+  for (const [index, character] of references.characters.entries()) {
     refNodes.push({
       id: `character:${character.id}`,
       kind: 'character',
       x: overrides[`character:${character.id}`]?.x ?? REF_X,
-      y:
-        overrides[`character:${character.id}`]?.y ??
-        (input.location ? LOCATION_ROW_DY : 0) + index * CHARACTER_ROW_DY,
+      y: overrides[`character:${character.id}`]?.y ?? characterBaseY + index * CHARACTER_ROW_DY,
       character,
     })
   }
-  const propBaseY =
-    (input.location ? LOCATION_ROW_DY : 0) + input.characters.length * CHARACTER_ROW_DY
-  for (const [index, prop] of input.props.entries()) {
+  const propBaseY = characterBaseY + references.characters.length * CHARACTER_ROW_DY
+  for (const [index, prop] of references.props.entries()) {
     refNodes.push({
       id: `prop:${prop.id}`,
       kind: 'prop',
@@ -94,8 +136,7 @@ export function buildSceneFlow(input: SceneFlowInput): {
       prop,
     })
   }
-  const hiddenNodeIds = new Set(input.hiddenNodeIds ?? [])
-  const visibleRefNodes = refNodes.filter((node) => !hiddenNodeIds.has(node.id))
+  const visibleRefNodes = refNodes
   nodes.push(...visibleRefNodes)
 
   const rollX = visibleRefNodes.length > 0 ? ROLL_X_WITH_REFS : REF_X

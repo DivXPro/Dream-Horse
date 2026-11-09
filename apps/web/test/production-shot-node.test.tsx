@@ -53,6 +53,13 @@ test('production image default prompt resolves mixed mentions and deleted prop s
     },
     scriptShots: [],
     production: runtime.session.getSceneProduction(scene.sceneId),
+    removeNode: vi.fn(),
+    addNode: vi.fn(),
+    references: {
+      locations: [],
+      characters: [runtime.entityStore.getCharacter('character_001' as never)!],
+      props: [],
+    },
     imageGen: {
       stateForRef: () => ({
         activeJob: null,

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { createMemoryEntityDictionary } from '@dreamloom/script-core'
 import type { Character, CharacterId, Location, LocationId, Prop, PropId, Shot } from '@dreamloom/script-core'
-import { collectStoryboardReferences, shotMentionedCharacters, shotPromptText } from './references.js'
+import { collectRollReferences, collectStoryboardReferences, shotMentionedCharacters, shotPromptText } from './references.js'
 
 const character = (id: string, name: string, assets: { avatar?: string; styling?: string } = {}): Character => ({
   id: id as CharacterId,
@@ -190,5 +190,64 @@ describe('shotPromptText', () => {
     const dictionary = createMemoryEntityDictionary({ characters: {} })
     const s = shot('推门而入。', [{ characterId: 'char_gone' as CharacterId, index: 0 }])
     expect(shotPromptText(s, dictionary)).toBe('推门而入。')
+  })
+})
+
+describe('collectRollReferences (制片显性参考)', () => {
+  test('手动挑选的资源优先,其后场地 → 人物 → 道具,按 assetId 去重', () => {
+    const result = collectRollReferences({
+      references: {
+        locations: [location('loc_1', '旧货码头', 'asset_loc', 'asset_multi', 'asset_top')],
+        characters: [character('char_1', '林萧', { avatar: 'asset_avatar', styling: 'asset_styling' })],
+        props: [{ ...prop('prop_1', '黄铜罗盘'), imageAssetId: 'asset_prop' }],
+      },
+      extraAssets: [{ assetId: 'asset_manual', label: '手动参考' }, { assetId: 'asset_avatar', label: '角色「林萧」形象图' }],
+    })
+    // 重复素材先出现者胜出:asset_avatar 以手动卡片的位置与顺序生效。
+    expect(result.ids).toEqual([
+      'asset_manual',
+      'asset_avatar',
+      'asset_loc',
+      'asset_multi',
+      'asset_top',
+      'asset_styling',
+      'asset_prop',
+    ])
+    expect(result.labels).toEqual([
+      '手动参考',
+      '角色「林萧」形象图',
+      '场地「旧货码头」堪景图',
+      '场地「旧货码头」多视角图(空间结构与机位关系参考)',
+      '场地「旧货码头」俯视布局图(平面结构与动线参考)',
+      '角色「林萧」定妆照',
+      '道具「黄铜罗盘」设定图',
+    ])
+    expect(result.note).toContain('多视角图仅作空间参考')
+    expect(result.truncated).toBe(false)
+  })
+
+  test('没有图片的实体不产生参考;无多视角时无 note', () => {
+    const result = collectRollReferences({
+      references: {
+        locations: [location('loc_1', '空地')],
+        characters: [character('char_1', '林萧')],
+        props: [prop('prop_1', '罗盘')],
+      },
+    })
+    expect(result.ids).toEqual([])
+    expect(result.note).toBeUndefined()
+  })
+
+  test('超过上限按顺序截断并标记 truncated', () => {
+    const result = collectRollReferences({
+      references: {
+        locations: [location('loc_1', '码头', 'asset_loc')],
+        characters: [character('char_1', '林萧', { avatar: 'asset_avatar', styling: 'asset_styling' })],
+        props: [],
+      },
+      maxReferences: 2,
+    })
+    expect(result.ids).toEqual(['asset_loc', 'asset_avatar'])
+    expect(result.truncated).toBe(true)
   })
 })

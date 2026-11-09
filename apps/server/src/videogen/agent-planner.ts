@@ -188,6 +188,10 @@ export class AgentVideoPlanner {
     if (!llmProvider) return this.directCreate(dramaId, b, '(规划降级:未配置 Agent LLM)')
 
     const db = this.deps.db
+    // 显性锚点(画布卡片 + 手动资源)的标签,用于让 Agent 只补充未覆盖实体。
+    const anchorLabels = Array.isArray((b['brief'] as Body | undefined)?.['references'])
+      ? ((b['brief'] as Body)['references'] as string[])
+      : []
     let submitted: JobDto | null = null
     let submission: Promise<JobDto> | null = null
     const submitTool = tool({
@@ -312,6 +316,10 @@ export class AgentVideoPlanner {
         PLANNER_SYSTEM,
         ...(adaptiveAspectRatio ? [`当前画幅为 adaptive:在 submit_video_job.aspectRatio 选择 ${supportedAspectRatios.join('/')}。`] : []),
         ...(referenceMode === 'manual' ? ['参考资源已锁定:不要选择或修改实体参考,只按需规划画幅。'] : []),
+        // 显性参考已作为锚点注入:Agent 只补充画布/手动资源未覆盖的实体。
+        ...(referenceMode === 'agent' && anchorLabels.length > 0
+          ? [`用户已显性添加以下参考资源:${anchorLabels.join('、')}。它们已生效,不要重复选择对应实体;你只补充提示词中尚未覆盖的实体。`]
+          : []),
       ].join('\n'),
       prompt: `本次整卷内容:\n${prompt}\n镜头时间轴:\n${JSON.stringify(timeline)}`,
       tools: { ...(referenceMode === 'agent' ? readTools : {}), submit_video_job: submitTool },

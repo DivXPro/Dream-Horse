@@ -491,6 +491,8 @@ export const ProductionRollSchema = z.object({
     .optional(),
   /** 仅从本卷画布隐藏的素材节点 id;不删除实体或剧本引用。 */
   hiddenNodeIds: z.array(z.string()).optional(),
+  /** 通过画布工具条手动添加到本卷的素材节点 id(自动推导之外的补充)。 */
+  addedNodeIds: z.array(z.string()).optional(),
   createdAt: z.number(),
 })
 export type ProductionRoll = z.infer<typeof ProductionRollSchema>

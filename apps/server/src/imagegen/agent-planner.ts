@@ -286,6 +286,10 @@ export class AgentImagePlanner {
         PLANNER_SYSTEM,
         ...(adaptiveAspectRatio ? ['当前画幅为 adaptive:根据画面内容在 submit_image_job.aspectRatio 选择 16:9/9:16/1:1/4:3/3:4。'] : []),
         ...(referenceMode === 'manual' ? ['参考资源已锁定:不要选择或修改实体参考,只按需规划画幅。'] : []),
+        // 显性参考(画布卡片 + 手动资源)已作为锚点注入:Agent 只补充未覆盖实体。
+        ...(referenceMode === 'agent' && anchorLabels.length > 0
+          ? [`用户已显性添加以下参考资源:${anchorLabels.join('、')}。它们已生效,不要重复选择对应实体;你只补充提示词中尚未覆盖的实体。`]
+          : []),
       ].join('\n'),
       prompt: `要生成的画面提示词:\n${prompt}`,
       tools: { ...(referenceMode === 'agent' ? readTools : {}), submit_image_job: submitTool },

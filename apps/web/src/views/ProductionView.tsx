@@ -17,6 +17,7 @@ import { createId } from '@dreamloom/script-core'
 import type {
   Character,
   EpisodeId,
+  Location,
   ProductionRoll,
   ProductionShot,
   Prop,
@@ -35,7 +36,7 @@ import { useAppRuntime } from '../runtime.js'
 import { useHashRoute } from '../router.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 import { useVideoGenJobs } from '../videogen/useVideoGenJobs.js'
-import { buildSceneFlow } from '../production/flow-model.js'
+import { buildSceneFlow, resolveRollReferences } from '../production/flow-model.js'
 import {
   ProductionFlowContext,
   type ProductionFlowContextValue,
@@ -49,6 +50,7 @@ import {
   ShootFlowNode,
 } from '../production/nodes.js'
 import { ProductionEmptyState } from '../production/ProductionEmptyState.js'
+import { ProductionToolbar } from '../production/ProductionToolbar.js'
 import { RollStrip } from '../production/RollStrip.js'
 import { SceneRail, type SceneRailItem } from '../production/SceneRail.js'
 
@@ -265,6 +267,43 @@ export function ProductionView() {
     return props
   }, [currentRollModel, entityStore, version])
 
+  // 工具条手动添加的素材实体:按 addedNodeIds 从字典解析,已删除的实体忽略。
+  const addedEntities = useMemo(() => {
+    const locations: Location[] = []
+    const characters: Character[] = []
+    const props: Prop[] = []
+    for (const nodeId of selectedRoll?.addedNodeIds ?? []) {
+      const separator = nodeId.indexOf(':')
+      if (separator <= 0) continue
+      const kind = nodeId.slice(0, separator)
+      const id = nodeId.slice(separator + 1)
+      if (kind === 'location') {
+        const entity = entityStore.getLocation(id)
+        if (entity) locations.push(entity)
+      } else if (kind === 'character') {
+        const entity = entityStore.getCharacter(id)
+        if (entity) characters.push(entity)
+      } else if (kind === 'prop') {
+        const entity = entityStore.getProp(id)
+        if (entity) props.push(entity)
+      }
+    }
+    return { locations, characters, props }
+  }, [selectedRoll, entityStore, version])
+
+  // 当前卷可见素材实体 = 显性参考(自动带出 + 手动添加,去掉隐藏)。
+  const rollReferences = useMemo(
+    () =>
+      resolveRollReferences({
+        location: currentInput?.location ?? null,
+        characters: currentInput?.characters ?? [],
+        props: currentProps,
+        added: addedEntities,
+        hiddenNodeIds: selectedRoll?.hiddenNodeIds,
+      }),
+    [currentInput, currentProps, addedEntities, selectedRoll],
+  )
+
   // flow 节点/边(纯模型):只画当前选中卷。
   const flow = useMemo(() => {
     if (!currentInput || !currentRollModel) return { nodes: [], edges: [] }
@@ -272,6 +311,7 @@ export function ProductionView() {
       location: currentInput.location,
       characters: currentInput.characters,
       props: currentProps,
+      added: addedEntities,
       shots: currentRollModel.shots,
       hiddenNodeIds: currentRollModel.roll.hiddenNodeIds,
       overrides: {
@@ -353,6 +393,23 @@ export function ProductionView() {
     [currentRollModel, session],
   )
 
+  // 工具条添加节点:写入当前卷 addedNodeIds;若卡片此前被隐藏则一并恢复。
+  const addNode = useCallback(
+    (nodeId: string) => {
+      if (!currentRollModel) return
+      const latest = session.getProductionRoll(currentRollModel.roll.id)
+      if (!latest) return
+      session.upsertProductionRoll({
+        ...latest,
+        addedNodeIds: latest.addedNodeIds?.includes(nodeId)
+          ? latest.addedNodeIds
+          : [...(latest.addedNodeIds ?? []), nodeId],
+        hiddenNodeIds: (latest.hiddenNodeIds ?? []).filter((id) => id !== nodeId),
+      })
+    },
+    [currentRollModel, session],
+  )
+
   // 导航项:序号/场名;分镜数与就绪状态不在这里展示。
   const railItems = useMemo<SceneRailItem[]>(
     () =>
@@ -380,6 +437,8 @@ export function ProductionView() {
       scriptShots: currentInput.scriptShots,
       production: currentInput.production,
       removeNode,
+      addNode,
+      references: rollReferences,
       imageGen:
         imageGen === undefined
           ? undefined
@@ -398,6 +457,8 @@ export function ProductionView() {
     currentInput,
     currentRollModel,
     removeNode,
+    addNode,
+    rollReferences,
     session,
     entityStore,
     assetStore,
@@ -528,7 +589,7 @@ export function ProductionView() {
             <ProductionEmptyState onAdd={addRoll} />
           ) : (
             flowContext && (
-              <div className="min-h-0 flex-1" data-testid="production-flow">
+              <div className="relative min-h-0 flex-1" data-testid="production-flow">
                 <ProductionFlowContext.Provider value={flowContext}>
                   <ReactFlow
                     nodes={rfNodes}
@@ -553,6 +614,7 @@ export function ProductionView() {
                     />
                     <Controls showInteractive={false} />
                   </ReactFlow>
+                  <ProductionToolbar />
                 </ProductionFlowContext.Provider>
               </div>
             )

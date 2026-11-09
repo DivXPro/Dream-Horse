@@ -446,3 +446,35 @@ test('场地锚点在参考上限内优先,Agent 追加项按顺序截断', asyn
   expect(request.referenceImageAssetIds).toEqual([location, character])
   expect(request.brief.references).toEqual(['场地「优先场地」堪景图', '角色「容量内角色」形象图'])
 })
+
+test('智能补全:显性锚点标签注入规划提示,要求 Agent 只补充未覆盖实体', async () => {
+  const anchor = await seedEntityImage('character', 'video_anchor_prompt', '林萧')
+  let capturedPrompt = ''
+  const steps = [toolCallStep({}), textStep('ok')]
+  const model = new MockLanguageModelV4({
+    doGenerate: async (options) => {
+      capturedPrompt = JSON.stringify(options.prompt)
+      const step = steps.shift()
+      if (!step) throw new Error('no more steps')
+      return step
+    },
+  })
+  const plan = new AgentVideoPlanner({
+    db,
+    storage: storage(),
+    videoGen: fakeVideoGen(),
+    llm: {
+      providers: new Map([
+        ['mock', { id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => model }],
+      ]),
+      defaultProvider: 'mock',
+    },
+    planTimeoutMs: 2000,
+  })
+  await plan.createAgentJob(WS, rollBody({
+    referenceImageAssetIds: [anchor],
+    brief: rollBrief('旧码头', ['角色「林萧」形象图']),
+  }))
+  expect(capturedPrompt).toContain('角色「林萧」形象图')
+  expect(capturedPrompt).toContain('补充')
+})

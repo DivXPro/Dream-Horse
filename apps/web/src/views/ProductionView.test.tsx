@@ -203,7 +203,7 @@ function videoProvidersWithReferences(options: { mixedReferences?: boolean } = {
 
 /** Fake fetch covering both gen APIs; the POST echo carries the submitted body
  * as `request` so the hook indexes the new job under its rollId/refId. */
-function fakeApi(videoJobsList: () => VideoGenJobDto[], videoProviders = VIDEO_PROVIDERS) {
+function fakeApi(videoJobsList: () => VideoGenJobDto[], videoProviders = VIDEO_PROVIDERS, imageMaxReferences = 3) {
   const calls: { url: string; body?: Record<string, unknown> }[] = []
   const fetchFn = (async (url: unknown, init?: RequestInit) => {
     const u = String(url)
@@ -216,7 +216,7 @@ function fakeApi(videoJobsList: () => VideoGenJobDto[], videoProviders = VIDEO_P
         capabilities: {
           modes: ['text_to_image', 'image_to_image'],
           sizeHandling: 'arbitrary',
-          maxReferences: 3,
+          maxReferences: imageMaxReferences,
           supports: { seed: false, negativePrompt: false, watermark: false, mask: false, series: false },
           execution: 'sync',
         },
@@ -994,7 +994,7 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(screen.getByTestId('flow-add-shot')).not.toHaveClass('mx-6')
   })
 
-  test('胶片参考资源默认 Agent;显性模式可添加并按素材去重', async () => {
+  test('参考资源默认智能补全;手动添加的资源任何模式下都保留并按素材去重', async () => {
     const { session, entityStore } = makeWorld()
     const character = entityStore.getCharacter('character_001')!
     entityStore.upsertCharacter({ ...character, avatarAssetId: 'asset_avatar' })
@@ -1002,15 +1002,16 @@ describe('ProductionView 场次导航与泳道', () => {
     renderView(session, entityStore)
 
     const region = await screen.findByTestId(`flow-roll-references-${roll.id}`)
-    expect(within(region).getByRole('radio', { name: 'Agent' })).toHaveAttribute('aria-checked', 'true')
+    expect(await screen.findByRole('switch', { name: '智能补全' })).toHaveAttribute('aria-checked', 'true')
     expect(within(region).queryByTestId('flow-reference-card-asset_avatar')).not.toBeInTheDocument()
 
-    fireEvent.click(within(region).getByRole('radio', { name: '显性' }))
     fireEvent.click(within(region).getByTestId(`flow-reference-add-${roll.id}`))
     fireEvent.click(await screen.findByTestId('flow-reference-option-asset_avatar'))
     expect(session.getProductionRoll(roll.id)?.referenceAssets).toEqual([
       { assetId: 'asset_avatar', label: '角色「林萧」形象图' },
     ])
+    // 手动资源卡片不再随模式隐藏。
+    expect(within(region).getByTestId('flow-reference-card-asset_avatar')).toBeInTheDocument()
 
     fireEvent.click(screen.getByTestId(`flow-reference-add-${roll.id}`))
     const duplicate = await screen.findByTestId('flow-reference-option-asset_avatar')
@@ -1019,7 +1020,7 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(session.getProductionRoll(roll.id)?.referenceAssets).toHaveLength(1)
   })
 
-  test('切换参考模式保留显性卡片,删除卡片只更新当前胶片', async () => {
+  test('切换智能补全保留资源卡片,删除卡片只更新当前胶片', async () => {
     const { session, entityStore } = makeWorld()
     const character = entityStore.getCharacter('character_001')!
     entityStore.upsertCharacter({ ...character, avatarAssetId: 'asset_avatar' })
@@ -1031,16 +1032,18 @@ describe('ProductionView 场次导航与泳道', () => {
     renderView(session, entityStore)
 
     const region = await screen.findByTestId(`flow-roll-references-${roll.id}`)
-    fireEvent.click(within(region).getByRole('radio', { name: 'Agent' }))
-    expect(within(region).queryByTestId('flow-reference-card-asset_avatar')).not.toBeInTheDocument()
-    fireEvent.click(within(region).getByRole('radio', { name: '显性' }))
+    const toggle = await screen.findByRole('switch', { name: '智能补全' })
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    expect(within(region).getByTestId('flow-reference-card-asset_avatar')).toBeInTheDocument()
+    fireEvent.click(toggle)
+    expect(session.getProductionRoll(roll.id)?.referenceMode).toBe('agent')
     expect(within(region).getByTestId('flow-reference-card-asset_avatar')).toBeInTheDocument()
     fireEvent.click(within(region).getByTestId('flow-reference-remove-asset_avatar'))
     expect(session.getProductionRoll(roll.id)?.referenceAssets).toEqual([])
     expect(entityStore.getCharacter(character.id)?.avatarAssetId).toBe('asset_avatar')
   })
 
-  test('两卷胶片的参考模式与资源卡片相互隔离', async () => {
+  test('两卷胶片的智能补全开关与资源卡片相互隔离', async () => {
     const { session, entityStore } = makeWorld()
     const rollA = addRoll(session, {
       sceneId: 'scene_001' as SceneId,
@@ -1053,8 +1056,8 @@ describe('ProductionView 场次导航与泳道', () => {
 
     expect((await screen.findByTestId(`flow-roll-references-${rollA.id}`))).toBeInTheDocument()
     fireEvent.click(screen.getByTestId(`roll-select-${rollB.id}`))
-    const regionB = await screen.findByTestId(`flow-roll-references-${rollB.id}`)
-    expect(within(regionB).getByRole('radio', { name: 'Agent' })).toHaveAttribute('aria-checked', 'true')
+    await screen.findByTestId(`flow-roll-references-${rollB.id}`)
+    expect(await screen.findByRole('switch', { name: '智能补全' })).toHaveAttribute('aria-checked', 'true')
     expect(session.getProductionRoll(rollA.id)).toMatchObject({
       referenceMode: 'manual',
       referenceAssets: [{ assetId: 'asset_a', label: 'A 资源' }],
@@ -1081,7 +1084,7 @@ describe('ProductionView 场次导航与泳道', () => {
     ])
   })
 
-  test('Agent 分镜生图锚定场地主图、多视角与俯视图,人物由当次提示词动态选择', async () => {
+  test('智能分镜生图锚定画布全部可见卡片(场地 + 出场人物),Agent 只补充画布外实体', async () => {
     const { session, entityStore } = makeWorld()
     const location = entityStore.getLocation('location_001')!
     entityStore.upsertLocation({
@@ -1098,7 +1101,7 @@ describe('ProductionView 场次导航与泳道', () => {
     })
     const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
     const shot = upsertProductionShot(session, { rollId: roll.id })
-    const api = fakeApi(() => [])
+    const api = fakeApi(() => [], VIDEO_PROVIDERS, 14)
     renderView(session, entityStore, api)
 
     fireEvent.click(await screen.findByTestId(`flow-shot-gen-${shot.id}`))
@@ -1107,7 +1110,7 @@ describe('ProductionView 场次导航与泳道', () => {
     })
     const request = api.calls.find((call) => call.url.includes('/image-gen/agent-jobs'))?.body
     expect(request).toMatchObject({
-      referenceAssetIds: ['asset_loc', 'asset_multi', 'asset_top'],
+      referenceAssetIds: ['asset_loc', 'asset_multi', 'asset_top', 'asset_avatar', 'asset_styling'],
       referenceMissingPolicy: 'skip',
       size: { width: 1920, height: 1080 },
       brief: {
@@ -1115,13 +1118,15 @@ describe('ProductionView 场次导航与泳道', () => {
           '场地「旧货码头」堪景图',
           '场地「旧货码头」多视角图(空间结构与机位关系参考)',
           '场地「旧货码头」俯视布局图(平面结构与动线参考)',
+          '角色「林萧」形象图',
+          '角色「林萧」定妆照',
         ],
         note: '场地多视角图仅作空间参考；输出一个单一镜头画面，不要生成多宫格或多视角拼图。',
       },
     })
   })
 
-  test('显性分镜生图只使用手动卡片,并跟随拍摄节点固定画幅', async () => {
+  test('关闭智能补全后分镜生图只使用显性参考(手动资源 + 画布卡片),并跟随拍摄节点固定画幅', async () => {
     const { session, entityStore } = makeWorld()
     const location = entityStore.getLocation('location_001')!
     entityStore.upsertLocation({ ...location, imageAssetId: 'asset_loc' })
@@ -1142,11 +1147,11 @@ describe('ProductionView 场次导航与泳道', () => {
     await waitFor(() => expect(api.calls.some((call) => call.url.endsWith('/image-gen/jobs'))).toBe(true))
     const request = api.calls.find((call) => call.url.endsWith('/image-gen/jobs'))?.body
     expect(request).toMatchObject({
-      referenceAssetIds: ['asset_manual'],
+      referenceAssetIds: ['asset_manual', 'asset_loc'],
       referenceMissingPolicy: 'skip',
       aspectRatio: '9:16',
       size: { width: 1080, height: 1920 },
-      brief: { references: ['手动道具'] },
+      brief: { references: ['手动道具', '场地「旧货码头」堪景图'] },
     })
     expect(api.calls.some((call) => call.url.includes('/image-gen/agent-jobs'))).toBe(false)
   })
@@ -1752,12 +1757,12 @@ describe('ProductionView 开拍链路(按卷)', () => {
     const post = api.calls.find((call) => call.body?.rollId === roll.id)!
     expect(post.body).toMatchObject({
       referenceMode: 'manual',
-      referenceImageAssetIds: ['asset_manual_delayed'],
+      referenceImageAssetIds: ['asset_manual_delayed', 'asset_avatar_1'],
       firstFrameAssetId: 'asset_sb_delayed',
     })
   })
 
-  test('拍摄 Agent 模式只锚定场地并走 agent-jobs,人物留给当次动态规划', async () => {
+  test('拍摄智能模式锚定画布全部卡片(场地 + 人物)并走 agent-jobs', async () => {
     const { session, entityStore, roll } = shootableWorld()
     upsertProductionShot(session, {
       rollId: roll.id, durationMs: 5000, imageAssetId: 'asset_sb_agent', text: '林萧穿过码头',
@@ -1776,7 +1781,7 @@ describe('ProductionView 开拍链路(按卷)', () => {
     expect(post.body).toMatchObject({
       referenceMode: 'agent',
       referenceMissingPolicy: 'skip',
-      referenceImageAssetIds: ['asset_video_loc', 'asset_video_multi'],
+      referenceImageAssetIds: ['asset_video_loc', 'asset_video_multi', 'asset_video_character'],
       autoReferences: false,
       firstFrameAssetId: 'asset_sb_agent',
     })
@@ -1784,15 +1789,15 @@ describe('ProductionView 开拍链路(按卷)', () => {
     expect(brief.references).toEqual([
       '场地「旧货码头」堪景图',
       '场地「旧货码头」多视角图(空间结构与机位关系参考)',
+      '角色「林萧」形象图',
     ])
-    expect(brief.references.join()).not.toContain('林萧')
     expect(brief.characters).toHaveLength(1)
     expect(post.body!.timeline).toEqual([
       { text: '林萧穿过码头', durationSec: 5, shotId: expect.any(String), keyframeAssetId: 'asset_sb_agent' },
     ])
   })
 
-  test('拍摄显性固定画幅精确使用手动卡片并走普通 jobs', async () => {
+  test('拍摄固定画幅使用全部显性参考(手动资源 + 画布卡片)并走普通 jobs', async () => {
     const { session, entityStore, roll } = shootableWorld()
     upsertProductionShot(session, { rollId: roll.id, durationMs: 5000, imageAssetId: 'asset_sb_manual' })
     const locationEntity = entityStore.getLocation('location_001')!
@@ -1816,12 +1821,12 @@ describe('ProductionView 开拍链路(按卷)', () => {
     expect(post.body).toMatchObject({
       referenceMode: 'manual',
       referenceMissingPolicy: 'skip',
-      referenceImageAssetIds: ['asset_manual_a', 'asset_manual_b'],
+      referenceImageAssetIds: ['asset_manual_a', 'asset_manual_b', 'asset_video_loc_not_manual', 'asset_avatar_1'],
       autoReferences: false,
       firstFrameAssetId: 'asset_sb_manual',
     })
     expect((post.body!.brief as { references: string[] }).references).toEqual([
-      '角色「林萧」形象图', '道具「手提灯」设定图',
+      '角色「林萧」形象图', '道具「手提灯」设定图', '场地「旧货码头」堪景图', '角色「林萧」形象图',
     ])
   })
 
@@ -1840,7 +1845,7 @@ describe('ProductionView 开拍链路(按卷)', () => {
     const post = calls.find((call) => call.body?.rollId === roll.id)!
     expect(post.url).toContain('/video-gen/agent-jobs')
     expect(post.body).toMatchObject({
-      aspectRatio: 'adaptive', referenceMode: 'agent', referenceImageAssetIds: ['asset_adaptive_loc'],
+      aspectRatio: 'adaptive', referenceMode: 'agent', referenceImageAssetIds: ['asset_adaptive_loc', 'asset_avatar_1'],
     })
   })
 
@@ -1864,11 +1869,11 @@ describe('ProductionView 开拍链路(按卷)', () => {
     expect(post.body).toMatchObject({
       aspectRatio: 'adaptive',
       referenceMode: 'manual',
-      referenceImageAssetIds: ['asset_manual_adaptive'],
+      referenceImageAssetIds: ['asset_manual_adaptive', 'asset_avatar_1'],
       firstFrameAssetId: 'asset_sb_adaptive_manual',
       autoReferences: false,
     })
-    expect((post.body!.brief as { references: string[] }).references).toEqual(['手动参考'])
+    expect((post.body!.brief as { references: string[] }).references).toEqual(['手动参考', '角色「林萧」形象图'])
   })
 
   test('模型禁止帧与外观参考混用时保留首帧和时间轴关键帧,清参考并提示', async () => {
@@ -1905,7 +1910,7 @@ describe('ProductionView 开拍链路(按卷)', () => {
     fireEvent.click(await screen.findByTestId(`flow-shoot-${roll.id}`))
     await waitFor(() => expect(calls.some((call) => call.body?.rollId === roll.id)).toBe(true))
     const post = calls.find((call) => call.body?.rollId === roll.id)!
-    expect(post.body!.referenceImageAssetIds).toEqual([])
+    expect(post.body!.referenceImageAssetIds).toEqual(['asset_avatar_1'])
     expect(vi.mocked(toast.info)).toHaveBeenCalledWith('缺少参考图，已继续生成')
     expect(await screen.findByText('拍摄中…')).toBeInTheDocument()
   })
@@ -2411,5 +2416,107 @@ describe('ProductionView 主题与 OMITTED 过滤', () => {
     renderView(session, entityStore)
     const rail = await screen.findByTestId('scene-rail')
     expect(within(rail).queryByRole('button', { name: /从制片中移除/ })).not.toBeInTheDocument()
+  })
+})
+
+describe('ProductionView 底部工具条(添加素材节点 + 智能补全)', () => {
+  test('添加人物/道具/场地卡片到当前卷并持久化 addedNodeIds', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    renderView(session, entityStore)
+    await screen.findByTestId(`flow-roll-node-${roll.id}`)
+
+    const toolbar = await screen.findByTestId('production-toolbar')
+    fireEvent.click(within(toolbar).getByTestId('production-add-character'))
+    // 自动带出的林萧已在画布上,置灰不可重复添加。
+    expect(await screen.findByTestId('production-add-option-character:character_001')).toBeDisabled()
+    fireEvent.click(screen.getByTestId('production-add-option-character:character_002'))
+    expect(await screen.findByTestId('rf-node-character:character_002')).toBeInTheDocument()
+
+    fireEvent.click(within(toolbar).getByTestId('production-add-prop'))
+    fireEvent.click(await screen.findByTestId('production-add-option-prop:prop_001'))
+    expect(await screen.findByTestId('rf-node-prop:prop_001')).toBeInTheDocument()
+
+    fireEvent.click(within(toolbar).getByTestId('production-add-location'))
+    fireEvent.click(await screen.findByTestId('production-add-option-location:location_002'))
+    expect(await screen.findByTestId('rf-node-location:location_002')).toBeInTheDocument()
+
+    expect(session.getProductionRoll(roll.id)?.addedNodeIds).toEqual([
+      'character:character_002',
+      'prop:prop_001',
+      'location:location_002',
+    ])
+  })
+
+  test('添加的卡片只属于当前卷,切卷后不再出现', async () => {
+    const { session, entityStore } = makeWorld()
+    const rollA = addRoll(session, { sceneId: 'scene_001' as SceneId, order: 0 })
+    const rollB = addRoll(session, { sceneId: 'scene_001' as SceneId, order: 1 })
+    renderView(session, entityStore)
+    await screen.findByTestId(`flow-roll-node-${rollA.id}`)
+
+    const toolbar = await screen.findByTestId('production-toolbar')
+    fireEvent.click(within(toolbar).getByTestId('production-add-character'))
+    fireEvent.click(await screen.findByTestId('production-add-option-character:character_002'))
+    await screen.findByTestId('rf-node-character:character_002')
+
+    fireEvent.click(screen.getByTestId(`roll-select-${rollB.id}`))
+    await screen.findByTestId(`flow-roll-node-${rollB.id}`)
+    expect(screen.queryByTestId('rf-node-character:character_002')).not.toBeInTheDocument()
+    expect(session.getProductionRoll(rollB.id)?.addedNodeIds).toBeUndefined()
+  })
+
+  test('添加被隐藏的自动卡片会恢复显示', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      hiddenNodeIds: ['character:character_001'],
+    })
+    renderView(session, entityStore)
+    await screen.findByTestId(`flow-roll-node-${roll.id}`)
+    expect(screen.queryByTestId('rf-node-character:character_001')).not.toBeInTheDocument()
+
+    const toolbar = await screen.findByTestId('production-toolbar')
+    fireEvent.click(within(toolbar).getByTestId('production-add-character'))
+    fireEvent.click(await screen.findByTestId('production-add-option-character:character_001'))
+
+    expect(await screen.findByTestId('rf-node-character:character_001')).toBeInTheDocument()
+    expect(session.getProductionRoll(roll.id)?.hiddenNodeIds).toEqual([])
+  })
+
+  test('实体选择器支持按名字搜索', async () => {
+    const { session, entityStore } = makeWorld()
+    addRoll(session, { sceneId: 'scene_001' as SceneId })
+    renderView(session, entityStore)
+
+    const toolbar = await screen.findByTestId('production-toolbar')
+    fireEvent.click(within(toolbar).getByTestId('production-add-character'))
+    fireEvent.change(await screen.findByLabelText('搜索人物'), { target: { value: '老周' } })
+    expect(screen.getByTestId('production-add-option-character:character_002')).toBeInTheDocument()
+    expect(screen.queryByTestId('production-add-option-character:character_001')).not.toBeInTheDocument()
+  })
+
+  test('手动添加的道具图片成为智能生图的锚点参考', async () => {
+    const { session, entityStore } = makeWorld()
+    const prop = entityStore.getProp('prop_001')!
+    entityStore.upsertProp({ ...prop, imageAssetId: 'asset_prop' })
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    const shot = upsertProductionShot(session, { rollId: roll.id })
+    const api = fakeApi(() => [])
+    renderView(session, entityStore, api)
+    await screen.findByTestId(`flow-roll-node-${roll.id}`)
+
+    const toolbar = await screen.findByTestId('production-toolbar')
+    fireEvent.click(within(toolbar).getByTestId('production-add-prop'))
+    fireEvent.click(await screen.findByTestId('production-add-option-prop:prop_001'))
+    await screen.findByTestId('rf-node-prop:prop_001')
+
+    fireEvent.click(screen.getByTestId(`flow-shot-gen-${shot.id}`))
+    await waitFor(() => {
+      expect(api.calls.some((call) => call.url.includes('/image-gen/agent-jobs'))).toBe(true)
+    })
+    const request = api.calls.find((call) => call.url.includes('/image-gen/agent-jobs'))?.body
+    expect(request?.referenceAssetIds).toEqual(['asset_prop'])
+    expect((request?.brief as { references: string[] }).references).toEqual(['道具「怀表」设定图'])
   })
 })

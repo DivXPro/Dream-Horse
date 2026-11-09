@@ -96,6 +96,25 @@ describe('production roll reference schema', () => {
   })
 })
 
+describe('production roll added nodes schema', () => {
+  it('round-trips manually added reference node ids and keeps old rolls unset', () => {
+    const oldRoll = {
+      id: 'roll_1',
+      episodeId: 'episode_1',
+      sceneId: 'scene_1',
+      order: 0,
+      createdAt: 0,
+    }
+    expect(ProductionRollSchema.parse(oldRoll).addedNodeIds).toBeUndefined()
+    expect(
+      ProductionRollSchema.parse({
+        ...oldRoll,
+        addedNodeIds: ['character:char_1', 'prop:prop_1', 'location:loc_1'],
+      }).addedNodeIds,
+    ).toEqual(['character:char_1', 'prop:prop_1', 'location:loc_1'])
+  })
+})
+
 describe('production roll shoot settings schema', () => {
   it('keeps old rolls unset and round-trips independent optional shoot overrides', () => {
     const oldRoll = {

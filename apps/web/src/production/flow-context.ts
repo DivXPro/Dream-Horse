@@ -16,6 +16,7 @@ import type { CreateImageJobBody, ImageGenJobDto } from '../imagegen/api.js'
 import type { RefImageState } from '../imagegen/useImageGenJobs.js'
 import type { CreateVideoJobBody, VideoGenJobDto, VideoGenProviderDto } from '../videogen/api.js'
 import type { SceneVideoState } from '../videogen/useVideoGenJobs.js'
+import type { RollReferenceEntities } from './flow-model.js'
 
 /** 一卷的画布数据:胶片 + 卷内分镜 + 视频任务状态 + 接力上下文。 */
 export type RollFlowModel = {
@@ -51,6 +52,10 @@ export type ProductionFlowContextValue = {
   production: SceneProduction
   /** 仅从当前胶片画布隐藏素材节点,不删除实体或剧本引用。 */
   removeNode(nodeId: string): void
+  /** 通过底部工具条把素材节点加入当前胶片(隐藏的同名节点会被恢复)。 */
+  addNode(nodeId: string): void
+  /** 当前卷可见素材实体 = 显性参考;智能补全只在此集合之外补充。 */
+  references: RollReferenceEntities
   imageGen?:
     | {
         stateForRef(refId: string): RefImageState

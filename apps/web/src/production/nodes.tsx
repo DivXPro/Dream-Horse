@@ -52,7 +52,7 @@ import { ImageArea } from '../components/ImageArea.js'
 import { EntityCardById } from '../components/EntityMentionCard.js'
 import { GenErrorAlert } from '../components/GenErrorAlert.js'
 import { ShotDescriptionEditor } from '../components/ShotDescriptionEditor.js'
-import { collectLocationReferences } from '../imagegen/references.js'
+import { collectLocationReferences, collectRollReferences } from '../imagegen/references.js'
 import { imageSizeForAspectRatio, rollReferenceMode, rollShootSettings } from './reference-config.js'
 import {
   ShootGenerationSettings,
@@ -262,14 +262,13 @@ async function generateProductionShotImage(
   const roll = currentRoll.roll
   const shootSettings = rollShootSettings(roll, settings)
   const referenceMode = rollReferenceMode(roll)
-  const references = referenceMode === 'manual'
-    ? {
-        ids: (roll.referenceAssets ?? []).slice(0, imageGen.maxReferences).map((item) => item.assetId),
-        labels: (roll.referenceAssets ?? []).slice(0, imageGen.maxReferences).map((item) => item.label),
-        note: undefined,
-      }
-    : collectLocationReferences(location, imageGen.maxReferences)
-  const { ids: referenceAssetIds, labels, note } = references
+  // 两种模式共用同一组显性锚点(画布可见卡片 + 手动资源);智能补全时
+  // 服务端 Agent 只在此集合之外补充,manual 时锁定不再扩充。
+  const { ids: referenceAssetIds, labels, note, truncated } = collectRollReferences({
+    references: flow.references,
+    extraAssets: roll.referenceAssets ?? [],
+    maxReferences: imageGen.maxReferences,
+  })
   const aspectRatio = shootSettings.aspectRatio
   const job = await imageGen.createJob({
     prompt,
@@ -293,7 +292,9 @@ async function generateProductionShotImage(
   }, { agent: referenceMode === 'agent' || aspectRatio === 'adaptive' })
   const actualReferences = job.request.referenceAssetIds ?? []
   const planningNote = job.request.brief?.note
-  if (actualReferences.length === 0 || /缺少参考图|规划降级|不支持参考图|失效素材/.test(planningNote ?? '')) {
+  if (truncated) {
+    toast.info('参考图超出模型上限，已按卡片顺序保留')
+  } else if (actualReferences.length === 0 || /缺少参考图|规划降级|不支持参考图|失效素材/.test(planningNote ?? '')) {
     toast.info('缺少参考图，已继续生成')
   }
   // 同步 provider 立即成功:直接落槽;异步 provider 由 binding 回填监听写。
@@ -866,11 +867,16 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
         ? Math.max(0, Math.min(maxReferences, capabilities.maxTotalImages - keyframeCount))
         : maxReferences
       const locationReferences = collectLocationReferences(location)
-      const desiredReferences = referenceMode === 'agent'
-        ? locationReferences.ids.map((assetId, index) => ({ assetId, label: locationReferences.labels[index]! }))
-        : (roll.referenceAssets ?? []).filter(
-            (asset, index, all) => all.findIndex((item) => item.assetId === asset.assetId) === index,
-          )
+      // 显性参考 = 画布可见卡片 + 手动资源,两种模式都锚定;智能补全的差异
+      // 只在服务端是否再补充画布外实体。
+      const explicitReferences = collectRollReferences({
+        references: flow.references,
+        extraAssets: roll.referenceAssets ?? [],
+      })
+      const desiredReferences = explicitReferences.ids.map((assetId, index) => ({
+        assetId,
+        label: explicitReferences.labels[index]!,
+      }))
       const cappedReferences = desiredReferences.slice(0, referenceCap)
       const hasFrames = firstFrameAssetId !== undefined || timeline.some((entry) => entry.keyframeAssetId !== undefined)
       const unsupportedReferences = desiredReferences.length > 0 && maxReferences === 0
@@ -886,6 +892,9 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
         referenceMode === 'agent' && location !== null && locationReferences.ids.length === 0
       const planningNote = [
         capabilityNote,
+        ...(cappedReferences.length < desiredReferences.length && !capabilityNote
+          ? ['参考图超出模型上限,已按卡片顺序保留']
+          : []),
         ...(missingLocationReference ? ['缺少参考图:当前场地没有可用图片'] : []),
       ].filter(Boolean).join(';') || undefined
       const baseBrief = assembleSceneRollBrief({ scene, characters, location, settings: shootSettings, timeline })

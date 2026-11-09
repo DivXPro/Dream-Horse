@@ -9,11 +9,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { cn } from '@/lib/utils'
 import { useProductionFlow } from './flow-context.js'
 import { rollReferenceMode } from './reference-config.js'
 
-/** 当前胶片的参考资源开关与显性卡片；Agent 历史选择不固化到 roll。 */
+/** 当前胶片的额外参考资源(按图片粒度)。画布可见卡片与这里的资源都是显性
+ *  参考,任何模式都生效;智能补全开关在画布底部工具条。 */
 export function RollReferences() {
   const { currentRoll, session, entityStore, assetStore } = useProductionFlow()
   const { roll } = currentRoll
@@ -56,62 +56,44 @@ export function RollReferences() {
     >
       <div className="flex items-center justify-between gap-2">
         <span className="text-[11px] font-medium text-muted-foreground">参考资源</span>
-        <div role="radiogroup" aria-label="参考资源模式" className="flex rounded-md bg-muted p-0.5">
-          {(['agent', 'manual'] as const).map((value) => (
-            <Button
-              key={value}
-              type="button"
-              role="radio"
-              aria-checked={mode === value}
-              variant="ghost"
-              size="xs"
-              className={cn('h-6 px-2 text-[11px]', mode === value && 'bg-background shadow-sm hover:bg-background')}
-              data-testid={`flow-reference-mode-${roll.id}-${value}`}
-              onClick={() => patch({ referenceMode: value })}
-            >
-              {value === 'agent' ? 'Agent' : '显性'}
-            </Button>
-          ))}
-        </div>
       </div>
-      {mode === 'agent' ? (
-        <p className="mt-1.5 text-[11px] leading-4 text-muted-foreground">
-          每次生成按最新提示词选择；场地固定共享。
-        </p>
-      ) : (
-        <div className="mt-2 flex flex-wrap gap-2">
-          {selected.map((asset) => (
-            <div
-              key={asset.assetId}
-              className="relative w-20 overflow-hidden rounded-md border border-border/60 bg-background"
-              data-testid={`flow-reference-card-${asset.assetId}`}
-            >
-              <img src={assetStore.url(asset.assetId)} alt={asset.label} className="aspect-video w-full object-cover" />
-              <div className="truncate px-1.5 py-1 text-[10px] text-muted-foreground" title={asset.label}>{asset.label}</div>
-              <Button
-                variant="secondary"
-                size="icon-xs"
-                aria-label={`删除参考资源 ${asset.label}`}
-                className="absolute right-1 top-1 size-5 rounded-full"
-                data-testid={`flow-reference-remove-${asset.assetId}`}
-                onClick={() => patch({ referenceAssets: selected.filter((item) => item.assetId !== asset.assetId) })}
-              >
-                <X />
-              </Button>
-            </div>
-          ))}
-          <Button
-            variant="outline"
-            size="xs"
-            className="h-10 border-dashed text-[11px]"
-            data-testid={`flow-reference-add-${roll.id}`}
-            onClick={() => setPickerOpen(true)}
+      <p className="mt-1.5 text-[11px] leading-4 text-muted-foreground">
+        {mode === 'agent'
+          ? '画布卡片与以下资源始终作为参考；Agent 会自动补充未添加的实体。'
+          : '仅使用画布卡片与以下资源作为参考。'}
+      </p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {selected.map((asset) => (
+          <div
+            key={asset.assetId}
+            className="relative w-20 overflow-hidden rounded-md border border-border/60 bg-background"
+            data-testid={`flow-reference-card-${asset.assetId}`}
           >
-            <Plus data-icon="inline-start" />
-            添加资源
-          </Button>
-        </div>
-      )}
+            <img src={assetStore.url(asset.assetId)} alt={asset.label} className="aspect-video w-full object-cover" />
+            <div className="truncate px-1.5 py-1 text-[10px] text-muted-foreground" title={asset.label}>{asset.label}</div>
+            <Button
+              variant="secondary"
+              size="icon-xs"
+              aria-label={`删除参考资源 ${asset.label}`}
+              className="absolute right-1 top-1 size-5 rounded-full"
+              data-testid={`flow-reference-remove-${asset.assetId}`}
+              onClick={() => patch({ referenceAssets: selected.filter((item) => item.assetId !== asset.assetId) })}
+            >
+              <X />
+            </Button>
+          </div>
+        ))}
+        <Button
+          variant="outline"
+          size="xs"
+          className="h-10 border-dashed text-[11px]"
+          data-testid={`flow-reference-add-${roll.id}`}
+          onClick={() => setPickerOpen(true)}
+        >
+          <Plus data-icon="inline-start" />
+          添加资源
+        </Button>
+      </div>
 
       <Dialog open={pickerOpen} onOpenChange={setPickerOpen}>
         <DialogContent className="max-w-lg">

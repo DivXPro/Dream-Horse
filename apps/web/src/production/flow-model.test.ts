@@ -5,6 +5,7 @@ import {
   buildSceneFlow,
   firstFrameShot,
   missingShootPrerequisites,
+  resolveRollReferences,
   rollBudgetSec,
   rollDisplayName,
   rollTotalSec,
@@ -163,6 +164,87 @@ describe('buildSceneFlow (素材列 → 胶片节点 → 拍摄节点)', () => {
     const byId = new Map(nodes.map((n) => [n.id, n]))
     expect(byId.get('roll')).toMatchObject({ x: 100, y: 20 })
     expect(byId.get('shoot')).toMatchObject({ x: 900, y: 50 })
+  })
+})
+
+describe('resolveRollReferences (显性参考实体)', () => {
+  it('合并自动推导与手动添加的实体,按 id 去重并保持顺序', () => {
+    const refs = resolveRollReferences({
+      location: location('loc_1'),
+      characters: [character('char_1')],
+      props: [prop('prop_1')],
+      added: {
+        locations: [location('loc_2'), location('loc_1')],
+        characters: [character('char_2'), character('char_1')],
+        props: [prop('prop_2')],
+      },
+    })
+    expect(refs.locations.map((item) => item.id)).toEqual(['loc_1', 'loc_2'])
+    expect(refs.characters.map((item) => item.id)).toEqual(['char_1', 'char_2'])
+    expect(refs.props.map((item) => item.id)).toEqual(['prop_1', 'prop_2'])
+  })
+
+  it('隐藏的卡片不再算显性参考', () => {
+    const refs = resolveRollReferences({
+      location: location('loc_1'),
+      characters: [character('char_1')],
+      props: [],
+      added: { characters: [character('char_2')] },
+      hiddenNodeIds: ['location:loc_1', 'character:char_2'],
+    })
+    expect(refs.locations).toEqual([])
+    expect(refs.characters.map((item) => item.id)).toEqual(['char_1'])
+    expect(refs.props).toEqual([])
+  })
+})
+
+describe('buildSceneFlow 手动添加的素材节点', () => {
+  it('添加的场地/人物/道具进入素材列并汇入拍摄节点', () => {
+    const { nodes, edges } = buildSceneFlow({
+      location: location('loc_1'),
+      characters: [character('char_1')],
+      props: [],
+      shots: [shot('pshot_1')],
+      added: {
+        locations: [location('loc_2')],
+        characters: [character('char_2')],
+        props: [prop('prop_9')],
+      },
+    })
+    const byId = new Map(nodes.map((node) => [node.id, node.id]))
+    for (const id of ['location:loc_2', 'character:char_2', 'prop:prop_9']) {
+      expect(byId.has(id)).toBe(true)
+      expect(edges.some((edge) => edge.source === id && edge.target === 'shoot')).toBe(true)
+    }
+  })
+
+  it('添加与自动推导重复的实体只画一张卡;隐藏的添加节点不出现', () => {
+    const { nodes } = buildSceneFlow({
+      location: location('loc_1'),
+      characters: [character('char_1')],
+      props: [],
+      shots: [],
+      added: { characters: [character('char_1'), character('char_2')] },
+      hiddenNodeIds: ['character:char_2'],
+    })
+    expect(nodes.filter((node) => node.id === 'character:char_1')).toHaveLength(1)
+    expect(nodes.some((node) => node.id === 'character:char_2')).toBe(false)
+  })
+
+  it('多个场地纵向排列不重叠,人物跟在场地之后', () => {
+    const { nodes } = buildSceneFlow({
+      location: location('loc_1'),
+      characters: [character('char_1')],
+      props: [],
+      shots: [],
+      added: { locations: [location('loc_2')] },
+    })
+    const byId = new Map(nodes.map((node) => [node.id, node]))
+    const loc1 = byId.get('location:loc_1')!
+    const loc2 = byId.get('location:loc_2')!
+    const char1 = byId.get('character:char_1')!
+    expect(loc2.y - loc1.y).toBeGreaterThanOrEqual(500)
+    expect(char1.y - loc2.y).toBeGreaterThanOrEqual(500)
   })
 })
 

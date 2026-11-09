@@ -590,3 +590,36 @@ test('入口锚定与 Agent 选择合并去重,超上限按优先级截断', asy
   expect(req.referenceAssetIds).toEqual([charA])
   expect(req.brief?.references).toEqual(['角色「老周」形象图'])
 })
+
+test('智能补全:显性锚点标签注入规划提示,要求 Agent 只补充未覆盖实体', async () => {
+  const anchor = await seedEntityImage('character', 'character_anchor_prompt', '林萧', 'avatarAssetId')
+  let capturedPrompt = ''
+  const steps = [toolCallStep({}), textStep('ok')]
+  const model = new MockLanguageModelV4({
+    doGenerate: async (options) => {
+      capturedPrompt = JSON.stringify(options.prompt)
+      const step = steps.shift()
+      if (!step) throw new Error('no more steps')
+      return step
+    },
+  })
+  const plan = new AgentImagePlanner({
+    db,
+    storage: storage(),
+    imageGen: fakeImageGen(),
+    llm: {
+      providers: new Map([
+        ['mock', { id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => model }],
+      ]),
+      defaultProvider: 'mock',
+    },
+  })
+  await plan.createAgentJob(WS, {
+    prompt: '林萧在码头',
+    targetAssetType: 'production_shot',
+    referenceAssetIds: [anchor],
+    brief: { references: ['角色「林萧」形象图'] },
+  })
+  expect(capturedPrompt).toContain('角色「林萧」形象图')
+  expect(capturedPrompt).toContain('补充')
+})

@@ -1,5 +1,5 @@
 import { resolveInlineMentionText } from '@dreamloom/script-core'
-import type { Character, EntityDictionary, Location, Shot } from '@dreamloom/script-core'
+import type { Character, EntityDictionary, Location, ProductionReferenceAsset, Prop, Shot } from '@dreamloom/script-core'
 
 /**
  * 分镜类生图的参考图收集:场地主图 → 多视角图 → 俯视布局图,其后按出场顺序每角色形象图 → 定妆照;
@@ -54,8 +54,58 @@ export function collectStoryboardReferences(
   return { ids, labels, ...(locationRefs.note !== undefined ? { note: locationRefs.note } : {}) }
 }
 
-/** 镜头的出场人物:按 mention 在描述里的出现顺序去重。 */
-export function shotMentionedCharacters(shot: Shot, dictionary: EntityDictionary): Character[] {
+/**
+ * 制片一卷的显性参考集合:手动挑选的参考资源(referenceAssets)优先,其后按
+ * 画布顺序场地(堪景/多视角/俯视) → 人物(形象/定妆) → 道具(设定图)。
+ * 两种模式共用:智能补全只在此集合之外由 Agent 补充,显性部分始终锚定。
+ * 超过 maxReferences 按顺序截断并标记 truncated;labels 与 ids 严格同序。
+ */
+export function collectRollReferences(args: {
+  references: { locations: Location[]; characters: Character[]; props: Prop[] }
+  extraAssets?: readonly ProductionReferenceAsset[]
+  maxReferences?: number
+}): { ids: string[]; labels: string[]; note?: string; truncated: boolean } {
+  const maxReferences = args.maxReferences ?? Number.POSITIVE_INFINITY
+  const seen = new Set<string>()
+  const ids: string[] = []
+  const labels: string[] = []
+  let truncated = false
+  let hasMultiViewReference = false
+  const push = (assetId: string | undefined, label: string, multiView = false) => {
+    if (assetId === undefined || seen.has(assetId)) return
+    if (ids.length >= maxReferences) {
+      truncated = true
+      return
+    }
+    seen.add(assetId)
+    ids.push(assetId)
+    labels.push(label)
+    if (multiView) hasMultiViewReference = true
+  }
+  for (const asset of args.extraAssets ?? []) push(asset.assetId, asset.label)
+  for (const location of args.references.locations) {
+    push(location.imageAssetId, `场地「${location.name}」堪景图`)
+    push(location.multiViewAssetId, `场地「${location.name}」多视角图(空间结构与机位关系参考)`, true)
+    push(location.topViewAssetId, `场地「${location.name}」俯视布局图(平面结构与动线参考)`)
+  }
+  for (const character of args.references.characters) {
+    push(character.avatarAssetId, `角色「${character.name}」形象图`)
+    push(character.stylingAssetId, `角色「${character.name}」定妆照`)
+  }
+  for (const prop of args.references.props) {
+    push(prop.imageAssetId, `道具「${prop.name}」设定图`)
+  }
+  return {
+    ids,
+    labels,
+    ...(hasMultiViewReference
+      ? { note: '场地多视角图仅作空间参考；输出一个单一镜头画面，不要生成多宫格或多视角拼图。' }
+      : {}),
+    truncated,
+  }
+}
+
+/** 镜头的出场人物:按 mention 在描述里的出现顺序去重。 */export function shotMentionedCharacters(shot: Shot, dictionary: EntityDictionary): Character[] {
   const seen = new Set<string>()
   const ordered = [...(shot.mentions ?? [])].sort((a, b) => a.index - b.index)
   const characters: Character[] = []
