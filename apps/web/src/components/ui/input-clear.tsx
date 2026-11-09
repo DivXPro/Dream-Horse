@@ -223,7 +223,7 @@ function InputClear({
       ref={wrapRef}
       data-slot="input-clear"
       className={cn(
-        "t-clear h-8 w-full min-w-0 rounded-lg border border-input bg-transparent py-1 ps-2.5 pe-7 text-base transition-colors outline-none focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 has-[:disabled]:pointer-events-none has-[:disabled]:opacity-50 md:text-sm dark:bg-input/30",
+        "t-clear h-8 w-full min-w-0 rounded-lg border border-input bg-transparent py-1 ps-2.5 pe-7 text-base transition-colors outline-none focus-within:border-ring has-[:disabled]:pointer-events-none has-[:disabled]:opacity-50 md:text-sm dark:bg-input/30",
         hasValue && "has-value",
         isClearing && "is-clearing",
         className
