@@ -681,7 +681,7 @@ describe('ProductionView 场次导航与泳道', () => {
     const node = await screen.findByTestId('flow-location-location_001')
     fireEvent.mouseEnter(node)
     const toolbar = screen.getByTestId('flow-location-location_001-toolbar')
-    expect(toolbar).toHaveClass('bg-sidebar', 'text-sidebar-foreground')
+    expect(toolbar).toHaveClass('bg-popover', 'text-popover-foreground')
     expect(toolbar.parentElement).toHaveClass('bottom-full', 'right-0', 'pb-2')
     expect(toolbar.parentElement).not.toHaveClass('top-2')
     fireEvent.mouseOut(node, { relatedTarget: toolbar.parentElement })

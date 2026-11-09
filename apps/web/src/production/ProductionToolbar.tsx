@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { MapPin, Package, Plus, User } from 'lucide-react'
+import { MapPin, Package, User } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { InputClear } from '@/components/ui/input-clear'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -70,7 +70,7 @@ export function ProductionToolbar() {
       role="toolbar"
       aria-label="制片工具"
       data-testid="production-toolbar"
-      className="nodrag absolute bottom-4 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-lg border border-border bg-sidebar p-1 text-sidebar-foreground shadow-lg"
+      className="nodrag absolute bottom-4 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg"
       onMouseDown={(event) => event.stopPropagation()}
     >
       {groups.map((group) => (
@@ -151,10 +151,10 @@ function EntityPicker({
           />
         }
       >
-        <Plus data-icon="inline-start" />
+        <Icon data-icon="inline-start" />
         {group.label}
       </PopoverTrigger>
-      <PopoverContent side="top" align="center" className="w-56 p-2">
+      <PopoverContent side="top" align="center" sideOffset={12} className="w-56 p-2">
         <InputClear
           value={query}
           onChange={setQuery}

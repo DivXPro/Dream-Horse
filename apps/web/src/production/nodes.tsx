@@ -120,7 +120,7 @@ function FlowNodeFrame({
             role="toolbar"
             aria-label="节点操作"
             data-testid={`${testId}-toolbar`}
-            className="nodrag animate-in fade-in zoom-in-95 flex items-center gap-0.5 rounded-lg border border-border bg-sidebar p-1 text-sidebar-foreground shadow-lg duration-150"
+            className="nodrag animate-in fade-in zoom-in-95 flex items-center gap-0.5 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg duration-150"
             onMouseDown={(event) => event.stopPropagation()}
             onBlur={(event) => {
               const nextTarget = event.relatedTarget
