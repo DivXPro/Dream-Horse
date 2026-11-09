@@ -169,7 +169,7 @@ function FlowNodeFrame({
               size="icon-xs"
               aria-label="与 Agent 讨论"
               aria-expanded={chatOpen}
-              title="引用节点并与 Agent 讨论"
+              title="与 Agent 讨论"
               onClick={(event) => {
                 event.stopPropagation()
                 setChatOpen((open) => !open)
@@ -189,7 +189,7 @@ function FlowNodeFrame({
                   variant="ghost"
                   size="icon-xs"
                   aria-label="从当前胶片移除"
-                  title="仅从当前胶片移除"
+                  title="从当前胶片移除"
                   onClick={(event) => {
                     event.stopPropagation()
                     onRemove()
