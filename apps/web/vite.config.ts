@@ -91,7 +91,10 @@ export default defineConfig({
   assetsInclude: ['**/*.glb', '**/*.gltf', '**/*.fbx'],
   define: definedGlobals,
   optimizeDeps: {
-    exclude: ['@dreamerbird/core', '@dreamerbird/studio'],
+    // camera-studio 的源码会 import scene.glb;esbuild 预打包没有 .glb loader
+    // (assetsInclude 只管 Vite 自身管线)。这些包本来就按源码别名编译,
+    // 与 core/studio 一样跳过预打包。
+    exclude: ['@dreamerbird/core', '@dreamerbird/studio', '@dreamerbird/camera-studio'],
   },
   build: {
     // vite-plugin-top-level-await cannot down-level the wasm glue below esnext.
