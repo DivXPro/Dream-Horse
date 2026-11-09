@@ -70,7 +70,6 @@ import {
   videoTimeline,
 } from './flow-model.js'
 import { RollTimeline, segmentColor } from './roll-timeline.js'
-import { RollReferences } from './RollReferences.js'
 import { useProductionFlow, type ProductionFlowContextValue } from './flow-context.js'
 import { assembleSceneRollBrief } from '../videogen/brief.js'
 import { requestAgentPrompt } from '../agent/prompt-request.js'
@@ -262,11 +261,10 @@ async function generateProductionShotImage(
   const roll = currentRoll.roll
   const shootSettings = rollShootSettings(roll, settings)
   const referenceMode = rollReferenceMode(roll)
-  // 两种模式共用同一组显性锚点(画布可见卡片 + 手动资源);智能补全时
-  // 服务端 Agent 只在此集合之外补充,manual 时锁定不再扩充。
+  // 两种模式共用同一组显性锚点(画布可见卡片);智能补全时服务端 Agent 只在
+  // 此集合之外补充,manual 时锁定不再扩充。
   const { ids: referenceAssetIds, labels, note, truncated } = collectRollReferences({
     references: flow.references,
-    extraAssets: roll.referenceAssets ?? [],
     maxReferences: imageGen.maxReferences,
   })
   const aspectRatio = shootSettings.aspectRatio
@@ -708,7 +706,6 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
         }
       >
         <RollTimeline shots={shots} budgetSec={budgetSec} testId={`flow-timeline-${roll.id}`} />
-        <RollReferences />
         <div
           data-testid={`flow-shot-list-${roll.id}`}
           className="flex flex-col gap-2"
@@ -867,11 +864,10 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
         ? Math.max(0, Math.min(maxReferences, capabilities.maxTotalImages - keyframeCount))
         : maxReferences
       const locationReferences = collectLocationReferences(location)
-      // 显性参考 = 画布可见卡片 + 手动资源,两种模式都锚定;智能补全的差异
-      // 只在服务端是否再补充画布外实体。
+      // 显性参考 = 画布可见卡片,两种模式都锚定;智能补全的差异只在服务端
+      // 是否再补充画布外实体。
       const explicitReferences = collectRollReferences({
         references: flow.references,
-        extraAssets: roll.referenceAssets ?? [],
       })
       const desiredReferences = explicitReferences.ids.map((assetId, index) => ({
         assetId,

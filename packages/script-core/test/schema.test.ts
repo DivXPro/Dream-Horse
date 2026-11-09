@@ -77,7 +77,7 @@ describe('角色颜色色板', () => {
 })
 
 describe('production roll reference schema', () => {
-  it('keeps old rolls mode-less and persists ordered manual reference cards', () => {
+  it('keeps old rolls mode-less and strips legacy in-node reference assets', () => {
     const oldRoll = {
       id: 'roll_1',
       episodeId: 'episode_1',
@@ -86,13 +86,13 @@ describe('production roll reference schema', () => {
       createdAt: 0,
     }
     expect(ProductionRollSchema.parse(oldRoll).referenceMode).toBeUndefined()
-    expect(
-      ProductionRollSchema.parse({
-        ...oldRoll,
-        referenceMode: 'manual',
-        referenceAssets: [{ assetId: 'a1', label: '角色' }],
-      }).referenceAssets,
-    ).toEqual([{ assetId: 'a1', label: '角色' }])
+    // 显性 = 画布可见;旧版本写入的节点内参考资源不再保留,解析时剔除。
+    const parsed = ProductionRollSchema.parse({
+      ...oldRoll,
+      referenceMode: 'manual',
+      referenceAssets: [{ assetId: 'a1', label: '角色' }],
+    })
+    expect(parsed).not.toHaveProperty('referenceAssets')
   })
 })
 

@@ -194,31 +194,27 @@ describe('shotPromptText', () => {
 })
 
 describe('collectRollReferences (制片显性参考)', () => {
-  test('手动挑选的资源优先,其后场地 → 人物 → 道具,按 assetId 去重', () => {
+  test('画布可见实体按 场地 → 人物 → 道具 顺序,按 assetId 去重', () => {
     const result = collectRollReferences({
       references: {
         locations: [location('loc_1', '旧货码头', 'asset_loc', 'asset_multi', 'asset_top')],
         characters: [character('char_1', '林萧', { avatar: 'asset_avatar', styling: 'asset_styling' })],
         props: [{ ...prop('prop_1', '黄铜罗盘'), imageAssetId: 'asset_prop' }],
       },
-      extraAssets: [{ assetId: 'asset_manual', label: '手动参考' }, { assetId: 'asset_avatar', label: '角色「林萧」形象图' }],
     })
-    // 重复素材先出现者胜出:asset_avatar 以手动卡片的位置与顺序生效。
     expect(result.ids).toEqual([
-      'asset_manual',
-      'asset_avatar',
       'asset_loc',
       'asset_multi',
       'asset_top',
+      'asset_avatar',
       'asset_styling',
       'asset_prop',
     ])
     expect(result.labels).toEqual([
-      '手动参考',
-      '角色「林萧」形象图',
       '场地「旧货码头」堪景图',
       '场地「旧货码头」多视角图(空间结构与机位关系参考)',
       '场地「旧货码头」俯视布局图(平面结构与动线参考)',
+      '角色「林萧」形象图',
       '角色「林萧」定妆照',
       '道具「黄铜罗盘」设定图',
     ])

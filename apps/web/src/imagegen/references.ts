@@ -1,5 +1,5 @@
 import { resolveInlineMentionText } from '@dreamloom/script-core'
-import type { Character, EntityDictionary, Location, ProductionReferenceAsset, Prop, Shot } from '@dreamloom/script-core'
+import type { Character, EntityDictionary, Location, Prop, Shot } from '@dreamloom/script-core'
 
 /**
  * 分镜类生图的参考图收集:场地主图 → 多视角图 → 俯视布局图,其后按出场顺序每角色形象图 → 定妆照;
@@ -55,14 +55,13 @@ export function collectStoryboardReferences(
 }
 
 /**
- * 制片一卷的显性参考集合:手动挑选的参考资源(referenceAssets)优先,其后按
- * 画布顺序场地(堪景/多视角/俯视) → 人物(形象/定妆) → 道具(设定图)。
+ * 制片一卷的显性参考集合 = 画布可见实体,按画布顺序
+ * 场地(堪景/多视角/俯视) → 人物(形象/定妆) → 道具(设定图)。
  * 两种模式共用:智能补全只在此集合之外由 Agent 补充,显性部分始终锚定。
  * 超过 maxReferences 按顺序截断并标记 truncated;labels 与 ids 严格同序。
  */
 export function collectRollReferences(args: {
   references: { locations: Location[]; characters: Character[]; props: Prop[] }
-  extraAssets?: readonly ProductionReferenceAsset[]
   maxReferences?: number
 }): { ids: string[]; labels: string[]; note?: string; truncated: boolean } {
   const maxReferences = args.maxReferences ?? Number.POSITIVE_INFINITY
@@ -82,7 +81,6 @@ export function collectRollReferences(args: {
     labels.push(label)
     if (multiView) hasMultiViewReference = true
   }
-  for (const asset of args.extraAssets ?? []) push(asset.assetId, asset.label)
   for (const location of args.references.locations) {
     push(location.imageAssetId, `场地「${location.name}」堪景图`)
     push(location.multiViewAssetId, `场地「${location.name}」多视角图(空间结构与机位关系参考)`, true)
