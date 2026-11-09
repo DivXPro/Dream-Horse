@@ -144,7 +144,7 @@ export function clientScriptToolDeclarations() {
 
     create_production_shots: clientTool({
       description:
-        '智能分镜:向指定制片胶片追加画面分镜。先读取剧本与目标胶片,按用户给定的总时长拆分;只写制片分镜,不写剧本分镜。' +
+        '智能分镜:向指定制片胶片追加画面分镜。先读取剧本、该场已有剧本分镜与目标胶片,已有分镜作为拆分基准,按用户给定的总时长拆分;只写制片分镜,不写剧本分镜;同一人物的对白尽量落在同一卷内,超长对白在同卷内拆为两段,不跨卷切断。' +
         STORYBOARD_PEOPLE_POLICY,
       inputSchema: z.object({
         rollId: z.string().describe('目标制片胶片 ID'),

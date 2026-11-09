@@ -641,7 +641,7 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
 
   const requestSmartShots = () => {
     requestAgentPrompt(
-      `请阅读当前场景剧本，自动拆分画面分镜并追加到当前制片胶片（episodeId: ${scene.episodeId}，sceneId: ${scene.sceneId}，rollId: ${roll.id}）。本卷总时长 ${budgetSec} 秒，每段至少 1 秒，追加分镜后总时长不得超过预算；人物使用字典中已有的 @真名。`,
+      `请阅读当前场景剧本与该场已有剧本分镜（若有），参考两者自动拆分画面分镜并追加到当前制片胶片（episodeId: ${scene.episodeId}，sceneId: ${scene.sceneId}，rollId: ${roll.id}）。已有分镜优先作为拆分基准；本卷总时长 ${budgetSec} 秒，每段至少 1 秒，追加分镜后总时长不得超过预算；同一人物的对白尽量完整保留在本卷内，不在边界切断，超长对白在本卷内拆成两段；人物使用字典中已有的 @真名。`,
     )
   }
 
