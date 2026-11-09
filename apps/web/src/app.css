@@ -151,6 +151,20 @@
     --toast-blur: 2px;
     --toast-scale: 0.97;
     --toast-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    /* Input clear 动效令牌(transitions.dev input-clear-dissolve 默认值;
+     * 逐帧动画由 JS 读取,--clear-* 控制文字飞出/占位落回,--glow-* 控制词下光痕)。 */
+    --clear-dur: 1000ms;
+    --clear-out-dur: 400ms;
+    --clear-in-dur: 400ms;
+    --clear-out-fly: 12px;
+    --clear-in-fly: 12px;
+    --clear-out-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --clear-in-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --clear-blur: 2px;
+    --glow-delay: 50ms;
+    --glow-peak-at: 0.15;
+    --glow-opacity: 0.42;
+    --glow-spread: 1.5;
 }
 
 .dark {
@@ -195,6 +209,8 @@
     --canvas-grid-dot: #fdf8ec5d;
     --canvas-edge: #eeeeec73;
     --shadow-flow-card: 0 0 0 0 rgb(0 0 0 / 0);
+    /* Dark 下光痕用 screen 混合(见 .t-clear-glow),需要更高的峰值不透明度。 */
+    --glow-opacity: 0.85;
 }
 
 @layer base {
@@ -559,6 +575,87 @@ svg.lucide {
 
 @media (prefers-reduced-motion: reduce) {
   .t-toggle-thumb { animation: none !important; }
+}
+
+/* Input clear with dissolve(transitions.dev input-clear-dissolve 同款配方):
+ * 带清空按钮的输入框(搜索框/筛选框)。点击清空后,已输入文字向下飞出 +
+ * 模糊 + 淡出,每个词下方点起一道柔和光痕,占位文字从上方落回。
+ * 逐帧动画(位移/透明度/光痕渐变栈)只能由 JS 表达,见 ui/input-clear.tsx;
+ * 本块只负责静止状态与令牌。结构:.t-clear 包裹层(外观/尺寸/边框归调用方,
+ * 共享 ui/input-clear 组件已带 Input 同款造型),内叠真实 input、镜像层、
+ * 假占位层、光痕层与清空按钮。镜像层与假占位层的 padding 继承包裹层,
+ * 保证与 input 文字逐像素对齐;input 自身的 placeholder 不要再设。 */
+.t-clear {
+  position: relative;
+  overflow: hidden;
+}
+
+/* 真实 input 铺满包裹层,内边距继承包裹层(含为清空按钮预留的 pe)。 */
+.t-clear > input {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  padding: inherit;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  outline: none;
+}
+
+.t-clear-mirror,
+.t-clear-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  padding: inherit;
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  z-index: 2;
+}
+
+.t-clear-placeholder { color: var(--muted-foreground); opacity: 0.5; }
+.t-clear-mirror { opacity: 0; }
+.t-clear.has-value .t-clear-mirror,
+.t-clear.is-clearing .t-clear-mirror { opacity: 1; }
+/* 有值/清空过程中由镜像层代为渲染文字,隐藏 input 字形避免双影。 */
+.t-clear.has-value > input,
+.t-clear.is-clearing > input {
+  -webkit-text-fill-color: transparent;
+}
+.t-clear.has-value .t-clear-placeholder { opacity: 0; }
+
+/* 光痕层:默认空背景;清空时 JS 写入逐词 radial-gradient 栈并逐帧调不透明度。
+ * multiply 压暗底层输入框与描边;Dark 下翻成 screen 并配白色渐变
+ * (JS 按 <html class="dark"> 判定),同样的 alpha 值由压暗改为提亮。
+ * --glow-opacity 在 .dark 下覆盖为 0.85。 */
+.t-clear-glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 3;
+  mix-blend-mode: multiply;
+}
+
+.dark .t-clear-glow { mix-blend-mode: screen; }
+
+/* 清空按钮:无值时隐藏(input-clear 组件渲染在包裹层内、absolute 定位)。 */
+.t-clear-btn {
+  transition: opacity 150ms ease;
+}
+
+.t-clear:not(.has-value) .t-clear-btn {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .t-clear-glow { opacity: 0 !important; }
+  .t-clear-btn { transition: none !important; }
 }
 
 /* Card resize(transitions.dev card-resize 同款配方):容器尺寸状态切换时

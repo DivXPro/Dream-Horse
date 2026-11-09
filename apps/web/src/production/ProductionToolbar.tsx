@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { MapPin, Package, Plus, User } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { InputClear } from '@/components/ui/input-clear'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -15,7 +15,7 @@ type EntityKind = 'character' | 'prop' | 'location'
  * 添加的卡片是该卷的显性参考;智能补全开启时 Agent 只补充画布上没有的实体。
  */
 export function ProductionToolbar() {
-  const { entityStore, session, currentRoll, references, addNode } = useProductionFlow()
+  const { entityStore, assetStore, session, currentRoll, references, addNode } = useProductionFlow()
   const { roll } = currentRoll
   const mode = rollReferenceMode(roll)
 
@@ -29,11 +29,40 @@ export function ProductionToolbar() {
     kind: EntityKind
     label: string
     icon: typeof User
-    entities: readonly { id: string; name: string }[]
+    entities: readonly { id: string; name: string; imageUrl?: string | undefined }[]
   }[] = [
-    { kind: 'character', label: '人物', icon: User, entities: entityStore.getCharacters() },
-    { kind: 'prop', label: '道具', icon: Package, entities: entityStore.getProps() },
-    { kind: 'location', label: '场地', icon: MapPin, entities: entityStore.getLocations() },
+    // 人物用头像(avatarAssetId),道具/场地用参考图(imageAssetId);
+    // 无图实体回退为类型图标。
+    {
+      kind: 'character',
+      label: '人物',
+      icon: User,
+      entities: entityStore.getCharacters().map((entity) => ({
+        id: entity.id,
+        name: entity.name,
+        imageUrl: entity.avatarAssetId ? assetStore.url(entity.avatarAssetId) : undefined,
+      })),
+    },
+    {
+      kind: 'prop',
+      label: '道具',
+      icon: Package,
+      entities: entityStore.getProps().map((entity) => ({
+        id: entity.id,
+        name: entity.name,
+        imageUrl: entity.imageAssetId ? assetStore.url(entity.imageAssetId) : undefined,
+      })),
+    },
+    {
+      kind: 'location',
+      label: '场地',
+      icon: MapPin,
+      entities: entityStore.getLocations().map((entity) => ({
+        id: entity.id,
+        name: entity.name,
+        imageUrl: entity.imageAssetId ? assetStore.url(entity.imageAssetId) : undefined,
+      })),
+    },
   ]
 
   return (
@@ -94,7 +123,7 @@ function EntityPicker({
   isVisible,
   onAdd,
 }: {
-  group: { kind: EntityKind; label: string; icon: typeof User; entities: readonly { id: string; name: string }[] }
+  group: { kind: EntityKind; label: string; icon: typeof User; entities: readonly { id: string; name: string; imageUrl?: string | undefined }[] }
   isVisible(nodeId: string): boolean
   onAdd(nodeId: string): void
 }) {
@@ -126,9 +155,9 @@ function EntityPicker({
         {group.label}
       </PopoverTrigger>
       <PopoverContent side="top" align="center" className="w-56 p-2">
-        <Input
+        <InputClear
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={setQuery}
           aria-label={`搜索${group.label}`}
           placeholder={`搜索${group.label}…`}
           className="h-7 text-xs"
@@ -155,7 +184,11 @@ function EntityPicker({
                     setQuery('')
                   }}
                 >
-                  <Icon className="size-3.5 shrink-0 text-muted-foreground" />
+                  {entity.imageUrl ? (
+                    <img src={entity.imageUrl} alt="" className="size-4 shrink-0 rounded object-cover" />
+                  ) : (
+                    <Icon className="size-3.5 shrink-0 text-muted-foreground" />
+                  )}
                   <span className="min-w-0 flex-1 truncate">{entity.name}</span>
                   {visible && <span className="shrink-0 text-[10px] text-muted-foreground">已添加</span>}
                 </button>

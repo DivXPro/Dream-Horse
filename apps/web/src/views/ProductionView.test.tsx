@@ -2382,6 +2382,35 @@ describe('ProductionView 底部工具条(添加素材节点 + 智能补全)', ()
     ])
   })
 
+  test('搜索结果带实体缩略图,无图实体回退类型图标', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    // 不动共享 seed(characters-view 等测试依赖老周无头像),在本地世界补图。
+    entityStore.upsertCharacter({
+      ...entityStore.getCharacter('character_002')!,
+      avatarAssetId: 'asset_avatar_zhou',
+    })
+    entityStore.upsertProp({
+      ...entityStore.getProp('prop_001')!,
+      imageAssetId: 'asset_prop_watch',
+    })
+    renderView(session, entityStore)
+    await screen.findByTestId(`flow-roll-node-${roll.id}`)
+    const toolbar = await screen.findByTestId('production-toolbar')
+
+    fireEvent.click(within(toolbar).getByTestId('production-add-character'))
+    const withAvatar = await screen.findByTestId('production-add-option-character:character_002')
+    expect(withAvatar.querySelector('img')).toHaveAttribute('src', '/api/assets/asset_avatar_zhou')
+    // 林萧没有头像,回退为人物类型图标。
+    const withoutAvatar = screen.getByTestId('production-add-option-character:character_001')
+    expect(withoutAvatar.querySelector('img')).toBeNull()
+    expect(withoutAvatar.querySelector('svg')).toHaveClass('lucide-user')
+
+    fireEvent.click(within(toolbar).getByTestId('production-add-prop'))
+    const withImage = await screen.findByTestId('production-add-option-prop:prop_001')
+    expect(withImage.querySelector('img')).toHaveAttribute('src', '/api/assets/asset_prop_watch')
+  })
+
   test('添加的卡片只属于当前卷,切卷后不再出现', async () => {
     const { session, entityStore } = makeWorld()
     const rollA = addRoll(session, { sceneId: 'scene_001' as SceneId, order: 0 })
