@@ -214,10 +214,6 @@
   padding-right: 90px;
   text-align: center;
 }
-.dl-format-hollywood [data-block-type='parenthetical'] {
-  font-style: italic;
-  opacity: 0.5;
-}
 /* Parenthetical brackets are decorative pseudo-elements (the document stores
    the bare text): half-width in hollywood, full-width in asian. They sit
    inline at the text edges, so wrapping keeps them hugging the content. */
@@ -230,6 +226,13 @@
 .dl-format-hollywood [data-block-type='transition'] {
   font-weight: 500;
   text-align: right;
+}
+/* Parenthetical (括注) typography is shared by both formats (laper.ai
+   measurements): italic at 50% alpha. The Asian format previously missed
+   the fade, breaking parity with Hollywood. */
+[data-block-type='parenthetical'] {
+  font-style: italic;
+  opacity: 0.5;
 }
 /* Subtitle and note typography measured on laper.ai: subtitles are bold and
    centered in both formats; notes render in a 60%-alpha body color. */
