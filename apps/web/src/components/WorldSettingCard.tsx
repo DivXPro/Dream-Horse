@@ -1,12 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { Trash2 } from 'lucide-react'
+import { ChevronDown, ChevronUp, Trash2 } from 'lucide-react'
 import type { WorldSetting } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
+
+/** 收起时约 4 行的高度(96px),与 transition 共用。 */
+const COLLAPSED_MAX_HEIGHT = 96
 
 export function WorldSettingCard({ setting, onChange, onDelete }: {
   setting: WorldSetting
@@ -16,10 +19,19 @@ export function WorldSettingCard({ setting, onChange, onDelete }: {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: setting.id })
   const [content, setContent] = useState(setting.content)
   const [contentFocused, setContentFocused] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  const [showToggle, setShowToggle] = useState(false)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
     if (!contentFocused) setContent(setting.content)
   }, [setting.content, contentFocused])
+
+  useEffect(() => {
+    const el = textareaRef.current
+    if (!el || expanded) return
+    setShowToggle(el.scrollHeight > el.clientHeight)
+  }, [content, expanded])
 
   const saveContent = () => {
     if (content !== setting.content) onChange({ ...setting, content })
@@ -47,14 +59,32 @@ export function WorldSettingCard({ setting, onChange, onDelete }: {
       </Button>
       <CardContent>
         <Textarea
+          ref={textareaRef}
           aria-label="设定内容"
           value={content}
           placeholder="补充这个世界观设定…"
-          className="min-h-32 resize-none border-0 bg-transparent px-0 shadow-none outline-none focus-visible:border-0 focus-visible:ring-0 focus-visible:bg-muted/30"
+          className={cn(
+            'resize-none border-0 bg-transparent px-0 shadow-none outline-none focus-visible:border-0 focus-visible:ring-0 focus-visible:bg-muted/30 transition-[max-height] duration-200 ease-in-out',
+            expanded ? 'min-h-32' : 'min-h-0 overflow-hidden',
+          )}
+          style={expanded ? undefined : { maxHeight: COLLAPSED_MAX_HEIGHT }}
           onChange={(event) => setContent(event.target.value)}
-          onFocus={() => setContentFocused(true)}
+          onFocus={() => { setContentFocused(true); setExpanded(true) }}
           onBlur={() => { setContentFocused(false); saveContent() }}
         />
+        {showToggle && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            aria-label={expanded ? `收起${setting.name}` : `展开${setting.name}`}
+            className="mt-1 h-6 gap-1 px-2 text-xs text-muted-foreground"
+            onClick={() => setExpanded(!expanded)}
+          >
+            {expanded ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
+            {expanded ? '收起' : '展开'}
+          </Button>
+        )}
       </CardContent>
     </Card>
   )
