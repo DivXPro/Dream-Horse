@@ -4,6 +4,8 @@ import { cn } from '@/lib/utils'
 import { Button } from '../components/ui/button.js'
 import { IconSwap } from '../components/ui/icon-swap.js'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js'
+import { useTranslation } from '@/i18n/index.js'
+import type { AppLanguage } from '@/i18n/index.js'
 import { useAppRuntime } from '../runtime.js'
 import { useHashRoute } from '../router.js'
 import { appConfig } from '../config.js'
@@ -26,9 +28,13 @@ export function PiChat() {
   const [configured, setConfigured] = useState<boolean | null>(null)
   const [pendingPrompt, setPendingPrompt] = useState<AgentPromptRequest | null>(null)
   const agent = runtime.agent
+  // useTranslation 让 language 变化时组件重渲染,上下文文案随之切到当前 UI 语言
+  // (服务端 prompt 已按请求 locale 本地化,上下文必须同语言)。
+  const { i18n } = useTranslation()
+  const language: AppLanguage = i18n.language === 'en' ? 'en' : 'zh-CN'
   // 用户当前操作状态(编辑哪个剧目/场景、哪个视图),随每次 chat 请求作为
   // 背景提示提交,让 agent 无需反问「哪一集」。
-  const contextText = useMemo(() => buildAgentContext(runtime, route), [runtime, route])
+  const contextText = useMemo(() => buildAgentContext(runtime, route, language), [runtime, route, language])
   const sessions = useAgentSessions(
     useMemo(
       () =>

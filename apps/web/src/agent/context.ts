@@ -1,4 +1,5 @@
 import type { EpisodeId } from '@dreamloom/script-core'
+import type { AppLanguage } from '../i18n/index.js'
 import type { AppRoute } from '../router.js'
 import type { AppRuntime } from '../runtime.js'
 
@@ -7,30 +8,100 @@ import type { AppRuntime } from '../runtime.js'
  * prompt 的「用户当前状态」节)。Agent 由此知道用户正在编辑哪个剧目/
  * 场景、或正在人物/场地/制片视图做什么,不必反复询问「哪一集」。
  *
- * 纯函数:由 PiChat 在每次渲染时根据路由 + DramaSession 计算。
+ * 纯函数:由 PiChat 在每次渲染时根据路由 + DramaSession + 当前 UI 语言计算。
+ * 输出语言跟随 UI 语言:服务端 prompt 已按请求 locale 本地化,上下文必须
+ * 同语言,否则 agent 读到中英混杂的状态描述。剧集标题、场景头等用户内容
+ * 原样嵌入,永不翻译。
  */
 
-const VIEW_LABELS: Record<AppRoute['name'], string> = {
-  home: '首页',
-  dramas: '剧目目录',
-  media: '媒体集',
-  settings: '设置',
-  stageGlobal: '全局 3D 场景库',
-  stageDrama: '3D 场景',
-  stageEditor: '3D 场景编辑器',
-  script: '写作',
-  storyboard: '分镜',
-  characters: '人物',
-  locations: '场地',
-  props: '道具',
-  worldview: '世界观',
-  production: '制片',
+interface AgentContextText {
+  view: Record<AppRoute['name'], string>
+  storyboardTab: Record<string, string>
+  fallback: Record<AppRoute['name'], string>
 }
 
-const STORYBOARD_TAB_LABELS: Record<string, string> = {
-  board: '看板',
-  canvas: '画布',
-  table: '表格',
+const ZH_TEXT: AgentContextText = {
+  view: {
+    home: '首页',
+    dramas: '剧目目录',
+    media: '媒体集',
+    settings: '设置',
+    stageGlobal: '全局 3D 场景库',
+    stageDrama: '3D 场景',
+    stageEditor: '3D 场景编辑器',
+    script: '写作',
+    storyboard: '分镜',
+    characters: '人物',
+    locations: '场地',
+    props: '道具',
+    worldview: '世界观',
+    production: '制片',
+  },
+  storyboardTab: {
+    board: '看板',
+    canvas: '画布',
+    table: '表格',
+  },
+  // 无剧集上下文时的兜底文案,保证 agent 拿到的上下文永远可读。
+  fallback: {
+    home: '用户正在首页',
+    dramas: '用户正在浏览剧目目录',
+    media: '用户正在浏览媒体集',
+    settings: '用户正在设置 API 服务配置',
+    stageGlobal: '用户正在浏览全局 3D 场景库',
+    stageDrama: '用户正在浏览剧目 3D 场景',
+    stageEditor: '用户正在编辑 3D 场景',
+    script: '用户正在「写作」视图,尚未选择剧集',
+    storyboard: '用户正在「分镜」视图,尚未选择剧集',
+    characters: '用户正在「人物」视图浏览人物库(可维护人物、关系与形象)',
+    locations: '用户正在「场地」视图浏览场地库(可维护场地与场景图)',
+    props: '用户正在「道具」视图浏览道具库(可维护道具与道具图)',
+    worldview: '用户正在「世界观」视图维护世界观设定(可读取、修改条目)',
+    production: '用户正在「制片」视图',
+  },
+}
+
+const EN_TEXT: AgentContextText = {
+  view: {
+    home: 'Home',
+    dramas: 'Dramas',
+    media: 'Media',
+    settings: 'Settings',
+    stageGlobal: 'Global 3D Stages',
+    stageDrama: '3D Stages',
+    stageEditor: '3D Stage Editor',
+    script: 'Writing',
+    storyboard: 'Storyboard',
+    characters: 'Characters',
+    locations: 'Locations',
+    props: 'Props',
+    worldview: 'Worldview',
+    production: 'Production',
+  },
+  storyboardTab: {
+    board: 'board',
+    canvas: 'canvas',
+    table: 'table',
+  },
+  // 无剧集上下文时的兜底文案,保证 agent 拿到的上下文永远可读。
+  fallback: {
+    home: 'User is on the home screen',
+    dramas: 'User is browsing the drama library',
+    media: 'User is browsing the media library',
+    settings: 'User is configuring the API service settings',
+    stageGlobal: 'User is browsing the global 3D stage library',
+    stageDrama: "User is browsing the drama's 3D stages",
+    stageEditor: 'User is editing a 3D stage',
+    script: 'User is in the "Writing" view, no episode selected yet',
+    storyboard: 'User is in the "Storyboard" view, no episode selected yet',
+    characters:
+      'User is in the "Characters" view browsing the character library (maintain characters, relationships, and appearances)',
+    locations:
+      'User is in the "Locations" view browsing the location library (maintain locations and scene images)',
+    props: 'User is in the "Props" view browsing the prop library (maintain props and prop images)',
+    worldview: 'User is in the "Worldview" view maintaining worldview entries (readable and editable)',
+    production: 'User is in the "Production" view',
+  },
 }
 
 function sceneHeadingText(runtime: AppRuntime, episodeId: string, sceneId: string): string | undefined {
@@ -40,34 +111,19 @@ function sceneHeadingText(runtime: AppRuntime, episodeId: string, sceneId: strin
   return undefined
 }
 
-/** 无剧集上下文时的兜底文案,保证 agent 拿到的上下文永远可读。 */
-const FALLBACK: Record<AppRoute['name'], string> = {
-  home: '用户正在首页',
-  dramas: '用户正在浏览剧目目录',
-  media: '用户正在浏览媒体集',
-  settings: '用户正在设置 API 服务配置',
-  stageGlobal: '用户正在浏览全局 3D 场景库',
-  stageDrama: '用户正在浏览剧目 3D 场景',
-  stageEditor: '用户正在编辑 3D 场景',
-  script: '用户正在「写作」视图,尚未选择剧集',
-  storyboard: '用户正在「分镜」视图,尚未选择剧集',
-  characters: '用户正在「人物」视图浏览人物库(可维护人物、关系与形象)',
-  locations: '用户正在「场地」视图浏览场地库(可维护场地与场景图)',
-  props: '用户正在「道具」视图浏览道具库(可维护道具与道具图)',
-  worldview: '用户正在「世界观」视图维护世界观设定(可读取、修改条目)',
-  production: '用户正在「制片」视图',
-}
-
-export function buildAgentContext(runtime: AppRuntime, route: AppRoute): string {
-  const view = VIEW_LABELS[route.name]
+export function buildAgentContext(runtime: AppRuntime, route: AppRoute, language: AppLanguage): string {
+  const text = language === 'en' ? EN_TEXT : ZH_TEXT
   const episodeId =
     route.name === 'script' || route.name === 'storyboard' || route.name === 'production'
       ? route.episodeId
       : undefined
 
-  if (!episodeId) return FALLBACK[route.name]
+  if (!episodeId) return text.fallback[route.name]
 
   const title = runtime.session.getEpisodeTitle(episodeId as EpisodeId) ?? episodeId
+  if (language === 'en') return buildEnContext(runtime, route, episodeId, title)
+
+  const view = text.view[route.name]
   const segments: string[] = [`用户正在「${view}」视图`]
 
   if (route.name === 'script') {
@@ -78,7 +134,7 @@ export function buildAgentContext(runtime: AppRuntime, route: AppRoute): string 
     }
     if (route.view === 'paged') segments.push('分页模式')
   } else if (route.name === 'storyboard') {
-    const tab = STORYBOARD_TAB_LABELS[route.tab ?? 'board'] ?? '看板'
+    const tab = text.storyboardTab[route.tab ?? 'board'] ?? '看板'
     segments.push(`处理剧集《${title}》的${tab}分镜`)
     if (route.tab === 'canvas' && route.sceneId) {
       const heading = sceneHeadingText(runtime, episodeId, route.sceneId)
@@ -88,4 +144,33 @@ export function buildAgentContext(runtime: AppRuntime, route: AppRoute): string 
     segments.push(`处理剧集《${title}》`)
   }
   return segments.join(',')
+}
+
+function buildEnContext(
+  runtime: AppRuntime,
+  route: AppRoute,
+  episodeId: string,
+  title: string,
+): string {
+  const view = EN_TEXT.view[route.name]
+  const segments: string[] = [`User is in the "${view}" view`]
+
+  if (route.name === 'script') {
+    segments.push(`editing episode "${title}"`)
+    if (route.sceneId) {
+      const heading = sceneHeadingText(runtime, episodeId, route.sceneId)
+      segments.push(heading ? `cursor in scene "${heading}"` : `cursor in scene ${route.sceneId}`)
+    }
+    if (route.view === 'paged') segments.push('paged mode')
+  } else if (route.name === 'storyboard') {
+    const tab = EN_TEXT.storyboardTab[route.tab ?? 'board'] ?? 'board'
+    segments.push(`working on the ${tab} storyboard of episode "${title}"`)
+    if (route.tab === 'canvas' && route.sceneId) {
+      const heading = sceneHeadingText(runtime, episodeId, route.sceneId)
+      if (heading) segments.push(`current scene "${heading}"`)
+    }
+  } else {
+    segments.push(`working on episode "${title}"`)
+  }
+  return segments.join(', ')
 }
