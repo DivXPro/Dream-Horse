@@ -130,6 +130,7 @@ export function agentRoutes(app: FastifyInstance) {
       ...(request.headers.host !== undefined ? { host: request.headers.host } : {}),
       ...(typeof localApiToken === 'string' ? { localApiToken } : {}),
     })
+    const locale = resolveAgentLocale(request.headers['accept-language'])
     const tools = buildAgentTools({
       dramaId,
       db: app.db,
@@ -138,6 +139,7 @@ export function agentRoutes(app: FastifyInstance) {
       videoGen: app.videoGen,
       events: app.events,
       agentApi,
+      locale,
       agentSkillsDir: app.agentSkillsDir,
       attachmentContext: {
         service: app.agentAttachments,
@@ -145,7 +147,6 @@ export function agentRoutes(app: FastifyInstance) {
         ocr: app.ocr,
       },
     })
-    const locale = resolveAgentLocale(request.headers['accept-language'])
     const result = streamText({
       model: provider.model(),
       ...(provider.providerOptions ? { providerOptions: provider.providerOptions } : {}),

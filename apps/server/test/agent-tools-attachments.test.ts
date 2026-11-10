@@ -96,6 +96,7 @@ test('registry exposes attachment tools only when attachmentContext is provided'
     imageGen: { providers: new Map() },
     videoGen: { providers: new Map() },
     agentApi: {} as AgentApi,
+    locale: 'zh-CN',
   } satisfies AgentToolContext
   expect(buildAgentTools(base)).not.toHaveProperty('list_session_attachments')
   expect(buildAgentTools(base)).not.toHaveProperty('read_attachment')

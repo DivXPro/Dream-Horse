@@ -1,5 +1,6 @@
 import type { FastifyInstance, InjectOptions } from 'fastify'
 import type { Character, EntityRelation, Location, Prop, WorldSetting } from '@dreamloom/script-core'
+import type { AgentLocale } from '../../i18n/locale.js'
 
 export type ApiResult<T> = { ok: true; value: T } | { ok: false; status: number; message: string }
 
@@ -36,8 +37,8 @@ export interface AgentApi {
 }
 
 /** 工具返回给模型的统一错误文案(模型拿着它自我纠正)。 */
-export function errText(r: { status: number; message: string }): string {
-  return `应用 API 返回 ${r.status}:${r.message}`
+export function errText(r: { status: number; message: string }, locale: AgentLocale = 'zh-CN'): string {
+  return locale === 'en' ? `App API returned ${r.status}:${r.message}` : `应用 API 返回 ${r.status}:${r.message}`
 }
 
 function mapOk<T, U>(r: ApiResult<T>, f: (v: T) => U): ApiResult<U> {

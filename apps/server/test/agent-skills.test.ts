@@ -24,6 +24,7 @@ function toolsFor(skillsDir?: URL) {
     imageGen: { providers: new Map() },
     videoGen: { providers: new Map() },
     agentApi: unusedAgentApi,
+    locale: 'zh-CN',
     ...(skillsDir ? { agentSkillsDir: skillsDir } : {}),
   } as AgentToolContext & { agentSkillsDir?: URL }
   return buildAgentTools(ctx)

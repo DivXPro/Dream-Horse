@@ -41,6 +41,7 @@ beforeAll(async () => {
     imageGen: { providers: new Map() },
     videoGen: { providers: new Map() },
     agentApi: createInjectAgentApi(app, WS),
+    locale: 'zh-CN',
   }
 })
 afterAll(async () => {

@@ -6,28 +6,42 @@ import type { OcrManager } from '../attachments/ocr/manager.js'
 import { extractPdfText } from '../attachments/pdf.js'
 import type { AgentAttachmentService } from '../attachments/service.js'
 import type { AgentAttachment, AttachmentScope } from '../attachments/types.js'
+import type { AgentLocale } from '../../i18n/locale.js'
+
+type LocalizedText = Record<AgentLocale, string>
 
 /**
  * OCR 失败按错误名映射(而不是 instanceof):agent 工具可能拿到跨 realm 的
  * 错误对象,测试替身也只设置 name;两者都应得到同一套诚实错误码。
  */
-const OCR_ERROR_RESULTS: Record<string, { code: string; message: string }> = {
-  OcrEngineUnavailableError: {
-    code: 'OCR_ENGINE_UNAVAILABLE',
-    message: '本机没有可用的 OCR 引擎(系统 OCR 不可用且无法下载)。请联网后重试。',
-  },
-  OcrLanguageMissingError: {
-    code: 'OCR_LANGUAGE_MISSING',
-    message: 'OCR 引擎缺少中文/英文语言数据,请安装语言包后重试。',
-  },
-  OcrDownloadError: {
-    code: 'OCR_DOWNLOAD_FAILED',
-    message: 'OCR 组件下载失败,请检查网络后重试。',
-  },
+function ocrErrorResults(locale: AgentLocale): Record<string, { code: string; message: string }> {
+  return {
+    OcrEngineUnavailableError: {
+      code: 'OCR_ENGINE_UNAVAILABLE',
+      message:
+        locale === 'en'
+          ? 'No OCR engine is available on this machine (system OCR unavailable and cannot be downloaded). Try again when online.'
+          : '本机没有可用的 OCR 引擎(系统 OCR 不可用且无法下载)。请联网后重试。',
+    },
+    OcrLanguageMissingError: {
+      code: 'OCR_LANGUAGE_MISSING',
+      message:
+        locale === 'en'
+          ? 'The OCR engine is missing Chinese/English language data; install the language pack and try again.'
+          : 'OCR 引擎缺少中文/英文语言数据,请安装语言包后重试。',
+    },
+    OcrDownloadError: {
+      code: 'OCR_DOWNLOAD_FAILED',
+      message:
+        locale === 'en'
+          ? 'OCR component download failed; check your network and try again.'
+          : 'OCR 组件下载失败,请检查网络后重试。',
+    },
+  }
 }
 
-function ocrErrorResult(error: unknown): { code: string; message: string } | undefined {
-  return error instanceof Error ? OCR_ERROR_RESULTS[error.name] : undefined
+function ocrErrorResult(error: unknown, locale: AgentLocale): { code: string; message: string } | undefined {
+  return error instanceof Error ? ocrErrorResults(locale)[error.name] : undefined
 }
 
 /** Metadata DTO only — storageKey stays server-internal, never exposed to the model. */
@@ -45,15 +59,28 @@ export function attachmentTools(ctx: {
   service: AgentAttachmentService
   scope: AttachmentScope
   ocr: OcrManager
+  /** 工具文案语言;缺省 zh-CN(测试直连本工厂时省略)。 */
+  locale?: AgentLocale
 }): Record<string, Tool> {
+  const locale = ctx.locale ?? 'zh-CN'
+  const descriptions: Record<string, LocalizedText> = {
+    list_session_attachments: {
+      'zh-CN': '列出当前 Agent 会话的附件元数据',
+      en: 'List the metadata of the attachments in the current agent session.',
+    },
+    read_attachment: {
+      'zh-CN': '按解码后 Unicode 字符范围读取当前会话的文本或 PDF 附件;其他二进制附件不可读取',
+      en: 'Read a text or PDF attachment of the current session by decoded Unicode character range; other binary attachments cannot be read.',
+    },
+  }
   return {
     list_session_attachments: tool({
-      description: '列出当前 Agent 会话的附件元数据',
+      description: descriptions.list_session_attachments![locale],
       inputSchema: z.object({}),
       execute: async () => ({ attachments: (await ctx.service.list(ctx.scope)).map(toToolDto) }),
     }),
     read_attachment: tool({
-      description: '按解码后 Unicode 字符范围读取当前会话的文本或 PDF 附件;其他二进制附件不可读取',
+      description: descriptions.read_attachment![locale],
       inputSchema: z.object({
         attachmentId: z.string(),
         offset: z.number().int().min(0).default(0),
@@ -69,7 +96,7 @@ export function attachmentTools(ctx: {
             decoded = extracted.text
             failedPages = extracted.failedPages
           } catch (error) {
-            const ocrFailure = ocrErrorResult(error)
+            const ocrFailure = ocrErrorResult(error, locale)
             if (ocrFailure) return ocrFailure
             console.error('[agent-attachments] PDF text extraction failed', { attachmentId, error })
             return { code: 'ATTACHMENT_TEXT_UNSUPPORTED', attachmentId }

@@ -4,7 +4,77 @@ import { z } from 'zod'
 import { CharacterSchema, LocationSchema, PropSchema, WorldSettingSchema, createId, pickCharacterColor } from '@dreamloom/script-core'
 import type { Character, Location, Prop, WorldSetting } from '@dreamloom/script-core'
 import { errText } from './api.js'
+import type { AgentLocale } from '../../i18n/locale.js'
 import type { AgentToolContext } from './registry.js'
+
+type LocalizedText = Record<AgentLocale, string>
+
+/** 每个实体工具的双语 description(zh-CN 为迁移前原文,逐字保留)。 */
+const DESCRIPTIONS = {
+  list_characters: {
+    'zh-CN': '列出剧目全部人物(含关系图谱边)',
+    en: 'List all characters of the drama, including their relation-graph edges.',
+  },
+  get_character: {
+    'zh-CN': '按 id 查询单个人物详情',
+    en: 'Get the details of a single character by id.',
+  },
+  upsert_character: {
+    'zh-CN':
+      '新建或更新人物。新建时不传 id;更新时传 id 与要覆盖的字段。stylingNote 是服化道描述(妆造/服装/配饰/整体造型),不传保留旧值,传空白清空。颜色用预设色名(amber/gold/tangerine/copper/clay/brown/crimson/cherry/rose/pink/magenta/plum/violet/purple/indigo/azure/ocean/cerulean/sky/cyan/teal/emerald/forest/moss/sage/olive/slate/charcoal);省略时自动随机分配一个未占用的颜色。',
+    en: 'Create or update a character. Omit id to create; pass id plus the fields to overwrite when updating. stylingNote is the styling description (makeup/costume/accessories/overall look); omit it to keep the old value, pass an empty string to clear it. Colors use preset names (amber/gold/tangerine/copper/clay/brown/crimson/cherry/rose/pink/magenta/plum/violet/purple/indigo/azure/ocean/cerulean/sky/cyan/teal/emerald/forest/moss/sage/olive/slate/charcoal); when omitted, a free color is assigned automatically.',
+  },
+  delete_character: {
+    'zh-CN': '删除人物并清理其孤儿形象资产',
+    en: 'Delete a character and clean up its orphan portrait assets.',
+  },
+  list_locations: {
+    'zh-CN': '列出剧目全部场地(含关系图谱边)',
+    en: 'List all locations of the drama, including their relation-graph edges.',
+  },
+  upsert_location: {
+    'zh-CN': '新建或更新场地。新建时不传 id;更新时传 id 与要覆盖的字段。',
+    en: 'Create or update a location. Omit id to create; pass id plus the fields to overwrite when updating.',
+  },
+  delete_location: {
+    'zh-CN': '删除场地并清理其孤儿图片资产',
+    en: 'Delete a location and clean up its orphan image assets.',
+  },
+  list_props: {
+    'zh-CN': '列出剧目全部道具',
+    en: 'List all props of the drama.',
+  },
+  get_prop: {
+    'zh-CN': '按 id 查询单个道具详情',
+    en: 'Get the details of a single prop by id.',
+  },
+  upsert_prop: {
+    'zh-CN': '新建或更新道具。新建不传 id 且必须传名称；更新传 id 和要覆盖的字段。',
+    en: 'Create or update a prop. Creating requires a name and omits id; updating passes id and the fields to overwrite.',
+  },
+  delete_prop: {
+    'zh-CN': '删除道具并清理其孤儿图片资产',
+    en: 'Delete a prop and clean up its orphan image assets.',
+  },
+  list_world_settings: {
+    'zh-CN': '列出剧目全部世界观设定，按用户排序返回',
+    en: 'List all world settings of the drama in the user-defined order.',
+  },
+  get_world_setting: {
+    'zh-CN': '按 id 查询单条世界观设定',
+    en: 'Get a single world setting by id.',
+  },
+  upsert_world_setting: {
+    'zh-CN': '新建或更新世界观设定。新建不传 id 且必须传名称；更新传 id 和要覆盖的字段。',
+    en: 'Create or update a world setting. Creating requires a name and omits id; updating passes id and the fields to overwrite.',
+  },
+  delete_world_setting: {
+    'zh-CN': '删除一条世界观设定，不影响剧本正文',
+    en: 'Delete a world setting; the script content is unaffected.',
+  },
+} satisfies Record<string, LocalizedText>
+
+const desc = (name: keyof typeof DESCRIPTIONS, locale: AgentLocale) => DESCRIPTIONS[name][locale]
 
 const genderEnum = z.enum(['male', 'female', 'other'])
 
@@ -51,36 +121,35 @@ export function entityTools(ctx: AgentToolContext): Record<string, Tool> {
 
   return {
     list_characters: tool({
-      description: '列出剧目全部人物(含关系图谱边)',
+      description: desc('list_characters', ctx.locale),
       inputSchema: z.object({}),
       execute: async () => {
         const characters = await api.listCharacters()
-        if (!characters.ok) return { error: errText(characters) }
+        if (!characters.ok) return { error: errText(characters, ctx.locale) }
         const relations = await api.listCharacterRelations()
-        if (!relations.ok) return { error: errText(relations) }
+        if (!relations.ok) return { error: errText(relations, ctx.locale) }
         return { characters: characters.value, relations: relations.value }
       },
     }),
 
     get_character: tool({
-      description: '按 id 查询单个人物详情',
+      description: desc('get_character', ctx.locale),
       inputSchema: z.object({ id: z.string() }),
       execute: async ({ id }) => {
         // 剧目实体量小(几十),走列表端点按 id 找,不为它单开路由。
         const characters = await api.listCharacters()
-        if (!characters.ok) return { error: errText(characters) }
+        if (!characters.ok) return { error: errText(characters, ctx.locale) }
         return { character: characters.value.find((c) => c.id === id) ?? null }
       },
     }),
 
     upsert_character: tool({
-      description:
-        '新建或更新人物。新建时不传 id;更新时传 id 与要覆盖的字段。stylingNote 是服化道描述(妆造/服装/配饰/整体造型),不传保留旧值,传空白清空。颜色用预设色名(amber/gold/tangerine/copper/clay/brown/crimson/cherry/rose/pink/magenta/plum/violet/purple/indigo/azure/ocean/cerulean/sky/cyan/teal/emerald/forest/moss/sage/olive/slate/charcoal);省略时自动随机分配一个未占用的颜色。',
+      description: desc('upsert_character', ctx.locale),
       inputSchema: characterInputSchema,
       execute: async (rawInput) => {
         const input = characterInputSchema.parse(rawInput)
         const characters = await api.listCharacters()
-        if (!characters.ok) return { error: errText(characters) }
+        if (!characters.ok) return { error: errText(characters, ctx.locale) }
         const id = input.id ?? createId('character')
         const prior = characters.value.find((c) => c.id === id)
         // 新建且未给色:随机分配一个未被剧目占用的预设色,人物卡颜色可区分。
@@ -112,44 +181,44 @@ export function entityTools(ctx: AgentToolContext): Record<string, Tool> {
           createdAt: prior?.createdAt ?? Date.now(),
         })
         const written = await api.upsertCharacter(character)
-        if (!written.ok) return { error: errText(written) }
+        if (!written.ok) return { error: errText(written, ctx.locale) }
         return { character }
       },
     }),
 
     delete_character: tool({
-      description: '删除人物并清理其孤儿形象资产',
+      description: desc('delete_character', ctx.locale),
       inputSchema: z.object({ id: z.string() }),
       execute: async ({ id }) => {
         const characters = await api.listCharacters()
-        if (!characters.ok) return { error: errText(characters) }
+        if (!characters.ok) return { error: errText(characters, ctx.locale) }
         if (!characters.value.some((c) => c.id === id)) return { deleted: false }
         // 孤儿形象资产(头像/服化道)由 DELETE 路由统一清理。
         const res = await api.deleteCharacter(id)
-        if (!res.ok) return { error: errText(res) }
+        if (!res.ok) return { error: errText(res, ctx.locale) }
         return { deleted: true }
       },
     }),
 
     list_locations: tool({
-      description: '列出剧目全部场地(含关系图谱边)',
+      description: desc('list_locations', ctx.locale),
       inputSchema: z.object({}),
       execute: async () => {
         const locations = await api.listLocations()
-        if (!locations.ok) return { error: errText(locations) }
+        if (!locations.ok) return { error: errText(locations, ctx.locale) }
         const relations = await api.listLocationRelations()
-        if (!relations.ok) return { error: errText(relations) }
+        if (!relations.ok) return { error: errText(relations, ctx.locale) }
         return { locations: locations.value, relations: relations.value }
       },
     }),
 
     upsert_location: tool({
-      description: '新建或更新场地。新建时不传 id;更新时传 id 与要覆盖的字段。',
+      description: desc('upsert_location', ctx.locale),
       inputSchema: locationInputSchema,
       execute: async (rawInput) => {
         const input = locationInputSchema.parse(rawInput)
         const locations = await api.listLocations()
-        if (!locations.ok) return { error: errText(locations) }
+        if (!locations.ok) return { error: errText(locations, ctx.locale) }
         const id = input.id ?? createId('location')
         const prior = locations.value.find((l) => l.id === id)
         const location: Location = LocationSchema.parse({
@@ -163,51 +232,51 @@ export function entityTools(ctx: AgentToolContext): Record<string, Tool> {
           createdAt: prior?.createdAt ?? Date.now(),
         })
         const written = await api.upsertLocation(location)
-        if (!written.ok) return { error: errText(written) }
+        if (!written.ok) return { error: errText(written, ctx.locale) }
         return { location }
       },
     }),
 
     delete_location: tool({
-      description: '删除场地并清理其孤儿图片资产',
+      description: desc('delete_location', ctx.locale),
       inputSchema: z.object({ id: z.string() }),
       execute: async ({ id }) => {
         const locations = await api.listLocations()
-        if (!locations.ok) return { error: errText(locations) }
+        if (!locations.ok) return { error: errText(locations, ctx.locale) }
         if (!locations.value.some((l) => l.id === id)) return { deleted: false }
         const res = await api.deleteLocation(id)
-        if (!res.ok) return { error: errText(res) }
+        if (!res.ok) return { error: errText(res, ctx.locale) }
         return { deleted: true }
       },
     }),
 
     list_props: tool({
-      description: '列出剧目全部道具',
+      description: desc('list_props', ctx.locale),
       inputSchema: z.object({}),
       execute: async () => {
         const result = await api.listProps()
-        if (!result.ok) return { error: errText(result) }
+        if (!result.ok) return { error: errText(result, ctx.locale) }
         return { props: result.value }
       },
     }),
 
     get_prop: tool({
-      description: '按 id 查询单个道具详情',
+      description: desc('get_prop', ctx.locale),
       inputSchema: z.object({ id: z.string() }),
       execute: async ({ id }) => {
         const result = await api.listProps()
-        if (!result.ok) return { error: errText(result) }
+        if (!result.ok) return { error: errText(result, ctx.locale) }
         return { prop: result.value.find((item) => item.id === id) ?? null }
       },
     }),
 
     upsert_prop: tool({
-      description: '新建或更新道具。新建不传 id 且必须传名称；更新传 id 和要覆盖的字段。',
+      description: desc('upsert_prop', ctx.locale),
       inputSchema: propInputSchema,
       execute: async (rawInput) => {
         const input = propInputSchema.parse(rawInput)
         const listed = await api.listProps()
-        if (!listed.ok) return { error: errText(listed) }
+        if (!listed.ok) return { error: errText(listed, ctx.locale) }
         const id = input.id ?? createId('prop')
         const prior = listed.value.find((item) => item.id === id)
         const prop: Prop = PropSchema.parse({
@@ -227,51 +296,51 @@ export function entityTools(ctx: AgentToolContext): Record<string, Tool> {
           createdAt: prior?.createdAt ?? Date.now(),
         })
         const written = await api.upsertProp(prop)
-        if (!written.ok) return { error: errText(written) }
+        if (!written.ok) return { error: errText(written, ctx.locale) }
         return { prop }
       },
     }),
 
     delete_prop: tool({
-      description: '删除道具并清理其孤儿图片资产',
+      description: desc('delete_prop', ctx.locale),
       inputSchema: z.object({ id: z.string() }),
       execute: async ({ id }) => {
         const listed = await api.listProps()
-        if (!listed.ok) return { error: errText(listed) }
+        if (!listed.ok) return { error: errText(listed, ctx.locale) }
         if (!listed.value.some((item) => item.id === id)) return { deleted: false }
         const result = await api.deleteProp(id)
-        if (!result.ok) return { error: errText(result) }
+        if (!result.ok) return { error: errText(result, ctx.locale) }
         return { deleted: true }
       },
     }),
 
     list_world_settings: tool({
-      description: '列出剧目全部世界观设定，按用户排序返回',
+      description: desc('list_world_settings', ctx.locale),
       inputSchema: z.object({}),
       execute: async () => {
         const result = await api.listWorldSettings()
-        if (!result.ok) return { error: errText(result) }
+        if (!result.ok) return { error: errText(result, ctx.locale) }
         return { worldSettings: result.value }
       },
     }),
 
     get_world_setting: tool({
-      description: '按 id 查询单条世界观设定',
+      description: desc('get_world_setting', ctx.locale),
       inputSchema: z.object({ id: z.string() }),
       execute: async ({ id }) => {
         const result = await api.listWorldSettings()
-        if (!result.ok) return { error: errText(result) }
+        if (!result.ok) return { error: errText(result, ctx.locale) }
         return { worldSetting: result.value.find((item) => item.id === id) ?? null }
       },
     }),
 
     upsert_world_setting: tool({
-      description: '新建或更新世界观设定。新建不传 id 且必须传名称；更新传 id 和要覆盖的字段。',
+      description: desc('upsert_world_setting', ctx.locale),
       inputSchema: worldSettingInputSchema,
       execute: async (rawInput) => {
         const input = worldSettingInputSchema.parse(rawInput)
         const listed = await api.listWorldSettings()
-        if (!listed.ok) return { error: errText(listed) }
+        if (!listed.ok) return { error: errText(listed, ctx.locale) }
         const id = input.id ?? createId('world')
         const prior = listed.value.find((item) => item.id === id)
         const maxOrder = listed.value.reduce((max, item) => Math.max(max, item.sortOrder), -1)
@@ -283,20 +352,20 @@ export function entityTools(ctx: AgentToolContext): Record<string, Tool> {
           createdAt: prior?.createdAt ?? Date.now(),
         })
         const written = await api.upsertWorldSetting(worldSetting)
-        if (!written.ok) return { error: errText(written) }
+        if (!written.ok) return { error: errText(written, ctx.locale) }
         return { worldSetting }
       },
     }),
 
     delete_world_setting: tool({
-      description: '删除一条世界观设定，不影响剧本正文',
+      description: desc('delete_world_setting', ctx.locale),
       inputSchema: z.object({ id: z.string() }),
       execute: async ({ id }) => {
         const listed = await api.listWorldSettings()
-        if (!listed.ok) return { error: errText(listed) }
+        if (!listed.ok) return { error: errText(listed, ctx.locale) }
         if (!listed.value.some((item) => item.id === id)) return { deleted: false }
         const result = await api.deleteWorldSetting(id)
-        if (!result.ok) return { error: errText(result) }
+        if (!result.ok) return { error: errText(result, ctx.locale) }
         return { deleted: true }
       },
     }),

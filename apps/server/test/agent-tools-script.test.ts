@@ -28,6 +28,7 @@ describe('script tool declarations', () => {
       imageGen: { providers: new Map() },
       videoGen: { providers: new Map() },
       agentApi: unusedAgentApi,
+      locale: 'zh-CN',
     })
     for (const name of ['read_script', 'create_scene', 'append_blocks', 'update_block', 'delete_block', 'create_character_cue', 'set_scene_status', 'move_block', 'get_shots_by_scene', 'create_storyboard_shots', 'create_production_shots', 'update_storyboard_shot', 'delete_storyboard_shot', 'delete_storyboard_shots']) {
       expect(tools[name], name).toBeDefined()
@@ -43,6 +44,7 @@ describe('script tool declarations', () => {
       imageGen: { providers: new Map() },
       videoGen: { providers: new Map() },
       agentApi: unusedAgentApi,
+      locale: 'zh-CN',
     })
     for (const name of ['create_storyboard_shots', 'create_production_shots', 'update_storyboard_shot']) {
       expect(tools[name]?.description, name).toContain('主要人物')

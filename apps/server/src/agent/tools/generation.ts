@@ -5,7 +5,70 @@ import { z } from 'zod'
 import { characters, locations, props } from '../../db/schema.js'
 import { ImageGenService } from '../../imagegen/service.js'
 import { VideoGenService } from '../../videogen/service.js'
+import type { AgentLocale } from '../../i18n/locale.js'
 import type { AgentToolContext } from './registry.js'
+
+type LocalizedText = Record<AgentLocale, string>
+
+/** 各生成工具的双语 description(zh-CN 为迁移前原文,逐字保留)。 */
+const DESCRIPTIONS = {
+  list_image_providers: {
+    'zh-CN': '列出已配置的生图 provider 及其能力(模式/尺寸/参考图上限)',
+    en: 'List the configured image-generation providers and their capabilities (modes/sizes/reference limits).',
+  },
+  generate_character_image: {
+    'zh-CN':
+      '为角色生成或重新生成形象图(slot=avatar)或定妆照/三视图(slot=styling)。' +
+      '任务完成后服务端自动替换角色的对应图片字段并回收旧图,无需再调用任何回填/更新工具。' +
+      'avatar 只使用当次画面提示词,不自动携带服化道;styling 以既有形象图为参考图,自动携带角色已保存的形象描述与服化道描述(image-to-image),需角色已有形象图。',
+    en:
+      'Generate or regenerate a character portrait (slot=avatar) or a styling/three-view sheet (slot=styling). ' +
+      'When the job finishes the server automatically replaces the corresponding character image field and reclaims the old image — no backfill/update tool calls needed. ' +
+      'avatar uses only the given prompt and does not carry styling info; styling uses the existing portrait as the reference image and automatically carries the saved appearance and styling descriptions (image-to-image), so the character must already have a portrait.',
+  },
+  generate_location_image: {
+    'zh-CN':
+      '为场地生成或重新生成场景图。prompt 必须使用无人物空镜，完整展示场地空间，布局简洁清晰，避免人物遮挡与复杂陈设。' +
+      '任务完成后服务端自动替换场地的 imageAssetId 并回收旧图,无需再调用任何回填/更新工具。',
+    en:
+      'Generate or regenerate a location image. The prompt must describe an empty scene with no people, fully showing the space with a clean, simple layout, avoiding figure occlusion and cluttered set dressing. ' +
+      'When the job finishes the server automatically replaces the location imageAssetId and reclaims the old image — no backfill/update tool calls needed.',
+  },
+  generate_prop_image: {
+    'zh-CN':
+      '为道具生成或重新生成设定图。任务完成后服务端自动替换道具的 imageAssetId 并回收旧图,无需再调用任何回填/更新工具。',
+    en:
+      'Generate or regenerate a prop concept image. When the job finishes the server automatically replaces the prop imageAssetId and reclaims the old image — no backfill/update tool calls needed.',
+  },
+  generate_storyboard_image: {
+    'zh-CN':
+      '为一个分镜镜头生成画面图:以场地堪景主图/多视角图/俯视布局图与出场人物形象/定妆照为参考(image_to_image),不是纯文本生成。' +
+      'characterIds 取自镜头描述的 @人物 引用(get_shots_by_scene 回执的 mentions),locationId 取自场景绑定;' +
+      'prompt 按剧情、场地和时间完整保留主要人物及背景人物，背景路人只写入画面描述、不加入 characterIds；明确无人的镜头不强行加人。' +
+      '完成后自动回填该镜头的图片,无需再调用任何回填工具。',
+    en:
+      'Generate the frame image for a storyboard shot: it runs image_to_image against the location scouting image/multi-view/top-view layout and the cast portraits/styling sheets as references, not pure text-to-image. ' +
+      'Take characterIds from the @character mentions in the shot description (the mentions field of get_shots_by_scene output) and locationId from the scene binding; ' +
+      'keep main and background characters in the prompt per the plot, location, and time of day — background passers-by go only into the prompt text, never into characterIds, and do not force people into shots that are explicitly empty. ' +
+      'The shot image is backfilled automatically when done — no further tool calls needed.',
+  },
+  list_video_providers: {
+    'zh-CN': '列出已配置的生视频 provider 及其能力',
+    en: 'List the configured video-generation providers and their capabilities.',
+  },
+  create_video_job: {
+    'zh-CN': '发起视频生成任务(异步 job)。以参考资产(如分镜图)为输入;refId 通常为 sceneId。',
+    en: 'Start a video-generation job (async). Takes reference assets (e.g. storyboard images) as input; refId is usually the sceneId.',
+  },
+  get_job_status: {
+    'zh-CN': '查询生图/生视频任务状态与结果资产(读时推进异步任务)',
+    en: 'Query an image/video job status and its result assets (reading also advances the async task).',
+  },
+} satisfies Record<string, LocalizedText>
+
+const desc = (name: keyof typeof DESCRIPTIONS, locale: AgentLocale) => DESCRIPTIONS[name][locale]
+
+const pick = (text: LocalizedText, locale: AgentLocale) => text[locale]
 
 const sizeInput = {
   width: z.number().int().min(256).max(4096).optional(),
@@ -13,6 +76,62 @@ const sizeInput = {
 }
 
 export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
+  const locale = ctx.locale
+  // 抛回给模型的校验/状态文案(双语;zh-CN 为迁移前原文,逐字保留)。
+  const msg = {
+    characterNotFound: (id: string) =>
+      locale === 'en'
+        ? `character not found: ${id} (confirm the id with list_characters)`
+        : `character not found: ${id}(先用 list_characters 确认 id)`,
+    locationNotFound: (id: string) =>
+      locale === 'en'
+        ? `location not found: ${id} (confirm the id with list_locations)`
+        : `location not found: ${id}(先用 list_locations 确认 id)`,
+    propNotFound: (id: string) =>
+      locale === 'en'
+        ? `prop not found: ${id} (confirm the id with list_props)`
+        : `prop not found: ${id}(先用 list_props 确认 id)`,
+    stylingNeedsAvatar: (id: string) =>
+      locale === 'en'
+        ? `character ${id} has no portrait yet; generate or set an avatar before creating a styling sheet`
+        : `character ${id} 还没有形象图,请先生成或设置 avatar 再生成定妆照`,
+    promptTooLong: (length: number) =>
+      locale === 'en'
+        ? `appearance + stylingNote + prompt exceeds the 4000-character limit (currently ${length}); shorten the prompt or the character profile`
+        : `形象描述 + 服化道描述 + prompt 超过 4000 字上限(当前 ${length}),请精简 prompt 或角色资料`,
+    imageApplied: pick({
+      'zh-CN': '图片已生成并自动替换到角色字段',
+      en: 'Image generated and automatically applied to the character field.',
+    }, locale),
+    imageQueued: pick({
+      'zh-CN': '任务已提交,完成后服务端自动替换角色图片字段,无需再操作',
+      en: 'Job submitted; the server applies it to the character image field when done — no further action needed.',
+    }, locale),
+    locationApplied: pick({
+      'zh-CN': '图片已生成并自动替换到场地字段',
+      en: 'Image generated and automatically applied to the location field.',
+    }, locale),
+    locationQueued: pick({
+      'zh-CN': '任务已提交,完成后服务端自动替换场地图片字段,无需再操作',
+      en: 'Job submitted; the server applies it to the location image field when done — no further action needed.',
+    }, locale),
+    propApplied: pick({
+      'zh-CN': '图片已生成并自动替换到道具字段',
+      en: 'Image generated and automatically applied to the prop field.',
+    }, locale),
+    propQueued: pick({
+      'zh-CN': '任务已提交,完成后服务端自动替换道具图片字段,无需再操作',
+      en: 'Job submitted; the server applies it to the prop image field when done — no further action needed.',
+    }, locale),
+    shotApplied: pick({
+      'zh-CN': '画面已生成并回填到镜头',
+      en: 'Frame generated and backfilled into the shot.',
+    }, locale),
+    shotQueued: pick({
+      'zh-CN': '任务已提交,完成后自动回填镜头图片(打开分镜视图即可看到),无需再操作',
+      en: 'Job submitted; the shot image is backfilled automatically when done (visible in the storyboard view) — no further action needed.',
+    }, locale),
+  }
   const imageService = new ImageGenService({
     db: ctx.db,
     storage: ctx.storage,
@@ -23,7 +142,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
 
   return {
     list_image_providers: tool({
-      description: '列出已配置的生图 provider 及其能力(模式/尺寸/参考图上限)',
+      description: desc('list_image_providers', locale),
       inputSchema: z.object({}),
       execute: async () => ({
         providers: [...ctx.imageGen.providers.values()].map((p) => ({ id: p.id, capabilities: p.capabilities })),
@@ -34,14 +153,14 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
     // 实体形象图只许走业务工具(生图 + 服务端自动回填字段);裸 create_image_job
     // 已被本工具取代——只生成文件不回填,会产生无人引用的孤儿资产。
     generate_character_image: tool({
-      description:
-        '为角色生成或重新生成形象图(slot=avatar)或定妆照/三视图(slot=styling)。' +
-        '任务完成后服务端自动替换角色的对应图片字段并回收旧图,无需再调用任何回填/更新工具。' +
-        'avatar 只使用当次画面提示词,不自动携带服化道;styling 以既有形象图为参考图,自动携带角色已保存的形象描述与服化道描述(image-to-image),需角色已有形象图。',
+      description: desc('generate_character_image', locale),
       inputSchema: z.object({
         characterId: z.string().min(1).max(100),
         slot: z.enum(['avatar', 'styling']),
-        prompt: z.string().min(1).max(4000).describe('画面提示词;styling 可写构图/视角或临时造型补充,已保存的形象与服化道由系统自动携带'),
+        prompt: z.string().min(1).max(4000).describe(pick({
+          'zh-CN': '画面提示词;styling 可写构图/视角或临时造型补充,已保存的形象与服化道由系统自动携带',
+          en: 'Visual prompt; for styling you may add composition/viewpoint or temporary styling notes — the saved appearance and styling descriptions are carried automatically.',
+        }, locale)),
         provider: z.string().optional(),
         model: z.string().optional(),
         ...sizeInput,
@@ -58,10 +177,10 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
             .from(characters)
             .where(and(eq(characters.id, input.characterId), eq(characters.dramaId, ctx.dramaId)))
         )[0]
-        if (!row) throw new Error(`character not found: ${input.characterId}(先用 list_characters 确认 id)`)
+        if (!row) throw new Error(msg.characterNotFound(input.characterId))
         const isAvatar = input.slot === 'avatar'
         if (!isAvatar && !row.avatarAssetId) {
-          throw new Error(`character ${input.characterId} 还没有形象图,请先生成或设置 avatar 再生成定妆照`)
+          throw new Error(msg.stylingNeedsAvatar(input.characterId))
         }
         // 定妆照以形象图锚定容貌,并携带形象与服化道文本;形象图不拼接这些资料。
         const appearance = row.appearance?.trim()
@@ -74,7 +193,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
               input.prompt,
             ].join('\n')
         if (prompt.length > 4000) {
-          throw new Error(`形象描述 + 服化道描述 + prompt 超过 4000 字上限(当前 ${prompt.length}),请精简 prompt 或角色资料`)
+          throw new Error(msg.promptTooLong(prompt.length))
         }
         const job = await imageService.createJob(ctx.dramaId, {
           prompt,
@@ -95,17 +214,13 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
           jobId: job.id,
           status: job.status,
           applied: job.status === 'succeeded',
-          note: job.status === 'succeeded'
-            ? '图片已生成并自动替换到角色字段'
-            : '任务已提交,完成后服务端自动替换角色图片字段,无需再操作',
+          note: job.status === 'succeeded' ? msg.imageApplied : msg.imageQueued,
         }
       },
     }),
 
     generate_location_image: tool({
-      description:
-        '为场地生成或重新生成场景图。prompt 必须使用无人物空镜，完整展示场地空间，布局简洁清晰，避免人物遮挡与复杂陈设。' +
-        '任务完成后服务端自动替换场地的 imageAssetId 并回收旧图,无需再调用任何回填/更新工具。',
+      description: desc('generate_location_image', locale),
       inputSchema: z.object({
         locationId: z.string().min(1).max(100),
         prompt: z.string().min(1).max(4000),
@@ -120,7 +235,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
             .from(locations)
             .where(and(eq(locations.id, input.locationId), eq(locations.dramaId, ctx.dramaId)))
         )[0]
-        if (!row) throw new Error(`location not found: ${input.locationId}(先用 list_locations 确认 id)`)
+        if (!row) throw new Error(msg.locationNotFound(input.locationId))
         const job = await imageService.createJob(ctx.dramaId, {
           prompt: input.prompt,
           targetAssetType: 'location_image',
@@ -134,16 +249,13 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
           jobId: job.id,
           status: job.status,
           applied: job.status === 'succeeded',
-          note: job.status === 'succeeded'
-            ? '图片已生成并自动替换到场地字段'
-            : '任务已提交,完成后服务端自动替换场地图片字段,无需再操作',
+          note: job.status === 'succeeded' ? msg.locationApplied : msg.locationQueued,
         }
       },
     }),
 
     generate_prop_image: tool({
-      description:
-        '为道具生成或重新生成设定图。任务完成后服务端自动替换道具的 imageAssetId 并回收旧图,无需再调用任何回填/更新工具。',
+      description: desc('generate_prop_image', locale),
       inputSchema: z.object({
         propId: z.string().min(1).max(100),
         prompt: z.string().min(1).max(4000),
@@ -158,7 +270,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
             .from(props)
             .where(and(eq(props.id, input.propId), eq(props.dramaId, ctx.dramaId)))
         )[0]
-        if (!row) throw new Error(`prop not found: ${input.propId}(先用 list_props 确认 id)`)
+        if (!row) throw new Error(msg.propNotFound(input.propId))
         const job = await imageService.createJob(ctx.dramaId, {
           prompt: input.prompt,
           targetAssetType: 'prop_image',
@@ -172,9 +284,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
           jobId: job.id,
           status: job.status,
           applied: job.status === 'succeeded',
-          note: job.status === 'succeeded'
-            ? '图片已生成并自动替换到道具字段'
-            : '任务已提交,完成后服务端自动替换道具图片字段,无需再操作',
+          note: job.status === 'succeeded' ? msg.propApplied : msg.propQueued,
         }
       },
     }),
@@ -182,16 +292,18 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
     // 分镜镜头图:参考图(场地 + 出场人物形象/定妆)由服务端按实体 id 解析,
     // 不是纯文本提交;参考说明写进 brief,让模型把参考图和名字对上号。
     generate_storyboard_image: tool({
-      description:
-        '为一个分镜镜头生成画面图:以场地堪景主图/多视角图/俯视布局图与出场人物形象/定妆照为参考(image_to_image),不是纯文本生成。' +
-        'characterIds 取自镜头描述的 @人物 引用(get_shots_by_scene 回执的 mentions),locationId 取自场景绑定;' +
-        'prompt 按剧情、场地和时间完整保留主要人物及背景人物，背景路人只写入画面描述、不加入 characterIds；明确无人的镜头不强行加人。' +
-        '完成后自动回填该镜头的图片,无需再调用任何回填工具。',
+      description: desc('generate_storyboard_image', locale),
       inputSchema: z.object({
         shotId: z.string().min(1).max(100),
         sceneId: z.string().min(1).max(100),
-        prompt: z.string().min(1).max(4000).describe('画面描述:把镜头描述里的人物真名写全(mentions 是零宽引用,文本里可能缺主语)'),
-        characterIds: z.array(z.string().min(1).max(100)).max(8).describe('出场人物 id,按 mentions 顺序'),
+        prompt: z.string().min(1).max(4000).describe(pick({
+          'zh-CN': '画面描述:把镜头描述里的人物真名写全(mentions 是零宽引用,文本里可能缺主语)',
+          en: 'Visual description: write out the full real names of the people mentioned (mentions are zero-width references, so the text may lack subjects).',
+        }, locale)),
+        characterIds: z.array(z.string().min(1).max(100)).max(8).describe(pick({
+          'zh-CN': '出场人物 id,按 mentions 顺序',
+          en: 'Ids of the appearing characters, in mentions order.',
+        }, locale)),
         locationId: z.string().min(1).max(100).optional(),
         provider: z.string().optional(),
         model: z.string().optional(),
@@ -207,7 +319,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
             )[0] ?? null)
           : null
         if (input.locationId && !location) {
-          throw new Error(`location not found: ${input.locationId}(先用 list_locations 确认 id)`)
+          throw new Error(msg.locationNotFound(input.locationId))
         }
         const cast: (typeof characters.$inferSelect)[] = []
         for (const characterId of input.characterIds) {
@@ -217,7 +329,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
               .from(characters)
               .where(and(eq(characters.id, characterId), eq(characters.dramaId, ctx.dramaId)))
           )[0]
-          if (!row) throw new Error(`character not found: ${characterId}(先用 list_characters 确认 id)`)
+          if (!row) throw new Error(msg.characterNotFound(characterId))
           cast.push(row)
         }
         // 参考收集与 web 同优先级:场地主图 → 多视角 → 俯视布局 → 各角色形象 → 定妆;超出 provider
@@ -267,15 +379,13 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
           jobId: job.id,
           status: job.status,
           applied: job.status === 'succeeded',
-          note: job.status === 'succeeded'
-            ? '画面已生成并回填到镜头'
-            : '任务已提交,完成后自动回填镜头图片(打开分镜视图即可看到),无需再操作',
+          note: job.status === 'succeeded' ? msg.shotApplied : msg.shotQueued,
         }
       },
     }),
 
     list_video_providers: tool({
-      description: '列出已配置的生视频 provider 及其能力',
+      description: desc('list_video_providers', locale),
       inputSchema: z.object({}),
       execute: async () => ({
         providers: [...ctx.videoGen.providers.values()].map((p) => ({ id: p.id, capabilities: p.capabilities })),
@@ -284,7 +394,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
     }),
 
     create_video_job: tool({
-      description: '发起视频生成任务(异步 job)。以参考资产(如分镜图)为输入;refId 通常为 sceneId。',
+      description: desc('create_video_job', locale),
       inputSchema: z.object({
         prompt: z.string().min(1).max(2500),
         provider: z.string().optional(),
@@ -337,7 +447,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
     }),
 
     get_job_status: tool({
-      description: '查询生图/生视频任务状态与结果资产(读时推进异步任务)',
+      description: desc('get_job_status', locale),
       inputSchema: z.object({ kind: z.enum(['image', 'video']), jobId: z.string() }),
       execute: async ({ kind, jobId }) => {
         const job = kind === 'image'
