@@ -6,6 +6,7 @@ import { App } from './App.js'
 import { ScriptFormatPanel } from './components/ScriptFormatPanel.js'
 import { EntityMentionCard } from './components/EntityMentionCard.js'
 import { renderFormatIcon } from './components/script-format-icons.js'
+import { initI18n } from './i18n/index.js'
 import '@dreamloom/script-react/styles.css'
 import './app.css'
 
@@ -18,9 +19,16 @@ registerScriptComponents({
   propCard: (props) => createElement(EntityMentionCard, { kind: 'prop', ...props }),
 })
 
-createRoot(document.getElementById('root')!).render(
-  // attribute="class" 驱动 app.css 的 `.dark` token 覆盖;默认跟随系统。
-  <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
-    <App />
-  </ThemeProvider>,
-)
+// i18n 必须先于首帧 render 完成初始化(语言探测 + <html lang> 同步)。
+async function bootstrap() {
+  await initI18n()
+
+  createRoot(document.getElementById('root')!).render(
+    // attribute="class" 驱动 app.css 的 `.dark` token 覆盖;默认跟随系统。
+    <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+      <App />
+    </ThemeProvider>,
+  )
+}
+
+void bootstrap()
