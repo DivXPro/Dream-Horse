@@ -8,4 +8,7 @@ export const zhCN = {
       },
     },
   },
+  aria: {
+    changeLanguage: '切换语言',
+  },
 }

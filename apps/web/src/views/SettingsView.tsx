@@ -13,6 +13,8 @@ import {
   SelectTrigger,
 } from '@/components/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { useTranslation } from '@/i18n/index.js'
+import { LanguageToggle } from '@/i18n/LanguageToggle.js'
 import {
   getAppInfo,
   getProviderSettings,
@@ -315,6 +317,7 @@ export function SettingsView() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null)
+  const { t } = useTranslation()
   const draftRef = useRef<Draft | null>(null)
   const failedSignature = useRef<string | null>(null)
   const savingRef = useRef(false)
@@ -483,6 +486,14 @@ export function SettingsView() {
                 )
               })}
             </Tabs>
+            <Card className="mt-6" data-testid="settings-language">
+              <CardHeader>
+                <CardTitle className="text-sm">{t('settings.language.title')}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <LanguageToggle />
+              </CardContent>
+            </Card>
             <Card className="mt-6" data-testid="settings-about">
               <CardHeader>
                 <CardTitle className="text-sm">关于</CardTitle>

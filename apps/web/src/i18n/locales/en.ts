@@ -7,9 +7,12 @@ export const en: typeof zhCN = {
     language: {
       title: 'Language',
       options: {
-        zhCN: '简体中文',
+        zhCN: 'Simplified Chinese',
         en: 'English',
       },
     },
+  },
+  aria: {
+    changeLanguage: 'Change language',
   },
 }
