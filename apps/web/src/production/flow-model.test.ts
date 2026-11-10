@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createMemoryEntityStore } from '@dreamloom/script-core'
-import type { Character, CharacterId, Location, ProductionRoll, ProductionShot, Prop, PropId } from '@dreamloom/script-core'
+import type { Character, CharacterId, Location, ProductionImageNode, ProductionRoll, ProductionShot, Prop, PropId } from '@dreamloom/script-core'
 import {
   buildSceneFlow,
   firstFrameShot,
@@ -164,6 +164,53 @@ describe('buildSceneFlow (素材列 → 胶片节点 → 拍摄节点)', () => {
     const byId = new Map(nodes.map((n) => [n.id, n]))
     expect(byId.get('roll')).toMatchObject({ x: 100, y: 20 })
     expect(byId.get('shoot')).toMatchObject({ x: 900, y: 50 })
+  })
+
+  it('places image nodes after props, keeps empty nodes, and only connects available images', () => {
+    const { nodes, edges } = buildSceneFlow({
+      location: null,
+      characters: [],
+      props: [prop('prop_1')],
+      imageNodes: [
+        { id: 'pimage_2' as ProductionImageNode['id'], prompt: '', imageAssetId: 'asset_2', createdAt: 2, updatedAt: 2 },
+        { id: 'pimage_1' as ProductionImageNode['id'], prompt: '', createdAt: 1, updatedAt: 1 },
+      ],
+      shots: [shot('pshot_1')],
+      overrides: { 'image:pimage_2': { x: 60, y: 900 } },
+    })
+    const byId = new Map(nodes.map((node) => [node.id, node]))
+    expect(nodes.map((node) => node.id)).toEqual([
+      'prop:prop_1',
+      'image:pimage_1',
+      'image:pimage_2',
+      'roll',
+      'shoot',
+    ])
+    expect(byId.get('image:pimage_1')).toMatchObject({ kind: 'image', x: 0 })
+    expect(byId.get('image:pimage_2')).toMatchObject({ x: 60, y: 900 })
+    expect(byId.get('image:pimage_1')!.y).toBeGreaterThan(byId.get('prop:prop_1')!.y)
+    expect(edges.filter((edge) => edge.kind === 'reference')).toEqual([
+      { id: 'prop:prop_1->shoot', source: 'prop:prop_1', target: 'shoot', kind: 'reference' },
+      { id: 'image:pimage_2->shoot', source: 'image:pimage_2', target: 'shoot', kind: 'reference' },
+    ])
+  })
+
+  it('an empty image node reserves the reference column without changing shoot prerequisites', () => {
+    const imageNodes = [
+      { id: 'pimage_1' as ProductionImageNode['id'], prompt: '', createdAt: 1, updatedAt: 1 },
+    ]
+    const input = { location: null, characters: [], props: [], shots: [shot('pshot_1')], imageNodes }
+    const { nodes, edges } = buildSceneFlow(input)
+    expect(nodes.find((node) => node.id === 'roll')?.x).toBeGreaterThan(0)
+    expect(edges).toEqual([{ id: 'roll->shoot', source: 'roll', target: 'shoot', kind: 'main' }])
+    const currentRoll = roll('roll_1', { imageNodes })
+    expect(currentRoll.imageNodes).toHaveLength(1)
+    expect(firstFrameShot(input.shots)).toBeUndefined()
+    const prerequisites = { locationBound: true, characters: [], shots: input.shots }
+    expect(missingShootPrerequisites(prerequisites)).toEqual([
+      '至少一个分镜有分镜图',
+      '存在不足 1s 的分镜段',
+    ])
   })
 })
 

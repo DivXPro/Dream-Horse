@@ -246,4 +246,23 @@ describe('collectRollReferences (制片显性参考)', () => {
     expect(result.ids).toEqual(['asset_loc', 'asset_avatar'])
     expect(result.truncated).toBe(true)
   })
+
+  test('额外图片排在实体之后,与实体去重并在截断时保持标签同序', () => {
+    const result = collectRollReferences({
+      references: {
+        locations: [],
+        characters: [character('char_1', '林萧', { avatar: 'asset_avatar' })],
+        props: [{ ...prop('prop_1', '黄铜罗盘'), imageAssetId: 'asset_prop' }],
+      },
+      extraImages: [
+        { assetId: 'asset_avatar', label: '图片 1' },
+        { assetId: 'asset_extra_2', label: '图片 2' },
+        { assetId: 'asset_extra_3', label: '图片 3' },
+      ],
+      maxReferences: 3,
+    })
+    expect(result.ids).toEqual(['asset_avatar', 'asset_prop', 'asset_extra_2'])
+    expect(result.labels).toEqual(['角色「林萧」形象图', '道具「黄铜罗盘」设定图', '图片 2'])
+    expect(result.truncated).toBe(true)
+  })
 })

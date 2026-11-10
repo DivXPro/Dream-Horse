@@ -1,7 +1,7 @@
 import { cleanup, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { createDramaSession, seedFeatureFilm } from '@dreamloom/script-core'
-import type { ProductionShot, ProductionShotId, Shot, ShotId, DramaSession } from '@dreamloom/script-core'
+import type { ProductionImageNode, ProductionRoll, ProductionShot, ProductionShotId, Shot, ShotId, DramaSession } from '@dreamloom/script-core'
 import type { ImageGenJobDto } from './api.js'
 import { useShotBindingBackfill } from './useShotBindingBackfill.js'
 
@@ -58,6 +58,36 @@ function mockJobList(jobs: ImageGenJobDto[]) {
 
 function renderBackfill(session: DramaSession, fetchFn: typeof fetch) {
   return renderHook(() => useShotBindingBackfill(session, { baseUrl: '', dramaId: WS, fetchFn }, 'http://localhost/events'))
+}
+
+function productionImageRequest(
+  rollId: string,
+  entityId = 'pimage_1',
+  expectedOperationId = 'op_1',
+): ImageGenJobDto['request'] {
+  return {
+    ...shotRequest(entityId),
+    targetAssetType: 'production_image',
+    binding: { entity: 'productionImage', entityId, rollId, sceneId: 'scene_1', expectedOperationId },
+  }
+}
+
+function rollWithImage(id: string, over: Partial<ProductionImageNode> = {}): ProductionRoll {
+  return {
+    id: id as ProductionRoll['id'],
+    episodeId: 'episode_1' as ProductionRoll['episodeId'],
+    sceneId: 'scene_1' as ProductionRoll['sceneId'],
+    order: 0,
+    createdAt: 1,
+    imageNodes: [{
+      id: 'pimage_1' as ProductionImageNode['id'],
+      prompt: '雨夜霓虹',
+      createdAt: 1,
+      updatedAt: 20,
+      operationId: 'op_1',
+      ...over,
+    }],
+  }
 }
 
 describe('useShotBindingBackfill', () => {
@@ -140,5 +170,41 @@ describe('useShotBindingBackfill', () => {
     renderBackfill(session, mockJobList([jobWith({ request })]))
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(session.getShot(shot.id)?.assetId).toBeUndefined()
+  })
+
+  test('productionImage 只回填绑定卷里的精确节点', async () => {
+    const { session } = makeSession()
+    session.upsertProductionRoll(rollWithImage('roll_1'))
+    session.upsertProductionRoll(rollWithImage('roll_2'))
+    renderBackfill(session, mockJobList([jobWith({ request: productionImageRequest('roll_1') })]))
+    await waitFor(() =>
+      expect(session.getProductionRoll('roll_1' as ProductionRoll['id'])?.imageNodes?.[0]?.imageAssetId).toBe('asset_1'),
+    )
+    expect(session.getProductionRoll('roll_2' as ProductionRoll['id'])?.imageNodes?.[0]?.imageAssetId).toBeUndefined()
+  })
+
+  test('productionImage 拒绝过期操作令牌、已删除卷与已删除节点', async () => {
+    const { session } = makeSession()
+    session.upsertProductionRoll(rollWithImage('roll_stale', { operationId: 'op_2' }))
+    session.upsertProductionRoll(rollWithImage('roll_without_node', { id: 'pimage_other' as ProductionImageNode['id'] }))
+    const spy = vi.spyOn(session, 'upsertProductionRoll')
+    renderBackfill(session, mockJobList([
+      jobWith({ id: 'imgjob_stale', request: productionImageRequest('roll_stale') }),
+      jobWith({ id: 'imgjob_missing_roll', request: productionImageRequest('roll_deleted') }),
+      jobWith({ id: 'imgjob_missing_node', request: productionImageRequest('roll_without_node') }),
+    ]))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(spy).not.toHaveBeenCalled()
+    expect(session.getProductionRoll('roll_stale' as ProductionRoll['id'])?.imageNodes?.[0]?.imageAssetId).toBeUndefined()
+    expect(session.getProductionRoll('roll_deleted' as ProductionRoll['id'])).toBeUndefined()
+  })
+
+  test('productionImage 已有相同资产时不重复写卷', async () => {
+    const { session } = makeSession()
+    session.upsertProductionRoll(rollWithImage('roll_1', { imageAssetId: 'asset_1' }))
+    const spy = vi.spyOn(session, 'upsertProductionRoll')
+    renderBackfill(session, mockJobList([jobWith({ request: productionImageRequest('roll_1') })]))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(spy).not.toHaveBeenCalled()
   })
 })

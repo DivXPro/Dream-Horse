@@ -62,6 +62,7 @@ export function collectStoryboardReferences(
  */
 export function collectRollReferences(args: {
   references: { locations: Location[]; characters: Character[]; props: Prop[] }
+  extraImages?: readonly { assetId: string; label: string }[]
   maxReferences?: number
 }): { ids: string[]; labels: string[]; note?: string; truncated: boolean } {
   const maxReferences = args.maxReferences ?? Number.POSITIVE_INFINITY
@@ -92,6 +93,9 @@ export function collectRollReferences(args: {
   }
   for (const prop of args.references.props) {
     push(prop.imageAssetId, `道具「${prop.name}」设定图`)
+  }
+  for (const extra of args.extraImages ?? []) {
+    push(extra.assetId, extra.label)
   }
   return {
     ids,

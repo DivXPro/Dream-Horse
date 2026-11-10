@@ -3,7 +3,7 @@ import type { UIMessage } from 'ai'
 
 const productionNodeReferenceSchema = z.object({
   type: z.literal('production-node'),
-  nodeType: z.enum(['location', 'character', 'prop', 'roll', 'shoot']),
+  nodeType: z.enum(['location', 'character', 'prop', 'roll', 'shoot', 'image']),
   label: z.string().max(200).optional(),
   entityId: z.string().max(200).optional(),
   episodeId: z.string().min(1).max(200),

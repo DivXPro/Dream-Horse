@@ -39,6 +39,9 @@ export const ProductionShotIdSchema: z.ZodType<ProductionShotId> = z.string()
 export type ProductionRollId = Brand<'ProductionRollId'>
 export const ProductionRollIdSchema: z.ZodType<ProductionRollId> = z.string()
 
+export type ProductionImageNodeId = Brand<'ProductionImageNodeId'>
+export const ProductionImageNodeIdSchema: z.ZodType<ProductionImageNodeId> = z.string()
+
 const ID_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789'
 const ID_SUFFIX_LENGTH = 12
 
@@ -449,6 +452,19 @@ export const ROLL_MAX_SEC = 15
 /** 胶片总时长的可选预设(秒),最大即 ROLL_MAX_SEC。 */
 export const ROLL_BUDGET_OPTIONS = [5, 8, 10, 15] as const
 
+/** A user-owned image node within one production roll. */
+export const ProductionImageNodeSchema = z.object({
+  id: ProductionImageNodeIdSchema,
+  prompt: z.string(),
+  imageAssetId: z.string().optional(),
+  createdAt: z.number(),
+  /** Legacy display/edit timestamp; not an async operation guard. */
+  updatedAt: z.number(),
+  /** 当前上传/生图操作的随机令牌;旧节点缺省,首次操作时补发。 */
+  operationId: z.string().optional(),
+})
+export type ProductionImageNode = z.infer<typeof ProductionImageNodeSchema>
+
 /**
  * A production roll (胶片): one scene can hold several rolls; each roll is one
  * video generation unit — its shots are the segment descriptions of a single
@@ -485,6 +501,8 @@ export const ProductionRollSchema = z.object({
   hiddenNodeIds: z.array(z.string()).optional(),
   /** 通过画布工具条手动添加到本卷的素材节点 id(自动推导之外的补充)。 */
   addedNodeIds: z.array(z.string()).optional(),
+  /** 本卷用户创建的图片节点;旧快照缺省为空。 */
+  imageNodes: z.array(ProductionImageNodeSchema).optional(),
   createdAt: z.number(),
 })
 export type ProductionRoll = z.infer<typeof ProductionRollSchema>

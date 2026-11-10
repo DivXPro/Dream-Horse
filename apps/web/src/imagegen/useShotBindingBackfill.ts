@@ -1,5 +1,6 @@
 import { useCallback, useEffect } from 'react'
-import type { ProductionShotId, ShotId, DramaSession } from '@dreamloom/script-core'
+import type { ProductionImageNodeId, ProductionRollId, ProductionShotId, ShotId, DramaSession } from '@dreamloom/script-core'
+import { patchProductionImageNode } from '../production/image-nodes.js'
 import { listImageJobs } from './api.js'
 import type { ImageGenClientConfig } from './useImageGenJobs.js'
 
@@ -33,6 +34,20 @@ export function useShotBindingBackfill(
       if (job.status !== 'succeeded') continue
       const assetId = job.assetIds?.[0]
       if (!assetId) continue
+      if (binding?.entity === 'productionImage') {
+        const roll = session.getProductionRoll(binding.rollId as ProductionRollId)
+        if (!roll) continue
+        const current = roll.imageNodes?.find((node) => node.id === binding.entityId)
+        if (current?.imageAssetId === assetId) continue
+        const nextRoll = patchProductionImageNode(
+          roll,
+          binding.entityId as ProductionImageNodeId,
+          { imageAssetId: assetId },
+          binding.expectedOperationId,
+        )
+        if (nextRoll) session.upsertProductionRoll(nextRoll)
+        continue
+      }
       if (binding?.entity === 'productionShot') {
         const shot = session.getProductionShot(binding.entityId as ProductionShotId)
         if (!shot || shot.imageAssetId === assetId) continue

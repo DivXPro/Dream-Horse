@@ -15,6 +15,7 @@ export type ImageGenTargetType =
   | 'prop_image'
   | 'storyboard_shot'
   | 'production_shot'
+  | 'production_image'
 
 /**
  * 图片回填绑定:job 完成时产物归属的字段。character/location/prop 由服务端
@@ -32,6 +33,13 @@ export type EntityImageBinding =
   | { entity: 'prop'; entityId: string; field: 'imageAssetId' }
   | { entity: 'shot'; entityId: string; sceneId: string }
   | { entity: 'productionShot'; entityId: string; sceneId: string }
+  | {
+      entity: 'productionImage'
+      entityId: string
+      rollId: string
+      sceneId: string
+      expectedOperationId: string
+    }
 
 /**
  * Structured materials for the 分镜定稿/堪景 chains — assembled web-side, the

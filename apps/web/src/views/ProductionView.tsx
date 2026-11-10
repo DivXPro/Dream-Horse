@@ -44,6 +44,7 @@ import {
 } from '../production/flow-context.js'
 import {
   CharacterFlowNode,
+  ImageFlowNode,
   LocationFlowNode,
   PropFlowNode,
   RollFlowNode,
@@ -59,6 +60,7 @@ const nodeTypes: NodeTypes = {
   location: LocationFlowNode,
   character: CharacterFlowNode,
   prop: PropFlowNode,
+  image: ImageFlowNode,
   shoot: ShootFlowNode,
 }
 
@@ -312,6 +314,7 @@ export function ProductionView() {
       characters: currentInput.characters,
       props: currentProps,
       added: addedEntities,
+      imageNodes: currentRollModel.roll.imageNodes,
       shots: currentRollModel.shots,
       hiddenNodeIds: currentRollModel.roll.hiddenNodeIds,
       overrides: {
@@ -335,7 +338,9 @@ export function ProductionView() {
             ? { characterId: node.character!.id }
             : node.kind === 'prop'
               ? { propId: node.prop!.id }
-              : {},
+              : node.kind === 'image'
+                ? { nodeId: node.image!.id }
+                : {},
     }))
     setRfNodes((previous) => {
       const selectedById = new Map(previous.map((node) => [node.id, node.selected]))
@@ -379,12 +384,23 @@ export function ProductionView() {
     [currentRollModel, session],
   )
 
-  // 素材移除只隐藏当前卷的节点,不修改实体、剧本分镜或其他胶片。
+  // 图片节点真正从当前卷删除;素材实体仍只隐藏,不修改字典或其他胶片。
   const removeNode = useCallback(
     (nodeId: string) => {
       if (!currentRollModel) return
       const latest = session.getProductionRoll(currentRollModel.roll.id)
-      if (!latest || latest.hiddenNodeIds?.includes(nodeId)) return
+      if (!latest) return
+      if (nodeId.startsWith('image:')) {
+        const nodePositions = { ...(latest.nodePositions ?? {}) }
+        delete nodePositions[nodeId]
+        session.upsertProductionRoll({
+          ...latest,
+          imageNodes: (latest.imageNodes ?? []).filter((node) => `image:${node.id}` !== nodeId),
+          nodePositions,
+        })
+        return
+      }
+      if (latest.hiddenNodeIds?.includes(nodeId)) return
       session.upsertProductionRoll({
         ...latest,
         hiddenNodeIds: [...(latest.hiddenNodeIds ?? []), nodeId],

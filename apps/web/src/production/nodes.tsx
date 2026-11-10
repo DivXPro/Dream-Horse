@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Handle, Position } from '@xyflow/react'
 import {
   AlertTriangle,
@@ -17,9 +17,10 @@ import {
   Settings2,
   Sparkles,
   Trash2,
+  Upload,
 } from 'lucide-react'
 import { createId, resolveInlineMentionText, ROLL_BUDGET_OPTIONS } from '@dreamloom/script-core'
-import type { InlineMention, ProductionShot, Shot } from '@dreamloom/script-core'
+import type { InlineMention, ProductionImageNodeId, ProductionShot, Shot } from '@dreamloom/script-core'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import {
@@ -35,6 +36,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { IconSwap } from '@/components/ui/icon-swap'
 import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
 import {
   DropdownMenu,
@@ -54,6 +56,7 @@ import { GenErrorAlert } from '../components/GenErrorAlert.js'
 import { ShotDescriptionEditor } from '../components/ShotDescriptionEditor.js'
 import { collectLocationReferences, collectRollReferences } from '../imagegen/references.js'
 import { imageSizeForAspectRatio, rollReferenceMode, rollShootSettings } from './reference-config.js'
+import { patchProductionImageNode, productionImageReferences } from './image-nodes.js'
 import {
   ShootGenerationSettings,
   ShootStyleGrid,
@@ -248,6 +251,201 @@ function NodeShell({
 const nodeChrome =
   'rounded-lg border border-border/60 bg-background/60 px-2.5 py-2 text-xs'
 
+/** User-owned reference image: upload or standalone text-to-image, never implicit image-to-image. */
+export function ImageFlowNode({
+  data,
+  selected,
+}: {
+  data: { nodeId: ProductionImageNodeId }
+  selected?: boolean | undefined
+}) {
+  const flow = useProductionFlow()
+  const { session, assetStore, settings, currentRoll, imageGen, scene, removeNode } = flow
+  const node = currentRoll.roll.imageNodes?.find((item) => item.id === data.nodeId)
+  const [draft, setDraft] = useState(node?.prompt ?? '')
+  const draftDirty = useRef(false)
+  const draftNodeId = useRef(data.nodeId)
+  const [uploading, setUploading] = useState(false)
+  const uploadInput = useRef<HTMLInputElement>(null)
+  const imageState = imageGen?.stateForRef(data.nodeId)
+  const busy = uploading || imageState?.activeJob != null
+
+  useEffect(() => {
+    if (draftNodeId.current !== data.nodeId) {
+      draftNodeId.current = data.nodeId
+      draftDirty.current = false
+    }
+    if (!draftDirty.current) setDraft(node?.prompt ?? '')
+  }, [data.nodeId, node?.prompt])
+
+  if (!node) return null
+
+  const commitPrompt = () => {
+    const latest = session.getProductionRoll(currentRoll.roll.id)
+    const current = latest?.imageNodes?.find((item) => item.id === node.id)
+    if (!latest || !current) return
+    if (current.prompt === draft) {
+      draftDirty.current = false
+      return
+    }
+    const next = patchProductionImageNode(latest, node.id, { prompt: draft })
+    if (next) {
+      draftDirty.current = false
+      session.upsertProductionRoll(next)
+    }
+  }
+
+  const upload = async (file: File) => {
+    const latest = session.getProductionRoll(currentRoll.roll.id)
+    if (!latest || busy) return
+    const touched = patchProductionImageNode(latest, node.id, {})
+    if (!touched) return
+    const expectedOperationId = touched.imageNodes?.find((item) => item.id === node.id)?.operationId
+    if (expectedOperationId === undefined) return
+    session.upsertProductionRoll(touched)
+    setUploading(true)
+    try {
+      const { assetId } = await assetStore.upload(file, 'production_image')
+      const current = session.getProductionRoll(currentRoll.roll.id)
+      if (!current) return
+      const next = patchProductionImageNode(current, node.id, { imageAssetId: assetId }, expectedOperationId)
+      if (next) session.upsertProductionRoll(next)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '图片上传失败')
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  const generate = async () => {
+    const prompt = draft.trim()
+    if (!prompt || busy || !imageGen?.capabilitiesReady) return
+    const latest = session.getProductionRoll(currentRoll.roll.id)
+    if (!latest) return
+    const touched = patchProductionImageNode(latest, node.id, { prompt })
+    if (!touched) return
+    const expectedOperationId = touched.imageNodes?.find((item) => item.id === node.id)?.operationId
+    if (expectedOperationId === undefined) return
+    session.upsertProductionRoll(touched)
+    draftDirty.current = false
+    try {
+      const job = await imageGen.createJob({
+        prompt,
+        mode: 'text_to_image',
+        size: imageSizeForAspectRatio(rollShootSettings(latest, settings).aspectRatio),
+        targetAssetType: 'production_image',
+        refId: node.id,
+        binding: {
+          entity: 'productionImage',
+          entityId: node.id,
+          rollId: currentRoll.roll.id,
+          sceneId: scene.sceneId,
+          expectedOperationId,
+        },
+      }, { agent: false })
+      const assetId = job.assetIds?.[0]
+      if (job.status !== 'succeeded' || assetId === undefined) return
+      const current = session.getProductionRoll(currentRoll.roll.id)
+      if (!current) return
+      const next = patchProductionImageNode(current, node.id, { imageAssetId: assetId }, expectedOperationId)
+      if (next) session.upsertProductionRoll(next)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '图片生成失败')
+    }
+  }
+
+  return (
+    <FlowNodeFrame
+      testId={`flow-image-node-${node.id}`}
+      selected={selected}
+      onRemove={() => removeNode(`image:${node.id}`)}
+      agentReference={{
+        type: 'production-node', nodeType: 'image', label: '图片节点', entityId: node.id,
+        episodeId: currentRoll.roll.episodeId, sceneId: scene.sceneId, rollId: currentRoll.roll.id,
+      }}
+      className="dl-flow-card w-72"
+    >
+      <div className="border-b border-border/60 px-3 py-2 text-[11px] font-semibold tracking-wide text-muted-foreground">
+        图片参考
+      </div>
+      <div className="flex flex-col gap-2 px-3 py-2.5">
+        <div className="group relative">
+          <ImageArea
+            imageUrl={node.imageAssetId ? assetStore.url(node.imageAssetId) : null}
+            alt="图片节点参考图"
+            placeholder="上传图片，或输入提示词生成"
+            className="aspect-video w-full overflow-hidden rounded-lg border border-dashed border-border"
+            actions={
+              <div className="nodrag absolute right-2 bottom-2 z-10 flex items-center gap-1">
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  disabled={busy}
+                  aria-label={node.imageAssetId ? '替换图片' : '上传图片'}
+                  title={node.imageAssetId ? '替换图片' : '上传图片'}
+                  className="bg-black/50! text-white hover:bg-black/60! hover:text-white!"
+                  onClick={() => uploadInput.current?.click()}
+                >
+                  <Upload />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  disabled={busy || !imageGen?.capabilitiesReady || !draft.trim()}
+                  aria-label={node.imageAssetId ? '重新生成图片' : '生成图片'}
+                  title={node.imageAssetId ? '重新生成图片' : '生成图片'}
+                  className="bg-black/50! text-white hover:bg-black/60! hover:text-white!"
+                  onClick={() => void generate()}
+                >
+                  {busy ? <Loader2 className="animate-spin" /> : node.imageAssetId ? <RefreshCw /> : <Sparkles />}
+                </Button>
+              </div>
+            }
+          />
+          <input
+            ref={uploadInput}
+            type="file"
+            accept="image/*"
+            disabled={busy}
+            data-testid={`image-upload-input-${node.id}`}
+            className="hidden"
+            onChange={(event) => {
+              const file = event.target.files?.[0]
+              event.target.value = ''
+              if (file) void upload(file)
+            }}
+          />
+        </div>
+        <Textarea
+          value={draft}
+          disabled={busy}
+          aria-label="图片提示词"
+          placeholder="描述想要的参考图…"
+          className="nodrag min-h-16 resize-none text-xs"
+          onChange={(event) => {
+            draftDirty.current = true
+            setDraft(event.target.value)
+          }}
+          onBlur={commitPrompt}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+            event.preventDefault()
+            void generate()
+          }}
+        />
+        {imageState?.failedJob && !imageState.activeJob && (
+          <InlineGenError
+            title="生图失败"
+            message={imageState.failedJob.error?.message ?? '请稍后重试'}
+            onRetry={() => void generate()}
+          />
+        )}
+      </div>
+      <Handle type="source" position={Position.Right} />
+    </FlowNodeFrame>
+  )
+}
+
 /** 单张与批量生图共用同一请求链，确保 references、binding 与同步回填一致。 */
 async function generateProductionShotImage(
   flow: ProductionFlowContextValue,
@@ -265,6 +463,7 @@ async function generateProductionShotImage(
   // 此集合之外补充,manual 时锁定不再扩充。
   const { ids: referenceAssetIds, labels, note, truncated } = collectRollReferences({
     references: flow.references,
+    extraImages: productionImageReferences(roll),
     maxReferences: imageGen.maxReferences,
   })
   const aspectRatio = shootSettings.aspectRatio
@@ -868,6 +1067,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
       // 是否再补充画布外实体。
       const explicitReferences = collectRollReferences({
         references: flow.references,
+        extraImages: productionImageReferences(roll),
       })
       const desiredReferences = explicitReferences.ids.map((assetId, index) => ({
         assetId,

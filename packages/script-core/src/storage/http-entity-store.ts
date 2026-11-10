@@ -15,6 +15,7 @@ export interface AssetStore {
       | 'character_styling'
       | 'location_image'
       | 'storyboard_shot'
+      | 'production_image'
       | 'prop_image'
       | 'reference_audio',
   ): Promise<{ assetId: string }>

@@ -180,6 +180,15 @@ test('POST accepts prop_image type (201, row keeps the type)', async () => {
   expect(rows[0]).toMatchObject({ dramaId: 'w1', type: 'prop_image', mimeType: 'image/png' })
 })
 
+test('POST accepts production_image and keeps the asset type', async () => {
+  const res = await upload('w1', 'production_image')
+  expect(res.statusCode).toBe(201)
+  const { assetId } = res.json()
+  const rows = await app.db.select().from(assets).where(eq(assets.id, assetId))
+  expect(rows).toHaveLength(1)
+  expect(rows[0]).toMatchObject({ dramaId: 'w1', type: 'production_image', mimeType: 'image/png' })
+})
+
 // ─── DELETE /assets lifecycle ───────────────────────────────────────────────
 
 async function assetRows(assetId: string) {
@@ -245,6 +254,18 @@ test('DELETE of a storyboard_shot is refused even when unreferenced', async () =
   expect(res.statusCode).toBe(409)
   expect(res.json().error.code).toBe('ASSET_IN_USE')
 })
+
+test.each(['production_image', 'production_shot'])(
+  'DELETE of CRDT-owned %s keeps the row and object',
+  async (type) => {
+    const { assetId } = (await upload('w-del', type)).json()
+    const res = await app.inject({ method: 'DELETE', url: `/api/dramas/w-del/assets/${assetId}` })
+    expect(res.statusCode).toBe(409)
+    expect(res.json().error.code).toBe('ASSET_IN_USE')
+    expect(await assetRows(assetId)).toHaveLength(1)
+    expect(existsSync(join(assetsDir, assetId))).toBe(true)
+  },
+)
 
 test('DELETE is drama-scoped (cross-drama 404)', async () => {
   const { assetId } = (await upload('w-del', 'character_avatar')).json()

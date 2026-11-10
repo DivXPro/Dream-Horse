@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { LoroMap } from 'loro-crdt'
 import { createDramaSession, seedFeatureFilm } from '../src/index.js'
-import type { ProductionRoll, ProductionShot, Shot } from '../src/index.js'
+import type { ProductionImageNodeId, ProductionRoll, ProductionShot, Shot } from '../src/index.js'
 
 function shot(overrides: Partial<Shot> = {}): Shot {
   return {
@@ -52,6 +53,28 @@ describe('scene data cleanup', () => {
     expect(session.getProductionShotsByScene('scene_002')).toEqual([])
     expect(session.getProductionRollsByScene('scene_002')).toEqual([])
     expect(session.getEpisodeBlocks('episode_001')).toHaveLength(10)
+  })
+
+  it('removes keyed image-node maps together with their rolls', () => {
+    const session = createDramaSession(seedFeatureFilm())
+    session.upsertProductionRoll(productionRoll({
+      imageNodes: [{
+        id: 'pimage_001' as ProductionImageNodeId,
+        prompt: '参考图',
+        createdAt: 1,
+        updatedAt: 1,
+      }],
+    }))
+
+    session.deleteSceneData(['scene_002'])
+
+    const imageNodes = session.getEditorBinding('episode_001').doc
+      .getMap('drama')
+      .get('productionImageNodes')
+    expect(imageNodes).toBeInstanceOf(LoroMap)
+    if (imageNodes instanceof LoroMap) {
+      expect(imageNodes.get('proll_001')).toBeUndefined()
+    }
   })
 
   it('leaves other scenes untouched', () => {

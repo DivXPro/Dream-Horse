@@ -1,5 +1,5 @@
 import { ROLL_MAX_SEC, resolveInlineMentionText } from '@dreamloom/script-core'
-import type { Character, EntityDictionary, Location, ProductionRoll, ProductionShot, Prop } from '@dreamloom/script-core'
+import type { Character, EntityDictionary, Location, ProductionImageNode, ProductionRoll, ProductionShot, Prop } from '@dreamloom/script-core'
 
 /**
  * The scene flow model (pure): node/edge derivation for the production flow
@@ -12,16 +12,17 @@ import type { Character, EntityDictionary, Location, ProductionRoll, ProductionS
  * 汇入拍摄节点;胶片的选择与管理在画布上方的胶片卡条(RollStrip)。
  */
 
-export type FlowNodeKind = 'roll' | 'location' | 'character' | 'prop' | 'shoot'
+export type FlowNodeKind = 'roll' | 'location' | 'character' | 'prop' | 'image' | 'shoot'
 
 export type FlowNodeModel = {
-  /** React Flow node id: `roll` / `location:<id>` / `character:<id>` / `prop:<id>` / `shoot`. */
+  /** React Flow node id: `roll` / `location:<id>` / `character:<id>` / `prop:<id>` / `image:<id>` / `shoot`. */
   id: string
   kind: FlowNodeKind
   x: number
   y: number
   character?: Character
   prop?: Prop
+  image?: ProductionImageNode
 }
 
 export type FlowEdgeModel = {
@@ -52,6 +53,8 @@ export type SceneFlowInput = {
     characters?: Character[]
     props?: Prop[]
   }
+  /** 当前选中卷的图片节点(上传或独立文生图)。 */
+  imageNodes?: ProductionImageNode[] | undefined
   /** 当前选中胶片的分镜(卷内 order 排序),胶片节点内容。 */
   shots: ProductionShot[]
   /** 当前卷合并后的持久化节点坐标(旧场级基线 + 卷级覆盖)。 */
@@ -136,6 +139,18 @@ export function buildSceneFlow(input: SceneFlowInput): {
       prop,
     })
   }
+  const imageBaseY = propBaseY + references.props.length * CHARACTER_ROW_DY
+  const imageNodes = [...(input.imageNodes ?? [])]
+    .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
+  for (const [index, image] of imageNodes.entries()) {
+    refNodes.push({
+      id: `image:${image.id}`,
+      kind: 'image',
+      x: overrides[`image:${image.id}`]?.x ?? REF_X,
+      y: overrides[`image:${image.id}`]?.y ?? imageBaseY + index * CHARACTER_ROW_DY,
+      image,
+    })
+  }
   const visibleRefNodes = refNodes
   nodes.push(...visibleRefNodes)
 
@@ -159,6 +174,7 @@ export function buildSceneFlow(input: SceneFlowInput): {
 
   // 连线:素材 → 拍摄(弱样式);胶片 → 拍摄(主线)。
   for (const ref of visibleRefNodes) {
+    if (ref.kind === 'image' && !ref.image?.imageAssetId) continue
     edges.push({
       id: `${ref.id}->shoot`,
       source: ref.id,

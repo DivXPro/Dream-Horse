@@ -92,11 +92,11 @@ export function assetRoutes(app: FastifyInstance) {
       .where(and(eq(assets.id, id), eq(assets.dramaId, dramaId)))
     const row = rows[0]
     if (!row) return notFound(reply, 'asset not found')
-    // storyboard_shot assets are referenced only from inside the drama
+    // Production/storyboard images are referenced only from inside the drama
     // Loro snapshot, which the server cannot query — refuse rather than break
     // a doc that still points at them.
-    if (row.type === 'storyboard_shot') {
-      return conflict(reply, 'ASSET_IN_USE', 'storyboard shot assets are owned by the drama document and cannot be deleted here')
+    if (row.type === 'storyboard_shot' || row.type === 'production_shot' || row.type === 'production_image') {
+      return conflict(reply, 'ASSET_IN_USE', 'production and storyboard image assets are owned by the drama document and cannot be deleted here')
     }
     if (await assetIsReferenced(db, row.id)) {
       return conflict(reply, 'ASSET_IN_USE', 'asset is still referenced by a character, location or prop')

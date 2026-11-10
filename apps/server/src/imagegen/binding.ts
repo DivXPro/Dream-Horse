@@ -26,6 +26,13 @@ export type EntityImageBinding =
   | { entity: 'prop'; entityId: string; field: 'imageAssetId' }
   | { entity: 'shot'; entityId: string; sceneId: string }
   | { entity: 'productionShot'; entityId: string; sceneId: string }
+  | {
+      entity: 'productionImage'
+      entityId: string
+      rollId: string
+      sceneId: string
+      expectedOperationId: string
+    }
 
 const CHARACTER_FIELDS = new Set(['avatarAssetId', 'stylingAssetId', 'stylingThreeViewAssetId'])
 const LOCATION_FIELDS = new Set(['imageAssetId', 'topViewAssetId', 'multiViewAssetId'])
@@ -76,9 +83,28 @@ export function parseEntityImageBinding(value: unknown): EntityImageBinding | un
     }
     return { entity: 'productionShot', entityId, sceneId }
   }
+  if (b['entity'] === 'productionImage') {
+    const rollId = b['rollId']
+    const sceneId = b['sceneId']
+    const expectedOperationId = b['expectedOperationId']
+    if (typeof rollId !== 'string' || rollId.length < 1 || rollId.length > 100) {
+      throw new ImageGenError('INVALID_REQUEST', 'binding.rollId must be a string of 1..100 chars')
+    }
+    if (typeof sceneId !== 'string' || sceneId.length < 1 || sceneId.length > 100) {
+      throw new ImageGenError('INVALID_REQUEST', 'binding.sceneId must be a string of 1..100 chars')
+    }
+    if (
+      typeof expectedOperationId !== 'string' ||
+      expectedOperationId.length < 1 ||
+      expectedOperationId.length > 100
+    ) {
+      throw new ImageGenError('INVALID_REQUEST', 'binding.expectedOperationId must be a string of 1..100 chars')
+    }
+    return { entity: 'productionImage', entityId, rollId, sceneId, expectedOperationId }
+  }
   throw new ImageGenError(
     'INVALID_REQUEST',
-    'binding must be {entity:"character", field:"avatarAssetId"|"stylingAssetId"|"stylingThreeViewAssetId"}, {entity:"location", field:"imageAssetId"|"topViewAssetId"|"multiViewAssetId"}, {entity:"prop", field:"imageAssetId"}, {entity:"shot", sceneId} or {entity:"productionShot", sceneId}',
+    'binding must be a supported entity image binding',
   )
 }
 
@@ -95,7 +121,7 @@ export function createEntityImageBindingApplier(deps: {
   const { db, storage, events } = deps
   const reaper = createAssetReaper(db, storage)
   return async (dramaId, binding, assetId) => {
-    if (binding.entity === 'shot' || binding.entity === 'productionShot') {
+    if (binding.entity === 'shot' || binding.entity === 'productionShot' || binding.entity === 'productionImage') {
       // 分镜/制片分镜在客户端 CRDT,服务端写不了对应字段:广播 assets 事件唤醒
       // 各客户端的回填监听(useShotBindingBackfill),由客户端写 CRDT。
       events.publish({

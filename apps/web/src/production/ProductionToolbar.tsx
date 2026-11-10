@@ -1,5 +1,7 @@
 import { useState } from 'react'
-import { MapPin, Package, User } from 'lucide-react'
+import { MapPin, Package, User, Image as ImageIcon } from 'lucide-react'
+import { createId } from '@dreamloom/script-core'
+import type { ProductionImageNodeId } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
 import { InputClear } from '@/components/ui/input-clear'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -81,6 +83,27 @@ export function ProductionToolbar() {
           onAdd={addNode}
         />
       ))}
+      <Button
+        variant="ghost"
+        size="xs"
+        aria-label="添加图片"
+        data-testid="production-add-image"
+        onClick={() => {
+          const latest = session.getProductionRoll(roll.id)
+          if (!latest) return
+          const now = Date.now()
+          session.upsertProductionRoll({
+            ...latest,
+            imageNodes: [
+              ...(latest.imageNodes ?? []),
+              { id: createId('pimage') as ProductionImageNodeId, prompt: '', createdAt: now, updatedAt: now },
+            ],
+          })
+        }}
+      >
+        <ImageIcon data-icon="inline-start" />
+        图片
+      </Button>
       <span
         role="separator"
         aria-orientation="vertical"

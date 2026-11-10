@@ -149,6 +149,36 @@ describe('parseEntityImageBinding', () => {
     )
   })
 
+  test('accepts productionImage with roll, scene and expected operation token', () => {
+    expect(
+      parseEntityImageBinding({
+        entity: 'productionImage',
+        entityId: 'pimage_1',
+        rollId: 'proll_1',
+        sceneId: 'scene_1',
+        expectedOperationId: 'op_1',
+      }),
+    ).toEqual({
+      entity: 'productionImage',
+      entityId: 'pimage_1',
+      rollId: 'proll_1',
+      sceneId: 'scene_1',
+      expectedOperationId: 'op_1',
+    })
+  })
+
+  test.each([
+    { rollId: '', sceneId: 'scene_1', expectedOperationId: 'op_1' },
+    { rollId: 'proll_1', sceneId: '', expectedOperationId: 'op_1' },
+    { rollId: 'proll_1', sceneId: 'scene_1', expectedOperationId: '' },
+    { rollId: 'proll_1', sceneId: 'scene_1', expectedOperationId: 20 },
+    { rollId: 'proll_1', sceneId: 'scene_1' },
+  ])('rejects invalid productionImage binding %#', (invalid) => {
+    expect(() =>
+      parseEntityImageBinding({ entity: 'productionImage', entityId: 'pimage_1', ...invalid }),
+    ).toThrow(ImageGenError)
+  })
+
   test('rejects mismatched entity/field pairs and bad entityIds', () => {
     expect(() => parseEntityImageBinding({ entity: 'character', entityId: 'c1', field: 'imageAssetId' })).toThrow(ImageGenError)
     expect(() => parseEntityImageBinding({ entity: 'location', entityId: 'l1', field: 'avatarAssetId' })).toThrow(ImageGenError)
@@ -403,6 +433,34 @@ describe('ImageGenService binding application', () => {
       expect(kinds).toContainEqual(['assets'])
       expect(kinds.flat()).not.toContain('characters')
       expect(kinds.flat()).not.toContain('locations')
+    } finally {
+      unsubscribe()
+    }
+  })
+
+  test('a productionImage binding stores the asset and only broadcasts assets for client CRDT', async () => {
+    const kinds: string[][] = []
+    const unsubscribe = bus.subscribe(WS, (event) => kinds.push(event.kinds))
+    try {
+      const job = await service.createJob(WS, {
+        prompt: '雨夜霓虹参考',
+        targetAssetType: 'production_image',
+        binding: {
+          entity: 'productionImage',
+          entityId: 'pimage_bind_1',
+          rollId: 'proll_bind_1',
+          sceneId: 'scene_bind_1',
+          expectedOperationId: 'op_bind_1',
+        },
+      })
+      expect(job.status).toBe('succeeded')
+      expect(job.assetIds).toHaveLength(1)
+      const asset = (await db.select().from(assets).where(eq(assets.id, job.assetIds![0]!)))[0]
+      expect(asset?.type).toBe('production_image')
+      expect(kinds).toContainEqual(['assets'])
+      expect(kinds.flat()).not.toContain('characters')
+      expect(kinds.flat()).not.toContain('locations')
+      expect(kinds.flat()).not.toContain('props')
     } finally {
       unsubscribe()
     }

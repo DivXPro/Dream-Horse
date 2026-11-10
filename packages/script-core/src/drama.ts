@@ -12,6 +12,7 @@ import type {
   ProductionSettings,
   ProductionRoll,
   ProductionRollId,
+  ProductionImageNode,
   ProductionShot,
   ProductionShotId,
   PropId,
@@ -113,6 +114,49 @@ function getProductionShotsMap(doc: LoroDoc): LoroMap {
 /** The shared cross-peer map of all production rolls, keyed by ProductionRollId. */
 function getProductionRollsMap(doc: LoroDoc): LoroMap {
   return doc.getMap(DRAMA_KEY).ensureMergeableMap('productionRolls')
+}
+
+/** Image nodes live outside the roll's LWW value so concurrent node writes merge by id. */
+function getProductionImageNodesMap(doc: LoroDoc): LoroMap {
+  return doc.getMap(DRAMA_KEY).ensureMergeableMap('productionImageNodes')
+}
+
+function readProductionImageNodesMap(doc: LoroDoc): LoroMap | undefined {
+  const map = doc.getMap(DRAMA_KEY).get('productionImageNodes')
+  return map instanceof LoroMap ? map : undefined
+}
+
+function projectProductionRoll(doc: LoroDoc, raw: ProductionRoll): ProductionRoll {
+  const keyed = readProductionImageNodesMap(doc)?.get(raw.id)
+  if (!(keyed instanceof LoroMap)) return { ...raw }
+  const imageNodes = Object.values(keyed.toJSON() as Record<string, ProductionImageNode>).sort(
+    (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id),
+  )
+  return { ...raw, imageNodes }
+}
+
+function writeProductionRoll(doc: LoroDoc, roll: ProductionRoll): void {
+  const { imageNodes, ...rollValue } = roll
+  const rolls = getProductionRollsMap(doc)
+  const previous = rolls.get(roll.id) as ProductionRoll | undefined
+  rolls.set(roll.id, rollValue)
+
+  if (imageNodes === undefined) {
+    // Omitted means "metadata-only update": preserve keyed nodes. Migrate an
+    // embedded legacy array only when no keyed container exists yet.
+    if (readProductionImageNodesMap(doc)?.get(roll.id) instanceof LoroMap) return
+    if (previous?.imageNodes === undefined) return
+  }
+  const nextNodes = imageNodes ?? previous?.imageNodes ?? []
+  const keyed = getProductionImageNodesMap(doc).ensureMergeableMap(roll.id)
+  const current = keyed.toJSON() as Record<string, ProductionImageNode>
+  const nextById = new Map(nextNodes.map((node) => [node.id, node]))
+  for (const nodeId of Object.keys(current)) {
+    if (!nextById.has(nodeId as ProductionImageNode['id'])) keyed.delete(nodeId)
+  }
+  for (const [nodeId, node] of nextById) {
+    if (JSON.stringify(current[nodeId]) !== JSON.stringify(node)) keyed.set(nodeId, { ...node })
+  }
 }
 
 function getScriptChildren(script: LoroMap): LoroList {
@@ -321,7 +365,11 @@ export class DramaSession {
 
     const productionRollsRaw = drama.get('productionRolls') as LoroMap | undefined
     const productionRollsRecord = productionRollsRaw
-      ? (productionRollsRaw.toJSON() as Record<string, ProductionRoll>)
+      ? Object.fromEntries(
+          Object.entries(productionRollsRaw.toJSON() as Record<string, ProductionRoll>).map(
+            ([rollId, roll]) => [rollId, projectProductionRoll(this.doc, roll)],
+          ),
+        )
       : undefined
 
     const productionRaw = drama.get('production') as LoroMap | undefined
@@ -420,6 +468,7 @@ export class DramaSession {
     const productionShotsMap = getProductionShotsMap(this.doc)
     const rollsMap = getProductionRollsMap(this.doc)
     const production = this.doc.getMap(DRAMA_KEY).get('production') as LoroMap | undefined
+    const productionImageNodes = readProductionImageNodesMap(this.doc)
 
     const shotIds = new Set<string>()
     const productionShotIds = new Set<string>()
@@ -458,7 +507,10 @@ export class DramaSession {
       () => {
         for (const shotId of shotIds) shotsMap.delete(shotId)
         for (const shotId of productionShotIds) productionShotsMap.delete(shotId)
-        for (const rollId of rollIds) rollsMap.delete(rollId)
+        for (const rollId of rollIds) {
+          rollsMap.delete(rollId)
+          productionImageNodes?.delete(rollId)
+        }
         for (const sceneId of productionIds) production?.delete(sceneId)
       },
       'deleteSceneData',
@@ -567,7 +619,7 @@ export class DramaSession {
 
   getProductionRoll(rollId: ProductionRollId): ProductionRoll | undefined {
     const raw = getProductionRollsMap(this.doc).get(rollId) as ProductionRoll | undefined
-    return raw ? { ...raw } : undefined
+    return raw ? projectProductionRoll(this.doc, raw) : undefined
   }
 
   /** Production rolls of one scene, sorted by `order`. */
@@ -575,13 +627,13 @@ export class DramaSession {
     const json = getProductionRollsMap(this.doc).toJSON() as Record<string, ProductionRoll>
     return Object.values(json)
       .filter((roll) => roll.sceneId === sceneId)
-      .map((roll) => ({ ...roll }))
+      .map((roll) => projectProductionRoll(this.doc, roll))
       .sort((a, b) => a.order - b.order)
   }
 
   upsertProductionRoll(roll: ProductionRoll): void {
     this.transaction(() => {
-      getProductionRollsMap(this.doc).set(roll.id, { ...roll })
+      writeProductionRoll(this.doc, roll)
     }, 'upsertProductionRoll')
   }
 
@@ -591,6 +643,8 @@ export class DramaSession {
     this.transaction(() => {
       const rollsMap = getProductionRollsMap(this.doc)
       rollsMap.delete(rollId)
+      const imageNodes = this.doc.getMap(DRAMA_KEY).get('productionImageNodes')
+      if (imageNodes instanceof LoroMap) imageNodes.delete(rollId)
       if (!roll) return
       const shotsMap = getProductionShotsMap(this.doc)
       for (const shot of this.getProductionShotsByRoll(rollId)) {
@@ -600,7 +654,7 @@ export class DramaSession {
       for (let i = 0; i < siblings.length; i++) {
         const sibling = siblings[i]!
         if (sibling.order !== i) {
-          rollsMap.set(sibling.id, { ...sibling, order: i })
+          writeProductionRoll(this.doc, { ...sibling, order: i })
         }
       }
     }, 'deleteProductionRoll')
@@ -1085,9 +1139,8 @@ export class DramaSession {
     }
 
     if (snapshot.productionRolls) {
-      const productionRolls = drama.ensureMergeableMap('productionRolls')
-      for (const [rollId, roll] of Object.entries(snapshot.productionRolls)) {
-        productionRolls.set(rollId, { ...roll })
+      for (const roll of Object.values(snapshot.productionRolls)) {
+        writeProductionRoll(this.doc, roll)
       }
     }
 

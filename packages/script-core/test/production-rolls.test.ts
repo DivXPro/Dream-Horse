@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   createDramaSession,
   exportDramaSnapshot,
+  InMemoryUpdateBus,
   ProductionRollSchema,
   ProductionShotSchema,
   ROLL_BUDGET_OPTIONS,
@@ -11,6 +12,7 @@ import {
 import type {
   ProductionRoll,
   ProductionRollId,
+  ProductionImageNodeId,
   ProductionShot,
   ProductionShotId,
   SceneId,
@@ -73,6 +75,145 @@ describe('drama production rolls', () => {
   it('a fresh drama has no rolls', () => {
     const session = createDramaSession(seedFeatureFilm())
     expect(session.getProductionRollsByScene('scene_001' as SceneId)).toEqual([])
+  })
+
+  it('keeps imageNodes optional for old rolls and round-trips node data and positions', () => {
+    const bare = ProductionRollSchema.parse(
+      makeRoll({ id: 'proll_old', sceneId: 'scene_001', order: 0 }),
+    )
+    expect(bare.imageNodes).toBeUndefined()
+
+    const withImages = ProductionRollSchema.parse(
+      makeRoll({
+        id: 'proll_images',
+        sceneId: 'scene_001',
+        order: 0,
+        imageNodes: [
+          {
+            id: 'pimage_1',
+            prompt: '雨夜霓虹',
+            imageAssetId: 'asset_extra',
+            createdAt: 10,
+            updatedAt: 20,
+            operationId: 'op_image_1',
+          },
+          {
+            id: 'pimage_2',
+            prompt: '旧车站',
+            createdAt: 11,
+            updatedAt: 21,
+          },
+        ],
+        nodePositions: { 'image:pimage_1': { x: 120, y: 240 } },
+      }),
+    )
+    expect(withImages.imageNodes).toHaveLength(2)
+
+    const session = createDramaSession(seedFeatureFilm())
+    session.upsertProductionRoll(withImages)
+
+    const reloaded = createDramaSession(exportDramaSnapshot(session))
+    const restored = reloaded.getProductionRoll('proll_images' as ProductionRollId)
+    expect(restored?.imageNodes).toEqual([
+      {
+        id: 'pimage_1',
+        prompt: '雨夜霓虹',
+        imageAssetId: 'asset_extra',
+        createdAt: 10,
+        updatedAt: 20,
+        operationId: 'op_image_1',
+      },
+      { id: 'pimage_2', prompt: '旧车站', createdAt: 11, updatedAt: 21 },
+    ])
+    expect(restored?.nodePositions).toEqual({ 'image:pimage_1': { x: 120, y: 240 } })
+
+    reloaded.deleteProductionRoll('proll_images' as ProductionRollId)
+    expect(reloaded.getProductionRoll('proll_images' as ProductionRollId)).toBeUndefined()
+  })
+
+  it('merges concurrent image-node creation and edits from separate sessions', () => {
+    const base = seedFeatureFilm()
+    const a = createDramaSession(base)
+    const b = createDramaSession(base)
+    const bus = new InMemoryUpdateBus()
+    bus.attach(a)
+    bus.attach(b)
+    const initial = makeRoll({ id: 'proll_shared', sceneId: 'scene_001', order: 0 })
+    a.upsertProductionRoll(initial)
+    bus.flush()
+
+    const withImage = (session: ReturnType<typeof createDramaSession>, id: string, prompt: string) => {
+      const roll = session.getProductionRoll('proll_shared' as ProductionRollId)!
+      session.upsertProductionRoll({
+        ...roll,
+        imageNodes: [
+          ...(roll.imageNodes ?? []),
+          { id: id as ProductionImageNodeId, prompt, createdAt: 10, updatedAt: 10 },
+        ],
+      })
+    }
+    withImage(a, 'pimage_a', 'A 的参考')
+    withImage(b, 'pimage_b', 'B 的参考')
+    bus.flush({ order: 'reverse', duplicate: true })
+
+    for (const session of [a, b]) {
+      expect(session.getProductionRoll('proll_shared' as ProductionRollId)?.imageNodes).toEqual([
+        expect.objectContaining({ id: 'pimage_a', prompt: 'A 的参考' }),
+        expect.objectContaining({ id: 'pimage_b', prompt: 'B 的参考' }),
+      ])
+    }
+
+    const editImage = (
+      session: ReturnType<typeof createDramaSession>,
+      id: string,
+      prompt: string,
+    ) => {
+      const roll = session.getProductionRoll('proll_shared' as ProductionRollId)!
+      session.upsertProductionRoll({
+        ...roll,
+        imageNodes: roll.imageNodes?.map((node) =>
+          node.id === id ? { ...node, prompt, updatedAt: 20 } : node,
+        ),
+      })
+    }
+    editImage(a, 'pimage_a', 'A 已编辑')
+    editImage(b, 'pimage_b', 'B 已编辑')
+    bus.flush({ order: 'reverse' })
+
+    for (const session of [a, b]) {
+      expect(session.getProductionRoll('proll_shared' as ProductionRollId)?.imageNodes).toEqual([
+        expect.objectContaining({ id: 'pimage_a', prompt: 'A 已编辑', updatedAt: 20 }),
+        expect.objectContaining({ id: 'pimage_b', prompt: 'B 已编辑', updatedAt: 20 }),
+      ])
+    }
+    expect(createDramaSession(a.exportSnapshot()).getProductionRoll(
+      'proll_shared' as ProductionRollId,
+    )?.imageNodes).toHaveLength(2)
+  })
+
+  it('preserves keyed image nodes when a metadata-only update omits imageNodes', () => {
+    const session = createDramaSession(seedFeatureFilm())
+    session.upsertProductionRoll(makeRoll({
+      id: 'proll_images',
+      sceneId: 'scene_001',
+      order: 0,
+      imageNodes: [{
+        id: 'pimage_1' as ProductionImageNodeId,
+        prompt: '保留参考',
+        imageAssetId: 'asset_keep',
+        createdAt: 1,
+        updatedAt: 1,
+      }],
+    }))
+    const current = session.getProductionRoll('proll_images' as ProductionRollId)!
+    const { imageNodes: _imageNodes, ...metadata } = current
+
+    session.upsertProductionRoll({ ...metadata, name: '仅修改卷名' })
+
+    expect(session.getProductionRoll('proll_images' as ProductionRollId)).toMatchObject({
+      name: '仅修改卷名',
+      imageNodes: [expect.objectContaining({ id: 'pimage_1', imageAssetId: 'asset_keep' })],
+    })
   })
 
   it('schema accepts the roll-level generation fields', () => {
@@ -357,6 +498,17 @@ describe('drama production rolls', () => {
       expect(production.keyframeMode).toBeUndefined()
       expect(production.continuity).toBeUndefined()
       expect(production.videoSelectedAssetId).toBeUndefined()
+    })
+
+    it('reads and exports legacy rolls without creating image-node update bytes', () => {
+      const session = createDramaSession(legacySnapshot())
+      const before = session.exportUpdate()
+
+      session.getProductionRoll('proll_mig_scene_001' as ProductionRollId)
+      session.getProductionRollsByScene('scene_001' as SceneId)
+      exportDramaSnapshot(session)
+
+      expect(session.exportUpdate()).toEqual(before)
     })
 
     it('migration is deterministic and survives a snapshot round-trip', () => {

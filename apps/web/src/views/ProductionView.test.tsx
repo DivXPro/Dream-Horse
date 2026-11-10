@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { ThemeProvider } from 'next-themes'
 import {
@@ -11,6 +11,7 @@ import {
 } from '@dreamloom/script-core'
 import type {
   EntityStore,
+  ProductionImageNode,
   ProductionRoll,
   ProductionShot,
   SceneId,
@@ -21,6 +22,7 @@ import { ProductionView } from './ProductionView.js'
 import { AppRuntimeContext } from '../runtime.js'
 import type { AppRuntime } from '../runtime.js'
 import type { VideoGenJobDto, VideoGenProviderDto } from '../videogen/api.js'
+import type { ImageGenJobDto } from '../imagegen/api.js'
 import { AGENT_PROMPT_EVENT } from '../agent/prompt-request.js'
 import { toast } from 'sonner'
 
@@ -203,7 +205,7 @@ function videoProvidersWithReferences(options: { mixedReferences?: boolean } = {
 
 /** Fake fetch covering both gen APIs; the POST echo carries the submitted body
  * as `request` so the hook indexes the new job under its rollId/refId. */
-function fakeApi(videoJobsList: () => VideoGenJobDto[], videoProviders = VIDEO_PROVIDERS, imageMaxReferences = 3) {
+function fakeApi(videoJobsList: () => VideoGenJobDto[], videoProviders = VIDEO_PROVIDERS, imageMaxReferences = 3, imageJobsList: () => ImageGenJobDto[] = () => []) {
   const calls: { url: string; body?: Record<string, unknown> }[] = []
   const fetchFn = (async (url: unknown, init?: RequestInit) => {
     const u = String(url)
@@ -224,7 +226,7 @@ function fakeApi(videoJobsList: () => VideoGenJobDto[], videoProviders = VIDEO_P
       defaultProvider: 'fake',
     })
     if (u.includes('/video-gen/jobs?')) return json({ jobs: videoJobsList() })
-    if (u.includes('/image-gen/jobs?')) return json({ jobs: [] })
+    if (u.includes('/image-gen/jobs?')) return json({ jobs: imageJobsList() })
     if (
       (u.includes('/image-gen/agent-jobs') || u.endsWith('/image-gen/jobs')) &&
       init?.method === 'POST'
@@ -304,14 +306,14 @@ function sceneJob(over: Partial<VideoGenJobDto>): VideoGenJobDto {
 function renderView(
   session: DramaSession,
   entityStore: EntityStore,
-  gen?: { fetchFn: typeof fetch },
+  gen?: { fetchFn: typeof fetch; upload?: (file: Blob, type: 'production_image') => Promise<{ assetId: string }> },
 ) {
   const runtime: AppRuntime = {
     dramaId: 'drama_test',
     session,
     entityStore,
     assetStore: {
-      upload: async () => ({ assetId: 'asset_test' }),
+      upload: gen?.upload ?? (async () => ({ assetId: 'asset_test' })),
       url: (assetId: string) => `/api/assets/${assetId}`,
     },
     persistence: {
@@ -2481,5 +2483,321 @@ describe('ProductionView 底部工具条(添加素材节点 + 智能补全)', ()
     const request = api.calls.find((call) => call.url.includes('/image-gen/agent-jobs'))?.body
     expect(request?.referenceAssetIds).toEqual(['asset_prop'])
     expect((request?.brief as { references: string[] }).references).toEqual(['道具「怀表」设定图'])
+  })
+})
+
+describe('ProductionView 图片节点', () => {
+  const imageNode = (id = 'pimage_1', over: Record<string, unknown> = {}) => ({
+    id: id as ProductionImageNode['id'],
+    prompt: '',
+    createdAt: 1,
+    updatedAt: 20,
+    ...over,
+  })
+
+  test('创建、拖动、切卷隔离与移除只修改当前卷', async () => {
+    const { session, entityStore } = makeWorld()
+    const rollA = addRoll(session, { sceneId: 'scene_001' as SceneId, order: 0 })
+    const rollB = addRoll(session, { sceneId: 'scene_001' as SceneId, order: 1 })
+    renderView(session, entityStore)
+
+    fireEvent.click(await screen.findByRole('button', { name: '添加图片' }))
+    const nodeId = session.getProductionRoll(rollA.id)?.imageNodes?.[0]?.id
+    expect(nodeId).toBeDefined()
+    expect(session.getProductionRoll(rollB.id)?.imageNodes).toBeUndefined()
+    expect(await screen.findByTestId(`rf-node-image:${nodeId}`)).toBeInTheDocument()
+    expect(screen.queryByTestId(`rf-edge-image:${nodeId}->shoot`)).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByTestId(`rf-drag-stop-image:${nodeId}`))
+    expect(session.getProductionRoll(rollA.id)?.nodePositions?.[`image:${nodeId}`]).toEqual({ x: 460, y: 140 })
+
+    fireEvent.click(screen.getByTestId(`roll-select-${rollB.id}`))
+    expect(screen.queryByTestId(`rf-node-image:${nodeId}`)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByTestId(`roll-select-${rollA.id}`))
+    expect(await screen.findByTestId(`rf-node-image:${nodeId}`)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByTestId(`rf-select-image:${nodeId}`))
+    fireEvent.click(await screen.findByRole('button', { name: '从当前胶片移除' }))
+    expect(session.getProductionRoll(rollA.id)?.imageNodes).toEqual([])
+    expect(session.getProductionRoll(rollA.id)?.nodePositions?.[`image:${nodeId}`]).toBeUndefined()
+    expect(screen.queryByTestId(`rf-node-image:${nodeId}`)).not.toBeInTheDocument()
+  })
+
+  test('上传成功写当前图片,失败保留旧图并提示', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [imageNode()],
+    })
+    const upload = vi.fn(async () => ({ assetId: 'asset_uploaded' }))
+    renderView(session, entityStore, { fetchFn: fakeApi(() => []).fetchFn, upload })
+    fireEvent.change(await screen.findByTestId('image-upload-input-pimage_1'), {
+      target: { files: [new File(['image'], 'reference.png', { type: 'image/png' })] },
+    })
+    await waitFor(() => expect(session.getProductionRoll(roll.id)?.imageNodes?.[0]?.imageAssetId).toBe('asset_uploaded'))
+    expect(upload).toHaveBeenCalledWith(expect.any(File), 'production_image')
+    expect(await screen.findByRole('img', { name: '图片节点参考图' })).toHaveAttribute('src', '/api/assets/asset_uploaded')
+
+    upload.mockRejectedValueOnce(new Error('upload failed'))
+    fireEvent.change(screen.getByTestId('image-upload-input-pimage_1'), {
+      target: { files: [new File(['replacement'], 'replacement.png', { type: 'image/png' })] },
+    })
+    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+    expect(session.getProductionRoll(roll.id)?.imageNodes?.[0]?.imageAssetId).toBe('asset_uploaded')
+  })
+
+  test('Enter 以独立文生图提交,Shift+Enter 只换行', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      aspectRatio: '9:16',
+      imageNodes: [imageNode()],
+    })
+    const api = fakeApi(() => [])
+    renderView(session, entityStore, api)
+    const prompt = await screen.findByRole('textbox', { name: '图片提示词' })
+    const generate = screen.getByRole('button', { name: '生成图片' })
+    expect(generate).toBeDisabled()
+    fireEvent.change(prompt, { target: { value: '雨夜霓虹' } })
+    fireEvent.keyDown(prompt, { key: 'Enter', isComposing: true })
+    expect(api.calls.filter((call) => call.url.endsWith('/image-gen/jobs'))).toHaveLength(0)
+    fireEvent.keyDown(prompt, { key: 'Enter', shiftKey: true })
+    expect(api.calls.filter((call) => call.url.endsWith('/image-gen/jobs'))).toHaveLength(0)
+    fireEvent.keyDown(prompt, { key: 'Enter' })
+    await waitFor(() => expect(api.calls.some((call) => call.url.endsWith('/image-gen/jobs'))).toBe(true))
+    const call = api.calls.find((item) => item.url.endsWith('/image-gen/jobs'))!
+    const expectedOperationId = session.getProductionRoll(roll.id)?.imageNodes?.[0]?.operationId
+    expect(call.body).toMatchObject({
+      prompt: '雨夜霓虹',
+      mode: 'text_to_image',
+      size: { width: 1080, height: 1920 },
+      targetAssetType: 'production_image',
+      refId: 'pimage_1',
+      binding: {
+        entity: 'productionImage', entityId: 'pimage_1', rollId: roll.id,
+        sceneId: 'scene_001', expectedOperationId,
+      },
+    })
+    expect(call.body?.referenceAssetIds).toBeUndefined()
+    expect(call.url).not.toContain('agent-jobs')
+  })
+
+  test('运行中恢复互斥,失败保留旧图并用当前提示词重试', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [imageNode('pimage_1', { prompt: '旧提示词', imageAssetId: 'asset_old' })],
+    })
+    const running: ImageGenJobDto = {
+      id: 'ijob_running', dramaId: 'ws', provider: 'fake', model: null, status: 'running',
+      request: {
+        prompt: '旧提示词', mode: 'text_to_image', size: { width: 1920, height: 1080 },
+        targetAssetType: 'production_image', referenceAssetIds: [], n: 1, options: {}, refId: 'pimage_1',
+      },
+      assetIds: null, error: null, createdAt: 1, updatedAt: 1,
+    }
+    const api = fakeApi(() => [], VIDEO_PROVIDERS, 3, () => [running])
+    renderView(session, entityStore, api)
+    expect(await screen.findByRole('button', { name: '重新生成图片' })).toBeDisabled()
+    expect(screen.getByTestId('image-upload-input-pimage_1')).toBeDisabled()
+    expect(screen.getByRole('img', { name: '图片节点参考图' })).toHaveAttribute('src', '/api/assets/asset_old')
+  })
+
+  test('失败任务显示错误,重试使用当前提示词并保留旧图', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [imageNode('pimage_1', { prompt: '旧提示词', imageAssetId: 'asset_old' })],
+    })
+    const failed: ImageGenJobDto = {
+      id: 'ijob_failed', dramaId: 'ws', provider: 'fake', model: null, status: 'failed',
+      request: {
+        prompt: '旧提示词', mode: 'text_to_image', size: { width: 1920, height: 1080 },
+        targetAssetType: 'production_image', referenceAssetIds: [], n: 1, options: {}, refId: 'pimage_1',
+      },
+      assetIds: null, error: { code: 'FAILED', message: 'provider failed' }, createdAt: 2, updatedAt: 2,
+    }
+    const api = fakeApi(() => [], VIDEO_PROVIDERS, 3, () => [failed])
+    renderView(session, entityStore, api)
+    expect(await screen.findByText('生图失败')).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: '图片节点参考图' })).toHaveAttribute('src', '/api/assets/asset_old')
+    fireEvent.change(screen.getByRole('textbox', { name: '图片提示词' }), { target: { value: '当前提示词' } })
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    await waitFor(() => expect(api.calls.some((call) => call.url.endsWith('/image-gen/jobs'))).toBe(true))
+    await waitFor(() => expect(screen.getByRole('button', { name: '重新生成图片' })).toBeDisabled())
+    expect(screen.queryByText('生图失败')).not.toBeInTheDocument()
+    expect(api.calls.find((call) => call.url.endsWith('/image-gen/jobs'))?.body?.prompt).toBe('当前提示词')
+    expect(session.getProductionRoll(roll.id)?.imageNodes?.[0]?.imageAssetId).toBe('asset_old')
+  })
+
+  test('同步成功且操作令牌未变化时立即显示新图', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [imageNode()],
+    })
+    const base = fakeApi(() => [])
+    const fetchFn = (async (url: unknown, init?: RequestInit) => {
+      if (String(url).endsWith('/image-gen/jobs') && init?.method === 'POST') {
+        const request = JSON.parse(String(init.body)) as Record<string, unknown>
+        return json({ job: {
+          id: 'ijob_sync', dramaId: 'ws', provider: 'fake', model: null, status: 'succeeded',
+          request, assetIds: ['asset_sync'], error: null, createdAt: 100, updatedAt: 100,
+        } })
+      }
+      return base.fetchFn(String(url), init)
+    }) as typeof fetch
+    renderView(session, entityStore, { fetchFn })
+    const prompt = await screen.findByRole('textbox', { name: '图片提示词' })
+    fireEvent.change(prompt, { target: { value: '雨夜霓虹' } })
+    fireEvent.keyDown(prompt, { key: 'Enter' })
+    await waitFor(() => expect(session.getProductionRoll(roll.id)?.imageNodes?.[0]?.imageAssetId).toBe('asset_sync'))
+    expect(await screen.findByRole('img', { name: '图片节点参考图' })).toHaveAttribute('src', '/api/assets/asset_sync')
+  })
+
+  test('同步成功按操作令牌回填,迟到结果不覆盖新操作', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [imageNode()],
+    })
+    const base = fakeApi(() => [])
+    let release!: () => void
+    const pending = new Promise<void>((resolve) => { release = resolve })
+    let requestBody: Record<string, unknown> | undefined
+    const fetchFn = (async (url: unknown, init?: RequestInit) => {
+      if (String(url).endsWith('/image-gen/jobs') && init?.method === 'POST') {
+        requestBody = JSON.parse(String(init.body)) as Record<string, unknown>
+        await pending
+        return json({ job: {
+          id: 'ijob_sync', dramaId: 'ws', provider: 'fake', model: null, status: 'succeeded',
+          request: requestBody, assetIds: ['asset_sync'], error: null, createdAt: 100, updatedAt: 100,
+        } })
+      }
+      return base.fetchFn(String(url), init)
+    }) as typeof fetch
+    renderView(session, entityStore, { fetchFn })
+    const prompt = await screen.findByRole('textbox', { name: '图片提示词' })
+    fireEvent.change(prompt, { target: { value: '第一版' } })
+    fireEvent.keyDown(prompt, { key: 'Enter' })
+    await waitFor(() => expect(requestBody).toBeDefined())
+    fireEvent.change(prompt, { target: { value: '第二版' } })
+    fireEvent.blur(prompt)
+    release()
+    await waitFor(() => expect(session.getProductionRoll(roll.id)?.imageNodes?.[0]?.prompt).toBe('第二版'))
+    expect(session.getProductionRoll(roll.id)?.imageNodes?.[0]?.imageAssetId).toBeUndefined()
+  })
+  test('远端提示词同步到干净编辑器,无修改 blur 不回滚', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [imageNode('pimage_1', { prompt: '本地初始' })],
+    })
+    renderView(session, entityStore)
+    const prompt = await screen.findByRole('textbox', { name: '图片提示词' })
+    expect(prompt).toHaveValue('本地初始')
+
+    const remote = createDramaSession(session.exportSnapshot())
+    const remoteRoll = remote.getProductionRoll(roll.id)!
+    remote.upsertProductionRoll({
+      ...remoteRoll,
+      imageNodes: remoteRoll.imageNodes?.map((node) => ({ ...node, prompt: '远端更新' })),
+    })
+    act(() => {
+      session.importUpdate(remote.exportUpdate())
+    })
+    expect(session.getProductionRoll(roll.id)?.imageNodes?.[0]?.prompt).toBe('远端更新')
+
+    await waitFor(() => expect(prompt).toHaveValue('远端更新'))
+    fireEvent.focus(prompt)
+    fireEvent.blur(prompt)
+    expect(session.getProductionRoll(roll.id)?.imageNodes?.[0]?.prompt).toBe('远端更新')
+  })
+
+  test('远端提示词不覆盖正在编辑的本地草稿', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [imageNode('pimage_1', { prompt: '本地初始' })],
+    })
+    renderView(session, entityStore)
+    const prompt = await screen.findByRole('textbox', { name: '图片提示词' })
+    fireEvent.change(prompt, { target: { value: '本地编辑中' } })
+
+    const remote = createDramaSession(session.exportSnapshot())
+    const remoteRoll = remote.getProductionRoll(roll.id)!
+    remote.upsertProductionRoll({
+      ...remoteRoll,
+      imageNodes: remoteRoll.imageNodes?.map((node) => ({ ...node, prompt: '远端更新' })),
+    })
+    act(() => {
+      session.importUpdate(remote.exportUpdate())
+    })
+
+    await waitFor(() =>
+      expect(session.getProductionRoll(roll.id)?.imageNodes?.[0]?.prompt).toBe('远端更新'),
+    )
+    expect(prompt).toHaveValue('本地编辑中')
+    fireEvent.blur(prompt)
+    expect(session.getProductionRoll(roll.id)?.imageNodes?.[0]?.prompt).toBe('本地编辑中')
+  })
+})
+
+describe('ProductionView 图片节点自动参考', () => {
+  function readyImageWorld(options: { mixedReferences?: boolean } = {}) {
+    const { session, entityStore } = makeWorld()
+    const location = entityStore.getLocation('location_001')!
+    entityStore.upsertLocation({ ...location, imageAssetId: 'asset_loc' })
+    const character = entityStore.getCharacter('character_001')!
+    entityStore.upsertCharacter({ ...character, avatarAssetId: 'asset_avatar' })
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      referenceMode: 'manual',
+      aspectRatio: '16:9',
+      imageNodes: [
+        { id: 'pimage_1' as ProductionImageNode['id'], prompt: '', imageAssetId: 'asset_extra_1', createdAt: 1, updatedAt: 1 },
+        { id: 'pimage_2' as ProductionImageNode['id'], prompt: '', createdAt: 2, updatedAt: 2 },
+        { id: 'pimage_3' as ProductionImageNode['id'], prompt: '', imageAssetId: 'asset_avatar', createdAt: 3, updatedAt: 3 },
+        { id: 'pimage_4' as ProductionImageNode['id'], prompt: '', imageAssetId: 'asset_extra_2', createdAt: 4, updatedAt: 4 },
+      ],
+    })
+    const shot = upsertProductionShot(session, {
+      rollId: roll.id, imageAssetId: 'asset_first_frame', durationMs: 5000,
+    })
+    return { session, entityStore, roll, shot, providers: videoProvidersWithReferences(options) }
+  }
+
+  test('分镜生图与视频开拍追加去重图片,首帧仍来自分镜', async () => {
+    const { session, entityStore, roll, shot, providers } = readyImageWorld()
+    const api = fakeApi(() => [], providers, 10)
+    renderView(session, entityStore, api)
+    fireEvent.click(await screen.findByTestId(`flow-shot-gen-${shot.id}`))
+    await waitFor(() => expect(api.calls.some((call) => call.url.endsWith('/image-gen/jobs'))).toBe(true))
+    const imageRequest = api.calls.find((call) => call.url.endsWith('/image-gen/jobs'))?.body
+    expect(imageRequest?.referenceAssetIds).toEqual(['asset_loc', 'asset_avatar', 'asset_extra_1', 'asset_extra_2'])
+    expect((imageRequest?.brief as { references: string[] }).references).toEqual([
+      '场地「旧货码头」堪景图', '角色「林萧」形象图', '图片 1', '图片 4',
+    ])
+
+    fireEvent.click(await screen.findByTestId(`flow-shoot-${roll.id}`))
+    await waitFor(() => expect(api.calls.some((call) => call.url.endsWith('/video-gen/jobs'))).toBe(true))
+    const videoRequest = api.calls.find((call) => call.url.endsWith('/video-gen/jobs'))?.body
+    expect(videoRequest?.referenceImageAssetIds).toEqual(['asset_loc', 'asset_avatar', 'asset_extra_1', 'asset_extra_2'])
+    expect((videoRequest?.brief as { references: string[] }).references).toEqual([
+      '场地「旧货码头」堪景图', '角色「林萧」形象图', '图片 1', '图片 4',
+    ])
+    expect(videoRequest?.firstFrameAssetId).toBe('asset_first_frame')
+  })
+
+  test('模型不能混用参考与帧时清空外观参考并保留首帧和关键帧', async () => {
+    const { session, entityStore, roll, providers } = readyImageWorld({ mixedReferences: false })
+    const api = fakeApi(() => [], providers, 10)
+    renderView(session, entityStore, api)
+    fireEvent.click(await screen.findByTestId(`flow-shoot-${roll.id}`))
+    await waitFor(() => expect(api.calls.some((call) => call.url.endsWith('/video-gen/jobs'))).toBe(true))
+    const request = api.calls.find((call) => call.url.endsWith('/video-gen/jobs'))?.body
+    expect(request?.referenceImageAssetIds).toEqual([])
+    expect(request?.firstFrameAssetId).toBe('asset_first_frame')
+    expect(request?.timeline).toEqual([expect.objectContaining({ keyframeAssetId: 'asset_first_frame' })])
   })
 })
