@@ -5,7 +5,7 @@ import type { ProductionImageNode, ProductionRoll } from '@dreamloom/script-core
 export function patchProductionImageNode(
   roll: ProductionRoll,
   nodeId: ProductionImageNode['id'],
-  patch: Partial<Pick<ProductionImageNode, 'prompt' | 'imageAssetId'>>,
+  patch: Partial<Pick<ProductionImageNode, 'name' | 'prompt' | 'imageAssetId'>>,
   expectedOperationId?: string,
 ): ProductionRoll | null {
   const nodes = roll.imageNodes ?? []
@@ -31,7 +31,9 @@ export function productionImageReferences(
 ): { assetId: string; label: string }[] {
   return [...(roll.imageNodes ?? [])]
     .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
-    .flatMap((node, index) =>
-      node.imageAssetId ? [{ assetId: node.imageAssetId, label: `图片 ${index + 1}` }] : [],
-    )
+    .flatMap((node, index) => {
+      if (!node.imageAssetId) return []
+      const name = node.name?.trim()
+      return [{ assetId: node.imageAssetId, label: name ? `图片「${name}」` : `图片 ${index + 1}` }]
+    })
 }

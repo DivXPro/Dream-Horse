@@ -96,7 +96,13 @@ export function ProductionToolbar() {
             ...latest,
             imageNodes: [
               ...(latest.imageNodes ?? []),
-              { id: createId('pimage') as ProductionImageNodeId, prompt: '', createdAt: now, updatedAt: now },
+              {
+                id: createId('pimage') as ProductionImageNodeId,
+                name: `图片 ${(latest.imageNodes?.length ?? 0) + 1}`,
+                prompt: '',
+                createdAt: now,
+                updatedAt: now,
+              },
             ],
           })
         }}

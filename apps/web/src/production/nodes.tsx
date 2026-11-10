@@ -262,6 +262,13 @@ export function ImageFlowNode({
   const flow = useProductionFlow()
   const { session, assetStore, settings, currentRoll, imageGen, scene, removeNode } = flow
   const node = currentRoll.roll.imageNodes?.find((item) => item.id === data.nodeId)
+  const nodeIndex = [...(currentRoll.roll.imageNodes ?? [])]
+    .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
+    .findIndex((item) => item.id === data.nodeId)
+  const defaultName = `图片 ${Math.max(0, nodeIndex) + 1}`
+  const [nameDraft, setNameDraft] = useState(node?.name || defaultName)
+  const nameDirty = useRef(false)
+  const nameNodeId = useRef(data.nodeId)
   const [draft, setDraft] = useState(node?.prompt ?? '')
   const draftDirty = useRef(false)
   const draftNodeId = useRef(data.nodeId)
@@ -269,6 +276,14 @@ export function ImageFlowNode({
   const uploadInput = useRef<HTMLInputElement>(null)
   const imageState = imageGen?.stateForRef(data.nodeId)
   const busy = uploading || imageState?.activeJob != null
+
+  useEffect(() => {
+    if (nameNodeId.current !== data.nodeId) {
+      nameNodeId.current = data.nodeId
+      nameDirty.current = false
+    }
+    if (!nameDirty.current) setNameDraft(node?.name || defaultName)
+  }, [data.nodeId, defaultName, node?.name])
 
   useEffect(() => {
     if (draftNodeId.current !== data.nodeId) {
@@ -279,6 +294,23 @@ export function ImageFlowNode({
   }, [data.nodeId, node?.prompt])
 
   if (!node) return null
+
+  const commitName = () => {
+    const latest = session.getProductionRoll(currentRoll.roll.id)
+    const current = latest?.imageNodes?.find((item) => item.id === node.id)
+    if (!latest || !current) return
+    const name = nameDraft.trim()
+    if ((current.name ?? '') === name) {
+      nameDirty.current = false
+      setNameDraft(name || defaultName)
+      return
+    }
+    const next = patchProductionImageNode(latest, node.id, { name })
+    if (next) {
+      nameDirty.current = false
+      session.upsertProductionRoll(next)
+    }
+  }
 
   const commitPrompt = () => {
     const latest = session.getProductionRoll(currentRoll.roll.id)
@@ -365,8 +397,20 @@ export function ImageFlowNode({
       }}
       className="dl-flow-card w-72"
     >
-      <div className="border-b border-border/60 px-3 py-2 text-[11px] font-semibold tracking-wide text-muted-foreground">
-        图片参考
+      <div className="border-b border-border/60 px-3 py-2">
+        <Input
+          aria-label="图片名称"
+          value={nameDraft}
+          className="nodrag h-6 border-transparent px-1 py-0 text-[11px] font-semibold tracking-wide text-muted-foreground"
+          onChange={(event) => {
+            nameDirty.current = true
+            setNameDraft(event.target.value)
+          }}
+          onBlur={commitName}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.currentTarget.blur()
+          }}
+        />
       </div>
       <div className="flex flex-col gap-2 px-3 py-2.5">
         <div className="group relative">

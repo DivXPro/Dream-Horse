@@ -455,6 +455,8 @@ export const ROLL_BUDGET_OPTIONS = [5, 8, 10, 15] as const
 /** A user-owned image node within one production roll. */
 export const ProductionImageNodeSchema = z.object({
   id: ProductionImageNodeIdSchema,
+  /** 用户可编辑的参考图名称;旧节点缺省时按创建顺序显示「图片 N」。 */
+  name: z.string().optional(),
   prompt: z.string(),
   imageAssetId: z.string().optional(),
   createdAt: z.number(),

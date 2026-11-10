@@ -2508,6 +2508,7 @@ describe('ProductionView 图片节点', () => {
     fireEvent.click(await screen.findByRole('button', { name: '添加图片' }))
     const nodeId = session.getProductionRoll(rollA.id)?.imageNodes?.[0]?.id
     expect(nodeId).toBeDefined()
+    expect(session.getProductionRoll(rollA.id)?.imageNodes?.[0]?.name).toBe('图片 1')
     expect(session.getProductionRoll(rollB.id)?.imageNodes).toBeUndefined()
     expect(await screen.findByTestId(`rf-node-image:${nodeId}`)).toBeInTheDocument()
     expect(screen.queryByTestId(`rf-edge-image:${nodeId}->shoot`)).not.toBeInTheDocument()
@@ -2525,6 +2526,20 @@ describe('ProductionView 图片节点', () => {
     expect(session.getProductionRoll(rollA.id)?.imageNodes).toEqual([])
     expect(session.getProductionRoll(rollA.id)?.nodePositions?.[`image:${nodeId}`]).toBeUndefined()
     expect(screen.queryByTestId(`rf-node-image:${nodeId}`)).not.toBeInTheDocument()
+  })
+
+  test('图片名称可编辑并持久化到当前卷', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [imageNode('pimage_1', { name: '旧名称' })],
+    })
+    renderView(session, entityStore)
+
+    const name = await screen.findByRole('textbox', { name: '图片名称' })
+    fireEvent.change(name, { target: { value: '红色雨伞' } })
+    fireEvent.blur(name)
+    expect(session.getProductionRoll(roll.id)?.imageNodes?.[0]?.name).toBe('红色雨伞')
   })
 
   test('上传成功写当前图片,失败保留旧图并提示', async () => {
@@ -2759,10 +2774,10 @@ describe('ProductionView 图片节点自动参考', () => {
       referenceMode: 'manual',
       aspectRatio: '16:9',
       imageNodes: [
-        { id: 'pimage_1' as ProductionImageNode['id'], prompt: '', imageAssetId: 'asset_extra_1', createdAt: 1, updatedAt: 1 },
+        { id: 'pimage_1' as ProductionImageNode['id'], prompt: '', name: '红色雨伞', imageAssetId: 'asset_extra_1', createdAt: 1, updatedAt: 1 },
         { id: 'pimage_2' as ProductionImageNode['id'], prompt: '', createdAt: 2, updatedAt: 2 },
         { id: 'pimage_3' as ProductionImageNode['id'], prompt: '', imageAssetId: 'asset_avatar', createdAt: 3, updatedAt: 3 },
-        { id: 'pimage_4' as ProductionImageNode['id'], prompt: '', imageAssetId: 'asset_extra_2', createdAt: 4, updatedAt: 4 },
+        { id: 'pimage_4' as ProductionImageNode['id'], prompt: '', name: '码头细节', imageAssetId: 'asset_extra_2', createdAt: 4, updatedAt: 4 },
       ],
     })
     const shot = upsertProductionShot(session, {
@@ -2789,7 +2804,7 @@ describe('ProductionView 图片节点自动参考', () => {
     const imageRequest = api.calls.find((call) => call.url.endsWith('/image-gen/jobs'))?.body
     expect(imageRequest?.referenceAssetIds).toEqual(['asset_loc', 'asset_avatar', 'asset_extra_1', 'asset_extra_2'])
     expect((imageRequest?.brief as { references: string[] }).references).toEqual([
-      '场地「旧货码头」堪景图', '角色「林萧」形象图', '图片 1', '图片 4',
+      '场地「旧货码头」堪景图', '角色「林萧」形象图', '图片「红色雨伞」', '图片「码头细节」',
     ])
 
     fireEvent.click(await screen.findByTestId(`flow-shoot-${roll.id}`))
@@ -2797,7 +2812,7 @@ describe('ProductionView 图片节点自动参考', () => {
     const videoRequest = api.calls.find((call) => call.url.endsWith('/video-gen/jobs'))?.body
     expect(videoRequest?.referenceImageAssetIds).toEqual(['asset_loc', 'asset_avatar', 'asset_extra_1', 'asset_extra_2'])
     expect((videoRequest?.brief as { references: string[] }).references).toEqual([
-      '场地「旧货码头」堪景图', '角色「林萧」形象图', '图片 1', '图片 4',
+      '场地「旧货码头」堪景图', '角色「林萧」形象图', '图片「红色雨伞」', '图片「码头细节」',
     ])
     expect(videoRequest?.firstFrameAssetId).toBe('asset_first_frame')
   })
