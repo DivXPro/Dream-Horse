@@ -15,7 +15,7 @@ export type SceneRef = { intExt: IntExt; locationId: LocationId | null }
 export type HeadingFields = { intExt: IntExt; location: string; timeOfDay: string }
 
 const HEADING_FIELDS =
-  /^(内景|外景|内外景|内\.|外\.|内外\.|INT\.|EXT\.|INT\/EXT\.)[.．。\s]*(.+?)[\s]*[-－—/／][\s]*(.+)$/
+  /^(内景|外景|内外景|内\.|外\.|内外\.|INT\.|EXT\.|INT\/EXT\.)[.．。\s]*(.+)[\s]*[-－—/／][\s]*(.+)$/
 
 /**
  * Parse a standard scene heading's raw text into structured fields. Accepts
@@ -23,6 +23,9 @@ const HEADING_FIELDS =
  * (内.|外.|内外.), or the English markers (INT.|EXT.|INT/EXT.) so a heading
  * typed in any style — including one already rendered by
  * renderSceneHeadingText — parses idempotently to the same fields.
+ * The location group is greedy: a location may contain its own separator
+ * (a sub-location like "WHITE HOUSE - MASTER BEDROOM"), so the split lands
+ * at the LAST separator, leaving the trailing time of day.
  */
 export function parseHeadingFields(rawText: string): HeadingFields | null {
   const match = HEADING_FIELDS.exec(rawText.trim())

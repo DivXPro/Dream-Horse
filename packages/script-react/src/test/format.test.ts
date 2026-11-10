@@ -259,6 +259,21 @@ describe('parseHeadingFields', () => {
     expect(parseHeadingFields('外. 茶馆后门 - 日')?.intExt).toBe('EXT')
     expect(parseHeadingFields('内外. 码头 - 夜')?.intExt).toBe('INT_EXT')
   })
+
+  // 地点名允许带子地点(以连字符分隔):解析必须切在最后一个连字符,
+  // 否则 "WHITE HOUSE - MASTER BEDROOM - DAY" 会被截成 "WHITE HOUSE"。
+  it('parses dash-containing locations by splitting at the last separator', () => {
+    expect(parseHeadingFields('INT. WHITE HOUSE - MASTER BEDROOM - DAY')).toEqual({
+      intExt: 'INT',
+      location: 'WHITE HOUSE - MASTER BEDROOM',
+      timeOfDay: 'DAY',
+    })
+    expect(parseHeadingFields('内. 白宫 - 主卧室 - 日')).toEqual({
+      intExt: 'INT',
+      location: '白宫 - 主卧室',
+      timeOfDay: '日',
+    })
+  })
 })
 
 describe('renderSceneHeadingText', () => {
@@ -288,6 +303,16 @@ describe('renderSceneHeadingText', () => {
     )
     expect(renderSceneHeadingText('外景. 茶馆后门 - 日', 'asian')).toBe(
       '茶馆后门 日 外',
+    )
+  })
+
+  it('renders dash-containing locations without truncating them', () => {
+    // 写入文档的原文是 hollywood 短标记形态;往返渲染必须保持地点全名。
+    expect(
+      renderSceneHeadingText('INT. WHITE HOUSE - MASTER BEDROOM - DAY', 'hollywood'),
+    ).toBe('内. WHITE HOUSE - MASTER BEDROOM - DAY')
+    expect(renderSceneHeadingText('内. 白宫 - 主卧室 - 日', 'hollywood')).toBe(
+      '内. 白宫 - 主卧室 - 日',
     )
   })
 
