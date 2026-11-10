@@ -3,6 +3,7 @@ import type { Tool } from 'ai'
 import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import type { AgentLlmEnvConfig } from '../agent/llm/types.js'
+import type { AgentLocale } from '../i18n/locale.js'
 import type { Db } from '../db/index.js'
 import { characters, locations, props } from '../db/schema.js'
 import type { EventBus } from '../realtime/event-bus.js'
@@ -17,6 +18,10 @@ import type { CollectedReference } from './agent-references.js'
 
 const ASPECT_RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4'] as const
 
+type LocalizedText = Record<AgentLocale, string>
+
+const pick = (text: LocalizedText, locale: AgentLocale) => text[locale]
+
 function imageSizeForAspectRatio(value: (typeof ASPECT_RATIOS)[number]) {
   switch (value) {
     case '9:16': return { width: 1080, height: 1920 }
@@ -27,15 +32,113 @@ function imageSizeForAspectRatio(value: (typeof ASPECT_RATIOS)[number]) {
   }
 }
 
-const PLANNER_SYSTEM = [
-  '你是生图参考图规划器。用户要生成一张图,提示词由用户给定,你的唯一任务是判断提示词中提到了哪些已登记的角色、场地、道具,然后调用 submit_image_job 提交生图。',
-  '规则:',
-  '- 先调用 list_characters / list_locations / list_props 查看已登记的实体(可只查你判断相关的类别)。',
-  '- 只选提示词中明确出现、或指代能唯一对应的实体;没有把握就不选,宁缺毋滥。',
-  '- 提示词提到的实体不存在时,不要编造,直接不选。',
-  '- 不要改写用户提示词,不要调用 submit_image_job 之外的任何写操作;一次任务只调用一次 submit_image_job。',
-  '- submit 后用一句话说明选了哪些实体、为什么。',
-].join('\n')
+/** 规划器面向对话模型的文案双语表(zh-CN 为迁移前原文,逐字保留)。 */
+const PLANNER_SYSTEM: LocalizedText = {
+  'zh-CN': [
+    '你是生图参考图规划器。用户要生成一张图,提示词由用户给定,你的唯一任务是判断提示词中提到了哪些已登记的角色、场地、道具,然后调用 submit_image_job 提交生图。',
+    '规则:',
+    '- 先调用 list_characters / list_locations / list_props 查看已登记的实体(可只查你判断相关的类别)。',
+    '- 只选提示词中明确出现、或指代能唯一对应的实体;没有把握就不选,宁缺毋滥。',
+    '- 提示词提到的实体不存在时,不要编造,直接不选。',
+    '- 不要改写用户提示词,不要调用 submit_image_job 之外的任何写操作;一次任务只调用一次 submit_image_job。',
+    '- submit 后用一句话说明选了哪些实体、为什么。',
+  ].join('\n'),
+  en: [
+    "You are an image reference planner. The user is generating an image from a prompt they provided; your only job is to decide which registered characters, locations, and props the prompt mentions, then call submit_image_job to submit the job.",
+    'Rules:',
+    '- First call list_characters / list_locations / list_props to inspect the registered entities (you may query only the categories you judge relevant).',
+    '- Select only entities explicitly mentioned in the prompt, or referents that map uniquely to one entity; when unsure, leave them out.',
+    '- If an entity mentioned in the prompt does not exist, do not invent it — simply skip it.',
+    '- Do not rewrite the user prompt, and do not perform any write operation other than submit_image_job; call submit_image_job exactly once per task.',
+    '- After submitting, explain in one sentence which entities you selected and why.',
+  ].join('\n'),
+}
+
+const SUBMIT_DESCRIPTION: LocalizedText = {
+  'zh-CN': '提交生图任务。入参是提示词中相关实体的 id;prompt/尺寸/回填绑定等由系统按原请求注入,不要关心。未登记的实体不要编造。一次任务只能调用一次本工具。',
+  en: 'Submit the image job. The inputs are the ids of entities relevant to the prompt; the prompt, size, and backfill binding are injected by the system from the original request — ignore them. Never invent unregistered entities. Call this tool exactly once per task.',
+}
+
+const READ_TOOL_DESCRIPTIONS = {
+  list_characters: {
+    'zh-CN': '列出剧目已登记的角色(返回 id、名字、形象描述)',
+    en: 'List the registered characters of this production (returns id, name, appearance description).',
+  },
+  list_locations: {
+    'zh-CN': '列出剧目已登记的场地(返回 id、名字、描述)',
+    en: 'List the registered locations of this production (returns id, name, description).',
+  },
+  list_props: {
+    'zh-CN': '列出剧目已登记的道具(返回 id、名字、描述)',
+    en: 'List the registered props of this production (returns id, name, description).',
+  },
+} satisfies Record<string, LocalizedText>
+
+/** 系统提示里按请求状态追加的行(对话模型面向,双语)。 */
+const plannerLines = {
+  adaptive: (locale: AgentLocale): string =>
+    locale === 'en'
+      ? 'The aspect ratio is adaptive: pick one of 16:9/9:16/1:1/4:3/3:4 in submit_image_job.aspectRatio based on the image content.'
+      : '当前画幅为 adaptive:根据画面内容在 submit_image_job.aspectRatio 选择 16:9/9:16/1:1/4:3/3:4。',
+  manual: (locale: AgentLocale): string =>
+    locale === 'en'
+      ? 'References are locked: do not select or modify entity references; only plan the aspect ratio if needed.'
+      : '参考资源已锁定:不要选择或修改实体参考,只按需规划画幅。',
+  anchor: (labels: string, locale: AgentLocale): string =>
+    locale === 'en'
+      ? `The user has explicitly added these reference assets: ${labels}. They already apply — do not re-select the corresponding entities; only add entities the prompt does not yet cover.`
+      : `用户已显性添加以下参考资源:${labels}。它们已生效,不要重复选择对应实体;你只补充提示词中尚未覆盖的实体。`,
+}
+
+/** 提交工具入参的 schema 描述(随工具描述暴露给模型)。 */
+const SUBMIT_INPUT_DESCRIPTIONS = {
+  aspectRatio: {
+    'zh-CN': '仅 adaptive 请求需要:按提示词选择画幅',
+    en: 'Only needed for adaptive requests: choose the aspect ratio based on the prompt.',
+  },
+  note: {
+    'zh-CN': '你对本次选择的简要说明(≤200字)',
+    en: 'A brief note explaining your selection (≤200 characters).',
+  },
+} satisfies Record<string, LocalizedText>
+
+/** 规划降级/能力说明写入 brief.note 的双语模板(同时回显给用户)。 */
+const planNotes = {
+  noLlm: (locale: AgentLocale) => pick({
+    'zh-CN': '(规划降级:未配置 Agent LLM)',
+    en: '(planning fallback: Agent LLM not configured)',
+  }, locale),
+  notSubmitted: (locale: AgentLocale) => pick({
+    'zh-CN': '(规划降级:Agent 未提交生图请求)',
+    en: '(planning fallback: the agent did not submit an image request)',
+  }, locale),
+  planFailed: (locale: AgentLocale, message: string) => locale === 'en'
+    ? `(planning fallback: planning failed: ${message})`
+    : `(规划降级:规划失败 ${message})`,
+  timeout: (locale: AgentLocale, ms: number) => locale === 'en'
+    ? `planning timed out (${ms}ms)`
+    : `规划超时(${ms}ms)`,
+  providerNoReferences: (locale: AgentLocale, providerId: string) => locale === 'en'
+    ? `provider ${providerId} does not support reference images`
+    : `provider ${providerId} 不支持参考图`,
+  providerNoReferencesFallback: (locale: AgentLocale, providerId: string) => locale === 'en'
+    ? `(planning fallback: provider ${providerId} does not support reference images)`
+    : `(规划降级:provider ${providerId} 不支持参考图)`,
+  missingReferences: (locale: AgentLocale, missing: string[]) => locale === 'en'
+    ? `missing reference images: ${missing.join(', ')}`
+    : `缺少参考图:${missing.join('、')}`,
+}
+
+/** 工具内抛回给模型的错误(双语;zh-CN 为迁移前原文)。 */
+const toolErrors = {
+  submitOnce: (locale: AgentLocale) => pick({
+    'zh-CN': 'submit_image_job 只能调用一次',
+    en: 'submit_image_job can only be called once',
+  }, locale),
+  entityNotFound: (kind: 'character' | 'location' | 'prop', id: string, locale: AgentLocale) => locale === 'en'
+    ? `${kind} not found: ${id} (confirm the id with list_${kind}s)`
+    : `${kind} not found: ${id}(先用 list_${kind}s 确认 id)`,
+}
 
 /**
  * provider 明确不支持参考图时,机械模式也不能带 referenceAssetIds/mask——
@@ -98,12 +201,12 @@ export class AgentImagePlanner {
   }
 
   /** 规划失败/超时的统一出口:带审计 note 走机械模式,能出图先出图。 */
-  private async directCreate(dramaId: string, body: Record<string, unknown>, note?: string) {
+  private async directCreate(dramaId: string, body: Record<string, unknown>, note: string | undefined, locale: AgentLocale) {
     const provider = this.resolveImageProvider(body)
     const unsupportedReferences = provider !== null &&
       (!provider.capabilities.modes.includes('image_to_image') || provider.capabilities.maxReferences === 0)
     const capabilityNote = unsupportedReferences && provider
-      ? `(规划降级:provider ${provider.id} 不支持参考图)`
+      ? planNotes.providerNoReferencesFallback(locale, provider.id)
       : undefined
     const sanitized = unsupportedReferences ? withoutReferences(body) : body
     const combinedNote = [note, capabilityNote].filter(Boolean).join(';') || undefined
@@ -115,7 +218,7 @@ export class AgentImagePlanner {
     return id ? (this.deps.imageGen.providers.get(id) ?? null) : null
   }
 
-  async createAgentJob(dramaId: string, body: unknown): Promise<JobDto> {
+  async createAgentJob(dramaId: string, body: unknown, locale: AgentLocale = 'zh-CN'): Promise<JobDto> {
     const b = body as Record<string, unknown>
     if (typeof b !== 'object' || b === null) {
       throw new ImageGenError('INVALID_REQUEST', 'job body must be an object')
@@ -132,20 +235,20 @@ export class AgentImagePlanner {
     const adaptiveAspectRatio = b['aspectRatio'] === 'adaptive'
     const referenceMode = b['referenceMode'] === 'manual' ? 'manual' : 'agent'
     // provider 解析失败交给 service 抛同款错误(可能是未配置,应暴露而非降级)。
-    if (!provider) return this.directCreate(dramaId, b)
+    if (!provider) return this.directCreate(dramaId, b, undefined, locale)
 
     // 固定画幅且 provider 不支持参考图时无需 LLM;adaptive 仍需规划画幅。
     if (
       !adaptiveAspectRatio &&
       (!provider.capabilities.modes.includes('image_to_image') || provider.capabilities.maxReferences === 0)
     ) {
-      return this.directCreate(dramaId, b)
+      return this.directCreate(dramaId, b, undefined, locale)
     }
 
     const llmProviderId = this.deps.llm.defaultProvider
     const llmProvider = llmProviderId ? this.deps.llm.providers.get(llmProviderId) : undefined
     if (!llmProvider) {
-      return this.directCreate(dramaId, b, '(规划降级:未配置 Agent LLM)')
+      return this.directCreate(dramaId, b, planNotes.noLlm(locale), locale)
     }
 
     const anchorAssetIds = Array.isArray(b['referenceAssetIds']) ? (b['referenceAssetIds'] as string[]) : []
@@ -156,18 +259,16 @@ export class AgentImagePlanner {
     let submission: Promise<JobDto> | null = null
 
     const submitTool = tool({
-      description:
-        '提交生图任务。入参是提示词中相关实体的 id;prompt/尺寸/回填绑定等由系统按原请求注入,不要关心。' +
-        '未登记的实体不要编造。一次任务只能调用一次本工具。',
+      description: SUBMIT_DESCRIPTION[locale],
       inputSchema: z.object({
         characterIds: z.array(z.string().min(1).max(100)).max(8).optional(),
         locationIds: z.array(z.string().min(1).max(100)).max(4).optional(),
         propIds: z.array(z.string().min(1).max(100)).max(8).optional(),
-        aspectRatio: z.enum(ASPECT_RATIOS).optional().describe('仅 adaptive 请求需要:按提示词选择画幅'),
-        note: z.string().max(200).optional().describe('你对本次选择的简要说明(≤200字)'),
+        aspectRatio: z.enum(ASPECT_RATIOS).optional().describe(SUBMIT_INPUT_DESCRIPTIONS.aspectRatio[locale]),
+        note: z.string().max(200).optional().describe(SUBMIT_INPUT_DESCRIPTIONS.note[locale]),
       }),
       execute: async (input) => {
-        if (submission) throw new Error('submit_image_job 只能调用一次')
+        if (submission) throw new Error(toolErrors.submitOnce(locale))
         const collected: CollectedReference[] = []
         const missing: string[] = []
         if (referenceMode === 'agent') {
@@ -178,7 +279,7 @@ export class AgentImagePlanner {
               .from(characters)
               .where(and(eq(characters.id, id), eq(characters.dramaId, dramaId)))
           )[0]
-          if (!row) throw new Error(`character not found: ${id}(先用 list_characters 确认 id)`)
+          if (!row) throw new Error(toolErrors.entityNotFound('character', id, locale))
           if (row.avatarAssetId) collected.push({ assetId: row.avatarAssetId, label: `角色「${row.name}」形象图` })
           if (row.stylingAssetId) collected.push({ assetId: row.stylingAssetId, label: `角色「${row.name}」定妆照` })
           if (!row.avatarAssetId && !row.stylingAssetId) missing.push(`角色「${row.name}」`)
@@ -187,14 +288,14 @@ export class AgentImagePlanner {
           const row = (
             await db.select().from(locations).where(and(eq(locations.id, id), eq(locations.dramaId, dramaId)))
           )[0]
-          if (!row) throw new Error(`location not found: ${id}(先用 list_locations 确认 id)`)
+          if (!row) throw new Error(toolErrors.entityNotFound('location', id, locale))
           if (row.imageAssetId) collected.push({ assetId: row.imageAssetId, label: `场地「${row.name}」堪景图` })
           if (row.topViewAssetId) collected.push({ assetId: row.topViewAssetId, label: `场地「${row.name}」俯视布局图` })
           if (!row.imageAssetId) missing.push(`场地「${row.name}」`)
         }
         for (const id of input.propIds ?? []) {
           const row = (await db.select().from(props).where(and(eq(props.id, id), eq(props.dramaId, dramaId))))[0]
-          if (!row) throw new Error(`prop not found: ${id}(先用 list_props 确认 id)`)
+          if (!row) throw new Error(toolErrors.entityNotFound('prop', id, locale))
           if (row.imageAssetId) collected.push({ assetId: row.imageAssetId, label: `道具「${row.name}」设定图` })
           if (!row.imageAssetId) missing.push(`道具「${row.name}」`)
         }
@@ -204,11 +305,11 @@ export class AgentImagePlanner {
           : mergeAgentReferences({ anchorAssetIds, anchorLabels, collected, maxReferences })
         const priorBrief = (b['brief'] as Record<string, unknown> | undefined) ?? {}
         const capabilityNote = !provider.capabilities.modes.includes('image_to_image') || provider.capabilities.maxReferences === 0
-          ? `provider ${provider.id} 不支持参考图`
+          ? planNotes.providerNoReferences(locale, provider.id)
           : undefined
         const selectionNote = [
           input.note,
-          ...(missing.length > 0 ? [`缺少参考图:${missing.join('、')}`] : []),
+          ...(missing.length > 0 ? [planNotes.missingReferences(locale, missing)] : []),
           capabilityNote,
         ].filter(Boolean).join(';').slice(0, 200) || undefined
         const jobBody = {
@@ -233,7 +334,7 @@ export class AgentImagePlanner {
 
     const readTools: Record<string, Tool> = {
       list_characters: tool({
-        description: '列出剧目已登记的角色(返回 id、名字、形象描述)',
+        description: READ_TOOL_DESCRIPTIONS.list_characters[locale],
         inputSchema: z.object({}),
         execute: async () => ({
           characters: (
@@ -245,7 +346,7 @@ export class AgentImagePlanner {
         }),
       }),
       list_locations: tool({
-        description: '列出剧目已登记的场地(返回 id、名字、描述)',
+        description: READ_TOOL_DESCRIPTIONS.list_locations[locale],
         inputSchema: z.object({}),
         execute: async () => ({
           locations: (
@@ -257,7 +358,7 @@ export class AgentImagePlanner {
         }),
       }),
       list_props: tool({
-        description: '列出剧目已登记的道具(返回 id、名字、描述)',
+        description: READ_TOOL_DESCRIPTIONS.list_props[locale],
         inputSchema: z.object({}),
         execute: async () => ({
           props: (
@@ -277,21 +378,21 @@ export class AgentImagePlanner {
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
         controller.abort()
-        reject(new Error(`规划超时(${this.planTimeoutMs}ms)`))
+        reject(new Error(planNotes.timeout(locale, this.planTimeoutMs)))
       }, this.planTimeoutMs)
     })
     const planning = generateText({
       model: llmProvider.model(),
       system: [
-        PLANNER_SYSTEM,
-        ...(adaptiveAspectRatio ? ['当前画幅为 adaptive:根据画面内容在 submit_image_job.aspectRatio 选择 16:9/9:16/1:1/4:3/3:4。'] : []),
-        ...(referenceMode === 'manual' ? ['参考资源已锁定:不要选择或修改实体参考,只按需规划画幅。'] : []),
+        PLANNER_SYSTEM[locale],
+        ...(adaptiveAspectRatio ? [plannerLines.adaptive(locale)] : []),
+        ...(referenceMode === 'manual' ? [plannerLines.manual(locale)] : []),
         // 显性参考(画布卡片 + 手动资源)已作为锚点注入:Agent 只补充未覆盖实体。
         ...(referenceMode === 'agent' && anchorLabels.length > 0
-          ? [`用户已显性添加以下参考资源:${anchorLabels.join('、')}。它们已生效,不要重复选择对应实体;你只补充提示词中尚未覆盖的实体。`]
+          ? [plannerLines.anchor(anchorLabels.join('、'), locale)]
           : []),
       ].join('\n'),
-      prompt: `要生成的画面提示词:\n${prompt}`,
+      prompt: `${locale === 'en' ? 'Prompt for the image to generate:' : '要生成的画面提示词:'}\n${prompt}`,
       tools: { ...(referenceMode === 'agent' ? readTools : {}), submit_image_job: submitTool },
       stopWhen: stepCountIs(4),
       maxRetries: 1,
@@ -305,7 +406,7 @@ export class AgentImagePlanner {
       const call = result.steps.flatMap((s) => s.toolCalls).find((tc) => tc.toolName === 'submit_image_job')
       if (!call || !submitted) {
         if (submission) return submission
-        return this.directCreate(dramaId, b, '(规划降级:Agent 未提交生图请求)')
+        return this.directCreate(dramaId, b, planNotes.notSubmitted(locale), locale)
       }
       return submitted
     } catch (err) {
@@ -315,7 +416,8 @@ export class AgentImagePlanner {
       return this.directCreate(
         dramaId,
         b,
-        `(规划降级:规划失败 ${err instanceof Error ? err.message : String(err)})`,
+        planNotes.planFailed(locale, err instanceof Error ? err.message : String(err)),
+        locale,
       )
     } finally {
       if (timer) clearTimeout(timer)

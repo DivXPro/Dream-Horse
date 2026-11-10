@@ -478,3 +478,111 @@ test('智能补全:显性锚点标签注入规划提示,要求 Agent 只补充�
   expect(capturedPrompt).toContain('角色「林萧」形象图')
   expect(capturedPrompt).toContain('补充')
 })
+
+const CJK = /[一-鿿]/
+
+type CapturedCall = {
+  prompt: unknown
+  tools: { name: string; description?: string }[] | undefined
+}
+
+function captureModel(steps: GenerateResult[]) {
+  const calls: CapturedCall[] = []
+  const model = new MockLanguageModelV4({
+    doGenerate: async (options) => {
+      calls.push({ prompt: options.prompt, tools: options.tools as CapturedCall['tools'] })
+      const step = steps.shift()
+      if (!step) throw new Error('no more steps')
+      return step
+    },
+  })
+  return { model, calls }
+}
+
+function messageTexts(prompt: unknown, role: string): string {
+  return (prompt as { role?: string; content?: unknown }[])
+    .filter((m) => m.role === role)
+    .flatMap((m) => contentTexts(m.content))
+    .join('\n')
+}
+
+function contentTexts(content: unknown): string[] {
+  if (typeof content === 'string') return [content]
+  if (!Array.isArray(content)) return []
+  return content.map((c) => (typeof c === 'string' ? c : ((c as { text?: string }).text ?? '')))
+}
+
+function capturedModelText(call: CapturedCall): string {
+  const body = (call.prompt as { content?: unknown }[]).flatMap((m) => contentTexts(m.content)).join('\n')
+  const toolText = (call.tools ?? []).map((t) => `${t.name}: ${t.description ?? ''}`).join('\n')
+  return `${body}\n${toolText}`
+}
+
+const VIDEO_PLANNER_SYSTEM_ZH = [
+  '你是视频外观参考规划器。根据本次整卷提示词与镜头时间轴,判断明确提到了哪些已登记的角色、场地、道具,然后调用 submit_video_job。',
+  '规则:',
+  '- 先调用 list_characters / list_locations / list_props 查看实体(可只查相关类别)。',
+  '- 只选提示词或时间轴明确出现、或指代能唯一对应的实体;没有把握就不选。',
+  '- 不存在的实体不要编造;实体缺少图片时仍提交,由系统记录缺少参考图。',
+  '- 不要改写提示词、时间轴、首帧、尾帧或关键帧;一次任务只调用一次 submit_video_job。',
+].join('\n')
+
+test('locale=zh-CN 时系统提示、用户提示与提交工具描述保持迁移前原文', async () => {
+  const { model, calls } = captureModel([toolCallStep({}), textStep('ok')])
+  const plan = new AgentVideoPlanner({
+    db,
+    storage: storage(),
+    videoGen: fakeVideoGen(),
+    llm: {
+      providers: new Map([['mock', { id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => model }]]),
+      defaultProvider: 'mock',
+    },
+    planTimeoutMs: 2000,
+  })
+  await plan.createAgentJob(WS, rollBody(), 'zh-CN')
+  expect(calls.length).toBeGreaterThan(0)
+  const call = calls[0]!
+  expect(messageTexts(call.prompt, 'system')).toBe(VIDEO_PLANNER_SYSTEM_ZH)
+  const body = rollBody()
+  expect(messageTexts(call.prompt, 'user')).toBe(
+    `本次整卷内容:\n${body.prompt}\n镜头时间轴:\n${JSON.stringify(body.timeline)}`,
+  )
+  const submit = (call.tools ?? []).find((t) => t.name === 'submit_video_job')
+  expect(submit?.description).toBe('提交视频任务。只需选择相关实体 id;adaptive 请求另选画幅。其他参数由系统按原请求注入。')
+})
+
+test('locale=en 时规划器面向模型的输出(系统提示/用户提示/工具描述)无中文', async () => {
+  const anchor = await seedEntityImage('character', 'video_anchor_en', 'Lin Xiao')
+  const { model, calls } = captureModel([toolCallStep({ aspectRatio: '9:16' }), textStep('ok')])
+  const plan = new AgentVideoPlanner({
+    db,
+    storage: storage(),
+    videoGen: fakeVideoGen(),
+    llm: {
+      providers: new Map([['mock', { id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => model }]]),
+      defaultProvider: 'mock',
+    },
+    planTimeoutMs: 2000,
+  })
+  await plan.createAgentJob(WS, {
+    prompt: 'Rainy night, Lin Xiao runs across the pier',
+    mode: 'text_to_video',
+    aspectRatio: 'adaptive',
+    durationSec: 5,
+    resolution: '720p',
+    sceneId: 'scene_en',
+    rollId: 'roll_en',
+    timeline: [{ text: 'Lin Xiao runs across the pier', durationSec: 5, shotId: 'shot_en' }],
+    brief: {
+      shotDescription: 'dock chase',
+      camera: {},
+      characters: [],
+      location: null,
+      shots: [],
+      references: ['Character "Lin Xiao" portrait'],
+    },
+    referenceImageAssetIds: [anchor],
+  }, 'en')
+  expect(calls.length).toBeGreaterThan(0)
+  for (const call of calls) expect(capturedModelText(call)).not.toMatch(CJK)
+})

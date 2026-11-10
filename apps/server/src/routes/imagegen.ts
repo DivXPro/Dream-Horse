@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { AgentImagePlanner } from '../imagegen/agent-planner.js'
 import { ImageGenError, isImageGenError } from '../imagegen/errors.js'
+import { resolveAgentLocale } from '../i18n/locale.js'
 import { ImageGenService } from '../imagegen/service.js'
 
 function errorEnvelope(reply: FastifyReply, err: ImageGenError) {
@@ -55,7 +56,11 @@ export function imageGenRoutes(app: FastifyInstance) {
   app.post('/api/dramas/:dramaId/image-gen/agent-jobs', async (request, reply) => {
     const { dramaId } = request.params as { dramaId: string }
     try {
-      const job = await createPlanner().createAgentJob(dramaId, request.body)
+      const job = await createPlanner().createAgentJob(
+        dramaId,
+        request.body,
+        resolveAgentLocale(request.headers['accept-language']),
+      )
       return { job }
     } catch (err) {
       if (isImageGenError(err)) return errorEnvelope(reply, err)

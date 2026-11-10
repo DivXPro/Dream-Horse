@@ -3,6 +3,7 @@ import type { Tool } from 'ai'
 import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import type { AgentLlmEnvConfig } from '../agent/llm/types.js'
+import type { AgentLocale } from '../i18n/locale.js'
 import type { Db } from '../db/index.js'
 import { characters, locations, props } from '../db/schema.js'
 import type { ObjectStorage } from '../storage/types.js'
@@ -16,14 +17,115 @@ import type { JobDto } from './service.js'
 const ASPECT_RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4'] as const
 const NOTE_MAX = 200
 
-const PLANNER_SYSTEM = [
-  '你是视频外观参考规划器。根据本次整卷提示词与镜头时间轴,判断明确提到了哪些已登记的角色、场地、道具,然后调用 submit_video_job。',
-  '规则:',
-  '- 先调用 list_characters / list_locations / list_props 查看实体(可只查相关类别)。',
-  '- 只选提示词或时间轴明确出现、或指代能唯一对应的实体;没有把握就不选。',
-  '- 不存在的实体不要编造;实体缺少图片时仍提交,由系统记录缺少参考图。',
-  '- 不要改写提示词、时间轴、首帧、尾帧或关键帧;一次任务只调用一次 submit_video_job。',
-].join('\n')
+type LocalizedText = Record<AgentLocale, string>
+
+const pick = (text: LocalizedText, locale: AgentLocale) => text[locale]
+
+/** 规划器面向对话模型的文案双语表(zh-CN 为迁移前原文,逐字保留)。 */
+const PLANNER_SYSTEM: LocalizedText = {
+  'zh-CN': [
+    '你是视频外观参考规划器。根据本次整卷提示词与镜头时间轴,判断明确提到了哪些已登记的角色、场地、道具,然后调用 submit_video_job。',
+    '规则:',
+    '- 先调用 list_characters / list_locations / list_props 查看实体(可只查相关类别)。',
+    '- 只选提示词或时间轴明确出现、或指代能唯一对应的实体;没有把握就不选。',
+    '- 不存在的实体不要编造;实体缺少图片时仍提交,由系统记录缺少参考图。',
+    '- 不要改写提示词、时间轴、首帧、尾帧或关键帧;一次任务只调用一次 submit_video_job。',
+  ].join('\n'),
+  en: [
+    'You are a video appearance-reference planner. Based on this roll\'s prompt and the shot timeline, decide which registered characters, locations, and props are explicitly referenced, then call submit_video_job.',
+    'Rules:',
+    '- First call list_characters / list_locations / list_props to inspect the registered entities (you may query only the categories you judge relevant).',
+    '- Select only entities explicitly mentioned in the prompt or timeline, or referents that map uniquely to one entity; when unsure, leave them out.',
+    '- Never invent entities that do not exist; if an entity has no image, still submit — the system records the missing reference.',
+    '- Do not rewrite the prompt, timeline, first frame, last frame, or keyframes; call submit_video_job exactly once per task.',
+  ].join('\n'),
+}
+
+const SUBMIT_DESCRIPTION: LocalizedText = {
+  'zh-CN': '提交视频任务。只需选择相关实体 id;adaptive 请求另选画幅。其他参数由系统按原请求注入。',
+  en: 'Submit the video job. Only select the ids of relevant entities; for adaptive requests also choose the aspect ratio. All other parameters are injected by the system from the original request.',
+}
+
+const READ_TOOL_DESCRIPTIONS = {
+  list_characters: {
+    'zh-CN': '列出剧目角色(id、名字、形象描述)',
+    en: 'List the characters of this production (id, name, appearance description).',
+  },
+  list_locations: {
+    'zh-CN': '列出剧目场地(id、名字、描述)',
+    en: 'List the locations of this production (id, name, description).',
+  },
+  list_props: {
+    'zh-CN': '列出剧目道具(id、名字、描述)',
+    en: 'List the props of this production (id, name, description).',
+  },
+} satisfies Record<string, LocalizedText>
+
+/** 系统提示里按请求状态追加的行(对话模型面向,双语)。 */
+const plannerLines = {
+  adaptive: (ratios: string, locale: AgentLocale): string =>
+    locale === 'en'
+      ? `The aspect ratio is adaptive: choose one of ${ratios} in submit_video_job.aspectRatio.`
+      : `当前画幅为 adaptive:在 submit_video_job.aspectRatio 选择 ${ratios}。`,
+  manual: (locale: AgentLocale): string =>
+    locale === 'en'
+      ? 'References are locked: do not select or modify entity references; only plan the aspect ratio if needed.'
+      : '参考资源已锁定:不要选择或修改实体参考,只按需规划画幅。',
+  anchor: (labels: string, locale: AgentLocale): string =>
+    locale === 'en'
+      ? `The user has explicitly added these reference assets: ${labels}. They already apply — do not re-select the corresponding entities; only add entities the prompt does not yet cover.`
+      : `用户已显性添加以下参考资源:${labels}。它们已生效,不要重复选择对应实体;你只补充提示词中尚未覆盖的实体。`,
+}
+
+/** 提交工具入参的 schema 描述(随工具描述暴露给模型)。 */
+const SUBMIT_INPUT_DESCRIPTIONS = {
+  aspectRatio: {
+    'zh-CN': '仅 adaptive 请求需要:按整卷内容选择画幅',
+    en: 'Only needed for adaptive requests: choose the aspect ratio based on the roll content.',
+  },
+  note: {
+    'zh-CN': '本次选择说明(≤200字)',
+    en: 'A brief note on your selection (≤200 characters).',
+  },
+} satisfies Record<string, LocalizedText>
+
+/** 规划降级/能力说明写入 brief.note 的双语模板(同时回显给用户)。 */
+const planNotes = {
+  noLlm: (locale: AgentLocale) => pick({
+    'zh-CN': '(规划降级:未配置 Agent LLM)',
+    en: '(planning fallback: Agent LLM not configured)',
+  }, locale),
+  notSubmitted: (locale: AgentLocale) => pick({
+    'zh-CN': '(规划降级:Agent 未提交视频请求)',
+    en: '(planning fallback: the agent did not submit a video request)',
+  }, locale),
+  planFailed: (locale: AgentLocale, message: string) => locale === 'en'
+    ? `(planning fallback: planning failed: ${message})`
+    : `(规划降级:规划失败 ${message})`,
+  timeout: (locale: AgentLocale, ms: number) => locale === 'en'
+    ? `planning timed out (${ms}ms)`
+    : `规划超时(${ms}ms)`,
+  noReferences: (locale: AgentLocale, providerId: string) => locale === 'en'
+    ? `provider ${providerId} does not support reference images, continued without them`
+    : `provider ${providerId} 不支持参考图,已继续生成`,
+  noMixedReferences: (locale: AgentLocale, providerId: string) => locale === 'en'
+    ? `provider ${providerId} cannot mix appearance references with first/last frames or keyframes; kept the frames and continued`
+    : `provider ${providerId} 不能混用外观参考与首帧/关键帧,已保留帧并继续生成`,
+  missingReferences: (locale: AgentLocale, missing: string[]) => locale === 'en'
+    ? `missing reference images: ${missing.join(', ')}`
+    : `缺少参考图:${missing.join('、')}`,
+}
+
+/** 工具内抛回给模型的错误(双语;zh-CN 为迁移前原文)。 */
+const toolErrors = {
+  submitOnce: (locale: AgentLocale) => pick({
+    'zh-CN': 'submit_video_job 只能调用一次',
+    en: 'submit_video_job can only be called once',
+  }, locale),
+  entityNotFound: (kind: 'character' | 'location' | 'prop', id: string, locale: AgentLocale) => locale === 'en'
+    ? `${kind} not found: ${id} (confirm the id with list_${kind}s)`
+    : `${kind} not found: ${id}(先用 list_${kind}s 确认 id)`,
+}
 
 type Body = Record<string, unknown>
 
@@ -125,26 +227,26 @@ export class AgentVideoPlanner {
     return fallback ? { ...body, aspectRatio: fallback } : body
   }
 
-  private capabilityNote(body: Body): string | undefined {
+  private capabilityNote(body: Body, locale: AgentLocale): string | undefined {
     const provider = this.resolveVideoProvider(body)
     if (!provider) return undefined
     if ((provider.capabilities.maxReferenceImages ?? 0) === 0) {
-      return `provider ${provider.id} 不支持参考图,已继续生成`
+      return planNotes.noReferences(locale, provider.id)
     }
     if (hasFrames(body) && provider.capabilities.supports.mixedReferences !== true) {
-      return `provider ${provider.id} 不能混用外观参考与首帧/关键帧,已保留帧并继续生成`
+      return planNotes.noMixedReferences(locale, provider.id)
     }
     return undefined
   }
 
   /** 规划失败/能力降级的统一出口:保留安全锚点,禁止 service 再自动拼接。 */
-  private async directCreate(dramaId: string, body: Body, note?: string): Promise<JobDto> {
+  private async directCreate(dramaId: string, body: Body, note: string | undefined, locale: AgentLocale): Promise<JobDto> {
     const resolvedBody = this.withAdaptiveFallback(body)
     const provider = this.resolveVideoProvider(resolvedBody)
     // 让 service 抛原始 provider 未配置/未知错误,不把配置问题吞成降级。
     if (!provider) return this.videoService.createJob(dramaId, { ...resolvedBody, autoReferences: false })
 
-    const capabilityNote = this.capabilityNote(resolvedBody)
+    const capabilityNote = this.capabilityNote(resolvedBody, locale)
     const anchorAssetIds = Array.isArray(resolvedBody['referenceImageAssetIds'])
       ? (resolvedBody['referenceImageAssetIds'] as string[])
       : []
@@ -164,7 +266,7 @@ export class AgentVideoPlanner {
     })
   }
 
-  async createAgentJob(dramaId: string, body: unknown): Promise<JobDto> {
+  async createAgentJob(dramaId: string, body: unknown, locale: AgentLocale = 'zh-CN'): Promise<JobDto> {
     if (typeof body !== 'object' || body === null) {
       throw new VideoGenError('INVALID_REQUEST', 'job body must be an object')
     }
@@ -175,17 +277,17 @@ export class AgentVideoPlanner {
     }
 
     const provider = this.resolveVideoProvider(b)
-    if (!provider) return this.directCreate(dramaId, b)
+    if (!provider) return this.directCreate(dramaId, b, undefined, locale)
     const adaptiveAspectRatio = b['aspectRatio'] === 'adaptive'
     const referenceMode = b['referenceMode'] === 'manual' ? 'manual' : 'agent'
     const supportedAspectRatios = ASPECT_RATIOS.filter((ratio) => provider.capabilities.aspectRatios.includes(ratio))
 
     // 固定画幅且外观参考必然被能力降级时,无需花费一次 LLM 规划。
-    if (!adaptiveAspectRatio && this.capabilityNote(b)) return this.directCreate(dramaId, b)
+    if (!adaptiveAspectRatio && this.capabilityNote(b, locale)) return this.directCreate(dramaId, b, undefined, locale)
 
     const llmProviderId = this.deps.llm.defaultProvider
     const llmProvider = llmProviderId ? this.deps.llm.providers.get(llmProviderId) : undefined
-    if (!llmProvider) return this.directCreate(dramaId, b, '(规划降级:未配置 Agent LLM)')
+    if (!llmProvider) return this.directCreate(dramaId, b, planNotes.noLlm(locale), locale)
 
     const db = this.deps.db
     // 显性锚点(画布卡片 + 手动资源)的标签,用于让 Agent 只补充未覆盖实体。
@@ -195,16 +297,16 @@ export class AgentVideoPlanner {
     let submitted: JobDto | null = null
     let submission: Promise<JobDto> | null = null
     const submitTool = tool({
-      description: '提交视频任务。只需选择相关实体 id;adaptive 请求另选画幅。其他参数由系统按原请求注入。',
+      description: SUBMIT_DESCRIPTION[locale],
       inputSchema: z.object({
         characterIds: z.array(z.string().min(1).max(100)).max(8).optional(),
         locationIds: z.array(z.string().min(1).max(100)).max(4).optional(),
         propIds: z.array(z.string().min(1).max(100)).max(8).optional(),
-        aspectRatio: z.enum(ASPECT_RATIOS).optional().describe('仅 adaptive 请求需要:按整卷内容选择画幅'),
-        note: z.string().max(NOTE_MAX).optional().describe('本次选择说明(≤200字)'),
+        aspectRatio: z.enum(ASPECT_RATIOS).optional().describe(SUBMIT_INPUT_DESCRIPTIONS.aspectRatio[locale]),
+        note: z.string().max(NOTE_MAX).optional().describe(SUBMIT_INPUT_DESCRIPTIONS.note[locale]),
       }),
       execute: async (input) => {
-        if (submission) throw new Error('submit_video_job 只能调用一次')
+        if (submission) throw new Error(toolErrors.submitOnce(locale))
         const collected: CollectedReference[] = []
         const missing: string[] = []
         if (referenceMode === 'agent') {
@@ -212,7 +314,7 @@ export class AgentVideoPlanner {
             const row = (
               await db.select().from(characters).where(and(eq(characters.id, id), eq(characters.dramaId, dramaId)))
             )[0]
-            if (!row) throw new Error(`character not found: ${id}(先用 list_characters 确认 id)`)
+            if (!row) throw new Error(toolErrors.entityNotFound('character', id, locale))
             if (row.avatarAssetId) collected.push({ assetId: row.avatarAssetId, label: `角色「${row.name}」形象图` })
             if (row.stylingAssetId) collected.push({ assetId: row.stylingAssetId, label: `角色「${row.name}」定妆照` })
             if (!row.avatarAssetId && !row.stylingAssetId) missing.push(`角色「${row.name}」`)
@@ -221,19 +323,19 @@ export class AgentVideoPlanner {
             const row = (
               await db.select().from(locations).where(and(eq(locations.id, id), eq(locations.dramaId, dramaId)))
             )[0]
-            if (!row) throw new Error(`location not found: ${id}(先用 list_locations 确认 id)`)
+            if (!row) throw new Error(toolErrors.entityNotFound('location', id, locale))
             if (row.imageAssetId) collected.push({ assetId: row.imageAssetId, label: `场地「${row.name}」堪景图` })
             if (!row.imageAssetId) missing.push(`场地「${row.name}」`)
           }
           for (const id of input.propIds ?? []) {
             const row = (await db.select().from(props).where(and(eq(props.id, id), eq(props.dramaId, dramaId))))[0]
-            if (!row) throw new Error(`prop not found: ${id}(先用 list_props 确认 id)`)
+            if (!row) throw new Error(toolErrors.entityNotFound('prop', id, locale))
             if (row.imageAssetId) collected.push({ assetId: row.imageAssetId, label: `道具「${row.name}」设定图` })
             if (!row.imageAssetId) missing.push(`道具「${row.name}」`)
           }
         }
 
-        const capabilityNote = this.capabilityNote(b)
+        const capabilityNote = this.capabilityNote(b, locale)
         const anchorAssetIds = Array.isArray(b['referenceImageAssetIds'])
           ? (b['referenceImageAssetIds'] as string[])
           : []
@@ -247,7 +349,7 @@ export class AgentVideoPlanner {
         })
         const selectionNote = [
           input.note,
-          ...(missing.length > 0 ? [`缺少参考图:${missing.join('、')}`] : []),
+          ...(missing.length > 0 ? [planNotes.missingReferences(locale, missing)] : []),
           capabilityNote,
         ].filter(Boolean).join(';') || undefined
         submission = this.videoService.createJob(dramaId, {
@@ -268,7 +370,7 @@ export class AgentVideoPlanner {
 
     const readTools: Record<string, Tool> = {
       list_characters: tool({
-        description: '列出剧目角色(id、名字、形象描述)',
+        description: READ_TOOL_DESCRIPTIONS.list_characters[locale],
         inputSchema: z.object({}),
         execute: async () => ({
           characters: (
@@ -278,7 +380,7 @@ export class AgentVideoPlanner {
         }),
       }),
       list_locations: tool({
-        description: '列出剧目场地(id、名字、描述)',
+        description: READ_TOOL_DESCRIPTIONS.list_locations[locale],
         inputSchema: z.object({}),
         execute: async () => ({
           locations: (
@@ -288,7 +390,7 @@ export class AgentVideoPlanner {
         }),
       }),
       list_props: tool({
-        description: '列出剧目道具(id、名字、描述)',
+        description: READ_TOOL_DESCRIPTIONS.list_props[locale],
         inputSchema: z.object({}),
         execute: async () => ({
           props: (
@@ -307,21 +409,26 @@ export class AgentVideoPlanner {
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
         controller.abort()
-        reject(new Error(`规划超时(${this.planTimeoutMs}ms)`))
+        reject(new Error(planNotes.timeout(locale, this.planTimeoutMs)))
       }, this.planTimeoutMs)
     })
     const planning = generateText({
       model: llmProvider.model(),
       system: [
-        PLANNER_SYSTEM,
-        ...(adaptiveAspectRatio ? [`当前画幅为 adaptive:在 submit_video_job.aspectRatio 选择 ${supportedAspectRatios.join('/')}。`] : []),
-        ...(referenceMode === 'manual' ? ['参考资源已锁定:不要选择或修改实体参考,只按需规划画幅。'] : []),
+        PLANNER_SYSTEM[locale],
+        ...(adaptiveAspectRatio ? [plannerLines.adaptive(supportedAspectRatios.join('/'), locale)] : []),
+        ...(referenceMode === 'manual' ? [plannerLines.manual(locale)] : []),
         // 显性参考已作为锚点注入:Agent 只补充画布/手动资源未覆盖的实体。
         ...(referenceMode === 'agent' && anchorLabels.length > 0
-          ? [`用户已显性添加以下参考资源:${anchorLabels.join('、')}。它们已生效,不要重复选择对应实体;你只补充提示词中尚未覆盖的实体。`]
+          ? [plannerLines.anchor(anchorLabels.join('、'), locale)]
           : []),
       ].join('\n'),
-      prompt: `本次整卷内容:\n${prompt}\n镜头时间轴:\n${JSON.stringify(timeline)}`,
+      prompt: [
+        locale === 'en' ? 'Content of this roll:' : '本次整卷内容:',
+        prompt,
+        locale === 'en' ? 'Shot timeline:' : '镜头时间轴:',
+        JSON.stringify(timeline),
+      ].join('\n'),
       tools: { ...(referenceMode === 'agent' ? readTools : {}), submit_video_job: submitTool },
       stopWhen: stepCountIs(4),
       maxRetries: 1,
@@ -334,7 +441,7 @@ export class AgentVideoPlanner {
       const call = result.steps.flatMap((step) => step.toolCalls).find((tc) => tc.toolName === 'submit_video_job')
       if (!call || !submitted) {
         if (submission) return submission
-        return this.directCreate(dramaId, b, '(规划降级:Agent 未提交视频请求)')
+        return this.directCreate(dramaId, b, planNotes.notSubmitted(locale), locale)
       }
       return submitted
     } catch (err) {
@@ -345,7 +452,8 @@ export class AgentVideoPlanner {
       return this.directCreate(
         dramaId,
         b,
-        `(规划降级:规划失败 ${err instanceof Error ? err.message : String(err)})`,
+        planNotes.planFailed(locale, err instanceof Error ? err.message : String(err)),
+        locale,
       )
     } finally {
       if (timer) clearTimeout(timer)
