@@ -14,10 +14,13 @@ import type { ParserInput, ParserSuggestion } from './types.js'
 //   - 内景|外景|内外景 + location + time                          → createSceneHeading (0.85)
 //   - a bracketed all-caps prop marker                           → createProp (0.7)
 // Prose and other free text produce nothing.
+// The heading's location group is greedy: a location may contain its own
+// separator (a sub-location like "白宫 - 主卧室"), so the split lands at the
+// LAST separator, leaving the trailing time of day.
 
 const CUE_LINE = /^[\p{Script=Han}A-Za-z\s（）()：:]+$/u
 const CUE_NAME = /^[\p{Script=Han}A-Z\s]+$/u
-const SCENE_HEADING = /^(内景|外景|内外景)[.．。\s]*(.+?)[\s]*[-－—/／][\s]*(.+)$/
+const SCENE_HEADING = /^(内景|外景|内外景)[.．。\s]*(.+)[\s]*[-－—/／][\s]*(.+)$/
 const PROP_MARKER = /^\[([\p{Script=Han}A-Z\s]+)\]$/u
 
 export function parseScript(input: ParserInput): ParserSuggestion[] {
