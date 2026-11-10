@@ -1,6 +1,7 @@
 import { Extension } from '@tiptap/core'
 import type { CommandProps } from '@tiptap/core'
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
+import type { Transaction } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { SCRIPT_BLOCK_TYPES, createId } from '@dreamloom/script-core'
 import type { ScriptBlockType } from '@dreamloom/script-core'
@@ -116,17 +117,53 @@ export const ScriptTabCycleExtension = () =>
             if (!transactions.some((tr) => tr.docChanged)) return null
             if (newState.doc.childCount !== 1) return null
             const only = newState.doc.firstChild
+            // 空文档填充/defaultBlockAt 造出的裸 sceneHeading:整块换成带 id 的
+            // 空 action(单场空文档的 UX 入口应是 action)。
             if (
-              only?.type.name !== 'sceneHeading' ||
-              (only.attrs.blockId && only.attrs.sceneId)
+              only?.type.name === 'sceneHeading' &&
+              !(only.attrs.blockId && only.attrs.sceneId)
             ) {
-              return null
+              const actionType = newState.schema.nodes.action
+              if (!actionType) return null
+              const action = actionType.create({ blockId: createId('block') })
+              const tr = newState.tr.replaceWith(0, newState.doc.content.size, action)
+              tr.setSelection(TextSelection.create(tr.doc, 1))
+              return tr
             }
-            const actionType = newState.schema.nodes.action
-            if (!actionType) return null
-            const action = actionType.create({ blockId: createId('block') })
-            const tr = newState.tr.replaceWith(0, newState.doc.content.size, action)
-            tr.setSelection(TextSelection.create(tr.doc, 1))
+            // 裸 action(blockId 缺失,同上是 createAndFill 无 attrs 建块的产出):
+            // 补发稳定 id,单块文档永远有身份。
+            if (only?.type.name === 'action' && !only.attrs.blockId) {
+              const tr = newState.tr.setNodeMarkup(0, undefined, {
+                ...only.attrs,
+                blockId: createId('block'),
+              })
+              tr.setSelection(TextSelection.create(tr.doc, 1))
+              return tr
+            }
+            return null
+          },
+        }),
+        // 多块文档里的裸 sceneHeading 兜底补 id(单块场景归 emptyScriptFallback
+        // 管,这里跳过避免两个 appendTransaction 改同一块)。到达路径举例:
+        // 粘贴带 data-block-type 但缺 data-* id 的场次头 HTML(parseHTML 给出
+        // null id)、defaultBlockAt 类路径的漏网之鱼。只补缺失字段,已有 id
+        // 原样保留——重铸会让挂在 sceneId 下的分镜/制片数据变孤儿。
+        new Plugin({
+          key: new PluginKey('healIdLessSceneHeadings'),
+          appendTransaction: (transactions, _oldState, newState) => {
+            if (!transactions.some((tr) => tr.docChanged)) return null
+            if (newState.doc.childCount === 1) return null
+            let tr: Transaction | null = null
+            newState.doc.forEach((node, pos) => {
+              if (node.type.name !== 'sceneHeading') return
+              if (node.attrs.blockId && node.attrs.sceneId) return
+              tr ??= newState.tr
+              tr.setNodeMarkup(pos, undefined, {
+                ...node.attrs,
+                blockId: node.attrs.blockId ?? createId('block'),
+                sceneId: node.attrs.sceneId ?? createId('scene'),
+              })
+            })
             return tr
           },
         }),

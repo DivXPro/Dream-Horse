@@ -318,11 +318,18 @@ export const Note = Node.create({
   },
 })
 
+// 顺序即 schema 默认块契约:group 'block' 的首个类型会被 ProseMirror 的
+// defaultBlockAt 当作「默认块」——createParagraphNear(base keymap 的 Enter
+// 在 NodeSelection 上的落点)、splitBlock 的 deflt、空文档填充都按这条解析。
+// 必须是 action:这些路径用 createAndFill() 无 attrs 建块,若默认块是
+// sceneHeading 就会产出缺稳定 id 的场次头(同步进 Loro 后严格导出即炸;
+// 线上事故 dc60ae09 即此路径)。action 缺 blockId 可容忍(粘贴/拖入的匿名
+// 块本就存在,decode 只对 sceneHeading 做严格校验)。
 export const ScriptNodes = [
   ScriptText,
   ScriptDocument,
-  SceneHeading,
   Action,
+  SceneHeading,
   CharacterCue,
   Parenthetical,
   Dialogue,

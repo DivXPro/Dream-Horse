@@ -318,4 +318,26 @@ describe('script editor core', () => {
     expect(colon?.hidden).toBe(false)
     editor.destroy()
   })
+
+  // 删除唯一剩余的空白块会清空文档,ProseMirror 按 schema 注册顺序用首个
+  // 块类型填充空文档;若填出无稳定 id 的 sceneHeading,绑定层会把它写进
+  // Loro,严格导出当场报「sceneHeading 缺少稳定 id」。
+  it('fills an emptied document without an id-less sceneHeading', async () => {
+    const session = createDramaSession(seedFeatureFilm())
+    const editor = createScriptEditor({
+      session,
+      episodeId: 'episode_001',
+      format: 'hollywood',
+      element: document.createElement('div'),
+    })
+    await nextTick()
+
+    editor.view.dispatch(editor.state.tr.delete(0, editor.state.doc.content.size))
+    const first = editor.state.doc.firstChild
+    expect(first?.type.name).toBe('action')
+
+    // 绑定已把填充块同步进 Loro;严格导出不能再报错。
+    expect(() => session.exportSnapshot()).not.toThrow()
+    editor.destroy()
+  })
 })
