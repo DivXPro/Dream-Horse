@@ -33,8 +33,12 @@ vi.mock('sonner', () => ({
 // jsdom 里 React Flow 真身无法布局(需要 ResizeObserver/DOM 测量),
 // 用渲染节点组件的桩替代;节点组件本身仍走完整逻辑。
 vi.mock('@xyflow/react', () => ({
-  ReactFlow: ({ nodes, nodeTypes, colorMode, edges, onNodeDragStop, onNodesChange }: never) => (
-    <div data-testid="react-flow" data-colormode={(colorMode as string) ?? 'system'}>
+  ReactFlow: ({ nodes, nodeTypes, colorMode, edges, onNodeDragStop, onNodesChange, nodesConnectable }: never) => (
+    <div
+      data-testid="react-flow"
+      data-colormode={(colorMode as string) ?? 'system'}
+      data-nodes-connectable={nodesConnectable as boolean | undefined}
+    >
       {(edges as {
         id: string
         style?: { strokeWidth?: number; strokeDasharray?: string; opacity?: number }
@@ -2766,6 +2770,15 @@ describe('ProductionView 图片节点自动参考', () => {
     })
     return { session, entityStore, roll, shot, providers: videoProvidersWithReferences(options) }
   }
+
+  test('禁用手动连线并保留有效图片的自动参考线', async () => {
+    const { session, entityStore } = readyImageWorld()
+    renderView(session, entityStore)
+
+    expect(await screen.findByTestId('react-flow')).toHaveAttribute('data-nodes-connectable', 'false')
+    expect(screen.getByTestId('rf-edge-image:pimage_1->shoot')).toBeInTheDocument()
+    expect(screen.queryByTestId('rf-edge-image:pimage_2->shoot')).not.toBeInTheDocument()
+  })
 
   test('分镜生图与视频开拍追加去重图片,首帧仍来自分镜', async () => {
     const { session, entityStore, roll, shot, providers } = readyImageWorld()

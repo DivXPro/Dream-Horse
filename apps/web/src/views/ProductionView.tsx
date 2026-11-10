@@ -613,6 +613,7 @@ export function ProductionView() {
                     nodeTypes={nodeTypes}
                     onNodesChange={onNodesChange}
                     onNodeDragStop={onNodeDragStop}
+                    nodesConnectable={false}
                     fitView
                     minZoom={0.2}
                     maxZoom={1.5}
