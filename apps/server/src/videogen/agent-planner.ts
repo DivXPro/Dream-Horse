@@ -116,6 +116,16 @@ const planNotes = {
     : `缺少参考图:${missing.join('、')}`,
 }
 
+/** brief.note 中面向用户的缺图实体标签;存储用参考标签仍保持中文。 */
+function missingEntityLabel(kind: 'character' | 'location' | 'prop', name: string, locale: AgentLocale): string {
+  if (locale === 'en') {
+    const labels = { character: 'Character', location: 'Location', prop: 'Prop' } as const
+    return `${labels[kind]} "${name}"`
+  }
+  const labels = { character: '角色', location: '场地', prop: '道具' } as const
+  return `${labels[kind]}「${name}」`
+}
+
 /** 工具内抛回给模型的错误(双语;zh-CN 为迁移前原文)。 */
 const toolErrors = {
   submitOnce: (locale: AgentLocale) => pick({
@@ -317,7 +327,7 @@ export class AgentVideoPlanner {
             if (!row) throw new Error(toolErrors.entityNotFound('character', id, locale))
             if (row.avatarAssetId) collected.push({ assetId: row.avatarAssetId, label: `角色「${row.name}」形象图` })
             if (row.stylingAssetId) collected.push({ assetId: row.stylingAssetId, label: `角色「${row.name}」定妆照` })
-            if (!row.avatarAssetId && !row.stylingAssetId) missing.push(`角色「${row.name}」`)
+            if (!row.avatarAssetId && !row.stylingAssetId) missing.push(missingEntityLabel('character', row.name, locale))
           }
           for (const id of input.locationIds ?? []) {
             const row = (
@@ -325,13 +335,13 @@ export class AgentVideoPlanner {
             )[0]
             if (!row) throw new Error(toolErrors.entityNotFound('location', id, locale))
             if (row.imageAssetId) collected.push({ assetId: row.imageAssetId, label: `场地「${row.name}」堪景图` })
-            if (!row.imageAssetId) missing.push(`场地「${row.name}」`)
+            if (!row.imageAssetId) missing.push(missingEntityLabel('location', row.name, locale))
           }
           for (const id of input.propIds ?? []) {
             const row = (await db.select().from(props).where(and(eq(props.id, id), eq(props.dramaId, dramaId))))[0]
             if (!row) throw new Error(toolErrors.entityNotFound('prop', id, locale))
             if (row.imageAssetId) collected.push({ assetId: row.imageAssetId, label: `道具「${row.name}」设定图` })
-            if (!row.imageAssetId) missing.push(`道具「${row.name}」`)
+            if (!row.imageAssetId) missing.push(missingEntityLabel('prop', row.name, locale))
           }
         }
 
@@ -420,7 +430,7 @@ export class AgentVideoPlanner {
         ...(referenceMode === 'manual' ? [plannerLines.manual(locale)] : []),
         // 显性参考已作为锚点注入:Agent 只补充画布/手动资源未覆盖的实体。
         ...(referenceMode === 'agent' && anchorLabels.length > 0
-          ? [plannerLines.anchor(anchorLabels.join('、'), locale)]
+          ? [plannerLines.anchor(anchorLabels.join(locale === 'en' ? ', ' : '、'), locale)]
           : []),
       ].join('\n'),
       prompt: [

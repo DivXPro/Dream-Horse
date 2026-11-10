@@ -102,11 +102,33 @@ describe('localized agent prompts', () => {
     }
   })
 
+  test('en warns when skill catalog metadata falls back to Chinese SKILL.md', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const prompt = buildAgentSystemPrompt(skillsDir, 'en')
+      expect(prompt).toContain('storyboarding')
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('storyboarding/SKILL.md'))
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('Chinese fallback'))
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  test('zh-CN does not warn about Chinese skill catalog metadata', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      buildAgentSystemPrompt(skillsDir, 'zh-CN')
+      expect(warn).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   test('omitting locale is identical to explicitly selecting zh-CN', () => {
     expect(buildAgentSystemPrompt(skillsDir)).toBe(buildAgentSystemPrompt(skillsDir, 'zh-CN'))
   })
 
-  test('real skills dir loads the English guides without fallback warnings', () => {
+  test('real skills dir loads English guides and warns only about Chinese skill fallback', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
       const prompt = buildAgentSystemPrompt(undefined, 'en')
@@ -114,7 +136,8 @@ describe('localized agent prompts', () => {
       expect(prompt).toContain('# Screenwriting Principles')
       expect(prompt).toContain('subtext')
       expect(prompt).toContain('blocking')
-      expect(warn).not.toHaveBeenCalled()
+      expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('localized guide file unavailable'))
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('storyboarding/SKILL.md'))
     } finally {
       warn.mockRestore()
     }

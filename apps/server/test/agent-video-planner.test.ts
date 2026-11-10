@@ -586,3 +586,53 @@ test('locale=en 时规划器面向模型的输出(系统提示/用户提示/工�
   expect(calls.length).toBeGreaterThan(0)
   for (const call of calls) expect(capturedModelText(call)).not.toMatch(CJK)
 })
+
+test('locale=en localizes missing-reference entity labels in the user-visible note', async () => {
+  await db.insert(characters).values({
+    id: 'video_character_en_missing_note', dramaId: WS, name: 'Lin Xiao', color: 'slate', createdAt: 1, updatedAt: 1,
+  })
+  await db.insert(locations).values({
+    id: 'video_location_en_missing_note', dramaId: WS, name: 'Old Dock', createdAt: 1, updatedAt: 1,
+  })
+  await db.insert(props).values({
+    id: 'video_prop_en_missing_note', dramaId: WS, name: 'Brass Compass', createdAt: 1, updatedAt: 1,
+  })
+  const job = await planner([
+    toolCallStep({
+      characterIds: ['video_character_en_missing_note'],
+      locationIds: ['video_location_en_missing_note'],
+      propIds: ['video_prop_en_missing_note'],
+    }),
+    textStep('ok'),
+  ]).createAgentJob(WS, rollBody({
+    prompt: 'Lin Xiao holds the Brass Compass at Old Dock',
+  }), 'en')
+  expect((job.request as { brief: { note?: string } }).brief.note).toBe(
+    'missing reference images: Character "Lin Xiao", Location "Old Dock", Prop "Brass Compass"',
+  )
+})
+
+test('locale=en joins two planner anchor labels with English punctuation', async () => {
+  const character = await seedEntityImage('character', 'video_character_en_two_anchors', 'Lin Xiao')
+  const location = await seedEntityImage('location', 'video_location_en_two_anchors', 'Old Dock')
+  const { model, calls } = captureModel([toolCallStep({}), textStep('ok')])
+  const plan = new AgentVideoPlanner({
+    db,
+    storage: storage(),
+    videoGen: fakeVideoGen(),
+    llm: {
+      providers: new Map([['mock', { id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => model }]]),
+      defaultProvider: 'mock',
+    },
+    planTimeoutMs: 2000,
+  })
+  await plan.createAgentJob(WS, rollBody({
+    referenceImageAssetIds: [character, location],
+    brief: rollBrief('Old Dock', ['Character "Lin Xiao" portrait', 'Location "Old Dock" scouting image']),
+  }), 'en')
+  const system = messageTexts(calls[0]!.prompt, 'system')
+  expect(system).toContain(
+    'The user has explicitly added these reference assets: Character "Lin Xiao" portrait, Location "Old Dock" scouting image.',
+  )
+  expect(system).not.toContain('、')
+})

@@ -20,7 +20,7 @@ export function skillTools(
       inputSchema: z.object({ skillId: z.string(), path: z.string().optional() }),
       execute: async ({ skillId, path }) => {
         try {
-          return loadAgentSkillDocument(skillId, path, skillsDir)
+          return loadAgentSkillDocument(skillId, path, skillsDir, locale)
         } catch (error) {
           if (error instanceof AgentSkillError) return { error: { code: error.code, message: error.message } }
           throw error

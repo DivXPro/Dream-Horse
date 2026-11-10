@@ -37,7 +37,7 @@ export function buildAgentSystemPrompt(
     const body = readGuide(file, skillsDir, locale)
     if (body !== undefined) sections.push(`## ${title}\n\n${body}`)
   }
-  const skills = discoverAgentSkills(skillsDir)
+  const skills = discoverAgentSkills(skillsDir, locale)
   if (skills.length > 0) {
     const catalog = skills.map((skill) => `- ${skill.id} (version ${skill.version}): ${skill.description}`).join('\n')
     sections.push(`## ${copy.SKILLS_SECTION_HEADER}\n\n${copy.SKILLS_SECTION_INSTRUCTION}\n\n${catalog}`)

@@ -57,6 +57,7 @@ import { ShotDescriptionEditor } from '../components/ShotDescriptionEditor.js'
 import { collectLocationReferences, collectRollReferences } from '../imagegen/references.js'
 import { imageSizeForAspectRatio, rollReferenceMode, rollShootSettings } from './reference-config.js'
 import { patchProductionImageNode, productionImageReferences } from './image-nodes.js'
+import { noteKind } from './planner-note.js'
 import {
   ShootGenerationSettings,
   ShootStyleGrid,
@@ -535,7 +536,7 @@ async function generateProductionShotImage(
   const planningNote = job.request.brief?.note
   if (truncated) {
     toast.info('参考图超出模型上限，已按卡片顺序保留')
-  } else if (actualReferences.length === 0 || /缺少参考图|规划降级|不支持参考图|失效素材/.test(planningNote ?? '')) {
+  } else if (actualReferences.length === 0 || noteKind(planningNote) !== undefined) {
     toast.info('缺少参考图，已继续生成')
   }
   // 同步 provider 立即成功:直接落槽;异步 provider 由 binding 回填监听写。
@@ -1167,13 +1168,14 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
         referenceMissingPolicy: 'skip',
         autoReferences: false,
       }, { agent: useAgent })
+      const jobNoteKind = noteKind(job.request.brief?.note)
       if (capabilityNote) {
         toast.info(
           mixedReferencesDegraded
             ? '当前模型不支持外观参考与关键帧混用，已保留关键帧并继续生成'
             : '当前模型不支持外观参考，已继续生成',
         )
-      } else if (missingLocationReference || job.request.brief?.note?.includes('缺少参考图')) {
+      } else if (missingLocationReference || jobNoteKind === 'missing-ref' || jobNoteKind === 'stale-asset') {
         toast.info('缺少参考图，已继续生成')
       }
       // 服务端降级/截断明示。

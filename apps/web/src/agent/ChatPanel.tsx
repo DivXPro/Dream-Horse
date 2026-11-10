@@ -4,6 +4,7 @@ import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } fro
 import type { UIMessage } from 'ai'
 import { ArrowUp, Paperclip, Square } from 'lucide-react'
 import { toast } from 'sonner'
+import type { AppLanguage } from '@/i18n/index.js'
 import { useAppRuntime } from '../runtime.js'
 import { getAgentMessages, putAgentMessages } from './api.js'
 import type { AgentClientConfig } from './api.js'
@@ -26,6 +27,7 @@ export function ChatPanel({
   contextText,
   pendingPrompt,
   onPendingPromptSent,
+  language = 'zh-CN',
 }: {
   agent: AgentClientConfig
   sessionId: string | null
@@ -36,6 +38,7 @@ export function ChatPanel({
   contextText?: string
   pendingPrompt?: AgentPromptRequest | string | undefined
   onPendingPromptSent?: (() => void) | undefined
+  language?: AppLanguage
 }) {
   const runtime = useAppRuntime()
   const [initialData, setInitialData] = useState<{
@@ -79,6 +82,7 @@ export function ChatPanel({
       initialMessages={initialData.messages}
       initialAttachments={initialData.attachments}
       runtime={runtime}
+      language={language}
       activateSession={activateSession}
       contextText={contextText}
       pendingPrompt={pendingPrompt}
@@ -98,6 +102,7 @@ function ChatSurface({
   initialMessages,
   initialAttachments,
   runtime,
+  language,
   getSessionId,
   activateSession,
   contextText,
@@ -108,6 +113,7 @@ function ChatSurface({
   initialMessages: UIMessage[]
   initialAttachments: AgentAttachmentDto[]
   runtime: ReturnType<typeof useAppRuntime>
+  language: AppLanguage
   getSessionId: () => Promise<string>
   activateSession: (sessionId: string) => void
   contextText?: string | undefined
@@ -157,7 +163,7 @@ function ChatSurface({
       if (toolCall.dynamic || !CLIENT_TOOL_NAMES.has(toolCall.toolName)) return
       dispatchedClientToolCallIds.current.add(toolCall.toolCallId)
       try {
-        const output = await dispatchClientToolCall(runtime, toolCall.toolName, toolCall.input)
+        const output = await dispatchClientToolCall(runtime, toolCall.toolName, toolCall.input, language)
         chat.addToolOutput({ tool: toolCall.toolName, toolCallId: toolCall.toolCallId, output })
       } catch (err) {
         chat.addToolOutput({

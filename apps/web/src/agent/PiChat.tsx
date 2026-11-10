@@ -231,6 +231,7 @@ export function PiChat() {
               // active)只更历史高亮,不能 remount 正在自动续跑的对话。
               key={sessions.panelKey}
               agent={agent}
+              language={language}
               sessionId={sessions.panelSessionId}
               ensureSession={sessions.materialize}
               activateSession={sessions.activate}
