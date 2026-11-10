@@ -3,11 +3,13 @@ import {
   createCharacterAndAssignCue,
   createId,
   createScene,
+  deleteBlock,
   moveBlock,
   parseMentionMarkers,
   pickCharacterColor,
   ROLL_MAX_SEC,
   setSceneStatus,
+  updateBlockText,
 } from '@dreamloom/script-core'
 import type {
   AppendBlockInput,
@@ -37,6 +39,8 @@ export const CLIENT_TOOL_NAMES: ReadonlySet<string> = new Set([
   'read_script',
   'create_scene',
   'append_blocks',
+  'update_block',
+  'delete_block',
   'create_character_cue',
   'set_scene_status',
   'move_block',
@@ -145,6 +149,18 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
     })
     if (!result.ok) throw new Error(`append_blocks failed: ${result.code}`)
     return result.value
+  },
+
+  update_block: (ctx, input: { blockId: string; text: string }) => {
+    const result = updateBlockText(ctx.session, { blockId: input.blockId as BlockId, text: input.text })
+    if (!result.ok) throw new Error(`update_block failed: ${result.code}`)
+    return { blockId: input.blockId, updated: true }
+  },
+
+  delete_block: (ctx, input: { blockId: string }) => {
+    const result = deleteBlock(ctx.session, input.blockId as BlockId)
+    if (!result.ok) throw new Error(`delete_block failed: ${result.code}`)
+    return { blockId: input.blockId, deleted: true }
   },
 
   set_scene_status: (ctx, input: { sceneId: string; status: SceneStatus }) => {

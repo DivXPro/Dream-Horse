@@ -1059,6 +1059,16 @@ export class DramaSession {
     }
   }
 
+  /** Delete a non-heading block from its episode. Call inside `transaction()`. */
+  deleteBlockNode(blockId: BlockId): void {
+    const found = findBlockNode(this.doc, blockId)
+    if (!found) throw new Error(`block ${blockId} not found`)
+    if (found.node.get('nodeName') === 'sceneHeading') {
+      throw new Error('cannot delete a scene heading block')
+    }
+    found.children.delete(found.index, 1)
+  }
+
   /**
    * Move a non-heading block into another scene in the same episode. The block
    * keeps its stable `blockId` and attributes; its container is recreated at

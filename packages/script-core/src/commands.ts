@@ -168,6 +168,33 @@ export function moveBlock(
   return { ok: true, value: undefined }
 }
 
+/** Replace an ordinary content block's text while preserving its stable block ID. */
+export function updateBlockText(
+  session: DramaSession,
+  input: { blockId: BlockId; text: string },
+): CommandResult<void> {
+  const blockType = session.getBlockNodeName(input.blockId)
+  if (!blockType) return { ok: false, code: 'NOT_FOUND' }
+  if (blockType === 'sceneHeading' || blockType === 'characterCue' || input.text.trim().length === 0) {
+    return { ok: false, code: 'INVALID_INPUT' }
+  }
+  session.transaction(() => {
+    session.setBlockText(input.blockId, input.text)
+  }, 'updateBlockText')
+  return { ok: true, value: undefined }
+}
+
+/** Delete an ordinary content block. Scene headings require a separate cascade-aware command. */
+export function deleteBlock(session: DramaSession, blockId: BlockId): CommandResult<void> {
+  const blockType = session.getBlockNodeName(blockId)
+  if (!blockType) return { ok: false, code: 'NOT_FOUND' }
+  if (blockType === 'sceneHeading') return { ok: false, code: 'INVALID_INPUT' }
+  session.transaction(() => {
+    session.deleteBlockNode(blockId)
+  }, 'deleteBlock')
+  return { ok: true, value: undefined }
+}
+
 /**
  * Content block accepted by `appendBlocks`. `characterCue` takes a character
  * NAME (not an id): the command resolves it against the dictionary, creating

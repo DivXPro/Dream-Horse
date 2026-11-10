@@ -45,11 +45,23 @@ function mapOk<T, U>(r: ApiResult<T>, f: (v: T) => U): ApiResult<U> {
 }
 
 /** In-process adapter: hits the real entity routes through app.inject(). */
-export function createInjectAgentApi(app: FastifyInstance, dramaId: string): AgentApi {
+export function createInjectAgentApi(
+  app: FastifyInstance,
+  dramaId: string,
+  access?: { host?: string; localApiToken?: string },
+): AgentApi {
   const base = `/api/dramas/${encodeURIComponent(dramaId)}`
 
   async function call<T>(method: 'GET' | 'PUT' | 'DELETE', path: string, payload?: unknown): Promise<ApiResult<T>> {
-    const init: InjectOptions = { method, url: `${base}${path}` }
+    const headers = {
+      ...(access?.host !== undefined ? { host: access.host } : {}),
+      ...(access?.localApiToken !== undefined ? { 'x-dreamloom-local-token': access.localApiToken } : {}),
+    }
+    const init: InjectOptions = {
+      method,
+      url: `${base}${path}`,
+      ...(Object.keys(headers).length > 0 ? { headers } : {}),
+    }
     if (payload !== undefined) init.payload = payload as NonNullable<InjectOptions['payload']>
     const res = await app.inject(init)
     if (res.statusCode >= 400) {

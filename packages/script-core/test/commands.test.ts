@@ -7,9 +7,11 @@ import {
   createMemoryEntityDictionary,
   createScene,
   createDramaSession,
+  deleteBlock,
   redo,
   seedFeatureFilm,
   undo,
+  updateBlockText,
 } from '../src/index.js'
 import type { Character, CharacterId, LocationId } from '../src/index.js'
 
@@ -345,6 +347,39 @@ describe('createCharacterAndAssignCue color', () => {
     if (withoutColor.ok) {
       expect(dictionary.getCharacter(withoutColor.value)?.color).toBe('slate')
     }
+  })
+})
+
+describe('block editing commands', () => {
+  it('updates ordinary block text in one transaction without changing its ID', () => {
+    const session = createDramaSession(seedFeatureFilm())
+    const events: number[] = []
+    session.subscribe(() => events.push(1))
+
+    expect(updateBlockText(session, { blockId: 'block_002', text: '雨夜，林萧走进码头。' }))
+      .toEqual({ ok: true, value: undefined })
+    expect(session.getBlockText('block_002')).toBe('雨夜，林萧走进码头。')
+    expect(session.getEpisodeBlocks('episode_001').some((node) => node.blockId === 'block_002')).toBe(true)
+    expect(events).toHaveLength(1)
+
+    expect(updateBlockText(session, { blockId: 'block_002', text: '   ' }))
+      .toEqual({ ok: false, code: 'INVALID_INPUT' })
+    expect(updateBlockText(session, { blockId: 'block_001', text: '改写标题' }))
+      .toEqual({ ok: false, code: 'INVALID_INPUT' })
+    expect(updateBlockText(session, { blockId: 'block_nope' as never, text: '不存在' }))
+      .toEqual({ ok: false, code: 'NOT_FOUND' })
+  })
+
+  it('deletes an ordinary block and rejects scene headings or missing blocks', () => {
+    const session = createDramaSession(seedFeatureFilm())
+    const before = session.getEpisodeBlocks('episode_001').map((node) => node.blockId)
+
+    expect(deleteBlock(session, 'block_002')).toEqual({ ok: true, value: undefined })
+    const after = session.getEpisodeBlocks('episode_001').map((node) => node.blockId)
+    expect(after).toEqual(before.filter((blockId) => blockId !== 'block_002'))
+    expect(deleteBlock(session, 'block_002')).toEqual({ ok: false, code: 'NOT_FOUND' })
+    expect(deleteBlock(session, 'block_001')).toEqual({ ok: false, code: 'INVALID_INPUT' })
+    expect(session.getScene('scene_001')).toBeDefined()
   })
 })
 

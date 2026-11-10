@@ -301,6 +301,34 @@ describe('client script tools', () => {
     ).rejects.toThrow(/append_blocks failed/)
   })
 
+  test('update_block 就地改写正文并保留 blockId', async () => {
+    const runtime = makeRuntime()
+    await dispatchClientToolCall(runtime, 'update_block', {
+      blockId: 'block_002',
+      text: '雨夜，林萧提着灯穿过码头。',
+    })
+
+    expect(runtime.session.getBlockText('block_002' as never)).toBe('雨夜，林萧提着灯穿过码头。')
+    const read = (await dispatchClientToolCall(runtime, 'read_script', {})) as {
+      episodes: { scenes: { blocks: { blockId: string; text: string }[] }[] }[]
+    }
+    const block = read.episodes[0]!.scenes[0]!.blocks.find((item) => item.blockId === 'block_002')
+    expect(block?.text).toBe('雨夜，林萧提着灯穿过码头。')
+    await expect(
+      dispatchClientToolCall(runtime, 'update_block', { blockId: 'block_001', text: '改写标题' }),
+    ).rejects.toThrow(/update_block failed/)
+  })
+
+  test('delete_block 删除普通正文块并拒绝场景标题', async () => {
+    const runtime = makeRuntime()
+    await dispatchClientToolCall(runtime, 'delete_block', { blockId: 'block_002' })
+    expect(runtime.session.getBlockText('block_002' as never)).toBeUndefined()
+    await expect(
+      dispatchClientToolCall(runtime, 'delete_block', { blockId: 'block_001' }),
+    ).rejects.toThrow(/delete_block failed/)
+    expect(runtime.session.getScene('scene_001' as never)).toBeDefined()
+  })
+
   test('create_production_shots 向指定胶片追加并解析 @人物', async () => {
     const runtime = makeRuntime(true)
     const roll = addProductionRoll(runtime)
@@ -385,7 +413,7 @@ describe('client script tools', () => {
     expect(runtime.session.getProductionShotsByRoll(roll.id)).toEqual([])
   })
 
-  test('CLIENT_TOOL_NAMES covers exactly the twelve client script tools', () => {
+  test('CLIENT_TOOL_NAMES covers exactly the fourteen client script tools', () => {
     expect([...CLIENT_TOOL_NAMES].sort()).toEqual(
       [
         'append_blocks',
@@ -393,12 +421,14 @@ describe('client script tools', () => {
         'create_scene',
         'create_production_shots',
         'create_storyboard_shots',
+        'delete_block',
         'delete_storyboard_shot',
         'delete_storyboard_shots',
         'get_shots_by_scene',
         'move_block',
         'read_script',
         'set_scene_status',
+        'update_block',
         'update_storyboard_shot',
       ].sort(),
     )

@@ -14,12 +14,14 @@ export {
   createEpisode,
   createLocationAndAssignToScene,
   createScene,
+  deleteBlock,
   deleteEpisode,
   moveBlock,
   redo,
   renameEpisode,
   setSceneStatus,
   undo,
+  updateBlockText,
 } from './commands.js'
 export type { AppendBlockInput, AppendBlocksResult, CommandResult } from './commands.js'
 export {

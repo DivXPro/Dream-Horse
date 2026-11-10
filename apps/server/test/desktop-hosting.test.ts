@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { buildServer } from '../src/server.js'
 import { buildAgentSystemPrompt } from '../src/agent/prompt.js'
+import { createInjectAgentApi } from '../src/agent/tools/api.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
 
@@ -84,6 +85,23 @@ describe('local API token guard', () => {
         expect(res.statusCode, `host ${host} must be rejected`).toBe(401)
         expect(res.json().error.code).toBe('UNAUTHORIZED_LOCAL_ACCESS')
       }
+    } finally {
+      await app.close()
+    }
+  })
+
+  test('AgentApi forwards the caller host and token for guarded entity reads and writes', async () => {
+    const app = await guardedApp(TOKEN)
+    try {
+      await registerTestDramas(app, [WS])
+      const api = createInjectAgentApi(app, WS, { host: '127.0.0.1:12345', localApiToken: TOKEN })
+      const before = await api.listCharacters()
+      expect(before).toEqual({ ok: true, value: [] })
+
+      const character = { id: 'character_agent', name: '林萧', color: 'slate', createdAt: 1 }
+      expect(await api.upsertCharacter(character)).toEqual({ ok: true, value: null })
+      const after = await api.listCharacters()
+      expect(after).toEqual({ ok: true, value: [expect.objectContaining(character)] })
     } finally {
       await app.close()
     }

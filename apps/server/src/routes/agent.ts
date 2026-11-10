@@ -124,6 +124,11 @@ export function agentRoutes(app: FastifyInstance) {
       }
       return invalidBody(reply, err instanceof Error ? err.message : 'invalid messages')
     }
+    const localApiToken = request.headers['x-dreamloom-local-token']
+    const agentApi = createInjectAgentApi(app, dramaId, {
+      ...(request.headers.host !== undefined ? { host: request.headers.host } : {}),
+      ...(typeof localApiToken === 'string' ? { localApiToken } : {}),
+    })
     const tools = buildAgentTools({
       dramaId,
       db: app.db,
@@ -131,7 +136,7 @@ export function agentRoutes(app: FastifyInstance) {
       imageGen: app.imageGen,
       videoGen: app.videoGen,
       events: app.events,
-      agentApi: createInjectAgentApi(app, dramaId),
+      agentApi,
       agentSkillsDir: app.agentSkillsDir,
       attachmentContext: {
         service: app.agentAttachments,

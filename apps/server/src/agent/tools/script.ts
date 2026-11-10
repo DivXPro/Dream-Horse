@@ -88,6 +88,22 @@ export function clientScriptToolDeclarations() {
       }),
     }),
 
+    update_block: clientTool({
+      description:
+        '就地改写一个既有正文块的文本,保留 blockId;用于翻译、润色或纠错。支持动作行/括号提示/台词/转场等文本块;场景标题和角色 cue 不可用。',
+      inputSchema: z.object({
+        blockId: z.string().describe('read_script 返回的目标正文块 id'),
+        text: z.string().min(1).describe('替换后的完整文本'),
+      }),
+    }),
+
+    delete_block: clientTool({
+      description: '按 blockId 删除一个普通正文块;场景标题不可用,避免连带删除场景关联数据。',
+      inputSchema: z.object({
+        blockId: z.string().describe('read_script 返回的目标正文块 id'),
+      }),
+    }),
+
     create_character_cue: clientTool({
       description: '新建人物并指派到指定的角色 cue 块(台词归属)',
       inputSchema: z.object({
