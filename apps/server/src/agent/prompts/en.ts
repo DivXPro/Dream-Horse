@@ -21,3 +21,5 @@ export const GUIDE_FILES = [
 export const SKILLS_SECTION_HEADER = 'Agent Skills Available On Demand'
 
 export const SKILLS_SECTION_INSTRUCTION = `When a task matches a Skill's description, you must call load_agent_skill to read SKILL.md before proceeding, then read any required references through their relative links. Do not pretend to know their contents before reading them.`
+
+export const CONTEXT_SECTION_HEADER = 'Current user state (updated per request, for reference only — no need to restate)'

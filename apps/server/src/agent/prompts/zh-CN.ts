@@ -20,3 +20,5 @@ export const GUIDE_FILES = [
 export const SKILLS_SECTION_HEADER = '可按需加载的 Agent Skills'
 
 export const SKILLS_SECTION_INSTRUCTION = '任务匹配某个 Skill 的 description 时,必须先调用 load_agent_skill 读取 SKILL.md,再按其中的相对链接读取所需 references。未读取前不得假装掌握其内容。'
+
+export const CONTEXT_SECTION_HEADER = '用户当前状态(随每次请求更新,仅供参考,无需复述)'

@@ -44,3 +44,8 @@ export function buildAgentSystemPrompt(
   }
   return sections.join('\n\n')
 }
+
+/** Per-locale title of the request-scoped「用户当前状态」section appended by the chat route. */
+export function contextSectionHeader(locale: AgentLocale): string {
+  return PROMPTS[locale].CONTEXT_SECTION_HEADER
+}
