@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, describe, expect, test } from 'vitest'
+import { afterAll, describe, expect, test, vi } from 'vitest'
 import { buildAgentSystemPrompt } from '../src/agent/prompt.js'
 
 describe('buildAgentSystemPrompt', () => {
@@ -54,5 +54,69 @@ describe('buildAgentSystemPrompt', () => {
     expect(prompt).toContain('2.3.4')
     expect(prompt).toContain('测试分镜任务')
     expect(prompt).not.toContain('不应全量加载的入口')
+  })
+})
+
+describe('localized agent prompts', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'pi-prompt-locale-'))
+  const skillsDir = new URL(`file://${tmp}/`)
+  afterAll(() => rmSync(tmp, { recursive: true, force: true }))
+
+  writeFileSync(join(tmp, 'system-operation.md'), '# 中文操作指南正文')
+  writeFileSync(join(tmp, 'screenwriting.md'), '# 中文创作原则正文')
+  mkdirSync(join(tmp, 'storyboarding'), { recursive: true })
+  writeFileSync(join(tmp, 'storyboarding', 'SKILL.md'), `---\nname: storyboarding\ndescription: Use when planning a storyboard.\nmetadata:\n  version: "1.0.0"\n---\n\n# Storyboarding\n`)
+
+  test('en uses the English persona and guide section titles', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const prompt = buildAgentSystemPrompt(skillsDir, 'en')
+      expect(prompt).toContain('You are Dream Loom')
+      expect(prompt).toContain('match the language of the existing screenplay')
+      expect(prompt).toContain('## System Operations Guide')
+      expect(prompt).toContain('## Screenwriting Principles')
+      expect(prompt).not.toContain('用中文交流')
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  test('zh-CN retains the existing Chinese persona', () => {
+    const prompt = buildAgentSystemPrompt(skillsDir, 'zh-CN')
+    expect(prompt).toContain('用中文交流')
+    expect(prompt).toContain('被问“你能做什么”时,从创作工作而不是系统操作介绍能力')
+    expect(prompt).toContain('涉及剧本内容的回答必须先通过工具读取,不得编造。')
+    expect(prompt).toContain('以下两份指南是你的操作与创作准则,始终遵循；专项能力从 Skill 目录按需加载。')
+  })
+
+  test('en falls back to Chinese guide bodies and warns when translations are missing', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const prompt = buildAgentSystemPrompt(skillsDir, 'en')
+      expect(prompt).toContain('中文操作指南正文')
+      expect(prompt).toContain('中文创作原则正文')
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('system-operation.en.md'))
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('screenwriting.en.md'))
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  test('omitting locale is identical to explicitly selecting zh-CN', () => {
+    expect(buildAgentSystemPrompt(skillsDir)).toBe(buildAgentSystemPrompt(skillsDir, 'zh-CN'))
+  })
+
+  test('real skills dir loads the English guides without fallback warnings', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const prompt = buildAgentSystemPrompt(undefined, 'en')
+      expect(prompt).toContain('# System Operations Guide')
+      expect(prompt).toContain('# Screenwriting Principles')
+      expect(prompt).toContain('subtext')
+      expect(prompt).toContain('blocking')
+      expect(warn).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
   })
 })

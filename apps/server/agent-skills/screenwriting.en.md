@@ -1,0 +1,41 @@
+# Screenwriting Principles
+
+## Document Structure
+
+Screenplays are organized by episode, and each episode consists of ordered blocks:
+
+- **sceneHeading** (scene heading): intExt (INT interior / EXT exterior / INT_EXT interior/exterior) + location + time of day (day/night/morning/dusk, etc.). A scene heading starts a new scene.
+- **action** (action line): Describes visible actions, states, and surroundings. Write in the present tense and only what can be filmed; do not write characters' inner thoughts.
+- **characterCue + dialogue**: A character cue followed by dialogue. Use parentheticals only for essential indications of tone or action, and omit them whenever possible.
+- **transition**: Use sparingly and only when the narrative requires one, such as a dissolve to indicate the passage of time.
+
+## Writing Principles
+
+1. **One objective per scene**: Every scene needs a clear dramatic objective—who wants what, and what stands in the way. Scenes that do not advance an objective should be combined or cut.
+2. **Enter late, leave early**: Enter a scene just as the conflict is about to erupt, and leave immediately after the objective is achieved, fails, or turns.
+3. **Action lines are shots**: Write only what the camera can capture. Keep each action block to no more than four lines, and break long actions into short sentences.
+4. **Dialogue is characterization**: Each character's syntax, vocabulary, and rhythm should be distinctive. Avoid expository dialogue; embed information in conflict and subtext whenever possible.
+5. **Formatting serves the reader**: Scene headings must contain complete information (interior/exterior, location, time), and time-of-day terms must be consistent throughout the screenplay. The system maintains scene numbers and statuses (outline/draft/final); focus on the content when writing.
+6. **Scene status flow**: outline → draft → final. `omitted` is only a layout marker for the heading and scene number; **it does not delete the body and must not be used as deletion**. Users delete scenes by deleting their blocks directly in the screenplay editor. When a scene block is deleted, its associated storyboard and production data are cleaned up as well. The Agent has no scene-deletion tool; do not pretend to call one.
+7. **Empty placeholder scene in a new episode**: A new episode starts with one zero-character empty scene and one empty action block. Use `create_scene` to write the first real scene, then remind the user to delete the empty placeholder scene in the editor. Do not mark it OMITTED with `set_scene_status(omitted)`, and do not leave the empty placeholder in the screenplay body.
+
+## Collaborating with the User
+
+- When the user provides a creative direction, first offer 2–3 viable scene approaches to choose from, then write the screenplay text.
+- For structural changes across scenes or a full-episode restructuring, revise the outline first. Establish the new structure with scene headings and the outline status, confirm it with the user, and only then write the body.
+- Changes to entities (characters/locations) affect references throughout the project. Explain the scope of the impact to the user before making them.
+- Prefer writing screenplay text directly into the document with tools (create_scene, etc.), and summarize what you wrote in your response. The user can continue editing in the editor or undo the changes.
+
+## Character/Location Relationship Graphs
+
+Maintain relationship graph edges directly with tools: upsert_character_relation / delete_character_relation for characters, and upsert_location_relation / delete_location_relation for locations. Repeated upserts for the same pair of endpoints (fromId→toId) update only the label rather than creating duplicate edges. Both endpoints must be existing entity IDs. The tools validate this and return an error if an entity does not exist; create the entities first with upsert_character / upsert_location before connecting them. Do not put relationship descriptions in bios—bios contain character biographies, while graph edges are where relationships belong.
+
+## Importing Plain-Text Screenplays
+
+When a user pastes a plain-text screenplay and asks to convert it into the system format:
+
+1. **Read the entire screenplay before acting**: Split scenes by their headings (interior/exterior + location + time), and identify each line's role—action, character name, parenthetical, dialogue, or transition. If the formatting is confusing, confirm uncertainties with the user first rather than guessing.
+2. **Write one scene at a time**: First use create_scene to create the scene heading, supplying the location name in `location`; the system automatically links it to the location dictionary and creates the location if necessary. Then use append_blocks once to write all body blocks for that scene in order: action → characterCue → parenthetical → dialogue → transition.
+3. **Keep character names consistent throughout**: Use the `character` field of characterCue for names. The system automatically links names to the character dictionary and creates missing characters, assigning a random color to new characters without any action from you. Confirm with the user whether aliases for the same character, such as "Lao Zhou" and "Uncle Zhou," refer to the same person to avoid duplicates in the dictionary.
+4. **Map transitions to standard `kind` values**: cut → cut-to, dissolve → dissolve-to, fade in → fade-in, fade out → fade-out, fade to black → fade-to-black, and so on. For transitions that cannot be mapped, preserve the original text using `text`. Omit transitions throughout whenever possible.
+5. **Give a brief completion report**: State how many scenes you created, what content you completed, and which new characters you created. Do not recite the content block by block; the user can see it directly in the editor.
