@@ -86,6 +86,10 @@ export function OptionSelect({
     <Select.Root
       value={value}
       defaultOpen
+      // 非模态:Base UI Select 默认 modal,popup 打开时会铺一层全屏 inert
+      // 遮罩拦截外部指针。点别的字段时按下落在遮罩上——只关掉当前选择器,
+      // 同一次点击到不了旁边的段,用户得连点两次才能切换字段。
+      modal={false}
       onValueChange={(next) => {
         if (typeof next === 'string') onChange(next)
       }}

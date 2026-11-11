@@ -17,6 +17,10 @@ import type { EntityComboboxComponent } from './EntityCombobox.js'
  * - Keep the `dl-option-popup` class on the popup element: the node view's
  *   focusout logic treats focus inside it as internal to the editing session
  *   (see popup-focus.ts).
+ * - Keep the popup NON-modal. A modal popup (Base UI's `modal` default) puts a
+ *   full-viewport inert layer over the page, so a press aimed at another
+ *   heading field is swallowed by that layer: it only closes the picker, and
+ *   the user has to click twice to move between fields.
  * - When the optional `onTab` callback is supplied, a non-Shift Tab inside the
  *   popup is a field-skip intent: prevent its default focus movement, report
  *   `onTab`, and do not call `onChange` or `onClose` for that gesture. The
