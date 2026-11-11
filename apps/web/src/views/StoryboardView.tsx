@@ -2,9 +2,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { createId } from '@dreamloom/script-core'
 import { Maximize2, Plus, Sparkles } from 'lucide-react'
 import type { EpisodeId, SceneId, ShotId } from '@dreamloom/script-core'
-import type { SceneProjection } from '@dreamloom/script-core'
 import { useScriptProjection } from '@dreamloom/script-react'
 import { Button } from '@/components/ui/button'
+import { useTranslation } from '@/i18n/index.js'
 import { requestAgentPrompt } from '../agent/prompt-request.js'
 import { useAppRuntime } from '../runtime.js'
 import { ShotCard } from '../components/ShotCard.js'
@@ -15,10 +15,6 @@ const pad = (value: number) => String(value).padStart(2, '0')
 /** Zero-padded derived shot number: sceneOrder+1 / shotOrder+1 ("01-01"). */
 function shotNumber(sceneOrder: number, shotOrder: number): string {
   return `${pad(sceneOrder + 1)}-${pad(shotOrder + 1)}`
-}
-
-function shortIntExt(intExt: SceneProjection['intExt']): string {
-  return intExt === 'EXT' ? '外' : intExt === 'INT_EXT' ? '内外' : '内'
 }
 
 /**
@@ -43,6 +39,7 @@ export function StoryboardView({
   onOpenScene?: (sceneId: SceneId) => void
 }) {
   const { session, entityStore, assetStore } = useAppRuntime()
+  const { t } = useTranslation()
   const projection = useScriptProjection(session, entityStore, episodeId)
 
   // Re-derive shots whenever the session changes.
@@ -64,7 +61,7 @@ export function StoryboardView({
       <div className="min-h-0 flex-1 overflow-auto p-4">
         {projection.scenes.length === 0 ? (
           <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
-            当前剧集暂无场次
+            {t('storyboard.empty.noScenes')}
           </p>
         ) : (
           <div className="flex flex-col gap-4">
@@ -105,7 +102,13 @@ export function StoryboardView({
                           <dt className="text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
                             I/E
                           </dt>
-                          <dd className="text-sm font-semibold">{shortIntExt(scene.intExt)}</dd>
+                          <dd className="text-sm font-semibold">
+                            {scene.intExt === 'EXT'
+                              ? t('storyboard.intExt.ext')
+                              : scene.intExt === 'INT_EXT'
+                                ? t('storyboard.intExt.intExt')
+                                : t('storyboard.intExt.int')}
+                          </dd>
                         </div>
                         <div>
                           <dt className="text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
@@ -131,13 +134,13 @@ export function StoryboardView({
                             onClick={() => onOpenScene(scene.sceneId)}
                           >
                             <Maximize2 data-icon="inline-start" />
-                            打开
+                            {t('storyboard.board.open')}
                           </Button>
                         )}
                         <Button
                           size="sm"
                           className="flex-1"
-                          title="让 Dream Loom（织梦机）为此场景自动分镜"
+                          title={t('storyboard.board.autoStoryboardTitle')}
                           onClick={() =>
                             requestAgentPrompt(
                               buildAutoStoryboardPrompt({
@@ -150,7 +153,7 @@ export function StoryboardView({
                           }
                         >
                           <Sparkles data-icon="inline-start" />
-                          自动分镜
+                          {t('storyboard.board.autoStoryboard')}
                         </Button>
                       </div>
                     </div>
@@ -185,7 +188,7 @@ export function StoryboardView({
                       }}
                     >
                       <Plus className="size-5" />
-                      {shots.length === 0 ? '暂无镜头，点击新增' : '新增镜头'}
+                      {shots.length === 0 ? t('storyboard.empty.noShots') : t('storyboard.board.addShot')}
                     </button>
                   </div>
                 </div>

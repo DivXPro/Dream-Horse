@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
 import type { Shot } from '@dreamloom/script-core'
 import { Clapperboard, ImageOff, ImagePlus, ImageUp, MoreHorizontal, Settings2, Sparkles, Trash2 } from 'lucide-react'
+import { useTranslation } from '@/i18n/index.js'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -92,6 +93,7 @@ export function CanvasShotCard({
   videoGen,
 }: CanvasShotCardProps) {
   const { entityStore, assetStore } = useAppRuntime()
+  const { t } = useTranslation()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [videoOpen, setVideoOpen] = useState(false)
@@ -149,7 +151,7 @@ export function CanvasShotCard({
           <Button
             variant="ghost"
             size="icon-xs"
-            aria-label="镜头设置"
+            aria-label={t('storyboard.card.settings')}
             onPointerDown={(event) => event.stopPropagation()}
           >
             <Settings2 />
@@ -170,20 +172,20 @@ export function CanvasShotCard({
               data-testid="shot-video-progress"
               className="absolute inset-0 grid place-items-center bg-background/70 text-xs text-muted-foreground"
             >
-              视频生成中…
+              {t('storyboard.card.videoProgress')}
             </div>
           ) : imageState?.activeJob ? (
             <div
               data-testid="shot-image-progress"
               className="absolute inset-0 grid place-items-center bg-background/70 text-xs text-muted-foreground"
             >
-              画面生成中…
+              {t('storyboard.card.imageProgress')}
             </div>
           ) : imageUrl ? undefined : (
             <Button
               variant="ghost"
               size="icon-xs"
-              aria-label="上传图片"
+              aria-label={t('storyboard.card.uploadImage')}
               className="absolute bottom-1.5 left-1.5 bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
               onClick={() => fileInputRef.current?.click()}
             >
@@ -198,8 +200,8 @@ export function CanvasShotCard({
         <GenErrorAlert
           testId="shot-image-error"
           className="mx-3 mt-2"
-          title="画面生成失败"
-          message={imageState.failedJob.error?.message ?? '画面生成失败'}
+          title={t('storyboard.card.imageFailed')}
+          message={imageState.failedJob.error?.message ?? t('storyboard.card.imageFailed')}
           onRetry={() => void imageGen?.generate().catch(() => {})}
         />
       )}
@@ -209,8 +211,8 @@ export function CanvasShotCard({
         <GenErrorAlert
           testId="shot-video-error"
           className="mx-3 mt-2"
-          title="视频生成失败"
-          message={videoState.failedJob.error?.message ?? '视频生成失败'}
+          title={t('storyboard.card.videoFailed')}
+          message={videoState.failedJob.error?.message ?? t('storyboard.card.videoFailed')}
           onRetry={() => setVideoOpen(true)}
         />
       )}
@@ -246,26 +248,26 @@ export function CanvasShotCard({
           size="sm"
           className="flex-1"
           disabled={!imageGen || imageState?.activeJob != null}
-          title={imageGen ? '以场地与出场人物图片为参考生成镜头画面' : 'AI 生成即将上线'}
+          title={imageGen ? t('storyboard.card.genWithRefs') : t('storyboard.card.genComing')}
           data-testid="shot-image-gen"
           onClick={() => void imageGen?.generate().catch(() => {})}
         >
           <Sparkles data-icon="inline-start" />
-          {imageState?.activeJob != null ? '生成中…' : '生成'}
+          {imageState?.activeJob != null ? t('storyboard.card.generating') : t('storyboard.card.generate')}
         </Button>
         <DropdownMenu>
-          <DropdownMenuTrigger render={<Button variant="outline" size="icon-sm" aria-label="更多" />}>
+          <DropdownMenuTrigger render={<Button variant="outline" size="icon-sm" aria-label={t('storyboard.card.more')} />}>
             <MoreHorizontal />
           </DropdownMenuTrigger>
           <DropdownMenuContent>
             <DropdownMenuItem onClick={() => fileInputRef.current?.click()}>
               <ImageUp />
-              上传图片
+              {t('storyboard.card.uploadImage')}
             </DropdownMenuItem>
             {shot.assetId && (
               <DropdownMenuItem onClick={removeImage}>
                 <ImageOff />
-                移除图片
+                {t('storyboard.card.removeImage')}
               </DropdownMenuItem>
             )}
             {videoGen && (
@@ -273,12 +275,12 @@ export function CanvasShotCard({
               // providers surface as the server's error inside the dialog.
               <DropdownMenuItem onClick={() => setVideoOpen(true)}>
                 <Clapperboard />
-                生成视频
+                {t('media.videoGen.title')}
               </DropdownMenuItem>
             )}
             <DropdownMenuItem onClick={() => setConfirmOpen(true)}>
               <Trash2 />
-              删除卡片
+              {t('storyboard.card.deleteCard')}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -300,7 +302,7 @@ export function CanvasShotCard({
               data-testid="shot-composed-prompt"
               className="mt-1.5 rounded-lg bg-muted/50 px-2.5 py-1.5 text-xs text-muted-foreground"
             >
-              <summary className="cursor-pointer select-none">最终提示词</summary>
+              <summary className="cursor-pointer select-none">{t('storyboard.card.finalPrompt')}</summary>
               <p className="mt-1.5 whitespace-pre-wrap break-words leading-relaxed">
                 {videoState.latestComposedPrompt}
               </p>
@@ -324,13 +326,13 @@ export function CanvasShotCard({
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>删除镜头</AlertDialogTitle>
-            <AlertDialogDescription>确定删除该镜头吗？此操作不可撤销。</AlertDialogDescription>
+            <AlertDialogTitle>{t('storyboard.card.deleteTitle')}</AlertDialogTitle>
+            <AlertDialogDescription>{t('storyboard.card.deleteDescription')}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction variant="destructive" onClick={onDelete}>
-              确认删除
+              {t('storyboard.card.confirmDelete')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

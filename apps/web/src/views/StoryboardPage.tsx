@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import type { EpisodeId, SceneId, ShotId } from '@dreamloom/script-core'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { useTranslation } from '@/i18n/index.js'
 import { useHashRoute } from '../router.js'
 import type { StoryboardTab } from '../router.js'
 import { StoryboardView } from './StoryboardView.js'
 import { StoryboardCanvasView } from './StoryboardCanvasView.js'
 import { ShotTableView } from './ShotTableView.js'
 
-const TABS: { key: StoryboardTab; label: string }[] = [
-  { key: 'board', label: '分镜板' },
-  { key: 'canvas', label: '画布' },
-  { key: 'table', label: '镜头表' },
+const TABS: { key: StoryboardTab; labelKey: 'storyboard.tabs.board' | 'storyboard.tabs.canvas' | 'storyboard.tabs.table' }[] = [
+  { key: 'board', labelKey: 'storyboard.tabs.board' },
+  { key: 'canvas', labelKey: 'storyboard.tabs.canvas' },
+  { key: 'table', labelKey: 'storyboard.tabs.table' },
 ]
 
 /**
@@ -23,6 +24,7 @@ const TABS: { key: StoryboardTab; label: string }[] = [
  */
 export function StoryboardPage({ episodeId }: { episodeId: EpisodeId }) {
   const { route, navigate } = useHashRoute()
+  const { t } = useTranslation()
   const tab: StoryboardTab = route.name === 'storyboard' ? (route.tab ?? 'board') : 'board'
   const routeSceneId =
     route.name === 'storyboard' ? ((route.sceneId ?? null) as SceneId | null) : null
@@ -57,7 +59,7 @@ export function StoryboardPage({ episodeId }: { episodeId: EpisodeId }) {
           <TabsList className="h-11 rounded-lg p-0.5">
             {TABS.map((item) => (
               <TabsTrigger key={item.key} value={item.key} className="rounded-md px-5 py-1 text-sm">
-                {item.label}
+                {t(item.labelKey)}
               </TabsTrigger>
             ))}
           </TabsList>

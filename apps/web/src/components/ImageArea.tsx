@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { ChevronLeft, ChevronRight, Download, Expand, ImageOff, X } from 'lucide-react'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { useTranslation } from '@/i18n/index.js'
 
 export type ImagePreviewItem = { url: string; alt: string }
 
@@ -39,7 +40,7 @@ export type ImageAreaProps = {
   alt: string
   /** Optional ordered gallery used only by the lightbox. */
   previewImages?: readonly ImagePreviewItem[]
-  /** Placeholder hint text, defaults to 尚无分镜图. */
+  /** Placeholder hint text; falls back to a built-in per-locale default. */
   placeholder?: string
   className?: string
   /** Whole-area click. */
@@ -64,13 +65,15 @@ export type ImageAreaProps = {
 export function ImageArea({
   imageUrl,
   alt,
-  placeholder = '尚无分镜图',
+  placeholder,
   className,
   onClick,
   badge,
   actions,
   previewImages,
 }: ImageAreaProps) {
+  const { t } = useTranslation()
+  const placeholderText = placeholder ?? t('media.imageArea.placeholder')
   const gallery: readonly ImagePreviewItem[] = previewImages?.length
     ? previewImages
     : [{ url: imageUrl ?? '', alt }]
@@ -229,7 +232,7 @@ export function ImageArea({
       ) : (
         <span className="flex flex-col items-center gap-1 text-xs text-muted-foreground/40">
           <ImageOff className="size-5" />
-          {placeholder}
+          {placeholderText}
         </span>
       )}
       {actions}
@@ -237,7 +240,7 @@ export function ImageArea({
         <Button
           variant="ghost"
           size="icon-xs"
-          aria-label="预览图片"
+          aria-label={t('media.imageArea.preview')}
           className="nodrag absolute right-2 top-2 bg-black/50! text-white opacity-0 transition-opacity hover:bg-black/50! hover:text-white/60! group-hover:opacity-100 focus-visible:opacity-100"
           onClick={(event) => {
             event.stopPropagation()
@@ -256,7 +259,7 @@ export function ImageArea({
           <div
             role="dialog"
             aria-modal="true"
-            aria-label={`${currentPreview.alt}预览`}
+            aria-label={t('media.imageArea.previewDialog', { alt: currentPreview.alt })}
             data-testid="image-preview-overlay"
             className={`fixed inset-0 z-50 flex items-center justify-center p-8 transition-opacity duration-200 ${
               closing ? '' : 'animate-in fade-in'
@@ -281,7 +284,7 @@ export function ImageArea({
               />
               <div className="flex shrink-0 flex-col gap-2">
                 <a
-                  aria-label="下载图片"
+                  aria-label={t('media.imageArea.download')}
                   className={cn(
                     buttonVariants({ variant: 'ghost', size: 'icon-sm' }),
                     previewControlClass,
@@ -294,7 +297,7 @@ export function ImageArea({
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  aria-label="关闭预览"
+                  aria-label={t('media.imageArea.close')}
                   className={previewControlClass}
                   onClick={requestClose}
                 >
@@ -307,7 +310,7 @@ export function ImageArea({
                 <Button
                   variant="ghost"
                   size="icon-lg"
-                  aria-label="上一张图片"
+                  aria-label={t('media.imageArea.previous')}
                   disabled={!canGoPrevious}
                   className={navButtonClass('left')}
                   onClick={(event) => {
@@ -320,7 +323,7 @@ export function ImageArea({
                 <Button
                   variant="ghost"
                   size="icon-lg"
-                  aria-label="下一张图片"
+                  aria-label={t('media.imageArea.next')}
                   disabled={!canGoNext}
                   className={navButtonClass('right')}
                   onClick={(event) => {

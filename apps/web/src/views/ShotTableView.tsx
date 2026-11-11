@@ -5,14 +5,12 @@ import type { EntityDictionary, EpisodeId, SceneId, ShotId, Shot } from '@dreaml
 import type { SceneProjection } from '@dreamloom/script-core'
 import { useScriptProjection } from '@dreamloom/script-react'
 import { IconSwap } from '@/components/ui/icon-swap'
+import { useTranslation } from '@/i18n/index.js'
 import { useAppRuntime } from '../runtime.js'
 
 const pad = (value: number) => String(value).padStart(2, '0')
 const shotNumber = (sceneOrder: number, index: number) =>
   `${pad(sceneOrder + 1)}-${pad(index + 1)}`
-
-const shortIntExt = (intExt: SceneProjection['intExt']) =>
-  intExt === 'EXT' ? '外' : intExt === 'INT_EXT' ? '内外' : '内'
 
 const formatDuration = (ms: number | undefined) =>
   ms === undefined ? '-' : `${Math.round(ms / 1000)}s`
@@ -29,6 +27,7 @@ export function ShotTableView({
   onLocateShot(sceneId: SceneId, shotId: ShotId): void
 }) {
   const { session, entityStore, assetStore } = useAppRuntime()
+  const { t } = useTranslation()
   const projection = useScriptProjection(session, entityStore, episodeId)
 
   const [version, setVersion] = useState(0)
@@ -50,7 +49,7 @@ export function ShotTableView({
     return (
       <div className="flex h-full items-center justify-center p-4" data-testid="shot-table">
         <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
-          当前剧集暂无场次
+          {t('storyboard.empty.noScenes')}
         </p>
       </div>
     )
@@ -61,14 +60,14 @@ export function ShotTableView({
       <table className="w-full border-collapse text-sm">
         <thead>
           <tr className="border-b border-border text-left text-xs text-muted-foreground">
-            <th className="px-2 py-2 font-medium">分镜图</th>
-            <th className="px-2 py-2 font-medium">镜号</th>
-            <th className="px-2 py-2 font-medium">景别</th>
-            <th className="px-2 py-2 font-medium">角度</th>
-            <th className="px-2 py-2 font-medium">运动</th>
-            <th className="px-2 py-2 font-medium">焦段</th>
-            <th className="px-2 py-2 font-medium">时长</th>
-            <th className="px-2 py-2 font-medium">镜头描述</th>
+            <th className="px-2 py-2 font-medium">{t('storyboard.table.headers.image')}</th>
+            <th className="px-2 py-2 font-medium">{t('storyboard.table.headers.number')}</th>
+            <th className="px-2 py-2 font-medium">{t('storyboard.table.headers.framing')}</th>
+            <th className="px-2 py-2 font-medium">{t('storyboard.table.headers.angle')}</th>
+            <th className="px-2 py-2 font-medium">{t('storyboard.table.headers.movement')}</th>
+            <th className="px-2 py-2 font-medium">{t('storyboard.table.headers.lens')}</th>
+            <th className="px-2 py-2 font-medium">{t('storyboard.table.headers.duration')}</th>
+            <th className="px-2 py-2 font-medium">{t('storyboard.table.headers.description')}</th>
           </tr>
         </thead>
         <tbody>
@@ -109,6 +108,13 @@ function FragmentGroup({
   imageUrlOf(assetId: string): string
   onLocateShot(sceneId: SceneId, shotId: ShotId): void
 }) {
+  const { t } = useTranslation()
+  const intExtLabel =
+    scene.intExt === 'EXT'
+      ? t('storyboard.intExt.ext')
+      : scene.intExt === 'INT_EXT'
+        ? t('storyboard.intExt.intExt')
+        : t('storyboard.intExt.int')
   return (
     <>
       <tr className="border-b border-border bg-muted/40">
@@ -124,7 +130,7 @@ function FragmentGroup({
               iconA={<ChevronRight className="size-3.5" />}
               iconB={<ChevronDown className="size-3.5" />}
             />
-            {pad(scene.order + 1)} - {shortIntExt(scene.intExt)}.{scene.locationName ?? ''}{' '}
+            {pad(scene.order + 1)} - {intExtLabel}.{scene.locationName ?? ''}{' '}
             {scene.timeOfDay} ({shots.length})
           </button>
         </td>

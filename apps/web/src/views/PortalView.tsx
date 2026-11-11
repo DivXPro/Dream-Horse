@@ -103,19 +103,19 @@ export function PortalView({
               <div className="mt-7 inline-flex items-center gap-2 rounded-full border bg-muted/60 px-3 py-1 text-[11px] font-medium tracking-[0.16em] text-muted-foreground uppercase">
                 <Sparkles className="size-3.5 text-primary" /> Coming soon
               </div>
-              <h1 className="mt-5 text-3xl font-semibold tracking-tight sm:text-4xl">媒体集即将上线</h1>
+              <h1 className="mt-5 text-3xl font-semibold tracking-tight sm:text-4xl">{t('media.portal.comingTitle')}</h1>
               <p className="mx-auto mt-4 max-w-lg text-sm leading-6 text-muted-foreground sm:text-base">
-                图片、视频与音频素材的统一整理空间正在准备中，之后可以在这里管理创作所需的媒体资产。
+                {t('media.portal.comingDescription')}
               </p>
               <div className="mt-7 flex flex-wrap items-center justify-center gap-2">
-                {['图片', '视频', '音频'].map((item) => (
+                {(t('media.portal.kinds', { returnObjects: true }) as unknown as string[]).map((item) => (
                   <span key={item} className="rounded-full border bg-background/70 px-3 py-1.5 text-xs text-muted-foreground">
                     {item}
                   </span>
                 ))}
               </div>
               <Button variant="outline" className="mt-9" onClick={onBackToDramas}>
-                <ArrowLeft data-icon="inline-start" /> 返回所有剧目
+                <ArrowLeft data-icon="inline-start" /> {t('shell.nav.backToDramas')}
               </Button>
             </div>
           </section>
@@ -124,12 +124,12 @@ export function PortalView({
             {error ? (
               <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-5">
                 <p className="text-sm text-destructive">{error}</p>
-                <Button variant="outline" size="sm" className="mt-3" onClick={onRetry}>重试</Button>
+                <Button variant="outline" size="sm" className="mt-3" onClick={onRetry}>{t('common.retry')}</Button>
               </div>
             ) : loading ? (
-              <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">正在加载剧目…</div>
+              <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">{t('media.portal.loading')}</div>
             ) : (
-              <div role="list" aria-label="剧目卡片列表" className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+              <div role="list" aria-label={t('media.portal.listAria')} className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
                 <article role="listitem">
                   <button
                     type="button"
@@ -139,31 +139,31 @@ export function PortalView({
                     <span className="flex size-11 items-center justify-center rounded-full border bg-background">
                       <Plus aria-hidden="true" className="size-5" />
                     </span>
-                    <span className="text-sm font-medium">新建剧目</span>
+                    <span className="text-sm font-medium">{t('shell.dramas.create')}</span>
                   </button>
                 </article>
                 {dramas.map((drama) => (
                   <article key={drama.id} role="listitem" className="relative aspect-[3/4] overflow-hidden rounded-l-sm rounded-r-lg border bg-gradient-to-br from-card to-muted shadow-md transition-transform hover:-translate-y-0.5 hover:shadow-lg">
-                    <button type="button" aria-label={`打开剧目 ${drama.name}`} onClick={() => onOpenDrama(drama.id)} className="flex h-full w-full flex-col p-5 text-left">
+                    <button type="button" aria-label={t('media.portal.openAria', { name: drama.name })} onClick={() => onOpenDrama(drama.id)} className="flex h-full w-full flex-col p-5 text-left">
                       <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1.5 bg-primary/25" />
                       <BookOpenText aria-hidden="true" className="size-6 text-muted-foreground" />
                       <span className="my-auto line-clamp-3 text-lg font-semibold tracking-wide">{drama.name}</span>
-                      <span className="text-xs text-muted-foreground">创建于 {formatCreatedAt(drama.createdAt)}</span>
+                      <span className="text-xs text-muted-foreground">{t('media.portal.createdAt', { date: formatCreatedAt(drama.createdAt) })}</span>
                     </button>
                     <div className="absolute top-2 right-2">
                       <DropdownMenu>
-                        <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={`剧目 ${drama.name} 操作`}><MoreHorizontal /></Button>} />
+                        <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={t('media.portal.actionsAria', { name: drama.name })}><MoreHorizontal /></Button>} />
                         <DropdownMenuContent align="end">
                           <DropdownMenuItem onClick={() => setRenameTarget(drama)}>
                             <Pencil />
-                            重命名
+                            {t('media.portal.rename')}
                           </DropdownMenuItem>
                           <DropdownMenuItem
                             data-testid="script-delete-item"
                             onClick={() => openDelete(drama)}
                           >
                             <Trash2 />
-                            删除剧目
+                            {t('media.portal.deleteEntry')}
                           </DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
@@ -188,21 +188,21 @@ export function PortalView({
       >
         <AlertDialogContent data-testid="script-delete-dialog">
           <AlertDialogHeader>
-            <AlertDialogTitle>删除剧目</AlertDialogTitle>
+            <AlertDialogTitle>{t('media.portal.deleteTitle')}</AlertDialogTitle>
             <AlertDialogDescription>
-              该剧目的全部剧集、场次、人物、场地、分镜与素材将被删除，且不可恢复。请输入剧目名称以确认。
+              {t('media.portal.deleteDescription')}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="grid gap-1.5">
             <Input
               id="script-delete-confirm-name"
               data-testid="script-delete-input"
-              aria-label="剧目名称"
+              aria-label={t('media.portal.nameLabel')}
               aria-invalid={showDeleteMismatch || undefined}
               autoComplete="off"
               autoFocus
               disabled={deletePending}
-              placeholder="请输入剧目名称"
+              placeholder={t('media.portal.namePlaceholder')}
               value={deleteConfirm}
               onChange={(event) => {
                 setDeleteConfirm(event.target.value)
@@ -218,18 +218,18 @@ export function PortalView({
             {deleteError ? (
               <p role="alert" className="text-xs text-destructive">{deleteError}</p>
             ) : showDeleteMismatch ? (
-              <p role="alert" className="text-xs text-destructive">名称不一致,请重新输入。</p>
+              <p role="alert" className="text-xs text-destructive">{t('media.portal.nameMismatch')}</p>
             ) : null}
           </div>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={deletePending}>取消</AlertDialogCancel>
+            <AlertDialogCancel disabled={deletePending}>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               data-testid="script-delete-confirm"
               disabled={!canDelete || deletePending}
               onClick={() => void confirmDelete()}
             >
-              {deletePending ? '删除中…' : '删除'}
+              {deletePending ? t('media.portal.deleting') : t('common.delete')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

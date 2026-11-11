@@ -4,6 +4,7 @@ import { createId } from '@dreamloom/script-core'
 import type { EpisodeId, SceneId, Shot, ShotId } from '@dreamloom/script-core'
 import { useScriptProjection } from '@dreamloom/script-react'
 import { Button } from '@/components/ui/button'
+import { useTranslation } from '@/i18n/index.js'
 import { useAppRuntime } from '../runtime.js'
 import { CanvasShotCard } from '../components/CanvasShotCard.js'
 import { panBy, shotCanvasPosition, zoomAt, type Viewport } from '../components/canvas-viewport.js'
@@ -53,6 +54,7 @@ export function StoryboardCanvasView({
   onSceneChange(sceneId: SceneId): void
 }) {
   const { session, entityStore, assetStore, imageGen } = useAppRuntime()
+  const { t } = useTranslation()
   const projection = useScriptProjection(session, entityStore, episodeId)
   const imageJobs = useImageGenJobs(imageGen ?? null)
 
@@ -204,7 +206,7 @@ export function StoryboardCanvasView({
     return (
       <div className="flex h-full items-center justify-center p-4" data-testid="storyboard-canvas">
         <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
-          当前剧集暂无场次
+          {t('storyboard.empty.noScenes')}
         </p>
       </div>
     )
@@ -266,13 +268,13 @@ export function StoryboardCanvasView({
     <div className="flex h-full flex-col" data-testid="storyboard-canvas">
       {/* toolbar */}
       <div className="flex items-center gap-2 border-b border-border bg-sidebar px-4 py-2 backdrop-blur-xl">
-        <Button variant="ghost" size="icon-xs" aria-label="上一场" onClick={() => gotoScene(-1)}>
+        <Button variant="ghost" size="icon-xs" aria-label={t('storyboard.canvas.prevScene')} onClick={() => gotoScene(-1)}>
           <ChevronLeft />
         </Button>
         <span className="text-sm font-semibold">
           {scene.order + 1}. {scene.locationName ?? scene.headingText} {scene.timeOfDay}
         </span>
-        <Button variant="ghost" size="icon-xs" aria-label="下一场" onClick={() => gotoScene(1)}>
+        <Button variant="ghost" size="icon-xs" aria-label={t('storyboard.canvas.nextScene')} onClick={() => gotoScene(1)}>
           <ChevronRight />
         </Button>
         <div className="ml-auto flex items-center gap-2">
@@ -282,11 +284,11 @@ export function StoryboardCanvasView({
             onClick={() => setScriptOpen((open) => !open)}
           >
             <FileText data-icon="inline-start" />
-            本场剧本
+            {t('storyboard.canvas.sceneScript')}
           </Button>
           <Button variant="outline" size="xs" onClick={() => session.resetSceneCanvas(scene.sceneId)}>
             <LayoutGrid data-icon="inline-start" />
-            整理画布
+            {t('storyboard.canvas.resetCanvas')}
           </Button>
           <Button
             size="xs"
@@ -302,7 +304,7 @@ export function StoryboardCanvasView({
             }
           >
             <Plus data-icon="inline-start" />
-            新增镜头
+            {t('storyboard.canvas.addShot')}
           </Button>
         </div>
       </div>
@@ -419,7 +421,7 @@ export function StoryboardCanvasView({
 
           {shots.length === 0 && (
             <p className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
-              暂无镜头，点击新增
+              {t('storyboard.empty.noShots')}
             </p>
           )}
         </div>
@@ -430,9 +432,9 @@ export function StoryboardCanvasView({
             data-testid="scene-script-panel"
             className="w-72 shrink-0 overflow-y-auto border-l border-border bg-sidebar p-4 backdrop-blur-xl"
           >
-            <h3 className="mb-2 text-sm font-semibold">本场剧本</h3>
+            <h3 className="mb-2 text-sm font-semibold">{t('storyboard.canvas.sceneScript')}</h3>
             {sceneBlocks.length === 0 ? (
-              <p className="text-xs text-muted-foreground">本场暂无剧本内容</p>
+              <p className="text-xs text-muted-foreground">{t('storyboard.canvas.scriptEmpty')}</p>
             ) : (
               sceneBlocks.map((block) => (
                 <p key={block.blockId} className="mb-2 text-xs leading-5 text-foreground">

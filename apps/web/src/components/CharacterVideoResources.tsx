@@ -1,7 +1,9 @@
+import type { TFunction } from 'i18next'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { useTranslation } from '@/i18n/index.js'
 import { useAppRuntime } from '../runtime.js'
 import { listVideoGenProviders } from '../videogen/api.js'
 import {
@@ -14,8 +16,10 @@ import {
 
 const POLL_MS = 3000
 
-function statusLabel(status: VideoResourceDto['status']): string {
-  return status === 'processing' ? '生成中…' : status === 'succeeded' ? '已就绪' : '失败'
+function statusLabel(status: VideoResourceDto['status'], t: TFunction): string {
+  if (status === 'processing') return t('media.resources.status.processing')
+  if (status === 'succeeded') return t('media.resources.status.succeeded')
+  return t('media.resources.status.failed')
 }
 
 function statusVariant(status: VideoResourceDto['status']): 'secondary' | 'destructive' | 'outline' {
@@ -44,6 +48,7 @@ export function CharacterVideoResources({
   stylingThreeViewAssetId?: string
 }) {
   const { videoGen, assetStore } = useAppRuntime()
+  const { t } = useTranslation()
   const [provider, setProvider] = useState<string | null>(null)
   const [resources, setResources] = useState<VideoResourceDto[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -127,7 +132,7 @@ export function CharacterVideoResources({
         {
           provider,
           name: characterName.slice(0, 20),
-          description: (characterDescription ?? `角色「${characterName}」`).slice(0, 100),
+          description: (characterDescription ?? t('media.resources.characterRef', { name: characterName })).slice(0, 100),
           characterId,
           imageAssetIds,
         },
@@ -152,7 +157,7 @@ export function CharacterVideoResources({
         videoGen.dramaId,
         {
           provider,
-          name: `${characterName}音色`.slice(0, 20),
+          name: t('media.resources.voiceName', { name: characterName }).slice(0, 20),
           characterId,
           audioAssetId: assetId,
         },
@@ -185,14 +190,14 @@ export function CharacterVideoResources({
 
   const renderList = (items: VideoResourceDto[]) =>
     items.length === 0 ? (
-      <p className="text-xs text-muted-foreground">尚未创建。</p>
+      <p className="text-xs text-muted-foreground">{t('media.resources.notCreated')}</p>
     ) : (
       <ul className="flex flex-col gap-1.5">
         {items.map((resource) => (
           <li key={resource.id} className="flex items-center justify-between gap-2 text-xs">
             <span className="flex min-w-0 items-center gap-1.5">
               <span className="truncate">{resource.name}</span>
-              <Badge variant={statusVariant(resource.status)}>{statusLabel(resource.status)}</Badge>
+              <Badge variant={statusVariant(resource.status)}>{statusLabel(resource.status, t)}</Badge>
               {resource.externalId && (
                 <span className="truncate text-muted-foreground">{resource.externalId}</span>
               )}
@@ -204,7 +209,7 @@ export function CharacterVideoResources({
               data-testid={`delete-video-resource-${resource.id}`}
               onClick={() => void remove(resource.id)}
             >
-              删除
+              {t('common.delete')}
             </Button>
           </li>
         ))}
@@ -214,35 +219,33 @@ export function CharacterVideoResources({
   return (
     <Card data-testid="character-video-resources">
       <CardHeader>
-        <CardTitle className="text-sm">视频资源</CardTitle>
-        <CardDescription>
-          用形象图/定妆图创建主体，上传 5–30 秒干净人声创建音色；拍视频时会自动带上。
-        </CardDescription>
+        <CardTitle className="text-sm">{t('media.resources.title')}</CardTitle>
+        <CardDescription>{t('media.resources.description')}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-sm font-medium">主体</span>
+            <span className="text-sm font-medium">{t('media.resources.subject')}</span>
             <Button
               size="xs"
               variant="secondary"
               data-testid="create-video-subject"
               disabled={busy || imageAssetIds.length < 2}
-              title={imageAssetIds.length < 2 ? '需要形象图 + 定妆图（或三视图）' : undefined}
+              title={imageAssetIds.length < 2 ? t('media.resources.subjectNeedsImages') : undefined}
               onClick={() => void createSubject()}
             >
-              创建主体
+              {t('media.resources.createSubject')}
             </Button>
           </div>
           {imageAssetIds.length < 2 && (
-            <p className="text-xs text-muted-foreground">需要至少 2 张角色图（形象图 + 定妆图/三视图）。</p>
+            <p className="text-xs text-muted-foreground">{t('media.resources.subjectHint')}</p>
           )}
           {renderList(subjects)}
         </div>
 
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-sm font-medium">音色</span>
+            <span className="text-sm font-medium">{t('media.resources.voice')}</span>
             <input
               ref={audioInputRef}
               type="file"
@@ -260,7 +263,7 @@ export function CharacterVideoResources({
               disabled={busy}
               onClick={() => audioInputRef.current?.click()}
             >
-              上传音色样本
+              {t('media.resources.uploadVoice')}
             </Button>
           </div>
           {renderList(voices)}

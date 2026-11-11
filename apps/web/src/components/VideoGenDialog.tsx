@@ -15,6 +15,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { useTranslation } from '@/i18n/index.js'
 import { useAppRuntime } from '../runtime.js'
 import type { VideoGenProviderDto } from '../videogen/api.js'
 import type { VideoBrief } from '../videogen/brief.js'
@@ -63,6 +64,7 @@ export function VideoGenDialog({
   onGenerate(input: VideoGenDialogInput): Promise<void>
 }) {
   const { assetStore, entityStore } = useAppRuntime()
+  const { t } = useTranslation()
   const [prompt, setPrompt] = useState('')
   const [durationSec, setDurationSec] = useState(5)
   const [resolutionRaw, setResolutionRaw] = useState('720p')
@@ -77,7 +79,10 @@ export function VideoGenDialog({
     const description = resolveInlineMentionText(shot.description, shot.mentions, entityStore, {
       missingCharacter: 'skip',
     })
-    setPrompt([shot.movement ? `${shot.movement}镜头` : '', description].filter(Boolean).join('：'))
+    const movementPrefix = shot.movement ? t('media.videoGen.movementShot', { movement: shot.movement }) : ''
+    setPrompt(
+      [movementPrefix, description].filter(Boolean).join(t('media.videoGen.promptSeparator')),
+    )
     setDurationSec(5)
     setResolutionRaw('720p')
     setAspectRatioRaw('16:9')
@@ -136,22 +141,26 @@ export function VideoGenDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent data-testid="video-gen-dialog">
         <DialogHeader>
-          <DialogTitle>生成视频</DialogTitle>
+          <DialogTitle>{t('media.videoGen.title')}</DialogTitle>
           <DialogDescription>
             {shot.assetId
-              ? '以当前分镜图为首帧，生成该镜头的视频。'
-              : '尚无分镜图，将按文本描述直接生成（文生视频）。'}
+              ? t('media.videoGen.withFrame')
+              : t('media.videoGen.textOnly')}
           </DialogDescription>
         </DialogHeader>
 
         <div className="flex flex-col gap-3">
           {/* materials the server-side composer weaves into the final prompt */}
           <div data-testid="video-gen-materials" className="flex flex-col gap-1.5">
-            <span className="text-xs text-muted-foreground">材料清单</span>
+            <span className="text-xs text-muted-foreground">{t('media.videoGen.materials')}</span>
             {hasMaterials ? (
               <div className="flex flex-wrap items-center gap-1.5">
-                {shot.assetId && <Badge variant="secondary">分镜图·首帧</Badge>}
-                {brief.location && <Badge variant="secondary">场景·{brief.location.name}</Badge>}
+                {shot.assetId && <Badge variant="secondary">{t('media.videoGen.frameBadge')}</Badge>}
+                {brief.location && (
+                  <Badge variant="secondary">
+                    {t('media.videoGen.locationBadge', { name: brief.location.name })}
+                  </Badge>
+                )}
                 {brief.characters.map((character) => (
                   <Badge key={character.name} variant="secondary" className="gap-1">
                     {character.avatarAssetId && (
@@ -172,26 +181,26 @@ export function VideoGenDialog({
               </div>
             ) : (
               <p className="text-xs text-muted-foreground">
-                未关联角色、场景或镜头参数，将直接使用下方提示词生成。
+                {t('media.videoGen.noMaterials')}
               </p>
             )}
           </div>
 
           <label className="flex flex-col gap-1.5">
-            <span className="text-xs text-muted-foreground">提示词</span>
+            <span className="text-xs text-muted-foreground">{t('media.videoGen.promptLabel')}</span>
             <Textarea
-              aria-label="提示词"
+              aria-label={t('media.videoGen.promptLabel')}
               value={prompt}
               onChange={(event) => setPrompt(event.target.value)}
-              placeholder="描述镜头内容、运镜与氛围"
+              placeholder={t('media.videoGen.promptPlaceholder')}
             />
           </label>
 
           <div className="flex gap-2.5">
             <label className="flex w-24 shrink-0 flex-col gap-1.5">
-              <span className="text-xs text-muted-foreground">时长(秒)</span>
+              <span className="text-xs text-muted-foreground">{t('media.videoGen.duration')}</span>
               <Input
-                aria-label="时长(秒)"
+                aria-label={t('media.videoGen.duration')}
                 type="number"
                 min={durationRange?.[0] ?? 1}
                 max={durationRange?.[1] ?? 60}
@@ -201,9 +210,9 @@ export function VideoGenDialog({
               />
             </label>
             <label className="flex flex-1 flex-col gap-1.5">
-              <span className="text-xs text-muted-foreground">分辨率</span>
+              <span className="text-xs text-muted-foreground">{t('media.videoGen.resolution')}</span>
               <Select value={resolution} onValueChange={(next) => setResolutionRaw(next ?? '720p')}>
-                <SelectTrigger aria-label="分辨率" size="sm" className="w-full">
+                <SelectTrigger aria-label={t('media.videoGen.resolution')} size="sm" className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent alignItemWithTrigger={false}>
@@ -216,9 +225,9 @@ export function VideoGenDialog({
               </Select>
             </label>
             <label className="flex flex-1 flex-col gap-1.5">
-              <span className="text-xs text-muted-foreground">画幅</span>
+              <span className="text-xs text-muted-foreground">{t('media.videoGen.aspectRatio')}</span>
               <Select value={aspectRatio} onValueChange={(next) => setAspectRatioRaw(next ?? '16:9')}>
-                <SelectTrigger aria-label="画幅" size="sm" className="w-full">
+                <SelectTrigger aria-label={t('media.videoGen.aspectRatio')} size="sm" className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent alignItemWithTrigger={false}>
@@ -234,7 +243,7 @@ export function VideoGenDialog({
 
           {providers.length > 1 && (
             <label className="flex flex-col gap-1.5">
-              <span className="text-xs text-muted-foreground">生成服务</span>
+              <span className="text-xs text-muted-foreground">{t('media.videoGen.provider')}</span>
               <Select
                 // Base UI 的 Select.Value 只从 items 解析 label;value=id 的
                 // 选择必须传 items,否则触发器显示 seedance 这样的原始 id。
@@ -244,7 +253,7 @@ export function VideoGenDialog({
                 }))}
                 value={provider?.id ?? ''}
                 onValueChange={(next) => setProviderId(next ?? '')}
-              >                <SelectTrigger aria-label="生成服务" size="sm" className="w-full">
+              >                <SelectTrigger aria-label={t('media.videoGen.provider')} size="sm" className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent alignItemWithTrigger={false}>
@@ -266,9 +275,9 @@ export function VideoGenDialog({
         </div>
 
         <DialogFooter>
-          <DialogClose size="sm">取消</DialogClose>
+          <DialogClose size="sm">{t('common.cancel')}</DialogClose>
           <Button size="sm" disabled={submitting || prompt.trim() === ''} onClick={() => void submit()}>
-            {submitting ? '提交中…' : '开始生成'}
+            {submitting ? t('media.videoGen.submitting') : t('media.videoGen.submit')}
           </Button>
         </DialogFooter>
       </DialogContent>

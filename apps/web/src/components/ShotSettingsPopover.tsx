@@ -7,28 +7,28 @@ import {
   SelectTrigger,
 } from '@/components/ui/select'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
+import { useTranslation } from '@/i18n/index.js'
 
-const NONE_LABEL = '未设置'
-
+/**
+ * The four camera settings and their predefined film-vocabulary options.
+ * Option values double as stored shot data, so they stay value-only here;
+ * labels resolve per locale at render time.
+ */
 const FIELDS = [
   {
     key: 'framing',
-    label: '景别',
     options: ['大远景 (ELS)', '远景 (LS)', '全景 (FS)', '中景 (MS)', '中近景 (MCU)', '近景 (CU)', '特写 (ECU)'],
   },
   {
     key: 'angle',
-    label: '机位',
     options: ['平视', '仰拍', '俯拍', '鸟瞰', '过肩', '主观', '倾斜'],
   },
   {
     key: 'movement',
-    label: '运动',
     options: ['固定', '推', '拉', '摇', '移', '跟', '升降', '环绕', '手持'],
   },
   {
     key: 'lens',
-    label: '焦距',
     options: ['14mm', '18mm', '24mm', '35mm', '50mm', '85mm', '135mm'],
   },
 ] as const
@@ -71,6 +71,7 @@ export function ShotSettingsPopover({
   children: React.ReactElement
 }) {
   const [open, setOpen] = useState(false)
+  const { t } = useTranslation()
   const [values, setValues] = useState<Record<SettingsKey, string>>({
     framing: '',
     angle: '',
@@ -94,14 +95,27 @@ export function ShotSettingsPopover({
     setOpen(next)
   }
 
+  // Stored values are the canonical (zh) option strings persisted on the shot;
+  // the locale bundle holds the per-language display labels in the same order.
+  const optionLabel = (key: SettingsKey, value: string): string => {
+    const field = FIELDS.find((item) => item.key === key)!
+    const index = (field.options as readonly string[]).indexOf(value)
+    if (index === -1) return value
+    const labels = t(`storyboard.shotSettings.options.${key}`, {
+      returnObjects: true,
+    }) as unknown as string[]
+    return labels[index] ?? value
+  }
+
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger render={children} />
       <PopoverContent data-testid="shot-settings-popover" align="end">
-        <PopoverTitle>镜头设置</PopoverTitle>
+        <PopoverTitle>{t('storyboard.shotSettings.title')}</PopoverTitle>
         <div className="mt-3 flex flex-col gap-2.5">
-          {FIELDS.map(({ key, label, options }) => {
+          {FIELDS.map(({ key, options }) => {
             const current = values[key]
+            const label = t(`storyboard.shotSettings.fields.${key}`)
             // A stored value outside the predefined list stays selectable so
             // it renders truthfully and survives an unrelated edit.
             const items =
@@ -121,14 +135,14 @@ export function ShotSettingsPopover({
                     {/* Render the label ourselves: Select.Value would show the
                         raw NONE sentinel for the cleared state. */}
                     <span className={`flex flex-1 text-left ${current === '' ? 'text-muted-foreground' : ''}`}>
-                      {current === '' ? NONE_LABEL : current}
+                      {current === '' ? t('storyboard.shotSettings.none') : optionLabel(key, current)}
                     </span>
                   </SelectTrigger>
                   <SelectContent alignItemWithTrigger={false}>
-                    <SelectItem value={NONE}>{NONE_LABEL}</SelectItem>
+                    <SelectItem value={NONE}>{t('storyboard.shotSettings.none')}</SelectItem>
                     {items.map((option) => (
                       <SelectItem key={option} value={option}>
-                        {option}
+                        {optionLabel(key, option)}
                       </SelectItem>
                     ))}
                   </SelectContent>

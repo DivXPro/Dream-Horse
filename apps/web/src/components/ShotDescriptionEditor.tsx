@@ -7,6 +7,7 @@ import type { EditorState, Transaction } from '@tiptap/pm/state'
 import { Placeholder, UndoRedo } from '@tiptap/extensions'
 import { CharacterMention, CharacterMentionSuggestion, PropMention, mentionSuggestionPluginKey } from '@dreamloom/script-react'
 import type { EntityDictionary, InlineMention } from '@dreamloom/script-core'
+import { useTranslation } from '@/i18n/index.js'
 
 // @tiptap/core does not export Document/Paragraph/Text and the extension-*
 // packages are not dependencies of this app, so the minimal host schema for a
@@ -249,6 +250,7 @@ export function ShotDescriptionEditor({
   dictionary,
   onCommit,
 }: ShotDescriptionEditorProps) {
+  const { t } = useTranslation()
   const editor = useEditor({
     extensions: [
       PlainDocument,
@@ -261,7 +263,7 @@ export function ShotDescriptionEditor({
       UndoRedo,
       TrailingMentionCaretGuard,
       Placeholder.configure({
-        placeholder: '填写镜头描述…',
+        placeholder: t('storyboard.editor.placeholder'),
         showOnlyWhenEditable: false,
       }),
     ],
