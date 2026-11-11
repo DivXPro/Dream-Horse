@@ -5,6 +5,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { renameDrama } from '../dramas/api.js'
 import type { DramaSummary } from '../dramas/api.js'
+import { useTranslation } from '@/i18n/index.js'
+import { errorText } from '@/i18n/ui-error.js'
 
 type RenameDramaDialogProps = {
   drama: DramaSummary | null
@@ -16,6 +18,7 @@ export function RenameDramaDialog({ drama, onOpenChange, onRenamed }: RenameDram
   const [name, setName] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const { t } = useTranslation()
 
   useEffect(() => {
     setName(drama?.name ?? '')
@@ -38,7 +41,7 @@ export function RenameDramaDialog({ drama, onOpenChange, onRenamed }: RenameDram
       onRenamed(updated)
       onOpenChange(false)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '剧目重命名失败，请重试。')
+      setError(errorText(cause, t))
     } finally {
       setSaving(false)
     }

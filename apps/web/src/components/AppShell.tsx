@@ -25,6 +25,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
+import { useTranslation } from '@/i18n/index.js'
+import { errorText } from '@/i18n/ui-error.js'
 import { useHashRoute } from '../router.js'
 import type { AppRoute } from '../router.js'
 import { AppRuntimeContext } from '../runtime.js'
@@ -51,13 +53,13 @@ const StageEditorView = lazy(() => import('../views/StageEditorView.js').then((m
 })))
 
 const modules = [
-  { route: { name: 'script' }, label: '写作', icon: PenLine },
-  { route: { name: 'characters' }, label: '人物', icon: Users },
-  { route: { name: 'locations' }, label: '场地', icon: MapPin },
-  { route: { name: 'props' }, label: '道具', icon: Package },
-  { route: { name: 'worldview' }, label: '世界观', icon: Earth },
-  { route: { name: 'production' }, label: '制片', icon: Clapperboard },
-  { route: { name: 'stageDrama' }, label: '3D 场景', icon: Box },
+  { route: { name: 'script' }, labelKey: 'shell.nav.script', icon: PenLine },
+  { route: { name: 'characters' }, labelKey: 'shell.nav.characters', icon: Users },
+  { route: { name: 'locations' }, labelKey: 'shell.nav.locations', icon: MapPin },
+  { route: { name: 'props' }, labelKey: 'shell.nav.props', icon: Package },
+  { route: { name: 'worldview' }, labelKey: 'shell.nav.worldview', icon: Earth },
+  { route: { name: 'production' }, labelKey: 'shell.nav.production', icon: Clapperboard },
+  { route: { name: 'stageDrama' }, labelKey: 'shell.nav.stage', icon: Box },
 ] as const
 
 const emptySubscribe = () => () => {}
@@ -65,6 +67,7 @@ const emptySubscribe = () => () => {}
 /** Catalog navigation stays in the sidebar; drama modules stay horizontal. */
 export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) => void }) {
   const { route, navigate } = useHashRoute()
+  const { t } = useTranslation()
   const runtime = useContext(AppRuntimeContext)
   const entityStore = runtime?.entityStore
   const dramaId = runtime?.dramaId
@@ -86,11 +89,11 @@ export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) 
     try {
       setDramas(await listDramas())
     } catch (error) {
-      setCatalogError(error instanceof Error ? error.message : '作品列表加载失败')
+      setCatalogError(errorText(error, t))
     } finally {
       setCatalogLoading(false)
     }
-  }, [])
+  }, [t])
 
   useEffect(() => {
     void refreshDramas()
@@ -150,6 +153,7 @@ export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) 
 
   const moduleItems = modules.map((item) => ({
     ...item,
+    label: t(item.labelKey),
     count:
       item.route.name === 'characters'
         ? characterCount
@@ -176,43 +180,43 @@ export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) 
           <BookOpenText className="size-4 shrink-0" />
         </button>
 
-        <nav aria-label="剧目" className="flex w-full flex-col items-center gap-1">
+        <nav aria-label={t('shell.nav.dramasSection')} className="flex w-full flex-col items-center gap-1">
           <button
             type="button"
-            aria-label="剧目库"
+            aria-label={t('shell.nav.dramas')}
             aria-current={route.name === 'home' || route.name === 'dramas' || !isPortal ? 'page' : undefined}
             onClick={() => navigate({ name: 'dramas' })}
             className={cn(
               'flex size-10 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground',
               (route.name === 'home' || route.name === 'dramas' || !isPortal) && 'bg-sidebar-accent text-sidebar-accent-foreground',
             )}
-            title="剧目库"
+            title={t('shell.nav.dramas')}
           >
             <Clapperboard className="size-4" />
           </button>
           <button
             type="button"
-            aria-label="媒体集"
+            aria-label={t('shell.nav.media')}
             aria-current={route.name === 'media' ? 'page' : undefined}
             onClick={() => navigate({ name: 'media' })}
             className={cn(
               'flex size-10 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground',
               route.name === 'media' && 'bg-sidebar-accent text-sidebar-accent-foreground',
             )}
-            title="媒体集"
+            title={t('shell.nav.media')}
           >
             <Images className="size-4" />
           </button>
           <button
             type="button"
-            aria-label="3D 场景"
+            aria-label={t('shell.nav.stage')}
             aria-current={route.name === 'stageGlobal' || route.name === 'stageEditor' ? 'page' : undefined}
             onClick={() => navigate({ name: 'stageGlobal' })}
             className={cn(
               'flex size-10 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground',
               (route.name === 'stageGlobal' || route.name === 'stageEditor') && 'bg-sidebar-accent text-sidebar-accent-foreground',
             )}
-            title="3D 场景"
+            title={t('shell.nav.stage')}
           >
             <Box className="size-4" />
           </button>
@@ -245,7 +249,7 @@ export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) 
           )
         ) : route.name === 'stageEditor' ? (
           <StageEditorErrorBoundary key={route.sceneId}>
-            <Suspense fallback={<main className="p-6 text-muted-foreground">编辑器加载中…</main>}>
+            <Suspense fallback={<main className="p-6 text-muted-foreground">{t('shell.loading.editor')}</main>}>
               <StageEditorView sceneId={route.sceneId} />
             </Suspense>
           </StageEditorErrorBoundary>
@@ -256,7 +260,7 @@ export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) 
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  aria-label="返回所有剧目"
+                  aria-label={t('shell.nav.backToDramas')}
                   onClick={() => navigate({ name: 'dramas' })}
                 >
                   <ArrowLeft />
@@ -269,13 +273,13 @@ export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) 
                         size="sm"
                         className="min-w-0 max-w-full shrink text-sm font-semibold hover:bg-sidebar-accent hover:text-foreground"
                       >
-                        <span className="truncate">{currentDrama?.name ?? '选择剧目'}</span>
+                        <span className="truncate">{currentDrama?.name ?? t('shell.dramas.select')}</span>
                       </Button>
                     }
                   />
                   <DropdownMenuContent align="start" className="w-64">
                     <DropdownMenuGroup>
-                      <DropdownMenuLabel>切换剧目</DropdownMenuLabel>
+                      <DropdownMenuLabel>{t('shell.dramas.switch')}</DropdownMenuLabel>
                       {dramas.map((drama) => (
                         <DropdownMenuItem key={drama.id} onClick={() => openDrama(drama.id)}>
                           <span className="min-w-0 flex-1 truncate">{drama.name}</span>
@@ -285,16 +289,16 @@ export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) 
                     </DropdownMenuGroup>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem onClick={() => setCreateOpen(true)}>
-                      <Plus /> 新建剧目
+                      <Plus /> {t('shell.dramas.create')}
                     </DropdownMenuItem>
                     <DropdownMenuItem onClick={() => navigate({ name: 'dramas' })}>
-                      <FolderOpen /> 查看所有剧目
+                      <FolderOpen /> {t('shell.dramas.viewAll')}
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
               </div>
               <nav
-                aria-label="剧目模块导航"
+                aria-label={t('shell.nav.modules')}
                 className="flex h-full min-w-0 flex-1 items-center gap-1 overflow-x-auto px-3 sm:px-5"
               >
                 {moduleItems.map((item) => {

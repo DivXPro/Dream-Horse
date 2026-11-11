@@ -10,6 +10,7 @@ import { PropMentionBridge } from './components/PropMentionBridge.js'
 import { useEntityEvents } from './realtime/useEntityEvents.js'
 import { useShotBindingBackfill } from './imagegen/useShotBindingBackfill.js'
 import { getStageSceneMetadata, LibraryError } from './stage/api.js'
+import { useTranslation } from './i18n/index.js'
 
 /**
  * 订阅服务端实体变更广播(SSE):Agent/其他客户端的实体写入触发 entityStore
@@ -33,26 +34,28 @@ function EntityEventsBridge() {
 /**
  * 把 boot 失败归到具体原因:用户据此决定「换一部剧目」「先起服务」还是
  * 「数据坏了要备份」,而不是笼统地以为服务没启动。
+ * 返回 locale key 而非翻译后文本,渲染侧按当前语言 t()。
  */
 export function describeBootError(error: unknown): {
-  title: string
-  detail: string
+  titleKey: string
+  detailKey: string
   /** 只有「暂时性」失败才值得给重试入口:服务慢启动、进程刚重启。 */
   retryable: boolean
 } {
   if (error instanceof DramaNotFoundError) {
-    return { title: '剧目不存在', detail: '它可能已被删除，或链接里的 ID 不完整。', retryable: false }
+    return { titleKey: 'shell.error.dramaNotFound.title', detailKey: 'shell.error.dramaNotFound.detail', retryable: false }
   }
   if (error instanceof DramaSnapshotInvalidError) {
-    return { title: '剧目数据无法解析', detail: '存档格式异常（旧版本或已损坏），需要备份后修复。', retryable: false }
+    return { titleKey: 'shell.error.snapshotInvalid.title', detailKey: 'shell.error.snapshotInvalid.detail', retryable: false }
   }
   if (error instanceof TypeError) {
-    return { title: '无法连接服务', detail: '请确认本地服务已启动（pnpm dev）；服务起来后可以直接重试。', retryable: true }
+    return { titleKey: 'shell.error.serviceUnreachable.title', detailKey: 'shell.error.serviceUnreachable.detail', retryable: true }
   }
-  return { title: '剧目加载失败', detail: '请确认本地服务已启动；若已启动，请查看控制台日志。', retryable: true }
+  return { titleKey: 'shell.error.bootFailed.title', detailKey: 'shell.error.bootFailed.detail', retryable: true }
 }
 
 export function App() {
+  const { t } = useTranslation()
   const [boot, setBoot] = useState<AppBoot | null>(null)
   const [bootError, setBootError] = useState<unknown>(null)
   // 递增即重新 boot:开发时 web 常比 server 先就绪,首屏必然连不上,
@@ -124,22 +127,22 @@ export function App() {
   if (bootError instanceof LibraryError && bootError.code === 'not-found') {
     return (
       <main className="flex min-h-screen flex-col items-center justify-center gap-3 p-6 text-center">
-        <h1 className="text-xl font-semibold">3D 场景不存在</h1>
+        <h1 className="text-xl font-semibold">{t('shell.error.stageNotFound')}</h1>
         <p className="text-sm text-muted-foreground">{bootError.message}</p>
         <button type="button" className="text-sm underline" onClick={() => { location.hash = '#/stage' }}>
-          返回全局场景库
+          {t('shell.error.backToStageLibrary')}
         </button>
       </main>
     )
   }
 
   if (bootError) {
-    const { title, detail, retryable } = describeBootError(bootError)
+    const { titleKey, detailKey, retryable } = describeBootError(bootError)
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 p-6 text-center">
         <div className="space-y-1">
-          <p className="text-sm font-medium text-destructive">{title}</p>
-          <p className="text-xs text-muted-foreground">{detail}</p>
+          <p className="text-sm font-medium text-destructive">{t(titleKey)}</p>
+          <p className="text-xs text-muted-foreground">{t(detailKey)}</p>
         </div>
         <div className="flex items-center gap-4">
           {retryable && (
@@ -148,7 +151,7 @@ export function App() {
               className="text-sm font-medium underline underline-offset-4 hover:text-foreground"
               onClick={() => setBootAttempt((attempt) => attempt + 1)}
             >
-              重试
+              {t('common.retry')}
             </button>
           )}
           <button
@@ -159,7 +162,7 @@ export function App() {
               setDramaId(null)
             }}
           >
-            返回所有剧目
+            {t('shell.nav.backToDramas')}
           </button>
         </div>
       </div>
@@ -168,11 +171,11 @@ export function App() {
 
   const activeDramaId = dramaId ?? (stageSceneId ? boot?.dramaId : null)
   if (!activeDramaId) {
-    if (stageSceneId) return <div className="p-6 text-muted-foreground">加载中…</div>
+    if (stageSceneId) return <div className="p-6 text-muted-foreground">{t('common.loading')}</div>
     return <AppShell onSelectDrama={selectDrama} />
   }
   if (!boot || boot.dramaId !== activeDramaId) {
-    return <div className="p-6 text-muted-foreground">加载中…</div>
+    return <div className="p-6 text-muted-foreground">{t('common.loading')}</div>
   }
   return (
     <AppRuntimeContext.Provider

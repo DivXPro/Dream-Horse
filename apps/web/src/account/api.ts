@@ -14,8 +14,10 @@ export type AccountInfo = {
 export const LOCAL_ACCOUNT: AccountInfo = {
   mode: 'local',
   authenticated: false,
-  user: { id: 'user_local', name: '本地用户', avatarUrl: null },
-  plan: { id: 'local', label: '本地版', status: 'active' },
+  // 展示层的本地用户/套餐文案走 account.localUser / account.localPlan,
+  // 跟随界面语言;这里不落任何语言的具体文案。
+  user: { id: 'user_local', name: '', avatarUrl: null },
+  plan: { id: 'local', label: '', status: 'active' },
   features: { billing: false, signOut: false, managePlan: false },
   billingUrl: null,
   helpUrl: null,

@@ -5,6 +5,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { createDrama } from '../dramas/api.js'
 import type { DramaSummary } from '../dramas/api.js'
+import { useTranslation } from '@/i18n/index.js'
+import { errorText } from '@/i18n/ui-error.js'
 
 type CreateDramaDialogProps = {
   open: boolean
@@ -16,6 +18,7 @@ export function CreateDramaDialog({ open, onOpenChange, onCreated }: CreateDrama
   const [name, setName] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const { t } = useTranslation()
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -32,7 +35,7 @@ export function CreateDramaDialog({ open, onOpenChange, onCreated }: CreateDrama
       onCreated(drama)
       onOpenChange(false)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '剧目创建失败，请重试。')
+      setError(errorText(cause, t))
     } finally {
       setSaving(false)
     }

@@ -1,8 +1,9 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { ThemeProvider } from 'next-themes'
-import { afterEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { AccountMenu } from './AccountMenu.js'
 import { LOCAL_ACCOUNT, type AccountInfo } from '../account/api.js'
+import { initI18n } from '../i18n/index.js'
 
 function mockAccount(account: AccountInfo) {
   const fetchFn = vi.fn(async (url: unknown, init?: RequestInit) => {
@@ -34,6 +35,13 @@ afterEach(() => {
 })
 
 describe('AccountMenu', () => {
+  beforeEach(async () => {
+    window.localStorage.clear()
+    // 固定 zh-CN:本地用户/套餐文案来自 account.localUser / account.localPlan。
+    window.localStorage.setItem('dreamloom-language', 'zh-CN')
+    await initI18n()
+  })
+
   test('shows the local user/plan and opens settings from the menu', async () => {
     mockAccount(LOCAL_ACCOUNT)
     const onOpenSettings = renderMenu()

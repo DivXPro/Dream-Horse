@@ -11,6 +11,7 @@ import { DramaNotFoundError, DramaSnapshotInvalidError } from '@dreamloom/script
 import { App } from './App.js'
 import { bootApp } from './boot.js'
 import { getStageSceneMetadata, LibraryError } from './stage/api.js'
+import { initI18n } from './i18n/index.js'
 
 vi.mock('./boot.js', () => ({
   bootApp: vi.fn(async (dramaId: string) => ({
@@ -34,8 +35,12 @@ vi.mock('./stage/api.js', async (importOriginal) => ({
   getStageSceneMetadata: vi.fn(),
 }))
 
-beforeEach(() => {
+beforeEach(async () => {
   location.hash = '#/dramas/dreamloom'
+  localStorage.clear()
+  // 固定 zh-CN(App 外壳与错误屏文案已迁入语言包,断言基于 zh 原文)。
+  localStorage.setItem('dreamloom-language', 'zh-CN')
+  await initI18n()
   vi.mocked(bootApp).mockClear()
   vi.mocked(getStageSceneMetadata).mockReset()
 })

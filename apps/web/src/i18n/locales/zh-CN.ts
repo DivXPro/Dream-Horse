@@ -1,11 +1,135 @@
 export const zhCN = {
+  common: {
+    loading: '加载中…',
+    error: '操作失败',
+    retry: '重试',
+    cancel: '取消',
+    save: '保存',
+    delete: '删除',
+    confirm: '确认',
+  },
+  shell: {
+    nav: {
+      dramasSection: '剧目',
+      dramas: '剧目库',
+      media: '媒体集',
+      stage: '3D 场景',
+      modules: '剧目模块导航',
+      backToDramas: '返回所有剧目',
+      script: '写作',
+      characters: '人物',
+      locations: '场地',
+      props: '道具',
+      worldview: '世界观',
+      production: '制片',
+    },
+    loading: {
+      editor: '编辑器加载中…',
+    },
+    dramas: {
+      select: '选择剧目',
+      switch: '切换剧目',
+      create: '新建剧目',
+      viewAll: '查看所有剧目',
+      listLoadFailed: '作品列表加载失败',
+      createFailed: '剧目创建失败',
+      renameFailed: '剧目重命名失败',
+      deleteFailed: '剧目删除失败',
+    },
+    error: {
+      dramaNotFound: {
+        title: '剧目不存在',
+        detail: '它可能已被删除，或链接里的 ID 不完整。',
+      },
+      snapshotInvalid: {
+        title: '剧目数据无法解析',
+        detail: '存档格式异常（旧版本或已损坏），需要备份后修复。',
+      },
+      serviceUnreachable: {
+        title: '无法连接服务',
+        detail: '请确认本地服务已启动（pnpm dev）；服务起来后可以直接重试。',
+      },
+      bootFailed: {
+        title: '剧目加载失败',
+        detail: '请确认本地服务已启动；若已启动，请查看控制台日志。',
+      },
+      stageNotFound: '3D 场景不存在',
+      backToStageLibrary: '返回全局场景库',
+    },
+    account: {
+      menuLabel: '{{name}} 账户菜单',
+      signedIn: '已登录',
+      usage: '剩余用量',
+      appearance: '外观',
+      theme: {
+        light: '浅色',
+        dark: '深色',
+        system: '跟随系统',
+      },
+      help: '帮助',
+      signOut: '退出登录',
+    },
+  },
+  account: {
+    localUser: '本地用户',
+    localPlan: '本地版',
+  },
   settings: {
+    title: '设置',
+    subtitle: 'Agent 大模型、图片生成和视频生成服务的 API 配置。修改会自动保存；密钥只写不读。',
     language: {
       title: '语言',
       options: {
         zhCN: '简体中文',
         en: 'English',
       },
+    },
+    modules: {
+      agentLlm: 'Agent 大模型',
+      imageGen: '图片生成',
+      videoGen: '视频生成',
+    },
+    fields: {
+      defaultProvider: '默认服务商',
+      unselected: '未选择',
+      publicBaseUrl: '素材公网地址',
+      publicBaseUrlHint: '视频参考/音色等需要厂商拉取素材时使用；图片/音频可内联时可留空。',
+      model: '模型',
+    },
+    provider: {
+      enable: '启用 {{label}}',
+      notConfigured: '（未配置）',
+      keyHint: {
+        fromSettings: '已配置（来自设置）；输入新 Key 替换',
+        fromEnv: '已配置（环境变量 {{names}}）；输入新 Key 覆盖',
+        empty: '未配置，填写后自动保存',
+      },
+      keyNote: '已保存的 Key 不会回显；输入新 Key 可替换，清空输入（选中删除或退格）可清除。',
+      status: {
+        disabled: '已禁用',
+        enabled: '已启用',
+        keyConfigured: 'Key 已配置',
+        unconfigured: '未配置',
+      },
+    },
+    save: {
+      saving: '保存中…',
+      failed: '保存失败',
+      pending: '等待保存…',
+      saved: '已自动保存',
+    },
+    actions: {
+      reload: '重新加载',
+    },
+    loading: '正在加载设置…',
+    about: {
+      title: '关于',
+      description: 'DreamLoom 版本信息',
+      version: '版本',
+      dev: '开发版',
+      runtime: '形态',
+      desktop: '桌面版',
+      web: '网页版',
     },
   },
   aria: {

@@ -27,9 +27,10 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { useAccount } from '../account/useAccount.js'
 import type { AccountInfo } from '../account/api.js'
+import { useTranslation } from '@/i18n/index.js'
 
 function initialOf(name: string): string {
-  return name.trim().slice(0, 1).toUpperCase() || '本'
+  return name.trim().slice(0, 1).toUpperCase() || '?'
 }
 
 function AccountAvatar({ account, size = 'sm' }: { account: AccountInfo; size?: 'sm' | 'md' }) {
@@ -56,8 +57,12 @@ function AccountAvatar({ account, size = 'sm' }: { account: AccountInfo; size?: 
 export function AccountMenu({ onOpenSettings }: { onOpenSettings: () => void }) {
   const { account, signOut } = useAccount()
   const { theme = 'system', setTheme } = useTheme()
+  const { t } = useTranslation()
   const billingEnabled = account.features.billing && account.billingUrl !== null
   const helpEnabled = account.helpUrl !== null
+  // 本地形态的用户/套餐文案跟随界面语言;云端账号用服务端下发的数据。
+  const userName = account.authenticated ? account.user.name : t('account.localUser')
+  const planLabel = account.authenticated ? account.plan.label : t('account.localPlan')
 
   return (
     <DropdownMenu>
@@ -66,7 +71,7 @@ export function AccountMenu({ onOpenSettings }: { onOpenSettings: () => void }) 
           <Button
             variant="ghost"
             size="icon"
-            aria-label={`${account.user.name} 账户菜单`}
+            aria-label={t('shell.account.menuLabel', { name: userName })}
             data-testid="account-menu-trigger"
             className="rounded-full"
           />
@@ -79,14 +84,14 @@ export function AccountMenu({ onOpenSettings }: { onOpenSettings: () => void }) 
           <DropdownMenuLabel className="flex items-center gap-2.5 px-1.5 py-2 text-sm font-normal text-foreground">
             <AccountAvatar account={account} size="md" />
             <span className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate font-medium">{account.user.name}</span>
+              <span className="truncate font-medium">{userName}</span>
               <span className="truncate text-xs text-muted-foreground">
-                {account.plan.label}
+                {planLabel}
               </span>
             </span>
             {account.authenticated && (
               <span className="rounded-full border px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                已登录
+                {t('shell.account.signedIn')}
               </span>
             )}
           </DropdownMenuLabel>
@@ -100,34 +105,34 @@ export function AccountMenu({ onOpenSettings }: { onOpenSettings: () => void }) 
           }}
         >
           <Gauge />
-          剩余用量
-          <DropdownMenuShortcut>{account.usage?.detail ?? '本地版'}</DropdownMenuShortcut>
+          {t('shell.account.usage')}
+          <DropdownMenuShortcut>{account.usage?.detail ?? t('account.localPlan')}</DropdownMenuShortcut>
         </DropdownMenuItem>
 
         <DropdownMenuItem onClick={onOpenSettings}>
           <Settings />
-          设置
+          {t('settings.title')}
           <DropdownMenuShortcut>⌘,</DropdownMenuShortcut>
         </DropdownMenuItem>
 
         <DropdownMenuSub>
           <DropdownMenuSubTrigger>
             <Palette />
-            外观
+            {t('shell.account.appearance')}
           </DropdownMenuSubTrigger>
           <DropdownMenuSubContent>
             <DropdownMenuRadioGroup value={theme} onValueChange={(value) => setTheme(value)}>
               <DropdownMenuRadioItem value="light" closeOnClick>
                 <Sun />
-                浅色
+                {t('shell.account.theme.light')}
               </DropdownMenuRadioItem>
               <DropdownMenuRadioItem value="dark" closeOnClick>
                 <Moon />
-                深色
+                {t('shell.account.theme.dark')}
               </DropdownMenuRadioItem>
               <DropdownMenuRadioItem value="system" closeOnClick>
                 <Monitor />
-                跟随系统
+                {t('shell.account.theme.system')}
               </DropdownMenuRadioItem>
             </DropdownMenuRadioGroup>
           </DropdownMenuSubContent>
@@ -140,7 +145,7 @@ export function AccountMenu({ onOpenSettings }: { onOpenSettings: () => void }) 
           }}
         >
           <CircleHelp />
-          帮助
+          {t('shell.account.help')}
         </DropdownMenuItem>
 
         <DropdownMenuSeparator />
@@ -152,7 +157,7 @@ export function AccountMenu({ onOpenSettings }: { onOpenSettings: () => void }) 
           }}
         >
           <LogOut />
-          退出登录
+          {t('shell.account.signOut')}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

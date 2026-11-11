@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { MASKED_KEY, SettingsView } from './SettingsView.js'
 import type { ProviderSettingsResponse } from '../settings/api.js'
+import { initI18n } from '../i18n/index.js'
 
 function fixture(overrides: Partial<ProviderSettingsResponse['modules']['agentLlm']['providers'][number]> = {}): ProviderSettingsResponse {
   return {
@@ -143,6 +144,13 @@ afterEach(() => {
 })
 
 describe('SettingsView', () => {
+  beforeEach(async () => {
+    localStorage.clear()
+    // 固定 zh-CN(设置页文案已迁入语言包,断言基于 zh 原文)。
+    localStorage.setItem('dreamloom-language', 'zh-CN')
+    await initI18n()
+  })
+
   test('renders env-backed providers without exposing the key', async () => {
     mockFetch(fixture())
     render(<SettingsView />)

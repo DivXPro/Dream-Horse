@@ -1,4 +1,5 @@
 import { appConfig } from '../config.js'
+import { UiError } from '../i18n/ui-error.js'
 
 export type DramaSummary = {
   id: string
@@ -13,7 +14,7 @@ function apiUrl(path: string): string {
 
 export async function listDramas(fetchFn: typeof fetch = fetch): Promise<DramaSummary[]> {
   const response = await fetchFn(apiUrl('/dramas'))
-  if (!response.ok) throw new Error('作品列表加载失败')
+  if (!response.ok) throw new UiError('shell.dramas.listLoadFailed')
   const body = (await response.json()) as { dramas?: DramaSummary[] }
   return body.dramas ?? []
 }
@@ -31,7 +32,7 @@ export async function createDrama(
     const body = (await response.json().catch(() => null)) as
       | { error?: { message?: string } }
       | null
-    throw new Error(body?.error?.message ?? '剧目创建失败')
+    throw body?.error?.message ?? new UiError('shell.dramas.createFailed')
   }
   return (await response.json()) as DramaSummary
 }
@@ -48,7 +49,7 @@ export async function renameDrama(
   })
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null
-    throw new Error(body?.error?.message ?? '剧目重命名失败')
+    throw body?.error?.message ?? new UiError('shell.dramas.renameFailed')
   }
   return (await response.json()) as DramaSummary
 }
@@ -62,6 +63,6 @@ export async function deleteDrama(
   })
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null
-    throw new Error(body?.error?.message ?? '剧目删除失败')
+    throw body?.error?.message ?? new UiError('shell.dramas.deleteFailed')
   }
 }

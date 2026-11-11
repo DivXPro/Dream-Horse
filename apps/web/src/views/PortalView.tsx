@@ -15,6 +15,8 @@ import {
 } from '@/components/ui/alert-dialog'
 import { deleteDrama, type DramaSummary } from '../dramas/api.js'
 import { RenameDramaDialog } from '../components/RenameDramaDialog.js'
+import { useTranslation } from '@/i18n/index.js'
+import { errorText } from '@/i18n/ui-error.js'
 
 type PortalViewProps = {
   mode: 'dramas' | 'media'
@@ -50,6 +52,7 @@ export function PortalView({
   const [deleteConfirm, setDeleteConfirm] = useState('')
   const [deletePending, setDeletePending] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
+  const { t } = useTranslation()
 
   const deleteName = deleteTarget?.name.trim() ?? ''
   const canDelete =
@@ -77,7 +80,7 @@ export function PortalView({
       onDramaDeleted(deleteTarget.id)
       closeDelete()
     } catch (cause) {
-      setDeleteError(cause instanceof Error ? cause.message : '剧目删除失败，请重试。')
+      setDeleteError(errorText(cause, t))
     } finally {
       setDeletePending(false)
     }

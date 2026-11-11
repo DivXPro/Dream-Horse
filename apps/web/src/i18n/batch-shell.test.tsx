@@ -1,0 +1,119 @@
+import '@testing-library/jest-dom/vitest'
+import { render, screen, within } from '@testing-library/react'
+import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { getI18n, initI18n } from './index.js'
+import { en } from './locales/en.js'
+import { zhCN } from './locales/zh-CN.js'
+import { AppShell } from '../components/AppShell.js'
+import { AppRuntimeContext } from '../runtime.js'
+import { createTestRuntime } from '../../test/helpers.js'
+import { listDramas } from '../dramas/api.js'
+
+vi.mock('../dramas/api.js', () => ({
+  listDramas: vi.fn(),
+  renameDrama: vi.fn(),
+  createDrama: vi.fn(),
+  deleteDrama: vi.fn(),
+}))
+vi.mock('../agent/PiChat.js', () => ({ PiChat: () => null }))
+
+// English-named drama keeps the no-Chinese assertions scoped to chrome copy.
+const drama = { id: 'dreamloom', name: 'Riverside', createdAt: 1 }
+const CJK = /[一-鿿]/
+
+function renderShell() {
+  const runtime = createTestRuntime()
+  return render(
+    <AppRuntimeContext.Provider value={runtime}>
+      <AppShell />
+    </AppRuntimeContext.Provider>,
+  )
+}
+
+function interpolationVars(template: string): string[] {
+  return [...template.matchAll(/\{\{\s*(\w+)\s*\}\}/g)].map((match) => match[1]!).sort()
+}
+
+function assertSameInterpolationVars(zh: unknown, enValue: unknown, path: string): void {
+  if (typeof zh === 'string' && typeof enValue === 'string') {
+    expect(interpolationVars(enValue), `${path} 插值变量集合必须与 zh 一致`).toEqual(
+      interpolationVars(zh),
+    )
+    return
+  }
+  if (zh && enValue && typeof zh === 'object' && typeof enValue === 'object') {
+    for (const key of Object.keys(zh)) {
+      assertSameInterpolationVars(
+        (zh as Record<string, unknown>)[key],
+        (enValue as Record<string, unknown>)[key],
+        `${path}.${key}`,
+      )
+    }
+    return
+  }
+  throw new Error(`语言包结构不一致:${path}`)
+}
+
+describe('batch B1 shell i18n', () => {
+  beforeEach(async () => {
+    location.hash = '#/dramas/dreamloom'
+    localStorage.clear()
+    // 预设 localStorage 而非 stub navigator:后者会丢失 userAgent 等
+    // 原型链属性,tiptap 的 isiOS() 读取时会崩。
+    localStorage.setItem('dreamloom-language', 'zh-CN')
+    await initI18n()
+    vi.mocked(listDramas).mockResolvedValue([drama])
+  })
+
+  test('en:侧边栏与顶部导航渲染英文且无中文残留', async () => {
+    await getI18n().changeLanguage('en')
+    renderShell()
+
+    const sidebar = await screen.findByRole('navigation', { name: 'Dramas' })
+    expect(within(sidebar).getByRole('button', { name: 'Drama Library' })).toBeInTheDocument()
+    expect(within(sidebar).getByRole('button', { name: 'Media' })).toBeInTheDocument()
+    expect(within(sidebar).getByRole('button', { name: '3D Scenes' })).toBeInTheDocument()
+    expect(sidebar.textContent ?? '').not.toMatch(CJK)
+
+    const banner = screen.getByRole('banner')
+    const moduleNav = within(banner).getByRole('navigation', { name: 'Drama module navigation' })
+    for (const label of ['Writing', 'Characters', 'Locations', 'Props', 'Worldview', 'Production']) {
+      expect(
+        within(moduleNav).getByRole('button', { name: new RegExp(`^${label}`) }),
+      ).toBeInTheDocument()
+    }
+    expect(banner.textContent ?? '').not.toMatch(CJK)
+  })
+
+  test('zh-CN:侧边栏与顶部导航回验原中文文案', async () => {
+    await getI18n().changeLanguage('zh-CN')
+    renderShell()
+
+    const sidebar = await screen.findByRole('navigation', { name: '剧目' })
+    expect(within(sidebar).getByRole('button', { name: '剧目库' })).toBeInTheDocument()
+    expect(within(sidebar).getByRole('button', { name: '媒体集' })).toBeInTheDocument()
+    expect(within(sidebar).getByRole('button', { name: '3D 场景' })).toBeInTheDocument()
+
+    const banner = screen.getByRole('banner')
+    const moduleNav = within(banner).getByRole('navigation', { name: '剧目模块导航' })
+    for (const label of ['写作', '人物', '场地', '道具', '世界观', '制片']) {
+      expect(
+        within(moduleNav).getByRole('button', { name: new RegExp(`^${label}`) }),
+      ).toBeInTheDocument()
+    }
+  })
+
+  test('en 语言包模板插值变量集合与 zh 完全一致(common/shell/settings/account)', () => {
+    for (const domain of ['common', 'shell', 'settings', 'account'] as const) {
+      assertSameInterpolationVars(zhCN[domain], en[domain], domain)
+    }
+  })
+
+  test('account.localUser / account.localPlan 双语齐备', async () => {
+    expect(getI18n().t('account.localUser')).toBe('本地用户')
+    expect(getI18n().t('account.localPlan')).toBe('本地版')
+    await getI18n().changeLanguage('en')
+    expect(getI18n().t('account.localUser')).toBe('Local User')
+    expect(getI18n().t('account.localPlan')).toBe('Local')
+  })
+})

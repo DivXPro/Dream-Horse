@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useTranslation } from '@/i18n/index.js'
+import { errorText } from '@/i18n/ui-error.js'
 import { LanguageToggle } from '@/i18n/LanguageToggle.js'
 import {
   getAppInfo,
@@ -48,10 +49,10 @@ type DraftModule = {
 
 type Draft = Record<ProviderModuleKey, DraftModule>
 
-const MODULES: { key: ProviderModuleKey; label: string }[] = [
-  { key: 'agentLlm', label: 'Agent 大模型' },
-  { key: 'imageGen', label: '图片生成' },
-  { key: 'videoGen', label: '视频生成' },
+const MODULES: { key: ProviderModuleKey; labelKey: string }[] = [
+  { key: 'agentLlm', labelKey: 'settings.modules.agentLlm' },
+  { key: 'imageGen', labelKey: 'settings.modules.imageGen' },
+  { key: 'videoGen', labelKey: 'settings.modules.videoGen' },
 ]
 
 function toDraft(view: ProviderSettingsResponse): Draft {
@@ -125,20 +126,25 @@ function buildInput(view: ProviderSettingsResponse, draft: Draft): ProviderSetti
   return input
 }
 
-function keyHint(provider: ProviderSettingsView): string {
-  if (provider.keySource === 'settings') return '已配置（来自设置）；输入新 Key 替换'
+/** 返回 locale key + 插值参数,翻译在渲染侧按当前语言进行。 */
+function keyHint(provider: ProviderSettingsView): {
+  key: string
+  params?: Record<string, unknown>
+} {
+  if (provider.keySource === 'settings') return { key: 'settings.provider.keyHint.fromSettings' }
   if (provider.keySource === 'env') {
     const names = [provider.envKey, ...provider.envKeyAliases].join(' / ')
-    return `已配置（环境变量 ${names}）；输入新 Key 覆盖`
+    return { key: 'settings.provider.keyHint.fromEnv', params: { names } }
   }
-  return '未配置，填写后自动保存'
+  return { key: 'settings.provider.keyHint.empty' }
 }
 
 function StatusBadge({ provider }: { provider: ProviderSettingsView }) {
-  if (!provider.enabled) return <Badge variant="outline">已禁用</Badge>
-  if (provider.effectiveEnabled) return <Badge variant="secondary">已启用</Badge>
-  if (provider.hasKey) return <Badge variant="outline">Key 已配置</Badge>
-  return <Badge variant="destructive">未配置</Badge>
+  const { t } = useTranslation()
+  if (!provider.enabled) return <Badge variant="outline">{t('settings.provider.status.disabled')}</Badge>
+  if (provider.effectiveEnabled) return <Badge variant="secondary">{t('settings.provider.status.enabled')}</Badge>
+  if (provider.hasKey) return <Badge variant="outline">{t('settings.provider.status.keyConfigured')}</Badge>
+  return <Badge variant="destructive">{t('settings.provider.status.unconfigured')}</Badge>
 }
 
 function ModulePanel({
@@ -152,6 +158,7 @@ function ModulePanel({
   draft: DraftModule
   onChange: (next: DraftModule) => void
 }) {
+  const { t } = useTranslation()
   const setProvider = (id: string, patch: Partial<DraftProvider>) => {
     onChange({
       ...draft,
@@ -166,22 +173,22 @@ function ModulePanel({
     <div className="flex flex-col gap-4">
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="flex flex-col gap-1.5 text-xs text-muted-foreground">
-          默认服务商
+          {t('settings.fields.defaultProvider')}
           <Select
             value={draft.defaultProvider || null}
             onValueChange={(value) => onChange({ ...draft, defaultProvider: value ?? '' })}
           >
-            <SelectTrigger aria-label="默认服务商">
+            <SelectTrigger aria-label={t('settings.fields.defaultProvider')}>
               <span className="flex-1 truncate text-left text-sm text-foreground">
                 {module.providers.find((provider) => provider.id === draft.defaultProvider)?.label ??
-                  '未选择'}
+                  t('settings.fields.unselected')}
               </span>
             </SelectTrigger>
             <SelectContent alignItemWithTrigger={false}>
               {module.providers.map((provider) => (
                 <SelectItem key={provider.id} value={provider.id}>
                   {provider.label}
-                  {!provider.effectiveEnabled ? '（未配置）' : ''}
+                  {!provider.effectiveEnabled ? t('settings.provider.notConfigured') : ''}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -189,14 +196,14 @@ function ModulePanel({
         </label>
         {moduleKey !== 'agentLlm' && (
           <label className="flex flex-col gap-1.5 text-xs text-muted-foreground">
-            素材公网地址
+            {t('settings.fields.publicBaseUrl')}
             <Input
               value={draft.publicBaseUrl}
               placeholder={module.publicBaseUrl ?? 'https://your-domain.example'}
               onChange={(event) => onChange({ ...draft, publicBaseUrl: event.target.value })}
             />
             <span className="text-[11px] text-muted-foreground">
-              视频参考/音色等需要厂商拉取素材时使用；图片/音频可内联时可留空。
+              {t('settings.fields.publicBaseUrlHint')}
             </span>
           </label>
         )}
@@ -216,7 +223,7 @@ function ModulePanel({
                       className="size-4 accent-primary"
                       checked={local.enabled}
                       onChange={(event) => setProvider(provider.id, { enabled: event.target.checked })}
-                      aria-label={`启用 ${provider.label}`}
+                      aria-label={t('settings.provider.enable', { label: provider.label })}
                     />
                     {provider.label}
                   </label>
@@ -230,7 +237,10 @@ function ModulePanel({
                   <SecretInput
                     label={provider.label}
                     value={local.apiKey}
-                    placeholder={keyHint(provider)}
+                    placeholder={(() => {
+                      const hint = keyHint(provider)
+                      return hint.params ? t(hint.key, hint.params) : t(hint.key)
+                    })()}
                     masked={keyMasked}
                     onValueChange={(value) => {
                       const typed = keyMasked ? value.replace(/•/g, '') : value
@@ -249,7 +259,7 @@ function ModulePanel({
                     }
                   />
                   <span className="text-[11px] text-muted-foreground">
-                    已保存的 Key 不会回显；输入新 Key 可替换，清空输入（选中删除或退格）可清除。
+                    {t('settings.provider.keyNote')}
                   </span>
                 </label>
                 <label className="flex flex-col gap-1.5 text-xs text-muted-foreground">
@@ -262,7 +272,7 @@ function ModulePanel({
                 </label>
                 {(provider.defaultModel !== null || provider.model !== null) && (
                   <label className="flex flex-col gap-1.5 text-xs text-muted-foreground">
-                    模型
+                    {t('settings.fields.model')}
                     <Input
                       value={local.model}
                       placeholder={provider.defaultModel ?? ''}
@@ -333,7 +343,7 @@ export function SettingsView() {
       setDraft(toDraft(next))
       failedSignature.current = null
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(errorText(err, t))
     } finally {
       setLoading(false)
     }
@@ -368,7 +378,7 @@ export function SettingsView() {
       setError(null)
     } catch (err) {
       failedSignature.current = signature
-      const message = err instanceof Error ? err.message : String(err)
+      const message = errorText(err, t)
       setError(message)
       toast.error(message)
     } finally {
@@ -400,16 +410,22 @@ export function SettingsView() {
     void commit(input, JSON.stringify(input))
   }
 
-  const status = saving ? '保存中…' : error ? '保存失败' : hasPending ? '等待保存…' : '已自动保存'
+  const status = saving
+    ? t('settings.save.saving')
+    : error
+      ? t('settings.save.failed')
+      : hasPending
+        ? t('settings.save.pending')
+        : t('settings.save.saved')
 
   return (
     <div className="min-h-full overflow-auto">
       <div className="mx-auto w-full max-w-5xl px-6 py-9 sm:px-10">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight">设置</h1>
+            <h1 className="text-2xl font-semibold tracking-tight">{t('settings.title')}</h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              Agent 大模型、图片生成和视频生成服务的 API 配置。修改会自动保存；密钥只写不读。
+              {t('settings.subtitle')}
             </p>
           </div>
           <span
@@ -432,10 +448,10 @@ export function SettingsView() {
             <p className="text-sm text-destructive">{error}</p>
             <div className="mt-3 flex gap-2">
               <Button variant="outline" size="sm" onClick={retry} disabled={saving || loading || !view || !draft}>
-                重试
+                {t('common.retry')}
               </Button>
               <Button variant="ghost" size="sm" onClick={() => void load()}>
-                重新加载
+                {t('settings.actions.reload')}
               </Button>
             </div>
           </div>
@@ -443,7 +459,7 @@ export function SettingsView() {
 
         {loading || !view || !draft ? (
           loading ? (
-            <div className="mt-6 rounded-xl border bg-card p-5 text-sm text-muted-foreground">正在加载设置…</div>
+            <div className="mt-6 rounded-xl border bg-card p-5 text-sm text-muted-foreground">{t('settings.loading')}</div>
           ) : null
         ) : (
           <>
@@ -456,9 +472,9 @@ export function SettingsView() {
             )}
             <Tabs defaultValue="agentLlm" className="mt-6">
               <TabsList>
-                {MODULES.map(({ key, label }) => (
+                {MODULES.map(({ key, labelKey }) => (
                   <TabsTrigger key={key} value={key}>
-                    {label}
+                    {t(labelKey)}
                   </TabsTrigger>
                 ))}
               </TabsList>
@@ -496,21 +512,21 @@ export function SettingsView() {
             </Card>
             <Card className="mt-6" data-testid="settings-about">
               <CardHeader>
-                <CardTitle className="text-sm">关于</CardTitle>
-                <CardDescription className="text-xs">DreamLoom 版本信息</CardDescription>
+                <CardTitle className="text-sm">{t('settings.about.title')}</CardTitle>
+                <CardDescription className="text-xs">{t('settings.about.description')}</CardDescription>
               </CardHeader>
               <CardContent className="grid gap-3 text-sm sm:grid-cols-2">
                 <div className="flex items-center gap-2">
-                  <span className="text-muted-foreground">版本</span>
+                  <span className="text-muted-foreground">{t('settings.about.version')}</span>
                   <span className="font-mono" data-testid="settings-version">
                     {appInfo?.version ?? '—'}
                   </span>
-                  {appInfo?.version === '0.0.0' && <Badge variant="outline">开发版</Badge>}
+                  {appInfo?.version === '0.0.0' && <Badge variant="outline">{t('settings.about.dev')}</Badge>}
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="text-muted-foreground">形态</span>
+                  <span className="text-muted-foreground">{t('settings.about.runtime')}</span>
                   <span data-testid="settings-runtime">
-                    {appInfo ? (appInfo.runtime === 'desktop' ? '桌面版' : '网页版') : '—'}
+                    {appInfo ? (appInfo.runtime === 'desktop' ? t('settings.about.desktop') : t('settings.about.web')) : '—'}
                   </span>
                 </div>
               </CardContent>

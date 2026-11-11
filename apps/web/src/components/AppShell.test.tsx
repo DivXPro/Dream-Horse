@@ -6,6 +6,7 @@ import { AppShell } from './AppShell.js'
 import { AppRuntimeContext } from '../runtime.js'
 import { createTestRuntime } from '../../test/helpers.js'
 import { deleteDrama, listDramas, renameDrama } from '../dramas/api.js'
+import { initI18n } from '../i18n/index.js'
 
 vi.mock('../dramas/api.js', () => ({
   listDramas: vi.fn(),
@@ -16,8 +17,12 @@ vi.mock('../dramas/api.js', () => ({
 vi.mock('../agent/PiChat.js', () => ({ PiChat: () => null }))
 
 const drama = { id: 'dreamloom', name: '暗河', createdAt: 1 }
-beforeEach(() => {
+beforeEach(async () => {
   location.hash = '#/dramas'
+  localStorage.clear()
+  // 固定 zh-CN(AppShell 文案已迁入语言包,断言基于 zh 原文)。
+  localStorage.setItem('dreamloom-language', 'zh-CN')
+  await initI18n()
   vi.mocked(listDramas).mockResolvedValue([drama])
 })
 
