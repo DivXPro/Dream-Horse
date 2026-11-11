@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi, afterEach } from 'vitest'
 import { act } from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -12,6 +12,7 @@ import {
 } from '@dreamloom/script-core'
 import type { CharacterId, LocationId } from '@dreamloom/script-core'
 import { createScriptEditor } from '../index.js'
+import { setScriptLanguage } from '../i18n/index.js'
 import { CharacterCueEditor } from '../extensions/heading-editor/CharacterCueEditor.js'
 import { EntityCombobox } from '../extensions/heading-editor/EntityCombobox.js'
 import { OptionSelect } from '../extensions/heading-editor/OptionSelect.js'
@@ -280,6 +281,80 @@ describe('picker Tab skip intent', () => {
 })
 
 describe('SceneHeadingView segments', () => {
+  afterEach(() => setScriptLanguage('zh-CN'))
+
+  it('renders English time and I/O labels without changing stored values', async () => {
+    setScriptLanguage('en')
+    const { editor, heading } = await mountHeadingView()
+
+    const segments = heading.querySelectorAll('.dl-heading-segment')
+    expect(segments[0]!.textContent).toBe('INT')
+    expect(segments[2]!.textContent).toBe('NIGHT')
+
+    const headingPos = findFirstNodePos(editor, 'sceneHeading')
+    const node = editor.state.doc.nodeAt(headingPos)!
+    expect(node.attrs.timeOfDay).toBe('夜')
+    expect(node.attrs.intExt).toBe('INT')
+    editor.destroy()
+  })
+
+  it('offers EXT/INT in English and stores the canonical EXT_INT value', async () => {
+    setScriptLanguage('en')
+    const { editor, heading } = await mountHeadingView()
+
+    act(() => {
+      fireEvent.click(heading.querySelectorAll('.dl-heading-segment')[0]!)
+    })
+    await nextTick()
+    expect(popupItems()).toEqual(['INT', 'EXT', 'INT/EXT', 'EXT/INT'])
+    const option = Array.from(document.body.querySelectorAll('.dl-option-item')).find(
+      (item) => item.textContent === 'EXT/INT',
+    ) as HTMLElement
+    act(() => {
+      fireEvent.pointerDown(option)
+      fireEvent.click(option)
+    })
+    await nextTick()
+
+    const headingPos = findFirstNodePos(editor, 'sceneHeading')
+    const node = editor.state.doc.nodeAt(headingPos)!
+    expect(node.attrs.intExt).toBe('EXT_INT')
+    expect(node.textContent).toBe('外内. 旧货码头 - 夜')
+    editor.destroy()
+  })
+
+  it('localizes the time-of-day picker while storing the Chinese value', async () => {
+    setScriptLanguage('en')
+    const { editor, heading } = await mountHeadingView()
+
+    act(() => {
+      fireEvent.click(heading.querySelectorAll('.dl-heading-segment')[2]!)
+    })
+    await nextTick()
+    expect(popupItems()).toEqual([
+      'DAY',
+      'NIGHT',
+      'DUSK',
+      'DAWN',
+      'MORNING',
+      'AFTERNOON',
+    ])
+    const option = Array.from(document.body.querySelectorAll('.dl-option-item')).find(
+      (item) => item.textContent === 'DAY',
+    ) as HTMLElement
+    act(() => {
+      fireEvent.pointerDown(option)
+      fireEvent.click(option)
+    })
+    await nextTick()
+
+    const headingPos = findFirstNodePos(editor, 'sceneHeading')
+    const node = editor.state.doc.nodeAt(headingPos)!
+    expect(node.attrs.timeOfDay).toBe('日')
+    expect(heading.querySelectorAll('.dl-heading-segment')[2]!.textContent).toBe('DAY')
+    editor.destroy()
+  })
+
   it('shows three read-only segments and edits only the clicked one', async () => {
     const { editor, heading } = await mountHeadingView()
 

@@ -1014,6 +1014,7 @@ export const zhCN = {
       int: '内',
       ext: '外',
       intExt: '内外',
+      extInt: '外内',
     },
     board: {
       open: '打开',

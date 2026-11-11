@@ -123,7 +123,7 @@ export function clientScriptToolDeclarations(locale: AgentLocale = 'zh-CN') {
           'zh-CN': '插入到该场景之后;缺省追加到末尾',
           en: 'Insert after this scene; omit to append at the end.',
         }, locale)),
-        intExt: z.enum(['INT', 'EXT', 'INT_EXT']),
+        intExt: z.enum(['INT', 'EXT', 'INT_EXT', 'EXT_INT']),
         timeOfDay: z.string().describe(pick({
           'zh-CN': '如:日、夜、晨、昏',
           en: 'Time of day, e.g. day, night, dawn, dusk.',

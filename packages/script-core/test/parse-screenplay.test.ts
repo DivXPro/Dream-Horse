@@ -44,6 +44,22 @@ describe('parser suggestions', () => {
     )
   })
 
+  it('recognizes the reversed 外内景 marker as EXT_INT', () => {
+    const suggestions = parseScript({
+      dramaId: 'fixture',
+      blockId: 'block_002',
+      sourceVersion: 4,
+      text: '外内景. 旧货码头 - 夜',
+    })
+
+    expect(suggestions).toContainEqual(
+      expect.objectContaining({
+        kind: 'createSceneHeading',
+        payload: { intExt: 'EXT_INT', locationName: '旧货码头', timeOfDay: '夜' },
+      }),
+    )
+  })
+
   // 地点名允许带子地点(以连字符分隔):解析必须切在最后一个连字符,
   // 否则 "白宫 - 主卧室 - 日" 会被截成 "白宫"。
   it('keeps a dash-containing location whole by splitting at the last separator', () => {

@@ -54,6 +54,7 @@ export const zhCN = {
       int: '内',
       ext: '外',
       intExt: '内外',
+      extInt: '外内',
     },
     location: {
       placeholder: '地点',
@@ -61,6 +62,14 @@ export const zhCN = {
     time: {
       aria: '时段',
       placeholder: '时段',
+    },
+    timeOfDay: {
+      day: '日',
+      night: '夜',
+      dusk: '黄昏',
+      dawn: '黎明',
+      morning: '清晨',
+      afternoon: '午后',
     },
   },
   /** Transition node view picker. */

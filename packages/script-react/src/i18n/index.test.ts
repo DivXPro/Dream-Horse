@@ -78,4 +78,13 @@ describe('script label registry', () => {
     setScriptLanguage('en')
     expect(tEditor('mention.createProp')('lamp')).toBe('Create prop "lamp"')
   })
+
+  it('resolves scene-heading time and I/O values per language', () => {
+    expect(tEditor('heading.timeOfDay.night')).toBe('夜')
+    expect(tEditor('heading.intExt.intExt')).toBe('内外')
+    setScriptLanguage('en')
+    expect(tEditor('heading.timeOfDay.night')).toBe('NIGHT')
+    expect(tEditor('heading.intExt.intExt')).toBe('INT/EXT')
+    expect(tEditor('heading.intExt.extInt')).toBe('EXT/INT')
+  })
 })

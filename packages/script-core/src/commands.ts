@@ -145,6 +145,7 @@ const INT_EXT_SHORT_MARKER: Record<IntExt, string> = {
   INT: '内',
   EXT: '外',
   INT_EXT: '内外',
+  EXT_INT: '外内',
 }
 
 /**

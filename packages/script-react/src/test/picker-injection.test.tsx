@@ -103,7 +103,7 @@ describe('injected pickers', () => {
     await nextTick()
     const stub = heading.querySelector('[data-testid="stub-select"]') as HTMLElement
     expect(stub).not.toBeNull()
-    expect(seen[0]).toEqual(['INT', 'EXT', 'INT_EXT'])
+    expect(seen[0]).toEqual(['INT', 'EXT', 'INT_EXT', 'EXT_INT'])
 
     // Its onChange applies through the normal heading-field path.
     fireEvent.click(stub)

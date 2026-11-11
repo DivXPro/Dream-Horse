@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight, ImageOff } from 'lucide-react'
 import { resolveInlineMentionText } from '@dreamloom/script-core'
 import type { EntityDictionary, EpisodeId, SceneId, ShotId, Shot } from '@dreamloom/script-core'
 import type { SceneProjection } from '@dreamloom/script-core'
-import { useScriptProjection } from '@dreamloom/script-react'
+import { useScriptProjection, timeOfDayLabel, useScriptLanguage } from '@dreamloom/script-react'
 import { IconSwap } from '@/components/ui/icon-swap'
 import { useTranslation } from '@/i18n/index.js'
 import { shotSettingLabel } from '../components/shot-settings-labels.js'
@@ -110,12 +110,15 @@ function FragmentGroup({
   onLocateShot(sceneId: SceneId, shotId: ShotId): void
 }) {
   const { t } = useTranslation()
+  useScriptLanguage()
   const intExtLabel =
     scene.intExt === 'EXT'
       ? t('storyboard.intExt.ext')
       : scene.intExt === 'INT_EXT'
         ? t('storyboard.intExt.intExt')
-        : t('storyboard.intExt.int')
+        : scene.intExt === 'EXT_INT'
+          ? t('storyboard.intExt.extInt')
+          : t('storyboard.intExt.int')
   return (
     <>
       <tr className="border-b border-border bg-muted/40">
@@ -132,7 +135,7 @@ function FragmentGroup({
               iconB={<ChevronDown className="size-3.5" />}
             />
             {pad(scene.order + 1)} - {intExtLabel}.{scene.locationName ?? ''}{' '}
-            {scene.timeOfDay} ({shots.length})
+            {timeOfDayLabel(scene.timeOfDay)} ({shots.length})
           </button>
         </td>
       </tr>

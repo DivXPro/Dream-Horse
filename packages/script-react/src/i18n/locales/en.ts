@@ -50,7 +50,8 @@ export const en: typeof zhCN = {
       placeholder: 'Int/Ext',
       int: 'INT',
       ext: 'EXT',
-      intExt: 'INT./EXT.',
+      intExt: 'INT/EXT',
+      extInt: 'EXT/INT',
     },
     location: {
       placeholder: 'Location',
@@ -58,6 +59,14 @@ export const en: typeof zhCN = {
     time: {
       aria: 'Time of day',
       placeholder: 'Time',
+    },
+    timeOfDay: {
+      day: 'DAY',
+      night: 'NIGHT',
+      dusk: 'DUSK',
+      dawn: 'DAWN',
+      morning: 'MORNING',
+      afternoon: 'AFTERNOON',
     },
   },
   transition: {

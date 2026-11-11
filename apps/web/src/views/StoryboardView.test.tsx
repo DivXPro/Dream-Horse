@@ -7,20 +7,24 @@ import { StoryboardView } from './StoryboardView.js'
 
 afterEach(cleanup)
 
-vi.mock('@dreamloom/script-react', () => ({
-  useScriptProjection: () => ({
-    scenes: [
-      {
-        sceneId: 'scene_warehouse',
-        order: 0,
-        intExt: 'INT',
-        locationName: '旧仓库',
-        headingText: '内景 旧仓库 夜',
-        timeOfDay: '夜',
-      },
-    ],
-  }),
-}))
+vi.mock('@dreamloom/script-react', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@dreamloom/script-react')>()
+  return {
+    ...actual,
+    useScriptProjection: () => ({
+      scenes: [
+        {
+          sceneId: 'scene_warehouse',
+          order: 0,
+          intExt: 'INT',
+          locationName: '旧仓库',
+          headingText: '内景 旧仓库 夜',
+          timeOfDay: '夜',
+        },
+      ],
+    }),
+  }
+})
 
 test('点击自动分镜后向 Agent 提交当前场次的创作意图,不指定内部 Skill 或工具', () => {
   const episodeId = 'episode_dark_river' as EpisodeId

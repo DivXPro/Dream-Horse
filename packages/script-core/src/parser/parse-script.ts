@@ -20,7 +20,7 @@ import type { ParserInput, ParserSuggestion } from './types.js'
 
 const CUE_LINE = /^[\p{Script=Han}A-Za-z\s（）()：:]+$/u
 const CUE_NAME = /^[\p{Script=Han}A-Z\s]+$/u
-const SCENE_HEADING = /^(内景|外景|内外景)[.．。\s]*(.+)[\s]*[-－—/／][\s]*(.+)$/
+const SCENE_HEADING = /^(内景|外景|内外景|外内景)[.．。\s]*(.+)[\s]*[-－—/／][\s]*(.+)$/
 const PROP_MARKER = /^\[([\p{Script=Han}A-Z\s]+)\]$/u
 
 export function parseScript(input: ParserInput): ParserSuggestion[] {
@@ -83,7 +83,14 @@ function detectSceneHeading(
 ): { intExt: IntExt; locationName: string; timeOfDay: string } | null {
   const match = SCENE_HEADING.exec(text.trim())
   if (!match) return null
-  const intExt = match[1] === '外景' ? 'EXT' : match[1] === '内外景' ? 'INT_EXT' : 'INT'
+  const intExt =
+    match[1] === '外景'
+      ? 'EXT'
+      : match[1] === '内外景'
+        ? 'INT_EXT'
+        : match[1] === '外内景'
+          ? 'EXT_INT'
+          : 'INT'
   const locationName = match[2]?.trim() ?? ''
   const timeOfDay = match[3]?.trim() ?? ''
   if (!locationName || !timeOfDay) return null

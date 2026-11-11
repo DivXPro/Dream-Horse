@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Shot } from '@dreamloom/script-core'
 import { getI18n, initI18n } from './index.js'
+import { registerHostScriptLabels } from '../script-labels.js'
 import { en } from './locales/en.js'
 import { zhCN } from './locales/zh-CN.js'
 import { AppRuntimeContext } from '../runtime.js'
@@ -16,9 +17,13 @@ import { StoryboardPage } from '../views/StoryboardPage.js'
 import type { VideoBrief } from '../videogen/brief.js'
 
 let mockScenes: unknown[] = []
-vi.mock('@dreamloom/script-react', () => ({
-  useScriptProjection: () => ({ scenes: mockScenes }),
-}))
+vi.mock('@dreamloom/script-react', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@dreamloom/script-react')>()
+  return {
+    ...actual,
+    useScriptProjection: () => ({ scenes: mockScenes }),
+  }
+})
 
 function interpolationVars(template: string): string[] {
   return [...template.matchAll(/\{\{\s*(\w+)\s*\}\}/g)].map((match) => match[1]!).sort()
@@ -98,6 +103,7 @@ describe('batch B5c storyboard/media i18n', () => {
     location.hash = '#/dramas/dreamloom/storyboard/episode_1'
     mockScenes = []
     await initI18n()
+    registerHostScriptLabels()
   })
 
   test('en:VideoGenDialog 标题/字段标签/按钮渲染英文', async () => {
@@ -185,6 +191,10 @@ describe('batch B5c storyboard/media i18n', () => {
     expect(screen.getByText('Medium shot (MS)')).toBeInTheDocument()
     expect(screen.getByText('Eye level')).toBeInTheDocument()
     expect(screen.getByText('Push in')).toBeInTheDocument()
+    // 场次头的内外与时段也走展示层翻译(落库仍是 canonical 值)。
+    const group = screen.getByTestId('shot-group-scene_1')
+    expect(group.textContent).toContain('INT.')
+    expect(group.textContent).toContain('NIGHT')
   })
 
   test('en:ShotTableView/StoryboardView 空态渲染英文', async () => {    await getI18n().changeLanguage('en')

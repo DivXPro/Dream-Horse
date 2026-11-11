@@ -1054,6 +1054,7 @@ export const en: typeof zhCN = {
       int: 'INT',
       ext: 'EXT',
       intExt: 'INT/EXT',
+      extInt: 'EXT/INT',
     },
     board: {
       open: 'Open',

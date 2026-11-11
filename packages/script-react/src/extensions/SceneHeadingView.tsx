@@ -17,7 +17,13 @@ import { deriveSceneNumber, parseHeadingFields, shortIntExt } from '../editor/fo
 import type { SceneRef } from '../editor/format.js'
 import { applySceneHeadingFields } from './heading-editor/apply-fields.js'
 import type { HeadingLocationRef } from './heading-editor/apply-fields.js'
-import { TIME_OF_DAY_OPTIONS, intExtLabelKey, intExtOptions } from './heading-editor/constants.js'
+import {
+  isPresetTimeOfDay,
+  intExtLabelKey,
+  intExtOptions,
+  timeOfDayLabel,
+  timeOfDayOptions,
+} from './heading-editor/constants.js'
 import { OptionSelect } from './heading-editor/OptionSelect.js'
 import { EntityCombobox } from './heading-editor/EntityCombobox.js'
 import type { EntityRef } from './heading-editor/EntityCombobox.js'
@@ -91,7 +97,10 @@ function resolveFields(node: PMNode, dictionary?: EntityDictionary) {
   const parsed = parseHeadingFields(node.textContent)
   const attrsIntExt = node.attrs.intExt as IntExt | null
   const intExt: IntExt =
-    attrsIntExt === 'EXT' || attrsIntExt === 'INT_EXT' || attrsIntExt === 'INT'
+    attrsIntExt === 'EXT' ||
+    attrsIntExt === 'INT_EXT' ||
+    attrsIntExt === 'EXT_INT' ||
+    attrsIntExt === 'INT'
       ? attrsIntExt
       : parsed?.intExt ?? 'INT'
   const timeOfDay: string = node.attrs.timeOfDay || parsed?.timeOfDay || ''
@@ -429,11 +438,12 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
   }
 
   // Keep a custom (non-preset) value selectable; an empty value is not an
-  // option — it is what the placeholder is for.
+  // option — it is what the placeholder is for. Preset labels are localized;
+  // the stored value always stays canonical (e.g. 夜).
   const timeOptions =
-    fields.timeOfDay === '' || TIME_OF_DAY_OPTIONS.includes(fields.timeOfDay)
-      ? TIME_OF_DAY_OPTIONS
-      : [...TIME_OF_DAY_OPTIONS, fields.timeOfDay]
+    fields.timeOfDay === '' || isPresetTimeOfDay(fields.timeOfDay)
+      ? timeOfDayOptions()
+      : [...timeOfDayOptions(), { value: fields.timeOfDay, label: fields.timeOfDay }]
 
   const locationRef: EntityRef | null = fields.locationId
     ? { id: fields.locationId }
@@ -628,7 +638,7 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
             const time =
               editingField === 'timeOfDay' ? (
                 <OptionSelectImpl
-                  options={timeOptions.map((option) => ({ value: option, label: option }))}
+                  options={timeOptions}
                   value={fields.timeOfDay}
                   ariaLabel={tEditor('heading.time.aria')}
                   onChange={(value) => {
@@ -644,7 +654,9 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
               ) : (
                 segment(
                   fields.timeOfDay === '',
-                  fields.timeOfDay || tEditor('heading.time.placeholder'),
+                  fields.timeOfDay === ''
+                    ? tEditor('heading.time.placeholder')
+                    : timeOfDayLabel(fields.timeOfDay),
                   'timeOfDay',
                 )
               )

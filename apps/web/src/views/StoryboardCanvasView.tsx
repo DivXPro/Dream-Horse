@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, FileText, LayoutGrid, Plus } from 'lucide-react'
 import { createId } from '@dreamloom/script-core'
 import type { EpisodeId, SceneId, Shot, ShotId } from '@dreamloom/script-core'
-import { useScriptProjection } from '@dreamloom/script-react'
+import { useScriptProjection, timeOfDayLabel, useScriptLanguage } from '@dreamloom/script-react'
 import { Button } from '@/components/ui/button'
 import { useTranslation } from '@/i18n/index.js'
 import { useAppRuntime } from '../runtime.js'
@@ -55,6 +55,7 @@ export function StoryboardCanvasView({
 }) {
   const { session, entityStore, assetStore, imageGen } = useAppRuntime()
   const { t } = useTranslation()
+  useScriptLanguage()
   const projection = useScriptProjection(session, entityStore, episodeId)
   const imageJobs = useImageGenJobs(imageGen ?? null)
 
@@ -272,7 +273,7 @@ export function StoryboardCanvasView({
           <ChevronLeft />
         </Button>
         <span className="text-sm font-semibold">
-          {scene.order + 1}. {scene.locationName ?? scene.headingText} {scene.timeOfDay}
+          {scene.order + 1}. {scene.locationName ?? scene.headingText} {timeOfDayLabel(scene.timeOfDay)}
         </span>
         <Button variant="ghost" size="icon-xs" aria-label={t('storyboard.canvas.nextScene')} onClick={() => gotoScene(1)}>
           <ChevronRight />

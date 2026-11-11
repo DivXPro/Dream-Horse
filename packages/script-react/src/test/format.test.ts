@@ -245,6 +245,12 @@ describe('parseHeadingFields', () => {
     expect(parseHeadingFields('INT/EXT. 码头 - 夜')?.intExt).toBe('INT_EXT')
   })
 
+  it('parses the reversed EXT/INT marker with or without a trailing dot', () => {
+    expect(parseHeadingFields('EXT/INT. 码头 - 夜')?.intExt).toBe('EXT_INT')
+    expect(parseHeadingFields('INT/EXT 码头 - 夜')?.intExt).toBe('INT_EXT')
+    expect(parseHeadingFields('外/内. 码头 - 夜')?.intExt).toBe('EXT_INT')
+  })
+
   it('returns null for non-standard text', () => {
     expect(parseHeadingFields('雨下了一整夜')).toBeNull()
     expect(parseHeadingFields('')).toBeNull()

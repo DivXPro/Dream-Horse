@@ -15,13 +15,13 @@ export type SceneRef = { intExt: IntExt; locationId: LocationId | null }
 export type HeadingFields = { intExt: IntExt; location: string; timeOfDay: string }
 
 const HEADING_FIELDS =
-  /^(内景|外景|内外景|内\.|外\.|内外\.|INT\.|EXT\.|INT\/EXT\.)[.．。\s]*(.+)[\s]*[-－—/／][\s]*(.+)$/
+  /^(内景|外景|内外景|外内景|内\.|外\.|内外\.|外内\.|INT\.|EXT\.|INT\/EXT\.?|EXT\/INT\.?|内\/外|外\/内)[.．。\s]*(.+)[\s]*[-－—/／][\s]*(.+)$/
 
 /**
  * Parse a standard scene heading's raw text into structured fields. Accepts
- * the Chinese markers (内景|外景|内外景), their rendered short form
- * (内.|外.|内外.), or the English markers (INT.|EXT.|INT/EXT.) so a heading
- * typed in any style — including one already rendered by
+ * the Chinese markers (内景|外景|内外景|外内景), their rendered short form
+ * (内.|外.|内外.|外内.), or the English markers (INT.|EXT.|INT/EXT|EXT/INT)
+ * so a heading typed in any style — including one already rendered by
  * renderSceneHeadingText — parses idempotently to the same fields.
  * The location group is greedy: a location may contain its own separator
  * (a sub-location like "WHITE HOUSE - MASTER BEDROOM"), so the split lands
@@ -30,10 +30,22 @@ const HEADING_FIELDS =
 export function parseHeadingFields(rawText: string): HeadingFields | null {
   const match = HEADING_FIELDS.exec(rawText.trim())
   if (!match) return null
+  const marker = match[1]!
   const intExt =
-    match[1] === '外景' || match[1] === '外.' || match[1] === 'EXT.' ? 'EXT'
-    : match[1] === '内外景' || match[1] === '内外.' || match[1] === 'INT/EXT.' ? 'INT_EXT'
-    : 'INT'
+    marker === '外景' || marker === '外.' || marker === 'EXT.' ? 'EXT'
+    : marker === '内外景' ||
+        marker === '内外.' ||
+        marker === 'INT/EXT.' ||
+        marker === 'INT/EXT' ||
+        marker === '内/外'
+      ? 'INT_EXT'
+      : marker === '外内景' ||
+          marker === '外内.' ||
+          marker === 'EXT/INT.' ||
+          marker === 'EXT/INT' ||
+          marker === '外/内'
+        ? 'EXT_INT'
+        : 'INT'
   const location = match[2]?.trim() ?? ''
   const timeOfDay = match[3]?.trim() ?? ''
   if (!location || !timeOfDay) return null
@@ -56,7 +68,13 @@ export function renderSceneHeadingText(rawText: string, format: ScriptFormat): s
 
 /** The Chinese short I/O marker used by both formats. */
 export function shortIntExt(value: IntExt): string {
-  return value === 'EXT' ? '外' : value === 'INT_EXT' ? '内外' : '内'
+  return value === 'EXT'
+    ? '外'
+    : value === 'INT_EXT'
+      ? '内外'
+      : value === 'EXT_INT'
+        ? '外内'
+        : '内'
 }
 
 /** Asian format appends a full-width colon to character cues. */

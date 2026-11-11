@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { createId } from '@dreamloom/script-core'
 import { Maximize2, Plus, Sparkles } from 'lucide-react'
 import type { EpisodeId, SceneId, ShotId } from '@dreamloom/script-core'
-import { useScriptProjection } from '@dreamloom/script-react'
+import { useScriptProjection, timeOfDayLabel, useScriptLanguage } from '@dreamloom/script-react'
 import { Button } from '@/components/ui/button'
 import { useTranslation } from '@/i18n/index.js'
 import { requestAgentPrompt } from '../agent/prompt-request.js'
@@ -40,6 +40,7 @@ export function StoryboardView({
 }) {
   const { session, entityStore, assetStore } = useAppRuntime()
   const { t } = useTranslation()
+  useScriptLanguage()
   const projection = useScriptProjection(session, entityStore, episodeId)
 
   // Re-derive shots whenever the session changes.
@@ -107,7 +108,9 @@ export function StoryboardView({
                               ? t('storyboard.intExt.ext')
                               : scene.intExt === 'INT_EXT'
                                 ? t('storyboard.intExt.intExt')
-                                : t('storyboard.intExt.int')}
+                                : scene.intExt === 'EXT_INT'
+                                  ? t('storyboard.intExt.extInt')
+                                  : t('storyboard.intExt.int')}
                           </dd>
                         </div>
                         <div>
@@ -122,7 +125,7 @@ export function StoryboardView({
                           <dt className="text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
                             D/N
                           </dt>
-                          <dd className="text-sm font-semibold">{scene.timeOfDay}</dd>
+                          <dd className="text-sm font-semibold">{timeOfDayLabel(scene.timeOfDay)}</dd>
                         </div>
                       </dl>
                       <div className="mb-0 flex items-center gap-2">

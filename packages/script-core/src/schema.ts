@@ -62,7 +62,7 @@ export function createId(prefix: string): string {
 export const ScriptFormatSchema = z.enum(['hollywood', 'asian'])
 export type ScriptFormat = z.infer<typeof ScriptFormatSchema>
 
-export const IntExtSchema = z.enum(['INT', 'EXT', 'INT_EXT'])
+export const IntExtSchema = z.enum(['INT', 'EXT', 'INT_EXT', 'EXT_INT'])
 export type IntExt = z.infer<typeof IntExtSchema>
 
 // ─── Presentation format config ──────────────────────────────────────────────

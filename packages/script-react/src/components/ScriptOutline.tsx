@@ -7,8 +7,10 @@ import type {
   ScriptFormat,
   DramaSession,
 } from '@dreamloom/script-core'
-import { deriveSceneNumber, parseHeadingFields, shortIntExt } from '../editor/format.js'
+import { deriveSceneNumber, parseHeadingFields } from '../editor/format.js'
 import type { SceneRef } from '../editor/format.js'
+import { intExtLabel, timeOfDayLabel } from '../extensions/heading-editor/constants.js'
+import { useScriptLanguage } from '../i18n/index.js'
 import { locateScene } from '../editor/locate-scene.js'
 import { findCurrentScene } from '../extensions/script-commands.js'
 import { useScriptFormatConfig } from '../hooks/useScriptFormatConfig.js'
@@ -148,6 +150,9 @@ function OutlineHeading({
   scene: SceneProjection
   omittedText: string
 }) {
+  // Time-of-day and I/O are document values (stable Chinese tokens); the
+  // outline shows their language-aware display labels.
+  useScriptLanguage()
   if (scene.status === 'omitted') return <>{omittedText}</>
   const fields = parseHeadingFields(scene.headingText)
   if (!fields) return <>{scene.headingText}</>
@@ -155,7 +160,7 @@ function OutlineHeading({
     <>
       {fields.location}{' '}
       <span className="dl-outline-meta">
-        {fields.timeOfDay} {shortIntExt(scene.intExt)}
+        {timeOfDayLabel(fields.timeOfDay)} {intExtLabel(scene.intExt)}
       </span>
     </>
   )
