@@ -17,6 +17,7 @@ import { preferenceTools } from './preferences.js'
 import { relationTools } from './relations.js'
 import { clientScriptToolDeclarations } from './script.js'
 import { skillTools } from './skills.js'
+import { withToolMetadata } from './metadata.js'
 
 export type AgentToolContext = {
   dramaId: string
@@ -43,7 +44,7 @@ export type AgentToolContext = {
  * plus schema-only declarations for client-executed script tools (Task 7).
  */
 export function buildAgentTools(ctx: AgentToolContext): Record<string, Tool> {
-  return {
+  return withToolMetadata({
     ...entityTools(ctx),
     ...generationTools(ctx),
     ...assetTools(ctx),
@@ -52,5 +53,5 @@ export function buildAgentTools(ctx: AgentToolContext): Record<string, Tool> {
     ...skillTools(ctx.agentSkillsDir, ctx.locale),
     ...clientScriptToolDeclarations(ctx.locale),
     ...(ctx.attachmentContext ? attachmentTools({ ...ctx.attachmentContext, locale: ctx.locale }) : {}),
-  }
+  })
 }

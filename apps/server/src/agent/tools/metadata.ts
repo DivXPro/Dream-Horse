@@ -1,0 +1,102 @@
+import type { Tool } from 'ai'
+
+/**
+ * Static, serializable presentation metadata for every Agent tool. It is
+ * attached to the tool definition and travels through the AI SDK UI stream as
+ * each tool part's `toolMetadata` (never sent to the language model).
+ *
+ * Grouping rule: `read` tools may fold into a read-tool group; `write` tools
+ * always render on their own so a business change is never hidden. A tool
+ * without metadata is never treated as read.
+ */
+export type AgentToolImpact = 'read' | 'write'
+
+export type AgentToolResource =
+  | 'character'
+  | 'location'
+  | 'prop'
+  | 'world-setting'
+  | 'scene'
+  | 'storyboard-shot'
+  | 'production-roll'
+  | 'relationship'
+  | 'preference'
+  | 'image-job'
+  | 'video-job'
+  | 'attachment'
+  | 'skill'
+  | 'asset'
+  | 'script'
+
+export type AgentToolMetadata = {
+  impact: AgentToolImpact
+  resource?: AgentToolResource
+}
+
+export const TOOL_METADATA = {
+  // ── reads: adjacent calls may be collapsed ──────────────────────────────
+  list_characters: { impact: 'read', resource: 'character' },
+  get_character: { impact: 'read', resource: 'character' },
+  list_locations: { impact: 'read', resource: 'location' },
+  list_props: { impact: 'read', resource: 'prop' },
+  get_prop: { impact: 'read', resource: 'prop' },
+  list_world_settings: { impact: 'read', resource: 'world-setting' },
+  get_world_setting: { impact: 'read', resource: 'world-setting' },
+  list_assets: { impact: 'read', resource: 'asset' },
+  list_image_providers: { impact: 'read', resource: 'image-job' },
+  list_video_providers: { impact: 'read', resource: 'video-job' },
+  get_preferences: { impact: 'read', resource: 'preference' },
+  read_script: { impact: 'read', resource: 'script' },
+  get_shots_by_scene: { impact: 'read', resource: 'storyboard-shot' },
+  list_session_attachments: { impact: 'read', resource: 'attachment' },
+  read_attachment: { impact: 'read', resource: 'attachment' },
+  load_agent_skill: { impact: 'read', resource: 'skill' },
+
+  // ── writes: always an independent change card ───────────────────────────
+  upsert_character: { impact: 'write', resource: 'character' },
+  delete_character: { impact: 'write', resource: 'character' },
+  upsert_location: { impact: 'write', resource: 'location' },
+  delete_location: { impact: 'write', resource: 'location' },
+  upsert_prop: { impact: 'write', resource: 'prop' },
+  delete_prop: { impact: 'write', resource: 'prop' },
+  upsert_world_setting: { impact: 'write', resource: 'world-setting' },
+  delete_world_setting: { impact: 'write', resource: 'world-setting' },
+  create_scene: { impact: 'write', resource: 'scene' },
+  append_blocks: { impact: 'write', resource: 'script' },
+  update_block: { impact: 'write', resource: 'script' },
+  delete_block: { impact: 'write', resource: 'script' },
+  create_character_cue: { impact: 'write', resource: 'script' },
+  set_scene_status: { impact: 'write', resource: 'scene' },
+  move_block: { impact: 'write', resource: 'script' },
+  create_storyboard_shots: { impact: 'write', resource: 'storyboard-shot' },
+  create_production_shots: { impact: 'write', resource: 'production-roll' },
+  update_storyboard_shot: { impact: 'write', resource: 'storyboard-shot' },
+  delete_storyboard_shot: { impact: 'write', resource: 'storyboard-shot' },
+  delete_storyboard_shots: { impact: 'write', resource: 'storyboard-shot' },
+  generate_character_image: { impact: 'write', resource: 'image-job' },
+  generate_location_image: { impact: 'write', resource: 'image-job' },
+  generate_prop_image: { impact: 'write', resource: 'image-job' },
+  generate_storyboard_image: { impact: 'write', resource: 'image-job' },
+  create_video_job: { impact: 'write', resource: 'video-job' },
+  // Reading also advances the async job, so it must not fold into a read group.
+  get_job_status: { impact: 'write', resource: 'video-job' },
+  set_preference: { impact: 'write', resource: 'preference' },
+  upsert_character_relation: { impact: 'write', resource: 'relationship' },
+  delete_character_relation: { impact: 'write', resource: 'relationship' },
+  upsert_location_relation: { impact: 'write', resource: 'relationship' },
+  delete_location_relation: { impact: 'write', resource: 'relationship' },
+} satisfies Record<string, AgentToolMetadata>
+
+/**
+ * Attach the static metadata to every assembled tool. A tool missing from the
+ * table is left untouched (the chat must keep working); the coverage test in
+ * `test/agent-tools-metadata.test.ts` fails so the omission is fixed in CI.
+ */
+export function withToolMetadata(tools: Record<string, Tool>): Record<string, Tool> {
+  return Object.fromEntries(
+    Object.entries(tools).map(([name, tool]) => {
+      const metadata = TOOL_METADATA[name as keyof typeof TOOL_METADATA]
+      return [name, metadata ? { ...tool, metadata } : tool]
+    }),
+  )
+}
