@@ -17,10 +17,9 @@ import { EntityEditDrawer } from '../components/EntityEditDrawer.js'
 import { EntityListTable } from '../components/EntityListTable.js'
 import { locationPrompt, locationTopViewPrompt } from '../components/entityPrompts.js'
 import { useAppRuntime } from '../runtime.js'
+import { useTranslation } from '@/i18n/index.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 import { waitForImageJob } from '../imagegen/waitForImageJob.js'
-
-const DESCRIPTION_FALLBACK = '暂无场地描述…'
 
 /**
  * Locations overview + 清单: a field-mapped sibling of CharactersView. Locations have
@@ -32,6 +31,7 @@ const DESCRIPTION_FALLBACK = '暂无场地描述…'
  */
 export function LocationsView() {
   const { session, entityStore, assetStore, imageGen } = useAppRuntime()
+  const { t } = useTranslation()
   const [editingId, setEditingId] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [episodeFilter, setEpisodeFilter] = useState<EpisodeFilterValue>(ALL_EPISODES)
@@ -63,10 +63,10 @@ export function LocationsView() {
     () =>
       session.getEpisodeIds().map((id) => ({
         id,
-        title: session.getEpisodeTitle(id) ?? '未命名',
+        title: session.getEpisodeTitle(id) ?? t('entity.views.unnamedEpisode'),
       })),
-    // version is the invalidation signal for episode metadata.
-    [session, version],
+    // version is the invalidation signal for episode metadata; t for UI language.
+    [session, version, t],
   )
 
   // 选中的剧集可能在写作页被删除：自动回退「全部剧集」。
@@ -90,7 +90,7 @@ export function LocationsView() {
   const filteredEpisodeTitle =
     episodeFilter === ALL_EPISODES
       ? undefined
-      : (episodes.find((episode) => episode.id === episodeFilter)?.title ?? '该集')
+      : (episodes.find((episode) => episode.id === episodeFilter)?.title ?? t('entity.views.episodeFallback'))
 
   // 堪景图回填在服务端完成(job binding),SSE 刷新后新图自然出现;本视图只渲染字段。
 
@@ -109,7 +109,7 @@ export function LocationsView() {
 
   const generateTopView = async (location: Location): Promise<string> => {
     if (imageGen === undefined || location.imageAssetId === undefined) {
-      throw new Error('请先生成或上传堪景图')
+      throw new Error(t('script.mentionCard.needScoutFirst'))
     }
     const job = await imageGenJobs.createJob({
       prompt: locationTopViewPrompt(location, session.getProductionSettings().artStyle),
@@ -122,7 +122,7 @@ export function LocationsView() {
     })
     const completed = await waitForImageJob(imageGen, job)
     const assetId = completed.assetIds?.[0]
-    if (assetId === undefined) throw new Error('俯视图生成完成但未返回图片')
+    if (assetId === undefined) throw new Error(t('script.mentionCard.topViewNoAsset'))
     return assetId
   }
 
@@ -137,7 +137,10 @@ export function LocationsView() {
       referenceAssetIds: [location.imageAssetId, topViewAssetId],
       binding: { entity: 'location', entityId: location.id, field: 'multiViewAssetId' },
       brief: {
-        references: [`场地「${location.name}」堪景图`, `场地「${location.name}」俯视布局图`],
+        references: [
+          t('script.mentionCard.scoutRef', { name: location.name }),
+          t('script.mentionCard.topViewLayoutRef', { name: location.name }),
+        ],
       },
       size: { width: 1024, height: 1024 },
     })
@@ -145,16 +148,16 @@ export function LocationsView() {
 
   const submitTopView = (location: Location) => {
     void generateTopView(location).catch((error: unknown) => {
-      toast.error('俯视图生成任务提交失败', {
-        description: error instanceof Error ? error.message : '请稍后重试',
+      toast.error(t('script.mentionCard.topViewSubmitFailed'), {
+        description: error instanceof Error ? error.message : t('script.mentionCard.retryLater'),
       })
     })
   }
 
   const submitMultiView = (location: Location) => {
     void generateMultiView(location).catch((error: unknown) => {
-      toast.error('多视角生成任务提交失败', {
-        description: error instanceof Error ? error.message : '请稍后重试',
+      toast.error(t('script.mentionCard.multiViewSubmitFailed'), {
+        description: error instanceof Error ? error.message : t('script.mentionCard.retryLater'),
       })
     })
   }
@@ -201,7 +204,7 @@ export function LocationsView() {
           subtitle:
             location.description !== undefined && location.description !== ''
               ? location.description
-              : DESCRIPTION_FALLBACK,
+              : t('script.mentionCard.locationDescriptionFallback'),
           // 纯数字统计:场/人的单位由图标(场记板/人物)表达,不再带单位词。
           stats: [
             { icon: Clapperboard, text: `${locationStats?.sceneCount ?? 0}` },
@@ -262,7 +265,7 @@ export function LocationsView() {
             : {}),
         }
       }),
-    [visibleLocations, stats, assetStore, imageGen, stateForRef],
+    [visibleLocations, stats, assetStore, imageGen, stateForRef, t],
   )
 
   const createLocation = () => {
@@ -299,15 +302,15 @@ export function LocationsView() {
     filteredEpisodeTitle !== undefined ? (
       <EntityEmptyState
         kind="location"
-        title={`《${filteredEpisodeTitle}》暂无场地`}
-        description="当前筛选下没有场地，可切换其他剧集继续查看。"
+        title={t('entity.views.filteredEmpty.locationTitle', { title: filteredEpisodeTitle })}
+        description={t('entity.views.filteredEmpty.locationDescription')}
       />
     ) : (
       <EntityEmptyState
         kind="location"
-        title="为故事找到发生的地方"
-        description="创建场地，整理场景描述与堪景图，让每个世界都有清晰的模样。"
-        actionLabel="新建场地"
+        title={t('entity.views.empty.location.title')}
+        description={t('entity.views.empty.location.description')}
+        actionLabel={t('entity.drawer.newTitle.location')}
         onAction={createLocation}
       />
     )
@@ -318,11 +321,11 @@ export function LocationsView() {
         <TabsList className="absolute left-1/2 h-11 -translate-x-1/2 rounded-lg border border-border/60 p-0.5">
           <TabsTrigger value="overview" className="rounded-md px-5 text-xs has-data-[icon=inline-start]:pl-5">
             <MapPin data-icon="inline-start" />
-            总览
+            {t('entity.views.tabs.overview')}
           </TabsTrigger>
           <TabsTrigger value="list" className="rounded-md px-5 text-xs has-data-[icon=inline-start]:pl-5">
             <List data-icon="inline-start" />
-            场地清单
+            {t('entity.views.tabs.locationList')}
           </TabsTrigger>
         </TabsList>
         <div className="ml-auto flex items-center gap-2">
@@ -333,7 +336,7 @@ export function LocationsView() {
           />
           <Button size="sm" onClick={createLocation}>
             <Plus data-icon="inline-start" />
-            新建场地
+            {t('entity.drawer.newTitle.location')}
           </Button>
         </div>
       </div>
@@ -357,11 +360,12 @@ export function LocationsView() {
             rows={visibleLocations.map((location) => ({
               id: location.id,
               name: location.name,
-              classification: location.groupName || '未分组',
-              description: location.description || DESCRIPTION_FALLBACK,
+              classification: location.groupName || t('entity.views.ungrouped'),
+              description:
+                location.description || t('script.mentionCard.locationDescriptionFallback'),
               ...(location.imageAssetId ? { imageUrl: assetStore.url(location.imageAssetId) } : {}),
             }))}
-            classificationLabel="分组"
+            classificationLabel={t('entity.views.classificationLabel.location')}
             emptyIcon={MapPin}
             onEdit={setEditingId}
           />

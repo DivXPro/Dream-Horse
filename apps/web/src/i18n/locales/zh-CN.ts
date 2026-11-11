@@ -482,6 +482,125 @@ export const zhCN = {
       aria: '默认场地场景插画',
       upload: '上传堪景图',
     },
+    views: {
+      tabs: {
+        overview: '总览',
+        locationList: '场地清单',
+        relations: '关系图谱',
+        propList: '道具清单',
+      },
+      unnamedEpisode: '未命名',
+      episodeFallback: '该集',
+      ungrouped: '未分组',
+      classificationLabel: {
+        location: '分组',
+        prop: '分类',
+      },
+      empty: {
+        location: {
+          title: '为故事找到发生的地方',
+          description: '创建场地，整理场景描述与堪景图，让每个世界都有清晰的模样。',
+        },
+        character: {
+          title: '角色，从这里登场',
+          description: '创建角色，记录形象、小传与服化道，让故事中的人物逐渐清晰。',
+        },
+        prop: {
+          title: '让小物件也有故事',
+          description: '创建道具，集中管理分类、描述与设定图，完善故事中的每个细节。',
+        },
+      },
+      filteredEmpty: {
+        locationTitle: '《{{title}}》暂无场地',
+        characterTitle: '《{{title}}》暂无出场角色',
+        locationDescription: '当前筛选下没有场地，可切换其他剧集继续查看。',
+        characterDescription: '当前筛选下没有角色，可切换其他剧集继续查看。',
+      },
+    },
+  },
+  worldview: {
+    create: '新建设定',
+    templates: {
+      heading: '官方模板',
+      subtitle: '从一组基础设定开始，应用后仍可自由编辑。',
+      apply: '应用{{name}}模板',
+      shortDrama: {
+        name: '短剧',
+        description: '聚焦高概念、核心冲突和强关系秩序',
+      },
+      featureFilm: {
+        name: '故事片',
+        description: '梳理时代、社会、文化和势力格局',
+      },
+      fields: {
+        shortDrama: {
+          coreConflict: {
+            name: '核心冲突',
+            content: '故事最集中的矛盾，以及主角无法回避它的原因。',
+          },
+          storyRules: {
+            name: '故事规则',
+            content: '这个世界区别于现实的关键规则与边界。',
+          },
+          relationOrder: {
+            name: '人物关系秩序',
+            content: '身份、权力、家族或利益关系如何约束人物。',
+          },
+          eraConstraints: {
+            name: '时代与场景约束',
+            content: '时代、地域和主要场景对剧情的限制。',
+          },
+        },
+        featureFilm: {
+          era: {
+            name: '时代背景',
+            content: '故事发生的年代、历史阶段和正在发生的变化。',
+          },
+          geography: {
+            name: '地理环境',
+            content: '主要地域、城市与自然环境的特征。',
+          },
+          socialSystem: {
+            name: '社会制度',
+            content: '法律、阶层、经济与公共秩序。',
+          },
+          historyCulture: {
+            name: '历史文化',
+            content: '重要历史事件、传统、信仰与集体记忆。',
+          },
+          powerSystem: {
+            name: '力量或技术体系',
+            content: '超自然力量或关键技术的来源、规则、代价和限制。',
+          },
+          factions: {
+            name: '势力格局',
+            content: '主要组织、阵营及其目标、资源和冲突关系。',
+          },
+        },
+      },
+    },
+    empty: {
+      title: '还没有世界观设定',
+      hint: '新建设定，或从官方模板开始',
+    },
+    delete: {
+      title: '删除设定',
+      detail: '确定删除该设定吗？此操作不可撤销。',
+    },
+    sheet: {
+      description: '记录这个世界不可违背的规则与背景。',
+      nameLabel: '设定名称',
+      nameRequired: '请输入设定名称',
+    },
+    card: {
+      deleteAria: '删除{{name}}',
+      contentAria: '设定内容',
+      placeholder: '补充这个世界观设定…',
+      collapse: '收起',
+      expand: '展开',
+      collapseAria: '收起{{name}}',
+      expandAria: '展开{{name}}',
+    },
   },
   transition: {
     desc: {

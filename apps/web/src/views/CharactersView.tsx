@@ -6,6 +6,7 @@ import {
   computeDramaEntityStats,
 } from '@dreamloom/script-core'
 import type { Character, CharacterGender, CharacterId } from '@dreamloom/script-core'
+import type { TFunction } from 'i18next'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { EntityCardGrid } from '../components/EntityCardGrid.js'
@@ -23,7 +24,6 @@ import { useAppRuntime } from '../runtime.js'
 import { useTranslation } from '../i18n/index.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 
-const BIO_FALLBACK = '暂无人物小传…'
 const FALLBACK_HEX = '#64748b'
 
 function presetHex(colorName: string): string {
@@ -36,10 +36,12 @@ function genderLabelKey(value: CharacterGender): string {
 }
 
 /** Laper 式档案行:性别 · 年龄 · 职业,叠在卡片色块的名字下方。 */
-function profileMeta(character: Character, tLabel: (key: string) => string): string | undefined {
+function profileMeta(character: Character, tLabel: TFunction): string | undefined {
   const parts = [
     character.gender !== undefined ? tLabel(genderLabelKey(character.gender)) : undefined,
-    character.age !== undefined ? `${character.age}岁` : undefined,
+    character.age !== undefined
+      ? tLabel('script.mentionCard.ageUnit', { age: character.age })
+      : undefined,
     character.occupation,
   ].filter((part) => part !== undefined && part !== '')
   return parts.length > 0 ? parts.join(' · ') : undefined
@@ -88,10 +90,10 @@ export function CharactersView() {
     () =>
       session.getEpisodeIds().map((id) => ({
         id,
-        title: session.getEpisodeTitle(id) ?? '未命名',
+        title: session.getEpisodeTitle(id) ?? t('entity.views.unnamedEpisode'),
       })),
-    // version is the invalidation signal for episode metadata.
-    [session, version],
+    // version is the invalidation signal for episode metadata; t for UI language.
+    [session, version, t],
   )
 
   // 选中的剧集可能在写作页被删除：自动回退「全部剧集」。
@@ -115,7 +117,7 @@ export function CharactersView() {
   const filteredEmptyTitle =
     episodeFilter === ALL_EPISODES
       ? undefined
-      : (episodes.find((episode) => episode.id === episodeFilter)?.title ?? '该集')
+      : (episodes.find((episode) => episode.id === episodeFilter)?.title ?? t('entity.views.episodeFallback'))
 
   // 生成结果的字段回填在服务端完成(job binding,见 imagegen/binding.ts),
   // SSE 广播触发 entityStore.refresh 后新图自然出现;本视图只渲染字段。
@@ -130,10 +132,10 @@ export function CharactersView() {
             ? [{ url: assetStore.url(character.avatarAssetId), alt: character.name }]
             : []),
           ...(character.stylingAssetId !== undefined
-            ? [{ url: assetStore.url(character.stylingAssetId), alt: `${character.name}定妆照` }]
+            ? [{ url: assetStore.url(character.stylingAssetId), alt: t('script.mentionCard.stylingAlt', { name: character.name }) }]
             : []),
           ...(character.stylingThreeViewAssetId !== undefined
-            ? [{ url: assetStore.url(character.stylingThreeViewAssetId), alt: `${character.name}三视图` }]
+            ? [{ url: assetStore.url(character.stylingThreeViewAssetId), alt: t('script.mentionCard.threeViewAlt', { name: character.name }) }]
             : []),
         ]
         return {
@@ -141,7 +143,9 @@ export function CharactersView() {
           name: character.name,
           ...(meta !== undefined ? { meta } : {}),
           subtitle:
-            character.bio !== undefined && character.bio !== '' ? character.bio : BIO_FALLBACK,
+            character.bio !== undefined && character.bio !== ''
+              ? character.bio
+              : t('script.mentionCard.bioFallback'),
           // 纯数字统计:场/句的单位由图标(场记板/对白气泡)表达,不再带单位词。
           stats: [
             { icon: Clapperboard, text: `${characterStats?.sceneCount ?? 0}` },
@@ -183,7 +187,7 @@ export function CharactersView() {
                       }
                     },
                     ...(character.avatarAssetId === undefined
-                      ? { disabledHint: '先生成或上传形象图' }
+                      ? { disabledHint: t('script.mentionCard.needAvatarFirst') }
                       : {}),
                   },
                 }
@@ -351,11 +355,11 @@ export function CharactersView() {
         <TabsList className="absolute left-1/2 h-11 -translate-x-1/2 rounded-lg border border-border/60 p-0.5">
           <TabsTrigger value="overview" className="rounded-md px-5 text-xs has-data-[icon=inline-start]:pl-5">
             <UserRound data-icon="inline-start" />
-            总览
+            {t('entity.views.tabs.overview')}
           </TabsTrigger>
           <TabsTrigger value="relations" className="rounded-md px-5 text-xs has-data-[icon=inline-start]:pl-5">
             <Atom data-icon="inline-start" />
-            关系图谱
+            {t('entity.views.tabs.relations')}
           </TabsTrigger>
         </TabsList>
         <div className="ml-auto flex items-center gap-2">
@@ -366,7 +370,7 @@ export function CharactersView() {
           />
           <Button size="sm" onClick={createCharacter}>
             <Plus data-icon="inline-start" />
-            新建角色
+            {t('entity.drawer.newTitle.character')}
           </Button>
         </div>
       </div>
@@ -375,15 +379,15 @@ export function CharactersView() {
           filteredEmptyTitle !== undefined ? (
             <EntityEmptyState
               kind="character"
-              title={`《${filteredEmptyTitle}》暂无出场角色`}
-              description="当前筛选下没有角色，可切换其他剧集继续查看。"
+              title={t('entity.views.filteredEmpty.characterTitle', { title: filteredEmptyTitle })}
+              description={t('entity.views.filteredEmpty.characterDescription')}
             />
           ) : (
             <EntityEmptyState
               kind="character"
-              title="角色，从这里登场"
-              description="创建角色，记录形象、小传与服化道，让故事中的人物逐渐清晰。"
-              actionLabel="新建角色"
+              title={t('entity.views.empty.character.title')}
+              description={t('entity.views.empty.character.description')}
+              actionLabel={t('entity.drawer.newTitle.character')}
               onAction={createCharacter}
             />
           )

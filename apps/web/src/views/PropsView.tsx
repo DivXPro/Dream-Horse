@@ -11,9 +11,8 @@ import { EntityListTable } from '../components/EntityListTable.js'
 import { EntityEditDrawer } from '../components/EntityEditDrawer.js'
 import { propPrompt } from '../components/entityPrompts.js'
 import { useAppRuntime } from '../runtime.js'
+import { useTranslation } from '@/i18n/index.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
-
-const DESCRIPTION_FALLBACK = '暂无描述…'
 
 /**
  * Props overview + 清单: a field-mapped sibling of LocationsView. Props have
@@ -26,6 +25,7 @@ const DESCRIPTION_FALLBACK = '暂无描述…'
  */
 export function PropsView() {
   const { entityStore, assetStore, imageGen } = useAppRuntime()
+  const { t } = useTranslation()
   const [editingId, setEditingId] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const imageGenJobs = useImageGenJobs(imageGen ?? null)
@@ -65,13 +65,13 @@ export function PropsView() {
       props.map((prop) => ({
         id: prop.id,
         name: prop.name,
-        meta: prop.category || '未分类',
+        meta: prop.category || t('script.mentionCard.uncategorized'),
         subtitle:
           prop.description !== undefined && prop.description !== ''
             ? prop.description
-            : DESCRIPTION_FALLBACK,
+            : t('script.mentionCard.descriptionFallback'),
         // 道具无场次统计:分类是唯一徽章(Package 图标表达道具语义)。
-        stats: [{ icon: Package, text: prop.category || '未分类' }],
+        stats: [{ icon: Package, text: prop.category || t('script.mentionCard.uncategorized') }],
         placeholderVariant: 'dashed',
         ...(prop.imageAssetId !== undefined
           ? { imageUrl: assetStore.url(prop.imageAssetId) }
@@ -88,7 +88,7 @@ export function PropsView() {
             }
           : { hideGen: true }),
       })),
-    [props, assetStore, imageGen, stateForRef],
+    [props, assetStore, imageGen, stateForRef, t],
   )
 
   const createProp = () => {
@@ -107,16 +107,16 @@ export function PropsView() {
       const current = entityStore.getProp(item.id as PropId)
       if (current) entityStore.upsertProp({ ...current, imageAssetId: assetId })
     } catch {
-      toast.error('道具图片上传失败，请重试')
+      toast.error(t('script.mentionCard.propUploadFailed'))
     }
   }
 
   const emptyState = (
     <EntityEmptyState
       kind="prop"
-      title="让小物件也有故事"
-      description="创建道具，集中管理分类、描述与设定图，完善故事中的每个细节。"
-      actionLabel="新建道具"
+      title={t('entity.views.empty.prop.title')}
+      description={t('entity.views.empty.prop.description')}
+      actionLabel={t('entity.drawer.newTitle.prop')}
       onAction={createProp}
     />
   )
@@ -127,16 +127,16 @@ export function PropsView() {
         <TabsList className="absolute left-1/2 h-11 -translate-x-1/2 rounded-lg border border-border/60 p-0.5">
           <TabsTrigger value="overview" className="rounded-md px-5 text-xs has-data-[icon=inline-start]:pl-5">
             <Package data-icon="inline-start" />
-            总览
+            {t('entity.views.tabs.overview')}
           </TabsTrigger>
           <TabsTrigger value="list" className="rounded-md px-5 text-xs has-data-[icon=inline-start]:pl-5">
             <List data-icon="inline-start" />
-            道具清单
+            {t('entity.views.tabs.propList')}
           </TabsTrigger>
         </TabsList>
         <Button className="ml-auto" size="sm" onClick={createProp}>
           <Plus data-icon="inline-start" />
-          新建道具
+          {t('entity.drawer.newTitle.prop')}
         </Button>
       </div>
       <TabsContent value="overview" className="flex-1 overflow-auto p-6">
@@ -158,11 +158,11 @@ export function PropsView() {
             rows={props.map((prop) => ({
               id: prop.id,
               name: prop.name,
-              classification: prop.category || '未分类',
-              description: prop.description || DESCRIPTION_FALLBACK,
+              classification: prop.category || t('script.mentionCard.uncategorized'),
+              description: prop.description || t('script.mentionCard.descriptionFallback'),
               ...(prop.imageAssetId ? { imageUrl: assetStore.url(prop.imageAssetId) } : {}),
             }))}
-            classificationLabel="分类"
+            classificationLabel={t('entity.views.classificationLabel.prop')}
             emptyIcon={Package}
             onEdit={setEditingId}
           />

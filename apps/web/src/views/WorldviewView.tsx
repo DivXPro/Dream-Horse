@@ -22,6 +22,7 @@ import {
 import { WorldSettingCardGrid } from '../components/WorldSettingCardGrid.js'
 import { WorldSettingEditSheet } from '../components/WorldSettingEditSheet.js'
 import { useAppRuntime } from '../runtime.js'
+import { useTranslation } from '@/i18n/index.js'
 import { moveWorldSettingTo, sortWorldSettings } from '../worldview/ordering.js'
 import {
   createSettingsFromTemplate,
@@ -31,6 +32,7 @@ import type { WorldviewTemplate } from '../worldview/templates.js'
 
 export function WorldviewView() {
   const { entityStore } = useAppRuntime()
+  const { t } = useTranslation()
   const [version, setVersion] = useState(0)
   useEffect(() => entityStore.subscribe(() => setVersion((value) => value + 1)), [entityStore])
   const settings = useMemo(
@@ -41,7 +43,7 @@ export function WorldviewView() {
   const [deleting, setDeleting] = useState<WorldSetting | null>(null)
 
   const applyTemplate = (template: WorldviewTemplate) => {
-    for (const setting of createSettingsFromTemplate(template, entityStore.getWorldSettings())) {
+    for (const setting of createSettingsFromTemplate(template, entityStore.getWorldSettings(), t)) {
       entityStore.upsertWorldSetting(setting)
     }
   }
@@ -66,24 +68,26 @@ export function WorldviewView() {
       <div className="flex items-center justify-between border-b border-border bg-sidebar px-6 py-3 backdrop-blur-xl">
         <Button className="ml-auto" size="sm" onClick={() => setCreateOpen(true)}>
           <Plus data-icon="inline-start" />
-          新建设定
+          {t('worldview.create')}
         </Button>
       </div>
 
       <div className="flex-1 overflow-auto">
         <section className="border-b border-border px-6 py-5">
-          <h2 className="mb-1 text-sm font-medium">官方模板</h2>
-          <p className="mb-4 text-sm text-muted-foreground">从一组基础设定开始，应用后仍可自由编辑。</p>
+          <h2 className="mb-1 text-sm font-medium">{t('worldview.templates.heading')}</h2>
+          <p className="mb-4 text-sm text-muted-foreground">
+            {t('worldview.templates.subtitle')}
+          </p>
           <div className="grid gap-4 md:grid-cols-2">
             {WORLDVIEW_TEMPLATES.map((template) => (
               <Card key={template.id} size="sm">
                 <CardHeader>
-                  <CardTitle>{template.name}</CardTitle>
-                  <CardDescription>{template.description}</CardDescription>
+                  <CardTitle>{t(template.nameKey)}</CardTitle>
+                  <CardDescription>{t(template.descriptionKey)}</CardDescription>
                 </CardHeader>
                 <CardFooter>
                   <Button variant="outline" size="sm" onClick={() => applyTemplate(template)}>
-                    应用{template.name}模板
+                    {t('worldview.templates.apply', { name: t(template.nameKey) })}
                   </Button>
                 </CardFooter>
               </Card>
@@ -94,8 +98,8 @@ export function WorldviewView() {
         <section className="flex flex-col gap-4 p-6">
           {settings.length === 0 ? (
             <div className="flex min-h-48 flex-col items-center justify-center gap-2 text-center">
-              <p className="text-sm font-medium">还没有世界观设定</p>
-              <p className="text-sm text-muted-foreground">新建设定，或从官方模板开始</p>
+              <p className="text-sm font-medium">{t('worldview.empty.title')}</p>
+              <p className="text-sm text-muted-foreground">{t('worldview.empty.hint')}</p>
             </div>
           ) : (
             <WorldSettingCardGrid
@@ -118,15 +122,15 @@ export function WorldviewView() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>删除设定</AlertDialogTitle>
+            <AlertDialogTitle>{t('worldview.delete.title')}</AlertDialogTitle>
             <AlertDialogDescription>
-              确定删除该设定吗？此操作不可撤销。
+              {t('worldview.delete.detail')}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction variant="destructive" onClick={confirmDelete}>
-              确认删除
+              {t('entity.drawer.confirmDelete')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

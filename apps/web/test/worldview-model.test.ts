@@ -10,7 +10,7 @@ const existing: WorldSetting = {
 test('official templates append new normal settings without replacing existing data', () => {
   const template = WORLDVIEW_TEMPLATES.find((item) => item.id === 'short-drama')!
   let sequence = 0
-  const created = createSettingsFromTemplate(template, [existing], 99, () => `world_new_${sequence++}`)
+  const created = createSettingsFromTemplate(template, [existing], (key) => key, 99, () => `world_new_${sequence++}`)
   expect(created.length).toBeGreaterThan(0)
   expect(created.map((item) => item.sortOrder)).toEqual(created.map((_, index) => 5 + index))
   expect(created.every((item) => item.createdAt === 99)).toBe(true)

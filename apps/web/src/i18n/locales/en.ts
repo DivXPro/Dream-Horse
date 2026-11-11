@@ -492,6 +492,134 @@ export const en: typeof zhCN = {
       aria: 'Default location illustration',
       upload: 'Upload scout image',
     },
+    views: {
+      tabs: {
+        overview: 'Overview',
+        locationList: 'Location list',
+        relations: 'Relationship map',
+        propList: 'Prop list',
+      },
+      unnamedEpisode: 'Untitled',
+      episodeFallback: 'This episode',
+      ungrouped: 'Ungrouped',
+      classificationLabel: {
+        location: 'Group',
+        prop: 'Category',
+      },
+      empty: {
+        location: {
+          title: 'Find a place for your story',
+          description:
+            'Create locations, organize scene descriptions and scout images, and give every world a clear shape.',
+        },
+        character: {
+          title: 'Characters make their entrance here',
+          description:
+            'Create characters, record portraits, bios, and styling, and watch the people in your story come into focus.',
+        },
+        prop: {
+          title: 'Even the smallest prop has a story',
+          description:
+            'Create props and manage category, description, and reference images in one place to flesh out every detail.',
+        },
+      },
+      filteredEmpty: {
+        locationTitle: 'No locations in "{{title}}"',
+        characterTitle: 'No characters appear in "{{title}}"',
+        locationDescription:
+          'No locations under the current filter; switch to another episode to keep browsing.',
+        characterDescription:
+          'No characters under the current filter; switch to another episode to keep browsing.',
+      },
+    },
+  },
+  worldview: {
+    create: 'New setting',
+    templates: {
+      heading: 'Official templates',
+      subtitle: 'Start from a base set of settings; you can freely edit after applying.',
+      apply: 'Apply {{name}} template',
+      shortDrama: {
+        name: 'Short drama',
+        description: 'Focus on the high concept, core conflict, and strong relational order',
+      },
+      featureFilm: {
+        name: 'Feature film',
+        description: 'Map out the era, society, culture, and faction landscape',
+      },
+      fields: {
+        shortDrama: {
+          coreConflict: {
+            name: 'Core conflict',
+            content:
+              "The story's most concentrated contradiction, and why the protagonist cannot avoid it.",
+          },
+          storyRules: {
+            name: 'Story rules',
+            content: 'The key rules and boundaries that set this world apart from reality.',
+          },
+          relationOrder: {
+            name: 'Relationship order',
+            content:
+              'How identity, power, family, or interest relationships constrain the characters.',
+          },
+          eraConstraints: {
+            name: 'Era & scene constraints',
+            content: 'How the era, region, and main scenes limit the plot.',
+          },
+        },
+        featureFilm: {
+          era: {
+            name: 'Era',
+            content: 'The period, historical stage, and changes underway.',
+          },
+          geography: {
+            name: 'Geography',
+            content: 'The traits of the main regions, cities, and natural environment.',
+          },
+          socialSystem: {
+            name: 'Social system',
+            content: 'Law, class, economy, and public order.',
+          },
+          historyCulture: {
+            name: 'History & culture',
+            content: 'Important historical events, traditions, beliefs, and collective memory.',
+          },
+          powerSystem: {
+            name: 'Power or technology system',
+            content:
+              'The source, rules, cost, and limits of supernatural powers or key technologies.',
+          },
+          factions: {
+            name: 'Factions',
+            content:
+              'The main organizations and camps, their goals, resources, and conflicts.',
+          },
+        },
+      },
+    },
+    empty: {
+      title: 'No world settings yet',
+      hint: 'Create a setting, or start from an official template',
+    },
+    delete: {
+      title: 'Delete setting',
+      detail: 'Delete this setting? This cannot be undone.',
+    },
+    sheet: {
+      description: 'Record the rules and background this world cannot break.',
+      nameLabel: 'Setting name',
+      nameRequired: 'Please enter a setting name',
+    },
+    card: {
+      deleteAria: 'Delete {{name}}',
+      contentAria: 'Setting content',
+      placeholder: 'Add details for this world setting…',
+      collapse: 'Collapse',
+      expand: 'Expand',
+      collapseAria: 'Collapse {{name}}',
+      expandAria: 'Expand {{name}}',
+    },
   },
   transition: {
     desc: {

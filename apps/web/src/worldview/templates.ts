@@ -1,49 +1,92 @@
 import { createId } from '@dreamloom/script-core'
 import type { WorldSetting } from '@dreamloom/script-core'
 
+/**
+ * 官方模板定义。卡片展示用文案(name/description)与种入 DB 的字段内容
+ * (fields)都只存 i18n key —— 展示侧经 t() 渲染;应用模板时按当前界面语言
+ * t() 出具体字符串再入库(创建期内容跟随创建时语言,种子内容非存量翻译)。
+ */
 export type WorldviewTemplate = {
   id: 'short-drama' | 'feature-film'
-  name: string
-  description: string
-  fields: readonly { name: string; content: string }[]
+  nameKey: string
+  descriptionKey: string
+  fields: readonly { nameKey: string; contentKey: string }[]
 }
 
 export const WORLDVIEW_TEMPLATES: readonly WorldviewTemplate[] = [
   {
     id: 'short-drama',
-    name: '短剧',
-    description: '聚焦高概念、核心冲突和强关系秩序',
+    nameKey: 'worldview.templates.shortDrama.name',
+    descriptionKey: 'worldview.templates.shortDrama.description',
     fields: [
-      { name: '核心冲突', content: '故事最集中的矛盾，以及主角无法回避它的原因。' },
-      { name: '故事规则', content: '这个世界区别于现实的关键规则与边界。' },
-      { name: '人物关系秩序', content: '身份、权力、家族或利益关系如何约束人物。' },
-      { name: '时代与场景约束', content: '时代、地域和主要场景对剧情的限制。' },
+      {
+        nameKey: 'worldview.templates.fields.shortDrama.coreConflict.name',
+        contentKey: 'worldview.templates.fields.shortDrama.coreConflict.content',
+      },
+      {
+        nameKey: 'worldview.templates.fields.shortDrama.storyRules.name',
+        contentKey: 'worldview.templates.fields.shortDrama.storyRules.content',
+      },
+      {
+        nameKey: 'worldview.templates.fields.shortDrama.relationOrder.name',
+        contentKey: 'worldview.templates.fields.shortDrama.relationOrder.content',
+      },
+      {
+        nameKey: 'worldview.templates.fields.shortDrama.eraConstraints.name',
+        contentKey: 'worldview.templates.fields.shortDrama.eraConstraints.content',
+      },
     ],
   },
   {
     id: 'feature-film',
-    name: '故事片',
-    description: '梳理时代、社会、文化和势力格局',
+    nameKey: 'worldview.templates.featureFilm.name',
+    descriptionKey: 'worldview.templates.featureFilm.description',
     fields: [
-      { name: '时代背景', content: '故事发生的年代、历史阶段和正在发生的变化。' },
-      { name: '地理环境', content: '主要地域、城市与自然环境的特征。' },
-      { name: '社会制度', content: '法律、阶层、经济与公共秩序。' },
-      { name: '历史文化', content: '重要历史事件、传统、信仰与集体记忆。' },
-      { name: '力量或技术体系', content: '超自然力量或关键技术的来源、规则、代价和限制。' },
-      { name: '势力格局', content: '主要组织、阵营及其目标、资源和冲突关系。' },
+      {
+        nameKey: 'worldview.templates.fields.featureFilm.era.name',
+        contentKey: 'worldview.templates.fields.featureFilm.era.content',
+      },
+      {
+        nameKey: 'worldview.templates.fields.featureFilm.geography.name',
+        contentKey: 'worldview.templates.fields.featureFilm.geography.content',
+      },
+      {
+        nameKey: 'worldview.templates.fields.featureFilm.socialSystem.name',
+        contentKey: 'worldview.templates.fields.featureFilm.socialSystem.content',
+      },
+      {
+        nameKey: 'worldview.templates.fields.featureFilm.historyCulture.name',
+        contentKey: 'worldview.templates.fields.featureFilm.historyCulture.content',
+      },
+      {
+        nameKey: 'worldview.templates.fields.featureFilm.powerSystem.name',
+        contentKey: 'worldview.templates.fields.featureFilm.powerSystem.content',
+      },
+      {
+        nameKey: 'worldview.templates.fields.featureFilm.factions.name',
+        contentKey: 'worldview.templates.fields.featureFilm.factions.content',
+      },
     ],
   },
 ]
 
+/**
+ * 按当前界面语言(translate 一般为组件侧 t())把模板字段翻译成入库内容:
+ * 种子设定属于创作内容,创建时语言决定其文案,后续切语言不回译。
+ */
 export function createSettingsFromTemplate(
   template: WorldviewTemplate,
   existing: readonly WorldSetting[],
+  translate: (key: string) => string,
   now = Date.now(),
   makeId: () => string = () => createId('world'),
 ): WorldSetting[] {
   const firstOrder = existing.reduce((max, item) => Math.max(max, item.sortOrder), -1) + 1
   return template.fields.map((field, index) => ({
-    id: makeId(), name: field.name, content: field.content,
-    sortOrder: firstOrder + index, createdAt: now,
+    id: makeId(),
+    name: translate(field.nameKey),
+    content: translate(field.contentKey),
+    sortOrder: firstOrder + index,
+    createdAt: now,
   }))
 }

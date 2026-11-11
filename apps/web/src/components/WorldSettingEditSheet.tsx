@@ -12,12 +12,14 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet'
 import { useAppRuntime } from '../runtime.js'
+import { useTranslation } from '@/i18n/index.js'
 
 export function WorldSettingEditSheet({ open, onOpenChange }: {
   open: boolean
   onOpenChange(open: boolean): void
 }) {
   const { entityStore } = useAppRuntime()
+  const { t } = useTranslation()
   const [name, setName] = useState('')
 
   useEffect(() => {
@@ -43,23 +45,27 @@ export function WorldSettingEditSheet({ open, onOpenChange }: {
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent data-testid="world-setting-edit-sheet" className="sm:max-w-md">
         <SheetHeader>
-          <SheetTitle>新建设定</SheetTitle>
-          <SheetDescription>记录这个世界不可违背的规则与背景。</SheetDescription>
+          <SheetTitle>{t('worldview.create')}</SheetTitle>
+          <SheetDescription>{t('worldview.sheet.description')}</SheetDescription>
         </SheetHeader>
         <div className="grid flex-1 content-start gap-4 px-4">
           <label className="grid gap-2 text-sm">
-            设定名称
+            {t('worldview.sheet.nameLabel')}
             <Input
-              aria-label="设定名称"
+              aria-label={t('worldview.sheet.nameLabel')}
               value={name}
               onChange={(event) => setName(event.target.value)}
             />
           </label>
-          {!valid && <p className="text-sm text-destructive">请输入设定名称</p>}
+          {!valid && <p className="text-sm text-destructive">{t('worldview.sheet.nameRequired')}</p>}
         </div>
         <SheetFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>取消</Button>
-          <Button disabled={!valid} onClick={save}>保存</Button>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            {t('common.cancel')}
+          </Button>
+          <Button disabled={!valid} onClick={save}>
+            {t('common.save')}
+          </Button>
         </SheetFooter>
       </SheetContent>
     </Sheet>
