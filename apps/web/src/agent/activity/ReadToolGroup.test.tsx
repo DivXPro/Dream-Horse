@@ -81,4 +81,24 @@ describe('ReadToolGroup', () => {
     rerender(<ReadToolGroup parts={[read('t1', 'list_characters', { output: { characters: [] } }), failed]} />)
     expect(screen.getByRole('button')).toHaveAttribute('aria-expanded', 'false')
   })
+
+  test('the collapsed title keeps the failure count visible', () => {
+    render(
+      <ReadToolGroup
+        parts={[read('t1', 'list_characters'), read('t2', 'list_props', { state: 'output-error', errorText: 'provider down' })]}
+      />,
+    )
+    const toggle = screen.getByRole('button')
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(toggle).toHaveTextContent('读取了 2 项资源')
+    expect(toggle).toHaveTextContent('1 个失败')
+  })
+
+  test('an error-shaped result counts as a failure and stays visible', () => {
+    render(<ReadToolGroup parts={[read('t1', 'list_characters', { output: { error: '数据库不可用' } })]} />)
+    expect(screen.getByRole('button')).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText('失败:数据库不可用')).toBeInTheDocument()
+    expect(screen.getByRole('button')).toHaveTextContent('1 个失败')
+  })
 })

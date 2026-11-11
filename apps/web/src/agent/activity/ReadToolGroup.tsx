@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { ChevronDown, ChevronRight, Loader2 } from 'lucide-react'
 import { useTranslation } from '@/i18n/index.js'
 import { cn } from '@/lib/utils'
-import { summarizeTool, toolLabelKey, toolNameOf, type ToolPart } from '../tool-presentation.js'
+import { summarizeTool, toolHasFailed, toolLabelKey, toolNameOf, type ToolPart } from '../tool-presentation.js'
 
 /**
  * Adjacent read-only tool calls collapsed into one row. Collapsed by default,
@@ -14,7 +14,7 @@ export function ReadToolGroup({ parts }: { parts: ToolPart[] }) {
   const [userExpanded, setUserExpanded] = useState<boolean | null>(null)
 
   const running = parts.some((part) => part.state === 'input-streaming' || part.state === 'input-available')
-  const failures = parts.filter((part) => part.state === 'output-error').length
+  const failures = parts.filter(toolHasFailed).length
   const expanded = userExpanded ?? failures > 0
 
   return (
@@ -28,6 +28,9 @@ export function ReadToolGroup({ parts }: { parts: ToolPart[] }) {
         {expanded ? <ChevronDown className="size-3.5 shrink-0" /> : <ChevronRight className="size-3.5 shrink-0" />}
         {running && <Loader2 className="size-3.5 shrink-0 animate-spin" />}
         <span>{running ? t('agent.readGroup.running') : t('agent.readGroup.summary', { count: parts.length })}</span>
+        {failures > 0 && (
+          <span className="shrink-0 text-destructive">· {t('agent.readGroup.failed', { count: failures })}</span>
+        )}
       </button>
 
       {expanded && failures > 0 && (
@@ -42,7 +45,7 @@ export function ReadToolGroup({ parts }: { parts: ToolPart[] }) {
             const name = toolNameOf(part)
             const labelKey = toolLabelKey(name)
             const summary = part.state === 'output-available' ? summarizeTool(part) : null
-            const failed = part.state === 'output-error'
+            const failed = toolHasFailed(part)
             const stillRunning = part.state === 'input-streaming' || part.state === 'input-available'
             return (
               <li key={part.toolCallId} className={cn('flex items-start gap-2', failed && 'text-destructive')}>

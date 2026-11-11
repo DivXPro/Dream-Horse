@@ -123,4 +123,82 @@ describe('ResourceChangeCard', () => {
     expect(screen.getByRole('button')).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByText('老周')).not.toBeInTheDocument()
   })
+
+  test('an error-shaped write output is a failure, not a success', () => {
+    render(
+      <ResourceChangeCard
+        part={write('upsert_character_relation', {
+          output: { error: '端点不存在:c9' },
+          toolMetadata: { impact: 'write', resource: 'relationship' },
+        })}
+      />,
+    )
+    expect(screen.getByText('关系操作失败')).toBeInTheDocument()
+    expect(screen.getByText('错误:端点不存在:c9')).toBeInTheDocument()
+    expect(screen.queryByText('已保存关系')).not.toBeInTheDocument()
+    expect(screen.getByRole('button')).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('button').className).toContain('text-destructive')
+  })
+
+  test('a delete without an explicit deleted flag is not reported as successful', () => {
+    const { rerender } = render(
+      <ResourceChangeCard
+        part={write('delete_character', {
+          output: { error: '数据库不可用' },
+          toolMetadata: { impact: 'write', resource: 'character' },
+        })}
+      />,
+    )
+    expect(screen.getByText('人物操作失败')).toBeInTheDocument()
+    expect(screen.queryByText('已删除人物')).not.toBeInTheDocument()
+
+    rerender(
+      <ResourceChangeCard
+        part={write('delete_character', {
+          toolCallId: 'tc2',
+          output: {},
+          toolMetadata: { impact: 'write', resource: 'character' },
+        })}
+      />,
+    )
+    expect(screen.getByText('未能确认人物已删除')).toBeInTheDocument()
+    expect(screen.queryByText('已删除人物')).not.toBeInTheDocument()
+  })
+
+  test('clearing storyboard shots reports the confirmed count and the empty case', () => {
+    const { rerender } = render(
+      <ResourceChangeCard
+        part={write('delete_storyboard_shots', {
+          output: { deleted: 2 },
+          toolMetadata: { impact: 'write', resource: 'storyboard-shot' },
+        })}
+      />,
+    )
+    expect(screen.getByText('已清空 2 个分镜')).toBeInTheDocument()
+
+    rerender(
+      <ResourceChangeCard
+        part={write('delete_storyboard_shots', {
+          toolCallId: 'tc2',
+          output: { deleted: 0 },
+          toolMetadata: { impact: 'write', resource: 'storyboard-shot' },
+        })}
+      />,
+    )
+    expect(screen.getByText('没有可清空的分镜')).toBeInTheDocument()
+  })
+
+  test('a failed job surfaces the server error with destructive styling', () => {
+    render(
+      <ResourceChangeCard
+        part={write('get_job_status', {
+          output: { found: true, status: 'failed', error: { code: 'E_GPU', message: 'GPU quota exhausted' } },
+          toolMetadata: { impact: 'write', resource: 'video-job' },
+        })}
+      />,
+    )
+    expect(screen.getByText('视频操作失败')).toBeInTheDocument()
+    expect(screen.getByText('错误:GPU quota exhausted')).toBeInTheDocument()
+    expect(screen.getByRole('button').className).toContain('text-destructive')
+  })
 })

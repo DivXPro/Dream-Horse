@@ -114,4 +114,14 @@ describe('tool summaries', () => {
       key: 'agent.toolSummary.done',
     })
   })
+
+  test('an error-shaped output is reported as a failure, not as done', () => {
+    expect(summarizeTool(part({ type: 'tool-create_character_relation', output: { error: '端点不存在:c9' } }))).toEqual({
+      key: 'agent.toolSummary.failedWithMessage',
+      params: { message: '端点不存在:c9' },
+    })
+    expect(
+      summarizeTool(part({ type: 'tool-get_job_status', output: { found: true, status: 'failed', error: { code: 'E', message: 'GPU quota' } } })),
+    ).toEqual({ key: 'agent.toolSummary.failedWithMessage', params: { message: 'GPU quota' } })
+  })
 })

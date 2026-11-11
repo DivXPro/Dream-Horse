@@ -105,6 +105,28 @@ export const LEGACY_READ_TOOL_NAMES: ReadonlySet<string> = new Set([
   'load_agent_skill',
 ])
 
+/**
+ * Server write tools report expected failures as `{ error }` / `{ error: { message } }`
+ * with a normal `output-available` state, so tool state alone cannot tell success
+ * from failure. This returns the message when the output is error-shaped.
+ */
+function errorMessageOf(output: unknown): string | null {
+  if (!output || typeof output !== 'object' || Array.isArray(output)) return null
+  const error = (output as Record<string, unknown>)['error']
+  if (typeof error === 'string') return error || null
+  if (error && typeof error === 'object') {
+    const { message, code } = error as { message?: unknown; code?: unknown }
+    if (typeof message === 'string' && message) return message
+    if (typeof code === 'string' && code) return code
+  }
+  return null
+}
+
+/** A tool failed when the call errored or its normal output carries an error. */
+export function toolHasFailed(part: ToolPart): boolean {
+  return part.state === 'output-error' || errorMessageOf(part.output) !== null
+}
+
 export function toolImpactOf(part: ToolPart): ToolImpact | 'unknown' {
   // Metadata present but malformed is a bug/forward-compat case: surface the
   // tool independently instead of silently folding it as read.
@@ -171,6 +193,8 @@ export function toolLabelKey(name: string): string | undefined {
 
 export function summarizeTool(part: ToolPart): LocalizedText | null {
   const output = part.output
+  const failure = errorMessageOf(output)
+  if (failure) return { key: 'agent.toolSummary.failedWithMessage', params: { message: failure } }
   if (output == null) return { key: 'agent.toolSummary.done' }
   if (typeof output !== 'object') return { key: 'agent.toolSummary.done' }
   const o = output as Record<string, unknown>
@@ -289,13 +313,32 @@ export function describeToolChange(part: ToolPart): ChangeView {
   if (running) {
     return { actionKey: 'agent.change.running', ...(resourceKey ? { resourceKey } : {}), details, failed }
   }
+  // 写工具把预期失败(端点不存在、API 报错、任务失败)作为正常 output 返回,
+  // 不能按状态判断成功;错误信息必须展示,而不是显示"已保存/已删除"。
+  const outputError = errorMessageOf(output)
+  if (outputError) {
+    return {
+      actionKey: 'agent.change.failed',
+      ...(resourceKey ? { resourceKey } : {}),
+      details: [{ key: 'agent.change.errorDetail', params: { message: outputError } }],
+      failed: true,
+    }
+  }
   if (name === 'delete_storyboard_shots') {
-    return { actionKey: 'agent.change.cleared', ...(resourceKey ? { resourceKey } : {}), ...(target ? { target } : {}), details, failed }
+    const deleted = output?.['deleted']
+    if (typeof deleted === 'number') {
+      return deleted === 0
+        ? { actionKey: 'agent.change.nothingCleared', details, failed }
+        : { actionKey: 'agent.change.shotsCleared', actionParams: { count: deleted }, details, failed }
+    }
+    return { actionKey: 'agent.change.notConfirmed', ...(resourceKey ? { resourceKey } : {}), details, failed }
   }
   if (name.startsWith('delete_')) {
-    const deleted = output?.['deleted'] !== false
+    const deleted = output?.['deleted']
+    const actionKey =
+      deleted === true ? 'agent.change.deleted' : deleted === false ? 'agent.change.notDeleted' : 'agent.change.notConfirmed'
     return {
-      actionKey: deleted ? 'agent.change.deleted' : 'agent.change.notDeleted',
+      actionKey,
       ...(resourceKey ? { resourceKey } : {}),
       ...(target ? { target } : {}),
       details,
