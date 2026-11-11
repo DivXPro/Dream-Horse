@@ -64,7 +64,7 @@ export function VideoGenDialog({
   onGenerate(input: VideoGenDialogInput): Promise<void>
 }) {
   const { assetStore, entityStore } = useAppRuntime()
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const [prompt, setPrompt] = useState('')
   const [durationSec, setDurationSec] = useState(5)
   const [resolutionRaw, setResolutionRaw] = useState('720p')
@@ -89,7 +89,8 @@ export function VideoGenDialog({
     setProviderId(defaultProvider ?? providers[0]?.id ?? '')
     setSubmitting(false)
     setError(null)
-  }, [open, shot, providers, defaultProvider, entityStore])
+    // 切语言重播种子:t 引用稳定,真正随语言变的是 i18n.language。
+  }, [open, shot, providers, defaultProvider, entityStore, t, i18n.language])
 
   const provider =
     providers.find((item) => item.id === providerId) ??

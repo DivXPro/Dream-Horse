@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Simulation } from 'd3-force'
+import { useTranslation } from '@/i18n/index.js'
 import { createForceSimulation, forceLayout } from './relation-layout.js'
 import type { SimEdge, SimNode } from './relation-layout.js'
 import { panViewBox, zoomViewBox } from './graph-viewport.js'
@@ -93,6 +94,7 @@ function snapshotPositions(simulation: Simulation<SimNode, SimEdge>): Map<string
  * orphaned).
  */
 export function RelationGraph({ nodes, edges, onNodeClick }: RelationGraphProps) {
+  const { t } = useTranslation()
   // Static first paint (identical math to the live sim's pre-run below, so
   // the swap is invisible); the live simulation takes over after mount.
   const staticPositions = useMemo(
@@ -295,7 +297,7 @@ export function RelationGraph({ nodes, edges, onNodeClick }: RelationGraphProps)
         preserveAspectRatio="xMidYMid meet"
         className="h-full w-full"
         role="img"
-        aria-label="关系图谱"
+        aria-label={t('entity.relationGraph')}
         style={{ touchAction: 'none' }}
         onPointerDown={onBackgroundPointerDown}
       >

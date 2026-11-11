@@ -12,9 +12,11 @@ import { useTranslation } from '@/i18n/index.js'
 /**
  * The four camera settings and their predefined film-vocabulary options.
  * Option values double as stored shot data, so they stay value-only here;
- * labels resolve per locale at render time.
+ * labels resolve per locale at render time. Exported for the index-pinning
+ * test: locale optionLabel arrays must stay same-length and order-aligned
+ * with these canonical (zh) option arrays.
  */
-const FIELDS = [
+export const FIELDS = [
   {
     key: 'framing',
     options: ['大远景 (ELS)', '远景 (LS)', '全景 (FS)', '中景 (MS)', '中近景 (MCU)', '近景 (CU)', '特写 (ECU)'],

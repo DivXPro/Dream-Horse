@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Eye, EyeOff, Lock } from 'lucide-react'
 import { Input } from '@/components/ui/input'
+import { useTranslation } from '@/i18n/index.js'
 import { cn } from '@/lib/utils'
 
 export type SecretInputProps = {
@@ -29,6 +30,7 @@ export function SecretInput({
   masked = false,
 }: SecretInputProps) {
   const [visible, setVisible] = useState(false)
+  const { t } = useTranslation()
 
   return (
     <div className={cn('flex min-w-0 flex-1 items-center gap-1', className)}>
@@ -38,7 +40,7 @@ export function SecretInput({
         spellCheck={false}
         value={value}
         placeholder={placeholder}
-        aria-label={`${label} API Key`}
+        aria-label={t('settings.secret.inputLabel', { label })}
         className="min-w-0 flex-1"
         onChange={(event) => onValueChange(event.target.value)}
         onKeyDown={(event) => {
@@ -52,14 +54,20 @@ export function SecretInput({
         type="button"
         aria-label={
           masked
-            ? '已保存的 Key 无法回显'
+            ? t('settings.secret.maskedToggle')
             : visible
-              ? `隐藏 ${label} API Key`
-              : `显示 ${label} API Key`
+              ? t('settings.secret.hide', { label })
+              : t('settings.secret.show', { label })
         }
         aria-pressed={visible}
         disabled={masked}
-        title={masked ? '已保存的 Key 无法回显，输入新 Key 后可切换显隐' : visible ? '隐藏' : '显示'}
+        title={
+          masked
+            ? t('settings.secret.maskedTitle')
+            : visible
+              ? t('settings.secret.hideTitle')
+              : t('settings.secret.showTitle')
+        }
         className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:text-foreground focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => setVisible((current) => !current)}

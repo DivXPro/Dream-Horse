@@ -31,8 +31,8 @@ type PortalViewProps = {
   onDramaDeleted: (dramaId: string) => void
 }
 
-function formatCreatedAt(createdAt: number): string {
-  return new Intl.DateTimeFormat('zh-CN', { month: 'short', day: 'numeric' }).format(createdAt)
+function formatCreatedAt(createdAt: number, locale: string): string {
+  return new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' }).format(createdAt)
 }
 
 export function PortalView({
@@ -52,7 +52,7 @@ export function PortalView({
   const [deleteConfirm, setDeleteConfirm] = useState('')
   const [deletePending, setDeletePending] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
 
   const deleteName = deleteTarget?.name.trim() ?? ''
   const canDelete =
@@ -148,7 +148,7 @@ export function PortalView({
                       <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1.5 bg-primary/25" />
                       <BookOpenText aria-hidden="true" className="size-6 text-muted-foreground" />
                       <span className="my-auto line-clamp-3 text-lg font-semibold tracking-wide">{drama.name}</span>
-                      <span className="text-xs text-muted-foreground">{t('media.portal.createdAt', { date: formatCreatedAt(drama.createdAt) })}</span>
+                      <span className="text-xs text-muted-foreground">{t('media.portal.createdAt', { date: formatCreatedAt(drama.createdAt, i18n.language) })}</span>
                     </button>
                     <div className="absolute top-2 right-2">
                       <DropdownMenu>

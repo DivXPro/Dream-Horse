@@ -25,7 +25,8 @@ import type {
   ShotId,
 } from '@dreamloom/script-core'
 import type { AppRuntime } from '../runtime.js'
-import { UiError } from '@/i18n/ui-error.js'
+import type { TFunction } from 'i18next'
+import { errorText, UiError } from '@/i18n/ui-error.js'
 import { displayBlockText } from '../lib/script-block-text.js'
 
 type Ctx = { session: AppRuntime['session']; dictionary: EntityDictionary }
@@ -313,4 +314,25 @@ export async function dispatchClientToolCall(
   const executor = executors[toolName]
   if (!executor) throw new Error(`unknown client tool: ${toolName}`)
   return executor({ session: runtime.session, dictionary: runtime.entityStore }, input as never)
+}
+
+/**
+ * Tool-error transcript text for the chat surface: UiError resolves via t(),
+ * other errors pass through untouched. Array params (the unknownMention names
+ * list) are joined explicitly with the locale separator — i18next array
+ * interpolation only joins with a default comma, which lost the zh「、@」/
+ * en「, @」semantics.
+ */
+export function toolErrorText(err: unknown, t: TFunction): string {
+  if (err instanceof UiError && err.params && Object.values(err.params).some(Array.isArray)) {
+    const joiner = t('agent.toolError.nameJoiner')
+    const joined = Object.fromEntries(
+      Object.entries(err.params).map(([key, value]) => [
+        key,
+        Array.isArray(value) ? value.join(joiner) : value,
+      ]),
+    )
+    return t(err.i18nKey, joined)
+  }
+  return errorText(err, t)
 }

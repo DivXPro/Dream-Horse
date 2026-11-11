@@ -24,7 +24,7 @@ export function CreateDramaDialog({ open, onOpenChange, onCreated }: CreateDrama
     event.preventDefault()
     const trimmed = name.trim()
     if (!trimmed) {
-      setError('请填写剧目名称。')
+      setError(t('dialogs.createDrama.nameRequired'))
       return
     }
     setSaving(true)
@@ -50,19 +50,19 @@ export function CreateDramaDialog({ open, onOpenChange, onCreated }: CreateDrama
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>新建剧目</DialogTitle>
-          <DialogDescription>创建一部独立剧目，之后可以在剧目中按集组织内容。</DialogDescription>
+          <DialogTitle>{t('dialogs.createDrama.title')}</DialogTitle>
+          <DialogDescription>{t('dialogs.createDrama.description')}</DialogDescription>
         </DialogHeader>
         <form onSubmit={(event) => void submit(event)} className="space-y-4">
           <div className="space-y-2">
             <label htmlFor="new-script-name" className="text-sm font-medium">
-              剧目名称
+              {t('dialogs.createDrama.nameLabel')}
             </label>
             <Input
               id="new-script-name"
               value={name}
               onChange={(event) => setName(event.target.value)}
-              placeholder="例如：雨夜便利店"
+              placeholder={t('dialogs.createDrama.namePlaceholder')}
               maxLength={120}
               autoFocus
             />
@@ -70,10 +70,10 @@ export function CreateDramaDialog({ open, onOpenChange, onCreated }: CreateDrama
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
-              取消
+              {t('common.cancel')}
             </Button>
             <Button type="submit" disabled={saving || !name.trim()}>
-              {saving ? '创建中…' : '创建并进入'}
+              {saving ? t('dialogs.createDrama.creating') : t('dialogs.createDrama.submit')}
             </Button>
           </DialogFooter>
         </form>

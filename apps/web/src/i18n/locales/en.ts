@@ -13,6 +13,7 @@ export const en: typeof zhCN = {
     confirm: 'Confirm',
     close: 'Close',
     edit: 'Edit',
+    clear: 'Clear',
   },
   shell: {
     nav: {
@@ -71,6 +72,7 @@ export const en: typeof zhCN = {
         light: 'Light',
         dark: 'Dark',
         system: 'System',
+        toggle: 'Toggle theme',
       },
       help: 'Help',
       signOut: 'Sign out',
@@ -126,6 +128,15 @@ export const en: typeof zhCN = {
     },
     actions: {
       reload: 'Reload',
+    },
+    secret: {
+      inputLabel: '{{label}} API Key',
+      maskedToggle: 'Saved keys cannot be revealed',
+      hide: 'Hide {{label}} API Key',
+      show: 'Show {{label}} API Key',
+      maskedTitle: 'Saved keys cannot be revealed; enter a new key to toggle visibility',
+      hideTitle: 'Hide',
+      showTitle: 'Show',
     },
     loading: 'Loading settings…',
     about: {
@@ -253,6 +264,8 @@ export const en: typeof zhCN = {
     },
     toolError: {
       unknownMention: 'Shot description mentions @{{names}}, which is not in the character dictionary — create the character first with append_blocks / create_character_cue or upsert_character (create before use)',
+      /** Render side joins the multi-name {{names}} list with this (i18next array interpolation only gives a default comma). */
+      nameJoiner: ', @',
       rollBudgetExceeded: 'create_production_shots failed: total shot duration {{totalSec}}s exceeds roll budget {{budgetSec}}s',
       shotNotFound: '{{tool}} failed: shot not found (use get_shots_by_scene to confirm shotId)',
     },
@@ -329,6 +342,8 @@ export const en: typeof zhCN = {
     },
   },
   entity: {
+    /** svg accessible name of the relation graph canvas (CharactersView tab). */
+    relationGraph: 'Relation graph',
     drawer: {
       newTitle: {
         character: 'New character',
@@ -827,6 +842,13 @@ export const en: typeof zhCN = {
   },
   stage: {
     operationFailed: 'Operation failed. Please try again',
+    inspector: {
+      aria: 'Scene inspector',
+      title: 'Inspector',
+      noneSelected: 'No object selected',
+      refreshFailed: 'Failed to refresh scene state',
+      selectModelHint: 'Select a model to edit its material and keyframes.',
+    },
     views: {
       global: {
         title: 'Global 3D Scene Library',
@@ -1073,7 +1095,6 @@ export const en: typeof zhCN = {
       generate: 'Generate',
       more: 'More',
       removeImage: 'Remove image',
-      generateVideo: 'Generate video',
       deleteCard: 'Delete card',
       finalPrompt: 'Final prompt',
       deleteTitle: 'Delete shot',
@@ -1116,7 +1137,27 @@ export const en: typeof zhCN = {
       },
     },
   },
+  dialogs: {
+    createDrama: {
+      title: 'New drama',
+      description: 'Create a standalone drama and organize its content by episode.',
+      nameLabel: 'Drama name',
+      namePlaceholder: 'e.g. Rainy Night Convenience Store',
+      nameRequired: 'Please enter a drama name.',
+      creating: 'Creating…',
+      submit: 'Create & open',
+    },
+    renameDrama: {
+      title: 'Rename drama',
+      description: 'Rename the drama; the script content is unaffected.',
+      nameLabel: 'Drama name',
+      nameRequired: 'Please enter a drama name.',
+      saving: 'Saving…',
+    },
+  },
   media: {
+    /** Fallback copy when an image job reaches a failed state without a server message (waitForImageJob). */
+    imageJobFailed: 'Image generation failed',
     portal: {
       comingTitle: 'Media library coming soon',
       comingDescription:

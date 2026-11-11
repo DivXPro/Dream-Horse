@@ -18,6 +18,7 @@ import { EntityListTable } from '../components/EntityListTable.js'
 import { locationPrompt, locationTopViewPrompt } from '../components/entityPrompts.js'
 import { useAppRuntime } from '../runtime.js'
 import { useTranslation } from '@/i18n/index.js'
+import { errorText } from '@/i18n/ui-error.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 import { waitForImageJob } from '../imagegen/waitForImageJob.js'
 
@@ -148,8 +149,10 @@ export function LocationsView() {
 
   const submitTopView = (location: Location) => {
     void generateTopView(location).catch((error: unknown) => {
+      // UiError(如 waitForImageJob 失败兜底)经 errorText 解析为当前 UI 语言;
+      // 普通 Error(服务端 message)逐字透传。
       toast.error(t('script.mentionCard.topViewSubmitFailed'), {
-        description: error instanceof Error ? error.message : t('script.mentionCard.retryLater'),
+        description: error instanceof Error ? errorText(error, t) : t('script.mentionCard.retryLater'),
       })
     })
   }
@@ -157,7 +160,7 @@ export function LocationsView() {
   const submitMultiView = (location: Location) => {
     void generateMultiView(location).catch((error: unknown) => {
       toast.error(t('script.mentionCard.multiViewSubmitFailed'), {
-        description: error instanceof Error ? error.message : t('script.mentionCard.retryLater'),
+        description: error instanceof Error ? errorText(error, t) : t('script.mentionCard.retryLater'),
       })
     })
   }

@@ -31,7 +31,7 @@ export function RenameDramaDialog({ drama, onOpenChange, onRenamed }: RenameDram
     if (!drama) return
     const trimmed = name.trim()
     if (!trimmed) {
-      setError('请填写剧目名称。')
+      setError(t('dialogs.renameDrama.nameRequired'))
       return
     }
     setSaving(true)
@@ -51,18 +51,18 @@ export function RenameDramaDialog({ drama, onOpenChange, onRenamed }: RenameDram
     <Dialog open={drama !== null} onOpenChange={(nextOpen) => { if (!saving) onOpenChange(nextOpen) }}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>重命名剧目</DialogTitle>
-          <DialogDescription>修改剧目名称，剧本正文不受影响。</DialogDescription>
+          <DialogTitle>{t('dialogs.renameDrama.title')}</DialogTitle>
+          <DialogDescription>{t('dialogs.renameDrama.description')}</DialogDescription>
         </DialogHeader>
         <form onSubmit={(event) => void submit(event)} className="space-y-4">
           <div className="space-y-2">
-            <label htmlFor="rename-script-name" className="text-sm font-medium">剧目名称</label>
+            <label htmlFor="rename-script-name" className="text-sm font-medium">{t('dialogs.renameDrama.nameLabel')}</label>
             <Input id="rename-script-name" value={name} onChange={(event) => setName(event.target.value)} maxLength={120} autoFocus />
           </div>
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>取消</Button>
-            <Button type="submit" disabled={saving || !name.trim()}>{saving ? '保存中…' : '保存'}</Button>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>{t('common.cancel')}</Button>
+            <Button type="submit" disabled={saving || !name.trim()}>{saving ? t('dialogs.renameDrama.saving') : t('common.save')}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

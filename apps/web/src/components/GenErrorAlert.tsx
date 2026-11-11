@@ -1,6 +1,7 @@
 import { TriangleAlert } from 'lucide-react'
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { useTranslation } from '@/i18n/index.js'
 import { cn } from '@/lib/utils'
 
 /**
@@ -20,6 +21,7 @@ export function GenErrorAlert({
   testId?: string
   className?: string
 }) {
+  const { t } = useTranslation()
   return (
     <Alert
       variant="destructive"
@@ -32,7 +34,7 @@ export function GenErrorAlert({
       {onRetry !== undefined && (
         <AlertAction>
           <Button variant="ghost" size="xs" onClick={onRetry}>
-            重试
+            {t('common.retry')}
           </Button>
         </AlertAction>
       )}

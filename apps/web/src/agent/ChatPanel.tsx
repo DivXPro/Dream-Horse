@@ -5,14 +5,13 @@ import type { UIMessage } from 'ai'
 import { ArrowUp, Paperclip, Square } from 'lucide-react'
 import { toast } from 'sonner'
 import { useTranslation } from '@/i18n/index.js'
-import { errorText } from '@/i18n/ui-error.js'
 import { useAppRuntime } from '../runtime.js'
 import { getAgentMessages, putAgentMessages } from './api.js'
 import type { AgentClientConfig } from './api.js'
 import { deleteAgentAttachment, listAgentAttachments, uploadAgentAttachment } from './attachment-api.js'
 import type { AgentAttachmentDto, DraftAttachment } from './attachment-api.js'
 import { AttachmentChips } from './AttachmentChips.js'
-import { CLIENT_TOOL_NAMES, dispatchClientToolCall } from './client-tools.js'
+import { CLIENT_TOOL_NAMES, dispatchClientToolCall, toolErrorText } from './client-tools.js'
 import { MessageList } from './MessageList.js'
 import type { AgentPromptRequest } from './prompt-request.js'
 
@@ -164,13 +163,13 @@ function ChatSurface({
         const output = await dispatchClientToolCall(runtime, toolCall.toolName, toolCall.input)
         chat.addToolOutput({ tool: toolCall.toolName, toolCallId: toolCall.toolCallId, output })
       } catch (err) {
-        // UiError 经 errorText 解析为当前 UI 语言的转录文案;内部工具错误
-        // (英文 code)原样透传。
+        // UiError 经 toolErrorText 解析为当前 UI 语言的转录文案(数组 param
+        // 按 locale 连接符显式 join);内部工具错误(英文 code)原样透传。
         chat.addToolOutput({
           tool: toolCall.toolName,
           toolCallId: toolCall.toolCallId,
           state: 'output-error',
-          errorText: errorText(err, t),
+          errorText: toolErrorText(err, t),
         })
       }
     },

@@ -9,6 +9,7 @@ export const zhCN = {
     confirm: '确认',
     close: '关闭',
     edit: '编辑',
+    clear: '清空',
   },
   shell: {
     nav: {
@@ -67,6 +68,7 @@ export const zhCN = {
         light: '浅色',
         dark: '深色',
         system: '跟随系统',
+        toggle: '切换主题',
       },
       help: '帮助',
       signOut: '退出登录',
@@ -122,6 +124,15 @@ export const zhCN = {
     },
     actions: {
       reload: '重新加载',
+    },
+    secret: {
+      inputLabel: '{{label}} API Key',
+      maskedToggle: '已保存的 Key 无法回显',
+      hide: '隐藏 {{label}} API Key',
+      show: '显示 {{label}} API Key',
+      maskedTitle: '已保存的 Key 无法回显，输入新 Key 后可切换显隐',
+      hideTitle: '隐藏',
+      showTitle: '显示',
     },
     loading: '正在加载设置…',
     about: {
@@ -249,6 +260,8 @@ export const zhCN = {
     },
     toolError: {
       unknownMention: '分镜描述里 @{{names}} 不在人物字典中——先用 append_blocks / create_character_cue 或 upsert_character 建好人物再写(先建后用)',
+      /** 渲染侧连接多名 {{names}} 名单用(i18next 数组插值只给默认逗号)。 */
+      nameJoiner: '、@',
       rollBudgetExceeded: 'create_production_shots failed: 分镜总时长 {{totalSec}}s 超过胶片预算 {{budgetSec}}s',
       shotNotFound: '{{tool}} failed: shot not found(先用 get_shots_by_scene 确认 shotId)',
     },
@@ -325,6 +338,8 @@ export const zhCN = {
     },
   },
   entity: {
+    /** 关系图谱画布(CharactersView 页签)的 svg 无障碍名称。 */
+    relationGraph: '关系图谱',
     drawer: {
       newTitle: {
         character: '新建角色',
@@ -787,6 +802,13 @@ export const zhCN = {
   },
   stage: {
     operationFailed: '操作失败，请重试',
+    inspector: {
+      aria: '场景检查器',
+      title: '检查器',
+      noneSelected: '未选择对象',
+      refreshFailed: '场景状态刷新失败',
+      selectModelHint: '选择模型以编辑材质与关键帧。',
+    },
     views: {
       global: {
         title: '全局 3D 场景库',
@@ -1033,7 +1055,6 @@ export const zhCN = {
       generate: '生成',
       more: '更多',
       removeImage: '移除图片',
-      generateVideo: '生成视频',
       deleteCard: '删除卡片',
       finalPrompt: '最终提示词',
       deleteTitle: '删除镜头',
@@ -1060,7 +1081,27 @@ export const zhCN = {
       },
     },
   },
+  dialogs: {
+    createDrama: {
+      title: '新建剧目',
+      description: '创建一部独立剧目，之后可以在剧目中按集组织内容。',
+      nameLabel: '剧目名称',
+      namePlaceholder: '例如：雨夜便利店',
+      nameRequired: '请填写剧目名称。',
+      creating: '创建中…',
+      submit: '创建并进入',
+    },
+    renameDrama: {
+      title: '重命名剧目',
+      description: '修改剧目名称，剧本正文不受影响。',
+      nameLabel: '剧目名称',
+      nameRequired: '请填写剧目名称。',
+      saving: '保存中…',
+    },
+  },
   media: {
+    /** 生图任务终态失败且无服务端 message 时的兜底文案(waitForImageJob)。 */
+    imageJobFailed: '图片生成失败',
     portal: {
       comingTitle: '媒体集即将上线',
       comingDescription:

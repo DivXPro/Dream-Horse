@@ -1,3 +1,4 @@
+import { UiError } from '@/i18n/ui-error.js'
 import { getImageJob } from './api.js'
 import type { ImageGenJobDto } from './api.js'
 
@@ -13,7 +14,10 @@ export async function waitForImageJob(
     job = await getImageJob(config.baseUrl, config.dramaId, job.id, config.fetchFn ?? fetch)
   }
   if (job.status === 'failed') {
-    throw new Error(job.error?.message ?? '图片生成失败')
+    // 服务端带原文 message 时逐字透传(errorText 对普通 Error 直取 message);
+    // 缺 message 时的兜底文案走语言包,跟随当前 UI 语言。
+    if (job.error?.message) throw new Error(job.error.message)
+    throw new UiError('media.imageJobFailed')
   }
   return job
 }

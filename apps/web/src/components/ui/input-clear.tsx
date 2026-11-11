@@ -2,6 +2,7 @@ import * as React from "react"
 import { X } from "lucide-react"
 import { Input as InputPrimitive } from "@base-ui/react/input"
 
+import { useTranslation } from "@/i18n/index.js"
 import { cn } from "@/lib/utils"
 
 /* 从 :root 读取动效令牌,返回数值回退。 */
@@ -45,7 +46,7 @@ function InputClear({
   value,
   onChange,
   placeholder,
-  clearLabel = "清空",
+  clearLabel,
   className,
   type = "text",
   ...props
@@ -56,6 +57,7 @@ function InputClear({
   clearLabel?: string
   type?: React.ComponentProps<"input">["type"]
 }) {
+  const { t } = useTranslation()
   const wrapRef = React.useRef<HTMLDivElement>(null)
   const glowRef = React.useRef<HTMLDivElement>(null)
   const mirrorRef = React.useRef<HTMLDivElement>(null)
@@ -247,7 +249,7 @@ function InputClear({
       <button
         type="button"
         className="t-clear-btn absolute end-1.5 top-1/2 z-10 flex size-4 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground/70 transition-colors hover:text-foreground"
-        aria-label={clearLabel}
+        aria-label={clearLabel ?? t("common.clear")}
         onPointerDown={keepFocus}
         onMouseDown={keepFocus}
         onClick={clear}
