@@ -1,4 +1,8 @@
-import { BLOCK_TYPE_LABELS, CONVERTIBLE_BLOCK_TYPES } from '@dreamloom/script-react'
+import {
+  CONVERTIBLE_BLOCK_TYPES,
+  blockTypeLabel,
+  useScriptLanguage,
+} from '@dreamloom/script-react'
 import type { FormatPanelProps } from '@dreamloom/script-react'
 import {
   DropdownMenu,
@@ -16,6 +20,8 @@ export function ScriptFormatPanel({
   anchor,
   onOpenChange,
 }: FormatPanelProps) {
+  // Re-render on script-language switches so block labels resolve fresh.
+  useScriptLanguage()
   return (
     <DropdownMenu open={open} onOpenChange={onOpenChange}>
       <DropdownMenuTrigger
@@ -44,7 +50,7 @@ export function ScriptFormatPanel({
                 onClick={() => convert(type)}
               >
                 <Icon aria-hidden="true" className="size-4" />
-                {BLOCK_TYPE_LABELS[type]}
+                {blockTypeLabel(type)}
               </DropdownMenuRadioItem>
             )
           })}
