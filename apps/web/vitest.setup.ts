@@ -46,3 +46,12 @@ if (typeof globalThis.ResizeObserver === 'undefined') {
 if (typeof window !== 'undefined' && typeof window.PointerEvent === 'undefined') {
   window.PointerEvent = window.MouseEvent as unknown as typeof PointerEvent
 }
+
+// 组件文案一律经 i18next t() 渲染;测试环境钉 zh-CN(与 i18n 批次测试的
+// localStorage preset 约定一致),断言中文的既有用例无需各自初始化。
+// node 环境的用例(boot.test.ts 等)没有 localStorage,跳过全局初始化。
+if (typeof localStorage !== 'undefined') {
+  localStorage.setItem('dreamloom-language', 'zh-CN')
+  const { initI18n } = await import('./src/i18n/index.js')
+  await initI18n()
+}

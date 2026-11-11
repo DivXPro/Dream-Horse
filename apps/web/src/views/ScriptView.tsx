@@ -17,14 +17,19 @@ import { SegmentedTabs } from '@/components/SegmentedTabs'
 import { cn } from '@/lib/utils'
 import { useAppRuntime } from '../runtime.js'
 import { useHashRoute } from '../router.js'
+import { useTranslation } from '../i18n/index.js'
 import { EpisodeSwitcher } from '../components/EpisodeSwitcher.js'
 import { ScriptInfoPanel } from '../components/ScriptInfoPanel.js'
 import { StoryboardPage } from './StoryboardPage.js'
 
-const SUB_NAV = [
-  { key: 'script', label: '剧本', icon: ScrollText },
-  { key: 'storyboard', label: '分镜', icon: Clapperboard },
-] as const
+/** 写作/分镜子导航;label 经 t() 取值,跟随界面语言。 */
+function useSubNav() {
+  const { t } = useTranslation()
+  return [
+    { key: 'script', label: t('script.view.script'), icon: ScrollText },
+    { key: 'storyboard', label: t('script.view.storyboard'), icon: Clapperboard },
+  ] as const
+}
 
 /**
  * The writing view: a scene-outline sidebar, the embedded script editor (or
@@ -36,6 +41,8 @@ const SUB_NAV = [
 export function ScriptView() {
   const { session, entityStore } = useAppRuntime()
   const { route, navigate } = useHashRoute()
+  const { t } = useTranslation()
+  const subNav = useSubNav()
   const subView = route.name === 'storyboard' ? 'storyboard' : 'script'
   const [format, setFormat] = useState<ScriptFormat>(() => session.getPreferredFormat())
   const [editor, setEditor] = useState<Editor | null>(null)
@@ -142,15 +149,15 @@ export function ScriptView() {
       />
     ) : (
       <div className="min-h-0 flex-1 p-5" data-testid="script-notes-panel-content">
-        <h2 className="text-sm font-medium">便签</h2>
-        <p className="mt-2 text-xs text-muted-foreground">便签功能即将开放</p>
+        <h2 className="text-sm font-medium">{t('script.view.notes')}</h2>
+        <p className="mt-2 text-xs text-muted-foreground">{t('script.view.notesComing')}</p>
       </div>
     )
 
   const panelAction = (kind: 'info' | 'notes') => {
-    const label = kind === 'notes' ? '便签' : '信息'
+    const label = kind === 'notes' ? t('script.view.notes') : t('script.view.info')
     const expanded = panelOpen && activeTab === kind
-    const actionLabel = expanded ? `关闭${label}` : label
+    const actionLabel = expanded ? t('script.view.closeLabel', { label }) : label
     return (
       <Button
         key={kind}
@@ -187,7 +194,7 @@ export function ScriptView() {
     >
       <aside
         id="script-right-panel"
-        aria-label="剧本侧边栏"
+        aria-label={t('script.view.sidebar')}
         aria-hidden={!panelOpen}
         inert={!panelOpen}
         data-state={panelOpen ? 'open' : 'closed'}
@@ -202,7 +209,7 @@ export function ScriptView() {
         {panelContent}
       </aside>
       <nav
-        aria-label="剧本快捷操作"
+        aria-label={t('script.view.quickActions')}
         className="absolute top-4 right-5 z-20 flex h-9 items-center gap-1 rounded-xl border border-border bg-sidebar p-1 shadow-sm backdrop-blur-md"
         data-testid="script-right-toolbar"
       >
@@ -213,8 +220,8 @@ export function ScriptView() {
             size="icon-sm"
             variant="ghost"
             disabled
-            aria-label="分享"
-            title="分享功能即将开放"
+            aria-label={t('script.view.share')}
+            title={t('script.view.shareComing')}
             data-testid="script-right-action-share"
           >
             <Share2 />
@@ -230,11 +237,11 @@ export function ScriptView() {
   return (
     <div className="dl-script-view flex h-full" data-testid="script-view">
       <aside className="flex w-64 shrink-0 flex-col border-r border-border bg-sidebar backdrop-blur-xl">
-        <nav aria-label="写作模式" className="shrink-0 px-2 pt-2" data-testid="script-subnav">
+        <nav aria-label={t('script.view.writingMode')} className="shrink-0 px-2 pt-2" data-testid="script-subnav">
           <SegmentedTabs
             className="w-full"
             triggerClassName="font-normal"
-            options={SUB_NAV}
+            options={subNav}
             value={subView}
             onChange={(key) =>
               navigate(
@@ -247,7 +254,7 @@ export function ScriptView() {
         </nav>
         <EpisodeSwitcher episodeId={episodeId} />
         <div className="flex min-h-0 flex-1 flex-col px-2 py-2" data-testid="script-outline-sidebar">
-          <h2 className="px-0.5 pb-3 text-sm font-medium text-muted-foreground">场次</h2>
+          <h2 className="px-0.5 pb-3 text-sm font-medium text-muted-foreground">{t('script.view.scenesHeading')}</h2>
           <div className="min-h-0 flex-1 overflow-auto">
             {(editor || subView === 'storyboard') && (
               <ScriptOutline

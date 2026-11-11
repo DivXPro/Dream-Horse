@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 import i18next from 'i18next'
 import LanguageDetector from 'i18next-browser-languagedetector'
 import { initReactI18next } from 'react-i18next'
-import { SUPPORTED_LOCALES, getI18n, initI18n } from './index.js'
+import { SUPPORTED_LOCALES } from './index.js'
 import { zhCN } from './locales/zh-CN.js'
 import { en } from './locales/en.js'
 
@@ -81,10 +81,13 @@ describe('initI18n', () => {
   })
 
   test('initI18n 同步写 <html lang>,getI18n 未初始化时 throw', async () => {
-    expect(() => getI18n()).toThrow('i18n not initialized')
+    // vitest.setup.ts 全局已初始化;重置模块寄存器拿到未初始化的全新单例。
+    vi.resetModules()
+    const { getI18n: getFreshI18n, initI18n: initFreshI18n } = await import('./index.js')
+    expect(() => getFreshI18n()).toThrow('i18n not initialized')
 
-    const instance = await initI18n()
-    expect(getI18n()).toBe(instance)
+    const instance = await initFreshI18n()
+    expect(getFreshI18n()).toBe(instance)
     expect(document.documentElement.lang).toBe(instance.language)
   })
 })

@@ -6,6 +6,7 @@ import {
   SelectItem,
   SelectTrigger,
 } from '@/components/ui/select'
+import { useTranslation } from '../i18n/index.js'
 
 /** 「全部剧集」哨兵值，与 ProductionView 的预设哨兵写法一致。 */
 export const ALL_EPISODES = 'all' as const
@@ -25,12 +26,14 @@ export function EpisodeFilter({
   value: EpisodeFilterValue
   onValueChange: (value: EpisodeFilterValue) => void
 }) {
+  const { t } = useTranslation()
   if (episodes.length === 0) return null
 
+  const allLabel = t('script.episode.all')
   const selectedTitle =
     value === ALL_EPISODES
-      ? '全部剧集'
-      : (episodes.find((episode) => episode.id === value)?.title ?? '全部剧集')
+      ? allLabel
+      : (episodes.find((episode) => episode.id === value)?.title ?? allLabel)
 
   return (
     <Select
@@ -40,12 +43,12 @@ export function EpisodeFilter({
         onValueChange(next as EpisodeFilterValue)
       }}
     >
-      <SelectTrigger size="sm" aria-label="按剧集筛选" className="w-32">
+      <SelectTrigger size="sm" aria-label={t('script.episode.filterBy')} className="w-32">
         <Clapperboard className="size-3.5 text-muted-foreground" />
         <span className="flex flex-1 truncate text-left">{selectedTitle}</span>
       </SelectTrigger>
       <SelectContent alignItemWithTrigger={false}>
-        <SelectItem value={ALL_EPISODES}>全部剧集</SelectItem>
+        <SelectItem value={ALL_EPISODES}>{allLabel}</SelectItem>
         {episodes.map((episode) => (
           <SelectItem key={episode.id} value={episode.id}>
             {episode.title}

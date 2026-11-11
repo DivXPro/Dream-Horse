@@ -2,6 +2,7 @@ import { useScriptFormatConfig } from '@dreamloom/script-react'
 import type { EpisodeProjection, ScriptFormat } from '@dreamloom/script-core'
 import { cn } from '@/lib/utils'
 import { Switch } from '@/components/ui/switch'
+import { useTranslation } from '../i18n/index.js'
 import { useAppRuntime } from '../runtime.js'
 import { SegmentedTabs } from './SegmentedTabs.js'
 
@@ -26,27 +27,28 @@ export type ScriptInfoPanelProps = {
  */
 export function ScriptInfoPanel(props: ScriptInfoPanelProps) {
   const { format, onFormatChange, paged, onPagedChange, projection, charCount } = props
+  const { t } = useTranslation()
   const { session } = useAppRuntime()
   const config = useScriptFormatConfig(session)
 
   const stats: { label: string; value: number }[] = [
-    { label: '场次数', value: projection.stats.scenes },
-    { label: '分镜数', value: props.shotCount },
-    { label: '字数', value: charCount },
-    { label: '人物', value: projection.stats.characters },
-    { label: '场地', value: projection.stats.locations },
+    { label: t('script.infoPanel.scenes'), value: projection.stats.scenes },
+    { label: t('script.infoPanel.shots'), value: props.shotCount },
+    { label: t('script.infoPanel.chars'), value: charCount },
+    { label: t('script.infoPanel.characters'), value: projection.stats.characters },
+    { label: t('script.infoPanel.locations'), value: projection.stats.locations },
   ]
 
   return (
     <aside className={cn('flex min-h-0 w-full min-w-0 flex-1 flex-col gap-4 overflow-auto p-4', props.className)}>
       <section>
-        <h2 className="mb-2 text-sm font-medium">视图</h2>
+        <h2 className="mb-2 text-sm font-medium">{t('script.infoPanel.view')}</h2>
         <SegmentedTabs
           className='w-full'
           triggerClassName="font-normal"
           options={[
-            { key: 'normal', label: '普通' },
-            { key: 'paged', label: '分页' },
+            { key: 'normal', label: t('script.infoPanel.normal') },
+            { key: 'paged', label: t('script.infoPanel.paged') },
           ]}
           value={paged ? 'paged' : 'normal'}
           onChange={(key) => onPagedChange(key === 'paged')}
@@ -54,13 +56,13 @@ export function ScriptInfoPanel(props: ScriptInfoPanelProps) {
       </section>
 
       <section>
-        <h2 className="mb-2 text-sm font-medium">格式</h2>
+        <h2 className="mb-2 text-sm font-medium">{t('script.infoPanel.format')}</h2>
         <SegmentedTabs
         className='w-full'
           triggerClassName="font-normal"
           options={[
-            { key: 'hollywood', label: '好莱坞' },
-            { key: 'asian', label: '亚洲' },
+            { key: 'hollywood', label: t('script.infoPanel.hollywood') },
+            { key: 'asian', label: t('script.infoPanel.asian') },
           ]}
           value={format}
           onChange={onFormatChange}
@@ -68,7 +70,7 @@ export function ScriptInfoPanel(props: ScriptInfoPanelProps) {
       </section>
 
       <section>
-        <h2 className="mb-2 text-sm font-medium">剧本数据</h2>
+        <h2 className="mb-2 text-sm font-medium">{t('script.infoPanel.statsTitle')}</h2>
         <dl className="flex flex-col gap-1 text-sm">
           {stats.map((item) => (
             <div key={item.label} className="flex items-baseline justify-between">
@@ -80,15 +82,15 @@ export function ScriptInfoPanel(props: ScriptInfoPanelProps) {
       </section>
 
       <section>
-        <h2 className="mb-2 text-sm font-medium">格式配置</h2>
+        <h2 className="mb-2 text-sm font-medium">{t('script.infoPanel.configTitle')}</h2>
         <dl className="flex flex-col gap-1 text-sm">
           <div className="flex items-center justify-between">
-            <dt className="text-muted-foreground">场号</dt>
+            <dt className="text-muted-foreground">{t('script.infoPanel.sceneNumber')}</dt>
             <dd>
               <Switch
                 size="sm"
                 checked={config.showSceneNumbers}
-                aria-label="显示场号"
+                aria-label={t('script.infoPanel.showSceneNumbers')}
                 data-testid="show-scene-numbers"
                 onCheckedChange={(checked) =>
                   session.setFormatConfig({ ...config, showSceneNumbers: checked })
@@ -97,8 +99,8 @@ export function ScriptInfoPanel(props: ScriptInfoPanelProps) {
             </dd>
           </div>
           <div className="flex items-baseline justify-between">
-            <dt className="text-muted-foreground">编号风格</dt>
-            <dd>{config.numberingStyle === 'asian' ? '第N场' : 'N.'}</dd>
+            <dt className="text-muted-foreground">{t('script.infoPanel.numberingStyle')}</dt>
+            <dd>{config.numberingStyle === 'asian' ? t('script.infoPanel.numberingAsian') : t('script.infoPanel.numberingHollywood')}</dd>
           </div>
         </dl>
       </section>

@@ -23,6 +23,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { useAppRuntime } from '../runtime.js'
 import { useHashRoute } from '../router.js'
+import { useTranslation } from '../i18n/index.js'
 
 /**
  * Episode navigation that keeps the current sub-view: switching or creating an
@@ -41,9 +42,13 @@ export function useGoEpisode() {
   }
 }
 
-/** 新建一集并跳过去;标题按当前集数顺延(第 N 集)。 */
-export function createEpisodeAndGo(session: DramaSession, goEpisode: (id: EpisodeId) => void) {
-  const id = createEpisode(session, { title: `第 ${session.getEpisodeIds().length + 1} 集` })
+/** 新建一集并跳过去;标题按当前集数顺延(第 N 集,随创建时界面语言)。 */
+export function createEpisodeAndGo(
+  session: DramaSession,
+  title: string,
+  goEpisode: (id: EpisodeId) => void,
+) {
+  const id = createEpisode(session, { title })
   goEpisode(id)
 }
 
@@ -60,6 +65,7 @@ export function createEpisodeAndGo(session: DramaSession, goEpisode: (id: Episod
  */
 export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
   const { session } = useAppRuntime()
+  const { t } = useTranslation()
   const goEpisode = useGoEpisode()
   // 行级操作按行作用:hover 任意行即可唤出该行菜单(不必先选中),因此
   // 重命名/删除的目标集记录在状态里,而不是隐含的「当前选中集」。
@@ -89,15 +95,21 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
   return (
     <div className="border-b border-border px-2 pt-2 pb-2" data-testid="episode-switcher">
       <div className="flex h-8 items-start justify-between pl-0.5">
-        <h1 className="text-sm font-medium text-muted-foreground">剧集</h1>
+        <h1 className="text-sm font-medium text-muted-foreground">{t('script.episode.heading')}</h1>
         <Button
           type="button"
           size="icon-sm"
           variant="ghost"
           className="text-muted-foreground"
-          aria-label="新建集"
+          aria-label={t('script.episode.create')}
           data-testid="episode-create"
-          onClick={() => createEpisodeAndGo(session, goEpisode)}
+          onClick={() =>
+            createEpisodeAndGo(
+              session,
+              t('script.episode.newTitle', { n: session.getEpisodeIds().length + 1 }),
+              goEpisode,
+            )
+          }
         >
           <Plus />
         </Button>
@@ -106,7 +118,7 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
         activeIndex={episodeIds.indexOf(episodeId)}
         data-testid="episode-hook-sidebar"
       >
-        <ul className="flex flex-col gap-0.5" aria-label="集列表">
+        <ul className="flex flex-col gap-0.5" aria-label={t('script.episode.list')}>
         {episodeIds.map((id) => {
           const current = id === episodeId
           return (
@@ -115,7 +127,7 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
                 /* 行内重命名:输入框顶替当前行,其他行不动;回车/失焦提交,
                    Esc 取消。 */
                 <Input
-                  aria-label="集标题"
+                  aria-label={t('script.episode.title')}
                   data-testid="episode-rename-input"
                   value={renameValue}
                   autoFocus
@@ -156,7 +168,7 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
                       type="button"
                       size="icon-sm"
                       variant="ghost"
-                      aria-label="集操作"
+                      aria-label={t('script.episode.actions')}
                       data-testid="episode-menu"
                       className={
                         renamingId === id
@@ -181,7 +193,7 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
                     }}
                   >
                     <Pencil />
-                    重命名
+                    {t('script.episode.rename')}
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     data-testid="episode-delete-item"
@@ -189,7 +201,7 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
                     onClick={() => setDeletingId(id)}
                   >
                     <Trash2 />
-                    删除本集
+                    {t('script.episode.deleteThis')}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -201,19 +213,19 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
       <AlertDialog open={deletingId !== null} onOpenChange={(open) => { if (!open) setDeletingId(null) }}>
         <AlertDialogContent data-testid="episode-delete-dialog">
           <AlertDialogHeader>
-            <AlertDialogTitle>删除剧集</AlertDialogTitle>
+            <AlertDialogTitle>{t('script.episode.deleteTitle')}</AlertDialogTitle>
             <AlertDialogDescription>
-              该集的全部场次与内容将被删除,且不可恢复。人物与场地不受影响。
+              {t('script.episode.deleteDetail')}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               data-testid="episode-delete-confirm"
               onClick={remove}
             >
-              删除
+              {t('common.delete')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

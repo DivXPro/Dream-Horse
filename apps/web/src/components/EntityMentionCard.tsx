@@ -16,7 +16,9 @@ import type {
   PropId,
 } from '@dreamloom/script-core'
 import { toast } from 'sonner'
+import type { TFunction } from 'i18next'
 import { useTranslation } from '../i18n/index.js'
+import { UiError, errorText } from '../i18n/ui-error.js'
 import { EntityCard } from './EntityCardGrid.js'
 import type { EntityCardItem } from './EntityCardGrid.js'
 import { EntityEditDrawer } from './EntityEditDrawer.js'
@@ -34,8 +36,6 @@ import { waitForImageJob } from '../imagegen/waitForImageJob.js'
 import type { RefImageState } from '../imagegen/useImageGenJobs.js'
 import type { CreateImageJobBody, ImageGenJobDto } from '../imagegen/api.js'
 
-const BIO_FALLBACK = '暂无人物小传…'
-const DESCRIPTION_FALLBACK = '暂无描述…'
 const FALLBACK_HEX = '#64748b'
 
 /**
@@ -85,10 +85,10 @@ function genderLabelKey(value: CharacterGender): string {
 }
 
 /** Laper 式档案行:性别 · 年龄 · 职业(与 CharactersView 同一口径)。 */
-function profileMeta(character: Character, tLabel: (key: string) => string): string | undefined {
+function profileMeta(character: Character, t: TFunction): string | undefined {
   const parts = [
-    character.gender !== undefined ? tLabel(genderLabelKey(character.gender)) : undefined,
-    character.age !== undefined ? `${character.age}岁` : undefined,
+    character.gender !== undefined ? t(genderLabelKey(character.gender)) : undefined,
+    character.age !== undefined ? t('script.mentionCard.ageUnit', { age: character.age }) : undefined,
     character.occupation,
   ].filter((part) => part !== undefined && part !== '')
   return parts.length > 0 ? parts.join(' · ') : undefined
@@ -185,7 +185,7 @@ export function EntityCardById(props: EntityCardByIdProps) {
 
   const generateTopView = async (target: Location): Promise<string> => {
     if (imageGen === undefined || target.imageAssetId === undefined) {
-      throw new Error('请先生成或上传堪景图')
+      throw new UiError('script.mentionCard.needScoutFirst')
     }
     const job = await imageGenJobs.createJob({
       prompt: locationTopViewPrompt(target, session.getProductionSettings().artStyle),
@@ -198,7 +198,7 @@ export function EntityCardById(props: EntityCardByIdProps) {
     })
     const completed = await waitForImageJob(imageGen, job)
     const assetId = completed.assetIds?.[0]
-    if (assetId === undefined) throw new Error('俯视图生成完成但未返回图片')
+    if (assetId === undefined) throw new UiError('script.mentionCard.topViewNoAsset')
     return assetId
   }
 
@@ -213,7 +213,10 @@ export function EntityCardById(props: EntityCardByIdProps) {
       referenceAssetIds: [target.imageAssetId, topViewAssetId],
       binding: { entity: 'location', entityId: target.id, field: 'multiViewAssetId' },
       brief: {
-        references: [`场地「${target.name}」堪景图`, `场地「${target.name}」俯视布局图`],
+        references: [
+          t('script.mentionCard.scoutRef', { name: target.name }),
+          t('script.mentionCard.topViewLayoutRef', { name: target.name }),
+        ],
       },
       size: { width: 1024, height: 1024 },
     })
@@ -221,16 +224,16 @@ export function EntityCardById(props: EntityCardByIdProps) {
 
   const submitTopView = (target: Location) => {
     void generateTopView(target).catch((error: unknown) => {
-      toast.error('俯视图生成任务提交失败', {
-        description: error instanceof Error ? error.message : '请稍后重试',
+      toast.error(t('script.mentionCard.topViewSubmitFailed'), {
+        description: error instanceof Error ? errorText(error, t) : t('script.mentionCard.retryLater'),
       })
     })
   }
 
   const submitMultiView = (target: Location) => {
     void generateMultiView(target).catch((error: unknown) => {
-      toast.error('多视角生成任务提交失败', {
-        description: error instanceof Error ? error.message : '请稍后重试',
+      toast.error(t('script.mentionCard.multiViewSubmitFailed'), {
+        description: error instanceof Error ? errorText(error, t) : t('script.mentionCard.retryLater'),
       })
     })
   }
@@ -293,13 +296,13 @@ export function EntityCardById(props: EntityCardByIdProps) {
           ? [{ url: assetStore.url(character.avatarAssetId), alt: character.name }]
           : []),
         ...(character.stylingAssetId !== undefined
-          ? [{ url: assetStore.url(character.stylingAssetId), alt: `${character.name}定妆照` }]
+          ? [{ url: assetStore.url(character.stylingAssetId), alt: t('script.mentionCard.stylingAlt', { name: character.name }) }]
           : []),
         ...(character.stylingThreeViewAssetId !== undefined
           ? [
               {
                 url: assetStore.url(character.stylingThreeViewAssetId),
-                alt: `${character.name}三视图`,
+                alt: t('script.mentionCard.threeViewAlt', { name: character.name }),
               },
             ]
           : []),
@@ -309,7 +312,7 @@ export function EntityCardById(props: EntityCardByIdProps) {
         name: character.name,
         ...(meta !== undefined ? { meta } : {}),
         subtitle:
-          character.bio !== undefined && character.bio !== '' ? character.bio : BIO_FALLBACK,
+          character.bio !== undefined && character.bio !== '' ? character.bio : t('script.mentionCard.bioFallback'),
         stats: [
           { icon: Clapperboard, text: `${characterStats?.sceneCount ?? 0}` },
           { icon: MessageSquare, text: `${characterStats?.lineCount ?? 0}` },
@@ -350,7 +353,7 @@ export function EntityCardById(props: EntityCardByIdProps) {
                     }
                   },
                   ...(character.avatarAssetId === undefined
-                    ? { disabledHint: '先生成或上传形象图' }
+                    ? { disabledHint: t('script.mentionCard.needAvatarFirst') }
                     : {}),
                 },
               }
@@ -391,7 +394,7 @@ export function EntityCardById(props: EntityCardByIdProps) {
         subtitle:
           location.description !== undefined && location.description !== ''
             ? location.description
-            : '暂无场地描述…',
+            : t('script.mentionCard.locationDescriptionFallback'),
         stats: [
           { icon: Clapperboard, text: `${locationStats?.sceneCount ?? 0}` },
           { icon: Users, text: `${locationStats?.characterCount ?? 0}` },
@@ -455,12 +458,12 @@ export function EntityCardById(props: EntityCardByIdProps) {
       return {
         id: prop.id,
         name: prop.name,
-        meta: prop.category || '未分类',
+        meta: prop.category || t('script.mentionCard.uncategorized'),
         subtitle:
           prop.description !== undefined && prop.description !== ''
             ? prop.description
-            : DESCRIPTION_FALLBACK,
-        stats: [{ icon: Package, text: prop.category || '未分类' }],
+            : t('script.mentionCard.descriptionFallback'),
+        stats: [{ icon: Package, text: prop.category || t('script.mentionCard.uncategorized') }],
         placeholderVariant: 'dashed',
         ...(prop.imageAssetId !== undefined ? { imageUrl: assetStore.url(prop.imageAssetId) } : {}),
         // 设定图链:点击直接生成,无弹窗(与 PropsView 一致)。未配置
@@ -482,15 +485,19 @@ export function EntityCardById(props: EntityCardByIdProps) {
 
   if (item === null) {
     // 实体已删除(失效引用):只给名字快照,不提供操作。
+    const deletedKey =
+      kind === 'character'
+        ? 'script.mentionCard.deletedCharacter'
+        : kind === 'location'
+          ? 'script.mentionCard.deletedLocation'
+          : 'script.mentionCard.deletedProp'
     return (
       <div
         className={`${props.className ?? ''} ${props.missingClassName ?? ''}`.trim()}
         data-testid={props.testId}
       >
         <div className="text-sm font-medium">{props.name ?? ''}</div>
-        <div className="text-xs text-muted-foreground">
-          该{kind === 'character' ? '人物' : kind === 'location' ? '场景' : '道具'}已被删除
-        </div>
+        <div className="text-xs text-muted-foreground">{t(deletedKey)}</div>
       </div>
     )
   }
@@ -518,7 +525,7 @@ export function EntityCardById(props: EntityCardByIdProps) {
       const current = entityStore.getProp(id as PropId)
       if (current) entityStore.upsertProp({ ...current, imageAssetId: assetId })
     } catch {
-      toast.error('道具图片上传失败，请重试')
+      toast.error(t('script.mentionCard.propUploadFailed'))
     }
   }
 
