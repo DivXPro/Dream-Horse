@@ -7,6 +7,7 @@ import { InputClear } from '@/components/ui/input-clear'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useTranslation } from '@/i18n'
 import { useProductionFlow } from './flow-context.js'
 import { rollReferenceMode } from './reference-config.js'
 
@@ -17,6 +18,7 @@ type EntityKind = 'character' | 'prop' | 'location'
  * 添加的卡片是该卷的显性参考;智能补全开启时 Agent 只补充画布上没有的实体。
  */
 export function ProductionToolbar() {
+  const { t } = useTranslation()
   const { entityStore, assetStore, session, currentRoll, references, addNode } = useProductionFlow()
   const { roll } = currentRoll
   const mode = rollReferenceMode(roll)
@@ -37,7 +39,7 @@ export function ProductionToolbar() {
     // 无图实体回退为类型图标。
     {
       kind: 'character',
-      label: '人物',
+      label: t('production.toolbar.kind.character'),
       icon: User,
       entities: entityStore.getCharacters().map((entity) => ({
         id: entity.id,
@@ -47,7 +49,7 @@ export function ProductionToolbar() {
     },
     {
       kind: 'prop',
-      label: '道具',
+      label: t('production.toolbar.kind.prop'),
       icon: Package,
       entities: entityStore.getProps().map((entity) => ({
         id: entity.id,
@@ -57,7 +59,7 @@ export function ProductionToolbar() {
     },
     {
       kind: 'location',
-      label: '场地',
+      label: t('production.toolbar.kind.location'),
       icon: MapPin,
       entities: entityStore.getLocations().map((entity) => ({
         id: entity.id,
@@ -70,7 +72,7 @@ export function ProductionToolbar() {
   return (
     <div
       role="toolbar"
-      aria-label="制片工具"
+      aria-label={t('production.toolbar.label')}
       data-testid="production-toolbar"
       className="nodrag absolute bottom-4 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg"
       onMouseDown={(event) => event.stopPropagation()}
@@ -86,7 +88,7 @@ export function ProductionToolbar() {
       <Button
         variant="ghost"
         size="xs"
-        aria-label="添加图片"
+        aria-label={t('production.toolbar.addImage')}
         data-testid="production-add-image"
         onClick={() => {
           const latest = session.getProductionRoll(roll.id)
@@ -98,7 +100,7 @@ export function ProductionToolbar() {
               ...(latest.imageNodes ?? []),
               {
                 id: createId('pimage') as ProductionImageNodeId,
-                name: `图片 ${(latest.imageNodes?.length ?? 0) + 1}`,
+                name: t('production.imageDefaultName', { index: (latest.imageNodes?.length ?? 0) + 1 }),
                 prompt: '',
                 createdAt: now,
                 updatedAt: now,
@@ -108,7 +110,7 @@ export function ProductionToolbar() {
         }}
       >
         <ImageIcon data-icon="inline-start" />
-        图片
+        {t('production.toolbar.image')}
       </Button>
       <span
         role="separator"
@@ -119,10 +121,10 @@ export function ProductionToolbar() {
         <TooltipTrigger
           render={
             <span className="flex items-center gap-1.5 px-1.5">
-              <span className="text-[11px] text-muted-foreground">智能补全</span>
+              <span className="text-[11px] text-muted-foreground">{t('production.toolbar.smartComplete')}</span>
               <Switch
                 size="sm"
-                aria-label="智能补全"
+                aria-label={t('production.toolbar.smartComplete')}
                 checked={mode === 'agent'}
                 onCheckedChange={(checked) => {
                   const latest = session.getProductionRoll(roll.id)
@@ -139,8 +141,8 @@ export function ProductionToolbar() {
         />
         <TooltipContent side="top">
           {mode === 'agent'
-            ? '画布卡片始终作为参考;Agent 会自动补充未添加的实体'
-            : '仅使用画布卡片与手动添加的资源作为参考'}
+            ? t('production.toolbar.smartTooltipAgent')
+            : t('production.toolbar.smartTooltipManual')}
         </TooltipContent>
       </Tooltip>
     </div>
@@ -156,6 +158,7 @@ function EntityPicker({
   isVisible(nodeId: string): boolean
   onAdd(nodeId: string): void
 }) {
+  const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const Icon = group.icon
@@ -176,7 +179,7 @@ function EntityPicker({
             variant="ghost"
             size="xs"
             data-testid={`production-add-${group.kind}`}
-            aria-label={`添加${group.label}卡片`}
+            aria-label={t('production.toolbar.addCardAria', { kind: group.label })}
           />
         }
       >
@@ -187,14 +190,16 @@ function EntityPicker({
         <InputClear
           value={query}
           onChange={setQuery}
-          aria-label={`搜索${group.label}`}
-          placeholder={`搜索${group.label}…`}
+          aria-label={t('production.toolbar.searchAria', { kind: group.label })}
+          placeholder={t('production.toolbar.searchPlaceholder', { kind: group.label })}
           className="h-7 text-xs"
         />
         <div className="mt-1.5 flex max-h-56 flex-col gap-0.5 overflow-y-auto">
           {filtered.length === 0 ? (
             <p className="px-2 py-4 text-center text-xs text-muted-foreground">
-              {group.entities.length === 0 ? `字典里还没有${group.label}` : '没有匹配的实体'}
+              {group.entities.length === 0
+                ? t('production.toolbar.emptyDict', { kind: group.label })
+                : t('production.toolbar.noMatch')}
             </p>
           ) : (
             filtered.map((entity) => {
@@ -219,7 +224,7 @@ function EntityPicker({
                     <Icon className="size-3.5 shrink-0 text-muted-foreground" />
                   )}
                   <span className="min-w-0 flex-1 truncate">{entity.name}</span>
-                  {visible && <span className="shrink-0 text-[10px] text-muted-foreground">已添加</span>}
+                  {visible && <span className="shrink-0 text-[10px] text-muted-foreground">{t('production.toolbar.added')}</span>}
                 </button>
               )
             })

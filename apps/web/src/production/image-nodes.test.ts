@@ -111,8 +111,8 @@ describe('productionImageReferences', () => {
       imageNode('pimage_2', { createdAt: 10, imageAssetId: 'asset_2' }),
     ])
     expect(productionImageReferences(current)).toEqual([
-      { assetId: 'asset_2', label: '图片 2' },
-      { assetId: 'asset_3', label: '图片 3' },
+      { assetId: 'asset_2', label: { key: 'production.imageDefaultName', params: { index: 2 } } },
+      { assetId: 'asset_3', label: { key: 'production.imageDefaultName', params: { index: 3 } } },
     ])
   })
 
@@ -122,8 +122,8 @@ describe('productionImageReferences', () => {
       imageNode('pimage_2', { createdAt: 20, imageAssetId: 'asset_2' }),
     ])
     expect(productionImageReferences(current)).toEqual([
-      { assetId: 'asset_1', label: '图片「红色雨伞」' },
-      { assetId: 'asset_2', label: '图片 2' },
+      { assetId: 'asset_1', label: { key: 'production.imageName', params: { name: '红色雨伞' } } },
+      { assetId: 'asset_2', label: { key: 'production.imageDefaultName', params: { index: 2 } } },
     ])
   })
 })

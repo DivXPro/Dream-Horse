@@ -3,6 +3,7 @@ import type { KeyboardEvent, PointerEvent } from 'react'
 import { ROLL_MAX_SEC } from '@dreamloom/script-core'
 import type { ProductionShot } from '@dreamloom/script-core'
 import { cn } from '@/lib/utils'
+import { useTranslation } from '@/i18n'
 import { snapSliderValue } from '@/lib/hooks/use-slider'
 import { useProductionFlow } from './flow-context.js'
 import { SEGMENT_MIN_SEC } from './flow-model.js'
@@ -107,6 +108,7 @@ export function RollTimeline({
   budgetSec?: number
   testId?: string
 }) {
+  const { t } = useTranslation()
   const { session } = useProductionFlow()
   const trackRef = useRef<HTMLDivElement>(null)
   const dragRef = useRef<DragState | null>(null)
@@ -258,7 +260,7 @@ export function RollTimeline({
             key={shots[index]!.id}
             type="button"
             role="slider"
-            aria-label={`分镜 ${index + 1} 与 ${index + 2} 的分界`}
+            aria-label={t('production.timeline.dividerAria', { left: index + 1, right: index + 2 })}
             aria-valuemin={SEGMENT_MIN_SEC}
             aria-valuemax={round6(
               leftDur +
@@ -281,7 +283,7 @@ export function RollTimeline({
         <button
           type="button"
           role="slider"
-          aria-label="卷总时长"
+          aria-label={t('production.timeline.totalAria')}
           aria-valuemin={round6(total - (durations[durations.length - 1] ?? 0) + SEGMENT_MIN_SEC)}
           aria-valuemax={budgetSec}
           aria-valuenow={fmtSec(total)}

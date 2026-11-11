@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { TFunction } from 'i18next'
 import { Handle, Position } from '@xyflow/react'
 import {
   AlertTriangle,
@@ -23,6 +24,7 @@ import { createId, resolveInlineMentionText, ROLL_BUDGET_OPTIONS } from '@dreaml
 import type { InlineMention, ProductionImageNodeId, ProductionShot, Shot } from '@dreamloom/script-core'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
+import { useTranslation } from '@/i18n'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -102,6 +104,7 @@ function FlowNodeFrame({
   const [hovered, setHovered] = useState(false)
   const [chatOpen, setChatOpen] = useState(false)
   const [draft, setDraft] = useState('')
+  const { t } = useTranslation()
 
   const sendToAgent = () => {
     const message = draft.trim()
@@ -122,7 +125,7 @@ function FlowNodeFrame({
         <div className="absolute bottom-full right-0 z-50 pb-2">
           <div
             role="toolbar"
-            aria-label="节点操作"
+            aria-label={t('production.nodes.nodeToolbar')}
             data-testid={`${testId}-toolbar`}
             className="nodrag animate-in fade-in zoom-in-95 flex items-center gap-0.5 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg duration-150"
             onMouseDown={(event) => event.stopPropagation()}
@@ -150,16 +153,16 @@ function FlowNodeFrame({
                     event.stopPropagation()
                     setChatOpen(false)
                   }}
-                  aria-label="发送给 Agent 的消息"
-                  placeholder="告诉我你要做什么"
+                  aria-label={t('production.nodes.agentMessage')}
+                  placeholder={t('production.nodes.agentPlaceholder')}
                   className="h-7 w-52 bg-background/70 text-xs focus-visible:border-input focus-visible:ring-0"
                 />
                 <Button
                   type="submit"
                   variant="ghost"
                   size="icon-xs"
-                  aria-label="发送到 Agent"
-                  title="发送到 Agent"
+                  aria-label={t('production.nodes.sendToAgent')}
+                  title={t('production.nodes.sendToAgent')}
                   disabled={!draft.trim()}
                   onClick={(event) => event.stopPropagation()}
                 >
@@ -171,9 +174,9 @@ function FlowNodeFrame({
               type="button"
               variant="ghost"
               size="icon-xs"
-              aria-label="与 Agent 讨论"
+              aria-label={t('production.nodes.discuss')}
               aria-expanded={chatOpen}
-              title="与 Agent 讨论"
+              title={t('production.nodes.discuss')}
               onClick={(event) => {
                 event.stopPropagation()
                 setChatOpen((open) => !open)
@@ -192,8 +195,8 @@ function FlowNodeFrame({
                   type="button"
                   variant="ghost"
                   size="icon-xs"
-                  aria-label="从当前胶片移除"
-                  title="从当前胶片移除"
+                  aria-label={t('production.nodes.removeFromRoll')}
+                  title={t('production.nodes.removeFromRoll')}
                   onClick={(event) => {
                     event.stopPropagation()
                     onRemove()
@@ -261,12 +264,13 @@ export function ImageFlowNode({
   selected?: boolean | undefined
 }) {
   const flow = useProductionFlow()
+  const { t } = useTranslation()
   const { session, assetStore, settings, currentRoll, imageGen, scene, removeNode } = flow
   const node = currentRoll.roll.imageNodes?.find((item) => item.id === data.nodeId)
   const nodeIndex = [...(currentRoll.roll.imageNodes ?? [])]
     .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
     .findIndex((item) => item.id === data.nodeId)
-  const defaultName = `图片 ${Math.max(0, nodeIndex) + 1}`
+  const defaultName = t('production.imageDefaultName', { index: Math.max(0, nodeIndex) + 1 })
   const [nameDraft, setNameDraft] = useState(node?.name || defaultName)
   const nameDirty = useRef(false)
   const nameNodeId = useRef(data.nodeId)
@@ -344,7 +348,7 @@ export function ImageFlowNode({
       const next = patchProductionImageNode(current, node.id, { imageAssetId: assetId }, expectedOperationId)
       if (next) session.upsertProductionRoll(next)
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : '图片上传失败')
+      toast.error(error instanceof Error ? error.message : t('production.nodes.imageUploadFailed'))
     } finally {
       setUploading(false)
     }
@@ -383,7 +387,7 @@ export function ImageFlowNode({
       const next = patchProductionImageNode(current, node.id, { imageAssetId: assetId }, expectedOperationId)
       if (next) session.upsertProductionRoll(next)
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : '图片生成失败')
+      toast.error(error instanceof Error ? error.message : t('production.nodes.imageGenFailed'))
     }
   }
 
@@ -393,14 +397,14 @@ export function ImageFlowNode({
       selected={selected}
       onRemove={() => removeNode(`image:${node.id}`)}
       agentReference={{
-        type: 'production-node', nodeType: 'image', label: '图片节点', entityId: node.id,
+        type: 'production-node', nodeType: 'image', label: t('production.nodes.imageNode'), entityId: node.id,
         episodeId: currentRoll.roll.episodeId, sceneId: scene.sceneId, rollId: currentRoll.roll.id,
       }}
       className="dl-flow-card w-72"
     >
       <div className="border-b border-border/60 px-3 py-2">
         <Input
-          aria-label="图片名称"
+          aria-label={t('production.nodes.imageName')}
           value={nameDraft}
           className="nodrag h-6 border-transparent px-1 py-0 text-[11px] font-semibold tracking-wide text-muted-foreground"
           onChange={(event) => {
@@ -417,8 +421,8 @@ export function ImageFlowNode({
         <div className="group relative">
           <ImageArea
             imageUrl={node.imageAssetId ? assetStore.url(node.imageAssetId) : null}
-            alt="图片节点参考图"
-            placeholder="上传图片，或输入提示词生成"
+            alt={t('production.nodes.imageRefAlt')}
+            placeholder={t('production.nodes.imagePlaceholder')}
             className="aspect-video w-full overflow-hidden rounded-lg border border-dashed border-border"
             actions={
               <div className="nodrag absolute right-2 bottom-2 z-10 flex items-center gap-1">
@@ -426,8 +430,8 @@ export function ImageFlowNode({
                   variant="ghost"
                   size="icon-xs"
                   disabled={busy}
-                  aria-label={node.imageAssetId ? '替换图片' : '上传图片'}
-                  title={node.imageAssetId ? '替换图片' : '上传图片'}
+                  aria-label={node.imageAssetId ? t('production.nodes.replaceImage') : t('production.nodes.uploadImage')}
+                  title={node.imageAssetId ? t('production.nodes.replaceImage') : t('production.nodes.uploadImage')}
                   className="bg-black/50! text-white hover:bg-black/60! hover:text-white!"
                   onClick={() => uploadInput.current?.click()}
                 >
@@ -437,8 +441,8 @@ export function ImageFlowNode({
                   variant="ghost"
                   size="icon-xs"
                   disabled={busy || !imageGen?.capabilitiesReady || !draft.trim()}
-                  aria-label={node.imageAssetId ? '重新生成图片' : '生成图片'}
-                  title={node.imageAssetId ? '重新生成图片' : '生成图片'}
+                  aria-label={node.imageAssetId ? t('production.nodes.regenerateImage') : t('production.nodes.generateImage')}
+                  title={node.imageAssetId ? t('production.nodes.regenerateImage') : t('production.nodes.generateImage')}
                   className="bg-black/50! text-white hover:bg-black/60! hover:text-white!"
                   onClick={() => void generate()}
                 >
@@ -464,8 +468,8 @@ export function ImageFlowNode({
         <Textarea
           value={draft}
           disabled={busy}
-          aria-label="图片提示词"
-          placeholder="描述想要的参考图…"
+          aria-label={t('production.nodes.imagePrompt')}
+          placeholder={t('production.nodes.imagePromptPlaceholder')}
           className="nodrag min-h-16 resize-none text-xs"
           onChange={(event) => {
             draftDirty.current = true
@@ -480,8 +484,8 @@ export function ImageFlowNode({
         />
         {imageState?.failedJob && !imageState.activeJob && (
           <InlineGenError
-            title="生图失败"
-            message={imageState.failedJob.error?.message ?? '请稍后重试'}
+            title={t('production.nodes.genFailed')}
+            message={imageState.failedJob.error?.message ?? t('script.mentionCard.retryLater')}
             onRetry={() => void generate()}
           />
         )}
@@ -491,10 +495,13 @@ export function ImageFlowNode({
   )
 }
 
-/** 单张与批量生图共用同一请求链，确保 references、binding 与同步回填一致。 */
+/** 单张与批量生图共用同一请求链，确保 references、binding 与同步回填一致。
+ *  t 由调用组件传入:extraImages 的 label 是 { key, params },在此按当前
+ *  语言展开后送 imageGen(参考说明进 brief,随创建期语言持久化)。 */
 async function generateProductionShotImage(
   flow: ProductionFlowContextValue,
   shot: ProductionShot,
+  t: TFunction,
 ): Promise<void> {
   const { session, entityStore, settings, location, characters, imageGen, scene, currentRoll } = flow
   if (!imageGen?.capabilitiesReady) return
@@ -508,7 +515,10 @@ async function generateProductionShotImage(
   // 此集合之外补充,manual 时锁定不再扩充。
   const { ids: referenceAssetIds, labels, note, truncated } = collectRollReferences({
     references: flow.references,
-    extraImages: productionImageReferences(roll),
+    extraImages: productionImageReferences(roll).map((ref) => ({
+      assetId: ref.assetId,
+      label: ref.label.params ? t(ref.label.key, ref.label.params) : t(ref.label.key),
+    })),
     maxReferences: imageGen.maxReferences,
   })
   const aspectRatio = shootSettings.aspectRatio
@@ -535,9 +545,9 @@ async function generateProductionShotImage(
   const actualReferences = job.request.referenceAssetIds ?? []
   const planningNote = job.request.brief?.note
   if (truncated) {
-    toast.info('参考图超出模型上限，已按卡片顺序保留')
+    toast.info(t('production.toast.referenceTruncated'))
   } else if (actualReferences.length === 0 || noteKind(planningNote) !== undefined) {
-    toast.info('缺少参考图，已继续生成')
+    toast.info(t('production.toast.noReferences'))
   }
   // 同步 provider 立即成功:直接落槽;异步 provider 由 binding 回填监听写。
   const assetId = job.assetIds?.[0]
@@ -553,6 +563,7 @@ async function generateProductionShotImage(
  *  + 自己的分镜图 + 时长展示 + 直接删除。 */
 function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
   const flow = useProductionFlow()
+  const { t } = useTranslation()
   const { session, entityStore, assetStore, imageGen } = flow
   const imageState = imageGen?.stateForRef(shot.id)
 
@@ -572,11 +583,11 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
 
   const remove = () => {
     session.deleteProductionShot(shot.id)
-    toast.success(`已删除分镜 ${index}`)
+    toast.success(t('production.toast.shotDeleted', { index }))
   }
 
   /** 分镜图链:点击直接以分镜文本(mention 回填名字)为提示词出图,无弹窗。 */
-  const generate = () => generateProductionShotImage(flow, shot)
+  const generate = () => generateProductionShotImage(flow, shot, t)
 
   return (
     <div
@@ -586,7 +597,7 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
       <div className="flex min-w-0 flex-col">
         <div className="mb-2 flex items-center gap-1.5">
           <span
-            aria-label={`分镜 ${index}`}
+            aria-label={t('production.nodes.shotNumber', { index })}
             data-testid={`flow-shot-number-${shot.id}`}
             className={cn(
               'inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-[10px] font-semibold tabular-nums',
@@ -608,8 +619,8 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
           <Button
             variant="ghost"
             size="icon-xs"
-            aria-label={`删除分镜 ${index}`}
-            title={`删除分镜 ${index}`}
+            aria-label={t('production.nodes.deleteShot', { index })}
+            title={t('production.nodes.deleteShot', { index })}
             className="nodrag text-muted-foreground hover:text-destructive"
             data-testid={`flow-shot-remove-${shot.id}`}
             onClick={remove}
@@ -628,14 +639,14 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
         </div>
         <span className="mt-auto flex items-center gap-1 pt-2 text-[10px] text-muted-foreground/60">
           <AtSign className="size-3" aria-hidden="true" />
-          引用
+          {t('production.nodes.reference')}
         </span>
       </div>
       <div data-testid={`flow-shot-image-${shot.id}`} className="relative self-start">
         <ImageArea
           imageUrl={shot.imageAssetId !== undefined ? assetStore.url(shot.imageAssetId) : null}
-          alt={`分镜 ${index} 分镜图`}
-          placeholder="暂无图片"
+          alt={t('production.nodes.shotImageAlt', { index })}
+          placeholder={t('production.nodes.noImage')}
           className="aspect-video w-full overflow-hidden rounded-lg border border-dashed border-border"
           actions={
             <div
@@ -648,8 +659,8 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
                 variant="ghost"
                 size="icon-xs"
                 disabled={!imageGen?.capabilitiesReady || imageState?.activeJob != null}
-                aria-label={shot.imageAssetId !== undefined ? '重新生成分镜图' : '生成分镜图'}
-                title={shot.imageAssetId !== undefined ? '重新生成分镜图' : '生成分镜图'}
+                aria-label={shot.imageAssetId !== undefined ? t('production.nodes.regenShotImage') : t('production.nodes.genShotImage')}
+                title={shot.imageAssetId !== undefined ? t('production.nodes.regenShotImage') : t('production.nodes.genShotImage')}
                 className="bg-black/50! text-white hover:bg-black/60! hover:text-white!"
                 data-testid={`flow-shot-gen-${shot.id}`}
                 onClick={() => void generate().catch(() => {})}
@@ -669,13 +680,13 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
             className="pointer-events-none absolute inset-0 flex items-center justify-center gap-1.5 rounded-lg bg-background/70 text-xs text-muted-foreground"
           >
             <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-            生成中…
+            {t('production.nodes.generating')}
           </div>
         )}
         {imageState?.failedJob && !imageState.activeJob && (
           <InlineGenError
-            title="生图失败"
-            message={imageState.failedJob.error?.message ?? '生图失败'}
+            title={t('production.nodes.genFailed')}
+            message={imageState.failedJob.error?.message ?? t('production.nodes.genFailed')}
             onRetry={() => void generate().catch(() => {})}
           />
         )}
@@ -826,6 +837,7 @@ export function PropFlowNode({
 /** 胶片节点(当前选中卷):分镜卡列表 + 总时长预算 + 时间轴 + 添加分镜。 */
 export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
   const flow = useProductionFlow()
+  const { t } = useTranslation()
   const { session, scene, scriptShots, currentRoll } = flow
   const { roll, shots } = currentRoll
   const [batchSubmitting, setBatchSubmitting] = useState(false)
@@ -869,13 +881,13 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
     setBatchSubmitting(true)
     try {
       const results = await Promise.allSettled(
-        missingImageShots.map((shot) => generateProductionShotImage(flow, shot)),
+        missingImageShots.map((shot) => generateProductionShotImage(flow, shot, t)),
       )
       const failed = results.filter((result) => result.status === 'rejected').length
       if (failed > 0) {
-        toast.error(`${failed} 张分镜图提交失败，其他分镜不受影响`)
+        toast.error(t('production.toast.batchFailed', { failed }))
       } else {
-        toast.success(`已提交 ${missingImageShots.length} 张分镜图生成`)
+        toast.success(t('production.toast.batchSubmitted', { count: missingImageShots.length }))
       }
     } finally {
       batchSubmittingRef.current = false
@@ -885,14 +897,19 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
 
   const requestSmartShots = () => {
     requestAgentPrompt(
-      `请阅读当前场景剧本与该场已有剧本分镜（若有），参考两者自动拆分画面分镜并追加到当前制片胶片（episodeId: ${scene.episodeId}，sceneId: ${scene.sceneId}，rollId: ${roll.id}）。已有分镜优先作为拆分基准；本卷总时长 ${budgetSec} 秒，每段至少 1 秒，追加分镜后总时长不得超过预算；同一人物的对白尽量完整保留在本卷内，不在边界切断，超长对白在本卷内拆成两段；人物使用字典中已有的 @真名。`,
+      t('production.agent.smartShots', {
+        episodeId: scene.episodeId,
+        sceneId: scene.sceneId,
+        rollId: roll.id,
+        budgetSec,
+      }),
     )
   }
 
   return (
     <>
       <NodeShell
-        title="画面分镜"
+        title={t('production.nodes.rollTitle')}
         tone="roll"
         testId={`flow-roll-node-${roll.id}`}
         selected={selected}
@@ -908,9 +925,9 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
             className="flex items-center justify-between gap-3"
             data-testid={`flow-roll-header-${roll.id}`}
           >
-            <span className="text-[11px] font-semibold tracking-wide text-muted-foreground">画面分镜</span>
+            <span className="text-[11px] font-semibold tracking-wide text-muted-foreground">{t('production.nodes.rollTitle')}</span>
             <div className="flex items-center gap-2">
-              <span className="shrink-0 text-xs text-muted-foreground">总时长</span>
+              <span className="shrink-0 text-xs text-muted-foreground">{t('production.nodes.totalDuration')}</span>
               <Select
                 value={String(budgetSec)}
                 onValueChange={(value) => {
@@ -921,7 +938,7 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
               >
                 <SelectTrigger
                   size="sm"
-                  aria-label="胶片总时长"
+                  aria-label={t('production.nodes.budgetAria')}
                   className="nodrag w-24 text-xs tabular-nums"
                   data-testid={`flow-roll-budget-${roll.id}`}
                 >
@@ -935,7 +952,7 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
                         key={option}
                         value={String(option)}
                         disabled={tooSmall}
-                        title={tooSmall ? `现有分镜已 ${totalSec}s,总时长不能比它小` : undefined}
+                        title={tooSmall ? t('production.nodes.budgetTooSmall', { total: totalSec }) : undefined}
                         className="text-xs tabular-nums"
                         data-testid={`flow-roll-budget-${roll.id}-${option}`}
                       >
@@ -963,11 +980,11 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
               variant="ghost"
               size="xs"
               disabled={rollFull}
-              title={rollFull ? `已达 ${budgetSec}s 总长上限,先缩短现有分镜或调大总时长` : undefined}
+              title={rollFull ? t('production.nodes.rollFullTitle', { budget: budgetSec }) : undefined}
               onClick={() => addShot('')}
             >
               <Plus data-icon="inline-start" />
-              添加分镜
+              {t('production.nodes.addShot')}
             </Button>
             {scriptShots.length > 0 && (
               <DropdownMenu>
@@ -981,7 +998,7 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
                     />
                   }
                 >
-                  引用剧本分镜
+                  {t('production.nodes.addScriptShot')}
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start">
                   {scriptShots.map((scriptShot, scriptIndex) => (
@@ -990,7 +1007,7 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
                       data-testid={`flow-add-shot-script-${roll.id}-${scriptShot.id}`}
                       onClick={() => addShot(scriptShot.description, scriptShot.id)}
                     >
-                      {scriptIndex + 1}. {scriptShot.description || '(空)'}
+                      {scriptIndex + 1}. {scriptShot.description || t('production.nodes.emptyScriptShot')}
                     </DropdownMenuItem>
                   ))}
                 </DropdownMenuContent>
@@ -998,7 +1015,7 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
             )}
             {rollFull && (
               <span className="text-[10px] text-muted-foreground">
-                已达 {budgetSec}s 总长上限,不能再新增分镜
+                {t('production.nodes.rollFullHint', { budget: budgetSec })}
               </span>
             )}
           </div>
@@ -1011,24 +1028,24 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
             size="sm"
             className="w-full"
             disabled={rollFull}
-            title={rollFull ? '当前胶片已满，请先缩短分镜或调大总时长' : undefined}
+            title={rollFull ? t('production.nodes.rollFull') : undefined}
             data-testid={`flow-roll-smart-${roll.id}`}
             onClick={requestSmartShots}
           >
             <Sparkles data-icon="inline-start" />
-            智能分镜
+            {t('production.nodes.smartShots')}
           </Button>
           <Button
             size="sm"
             variant="secondary"
             className="w-full"
             disabled={!flow.imageGen?.capabilitiesReady || missingImageShots.length === 0 || batchSubmitting}
-            title={missingImageShots.length === 0 ? '当前卷分镜均已有图片' : '为所有缺图分镜批量生成图片'}
+            title={missingImageShots.length === 0 ? t('production.nodes.allHaveImages') : t('production.nodes.batchGenTitle')}
             data-testid={`flow-roll-generate-images-${roll.id}`}
             onClick={() => void generateImages()}
           >
             <ImageIcon data-icon="inline-start" />
-            生成分镜图
+            {t('production.nodes.generateImages')}
           </Button>
         </div>
       </NodeShell>
@@ -1041,6 +1058,7 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
  *  成片播放与版本。尾帧接力与各段关键帧完全由分镜素材自动决定。 */
 export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) {
   const flow = useProductionFlow()
+  const { t } = useTranslation()
   const { session, entityStore, assetStore, settings, scene, characters, location, currentRoll, videoGen } = flow
   const [shooting, setShooting] = useState(false)
   const [shootError, setShootError] = useState<string | null>(null)
@@ -1084,6 +1102,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
       : video.versions.length -
         video.versions.findIndex((version) => version.videoAssetId === selectedVersion.videoAssetId)
   const versionsExpanded = expandedVersionRoll === roll.id
+  const rollNameLabel = rollDisplayName(roll, model.index)
 
   const patchRoll = (patch: Partial<Omit<typeof roll, 'id' | 'episodeId' | 'sceneId'>>) => {
     const latest = session.getProductionRoll(roll.id)
@@ -1112,7 +1131,10 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
       // 是否再补充画布外实体。
       const explicitReferences = collectRollReferences({
         references: flow.references,
-        extraImages: productionImageReferences(roll),
+        extraImages: productionImageReferences(roll).map((ref) => ({
+          assetId: ref.assetId,
+          label: ref.label.params ? t(ref.label.key, ref.label.params) : t(ref.label.key),
+        })),
       })
       const desiredReferences = explicitReferences.ids.map((assetId, index) => ({
         assetId,
@@ -1123,6 +1145,9 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
       const unsupportedReferences = desiredReferences.length > 0 && maxReferences === 0
       const mixedReferencesDegraded =
         cappedReferences.length > 0 && hasFrames && capabilities?.supports.mixedReferences !== true
+      // 以下 note 是 planner-note 协议串(写入 brief.note 送服务端,随任务
+      // 持久化),不是 UI 文案:planner-note.ts 双语识别 zh/en 两种形态,客
+      // 户端固定发 zh 形态,故不随界面语言 t() 化(i18n 批次约定:协议串不迁)。
       const capabilityNote = unsupportedReferences
         ? '当前模型不支持参考图,已继续生成'
         : mixedReferencesDegraded
@@ -1140,11 +1165,17 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
       ].filter(Boolean).join(';') || undefined
       const baseBrief = assembleSceneRollBrief({ scene, characters, location, settings: shootSettings, timeline })
       const job = await videoGen.createJob({
-        prompt: `${scene.headingText},${durationSec}s,${
+        prompt:
           shootSettings.artStyle !== undefined && shootSettings.artStyle !== ''
-            ? `${shootSettings.artStyle}风格`
-            : '按分镜拍摄'
-        }`,
+            ? t('production.shootPrompt.withStyle', {
+                heading: scene.headingText,
+                duration: durationSec,
+                style: shootSettings.artStyle,
+              })
+            : t('production.shootPrompt.default', {
+                heading: scene.headingText,
+                duration: durationSec,
+              }),
         mode: 'image_to_video',
         durationSec,
         ...(effectiveResolution !== undefined ? { resolution: effectiveResolution } : {}),
@@ -1172,11 +1203,11 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
       if (capabilityNote) {
         toast.info(
           mixedReferencesDegraded
-            ? '当前模型不支持外观参考与关键帧混用，已保留关键帧并继续生成'
-            : '当前模型不支持外观参考，已继续生成',
+            ? t('production.toast.mixedRefsDegraded')
+            : t('production.toast.noAppearanceRef'),
         )
       } else if (missingLocationReference || jobNoteKind === 'missing-ref' || jobNoteKind === 'stale-asset') {
-        toast.info('缺少参考图，已继续生成')
+        toast.info(t('production.toast.noReferences'))
       }
       // 服务端降级/截断明示。
       setKeyframeNotice(job.request.keyframeDegraded === true)
@@ -1201,7 +1232,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
     <>
       <Handle type="target" position={Position.Left} className="opacity-0" />
       <NodeShell
-        title="拍摄"
+        title={t('production.nodes.shootTitle')}
         tone="shoot"
         testId={`flow-shoot-node-${roll.id}`}
         selected={selected}
@@ -1217,22 +1248,22 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                 <Clapperboard className="size-3.5 text-primary" />
-                拍摄
+                {t('production.nodes.shootTitle')}
               </div>
               <p className="mt-0.5 truncate text-[11px] font-normal text-muted-foreground">
-                {rollDisplayName(roll, model.index)} · {rollTotalSec(shots)}s / {budgetSec}s
+                {t(rollNameLabel.key, rollNameLabel.params)} · {rollTotalSec(shots)}s / {budgetSec}s
               </p>
             </div>
             <div className="ml-auto flex shrink-0 items-center gap-1">
               {busy ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] text-primary">
                   <Loader2 className="size-3 animate-spin" />
-                  生成中
+                  {t('production.nodes.generatingBadge')}
                 </span>
               ) : selectedVersion !== null ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] text-emerald-600 dark:text-emerald-400">
                   <Check className="size-3" />
-                  已成片
+                  {t('production.nodes.completed')}
                 </span>
               ) : canShoot ? (
                 <span
@@ -1240,7 +1271,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
                   data-testid={`flow-shoot-ready-${roll.id}`}
                 >
                   <Check className="size-3" />
-                  可开拍
+                  {t('production.nodes.ready')}
                 </span>
               ) : (
                 <Popover>
@@ -1252,27 +1283,36 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
                       <button
                         type="button"
                         className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-700 outline-none hover:bg-amber-500/20 focus-visible:ring-2 focus-visible:ring-ring/50 dark:text-amber-400"
-                        aria-label={`查看开拍缺失 ${missing.length} 项`}
+                        aria-label={t('production.nodes.missingAria', { count: missing.length })}
                         data-testid={`flow-shoot-status-${roll.id}`}
                       />
                     }
                   >
                     <AlertTriangle className="size-3" />
-                    缺 {missing.length} 项
+                    {t('production.nodes.missingCount', { count: missing.length })}
                   </PopoverTrigger>
                   <PopoverContent side="top" align="end" sideOffset={8} className="w-64 p-3 text-xs">
                     <div
                       data-testid={`flow-shoot-missing-${roll.id}`}
                       className="text-amber-700 dark:text-amber-400"
                     >
-                      <p className="font-medium">还差几样才能开拍:</p>
+                      <p className="font-medium">{t('production.nodes.missingTitle')}</p>
                       <ul className="mt-1.5 flex flex-col gap-1">
-                        {missing.map((item) => (
-                          <li key={item} className="flex items-start gap-1.5">
-                            <AlertTriangle className="mt-0.5 size-3 shrink-0" />
-                            {item}
-                          </li>
-                        ))}
+                        {missing.map((item, index) => {
+                          const names = item.params?.names
+                          const params = Array.isArray(names)
+                            ? {
+                                ...item.params,
+                                names: names.join(t('production.prereq.nameJoiner')),
+                              }
+                            : item.params
+                          return (
+                            <li key={index} className="flex items-start gap-1.5">
+                              <AlertTriangle className="mt-0.5 size-3 shrink-0" />
+                              {params ? t(item.key, params) : t(item.key)}
+                            </li>
+                          )
+                        })}
                       </ul>
                     </div>
                   </PopoverContent>
@@ -1284,8 +1324,8 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
                     <Button
                       variant="ghost"
                       size="icon-xs"
-                      aria-label="画面风格"
-                      title="画面风格"
+                      aria-label={t('production.shootSettings.styleHeading')}
+                      title={t('production.shootSettings.styleHeading')}
                       data-testid={`flow-shoot-style-${roll.id}`}
                     />
                   }
@@ -1297,7 +1337,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
                   sideOffset={8}
                   className="w-[36rem] max-w-[calc(100vw-2rem)] p-3"
                 >
-                  <PopoverTitle className="mb-2 text-xs font-medium">画面风格</PopoverTitle>
+                  <PopoverTitle className="mb-2 text-xs font-medium">{t('production.shootSettings.styleHeading')}</PopoverTitle>
                   <ShootStyleGrid rollId={roll.id} settings={shootSettings} onChange={patchRoll} />
                 </PopoverContent>
               </Popover>
@@ -1307,8 +1347,8 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
                     <Button
                       variant="ghost"
                       size="icon-xs"
-                      aria-label="生成参数"
-                      title="生成参数"
+                      aria-label={t('production.nodes.genParams')}
+                      title={t('production.nodes.genParams')}
                       data-testid={`flow-shoot-settings-${roll.id}`}
                     />
                   }
@@ -1317,7 +1357,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
                 </PopoverTrigger>
                 <PopoverContent align="end" sideOffset={8} className="w-80 p-3">
                   <div className="mb-3 flex items-center justify-between gap-2">
-                    <PopoverTitle className="text-xs font-medium">生成参数</PopoverTitle>
+                    <PopoverTitle className="text-xs font-medium">{t('production.nodes.genParams')}</PopoverTitle>
                     {selectedMode?.model && (
                       <span className="max-w-44 truncate text-[10px] text-muted-foreground" title={selectedMode.model}>
                         {selectedMode.model}
@@ -1336,22 +1376,22 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
           </div>
         }
       >
-        <div className="flex flex-col gap-1.5" aria-label="拍摄设置摘要">
+        <div className="flex flex-col gap-1.5" aria-label={t('production.nodes.settingsSummary')}>
           <div className="flex items-center gap-2 text-[10px]">
-            <span className="w-7 shrink-0 text-muted-foreground">风格</span>
+            <span className="w-7 shrink-0 text-muted-foreground">{t('production.nodes.styleLabel')}</span>
             <span className="rounded-md border border-border/60 bg-muted/30 px-1.5 py-0.5 text-muted-foreground">
               {shootSettings.artStyle !== undefined && shootSettings.artStyle !== ''
                 ? shootSettings.artStyle
-                : '无风格'}
+                : t('production.shootSettings.styles.none.name')}
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-1 text-[10px]">
-            <span className="mr-1 w-7 shrink-0 text-muted-foreground">参数</span>
+            <span className="mr-1 w-7 shrink-0 text-muted-foreground">{t('production.nodes.paramsLabel')}</span>
             <span className="rounded-md border border-border/60 bg-muted/30 px-1.5 py-0.5 text-muted-foreground">
-              {effectiveAspectRatio ?? '默认画幅'}
+              {effectiveAspectRatio ?? t('production.nodes.defaultAspect')}
             </span>
             <span className="rounded-md border border-border/60 bg-muted/30 px-1.5 py-0.5 text-muted-foreground">
-              {effectiveResolution === '4k' ? '4K' : (effectiveResolution ?? '默认分辨率')}
+              {effectiveResolution === '4k' ? '4K' : (effectiveResolution ?? t('production.nodes.defaultResolution'))}
             </span>
             <span className="rounded-md border border-border/60 bg-muted/30 px-1.5 py-0.5 text-muted-foreground">
               {selectedMode?.label ?? 'Standard'}
@@ -1371,20 +1411,20 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
               <Clapperboard data-icon="inline-start" />
             )}
             {video.activeJob !== null || shooting
-              ? '拍摄中…'
+              ? t('production.nodes.shooting')
               : video.versions.length > 0
-                ? '重新拍摄'
-                : '开机拍摄'}
+                ? t('production.nodes.reshoot')
+                : t('production.nodes.startShoot')}
           </Button>
         ) : (
           <Button
             size="sm"
             disabled
-            title="视频生成未配置"
+            title={t('production.nodes.videoUnavailable')}
             data-testid={`flow-shoot-${roll.id}`}
           >
             <Clapperboard data-icon="inline-start" />
-            开机拍摄
+            {t('production.nodes.startShoot')}
           </Button>
         )}
         {shootError !== null && (
@@ -1397,7 +1437,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
             data-testid={`flow-shoot-keyframe-notice-${roll.id}`}
             className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-700 dark:text-amber-400"
           >
-            当前模型不支持多关键帧拼接,已按首帧 + 文本时间轴生成
+            {t('production.nodes.keyframeUnsupported')}
           </p>
         )}
         {truncatedKept !== undefined && (
@@ -1405,13 +1445,13 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
             data-testid={`flow-shoot-keyframes-truncated-${roll.id}`}
             className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-700 dark:text-amber-400"
           >
-            关键帧超过模型上限,已保留前 {Math.max(truncatedKept - 1, 0)} 张与最后一张
+            {t('production.nodes.keyframesTruncated', { kept: Math.max(truncatedKept - 1, 0) })}
           </p>
         )}
         {video.failedJob && !video.activeJob && (
           <InlineGenError
-            title="拍摄失败"
-            message={video.failedJob.error?.message ?? '拍摄失败'}
+            title={t('production.nodes.shootFailed')}
+            message={video.failedJob.error?.message ?? t('production.nodes.shootFailed')}
             onRetry={() => void shoot()}
           />
         )}
@@ -1436,8 +1476,10 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
               <ChevronRight
                 className={cn('size-3 transition-transform', versionsExpanded && 'rotate-90')}
               />
-              <span>历史版本({video.versions.length})</span>
-              {selectedVersionNumber !== null && <span>· 当前 V{selectedVersionNumber}</span>}
+              <span>{t('production.nodes.history', { count: video.versions.length })}</span>
+              {selectedVersionNumber !== null && (
+                <span>{t('production.nodes.currentVersion', { number: selectedVersionNumber })}</span>
+              )}
             </button>
             {/* 历史版本列表始终挂载,折叠收进 0fr 轨道(card-resize 的 grid 变体);
                 inert 让折叠态内容退出键盘/读屏导航。 */}
@@ -1477,8 +1519,8 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
                     <Button
                       variant="ghost"
                       size="icon-xs"
-                      aria-label={`取消选中 V${video.versions.length - versionIndex}`}
-                      title="服务端任务删除尚未实现,这里仅取消选中"
+                      aria-label={t('production.nodes.deselectVersion', { number: video.versions.length - versionIndex })}
+                      title={t('production.nodes.versionRemoveHint')}
                       data-testid={`flow-version-remove-${version.jobId}`}
                       onClick={() => removeVersion(version.videoAssetId)}
                     >

@@ -208,8 +208,8 @@ describe('buildSceneFlow (素材列 → 胶片节点 → 拍摄节点)', () => {
     expect(firstFrameShot(input.shots)).toBeUndefined()
     const prerequisites = { locationBound: true, characters: [], shots: input.shots }
     expect(missingShootPrerequisites(prerequisites)).toEqual([
-      '至少一个分镜有分镜图',
-      '存在不足 1s 的分镜段',
+      { key: 'production.prereq.needShotImage' },
+      { key: 'production.prereq.segmentTooShort', params: { sec: 1 } },
     ])
   })
 })
@@ -302,7 +302,11 @@ describe('missingShootPrerequisites', () => {
       characters: [character('char_1'), character('char_2', { avatarAssetId: 'asset_1' })],
       shots: [shot('pshot_1', { durationMs: 5000 })],
     })
-    expect(missing).toEqual(['绑定场景地点', '出场人物缺形象图:char_1', '至少一个分镜有分镜图'])
+    expect(missing).toEqual([
+      { key: 'production.prereq.locationBound' },
+      { key: 'production.prereq.characterAvatars', params: { names: ['char_1'] } },
+      { key: 'production.prereq.needShotImage' },
+    ])
   })
 
   it('is empty when everything is ready', () => {
@@ -318,7 +322,7 @@ describe('missingShootPrerequisites', () => {
   it('requires at least one production shot', () => {
     expect(
       missingShootPrerequisites({ locationBound: true, characters: [], shots: [] }),
-    ).toEqual(['至少一个制片分镜', '至少一个分镜有分镜图'])
+    ).toEqual([{ key: 'production.prereq.needShot' }, { key: 'production.prereq.needShotImage' }])
   })
 
   it('时长约束:不足 1s 的分镜段(含未设置)与超出 15s 的卷都进清单', () => {
@@ -328,14 +332,14 @@ describe('missingShootPrerequisites', () => {
         characters: [],
         shots: [shot('pshot_1', { imageAssetId: 'a' })],
       }),
-    ).toEqual(['存在不足 1s 的分镜段'])
+    ).toEqual([{ key: 'production.prereq.segmentTooShort', params: { sec: 1 } }])
     expect(
       missingShootPrerequisites({
         locationBound: true,
         characters: [],
         shots: [shot('pshot_1', { durationMs: 500, imageAssetId: 'a' })],
       }),
-    ).toEqual(['存在不足 1s 的分镜段'])
+    ).toEqual([{ key: 'production.prereq.segmentTooShort', params: { sec: 1 } }])
     expect(
       missingShootPrerequisites({
         locationBound: true,
@@ -345,7 +349,7 @@ describe('missingShootPrerequisites', () => {
           shot('pshot_2', { durationMs: 8000 }),
         ],
       }),
-    ).toEqual(['胶片总时长超出 15s 上限'])
+    ).toEqual([{ key: 'production.prereq.overBudget', params: { budget: 15 } }])
     // 恰好 15s 可以开拍。
     expect(
       missingShootPrerequisites({
@@ -367,7 +371,7 @@ describe('missingShootPrerequisites', () => {
         shots: [shot('pshot_1', { durationMs: 6000, imageAssetId: 'a' })],
         budgetSec: 5,
       }),
-    ).toEqual(['胶片总时长超出 5s 上限'])
+    ).toEqual([{ key: 'production.prereq.overBudget', params: { budget: 5 } }])
     // 同样的分镜在默认预算(15s)下不超。
     expect(
       missingShootPrerequisites({
@@ -388,9 +392,18 @@ describe('roll helpers', () => {
   })
 
   it('rollDisplayName 用自定义名,缺省「胶片 N」(1 起)', () => {
-    expect(rollDisplayName(roll('proll_1'), 1)).toBe('胶片 1')
-    expect(rollDisplayName(roll('proll_1', { name: '高潮段' }), 2)).toBe('高潮段')
-    expect(rollDisplayName(roll('proll_1', { name: '  ' }), 3)).toBe('胶片 3')
+    expect(rollDisplayName(roll('proll_1'), 1)).toEqual({
+      key: 'production.roll.defaultName',
+      params: { index: 1 },
+    })
+    expect(rollDisplayName(roll('proll_1', { name: '高潮段' }), 2)).toEqual({
+      key: 'production.roll.customName',
+      params: { name: '高潮段' },
+    })
+    expect(rollDisplayName(roll('proll_1', { name: '  ' }), 3)).toEqual({
+      key: 'production.roll.defaultName',
+      params: { index: 3 },
+    })
   })
 
   it('rollBudgetSec 用自定义预算,缺省 15s', () => {

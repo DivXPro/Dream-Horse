@@ -29,6 +29,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import type { VideoGenProviderDto } from '../videogen/api.js'
+import { useTranslation } from '@/i18n'
 import { rollShootSettings } from './reference-config.js'
 import {
   ShootGenerationSettings,
@@ -73,6 +74,7 @@ export function RollStrip({
   onSelect(rollId: string): void
   onAdd(): void
 }) {
+  const { t } = useTranslation()
   const [editingId, setEditingId] = useState<string | null>(null)
   const [confirmId, setConfirmId] = useState<string | null>(null)
   const [shootSettingsId, setShootSettingsId] = useState<string | null>(null)
@@ -81,6 +83,11 @@ export function RollStrip({
   const effectiveShootSettings = shootSettingsItem
     ? rollShootSettings(shootSettingsItem.roll, settings)
     : null
+  /** rollDisplayName 返回 { key, params }(转换规则 4),展示侧统一 t() 展开。 */
+  const displayName = (roll: ProductionRoll, index: number): string => {
+    const label = rollDisplayName(roll, index)
+    return t(label.key, label.params)
+  }
 
   const commitName = (item: RollStripItem, raw: string) => {
     setEditingId(null)
@@ -105,21 +112,24 @@ export function RollStrip({
       return
     }
     session.deleteProductionRoll(item.roll.id)
-    toast.success(`已删除${rollDisplayName(item.roll, item.index)}`)
+    toast.success(t('production.roll.deleted', { name: displayName(item.roll, item.index) }))
   }
 
   const confirmRemove = () => {
     if (!confirmItem) return
     session.deleteProductionRoll(confirmItem.roll.id)
     toast.success(
-      `已删除${rollDisplayName(confirmItem.roll, confirmItem.index)}及其 ${confirmItem.shots.length} 个分镜`,
+      t('production.roll.deletedWithShots', {
+        name: displayName(confirmItem.roll, confirmItem.index),
+        count: confirmItem.shots.length,
+      }),
     )
     setConfirmId(null)
   }
 
   return (
     <div
-      aria-label="胶片卡条"
+      aria-label={t('production.roll.strip')}
       data-testid="roll-strip"
       className="relative shrink-0 overflow-x-auto border-b border-border bg-neutral-800 px-6 py-3 shadow-inner dark:bg-neutral-700"
     >
@@ -138,7 +148,7 @@ export function RollStrip({
       <div className="relative flex items-stretch gap-2 py-2" data-testid="roll-strip-frames">
         {items.map((item) => {
           const { roll, index, shots } = item
-          const name = rollDisplayName(roll, index)
+          const name = displayName(roll, index)
           const totalSec = rollTotalSec(shots)
           const budgetSec = rollBudgetSec(roll)
           const overBudget = totalSec > budgetSec
@@ -162,7 +172,7 @@ export function RollStrip({
                 {editingId === roll.id ? (
                   <Input
                     autoFocus
-                    aria-label="胶片名称"
+                    aria-label={t('production.roll.nameInput')}
                     className="h-6 min-w-0 flex-1 px-1.5 text-xs"
                     defaultValue={roll.name ?? name}
                     data-testid={`roll-name-input-${roll.id}`}
@@ -176,7 +186,7 @@ export function RollStrip({
                   <button
                     type="button"
                     className="min-w-0 flex-1 truncate rounded px-1 text-left text-xs font-medium"
-                    title="选中此卷;点击名称右侧菜单可改名"
+                    title={t('production.roll.selectHint')}
                     data-testid={`roll-select-${roll.id}`}
                     onClick={() => onSelect(roll.id)}
                   >
@@ -189,7 +199,7 @@ export function RollStrip({
                       <Button
                         variant="ghost"
                         size="icon-xs"
-                        aria-label={`${name} 菜单`}
+                        aria-label={t('production.roll.menu', { name })}
                         data-testid={`roll-menu-${roll.id}`}
                         onClick={(event) => event.stopPropagation()}
                       />
@@ -203,7 +213,7 @@ export function RollStrip({
                       onClick={() => setShootSettingsId(roll.id)}
                     >
                       <Settings2 data-icon="inline-start" />
-                      拍摄参数
+                      {t('production.roll.shootSettings')}
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       data-testid={`roll-rename-${roll.id}`}
@@ -213,14 +223,14 @@ export function RollStrip({
                       }}
                     >
                       <Pencil data-icon="inline-start" />
-                      重命名
+                      {t('production.roll.rename')}
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       data-testid={`roll-delete-${roll.id}`}
                       onClick={() => remove(item)}
                     >
                       <Trash2 data-icon="inline-start" />
-                      删除胶片
+                      {t('production.roll.delete')}
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -238,8 +248,9 @@ export function RollStrip({
                   )}
                 >
                   {shots.length === 0
-                    ? '空卷 · 还没有分镜'
-                    : `Σ ${totalSec}s / ${budgetSec}s${overBudget ? ' · 超出上限' : ''}`}
+                    ? t('production.roll.emptyBadge')
+                    : t('production.roll.durationBadge', { total: totalSec, budget: budgetSec }) +
+                      (overBudget ? t('production.roll.overSuffix') : '')}
                 </span>
               </button>
             </div>
@@ -253,7 +264,7 @@ export function RollStrip({
           onClick={onAdd}
         >
           <Plus className="size-4" />
-          添加胶片
+          {t('production.roll.add')}
         </button>
       </div>
 
@@ -267,13 +278,15 @@ export function RollStrip({
             data-testid={`roll-shoot-settings-dialog-${shootSettingsItem.roll.id}`}
           >
             <DialogHeader>
-              <DialogTitle>拍摄参数</DialogTitle>
+              <DialogTitle>{t('production.roll.shootSettings')}</DialogTitle>
               <DialogDescription>
-                {rollDisplayName(shootSettingsItem.roll, shootSettingsItem.index)} · 未单独设置的项目沿用共享默认值
+                {t('production.roll.settingsDesc', {
+                  name: displayName(shootSettingsItem.roll, shootSettingsItem.index),
+                })}
               </DialogDescription>
             </DialogHeader>
             <section>
-              <h3 className="mb-2 text-xs font-medium">画面风格</h3>
+              <h3 className="mb-2 text-xs font-medium">{t('production.shootSettings.styleHeading')}</h3>
               <ShootStyleGrid
                 rollId={shootSettingsItem.roll.id}
                 settings={effectiveShootSettings}
@@ -293,19 +306,19 @@ export function RollStrip({
       <AlertDialog open={confirmItem !== null} onOpenChange={(open) => !open && setConfirmId(null)}>
         <AlertDialogContent data-testid={confirmItem ? `roll-confirm-${confirmItem.roll.id}` : undefined}>
           <AlertDialogHeader>
-            <AlertDialogTitle>删除胶片</AlertDialogTitle>
+            <AlertDialogTitle>{t('production.roll.delete')}</AlertDialogTitle>
             <AlertDialogDescription>
-              该卷的 {confirmItem?.shots.length ?? 0} 个分镜会一并删除，且不可撤销；已生成的视频版本保留在服务端任务里。
+              {t('production.roll.deleteDetail', { count: confirmItem?.shots.length ?? 0 })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               data-testid={confirmItem ? `roll-confirm-delete-${confirmItem.roll.id}` : undefined}
               onClick={confirmRemove}
             >
-              删除
+              {t('common.delete')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

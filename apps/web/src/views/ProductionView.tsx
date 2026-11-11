@@ -24,6 +24,7 @@ import type {
   SceneId,
 } from '@dreamloom/script-core'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useTranslation } from '@/i18n'
 import {
   Select,
   SelectContent,
@@ -72,6 +73,7 @@ const nodeTypes: NodeTypes = {
  * (Σ 分镜时长 ≤ 15s)。节点可拖动,位置随 CRDT 持久化。
  */
 export function ProductionView() {
+  const { t } = useTranslation()
   const { session, entityStore, assetStore, imageGen, videoGen } = useAppRuntime()
   const { route, navigate } = useHashRoute()
   // 画布跟随应用主题(而非 OS):React Flow 的 colorMode 驱动其自带
@@ -529,9 +531,9 @@ export function ProductionView() {
                 navigate({ name: 'production', episodeId: value })
               }}
             >
-              <SelectTrigger size="sm" aria-label="选择剧集" className="w-28 shrink-0">
+              <SelectTrigger size="sm" aria-label={t('production.view.episodeSelect')} className="w-28 shrink-0">
                 <span className="flex flex-1 truncate text-left">
-                  {session.getEpisodeTitle(episodeId) ?? '未命名'}
+                  {session.getEpisodeTitle(episodeId) ?? t('entity.views.unnamedEpisode')}
                 </span>
               </SelectTrigger>
               <SelectContent alignItemWithTrigger={false}>
@@ -548,7 +550,7 @@ export function ProductionView() {
                   <Button
                     variant="ghost"
                     size="icon-sm"
-                    aria-label={showOmitted ? 'OMITTED 场次已显示' : 'OMITTED 场次已隐藏'}
+                    aria-label={showOmitted ? t('production.view.omittedShown') : t('production.view.omittedHidden')}
                     aria-pressed={showOmitted}
                     data-testid="production-show-omitted"
                     onClick={() => setShowOmitted((value) => !value)}
@@ -558,7 +560,7 @@ export function ProductionView() {
                 <IconSwap state={showOmitted ? 'a' : 'b'} iconA={<Eye />} iconB={<EyeOff />} />
               </TooltipTrigger>
               <TooltipContent side="bottom">
-                {showOmitted ? '隐藏 OMITTED 场次' : '显示 OMITTED 场次'}
+                {showOmitted ? t('production.view.hideOmitted') : t('production.view.showOmitted')}
               </TooltipContent>
             </Tooltip>
             <div aria-hidden="true" className="h-5 w-px shrink-0 bg-border" />
@@ -574,12 +576,12 @@ export function ProductionView() {
         />
       </div>
       {episodeId === undefined ? (
-        <p className="px-6 py-10 text-sm text-muted-foreground">还没有剧集,去写作页新建一集。</p>
+        <p className="px-6 py-10 text-sm text-muted-foreground">{t('production.view.noEpisode')}</p>
       ) : activeInputs.length === 0 ? (
         <p className="px-6 py-10 text-sm text-muted-foreground">
           {scenes.length === 0
-            ? '本集还没有场次,去剧本里写一场戏,这里会自动生成胶片。'
-            : '本集的场次都在剧本里标为 OMITTED,点击顶部眼睛图标即可显示。'}
+            ? t('production.view.noScenes')
+            : t('production.view.allOmitted')}
         </p>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col">

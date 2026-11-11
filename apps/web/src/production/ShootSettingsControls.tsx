@@ -1,6 +1,7 @@
 import { Check, RectangleHorizontal, RectangleVertical, Square } from 'lucide-react'
 import type { ProductionSettings } from '@dreamloom/script-core'
 import { cn } from '@/lib/utils'
+import { useTranslation } from '@/i18n'
 import type {
   VideoGenCapabilitiesDto,
   VideoGenModelModeDto,
@@ -17,15 +18,27 @@ type ShootSettingsControlProps = {
   onChange(patch: ShootSettingsPatch): void
 }
 
-/** 美术风格预设(影片级);空串表示本卷显式选择「无风格」。 */
+/**
+ * 美术风格预设(影片级);id 稳定,name 是当前界面语言的显示名(经 t()
+ * 展开 nameKey),也作为落库/送模型的 artStyle 值(创建期内容跟随创建
+ * 时语言,与 worldview 模板同源);空串表示本卷显式选择「无风格」。
+ */
 const ART_STYLE_PRESETS = [
-  { name: '无风格', description: '不附加风格，保留原始画面' },
-  { name: '黑色电影', description: '高对比光影与冷峻氛围' },
-  { name: '复古胶片', description: '柔和颗粒与怀旧色彩' },
-  { name: '日系清新', description: '明亮通透与自然空气感' },
-  { name: '写实电影', description: '自然质感与克制电影光' },
-  { name: '赛璐珞动画', description: '平涂上色与清晰手绘轮廓' },
+  { id: 'none', nameKey: 'production.shootSettings.styles.none.name' },
+  { id: 'noir', nameKey: 'production.shootSettings.styles.noir.name' },
+  { id: 'retro', nameKey: 'production.shootSettings.styles.retro.name' },
+  { id: 'fresh', nameKey: 'production.shootSettings.styles.fresh.name' },
+  { id: 'realist', nameKey: 'production.shootSettings.styles.realist.name' },
+  { id: 'cel', nameKey: 'production.shootSettings.styles.cel.name' },
 ] as const
+
+/** ASPECT_RATIOS 的 direction 只是展示标签,不是存值。 */
+const ASPECT_DIRECTION_LABEL_KEYS: Record<string, string> = {
+  landscape: 'production.shootSettings.direction.landscape',
+  portrait: 'production.shootSettings.direction.portrait',
+  square: 'production.shootSettings.direction.square',
+  adaptive: 'production.shootSettings.direction.adaptive',
+}
 
 const RESOLUTIONS = [
   { value: '720p', label: '720p' },
@@ -33,14 +46,15 @@ const RESOLUTIONS = [
   { value: '4k', label: '4K' },
 ] as const
 
-/** 画幅固定展示;是否可选完全由所选模型模式的 capabilities 决定。 */
+/** 画幅固定展示;是否可选完全由所选模型模式的 capabilities 决定。
+ *  direction 仅为展示方向标签(经 ASPECT_DIRECTION_LABEL_KEYS 查 t())。 */
 const ASPECT_RATIOS = [
-  { value: '16:9', direction: '横屏', Icon: RectangleHorizontal },
-  { value: '9:16', direction: '竖屏', Icon: RectangleVertical },
-  { value: '1:1', direction: '方形', Icon: Square },
-  { value: '4:3', direction: '横屏', Icon: RectangleHorizontal },
-  { value: '3:4', direction: '竖屏', Icon: RectangleVertical },
-  { value: 'adaptive', direction: '自适应', Icon: RectangleHorizontal },
+  { value: '16:9', direction: 'landscape', Icon: RectangleHorizontal },
+  { value: '9:16', direction: 'portrait', Icon: RectangleVertical },
+  { value: '1:1', direction: 'square', Icon: Square },
+  { value: '4:3', direction: 'landscape', Icon: RectangleHorizontal },
+  { value: '3:4', direction: 'portrait', Icon: RectangleVertical },
+  { value: 'adaptive', direction: 'adaptive', Icon: RectangleHorizontal },
 ] as const
 
 const CONCRETE_ASPECT_RATIOS =
@@ -93,37 +107,39 @@ export function resolveShootProviderSettings(
 }
 
 export function ShootStyleGrid({ rollId, settings, onChange }: ShootSettingsControlProps) {
+  const { t } = useTranslation()
   return (
     <div className="grid grid-cols-2 gap-2.5">
       {ART_STYLE_PRESETS.map((preset) => {
+        const name = t(preset.nameKey)
         const selected =
-          preset.name === '无风格'
+          preset.id === 'none'
             ? settings.artStyle === undefined || settings.artStyle === ''
-            : settings.artStyle === preset.name
+            : settings.artStyle === name
         return (
           <button
-            key={preset.name}
+            key={preset.id}
             type="button"
             aria-pressed={selected}
-            data-testid={`flow-shoot-style-${rollId}-${preset.name}`}
+            data-testid={`flow-shoot-style-${rollId}-${name}`}
             className={cn(
               'relative aspect-video overflow-hidden rounded-lg border bg-muted text-left outline-none transition-colors hover:border-primary/50 focus-visible:ring-2 focus-visible:ring-ring/50',
               selected ? 'border-primary ring-1 ring-primary/30' : 'border-border/60',
             )}
-            onClick={() => onChange({ artStyle: preset.name === '无风格' ? '' : preset.name })}
+            onClick={() => onChange({ artStyle: preset.id === 'none' ? '' : name })}
           >
             <span
-              data-testid={`flow-style-thumb-${rollId}-${preset.name}`}
+              data-testid={`flow-style-thumb-${rollId}-${name}`}
               aria-hidden="true"
               className="absolute inset-0 block bg-muted/60"
             />
             <span
-              data-testid={`flow-style-overlay-${rollId}-${preset.name}`}
+              data-testid={`flow-style-overlay-${rollId}-${name}`}
               className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-3 pb-2.5 pt-8 text-white"
             >
-              <span className="block text-sm font-medium">{preset.name}</span>
+              <span className="block text-sm font-medium">{name}</span>
               <span className="mt-0.5 block text-[11px] leading-snug text-white/75">
-                {preset.description}
+                {t(preset.nameKey.replace(/\.name$/, '.description'))}
               </span>
             </span>
             {selected && (
@@ -142,13 +158,14 @@ export function ShootGenerationSettings({
   provider,
   onChange,
 }: ShootSettingsControlProps & { provider: VideoGenProviderDto | undefined }) {
+  const { t } = useTranslation()
   const { standardMode, proMode, selectedMode, capabilities, effectiveAspectRatio, effectiveResolution } =
     resolveShootProviderSettings(settings, provider)
 
   return (
     <div className="flex flex-col gap-3">
       <section>
-        <h4 className="mb-1.5 text-[11px] text-muted-foreground">画幅比例</h4>
+        <h4 className="mb-1.5 text-[11px] text-muted-foreground">{t('production.shootSettings.aspectRatioHeading')}</h4>
         <div className="grid grid-cols-3 gap-1.5">
           {ASPECT_RATIOS.map(({ value, direction, Icon }) => {
             const disabled = !aspectRatioSupported(capabilities, value)
@@ -157,9 +174,9 @@ export function ShootGenerationSettings({
                 key={value}
                 type="button"
                 disabled={disabled}
-                aria-label={`${direction} ${value}`}
+                aria-label={`${t(ASPECT_DIRECTION_LABEL_KEYS[direction]!)} ${value}`}
                 aria-pressed={effectiveAspectRatio === value}
-                title={disabled ? '所选模型不支持此画幅' : undefined}
+                title={disabled ? t('production.shootSettings.unsupportedAspect') : undefined}
                 data-testid={`flow-shoot-aspect-${rollId}-${value}`}
                 className={cn(
                   'flex items-center justify-center gap-1.5 rounded-md border px-2 py-1.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-35',
@@ -177,7 +194,7 @@ export function ShootGenerationSettings({
         </div>
       </section>
       <section>
-        <h4 className="mb-1.5 text-[11px] text-muted-foreground">分辨率</h4>
+        <h4 className="mb-1.5 text-[11px] text-muted-foreground">{t('production.shootSettings.resolutionHeading')}</h4>
         <div className="grid grid-cols-3 gap-1.5">
           {RESOLUTIONS.map(({ value, label }) => {
             const disabled = !capabilities?.resolutions.includes(value)
@@ -187,7 +204,7 @@ export function ShootGenerationSettings({
                 type="button"
                 disabled={disabled}
                 aria-pressed={effectiveResolution === value}
-                title={disabled ? '所选模型不支持此分辨率' : undefined}
+                title={disabled ? t('production.shootSettings.unsupportedResolution') : undefined}
                 data-testid={`flow-shoot-resolution-${rollId}-${value}`}
                 className={cn(
                   'rounded-md border px-2 py-1.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-35',
@@ -204,7 +221,7 @@ export function ShootGenerationSettings({
         </div>
       </section>
       <section>
-        <h4 className="mb-1.5 text-[11px] text-muted-foreground">模型模式</h4>
+        <h4 className="mb-1.5 text-[11px] text-muted-foreground">{t('production.shootSettings.modelModeHeading')}</h4>
         <div className="flex flex-col gap-1.5">
           {[standardMode, proMode].map((mode) => {
             if (!mode) return null
@@ -232,11 +249,11 @@ export function ShootGenerationSettings({
                   <span className="flex items-center justify-between gap-2 text-xs font-medium">
                     {mode.label}
                     {!mode.available && (
-                      <span className="text-[10px] font-normal text-muted-foreground">未配置</span>
+                      <span className="text-[10px] font-normal text-muted-foreground">{t('production.shootSettings.notConfigured')}</span>
                     )}
                   </span>
                   <span className="mt-0.5 block break-all text-[10px] text-muted-foreground">
-                    {mode.model ?? (mode.id === 'pro' ? '未配置 Pro 模型' : 'Provider 默认模型')}
+                    {mode.model ?? (mode.id === 'pro' ? t('production.shootSettings.proModelFallback') : t('production.shootSettings.providerDefaultModel'))}
                   </span>
                 </span>
               </button>

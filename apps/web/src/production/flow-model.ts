@@ -193,31 +193,41 @@ export const SEGMENT_MIN_SEC = 1
 /**
  * 开拍前置检查(每卷):顺序即展示顺序;返回空数组 = 可以开拍。
  * 时长约束:每段 ≥1s 且 Σ ≤ 卷预算(budgetSec,缺省 ROLL_MAX_SEC)。
+ *
+ * 不返回预翻译文本(转换规则 4):每条原因是稳定的 key(+params),
+ * 渲染侧(nodes.tsx)用 t() 展开;names 保持数组,连接符由渲染侧按当前
+ * 语言取 production.prereq.nameJoiner。
  */
 export function missingShootPrerequisites(input: {
   locationBound: boolean
   characters: Character[]
   shots: ProductionShot[]
   budgetSec?: number
-}): string[] {
+}): { key: string; params?: Record<string, unknown> }[] {
   const budgetSec = input.budgetSec ?? ROLL_MAX_SEC
-  const missing: string[] = []
-  if (!input.locationBound) missing.push('绑定场景地点')
+  const missing: { key: string; params?: Record<string, unknown> }[] = []
+  if (!input.locationBound) missing.push({ key: 'production.prereq.locationBound' })
   const missingAvatars = input.characters.filter((c) => c.avatarAssetId === undefined)
   if (missingAvatars.length > 0) {
-    missing.push(`出场人物缺形象图:${missingAvatars.map((c) => c.name).join('、')}`)
+    missing.push({
+      key: 'production.prereq.characterAvatars',
+      params: { names: missingAvatars.map((c) => c.name) },
+    })
   }
   if (input.shots.length === 0) {
-    missing.push('至少一个制片分镜')
+    missing.push({ key: 'production.prereq.needShot' })
   }
   if (!input.shots.some((shot) => shot.imageAssetId !== undefined)) {
-    missing.push('至少一个分镜有分镜图')
+    missing.push({ key: 'production.prereq.needShotImage' })
   }
   if (input.shots.some((shot) => (shot.durationMs ?? 0) < SEGMENT_MIN_SEC * 1000)) {
-    missing.push(`存在不足 ${SEGMENT_MIN_SEC}s 的分镜段`)
+    missing.push({
+      key: 'production.prereq.segmentTooShort',
+      params: { sec: SEGMENT_MIN_SEC },
+    })
   }
   if (rollTotalSec(input.shots) > budgetSec) {
-    missing.push(`胶片总时长超出 ${budgetSec}s 上限`)
+    missing.push({ key: 'production.prereq.overBudget', params: { budget: budgetSec } })
   }
   return missing
 }
@@ -232,10 +242,18 @@ export function rollTotalSec(shots: ProductionShot[]): number {
   return shots.reduce((sum, shot) => sum + (shot.durationMs ?? 0), 0) / 1000
 }
 
-/** 胶片展示名:自定义名优先,缺省「胶片 N」(index 1 起)。 */
-export function rollDisplayName(roll: ProductionRoll, index: number): string {
+/**
+ * 胶片展示名:自定义名优先,缺省「胶片 N」(index 1 起)。
+ * 不返回预翻译文本(转换规则 4):返回 key+params,渲染侧 t() 展开。
+ */
+export function rollDisplayName(
+  roll: ProductionRoll,
+  index: number,
+): { key: 'production.roll.customName'; params: { name: string } } | { key: 'production.roll.defaultName'; params: { index: number } } {
   const name = roll.name?.trim()
-  return name !== undefined && name !== '' ? name : `胶片 ${index}`
+  return name !== undefined && name !== ''
+    ? { key: 'production.roll.customName', params: { name } }
+    : { key: 'production.roll.defaultName', params: { index } }
 }
 
 /** 视频时长 = Σ制片分镜时长;无分镜或全 0 时回落预算。 */

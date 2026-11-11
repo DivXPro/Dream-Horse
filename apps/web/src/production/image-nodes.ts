@@ -25,15 +25,23 @@ export function patchProductionImageNode(
   return { ...roll, imageNodes: nextNodes }
 }
 
-/** Current-roll image references in stable creation order, with stable display labels. */
+/**
+ * Current-roll image references in stable creation order, with stable display
+ * labels. 不返回预翻译文本(转换规则 4):label 返回 key+params,渲染侧
+ * (nodes.tsx)用 t() 展开(zh '图片「{{name}}」' / en 'Image "{{name}}"').
+ */
 export function productionImageReferences(
   roll: ProductionRoll,
-): { assetId: string; label: string }[] {
+): { assetId: string; label: { key: string; params?: Record<string, unknown> } }[] {
   return [...(roll.imageNodes ?? [])]
     .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
     .flatMap((node, index) => {
       if (!node.imageAssetId) return []
       const name = node.name?.trim()
-      return [{ assetId: node.imageAssetId, label: name ? `图片「${name}」` : `图片 ${index + 1}` }]
+      return [
+        name
+          ? { assetId: node.imageAssetId, label: { key: 'production.imageName', params: { name } } }
+          : { assetId: node.imageAssetId, label: { key: 'production.imageDefaultName', params: { index: index + 1 } } },
+      ]
     })
 }

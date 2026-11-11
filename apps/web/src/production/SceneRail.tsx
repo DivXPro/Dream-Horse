@@ -1,4 +1,5 @@
 import { cn } from '@/lib/utils'
+import { useTranslation } from '@/i18n'
 
 export type SceneRailItem = {
   sceneId: string
@@ -22,9 +23,10 @@ export function SceneRail({
   activeSceneId: string | null
   onSelect(sceneId: string): void
 }) {
+  const { t } = useTranslation()
   return (
     <nav
-      aria-label="场次导航"
+      aria-label={t('production.sceneRail.nav')}
       data-testid="scene-rail"
       className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
