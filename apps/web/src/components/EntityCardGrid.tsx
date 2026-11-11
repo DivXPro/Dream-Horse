@@ -21,6 +21,7 @@ import { EntityMultiViewImage } from './EntityMultiViewImage.js'
 import { LocationImagePlaceholder } from './LocationImagePlaceholder.js'
 import { DitherField } from './DitherField.js'
 import type { RefImageState } from '../imagegen/useImageGenJobs.js'
+import { useTranslation } from '../i18n/index.js'
 
 /** Icon-labelled stat shown under the card media (e.g. Clapperboard + "2场"). */
 export type EntityCardStat = {
@@ -128,8 +129,6 @@ export type EntityCardGridProps = {
   onDeleteImage?: (item: EntityCardItem) => void
 }
 
-const LOOK_NOTE_FALLBACK = '暂无服化道描述…'
-const LOOK_NOTE_PLACEHOLDER = '描述妆造、服装、配饰、整体造型风格…'
 /** 输入停顿多久后自动保存服化道描述。 */
 const LOOK_NOTE_SAVE_DEBOUNCE_MS = 500
 
@@ -147,6 +146,7 @@ function LookNoteEditor({
   testId: string
   onNoteChange: (note: string) => void
 }) {
+  const { t } = useTranslation()
   const [draft, setDraft] = useState(note ?? '')
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const draftRef = useRef(draft)
@@ -180,9 +180,9 @@ function LookNoteEditor({
   return (
     <textarea
       data-testid={testId}
-      aria-label="服化道描述"
+      aria-label={t('entity.cardGrid.lookNoteLabel')}
       className="nodrag min-h-15 w-full resize-none rounded-lg border border-border/60 bg-transparent p-2 text-[13px] leading-5 text-foreground placeholder:text-muted-foreground/50"
-      placeholder={LOOK_NOTE_PLACEHOLDER}
+      placeholder={t('entity.cardGrid.lookNotePlaceholder')}
       value={draft}
       onChange={(event) => {
         const value = event.target.value
@@ -216,11 +216,18 @@ function GenButton({
   testId: string
   busyTitle?: string
 }) {
+  const { t } = useTranslation()
   const running = gen?.state.activeJob != null
   const busy = busyTitle !== undefined
   const disabled = gen === undefined || running || busy || gen.disabledHint !== undefined
   const title =
-    gen === undefined ? 'AI 生图即将上线' : running ? undefined : busy ? busyTitle : gen.disabledHint
+    gen === undefined
+      ? t('entity.cardGrid.genComingSoon')
+      : running
+        ? undefined
+        : busy
+          ? busyTitle
+          : gen.disabledHint
   return (
     <Button
       variant="outline"
@@ -244,7 +251,7 @@ function GenButton({
         ) : (
           <Sparkles data-icon="inline-start" />
         )}
-        {running ? '生成中' : label}
+        {running ? t('entity.cardGrid.generating') : label}
       </span>
     </Button>
   )
@@ -252,6 +259,7 @@ function GenButton({
 
 /** 生图失败用模态 Alert 提示;关闭只忽略当前任务,新失败仍会再次弹出。 */
 function GenError({ gen, testId }: { gen: EntityCardGen; testId: string }) {
+  const { t } = useTranslation()
   const [dismissedJobId, setDismissedJobId] = useState<string | null>(null)
   const failedJob = gen.state.failedJob
   const open = failedJob !== null && gen.state.activeJob === null && dismissedJobId !== failedJob.id
@@ -267,13 +275,13 @@ function GenError({ gen, testId }: { gen: EntityCardGen; testId: string }) {
     >
       <AlertDialogContent data-testid={testId}>
         <AlertDialogHeader>
-          <AlertDialogTitle>生图失败</AlertDialogTitle>
+          <AlertDialogTitle>{t('entity.cardGrid.genFailedTitle')}</AlertDialogTitle>
           <AlertDialogDescription>
-            {failedJob?.error?.message ?? '生图失败,请稍后重试。'}
+            {failedJob?.error?.message ?? t('entity.cardGrid.genFailedFallback')}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>关闭</AlertDialogCancel>
+          <AlertDialogCancel>{t('common.close')}</AlertDialogCancel>
           <AlertDialogAction
             onClick={() => {
               const retry = gen.onRetry ?? gen.onGenerate
@@ -281,7 +289,7 @@ function GenError({ gen, testId }: { gen: EntityCardGen; testId: string }) {
               retry()
             }}
           >
-            重试
+            {t('common.retry')}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -305,6 +313,7 @@ export function EntityCard({
   /** 形象 tab 主图删除回调(服化道 tab 用 onDeleteLook)。 */
   onDeleteImage?: (item: EntityCardItem) => void
 }) {
+  const { t } = useTranslation()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const lookInputRef = useRef<HTMLInputElement>(null)
   const multiViewInputRef = useRef<HTMLInputElement>(null)
@@ -342,7 +351,12 @@ export function EntityCard({
   }, [hasThreeView])
   const lookImageUrl =
     lookView === 'threeView' && hasThreeView ? item.look?.threeViewImageUrl : item.look?.imageUrl
-  const lookImageAlt = `${item.name}${lookView === 'threeView' && hasThreeView ? '三视图' : '定妆照'}`
+  const lookImageAlt = t(
+    lookView === 'threeView' && hasThreeView
+      ? 'script.mentionCard.threeViewAlt'
+      : 'script.mentionCard.stylingAlt',
+    { name: item.name },
+  )
   const hasImage = (lookActive ? lookImageUrl : item.imageUrl) !== undefined
   // 三视图生成/重抽需二次确认(重抽会替换现有三视图)。
   const [threeViewConfirm, setThreeViewConfirm] = useState(false)
@@ -356,13 +370,13 @@ export function EntityCard({
         onValueChange={(value) => setLookView(value as 'styling' | 'threeView')}
       >
         <TabsList
-          aria-label={`${item.name}定妆照视图`}
+          aria-label={t('entity.cardGrid.lookViewTabs', { name: item.name })}
           className="nodrag absolute top-2 left-2 z-10 rounded-full bg-black/45 p-0.5 text-white opacity-0 backdrop-blur-sm transition-opacity focus-within:opacity-100 group-hover:opacity-100"
         >
           {(
             [
-              ['styling', '定妆照'],
-              ['threeView', '三视图'],
+              ['styling', t('entity.cardGrid.stylingTab')],
+              ['threeView', t('entity.cardGrid.threeViewTab')],
             ] as const
           ).map(([value, label]) => (
             <TabsTrigger
@@ -403,8 +417,8 @@ export function EntityCard({
           <Button
             variant="ghost"
             size="icon-xs"
-            aria-label="删除三视图"
-            title="删除三视图(定妆照保留)"
+            aria-label={t('entity.cardGrid.deleteThreeView')}
+            title={t('entity.cardGrid.deleteThreeViewTitle')}
             className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
             data-testid={`delete-three-view-${item.id}`}
             onClick={item.look.onThreeViewDelete}
@@ -416,8 +430,8 @@ export function EntityCard({
           <Button
             variant="ghost"
             size="icon-xs"
-            aria-label="删除定妆照"
-            title="删除定妆照(三视图一并删除)"
+            aria-label={t('entity.cardGrid.deleteStyling')}
+            title={t('entity.cardGrid.deleteStylingTitle')}
             className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
             data-testid={`delete-styling-${item.id}`}
             onClick={() => onDeleteLook?.(item)}
@@ -430,8 +444,8 @@ export function EntityCard({
             <Button
               variant="ghost"
               size="icon-xs"
-              aria-label="重抽三视图"
-              title="以当前定妆照重抽三视图"
+              aria-label={t('entity.cardGrid.rerollThreeView')}
+              title={t('entity.cardGrid.rerollThreeViewTitle')}
               className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
               data-testid={`gen-three-view-${item.id}`}
               onClick={() => setThreeViewConfirm(true)}
@@ -445,8 +459,8 @@ export function EntityCard({
               <Button
                 variant="ghost"
                 size="icon-xs"
-                aria-label="重抽定妆照"
-                title="以当前形象图重抽定妆照"
+                aria-label={t('entity.cardGrid.rerollStyling')}
+                title={t('entity.cardGrid.rerollStylingTitle')}
                 className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
                 data-testid={`regen-styling-${item.id}`}
                 onClick={() => stylingGen.onGenerate()}
@@ -458,8 +472,8 @@ export function EntityCard({
               <Button
                 variant="ghost"
                 size="icon-xs"
-                aria-label="生成三视图"
-                title="以定妆照生成三视图"
+                aria-label={t('entity.cardGrid.generateThreeView')}
+                title={t('entity.cardGrid.generateThreeViewTitle')}
                 className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
                 data-testid={`gen-three-view-${item.id}`}
                 onClick={() => setThreeViewConfirm(true)}
@@ -474,7 +488,9 @@ export function EntityCard({
   })()
   // 形象/堪景图 hover 按钮。多视角卡片在主图视图复用同一组按钮。
   const isLocationCard = item.placeholderVariant === 'dashed'
-  const mainImageLabel = isLocationCard ? '堪景图' : '形象图'
+  const mainImageLabel = t(
+    isLocationCard ? 'entity.cardGrid.mainImage.scout' : 'entity.cardGrid.mainImage.portrait',
+  )
   const mainHoverActionButtons = (() => {
     if (lookActive || item.imageUrl === undefined) return undefined
     if (genRunning || uploadRunning) return undefined
@@ -487,8 +503,12 @@ export function EntityCard({
           <Button
             variant="ghost"
             size="icon-xs"
-            aria-label={`删除${mainImageLabel}`}
-            title={isLocationCard ? '删除堪景图(多视角一并删除)' : '删除形象图(定妆照保留)'}
+            aria-label={t('entity.cardGrid.deleteMainImage', { label: mainImageLabel })}
+            title={t(
+              isLocationCard
+                ? 'entity.cardGrid.deleteScoutTitle'
+                : 'entity.cardGrid.deletePortraitTitle',
+            )}
             className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
             data-testid={`delete-image-${item.id}`}
             onClick={() => onDeleteImage(item)}
@@ -500,8 +520,12 @@ export function EntityCard({
           <Button
             variant="ghost"
             size="icon-xs"
-            aria-label={`重抽${mainImageLabel}`}
-            title={isLocationCard ? '重新生成堪景图(多视角保留)' : '以人物形象提示词重抽形象图'}
+            aria-label={t('entity.cardGrid.rerollMainImage', { label: mainImageLabel })}
+            title={t(
+              isLocationCard
+                ? 'entity.cardGrid.rerollScoutTitle'
+                : 'entity.cardGrid.rerollPortraitTitle',
+            )}
             className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
             data-testid={`regen-image-${item.id}`}
             onClick={() => mainGen!.onGenerate()}
@@ -538,11 +562,11 @@ export function EntityCard({
           伪元素透出(中间角)或显式铺满(after)形成漏色;故按钮叠一层径向渐变
           把角盒内弧线外侧补成 var(--card),after 底色也用 card。 */}
       {hasLook && (
-        <div role="tablist" aria-label={`${item.name}卡片视图`} className="nodrag flex">
+        <div role="tablist" aria-label={t('entity.cardGrid.cardTabs', { name: item.name })} className="nodrag flex">
           {(
             [
-              ['main', '形象'],
-              ['look', '服化道'],
+              ['main', t('entity.cardGrid.mainTab')],
+              ['look', t('entity.cardGrid.lookTab')],
             ] as const
           ).map(([value, label]) => (
             <button
@@ -612,7 +636,7 @@ export function EntityCard({
                   style={{ background: gradient }}
                 >
                   <Shirt className="size-10 text-white/50" />
-                  <span className="text-xs text-white/70">尚无定妆照</span>
+                  <span className="text-xs text-white/70">{t('entity.cardGrid.noStylingImage')}</span>
                 </div>
               )
             ) : item.imageUrl !== undefined ? (
@@ -702,7 +726,9 @@ export function EntityCard({
           )}
           {lookActive ? (
             <div className="flex flex-col gap-1">
-              <span className="text-[11px] font-medium text-muted-foreground">服化道描述</span>
+              <span className="text-[11px] font-medium text-muted-foreground">
+                {t('entity.cardGrid.lookNoteLabel')}
+              </span>
               {item.look?.onNoteChange !== undefined ? (
                 <LookNoteEditor
                   note={item.look.note}
@@ -716,7 +742,7 @@ export function EntityCard({
                 >
                   {item.look?.note !== undefined && item.look.note !== ''
                     ? item.look.note
-                    : LOOK_NOTE_FALLBACK}
+                    : t('entity.cardGrid.lookNoteFallback')}
                 </p>
               )}
             </div>
@@ -753,9 +779,9 @@ export function EntityCard({
                     variant="outline"
                     size="xs"
                     className="flex-1"
-                    aria-label={`上传${item.name}定妆照`}
+                    aria-label={t('entity.cardGrid.uploadStylingNamed', { name: item.name })}
                     disabled={genRunning || uploading === 'look'}
-                    {...(genRunning ? { title: '生成中,暂不能上传' } : {})}
+                    {...(genRunning ? { title: t('entity.cardGrid.genRunningUploadBlocked') } : {})}
                     onClick={() => lookInputRef.current?.click()}
                   >
                     {uploading === 'look' ? (
@@ -763,18 +789,18 @@ export function EntityCard({
                     ) : (
                       <ImageUp data-icon="inline-start" />
                     )}
-                    {uploading === 'look' ? '上传中' : '上传'}
+                    {uploading === 'look' ? t('entity.cardGrid.uploading') : t('entity.cardGrid.upload')}
                   </Button>
                   {onDeleteLook !== undefined && (
                     <Button
                       variant="outline"
                       size="xs"
                       className="flex-1"
-                      aria-label={`删除${item.name}定妆照`}
+                      aria-label={t('entity.cardGrid.deleteStylingNamed', { name: item.name })}
                       onClick={() => onDeleteLook(item)}
                     >
                       <Trash2 data-icon="inline-start" />
-                      删除
+                      {t('common.delete')}
                     </Button>
                   )}
                 </>
@@ -783,9 +809,9 @@ export function EntityCard({
                   variant="outline"
                   size="xs"
                   className="flex-1"
-                  aria-label={`上传${item.name}定妆照`}
+                  aria-label={t('entity.cardGrid.uploadStylingNamed', { name: item.name })}
                   disabled={genRunning || uploading === 'look'}
-                  {...(genRunning ? { title: '生成中,暂不能上传' } : {})}
+                  {...(genRunning ? { title: t('entity.cardGrid.genRunningUploadBlocked') } : {})}
                   onClick={() => lookInputRef.current?.click()}
                 >
                   {uploading === 'look' ? (
@@ -793,15 +819,15 @@ export function EntityCard({
                   ) : (
                     <ImageUp data-icon="inline-start" />
                   )}
-                  {uploading === 'look' ? '上传中' : '上传'}
+                  {uploading === 'look' ? t('entity.cardGrid.uploading') : t('entity.cardGrid.upload')}
                 </Button>
               )}
               <GenButton
                 gen={item.look?.gen}
-                label="生图"
+                label={t('entity.cardGrid.generateImage')}
                 className="flex-1"
                 testId={`gen-look-${item.id}`}
-                {...(uploadRunning ? { busyTitle: '上传中,暂不能生图' } : {})}
+                {...(uploadRunning ? { busyTitle: t('entity.cardGrid.uploadRunningGenBlocked') } : {})}
               />
             </>
           ) : (
@@ -812,15 +838,15 @@ export function EntityCard({
                 className="flex-1"
                 onClick={() => onEdit(item)}
               >
-                编辑
+                {t('common.edit')}
               </Button>
               <Button
                 variant="outline"
                 size="xs"
                 className="flex-1"
-                aria-label={`上传${item.name}形象`}
+                aria-label={t('entity.cardGrid.uploadPortrait', { name: item.name })}
                 disabled={genRunning || uploading === 'main'}
-                {...(genRunning ? { title: '生成中,暂不能上传' } : {})}
+                {...(genRunning ? { title: t('entity.cardGrid.genRunningUploadBlocked') } : {})}
                 onClick={() => fileInputRef.current?.click()}
               >
                 {uploading === 'main' ? (
@@ -828,15 +854,15 @@ export function EntityCard({
                 ) : (
                   <ImageUp data-icon="inline-start" />
                 )}
-                {uploading === 'main' ? '上传中' : '上传'}
+                {uploading === 'main' ? t('entity.cardGrid.uploading') : t('entity.cardGrid.upload')}
               </Button>
               {!item.hideGen && (
                 <GenButton
                   gen={item.gen}
-                  label="生图"
+                  label={t('entity.cardGrid.generateImage')}
                   className="flex-1"
                   testId={`gen-image-${item.id}`}
-                  {...(uploadRunning ? { busyTitle: '上传中,暂不能生图' } : {})}
+                  {...(uploadRunning ? { busyTitle: t('entity.cardGrid.uploadRunningGenBlocked') } : {})}
                 />
               )}
             </>
@@ -906,15 +932,19 @@ export function EntityCard({
       <AlertDialog open={threeViewConfirm} onOpenChange={setThreeViewConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{hasThreeView ? '重抽三视图' : '生成三视图'}</AlertDialogTitle>
+            <AlertDialogTitle>
+              {hasThreeView
+                ? t('entity.cardGrid.confirmThreeViewRegen')
+                : t('entity.cardGrid.confirmThreeViewGenerate')}
+            </AlertDialogTitle>
             <AlertDialogDescription>
               {hasThreeView
-                ? '以当前定妆照重新生成三视图(正面、侧面、背面),现有三视图会被替换。'
-                : '以当前定妆照为参考图,生成正面、侧面、背面三视图。'}
+                ? t('entity.cardGrid.threeViewRegenDetail')
+                : t('entity.cardGrid.threeViewGenerateDetail')}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction
               data-testid={`confirm-three-view-${item.id}`}
               onClick={() => {
@@ -922,7 +952,7 @@ export function EntityCard({
                 item.look?.threeViewGen?.onGenerate()
               }}
             >
-              {hasThreeView ? '确认重抽' : '生成'}
+              {hasThreeView ? t('entity.cardGrid.confirmReroll') : t('entity.cardGrid.generate')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

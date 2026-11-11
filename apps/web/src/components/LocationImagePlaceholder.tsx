@@ -1,10 +1,13 @@
+import { useTranslation } from '../i18n/index.js'
+
 /** 场地卡片空态：轻量场景插画，使用主题变量以适配明暗色。 */
 export function LocationImagePlaceholder() {
+  const { t } = useTranslation()
   return (
     <>
       <svg
         role="img"
-        aria-label="默认场地场景插画"
+        aria-label={t('entity.locationPlaceholder.aria')}
         viewBox="0 0 320 320"
         preserveAspectRatio="xMidYMid slice"
         className="absolute inset-0 h-full w-full"
@@ -50,7 +53,7 @@ export function LocationImagePlaceholder() {
         </g>
       </svg>
       <span className="absolute inset-x-0 bottom-4 mx-auto w-fit rounded-full border border-border/50 bg-background/80 px-3 py-1 text-xs font-medium text-muted-foreground shadow-sm backdrop-blur-sm">
-        上传堪景图
+        {t('entity.locationPlaceholder.upload')}
       </span>
     </>
   )

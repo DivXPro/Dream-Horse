@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import type { TFunction } from 'i18next'
 import {
   CHARACTER_COLOR_PRESETS,
   CHARACTER_GENDER_OPTIONS,
@@ -73,7 +74,8 @@ export type EntityEditDrawerProps = {
 /**
  * Per-kind field configuration: the drawer is one component whose sections
  * switch on this config, so Task 15's locations view gets its drawer by
- * passing kind='location' with zero changes here.
+ * passing kind='location' with zero changes here. All labels resolve through
+ * t() per render so a language switch re-renders the drawer copy.
  */
 type KindConfig = {
   title: string
@@ -85,60 +87,54 @@ type KindConfig = {
   hasProfile: boolean
   hasGroup: boolean
   groupLabel?: string
-  statsHeading: string
   relationTargetLabel: string
-  deleteWithScenes: (sceneCount: number) => string
-  deletePlain: string
+  relationTargetPlaceholder: string
   /** Sheet width class: Laper-style character editor is wider than location. */
   widthClass: string
 }
 
-const KIND_CONFIG: Record<EntityEditDrawerProps['kind'], KindConfig> = {
-  character: {
-    title: '编辑角色',
-    subtitle: '修改角色信息和人物设定',
-    nameLabel: '角色名称',
-    bioLabel: '人物小传',
-    hasColor: true,
-    hasProfile: true,
-    hasGroup: false,
-    statsHeading: '出场统计',
-    relationTargetLabel: '对方角色',
-    deleteWithScenes: (sceneCount) =>
-      `该角色在 ${sceneCount} 场中出场，删除后剧本中的引用将显示为未知`,
-    deletePlain: '确定删除该角色吗？此操作不可撤销。',
-    widthClass: 'sm:max-w-lg',
-  },
-  location: {
-    title: '编辑场地',
-    subtitle: '修改场地信息和描述',
-    nameLabel: '场地名称',
-    bioLabel: '场地描述',
-    hasColor: false,
-    hasProfile: false,
-    hasGroup: true,
-    groupLabel: '场地分组',
-    statsHeading: '关联统计',
-    relationTargetLabel: '对方场地',
-    deleteWithScenes: (sceneCount) =>
-      `该场地在 ${sceneCount} 场中出现，删除后剧本中的引用将显示为未知`,
-    deletePlain: '确定删除该场地吗？此操作不可撤销。',
-    widthClass: 'sm:max-w-md',
-  },
-  prop: {
-    title: '编辑道具',
-    subtitle: '修改道具信息和描述',
-    nameLabel: '道具名称',
-    bioLabel: '道具描述',
+function kindConfig(kind: EntityEditDrawerProps['kind'], t: TFunction): KindConfig {
+  if (kind === 'character') {
+    return {
+      title: t('entity.drawer.editTitle.character'),
+      subtitle: t('entity.drawer.subtitle.character'),
+      nameLabel: t('entity.drawer.nameLabel.character'),
+      bioLabel: t('entity.drawer.bioLabel.character'),
+      hasColor: true,
+      hasProfile: true,
+      hasGroup: false,
+      relationTargetLabel: t('entity.drawer.relationTargetLabel.character'),
+      relationTargetPlaceholder: t('entity.drawer.relationTargetPlaceholder.character'),
+      widthClass: 'sm:max-w-lg',
+    }
+  }
+  if (kind === 'location') {
+    return {
+      title: t('entity.drawer.editTitle.location'),
+      subtitle: t('entity.drawer.subtitle.location'),
+      nameLabel: t('entity.drawer.nameLabel.location'),
+      bioLabel: t('entity.drawer.bioLabel.location'),
+      hasColor: false,
+      hasProfile: false,
+      hasGroup: true,
+      groupLabel: t('entity.drawer.groupLabel'),
+      relationTargetLabel: t('entity.drawer.relationTargetLabel.location'),
+      relationTargetPlaceholder: t('entity.drawer.relationTargetPlaceholder.location'),
+      widthClass: 'sm:max-w-md',
+    }
+  }
+  return {
+    title: t('entity.drawer.editTitle.prop'),
+    subtitle: t('entity.drawer.subtitle.prop'),
+    nameLabel: t('entity.drawer.nameLabel.prop'),
+    bioLabel: t('entity.drawer.bioLabel.prop'),
     hasColor: false,
     hasProfile: false,
     hasGroup: false,
-    statsHeading: '关联统计',
     relationTargetLabel: '',
-    deleteWithScenes: () => '',
-    deletePlain: '确定删除该道具吗？此操作不可撤销。',
+    relationTargetPlaceholder: '',
     widthClass: 'sm:max-w-md',
-  },
+  }
 }
 
 /** The cleared state gets a sentinel value that maps back to `undefined` on
@@ -166,7 +162,7 @@ export function EntityEditDrawer({
 }: EntityEditDrawerProps) {
   const { session, entityStore } = useAppRuntime()
   const { t } = useTranslation()
-  const config = KIND_CONFIG[kind]
+  const config = kindConfig(kind, t)
   const characterEntity =
     kind === 'character' && !isNew && entityId !== undefined
       ? entityStore.getCharacter(entityId as CharacterId)
@@ -224,7 +220,7 @@ export function EntityEditDrawer({
   // through the host i18n bundle (script-core labelKey → t()); recomputed on
   // every render so a language switch re-resolves them.
   const genderSelectItems = [
-    { value: GENDER_UNSET, label: '未设置' },
+    { value: GENDER_UNSET, label: t('entity.drawer.genderUnset') },
     ...CHARACTER_GENDER_OPTIONS.map((option) => ({
       value: option.value,
       label: t(option.labelKey),
@@ -309,7 +305,7 @@ export function EntityEditDrawer({
   const peerName = (id: string): string =>
     (kind === 'character'
       ? entityStore.getCharacter(id as CharacterId)?.name
-      : entityStore.getLocation(id as LocationId)?.name) ?? '未知'
+      : entityStore.getLocation(id as LocationId)?.name) ?? t('entity.drawer.unknownPeer')
 
   const save = () => {
     if (kind === 'character') {
@@ -321,7 +317,7 @@ export function EntityEditDrawer({
           color: DEFAULT_CHARACTER_COLOR,
           createdAt: Date.now(),
         }),
-        name: name.trim() === '' ? (current?.name ?? '未命名角色') : name.trim(),
+        name: name.trim() === '' ? (current?.name ?? t('entity.drawer.unnamed.character')) : name.trim(),
         color: color === '' ? (current?.color ?? DEFAULT_CHARACTER_COLOR) : color,
       }
       if (bio.trim() === '') delete next.bio
@@ -345,7 +341,7 @@ export function EntityEditDrawer({
           name: '',
           createdAt: Date.now(),
         }),
-        name: name.trim() === '' ? (current?.name ?? '未命名道具') : name.trim(),
+        name: name.trim() === '' ? (current?.name ?? t('entity.drawer.unnamed.prop')) : name.trim(),
       }
       if (bio.trim() === '') delete next.description
       else next.description = bio.trim()
@@ -364,7 +360,7 @@ export function EntityEditDrawer({
           name: '',
           createdAt: Date.now(),
         }),
-        name: name.trim() === '' ? (current?.name ?? '未命名场地') : name.trim(),
+        name: name.trim() === '' ? (current?.name ?? t('entity.drawer.unnamed.location')) : name.trim(),
       }
       if (bio.trim() === '') delete next.description
       else next.description = bio
@@ -411,6 +407,15 @@ export function EntityEditDrawer({
     onOpenChange(false)
   }
 
+  const deleteTitle = isNew
+    ? t('entity.drawer.cancelCreateTitle')
+    : t(`entity.drawer.deleteTitle.${kind}`)
+  const deleteDescription = isNew
+    ? t('entity.drawer.cancelCreateDetail')
+    : sceneCount > 0 && kind !== 'prop'
+      ? t(`entity.drawer.deleteWithScenes.${kind}`, { sceneCount })
+      : t(`entity.drawer.deleteConfirm.${kind}`)
+
   return (
     <>
       {/* disablePointerDismissal is conditional: normally clicking the
@@ -427,9 +432,7 @@ export function EntityEditDrawer({
         >
           <SheetHeader>
             <SheetTitle>
-              {isNew
-                ? `新建${kind === 'character' ? '角色' : kind === 'prop' ? '道具' : '场地'}`
-                : config.title}
+              {isNew ? t(`entity.drawer.newTitle.${kind}`) : config.title}
             </SheetTitle>
             <SheetDescription>{config.subtitle}</SheetDescription>
           </SheetHeader>
@@ -438,7 +441,7 @@ export function EntityEditDrawer({
             {/* ── 基本信息区块 ── */}
             <Card>
               <CardHeader>
-                <CardTitle className="text-sm">基本信息</CardTitle>
+                <CardTitle className="text-sm">{t('entity.drawer.basicInfo')}</CardTitle>
               </CardHeader>
               <CardContent className="flex flex-col gap-4">
                 {/* 名称 */}
@@ -457,7 +460,7 @@ export function EntityEditDrawer({
                 {kind === 'prop' && (
                   <div className="flex flex-col gap-1.5">
                     <label htmlFor="entity-category-input" className="text-sm font-medium">
-                      道具分类
+                      {t('entity.drawer.categoryLabel')}
                     </label>
                     <Input
                       id="entity-category-input"
@@ -470,13 +473,13 @@ export function EntityEditDrawer({
                 {/* 色板（character） */}
                 {config.hasColor && (
                   <div className="flex flex-col gap-1.5">
-                    <span className="text-sm font-medium">角色颜色</span>
-                    <div role="group" aria-label="角色颜色" className="flex flex-wrap gap-2">
+                    <span className="text-sm font-medium">{t('entity.drawer.characterColor')}</span>
+                    <div role="group" aria-label={t('entity.drawer.characterColor')} className="flex flex-wrap gap-2">
                       {CHARACTER_COLOR_PRESETS.map((preset) => (
                         <button
                           key={preset.name}
                           type="button"
-                          aria-label={`颜色 ${preset.name}`}
+                          aria-label={t('entity.drawer.colorPreset', { name: preset.name })}
                           aria-pressed={color === preset.name}
                           onClick={() => setColor(preset.name)}
                           className="size-6 rounded-full ring-offset-2 ring-offset-background transition-shadow data-[pressed=true]:ring-2 data-[pressed=true]:ring-foreground"
@@ -507,13 +510,13 @@ export function EntityEditDrawer({
                   <>
                     <div className="flex gap-3">
                       <div className="flex flex-1 flex-col gap-1.5">
-                        <span className="text-sm font-medium">性别</span>
+                        <span className="text-sm font-medium">{t('entity.drawer.genderLabel')}</span>
                         <Select
                           items={genderSelectItems}
                           value={gender}
                           onValueChange={(value) => setGender(value as CharacterGender)}
                         >
-                          <SelectTrigger aria-label="性别" className="w-full max-w-56">
+                          <SelectTrigger aria-label={t('entity.drawer.genderLabel')} className="w-full max-w-56">
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent alignItemWithTrigger={false}>
@@ -527,7 +530,7 @@ export function EntityEditDrawer({
                       </div>
                       <div className="flex flex-1 flex-col gap-1.5">
                         <label htmlFor="entity-age-input" className="text-sm font-medium">
-                          年龄
+                          {t('entity.drawer.ageLabel')}
                         </label>
                         <Input
                           id="entity-age-input"
@@ -541,7 +544,7 @@ export function EntityEditDrawer({
                     </div>
                     <div className="flex flex-col gap-1.5">
                       <label htmlFor="entity-occupation-input" className="text-sm font-medium">
-                        职业/身份
+                        {t('entity.drawer.occupationLabel')}
                       </label>
                       <Input
                         id="entity-occupation-input"
@@ -574,15 +577,15 @@ export function EntityEditDrawer({
             {config.hasProfile && (
               <Card>
                 <CardHeader>
-                  <CardTitle className="text-sm">形象描述</CardTitle>
+                  <CardTitle className="text-sm">{t('entity.drawer.appearanceLabel')}</CardTitle>
                   <CardDescription className="text-xs">
-                    外貌、气质等外形设定,与人物小传相互独立
+                    {t('entity.drawer.appearanceHint')}
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
                   <Textarea
                     id="entity-appearance-input"
-                    aria-label="形象描述"
+                    aria-label={t('entity.drawer.appearanceLabel')}
                     value={appearance}
                     onChange={(event) => setAppearance(event.target.value)}
                   />
@@ -605,7 +608,7 @@ export function EntityEditDrawer({
             {kind === 'character' && (
               <Card>
                 <CardHeader>
-                  <CardTitle className="text-sm">关系</CardTitle>
+                  <CardTitle className="text-sm">{t('entity.drawer.relationsHeading')}</CardTitle>
                 </CardHeader>
                 <CardContent className="flex flex-col gap-3">
                   {relations.map((relation) => {
@@ -624,11 +627,11 @@ export function EntityEditDrawer({
                         <Button
                           variant="ghost"
                           size="xs"
-                          aria-label={`删除与${otherName}的关系`}
+                          aria-label={t('entity.drawer.deleteRelationAria', { name: otherName })}
                           className="ml-auto"
                           onClick={() => removeRelation(relation.id)}
                         >
-                          删除
+                          {t('common.delete')}
                         </Button>
                       </div>
                     )
@@ -641,7 +644,7 @@ export function EntityEditDrawer({
                       value={relationTo}
                       onValueChange={(value) => setRelationTo(value)}
                     >                      <SelectTrigger aria-label={config.relationTargetLabel} className="w-36">
-                        <SelectValue placeholder={`选择${config.relationTargetLabel.slice(2)}`} />
+                        <SelectValue placeholder={config.relationTargetPlaceholder} />
                       </SelectTrigger>
                       <SelectContent alignItemWithTrigger={false}>
                         {peers.map((peer) => (
@@ -652,11 +655,11 @@ export function EntityEditDrawer({
                       </SelectContent>
                     </Select>
                     <label htmlFor="relation-label-input" className="sr-only">
-                      关系标签
+                      {t('entity.drawer.relationLabelPlaceholder')}
                     </label>
                     <Input
                       id="relation-label-input"
-                      placeholder="关系标签"
+                      placeholder={t('entity.drawer.relationLabelPlaceholder')}
                       value={relationLabel}
                       onChange={(event) => setRelationLabel(event.target.value)}
                     />
@@ -666,7 +669,7 @@ export function EntityEditDrawer({
                       disabled={relationTo === null || relationLabel.trim() === ''}
                       onClick={addRelation}
                     >
-                      添加关系
+                      {t('entity.drawer.addRelation')}
                     </Button>
                   </div>
                 </CardContent>
@@ -676,9 +679,9 @@ export function EntityEditDrawer({
 
           <SheetFooter className="sticky bottom-0 z-10 flex-row justify-between border-t bg-popover">
             <Button variant="destructive" onClick={() => setConfirmOpen(true)}>
-              删除
+              {t('common.delete')}
             </Button>
-            <Button onClick={save}>保存</Button>
+            <Button onClick={save}>{t('common.save')}</Button>
           </SheetFooter>
         </SheetContent>
       </Sheet>
@@ -686,19 +689,15 @@ export function EntityEditDrawer({
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{isNew ? '取消创建' : config.title.replace('编辑', '删除')}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {isNew
-                ? '确定取消创建吗？未保存的信息将丢失。'
-                : sceneCount > 0
-                  ? config.deleteWithScenes(sceneCount)
-                  : config.deletePlain}
-            </AlertDialogDescription>
+            <AlertDialogTitle>{deleteTitle}</AlertDialogTitle>
+            <AlertDialogDescription>{deleteDescription}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel onClick={() => setConfirmOpen(false)}>取消</AlertDialogCancel>
+            <AlertDialogCancel onClick={() => setConfirmOpen(false)}>
+              {t('common.cancel')}
+            </AlertDialogCancel>
             <AlertDialogAction variant="destructive" onClick={confirmDelete}>
-              确认删除
+              {t('entity.drawer.confirmDelete')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

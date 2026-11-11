@@ -1,5 +1,6 @@
 import type { LucideIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { useTranslation } from '../i18n/index.js'
 
 export type EntityListRow = {
   id: string
@@ -25,15 +26,16 @@ export function EntityListTable({
   emptyIcon: LucideIcon
   onEdit: (id: string) => void
 }) {
+  const { t } = useTranslation()
   return (
     <table className="w-full text-sm">
       <thead>
         <tr className="border-b border-border text-left text-xs text-muted-foreground">
-          <th className="py-2 pr-4 font-medium">图片</th>
-          <th className="py-2 pr-4 font-medium">名称</th>
+          <th className="py-2 pr-4 font-medium">{t('entity.listTable.image')}</th>
+          <th className="py-2 pr-4 font-medium">{t('entity.listTable.name')}</th>
           <th className="py-2 pr-4 font-medium">{classificationLabel}</th>
-          <th className="py-2 pr-4 font-medium">描述</th>
-          <th className="py-2 font-medium">操作</th>
+          <th className="py-2 pr-4 font-medium">{t('entity.listTable.description')}</th>
+          <th className="py-2 font-medium">{t('entity.listTable.actions')}</th>
         </tr>
       </thead>
       <tbody>
@@ -59,7 +61,7 @@ export function EntityListTable({
             </td>
             <td className="py-2">
               <Button variant="outline" size="xs" onClick={() => onEdit(row.id)}>
-                编辑{row.name}
+                {t('entity.listTable.editName', { name: row.name })}
               </Button>
             </td>
           </tr>
