@@ -291,8 +291,11 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
 
 /**
  * Execute a client-side (script document) tool against the live drama.
- * All document writes go through DramaSession/commands, so they appear in
- * the editor instantly and join the Loro undo stack.
+ * All document writes go through DramaSession/commands (session-side Loro
+ * writes, not PM transactions). The editor's session-write bridge
+ * (script-react script-commands.ts) picks these up by commit origin and
+ * rebuilds the mounted editor, so they appear instantly and join the Loro
+ * undo stack.
  */
 export async function dispatchClientToolCall(
   runtime: AppRuntime,

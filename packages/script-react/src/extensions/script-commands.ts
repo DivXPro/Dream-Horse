@@ -1,6 +1,9 @@
 import { Extension } from '@tiptap/core'
 import type { CommandProps, Editor } from '@tiptap/core'
+import { Fragment, Slice } from '@tiptap/pm/model'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
+import { Plugin, PluginKey } from '@tiptap/pm/state'
+import type { EditorView } from '@tiptap/pm/view'
 import { createId, createScene } from '@dreamloom/script-core'
 import type {
   EntityDictionary,
@@ -13,11 +16,12 @@ import type {
 import {
   LoroSyncPlugin,
   LoroUndoPlugin,
+  createNodeFromLoroObj,
   loroSyncPluginKey,
   redo as loroRedo,
   undo as loroUndo,
 } from 'loro-prosemirror'
-import type { LoroDocType } from 'loro-prosemirror'
+import type { LoroDocType, LoroNode, LoroNodeMapping } from 'loro-prosemirror'
 import { ScriptTabCycleExtension } from './script-tab-cycle.js'
 import { EntityMentionSuggestion } from './entity-mention-suggestion.js'
 import { BlockDragHandleExtension } from './block-drag-handle.js'
@@ -99,6 +103,66 @@ export const SessionBridgeExtension = (
     },
   })
 
+// ─── Session-side write bridge ───────────────────────────────────────────────
+//
+// loro-prosemirror 的 Loro→PM 重建只响应「非本地来源或 undo」的事件;
+// session 侧写入(agent 客户端工具 create_scene / append_blocks /
+// update_block / delete_block / move_block,统一走
+// DramaSession.transaction(origin='local'))发出的事件被绑定层忽略,已挂载
+// 的编辑器永远收不到——侧栏投影直接读 Loro 会更新,正文却停留在旧快照
+// (极端情况正文整块空白,刷新页面 init 全量重建才恢复)。这里订阅本集
+// script 容器,按 origin 识别这类写入,用与绑定自带重建相同的路径(全量
+// createNodeFromLoroObj + 换新内部 mapping)把 Loro 灌回 PM。判别:
+//   loroSyncPlugin / sys:init → 绑定自己的 PM→Loro 回写 / init,回灌会成环
+//   undo                      → 绑定自己重建
+//   非 local(import/checkout) → 绑定自己重建
+//   其余 local(origin='local')→ session 侧写入,绑定忽略,由这里重建
+
+const SESSION_WRITE_BRIDGE_KEY = new PluginKey('sessionWriteBridge')
+
+function rebuildPmFromSessionWrite(view: EditorView) {
+  const sync = loroSyncPluginKey.getState(view.state)
+  if (!sync || view.isDestroyed || !sync.containerId) return
+  const container = sync.doc.getContainerById(sync.containerId) as LoroNode | undefined
+  if (!container) return
+  // 全新 mapping:createNodeFromLoroObj 会为每个 Loro 容器登记它新建出的 PM
+  // 节点;旧 mapping 里的节点属于被替换掉的旧文档,继续留用会让后续增量
+  // 同步(PM→Loro)按旧节点找容器而错位。
+  const mapping: LoroNodeMapping = new Map()
+  const node = createNodeFromLoroObj(view.state.schema, container, mapping)
+  const tr = view.state.tr.replace(
+    0,
+    view.state.doc.content.size,
+    new Slice(Fragment.from(node), 0, 0),
+  )
+  // update-state 分支会把新 mapping 合并回绑定状态(与绑定 init 时一致)。
+  // 与绑定自带重建(updateNodeOnLoroEvent)相同的取舍:docChanged 会让绑定的
+  // appendTransaction 追加一次 PM→Loro 核对回写,内容已相等,实际零写入。
+  tr.setMeta(loroSyncPluginKey, { type: 'update-state', state: { mapping } })
+  view.dispatch(tr)
+}
+
+function createSessionWriteBridgePlugin() {
+  return new Plugin({
+    key: SESSION_WRITE_BRIDGE_KEY,
+    view: (view) => {
+      const sync = loroSyncPluginKey.getState(view.state)
+      const container = sync?.containerId
+        ? sync.doc.getContainerById(sync.containerId)
+        : undefined
+      if (!container) return {}
+      const unsubscribe = container.subscribe((event) => {
+        if (view.isDestroyed) return
+        if (event.by !== 'local') return
+        const origin = event.origin
+        if (origin === 'undo' || origin === 'loroSyncPlugin' || origin === 'sys:init') return
+        rebuildPmFromSessionWrite(view)
+      })
+      return { destroy: () => unsubscribe() }
+    },
+  })
+}
+
 // ─── Loro bridge ─────────────────────────────────────────────────────────────
 
 export const LoroBridgeExtension = (session: DramaSession, episodeId: EpisodeId) => {
@@ -112,6 +176,7 @@ export const LoroBridgeExtension = (session: DramaSession, episodeId: EpisodeId)
           containerId: binding.containerId,
         }),
         LoroUndoPlugin({ doc: binding.doc as LoroDocType }),
+        createSessionWriteBridgePlugin(),
       ]
     },
   })
