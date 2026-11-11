@@ -1,0 +1,117 @@
+import { describe, expect, test } from 'vitest'
+import {
+  LEGACY_READ_TOOL_NAMES,
+  summarizeTool,
+  toolImpactOf,
+  toolLabelKey,
+  toolMetadataOf,
+  toolNameOf,
+  type ToolPart,
+} from './tool-presentation.js'
+
+const part = (over: Partial<ToolPart> & { type: string }): ToolPart => ({
+  toolCallId: 'tc1',
+  state: 'output-available',
+  ...over,
+})
+
+describe('tool names', () => {
+  test('static and dynamic tool parts resolve the same way', () => {
+    expect(toolNameOf(part({ type: 'tool-list_characters' }))).toBe('list_characters')
+    expect(toolNameOf(part({ type: 'dynamic-tool', toolName: 'read_script' }))).toBe('read_script')
+    expect(toolNameOf(part({ type: 'dynamic-tool' }))).toBe('unknown')
+  })
+})
+
+describe('tool impact', () => {
+  test('valid metadata wins', () => {
+    expect(toolImpactOf(part({ type: 'tool-list_characters', toolMetadata: { impact: 'read' } }))).toBe('read')
+    expect(toolImpactOf(part({ type: 'tool-upsert_character', toolMetadata: { impact: 'write' } }))).toBe('write')
+  })
+
+  test('new metadata wins over the legacy whitelist', () => {
+    expect(toolImpactOf(part({ type: 'tool-read_script', toolMetadata: { impact: 'write' } }))).toBe('write')
+  })
+
+  test('missing metadata falls back to legacy read names only', () => {
+    expect(toolImpactOf(part({ type: 'tool-read_script' }))).toBe('read')
+    expect(toolImpactOf(part({ type: 'tool-get_shots_by_scene' }))).toBe('read')
+    // 旧写工具与未知工具不得默认折叠成 read。
+    expect(toolImpactOf(part({ type: 'tool-delete_character' }))).toBe('unknown')
+    expect(toolImpactOf(part({ type: 'tool-get_job_status' }))).toBe('unknown')
+    expect(toolImpactOf(part({ type: 'tool-never_seen' }))).toBe('unknown')
+  })
+
+  test('invalid metadata is unknown, never read', () => {
+    expect(toolImpactOf(part({ type: 'tool-list_characters', toolMetadata: { impact: 'bogus' } }))).toBe('unknown')
+    expect(toolImpactOf(part({ type: 'tool-list_characters', toolMetadata: [] as unknown as Record<string, unknown> }))).toBe('unknown')
+  })
+
+  test('invalid resource is ignored but a valid impact survives', () => {
+    expect(toolMetadataOf(part({ type: 'tool-upsert_prop', toolMetadata: { impact: 'write', resource: 'nope' } }))).toEqual({
+      impact: 'write',
+    })
+  })
+
+  test('legacy whitelist contains only read-only tools', () => {
+    expect(LEGACY_READ_TOOL_NAMES.has('list_world_settings')).toBe(true)
+    expect(LEGACY_READ_TOOL_NAMES.has('load_agent_skill')).toBe(true)
+    expect(LEGACY_READ_TOOL_NAMES.has('create_scene')).toBe(false)
+    expect(LEGACY_READ_TOOL_NAMES.has('get_job_status')).toBe(false)
+  })
+})
+
+describe('tool labels', () => {
+  test('known tools map to agent.tool keys', () => {
+    expect(toolLabelKey('list_characters')).toBe('agent.tool.listCharacters')
+    expect(toolLabelKey('list_world_settings')).toBe('agent.tool.listWorldSettings')
+    expect(toolLabelKey('read_attachment')).toBe('agent.tool.readAttachment')
+    expect(toolLabelKey('create_production_shots')).toBe('agent.tool.createProductionShots')
+    expect(toolLabelKey('upsert_location_relation')).toBe('agent.tool.upsertLocationRelation')
+  })
+
+  test('unknown tools have no label key (caller falls back to the raw name)', () => {
+    expect(toolLabelKey('never_seen')).toBeUndefined()
+  })
+})
+
+describe('tool summaries', () => {
+  test('entity name is shown without raw JSON', () => {
+    expect(summarizeTool(part({ type: 'tool-upsert_prop', output: { prop: { id: 'p1', name: '青铜罗经' } } }))).toEqual({
+      key: 'agent.toolSummary.entitySaved',
+      params: { name: '青铜罗经' },
+    })
+  })
+
+  test('list counts for world settings and attachments', () => {
+    expect(summarizeTool(part({ type: 'tool-list_world_settings', output: { worldSettings: [{}, {}] } }))).toEqual({
+      key: 'agent.toolSummary.worldSettings',
+      params: { count: 2 },
+    })
+    expect(summarizeTool(part({ type: 'tool-list_session_attachments', output: { attachments: [{}] } }))).toEqual({
+      key: 'agent.toolSummary.attachments',
+      params: { count: 1 },
+    })
+  })
+
+  test('attachment read reports the total character count', () => {
+    expect(summarizeTool(part({ type: 'tool-read_attachment', output: { content: '正文', totalChars: 42 } }))).toEqual({
+      key: 'agent.toolSummary.attachmentRead',
+      params: { count: 42 },
+    })
+  })
+
+  test('batch shot writes report the shot count', () => {
+    expect(summarizeTool(part({ type: 'tool-create_storyboard_shots', output: { shotIds: ['a', 'b'] } }))).toEqual({
+      key: 'agent.toolSummary.shotsWritten',
+      params: { count: 2 },
+    })
+  })
+
+  test('missing or unknown fields degrade to a safe confirmation', () => {
+    expect(summarizeTool(part({ type: 'tool-create_scene', output: undefined }))).toEqual({ key: 'agent.toolSummary.done' })
+    expect(summarizeTool(part({ type: 'tool-create_scene', output: { raw: '{secret}' } }))).toEqual({
+      key: 'agent.toolSummary.done',
+    })
+  })
+})

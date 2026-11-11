@@ -1,0 +1,220 @@
+/**
+ * Presentation adapter for Agent tool parts: names, labels, result summaries
+ * and the read/write classification used by the activity feed. Everything here
+ * is pure — components resolve the returned i18n keys with `t()`.
+ */
+export type ToolPart = {
+  type: string
+  toolCallId: string
+  /** Present on dynamic tool parts (`type: 'dynamic-tool'`). */
+  toolName?: string
+  state: 'input-streaming' | 'input-available' | 'output-available' | 'output-error'
+  input?: unknown
+  output?: unknown
+  errorText?: string
+  /** AI SDK propagates the tool definition's static metadata here. */
+  toolMetadata?: Record<string, unknown>
+}
+
+export type ToolImpact = 'read' | 'write'
+
+export type ToolResource =
+  | 'character'
+  | 'location'
+  | 'prop'
+  | 'world-setting'
+  | 'scene'
+  | 'storyboard-shot'
+  | 'production-roll'
+  | 'relationship'
+  | 'preference'
+  | 'image-job'
+  | 'video-job'
+  | 'attachment'
+  | 'skill'
+  | 'asset'
+  | 'script'
+
+export type ToolMetadata = {
+  impact: ToolImpact
+  resource?: ToolResource
+}
+
+/** 结果摘要不携带翻译后文本，只带 i18n key + 插值参数；渲染侧经 t() 展开。 */
+export type LocalizedText = { key: string; params?: Record<string, string | number> }
+
+const TOOL_RESOURCES: ReadonlySet<string> = new Set<ToolResource>([
+  'character',
+  'location',
+  'prop',
+  'world-setting',
+  'scene',
+  'storyboard-shot',
+  'production-roll',
+  'relationship',
+  'preference',
+  'image-job',
+  'video-job',
+  'attachment',
+  'skill',
+  'asset',
+  'script',
+])
+
+export function toolNameOf(part: ToolPart): string {
+  if (part.type === 'dynamic-tool') return part.toolName ?? 'unknown'
+  return part.type.startsWith('tool-') ? part.type.slice('tool-'.length) : part.type
+}
+
+/**
+ * Runtime whitelist check: malformed metadata is ignored (never interpreted
+ * as read). An unknown resource is dropped while a valid impact survives.
+ */
+export function toolMetadataOf(part: ToolPart): ToolMetadata | null {
+  const raw = part.toolMetadata
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const impact = raw['impact']
+  if (impact !== 'read' && impact !== 'write') return null
+  const resource = raw['resource']
+  return typeof resource === 'string' && TOOL_RESOURCES.has(resource)
+    ? { impact, resource: resource as ToolResource }
+    : { impact }
+}
+
+/**
+ * Old transcripts predate tool metadata. Only this frozen set of read-only
+ * tools may fold without metadata; new tools must declare metadata instead of
+ * growing the list.
+ */
+export const LEGACY_READ_TOOL_NAMES: ReadonlySet<string> = new Set([
+  'list_characters',
+  'get_character',
+  'list_locations',
+  'list_props',
+  'get_prop',
+  'list_world_settings',
+  'get_world_setting',
+  'list_assets',
+  'list_image_providers',
+  'list_video_providers',
+  'get_preferences',
+  'read_script',
+  'get_shots_by_scene',
+  'list_session_attachments',
+  'read_attachment',
+  'load_agent_skill',
+])
+
+export function toolImpactOf(part: ToolPart): ToolImpact | 'unknown' {
+  // Metadata present but malformed is a bug/forward-compat case: surface the
+  // tool independently instead of silently folding it as read.
+  if (part.toolMetadata !== undefined) {
+    return toolMetadataOf(part)?.impact ?? 'unknown'
+  }
+  return LEGACY_READ_TOOL_NAMES.has(toolNameOf(part)) ? 'read' : 'unknown'
+}
+
+/** Friendly tool card names: tool name → i18n key (agent.tool.*). */
+const TOOL_LABEL_KEYS: Record<string, string> = {
+  list_characters: 'agent.tool.listCharacters',
+  get_character: 'agent.tool.getCharacter',
+  upsert_character: 'agent.tool.upsertCharacter',
+  delete_character: 'agent.tool.deleteCharacter',
+  list_locations: 'agent.tool.listLocations',
+  upsert_location: 'agent.tool.upsertLocation',
+  delete_location: 'agent.tool.deleteLocation',
+  list_props: 'agent.tool.listProps',
+  get_prop: 'agent.tool.getProp',
+  upsert_prop: 'agent.tool.upsertProp',
+  delete_prop: 'agent.tool.deleteProp',
+  list_world_settings: 'agent.tool.listWorldSettings',
+  get_world_setting: 'agent.tool.getWorldSetting',
+  upsert_world_setting: 'agent.tool.upsertWorldSetting',
+  delete_world_setting: 'agent.tool.deleteWorldSetting',
+  list_assets: 'agent.tool.listAssets',
+  list_image_providers: 'agent.tool.listImageProviders',
+  generate_character_image: 'agent.tool.generateCharacterImage',
+  generate_location_image: 'agent.tool.generateLocationImage',
+  generate_prop_image: 'agent.tool.generatePropImage',
+  generate_storyboard_image: 'agent.tool.generateStoryboardImage',
+  list_video_providers: 'agent.tool.listVideoProviders',
+  create_video_job: 'agent.tool.createVideoJob',
+  get_job_status: 'agent.tool.getJobStatus',
+  get_preferences: 'agent.tool.getPreferences',
+  set_preference: 'agent.tool.setPreference',
+  read_script: 'agent.tool.readScript',
+  create_scene: 'agent.tool.createScene',
+  append_blocks: 'agent.tool.appendBlocks',
+  update_block: 'agent.tool.updateBlock',
+  delete_block: 'agent.tool.deleteBlock',
+  create_character_cue: 'agent.tool.createCharacterCue',
+  set_scene_status: 'agent.tool.setSceneStatus',
+  move_block: 'agent.tool.moveBlock',
+  get_shots_by_scene: 'agent.tool.getShotsByScene',
+  create_storyboard_shots: 'agent.tool.createStoryboardShots',
+  create_production_shots: 'agent.tool.createProductionShots',
+  update_storyboard_shot: 'agent.tool.updateStoryboardShot',
+  delete_storyboard_shot: 'agent.tool.deleteStoryboardShot',
+  delete_storyboard_shots: 'agent.tool.deleteStoryboardShots',
+  upsert_character_relation: 'agent.tool.upsertCharacterRelation',
+  delete_character_relation: 'agent.tool.deleteCharacterRelation',
+  upsert_location_relation: 'agent.tool.upsertLocationRelation',
+  delete_location_relation: 'agent.tool.deleteLocationRelation',
+  list_session_attachments: 'agent.tool.listSessionAttachments',
+  read_attachment: 'agent.tool.readAttachment',
+  load_agent_skill: 'agent.tool.loadAgentSkill',
+}
+
+export function toolLabelKey(name: string): string | undefined {
+  return TOOL_LABEL_KEYS[name]
+}
+
+export function summarizeTool(part: ToolPart): LocalizedText | null {
+  const output = part.output
+  if (output == null) return { key: 'agent.toolSummary.done' }
+  if (typeof output !== 'object') return { key: 'agent.toolSummary.done' }
+  const o = output as Record<string, unknown>
+  if (Array.isArray(o['characters'])) {
+    const first = (o['characters'][0] as { name?: string } | undefined)?.name
+    return first
+      ? { key: 'agent.toolSummary.characterList', params: { count: o['characters'].length, firstName: first } }
+      : { key: 'agent.toolSummary.characterCount', params: { count: o['characters'].length } }
+  }
+  if (Array.isArray(o['locations'])) return { key: 'agent.toolSummary.locations', params: { count: o['locations'].length } }
+  if (Array.isArray(o['props'])) return { key: 'agent.toolSummary.props', params: { count: o['props'].length } }
+  if (Array.isArray(o['worldSettings']))
+    return { key: 'agent.toolSummary.worldSettings', params: { count: o['worldSettings'].length } }
+  if (Array.isArray(o['assets'])) return { key: 'agent.toolSummary.assets', params: { count: o['assets'].length } }
+  if (Array.isArray(o['attachments']))
+    return { key: 'agent.toolSummary.attachments', params: { count: o['attachments'].length } }
+  if (Array.isArray(o['preferences']))
+    return { key: 'agent.toolSummary.preferencesRead', params: { count: o['preferences'].length } }
+  if (typeof o['content'] === 'string' && typeof o['totalChars'] === 'number')
+    return { key: 'agent.toolSummary.attachmentRead', params: { count: o['totalChars'] } }
+  if (typeof o['jobId'] === 'string') {
+    return typeof o['status'] === 'string'
+      ? { key: 'agent.toolSummary.jobSubmittedWithStatus', params: { jobId: o['jobId'], status: o['status'] } }
+      : { key: 'agent.toolSummary.jobSubmitted', params: { jobId: o['jobId'] } }
+  }
+  if (o['found'] === true) {
+    return typeof o['status'] === 'string'
+      ? { key: 'agent.toolSummary.jobStatus', params: { status: o['status'] } }
+      : { key: 'agent.toolSummary.jobFound' }
+  }
+  if (o['found'] === false) return { key: 'agent.toolSummary.jobMissing' }
+  if (Array.isArray(o['shotIds']))
+    return { key: 'agent.toolSummary.shotsWritten', params: { count: o['shotIds'].length } }
+  if (Array.isArray(o['blockIds']))
+    return { key: 'agent.toolSummary.blocksWritten', params: { count: o['blockIds'].length } }
+  if (o['deleted'] === true) return { key: 'agent.toolSummary.deleted' }
+  if (o['deleted'] === false) return { key: 'agent.toolSummary.notDeleted' }
+  // 单个实体(人物/场地/道具/偏好条目等):尽量带出名称,否则只确认完成——
+  // 刻意不展示原始 JSON,工具返回数据面向模型而非用户。
+  const entity = o['character'] ?? o['location'] ?? o['prop'] ?? o['worldSetting']
+  if (entity && typeof entity === 'object') {
+    const name = (entity as { name?: string }).name
+    if (typeof name === 'string' && name) return { key: 'agent.toolSummary.entitySaved', params: { name } }
+  }
+  if (typeof o['key'] === 'string') return { key: 'agent.toolSummary.keyWritten', params: { key: o['key'] } }
+  return { key: 'agent.toolSummary.done' }
+}
