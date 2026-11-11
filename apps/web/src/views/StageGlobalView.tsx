@@ -31,6 +31,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { useTranslation } from '@/i18n'
+import type { TFunction } from 'i18next'
 import {
   Select,
   SelectContent,
@@ -53,8 +55,8 @@ function apiOptions(dramaId: string, fetchFn?: typeof fetch): StageApiOptions {
   }
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : '操作失败，请重试'
+function errorMessage(error: unknown, t: TFunction): string {
+  return error instanceof Error ? error.message : t('stage.operationFailed')
 }
 
 function EmptyCatalog({ title, description }: { title: string; description: string }) {
@@ -68,6 +70,7 @@ function EmptyCatalog({ title, description }: { title: string; description: stri
 }
 
 export function StageGlobalView({ dramas, fetchFn }: StageGlobalViewProps) {
+  const { t } = useTranslation()
   const targetSelectId = useId()
   const modelSelectId = useId()
   const [tab, setTab] = useState<'scenes' | 'models'>('scenes')
@@ -108,11 +111,11 @@ export function StageGlobalView({ dramas, fetchFn }: StageGlobalViewProps) {
     try {
       setScenes(await listStageScenes(apiOptions('global', fetchFn)))
     } catch (error) {
-      setLoadError(errorMessage(error))
+      setLoadError(errorMessage(error, t))
     } finally {
       setLoading(false)
     }
-  }, [fetchFn])
+  }, [fetchFn, t])
 
   const loadGlobalModels = useCallback(async () => {
     setModelsLoading(true)
@@ -123,11 +126,11 @@ export function StageGlobalView({ dramas, fetchFn }: StageGlobalViewProps) {
       setGlobalModels(await source.listEntries('model'))
       setGlobalModelsLoaded(true)
     } catch (error) {
-      setModelsError(errorMessage(error))
+      setModelsError(errorMessage(error, t))
     } finally {
       setModelsLoading(false)
     }
-  }, [fetchFn])
+  }, [fetchFn, t])
 
   const loadDramaModels = useCallback(async () => {
     const dramaId = selectedDramaId
@@ -140,9 +143,9 @@ export function StageGlobalView({ dramas, fetchFn }: StageGlobalViewProps) {
       if (requestId !== dramaModelsRequest.current) return
       setDramaModels({ dramaId, entries })
     } catch (error) {
-      if (requestId === dramaModelsRequest.current) setModelsError(errorMessage(error))
+      if (requestId === dramaModelsRequest.current) setModelsError(errorMessage(error, t))
     }
-  }, [fetchFn, selectedDramaId])
+  }, [fetchFn, selectedDramaId, t])
 
   useEffect(() => {
     void loadScenes()
@@ -162,10 +165,10 @@ export function StageGlobalView({ dramas, fetchFn }: StageGlobalViewProps) {
     setOperationError(null)
     try {
       await importStageScene(apiOptions(importDramaId, fetchFn), importTarget.id)
-      toast.success(`已将「${importTarget.name}」导入所选剧目`)
+      toast.success(t('stage.views.global.importSceneSuccess', { name: importTarget.name }))
       setImportTarget(null)
     } catch (error) {
-      setOperationError(errorMessage(error))
+      setOperationError(errorMessage(error, t))
     } finally {
       setPending(false)
     }
@@ -180,9 +183,9 @@ export function StageGlobalView({ dramas, fetchFn }: StageGlobalViewProps) {
     try {
       await importStageLibraryEntry(apiOptions(dramaId, fetchFn), entry.id)
       if (requestId === dramaModelsRequest.current) await loadDramaModels()
-      toast.success(`已导入模型「${entry.name}」`)
+      toast.success(t('stage.views.global.importModelSuccess', { name: entry.name }))
     } catch (error) {
-      setModelsError(errorMessage(error))
+      setModelsError(errorMessage(error, t))
     } finally {
       setPending(false)
     }
@@ -196,10 +199,10 @@ export function StageGlobalView({ dramas, fetchFn }: StageGlobalViewProps) {
     try {
       await publishStageLibraryEntry(apiOptions(dramaId, fetchFn), entry.id)
       await loadGlobalModels()
-      toast.success(`已将模型「${entry.name}」发布到全局`)
+      toast.success(t('stage.views.global.publishModelSuccess', { name: entry.name }))
       setPublishTarget(null)
     } catch (error) {
-      setOperationError(errorMessage(error))
+      setOperationError(errorMessage(error, t))
     } finally {
       setPending(false)
     }
@@ -219,7 +222,7 @@ export function StageGlobalView({ dramas, fetchFn }: StageGlobalViewProps) {
       <label htmlFor={id} className="text-sm font-medium">{label}</label>
       <Select value={value} onValueChange={(next) => onChange(next as string)}>
         <SelectTrigger id={id} aria-label={label} className="w-full">
-          <SelectValue placeholder="选择剧目">
+          <SelectValue placeholder={t('stage.views.global.selectDramaPlaceholder')}>
             {dramas.find((drama) => drama.id === value)?.name ?? value}
           </SelectValue>
         </SelectTrigger>
@@ -243,47 +246,47 @@ export function StageGlobalView({ dramas, fetchFn }: StageGlobalViewProps) {
       <div className="mx-auto w-full max-w-6xl px-6 py-8 sm:px-10">
         <div className="mb-7">
           <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">DREAMLOOM STAGE</p>
-          <h1 className="mt-2 text-2xl font-semibold tracking-tight">全局 3D 场景库</h1>
-          <p className="mt-1 text-sm text-muted-foreground">在剧目之间复用已发布的场景与模型快照。</p>
+          <h1 className="mt-2 text-2xl font-semibold tracking-tight">{t('stage.views.global.title')}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">{t('stage.views.global.subtitle')}</p>
         </div>
 
         <Tabs value={tab} onValueChange={(value) => setTab(value as 'scenes' | 'models')}>
-          <TabsList aria-label="全局资源类型">
-            <TabsTrigger value="scenes"><Box />场景</TabsTrigger>
-            <TabsTrigger value="models"><Package />模型</TabsTrigger>
+          <TabsList aria-label={t('stage.views.global.resourceTabs')}>
+            <TabsTrigger value="scenes"><Box />{t('stage.views.global.scenesTab')}</TabsTrigger>
+            <TabsTrigger value="models"><Package />{t('stage.views.global.modelsTab')}</TabsTrigger>
           </TabsList>
 
           <TabsContent value="scenes" className="pt-5">
             {loadError ? (
               <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-5">
                 <p role="alert" className="text-sm text-destructive">{loadError}</p>
-                <Button variant="outline" size="sm" className="mt-3" onClick={() => void loadScenes()}>重试</Button>
+                <Button variant="outline" size="sm" className="mt-3" onClick={() => void loadScenes()}>{t('stage.views.global.retry')}</Button>
               </div>
             ) : loading ? (
-              <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">正在加载全局场景…</div>
+              <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">{t('stage.views.global.loadingScenes')}</div>
             ) : scenes.length === 0 ? (
-              <EmptyCatalog title="还没有全局场景" description="从剧目场景列表发布第一个可复用场景。" />
+              <EmptyCatalog title={t('stage.views.global.noGlobalScenesTitle')} description={t('stage.views.global.noGlobalScenesDesc')} />
             ) : (
-              <div role="list" aria-label="全局场景列表" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <div role="list" aria-label={t('stage.views.global.sceneListAria')} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {scenes.map((scene) => (
                   <article key={scene.id} role="listitem" className="rounded-xl border bg-card p-5 shadow-sm">
                     <div className="flex aspect-video items-center justify-center rounded-lg border bg-gradient-to-br from-muted to-background">
                       <Box className="size-9 text-muted-foreground" />
                     </div>
                     <h2 className="mt-4 truncate font-medium">{scene.name}</h2>
-                    <p className="mt-1 text-xs text-muted-foreground">全局快照 · 修订 {scene.revision}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">{t('stage.views.global.globalSnapshot', { revision: scene.revision })}</p>
                     <Button
                       variant="outline"
                       size="sm"
                       className="mt-4 w-full"
                       disabled={dramas.length === 0}
-                      aria-label={`导入场景 ${scene.name}`}
+                      aria-label={t('stage.views.global.importSceneAria', { name: scene.name })}
                       onClick={() => {
                         setOperationError(null)
                         setImportDramaId(selectedDramaId)
                         setImportTarget(scene)
                       }}
-                    ><Download data-icon="inline-start" />导入到剧目</Button>
+                    ><Download data-icon="inline-start" />{t('stage.views.global.importToDrama')}</Button>
                   </article>
                 ))}
               </div>
@@ -292,7 +295,7 @@ export function StageGlobalView({ dramas, fetchFn }: StageGlobalViewProps) {
 
           <TabsContent value="models" className="grid gap-6 pt-5">
             <div className="max-w-xs">
-              {dramaSelect(selectedDramaId, changeModelDrama, modelSelectId, '模型剧目')}
+              {dramaSelect(selectedDramaId, changeModelDrama, modelSelectId, t('stage.views.global.modelDramaLabel'))}
             </div>
             {modelsError && (
               <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-4">
@@ -300,15 +303,15 @@ export function StageGlobalView({ dramas, fetchFn }: StageGlobalViewProps) {
               </div>
             )}
             {modelsLoading ? (
-              <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">正在加载模型…</div>
+              <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">{t('stage.views.global.loadingModels')}</div>
             ) : (
               <>
                 <section aria-labelledby="global-models-heading">
-                  <h2 id="global-models-heading" className="mb-3 text-sm font-semibold">全局模型</h2>
+                  <h2 id="global-models-heading" className="mb-3 text-sm font-semibold">{t('stage.views.global.globalModelsHeading')}</h2>
                   {globalModels.length === 0 ? (
-                    <EmptyCatalog title="还没有全局模型" description="从剧目模型发布一个可复用模型。" />
+                    <EmptyCatalog title={t('stage.views.global.noGlobalModelsTitle')} description={t('stage.views.global.noGlobalModelsDesc')} />
                   ) : (
-                    <div role="list" aria-label="全局模型列表" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    <div role="list" aria-label={t('stage.views.global.modelListAria')} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                       {globalModels.map((entry) => (
                         <article key={entry.id} role="listitem" className="rounded-xl border bg-card p-4">
                           <Package className="size-5 text-muted-foreground" />
@@ -318,24 +321,24 @@ export function StageGlobalView({ dramas, fetchFn }: StageGlobalViewProps) {
                             size="sm"
                             className="mt-4 w-full"
                             disabled={!selectedDramaId || pending}
-                            aria-label={`导入模型 ${entry.name}`}
+                            aria-label={t('stage.views.global.importModelAria', { name: entry.name })}
                             onClick={() => void importModel(entry)}
-                          ><Download data-icon="inline-start" />导入</Button>
+                          ><Download data-icon="inline-start" />{t('stage.views.global.importAction')}</Button>
                         </article>
                       ))}
                     </div>
                   )}
                 </section>
                 <section aria-labelledby="drama-models-heading">
-                  <h2 id="drama-models-heading" className="mb-3 text-sm font-semibold">剧目模型</h2>
+                  <h2 id="drama-models-heading" className="mb-3 text-sm font-semibold">{t('stage.views.global.dramaModelsHeading')}</h2>
                   {!dramaModelsCurrent ? (
                     modelsError ? null : (
-                      <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">正在加载剧目模型…</div>
+                      <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">{t('stage.views.global.loadingDramaModels')}</div>
                     )
                   ) : ownedDramaModels.length === 0 ? (
-                    <EmptyCatalog title="当前剧目还没有模型" description="在场景编辑器中导入模型后，可在这里发布。" />
+                    <EmptyCatalog title={t('stage.views.global.noDramaModelsTitle')} description={t('stage.views.global.noDramaModelsDesc')} />
                   ) : (
-                    <div role="list" aria-label="剧目模型列表" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    <div role="list" aria-label={t('stage.views.global.dramaModelListAria')} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                       {ownedDramaModels.map((entry) => (
                         <article key={entry.id} role="listitem" className="rounded-xl border bg-card p-4">
                           <Package className="size-5 text-muted-foreground" />
@@ -345,12 +348,12 @@ export function StageGlobalView({ dramas, fetchFn }: StageGlobalViewProps) {
                             size="sm"
                             className="mt-4 w-full"
                             disabled={!selectedDramaId || pending}
-                            aria-label={`发布模型 ${entry.name}`}
+                            aria-label={t('stage.views.global.publishModelAria', { name: entry.name })}
                             onClick={() => {
                               setOperationError(null)
                               setPublishTarget({ entry, dramaId: selectedDramaId })
                             }}
-                          ><Upload data-icon="inline-start" />发布到全局</Button>
+                          ><Upload data-icon="inline-start" />{t('stage.views.global.publishToGlobal')}</Button>
                         </article>
                       ))}
                     </div>
@@ -368,17 +371,17 @@ export function StageGlobalView({ dramas, fetchFn }: StageGlobalViewProps) {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>导入场景到剧目</DialogTitle>
-            <DialogDescription>为「{importTarget?.name}」创建一个独立的剧目副本。</DialogDescription>
+            <DialogTitle>{t('stage.views.global.importSceneTitle')}</DialogTitle>
+            <DialogDescription>{t('stage.views.global.importSceneDesc', { name: importTarget?.name ?? '' })}</DialogDescription>
           </DialogHeader>
           <div className="py-2">
-            {dramaSelect(importDramaId, setImportDramaId, targetSelectId, '目标剧目')}
+            {dramaSelect(importDramaId, setImportDramaId, targetSelectId, t('stage.views.global.targetDramaLabel'))}
           </div>
           {operationError && <p role="alert" className="text-sm text-destructive">{operationError}</p>}
           <DialogFooter>
-            <Button variant="outline" disabled={pending} onClick={() => setImportTarget(null)}>取消</Button>
+            <Button variant="outline" disabled={pending} onClick={() => setImportTarget(null)}>{t('common.cancel')}</Button>
             <Button disabled={!importDramaId || pending} onClick={() => void importScene()}>
-              {pending ? '导入中…' : '导入'}
+              {pending ? t('stage.views.global.importing') : t('stage.views.global.importConfirm')}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -390,14 +393,14 @@ export function StageGlobalView({ dramas, fetchFn }: StageGlobalViewProps) {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>发布模型到全局</AlertDialogTitle>
-            <AlertDialogDescription>将该模型及其依赖发布为不可变全局快照。</AlertDialogDescription>
+            <AlertDialogTitle>{t('stage.views.global.publishModelTitle')}</AlertDialogTitle>
+            <AlertDialogDescription>{t('stage.views.global.publishModelDesc')}</AlertDialogDescription>
           </AlertDialogHeader>
           {operationError && <p role="alert" className="text-sm text-destructive">{operationError}</p>}
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={pending}>取消</AlertDialogCancel>
+            <AlertDialogCancel disabled={pending}>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction disabled={pending} onClick={() => void publishModel()}>
-              {pending ? '发布中…' : '发布'}
+              {pending ? t('stage.views.global.publishing') : t('stage.views.global.publishConfirm')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

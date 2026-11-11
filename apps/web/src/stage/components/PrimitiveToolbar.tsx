@@ -3,13 +3,16 @@ import { Box, Circle, Cylinder, Library, Square } from 'lucide-react'
 import { toast } from 'sonner'
 import type { CameraStudioApi, PrimitiveKind } from '@dreamerbird/camera-studio'
 import { Button } from '@/components/ui/button'
+import { useTranslation } from '@/i18n'
 
-const primitives = [
-  { kind: 'plane', label: '平面', icon: Square },
-  { kind: 'box', label: 'Box', icon: Box },
-  { kind: 'sphere', label: '球体', icon: Circle },
-  { kind: 'cylinder', label: '圆柱', icon: Cylinder },
-] as const
+type PrimitiveKindLocal = 'plane' | 'box' | 'sphere' | 'cylinder'
+
+const primitives: ReadonlyArray<{ kind: PrimitiveKindLocal; labelKey: `stage.editor.primitives.${PrimitiveKindLocal}`; icon: typeof Box }> = [
+  { kind: 'plane', labelKey: 'stage.editor.primitives.plane', icon: Square },
+  { kind: 'box', labelKey: 'stage.editor.primitives.box', icon: Box },
+  { kind: 'sphere', labelKey: 'stage.editor.primitives.sphere', icon: Circle },
+  { kind: 'cylinder', labelKey: 'stage.editor.primitives.cylinder', icon: Cylinder },
+]
 
 export function PrimitiveToolbar({
   api,
@@ -18,6 +21,7 @@ export function PrimitiveToolbar({
   api: CameraStudioApi
   onOpenModelLibrary: () => void
 }) {
+  const { t } = useTranslation()
   const [pending, setPending] = useState(false)
 
   const create = async (kind: PrimitiveKind) => {
@@ -26,15 +30,15 @@ export function PrimitiveToolbar({
     try {
       await api.primitives.create({ kind, position: { x: 0, y: 0, z: 0 } })
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : '添加几何体失败')
+      toast.error(error instanceof Error ? error.message : t('stage.editor.addPrimitiveFailed'))
     } finally {
       setPending(false)
     }
   }
 
   return (
-    <div className="flex items-center gap-1 rounded-xl border bg-background/95 p-1.5 shadow-sm backdrop-blur" aria-label="添加场景对象">
-      {primitives.map(({ kind, label, icon: Icon }) => (
+    <div className="flex items-center gap-1 rounded-xl border bg-background/95 p-1.5 shadow-sm backdrop-blur" aria-label={t('stage.editor.toolbarAria')}>
+      {primitives.map(({ kind, labelKey, icon: Icon }) => (
         <Button
           key={kind}
           type="button"
@@ -44,7 +48,7 @@ export function PrimitiveToolbar({
           data-testid={`add-primitive-${kind}`}
           onClick={() => void create(kind)}
         >
-          <Icon />{label}
+          <Icon />{t(labelKey)}
         </Button>
       ))}
       <div className="mx-0.5 h-5 w-px bg-border" />
@@ -56,7 +60,7 @@ export function PrimitiveToolbar({
         data-testid="open-model-library"
         onClick={onOpenModelLibrary}
       >
-        <Library />模型库
+        <Library />{t('stage.editor.modelLibrary')}
       </Button>
     </div>
   )

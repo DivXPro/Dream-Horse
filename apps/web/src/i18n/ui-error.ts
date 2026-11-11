@@ -27,5 +27,13 @@ export function errorText(err: unknown, t: TFunction): string {
     return err.params ? t(err.i18nKey, err.params) : t(err.i18nKey)
   }
   if (err instanceof Error) return err.message
+  // 协议错误对象(如 camera-studio 的 AgentErrorDto)不是 Error 实例,但携带
+  // 服务端原文 message;逐字透传,避免退化成 '[object Object]'。
+  if (
+    typeof err === 'object' && err !== null &&
+    typeof (err as { message?: unknown }).message === 'string'
+  ) {
+    return (err as { message: string }).message
+  }
   return String(err)
 }

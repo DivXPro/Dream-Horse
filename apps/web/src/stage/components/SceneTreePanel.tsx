@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import type { CameraStudioApi, LibraryEntry, SceneObjectId, SceneObjectSummary } from '@dreamerbird/camera-studio'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { useTranslation } from '@/i18n'
 
 const kindIcons = { model: Box, camera: Camera, anchor: MapPin, path: Route }
 
@@ -18,15 +19,16 @@ export function SceneTreePanel({
   selectedObjectIds: SceneObjectId[]
   assets?: LibraryEntry[]
 }) {
+  const { t } = useTranslation()
   const [pending, setPending] = useState(false)
 
-  const run = async (action: () => Promise<unknown>, fallback: string) => {
+  const run = async (action: () => Promise<unknown>, fallbackKey: string) => {
     if (pending) return
     setPending(true)
     try {
       await action()
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : fallback)
+      toast.error(error instanceof Error ? error.message : t(fallbackKey))
     } finally {
       setPending(false)
     }
@@ -34,18 +36,18 @@ export function SceneTreePanel({
 
   const select = (objectId: SceneObjectId) => run(
     () => api.selection.selectObject({ objectId }),
-    '选择对象失败',
+    'stage.sceneTree.selectFailed',
   )
 
   return (
-    <div className="flex h-full flex-col" aria-label="场景树">
+    <div className="flex h-full flex-col" aria-label={t('stage.sceneTree.panelAria')}>
       <div className="border-b px-3 py-2.5">
-        <h2 className="text-sm font-medium">场景</h2>
-        <p className="mt-0.5 text-xs text-muted-foreground">{objects.length} 个对象</p>
+        <h2 className="text-sm font-medium">{t('stage.sceneTree.heading')}</h2>
+        <p className="mt-0.5 text-xs text-muted-foreground">{t('stage.sceneTree.objectCount', { count: objects.length })}</p>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
         {objects.length === 0 ? (
-          <p className="px-2 py-8 text-center text-xs text-muted-foreground">从工具栏添加模型或几何体</p>
+          <p className="px-2 py-8 text-center text-xs text-muted-foreground">{t('stage.sceneTree.empty')}</p>
         ) : objects.map((object) => {
           const Icon = kindIcons[object.kind]
           const selected = selectedObjectIds.includes(object.id)
@@ -63,7 +65,7 @@ export function SceneTreePanel({
                 <Icon className="text-muted-foreground" />
                 <span className="truncate">{object.key}</span>
                 <span className="ml-auto text-[10px] text-muted-foreground">
-                  {object.mounted ? object.kind : '加载失败'}
+                  {object.mounted ? object.kind : t('stage.sceneTree.failedToLoad')}
                 </span>
               </Button>
               {!object.mounted && object.kind === 'model' && (
@@ -72,12 +74,12 @@ export function SceneTreePanel({
                     type="button"
                     size="xs"
                     variant="outline"
-                    aria-label={`重试 ${object.key}`}
+                    aria-label={t('stage.sceneTree.retryAria', { name: object.key })}
                     disabled={pending}
-                    onClick={() => void run(() => api.models.retry({ objectId: object.id }), '模型重试失败')}
-                  >重试</Button>
+                    onClick={() => void run(() => api.models.retry({ objectId: object.id }), 'stage.sceneTree.retryFailed')}
+                  >{t('common.retry')}</Button>
                   <select
-                    aria-label={`替换 ${object.key}`}
+                    aria-label={t('stage.sceneTree.replaceAria', { name: object.key })}
                     value=""
                     disabled={pending}
                     className="h-6 min-w-0 flex-1 rounded-md border bg-background px-1 text-xs"
@@ -85,11 +87,11 @@ export function SceneTreePanel({
                       const assetId = event.target.value
                       if (assetId) void run(
                         () => api.models.replace({ objectId: object.id, assetId }),
-                        '模型替换失败',
+                        'stage.sceneTree.replaceFailed',
                       )
                     }}
                   >
-                    <option value="">替换…</option>
+                    <option value="">{t('stage.sceneTree.replacePlaceholder')}</option>
                     {assets.filter((entry) => entry.kind === 'model').map((entry) => (
                       <option key={entry.id} value={entry.id}>{entry.name}</option>
                     ))}
@@ -98,10 +100,10 @@ export function SceneTreePanel({
                     type="button"
                     size="xs"
                     variant="ghost"
-                    aria-label={`删除 ${object.key}`}
+                    aria-label={t('stage.sceneTree.deleteAria', { name: object.key })}
                     disabled={pending}
-                    onClick={() => void run(() => api.objects.delete({ objectId: object.id }), '删除对象失败')}
-                  >删除</Button>
+                    onClick={() => void run(() => api.objects.delete({ objectId: object.id }), 'stage.sceneTree.deleteFailed')}
+                  >{t('common.delete')}</Button>
                 </div>
               )}
             </div>

@@ -10,22 +10,15 @@ import {
 import type { CameraStudioApi, CameraStudioHandle } from '@dreamerbird/camera-studio'
 import type { StageSceneDocument } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
+import { useTranslation } from '@/i18n'
+import { UiError } from '@/i18n/ui-error'
 import { appConfig } from '../config.js'
 import { useAppRuntime } from '../runtime.js'
 import { getStageScene } from '../stage/api.js'
 import { createHttpLibrarySource } from '../stage/httpLibrarySource.js'
 import { beginStageSceneExit, waitForStageSceneExit } from '../stage/sceneExit.js'
 import { useStageAutosave } from '../stage/useStageAutosave.js'
-import type { StageSaveStatus } from '../stage/useStageAutosave.js'
 import { DreamLoomModelPicker } from '../stage/components/ModelPicker.js'
-
-const saveLabels: Record<StageSaveStatus, string> = {
-  saved: '已保存',
-  dirty: '有未保存的修改',
-  saving: '保存中…',
-  error: '保存失败',
-  conflict: '场景已在其他位置修改',
-}
 
 const libraryBaseUrl = appConfig.apiBase.replace(/\/api\/?$/, '')
 
@@ -35,7 +28,7 @@ async function importModels(api: CameraStudioApi, files: File[]): Promise<void> 
     const job = await api.jobs.get({ jobId })
     if (job.state === 'succeeded') return
     if (job.state === 'failed' || job.state === 'cancelled') {
-      throw new Error(job.error?.message ?? '模型导入未完成')
+      throw job.error ?? new UiError('stage.editor.modelImportIncomplete')
     }
     await new Promise((resolve) => setTimeout(resolve, 120))
   }
@@ -65,6 +58,7 @@ function StageEditorContent({
   scene: StageSceneDocument
   portalContainer: HTMLElement
 }) {
+  const { t } = useTranslation()
   const autosave = useStageAutosave(scene)
   const studioRef = useRef<CameraStudioHandle | null>(null)
   const storage = useMemo(() => createHttpLibrarySource({
@@ -121,22 +115,23 @@ function StageEditorContent({
   return (
     <>
       <div className="absolute top-2 right-2 z-30 flex items-center gap-2 rounded-md bg-background/90 px-3 py-1.5 text-xs shadow-sm">
-        <span role="status" data-testid="stage-save-status" data-save-status={autosave.status}>{saveLabels[autosave.status]}</span>
+        <span role="status" data-testid="stage-save-status" data-save-status={autosave.status}>{t(`stage.editor.saveStatus.${autosave.status}`)}</span>
         {autosave.status === 'error' && (
-          <Button size="sm" variant="outline" onClick={() => void autosave.retry().catch(() => {})}>重试</Button>
+          <Button size="sm" variant="outline" onClick={() => void autosave.retry().catch(() => {})}>{t('common.retry')}</Button>
         )}
         {autosave.status === 'conflict' && (
-          <Button size="sm" variant="outline" onClick={() => location.reload()}>重新加载</Button>
+          <Button size="sm" variant="outline" onClick={() => location.reload()}>{t('stage.editor.reload')}</Button>
         )}
       </div>
-      <section className="stage-editor-canvas h-full" aria-label="3D 场景画布">
-        {studio.ready ? <CameraScene {...studio.sceneProps} /> : <div className="p-6 text-muted-foreground">编辑器加载中…</div>}
+      <section className="stage-editor-canvas h-full" aria-label={t('stage.editor.canvasAria')}>
+        {studio.ready ? <CameraScene {...studio.sceneProps} /> : <div className="p-6 text-muted-foreground">{t('stage.editor.editorLoading')}</div>}
       </section>
     </>
   )
 }
 
 function SceneBootGate({ scene }: { scene: StageSceneDocument }) {
+  const { t } = useTranslation()
   const [ready, setReady] = useState(false)
 
   useEffect(() => {
@@ -147,12 +142,13 @@ function SceneBootGate({ scene }: { scene: StageSceneDocument }) {
     return () => { active = false }
   }, [scene.id])
 
-  if (!ready) return <main className="p-6 text-muted-foreground">编辑器加载中…</main>
+  if (!ready) return <main className="p-6 text-muted-foreground">{t('stage.editor.editorLoading')}</main>
   return <LoadedStageEditor scene={scene} />
 }
 
 export function StageEditorView({ sceneId }: { sceneId: string }) {
   const { dramaId } = useAppRuntime()
+  const { t } = useTranslation()
   const [scene, setScene] = useState<StageSceneDocument | null>(null)
   const [error, setError] = useState<unknown>(null)
 
@@ -171,13 +167,13 @@ export function StageEditorView({ sceneId }: { sceneId: string }) {
     return (
       <main className="flex min-h-0 flex-1 items-center justify-center p-6">
         <div role="alert" className="text-center">
-          <h1 className="text-xl font-semibold">3D 场景加载失败</h1>
-          <p className="mt-2 text-sm text-muted-foreground">{error instanceof Error ? error.message : '请稍后重试'}</p>
-          <Button className="mt-5" variant="outline" onClick={() => { location.hash = '#/stage' }}>返回全局场景库</Button>
+          <h1 className="text-xl font-semibold">{t('stage.editor.loadFailed')}</h1>
+          <p className="mt-2 text-sm text-muted-foreground">{error instanceof Error ? error.message : t('stage.editor.loadFallback')}</p>
+          <Button className="mt-5" variant="outline" onClick={() => { location.hash = '#/stage' }}>{t('stage.editor.backToLibrary')}</Button>
         </div>
       </main>
     )
   }
-  if (!scene) return <main className="p-6 text-muted-foreground">场景加载中…</main>
+  if (!scene) return <main className="p-6 text-muted-foreground">{t('stage.editor.sceneLoading')}</main>
   return <SceneBootGate key={scene.id} scene={scene} />
 }

@@ -10,6 +10,8 @@ import type {
 } from '@dreamerbird/camera-studio'
 import { importStageLibraryEntry, publishStageLibraryEntry } from '../api.js'
 import { Button } from '@/components/ui/button'
+import { useTranslation } from '@/i18n'
+import { UiError, errorText } from '@/i18n/ui-error'
 import {
   Dialog,
   DialogContent,
@@ -21,10 +23,6 @@ import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 const origin = { x: 0, y: 0, z: 0 }
-
-function message(error: unknown) {
-  return error instanceof Error ? error.message : '模型库操作失败'
-}
 
 export function ModelLibraryDialog({
   open,
@@ -47,6 +45,7 @@ export function ModelLibraryDialog({
   dramaId: string
   onRefresh: () => Promise<void>
 }) {
+  const { t } = useTranslation()
   const [tab, setTab] = useState('drama')
   const [globalEntries, setGlobalEntries] = useState<ModelEntry[]>([])
   const [files, setFiles] = useState<File[]>([])
@@ -61,14 +60,14 @@ export function ModelLibraryDialog({
       const entries = await globalStorage.listEntries('model')
       setGlobalEntries(entries.filter((entry): entry is ModelEntry => entry.kind === 'model'))
     } catch (cause) {
-      setError(message(cause))
-      toast.error(message(cause))
+      setError(errorText(cause, t))
+      toast.error(errorText(cause, t))
     }
   }
 
   useEffect(() => {
     if (open) void loadGlobal()
-  }, [open, globalStorage])
+  }, [open, globalStorage, t])
 
   const globalIds = useMemo(() => new Set(globalEntries.map((entry) => entry.id)), [globalEntries])
   const dramaEntries = assets.filter(
@@ -82,8 +81,8 @@ export function ModelLibraryDialog({
     try {
       await operation()
     } catch (cause) {
-      setError(message(cause))
-      toast.error(message(cause))
+      setError(errorText(cause, t))
+      toast.error(errorText(cause, t))
     } finally {
       setPending(null)
       setProgress(null)
@@ -96,7 +95,7 @@ export function ModelLibraryDialog({
       setProgress(job.progress)
       if (job.state === 'succeeded') return
       if (job.state === 'failed' || job.state === 'cancelled') {
-        throw new Error(job.error?.message ?? '模型导入未完成')
+        throw job.error ?? new UiError('stage.modelLibrary.importIncomplete')
       }
       await new Promise((resolve) => setTimeout(resolve, 120))
     }
@@ -149,28 +148,28 @@ export function ModelLibraryDialog({
             <p className="truncate text-sm font-medium">{entry.name}</p>
           ) : (
             <Input
-              aria-label={`模型名称 ${entry.name}`}
+              aria-label={t('stage.modelLibrary.nameAria', { name: entry.name })}
               value={names[entry.id] ?? entry.name}
               disabled={busy}
               onChange={(event) => setNames((current) => ({ ...current, [entry.id]: event.target.value }))}
             />
           )}
-          <p className="mt-1 text-xs text-muted-foreground">{entry.vertexCount.toLocaleString()} 顶点 · {entry.rig}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{t('stage.modelLibrary.vertexRig', { count: entry.vertexCount.toLocaleString(), rig: entry.rig })}</p>
         </div>
       </div>
       <div className="mt-3 flex flex-wrap gap-1.5">
-        <Button size="xs" variant="outline" disabled={busy} onClick={() => void place(entry, global)}>放置 {entry.name}</Button>
+        <Button size="xs" variant="outline" disabled={busy} onClick={() => void place(entry, global)}>{t('stage.modelLibrary.place', { name: entry.name })}</Button>
         {global ? (
           <Button size="xs" variant="secondary" disabled={busy} onClick={() => void importGlobal(entry)}>
-            <Download />导入 {entry.name}
+            <Download />{t('stage.modelLibrary.import', { name: entry.name })}
           </Button>
         ) : (
           <>
-            <Button size="xs" variant="ghost" disabled={busy} onClick={() => void rename(entry)}>重命名 {entry.name}</Button>
+            <Button size="xs" variant="ghost" disabled={busy} onClick={() => void rename(entry)}>{t('stage.modelLibrary.rename', { name: entry.name })}</Button>
             <Button size="xs" variant="ghost" disabled={busy} onClick={() => void publish(entry)}>
-              <Upload />发布 {entry.name}
+              <Upload />{t('stage.modelLibrary.publish', { name: entry.name })}
             </Button>
-            <Button size="xs" variant="destructive" disabled={busy} onClick={() => void remove(entry)}>删除 {entry.name}</Button>
+            <Button size="xs" variant="destructive" disabled={busy} onClick={() => void remove(entry)}>{t('stage.modelLibrary.remove', { name: entry.name })}</Button>
           </>
         )}
       </div>
@@ -181,8 +180,8 @@ export function ModelLibraryDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[85vh] max-w-3xl grid-rows-[auto_minmax(0,1fr)] overflow-hidden">
         <DialogHeader>
-          <DialogTitle>模型库</DialogTitle>
-          <DialogDescription>导入 GLB/GLTF 资源，或复用剧目与全局模型。</DialogDescription>
+          <DialogTitle>{t('stage.modelLibrary.title')}</DialogTitle>
+          <DialogDescription>{t('stage.modelLibrary.description')}</DialogDescription>
         </DialogHeader>
         <div className="min-h-0 overflow-y-auto pr-1">
           <div className="mb-4 rounded-xl border bg-muted/30 p-3">
@@ -196,28 +195,28 @@ export function ModelLibraryDialog({
             />
             <div className="mt-2 flex items-center gap-2">
               <Button size="sm" disabled={busy || files.length === 0} onClick={() => void importFiles()}>
-                导入所选文件
+                {t('stage.modelLibrary.importSelected')}
               </Button>
-              <span className="text-xs text-muted-foreground">{files.length > 0 ? `已选择 ${files.length} 个文件` : '可多选 GLTF、BIN 与贴图'}</span>
+              <span className="text-xs text-muted-foreground">{files.length > 0 ? t('stage.modelLibrary.filesSelected', { count: files.length }) : t('stage.modelLibrary.multiSelectHint')}</span>
             </div>
             {progress !== null && (
               <div role="status" className="mt-2 text-xs text-muted-foreground">
-                导入中… {Math.round(progress * 100)}%
+                {t('stage.modelLibrary.importingPercent', { percent: Math.round(progress * 100) })}
                 <progress className="mt-1 block h-1.5 w-full" max={1} value={progress} />
               </div>
             )}
           </div>
           {error && <p role="alert" className="mb-3 text-sm text-destructive">{error}</p>}
           <Tabs value={tab} onValueChange={setTab}>
-            <TabsList aria-label="模型库范围">
-              <TabsTrigger value="drama">剧目</TabsTrigger>
-              <TabsTrigger value="global">全局</TabsTrigger>
+            <TabsList aria-label={t('stage.modelLibrary.scopeTabs')}>
+              <TabsTrigger value="drama">{t('stage.modelLibrary.dramaTab')}</TabsTrigger>
+              <TabsTrigger value="global">{t('stage.modelLibrary.globalTab')}</TabsTrigger>
             </TabsList>
             <TabsContent value="drama" className="grid gap-2 pt-3 sm:grid-cols-2">
-              {dramaEntries.length === 0 ? <p className="text-sm text-muted-foreground">剧目还没有模型。</p> : dramaEntries.map((entry) => renderEntry(entry, false))}
+              {dramaEntries.length === 0 ? <p className="text-sm text-muted-foreground">{t('stage.modelLibrary.emptyDrama')}</p> : dramaEntries.map((entry) => renderEntry(entry, false))}
             </TabsContent>
             <TabsContent value="global" className="grid gap-2 pt-3 sm:grid-cols-2">
-              {globalEntries.length === 0 ? <p className="text-sm text-muted-foreground">全局库还没有模型。</p> : globalEntries.map((entry) => renderEntry(entry, true))}
+              {globalEntries.length === 0 ? <p className="text-sm text-muted-foreground">{t('stage.modelLibrary.emptyGlobal')}</p> : globalEntries.map((entry) => renderEntry(entry, true))}
             </TabsContent>
           </Tabs>
         </div>

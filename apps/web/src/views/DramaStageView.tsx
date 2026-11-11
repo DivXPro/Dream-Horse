@@ -41,6 +41,9 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
+import { useTranslation } from '@/i18n'
+import { UiError, errorText } from '@/i18n/ui-error'
+import type { TFunction } from 'i18next'
 
 type DramaStageViewProps = {
   dramaId: string
@@ -64,8 +67,8 @@ function apiOptions(dramaId: string, fetchFn?: typeof fetch): StageApiOptions {
   }
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : '操作失败，请重试'
+function errorMessage(error: unknown, t: TFunction): string {
+  return error instanceof Error ? error.message : t('stage.operationFailed')
 }
 
 function SceneNameDialog({
@@ -76,6 +79,7 @@ function SceneNameDialog({
   onClose,
   onSubmit,
 }: NameDialogProps) {
+  const { t } = useTranslation()
   const inputId = useId()
   const [name, setName] = useState(initialName)
   const [pending, setPending] = useState(false)
@@ -91,7 +95,7 @@ function SceneNameDialog({
       await onSubmit(trimmed)
       onClose()
     } catch (cause) {
-      setError(errorMessage(cause))
+      setError(errorMessage(cause, t))
     } finally {
       setPending(false)
     }
@@ -106,21 +110,21 @@ function SceneNameDialog({
             <DialogDescription>{description}</DialogDescription>
           </DialogHeader>
           <div className="grid gap-2 py-5">
-            <label htmlFor={inputId} className="text-sm font-medium">场景名称</label>
+            <label htmlFor={inputId} className="text-sm font-medium">{t('stage.views.drama.nameLabel')}</label>
             <Input
               id={inputId}
               value={name}
               onChange={(event) => setName(event.target.value)}
               maxLength={120}
               autoFocus
-              placeholder="输入场景名称"
+              placeholder={t('stage.views.drama.namePlaceholder')}
             />
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           </div>
           <DialogFooter>
-            <Button type="button" variant="outline" disabled={pending} onClick={onClose}>取消</Button>
+            <Button type="button" variant="outline" disabled={pending} onClick={onClose}>{t('common.cancel')}</Button>
             <Button type="submit" disabled={!trimmed || pending}>
-              {pending ? '提交中…' : submitLabel}
+              {pending ? t('stage.views.drama.submitting') : submitLabel}
             </Button>
           </DialogFooter>
         </form>
@@ -131,6 +135,7 @@ function SceneNameDialog({
 
 export function DramaStageView({ dramaId, fetchFn }: DramaStageViewProps) {
   const { navigate } = useHashRoute()
+  const { t } = useTranslation()
   const [scenes, setScenes] = useState<StageSceneSummary[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -149,11 +154,11 @@ export function DramaStageView({ dramaId, fetchFn }: DramaStageViewProps) {
     try {
       setScenes(await listStageScenes(apiOptions(dramaId, fetchFn)))
     } catch (error) {
-      setLoadError(errorMessage(error))
+      setLoadError(errorMessage(error, t))
     } finally {
       setLoading(false)
     }
-  }, [fetchFn, dramaId])
+  }, [fetchFn, dramaId, t])
 
   useEffect(() => {
     void loadScenes()
@@ -162,7 +167,7 @@ export function DramaStageView({ dramaId, fetchFn }: DramaStageViewProps) {
   const create = async (name: string) => {
     const created = await createStageScene(apiOptions(dramaId, fetchFn), name)
     setScenes((current) => [...current, created])
-    toast.success(`已创建场景「${created.name}」`)
+    toast.success(t('stage.views.drama.created', { name: created.name }))
   }
 
   const rename = async (name: string) => {
@@ -175,7 +180,7 @@ export function DramaStageView({ dramaId, fetchFn }: DramaStageViewProps) {
       expectedRevision: current.revision,
     })
     setScenes((items) => items.map((item) => item.id === updated.id ? updated : item))
-    toast.success('场景已重命名')
+    toast.success(t('stage.views.drama.renamed'))
   }
 
   const confirm = async () => {
@@ -187,18 +192,18 @@ export function DramaStageView({ dramaId, fetchFn }: DramaStageViewProps) {
       if (confirmation.action === 'delete') {
         await deleteStageScene(options, confirmation.scene.id)
         setScenes((items) => items.filter((item) => item.id !== confirmation.scene.id))
-        toast.success(`已删除场景「${confirmation.scene.name}」`)
+        toast.success(t('stage.views.drama.deleted', { name: confirmation.scene.name }))
       } else {
         const exit = await waitForStageSceneExit()
         if (!exit.ok) {
-          throw exit.error instanceof Error ? exit.error : new Error('场景退出前保存失败，请重试')
+          throw exit.error instanceof Error ? exit.error : new UiError('stage.views.drama.exitSaveFailed')
         }
         await publishStageScene(options, confirmation.scene.id)
-        toast.success(`已将「${confirmation.scene.name}」发布到全局场景库`)
+        toast.success(t('stage.views.drama.published', { name: confirmation.scene.name }))
       }
       setConfirmation(null)
     } catch (error) {
-      setConfirmationError(errorMessage(error))
+      setConfirmationError(errorText(error, t))
     } finally {
       setConfirmationPending(false)
     }
@@ -210,33 +215,33 @@ export function DramaStageView({ dramaId, fetchFn }: DramaStageViewProps) {
         <div className="mb-8 flex items-end justify-between gap-4">
           <div>
             <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">DREAMLOOM STAGE</p>
-            <h1 className="mt-2 text-2xl font-semibold tracking-tight">3D 场景</h1>
-            <p className="mt-1 text-sm text-muted-foreground">管理剧目场景，或将可复用场景发布到全局库。</p>
+            <h1 className="mt-2 text-2xl font-semibold tracking-tight">{t('stage.views.drama.title')}</h1>
+            <p className="mt-1 text-sm text-muted-foreground">{t('stage.views.drama.subtitle')}</p>
           </div>
-          <Button onClick={() => setCreateOpen(true)}><Plus data-icon="inline-start" />新建场景</Button>
+          <Button onClick={() => setCreateOpen(true)}><Plus data-icon="inline-start" />{t('stage.views.drama.newScene')}</Button>
         </div>
 
         {loadError ? (
           <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-5">
             <p role="alert" className="text-sm text-destructive">{loadError}</p>
-            <Button variant="outline" size="sm" className="mt-3" onClick={() => void loadScenes()}>重试</Button>
+            <Button variant="outline" size="sm" className="mt-3" onClick={() => void loadScenes()}>{t('common.retry')}</Button>
           </div>
         ) : loading ? (
-          <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">正在加载 3D 场景…</div>
+          <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">{t('stage.views.drama.loading')}</div>
         ) : scenes.length === 0 ? (
           <div className="rounded-xl border border-dashed bg-card/50 px-5 py-16 text-center">
             <Box className="mx-auto size-7 text-muted-foreground" />
-            <p className="mt-3 text-sm font-medium">还没有 3D 场景</p>
-            <p className="mt-1 text-xs text-muted-foreground">新建场景，开始搭建你的三维空间。</p>
-            <Button className="mt-4" onClick={() => setCreateOpen(true)}><Plus data-icon="inline-start" />新建场景</Button>
+            <p className="mt-3 text-sm font-medium">{t('stage.views.drama.emptyTitle')}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{t('stage.views.drama.emptyDesc')}</p>
+            <Button className="mt-4" onClick={() => setCreateOpen(true)}><Plus data-icon="inline-start" />{t('stage.views.drama.newScene')}</Button>
           </div>
         ) : (
-          <div role="list" aria-label="3D 场景列表" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div role="list" aria-label={t('stage.views.drama.sceneListAria')} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {scenes.map((scene) => (
               <article key={scene.id} role="listitem" className="group relative overflow-hidden rounded-xl border bg-card shadow-sm transition-shadow hover:shadow-md">
                 <button
                   type="button"
-                  aria-label={`打开场景 ${scene.name}`}
+                  aria-label={t('stage.views.drama.openSceneAria', { name: scene.name })}
                   onClick={() => navigate({ name: 'stageEditor', sceneId: scene.id })}
                   className="flex w-full flex-col p-5 text-left"
                 >
@@ -244,31 +249,31 @@ export function DramaStageView({ dramaId, fetchFn }: DramaStageViewProps) {
                     <Box className="size-9 text-muted-foreground transition-transform group-hover:scale-105" />
                   </span>
                   <span className="mt-4 truncate font-medium">{scene.name}</span>
-                  <span className="mt-1 text-xs text-muted-foreground">修订 {scene.revision}</span>
+                  <span className="mt-1 text-xs text-muted-foreground">{t('stage.views.drama.revision', { revision: scene.revision })}</span>
                 </button>
                 <div className="absolute top-2 right-2">
                   <DropdownMenu>
-                    <DropdownMenuTrigger render={<Button variant="secondary" size="icon-sm" aria-label={`场景 ${scene.name} 操作`}><MoreHorizontal /></Button>} />
+                    <DropdownMenuTrigger render={<Button variant="secondary" size="icon-sm" aria-label={t('stage.views.drama.sceneMenuAria', { name: scene.name })}><MoreHorizontal /></Button>} />
                     <DropdownMenuContent align="end">
                       <DropdownMenuItem onClick={() => navigate({ name: 'stageEditor', sceneId: scene.id })}>
                         <SquareArrowOutUpRight />
-                        打开
+                        {t('stage.views.drama.menuOpen')}
                       </DropdownMenuItem>
                       <DropdownMenuItem onClick={() => setRenameTarget(scene)}>
                         <Pencil />
-                        重命名
+                        {t('stage.views.drama.menuRename')}
                       </DropdownMenuItem>
                       <DropdownMenuItem onClick={() => {
                         setConfirmationError(null)
                         setConfirmation({ action: 'publish', scene })
-                      }}><Upload />发布到全局</DropdownMenuItem>
+                      }}><Upload />{t('stage.views.drama.menuPublish')}</DropdownMenuItem>
                       <DropdownMenuSeparator />
                       <DropdownMenuItem onClick={() => {
                         setConfirmationError(null)
                         setConfirmation({ action: 'delete', scene })
                       }}>
                         <Trash2 />
-                        删除
+                        {t('common.delete')}
                       </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
@@ -281,9 +286,9 @@ export function DramaStageView({ dramaId, fetchFn }: DramaStageViewProps) {
 
       {createOpen && (
         <SceneNameDialog
-          title="新建 3D 场景"
-          description="场景只属于当前剧目，之后可以发布为全局快照。"
-          submitLabel="创建"
+          title={t('stage.views.drama.createTitle')}
+          description={t('stage.views.drama.createDesc')}
+          submitLabel={t('stage.views.drama.createSubmit')}
           onClose={() => setCreateOpen(false)}
           onSubmit={create}
         />
@@ -291,10 +296,10 @@ export function DramaStageView({ dramaId, fetchFn }: DramaStageViewProps) {
       {renameTarget && (
         <SceneNameDialog
           key={renameTarget.id}
-          title="重命名场景"
-          description="修改名称不会改变场景内容。"
+          title={t('stage.views.drama.renameTitle')}
+          description={t('stage.views.drama.renameDesc')}
           initialName={renameTarget.name}
-          submitLabel="保存"
+          submitLabel={t('common.save')}
           onClose={() => setRenameTarget(null)}
           onSubmit={rename}
         />
@@ -305,22 +310,26 @@ export function DramaStageView({ dramaId, fetchFn }: DramaStageViewProps) {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{confirmation?.action === 'delete' ? '删除场景' : '发布场景到全局'}</AlertDialogTitle>
+            <AlertDialogTitle>{confirmation?.action === 'delete' ? t('stage.views.drama.deleteTitle') : t('stage.views.drama.publishTitle')}</AlertDialogTitle>
             <AlertDialogDescription>
               {confirmation?.action === 'delete'
-                ? '确定删除该场景吗？此操作无法撤销。'
-                : '将该场景的当前内容发布为不可变全局快照。'}
+                ? t('stage.views.drama.deleteDesc')
+                : t('stage.views.drama.publishDesc')}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {confirmationError && <p role="alert" className="text-sm text-destructive">{confirmationError}</p>}
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={confirmationPending}>取消</AlertDialogCancel>
+            <AlertDialogCancel disabled={confirmationPending}>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction
               variant={confirmation?.action === 'delete' ? 'destructive' : 'default'}
               disabled={confirmationPending}
               onClick={() => void confirm()}
             >
-              {confirmationPending ? '处理中…' : confirmation?.action === 'delete' ? '删除' : '发布'}
+              {confirmationPending
+                ? t('stage.views.drama.working')
+                : confirmation?.action === 'delete'
+                  ? t('common.delete')
+                  : t('stage.views.drama.publishAction')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

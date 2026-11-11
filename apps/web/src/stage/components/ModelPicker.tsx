@@ -20,6 +20,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { useTranslation } from '@/i18n'
+import { errorText } from '@/i18n/ui-error'
 
 export function DreamLoomModelPicker({
   entries,
@@ -30,6 +32,7 @@ export function DreamLoomModelPicker({
   onImportFiles,
   onClose,
 }: ModelPickerProps & { onImportFiles?: (files: File[]) => Promise<void> }) {
+  const { t } = useTranslation()
   const [files, setFiles] = useState<File[]>([])
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -46,7 +49,7 @@ export function DreamLoomModelPicker({
       }
       setFiles([])
     } catch (cause) {
-      const text = cause instanceof Error ? cause.message : '模型导入失败'
+      const text = errorText(cause, t)
       setError(text)
       toast.error(text)
     } finally {
@@ -61,8 +64,8 @@ export function DreamLoomModelPicker({
         className="max-h-[85vh] max-w-4xl grid-rows-[auto_minmax(0,1fr)] overflow-hidden"
       >
         <DialogHeader>
-          <DialogTitle>添加模型</DialogTitle>
-          <DialogDescription>选择模型放入场景，或导入新的 GLB/GLTF 文件。</DialogDescription>
+          <DialogTitle>{t('stage.modelPicker.title')}</DialogTitle>
+          <DialogDescription>{t('stage.modelPicker.description')}</DialogDescription>
         </DialogHeader>
         <div className="min-h-0 overflow-y-auto pr-1">
           <div className="mb-4 flex flex-col gap-2 rounded-xl border bg-muted/30 p-3 sm:flex-row sm:items-center">
@@ -79,12 +82,12 @@ export function DreamLoomModelPicker({
               disabled={files.length === 0 || pending}
               onClick={() => void importModel()}
             >
-              <Upload />{pending ? '导入中…' : '导入模型'}
+              <Upload />{pending ? t('stage.modelPicker.importing') : t('stage.modelPicker.importModel')}
             </Button>
           </div>
           {error && <p role="alert" className="mb-3 text-sm text-destructive">{error}</p>}
           {entries.length === 0 ? (
-            <p className="py-10 text-center text-sm text-muted-foreground">模型库为空，请先导入模型。</p>
+            <p className="py-10 text-center text-sm text-muted-foreground">{t('stage.modelPicker.empty')}</p>
           ) : (
             <div className="grid gap-3 pb-1 sm:grid-cols-2 lg:grid-cols-3">
               {entries.map((entry) => {
@@ -105,7 +108,7 @@ export function DreamLoomModelPicker({
                     <CardHeader>
                       <div className="mb-1 grid aspect-video place-items-center overflow-hidden rounded-lg bg-muted">
                         {thumbUrl ? (
-                          <img className="size-full object-cover" src={thumbUrl} alt={`${entry.name} 缩略图`} />
+                          <img className="size-full object-cover" src={thumbUrl} alt={t('stage.modelPicker.thumbnailAlt', { name: entry.name })} />
                         ) : (
                           <Package className="size-8 text-muted-foreground" />
                         )}
@@ -113,11 +116,11 @@ export function DreamLoomModelPicker({
                       <CardTitle className="truncate">{entry.name}</CardTitle>
                       <CardDescription className="flex items-center gap-2">
                         <Badge variant="secondary">{entry.rig}</Badge>
-                        <span>{entry.vertexCount.toLocaleString()} 顶点</span>
+                        <span>{t('stage.modelPicker.vertexCount', { count: entry.vertexCount.toLocaleString() })}</span>
                       </CardDescription>
                     </CardHeader>
                     <CardContent className="text-xs text-muted-foreground">
-                      点击放置，或拖拽到场景中选择落点。
+                      {t('stage.modelPicker.placeHint')}
                     </CardContent>
                     <CardFooter>
                       <Button
@@ -129,7 +132,7 @@ export function DreamLoomModelPicker({
                           onClose()
                         }}
                       >
-                        放置 {entry.name}
+                        {t('stage.modelPicker.place', { name: entry.name })}
                       </Button>
                     </CardFooter>
                   </Card>

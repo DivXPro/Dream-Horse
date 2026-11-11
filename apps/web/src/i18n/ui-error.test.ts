@@ -36,4 +36,14 @@ describe('UiError / errorText', () => {
     expect(errorText('oops', getI18n().t)).toBe('oops')
     expect(errorText(42, getI18n().t)).toBe('42')
   })
+
+  test('含 message 字符串字段的普通对象(AgentErrorDto 等协议对象)透传 message', async () => {
+    await getI18n().changeLanguage('en')
+    expect(errorText({ message: '顶点数超限' }, getI18n().t)).toBe('顶点数超限')
+    expect(errorText({ code: 'quota', message: '超出配额' }, getI18n().t)).toBe('超出配额')
+  })
+
+  test('无 message 字段的普通对象仍退化为 String()', () => {
+    expect(errorText({ code: 'quota' }, getI18n().t)).toBe('[object Object]')
+  })
 })
