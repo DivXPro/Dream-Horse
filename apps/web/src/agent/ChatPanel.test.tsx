@@ -1,8 +1,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createUIMessageStreamResponse } from 'ai'
 import type { UIMessage, UIMessageChunk } from 'ai'
 import { toast } from 'sonner'
+import { initI18n } from '../i18n/index.js'
 import { ChatPanel } from './ChatPanel.js'
 import { AppRuntimeContext } from '../runtime.js'
 import type { AppRuntime } from '../runtime.js'
@@ -12,6 +13,12 @@ vi.mock('sonner', () => ({
 }))
 
 afterEach(cleanup)
+
+beforeEach(async () => {
+  localStorage.clear()
+  localStorage.setItem('dreamloom-language', 'zh-CN')
+  await initI18n()
+})
 
 function makeRuntime(fetchFn: typeof fetch): AppRuntime {
   return {

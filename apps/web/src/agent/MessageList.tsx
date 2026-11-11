@@ -4,6 +4,7 @@ import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { UIMessage } from 'ai'
 import { cn } from '@/lib/utils'
+import { useTranslation } from '@/i18n/index.js'
 import { Button } from '@/components/ui/button'
 import { IconSwap } from '@/components/ui/icon-swap'
 import { ToolCard } from './ToolCard.js'
@@ -50,6 +51,7 @@ const MarkdownBlock = memo(function MarkdownBlock({ text }: { text: string }) {
 
 /** 用户文本:短文本原样渲染;长文本默认 line-clamp-5 折叠,箭头开关在末行之下。 */
 function UserText({ text }: { text: string }) {
+  const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
   const foldable = text.length > FOLD_TEXT_THRESHOLD
   if (!foldable) return <p className="whitespace-pre-wrap">{text}</p>
@@ -61,7 +63,7 @@ function UserText({ text }: { text: string }) {
       {/* 上下箭头开关在最后一行文字下面独占一行:文本列满宽,不为按钮留白。 */}
       <button
         type="button"
-        aria-label={expanded ? '收起' : '展开'}
+        aria-label={expanded ? t('agent.message.collapse') : t('agent.message.expand')}
         aria-expanded={expanded}
         onClick={(event) => {
           event.stopPropagation()
@@ -127,6 +129,7 @@ function UserMessageEditor({
   onSubmit: (text: string) => void
   onCancel: () => void
 }) {
+  const { t } = useTranslation()
   const [text, setText] = useState(initialText)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
@@ -160,15 +163,15 @@ function UserMessageEditor({
           }
         }}
         rows={1}
-        aria-label="编辑消息内容"
+        aria-label={t('agent.message.editContent')}
         className="block w-full resize-none bg-transparent text-sm leading-6 outline-none"
       />
       <div className="mt-2 flex justify-end gap-2">
         <Button type="button" variant="outline" size="sm" onClick={onCancel}>
-          取消
+          {t('common.cancel')}
         </Button>
         <Button type="button" size="sm" disabled={!text.trim() && !allowEmpty} onClick={submit}>
-          发送
+          {t('agent.chat.send')}
         </Button>
       </div>
     </div>
@@ -189,6 +192,7 @@ export function MessageList({
   /** 用户消息再编辑重发:截断该消息之后的内容,以新文本重跑。 */
   onEditMessage?: (messageId: string, text: string) => void
 }) {
+  const { t } = useTranslation()
   const busy = status === 'submitted' || status === 'streaming'
   const [editingId, setEditingId] = useState<string | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -303,9 +307,7 @@ export function MessageList({
       >
         <div ref={contentRef} className="space-y-3">
           {messages.length === 0 && (
-            <p className="pt-8 text-center text-sm text-muted-foreground">
-              我是 Dream Loom（织梦机）,你的创作搭档。可以一起梳理故事、打磨人物、修改场景和对白,也能设计分镜和镜头。
-            </p>
+            <p className="pt-8 text-center text-sm text-muted-foreground">{t('agent.chat.greeting')}</p>
           )}
           {messages.map((m) => {
             const isUser = m.role === 'user'
@@ -337,7 +339,7 @@ export function MessageList({
                         className="flex items-center gap-2 rounded-lg border border-border/40 px-3 py-2 text-sm hover:bg-muted"
                       >
                         <Paperclip className="size-4 shrink-0" />
-                        <span className="min-w-0 truncate">{part.filename ?? '附件'}</span>
+                        <span className="min-w-0 truncate">{part.filename ?? t('agent.chat.attachmentFallback')}</span>
                         <span className="text-xs opacity-70">{part.mediaType}</span>
                       </a>
                     )
@@ -366,7 +368,7 @@ export function MessageList({
                     {onEditMessage !== undefined && !busy && (
                       <button
                         type="button"
-                        aria-label="编辑消息"
+                        aria-label={t('agent.message.edit')}
                         onClick={() => setEditingId(m.id)}
                         className="mt-0.5 flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity duration-150 hover:bg-muted hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
                       >
@@ -387,11 +389,11 @@ export function MessageList({
           {status === 'error' && (
             <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2">
               <TriangleAlert className="size-4 shrink-0 text-destructive" />
-              <p className="min-w-0 flex-1 text-xs text-destructive">连接中断,请重试。</p>
+              <p className="min-w-0 flex-1 text-xs text-destructive">{t('agent.chat.connectionError')}</p>
               {onRetry !== undefined && (
-                <Button type="button" variant="outline" size="sm" aria-label="重试" onClick={onRetry}>
+                <Button type="button" variant="outline" size="sm" aria-label={t('common.retry')} onClick={onRetry}>
                   <RotateCcw className="size-3.5" />
-                  重试
+                  {t('common.retry')}
                 </Button>
               )}
             </div>
@@ -402,7 +404,7 @@ export function MessageList({
       <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
         <button
           type="button"
-          aria-label="回到底部"
+          aria-label={t('agent.message.backToBottom')}
           aria-hidden={!detached}
           tabIndex={detached ? 0 : -1}
           onClick={jumpToBottom}
@@ -414,7 +416,7 @@ export function MessageList({
           )}
         >
           <ArrowDown className="size-3.5" />
-          回到底部
+          {t('agent.message.backToBottom')}
         </button>
       </div>
     </div>

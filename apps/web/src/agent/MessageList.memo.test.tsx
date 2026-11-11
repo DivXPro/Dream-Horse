@@ -1,6 +1,7 @@
 import { cleanup, render } from '@testing-library/react'
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { UIMessage } from 'ai'
+import { initI18n } from '../i18n/index.js'
 import { MessageList } from './MessageList.js'
 
 /**
@@ -23,6 +24,12 @@ vi.mock('react-markdown', async () => {
 afterEach(() => {
   cleanup()
   renders.length = 0
+})
+
+beforeEach(async () => {
+  localStorage.clear()
+  localStorage.setItem('dreamloom-language', 'zh-CN')
+  await initI18n()
 })
 
 const textMessage = (id: string, role: 'user' | 'assistant', text: string): UIMessage => ({

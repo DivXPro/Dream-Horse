@@ -1,10 +1,17 @@
 import { cleanup, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { initI18n } from '../i18n/index.js'
 import { AttachmentChips } from './AttachmentChips.js'
 import type { DraftAttachment } from './attachment-api.js'
 import type { AgentAttachmentDto } from './attachment-api.js'
 
 afterEach(cleanup)
+
+beforeEach(async () => {
+  localStorage.clear()
+  localStorage.setItem('dreamloom-language', 'zh-CN')
+  await initI18n()
+})
 
 const dto: AgentAttachmentDto = {
   id: 'att-1',

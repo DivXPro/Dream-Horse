@@ -30,7 +30,7 @@ export function PiChat() {
   const agent = runtime.agent
   // useTranslation 让 language 变化时组件重渲染,上下文文案随之切到当前 UI 语言
   // (服务端 prompt 已按请求 locale 本地化,上下文必须同语言)。
-  const { i18n } = useTranslation()
+  const { t, i18n } = useTranslation()
   const language: AppLanguage = i18n.language === 'en' ? 'en' : 'zh-CN'
   // 用户当前操作状态(编辑哪个剧目/场景、哪个视图),随每次 chat 请求作为
   // 背景提示提交,让 agent 无需反问「哪一集」。
@@ -126,11 +126,14 @@ export function PiChat() {
           )}
         >
           {sessionGroups.length === 0 ? (
-            <p className="px-2 py-6 text-center text-xs text-muted-foreground">暂无历史会话</p>
+            <p className="px-2 py-6 text-center text-xs text-muted-foreground">{t('agent.history.empty')}</p>
           ) : (
             sessionGroups.map((group) => (
-              <div key={group.label} className="flex flex-col gap-0.5">
-                <p className="px-1.5 pb-0.5 pt-2 text-xs text-muted-foreground">{group.label}</p>
+              <div key={`${group.label.key}:${JSON.stringify(group.label.params ?? {})}`} className="flex flex-col gap-0.5">
+                {/* 分组标签在渲染内经 t() 展开(分组只缓存 key+params),切语言即时重算。 */}
+                <p className="px-1.5 pb-0.5 pt-2 text-xs text-muted-foreground">
+                  {group.label.params ? t(group.label.key, group.label.params) : t(group.label.key)}
+                </p>
                 {group.sessions.map((s) => {
                   const active = s.id === sessions.activeId
                   return (
@@ -153,7 +156,7 @@ export function PiChat() {
                       <Button
                         variant="ghost"
                         size="icon-xs"
-                        aria-label={`删除会话 ${s.title}`}
+                        aria-label={t('agent.history.deleteSession', { title: s.title })}
                         className="shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100"
                         onClick={(event) => {
                           event.stopPropagation()
@@ -181,7 +184,7 @@ export function PiChat() {
                   <Button
                     variant="ghost"
                     size="icon"
-                    aria-label="会话历史"
+                    aria-label={t('agent.history.toggle')}
                     aria-expanded={historyOpen}
                     onClick={() => setHistoryOpen((value) => !value)}
                   />
@@ -190,7 +193,7 @@ export function PiChat() {
                 {/* 历史侧栏开关:三横条 ↔ 关闭,共享 IconSwap(transitions.dev icon-swap 配方)。 */}
                 <IconSwap state={historyOpen ? 'b' : 'a'} iconA={<Menu />} iconB={<X />} />
               </TooltipTrigger>
-              <TooltipContent>会话历史</TooltipContent>
+              <TooltipContent>{t('agent.history.toggle')}</TooltipContent>
             </Tooltip>
             <div className="ml-auto flex items-center gap-1">
               <Tooltip delay={400}>
@@ -199,31 +202,31 @@ export function PiChat() {
                     <Button
                       variant="ghost"
                       size="icon"
-                      aria-label="新会话"
+                      aria-label={t('agent.history.newSession')}
                       onClick={() => void sessions.createNew()}
                     />
                   }
                 >
                   <MessageSquarePlus className="size-4" />
                 </TooltipTrigger>
-                <TooltipContent>新会话</TooltipContent>
+                <TooltipContent>{t('agent.history.newSession')}</TooltipContent>
               </Tooltip>
               <Tooltip delay={400}>
                 <TooltipTrigger
                   render={
-                    <Button variant="ghost" size="icon" aria-label="关闭" onClick={() => setOpen(false)} />
+                    <Button variant="ghost" size="icon" aria-label={t('agent.history.close')} onClick={() => setOpen(false)} />
                   }
                 >
                   <X className="size-4" />
                 </TooltipTrigger>
-                <TooltipContent>关闭</TooltipContent>
+                <TooltipContent>{t('agent.history.close')}</TooltipContent>
               </Tooltip>
             </div>
           </header>
           {configured === false ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-sm text-muted-foreground">
-              <p className="font-medium text-foreground">未配置模型</p>
-              <p>在设置页配置 Agent 大模型，或在服务端 .env 中设置 DEEPSEEK_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY / KIMI_API_KEY，Dream Loom（织梦机）即可使用。</p>
+              <p className="font-medium text-foreground">{t('agent.unconfigured.title')}</p>
+              <p>{t('agent.unconfigured.detail')}</p>
             </div>
           ) : configured === true && agent ? (
             <ChatPanel
@@ -231,7 +234,6 @@ export function PiChat() {
               // active)只更历史高亮,不能 remount 正在自动续跑的对话。
               key={sessions.panelKey}
               agent={agent}
-              language={language}
               sessionId={sessions.panelSessionId}
               ensureSession={sessions.materialize}
               activateSession={sessions.activate}
@@ -240,7 +242,7 @@ export function PiChat() {
               onPendingPromptSent={() => setPendingPrompt(null)}
             />
           ) : (
-            <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">加载中…</div>
+            <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">{t('common.loading')}</div>
           )}
         </div>
         </div>
@@ -249,7 +251,7 @@ export function PiChat() {
       {!open && (
         <button
           type="button"
-          aria-label="Dream Loom（织梦机）"
+          aria-label={t('agent.openChat')}
           onClick={() => setOpen(true)}
           className="fixed bottom-4 right-4 z-50 flex size-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition-transform hover:scale-105"
         >

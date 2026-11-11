@@ -1,9 +1,16 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { UIMessage } from 'ai'
+import { initI18n } from '../i18n/index.js'
 import { MessageList } from './MessageList.js'
 
 afterEach(cleanup)
+
+beforeEach(async () => {
+  localStorage.clear()
+  localStorage.setItem('dreamloom-language', 'zh-CN')
+  await initI18n()
+})
 
 const userMsg = (id: string, text: string): UIMessage => ({
   id,

@@ -27,7 +27,14 @@ describe('groupSessionsByRecency', () => {
       makeSession('jun', new Date(2026, 5, 30, 9, 0).getTime()),
     ]
     const groups = groupSessionsByRecency(sessions, NOW)
-    expect(groups.map((g) => g.label)).toEqual(['今天', '昨天', '7 天内', '30 天内', '2026年8月', '2026年6月'])
+    expect(groups.map((g) => g.label)).toEqual([
+      { key: 'agent.sessions.today' },
+      { key: 'agent.sessions.yesterday' },
+      { key: 'agent.sessions.week' },
+      { key: 'agent.sessions.month' },
+      { key: 'agent.sessions.monthGroup', params: { y: 2026, m: 8 } },
+      { key: 'agent.sessions.monthGroup', params: { y: 2026, m: 6 } },
+    ])
     expect(groups[0]?.sessions.map((s) => s.id)).toEqual(['today-1', 'today-2'])
     // 月份组内保持输入顺序(新→旧)。
     expect(groups[4]?.sessions.map((s) => s.id)).toEqual(['aug-1', 'aug-2'])
@@ -36,7 +43,7 @@ describe('groupSessionsByRecency', () => {
   test('空输入与单一分组', () => {
     expect(groupSessionsByRecency([], NOW)).toEqual([])
     const only = groupSessionsByRecency([makeSession('a', TODAY - 2 * DAY_MS)], NOW)
-    expect(only).toEqual([{ label: '7 天内', sessions: [expect.objectContaining({ id: 'a' })] }])
+    expect(only).toEqual([{ label: { key: 'agent.sessions.week' }, sessions: [expect.objectContaining({ id: 'a' })] }])
   })
 
   test('未来时间归入今天,月份边界 30 天整仍属 30 天内', () => {
@@ -44,6 +51,6 @@ describe('groupSessionsByRecency', () => {
       [makeSession('future', NOW + DAY_MS), makeSession('d30', TODAY - 30 * DAY_MS)],
       NOW,
     )
-    expect(groups.map((g) => g.label)).toEqual(['今天', '30 天内'])
+    expect(groups.map((g) => g.label)).toEqual([{ key: 'agent.sessions.today' }, { key: 'agent.sessions.month' }])
   })
 })

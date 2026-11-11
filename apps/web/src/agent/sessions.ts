@@ -1,9 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { useTranslation } from '@/i18n/index.js'
 import type { AgentClientConfig, AgentSessionDto } from './api.js'
 import { createAgentSession, deleteAgentSession, listAgentSessions } from './api.js'
 
-export type SessionRecencyGroup = { label: string; sessions: AgentSessionDto[] }
+/**
+ * 分组标签不携带翻译后文本,只带 i18n key + 插值参数;渲染侧经 t() 展开,
+ * 这样已挂载列表切换语言后会随 react-i18next 重渲染即时更新。
+ */
+export type SessionGroupLabel = { key: string; params?: Record<string, unknown> }
+
+export type SessionRecencyGroup = { label: SessionGroupLabel; sessions: AgentSessionDto[] }
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -23,7 +30,7 @@ export function groupSessionsByRecency(
   const yesterday: AgentSessionDto[] = []
   const week: AgentSessionDto[] = []
   const month: AgentSessionDto[] = []
-  const byMonth = new Map<string, AgentSessionDto[]>()
+  const byMonth = new Map<string, { y: number; m: number; sessions: AgentSessionDto[] }>()
   for (const s of sessions) {
     if (s.updatedAt >= todayStart) today.push(s)
     else if (s.updatedAt >= todayStart - DAY_MS) yesterday.push(s)
@@ -31,27 +38,30 @@ export function groupSessionsByRecency(
     else if (s.updatedAt >= todayStart - 30 * DAY_MS) month.push(s)
     else {
       const d = new Date(s.updatedAt)
-      const label = `${d.getFullYear()}年${d.getMonth() + 1}月`
-      const list = byMonth.get(label)
-      if (list) list.push(s)
-      else byMonth.set(label, [s])
+      const bucketKey = `${d.getFullYear()}-${d.getMonth()}`
+      const bucket = byMonth.get(bucketKey)
+      if (bucket) bucket.sessions.push(s)
+      else byMonth.set(bucketKey, { y: d.getFullYear(), m: d.getMonth() + 1, sessions: [s] })
     }
   }
   const groups: SessionRecencyGroup[] = []
-  const push = (label: string, list: AgentSessionDto[]) => {
+  const push = (label: SessionGroupLabel, list: AgentSessionDto[]) => {
     if (list.length > 0) groups.push({ label, sessions: list })
   }
-  push('今天', today)
-  push('昨天', yesterday)
-  push('7 天内', week)
-  push('30 天内', month)
+  push({ key: 'agent.sessions.today' }, today)
+  push({ key: 'agent.sessions.yesterday' }, yesterday)
+  push({ key: 'agent.sessions.week' }, week)
+  push({ key: 'agent.sessions.month' }, month)
   // Map 保持插入序:输入新→旧,月份组自然新→旧。
-  for (const [label, list] of byMonth) push(label, list)
+  for (const { y, m, sessions: list } of byMonth.values()) {
+    push({ key: 'agent.sessions.monthGroup', params: { y, m } }, list)
+  }
   return groups
 }
 
 /** Session list + active selection for the Dream Loom chat panel. */
 export function useAgentSessions(cfg: AgentClientConfig) {
+  const { t } = useTranslation()
   const [sessions, setSessions] = useState<AgentSessionDto[]>([])
   // 历史列表高亮的会话。activate 只改它,不重建面板。
   const [activeId, setActiveId] = useState<string | null>(null)
@@ -127,11 +137,11 @@ export function useAgentSessions(cfg: AgentClientConfig) {
         setPanel((current) => ({ id: null, version: current.version + 1 }))
       }
       void deleteAgentSession(cfg, sessionId).catch(() => {
-        toast.error('删除会话失败,请重试')
+        toast.error(t('agent.sessions.deleteFailed'))
         void reload().catch(() => {})
       })
     },
-    [activeId, cfg, panel.id, reload],
+    [activeId, cfg, panel.id, reload, t],
   )
 
   return {

@@ -1,8 +1,15 @@
 import { cleanup, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, test } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import { initI18n } from '../i18n/index.js'
 import { ToolCard } from './ToolCard.js'
 
 afterEach(cleanup)
+
+beforeEach(async () => {
+  localStorage.clear()
+  localStorage.setItem('dreamloom-language', 'zh-CN')
+  await initI18n()
+})
 
 const base = { toolCallId: 'tc1' }
 

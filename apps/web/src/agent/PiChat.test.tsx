@@ -1,8 +1,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createUIMessageStreamResponse } from 'ai'
 import type { UIMessageChunk } from 'ai'
 import { toast } from 'sonner'
+import { initI18n } from '../i18n/index.js'
 import { PiChat } from './PiChat.js'
 import { AppRuntimeContext } from '../runtime.js'
 import type { AppRuntime } from '../runtime.js'
@@ -13,6 +14,12 @@ vi.mock('sonner', () => ({
 }))
 
 afterEach(cleanup)
+
+beforeEach(async () => {
+  localStorage.clear()
+  localStorage.setItem('dreamloom-language', 'zh-CN')
+  await initI18n()
+})
 
 function makeRuntime(fetchFn: typeof fetch): AppRuntime {
   return {
@@ -147,7 +154,8 @@ describe('PiChat', () => {
     await screen.findByText('今天')
     expect(screen.getByText('昨天')).toBeDefined()
     expect(screen.getByText('7 天内')).toBeDefined()
-    expect(screen.getByText(`${oldDate.getFullYear()}年${oldDate.getMonth() + 1}月`)).toBeDefined()
+    // 月份组走 i18n 模板(zh:「{{y}} 年 {{m}} 月」)。
+    expect(screen.getByText(`${oldDate.getFullYear()} 年 ${oldDate.getMonth() + 1} 月`)).toBeDefined()
     expect(screen.queryByText('30 天内')).toBeNull()
     // 条目只显示标题(删除按钮无文本),不再渲染具体时间行。
     for (const [id, title] of [

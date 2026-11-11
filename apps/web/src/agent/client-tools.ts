@@ -25,10 +25,10 @@ import type {
   ShotId,
 } from '@dreamloom/script-core'
 import type { AppRuntime } from '../runtime.js'
-import type { AppLanguage } from '../i18n/index.js'
+import { UiError } from '@/i18n/ui-error.js'
 import { displayBlockText } from '../lib/script-block-text.js'
 
-type Ctx = { session: AppRuntime['session']; dictionary: EntityDictionary; language: AppLanguage }
+type Ctx = { session: AppRuntime['session']; dictionary: EntityDictionary }
 
 /**
  * Names of the client-executed script tools (declared schema-only on the
@@ -57,19 +57,14 @@ export const CLIENT_TOOL_NAMES: ReadonlySet<string> = new Set([
  * Shot descriptions carry `@真名` markers for character mentions. Parse them
  * into zero-width mention atoms; unknown names are rejected (先建后用) so the
  * agent creates the character first instead of writing a dangling reference.
+ * The message is a UiError: it lands in the chat transcript (ToolCard renders
+ * the tool error), so the copy resolves at render time in the active UI
+ * language via errorText().
  */
 function parseShotDescription(ctx: Ctx, description: string): { text: string; mentions: InlineMention[] } {
   const parsed = parseMentionMarkers(description, ctx.dictionary.getCharacters())
   if (parsed.unknownNames.length > 0) {
-    if (ctx.language === 'en') {
-      const names = parsed.unknownNames.join(', @')
-      throw new Error(
-        `Shot description mentions @${names}, which ${parsed.unknownNames.length === 1 ? 'is' : 'are'} not in the character dictionary — create ${parsed.unknownNames.length === 1 ? 'the character' : 'the characters'} first with append_blocks / create_character_cue or upsert_character (create before use)`,
-      )
-    }
-    throw new Error(
-      `分镜描述里 @${parsed.unknownNames.join('、@')} 不在人物字典中——先用 append_blocks / create_character_cue 或 upsert_character 建好人物再写(先建后用)`,
-    )
+    throw new UiError('agent.toolError.unknownMention', { names: parsed.unknownNames })
   }
   return { text: parsed.text, mentions: parsed.mentions }
 }
@@ -234,11 +229,7 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
     if (existingMs + incomingMs > budgetMs) {
       const totalSec = (existingMs + incomingMs) / 1000
       const budgetSec = budgetMs / 1000
-      throw new Error(
-        ctx.language === 'en'
-          ? `create_production_shots failed: total shot duration ${totalSec}s exceeds roll budget ${budgetSec}s`
-          : `create_production_shots failed: 分镜总时长 ${totalSec}s 超过胶片预算 ${budgetSec}s`,
-      )
+      throw new UiError('agent.toolError.rollBudgetExceeded', { totalSec, budgetSec })
     }
     let order = existingShots.length
     const shotIds: string[] = []
@@ -267,9 +258,7 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
   ) => {
     const shot = ctx.session.getShot(input.shotId as ShotId)
     if (!shot) {
-      throw new Error(ctx.language === 'en'
-        ? 'update_storyboard_shot failed: shot not found (use get_shots_by_scene to confirm shotId)'
-        : 'update_storyboard_shot failed: shot not found(先用 get_shots_by_scene 确认 shotId)')
+      throw new UiError('agent.toolError.shotNotFound', { tool: 'update_storyboard_shot' })
     }
     // 局部更新:assetId/canvas 坐标等未传字段原样保留——重建会丢镜头图。
     // 传了 description 就重解析 @人物 标记并整体替换 mentions。
@@ -289,9 +278,7 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
   delete_storyboard_shot: (ctx, input: { shotId: string }) => {
     const shot = ctx.session.getShot(input.shotId as ShotId)
     if (!shot) {
-      throw new Error(ctx.language === 'en'
-        ? 'delete_storyboard_shot failed: shot not found (use get_shots_by_scene to confirm shotId)'
-        : 'delete_storyboard_shot failed: shot not found(先用 get_shots_by_scene 确认 shotId)')
+      throw new UiError('agent.toolError.shotNotFound', { tool: 'delete_storyboard_shot' })
     }
     // session.deleteShot 会重排同场景剩余镜头的 order。
     ctx.session.deleteShot(shot.id)
@@ -314,16 +301,16 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
  * writes, not PM transactions). The editor's session-write bridge
  * (script-react script-commands.ts) picks these up by commit origin and
  * rebuilds the mounted editor, so they appear instantly and join the Loro
- * undo stack.
+ * undo stack. User-facing failures throw UiError; the chat surface resolves
+ * them with errorText(err, t) so the transcript follows the UI language.
  */
 export async function dispatchClientToolCall(
   runtime: AppRuntime,
   toolName: string,
   input: unknown,
-  language: AppLanguage = 'zh-CN',
 ): Promise<unknown> {
   if (!CLIENT_TOOL_NAMES.has(toolName)) throw new Error(`unknown client tool: ${toolName}`)
   const executor = executors[toolName]
   if (!executor) throw new Error(`unknown client tool: ${toolName}`)
-  return executor({ session: runtime.session, dictionary: runtime.entityStore, language }, input as never)
+  return executor({ session: runtime.session, dictionary: runtime.entityStore }, input as never)
 }

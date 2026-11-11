@@ -2,6 +2,8 @@ import { describe, expect, test } from 'vitest'
 import { CHARACTER_COLOR_PRESETS, createId, createMemoryEntityStore, createDramaSession, seedFeatureFilm, seedFeatureFilmEntities } from '@dreamloom/script-core'
 import type { ProductionRoll, ProductionShot } from '@dreamloom/script-core'
 import type { AppRuntime } from '../runtime.js'
+import { getI18n, initI18n } from '../i18n/index.js'
+import { errorText, UiError } from '../i18n/ui-error.js'
 import { CLIENT_TOOL_NAMES, dispatchClientToolCall } from './client-tools.js'
 
 function makeRuntime(withEntities = false): AppRuntime {
@@ -125,7 +127,7 @@ describe('client script tools', () => {
 
     await expect(
       dispatchClientToolCall(runtime, 'update_storyboard_shot', { shotId: 'shot_nope', framing: '近景' }),
-    ).rejects.toThrow(/update_storyboard_shot failed/)
+    ).rejects.toThrow(UiError)
   })
 
   test('delete_storyboard_shot 删除后同场景序号重排', async () => {
@@ -146,7 +148,7 @@ describe('client script tools', () => {
 
     await expect(
       dispatchClientToolCall(runtime, 'delete_storyboard_shot', { shotId: 'shot_nope' }),
-    ).rejects.toThrow(/delete_storyboard_shot failed/)
+    ).rejects.toThrow(UiError)
   })
 
   test('分镜描述里的 @真名 转成人物 mention,未知名字报错(先建后用)', async () => {
@@ -171,7 +173,7 @@ describe('client script tools', () => {
         sceneId,
         shots: [{ description: '@无名氏 推门而入' }],
       }),
-    ).rejects.toThrow(/不在人物字典中/)
+    ).rejects.toMatchObject({ i18nKey: 'agent.toolError.unknownMention', params: { names: ['无名氏'] } })
   })
 
   test('update_storyboard_shot 传 description 时重解析 mentions', async () => {
@@ -373,7 +375,7 @@ describe('client script tools', () => {
         rollId: roll.id,
         shots: [{ description: '@无名氏 推门而入', durationMs: 1000 }],
       }),
-    ).rejects.toThrow(/不在人物字典中/)
+    ).rejects.toMatchObject({ i18nKey: 'agent.toolError.unknownMention', params: { names: ['无名氏'] } })
     expect(runtime.session.getProductionShotsByRoll(roll.id)).toEqual([])
   })
 
@@ -397,7 +399,7 @@ describe('client script tools', () => {
         rollId: roll.id,
         shots: [{ description: '超出预算的两秒分镜', durationMs: 2000 }],
       }),
-    ).rejects.toThrow(/总时长|预算/)
+    ).rejects.toMatchObject({ i18nKey: 'agent.toolError.rollBudgetExceeded', params: { totalSec: 6, budgetSec: 5 } })
     expect(runtime.session.getProductionShotsByRoll(roll.id)).toHaveLength(1)
   })
 
@@ -409,11 +411,11 @@ describe('client script tools', () => {
         rollId: roll.id,
         shots: [{ description: '十六秒分镜', durationMs: 16000 }],
       }),
-    ).rejects.toThrow(/总时长|预算/)
+    ).rejects.toMatchObject({ i18nKey: 'agent.toolError.rollBudgetExceeded', params: { totalSec: 16, budgetSec: 15 } })
     expect(runtime.session.getProductionShotsByRoll(roll.id)).toEqual([])
   })
 
-  test('English dispatch returns English recovery guidance for unknown @ characters and missing shots', async () => {
+  test('用户可见错误抛 UiError(key+params),不内嵌任何语言文案', async () => {
     const runtime = makeRuntime(true)
     const read = (await dispatchClientToolCall(runtime, 'read_script', {})) as {
       episodes: { episodeId: string; scenes: { sceneId: string }[] }[]
@@ -426,54 +428,62 @@ describe('client script tools', () => {
         episodeId,
         sceneId,
         shots: [{ description: '@Nobody enters' }],
-      }, 'en'),
-    ).rejects.toThrowError(new Error(
-      'Shot description mentions @Nobody, which is not in the character dictionary — create the character first with append_blocks / create_character_cue or upsert_character (create before use)',
-    ))
+      }),
+    ).rejects.toMatchObject({ i18nKey: 'agent.toolError.unknownMention', params: { names: ['Nobody'] } })
     await expect(
-      dispatchClientToolCall(runtime, 'update_storyboard_shot', { shotId: 'shot_nope', framing: 'close-up' }, 'en'),
-    ).rejects.toThrowError(new Error(
-      'update_storyboard_shot failed: shot not found (use get_shots_by_scene to confirm shotId)',
-    ))
+      dispatchClientToolCall(runtime, 'update_storyboard_shot', { shotId: 'shot_nope', framing: 'close-up' }),
+    ).rejects.toMatchObject({ i18nKey: 'agent.toolError.shotNotFound', params: { tool: 'update_storyboard_shot' } })
     await expect(
-      dispatchClientToolCall(runtime, 'delete_storyboard_shot', { shotId: 'shot_nope' }, 'en'),
-    ).rejects.toThrowError(new Error(
-      'delete_storyboard_shot failed: shot not found (use get_shots_by_scene to confirm shotId)',
-    ))
+      dispatchClientToolCall(runtime, 'delete_storyboard_shot', { shotId: 'shot_nope' }),
+    ).rejects.toMatchObject({ i18nKey: 'agent.toolError.shotNotFound', params: { tool: 'delete_storyboard_shot' } })
   })
 
-  test('English dispatch localizes production-roll duration overflow', async () => {
-    const runtime = makeRuntime(true)
-    const roll = addProductionRoll(runtime)
-    await expect(
-      dispatchClientToolCall(runtime, 'create_production_shots', {
-        rollId: roll.id,
-        shots: [{ description: 'sixteen-second shot', durationMs: 16000 }],
-      }, 'en'),
-    ).rejects.toThrowError(new Error(
-      'create_production_shots failed: total shot duration 16s exceeds roll budget 15s',
-    ))
-  })
-
-  test('zh-CN dispatch preserves the existing recovery text byte-for-byte', async () => {
+  test('errorText 按当前 UI 语言解析转录文案(zh 逐字/en 惯用)', async () => {
+    localStorage.clear()
+    localStorage.setItem('dreamloom-language', 'zh-CN')
+    await initI18n()
     const runtime = makeRuntime(true)
     const read = (await dispatchClientToolCall(runtime, 'read_script', {})) as {
       episodes: { episodeId: string; scenes: { sceneId: string }[] }[]
     }
     const { episodeId } = read.episodes[0]!
     const { sceneId } = read.episodes[0]!.scenes[0]!
-    await expect(
-      dispatchClientToolCall(runtime, 'create_storyboard_shots', {
-        episodeId,
-        sceneId,
-        shots: [{ description: '@无名氏 推门而入' }],
-      }, 'zh-CN'),
-    ).rejects.toThrowError(new Error(
-      '分镜描述里 @无名氏 不在人物字典中——先用 append_blocks / create_character_cue 或 upsert_character 建好人物再写(先建后用)',
-    ))
-    await expect(
-      dispatchClientToolCall(runtime, 'update_storyboard_shot', { shotId: 'shot_nope' }, 'zh-CN'),
-    ).rejects.toThrowError(new Error('update_storyboard_shot failed: shot not found(先用 get_shots_by_scene 确认 shotId)'))
+
+    const unknownMention = await dispatchClientToolCall(runtime, 'create_storyboard_shots', {
+      episodeId,
+      sceneId,
+      shots: [{ description: '@Nobody 推门而入' }],
+    }).catch((err: unknown) => err)
+    const shotNotFound = await dispatchClientToolCall(runtime, 'update_storyboard_shot', { shotId: 'shot_nope' }).catch(
+      (err: unknown) => err,
+    )
+    const roll = addProductionRoll(runtime)
+    const budgetExceeded = await dispatchClientToolCall(runtime, 'create_production_shots', {
+      rollId: roll.id,
+      shots: [{ description: 'sixteen-second shot', durationMs: 16000 }],
+    }).catch((err: unknown) => err)
+
+    const t = getI18n().t
+    expect(errorText(unknownMention, t)).toBe(
+      '分镜描述里 @Nobody 不在人物字典中——先用 append_blocks / create_character_cue 或 upsert_character 建好人物再写(先建后用)',
+    )
+    expect(errorText(shotNotFound, t)).toBe(
+      'update_storyboard_shot failed: shot not found(先用 get_shots_by_scene 确认 shotId)',
+    )
+    expect(errorText(budgetExceeded, t)).toBe(
+      'create_production_shots failed: 分镜总时长 16s 超过胶片预算 15s',
+    )
+
+    await getI18n().changeLanguage('en')
+    expect(errorText(unknownMention, getI18n().t)).toBe(
+      'Shot description mentions @Nobody, which is not in the character dictionary — create the character first with append_blocks / create_character_cue or upsert_character (create before use)',
+    )
+    expect(errorText(shotNotFound, getI18n().t)).toBe(
+      'update_storyboard_shot failed: shot not found (use get_shots_by_scene to confirm shotId)',
+    )
+    expect(errorText(budgetExceeded, getI18n().t)).toBe(
+      'create_production_shots failed: total shot duration 16s exceeds roll budget 15s',
+    )
   })
 
   test('CLIENT_TOOL_NAMES covers exactly the fourteen client script tools', () => {

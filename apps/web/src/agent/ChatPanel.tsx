@@ -4,7 +4,8 @@ import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } fro
 import type { UIMessage } from 'ai'
 import { ArrowUp, Paperclip, Square } from 'lucide-react'
 import { toast } from 'sonner'
-import type { AppLanguage } from '@/i18n/index.js'
+import { useTranslation } from '@/i18n/index.js'
+import { errorText } from '@/i18n/ui-error.js'
 import { useAppRuntime } from '../runtime.js'
 import { getAgentMessages, putAgentMessages } from './api.js'
 import type { AgentClientConfig } from './api.js'
@@ -27,7 +28,6 @@ export function ChatPanel({
   contextText,
   pendingPrompt,
   onPendingPromptSent,
-  language = 'zh-CN',
 }: {
   agent: AgentClientConfig
   sessionId: string | null
@@ -38,8 +38,8 @@ export function ChatPanel({
   contextText?: string
   pendingPrompt?: AgentPromptRequest | string | undefined
   onPendingPromptSent?: (() => void) | undefined
-  language?: AppLanguage
 }) {
+  const { t } = useTranslation()
   const runtime = useAppRuntime()
   const [initialData, setInitialData] = useState<{
     messages: UIMessage[]
@@ -74,7 +74,7 @@ export function ChatPanel({
   }, [agent, sessionId])
 
   if (initialData === null) {
-    return <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">加载会话…</div>
+    return <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">{t('agent.chat.loadSession')}</div>
   }
   return (
     <ChatSurface
@@ -82,7 +82,6 @@ export function ChatPanel({
       initialMessages={initialData.messages}
       initialAttachments={initialData.attachments}
       runtime={runtime}
-      language={language}
       activateSession={activateSession}
       contextText={contextText}
       pendingPrompt={pendingPrompt}
@@ -102,7 +101,6 @@ function ChatSurface({
   initialMessages,
   initialAttachments,
   runtime,
-  language,
   getSessionId,
   activateSession,
   contextText,
@@ -113,13 +111,13 @@ function ChatSurface({
   initialMessages: UIMessage[]
   initialAttachments: AgentAttachmentDto[]
   runtime: ReturnType<typeof useAppRuntime>
-  language: AppLanguage
   getSessionId: () => Promise<string>
   activateSession: (sessionId: string) => void
   contextText?: string | undefined
   pendingPrompt: AgentPromptRequest | string | undefined
   onPendingPromptSent: (() => void) | undefined
 }) {
+  const { t } = useTranslation()
   const [input, setInput] = useState('')
   // 发送区草稿(uploading/ready/error)。初始态 = 附件列表里未被任何消息 file
   // part 引用的上传(按 URL pathname 比较,不依赖 origin):只恢复「还没发出去」的。
@@ -163,14 +161,16 @@ function ChatSurface({
       if (toolCall.dynamic || !CLIENT_TOOL_NAMES.has(toolCall.toolName)) return
       dispatchedClientToolCallIds.current.add(toolCall.toolCallId)
       try {
-        const output = await dispatchClientToolCall(runtime, toolCall.toolName, toolCall.input, language)
+        const output = await dispatchClientToolCall(runtime, toolCall.toolName, toolCall.input)
         chat.addToolOutput({ tool: toolCall.toolName, toolCallId: toolCall.toolCallId, output })
       } catch (err) {
+        // UiError 经 errorText 解析为当前 UI 语言的转录文案;内部工具错误
+        // (英文 code)原样透传。
         chat.addToolOutput({
           tool: toolCall.toolName,
           toolCallId: toolCall.toolCallId,
           state: 'output-error',
-          errorText: err instanceof Error ? err.message : String(err),
+          errorText: errorText(err, t),
         })
       }
     },
@@ -181,7 +181,7 @@ function ChatSurface({
         const saved = await putAgentMessages(agent, sid, messages).then(
           () => true,
           () => {
-            toast.error('会话保存失败,下次成功回写将覆盖')
+            toast.error(t('agent.chat.saveFailed'))
             return false
           },
         )
@@ -287,7 +287,7 @@ function ChatSurface({
       void getSessionId()
         .then((sid) => deleteAgentAttachment(agent, sid, item.attachment!.id))
         .then(() => setDrafts((prev) => prev.filter((d) => d.key !== item.key)))
-        .catch(() => toast.error('附件删除失败,请重试'))
+        .catch(() => toast.error(t('agent.chat.attachmentDeleteFailed')))
         .finally(() => {
           setDeletingKeys((prev) => {
             const next = new Set(prev)
@@ -400,7 +400,7 @@ function ChatSurface({
               }
             }}
             rows={1}
-            placeholder="让 Dream Loom（织梦机）帮你梳理故事、打磨人物、设计分镜…"
+            placeholder={t('agent.chat.placeholder')}
             className="block w-full resize-none bg-transparent px-1 pt-1 text-[15px] leading-6 outline-none placeholder:text-muted-foreground/50"
           />
           <div className="mt-1 flex items-center justify-between">
@@ -410,7 +410,7 @@ function ChatSurface({
               ref={fileInputRef}
               type="file"
               multiple
-              aria-label="选择附件"
+              aria-label={t('agent.chat.pickAttachment')}
               className="hidden"
               onChange={(e) => {
                 const files = e.target.files ? Array.from(e.target.files) : []
@@ -420,7 +420,7 @@ function ChatSurface({
             />
             <button
               type="button"
-              aria-label="附件"
+              aria-label={t('agent.chat.attachments')}
               onClick={() => fileInputRef.current?.click()}
               className="flex size-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
@@ -430,7 +430,7 @@ function ChatSurface({
                 (250ms ease-in-out 对称交叉淡入,对齐 motion-token icon swap)。 */}
             <button
               type="button"
-              aria-label={busy ? '停止' : '发送'}
+              aria-label={busy ? t('agent.chat.stop') : t('agent.chat.send')}
               disabled={!busy && (draftsBlocking || deletingKeys.size > 0 || (!input.trim() && readyDrafts.length === 0))}
               onClick={busy ? () => void chat.stop() : send}
               className="dl-metal-send"
