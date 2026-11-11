@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import type { Dirent } from 'node:fs'
 import { parse } from 'yaml'
+import type { AgentLocale } from '../i18n/locale.js'
 
 /**
  * 默认 Agent Skills 目录(基于 import.meta.url,仅未打包场景安全;
@@ -80,7 +81,16 @@ function readPackage(skillId: string, skillsDir: URL): AgentSkillPackage {
   }
 }
 
-export function discoverAgentSkills(skillsDir: URL = defaultAgentSkillsDir()): AgentSkillSummary[] {
+function warnChineseSkillFallback(locale: AgentLocale, skillId: string, path: string): void {
+  if (locale === 'en') {
+    console.warn(`[agent] localized skill document unavailable, using Chinese fallback: ${skillId}/${path}`)
+  }
+}
+
+export function discoverAgentSkills(
+  skillsDir: URL = defaultAgentSkillsDir(),
+  locale: AgentLocale = 'zh-CN',
+): AgentSkillSummary[] {
   let entries: Dirent[]
   try {
     entries = readdirSync(skillsDir, { withFileTypes: true })
@@ -92,6 +102,7 @@ export function discoverAgentSkills(skillsDir: URL = defaultAgentSkillsDir()): A
     if (!entry.isDirectory()) continue
     try {
       const { id, description, version } = readPackage(entry.name, skillsDir)
+      warnChineseSkillFallback(locale, id, 'SKILL.md')
       skills.push({ id, description, version })
     } catch (error) {
       console.warn(`[agent] skill package skipped: ${entry.name}: ${error instanceof Error ? error.message : 'invalid package'}`)
@@ -104,9 +115,11 @@ export function loadAgentSkillDocument(
   skillId: string,
   path: string = 'SKILL.md',
   skillsDir: URL = defaultAgentSkillsDir(),
+  locale: AgentLocale = 'zh-CN',
 ): AgentSkillDocument {
   const skill = readPackage(skillId, skillsDir)
   if (path === 'SKILL.md') {
+    warnChineseSkillFallback(locale, skill.id, path)
     return { skillId: skill.id, description: skill.description, version: skill.version, path, content: skill.body, references: skill.references }
   }
   if (!SKILL_REFERENCE.test(path) || !skill.references.includes(path)) {
@@ -114,6 +127,7 @@ export function loadAgentSkillDocument(
   }
   try {
     const content = readFileSync(new URL(path, skill.root), 'utf8').trim()
+    warnChineseSkillFallback(locale, skill.id, path)
     return { skillId: skill.id, description: skill.description, version: skill.version, path, content, references: skill.references }
   } catch {
     throw new AgentSkillError('SKILL_DOCUMENT_UNAVAILABLE', `skill document unavailable: ${skillId}/${path}`)

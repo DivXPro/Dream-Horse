@@ -1,7 +1,8 @@
 import { convertToModelMessages, pipeUIMessageStreamToResponse, stepCountIs, streamText, toUIMessageStream } from 'ai'
 import type { UIMessage } from 'ai'
 import type { FastifyInstance, FastifyReply } from 'fastify'
-import { buildAgentSystemPrompt } from '../agent/prompt.js'
+import { buildAgentSystemPrompt, contextSectionHeader } from '../agent/prompt.js'
+import { resolveAgentLocale } from '../i18n/locale.js'
 import { resolveAgentAttachmentMessages } from '../agent/attachments/message-conversion.js'
 import { AgentAttachmentError } from '../agent/attachments/types.js'
 import { AgentSessionsStore } from '../agent/sessions.js'
@@ -129,6 +130,7 @@ export function agentRoutes(app: FastifyInstance) {
       ...(request.headers.host !== undefined ? { host: request.headers.host } : {}),
       ...(typeof localApiToken === 'string' ? { localApiToken } : {}),
     })
+    const locale = resolveAgentLocale(request.headers['accept-language'])
     const tools = buildAgentTools({
       dramaId,
       db: app.db,
@@ -137,6 +139,7 @@ export function agentRoutes(app: FastifyInstance) {
       videoGen: app.videoGen,
       events: app.events,
       agentApi,
+      locale,
       agentSkillsDir: app.agentSkillsDir,
       attachmentContext: {
         service: app.agentAttachments,
@@ -148,8 +151,8 @@ export function agentRoutes(app: FastifyInstance) {
       model: provider.model(),
       ...(provider.providerOptions ? { providerOptions: provider.providerOptions } : {}),
       system: context
-        ? `${buildAgentSystemPrompt(app.agentSkillsDir)}\n\n## 用户当前状态(随每次请求更新,仅供参考,无需复述)\n\n${context}`
-        : buildAgentSystemPrompt(app.agentSkillsDir),
+        ? `${buildAgentSystemPrompt(app.agentSkillsDir, locale)}\n\n## ${contextSectionHeader(locale)}\n\n${context}`
+        : buildAgentSystemPrompt(app.agentSkillsDir, locale),
       messages,
       tools,
       stopWhen: stepCountIs(10),

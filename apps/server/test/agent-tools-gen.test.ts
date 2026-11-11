@@ -64,6 +64,7 @@ beforeAll(() => {
     videoGen: { providers: new Map() },
     events: bus,
     agentApi: unusedAgentApi,
+    locale: 'zh-CN',
   }
 })
 afterAll(() => rmSync(tmp, { recursive: true, force: true }))

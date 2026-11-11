@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { buildAgentTools } from '../src/agent/tools/registry.js'
 import type { AgentToolContext } from '../src/agent/tools/registry.js'
 import { unusedAgentApi } from './fixtures/unused-agent-api.js'
@@ -16,7 +16,7 @@ type SkillResult = {
   error?: { code: string; message: string }
 }
 
-function toolsFor(skillsDir?: URL) {
+function toolsFor(skillsDir?: URL, locale: AgentToolContext['locale'] = 'zh-CN') {
   const ctx = {
     dramaId: 'dreamloom',
     db: undefined as never,
@@ -24,13 +24,18 @@ function toolsFor(skillsDir?: URL) {
     imageGen: { providers: new Map() },
     videoGen: { providers: new Map() },
     agentApi: unusedAgentApi,
+    locale,
     ...(skillsDir ? { agentSkillsDir: skillsDir } : {}),
   } as AgentToolContext & { agentSkillsDir?: URL }
   return buildAgentTools(ctx)
 }
 
-async function callSkillTool(skillsDir: URL, input: { skillId: string; path?: string }): Promise<SkillResult> {
-  const skill = toolsFor(skillsDir)['load_agent_skill']
+async function callSkillTool(
+  skillsDir: URL,
+  input: { skillId: string; path?: string },
+  locale: AgentToolContext['locale'] = 'zh-CN',
+): Promise<SkillResult> {
+  const skill = toolsFor(skillsDir, locale)['load_agent_skill']
   expect(skill, 'load_agent_skill must be registered').toBeDefined()
   expect(skill?.execute, 'load_agent_skill must execute on the server').toBeTypeOf('function')
   return await skill!.execute!(input, toolOptions) as SkillResult
@@ -80,6 +85,31 @@ describe('load_agent_skill', () => {
     expect(missing.error?.code).toBe('SKILL_DOCUMENT_UNAVAILABLE')
     expect(invalid.error?.code).toBe('SKILL_INVALID')
     expect(unknown.error?.code).toBe('SKILL_NOT_FOUND')
+  })
+
+  test('en warns when loading Chinese SKILL.md and reference fallbacks', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const main = await callSkillTool(skillsDir, { skillId: 'storyboarding' }, 'en')
+      const reference = await callSkillTool(skillsDir, { skillId: 'storyboarding', path: 'references/theory.md' }, 'en')
+      expect(main.content).toContain('测试入口')
+      expect(reference.content).toBe('# 按需理论')
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('storyboarding/SKILL.md'))
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('storyboarding/references/theory.md'))
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  test('zh-CN loads Chinese skill documents without fallback warnings', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      await callSkillTool(skillsDir, { skillId: 'storyboarding' }, 'zh-CN')
+      await callSkillTool(skillsDir, { skillId: 'storyboarding', path: 'references/theory.md' }, 'zh-CN')
+      expect(warn).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
   })
 
   test('ships a versioned storyboarding package with theory and system operation references', async () => {

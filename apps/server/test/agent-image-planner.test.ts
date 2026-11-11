@@ -623,3 +623,162 @@ test('智能补全:显性锚点标签注入规划提示,要求 Agent 只补充�
   expect(capturedPrompt).toContain('角色「林萧」形象图')
   expect(capturedPrompt).toContain('补充')
 })
+
+const CJK = /[一-鿿]/
+
+type CapturedCall = {
+  prompt: unknown
+  tools: { name: string; description?: string }[] | undefined
+}
+
+function captureModel(steps: GenerateResult[]) {
+  const calls: CapturedCall[] = []
+  const model = new MockLanguageModelV4({
+    doGenerate: async (options) => {
+      calls.push({ prompt: options.prompt, tools: options.tools as CapturedCall['tools'] })
+      const step = steps.shift()
+      if (!step) throw new Error('no more steps')
+      return step
+    },
+  })
+  return { model, calls }
+}
+
+function messageTexts(prompt: unknown, role: string): string {
+  return (prompt as { role?: string; content?: unknown }[])
+    .filter((m) => m.role === role)
+    .flatMap((m) => contentTexts(m.content))
+    .join('\n')
+}
+
+function contentTexts(content: unknown): string[] {
+  if (typeof content === 'string') return [content]
+  if (!Array.isArray(content)) return []
+  return content.map((c) => (typeof c === 'string' ? c : ((c as { text?: string }).text ?? '')))
+}
+
+function capturedModelText(call: CapturedCall): string {
+  const body = (call.prompt as { content?: unknown }[]).flatMap((m) => contentTexts(m.content)).join('\n')
+  const toolText = (call.tools ?? []).map((t) => `${t.name}: ${t.description ?? ''}`).join('\n')
+  return `${body}\n${toolText}`
+}
+
+const IMAGE_PLANNER_SYSTEM_ZH = [
+  '你是生图参考图规划器。用户要生成一张图,提示词由用户给定,你的唯一任务是判断提示词中提到了哪些已登记的角色、场地、道具,然后调用 submit_image_job 提交生图。',
+  '规则:',
+  '- 先调用 list_characters / list_locations / list_props 查看已登记的实体(可只查你判断相关的类别)。',
+  '- 只选提示词中明确出现、或指代能唯一对应的实体;没有把握就不选,宁缺毋滥。',
+  '- 提示词提到的实体不存在时,不要编造,直接不选。',
+  '- 不要改写用户提示词,不要调用 submit_image_job 之外的任何写操作;一次任务只调用一次 submit_image_job。',
+  '- submit 后用一句话说明选了哪些实体、为什么。',
+].join('\n')
+
+test('locale=zh-CN 时系统提示、用户提示与提交工具描述保持迁移前原文', async () => {
+  const { model, calls } = captureModel([toolCallStep({}), textStep('ok')])
+  const plan = new AgentImagePlanner({
+    db,
+    storage: storage(),
+    imageGen: fakeImageGen(),
+    llm: {
+      providers: new Map([['mock', { id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => model }]]),
+      defaultProvider: 'mock',
+    },
+    planTimeoutMs: 2000,
+  })
+  await plan.createAgentJob(WS, { prompt: '黄昏,空镜', targetAssetType: 'production_shot' }, 'zh-CN')
+  expect(calls.length).toBeGreaterThan(0)
+  const call = calls[0]!
+  expect(messageTexts(call.prompt, 'system')).toBe(IMAGE_PLANNER_SYSTEM_ZH)
+  expect(messageTexts(call.prompt, 'user')).toBe('要生成的画面提示词:\n黄昏,空镜')
+  const submit = (call.tools ?? []).find((t) => t.name === 'submit_image_job')
+  expect(submit?.description).toBe(
+    '提交生图任务。入参是提示词中相关实体的 id;prompt/尺寸/回填绑定等由系统按原请求注入,不要关心。未登记的实体不要编造。一次任务只能调用一次本工具。',
+  )
+})
+
+test('locale=en 时规划器面向模型的输出(系统提示/用户提示/工具描述)无中文', async () => {
+  const anchor = await seedEntityImage('character', 'character_anchor_en', 'Lin Xiao', 'avatarAssetId')
+  const { model, calls } = captureModel([toolCallStep({ aspectRatio: '9:16' }), textStep('ok')])
+  const plan = new AgentImagePlanner({
+    db,
+    storage: storage(),
+    imageGen: fakeImageGen(),
+    llm: {
+      providers: new Map([['mock', { id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => model }]]),
+      defaultProvider: 'mock',
+    },
+    planTimeoutMs: 2000,
+  })
+  await plan.createAgentJob(WS, {
+    prompt: 'Lin Xiao stands at the old dock at dusk',
+    targetAssetType: 'production_shot',
+    aspectRatio: 'adaptive',
+    referenceAssetIds: [anchor],
+    brief: { references: ['Character "Lin Xiao" portrait'] },
+  }, 'en')
+  expect(calls.length).toBeGreaterThan(0)
+  for (const call of calls) expect(capturedModelText(call)).not.toMatch(CJK)
+})
+
+test('locale=en localizes missing-reference entity labels in the user-visible note', async () => {
+  await db.insert(characters).values({
+    id: 'character_en_missing_note', dramaId: WS, name: 'Lin Xiao', color: 'slate', createdAt: 1, updatedAt: 1,
+  })
+  await db.insert(locations).values({
+    id: 'location_en_missing_note', dramaId: WS, name: 'Old Dock', createdAt: 1, updatedAt: 1,
+  })
+  await db.insert(props).values({
+    id: 'prop_en_missing_note', dramaId: WS, name: 'Brass Compass', createdAt: 1, updatedAt: 1,
+  })
+  const plan = new AgentImagePlanner({
+    db,
+    storage: storage(),
+    imageGen: fakeImageGen(),
+    llm: {
+      providers: new Map([['mock', fakeLlm([
+        toolCallStep({
+          characterIds: ['character_en_missing_note'],
+          locationIds: ['location_en_missing_note'],
+          propIds: ['prop_en_missing_note'],
+        }),
+        textStep('ok'),
+      ])]]),
+      defaultProvider: 'mock',
+    },
+    planTimeoutMs: 2000,
+  })
+  const job = await plan.createAgentJob(WS, {
+    prompt: 'Lin Xiao holds the Brass Compass at Old Dock',
+    targetAssetType: 'production_shot',
+  }, 'en')
+  expect((job.request as { brief?: { note?: string } }).brief?.note).toBe(
+    'missing reference images: Character "Lin Xiao", Location "Old Dock", Prop "Brass Compass"',
+  )
+})
+
+test('locale=en joins two planner anchor labels with English punctuation', async () => {
+  const character = await seedEntityImage('character', 'character_en_two_anchors', 'Lin Xiao', 'avatarAssetId')
+  const location = await seedEntityImage('location', 'location_en_two_anchors', 'Old Dock', 'imageAssetId')
+  const { model, calls } = captureModel([toolCallStep({}), textStep('ok')])
+  const plan = new AgentImagePlanner({
+    db,
+    storage: storage(),
+    imageGen: fakeImageGen(),
+    llm: {
+      providers: new Map([['mock', { id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => model }]]),
+      defaultProvider: 'mock',
+    },
+    planTimeoutMs: 2000,
+  })
+  await plan.createAgentJob(WS, {
+    prompt: 'Lin Xiao at Old Dock',
+    targetAssetType: 'production_shot',
+    referenceAssetIds: [character, location],
+    brief: { references: ['Character "Lin Xiao" portrait', 'Location "Old Dock" scouting image'] },
+  }, 'en')
+  const system = messageTexts(calls[0]!.prompt, 'system')
+  expect(system).toContain(
+    'The user has explicitly added these reference assets: Character "Lin Xiao" portrait, Location "Old Dock" scouting image.',
+  )
+  expect(system).not.toContain('、')
+})

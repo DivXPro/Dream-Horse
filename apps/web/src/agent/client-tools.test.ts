@@ -413,6 +413,69 @@ describe('client script tools', () => {
     expect(runtime.session.getProductionShotsByRoll(roll.id)).toEqual([])
   })
 
+  test('English dispatch returns English recovery guidance for unknown @ characters and missing shots', async () => {
+    const runtime = makeRuntime(true)
+    const read = (await dispatchClientToolCall(runtime, 'read_script', {})) as {
+      episodes: { episodeId: string; scenes: { sceneId: string }[] }[]
+    }
+    const { episodeId } = read.episodes[0]!
+    const { sceneId } = read.episodes[0]!.scenes[0]!
+
+    await expect(
+      dispatchClientToolCall(runtime, 'create_storyboard_shots', {
+        episodeId,
+        sceneId,
+        shots: [{ description: '@Nobody enters' }],
+      }, 'en'),
+    ).rejects.toThrowError(new Error(
+      'Shot description mentions @Nobody, which is not in the character dictionary — create the character first with append_blocks / create_character_cue or upsert_character (create before use)',
+    ))
+    await expect(
+      dispatchClientToolCall(runtime, 'update_storyboard_shot', { shotId: 'shot_nope', framing: 'close-up' }, 'en'),
+    ).rejects.toThrowError(new Error(
+      'update_storyboard_shot failed: shot not found (use get_shots_by_scene to confirm shotId)',
+    ))
+    await expect(
+      dispatchClientToolCall(runtime, 'delete_storyboard_shot', { shotId: 'shot_nope' }, 'en'),
+    ).rejects.toThrowError(new Error(
+      'delete_storyboard_shot failed: shot not found (use get_shots_by_scene to confirm shotId)',
+    ))
+  })
+
+  test('English dispatch localizes production-roll duration overflow', async () => {
+    const runtime = makeRuntime(true)
+    const roll = addProductionRoll(runtime)
+    await expect(
+      dispatchClientToolCall(runtime, 'create_production_shots', {
+        rollId: roll.id,
+        shots: [{ description: 'sixteen-second shot', durationMs: 16000 }],
+      }, 'en'),
+    ).rejects.toThrowError(new Error(
+      'create_production_shots failed: total shot duration 16s exceeds roll budget 15s',
+    ))
+  })
+
+  test('zh-CN dispatch preserves the existing recovery text byte-for-byte', async () => {
+    const runtime = makeRuntime(true)
+    const read = (await dispatchClientToolCall(runtime, 'read_script', {})) as {
+      episodes: { episodeId: string; scenes: { sceneId: string }[] }[]
+    }
+    const { episodeId } = read.episodes[0]!
+    const { sceneId } = read.episodes[0]!.scenes[0]!
+    await expect(
+      dispatchClientToolCall(runtime, 'create_storyboard_shots', {
+        episodeId,
+        sceneId,
+        shots: [{ description: '@无名氏 推门而入' }],
+      }, 'zh-CN'),
+    ).rejects.toThrowError(new Error(
+      '分镜描述里 @无名氏 不在人物字典中——先用 append_blocks / create_character_cue 或 upsert_character 建好人物再写(先建后用)',
+    ))
+    await expect(
+      dispatchClientToolCall(runtime, 'update_storyboard_shot', { shotId: 'shot_nope' }, 'zh-CN'),
+    ).rejects.toThrowError(new Error('update_storyboard_shot failed: shot not found(先用 get_shots_by_scene 确认 shotId)'))
+  })
+
   test('CLIENT_TOOL_NAMES covers exactly the fourteen client script tools', () => {
     expect([...CLIENT_TOOL_NAMES].sort()).toEqual(
       [

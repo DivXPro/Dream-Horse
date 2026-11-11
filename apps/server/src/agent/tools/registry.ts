@@ -8,6 +8,7 @@ import type { AgentAttachmentService } from '../attachments/service.js'
 import type { AttachmentScope } from '../attachments/types.js'
 import type { OcrManager } from '../attachments/ocr/manager.js'
 import type { AgentApi } from './api.js'
+import type { AgentLocale } from '../../i18n/locale.js'
 import { assetTools } from './assets.js'
 import { attachmentTools } from './attachments.js'
 import { entityTools } from './entities.js'
@@ -23,6 +24,8 @@ export type AgentToolContext = {
   storage: ObjectStorage
   imageGen: ImageGenEnvConfig
   videoGen: VideoGenEnvConfig
+  /** 当前请求的语言环境:决定工具 description 与错误文案的语言。 */
+  locale: AgentLocale
   /** 实体变更广播总线:生成类工具构造的 service 经它在回填后通知客户端。
    *  可选——不触碰生成链路的工具测试可省略;生产装配点(agent.ts)必传。 */
   events?: EventBus
@@ -46,8 +49,8 @@ export function buildAgentTools(ctx: AgentToolContext): Record<string, Tool> {
     ...assetTools(ctx),
     ...preferenceTools(ctx),
     ...relationTools(ctx),
-    ...skillTools(ctx.agentSkillsDir),
-    ...clientScriptToolDeclarations(),
-    ...(ctx.attachmentContext ? attachmentTools(ctx.attachmentContext) : {}),
+    ...skillTools(ctx.agentSkillsDir, ctx.locale),
+    ...clientScriptToolDeclarations(ctx.locale),
+    ...(ctx.attachmentContext ? attachmentTools({ ...ctx.attachmentContext, locale: ctx.locale }) : {}),
   }
 }

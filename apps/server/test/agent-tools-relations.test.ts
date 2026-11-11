@@ -59,6 +59,7 @@ beforeAll(async () => {
     imageGen: { providers: new Map() },
     videoGen: { providers: new Map() },
     agentApi: createInjectAgentApi(app, WS),
+    locale: 'zh-CN',
   }
   await putCharacter('char_a', '林萧')
   await putCharacter('char_b', '老周')

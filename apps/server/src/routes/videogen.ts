@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { isVideoGenError, VideoGenError } from '../videogen/errors.js'
 import { AgentVideoPlanner } from '../videogen/agent-planner.js'
+import { resolveAgentLocale } from '../i18n/locale.js'
 import { proModelForProvider, VideoGenService } from '../videogen/service.js'
 
 function errorEnvelope(reply: FastifyReply, err: VideoGenError) {
@@ -73,7 +74,11 @@ export function videoGenRoutes(app: FastifyInstance) {
         videoGen: app.videoGen,
         llm: app.agentLlm,
       })
-      const job = await planner.createAgentJob(dramaId, request.body)
+      const job = await planner.createAgentJob(
+        dramaId,
+        request.body,
+        resolveAgentLocale(request.headers['accept-language']),
+      )
       return { job }
     } catch (err) {
       if (isVideoGenError(err)) return errorEnvelope(reply, err)

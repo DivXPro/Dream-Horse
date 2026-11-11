@@ -25,9 +25,10 @@ import type {
   ShotId,
 } from '@dreamloom/script-core'
 import type { AppRuntime } from '../runtime.js'
+import type { AppLanguage } from '../i18n/index.js'
 import { displayBlockText } from '../lib/script-block-text.js'
 
-type Ctx = { session: AppRuntime['session']; dictionary: EntityDictionary }
+type Ctx = { session: AppRuntime['session']; dictionary: EntityDictionary; language: AppLanguage }
 
 /**
  * Names of the client-executed script tools (declared schema-only on the
@@ -60,6 +61,12 @@ export const CLIENT_TOOL_NAMES: ReadonlySet<string> = new Set([
 function parseShotDescription(ctx: Ctx, description: string): { text: string; mentions: InlineMention[] } {
   const parsed = parseMentionMarkers(description, ctx.dictionary.getCharacters())
   if (parsed.unknownNames.length > 0) {
+    if (ctx.language === 'en') {
+      const names = parsed.unknownNames.join(', @')
+      throw new Error(
+        `Shot description mentions @${names}, which ${parsed.unknownNames.length === 1 ? 'is' : 'are'} not in the character dictionary — create ${parsed.unknownNames.length === 1 ? 'the character' : 'the characters'} first with append_blocks / create_character_cue or upsert_character (create before use)`,
+      )
+    }
     throw new Error(
       `分镜描述里 @${parsed.unknownNames.join('、@')} 不在人物字典中——先用 append_blocks / create_character_cue 或 upsert_character 建好人物再写(先建后用)`,
     )
@@ -225,8 +232,12 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
     const existingMs = existingShots.reduce((total, shot) => total + (shot.durationMs ?? 0), 0)
     const incomingMs = input.shots.reduce((total, shot) => total + shot.durationMs, 0)
     if (existingMs + incomingMs > budgetMs) {
+      const totalSec = (existingMs + incomingMs) / 1000
+      const budgetSec = budgetMs / 1000
       throw new Error(
-        `create_production_shots failed: 分镜总时长 ${(existingMs + incomingMs) / 1000}s 超过胶片预算 ${budgetMs / 1000}s`,
+        ctx.language === 'en'
+          ? `create_production_shots failed: total shot duration ${totalSec}s exceeds roll budget ${budgetSec}s`
+          : `create_production_shots failed: 分镜总时长 ${totalSec}s 超过胶片预算 ${budgetSec}s`,
       )
     }
     let order = existingShots.length
@@ -255,7 +266,11 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
     input: { shotId: string; description?: string; framing?: string; angle?: string; movement?: string; lens?: string; durationMs?: number },
   ) => {
     const shot = ctx.session.getShot(input.shotId as ShotId)
-    if (!shot) throw new Error(`update_storyboard_shot failed: shot not found(先用 get_shots_by_scene 确认 shotId)`)
+    if (!shot) {
+      throw new Error(ctx.language === 'en'
+        ? 'update_storyboard_shot failed: shot not found (use get_shots_by_scene to confirm shotId)'
+        : 'update_storyboard_shot failed: shot not found(先用 get_shots_by_scene 确认 shotId)')
+    }
     // 局部更新:assetId/canvas 坐标等未传字段原样保留——重建会丢镜头图。
     // 传了 description 就重解析 @人物 标记并整体替换 mentions。
     const parsed = input.description !== undefined ? parseShotDescription(ctx, input.description) : undefined
@@ -273,7 +288,11 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
 
   delete_storyboard_shot: (ctx, input: { shotId: string }) => {
     const shot = ctx.session.getShot(input.shotId as ShotId)
-    if (!shot) throw new Error(`delete_storyboard_shot failed: shot not found(先用 get_shots_by_scene 确认 shotId)`)
+    if (!shot) {
+      throw new Error(ctx.language === 'en'
+        ? 'delete_storyboard_shot failed: shot not found (use get_shots_by_scene to confirm shotId)'
+        : 'delete_storyboard_shot failed: shot not found(先用 get_shots_by_scene 确认 shotId)')
+    }
     // session.deleteShot 会重排同场景剩余镜头的 order。
     ctx.session.deleteShot(shot.id)
     return { deleted: true }
@@ -301,9 +320,10 @@ export async function dispatchClientToolCall(
   runtime: AppRuntime,
   toolName: string,
   input: unknown,
+  language: AppLanguage = 'zh-CN',
 ): Promise<unknown> {
   if (!CLIENT_TOOL_NAMES.has(toolName)) throw new Error(`unknown client tool: ${toolName}`)
   const executor = executors[toolName]
   if (!executor) throw new Error(`unknown client tool: ${toolName}`)
-  return executor({ session: runtime.session, dictionary: runtime.entityStore }, input as never)
+  return executor({ session: runtime.session, dictionary: runtime.entityStore, language }, input as never)
 }
