@@ -6,6 +6,7 @@ import type { SceneProjection } from '@dreamloom/script-core'
 import { useScriptProjection } from '@dreamloom/script-react'
 import { IconSwap } from '@/components/ui/icon-swap'
 import { useTranslation } from '@/i18n/index.js'
+import { shotSettingLabel } from '../components/shot-settings-labels.js'
 import { useAppRuntime } from '../runtime.js'
 
 const pad = (value: number) => String(value).padStart(2, '0')
@@ -157,10 +158,10 @@ function FragmentGroup({
               )}
             </td>
             <td className="px-2 py-2 font-medium">{shotNumber(scene.order, index)}</td>
-            <td className="px-2 py-2">{shot.framing ?? '-'}</td>
-            <td className="px-2 py-2">{shot.angle ?? '-'}</td>
-            <td className="px-2 py-2">{shot.movement ?? '-'}</td>
-            <td className="px-2 py-2">{shot.lens ?? '-'}</td>
+            <td className="px-2 py-2">{shot.framing ? shotSettingLabel('framing', shot.framing, t) : '-'}</td>
+            <td className="px-2 py-2">{shot.angle ? shotSettingLabel('angle', shot.angle, t) : '-'}</td>
+            <td className="px-2 py-2">{shot.movement ? shotSettingLabel('movement', shot.movement, t) : '-'}</td>
+            <td className="px-2 py-2">{shot.lens ? shotSettingLabel('lens', shot.lens, t) : '-'}</td>
             <td className="px-2 py-2">{formatDuration(shot.durationMs)}</td>
             <td className="max-w-64 truncate px-2 py-2">
               {resolveInlineMentionText(shot.description, shot.mentions, dictionary)}

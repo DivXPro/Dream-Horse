@@ -15,8 +15,9 @@ import { StoryboardView } from '../views/StoryboardView.js'
 import { StoryboardPage } from '../views/StoryboardPage.js'
 import type { VideoBrief } from '../videogen/brief.js'
 
+let mockScenes: unknown[] = []
 vi.mock('@dreamloom/script-react', () => ({
-  useScriptProjection: () => ({ scenes: [] }),
+  useScriptProjection: () => ({ scenes: mockScenes }),
 }))
 
 function interpolationVars(template: string): string[] {
@@ -60,10 +61,10 @@ const brief: VideoBrief = {
   location: null,
 }
 
-function runtimeWrapper(): ({ children }: { children: ReactNode }) => ReactNode {
+function runtimeWrapper(shots: unknown[] = []): ({ children }: { children: ReactNode }) => ReactNode {
   const runtime = {
     session: {
-      getShotsByScene: () => [],
+      getShotsByScene: () => shots,
       getEpisodeTitle: () => '',
       subscribe: () => () => {},
     },
@@ -95,6 +96,7 @@ describe('batch B5c storyboard/media i18n', () => {
     localStorage.clear()
     localStorage.setItem('dreamloom-language', 'zh-CN')
     location.hash = '#/dramas/dreamloom/storyboard/episode_1'
+    mockScenes = []
     await initI18n()
   })
 
@@ -129,8 +131,63 @@ describe('batch B5c storyboard/media i18n', () => {
     expect(screen.getByRole('button', { name: '开始生成' })).toBeInTheDocument()
   })
 
-  test('en:ShotTableView/StoryboardView 空态渲染英文', async () => {
+  test('en:VideoGenDialog 素材徽标把落库 canonical 运镜值映射为英文标签(只改显示)', async () => {
     await getI18n().changeLanguage('en')
+    const cameraBrief: VideoBrief = {
+      ...brief,
+      camera: { framing: '中景 (MS)', movement: '推' },
+    }
+    render(
+      <VideoGenDialog
+        open
+        onOpenChange={() => {}}
+        shot={shot}
+        brief={cameraBrief}
+        providers={[]}
+        defaultProvider={null}
+        onGenerate={async () => {}}
+      />,
+      { wrapper: runtimeWrapper() },
+    )
+    expect(screen.getByText('Medium shot (MS)')).toBeInTheDocument()
+    expect(screen.getByText('Push in')).toBeInTheDocument()
+  })
+
+  test('en:ShotTableView 单元格把落库 canonical 值映射为英文标签(落库值不变)', async () => {
+    await getI18n().changeLanguage('en')
+    mockScenes = [
+      {
+        sceneId: 'scene_1',
+        order: 0,
+        intExt: 'INT',
+        locationName: '旧仓库',
+        headingText: '内景 旧仓库 夜',
+        timeOfDay: '夜',
+      },
+    ]
+    const shots = [
+      {
+        id: 'shot_1',
+        episodeId: 'episode_1',
+        sceneId: 'scene_1',
+        order: 0,
+        framing: '中景 (MS)',
+        angle: '平视',
+        movement: '推',
+        lens: '35mm',
+        description: '',
+        mentions: [],
+      },
+    ]
+    render(<ShotTableView episodeId="episode_1" onLocateShot={() => {}} />, {
+      wrapper: runtimeWrapper(shots),
+    })
+    expect(screen.getByText('Medium shot (MS)')).toBeInTheDocument()
+    expect(screen.getByText('Eye level')).toBeInTheDocument()
+    expect(screen.getByText('Push in')).toBeInTheDocument()
+  })
+
+  test('en:ShotTableView/StoryboardView 空态渲染英文', async () => {    await getI18n().changeLanguage('en')
     const wrapper = runtimeWrapper()
     render(<ShotTableView episodeId="episode_1" onLocateShot={() => {}} />, { wrapper })
     render(<StoryboardView episodeId="episode_1" />, { wrapper })

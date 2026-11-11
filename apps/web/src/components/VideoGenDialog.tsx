@@ -16,6 +16,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { useTranslation } from '@/i18n/index.js'
+import { shotSettingLabel } from './shot-settings-labels.js'
 import { useAppRuntime } from '../runtime.js'
 import type { VideoGenProviderDto } from '../videogen/api.js'
 import type { VideoBrief } from '../videogen/brief.js'
@@ -110,9 +111,19 @@ export function VideoGenDialog({
   const durationRange = caps?.durationRange
 
   // Materials the composer will use (Laper-style: the client ships structure,
-  // the server writes the final prompt). Camera chips mirror the card's tags.
-  const cameraTerms = [brief.camera.framing, brief.camera.angle, brief.camera.movement, brief.camera.lens].filter(
-    (term): term is string => typeof term === 'string' && term !== '',
+  // the server writes the final prompt). Camera chips mirror the card's tags;
+  // stored canonical values map to locale labels for display only — the brief
+  // payload keeps them verbatim.
+  const cameraTerms = (
+    [
+      { key: 'framing', value: brief.camera.framing },
+      { key: 'angle', value: brief.camera.angle },
+      { key: 'movement', value: brief.camera.movement },
+      { key: 'lens', value: brief.camera.lens },
+    ] as const
+  ).filter(
+    (term): term is { key: (typeof term)['key']; value: string } =>
+      typeof term.value === 'string' && term.value !== '',
   )
   const hasMaterials =
     Boolean(shot.assetId) || brief.location !== null || brief.characters.length > 0 || cameraTerms.length > 0
@@ -175,8 +186,8 @@ export function VideoGenDialog({
                   </Badge>
                 ))}
                 {cameraTerms.map((term) => (
-                  <Badge key={term} variant="outline">
-                    {term}
+                  <Badge key={term.value} variant="outline">
+                    {shotSettingLabel(term.key, term.value, t)}
                   </Badge>
                 ))}
               </div>

@@ -897,7 +897,6 @@ export const zhCN = {
         conflict: '场景已在其他位置修改',
       },
       modelImportIncomplete: '模型导入未完成',
-      retry: '重试',
       reload: '重新加载',
       canvasAria: '3D 场景画布',
       editorLoading: '编辑器加载中…',

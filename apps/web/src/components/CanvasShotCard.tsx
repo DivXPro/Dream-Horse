@@ -21,6 +21,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { ImageArea } from './ImageArea.js'
+import { shotSettingLabel } from './shot-settings-labels.js'
 import { GenErrorAlert } from './GenErrorAlert.js'
 import { ShotDescriptionEditor } from './ShotDescriptionEditor.js'
 import { ShotSettingsPopover } from './ShotSettingsPopover.js'
@@ -101,8 +102,16 @@ export function CanvasShotCard({
   const videoState = videoGen?.state
   const imageState = imageGen?.state
 
-  const tags = [shot.framing, shot.angle, shot.movement, shot.lens].filter(
-    (value): value is string => typeof value === 'string' && value !== '',
+  const tags = (
+    [
+      { key: 'framing', value: shot.framing },
+      { key: 'angle', value: shot.angle },
+      { key: 'movement', value: shot.movement },
+      { key: 'lens', value: shot.lens },
+    ] as const
+  ).filter(
+    (tag): tag is { key: (typeof tag)['key']; value: string } =>
+      typeof tag.value === 'string' && tag.value !== '',
   )
 
   // Stable identity: the editor's blur handler must not capture a stale
@@ -227,7 +236,7 @@ export function CanvasShotCard({
             <div className="mb-2 flex flex-wrap items-center gap-1.5">
               {tags.map((tag, index) => (
                 <Badge key={index} variant="secondary">
-                  {tag}
+                  {shotSettingLabel(tag.key, tag.value, t)}
                 </Badge>
               ))}
             </div>

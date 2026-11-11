@@ -937,7 +937,6 @@ export const en: typeof zhCN = {
         conflict: 'Scene modified elsewhere',
       },
       modelImportIncomplete: 'Model import did not finish',
-      retry: 'Retry',
       reload: 'Reload',
       canvasAria: '3D scene canvas',
       editorLoading: 'Loading editor…',

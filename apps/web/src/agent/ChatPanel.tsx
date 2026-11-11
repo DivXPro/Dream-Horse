@@ -295,7 +295,7 @@ function ChatSurface({
           })
         })
     },
-    [agent, deletingKeys, getSessionId],
+    [agent, deletingKeys, getSessionId, t],
   )
 
   const retryDraft = useCallback(
