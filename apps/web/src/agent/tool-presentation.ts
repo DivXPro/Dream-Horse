@@ -218,3 +218,109 @@ export function summarizeTool(part: ToolPart): LocalizedText | null {
   if (typeof o['key'] === 'string') return { key: 'agent.toolSummary.keyWritten', params: { key: o['key'] } }
   return { key: 'agent.toolSummary.done' }
 }
+
+// ─── Resource changes ──────────────────────────────────────────────────────
+
+export type ChangeView = {
+  /** Action template; `resource` is resolved from `resourceKey` at render time. */
+  actionKey: string
+  actionParams?: Record<string, string | number>
+  resourceKey?: string
+  target?: LocalizedText
+  details: LocalizedText[]
+  failed: boolean
+}
+
+const RESOURCE_KEYS: Record<ToolResource, string> = {
+  character: 'agent.change.resource.character',
+  location: 'agent.change.resource.location',
+  prop: 'agent.change.resource.prop',
+  'world-setting': 'agent.change.resource.worldSetting',
+  scene: 'agent.change.resource.scene',
+  'storyboard-shot': 'agent.change.resource.storyboardShot',
+  'production-roll': 'agent.change.resource.productionRoll',
+  relationship: 'agent.change.resource.relationship',
+  preference: 'agent.change.resource.preference',
+  'image-job': 'agent.change.resource.imageJob',
+  'video-job': 'agent.change.resource.videoJob',
+  attachment: 'agent.change.resource.attachment',
+  skill: 'agent.change.resource.skill',
+  asset: 'agent.change.resource.asset',
+  script: 'agent.change.resource.script',
+}
+
+/**
+ * Business-facing change summary for a write tool. It never surfaces raw
+ * input/output JSON: only fields the tool output reliably provides (names,
+ * counts, job status/id) become detail rows. Unknown shapes degrade to a
+ * generic saved/deleted confirmation rather than guessing.
+ */
+export function describeToolChange(part: ToolPart): ChangeView {
+  const name = toolNameOf(part)
+  const metadata = toolMetadataOf(part)
+  const resourceKey = metadata?.resource ? RESOURCE_KEYS[metadata.resource] : undefined
+  const failed = part.state === 'output-error'
+  const running = part.state === 'input-streaming' || part.state === 'input-available'
+  const output = part.output && typeof part.output === 'object' ? (part.output as Record<string, unknown>) : null
+
+  const details: LocalizedText[] = []
+  let target: LocalizedText | undefined
+
+  if (output) {
+    const entity = output['character'] ?? output['location'] ?? output['prop'] ?? output['worldSetting']
+    if (entity && typeof entity === 'object') {
+      const entityName = (entity as { name?: string }).name
+      if (typeof entityName === 'string' && entityName) target = { key: 'agent.change.targetName', params: { name: entityName } }
+    }
+    if (typeof output['jobId'] === 'string') {
+      if (typeof output['status'] === 'string') {
+        details.push({ key: 'agent.change.jobStatus', params: { status: output['status'] } })
+      }
+      details.push({ key: 'agent.change.jobId', params: { jobId: output['jobId'] } })
+    }
+    if (typeof output['key'] === 'string' && output['key'] !== '') {
+      target = { key: 'agent.change.targetName', params: { name: output['key'] } }
+    }
+  }
+
+  if (failed) {
+    return { actionKey: 'agent.change.failed', ...(resourceKey ? { resourceKey } : {}), details, failed }
+  }
+  if (running) {
+    return { actionKey: 'agent.change.running', ...(resourceKey ? { resourceKey } : {}), details, failed }
+  }
+  if (name === 'delete_storyboard_shots') {
+    return { actionKey: 'agent.change.cleared', ...(resourceKey ? { resourceKey } : {}), ...(target ? { target } : {}), details, failed }
+  }
+  if (name.startsWith('delete_')) {
+    const deleted = output?.['deleted'] !== false
+    return {
+      actionKey: deleted ? 'agent.change.deleted' : 'agent.change.notDeleted',
+      ...(resourceKey ? { resourceKey } : {}),
+      ...(target ? { target } : {}),
+      details,
+      failed,
+    }
+  }
+  if (name === 'create_storyboard_shots' || name === 'create_production_shots') {
+    const count = Array.isArray(output?.['shotIds']) ? output['shotIds'].length : 0
+    return { actionKey: 'agent.change.shotsWritten', actionParams: { count }, details, failed }
+  }
+  if (name.startsWith('generate_')) {
+    return { actionKey: 'agent.change.generated', ...(resourceKey ? { resourceKey } : {}), ...(target ? { target } : {}), details, failed }
+  }
+  if (name === 'create_video_job') {
+    return { actionKey: 'agent.change.jobSubmitted', ...(resourceKey ? { resourceKey } : {}), details, failed }
+  }
+  if (name === 'get_job_status') {
+    if (output?.['found'] === false) return { actionKey: 'agent.change.jobMissing', details, failed }
+    const status = typeof output?.['status'] === 'string' ? output['status'] : undefined
+    return status
+      ? { actionKey: 'agent.change.jobStatus', actionParams: { status }, details, failed }
+      : { actionKey: 'agent.change.jobFound', details, failed }
+  }
+  if (name === 'append_blocks' && Array.isArray(output?.['blockIds'])) {
+    return { actionKey: 'agent.change.blocksWritten', actionParams: { count: output['blockIds'].length }, details, failed }
+  }
+  return { actionKey: 'agent.change.saved', ...(resourceKey ? { resourceKey } : {}), ...(target ? { target } : {}), details, failed }
+}
