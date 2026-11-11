@@ -5,6 +5,7 @@ import { TextSelection } from '@tiptap/pm/state'
 import { TRANSITION_KINDS, renderTransitionText } from '@dreamloom/script-core'
 import type { TransitionKind } from '@dreamloom/script-core'
 import { useScriptComponents } from '../component-registry.js'
+import { tDomain, tEditor, useScriptLanguage } from '../i18n/index.js'
 import { OptionSelect } from './heading-editor/OptionSelect.js'
 import { isInternalFocusTarget } from './heading-editor/popup-focus.js'
 import { autoEditBlockKey, tagAutoEditBlock } from './auto-edit.js'
@@ -32,6 +33,7 @@ const CLICK_DRAG_SLOP_PX = 4
  * picker placeholder chip.
  */
 export function TransitionView({ node, getPos, editor }: NodeViewProps) {
+  useScriptLanguage()
   const wrapperRef = useRef<HTMLDivElement | null>(null)
   const overlayPressRef = useRef<{ x: number; y: number } | null>(null)
   const [editing, setEditing] = useState(false)
@@ -125,7 +127,7 @@ export function TransitionView({ node, getPos, editor }: NodeViewProps) {
   const options = TRANSITION_KINDS.map((item) => ({
     value: item.kind,
     label: item.en,
-    description: item.desc,
+    description: tDomain.transitionDesc(item.kind),
   }))
 
   /** Place the caret at the transition's end (block-level keys only; typing is
@@ -191,10 +193,10 @@ export function TransitionView({ node, getPos, editor }: NodeViewProps) {
               <OptionSelectImpl
                 options={options}
                 value={kind ?? ''}
-                ariaLabel="转场类型"
+                ariaLabel={tEditor('transition.typeAria')}
                 onChange={applyKind}
                 onClose={() => setEditing(false)}
-                placeholder="转场"
+                placeholder={tEditor('transition.placeholder')}
               />
             ) : (
               // Span + role=button (not a real <button>): form controls never
@@ -219,7 +221,7 @@ export function TransitionView({ node, getPos, editor }: NodeViewProps) {
                   setEditing(true)
                 }}
               >
-                {label || '转场'}
+                {label || tEditor('transition.placeholder')}
               </span>
             )}
             <StructuredBlockCaret />

@@ -9,6 +9,7 @@ import { autoEditBlockKey, tagAutoEditBlock } from './auto-edit.js'
 import { resolveCharacterName } from './character-name.js'
 import { StructuredBlockCaret } from './structured-caret.js'
 import { useStructuredTextSelection } from './structured-selection.js'
+import { tEditor, useScriptLanguage } from '../i18n/index.js'
 
 type SessionBridge = {
   session?: DramaSession
@@ -34,6 +35,7 @@ const CLICK_DRAG_SLOP_PX = 4
  * deletes the block.
  */
 export function CharacterCueView({ node, getPos, editor }: NodeViewProps) {
+  useScriptLanguage()
   const bridge = (editor.extensionStorage as unknown as Record<string, SessionBridge>)[
     'scriptSessionBridge'
   ]
@@ -238,7 +240,7 @@ export function CharacterCueView({ node, getPos, editor }: NodeViewProps) {
                 setEditing(true)
               }}
             >
-              {name || '角色'}
+              {name || tEditor('cue.fallback')}
               {/* CONT'D / （续）: same character speaking again above with only
                   a speech run in between (see cue-continued.ts). Absolutely
                   positioned out of flow in hollywood (see styles.css), so it

@@ -26,9 +26,24 @@ export { locateScene, locateSceneHeading } from './editor/locate-scene.js'
 export { ScriptNodes } from './extensions/script-nodes.js'
 export {
   BLOCK_TYPE_LABELS,
+  blockTypeLabel,
   CONVERTIBLE_BLOCK_TYPES,
 } from './extensions/block-convert.js'
 export type { ConvertibleBlockType } from './extensions/block-convert.js'
+export {
+  getScriptLanguage,
+  registerScriptLabels,
+  setScriptLanguage,
+  subscribeScriptLabels,
+  tDomain,
+  tEditor,
+  useScriptLanguage,
+} from './i18n/index.js'
+export type {
+  EditorLabelKey,
+  ScriptDomainLabels,
+  ScriptLanguage,
+} from './i18n/index.js'
 export type {
   BlockDragStyles,
   DragChromeStyle,

@@ -6,6 +6,7 @@ import type { CharacterId, EntityDictionary, PropId } from '@dreamloom/script-co
 import { parseHeadingFields } from '../editor/format.js'
 import { resolveCharacterName } from './character-name.js'
 import { resolvePropName } from './prop-name.js'
+import { tEditor } from '../i18n/index.js'
 
 /**
  * Block format conversion ("turn into"): convert every block touched by the
@@ -43,6 +44,19 @@ export const CONVERTIBLE_BLOCK_TYPES = [
 
 export type ConvertibleBlockType = (typeof CONVERTIBLE_BLOCK_TYPES)[number]
 
+/**
+ * Lazily resolved block-type label for the current language — in-package UI
+ * (drag-handle gutter, format panel) reads this at render/handler time so a
+ * language switch takes effect without remounting.
+ */
+export function blockTypeLabel(type: ConvertibleBlockType): string {
+  return tEditor(`blockType.${type}`)
+}
+
+/**
+ * @deprecated Static zh snapshot kept for external consumers; reads at module
+ * load are not language-reactive. Use `blockTypeLabel(type)` instead.
+ */
 export const BLOCK_TYPE_LABELS: Record<ConvertibleBlockType, string> = {
   sceneHeading: '场次',
   characterCue: '人物',

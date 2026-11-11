@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createDramaSession, seedFeatureFilm } from '@dreamloom/script-core'
 import { TextSelection } from '@tiptap/pm/state'
-import { createScriptEditor } from '../index.js'
+import { createScriptEditor, setScriptLanguage } from '../index.js'
 import {
   BLOCK_FORMAT_MENU_EVENT,
   createGhostElement,
@@ -409,6 +409,48 @@ describe('drag ghost customization', () => {
     typeHandle.click()
 
     expect(onFormatMenu).toHaveBeenCalledTimes(1)
+    editor.destroy()
+    element.remove()
+  })
+})
+
+describe('block drag handle i18n', () => {
+  it('refreshes the type-handle chrome on the next hover after a language switch, even across same-type blocks', async () => {
+    const session = createDramaSession(seedFeatureFilm())
+    const element = document.createElement('div')
+    document.body.appendChild(element)
+    const editor = createScriptEditor({
+      session,
+      episodeId: 'episode_001',
+      format: 'hollywood',
+      element,
+    })
+    await nextTick()
+
+    // Positions inside two distinct sceneHeading blocks (same block type).
+    const headingPositions: number[] = []
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'sceneHeading') headingPositions.push(pos + 1)
+      return headingPositions.length < 2
+    })
+    expect(headingPositions.length).toBeGreaterThanOrEqual(2)
+
+    const posAtCoords = vi.spyOn(editor.view, 'posAtCoords')
+    posAtCoords.mockReturnValue({ pos: headingPositions[0]!, inside: 1 })
+    const typeHandle = element.querySelector<HTMLButtonElement>('.dl-block-type-handle')!
+
+    editor.view.dom.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }))
+    expect(typeHandle.title).toBe('场次')
+    expect(typeHandle.getAttribute('aria-label')).toBe('选择场次格式')
+
+    // Language switch without hiding the handle; hover ANOTHER sceneHeading.
+    setScriptLanguage('en')
+    posAtCoords.mockReturnValue({ pos: headingPositions[1]!, inside: 1 })
+    editor.view.dom.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }))
+    expect(typeHandle.title).toBe('Scene heading')
+    expect(typeHandle.getAttribute('aria-label')).toBe('Choose format: Scene heading')
+
+    setScriptLanguage('zh-CN')
     editor.destroy()
     element.remove()
   })

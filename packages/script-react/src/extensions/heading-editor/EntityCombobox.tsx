@@ -3,6 +3,7 @@ import type { ComponentType, KeyboardEvent } from 'react'
 import { Combobox } from '@base-ui/react/combobox'
 import type { Character, Location } from '@dreamloom/script-core'
 import type { EntityDictionary } from '@dreamloom/script-core'
+import { tEditor, useScriptLanguage } from '../../i18n/index.js'
 
 /**
  * A reference to an entity: an existing dictionary entry (`{ id }`) or a fresh
@@ -80,6 +81,7 @@ export function EntityCombobox({
   placeholder,
   defaultOpen,
 }: EntityComboboxProps) {
+  useScriptLanguage()
   const entries: readonly (Location | Character)[] =
     kind === 'locations' ? dictionary.getLocations() : dictionary.getCharacters()
   const byId = new Map(entries.map((entry) => [entry.id, entry]))
@@ -176,7 +178,9 @@ export function EntityCombobox({
             ? 'dl-option-select-trigger dl-heading-segment-placeholder'
             : 'dl-option-select-trigger'
         }
-        aria-label={kind === 'locations' ? '地点' : '角色'}
+        aria-label={
+          kind === 'locations' ? tEditor('combobox.location.aria') : tEditor('combobox.character.aria')
+        }
       >
         {committedText || placeholder}
       </Combobox.Trigger>
@@ -200,14 +204,18 @@ export function EntityCombobox({
               <Combobox.Input
                 className="dl-entity-combobox-input"
                 placeholder={placeholder}
-                aria-label={kind === 'locations' ? '搜索地点' : '搜索角色'}
+                aria-label={
+                  kind === 'locations'
+                    ? tEditor('combobox.location.searchAria')
+                    : tEditor('combobox.character.searchAria')
+                }
               />
             </div>
-            <Combobox.Empty className="dl-option-empty">无匹配条目</Combobox.Empty>
+            <Combobox.Empty className="dl-option-empty">{tEditor('combobox.noMatch')}</Combobox.Empty>
             <Combobox.List className="dl-option-list">
               {(item: Item) => (
                 <Combobox.Item key={item.key} value={item} className="dl-option-item">
-                  {item.entityId ? item.name : `创建「${item.name}」`}
+                  {item.entityId ? item.name : tEditor('combobox.create')(item.name)}
                 </Combobox.Item>
               )}
             </Combobox.List>

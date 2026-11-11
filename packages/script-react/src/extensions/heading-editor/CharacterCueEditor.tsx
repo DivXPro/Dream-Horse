@@ -7,6 +7,7 @@ import { applyCharacterCueFields } from './apply-fields.js'
 import { EntityCombobox } from './EntityCombobox.js'
 import type { EntityRef } from './EntityCombobox.js'
 import { useScriptComponents } from '../../component-registry.js'
+import { tEditor, useScriptLanguage } from '../../i18n/index.js'
 
 type Props = {
   node: PMNode
@@ -57,6 +58,7 @@ function continueWritingAfterPick(editor: Editor, cuePos: number): void {
  * hands the flow over to the dialogue below (see `continueWritingAfterPick`).
  */
 export function CharacterCueEditor({ node, getPos, editor, dictionary, defaultOpen, onClose }: Props) {
+  useScriptLanguage()
   const EntityComboboxImpl =
     useScriptComponents().pickers?.entityCombobox ?? EntityCombobox
   const characterId = node.attrs.characterId as CharacterId | null
@@ -95,7 +97,7 @@ export function CharacterCueEditor({ node, getPos, editor, dictionary, defaultOp
         value={character}
         onChange={handleChange}
         onClose={handleClose}
-        placeholder="角色"
+        placeholder={tEditor('cue.fallback')}
         defaultOpen={defaultOpen ?? false}
       />
     </span>

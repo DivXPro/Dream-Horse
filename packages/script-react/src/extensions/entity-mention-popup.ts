@@ -5,17 +5,22 @@ import type { SuggestionKeyDownProps, SuggestionProps } from '@tiptap/suggestion
 import { characterColorHex } from '@dreamloom/script-core'
 import type { PropId } from '@dreamloom/script-core'
 import { getScriptComponents } from '../component-registry.js'
+import { subscribeScriptLabels, tEditor } from '../i18n/index.js'
 import type {
   EntityMentionCategory,
   EntityMentionItem,
   EntityMentionSelection,
 } from './entity-mention-suggestion.js'
 
-const CATEGORIES: { id: EntityMentionCategory; label: string }[] = [
-  { id: 'all', label: '全部' },
-  { id: 'character', label: '角色' },
-  { id: 'prop', label: '道具' },
+/** Category ids in display (Tab-cycle) order; labels resolve lazily per render. */
+const CATEGORIES: { id: EntityMentionCategory }[] = [
+  { id: 'all' },
+  { id: 'character' },
+  { id: 'prop' },
 ]
+
+const categoryLabel = (id: EntityMentionCategory): string =>
+  tEditor(id === 'all' ? 'mention.category.all' : id === 'character' ? 'mention.category.character' : 'mention.category.prop')
 
 /** Desktop popup width; also used to clamp the horizontal position. */
 const POPUP_WIDTH_PX = 336
@@ -207,6 +212,8 @@ export function createEntityMentionRenderer(pluginKey: PluginKey) {
   const closingTimers = new Set<ReturnType<typeof setTimeout>>()
   let listboxId = ''
   let editorEl: HTMLElement | null = null
+  // Language switch while the popup is open: re-render its chrome in place.
+  let unsubscribeLabels: (() => void) | null = null
 
   const onDocMouseDown = (event: MouseEvent) => {
     if (root && event.target instanceof Node && root.contains(event.target)) return
@@ -260,7 +267,7 @@ export function createEntityMentionRenderer(pluginKey: PluginKey) {
     row.id = `${listboxId}-option-${index}`
     row.setAttribute('aria-selected', String(index === highlighted))
     if (index === highlighted) row.setAttribute('data-highlighted', '')
-    row.textContent = `新建道具「${props!.query.trim()}」`
+    row.textContent = tEditor('mention.createProp')(props!.query.trim())
     row.onmousedown = (event) => event.preventDefault()
     row.onclick = () => startCreate()
     parent.appendChild(row)
@@ -275,13 +282,13 @@ export function createEntityMentionRenderer(pluginKey: PluginKey) {
     const query = document.createElement('div')
     query.className = 'dl-entity-query'
     query.textContent = `@${props.query}`
-    query.setAttribute('aria-label', '当前搜索词')
+    query.setAttribute('aria-label', tEditor('mention.queryAria'))
     root.appendChild(query)
 
     const tablist = document.createElement('div')
     tablist.className = 'dl-entity-tabs'
     tablist.setAttribute('role', 'tablist')
-    tablist.setAttribute('aria-label', '实体分类')
+    tablist.setAttribute('aria-label', tEditor('mention.tabsAria'))
     for (const tab of CATEGORIES) {
       const button = document.createElement('button')
       button.type = 'button'
@@ -289,7 +296,7 @@ export function createEntityMentionRenderer(pluginKey: PluginKey) {
       button.setAttribute('role', 'tab')
       button.dataset.category = tab.id
       button.setAttribute('aria-selected', String(category === tab.id))
-      button.textContent = tab.label
+      button.textContent = categoryLabel(tab.id)
       button.onmousedown = (event) => event.preventDefault()
       button.onclick = () => {
         if (category === tab.id) return
@@ -305,13 +312,13 @@ export function createEntityMentionRenderer(pluginKey: PluginKey) {
     results.className = 'dl-entity-results'
     results.setAttribute('role', 'listbox')
     results.id = listboxId
-    results.setAttribute('aria-label', '实体列表')
+    results.setAttribute('aria-label', tEditor('mention.resultsAria'))
 
     const list = entries()
     if (list.length === 0) {
       const empty = document.createElement('div')
       empty.className = 'dl-option-empty'
-      empty.textContent = '无匹配实体，回车按原文录入'
+      empty.textContent = tEditor('mention.noMatch')
       results.appendChild(empty)
     } else {
       if (highlighted >= list.length) highlighted = list.length - 1
@@ -319,7 +326,7 @@ export function createEntityMentionRenderer(pluginKey: PluginKey) {
       let lastLabel: string | null = null
       list.forEach((entry, index) => {
         if (category === 'all' && entry.type === 'entity') {
-          const label = entry.item.kind === 'character' ? '角色' : '道具'
+          const label = categoryLabel(entry.item.kind)
           if (label !== lastLabel) {
             lastLabel = label
             const group = document.createElement('div')
@@ -339,7 +346,7 @@ export function createEntityMentionRenderer(pluginKey: PluginKey) {
 
     const footer = document.createElement('div')
     footer.className = 'dl-entity-footer'
-    footer.textContent = '↑↓ 选择 · Enter 插入 · Tab 切换分类 · Esc 关闭'
+    footer.textContent = tEditor('mention.footer')
     root.appendChild(footer)
 
     results.scrollTop = prevScrollTop
@@ -454,6 +461,9 @@ export function createEntityMentionRenderer(pluginKey: PluginKey) {
       editorEl.setAttribute('aria-controls', listboxId)
       document.body.appendChild(root)
       document.addEventListener('mousedown', onDocMouseDown, true)
+      unsubscribeLabels = subscribeScriptLabels(() => {
+        if (root) renderItems()
+      })
       renderItems()
       root.setAttribute('data-open', '')
       rafId = requestAnimationFrame(trackCaret)
@@ -512,6 +522,8 @@ export function createEntityMentionRenderer(pluginKey: PluginKey) {
       cancelAnimationFrame(rafId)
       side = null
       document.removeEventListener('mousedown', onDocMouseDown, true)
+      unsubscribeLabels?.()
+      unsubscribeLabels = null
       if (editorEl) {
         editorEl.removeAttribute('aria-expanded')
         editorEl.removeAttribute('aria-haspopup')

@@ -4,7 +4,8 @@ import type { EditorState, Transaction } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import type { ScriptBlockType } from '@dreamloom/script-core'
 import { getScriptComponents } from '../component-registry.js'
-import { BLOCK_TYPE_LABELS } from './block-convert.js'
+import { blockTypeLabel } from './block-convert.js'
+import { tEditor } from '../i18n/index.js'
 
 export const BLOCK_FORMAT_MENU_EVENT = 'dl-block-format-menu'
 
@@ -184,6 +185,8 @@ class BlockDragHandleView {
   private readonly shades: HTMLDivElement[] = []
   private hoveredPos: number | null = null
   private hoveredType: ScriptBlockType | null = null
+  /** Icon HTML cached per hovered block type (host styles change via registration, not per-mousemove). */
+  private hoveredIconHtml: string | null = null
   private dragged: DraggedBlocks | null = null
   private ghost: HTMLDivElement | null = null
   private hideTimer: ReturnType<typeof setTimeout> | null = null
@@ -323,17 +326,18 @@ class BlockDragHandleView {
     const node = this.editor.state.doc.nodeAt(blockPos)
     const type = node?.type.name as ScriptBlockType
     if (this.hoveredType !== type) {
-      const label = BLOCK_TYPE_LABELS[type]
-      const icon = getScriptComponents().blockDrag?.typeIcon?.(type)
-      if (icon) {
-        this.typeHandle.innerHTML = icon
-      } else {
-        this.typeHandle.textContent = label.slice(0, 1)
-      }
-      this.typeHandle.title = label
-      this.typeHandle.setAttribute('aria-label', `选择${label}格式`)
+      this.hoveredIconHtml = getScriptComponents().blockDrag?.typeIcon?.(type) ?? null
+      if (this.hoveredIconHtml) this.typeHandle.innerHTML = this.hoveredIconHtml
       this.hoveredType = type
     }
+    // Label/title/aria refresh on EVERY pass: chrome resolves through the
+    // label registry, so a language switch must show on the next hover of
+    // any block — including another block of the same type while the handle
+    // stays visible (no waiting for hideHandle to reset the type cache).
+    const label = blockTypeLabel(type)
+    if (!this.hoveredIconHtml) this.typeHandle.textContent = label.slice(0, 1)
+    this.typeHandle.title = label
+    this.typeHandle.setAttribute('aria-label', tEditor('dragHandle.chooseType')(label))
     this.hoveredPos = blockPos
     this.typeHandle.dataset.visible = 'true'
     this.handle.dataset.visible = 'true'
@@ -344,6 +348,7 @@ class BlockDragHandleView {
     delete this.handle.dataset.visible
     this.hoveredPos = null
     this.hoveredType = null
+    this.hoveredIconHtml = null
   }
 
   private cancelHide = () => {

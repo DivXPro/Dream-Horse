@@ -17,11 +17,12 @@ import { deriveSceneNumber, parseHeadingFields, shortIntExt } from '../editor/fo
 import type { SceneRef } from '../editor/format.js'
 import { applySceneHeadingFields } from './heading-editor/apply-fields.js'
 import type { HeadingLocationRef } from './heading-editor/apply-fields.js'
-import { INT_EXT_OPTIONS, TIME_OF_DAY_OPTIONS } from './heading-editor/constants.js'
+import { TIME_OF_DAY_OPTIONS, intExtLabelKey, intExtOptions } from './heading-editor/constants.js'
 import { OptionSelect } from './heading-editor/OptionSelect.js'
 import { EntityCombobox } from './heading-editor/EntityCombobox.js'
 import type { EntityRef } from './heading-editor/EntityCombobox.js'
 import { useScriptComponents } from '../component-registry.js'
+import { tEditor, useScriptLanguage } from '../i18n/index.js'
 import { isInternalFocusTarget } from './heading-editor/popup-focus.js'
 import { autoEditBlockKey, tagAutoEditBlock } from './auto-edit.js'
 import { StructuredBlockCaret } from './structured-caret.js'
@@ -110,6 +111,7 @@ function resolveFields(node: PMNode, dictionary?: EntityDictionary) {
  * (caret/input must work inside a blurred heading) with its text transparent.
  */
 export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
+  useScriptLanguage()
   const bridge = (editor.extensionStorage as unknown as Record<string, SessionBridge>)[
     'scriptSessionBridge'
   ]
@@ -508,8 +510,8 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
                     role="button"
                     aria-label={
                       status === 'omitted'
-                        ? `${numberText}(已省略),点击恢复本场`
-                        : `场号 ${numberText},点击标记为 OMITTED`
+                        ? tEditor('heading.numberAria.omitted')(numberText)
+                        : tEditor('heading.numberAria.normal')(numberText)
                     }
                   />
                 }
@@ -525,7 +527,7 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
                 >
                   <Menu.Popup className="dl-option-popup dl-scene-no-popup">
                     <Menu.Item className="dl-option-item" onClick={toggleOmitted}>
-                      {status === 'omitted' ? '取消 OMITTED' : '标记为 OMITTED'}
+                      {status === 'omitted' ? tEditor('heading.number.unmark') : tEditor('heading.number.mark')}
                     </Menu.Item>
                   </Menu.Popup>
                 </Menu.Positioner>
@@ -576,9 +578,9 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
                 // 'INT' default must not surface as the current value, so the
                 // trigger keeps the placeholder until the user picks.
                 <OptionSelectImpl
-                  options={INT_EXT_OPTIONS}
+                  options={intExtOptions()}
                   value={blank ? '' : fields.intExt}
-                  ariaLabel="内景/外景"
+                  ariaLabel={tEditor('heading.intExt.aria')}
                   onChange={(value) => {
                     appliedRef.current = true
                     apply({ intExt: value as IntExt })
@@ -589,10 +591,14 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
                   {...(autoQueueRef.current !== null
                     ? { onTab: () => handleFieldTab(fieldGen) }
                     : {})}
-                  placeholder="内/外"
+                  placeholder={tEditor('heading.intExt.placeholder')}
                 />
               ) : (
-                segment(blank, blank ? '内/外' : fields.intExtLabel, 'intExt')
+                segment(
+                  blank,
+                  blank ? tEditor('heading.intExt.placeholder') : tEditor(intExtLabelKey(fields.intExt)),
+                  'intExt',
+                )
               )
             const location =
               editingField === 'location' ? (
@@ -609,13 +615,13 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
                   // only; in the continuous flow it cancels (draft discarded,
                   // the bare onClose ends the sequence).
                   commitOnOutsidePress={autoQueueRef.current === null}
-                  placeholder="地点"
+                  placeholder={tEditor('heading.location.placeholder')}
                   defaultOpen
                 />
               ) : (
                 segment(
                   fields.locationText === '',
-                  fields.locationText || '地点',
+                  fields.locationText || tEditor('heading.location.placeholder'),
                   'location',
                 )
               )
@@ -624,7 +630,7 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
                 <OptionSelectImpl
                   options={timeOptions.map((option) => ({ value: option, label: option }))}
                   value={fields.timeOfDay}
-                  ariaLabel="时段"
+                  ariaLabel={tEditor('heading.time.aria')}
                   onChange={(value) => {
                     appliedRef.current = true
                     apply({ timeOfDay: value })
@@ -633,12 +639,12 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
                   {...(autoQueueRef.current !== null
                     ? { onTab: () => handleFieldTab(fieldGen) }
                     : {})}
-                  placeholder="时段"
+                  placeholder={tEditor('heading.time.placeholder')}
                 />
               ) : (
                 segment(
                   fields.timeOfDay === '',
-                  fields.timeOfDay || '时段',
+                  fields.timeOfDay || tEditor('heading.time.placeholder'),
                   'timeOfDay',
                 )
               )

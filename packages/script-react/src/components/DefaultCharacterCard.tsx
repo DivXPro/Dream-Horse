@@ -1,11 +1,13 @@
-import { characterColorHex, characterGenderLabel } from '@dreamloom/script-core'
+import { characterColorHex } from '@dreamloom/script-core'
 import type { CharacterCardProps } from '../extensions/character-mention.js'
+import { tDomain, tEditor, useScriptLanguage } from '../i18n/index.js'
 
 /**
  * Built-in character hover card, used when the registry has no `characterCard`
  * registration. Renders the dictionary-resolved profile: name, bio, and the
- * fixed profile fields that are set (gender/age/occupation/appearance).
- * Consumers replace it entirely via
+ * fixed profile fields that are set (gender/age/occupation/appearance). The
+ * gender label resolves through the label registry (host-injected domain
+ * tables, zh fallback). Consumers replace it entirely via
  * `registerScriptComponents({ characterCard })`.
  */
 export function DefaultCharacterCard({
@@ -13,14 +15,17 @@ export function DefaultCharacterCard({
   name,
   dictionary,
 }: CharacterCardProps) {
+  useScriptLanguage()
   const character = dictionary?.getCharacter(characterId)
   const colorHex = character ? characterColorHex(character.color) : undefined
   const profile: [string, string][] = []
   if (character?.gender !== undefined)
-    profile.push(['性别', characterGenderLabel(character.gender)])
-  if (character?.age !== undefined) profile.push(['年龄', String(character.age)])
-  if (character?.occupation) profile.push(['职业/身份', character.occupation])
-  if (character?.appearance) profile.push(['形象', character.appearance])
+    profile.push([tEditor('card.gender'), tDomain.gender(character.gender)])
+  if (character?.age !== undefined) profile.push([tEditor('card.age'), String(character.age)])
+  if (character?.occupation)
+    profile.push([tEditor('card.occupation'), character.occupation])
+  if (character?.appearance)
+    profile.push([tEditor('card.appearance'), character.appearance])
   return (
     <div className="dl-character-card" data-testid="dl-character-card">
       <div className="dl-character-card-name">

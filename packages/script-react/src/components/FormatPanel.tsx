@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import type { ComponentType } from 'react'
 import type { Editor } from '@tiptap/core'
-import { BLOCK_TYPE_LABELS, CONVERTIBLE_BLOCK_TYPES } from '../extensions/block-convert.js'
+import { CONVERTIBLE_BLOCK_TYPES, blockTypeLabel } from '../extensions/block-convert.js'
 import type { ConvertibleBlockType } from '../extensions/block-convert.js'
 import { BLOCK_FORMAT_MENU_EVENT } from '../extensions/block-drag-handle.js'
 import { useScriptComponents } from '../component-registry.js'
+import { useScriptLanguage } from '../i18n/index.js'
 
 export type FormatPanelAnchor = {
   left: number
@@ -36,6 +37,7 @@ type FormatMenuEventDetail = MenuState & {
 }
 
 function DefaultFormatPanel({ open, anchor, current, convert }: FormatPanelProps) {
+  useScriptLanguage()
   if (!open) return null
   return (
     <div
@@ -62,7 +64,7 @@ function DefaultFormatPanel({ open, anchor, current, convert }: FormatPanelProps
           data-selected={type === current ? '' : undefined}
           onClick={() => convert(type)}
         >
-          {BLOCK_TYPE_LABELS[type]}
+          {blockTypeLabel(type)}
         </button>
       ))}
     </div>

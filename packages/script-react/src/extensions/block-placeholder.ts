@@ -1,6 +1,8 @@
 import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
+import type { EditorView } from '@tiptap/pm/view'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
+import { subscribeScriptLabels, tEditor } from '../i18n/index.js'
 
 /**
  * Empty-block placeholders for the free-text prose blocks (action, dialogue,
@@ -10,14 +12,19 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view'
  * inserted). The parenthetical merges the hint into its bracket
  * pseudo-elements (CSS), so the brackets hug the placeholder. Structured
  * blocks have their own segment placeholders and are not covered here.
+ *
+ * The hint text is read lazily inside the `decorations` prop (per decoration
+ * pass), and the plugin subscribes to the label registry to dispatch a
+ * meta-only refresh transaction on language switches — the CSS-driven
+ * `::before` text would otherwise stay stale until the next real edit.
  */
 
-export const BLOCK_PLACEHOLDER_TEXT: Record<string, string> = {
-  action: '写点画面，按 Tab 可以切换格式',
-  dialogue: '让角色说点什么，按 Tab 可以切换格式',
-  parenthetical: '补一句语气，按 Tab 可以切换格式',
-  subtitle: '写下屏幕上的字，按 Tab 可以切换格式',
-  note: '留句创作备注，按 Tab 可以切换格式',
+/** Placeholder block types (also the label keys under `placeholder.*`). */
+const PLACEHOLDER_BLOCK_TYPES = ['action', 'dialogue', 'parenthetical', 'subtitle', 'note']
+
+function blockPlaceholderText(nodeType: string): string | undefined {
+  if (!PLACEHOLDER_BLOCK_TYPES.includes(nodeType)) return undefined
+  return tEditor(`placeholder.${nodeType}` as 'placeholder.action')
 }
 
 export const blockPlaceholderPluginKey = new PluginKey('blockPlaceholder')
@@ -28,12 +35,21 @@ export const BlockPlaceholderExtension = Extension.create({
     return [
       new Plugin({
         key: blockPlaceholderPluginKey,
+        view: (editorView: EditorView) => {
+          const unsubscribe = subscribeScriptLabels(() => {
+            if (editorView.isDestroyed) return
+            editorView.dispatch(
+              editorView.state.tr.setMeta(blockPlaceholderPluginKey, { languageChanged: true }),
+            )
+          })
+          return { destroy: unsubscribe }
+        },
         props: {
           decorations(state) {
             const { selection } = state
             if (!selection.empty || selection.$from.depth !== 1) return null
             const node = selection.$from.parent
-            const text = BLOCK_PLACEHOLDER_TEXT[node.type.name]
+            const text = blockPlaceholderText(node.type.name)
             if (!text || node.content.size > 0) return null
             const offset = selection.$from.before(1)
             return DecorationSet.create(state.doc, [
