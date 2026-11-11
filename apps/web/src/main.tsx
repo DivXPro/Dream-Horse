@@ -8,6 +8,7 @@ import { EntityMentionCard } from './components/EntityMentionCard.js'
 import { renderFormatIcon } from './components/script-format-icons.js'
 import { initI18n } from './i18n/index.js'
 import { installLocaleFetchHook } from './i18n/fetch-locale.js'
+import { registerHostScriptLabels } from './script-labels.js'
 import '@dreamloom/script-react/styles.css'
 import './app.css'
 
@@ -24,6 +25,7 @@ registerScriptComponents({
 // fetch 钩子同理要在任何 api 调用 / CRDT store / SSE transport 捕获裸 fetch 之前安装。
 async function bootstrap() {
   await initI18n()
+  registerHostScriptLabels()
   installLocaleFetchHook()
 
   createRoot(document.getElementById('root')!).render(

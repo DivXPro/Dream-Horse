@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Atom, Clapperboard, MessageSquare, Plus, UserRound } from 'lucide-react'
 import {
+  CHARACTER_GENDER_OPTIONS,
   characterColorHex,
-  characterGenderLabel,
   computeDramaEntityStats,
 } from '@dreamloom/script-core'
-import type { Character, CharacterId } from '@dreamloom/script-core'
+import type { Character, CharacterGender, CharacterId } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { EntityCardGrid } from '../components/EntityCardGrid.js'
@@ -20,6 +20,7 @@ import { EntityEditDrawer } from '../components/EntityEditDrawer.js'
 import { RelationGraph } from '../components/RelationGraph.js'
 import { avatarPrompt, stylingPrompt, stylingRefId } from '../components/entityPrompts.js'
 import { useAppRuntime } from '../runtime.js'
+import { useTranslation } from '../i18n/index.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 
 const BIO_FALLBACK = '暂无人物小传…'
@@ -29,10 +30,15 @@ function presetHex(colorName: string): string {
   return characterColorHex(colorName) ?? FALLBACK_HEX
 }
 
+/** gender 值 → 语言包 key(CHARACTER_GENDER_OPTIONS 是 value→labelKey 的映射表)。 */
+function genderLabelKey(value: CharacterGender): string {
+  return CHARACTER_GENDER_OPTIONS.find((option) => option.value === value)?.labelKey ?? value
+}
+
 /** Laper 式档案行:性别 · 年龄 · 职业,叠在卡片色块的名字下方。 */
-function profileMeta(character: Character): string | undefined {
+function profileMeta(character: Character, tLabel: (key: string) => string): string | undefined {
   const parts = [
-    character.gender !== undefined ? characterGenderLabel(character.gender) : undefined,
+    character.gender !== undefined ? tLabel(genderLabelKey(character.gender)) : undefined,
     character.age !== undefined ? `${character.age}岁` : undefined,
     character.occupation,
   ].filter((part) => part !== undefined && part !== '')
@@ -49,6 +55,7 @@ function profileMeta(character: Character): string | undefined {
  */
 export function CharactersView() {
   const { session, entityStore, assetStore, imageGen } = useAppRuntime()
+  const { t, i18n } = useTranslation()
   const [editingId, setEditingId] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [episodeFilter, setEpisodeFilter] = useState<EpisodeFilterValue>(ALL_EPISODES)
@@ -117,7 +124,7 @@ export function CharactersView() {
     () =>
       visibleCharacters.map((character) => {
         const characterStats = stats.characters.get(character.id)
-        const meta = profileMeta(character)
+        const meta = profileMeta(character, t)
         const previewImages = [
           ...(character.avatarAssetId !== undefined
             ? [{ url: assetStore.url(character.avatarAssetId), alt: character.name }]
@@ -208,7 +215,7 @@ export function CharactersView() {
             : {}),
         }
       }),
-    [visibleCharacters, stats, assetStore, imageGen, stateForRef],
+    [visibleCharacters, stats, assetStore, imageGen, stateForRef, t, i18n.language],
   )
 
   const graphNodes = useMemo(

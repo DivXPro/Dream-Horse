@@ -3,7 +3,6 @@ import {
   CHARACTER_COLOR_PRESETS,
   CHARACTER_GENDER_OPTIONS,
   DEFAULT_CHARACTER_COLOR,
-  characterGenderLabel,
   computeDramaEntityStats,
   createId,
 } from '@dreamloom/script-core'
@@ -46,6 +45,7 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet'
 import { Textarea } from '@/components/ui/textarea'
+import { useTranslation } from '../i18n/index.js'
 import { useAppRuntime } from '../runtime.js'
 import { CharacterVideoResources } from './CharacterVideoResources.js'
 
@@ -144,17 +144,6 @@ const KIND_CONFIG: Record<EntityEditDrawerProps['kind'], KindConfig> = {
 /** The cleared state gets a sentinel value that maps back to `undefined` on
  *  save (空值留给 Base UI 的 null 语义,不混入表单)。 */
 const GENDER_UNSET = 'unset'
-/** `items` lets Base UI resolve the trigger label without opening the popup
- *  (otherwise the raw value, e.g. 'male', shows instead of 男). Locale shim:
- *  resolves labelKey through the legacy Chinese map until the drawer migrates
- *  to the host translation catalog. */
-const GENDER_SELECT_ITEMS = [
-  { value: GENDER_UNSET, label: '未设置' },
-  ...CHARACTER_GENDER_OPTIONS.map((option) => ({
-    value: option.value,
-    label: characterGenderLabel(option.value),
-  })),
-]
 
 /**
  * Shared entity edit drawer (Tasks 14 + 15): local form state committed by a
@@ -176,6 +165,7 @@ export function EntityEditDrawer({
   onOpenChange,
 }: EntityEditDrawerProps) {
   const { session, entityStore } = useAppRuntime()
+  const { t } = useTranslation()
   const config = KIND_CONFIG[kind]
   const characterEntity =
     kind === 'character' && !isNew && entityId !== undefined
@@ -228,6 +218,18 @@ export function EntityEditDrawer({
   const [age, setAge] = useState('')
   const [occupation, setOccupation] = useState('')
   const [appearance, setAppearance] = useState('')
+
+  // `items` lets Base UI resolve the trigger label without opening the popup
+  // (otherwise the raw value, e.g. 'male', shows instead of 男). Labels go
+  // through the host i18n bundle (script-core labelKey → t()); recomputed on
+  // every render so a language switch re-resolves them.
+  const genderSelectItems = [
+    { value: GENDER_UNSET, label: '未设置' },
+    ...CHARACTER_GENDER_OPTIONS.map((option) => ({
+      value: option.value,
+      label: t(option.labelKey),
+    })),
+  ]
 
   // ── Relation composer state ───────────────────────────────────────────────
   const [relationTo, setRelationTo] = useState<string | null>(null)
@@ -507,7 +509,7 @@ export function EntityEditDrawer({
                       <div className="flex flex-1 flex-col gap-1.5">
                         <span className="text-sm font-medium">性别</span>
                         <Select
-                          items={GENDER_SELECT_ITEMS}
+                          items={genderSelectItems}
                           value={gender}
                           onValueChange={(value) => setGender(value as CharacterGender)}
                         >
@@ -515,7 +517,7 @@ export function EntityEditDrawer({
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent alignItemWithTrigger={false}>
-                            {GENDER_SELECT_ITEMS.map((option) => (
+                            {genderSelectItems.map((option) => (
                               <SelectItem key={option.value} value={option.value}>
                                 {option.label}
                               </SelectItem>

@@ -5,10 +5,11 @@ import { CharactersView } from '../src/views/CharactersView.js'
 import { EntityEditDrawer } from '../src/components/EntityEditDrawer.js'
 import { AppRuntimeContext } from '../src/runtime.js'
 import type { AppRuntime } from '../src/runtime.js'
+import { initI18n } from '../src/i18n/index.js'
 import { createTestRuntime, renderWithRuntime } from './helpers.js'
 
 // jsdom lacks these; Base UI's select popup positioning touches them.
-beforeAll(() => {
+beforeAll(async () => {
   if (Element.prototype.scrollIntoView === undefined) {
     Element.prototype.scrollIntoView = () => {}
   }
@@ -20,6 +21,11 @@ beforeAll(() => {
     }
     globalThis.ResizeObserver = ResizeObserverStub as unknown as typeof ResizeObserver
   }
+  // The drawer resolves enum labels through the host i18n bundle
+  // (gender.male → 男), same as the app bootstrap; pin zh-CN (jsdom's
+  // navigator.language would otherwise detect en).
+  localStorage.setItem('dreamloom-language', 'zh-CN')
+  await initI18n()
 })
 
 test('编辑抽屉改名保存、删除有出场角色需确认', async () => {

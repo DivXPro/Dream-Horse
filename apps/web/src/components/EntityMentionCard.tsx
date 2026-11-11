@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Clapperboard, MessageSquare, Package, Users } from 'lucide-react'
 import {
+  CHARACTER_GENDER_OPTIONS,
   characterColorHex,
-  characterGenderLabel,
   computeDramaEntityStats,
 } from '@dreamloom/script-core'
 import type {
   Character,
+  CharacterGender,
   CharacterId,
   EntityDictionary,
   Location,
@@ -15,6 +16,7 @@ import type {
   PropId,
 } from '@dreamloom/script-core'
 import { toast } from 'sonner'
+import { useTranslation } from '../i18n/index.js'
 import { EntityCard } from './EntityCardGrid.js'
 import type { EntityCardItem } from './EntityCardGrid.js'
 import { EntityEditDrawer } from './EntityEditDrawer.js'
@@ -77,10 +79,15 @@ export type EntityCardByIdProps = (
   testId?: string
 }
 
+/** gender 值 → 语言包 key(CHARACTER_GENDER_OPTIONS 是 value→labelKey 的映射表)。 */
+function genderLabelKey(value: CharacterGender): string {
+  return CHARACTER_GENDER_OPTIONS.find((option) => option.value === value)?.labelKey ?? value
+}
+
 /** Laper 式档案行:性别 · 年龄 · 职业(与 CharactersView 同一口径)。 */
-function profileMeta(character: Character): string | undefined {
+function profileMeta(character: Character, tLabel: (key: string) => string): string | undefined {
   const parts = [
-    character.gender !== undefined ? characterGenderLabel(character.gender) : undefined,
+    character.gender !== undefined ? tLabel(genderLabelKey(character.gender)) : undefined,
     character.age !== undefined ? `${character.age}岁` : undefined,
     character.occupation,
   ].filter((part) => part !== undefined && part !== '')
@@ -89,6 +96,7 @@ function profileMeta(character: Character): string | undefined {
 
 export function EntityCardById(props: EntityCardByIdProps) {
   const kind = props.kind ?? 'character'
+  const { t, i18n } = useTranslation()
   const id =
     kind === 'character'
       ? (props as { characterId: CharacterId }).characterId
@@ -279,7 +287,7 @@ export function EntityCardById(props: EntityCardByIdProps) {
     if (kind === 'character') {
       if (character === undefined) return null
       const characterStats = stats.characters.get(character.id)
-      const meta = profileMeta(character)
+      const meta = profileMeta(character, t)
       const previewImages = [
         ...(character.avatarAssetId !== undefined
           ? [{ url: assetStore.url(character.avatarAssetId), alt: character.name }]
@@ -470,7 +478,7 @@ export function EntityCardById(props: EntityCardByIdProps) {
     }
     return null
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kind, character, location, prop, stats, assetStore, imageGen, stateForRef, version])
+  }, [kind, character, location, prop, stats, assetStore, imageGen, stateForRef, version, t, i18n.language])
 
   if (item === null) {
     // 实体已删除(失效引用):只给名字快照,不提供操作。
