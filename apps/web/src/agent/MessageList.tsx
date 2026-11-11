@@ -10,6 +10,10 @@ import { IconSwap } from '@/components/ui/icon-swap'
 import { ToolCard } from './ToolCard.js'
 import type { ToolPart } from './ToolCard.js'
 import { ThinkingDots } from './ThinkingDots.js'
+import { groupAssistantParts } from './message-activity.js'
+import { ThinkingActivity } from './activity/ThinkingActivity.js'
+import { ReadToolGroup } from './activity/ReadToolGroup.js'
+import { ResourceChangeCard } from './activity/ResourceChangeCard.js'
 import { useSmoothedText } from './smoothed-text.js'
 
 type ChatStatus = 'submitted' | 'streaming' | 'ready' | 'error'
@@ -298,6 +302,20 @@ export function MessageList({
   // (含刚结束、仍在补字的那条)由 hook 自己按结束态快速补齐。
   const streamingTailId = status === 'streaming' ? messages[messages.length - 1]?.id : undefined
 
+  // The waiting dots fill the gap before the first visible activity of this
+  // turn; once text/reasoning/tools exist they would be a duplicate spinner.
+  const lastMessage = messages[messages.length - 1]
+  const hasVisibleActivity =
+    lastMessage?.role === 'assistant' &&
+    lastMessage.parts.some(
+      (part) =>
+        part.type === 'text' ||
+        part.type === 'reasoning' ||
+        part.type.startsWith('tool-') ||
+        part.type === 'dynamic-tool',
+    )
+  const showThinkingDots = status === 'submitted' || (status === 'streaming' && !hasVisibleActivity)
+
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <div
@@ -311,40 +329,60 @@ export function MessageList({
           )}
           {messages.map((m) => {
             const isUser = m.role === 'user'
-            const body = (
+            const attachmentLink = (part: Extract<UIMessage['parts'][number], { type: 'file' }>, key: string) => (
+              <a
+                key={key}
+                href={part.url}
+                target="_blank"
+                rel="noreferrer"
+                className="flex items-center gap-2 rounded-lg border border-border/40 px-3 py-2 text-sm hover:bg-muted"
+              >
+                <Paperclip className="size-4 shrink-0" />
+                <span className="min-w-0 truncate">{part.filename ?? t('agent.chat.attachmentFallback')}</span>
+                <span className="text-xs opacity-70">{part.mediaType}</span>
+              </a>
+            )
+            const body = isUser ? (
               <>
                 {m.parts.map((part, i) => {
-                  if (part.type === 'text') {
-                    return isUser ? (
-                      <UserText key={i} text={part.text} />
-                    ) : (
-                      <AssistantText
-                        key={i}
-                        text={part.text}
-                        streaming={m.id === streamingTailId}
-                        onContentChange={pinIfStuck}
-                      />
-                    )
-                  }
-                  if (part.type.startsWith('tool-')) {
-                    return <ToolCard key={i} part={part as unknown as ToolPart} />
-                  }
-                  if (part.type === 'file') {
-                    return (
-                      <a
-                        key={i}
-                        href={part.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center gap-2 rounded-lg border border-border/40 px-3 py-2 text-sm hover:bg-muted"
-                      >
-                        <Paperclip className="size-4 shrink-0" />
-                        <span className="min-w-0 truncate">{part.filename ?? t('agent.chat.attachmentFallback')}</span>
-                        <span className="text-xs opacity-70">{part.mediaType}</span>
-                      </a>
-                    )
-                  }
+                  if (part.type === 'text') return <UserText key={i} text={part.text} />
+                  if (part.type === 'file') return attachmentLink(part, String(i))
                   return null
+                })}
+              </>
+            ) : (
+              <>
+                {groupAssistantParts(m).map((node, nodeIndex, nodes) => {
+                  const tailGroup = m.id === streamingTailId && nodeIndex === nodes.length - 1
+                  switch (node.kind) {
+                    case 'text':
+                      return (
+                        <AssistantText
+                          key={node.key}
+                          text={node.part.text}
+                          streaming={m.id === streamingTailId}
+                          onContentChange={pinIfStuck}
+                        />
+                      )
+                    case 'file':
+                      return attachmentLink(node.part, node.key)
+                    case 'reasoning':
+                      return (
+                        <ThinkingActivity
+                          key={node.key}
+                          parts={node.parts}
+                          streaming={tailGroup}
+                        />
+                      )
+                    case 'read-tools':
+                      return <ReadToolGroup key={node.key} parts={node.parts} />
+                    case 'write-tool':
+                      return <ResourceChangeCard key={node.key} part={node.part} />
+                    case 'unknown-tool':
+                      return <ToolCard key={node.key} part={node.part as ToolPart} />
+                    case 'other':
+                      return null
+                  }
                 })}
               </>
             )
@@ -384,7 +422,7 @@ export function MessageList({
               </div>
             )
           })}
-          {(status === 'submitted' || status === 'streaming') && <ThinkingDots />}
+          {showThinkingDots && <ThinkingDots />}
           {/* 失败附着在消息流末尾(ChatGPT 式),重试即 regenerate 失败轮次。 */}
           {status === 'error' && (
             <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2">

@@ -129,6 +129,8 @@ describe('MessageList', () => {
       },
     ]
     render(<MessageList messages={messages} status="streaming" />)
+    expect(screen.getByText('正在读取资源…')).toBeDefined()
+    fireEvent.click(screen.getByRole('button'))
     expect(screen.getByText('读取剧本')).toBeDefined()
   })
 
@@ -412,4 +414,116 @@ test('reduced motion renders streamed assistant text in full immediately', () =>
   } finally {
     window.matchMedia = original
   }
+})
+
+describe('activity feed', () => {
+  const readTool = (id: string, name: string, over: Record<string, unknown> = {}) => ({
+    type: `tool-${name}`,
+    toolCallId: id,
+    state: 'output-available' as const,
+    output: {},
+    toolMetadata: { impact: 'read' },
+    ...over,
+  })
+  const writeTool = (id: string, name: string, over: Record<string, unknown> = {}) => ({
+    type: `tool-${name}`,
+    toolCallId: id,
+    state: 'output-available' as const,
+    output: {},
+    toolMetadata: { impact: 'write', resource: 'character' },
+    ...over,
+  })
+  const assistant = (parts: UIMessage['parts'], id = 'a1'): UIMessage => ({ id, role: 'assistant', parts })
+
+  test('adjacent read calls render one collapsed group', () => {
+    render(
+      <MessageList
+        messages={[
+          assistant([
+            readTool('t1', 'list_characters') as never,
+            readTool('t2', 'list_props') as never,
+          ]),
+        ]}
+        status="ready"
+      />,
+    )
+    expect(screen.getByText('读取了 2 项资源')).toBeInTheDocument()
+    expect(screen.queryByText('查询人物')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button'))
+    expect(screen.getByText('查询人物')).toBeInTheDocument()
+    expect(screen.getByText('查询道具')).toBeInTheDocument()
+  })
+
+  test('write calls render a resource change card with the entity name', () => {
+    render(
+      <MessageList
+        messages={[
+          assistant([
+            writeTool('w1', 'upsert_character', { output: { character: { id: 'c1', name: '老周' } } }) as never,
+          ]),
+        ]}
+        status="ready"
+      />,
+    )
+    expect(screen.getByText('已保存人物')).toBeInTheDocument()
+    expect(screen.getByText('老周')).toBeInTheDocument()
+  })
+
+  test('reasoning renders as a single line and expands on demand', () => {
+    render(
+      <MessageList
+        messages={[assistant([{ type: 'reasoning', text: '先梳理人物动机', state: 'done' }])]}
+        status="ready"
+      />,
+    )
+    expect(screen.getByText('思考过程')).toBeInTheDocument()
+    expect(screen.queryByText('先梳理人物动机')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button'))
+    expect(screen.getByText('先梳理人物动机')).toBeInTheDocument()
+  })
+
+  test('text between read calls breaks the fold group', () => {
+    render(
+      <MessageList
+        messages={[
+          assistant([
+            readTool('t1', 'list_characters') as never,
+            { type: 'text', text: '先查人物,再查道具。' },
+            readTool('t2', 'list_props') as never,
+          ]),
+        ]}
+        status="ready"
+      />,
+    )
+    expect(screen.getAllByText('读取了 1 项资源')).toHaveLength(2)
+  })
+
+  test('legacy history folds only whitelisted reads and keeps writes visible', () => {
+    render(
+      <MessageList
+        messages={[
+          assistant([
+            { type: 'tool-read_script', toolCallId: 'r1', state: 'output-available', input: {}, output: {} } as never,
+            { type: 'tool-delete_character', toolCallId: 'd1', state: 'output-available', input: {}, output: {} } as never,
+          ]),
+        ]}
+        status="ready"
+      />,
+    )
+    expect(screen.getByText('读取了 1 项资源')).toBeInTheDocument()
+    expect(screen.getByText('删除人物')).toBeInTheDocument()
+  })
+
+  test('the dots loader only appears before any visible activity', () => {
+    const { rerender } = render(<MessageList messages={[]} status="submitted" />)
+    expect(screen.getByRole('status', { name: 'Dream Loom（织梦机）正在思考' })).toBeInTheDocument()
+
+    rerender(
+      <MessageList messages={[assistant([{ type: 'text', text: '开始处理' }])]} status="streaming" />,
+    )
+    expect(screen.queryByRole('status', { name: 'Dream Loom（织梦机）正在思考' })).not.toBeInTheDocument()
+
+    rerender(<MessageList messages={[assistant([readTool('t1', 'list_characters') as never])]} status="streaming" />)
+    expect(screen.queryByRole('status', { name: 'Dream Loom（织梦机）正在思考' })).not.toBeInTheDocument()
+  })
 })
