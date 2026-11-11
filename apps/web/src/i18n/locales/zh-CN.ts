@@ -178,6 +178,11 @@ export const zhCN = {
     thinking: {
       label: 'Dream Loom（织梦机）正在思考',
       sr: 'Dream Loom（织梦机）正在思考…',
+      running: '正在思考…',
+      done: '思考过程',
+      doneWithDuration: '思考过程 · {{seconds}} 秒',
+      expand: '展开思考过程',
+      collapse: '收起思考过程',
     },
     history: {
       empty: '暂无历史会话',

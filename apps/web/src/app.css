@@ -392,6 +392,40 @@
   }
 }
 
+/* Agent 活动流单行思考标题:低对比文字上扫过一道 muted 高光。 */
+.pi-thinking-shimmer {
+  color: color-mix(in oklab, var(--muted-foreground) 70%, transparent);
+  background: linear-gradient(
+    90deg,
+    color-mix(in oklab, var(--muted-foreground) 70%, transparent) 0%,
+    var(--foreground) 50%,
+    color-mix(in oklab, var(--muted-foreground) 70%, transparent) 100%
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: pi-thinking-shimmer 1.8s linear infinite;
+}
+
+@keyframes pi-thinking-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pi-thinking-shimmer {
+    color: var(--muted-foreground);
+    background: none;
+    -webkit-text-fill-color: currentColor;
+    animation: none;
+  }
+}
+
 /* PI 输入条的金属发送按钮(spectrum Metal Prompt Bar 的 liquid-metal 近似):
    conic 渐变银环 + 7s 慢速旋转。旋转放在 ::before 的 transform 上走合成层,
    而不是动画 background 里的角度变量——后者每帧都要主线程重绘渐变,流式输出

@@ -182,6 +182,11 @@ export const en: typeof zhCN = {
     thinking: {
       label: 'Dream Loom is thinking',
       sr: 'Dream Loom is thinking…',
+      running: 'Thinking…',
+      done: 'Thought process',
+      doneWithDuration: 'Thought process · {{seconds}}s',
+      expand: 'Show thought process',
+      collapse: 'Hide thought process',
     },
     history: {
       empty: 'No past conversations',
