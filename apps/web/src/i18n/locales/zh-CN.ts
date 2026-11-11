@@ -203,6 +203,12 @@ export const zhCN = {
       monthGroup: '{{y}} 年 {{m}} 月',
       deleteFailed: '删除会话失败,请重试',
     },
+    readGroup: {
+      running: '正在读取资源…',
+      summary: '读取了 {{count}} 项资源',
+      calls: '{{count}} 个工具调用',
+      failed: '{{count}} 个失败',
+    },
     toolRunning: '执行中…',
     tool: {
       listCharacters: '查询人物',

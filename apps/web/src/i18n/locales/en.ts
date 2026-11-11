@@ -207,6 +207,12 @@ export const en: typeof zhCN = {
       monthGroup: '{{m}}/{{y}}',
       deleteFailed: 'Failed to delete the conversation, please retry',
     },
+    readGroup: {
+      running: 'Reading resources…',
+      summary: 'Read {{count}} resources',
+      calls: '{{count}} tool calls',
+      failed: '{{count}} failed',
+    },
     toolRunning: 'Running…',
     tool: {
       listCharacters: 'List characters',
