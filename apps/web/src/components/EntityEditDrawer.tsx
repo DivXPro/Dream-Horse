@@ -3,6 +3,7 @@ import {
   CHARACTER_COLOR_PRESETS,
   CHARACTER_GENDER_OPTIONS,
   DEFAULT_CHARACTER_COLOR,
+  characterGenderLabel,
   computeDramaEntityStats,
   createId,
 } from '@dreamloom/script-core'
@@ -144,10 +145,15 @@ const KIND_CONFIG: Record<EntityEditDrawerProps['kind'], KindConfig> = {
  *  save (空值留给 Base UI 的 null 语义,不混入表单)。 */
 const GENDER_UNSET = 'unset'
 /** `items` lets Base UI resolve the trigger label without opening the popup
- *  (otherwise the raw value, e.g. 'male', shows instead of 男). */
+ *  (otherwise the raw value, e.g. 'male', shows instead of 男). Locale shim:
+ *  resolves labelKey through the legacy Chinese map until the drawer migrates
+ *  to the host translation catalog. */
 const GENDER_SELECT_ITEMS = [
   { value: GENDER_UNSET, label: '未设置' },
-  ...CHARACTER_GENDER_OPTIONS,
+  ...CHARACTER_GENDER_OPTIONS.map((option) => ({
+    value: option.value,
+    label: characterGenderLabel(option.value),
+  })),
 ]
 
 /**

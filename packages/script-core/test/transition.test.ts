@@ -21,7 +21,7 @@ function seedWithTransition(): DramaSnapshot {
 }
 
 describe('transition kinds', () => {
-  it('declares nine kinds in picker order, each with a description', () => {
+  it('declares nine kinds in picker order, each with a descKey', () => {
     expect(TRANSITION_KINDS.map((item) => item.kind)).toEqual([
       'cut-to',
       'dissolve-to',
@@ -34,7 +34,7 @@ describe('transition kinds', () => {
       'smash-cut',
     ])
     for (const item of TRANSITION_KINDS) {
-      expect(item.desc.length).toBeGreaterThan(0)
+      expect(item.descKey.length).toBeGreaterThan(0)
     }
   })
 

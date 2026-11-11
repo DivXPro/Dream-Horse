@@ -129,23 +129,23 @@ export type TransitionKind = z.infer<typeof TransitionKindSchema>
 
 /** Canonical transition labels, in picker (most-common-first) order.
  *  Transitions always render the English term regardless of presentation
- *  format — they are industry-standard English by convention. `desc` is the
- *  picker's second-line explanation (always Chinese: it is UI help for the
- *  writer, not screenplay content). */
+ *  format — they are industry-standard English by convention. `descKey`
+ *  (e.g. `'transition.desc.cutTo'`) is the picker's second-line explanation;
+ *  the display layer resolves it through the host's translation catalog. */
 export const TRANSITION_KINDS: readonly {
   kind: TransitionKind
   en: string
-  desc: string
+  descKey: string
 }[] = [
-  { kind: 'cut-to', en: 'CUT TO:', desc: '直接切换镜头，最常规的转场' },
-  { kind: 'dissolve-to', en: 'DISSOLVE TO:', desc: '前一画面渐隐，与后一画面渐显交叠' },
-  { kind: 'fade-in', en: 'FADE IN:', desc: '画面从黑场中渐渐显现，多用于开场' },
-  { kind: 'fade-out', en: 'FADE OUT.', desc: '画面渐渐隐没至黑场，多用于结尾' },
-  { kind: 'fade-to-black', en: 'FADE TO BLACK.', desc: '画面渐隐至全黑，再切入下一场' },
-  { kind: 'jump-cut', en: 'JUMP CUT TO:', desc: '省略中间过程，同场景内时间跳跃' },
-  { kind: 'wipe', en: 'WIPE TO:', desc: '新画面划过并取代旧画面' },
-  { kind: 'match-cut', en: 'MATCH CUT TO:', desc: '以相似的形状或动作衔接镜头' },
-  { kind: 'smash-cut', en: 'SMASH CUT TO:', desc: '毫无铺垫地突切到反差强烈的镜头' },
+  { kind: 'cut-to', en: 'CUT TO:', descKey: 'transition.desc.cutTo' },
+  { kind: 'dissolve-to', en: 'DISSOLVE TO:', descKey: 'transition.desc.dissolveTo' },
+  { kind: 'fade-in', en: 'FADE IN:', descKey: 'transition.desc.fadeIn' },
+  { kind: 'fade-out', en: 'FADE OUT.', descKey: 'transition.desc.fadeOut' },
+  { kind: 'fade-to-black', en: 'FADE TO BLACK.', descKey: 'transition.desc.fadeToBlack' },
+  { kind: 'jump-cut', en: 'JUMP CUT TO:', descKey: 'transition.desc.jumpCut' },
+  { kind: 'wipe', en: 'WIPE TO:', descKey: 'transition.desc.wipe' },
+  { kind: 'match-cut', en: 'MATCH CUT TO:', descKey: 'transition.desc.matchCut' },
+  { kind: 'smash-cut', en: 'SMASH CUT TO:', descKey: 'transition.desc.smashCut' },
 ]
 
 export function renderTransitionText(kind: TransitionKind): string {
@@ -314,19 +314,32 @@ export function pickCharacterColor(
 
 /**
  * Fixed gender options for characters. `value` is what `Character.gender`
- * stores; `label` is the UI presentation. Gender is a closed set on purpose —
+ * stores; `labelKey` (e.g. `'gender.male'`) is resolved by the display layer
+ * through the host's translation catalog. Gender is a closed set on purpose —
  * free-form profile trivia used to live in the removed custom-attributes
  * feature; profile fields are first-class schema citizens now.
  */
 export const CHARACTER_GENDER_OPTIONS = [
-  { value: 'male', label: '男' },
-  { value: 'female', label: '女' },
-  { value: 'other', label: '其他' },
+  { value: 'male', labelKey: 'gender.male' },
+  { value: 'female', labelKey: 'gender.female' },
+  { value: 'other', labelKey: 'gender.other' },
 ] as const
 export type CharacterGender = (typeof CHARACTER_GENDER_OPTIONS)[number]['value']
 
+/** All gender values, for selectors that iterate `value` directly. */
+export const CHARACTER_GENDER_VALUES: readonly CharacterGender[] = ['male', 'female', 'other']
+
+const CHARACTER_GENDER_LABELS: Record<CharacterGender, string> = {
+  male: '男',
+  female: '女',
+  other: '其他',
+}
+
+/** @deprecated The display layer should resolve `labelKey` through the host's
+ * translation catalog instead of this hardcoded Chinese label map. Retained
+ * for legacy callers until they migrate. */
 export const characterGenderLabel = (gender: CharacterGender): string =>
-  CHARACTER_GENDER_OPTIONS.find((option) => option.value === gender)?.label ?? gender
+  CHARACTER_GENDER_LABELS[gender] ?? gender
 
 export const CharacterSchema = z.object({
   id: CharacterIdSchema,
