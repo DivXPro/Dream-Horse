@@ -33,7 +33,12 @@ const selectionSchema = z.object({
       )
       .min(1)
       .max(8),
-    preview: z.string().max(4000).optional(),
+    // 预览只用来帮模型定位锚点:超长就截断,绝不因为预览太长而丢掉整条
+    // 锚点——那会让 agent 失去 blockId 与字符区间,只能重新猜目标。
+    preview: z
+      .string()
+      .optional()
+      .transform((value) => (value === undefined ? undefined : value.slice(0, 4000))),
   }),
 })
 

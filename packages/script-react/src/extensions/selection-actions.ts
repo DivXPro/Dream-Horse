@@ -3,7 +3,7 @@ import { Plugin, PluginKey } from '@tiptap/pm/state'
 import type { EditorState } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
-import type { SelectionRect, SelectionSnapshot } from '../components/SelectionActionBar.js'
+import type { SelectionAnchor, SelectionRect, SelectionSnapshot } from '../components/SelectionActionBar.js'
 
 /**
  * Selection events for the action bar. The extension publishes the current
@@ -16,6 +16,9 @@ export const SELECTION_CHANGE_EVENT = 'dl-selection-change'
 export type SelectionChangeDetail = { selection: SelectionSnapshot | null }
 
 export const selectionActionsPluginKey = new PluginKey('dlSelectionActions')
+
+/** How many blocks a cross-block selection reports (matches the server schema). */
+export const MAX_SELECTION_ANCHORS = 8
 
 type BlockRange = { node: ProseMirrorNode; pos: number }
 
@@ -148,7 +151,42 @@ export function readSelection(view: EditorView): SelectionSnapshot | null {
     rect: selectionRect(view, selection.from, selection.to),
     wholeBlock: !crossBlock && from === 0 && textLength > 0 && to === textLength,
     crossBlock,
+    anchors: collectAnchors(state, start, end, { blockId, from, to }, selection.to),
   }
+}
+
+/**
+ * One anchor per covered block, in document order. The first block keeps the
+ * reported `from`/`to`; middle blocks are fully covered; the last block ends at
+ * the selection's end. Capped at `MAX_SELECTION_ANCHORS` — an agent that
+ * receives the first N blocks of a huge selection can still resolve the rest by
+ * reading the script, whereas an anchor that silently points at no block helps
+ * nobody.
+ */
+function collectAnchors(
+  state: EditorState,
+  start: BlockRange,
+  end: BlockRange,
+  first: { blockId: string; from: number; to: number },
+  selectionTo: number,
+): SelectionAnchor[] {
+  const anchors: SelectionAnchor[] = [first]
+  let current: BlockRange = start
+  while (anchors.length < MAX_SELECTION_ANCHORS && current.pos !== end.pos) {
+    const following = textblockAt(state, current.pos + current.node.nodeSize + 1)
+    if (!following || following.pos > end.pos) break
+    const blockId = following.node.attrs['blockId']
+    if (typeof blockId === 'string' && blockId !== '') {
+      const isLast = following.pos === end.pos
+      anchors.push({
+        blockId,
+        from: 0,
+        to: isLast ? blockCharOffset(following.node, following.pos, selectionTo) : blockTextLength(following.node),
+      })
+    }
+    current = following
+  }
+  return anchors
 }
 
 function sameSelection(a: SelectionSnapshot | null, b: SelectionSnapshot | null): boolean {
@@ -162,6 +200,13 @@ function sameSelection(a: SelectionSnapshot | null, b: SelectionSnapshot | null)
     a.text === b.text &&
     a.wholeBlock === b.wholeBlock &&
     a.crossBlock === b.crossBlock &&
+    a.anchors.length === b.anchors.length &&
+    a.anchors.every(
+      (anchor, index) =>
+        anchor.blockId === b.anchors[index]!.blockId &&
+        anchor.from === b.anchors[index]!.from &&
+        anchor.to === b.anchors[index]!.to,
+    ) &&
     a.rect.left === b.rect.left &&
     a.rect.top === b.rect.top
   )

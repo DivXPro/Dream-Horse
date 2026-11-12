@@ -40,6 +40,9 @@ export type SelectionActionId =
  * prop mentions) take a document position but no character, the same
  * convention the diff decorations use (see `change-diff.ts`).
  */
+/** One covered block and the character range selected inside it. */
+export type SelectionAnchor = { blockId: string; from: number; to: number }
+
 export type SelectionSnapshot = {
   blockId: string
   blockType: string
@@ -54,6 +57,12 @@ export type SelectionSnapshot = {
   wholeBlock: boolean
   /** The selection continues past the starting block into later blocks. */
   crossBlock: boolean
+  /**
+   * Every block the selection touches, in document order, capped at 8
+   * (the server schema's limit). `anchors[0]` repeats `blockId`/`from`/`to`,
+   * so single-block consumers can ignore this field.
+   */
+  anchors: SelectionAnchor[]
 }
 
 export type SelectionActionBarProps = {

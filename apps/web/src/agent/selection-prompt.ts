@@ -1,13 +1,22 @@
 import type { SelectionSnapshot } from '@dreamloom/script-react'
 import type { AgentPromptRequest } from './prompt-request.js'
 
-/**
- * Where the selection starts, in the block-text offsets the editor reports.
- * Only the starting block is anchored: a cross-block selection reports
- * `from`/`to` for that block alone (`SelectionSnapshot`), while `preview`
- * carries the rest of the selected text.
- */
+/** One covered block, in the block-text offsets the editor reports. */
 export type SelectionRef = { blockId: string; from: number; to: number }
+
+/**
+ * How many anchors we forward. The server schema accepts at most this many;
+ * past it the agent falls back to reading the script, which beats an anchor
+ * list that the server silently drops wholesale.
+ */
+export const MAX_SELECTION_REFS = 8
+
+/**
+ * How much selected text rides along as the quote. The full selection is
+ * already in the message text; this copy only helps the model locate the
+ * anchor, so a long selection is truncated rather than shipped twice.
+ */
+export const MAX_PREVIEW_CHARS = 2000
 
 /** What rides along with the message as `data-selection`. */
 export type SelectionReference = {
@@ -39,8 +48,11 @@ export function buildSelectionPrompt(
   const text = trimmed === '' ? DEFAULT_SELECTION_INSTRUCTION : trimmed
   const reference: SelectionReference = {
     episodeId,
-    anchors: [{ blockId: snapshot.blockId, from: snapshot.from, to: snapshot.to }],
-    preview: snapshot.text,
+    anchors: (snapshot.anchors.length > 0
+      ? snapshot.anchors
+      : [{ blockId: snapshot.blockId, from: snapshot.from, to: snapshot.to }]
+    ).slice(0, MAX_SELECTION_REFS),
+    preview: snapshot.text.slice(0, MAX_PREVIEW_CHARS),
   }
   return {
     text: `${text}\n\n选中内容:\n「${snapshot.text}」`,

@@ -27,6 +27,38 @@ describe('injectAgentReferences', () => {
     expect(JSON.stringify(resolved?.parts)).toContain('pimage_1')
   })
 
+  test('keeps the anchor line when the preview is over the length cap', () => {
+    const message: UIMessage = {
+      id: 'm-long',
+      role: 'user',
+      parts: [
+        { type: 'text', text: '收紧这一段' },
+        {
+          type: 'data-selection',
+          data: {
+            episodeId: 'episode_001',
+            anchors: [
+              { blockId: 'block_002', from: 0, to: 2 },
+              { blockId: 'block_003', from: 0, to: 5 },
+            ],
+            preview: '雨'.repeat(6000),
+          },
+        },
+      ],
+    }
+
+    // 只看注入给模型的那几段文本;原始 data part 仍按原样留在消息里(持久化用)。
+    const anchorText = (injectAgentReferences([message])[0]?.parts ?? [])
+      .flatMap((part) => (part.type === 'text' ? [part.text] : []))
+      .join('\n')
+
+    expect(anchorText).toContain('blockId=block_002, chars 0-2')
+    expect(anchorText).toContain('blockId=block_003, chars 0-5')
+    // 预览截断到上限,不会把整条消息撑爆。
+    expect(anchorText).toContain('雨'.repeat(4000))
+    expect(anchorText).not.toContain('雨'.repeat(4001))
+  })
+
   test('turns a selection data part into one explicit anchor line', () => {
     const message: UIMessage = {
       id: 'm2',

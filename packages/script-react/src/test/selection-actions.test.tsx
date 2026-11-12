@@ -42,6 +42,7 @@ const selection: SelectionSnapshot = {
   rect: { left: 10, top: 10, width: 20, height: 10 },
   wholeBlock: false,
   crossBlock: false,
+  anchors: [{ blockId: 'b1', from: 0, to: 3 }],
 }
 
 describe('selection action bar', () => {
@@ -275,6 +276,30 @@ describe('selection snapshot', () => {
     expect(snapshot.to).toBe(startNode.textContent.length)
     expect(snapshot.text).toContain('\n')
     expect(snapshot.text.startsWith(startNode.textContent)).toBe(true)
+  })
+
+  it('reports one anchor per covered block for a cross-block selection', async () => {
+    const editor = await createEditor()
+    const start = blockPos(editor, 'block_002')
+    const startNode = editor.state.doc.nodeAt(start)!
+    const middle = blockPos(editor, 'block_003')
+    const middleNode = editor.state.doc.nodeAt(middle)!
+    const end = blockPos(editor, 'block_004')
+    const endNode = editor.state.doc.nodeAt(end)!
+    select(editor, start + 1, end + 3)
+    const snapshot = readSelection(editor.view)!
+
+    expect(snapshot.anchors).toEqual([
+      { blockId: 'block_002', from: 0, to: startNode.textContent.length },
+      { blockId: 'block_003', from: 0, to: middleNode.textContent.length },
+      { blockId: 'block_004', from: 0, to: 2 },
+    ])
+    // anchors[0] repeats the single-block fields so existing consumers still work.
+    expect(snapshot.anchors[0]).toEqual({
+      blockId: snapshot.blockId,
+      from: snapshot.from,
+      to: snapshot.to,
+    })
   })
 
   it('returns null for a bare cursor', async () => {
