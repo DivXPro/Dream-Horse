@@ -31,7 +31,10 @@ export function PiChat() {
   // useTranslation 让 language 变化时组件重渲染,上下文文案随之切到当前 UI 语言
   // (服务端 prompt 已按请求 locale 本地化,上下文必须同语言)。
   const { t, i18n } = useTranslation()
-  const language: AppLanguage = i18n.language === 'en' ? 'en' : 'zh-CN'
+  // Agent 上下文只有 zh-CN / en 两份(服务端 persona 也只认这四种 UI 语言里
+  // 的中英双份指南)。ja/ru 走英文上下文:persona 会要求用日/俄文交流,而
+  // 模型可读的状态描述保持英文即可。
+  const language: AppLanguage = i18n.language === 'zh-CN' ? 'zh-CN' : 'en'
   // 用户当前操作状态(编辑哪个剧目/场景、哪个视图),随每次 chat 请求作为
   // 背景提示提交,让 agent 无需反问「哪一集」。
   const contextText = useMemo(() => buildAgentContext(runtime, route, language), [runtime, route, language])

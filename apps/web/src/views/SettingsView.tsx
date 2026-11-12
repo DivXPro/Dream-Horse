@@ -15,7 +15,6 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useTranslation } from '@/i18n/index.js'
 import { errorText } from '@/i18n/ui-error.js'
-import { LanguageToggle } from '@/i18n/LanguageToggle.js'
 import {
   getAppInfo,
   getProviderSettings,
@@ -49,10 +48,27 @@ type DraftModule = {
 
 type Draft = Record<ProviderModuleKey, DraftModule>
 
-const MODULES: { key: ProviderModuleKey; labelKey: string }[] = [
-  { key: 'agentLlm', labelKey: 'settings.modules.agentLlm' },
-  { key: 'imageGen', labelKey: 'settings.modules.imageGen' },
-  { key: 'videoGen', labelKey: 'settings.modules.videoGen' },
+/**
+ * Module order plus its copy keys. Labels/descriptions live in the locale
+ * bundles (not in the payload) so the language toggle on this very page
+ * repaints them instantly; provider brand names stay language-neutral.
+ */
+const MODULES: { key: ProviderModuleKey; labelKey: string; descriptionKey: string }[] = [
+  {
+    key: 'agentLlm',
+    labelKey: 'settings.modules.agentLlm.label',
+    descriptionKey: 'settings.modules.agentLlm.description',
+  },
+  {
+    key: 'imageGen',
+    labelKey: 'settings.modules.imageGen.label',
+    descriptionKey: 'settings.modules.imageGen.description',
+  },
+  {
+    key: 'videoGen',
+    labelKey: 'settings.modules.videoGen.label',
+    descriptionKey: 'settings.modules.videoGen.description',
+  },
 ]
 
 function toDraft(view: ProviderSettingsResponse): Draft {
@@ -478,14 +494,14 @@ export function SettingsView() {
                   </TabsTrigger>
                 ))}
               </TabsList>
-              {MODULES.map(({ key }) => {
+              {MODULES.map(({ key, labelKey, descriptionKey }) => {
                 const module = view.modules[key]
                 return (
                   <TabsContent key={key} value={key}>
                     <Card>
                       <CardHeader>
-                        <CardTitle className="text-sm">{module.label}</CardTitle>
-                        <CardDescription className="text-xs">{module.description}</CardDescription>
+                        <CardTitle className="text-sm">{t(labelKey)}</CardTitle>
+                        <CardDescription className="text-xs">{t(descriptionKey)}</CardDescription>
                       </CardHeader>
                       <CardContent>
                         <ModulePanel
@@ -502,14 +518,6 @@ export function SettingsView() {
                 )
               })}
             </Tabs>
-            <Card className="mt-6" data-testid="settings-language">
-              <CardHeader>
-                <CardTitle className="text-sm">{t('settings.language.title')}</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <LanguageToggle />
-              </CardContent>
-            </Card>
             <Card className="mt-6" data-testid="settings-about">
               <CardHeader>
                 <CardTitle className="text-sm">{t('settings.about.title')}</CardTitle>

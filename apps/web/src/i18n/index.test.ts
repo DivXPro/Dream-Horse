@@ -77,7 +77,7 @@ describe('initI18n', () => {
         en: { translation: {} as unknown as typeof zhCN },
       },
     })
-    expect(i18n.t('settings.language.title')).toBe('语言')
+    expect(i18n.t('shell.account.language')).toBe('语言')
   })
 
   test('initI18n 同步写 <html lang>,getI18n 未初始化时 throw', async () => {

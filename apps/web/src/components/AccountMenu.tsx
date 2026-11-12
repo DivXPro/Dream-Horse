@@ -1,6 +1,7 @@
 import {
   CircleHelp,
   Gauge,
+  Languages,
   LogOut,
   Palette,
   Settings,
@@ -27,7 +28,13 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { useAccount } from '../account/useAccount.js'
 import type { AccountInfo } from '../account/api.js'
-import { useTranslation } from '@/i18n/index.js'
+import {
+  LANGUAGE_FLAGS,
+  LANGUAGE_LABELS,
+  SUPPORTED_LOCALES,
+  getI18n,
+  useTranslation,
+} from '@/i18n/index.js'
 
 function initialOf(name: string): string {
   return name.trim().slice(0, 1).toUpperCase() || '?'
@@ -57,7 +64,7 @@ function AccountAvatar({ account, size = 'sm' }: { account: AccountInfo; size?: 
 export function AccountMenu({ onOpenSettings }: { onOpenSettings: () => void }) {
   const { account, signOut } = useAccount()
   const { theme = 'system', setTheme } = useTheme()
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const billingEnabled = account.features.billing && account.billingUrl !== null
   const helpEnabled = account.helpUrl !== null
   // 本地形态的用户/套餐文案跟随界面语言;云端账号用服务端下发的数据。
@@ -134,6 +141,30 @@ export function AccountMenu({ onOpenSettings }: { onOpenSettings: () => void }) 
                 <Monitor />
                 {t('shell.account.theme.system')}
               </DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+
+        {/* 语言:选项用自己的文字显示(简体中文 / English),不随界面语言变。 */}
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>
+            <Languages />
+            {t('shell.account.language')}
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent>
+            <DropdownMenuRadioGroup
+              value={i18n.language}
+              onValueChange={(value) => void getI18n().changeLanguage(value)}
+            >
+              {SUPPORTED_LOCALES.map((locale) => (
+                <DropdownMenuRadioItem key={locale} value={locale} closeOnClick>
+                  {/* 国旗只是视觉锚点:aria-hidden,可读文字仍是语言自己的名称。 */}
+                  <span aria-hidden="true" className="text-sm leading-none">
+                    {LANGUAGE_FLAGS[locale]}
+                  </span>
+                  {LANGUAGE_LABELS[locale]}
+                </DropdownMenuRadioItem>
+              ))}
             </DropdownMenuRadioGroup>
           </DropdownMenuSubContent>
         </DropdownMenuSub>

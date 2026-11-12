@@ -4,9 +4,10 @@ import type { Tool } from 'ai'
 import { z } from 'zod'
 import { localPreferences } from '../../db/schema.js'
 import type { AgentLocale } from '../../i18n/locale.js'
+import { pick } from '../../i18n/localized.js'
+import type { LocalizedText } from '../../i18n/localized.js'
 import type { AgentToolContext } from './registry.js'
 
-type LocalizedText = Record<AgentLocale, string>
 
 const DESCRIPTIONS = {
   get_preferences: {
@@ -19,7 +20,7 @@ const DESCRIPTIONS = {
   },
 } satisfies Record<string, LocalizedText>
 
-const desc = (name: keyof typeof DESCRIPTIONS, locale: AgentLocale) => DESCRIPTIONS[name][locale]
+const desc = (name: keyof typeof DESCRIPTIONS, locale: AgentLocale) => pick(DESCRIPTIONS[name], locale)
 
 function escapeLikePattern(value: string): string {
   return value.replace(/[\\%_]/g, (ch) => `\\${ch}`)

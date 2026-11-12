@@ -111,8 +111,14 @@ function sceneHeadingText(runtime: AppRuntime, episodeId: string, sceneId: strin
   return undefined
 }
 
+/**
+ * State description injected into each chat request. Only Chinese and English
+ * copy exist: every other UI language (ja/ru) gets the English description —
+ * the server persona already instructs the agent to answer in the UI language,
+ * and the model reads English state notes reliably.
+ */
 export function buildAgentContext(runtime: AppRuntime, route: AppRoute, language: AppLanguage): string {
-  const text = language === 'en' ? EN_TEXT : ZH_TEXT
+  const text = language === 'zh-CN' ? ZH_TEXT : EN_TEXT
   const episodeId =
     route.name === 'script' || route.name === 'storyboard' || route.name === 'production'
       ? route.episodeId
@@ -121,7 +127,7 @@ export function buildAgentContext(runtime: AppRuntime, route: AppRoute, language
   if (!episodeId) return text.fallback[route.name]
 
   const title = runtime.session.getEpisodeTitle(episodeId as EpisodeId) ?? episodeId
-  if (language === 'en') return buildEnContext(runtime, route, episodeId, title)
+  if (language !== 'zh-CN') return buildEnContext(runtime, route, episodeId, title)
 
   const view = text.view[route.name]
   const segments: string[] = [`用户正在「${view}」视图`]

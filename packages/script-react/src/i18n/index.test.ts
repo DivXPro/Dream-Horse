@@ -46,7 +46,7 @@ describe('script label registry', () => {
   })
 
   it('uses host-injected labels after registerScriptLabels + setScriptLanguage("en")', () => {
-    registerScriptLabels({ 'zh-CN': zhLabels, en: enLabels })
+    registerScriptLabels({ 'zh-CN': zhLabels, en: enLabels, ja: enLabels, ru: enLabels })
     expect(tDomain.gender('male')).toBe('男')
     setScriptLanguage('en')
     expect(tDomain.gender('male')).toBe('Male')
@@ -65,7 +65,7 @@ describe('script label registry', () => {
   })
 
   it('switching back to zh-CN takes effect', () => {
-    registerScriptLabels({ 'zh-CN': zhLabels, en: enLabels })
+    registerScriptLabels({ 'zh-CN': zhLabels, en: enLabels, ja: enLabels, ru: enLabels })
     setScriptLanguage('en')
     expect(tDomain.gender('male')).toBe('Male')
     setScriptLanguage('zh-CN')

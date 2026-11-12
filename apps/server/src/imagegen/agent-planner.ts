@@ -4,6 +4,8 @@ import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import type { AgentLlmEnvConfig } from '../agent/llm/types.js'
 import type { AgentLocale } from '../i18n/locale.js'
+import { pick } from '../i18n/localized.js'
+import type { LocalizedText } from '../i18n/localized.js'
 import type { Db } from '../db/index.js'
 import { characters, locations, props } from '../db/schema.js'
 import type { EventBus } from '../realtime/event-bus.js'
@@ -18,9 +20,7 @@ import type { CollectedReference } from './agent-references.js'
 
 const ASPECT_RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4'] as const
 
-type LocalizedText = Record<AgentLocale, string>
 
-const pick = (text: LocalizedText, locale: AgentLocale) => text[locale]
 
 function imageSizeForAspectRatio(value: (typeof ASPECT_RATIOS)[number]) {
   switch (value) {
@@ -77,15 +77,15 @@ const READ_TOOL_DESCRIPTIONS = {
 /** 系统提示里按请求状态追加的行(对话模型面向,双语)。 */
 const plannerLines = {
   adaptive: (locale: AgentLocale): string =>
-    locale === 'en'
+    locale !== 'zh-CN'
       ? 'The aspect ratio is adaptive: pick one of 16:9/9:16/1:1/4:3/3:4 in submit_image_job.aspectRatio based on the image content.'
       : '当前画幅为 adaptive:根据画面内容在 submit_image_job.aspectRatio 选择 16:9/9:16/1:1/4:3/3:4。',
   manual: (locale: AgentLocale): string =>
-    locale === 'en'
+    locale !== 'zh-CN'
       ? 'References are locked: do not select or modify entity references; only plan the aspect ratio if needed.'
       : '参考资源已锁定:不要选择或修改实体参考,只按需规划画幅。',
   anchor: (labels: string, locale: AgentLocale): string =>
-    locale === 'en'
+    locale !== 'zh-CN'
       ? `The user has explicitly added these reference assets: ${labels}. They already apply — do not re-select the corresponding entities; only add entities the prompt does not yet cover.`
       : `用户已显性添加以下参考资源:${labels}。它们已生效,不要重复选择对应实体;你只补充提示词中尚未覆盖的实体。`,
 }
@@ -112,26 +112,26 @@ const planNotes = {
     'zh-CN': '(规划降级:Agent 未提交生图请求)',
     en: '(planning fallback: the agent did not submit an image request)',
   }, locale),
-  planFailed: (locale: AgentLocale, message: string) => locale === 'en'
+  planFailed: (locale: AgentLocale, message: string) => locale !== 'zh-CN'
     ? `(planning fallback: planning failed: ${message})`
     : `(规划降级:规划失败 ${message})`,
-  timeout: (locale: AgentLocale, ms: number) => locale === 'en'
+  timeout: (locale: AgentLocale, ms: number) => locale !== 'zh-CN'
     ? `planning timed out (${ms}ms)`
     : `规划超时(${ms}ms)`,
-  providerNoReferences: (locale: AgentLocale, providerId: string) => locale === 'en'
+  providerNoReferences: (locale: AgentLocale, providerId: string) => locale !== 'zh-CN'
     ? `provider ${providerId} does not support reference images`
     : `provider ${providerId} 不支持参考图`,
-  providerNoReferencesFallback: (locale: AgentLocale, providerId: string) => locale === 'en'
+  providerNoReferencesFallback: (locale: AgentLocale, providerId: string) => locale !== 'zh-CN'
     ? `(planning fallback: provider ${providerId} does not support reference images)`
     : `(规划降级:provider ${providerId} 不支持参考图)`,
-  missingReferences: (locale: AgentLocale, missing: string[]) => locale === 'en'
+  missingReferences: (locale: AgentLocale, missing: string[]) => locale !== 'zh-CN'
     ? `missing reference images: ${missing.join(', ')}`
     : `缺少参考图:${missing.join('、')}`,
 }
 
 /** brief.note 中面向用户的缺图实体标签;存储用参考标签仍保持中文。 */
 function missingEntityLabel(kind: 'character' | 'location' | 'prop', name: string, locale: AgentLocale): string {
-  if (locale === 'en') {
+  if (locale !== 'zh-CN') {
     const labels = { character: 'Character', location: 'Location', prop: 'Prop' } as const
     return `${labels[kind]} "${name}"`
   }
@@ -145,7 +145,7 @@ const toolErrors = {
     'zh-CN': 'submit_image_job 只能调用一次',
     en: 'submit_image_job can only be called once',
   }, locale),
-  entityNotFound: (kind: 'character' | 'location' | 'prop', id: string, locale: AgentLocale) => locale === 'en'
+  entityNotFound: (kind: 'character' | 'location' | 'prop', id: string, locale: AgentLocale) => locale !== 'zh-CN'
     ? `${kind} not found: ${id} (confirm the id with list_${kind}s)`
     : `${kind} not found: ${id}(先用 list_${kind}s 确认 id)`,
 }
@@ -269,13 +269,13 @@ export class AgentImagePlanner {
     let submission: Promise<JobDto> | null = null
 
     const submitTool = tool({
-      description: SUBMIT_DESCRIPTION[locale],
+      description: pick(SUBMIT_DESCRIPTION, locale),
       inputSchema: z.object({
         characterIds: z.array(z.string().min(1).max(100)).max(8).optional(),
         locationIds: z.array(z.string().min(1).max(100)).max(4).optional(),
         propIds: z.array(z.string().min(1).max(100)).max(8).optional(),
-        aspectRatio: z.enum(ASPECT_RATIOS).optional().describe(SUBMIT_INPUT_DESCRIPTIONS.aspectRatio[locale]),
-        note: z.string().max(200).optional().describe(SUBMIT_INPUT_DESCRIPTIONS.note[locale]),
+        aspectRatio: z.enum(ASPECT_RATIOS).optional().describe(pick(SUBMIT_INPUT_DESCRIPTIONS.aspectRatio, locale)),
+        note: z.string().max(200).optional().describe(pick(SUBMIT_INPUT_DESCRIPTIONS.note, locale)),
       }),
       execute: async (input) => {
         if (submission) throw new Error(toolErrors.submitOnce(locale))
@@ -344,7 +344,7 @@ export class AgentImagePlanner {
 
     const readTools: Record<string, Tool> = {
       list_characters: tool({
-        description: READ_TOOL_DESCRIPTIONS.list_characters[locale],
+        description: pick(READ_TOOL_DESCRIPTIONS.list_characters, locale),
         inputSchema: z.object({}),
         execute: async () => ({
           characters: (
@@ -356,7 +356,7 @@ export class AgentImagePlanner {
         }),
       }),
       list_locations: tool({
-        description: READ_TOOL_DESCRIPTIONS.list_locations[locale],
+        description: pick(READ_TOOL_DESCRIPTIONS.list_locations, locale),
         inputSchema: z.object({}),
         execute: async () => ({
           locations: (
@@ -368,7 +368,7 @@ export class AgentImagePlanner {
         }),
       }),
       list_props: tool({
-        description: READ_TOOL_DESCRIPTIONS.list_props[locale],
+        description: pick(READ_TOOL_DESCRIPTIONS.list_props, locale),
         inputSchema: z.object({}),
         execute: async () => ({
           props: (
@@ -394,15 +394,15 @@ export class AgentImagePlanner {
     const planning = generateText({
       model: llmProvider.model(),
       system: [
-        PLANNER_SYSTEM[locale],
+        pick(PLANNER_SYSTEM, locale),
         ...(adaptiveAspectRatio ? [plannerLines.adaptive(locale)] : []),
         ...(referenceMode === 'manual' ? [plannerLines.manual(locale)] : []),
         // 显性参考(画布卡片 + 手动资源)已作为锚点注入:Agent 只补充未覆盖实体。
         ...(referenceMode === 'agent' && anchorLabels.length > 0
-          ? [plannerLines.anchor(anchorLabels.join(locale === 'en' ? ', ' : '、'), locale)]
+          ? [plannerLines.anchor(anchorLabels.join(locale !== 'zh-CN' ? ', ' : '、'), locale)]
           : []),
       ].join('\n'),
-      prompt: `${locale === 'en' ? 'Prompt for the image to generate:' : '要生成的画面提示词:'}\n${prompt}`,
+      prompt: `${locale !== 'zh-CN' ? 'Prompt for the image to generate:' : '要生成的画面提示词:'}\n${prompt}`,
       tools: { ...(referenceMode === 'agent' ? readTools : {}), submit_image_job: submitTool },
       stopWhen: stepCountIs(4),
       maxRetries: 1,

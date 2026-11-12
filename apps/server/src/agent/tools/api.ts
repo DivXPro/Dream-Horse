@@ -38,7 +38,7 @@ export interface AgentApi {
 
 /** 工具返回给模型的统一错误文案(模型拿着它自我纠正)。 */
 export function errText(r: { status: number; message: string }, locale: AgentLocale = 'zh-CN'): string {
-  return locale === 'en' ? `App API returned ${r.status}:${r.message}` : `应用 API 返回 ${r.status}:${r.message}`
+  return locale !== 'zh-CN' ? `App API returned ${r.status}:${r.message}` : `应用 API 返回 ${r.status}:${r.message}`
 }
 
 function mapOk<T, U>(r: ApiResult<T>, f: (v: T) => U): ApiResult<U> {

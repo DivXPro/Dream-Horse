@@ -5,9 +5,10 @@ import { z } from 'zod'
 import { assets } from '../../db/schema.js'
 import { isAssetType } from '../../storage/assets.js'
 import type { AgentLocale } from '../../i18n/locale.js'
+import { pick } from '../../i18n/localized.js'
+import type { LocalizedText } from '../../i18n/localized.js'
 import type { AgentToolContext } from './registry.js'
 
-type LocalizedText = Record<AgentLocale, string>
 
 const DESCRIPTIONS = {
   list_assets: {
@@ -16,7 +17,7 @@ const DESCRIPTIONS = {
   },
 } satisfies Record<string, LocalizedText>
 
-const toolDescription = (name: keyof typeof DESCRIPTIONS, locale: AgentLocale) => DESCRIPTIONS[name][locale]
+const toolDescription = (name: keyof typeof DESCRIPTIONS, locale: AgentLocale) => pick(DESCRIPTIONS[name], locale)
 
 export function assetTools(ctx: AgentToolContext): Record<string, Tool> {
   return {

@@ -10,6 +10,22 @@ describe('resolveAgentLocale', () => {
     expect(resolveAgentLocale('en-US,en;q=0.9')).toBe('en');
   });
 
+  it("maps 'ja' to 'ja'", () => {
+    expect(resolveAgentLocale('ja')).toBe('ja');
+  });
+
+  it("maps 'ja-JP,ja;q=0.9' to 'ja'", () => {
+    expect(resolveAgentLocale('ja-JP,ja;q=0.9')).toBe('ja');
+  });
+
+  it("maps 'ru-RU' to 'ru'", () => {
+    expect(resolveAgentLocale('ru-RU')).toBe('ru');
+  });
+
+  it("maps 'zh-TW' to 'zh-CN'", () => {
+    expect(resolveAgentLocale('zh-TW')).toBe('zh-CN');
+  });
+
   it("maps 'fr-FR' to 'zh-CN'", () => {
     expect(resolveAgentLocale('fr-FR')).toBe('zh-CN');
   });

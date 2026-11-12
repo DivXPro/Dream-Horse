@@ -6,9 +6,10 @@ import { characters, locations, props } from '../../db/schema.js'
 import { ImageGenService } from '../../imagegen/service.js'
 import { VideoGenService } from '../../videogen/service.js'
 import type { AgentLocale } from '../../i18n/locale.js'
+import { pick } from '../../i18n/localized.js'
+import type { LocalizedText } from '../../i18n/localized.js'
 import type { AgentToolContext } from './registry.js'
 
-type LocalizedText = Record<AgentLocale, string>
 
 /** 各生成工具的双语 description(zh-CN 为迁移前原文,逐字保留)。 */
 const DESCRIPTIONS = {
@@ -66,9 +67,8 @@ const DESCRIPTIONS = {
   },
 } satisfies Record<string, LocalizedText>
 
-const desc = (name: keyof typeof DESCRIPTIONS, locale: AgentLocale) => DESCRIPTIONS[name][locale]
+const desc = (name: keyof typeof DESCRIPTIONS, locale: AgentLocale) => pick(DESCRIPTIONS[name], locale)
 
-const pick = (text: LocalizedText, locale: AgentLocale) => text[locale]
 
 const sizeInput = {
   width: z.number().int().min(256).max(4096).optional(),
@@ -80,23 +80,23 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
   // 抛回给模型的校验/状态文案(双语;zh-CN 为迁移前原文,逐字保留)。
   const msg = {
     characterNotFound: (id: string) =>
-      locale === 'en'
+      locale !== 'zh-CN'
         ? `character not found: ${id} (confirm the id with list_characters)`
         : `character not found: ${id}(先用 list_characters 确认 id)`,
     locationNotFound: (id: string) =>
-      locale === 'en'
+      locale !== 'zh-CN'
         ? `location not found: ${id} (confirm the id with list_locations)`
         : `location not found: ${id}(先用 list_locations 确认 id)`,
     propNotFound: (id: string) =>
-      locale === 'en'
+      locale !== 'zh-CN'
         ? `prop not found: ${id} (confirm the id with list_props)`
         : `prop not found: ${id}(先用 list_props 确认 id)`,
     stylingNeedsAvatar: (id: string) =>
-      locale === 'en'
+      locale !== 'zh-CN'
         ? `character ${id} has no portrait yet; generate or set an avatar before creating a styling sheet`
         : `character ${id} 还没有形象图,请先生成或设置 avatar 再生成定妆照`,
     promptTooLong: (length: number) =>
-      locale === 'en'
+      locale !== 'zh-CN'
         ? `appearance + stylingNote + prompt exceeds the 4000-character limit (currently ${length}); shorten the prompt or the character profile`
         : `形象描述 + 服化道描述 + prompt 超过 4000 字上限(当前 ${length}),请精简 prompt 或角色资料`,
     imageApplied: pick({

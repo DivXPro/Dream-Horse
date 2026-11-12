@@ -114,6 +114,32 @@ describe('localized agent prompts', () => {
     }
   })
 
+  test('ja uses the Japanese persona and the English guides', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const prompt = buildAgentSystemPrompt(skillsDir, 'ja')
+      expect(prompt).toContain('あなたは Dream Loom')
+      expect(prompt).toContain('日本語で対話する')
+      expect(prompt).toContain('## System Operations Guide')
+      expect(prompt).not.toContain('用中文交流')
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  test('ru uses the Russian persona and the English guides', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const prompt = buildAgentSystemPrompt(skillsDir, 'ru')
+      expect(prompt).toContain('Вы — Dream Loom')
+      expect(prompt).toContain('Общайтесь по-русски')
+      expect(prompt).toContain('## Screenwriting Principles')
+      expect(prompt).not.toContain('用中文交流')
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   test('zh-CN does not warn about Chinese skill catalog metadata', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {

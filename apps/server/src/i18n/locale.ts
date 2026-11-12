@@ -1,12 +1,17 @@
-export type AgentLocale = 'zh-CN' | 'en';
+export type AgentLocale = 'zh-CN' | 'en' | 'ja' | 'ru';
 
 /**
  * Resolve the app agent locale from an HTTP Accept-Language header value.
- * `en`/`en-*` (case-insensitive) resolve to `'en'`; anything else
- * (including undefined, empty string, other languages) falls back to `'zh-CN'`.
+ * `zh*` → `'zh-CN'`, `en*` → `'en'`, `ja*` → `'ja'`, `ru*` → `'ru'`, comparing
+ * the primary tag case-insensitively. Anything else (including undefined or an
+ * empty string) falls back to `'zh-CN'`, the app's default language.
  */
 export function resolveAgentLocale(acceptLanguage: string | undefined): AgentLocale {
   if (!acceptLanguage) return 'zh-CN';
   const primary = acceptLanguage.split(',')[0]?.trim().toLowerCase() ?? '';
-  return primary === 'en' || primary.startsWith('en-') ? 'en' : 'zh-CN';
+  if (primary === 'zh' || primary.startsWith('zh-')) return 'zh-CN';
+  if (primary === 'en' || primary.startsWith('en-')) return 'en';
+  if (primary === 'ja' || primary.startsWith('ja-')) return 'ja';
+  if (primary === 'ru' || primary.startsWith('ru-')) return 'ru';
+  return 'zh-CN';
 }

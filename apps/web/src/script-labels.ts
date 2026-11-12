@@ -2,7 +2,7 @@ import { CHARACTER_GENDER_OPTIONS, TRANSITION_KINDS } from '@dreamloom/script-co
 import type { CharacterGender, TransitionKind } from '@dreamloom/script-core'
 import { registerScriptLabels, setScriptLanguage } from '@dreamloom/script-react'
 import type { AppLanguage } from './i18n/index.js'
-import { getI18n } from './i18n/index.js'
+import { SUPPORTED_LOCALES, getI18n } from './i18n/index.js'
 
 /**
  * Host-side composition of the script package's domain enum labels
@@ -26,7 +26,15 @@ export function registerHostScriptLabels(): void {
       ) as Record<TransitionKind, string>,
     }
   }
-  registerScriptLabels({ 'zh-CN': domainLabels('zh-CN'), en: domainLabels('en') })
+  // Every supported UI language must hand the editor its domain tables: the
+  // registry is keyed by language, so a missing entry silently falls back to
+  // the package's static Chinese tables.
+  registerScriptLabels(
+    Object.fromEntries(SUPPORTED_LOCALES.map((language) => [language, domainLabels(language)])) as Record<
+      AppLanguage,
+      ReturnType<typeof domainLabels>
+    >,
+  )
   // Initial detection does not fire languageChanged, so sync the starting
   // language explicitly (a stored 'en' preference would otherwise leave the
   // editor package on its zh-CN default until the next manual switch).

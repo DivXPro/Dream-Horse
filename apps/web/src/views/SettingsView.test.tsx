@@ -1,16 +1,14 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { MASKED_KEY, SettingsView } from './SettingsView.js'
 import type { ProviderSettingsResponse } from '../settings/api.js'
-import { initI18n } from '../i18n/index.js'
+import { getI18n, initI18n } from '../i18n/index.js'
 
 function fixture(overrides: Partial<ProviderSettingsResponse['modules']['agentLlm']['providers'][number]> = {}): ProviderSettingsResponse {
   return {
     warnings: [],
     modules: {
       agentLlm: {
-        label: 'Agent 大模型',
-        description: 'Agent',
         defaultProvider: 'deepseek',
         publicBaseUrl: null,
         providers: [
@@ -46,8 +44,6 @@ function fixture(overrides: Partial<ProviderSettingsResponse['modules']['agentLl
         ],
       },
       imageGen: {
-        label: '图片生成',
-        description: 'Image',
         defaultProvider: 'openai',
         publicBaseUrl: null,
         providers: [
@@ -68,8 +64,6 @@ function fixture(overrides: Partial<ProviderSettingsResponse['modules']['agentLl
         ],
       },
       videoGen: {
-        label: '视频生成',
-        description: 'Video',
         defaultProvider: null,
         publicBaseUrl: null,
         providers: [
@@ -249,6 +243,31 @@ describe('SettingsView', () => {
     expect(puts[0]).toMatchObject({
       agentLlm: { providers: { deepseek: { enabled: false } } },
     })
+  })
+
+  // 模块标签/描述走语言包(设置页自己就带语言开关,必须即时切换);服务商名是
+  // 品牌名、从 payload 来且不带中文括号注。两者合起来保证英文页无中文残留。
+  test('renders module copy from the locale and brand-only provider labels', async () => {
+    mockFetch(fixture())
+    render(<SettingsView />)
+
+    fireEvent.click(await screen.findByRole('tab', { name: '视频生成' }))
+    expect(await screen.findByText('Seedance 2.5')).toBeInTheDocument()
+    expect(
+      screen.getByText('分镜视频、多关键帧和参考素材生成使用的服务。'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Seedance 2.5（火山方舟）')).not.toBeInTheDocument()
+
+    // 就地切语言:标签、模块描述一起变英文,无需重新拉取 payload。
+    await act(async () => {
+      await getI18n().changeLanguage('en')
+    })
+    expect(screen.getByRole('tab', { name: 'Video Generation' })).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Service used to generate storyboard video, multi-keyframe shots, and reference-driven footage.',
+      ),
+    ).toBeInTheDocument()
   })
 
   test('renders a module with no default provider', async () => {

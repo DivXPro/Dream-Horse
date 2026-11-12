@@ -18,8 +18,6 @@ export type ProviderSettingsView = {
 }
 
 export type ProviderModuleView = {
-  label: string
-  description: string
   defaultProvider: string | null
   publicBaseUrl: string | null
   providers: ProviderSettingsView[]

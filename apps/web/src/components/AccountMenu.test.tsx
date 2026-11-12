@@ -3,7 +3,7 @@ import { ThemeProvider } from 'next-themes'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { AccountMenu } from './AccountMenu.js'
 import { LOCAL_ACCOUNT, type AccountInfo } from '../account/api.js'
-import { initI18n } from '../i18n/index.js'
+import { getI18n, initI18n } from '../i18n/index.js'
 
 function mockAccount(account: AccountInfo) {
   const fetchFn = vi.fn(async (url: unknown, init?: RequestInit) => {
@@ -51,6 +51,44 @@ describe('AccountMenu', () => {
     expect(screen.getAllByText('本地版').length).toBeGreaterThan(0)
     fireEvent.click(screen.getByRole('menuitem', { name: /设置/ }))
     expect(onOpenSettings).toHaveBeenCalledTimes(1)
+  })
+
+  // 语言开关在左下角账户菜单里(设置在设置页之外也能用);每个选项用该语言自己
+  // 的文字显示 — 英文界面下也要能认出「简体中文」。
+  test('switches language from the account menu, labelling each option in its own script', async () => {
+    mockAccount(LOCAL_ACCOUNT)
+    renderMenu()
+    fireEvent.click(screen.getByTestId('account-menu-trigger'))
+
+    const sub = await screen.findByRole('menuitem', { name: /语言/ })
+    fireEvent.pointerEnter(sub)
+    fireEvent.click(sub)
+    const zhItem = await screen.findByRole('menuitemradio', { name: '简体中文' })
+    expect(zhItem).toHaveAttribute('aria-checked', 'true')
+    // 名称前带对应的国旗;国旗装饰性(aria-hidden),不进可读名。
+    expect(zhItem).toHaveTextContent('🇨🇳')
+    const enItem = screen.getByRole('menuitemradio', { name: 'English' })
+    expect(enItem).toHaveAttribute('aria-checked', 'false')
+    expect(enItem).toHaveTextContent('🇬🇧')
+    // 四种语言都在,并且各自用自己的文字 + 国旗。
+    expect(screen.getByRole('menuitemradio', { name: '日本語' })).toHaveTextContent('🇯🇵')
+    expect(screen.getByRole('menuitemradio', { name: 'Русский' })).toHaveTextContent('🇷🇺')
+
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'English' }))
+    await waitFor(() => expect(getI18n().language).toBe('en'))
+    expect(window.localStorage.getItem('dreamloom-language')).toBe('en')
+
+    // 切到英文后重开菜单:菜单文案变英文,语言选项仍是各自的语言文字。
+    fireEvent.click(screen.getByTestId('account-menu-trigger'))
+    const enSub = await screen.findByRole('menuitem', { name: /Language/i })
+    fireEvent.pointerEnter(enSub)
+    fireEvent.click(enSub)
+    expect(await screen.findByRole('menuitemradio', { name: '简体中文' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitemradio', { name: 'English' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+    expect(screen.getByRole('menuitemradio', { name: '日本語' })).toBeInTheDocument()
   })
 
   test('keeps cloud-only actions disabled in local mode', async () => {

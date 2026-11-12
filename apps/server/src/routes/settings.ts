@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply } from 'fastify'
+import { resolveAgentLocale } from '../i18n/locale.js'
 import { ProviderSettingsError } from '../settings/service.js'
 
 function errorEnvelope(reply: FastifyReply, err: unknown) {
@@ -8,13 +9,22 @@ function errorEnvelope(reply: FastifyReply, err: unknown) {
   throw err
 }
 
-/** Global provider/API settings; not scoped to a drama. */
+/**
+ * Global provider/API settings; not scoped to a drama. Module labels,
+ * descriptions and warnings are localized server-side from the request's
+ * Accept-Language (the web stamps it on every fetch), so the settings page has
+ * one source of copy instead of a Chinese payload rendered inside an English
+ * shell.
+ */
 export function settingsRoutes(app: FastifyInstance) {
-  app.get('/api/settings/providers', async () => app.providerSettings.view())
+  app.get('/api/settings/providers', async (request) =>
+    app.providerSettings.view(resolveAgentLocale(request.headers['accept-language'])),
+  )
 
   app.put('/api/settings/providers', async (request, reply) => {
+    const locale = resolveAgentLocale(request.headers['accept-language'])
     try {
-      const response = await app.providerSettings.update(request.body)
+      const response = await app.providerSettings.update(request.body, locale)
       // Routes read app.imageGen/videoGen/agentLlm per request, so publishing
       // the rebuilt registries here makes the change effective immediately.
       app.providerSettings.applyTo(app)

@@ -2,10 +2,38 @@ import i18next from 'i18next'
 import LanguageDetector from 'i18next-browser-languagedetector'
 import { initReactI18next } from 'react-i18next'
 import { en } from './locales/en.js'
+import { ja } from './locales/ja.js'
+import { ru } from './locales/ru.js'
 import { zhCN } from './locales/zh-CN.js'
 
-export const SUPPORTED_LOCALES = ['zh-CN', 'en'] as const
+export const SUPPORTED_LOCALES = ['zh-CN', 'en', 'ja', 'ru'] as const
 export type AppLanguage = (typeof SUPPORTED_LOCALES)[number]
+
+/**
+ * Each language names itself, so a language option always reads in its own
+ * script (简体中文 / English) no matter which language is active — a user who
+ * cannot read the current UI language must still recognise their own. These
+ * labels therefore live in code, not in the locale bundles.
+ */
+export const LANGUAGE_LABELS: Record<AppLanguage, string> = {
+  'zh-CN': '简体中文',
+  en: 'English',
+  ja: '日本語',
+  ru: 'Русский',
+}
+
+/**
+ * Flag shown before each language's own name in the switcher. Decorative only
+ * (the item's accessible name comes from `LANGUAGE_LABELS`), and keyed by
+ * locale rather than by country: the flag marks the language, not a region
+ * variant — English uses the Union Jack for that reason.
+ */
+export const LANGUAGE_FLAGS: Record<AppLanguage, string> = {
+  'zh-CN': '🇨🇳',
+  en: '🇬🇧',
+  ja: '🇯🇵',
+  ru: '🇷🇺',
+}
 
 // Re-exported for components; consumers should not import react-i18next
 // directly so the instance story stays in one place.
@@ -27,6 +55,8 @@ export async function initI18n(): Promise<typeof i18next> {
     resources: {
       'zh-CN': { translation: zhCN },
       en: { translation: en },
+      ja: { translation: ja },
+      ru: { translation: ru },
     },
     fallbackLng: 'zh-CN',
     supportedLngs: [...SUPPORTED_LOCALES],

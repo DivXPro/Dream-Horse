@@ -66,7 +66,7 @@ describe('label registry reactivity', () => {
     // Pristine fallback table: no host registration has happened in this file yet.
     expect(screen.getByRole('status').textContent).toBe('男')
     act(() => {
-      registerScriptLabels({ 'zh-CN': zhV2, en: enV2 })
+      registerScriptLabels({ 'zh-CN': zhV2, en: enV2, ja: enV2, ru: enV2 })
     })
     // Language never changed — only the host's zh table was replaced, and the
     // mounted consumer must still pick the new label up.
@@ -80,7 +80,7 @@ describe('label registry reactivity', () => {
 
   it('bumps the revision on same-language re-registration', () => {
     const before = getScriptLabelsRevision()
-    registerScriptLabels({ 'zh-CN': zhV2, en: enV2 })
+    registerScriptLabels({ 'zh-CN': zhV2, en: enV2, ja: enV2, ru: enV2 })
     expect(getScriptLabelsRevision()).toBeGreaterThan(before)
     expect(getScriptLanguage()).toBe('zh-CN')
   })

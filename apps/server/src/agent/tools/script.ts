@@ -2,10 +2,10 @@ import { tool } from 'ai'
 import type { Tool } from 'ai'
 import { z } from 'zod'
 import type { AgentLocale } from '../../i18n/locale.js'
+import { pick } from '../../i18n/localized.js'
+import type { LocalizedText } from '../../i18n/localized.js'
 
-type LocalizedText = Record<AgentLocale, string>
 
-const pick = (text: LocalizedText, locale: AgentLocale) => text[locale]
 
 /** 分镜人物策略(双语):zh-CN 为迁移前原文,逐字保留。 */
 const STORYBOARD_PEOPLE_POLICY: LocalizedText = {
@@ -79,7 +79,7 @@ const DESCRIPTIONS = {
   },
 } satisfies Record<string, LocalizedText>
 
-const desc = (name: keyof typeof DESCRIPTIONS, locale: AgentLocale) => DESCRIPTIONS[name][locale]
+const desc = (name: keyof typeof DESCRIPTIONS, locale: AgentLocale) => pick(DESCRIPTIONS[name], locale)
 
 /**
  * Schema-only client tool. OUTPUT is pinned to `any` (instead of the inferred

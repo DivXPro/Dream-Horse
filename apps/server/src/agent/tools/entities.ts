@@ -5,9 +5,10 @@ import { CharacterSchema, LocationSchema, PropSchema, WorldSettingSchema, create
 import type { Character, Location, Prop, WorldSetting } from '@dreamloom/script-core'
 import { errText } from './api.js'
 import type { AgentLocale } from '../../i18n/locale.js'
+import { pick } from '../../i18n/localized.js'
+import type { LocalizedText } from '../../i18n/localized.js'
 import type { AgentToolContext } from './registry.js'
 
-type LocalizedText = Record<AgentLocale, string>
 
 /** 每个实体工具的双语 description(zh-CN 为迁移前原文,逐字保留)。 */
 const DESCRIPTIONS = {
@@ -74,7 +75,7 @@ const DESCRIPTIONS = {
   },
 } satisfies Record<string, LocalizedText>
 
-const desc = (name: keyof typeof DESCRIPTIONS, locale: AgentLocale) => DESCRIPTIONS[name][locale]
+const desc = (name: keyof typeof DESCRIPTIONS, locale: AgentLocale) => pick(DESCRIPTIONS[name], locale)
 
 const genderEnum = z.enum(['male', 'female', 'other'])
 

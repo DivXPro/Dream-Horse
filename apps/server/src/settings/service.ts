@@ -10,6 +10,8 @@ import type { ImageGenEnvConfig } from '../imagegen/index.js'
 import { createVideoGenProvidersFromEnv } from '../videogen/index.js'
 import type { VideoGenEnvConfig } from '../videogen/index.js'
 import { decryptSettings, encryptSettings } from './crypto.js'
+import type { AgentLocale } from '../i18n/locale.js'
+import { pick } from '../i18n/localized.js'
 import {
   PROVIDER_CATALOG,
   PROVIDER_MODULES,
@@ -27,6 +29,22 @@ import {
 
 const SETTINGS_ID = 'global'
 const SETTINGS_DRAMA_ID = 'local'
+
+/** Structured warning: the route renders it in the request's language. */
+type SettingsWarning = { code: 'unreadableSavedSettings'; detail: string }
+
+/** Settings warnings are user-visible, so all four UI languages are spelled out. */
+const WARNING_TEXT: Record<'zh-CN' | 'en' | 'ja' | 'ru', (detail: string) => string> = {
+  'zh-CN': (detail) => `无法读取已保存的 API 设置（${detail}）；当前使用环境变量配置。`,
+  en: (detail) => `Could not read the saved API settings (${detail}); using environment variables for now.`,
+  ja: (detail) => `保存済みの API 設定を読み取れませんでした（${detail}）。現在は環境変数の設定を使用しています。`,
+  ru: (detail) =>
+    `Не удалось прочитать сохранённые настройки API (${detail}); сейчас используются переменные окружения.`,
+}
+
+function warningText(warning: SettingsWarning, locale: AgentLocale): string {
+  return WARNING_TEXT[locale](warning.detail)
+}
 
 export class ProviderSettingsError extends Error {
   constructor(message: string) {
@@ -236,6 +254,44 @@ function keySource(override: ProviderOverride | undefined, env: Record<string, s
   return 'none'
 }
 
+/**
+ * First module whose default provider would have no usable credential after
+ * applying the pending overrides (the default comes from settings or env; a
+ * provider that is disabled or keyless counts as unavailable).
+ */
+function unavailableDefaultProvider(
+  next: ProviderSettings,
+  base: Record<string, string | undefined>,
+): { module: ProviderModuleKey; requested: string } | null {
+  for (const module of PROVIDER_MODULES) {
+    const env = moduleEnv(base, module, next[module])
+    const requested = env[PROVIDER_CATALOG[module].defaultProviderEnv]
+    if (requested === undefined || requested === '') continue
+    const entry = catalogEntry(module, requested)
+    const hasCredential = entry ? credentialEnvKeys(entry).some((key) => Boolean(env[key])) : false
+    if (!hasCredential) return { module, requested }
+  }
+  return null
+}
+
+/** Localized explanation for the rejected default provider. */
+function defaultProviderDenied(
+  { module, requested }: { module: ProviderModuleKey; requested: string },
+  locale: AgentLocale,
+): string {
+  const label = pick(PROVIDER_CATALOG[module].label, locale)
+  switch (locale) {
+    case 'zh-CN':
+      return `${label}的默认服务商 "${requested}" 未启用或缺少 API Key`
+    case 'ja':
+      return `${label}: 既定のプロバイダー "${requested}" が無効か、API キーがありません`
+    case 'ru':
+      return `${label}: провайдер по умолчанию "${requested}" отключён или для него нет API-ключа`
+    default:
+      return `${label}: the default provider "${requested}" is disabled or has no API key`
+  }
+}
+
 function replaceConfig<T extends { providers: Map<string, unknown>; defaultProvider?: string; publicBaseUrl?: string }>(
   target: T,
   source: T,
@@ -252,7 +308,7 @@ function replaceConfig<T extends { providers: Map<string, unknown>; defaultProvi
 export class ProviderSettingsService {
   private settings: ProviderSettings = {}
   private current: ProviderConfigSet
-  private warnings: string[] = []
+  private warnings: SettingsWarning[] = []
 
   constructor(private readonly options: ProviderSettingsServiceOptions) {
     this.current = options.initial
@@ -273,9 +329,13 @@ export class ProviderSettingsService {
       this.settings = normalized
       this.current = configs
     } catch (err) {
-      this.warnings.push(
-        `无法读取已保存的 API 设置（${err instanceof Error ? err.message : String(err)}）；当前使用环境变量配置。`,
-      )
+      // Keep the code, not a rendered sentence: the same warning is read by
+      // whichever language the next request asks for. The decrypt error's own
+      // message stays verbatim — it is diagnostic detail, not UI copy.
+      this.warnings.push({
+        code: 'unreadableSavedSettings',
+        detail: err instanceof Error ? err.message : String(err),
+      })
     }
   }
 
@@ -288,15 +348,13 @@ export class ProviderSettingsService {
     replaceConfig(app.agentLlm, this.current.agentLlm)
   }
 
-  view(): ProviderSettingsResponse {
+  view(locale: AgentLocale = 'zh-CN'): ProviderSettingsResponse {
     const modules = {} as Record<ProviderModuleKey, ProviderModuleView>
     for (const module of PROVIDER_MODULES) {
       const catalog = PROVIDER_CATALOG[module]
       const settings = this.settings[module]
       const configured = this.current[module]
       modules[module] = {
-        label: catalog.label,
-        description: catalog.description,
         defaultProvider: configured.defaultProvider ?? null,
         publicBaseUrl:
           settings && settings.publicBaseUrl !== undefined
@@ -334,10 +392,10 @@ export class ProviderSettingsService {
         }),
       }
     }
-    return { modules, warnings: [...this.warnings] }
+    return { modules, warnings: this.warnings.map((warning) => warningText(warning, locale)) }
   }
 
-  async update(input: unknown): Promise<ProviderSettingsResponse> {
+  async update(input: unknown, locale: AgentLocale = 'zh-CN'): Promise<ProviderSettingsResponse> {
     if (!isRecord(input)) throw new ProviderSettingsError('body must be an object')
     const next: ProviderSettings = {
       ...this.settings,
@@ -348,16 +406,15 @@ export class ProviderSettingsService {
       next[module] = mergeModule(this.settings[module], validated)
     }
 
-    const configs = this.buildConfigs(next)
-    for (const module of PROVIDER_MODULES) {
-      const requested = next[module]?.defaultProvider
-      if (typeof requested === 'string' && !configs[module].providers.has(requested)) {
-        throw new ProviderSettingsError(
-          `${PROVIDER_CATALOG[module].label} 的默认服务商 "${requested}" 未启用或缺少 API Key`,
-        )
-      }
+    // 默认服务商必须真的可用。先在这里查:注册表构建器抛的是环境变量口径的
+    // 英文错误(IMAGE_GEN_DEFAULT_PROVIDER "x" has no API key…),直接冒到设置
+    // 页会变成一句和界面语言无关的开发者文案。
+    const unavailable = unavailableDefaultProvider(next, this.options.env)
+    if (unavailable !== null) {
+      throw new ProviderSettingsError(defaultProviderDenied(unavailable, locale))
     }
 
+    const configs = this.buildConfigs(next)
     const payload = encryptSettings(this.options.key, next)
     const now = Date.now()
     await this.options.db
@@ -377,7 +434,7 @@ export class ProviderSettingsService {
     this.settings = next
     this.current = configs
     this.warnings = []
-    return this.view()
+    return this.view(locale)
   }
 
   private buildConfigs(settings: ProviderSettings): ProviderConfigSet {

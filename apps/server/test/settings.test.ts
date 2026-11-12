@@ -239,6 +239,91 @@ describe('provider settings', () => {
     }
   })
 
+  test('ships brand-only provider labels (no Chinese annotations in the payload)', async () => {
+    // 模块标题/描述由 web 语言包负责(切语言即时生效),payload 不再带一份;
+    // 服务商名是品牌名,必须与界面语言无关,且不带中文括号注。
+    const app = await makeApp()
+    try {
+      const res = await app.inject({
+        method: 'GET',
+        url: '/api/settings/providers',
+        headers: { 'accept-language': 'en-US,en;q=0.9' },
+      })
+      const body = res.json()
+      expect(body.modules.imageGen).not.toHaveProperty('label')
+      expect(body.modules.imageGen).not.toHaveProperty('description')
+      const seedream = body.modules.imageGen.providers.find((p: { id: string }) => p.id === 'seedream')
+      expect(seedream.label).toBe('Seedream')
+      expect(body.modules.videoGen.providers.map((p: { label: string }) => p.label)).toEqual([
+        'Seedance 2.5',
+        'Kling 4.0',
+        'Veo 3.1',
+        'MiniMax H3',
+      ])
+      expect(res.body).not.toContain('火山方舟')
+    } finally {
+      await app.close()
+    }
+  })
+
+  test('default-provider validation error follows the request language', async () => {
+    const app = await makeApp()
+    try {
+      const res = await app.inject({
+        method: 'PUT',
+        url: '/api/settings/providers',
+        headers: { 'accept-language': 'en' },
+        payload: { imageGen: { providers: { openai: { enabled: false } } } },
+      })
+      expect(res.statusCode).toBe(400)
+      expect(res.json().error.message).toBe(
+        'Image Generation: the default provider "openai" is disabled or has no API key',
+      )
+    } finally {
+      await app.close()
+    }
+  })
+
+  test('unreadable saved settings warn in the request language', async () => {
+    const dir = tempDir()
+    const dbPath = join(dir, 'app.db')
+    const first = await makeApp({ dir, dbPath })
+    try {
+      await first.inject({
+        method: 'PUT',
+        url: '/api/settings/providers',
+        payload: { imageGen: { providers: { openai: { apiKey: 'broken-key' } } } },
+      })
+      // 用另一把 key 重启:payload 解不开 → 警告 + 回落到环境变量。
+      await first.close()
+      const otherKey = Buffer.alloc(32, 9)
+      const second = await buildServer({
+        dbPath,
+        assetStorage: createLocalObjectStorage(dir),
+        providerEnv: env(),
+        providerSettingsKey: otherKey,
+        imageGen: createImageGenProvidersFromEnv(env()),
+        videoGen: createVideoGenProvidersFromEnv(env()),
+        agentLlm: createAgentLlmProvidersFromEnv(env()),
+      })
+      try {
+        const zh = await second.inject({ method: 'GET', url: '/api/settings/providers' })
+        expect(zh.json().warnings[0]).toContain('无法读取已保存的 API 设置')
+
+        const en = await second.inject({
+          method: 'GET',
+          url: '/api/settings/providers',
+          headers: { 'accept-language': 'en' },
+        })
+        expect(en.json().warnings[0]).toContain('Could not read the saved API settings')
+      } finally {
+        await second.close()
+      }
+    } finally {
+      await first.close()
+    }
+  })
+
   test('rejects non-http base URLs and unknown providers', async () => {
     const app = await makeApp()
     try {

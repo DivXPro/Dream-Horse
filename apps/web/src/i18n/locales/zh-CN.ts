@@ -64,6 +64,7 @@ export const zhCN = {
       signedIn: '已登录',
       usage: '剩余用量',
       appearance: '外观',
+      language: '语言',
       theme: {
         light: '浅色',
         dark: '深色',
@@ -81,17 +82,19 @@ export const zhCN = {
   settings: {
     title: '设置',
     subtitle: 'Agent 大模型、图片生成和视频生成服务的 API 配置。修改会自动保存；密钥只写不读。',
-    language: {
-      title: '语言',
-      options: {
-        zhCN: '简体中文',
-        en: 'English',
-      },
-    },
     modules: {
-      agentLlm: 'Agent 大模型',
-      imageGen: '图片生成',
-      videoGen: '视频生成',
+      agentLlm: {
+        label: 'Agent 大模型',
+        description: 'Dream Loom（织梦机）对话、分镜规划和图片/视频 Agent 使用的大模型。',
+      },
+      imageGen: {
+        label: '图片生成',
+        description: '角色、场景、分镜和道具图片生成使用的服务。',
+      },
+      videoGen: {
+        label: '视频生成',
+        description: '分镜视频、多关键帧和参考素材生成使用的服务。',
+      },
     },
     fields: {
       defaultProvider: '默认服务商',
@@ -144,9 +147,6 @@ export const zhCN = {
       desktop: '桌面版',
       web: '网页版',
     },
-  },
-  aria: {
-    changeLanguage: '切换语言',
   },
   gender: {
     male: '男',

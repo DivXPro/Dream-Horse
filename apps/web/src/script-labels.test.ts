@@ -4,7 +4,7 @@ import {
   TRANSITION_KINDS,
 } from '@dreamloom/script-core'
 import { getScriptLanguage, tDomain } from '@dreamloom/script-react'
-import { getI18n, initI18n } from './i18n/index.js'
+import { SUPPORTED_LOCALES, getI18n, initI18n } from './i18n/index.js'
 import { registerHostScriptLabels } from './script-labels.js'
 
 // Expected copy, kept in sync with the locale bundles (zh-CN is the typed
@@ -72,8 +72,22 @@ describe('host script-label wiring', () => {
     expect(tDomain.gender('male')).toBe(ZH_GENDER.male)
   })
 
-  test('全部 enum labelKey/descKey 在两种语言下都解析出非空、非 key 本身的文案', async () => {
-    for (const language of ['zh-CN', 'en'] as const) {
+  test('切到 ja/ru 后枚举文案跟着切换(不是中文 fallback)', async () => {
+    await getI18n().changeLanguage('ja')
+    expect(getScriptLanguage()).toBe('ja')
+    expect(tDomain.gender('male')).toBe('男性')
+    expect(tDomain.transitionDesc('cut-to')).not.toBe(ZH_TRANSITION_DESC.cutTo)
+
+    await getI18n().changeLanguage('ru')
+    expect(getScriptLanguage()).toBe('ru')
+    expect(tDomain.gender('male')).toBe('Мужской')
+    expect(tDomain.transitionDesc('cut-to')).not.toBe(ZH_TRANSITION_DESC.cutTo)
+
+    await getI18n().changeLanguage('zh-CN')
+  })
+
+  test('全部 enum labelKey/descKey 在所有支持语言下都解析出非空、非 key 本身的文案', async () => {
+    for (const language of SUPPORTED_LOCALES) {
       await getI18n().changeLanguage(language)
       for (const option of CHARACTER_GENDER_OPTIONS) {
         const label = tDomain.gender(option.value)
@@ -93,7 +107,7 @@ describe('host script-label wiring', () => {
     // getFixedT 的实时解析,保证注册组合逻辑(OPTIONS×labelKey、
     // KINDS×descKey)没有错位。对照当前语言(前一个用例可能切过)。
     const i18n = getI18n()
-    const tFixed = i18n.getFixedT(i18n.language as 'zh-CN' | 'en')
+    const tFixed = i18n.getFixedT(i18n.language)
     for (const option of CHARACTER_GENDER_OPTIONS) {
       expect(tDomain.gender(option.value)).toBe(tFixed(option.labelKey))
     }

@@ -82,7 +82,7 @@ function readPackage(skillId: string, skillsDir: URL): AgentSkillPackage {
 }
 
 function warnChineseSkillFallback(locale: AgentLocale, skillId: string, path: string): void {
-  if (locale === 'en') {
+  if (locale !== 'zh-CN') {
     console.warn(`[agent] localized skill document unavailable, using Chinese fallback: ${skillId}/${path}`)
   }
 }

@@ -1,4 +1,15 @@
+import type { AgentLocale } from '../i18n/locale.js'
+import type { LocalizedText } from '../i18n/localized.js'
+
 export type ProviderModuleKey = 'agentLlm' | 'imageGen' | 'videoGen'
+
+/**
+ * Module name per language: the settings UI renders its own copy (so a language
+ * switch repaints instantly), but the server still needs a label for
+ * request-scoped messages such as the invalid-default-provider error. Provider
+ * labels are brand names, single-language and free of vendor annotations —
+ * otherwise they would be the only Chinese text left on an English page.
+ */
 
 export type ProviderCatalogEntry = {
   id: string
@@ -15,8 +26,7 @@ export type ProviderCatalogEntry = {
 }
 
 export type ProviderModuleCatalog = {
-  label: string
-  description: string
+  label: LocalizedText
   defaultProviderEnv: string
   publicBaseUrlEnv?: string
   providers: ProviderCatalogEntry[]
@@ -60,8 +70,6 @@ export type ProviderSettingsView = {
 }
 
 export type ProviderModuleView = {
-  label: string
-  description: string
   defaultProvider: string | null
   publicBaseUrl: string | null
   providers: ProviderSettingsView[]
@@ -76,8 +84,7 @@ export const PROVIDER_MODULES: ProviderModuleKey[] = ['agentLlm', 'imageGen', 'v
 
 export const PROVIDER_CATALOG: Record<ProviderModuleKey, ProviderModuleCatalog> = {
   agentLlm: {
-    label: 'Agent 大模型',
-    description: 'Dream Loom（织梦机）对话、分镜规划和图片/视频 Agent 使用的大模型。',
+    label: { 'zh-CN': 'Agent 大模型', en: 'Agent LLM', ja: 'Agent モデル', ru: 'Модель Agent' },
     defaultProviderEnv: 'AGENT_LLM_DEFAULT_PROVIDER',
     providers: [
       {
@@ -119,8 +126,7 @@ export const PROVIDER_CATALOG: Record<ProviderModuleKey, ProviderModuleCatalog> 
     ],
   },
   imageGen: {
-    label: '图片生成',
-    description: '角色、场景、分镜和道具图片生成使用的服务。',
+    label: { 'zh-CN': '图片生成', en: 'Image Generation', ja: '画像生成', ru: 'Генерация изображений' },
     defaultProviderEnv: 'IMAGE_GEN_DEFAULT_PROVIDER',
     publicBaseUrlEnv: 'IMAGE_GEN_PUBLIC_BASE_URL',
     providers: [
@@ -135,7 +141,7 @@ export const PROVIDER_CATALOG: Record<ProviderModuleKey, ProviderModuleCatalog> 
       },
       {
         id: 'seedream',
-        label: 'Seedream（火山方舟）',
+        label: 'Seedream',
         envKey: 'ARK_API_KEY',
         envBase: 'ARK_BASE_URL',
         defaultBaseUrl: 'https://ark.cn-beijing.volces.com',
@@ -151,7 +157,7 @@ export const PROVIDER_CATALOG: Record<ProviderModuleKey, ProviderModuleCatalog> 
       },
       {
         id: 'kling',
-        label: 'Kling（官方）',
+        label: 'Kling',
         envKey: 'KLING_API_KEY',
         envBase: 'KLING_IMAGE_BASE_URL',
         envBaseFallbacks: ['KLING_VIDEO_BASE_URL'],
@@ -170,14 +176,13 @@ export const PROVIDER_CATALOG: Record<ProviderModuleKey, ProviderModuleCatalog> 
     ],
   },
   videoGen: {
-    label: '视频生成',
-    description: '分镜视频、多关键帧和参考素材生成使用的服务。',
+    label: { 'zh-CN': '视频生成', en: 'Video Generation', ja: '動画生成', ru: 'Генерация видео' },
     defaultProviderEnv: 'VIDEO_GEN_DEFAULT_PROVIDER',
     publicBaseUrlEnv: 'VIDEO_GEN_PUBLIC_BASE_URL',
     providers: [
       {
         id: 'seedance',
-        label: 'Seedance 2.5（火山方舟）',
+        label: 'Seedance 2.5',
         envKey: 'ARK_API_KEY',
         envBase: 'ARK_BASE_URL',
         defaultBaseUrl: 'https://ark.cn-beijing.volces.com',

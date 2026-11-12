@@ -6,9 +6,10 @@ import type { EntityRelation } from '@dreamloom/script-core'
 import { errText } from './api.js'
 import type { AgentApi, ApiResult } from './api.js'
 import type { AgentLocale } from '../../i18n/locale.js'
+import { pick } from '../../i18n/localized.js'
+import type { LocalizedText } from '../../i18n/localized.js'
 import type { AgentToolContext } from './registry.js'
 
-type LocalizedText = Record<AgentLocale, string>
 
 const relationInputSchema = z.object({
   fromId: z.string().min(1),
@@ -27,11 +28,11 @@ type RelationChannel = {
 }
 
 function relationWriteTools(channel: RelationChannel, locale: AgentLocale): { upsert: Tool; remove: Tool } {
-  const noun = channel.noun[locale]
+  const noun = pick(channel.noun, locale)
   return {
     upsert: tool({
       description:
-        locale === 'en'
+        locale !== 'zh-CN'
           ? `Create or update a ${noun} relation edge (graph connection). If an edge already exists for the same endpoint pair (fromId→toId), update its label instead of creating a duplicate; both endpoints must be existing ${noun} ids.`
           : `创建或更新${noun}关系边(关系图谱连线)。同一对端点(fromId→toId)已有边时更新其 label,不重复建边;两端点必须是已存在的${noun} id。`,
       inputSchema: relationInputSchema,
@@ -45,7 +46,7 @@ function relationWriteTools(channel: RelationChannel, locale: AgentLocale): { up
         if (missing.length > 0) {
           return {
             error:
-              locale === 'en'
+              locale !== 'zh-CN'
                 ? `Endpoint not found: ${missing.join(', ')} (not an existing ${noun} id in this drama)`
                 : `端点不存在:${missing.join(', ')}(不是本剧目的${noun})`,
           }
@@ -67,7 +68,7 @@ function relationWriteTools(channel: RelationChannel, locale: AgentLocale): { up
       },
     }),
     remove: tool({
-      description: locale === 'en' ? `Delete a ${noun} relation edge by id.` : `按 id 删除${noun}关系边。`,
+      description: locale !== 'zh-CN' ? `Delete a ${noun} relation edge by id.` : `按 id 删除${noun}关系边。`,
       inputSchema: z.object({ id: z.string().min(1) }),
       execute: async ({ id }) => {
         const res = await channel.remove(id)

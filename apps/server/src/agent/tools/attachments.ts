@@ -7,8 +7,9 @@ import { extractPdfText } from '../attachments/pdf.js'
 import type { AgentAttachmentService } from '../attachments/service.js'
 import type { AgentAttachment, AttachmentScope } from '../attachments/types.js'
 import type { AgentLocale } from '../../i18n/locale.js'
+import { pick } from '../../i18n/localized.js'
+import type { LocalizedText } from '../../i18n/localized.js'
 
-type LocalizedText = Record<AgentLocale, string>
 
 /**
  * OCR 失败按错误名映射(而不是 instanceof):agent 工具可能拿到跨 realm 的
@@ -19,21 +20,21 @@ function ocrErrorResults(locale: AgentLocale): Record<string, { code: string; me
     OcrEngineUnavailableError: {
       code: 'OCR_ENGINE_UNAVAILABLE',
       message:
-        locale === 'en'
+        locale !== 'zh-CN'
           ? 'No OCR engine is available on this machine (system OCR unavailable and cannot be downloaded). Try again when online.'
           : '本机没有可用的 OCR 引擎(系统 OCR 不可用且无法下载)。请联网后重试。',
     },
     OcrLanguageMissingError: {
       code: 'OCR_LANGUAGE_MISSING',
       message:
-        locale === 'en'
+        locale !== 'zh-CN'
           ? 'The OCR engine is missing Chinese/English language data; install the language pack and try again.'
           : 'OCR 引擎缺少中文/英文语言数据,请安装语言包后重试。',
     },
     OcrDownloadError: {
       code: 'OCR_DOWNLOAD_FAILED',
       message:
-        locale === 'en'
+        locale !== 'zh-CN'
           ? 'OCR component download failed; check your network and try again.'
           : 'OCR 组件下载失败,请检查网络后重试。',
     },
@@ -75,12 +76,12 @@ export function attachmentTools(ctx: {
   }
   return {
     list_session_attachments: tool({
-      description: descriptions.list_session_attachments![locale],
+      description: pick(descriptions.list_session_attachments!, locale),
       inputSchema: z.object({}),
       execute: async () => ({ attachments: (await ctx.service.list(ctx.scope)).map(toToolDto) }),
     }),
     read_attachment: tool({
-      description: descriptions.read_attachment![locale],
+      description: pick(descriptions.read_attachment!, locale),
       inputSchema: z.object({
         attachmentId: z.string(),
         offset: z.number().int().min(0).default(0),

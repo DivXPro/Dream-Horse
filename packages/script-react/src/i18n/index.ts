@@ -2,6 +2,8 @@ import { useSyncExternalStore } from 'react'
 import type { CharacterGender, TransitionKind } from '@dreamloom/script-core'
 import { zhCN } from './locales/zh-CN.js'
 import { en } from './locales/en.js'
+import { ja } from './locales/ja.js'
+import { ru } from './locales/ru.js'
 
 /**
  * Label registry for the script editor package, mirroring the host-registration
@@ -22,7 +24,7 @@ import { en } from './locales/en.js'
  * at their next invocation.
  */
 
-export type ScriptLanguage = 'zh-CN' | 'en'
+export type ScriptLanguage = 'zh-CN' | 'en' | 'ja' | 'ru'
 
 /**
  * Host-injected domain enum translations, per language. The host typically
@@ -104,7 +106,13 @@ function flattenDictionary(
 }
 
 const ZH_FLAT = flattenDictionary(zhCN, '', {})
-const EN_FLAT = flattenDictionary(en, '', {})
+/** Per-language chrome tables; a missing key falls back to zh-CN. */
+const FLAT: Record<ScriptLanguage, Record<string, LabelLeaf>> = {
+  'zh-CN': ZH_FLAT,
+  en: flattenDictionary(en, '', {}),
+  ja: flattenDictionary(ja, '', {}),
+  ru: flattenDictionary(ru, '', {}),
+}
 
 let currentLanguage: ScriptLanguage = 'zh-CN'
 let hostLabels: Record<ScriptLanguage, ScriptDomainLabels> | null = null
@@ -127,7 +135,12 @@ const notify = () => {
 export function registerScriptLabels(
   labels: Record<ScriptLanguage, ScriptDomainLabels>,
 ): void {
-  hostLabels = { 'zh-CN': labels['zh-CN'], en: labels.en }
+  hostLabels = {
+    'zh-CN': labels['zh-CN'],
+    en: labels.en,
+    ja: labels.ja,
+    ru: labels.ru,
+  }
   notify()
 }
 
@@ -173,9 +186,7 @@ export function useScriptLanguage(): ScriptLanguage {
  * back to the zh value (and fail type-checking at the call site).
  */
 export function tEditor<K extends EditorLabelKey>(key: K): EditorLabelValue<K> {
-  const zhValue = ZH_FLAT[key as string]
-  const value =
-    currentLanguage === 'en' ? (EN_FLAT[key as string] ?? zhValue) : zhValue
+  const value = FLAT[currentLanguage][key as string] ?? ZH_FLAT[key as string]
   return value as EditorLabelValue<K>
 }
 

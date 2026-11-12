@@ -68,6 +68,7 @@ export const en: typeof zhCN = {
       signedIn: 'Signed in',
       usage: 'Usage',
       appearance: 'Appearance',
+      language: 'Language',
       theme: {
         light: 'Light',
         dark: 'Dark',
@@ -85,17 +86,21 @@ export const en: typeof zhCN = {
   settings: {
     title: 'Settings',
     subtitle: 'API configuration for the Agent LLM, image generation, and video generation services. Changes save automatically; keys are write-only.',
-    language: {
-      title: 'Language',
-      options: {
-        zhCN: 'Simplified Chinese',
-        en: 'English',
-      },
-    },
     modules: {
-      agentLlm: 'Agent LLM',
-      imageGen: 'Image Generation',
-      videoGen: 'Video Generation',
+      agentLlm: {
+        label: 'Agent LLM',
+        description:
+          'The model behind Dream Loom conversations, storyboard planning, and the image and video agents.',
+      },
+      imageGen: {
+        label: 'Image Generation',
+        description: 'Service used to generate character, location, storyboard, and prop images.',
+      },
+      videoGen: {
+        label: 'Video Generation',
+        description:
+          'Service used to generate storyboard video, multi-keyframe shots, and reference-driven footage.',
+      },
     },
     fields: {
       defaultProvider: 'Default provider',
@@ -148,9 +153,6 @@ export const en: typeof zhCN = {
       desktop: 'Desktop',
       web: 'Web',
     },
-  },
-  aria: {
-    changeLanguage: 'Change language',
   },
   gender: {
     male: 'Male',
