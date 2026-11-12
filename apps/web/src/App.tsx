@@ -189,6 +189,7 @@ export function App() {
         videoGen: boot.videoGen,
         imageGen: boot.imageGen,
         agent: boot.agent,
+        history: boot.history,
       }}
     >
       <EntityEventsBridge />

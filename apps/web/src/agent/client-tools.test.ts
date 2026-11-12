@@ -5,6 +5,8 @@ import type { AppRuntime } from '../runtime.js'
 import { getI18n, initI18n } from '../i18n/index.js'
 import { errorText, UiError } from '../i18n/ui-error.js'
 import { CLIENT_TOOL_NAMES, dispatchClientToolCall } from './client-tools.js'
+import { HistoryRecorder } from './history/recorder.js'
+import type { HistoryBatchPayload } from './history/api.js'
 
 function makeRuntime(withEntities = false): AppRuntime {
   return {
@@ -486,6 +488,74 @@ describe('client script tools', () => {
     expect(errorText(budgetExceeded, getI18n().t)).toBe(
       'create_production_shots failed: total shot duration 16s exceeds roll budget 15s',
     )
+  })
+
+  test('write tools tag the produced batch as an agent turn', async () => {
+    const runtime = makeRuntime()
+    const posted: HistoryBatchPayload[] = []
+    const recorder = new HistoryRecorder({
+      session: runtime.session,
+      post: async (batches) => {
+        posted.push(...batches)
+      },
+      now: () => 5000,
+    })
+    const stop = recorder.start()
+    try {
+      await dispatchClientToolCall(
+        { ...runtime, history: recorder },
+        'update_block',
+        { blockId: 'block_002', text: '代理改写' },
+        { agentMessageId: 'msg_1', instruction: '把这句话改短' },
+      )
+    } finally {
+      stop()
+    }
+
+    // 一批写完即发:来源是 agent 回合,并带上消息 id / 指令 / 工具名。
+    expect(posted).toHaveLength(1)
+    expect(posted[0]).toMatchObject({
+      source: 'agent',
+      agentMessageId: 'msg_1',
+      instruction: '把这句话改短',
+      toolName: 'update_block',
+    })
+    expect(posted[0]!.events.map((event) => event.blockId)).toEqual(['block_002'])
+  })
+
+  test('a throwing tool still closes its turn, so later manual writes stay manual', async () => {
+    const runtime = makeRuntime()
+    const posted: HistoryBatchPayload[] = []
+    const recorder = new HistoryRecorder({
+      session: runtime.session,
+      post: async (batches) => {
+        posted.push(...batches)
+      },
+      now: () => 5000,
+    })
+    const stop = recorder.start()
+    try {
+      // 场景标题不是普通正文块:工具报错且没有任何写入。
+      await expect(
+        dispatchClientToolCall(
+          { ...runtime, history: recorder },
+          'update_block',
+          { blockId: 'block_001', text: '改写标题' },
+          { agentMessageId: 'msg_2' },
+        ),
+      ).rejects.toThrow(/update_block failed/)
+      // 回合已在 finally 里关闭:无 turn 的写入标 manual。
+      await dispatchClientToolCall({ ...runtime, history: recorder }, 'update_block', {
+        blockId: 'block_002',
+        text: '手动改写',
+      })
+      await recorder.flush()
+    } finally {
+      stop()
+    }
+
+    expect(posted.map((batch) => batch.source)).toEqual(['manual'])
+    expect(posted[0]!.agentMessageId).toBeNull()
   })
 
   test('CLIENT_TOOL_NAMES covers exactly the fourteen client script tools', () => {

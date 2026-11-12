@@ -312,16 +312,37 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
  * rebuilds the mounted editor, so they appear instantly and join the Loro
  * undo stack. User-facing failures throw UiError; the chat surface resolves
  * them with errorText(err, t) so the transcript follows the UI language.
+ *
+ * `turn` marks the call as agent-authored: the history recorder then tags the
+ * batch it produces with the assistant message that asked for it. The turn is
+ * closed in `finally` so a failing tool cannot leave it open for the next
+ * (manual) write.
  */
 export async function dispatchClientToolCall(
   runtime: AppRuntime,
   toolName: string,
   input: unknown,
+  turn?: { agentMessageId?: string; instruction?: string },
 ): Promise<unknown> {
   if (!CLIENT_TOOL_NAMES.has(toolName)) throw new Error(`unknown client tool: ${toolName}`)
   const executor = executors[toolName]
   if (!executor) throw new Error(`unknown client tool: ${toolName}`)
-  return executor({ session: runtime.session, dictionary: runtime.entityStore }, input as never)
+  const history = runtime.history
+  const tracked = history && turn ? history : null
+  tracked?.beginAgentTurn({
+    source: 'agent',
+    toolName,
+    ...(turn?.agentMessageId ? { agentMessageId: turn.agentMessageId } : {}),
+    ...(turn?.instruction ? { instruction: turn.instruction } : {}),
+  })
+  try {
+    return await (executor as (ctx: Ctx, input: never) => Promise<unknown> | unknown)(
+      { session: runtime.session, dictionary: runtime.entityStore },
+      input as never,
+    )
+  } finally {
+    await tracked?.endAgentTurn()
+  }
 }
 
 /**

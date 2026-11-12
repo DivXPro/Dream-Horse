@@ -13,6 +13,9 @@ import type {
   PersistenceHandle,
   DramaSession,
 } from '@dreamloom/script-core'
+import type { AgentClientConfig } from './agent/api.js'
+import { postHistoryBatches } from './agent/history/api.js'
+import { HistoryRecorder } from './agent/history/recorder.js'
 import { appConfig } from './config.js'
 
 export type AppBoot = {
@@ -24,6 +27,8 @@ export type AppBoot = {
   videoGen: { baseUrl: string; dramaId: string; fetchFn: typeof fetch }
   imageGen: { baseUrl: string; dramaId: string; fetchFn: typeof fetch }
   agent: { baseUrl: string; dramaId: string; fetchFn: typeof fetch }
+  /** Script-history capture, subscribed to this boot's session by the time boot returns. */
+  history: HistoryRecorder
 }
 
 // 配置收口于 src/config.ts(SaaS 形态经 VITE_* 覆盖)。
@@ -87,6 +92,25 @@ export async function bootApp(
   await entityStore.ready
   const assetStore = createHttpAssetStore(API_BASE, dramaId, fetchFn)
 
+  const agent: AgentClientConfig = { baseUrl: API_BASE, dramaId, fetchFn }
+  // History capture starts with the session: every local write (typing, drag,
+  // AI tool call, undo) is diffed into batches and posted to the server. The
+  // recorder coalesces on its own, so this needs no flush policy of its own.
+  const history = new HistoryRecorder({
+    session,
+    post: (batches) => postHistoryBatches(agent, dramaId, batches),
+  })
+  history.start()
+  if (typeof window !== 'undefined') {
+    // 关页/切后台时把未发出的批次冲出去——待发批次只存在内存里。
+    window.addEventListener('pagehide', () => {
+      void history.flush()
+    })
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') void history.flush()
+    })
+  }
+
   return {
     dramaId,
     session,
@@ -95,6 +119,7 @@ export async function bootApp(
     persistence,
     videoGen: { baseUrl: API_BASE, dramaId, fetchFn },
     imageGen: { baseUrl: API_BASE, dramaId, fetchFn },
-    agent: { baseUrl: API_BASE, dramaId, fetchFn },
+    agent,
+    history,
   }
 }

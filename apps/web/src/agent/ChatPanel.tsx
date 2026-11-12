@@ -95,6 +95,30 @@ export function ChatPanel({
   )
 }
 
+/** 消息里的文本 parts 拼成本轮指令;纯附件消息没有指令。 */
+function userInstructionText(message: UIMessage | undefined): string | undefined {
+  if (!message || message.role !== 'user') return undefined
+  const text = message.parts
+    .flatMap((part) => (part.type === 'text' ? [part.text] : []))
+    .join('\n')
+    .trim()
+  return text === '' ? undefined : text
+}
+
+/**
+ * 历史批次要回链到发起它的那轮对话:assistant 消息 id + 触发这轮的用户指令。
+ * ai v7 的 onToolCall 只给 toolCall,所以从消息快照里取——流式中的本轮回复就是
+ * 最后一条 assistant 消息(多步回合的文本与多次工具调用累加在同一条消息里),
+ * 它之前那条 user 消息即本轮指令。
+ */
+function agentTurnContext(messages: UIMessage[]): { agentMessageId?: string; instruction?: string } {
+  const last = messages.length - 1
+  const assistant = messages[last]
+  if (!assistant || assistant.role !== 'assistant') return {}
+  const instruction = userInstructionText(messages[last - 1])
+  return { agentMessageId: assistant.id, ...(instruction ? { instruction } : {}) }
+}
+
 function ChatSurface({
   agent,
   initialMessages,
@@ -135,6 +159,10 @@ function ChatSurface({
   // onToolCall fires for server-executed tools too, so membership in this set
   // (not the tool part's state alone) is what marks a tool call as ours.
   const dispatchedClientToolCallIds = useRef<Set<string>>(new Set())
+  // onToolCall 只拿到 toolCall,却要把调用标回本轮消息;useChat 的 messages
+  // 是渲染快照,而 onToolCall 在同一 stream step 内就触发,所以由每次渲染
+  // 把这个快照存进 ref(与 useChat 内部 latestRef 的写法一致)。
+  const messagesRef = useRef<UIMessage[]>(initialMessages)
   const chat = useChat({
     messages: initialMessages,
     transport: new DefaultChatTransport({
@@ -160,7 +188,12 @@ function ChatSurface({
       if (toolCall.dynamic || !CLIENT_TOOL_NAMES.has(toolCall.toolName)) return
       dispatchedClientToolCallIds.current.add(toolCall.toolCallId)
       try {
-        const output = await dispatchClientToolCall(runtime, toolCall.toolName, toolCall.input)
+        const output = await dispatchClientToolCall(
+          runtime,
+          toolCall.toolName,
+          toolCall.input,
+          agentTurnContext(messagesRef.current),
+        )
         chat.addToolOutput({ tool: toolCall.toolName, toolCallId: toolCall.toolCallId, output })
       } catch (err) {
         // UiError 经 toolErrorText 解析为当前 UI 语言的转录文案(数组 param
@@ -210,6 +243,7 @@ function ChatSurface({
   })
 
   const busy = chat.status === 'submitted' || chat.status === 'streaming'
+  messagesRef.current = chat.messages
   const sentPendingPrompt = useRef<AgentPromptRequest | string | null>(null)
   useEffect(() => {
     if (!pendingPrompt) {
