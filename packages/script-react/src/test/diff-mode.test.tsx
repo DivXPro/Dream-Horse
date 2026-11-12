@@ -60,13 +60,17 @@ test('decorates the change once the episode document is decoded, and drops it on
   // The parent has not cleared `diff` yet: no second exit on further presses,
   // the decorations stay gone.
   fireEvent.mouseDown(container.querySelector('[contenteditable]')!)
+  expect(onExit).toHaveBeenCalledTimes(1)
   expect(container.querySelectorAll('.dl-diff-insert')).toHaveLength(0)
 
   rerender(<ScriptEditor session={session} episodeId={episodeId} format="hollywood" />)
   await waitFor(() => expect(container.querySelectorAll('.dl-diff-insert')).toHaveLength(0))
 }) 
 
-test('the exiting mousedown does not preventDefault, so the same click can place the caret', async () => {
+// The press lands on a `contenteditable="false"` node, so this only verifies
+// that the exit handler leaves the event uncanceled; the caret actually arrives
+// on the next interaction, not on the exiting click.
+test('the exiting mousedown is not canceled', async () => {
   const { session, episodeId, blockId } = fixture()
   const { container } = render(
     <ScriptEditor
@@ -85,7 +89,7 @@ test('the exiting mousedown does not preventDefault, so the same click can place
   expect(event.defaultPrevented).toBe(false)
 })
 
-test('Escape exits diff mode', async () => {
+test('a dismissed diff does not flash back when the document is rebuilt', async () => {
   const { session, episodeId, blockId } = fixture()
   const onExit = vi.fn()
   const { container } = render(
@@ -99,12 +103,40 @@ test('Escape exits diff mode', async () => {
   await waitFor(() =>
     expect(container.querySelectorAll('.dl-diff-insert').length).toBeGreaterThan(0),
   )
-  const editable = container.querySelector('[contenteditable]') as HTMLElement
 
-  fireEvent.keyDown(editable, { key: 'a' })
+  fireEvent.mouseDown(container.querySelector('.dl-diff-insert')!)
+  expect(container.querySelectorAll('.dl-diff-insert')).toHaveLength(0)
+
+  // `diff` is still set: this session write rebuilds the editor document while
+  // the diffed block still matches `afterText`, i.e. the one case where the
+  // re-apply guard would otherwise decorate again.
+  const headingId = session.getEpisodeBlocks(episodeId)[0]!.blockId
+  session.transaction(() => session.setBlockText(headingId, '内 - 夜'), 'test:rebuild')
+  await waitFor(() => expect(container.textContent).toContain('内 - 夜'))
+  expect(container.querySelectorAll('.dl-diff-insert')).toHaveLength(0)
+  expect(onExit).toHaveBeenCalledTimes(1)
+})
+
+test('Escape on the document exits diff mode', async () => {
+  const { session, episodeId, blockId } = fixture()
+  const onExit = vi.fn()
+  const { container } = render(
+    <ScriptEditor
+      session={session}
+      episodeId={episodeId}
+      format="hollywood"
+      diff={{ changes: [{ blockId, ...CHANGE }], onExit }}
+    />,
+  )
+  await waitFor(() =>
+    expect(container.querySelectorAll('.dl-diff-insert').length).toBeGreaterThan(0),
+  )
+  // Read-only content never takes focus, so the keydown reaches the document
+  // rather than the editor DOM; fire it where a real browser would.
+  fireEvent.keyDown(document.body, { key: 'a' })
   expect(onExit).not.toHaveBeenCalled()
 
-  fireEvent.keyDown(editable, { key: 'Escape' })
+  fireEvent.keyDown(document.body, { key: 'Escape' })
   expect(onExit).toHaveBeenCalledTimes(1)
   expect(container.querySelectorAll('.dl-diff-insert')).toHaveLength(0)
 })

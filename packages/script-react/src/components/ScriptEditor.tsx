@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import type { CSSProperties } from 'react'
 import { EditorContent } from '@tiptap/react'
 import type { Editor } from '@tiptap/core'
@@ -83,9 +83,9 @@ export type ScriptEditorProps = {
    * Agent-change review mode. While set, the blocks named in `changes` carry
    * the change-diff decorations and the editor is read-only even when the
    * lease allows writing; the first press inside the text (or Esc) drops the
-   * decorations and calls `onExit` — the caller decides whether to keep
-   * `diff` set. Pass a stable object (memoize it): a new identity re-applies
-   * the decorations.
+   * decorations and calls `onExit` once — the caller decides whether to keep
+   * `diff` set, and a dismissed value stays undecorated until it changes.
+   * Pass a stable object (memoize it): a new identity is a new review session.
    */
   diff?: { changes: BlockChangeSet[]; onExit: () => void } | undefined
   /**
@@ -127,6 +127,11 @@ export function ScriptEditor(props: ScriptEditorProps) {
     editable,
     entityDictionary,
   })
+  // The diff value the user already dismissed. Latching on the object means the
+  // exit fires at most once per `diff` value and a dismissed diff cannot come
+  // back: neither a further press nor a document rebuild may re-decorate while
+  // the caller still holds the same `diff`.
+  const exitedDiff = useRef<ScriptEditorProps['diff']>(undefined)
 
   // The projection reads entity rows through the dictionary; the editor stays
   // fully editable against an empty in-memory dictionary when none is wired.
@@ -160,6 +165,11 @@ export function ScriptEditor(props: ScriptEditorProps) {
     if (!editor) return
     const changes = diff?.changes
     if (!changes) {
+      exitedDiff.current = undefined
+      editor.commands.clearChangeDiff()
+      return
+    }
+    if (exitedDiff.current === diff) {
       editor.commands.clearChangeDiff()
       return
     }
@@ -172,6 +182,7 @@ export function ScriptEditor(props: ScriptEditorProps) {
       const doc = editor.state.doc
       if (doc === appliedDoc) return
       appliedDoc = doc
+      if (exitedDiff.current === diff) return
       if (CHANGE_DIFF_KEY.getState(editor.state)?.find().length) return
       apply()
     }
@@ -182,16 +193,22 @@ export function ScriptEditor(props: ScriptEditorProps) {
     }
   }, [editor, diff])
 
-  // Click-to-exit: the capture-phase mousedown drops the decorations before
-  // ProseMirror handles the press, but never calls preventDefault — the same
-  // click still places the caret where the user aimed.
+  // Press-to-exit: the capture-phase mousedown drops the decorations before
+  // ProseMirror handles the press, but never calls preventDefault. The press
+  // itself lands on `contenteditable="false"` content, so the caret arrives on
+  // the next interaction rather than on this one.
   useEffect(() => {
     if (!editor || !diff) return
     const { onExit } = diff
     const exit = () => {
+      if (exitedDiff.current === diff) return
+      exitedDiff.current = diff
       editor.commands.clearChangeDiff()
       onExit()
     }
+    // The editor DOM is `contenteditable="false"` in diff mode and has no
+    // tabindex, so it never receives `keydown`; Esc has to be observed on the
+    // document (same pattern as the character-mention card).
     const handleMouseDown = () => exit()
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
@@ -199,10 +216,10 @@ export function ScriptEditor(props: ScriptEditorProps) {
     }
     const dom = editor.view.dom
     dom.addEventListener('mousedown', handleMouseDown, true)
-    dom.addEventListener('keydown', handleKeyDown)
+    document.addEventListener('keydown', handleKeyDown)
     return () => {
       dom.removeEventListener('mousedown', handleMouseDown, true)
-      dom.removeEventListener('keydown', handleKeyDown)
+      document.removeEventListener('keydown', handleKeyDown)
     }
   }, [editor, diff])
 
