@@ -91,6 +91,17 @@ function selectionRect(view: EditorView, from: number, to: number): SelectionRec
 }
 
 /**
+ * Viewport rect of the current selection, without rebuilding the full
+ * snapshot. The floating bar calls this on scroll/resize so it can follow the
+ * text without re-publishing selection context to the rest of the app.
+ */
+export function measureSelectionRect(view: EditorView): SelectionRect | null {
+  const { selection } = view.state
+  if (selection.empty) return null
+  return selectionRect(view, selection.from, selection.to)
+}
+
+/**
  * Snapshot of the current text selection, or null when there is nothing to act
  * on: a bare cursor, a selection outside any textblock, a block without a
  * `blockId`, or a range covering no characters of the target block.

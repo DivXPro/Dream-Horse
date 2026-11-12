@@ -49,13 +49,13 @@ const REWRITE_ACTIONS = ['polish', 'tighten', 'expand', 'translate'] as const
 const TONE_PRESETS = ['restrained', 'intense', 'colloquial', 'literary'] as const
 
 describe('selection action bar', () => {
-  it('shows only the rewrite trigger and the AI edit action, plus close', () => {
+  it('shows only the rewrite trigger and the AI edit action, without a close button', () => {
     render(<SelectionActionBar selection={selection} onAction={() => {}} onClose={() => {}} />)
     const actions = screen.getAllByTestId(/dl-selection-action-/)
     expect(actions).toHaveLength(2)
     expect(screen.getByTestId('dl-selection-action-rewrite')).toBeTruthy()
     expect(screen.getByTestId('dl-selection-action-custom')).toBeTruthy()
-    expect(screen.getByTestId('dl-selection-close')).toBeTruthy()
+    expect(screen.queryByTestId('dl-selection-close')).toBeNull()
     // The old flat rewrite buttons are gone (not merely hidden behind a menu).
     for (const action of [...REWRITE_ACTIONS, 'tone']) {
       expect(screen.queryByTestId(`dl-selection-action-${action}`)).toBeNull()
@@ -247,12 +247,6 @@ describe('selection action bar', () => {
     expect(screen.queryByTestId('dl-selection-menu-literary')).toBeNull()
   })
 
-  it('closes from its close button', async () => {
-    const onClose = vi.fn()
-    render(<SelectionActionBar selection={selection} onAction={() => {}} onClose={onClose} />)
-    await userEvent.click(screen.getByTestId('dl-selection-close'))
-    expect(onClose).toHaveBeenCalled()
-  })
 })
 
 describe('selection snapshot', () => {
@@ -637,6 +631,38 @@ describe('selection bar mount', () => {
     expect(editor.isFocused).toBe(true)
   })
 
+  it('re-measures the bar over the text when the page scrolls', async () => {
+    const editorRef = renderEditor()
+    await screen.findByTestId('dl-script-editor')
+    const editor = editorRef.current!
+    const originalCoordsAtPos = editor.view.coordsAtPos
+    let top = 200
+    editor.view.coordsAtPos = (() => ({
+      left: 100,
+      right: 180,
+      top,
+      bottom: top + 20,
+    })) as typeof editor.view.coordsAtPos
+
+    try {
+      await selectInBlock(editor, 'block_004', 1, 3)
+      const bar = await screen.findByTestId('dl-selection-bar')
+      expect(bar).toHaveStyle({ top: '156px', left: '100px' })
+
+      top = 120
+      act(() => {
+        window.dispatchEvent(new Event('scroll'))
+      })
+
+      expect(screen.getByTestId('dl-selection-bar')).toHaveStyle({
+        top: '76px',
+        left: '100px',
+      })
+    } finally {
+      editor.view.coordsAtPos = originalCoordsAtPos
+    }
+  })
+
   it('leaves another control its focus, and its Cmd-J, when the selection is not focused', async () => {
     const editorRef = renderEditor()
     await screen.findByTestId('dl-script-editor')
@@ -732,6 +758,14 @@ describe('selection bar styles', () => {
     expect(declarations('.dl-selection-bar')).toContain(
       'animation: dl-selection-bar-in 150ms',
     )
+    // The bar owns the typography; actions and their menu items inherit it so
+    // trigger labels, action labels and tone presets cannot drift apart.
+    expect(declarations('.dl-selection-bar')).toContain('font-size: 13px')
+    expect(declarations('.dl-selection-bar')).toContain('font-family: var(')
+    expect(declarations('.dl-selection-action')).toContain('font: inherit')
+    expect(declarations('.dl-selection-action')).toContain('font-weight: 400')
+    expect(css).not.toContain('.dl-selection-action-custom')
+    expect(css).not.toContain('.dl-selection-close')
     const keyframes = css.slice(css.indexOf('@keyframes dl-selection-bar-in'))
     expect(keyframes.slice(0, 300)).toContain('scale(0.98)')
     expect(declarations('.dl-selection-action:hover')).toContain('background: var(--accent')

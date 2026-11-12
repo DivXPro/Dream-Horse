@@ -252,9 +252,21 @@
 /* 场次的 1.5em 上间距只为隔开上一场:全文第一个块就是场次标题时,上方
    没有需要区隔的内容,间距与其他块保持一致(0)。场次标题经 React node
    view 渲染,外层有 .react-renderer 包装,自身永远是包装里的第一个孩子,
-   所以要选“编辑区根的第一个孩子(或其内的)场次块”。 */
+   所以要选“编辑区根的第一个孩子(或其内的)场次块”。
+
+   ProseMirror 的虚拟光标是一个插在文档位置 0 的零尺寸 widget(空选区时
+   存在,范围选区时消失)。它会成为 .ProseMirror 的 first-child,让场标题
+   不再是第一个孩子;于是空选区和选中文本之间,首场标题的 margin-top 会
+   在 1.5em 和 0 之间跳变,整篇剧本看起来向下/向上移动。匹配“首个真实
+   内容块”时要把这些前置 widget 一并跨过。widget 自身的 class 会被虚拟
+   光标插件改写(ProseMirror-widget / prosemirror-virtual-cursor),所以按
+   “不是内容 wrapper”来识别,而不绑定某个瞬时 class。 */
 .dl-editor-pane .ProseMirror > :first-child[data-block-type='scene-heading'],
 .dl-editor-pane .ProseMirror > :first-child > [data-block-type='scene-heading'] {
+  margin-top: 0;
+}
+.dl-editor-pane .ProseMirror > :first-child:not(.react-renderer):not(.dl-block-flow):not([data-block-type]) + div[data-block-type='scene-heading'],
+.dl-editor-pane .ProseMirror > :first-child:not(.react-renderer):not(.dl-block-flow):not([data-block-type]) + .react-renderer > [data-block-type='scene-heading'] {
   margin-top: 0;
 }
 .dl-format-asian [data-block-type='action'],
@@ -1142,14 +1154,30 @@
 .dl-selection-bar {
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 3px;
+  gap: 3px;
+  padding: 4px;
   background: var(--popover, #fff);
   border: 1px solid var(--border, #d8dcd9);
-  border-radius: 8px;
+  border-radius: 10px;
   box-shadow: var(--shadow-md, 0 6px 24px rgba(0, 0, 0, 0.16));
   color: var(--popover-foreground, #2a2f2c);
-  font-size: 12px;
+  /* One font stack and size for the bar AND its dropdown: menu items only
+     inherit, so an action label and a tone preset can never drift apart. */
+  font-family: var(
+    --font-sans,
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    Roboto,
+    'Helvetica Neue',
+    Arial,
+    'Noto Sans',
+    sans-serif
+  );
+  font-size: 13px;
+  line-height: 1.25;
   z-index: 40;
   animation: dl-selection-bar-in 150ms cubic-bezier(0.2, 0, 0, 1);
 }
@@ -1166,14 +1194,16 @@
 .dl-selection-action {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   border: none;
   background: none;
-  padding: 3px 7px;
+  padding: 5px 9px;
   font: inherit;
-  font-size: 12px;
+  font-size: inherit;
+  font-weight: 400;
+  line-height: inherit;
   color: inherit;
-  border-radius: 6px;
+  border-radius: 7px;
   cursor: pointer;
   white-space: nowrap;
 }
@@ -1191,28 +1221,13 @@
 }
 .dl-selection-icon > svg {
   display: block;
+  width: 15px;
+  height: 15px;
 }
 .dl-selection-caret {
-  font-size: 9px;
+  font-size: 10px;
   line-height: 1;
   color: var(--muted-foreground, #6b7370);
-}
-.dl-selection-action-custom {
-  font-weight: 500;
-}
-.dl-selection-close {
-  border: none;
-  background: none;
-  padding: 3px 6px;
-  font: inherit;
-  font-size: 14px;
-  line-height: 1;
-  color: var(--muted-foreground, #6b7370);
-  border-radius: 6px;
-  cursor: pointer;
-}
-.dl-selection-close:hover {
-  background: var(--accent, rgba(107, 115, 112, 0.12));
 }
 /* Rewrite menu: a dropdown hanging under the trigger (the bar's own transform
    makes it the positioning context). Same shell look as the format menu; open
@@ -1227,12 +1242,13 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  min-width: 132px;
-  padding: 3px;
+  min-width: 148px;
+  padding: 4px;
   background: var(--popover, #fff);
   border: 1px solid var(--border, #d8dcd9);
-  border-radius: 8px;
+  border-radius: 10px;
   box-shadow: var(--shadow-md, 0 6px 24px rgba(0, 0, 0, 0.16));
+  font: inherit;
   animation: dl-selection-drop-in 150ms cubic-bezier(0.2, 0, 0, 1);
 }
 @keyframes dl-selection-drop-in {
@@ -1251,7 +1267,9 @@
   text-align: left;
 }
 .dl-selection-menu-item-tone {
-  padding-left: 24px;
+  /* Icon (15px) + gap (5px) + item padding (9px): keeps tone labels on the
+     same text column as the icon-led actions. */
+  padding-left: 29px;
 }
 /* Tone presets read as one visually separated block under the actions. */
 .dl-selection-menu-separator {

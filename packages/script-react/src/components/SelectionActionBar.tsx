@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ComponentType, KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { Editor } from '@tiptap/core'
 import { useScriptComponents } from '../component-registry.js'
-import { SELECTION_CHANGE_EVENT } from '../extensions/selection-actions.js'
+import {
+  SELECTION_CHANGE_EVENT,
+  measureSelectionRect,
+} from '../extensions/selection-actions.js'
 import type { SelectionChangeDetail } from '../extensions/selection-actions.js'
 import { tEditor, useScriptLanguage } from '../i18n/index.js'
 
@@ -70,6 +73,12 @@ export type SelectionActionBarProps = {
   selection: SelectionSnapshot | null
   onAction: (action: SelectionActionId, tone?: SelectionTone) => void
   onClose: () => void
+  /**
+   * Re-measures the live selection in viewport coordinates. The bar calls it
+   * while the page scrolls or the viewport resizes, so it keeps tracking the
+   * text instead of staying where the selection used to be.
+   */
+  measureSelectionRect?: () => SelectionRect | null
   /**
    * The editor's DOM node. `Mod-J` only fires for key events raised inside it,
    * so the same chord typed in another control keeps its own meaning. Omitted:
@@ -155,6 +164,10 @@ function isActionableSelection(selection: SelectionSnapshot | null): selection i
   return selection !== null && selection.text.trim() !== ''
 }
 
+function sameRect(a: SelectionRect, b: SelectionRect): boolean {
+  return a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height
+}
+
 /**
  * The floating bar over a text selection. `selection` comes from
  * `readSelection` (published by the selection-actions extension); the bar
@@ -164,11 +177,18 @@ function isActionableSelection(selection: SelectionSnapshot | null): selection i
 export function SelectionActionBar({
   selection,
   onAction,
-  onClose,
+  measureSelectionRect,
   editorElement,
 }: SelectionActionBarProps) {
   useScriptLanguage()
   const [menuOpen, setMenuOpen] = useState(false)
+  // The snapshot carries viewport coordinates from the moment the selection
+  // was published. Scrolling leaves it stale, so remember the last live
+  // measurement and use it until the selection snapshot itself changes.
+  const [trackedRect, setTrackedRect] = useState<{
+    selectionKey: string
+    rect: SelectionRect
+  } | null>(null)
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   const menuRef = useRef<HTMLSpanElement | null>(null)
   // Set when the menu was opened from the keyboard: the first/last item takes
@@ -223,14 +243,47 @@ export function SelectionActionBar({
     item?.focus()
   }, [menuOpen])
 
+  const selectionKey = isActionableSelection(selection)
+    ? [
+        selection.blockId,
+        selection.from,
+        selection.to,
+        selection.rect.left,
+        selection.rect.top,
+        selection.rect.width,
+        selection.rect.height,
+      ].join(':')
+    : ''
+
+  useEffect(() => {
+    if (!measureSelectionRect || !selectionKey) return
+    const update = () => {
+      const rect = measureSelectionRect()
+      if (!rect) return
+      setTrackedRect((current) =>
+        current?.selectionKey === selectionKey && sameRect(current.rect, rect)
+          ? current
+          : { selectionKey, rect },
+      )
+    }
+    // Capture catches scrolls from the window and from nested scroll panes.
+    window.addEventListener('scroll', update, true)
+    window.addEventListener('resize', update)
+    return () => {
+      window.removeEventListener('scroll', update, true)
+      window.removeEventListener('resize', update)
+    }
+  }, [measureSelectionRect, selectionKey])
+
   if (!isActionableSelection(selection)) return null
 
   // Cross-block and structured selections cannot be rewritten verbatim; they
   // fall back to the conversational action only (not a disabled trigger).
   const rewriteOffered =
     !selection.crossBlock && !STRUCTURED_BLOCK_TYPES.has(selection.blockType)
-  const top = Math.max(VIEWPORT_MARGIN_PX, selection.rect.top - BAR_OFFSET_PX)
-  const left = Math.max(VIEWPORT_MARGIN_PX, selection.rect.left + selection.rect.width / 2)
+  const rect = trackedRect?.selectionKey === selectionKey ? trackedRect.rect : selection.rect
+  const top = Math.max(VIEWPORT_MARGIN_PX, rect.top - BAR_OFFSET_PX)
+  const left = Math.max(VIEWPORT_MARGIN_PX, rect.left + rect.width / 2)
 
   const pick = (action: SelectionActionId, tone?: SelectionTone) => {
     setMenuOpen(false)
@@ -378,15 +431,6 @@ export function SelectionActionBar({
         <span className="dl-selection-icon" dangerouslySetInnerHTML={{ __html: AI_EDIT_ICON_SVG }} />
         {tEditor('selection.custom')}
       </button>
-      <button
-        type="button"
-        data-testid="dl-selection-close"
-        className="dl-selection-close"
-        aria-label={tEditor('selection.close')}
-        onClick={onClose}
-      >
-        ×
-      </button>
     </div>
   )
 }
@@ -404,6 +448,10 @@ export function SelectionActionBar({
 export function SelectionActionBarHost({ editor }: { editor: Editor | null }) {
   const [selection, setSelection] = useState<SelectionSnapshot | null>(null)
   const Bar = useScriptComponents().selectionActions ?? SelectionActionBar
+  const measureRect = useCallback(
+    () => (editor ? measureSelectionRect(editor.view) : null),
+    [editor],
+  )
 
   useEffect(() => {
     if (!editor) return
@@ -425,6 +473,12 @@ export function SelectionActionBarHost({ editor }: { editor: Editor | null }) {
     if (editor.isFocused) editor.view.dom.focus({ preventScroll: true })
   }
   return (
-    <Bar selection={selection} onAction={close} onClose={close} editorElement={editor.view.dom} />
+    <Bar
+      selection={selection}
+      onAction={close}
+      onClose={close}
+      measureSelectionRect={measureRect}
+      editorElement={editor.view.dom}
+    />
   )
 }

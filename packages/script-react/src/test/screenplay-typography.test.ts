@@ -98,6 +98,27 @@ describe('Hollywood 剧本文字样式', () => {
     expect(getComputedStyle(block).marginTop).toBe('0px')
   })
 
+  test('虚拟光标 widget 位于首场标题之前时,首场标题仍没有顶部间距', () => {
+    // 回归:空选区的虚拟光标是 .ProseMirror 的第一个孩子(零尺寸 widget),
+    // 选中文本后 widget 消失。首场标题的 margin-top 不能在两种状态下跳变。
+    const { root, block } = renderBlock('scene-heading')
+    const proseMirror = root.querySelector('.ProseMirror')!
+    const headingWrapper = document.createElement('div')
+    headingWrapper.className = 'react-renderer node-sceneHeading'
+    headingWrapper.append(block)
+    proseMirror.append(headingWrapper)
+
+    const cursorWidget = document.createElement('div')
+    cursorWidget.className =
+      'prosemirror-virtual-cursor prosemirror-virtual-cursor-animation'
+    proseMirror.prepend(cursorWidget)
+
+    expect(getComputedStyle(block).marginTop).toBe('0px')
+
+    cursorWidget.remove()
+    expect(getComputedStyle(block).marginTop).toBe('0px')
+  })
+
   test('角色名和转场使用中等字重', () => {
     for (const type of ['character-cue', 'transition']) {
       const { block } = renderBlock(type)
