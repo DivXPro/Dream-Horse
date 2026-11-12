@@ -28,7 +28,7 @@ export function WorldSettingCardGrid({ settings, onReorder, onChange, onDelete }
     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={start} onDragEnd={end} onDragCancel={() => setActiveId(null)}>
       <SortableContext items={settings.map((item) => item.id)} strategy={rectSortingStrategy}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {settings.map((setting) => <WorldSettingCard key={setting.id} setting={setting} onChange={onChange} onDelete={onDelete} />)}
+          {settings.map((setting, index) => <WorldSettingCard key={setting.id} setting={setting} index={index} onChange={onChange} onDelete={onDelete} />)}
         </div>
       </SortableContext>
       <DragOverlay>
