@@ -122,6 +122,18 @@ function buildDecorations(doc: ProseMirrorNode, changes: BlockChangeSet[]): Deco
     // wrote it and every offset in the diff points somewhere else. A length
     // check alone is blind to a same-length edit, hence the text comparison.
     if (block.node.textContent !== change.afterText) continue
+    // Structured blocks (scene heading / character cue / transition) draw their
+    // readable text in a formatted overlay whose content is composed from
+    // fields, not from the raw text — inline spans would land in the transparent
+    // raw layer and nobody would see them. Mark the block so CSS can hide the
+    // overlay and let the raw text (which carries these decorations) show.
+    decorations.push(
+      Decoration.node(block.from, block.to, {
+        'data-dl-diff-block': 'update',
+        'data-dl-diff-raw': '',
+        class: 'dl-diff-block-update',
+      }),
+    )
     // Offsets come from the diff and become positions through the block's own
     // text runs. An offset the block cannot cover means the document text moved
     // on from `afterText` (a stale change) — that segment is dropped instead of

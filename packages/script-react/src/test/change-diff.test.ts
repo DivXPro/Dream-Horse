@@ -1,6 +1,13 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { createDramaSession, seedFeatureFilm } from '@dreamloom/script-core'
 import { createScriptEditor, destroyScriptEditor } from '../editor/create-script-editor.js'
+
+const cssPath = ['packages/script-react/src/styles.css', 'src/styles.css']
+  .map((path) => resolve(process.cwd(), path))
+  .find(existsSync)
+if (!cssPath) throw new Error('styles.css not found')
 
 const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
@@ -106,13 +113,11 @@ describe('ChangeDiffExtension', () => {
     destroyScriptEditor(editor)
   })
 
-  // Pins the known limitation of inline diffs on the three structured block
-  // types: the decoration lands in the node view's transparent raw layer
-  // (`[data-node-view-content-react]`), never on the formatted overlay
-  // (`.dl-scene-heading-formatted`) the reader actually reads, so the highlight
-  // paints at the overlay's edge instead of over the changed words. Plumbing
-  // decorations into SceneHeadingView / CharacterCueView / TransitionView is
-  // their own follow-up; this test is the before/after it flips.
+  // Structured blocks draw their readable text in a formatted overlay composed
+  // from fields, so the inline decoration inevitably lands in the raw layer
+  // (`[data-node-view-content-react]`). The block-level marker is what makes it
+  // readable: `styles.css` hides the overlay under `dl-diff-block-update` and
+  // shows the raw text the decorations mark.
   test('lands a scene heading inline diff in the raw content layer, not the formatted overlay', async () => {
     const editor = await mountSeededEditor()
     const heading = firstBlock(editor, 'sceneHeading')
@@ -128,6 +133,10 @@ describe('ChangeDiffExtension', () => {
     expect(inserted).not.toBeNull()
     expect(inserted!.closest('[data-node-view-content-react]')).not.toBeNull()
     expect(editor.view.dom.querySelector('.dl-scene-heading-formatted .dl-diff-insert')).toBeNull()
+    // ...which is exactly why the block is marked: CSS then hides the overlay.
+    const marked = editor.view.dom.querySelector('[data-dl-diff-raw]')
+    expect(marked).not.toBeNull()
+    expect(marked!.getAttribute('data-dl-diff-block')).toBe('update')
     destroyScriptEditor(editor)
   })
 
@@ -188,5 +197,17 @@ describe('ChangeDiffExtension', () => {
     ])
     expect(editor.view.dom.querySelectorAll('[data-dl-diff-block="insert"]').length).toBe(0)
     destroyScriptEditor(editor)
+  })
+})
+
+describe('structured block diff styling', () => {
+  test('hides the formatted overlay while a structured block carries an update', () => {
+    const css = readFileSync(cssPath, 'utf8')
+    const rule = css.slice(css.indexOf('.dl-diff-block-update .dl-scene-heading-formatted'))
+    // One rule hides all three overlays, so the marker added by the plugin is
+    // enough for scene headings, cues and transitions alike.
+    expect(rule.slice(0, 400)).toContain('.dl-cue-formatted')
+    expect(rule.slice(0, 400)).toContain('.dl-transition-formatted')
+    expect(rule.slice(0, 400)).toContain('display: none')
   })
 })

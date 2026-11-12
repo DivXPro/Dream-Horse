@@ -1474,6 +1474,28 @@
   opacity: 0.6;
 }
 
+/**
+ * Structured blocks compose their readable text in a formatted overlay
+ * (scene heading fields, cue name, transition label), so character-level diff
+ * decorations would sit in the transparent raw layer, invisible. While such a
+ * block carries an update change, hide the overlay and let the raw text — the
+ * one the decorations mark — show through.
+ */
+.dl-diff-block-update .dl-scene-heading-formatted,
+.dl-diff-block-update .dl-cue-formatted,
+.dl-diff-block-update .dl-transition-formatted {
+  display: none;
+}
+
+.dl-diff-block-update [data-node-view-content-react],
+.dl-diff-block-update [data-node-view-content-react] * {
+  color: var(--dl-text-color, inherit);
+}
+
+.dl-diff-block-update {
+  box-shadow: inset 3px 0 0 oklch(0.72 0.17 145);
+}
+
 /* AI 改写流式预览(PreviewTextExtension 的 DOM 契约):.dl-preview-text 是
    挂在文档里的装饰 widget,不是内容——用户看到替换将落在哪里,而正文与撤销
    历史在提交前一个字都不动。颜色因此比正文淡一档、底色比 diff 的"已插入"
