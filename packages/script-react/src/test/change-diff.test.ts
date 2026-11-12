@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { createDramaSession } from '@dreamloom/script-core'
+import { createDramaSession, seedFeatureFilm } from '@dreamloom/script-core'
 import { createScriptEditor, destroyScriptEditor } from '../editor/create-script-editor.js'
 
 const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -20,6 +20,37 @@ async function mountEditor(text: string) {
   const editor = createScriptEditor({ session, episodeId, format: 'screenplay', element } as never)
   await nextTick()
   return { editor, blockId }
+}
+
+/** Mount an editor on the seeded feature film (structured blocks with real ids). */
+async function mountSeededEditor() {
+  const session = createDramaSession(seedFeatureFilm())
+  const element = document.createElement('div')
+  document.body.appendChild(element)
+  const editor = createScriptEditor({
+    session,
+    episodeId: 'episode_001',
+    format: 'hollywood',
+    element,
+  })
+  await nextTick()
+  return editor
+}
+
+/** First block of `typeName` in the live document, after the Loro sync tick. */
+function firstBlock(editor: ReturnType<typeof createScriptEditor>, typeName: string) {
+  const found: { pos: number; blockId: string; text: string }[] = []
+  editor.state.doc.descendants((node, pos) => {
+    if (found.length > 0) return false
+    if (node.type.name === typeName) {
+      found.push({ pos, blockId: node.attrs['blockId'] as string, text: node.textContent })
+      return false
+    }
+    return true
+  })
+  const block = found[0]
+  if (!block) throw new Error(`no ${typeName} block in the document`)
+  return block
 }
 
 describe('ChangeDiffExtension', () => {
@@ -59,6 +90,47 @@ describe('ChangeDiffExtension', () => {
     destroyScriptEditor(editor)
   })
 
+  // Structured blocks (sceneHeading / characterCue / transition) render their
+  // visible text through a React node view: the block-level marker still lands
+  // on the element the reader sees, which is why it is the reliable cue there.
+  test('marks a whole-block insert on a formatted scene heading', async () => {
+    const editor = await mountSeededEditor()
+    const heading = firstBlock(editor, 'sceneHeading')
+    editor.commands.setChangeDiff([
+      { blockId: heading.blockId, kind: 'insert', beforeText: '', afterText: heading.text },
+    ])
+    const marker = editor.view.dom.querySelector('[data-dl-diff-block="insert"]')
+    expect(marker).not.toBeNull()
+    // The marker wraps the node view's own block element.
+    expect(marker!.querySelector('.dl-scene-heading')).not.toBeNull()
+    destroyScriptEditor(editor)
+  })
+
+  // Pins the known limitation of inline diffs on the three structured block
+  // types: the decoration lands in the node view's transparent raw layer
+  // (`[data-node-view-content-react]`), never on the formatted overlay
+  // (`.dl-scene-heading-formatted`) the reader actually reads, so the highlight
+  // paints at the overlay's edge instead of over the changed words. Plumbing
+  // decorations into SceneHeadingView / CharacterCueView / TransitionView is
+  // their own follow-up; this test is the before/after it flips.
+  test('lands a scene heading inline diff in the raw content layer, not the formatted overlay', async () => {
+    const editor = await mountSeededEditor()
+    const heading = firstBlock(editor, 'sceneHeading')
+    editor.commands.setChangeDiff([
+      {
+        blockId: heading.blockId,
+        kind: 'update',
+        beforeText: heading.text.slice(1),
+        afterText: heading.text,
+      },
+    ])
+    const inserted = editor.view.dom.querySelector('.dl-diff-insert')
+    expect(inserted).not.toBeNull()
+    expect(inserted!.closest('[data-node-view-content-react]')).not.toBeNull()
+    expect(editor.view.dom.querySelector('.dl-scene-heading-formatted .dl-diff-insert')).toBeNull()
+    destroyScriptEditor(editor)
+  })
+
   test('maps character offsets through inline mentions', async () => {
     const { editor, blockId } = await mountEditor('她走开。')
     let blockPos = -1
@@ -94,6 +166,18 @@ describe('ChangeDiffExtension', () => {
       { blockId, kind: 'update', beforeText: '她走开。', afterText: '她走开。加一段新的。' },
     ])
     expect(editor.view.dom.querySelectorAll('.dl-diff-insert')).toHaveLength(0)
+    destroyScriptEditor(editor)
+  })
+
+  test('drops a same-length stale change instead of mis-marking characters', async () => {
+    const { editor, blockId } = await mountEditor('她走开。')
+    // Same length as the document text, different content: the offset math
+    // would happily map it onto characters the change never described.
+    editor.commands.setChangeDiff([
+      { blockId, kind: 'update', beforeText: '她跑开。', afterText: '她爬开。' },
+    ])
+    expect(editor.view.dom.querySelectorAll('.dl-diff-insert')).toHaveLength(0)
+    expect(editor.view.dom.querySelectorAll('[data-dl-diff="delete"]')).toHaveLength(0)
     destroyScriptEditor(editor)
   })
 

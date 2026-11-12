@@ -117,10 +117,15 @@ function buildDecorations(doc: ProseMirrorNode, changes: BlockChangeSet[]): Deco
       }
       continue
     }
-    // The document already holds `afterText`: offsets come from the diff and
-    // become positions through the block's own text runs. An offset the block
-    // cannot cover means the document text moved on from `afterText` (a stale
-    // change) — that segment is dropped instead of being misplaced.
+    // The change set describes `afterText`, so the block's raw text must still
+    // be exactly that; otherwise the user has edited the block since the agent
+    // wrote it and every offset in the diff points somewhere else. A length
+    // check alone is blind to a same-length edit, hence the text comparison.
+    if (block.node.textContent !== change.afterText) continue
+    // Offsets come from the diff and become positions through the block's own
+    // text runs. An offset the block cannot cover means the document text moved
+    // on from `afterText` (a stale change) — that segment is dropped instead of
+    // being misplaced.
     const { positionAt, textLength } = createTextPositionMap(block)
     let offset = 0
     for (const segment of diffSegments(change.beforeText, change.afterText)) {
