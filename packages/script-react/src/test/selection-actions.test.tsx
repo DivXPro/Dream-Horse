@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { TextSelection } from '@tiptap/pm/state'
+import { TextSelection, NodeSelection } from '@tiptap/pm/state'
 import type { Editor } from '@tiptap/core'
 import {
   createMemoryEntityDictionary,
@@ -104,6 +104,45 @@ describe('selection action bar', () => {
     render(<SelectionActionBar selection={selection} onAction={onAction} onClose={() => {}} />)
     fireEvent.keyDown(document.body, { key: 'j', metaKey: true })
     expect(onAction).toHaveBeenCalledWith('custom')
+  })
+
+  it('arms no shortcut while the bar renders nothing', () => {
+    const onAction = vi.fn()
+    const { container } = render(
+      <SelectionActionBar
+        selection={{ ...selection, text: '   ' }}
+        onAction={onAction}
+        onClose={() => {}}
+      />,
+    )
+    expect(container.firstChild).toBeNull()
+    fireEvent.keyDown(document.body, { key: 'j', metaKey: true })
+    expect(onAction).not.toHaveBeenCalled()
+  })
+
+  it('ignores Mod-J raised outside the editor', () => {
+    const onAction = vi.fn()
+    const editorElement = document.createElement('div')
+    const input = document.createElement('input')
+    document.body.append(editorElement, input)
+    try {
+      render(
+        <SelectionActionBar
+          selection={selection}
+          onAction={onAction}
+          onClose={() => {}}
+          editorElement={editorElement}
+        />,
+      )
+      // Another control keeps its own Cmd-J: the editor must not hijack it.
+      fireEvent.keyDown(input, { key: 'j', metaKey: true })
+      expect(onAction).not.toHaveBeenCalled()
+      fireEvent.keyDown(editorElement, { key: 'j', metaKey: true })
+      expect(onAction).toHaveBeenCalledWith('custom')
+    } finally {
+      editorElement.remove()
+      input.remove()
+    }
   })
 
   it('closes the tone submenu when the selection moves on', async () => {
@@ -244,6 +283,65 @@ describe('selection snapshot', () => {
     select(editor, pos + 2, pos + 2)
     expect(readSelection(editor.view)).toBeNull()
   })
+
+  it('resolves a start sitting on a block boundary into the block it selects', async () => {
+    const editor = await createEditor()
+    const start = blockPos(editor, 'block_002')
+    const startNode = editor.state.doc.nodeAt(start)!
+    const next = blockPos(editor, 'block_003')
+    const nextNode = editor.state.doc.nodeAt(next)!
+    const end = blockPos(editor, 'block_004')
+    const endNode = editor.state.doc.nodeAt(end)!
+    // A drag beginning on the last position of block_002's text selects none of
+    // its characters.
+    select(editor, start + startNode.nodeSize - 1, end + 3)
+    const snapshot = readSelection(editor.view)!
+    expect(snapshot.blockId).toBe('block_003')
+    expect(snapshot.blockType).toBe(nextNode.type.name)
+    expect(snapshot.from).toBe(0)
+    expect(snapshot.to).toBe(nextNode.textContent.length)
+    expect(snapshot.crossBlock).toBe(true)
+    // No leading block separator: the text starts at the first character the
+    // snapshot's offsets describe.
+    expect(snapshot.text).toBe(`${nextNode.textContent}\n${endNode.textContent.slice(0, 2)}`)
+  })
+
+  it('reads a whole-block node selection as the whole block', async () => {
+    const editor = await createEditor()
+    const pos = blockPos(editor, 'block_004')
+    const node = editor.state.doc.nodeAt(pos)!
+    act(() => {
+      editor.commands.setNodeSelection(pos)
+    })
+    expect(editor.state.selection).toBeInstanceOf(NodeSelection)
+    expect(readSelection(editor.view)).toMatchObject({
+      blockId: 'block_004',
+      blockType: 'dialogue',
+      from: 0,
+      to: node.textContent.length,
+      text: node.textContent,
+      wholeBlock: true,
+      crossBlock: false,
+    })
+  })
+
+  it('returns null when the selection covers no character of the target block', async () => {
+    const editor = await createEditor()
+    const pos = blockPos(editor, 'block_004')
+    await act(async () => {
+      editor.commands.insertContentAt(pos + 1, [
+        { type: 'characterMention', attrs: { characterId: 'character_001' } },
+      ])
+      await nextTick()
+    })
+    // An inline atom is a document position without a character: selecting it
+    // alone leaves no text to act on.
+    await act(async () => {
+      editor.commands.setNodeSelection(pos + 1)
+      await nextTick()
+    })
+    expect(readSelection(editor.view)).toBeNull()
+  })
 })
 
 describe('selection bar mount', () => {
@@ -285,6 +383,11 @@ describe('selection bar mount', () => {
     await screen.findByTestId('dl-script-editor')
     const editor = editorRef.current!
 
+    // The real path: the caret lives in the editor, so the action keeps focus
+    // there instead of handing it back.
+    act(() => {
+      editor.view.dom.focus()
+    })
     await selectInBlock(editor, 'block_004', 1, 3)
     expect(await screen.findByTestId('dl-selection-bar')).not.toBeNull()
     expect(screen.getByTestId('dl-selection-action-tighten')).not.toBeNull()
@@ -295,6 +398,32 @@ describe('selection bar mount', () => {
     })
     expect(screen.queryByTestId('dl-selection-bar')).toBeNull()
     expect(editor.isFocused).toBe(true)
+  })
+
+  it('leaves another control its focus, and its Cmd-J, when the selection is not focused', async () => {
+    const editorRef = renderEditor()
+    await screen.findByTestId('dl-script-editor')
+    const editor = editorRef.current!
+
+    await selectInBlock(editor, 'block_004', 1, 3)
+    const input = document.createElement('input')
+    document.body.appendChild(input)
+    input.focus()
+
+    // The PM selection is still standing, the bar is still up, but the chord
+    // belongs to the focused input.
+    fireEvent.keyDown(input, { key: 'j', metaKey: true })
+    expect(screen.getByTestId('dl-selection-bar')).not.toBeNull()
+    expect(document.activeElement).toBe(input)
+    expect(editor.isFocused).toBe(false)
+
+    fireEvent.click(screen.getByTestId('dl-selection-action-polish'))
+    await act(async () => {
+      await nextTick()
+    })
+    expect(screen.queryByTestId('dl-selection-bar')).toBeNull()
+    expect(document.activeElement).toBe(input)
+    input.remove()
   })
 
   it('does not open the bar for a collapsed or whitespace selection', async () => {

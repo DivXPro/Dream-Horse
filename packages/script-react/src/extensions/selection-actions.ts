@@ -88,23 +88,45 @@ function selectionRect(view: EditorView, from: number, to: number): SelectionRec
 
 /**
  * Snapshot of the current text selection, or null when there is nothing to act
- * on: a bare cursor, a selection that is not inside a textblock (a block node
- * selection), or a block without a `blockId`.
+ * on: a bare cursor, a selection outside any textblock, a block without a
+ * `blockId`, or a range covering no characters of the target block.
  *
- * `crossBlock` marks a selection running into a later block. A selection whose
- * lower end sits exactly on a block boundary ("select all" starts at the
- * document edge) resolves forward into the following block instead of yielding
- * nothing.
+ * `crossBlock` marks a selection running into a later block. A lower end that
+ * sits exactly on a block boundary ("select all" starts at the document edge,
+ * a whole-block node selection starts on the block's token) resolves into the
+ * block after the boundary, so `blockId` is always the block that holds the
+ * first selected character and `from < to` always holds.
+ *
+ * A whole-block `NodeSelection` is not rejected: it resolves to that block and
+ * reads as `wholeBlock` (offsets `0 … textLength`, the block's text).
  */
 export function readSelection(view: EditorView): SelectionSnapshot | null {
   const { state } = view
   const { selection } = state
   if (selection.empty) return null
-  const start =
+  const end = textblockAt(state, selection.to - 1)
+  if (!end) return null
+  let start =
     textblockAt(state, selection.from) ??
     (selection.from < state.doc.content.size ? textblockAt(state, selection.from + 1) : null)
-  const end = textblockAt(state, selection.to - 1)
-  if (!start || !end) return null
+  if (!start) return null
+
+  // A drag that starts exactly at a block's text end (or runs through an empty
+  // block) selects none of that block's characters: walk forward to the block
+  // the first selected character belongs to. Otherwise the snapshot would name
+  // a block nothing was selected in, with `from === to` and a `text` leading
+  // with the block separator — a replacement target Task 18 cannot trust.
+  let textFrom = selection.from
+  while (
+    start.pos !== end.pos &&
+    blockCharOffset(start.node, start.pos, selection.from) >= blockTextLength(start.node)
+  ) {
+    const following = textblockAt(state, start.pos + start.node.nodeSize + 1)
+    if (!following || following.pos > end.pos) return null
+    start = following
+    textFrom = start.pos + 1
+  }
+
   const blockId = start.node.attrs['blockId']
   if (typeof blockId !== 'string' || blockId === '') return null
 
@@ -114,12 +136,15 @@ export function readSelection(view: EditorView): SelectionSnapshot | null {
   // A selection reaching into a later block covers the first block to its end;
   // `text` still carries everything the user selected.
   const to = crossBlock ? textLength : blockCharOffset(start.node, start.pos, selection.to)
+  // No character of the target block is selected (an inline atom's node
+  // selection, the separator between two blocks): nothing to act on.
+  if (from === to) return null
   return {
     blockId,
     blockType: start.node.type.name,
     from,
     to,
-    text: state.doc.textBetween(selection.from, selection.to, '\n'),
+    text: state.doc.textBetween(textFrom, selection.to, '\n'),
     rect: selectionRect(view, selection.from, selection.to),
     wholeBlock: !crossBlock && from === 0 && textLength > 0 && to === textLength,
     crossBlock,

@@ -31,6 +31,11 @@ export type SelectionActionId =
  * that first block (so `to` runs to its text end) while `text` carries the
  * whole selected plain text, blocks joined with `\n`.
  *
+ * `from < to` always holds: the starting block is always one the selection
+ * actually covers characters of (a start sitting on a block boundary resolves
+ * forward into the block holding the first selected character). `blockId` is
+ * therefore always a real replacement target.
+ *
  * Offsets are characters of the block's plain text — inline atoms (character /
  * prop mentions) take a document position but no character, the same
  * convention the diff decorations use (see `change-diff.ts`).
@@ -40,9 +45,9 @@ export type SelectionSnapshot = {
   blockType: string
   /** First selected character, offset into the starting block's plain text. */
   from: number
-  /** One past the last selected character of that block. */
+  /** One past the last selected character of that block; always > `from`. */
   to: number
-  /** The selected plain text. */
+  /** The selected plain text; never leads with a block separator. */
   text: string
   rect: SelectionRect
   /** The selection covers the starting block's whole text (single block only). */
@@ -56,6 +61,12 @@ export type SelectionActionBarProps = {
   selection: SelectionSnapshot | null
   onAction: (action: SelectionActionId, tone?: SelectionTone) => void
   onClose: () => void
+  /**
+   * The editor's DOM node. `Mod-J` only fires for key events raised inside it,
+   * so the same chord typed in another control keeps its own meaning. Omitted:
+   * any key event anywhere counts (the default for a bar rendered standalone).
+   */
+  editorElement?: HTMLElement | null
 }
 
 export type SelectionActionBarComponent = ComponentType<SelectionActionBarProps>
@@ -84,28 +95,47 @@ const BAR_OFFSET_PX = 44
 const VIEWPORT_MARGIN_PX = 8
 
 /**
+ * Whether the bar shows anything at all, and therefore whether its shortcut is
+ * armed: ProseMirror also reports whitespace-only ranges, which offer nothing
+ * to act on.
+ */
+function isActionableSelection(selection: SelectionSnapshot | null): selection is SelectionSnapshot {
+  return selection !== null && selection.text.trim() !== ''
+}
+
+/**
  * The floating bar over a text selection. `selection` comes from
  * `readSelection` (published by the selection-actions extension); the bar
  * renders nothing for a missing or whitespace-only selection and never takes
  * focus from the editor.
  */
-export function SelectionActionBar({ selection, onAction, onClose }: SelectionActionBarProps) {
+export function SelectionActionBar({
+  selection,
+  onAction,
+  onClose,
+  editorElement,
+}: SelectionActionBarProps) {
   useScriptLanguage()
   const [toneOpen, setToneOpen] = useState(false)
 
-  // Mod-J (Cmd-J on macOS) is the keyboard route to the custom action while
-  // the bar is visible. Listened on the document: the bar never owns focus, so
-  // the editor keeps receiving the key events.
+  // Mod-J (Cmd-J on macOS) is the keyboard route to the custom action. It is
+  // armed only while the bar is actually visible, and only for key events
+  // raised inside the editor: the bar never owns focus, so a selection left
+  // standing while the user types elsewhere (the AI composer) would otherwise
+  // swallow that text field's own Cmd-J and pull focus back into the script.
+  const shortcutArmed = isActionableSelection(selection)
   useEffect(() => {
-    if (!selection) return
+    if (!shortcutArmed) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'j') return
+      const target = event.target
+      if (editorElement && !(target instanceof Node && editorElement.contains(target))) return
       event.preventDefault()
       onAction('custom')
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [selection, onAction])
+  }, [shortcutArmed, editorElement, onAction])
 
   // The preset menu belongs to the current selection: picking a new range
   // closes it instead of leaving it hanging over unrelated text.
@@ -113,7 +143,7 @@ export function SelectionActionBar({ selection, onAction, onClose }: SelectionAc
     setToneOpen(false)
   }, [selection?.blockId, selection?.from, selection?.to])
 
-  if (!selection || selection.text.trim() === '') return null
+  if (!isActionableSelection(selection)) return null
 
   const quick = selection.crossBlock || STRUCTURED_BLOCK_TYPES.has(selection.blockType)
     ? []
@@ -203,9 +233,10 @@ export function SelectionActionBar({ selection, onAction, onClose }: SelectionAc
  * selection-actions extension publishes snapshots as DOM events on the editor
  * element, this host keeps the latest one in state and renders the registered
  * bar — `selectionActions` from the component registry, the built-in bar
- * otherwise. Emitting an action closes the bar and hands focus back to the
- * editor; the action id / tone stop here (nothing in the package consumes the
- * rewrite request yet — the consumer owns that endpoint).
+ * otherwise. Emitting an action closes the bar and leaves focus where it is
+ * (the editor keeps it when the caret was there, another control keeps it
+ * otherwise); the action id / tone stop here (nothing in the package consumes
+ * the rewrite request yet — the consumer owns that endpoint).
  */
 export function SelectionActionBarHost({ editor }: { editor: Editor | null }) {
   const [selection, setSelection] = useState<SelectionSnapshot | null>(null)
@@ -225,7 +256,12 @@ export function SelectionActionBarHost({ editor }: { editor: Editor | null }) {
   if (!editor || !editor.isEditable) return null
   const close = () => {
     setSelection(null)
-    editor.view.dom.focus({ preventScroll: true })
+    // Keep focus where it already is: an action taken while another control
+    // owns focus (a shortcut typed in the AI composer, or a press on the bar
+    // from there) must not yank focus back into the script.
+    if (editor.isFocused) editor.view.dom.focus({ preventScroll: true })
   }
-  return <Bar selection={selection} onAction={close} onClose={close} />
+  return (
+    <Bar selection={selection} onAction={close} onClose={close} editorElement={editor.view.dom} />
+  )
 }
