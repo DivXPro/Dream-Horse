@@ -52,6 +52,27 @@ async function postBatches(dramaId: string, batches: unknown[]) {
   })
 }
 
+/**
+ * 像 web 客户端那样跟着 `nextCursor` 走完全部页。循环上限只是防实现死循环,
+ * 真实页数由被测端点决定。
+ */
+async function walkHistoryPages(url: string, key: 'batches' | 'events') {
+  const pages: Array<Array<Record<string, unknown>>> = []
+  const nextCursors: Array<string | null> = []
+  let cursor: string | null = null
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const fullUrl = cursor === null ? url : `${url}&cursor=${encodeURIComponent(cursor)}`
+    const res = await app.inject({ method: 'GET', url: fullUrl })
+    expect(res.statusCode, fullUrl).toBe(200)
+    const json = res.json() as Record<string, unknown> & { nextCursor: string | null }
+    pages.push(json[key] as Array<Record<string, unknown>>)
+    nextCursors.push(json.nextCursor)
+    cursor = json.nextCursor
+    if (cursor === null) return { pages, nextCursors }
+  }
+  throw new Error(`paging did not terminate for ${url}`)
+}
+
 beforeAll(async () => {
   assetsDir = mkdtempSync(join(tmpdir(), 'script-history-routes-'))
   app = await buildServer({ dbPath: ':memory:', assetStorage: createLocalObjectStorage(assetsDir) })
@@ -99,6 +120,7 @@ test('POST /history/batches is idempotent and the queries read it back', async (
   })
   expect(listed.statusCode).toBe(200)
   expect(listed.json()).toEqual({
+    nextCursor: null,
     batches: [
       {
         id: 'batch_1',
@@ -166,6 +188,7 @@ test('POST /history/batches is idempotent and the queries read it back', async (
   })
   expect(forRebuild.statusCode).toBe(200)
   expect(forRebuild.json()).toEqual({
+    nextCursor: null,
     events: [
       {
         id: 'event_1',
@@ -414,7 +437,109 @@ test('batch and event queries are ordered and filtered by startedAt range', asyn
   expect(
     (await app.inject({ method: 'GET', url: historyUrl(otherDrama, `batches?episodeId=${roster}`) }))
       .json(),
-  ).toEqual({ batches: [] })
+  ).toEqual({ batches: [], nextCursor: null })
+})
+
+test('cursor paging walks batches in startedAt/id order without skipping or repeating an event', async () => {
+  const episode = 'ep-page'
+  const posted = await postBatches(drama, [
+    batchPayload({
+      id: 'page_b',
+      episodeId: episode,
+      startedAt: 1000,
+      finishedAt: 1100,
+      events: [
+        { id: 'page_b_ev_1', blockId: 'b1', sceneId: null, kind: 'insert', beforeJson: null, afterJson: '{}', sequence: 1 },
+        { id: 'page_b_ev_0', blockId: 'b2', sceneId: null, kind: 'insert', beforeJson: null, afterJson: '{}', sequence: 0 },
+      ],
+    }),
+    batchPayload({
+      id: 'page_a',
+      episodeId: episode,
+      // 与 page_b 同 startedAt:翻页的次序必须由 batch id 打破平局。
+      startedAt: 1000,
+      finishedAt: 1200,
+      events: [
+        { id: 'page_a_ev_0', blockId: 'b3', sceneId: null, kind: 'insert', beforeJson: null, afterJson: '{}' },
+      ],
+    }),
+    batchPayload({
+      id: 'page_c',
+      episodeId: episode,
+      startedAt: 3000,
+      finishedAt: 3100,
+      events: [
+        { id: 'page_c_ev_0', blockId: 'b4', sceneId: null, kind: 'insert', beforeJson: null, afterJson: '{}' },
+      ],
+    }),
+  ])
+  expect(posted.statusCode).toBe(204)
+
+  const batchPages = await walkHistoryPages(
+    historyUrl(drama, `batches?episodeId=${episode}&limit=1`),
+    'batches',
+  )
+  expect(batchPages.pages.map((page) => page.map((row) => row['id']))).toEqual([
+    ['page_a'],
+    ['page_b'],
+    ['page_c'],
+  ])
+  // 非末页都带游标,末页为 null。
+  expect(batchPages.nextCursors.slice(0, -1).every((cursor) => typeof cursor === 'string')).toBe(true)
+  expect(batchPages.nextCursors.at(-1)).toBeNull()
+  // blockCount 按页内批次统计,分页不改变它。
+  expect(batchPages.pages.flat().map((row) => row['blockCount'])).toEqual([1, 2, 1])
+
+  const eventPages = await walkHistoryPages(
+    historyUrl(drama, `events?episodeId=${episode}&limit=1`),
+    'events',
+  )
+  expect(eventPages.nextCursors.at(-1)).toBeNull()
+  const pagedEventIds = eventPages.pages.flat().map((event) => event['id'])
+  expect(pagedEventIds).toEqual([
+    'page_a_ev_0',
+    'page_b_ev_0',
+    'page_b_ev_1',
+    'page_c_ev_0',
+  ])
+  // 一页一次 inArray:分页后的拼接结果与不分页读回完全一致(不重不漏)。
+  const unpaged = await app.inject({
+    method: 'GET',
+    url: historyUrl(drama, `events?episodeId=${episode}`),
+  })
+  expect(unpaged.json().events.map((event: { id: string }) => event.id)).toEqual(pagedEventIds)
+})
+
+test('paged history queries reject a malformed limit or cursor', async () => {
+  const invalidSuffixes = [
+    'batches?episodeId=ep1&limit=abc',
+    'batches?episodeId=ep1&limit=1.5',
+    'batches?episodeId=ep1&cursor=nope',
+    'batches?episodeId=ep1&cursor=%3Abatch_1',
+    'batches?episodeId=ep1&cursor=1000%3A',
+    'batches?episodeId=ep1&cursor=abc%3Abatch_1',
+    'events?episodeId=ep1&limit=abc',
+    'events?episodeId=ep1&cursor=nope',
+  ]
+  for (const suffix of invalidSuffixes) {
+    const res = await app.inject({ method: 'GET', url: historyUrl(drama, suffix) })
+    expect(res.statusCode, suffix).toBe(400)
+    expect(res.json().error.code).toBe('INVALID_BODY')
+  }
+
+  // 越界的 limit 是夹取（1..500），不是错误。
+  const clampedLow = await app.inject({
+    method: 'GET',
+    url: historyUrl(drama, 'batches?episodeId=ep1&limit=0'),
+  })
+  expect(clampedLow.statusCode).toBe(200)
+  expect(clampedLow.json().batches).toHaveLength(1)
+  const clampedHigh = await app.inject({
+    method: 'GET',
+    url: historyUrl(drama, 'batches?episodeId=ep1&limit=10000'),
+  })
+  expect(clampedHigh.statusCode).toBe(200)
+  expect(clampedHigh.json().nextCursor).toBeNull()
 })
 
 test('batch detail returns 404 for unknown or foreign batches', async () => {

@@ -1,5 +1,7 @@
-import { and, asc, eq, gte, inArray, lte } from 'drizzle-orm'
+import { and, asc, eq, gt, gte, inArray, lte, or } from 'drizzle-orm'
+import type { SQL } from 'drizzle-orm'
 import type { FastifyInstance, FastifyReply } from 'fastify'
+import type { Db } from '../db/index.js'
 import { scriptEditBatch, scriptEditEvent } from '../db/schema.js'
 import { requireTenant } from '../tenancy.js'
 
@@ -240,6 +242,73 @@ function parseQueryNumber(
   return { ok: true, value }
 }
 
+const DEFAULT_PAGE_LIMIT = 200
+const MAX_PAGE_LIMIT = 500
+
+/** `limit`:缺省 200,越界夹到 1..500;非整数视为畸形参数。 */
+function parsePageLimit(raw: string | undefined): { ok: true; value: number } | { ok: false } {
+  if (raw === undefined || raw === '') return { ok: true, value: DEFAULT_PAGE_LIMIT }
+  const value = Number(raw)
+  if (!Number.isInteger(value)) return { ok: false }
+  return { ok: true, value: Math.min(MAX_PAGE_LIMIT, Math.max(1, value)) }
+}
+
+/** 批次页的排序键。keyset 翻页靠它定位,不需要 OFFSET。 */
+type BatchCursor = { startedAt: number; batchId: string }
+
+function formatBatchCursor(batch: { startedAt: number; id: string }): string {
+  return `${batch.startedAt}:${batch.id}`
+}
+
+/**
+ * `<startedAt>:<batchId>`。batch id 里允许出现 `:`,所以在第一个 `:` 处切开。
+ * 格式不对一律当畸形参数,不静默从头开始翻(那样会重复下发已看过的批次)。
+ */
+function parseBatchCursor(
+  raw: string | undefined,
+): { ok: true; value: BatchCursor | null } | { ok: false } {
+  if (raw === undefined || raw === '') return { ok: true, value: null }
+  const separator = raw.indexOf(':')
+  if (separator <= 0) return { ok: false }
+  const batchId = raw.slice(separator + 1)
+  const startedAt = Number(raw.slice(0, separator))
+  if (!Number.isInteger(startedAt) || batchId.length === 0) return { ok: false }
+  return { ok: true, value: { startedAt, batchId } }
+}
+
+/**
+ * 取一页批次:先按 (startedAt, id) keyset 排掉游标之前的行,再多取一行判断
+ * 是否还有下一页。返回的 rows 永远不超过 limit,所以下游的 `inArray` 有界。
+ */
+async function selectBatchPage(
+  db: Db,
+  conditions: SQL[],
+  cursor: BatchCursor | null,
+  limit: number,
+): Promise<{ rows: BatchRow[]; nextCursor: string | null }> {
+  const scoped = [...conditions]
+  if (cursor) {
+    const afterCursor = or(
+      gt(scriptEditBatch.startedAt, cursor.startedAt),
+      and(
+        eq(scriptEditBatch.startedAt, cursor.startedAt),
+        gt(scriptEditBatch.id, cursor.batchId),
+      ),
+    )
+    if (afterCursor) scoped.push(afterCursor)
+  }
+  const rows = await db
+    .select()
+    .from(scriptEditBatch)
+    .where(and(...scoped))
+    .orderBy(asc(scriptEditBatch.startedAt), asc(scriptEditBatch.id))
+    .limit(limit + 1)
+  const hasMore = rows.length > limit
+  const page = hasMore ? rows.slice(0, limit) : rows
+  const last = page[page.length - 1]
+  return { rows: page, nextCursor: hasMore && last ? formatBatchCursor(last) : null }
+}
+
 export function historyRoutes(app: FastifyInstance): void {
   const db = app.db
 
@@ -396,28 +465,34 @@ export function historyRoutes(app: FastifyInstance): void {
     return reply.code(204).send()
   })
 
-  // GET /api/dramas/:dramaId/history/batches?episodeId&from&to —— 批次列表,
-  // 不含事件正文(只给 blockCount),按 startedAt 升序。
+  // GET /api/dramas/:dramaId/history/batches?episodeId&from&to&limit&cursor ——
+  // 批次列表,不含事件正文(只给 blockCount),按 (startedAt, id) 升序分页。
   app.get('/api/dramas/:dramaId/history/batches', async (request, reply) => {
     const { dramaId } = requireTenant(request)
-    const query = request.query as { episodeId?: string; from?: string; to?: string }
+    const query = request.query as {
+      episodeId?: string
+      from?: string
+      to?: string
+      limit?: string
+      cursor?: string
+    }
     if (!isNonEmptyString(query.episodeId)) return invalidQuery(reply, 'episodeId is required')
     const from = parseQueryNumber(query.from)
     const to = parseQueryNumber(query.to)
     if (!from.ok) return invalidQuery(reply, 'from must be a number')
     if (!to.ok) return invalidQuery(reply, 'to must be a number')
+    const limit = parsePageLimit(query.limit)
+    if (!limit.ok) return invalidBody(reply, 'limit must be an integer')
+    const cursor = parseBatchCursor(query.cursor)
+    if (!cursor.ok) return invalidBody(reply, 'cursor must be <startedAt>:<batchId>')
 
-    const conditions = [
+    const conditions: SQL[] = [
       eq(scriptEditBatch.dramaId, dramaId),
       eq(scriptEditBatch.episodeId, query.episodeId),
     ]
     if (from.value !== undefined) conditions.push(gte(scriptEditBatch.startedAt, from.value))
     if (to.value !== undefined) conditions.push(lte(scriptEditBatch.startedAt, to.value))
-    const rows = await db
-      .select()
-      .from(scriptEditBatch)
-      .where(and(...conditions))
-      .orderBy(asc(scriptEditBatch.startedAt))
+    const { rows, nextCursor } = await selectBatchPage(db, conditions, cursor.value, limit.value)
 
     const counts = new Map<string, number>()
     if (rows.length > 0) {
@@ -433,29 +508,42 @@ export function historyRoutes(app: FastifyInstance): void {
       for (const event of events) counts.set(event.batchId, (counts.get(event.batchId) ?? 0) + 1)
     }
 
-    return { batches: rows.map((row) => toBatchSummary(row, counts.get(row.id) ?? 0)) }
+    return {
+      batches: rows.map((row) => toBatchSummary(row, counts.get(row.id) ?? 0)),
+      nextCursor,
+    }
   })
 
-  // GET /api/dramas/:dramaId/history/events?episodeId&from —— 供版本重建:
-  // 返回 startedAt >= from 的批次内全部事件(自带批次元数据),按批次升序。
+  // GET /api/dramas/:dramaId/history/events?episodeId&from&limit&cursor —— 供版本重建:
+  // 返回 startedAt >= from 的批次内全部事件(自带批次元数据),按批次分页。
   app.get('/api/dramas/:dramaId/history/events', async (request, reply) => {
     const { dramaId } = requireTenant(request)
-    const query = request.query as { episodeId?: string; from?: string }
+    const query = request.query as {
+      episodeId?: string
+      from?: string
+      limit?: string
+      cursor?: string
+    }
     if (!isNonEmptyString(query.episodeId)) return invalidQuery(reply, 'episodeId is required')
     const from = parseQueryNumber(query.from)
     if (!from.ok) return invalidQuery(reply, 'from must be a number')
+    const limit = parsePageLimit(query.limit)
+    if (!limit.ok) return invalidBody(reply, 'limit must be an integer')
+    const cursor = parseBatchCursor(query.cursor)
+    if (!cursor.ok) return invalidBody(reply, 'cursor must be <startedAt>:<batchId>')
 
-    const conditions = [
+    const conditions: SQL[] = [
       eq(scriptEditBatch.dramaId, dramaId),
       eq(scriptEditBatch.episodeId, query.episodeId),
     ]
     if (from.value !== undefined) conditions.push(gte(scriptEditBatch.startedAt, from.value))
-    const batches = await db
-      .select()
-      .from(scriptEditBatch)
-      .where(and(...conditions))
-      .orderBy(asc(scriptEditBatch.startedAt))
-    if (batches.length === 0) return { events: [] }
+    const { rows: batches, nextCursor } = await selectBatchPage(
+      db,
+      conditions,
+      cursor.value,
+      limit.value,
+    )
+    if (batches.length === 0) return { events: [], nextCursor: null }
 
     const byId = new Map(batches.map((batch) => [batch.id, batch]))
     const rows = await db
@@ -474,7 +562,8 @@ export function historyRoutes(app: FastifyInstance): void {
         return batch ? [toEventDto(row, batch)] : []
       })
       // 先按批次 startedAt,再按批次内 sequence,同 sequence 用事件 id 打破平局;
-      // 这些都比 SQLite rowid 顺序可移植。
+      // 这些都比 SQLite rowid 顺序可移植。分页已经保证了批次次序,这里再排一次
+      // 是为了保持对调用方的顺序契约与分页前一致。
       .sort(
         (a, b) =>
           a.batchStartedAt - b.batchStartedAt ||
@@ -482,7 +571,7 @@ export function historyRoutes(app: FastifyInstance): void {
           a.id.localeCompare(b.id),
       )
 
-    return { events }
+    return { events, nextCursor }
   })
 
   // GET /api/dramas/:dramaId/history/batches/:batchId/events —— 单批次的完整内容。

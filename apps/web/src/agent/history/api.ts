@@ -103,6 +103,43 @@ async function request<T>(agent: AgentClientConfig, input: string, init?: Reques
   return json as T
 }
 
+/**
+ * The server pages these lists by batch (200 per page). Callers need the whole
+ * episode, so paging stays inside this module.
+ *
+ * The cap keeps a server that always answers with `nextCursor` from looping
+ * forever; hitting it returns the pages collected so far and warns once, because
+ * a truncated history still beats a version panel that never renders.
+ */
+const MAX_HISTORY_PAGES = 25
+
+/** A page of one list endpoint: its items plus the cursor of the following page. */
+type HistoryPage<TItem> = { nextCursor?: string | null } & Record<string, TItem[]>
+
+async function collectPages<TItem>(
+  agent: AgentClientConfig,
+  dramaId: string,
+  path: '/batches' | '/events',
+  itemKey: 'batches' | 'events',
+  params: URLSearchParams,
+): Promise<TItem[]> {
+  const items: TItem[] = []
+  let cursor: string | null = null
+  for (let page = 0; page < MAX_HISTORY_PAGES; page += 1) {
+    const pageParams = new URLSearchParams(params)
+    if (cursor !== null) pageParams.set('cursor', cursor)
+    const json = await request<HistoryPage<TItem>>(
+      agent,
+      historyUrl(agent, dramaId, `${path}?${pageParams}`),
+    )
+    items.push(...(json[itemKey] ?? []))
+    cursor = json.nextCursor ?? null
+    if (cursor === null) return items
+  }
+  console.warn(`history ${path} stopped after ${MAX_HISTORY_PAGES} pages; the list may be truncated`)
+  return items
+}
+
 /** Ingest batches; the server upserts by batch id, so re-posting is idempotent. */
 export async function postHistoryBatches(
   agent: AgentClientConfig,
@@ -124,11 +161,7 @@ export async function listHistoryBatches(
   const params = new URLSearchParams({ episodeId: query.episodeId })
   if (query.from !== undefined) params.set('from', String(query.from))
   if (query.to !== undefined) params.set('to', String(query.to))
-  const json = await request<{ batches: HistoryBatchSummary[] }>(
-    agent,
-    historyUrl(agent, dramaId, `/batches?${params}`),
-  )
-  return json.batches
+  return collectPages<HistoryBatchSummary>(agent, dramaId, '/batches', 'batches', params)
 }
 
 export async function listHistoryEvents(
@@ -138,11 +171,7 @@ export async function listHistoryEvents(
 ): Promise<HistoryEvent[]> {
   const params = new URLSearchParams({ episodeId: query.episodeId })
   if (query.from !== undefined) params.set('from', String(query.from))
-  const json = await request<{ events: HistoryEvent[] }>(
-    agent,
-    historyUrl(agent, dramaId, `/events?${params}`),
-  )
-  return json.events
+  return collectPages<HistoryEvent>(agent, dramaId, '/events', 'events', params)
 }
 
 export async function getBatchEvents(
