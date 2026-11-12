@@ -1,7 +1,7 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { simulateReadableStream } from 'ai'
 import { MockLanguageModelV3 } from 'ai/test'
@@ -72,6 +72,86 @@ function recordingProvider(): AgentLlmProvider {
   }
 }
 
+const FINISH_CHUNK = {
+  type: 'finish' as const,
+  finishReason: { unified: 'stop' as const, raw: 'stop' },
+  usage: {
+    inputTokens: { total: 3, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+    outputTokens: { total: 3, text: undefined, reasoning: undefined },
+  },
+}
+
+/** Streams the fragment in several deltas: the response body must be their concatenation. */
+function multiDeltaProvider(deltas: string[]): AgentLlmProvider {
+  return {
+    id: 'mock',
+    capabilities: { models: ['mock-1'], toolCalling: false },
+    model: () =>
+      new MockLanguageModelV3({
+        doStream: async () => ({
+          stream: simulateReadableStream({
+            chunks: [
+              { type: 'text-start', id: 't1' },
+              ...deltas.map((delta) => ({ type: 'text-delta' as const, id: 't1', delta })),
+              { type: 'text-end', id: 't1' },
+              FINISH_CHUNK,
+            ],
+          }),
+        }),
+      }),
+  }
+}
+
+/** Fails after the first token, the way an upstream connection reset mid-stream does. */
+function midStreamErrorProvider(): AgentLlmProvider {
+  return {
+    id: 'mock',
+    capabilities: { models: ['mock-1'], toolCalling: false },
+    model: () =>
+      new MockLanguageModelV3({
+        doStream: async () => ({
+          stream: simulateReadableStream({
+            chunks: [
+              { type: 'text-start', id: 't1' },
+              { type: 'text-delta', id: 't1', delta: '她把杯子放下,' },
+              { type: 'error', error: new Error('provider 429 rate limited') },
+            ],
+          }),
+        }),
+      }),
+  }
+}
+
+/** Fails before a single part is streamed: 401, context length exceeded, … */
+function failingProvider(message: string): AgentLlmProvider {
+  return {
+    id: 'mock',
+    capabilities: { models: ['mock-1'], toolCalling: false },
+    model: () =>
+      new MockLanguageModelV3({
+        doStream: async () => {
+          throw new Error(message)
+        },
+      }),
+  }
+}
+
+/** Finishes cleanly but produces no text at all (empty completion / content filter). */
+function emptyProvider(): AgentLlmProvider {
+  return {
+    id: 'mock',
+    capabilities: { models: ['mock-1'], toolCalling: false },
+    model: () =>
+      new MockLanguageModelV3({
+        doStream: async () => ({
+          stream: simulateReadableStream({
+            chunks: [{ type: 'text-start', id: 't1' }, { type: 'text-end', id: 't1' }, FINISH_CHUNK],
+          }),
+        }),
+      }),
+  }
+}
+
 function rewriteBody(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     action: 'polish',
@@ -95,6 +175,30 @@ function rewrite(
   target: FastifyInstance = app,
 ) {
   return target.inject({ method: 'POST', url: `/api/dramas/${WS}/script/rewrite`, payload: body, headers })
+}
+
+/** A server whose only provider is the one under test, torn down with the test. */
+async function withProvider(
+  name: string,
+  provider: AgentLlmProvider,
+  run: (instance: FastifyInstance) => Promise<void>,
+): Promise<void> {
+  const dir = join(tmp, name)
+  mkdirSync(dir, { recursive: true })
+  const instance = await buildServer({
+    dbPath: join(dir, 'app.db'),
+    assetStorage: createLocalObjectStorage(join(dir, 'assets')),
+    agentLlm: { providers: new Map([['mock', provider]]), defaultProvider: 'mock' },
+  })
+  await registerTestDramas(instance, [WS])
+  // 失败路径故意打日志,断言失败时才需要看到它们。
+  const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    await run(instance)
+  } finally {
+    consoleError.mockRestore()
+    await instance.close()
+  }
 }
 
 beforeAll(async () => {
@@ -165,6 +269,59 @@ describe('POST /api/dramas/:dramaId/script/rewrite', () => {
     expect(captured.prompt).toContain('林晚:女主角')
     expect(captured.prompt).toContain('林晚把杯子推到一边。')
     expect(captured.prompt).toContain('陈默看着她。')
+  })
+
+  test('concatenates every text delta and ends cleanly', async () => {
+    const deltas = ['她把杯子放下,', '指节抵着桌沿。\n\n', '林晚:别走。']
+    await withProvider('multi-delta', multiDeltaProvider(deltas), async (instance) => {
+      const res = await rewrite(rewriteBody(), {}, instance)
+      expect(res.statusCode).toBe(200)
+      expect(res.headers['content-type']).toBe('text/plain; charset=utf-8')
+      expect(res.body).toBe(REWRITTEN)
+    })
+  })
+
+  test('a mid-stream provider error aborts the response instead of ending cleanly', async () => {
+    await withProvider('mid-stream-error', midStreamErrorProvider(), async (instance) => {
+      // 断连在 inject 里表现为 rejected:客户端拿到连接错误,不会把半截文本当成功。
+      await expect(rewrite(rewriteBody(), {}, instance)).rejects.toThrow('429 rate limited')
+    })
+  })
+
+  test('a provider that fails before streaming does not yield a clean empty 200', async () => {
+    await withProvider('initial-failure', failingProvider('401 unauthorized'), async (instance) => {
+      await expect(rewrite(rewriteBody(), {}, instance)).rejects.toThrow('401 unauthorized')
+    })
+  })
+
+  test('a stream that ends without any text is not reported as success', async () => {
+    await withProvider('empty-stream', emptyProvider(), async (instance) => {
+      await expect(rewrite(rewriteBody(), {}, instance)).rejects.toThrow('no text')
+    })
+  })
+
+  test('clips oversized scalar fields but keeps selection text whole', async () => {
+    const longInstruction = `${'i'.repeat(2500)}INST-END`
+    const longSelection = `${'s'.repeat(3000)}SELECTION-END`
+    const res = await rewrite(
+      rewriteBody({
+        instruction: longInstruction,
+        selection: { text: longSelection, blockType: `${'y'.repeat(400)}TYPE-END` },
+        context: {
+          episodeTitle: `${'t'.repeat(400)}TITLE-END`,
+          sceneHeading: `${'h'.repeat(400)}HEADING-END`,
+          prevBlocks: [`${'p'.repeat(3000)}PREV-END`],
+          nextBlocks: [],
+          characters: [{ name: '林晚', description: `${'d'.repeat(900)}CHAR-END` }],
+        },
+      }),
+    )
+    expect(res.statusCode).toBe(200)
+    for (const marker of ['INST-END', 'TITLE-END', 'HEADING-END', 'TYPE-END', 'PREV-END', 'CHAR-END']) {
+      expect(captured.prompt).not.toContain(marker)
+    }
+    // selection.text 是载荷本身,不截断。
+    expect(captured.prompt).toContain(longSelection)
   })
 
   test('body locale wins, otherwise Accept-Language decides', async () => {
