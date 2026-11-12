@@ -15,6 +15,7 @@ import { videoGenRoutes } from './routes/videogen.js'
 import { videoGenResourceRoutes } from './routes/videoGenResources.js'
 import { agentRoutes } from './routes/agent.js'
 import { agentAttachmentRoutes } from './routes/agentAttachments.js'
+import { scriptRewriteRoutes } from './routes/scriptRewrite.js'
 import { AgentAttachmentService } from './agent/attachments/service.js'
 import { DEFAULT_AGENT_ATTACHMENT_LIMITS } from './agent/attachments/config.js'
 import type { AgentAttachmentLimits } from './agent/attachments/types.js'
@@ -219,6 +220,7 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   await app.register(videoGenResourceRoutes)
   await app.register(agentAttachmentRoutes)
   await app.register(agentRoutes)
+  await app.register(scriptRewriteRoutes)
   await app.register(settingsRoutes)
   await app.register(accountRoutes)
   await recoverStageCloneGroups(db)
