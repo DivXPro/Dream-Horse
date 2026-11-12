@@ -14,6 +14,8 @@ type PendingBatch = {
   startedAt: number
   baseVersion: string
   events: Map<string, HistoryEventPayload>
+  /** Next `sequence` to hand out; monotonic so a dropped event never frees its slot. */
+  nextSequence: number
   source: HistorySource
   instruction: string | null
   agentMessageId: string | null
@@ -39,8 +41,8 @@ const RETRY_QUEUE_LIMIT = 500
  * | delete | insert | update(删了又建回同一个 id) |
  *
  * Returns `null` when the two changes cancel out and the block must be removed
- * from the batch. The first appearance order within the batch (`sequence`) is
- * kept across merges.
+ * from the batch. `sequence` comes from the batch's monotonic counter on the
+ * block's first appearance and is kept across merges.
  */
 function mergeEvent(
   existing: HistoryEventPayload | undefined,
@@ -98,6 +100,12 @@ export class HistoryRecorder {
   private revertOf: string | null = null
   private counter = 0
   private indexes: Map<EpisodeId, BlockIndex> | null = null
+  /**
+   * Version of the last recorded state — i.e. the version *before* the next
+   * change. Consumers chain batches by `prev.version === next.baseVersion`, so
+   * a batch must be stamped with this, never with the post-write version.
+   */
+  private previousVersion = ''
 
   constructor(opts: {
     session: DramaSession
@@ -118,10 +126,21 @@ export class HistoryRecorder {
   /** Subscribe to local writes. Returns the unsubscribe function. */
   start(): () => void {
     this.indexes = indexDramaBlocks(this.session)
-    return this.session.subscribeLocalUpdates(() => this.capture())
+    this.previousVersion = bytesToBase64(this.session.getVersionBytes())
+    const unsubscribe = this.session.subscribeLocalUpdates(() => this.capture())
+    return () => {
+      unsubscribe()
+      this.clearRetryTimer()
+    }
   }
 
   beginAgentTurn(info: AgentTurnInfo): void {
+    // A batch left pending by pre-turn writes must not absorb the turn's changes
+    // (it would keep the earlier `manual` tag) and its idle timer must not fire
+    // mid-turn: detach and post it now, so the turn opens its own tagged batch.
+    this.clearIdleTimer()
+    const batches = this.takePendingBatches()
+    if (batches.length > 0) void this.sendBatches(batches)
     this.turn = info
   }
 
@@ -143,19 +162,21 @@ export class HistoryRecorder {
       const previous = this.indexes.get(episodeId) ?? new Map()
       const events = diffBlockIndex(previous, nextIndex)
       if (events.length === 0) continue
-      const batch = this.ensureBatch(episodeId, at, version)
+      const batch = this.ensureBatch(episodeId, at)
       for (const event of events) {
+        const existing = batch.events.get(event.blockId)
         const merged = mergeEvent(
-          batch.events.get(event.blockId),
+          existing,
           event,
           `event_${event.blockId}_${at}_${this.counter++}`,
-          batch.events.size,
+          existing?.sequence ?? batch.nextSequence++,
         )
         if (merged === null) batch.events.delete(event.blockId)
         else batch.events.set(event.blockId, merged)
       }
     }
     this.indexes = next
+    this.previousVersion = version
     // A turn owns its batch: it is only posted by endAgentTurn().
     if (this.turn) return
     const expired = [...this.pending.values()].some(
@@ -168,14 +189,15 @@ export class HistoryRecorder {
     this.scheduleIdleFlush()
   }
 
-  private ensureBatch(episodeId: EpisodeId, at: number, version: string): PendingBatch {
+  private ensureBatch(episodeId: EpisodeId, at: number): PendingBatch {
     const existing = this.pending.get(episodeId)
     if (existing) return existing
     const batch: PendingBatch = {
       episodeId,
       startedAt: at,
-      baseVersion: version,
+      baseVersion: this.previousVersion,
       events: new Map(),
+      nextSequence: 0,
       source: this.revertOf ? 'revert' : (this.turn?.source ?? 'manual'),
       instruction: this.turn?.instruction ?? null,
       agentMessageId: this.turn?.agentMessageId ?? null,
@@ -188,21 +210,38 @@ export class HistoryRecorder {
   }
 
   private scheduleIdleFlush(): void {
-    if (this.idleTimer) clearTimeout(this.idleTimer)
+    if (this.turn) return
+    this.clearIdleTimer()
     this.idleTimer = setTimeout(() => {
       this.idleTimer = null
+      // A turn may have started after this timer was armed.
+      if (this.turn) return
       void this.flush()
     }, this.idleMs)
   }
 
+  private clearIdleTimer(): void {
+    if (this.idleTimer === null) return
+    clearTimeout(this.idleTimer)
+    this.idleTimer = null
+  }
+
+  private clearRetryTimer(): void {
+    if (this.retryTimer === null) return
+    clearTimeout(this.retryTimer)
+    this.retryTimer = null
+  }
+
   async flush(): Promise<void> {
-    if (this.idleTimer) {
-      clearTimeout(this.idleTimer)
-      this.idleTimer = null
-    }
+    this.clearIdleTimer()
     if (this.retryQueue.length > 0) await this.drainRetryQueue()
     const batches = this.takePendingBatches()
     if (batches.length === 0) return
+    await this.sendBatches(batches)
+  }
+
+  /** Post batches, queueing them for retry (never throwing) when the transport fails. */
+  private async sendBatches(batches: HistoryBatchPayload[]): Promise<void> {
     try {
       await this.post(batches)
       this.retryAttempt = 0
@@ -257,10 +296,7 @@ export class HistoryRecorder {
   }
 
   private async drainRetryQueue(): Promise<void> {
-    if (this.retryTimer !== null) {
-      clearTimeout(this.retryTimer)
-      this.retryTimer = null
-    }
+    this.clearRetryTimer()
     const queued = this.retryQueue
     this.retryQueue = []
     try {

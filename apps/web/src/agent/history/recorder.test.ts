@@ -1,18 +1,27 @@
-import { beforeEach, describe, expect, test } from 'vitest'
-import { createDramaSession } from '@dreamloom/script-core'
+import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { bytesToBase64, createDramaSession } from '@dreamloom/script-core'
+import type { BlockId } from '@dreamloom/script-core'
 import { HistoryRecorder } from './recorder.js'
 import type { HistoryBatchPayload } from './api.js'
 
 function fixture() {
   const session = createDramaSession()
   const { episodeId } = session.createEpisodeTree({ title: 'EP1' })
-  const actionBlockId = session.getEpisodeBlocks(episodeId)[1]!.blockId
+  const blocks = session.getEpisodeBlocks(episodeId)
+  const heading = blocks[0]!
+  if (heading.type !== 'sceneHeading') throw new Error('fixture: episode must open with a scene heading')
+  const sceneId = heading.sceneId
+  const actionBlockId = blocks[1]!.blockId
   // Loro 只在 commit 后通知 subscribeLocalUpdates;编辑器与命令层都是经事务
   // 提交的,这里照同样路径写入,让采集由提交通知驱动。
   const edit = (text: string) => {
     session.transaction(() => session.setBlockText(actionBlockId, text), 'setBlockText')
   }
-  return { session, edit }
+  return { session, episodeId, sceneId, actionBlockId, edit }
+}
+
+function actionNode(blockId: string, text: string) {
+  return { type: 'action' as const, blockId: blockId as BlockId, text }
 }
 
 let posts: HistoryBatchPayload[][]
@@ -94,6 +103,139 @@ describe('HistoryRecorder', () => {
     edit('手动')
     await flushQueue(recorder)
     expect(collected()[0]!.source).toBe('manual')
+  })
+
+  test('chains batches by stamping the pre-change version as baseVersion', async () => {
+    const { session, edit } = fixture()
+    const recorder = new HistoryRecorder({
+      session,
+      post: async (batches) => {
+        posts.push(batches)
+      },
+      now: () => 5000,
+    })
+    const initialVersion = bytesToBase64(session.getVersionBytes())
+    const stop = recorder.start()
+    edit('第一次')
+    await flushQueue(recorder)
+    edit('第二次')
+    await flushQueue(recorder)
+    stop()
+
+    const [first, second] = collected()
+    expect(first!.baseVersion).toBe(initialVersion)
+    expect(first!.version).not.toBe(first!.baseVersion)
+    // 消费方按 prev.version === next.baseVersion 串链,缺口链必须能对接上。
+    expect(second!.baseVersion).toBe(first!.version)
+  })
+
+  test('opens its own tagged batch when a manual batch is still idle', async () => {
+    const { session, edit } = fixture()
+    const recorder = new HistoryRecorder({
+      session,
+      post: async (batches) => {
+        posts.push(batches)
+      },
+      now: () => 6000,
+    })
+    const stop = recorder.start()
+    edit('手动')
+    recorder.beginAgentTurn({
+      source: 'agent',
+      instruction: '扩写',
+      agentMessageId: 'm2',
+      toolName: 'rewrite_scene',
+    })
+    edit('AI 改写')
+    await recorder.endAgentTurn()
+    stop()
+
+    const [manual, agent] = collected()
+    expect(manual).toMatchObject({
+      source: 'manual',
+      instruction: null,
+      agentMessageId: null,
+      toolName: null,
+    })
+    expect(JSON.parse(manual!.events[0]!.afterJson!).node.text).toBe('手动')
+    expect(agent).toMatchObject({
+      source: 'agent',
+      instruction: '扩写',
+      agentMessageId: 'm2',
+      toolName: 'rewrite_scene',
+    })
+    expect(JSON.parse(agent!.events[0]!.afterJson!).node.text).toBe('AI 改写')
+  })
+
+  test('never reuses a sequence after an insert is dropped', async () => {
+    const { session, episodeId, sceneId, actionBlockId, edit } = fixture()
+    const recorder = new HistoryRecorder({
+      session,
+      post: async (batches) => {
+        posts.push(batches)
+      },
+      now: () => 7000,
+    })
+    const stop = recorder.start()
+    // 三次采集并进同一个批次:插入、删除再插入。插入后被删的块会从批次里消失,
+    // 把 "size 即序号" 的槽位腾出来,新块就会与在用块撞号。
+    session.transaction(() => {
+      session.setBlockText(actionBlockId, '甲')
+      session.insertContentBlocks({
+        episodeId,
+        sceneId,
+        afterBlockId: actionBlockId,
+        nodes: [actionNode('block_seq_b', '乙')],
+      })
+      session.insertContentBlocks({
+        episodeId,
+        sceneId,
+        afterBlockId: 'block_seq_b' as BlockId,
+        nodes: [actionNode('block_seq_c', '丙')],
+      })
+    }, 'sequence probe insert')
+    session.transaction(() => {
+      session.deleteBlockNode('block_seq_b' as BlockId)
+    }, 'sequence probe delete')
+    session.transaction(() => {
+      session.insertContentBlocks({
+        episodeId,
+        sceneId,
+        afterBlockId: 'block_seq_c' as BlockId,
+        nodes: [actionNode('block_seq_d', '丁')],
+      })
+    }, 'sequence probe insert again')
+    await flushQueue(recorder)
+    stop()
+
+    const sequences = collected().flatMap((batch) => batch.events).map((event) => event.sequence)
+    expect(sequences.length).toBeGreaterThan(0)
+    expect(new Set(sequences).size).toBe(sequences.length)
+  })
+
+  test('stops the retry chain when the unsubscribe runs', async () => {
+    vi.useFakeTimers()
+    try {
+      const { session, edit } = fixture()
+      const attempts: HistoryBatchPayload[][] = []
+      const recorder = new HistoryRecorder({
+        session,
+        post: async (batches) => {
+          attempts.push(batches)
+          throw new Error('offline')
+        },
+        now: () => 8000,
+      })
+      const stop = recorder.start()
+      edit('第一次')
+      await recorder.flush()
+      expect(attempts).toHaveLength(1)
+      stop()
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(attempts).toHaveLength(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   test('keeps the payload pending when the transport fails', async () => {
