@@ -353,6 +353,20 @@ export const ja: typeof zhCN = {
     },
   },
   script: {
+    /** 選択範囲の AI 書き換え。`instruction` はそのままモデルへ送られます。 */
+    ai: {
+      polish: '推敲:情報量と長さを変えずに表現を磨く',
+      tighten: '簡潔化:冗長な部分を削り、情報点は残す',
+      expand: '膨らませる:細部を足し、筋は増やさない',
+      translate: '目標言語に翻訳し、脚本の書式は保つ',
+      failed: 'AI による書き換えに失敗しました。もう一度お試しください。',
+      tone: {
+        restrained: 'より抑制の効いた表現にする',
+        intense: 'より強い調子にする',
+        colloquial: 'より口語的にする',
+        literary: 'より文学的な表現にする',
+      },
+    },
     mentionCard: {
       ageUnit: '{{age}}歳',
       bioFallback: '人物紹介はまだありません…',

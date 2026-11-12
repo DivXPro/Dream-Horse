@@ -346,6 +346,23 @@ export const zhCN = {
     },
   },
   script: {
+    /**
+     * AI 选区快捷动作。`instruction` 原样作为模型指令发送(服务端不再按 action
+     * 补文案),所以是祈使句而不是 UI 标签;`failed` 是唯一的失败提示。
+     */
+    ai: {
+      polish: '润色:提升表达,不改变信息量与篇幅',
+      tighten: '精简:删掉冗余,保留信息点',
+      expand: '扩写:补细节,不新增情节',
+      translate: '翻译为目标语言,保留剧本格式',
+      failed: 'AI 改写失败,请重试',
+      tone: {
+        restrained: '改得更克制',
+        intense: '改得更强烈',
+        colloquial: '改得更口语',
+        literary: '改得更文学',
+      },
+    },
     mentionCard: {
       ageUnit: '{{age}}岁',
       bioFallback: '暂无人物小传…',

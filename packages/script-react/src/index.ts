@@ -138,6 +138,8 @@ export {
   selectionActionsPluginKey,
 } from './extensions/selection-actions.js'
 export type { SelectionChangeDetail } from './extensions/selection-actions.js'
+export { PreviewTextExtension, previewTextPluginKey } from './extensions/preview-text.js'
+export type { PreviewText } from './extensions/preview-text.js'
 export { ScriptEditor } from './components/ScriptEditor.js'
 export type { ScriptEditorProps, ScriptEditorTextStyle } from './components/ScriptEditor.js'
 export { ScriptOutline } from './components/ScriptOutline.js'

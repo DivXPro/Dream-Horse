@@ -1473,3 +1473,13 @@
   box-shadow: inset 3px 0 0 oklch(0.6 0.2 25);
   opacity: 0.6;
 }
+
+/* AI 改写流式预览(PreviewTextExtension 的 DOM 契约):.dl-preview-text 是
+   挂在文档里的装饰 widget,不是内容——用户看到替换将落在哪里,而正文与撤销
+   历史在提交前一个字都不动。颜色因此比正文淡一档、底色比 diff 的"已插入"
+   弱一档:它是还没发生的改写,不是已经落地的改动。 */
+.dl-preview-text {
+  color: color-mix(in oklch, var(--dl-text-color, #171a19) 55%, transparent);
+  background: color-mix(in oklch, oklch(0.75 0.12 250) 18%, transparent);
+  border-radius: 2px;
+}

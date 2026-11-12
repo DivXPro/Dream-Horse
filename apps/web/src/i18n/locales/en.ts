@@ -352,6 +352,20 @@ export const en: typeof zhCN = {
     },
   },
   script: {
+    /** Quick rewrites; `instruction` is sent to the model verbatim. */
+    ai: {
+      polish: 'Polish: improve the writing without changing the information or the length',
+      tighten: 'Tighten: remove redundancy while keeping every information point',
+      expand: 'Expand: add detail without adding plot',
+      translate: 'Translate into the target language, keeping the screenplay format',
+      failed: 'The AI rewrite failed. Please try again.',
+      tone: {
+        restrained: 'Make it more restrained',
+        intense: 'Make it more intense',
+        colloquial: 'Make it more colloquial',
+        literary: 'Make it more literary',
+      },
+    },
     mentionCard: {
       ageUnit: '{{age}}',
       bioFallback: 'No character bio yet…',

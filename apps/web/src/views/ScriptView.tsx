@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { Editor } from '@tiptap/core'
@@ -7,12 +7,19 @@ import { toast } from 'sonner'
 import {
   ScriptEditor,
   ScriptOutline,
+  SelectionActionBar,
   locateScene,
+  registerScriptComponents,
   useScriptProjection,
 } from '@dreamloom/script-react'
-import type { BlockChangeSet } from '@dreamloom/script-react'
-import { exportDramaSnapshot, setPreferredFormat } from '@dreamloom/script-core'
-import type { EpisodeId, SceneId, ScriptFormat } from '@dreamloom/script-core'
+import type {
+  BlockChangeSet,
+  SelectionActionBarComponent,
+  SelectionSnapshot,
+  SelectionTone,
+} from '@dreamloom/script-react'
+import { exportDramaSnapshot, setPreferredFormat, updateBlockText } from '@dreamloom/script-core'
+import type { BlockId, EpisodeId, SceneId, ScriptFormat } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
 import { IconSwap } from '@/components/ui/icon-swap'
 import { SegmentedTabs } from '@/components/SegmentedTabs'
@@ -30,6 +37,9 @@ import {
 } from '../agent/history/useHistory.js'
 import { clearDiffRequest, useDiffRequest } from '../agent/history/diff-request.js'
 import { loadBatchChanges } from '../agent/history/useBatchChanges.js'
+import { requestRewrite, spliceSelection } from '../agent/history/rewrite-client.js'
+import type { RewriteAction } from '../agent/history/rewrite-client.js'
+import { buildRewriteContext } from './script-rewrite-context.js'
 import { StoryboardPage } from './StoryboardPage.js'
 
 /** 写作/分镜子导航;label 经 t() 取值,跟随界面语言。 */
@@ -65,7 +75,7 @@ const PANEL_TAB_ICON: Record<ScriptPanelTab, ReactNode> = {
 export function ScriptView() {
   const { session, entityStore, agent } = useAppRuntime()
   const { route, navigate } = useHashRoute()
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const subNav = useSubNav()
   const subView = route.name === 'storyboard' ? 'storyboard' : 'script'
   const [format, setFormat] = useState<ScriptFormat>(() => session.getPreferredFormat())
@@ -226,6 +236,164 @@ export function ScriptView() {
   useEffect(() => {
     setChangeDiff(null)
   }, [episodeId])
+
+  // ---- 选区 AI 快捷改写:浮条 → 请求 → 流式预览 → 一次落地 ----
+  // 预览是编辑器里的装饰 widget(PreviewTextExtension),提交前正文与撤销历史
+  // 一个字都不动;整段生成完成后才由一次 updateBlockText 写回。
+  const previewBuffer = useRef('')
+  const abortRef = useRef<AbortController | null>(null)
+
+  /**
+   * Stream one quick rewrite of `snapshot` and commit it as a single block
+   * write. The generated fragment replaces `[from, to)` of the block's RAW text
+   * (the offsets the snapshot reports), never the display text: a block's
+   * `text` excludes mention atoms, and expanding those would shift every offset.
+   */
+  const runQuickRewrite = useCallback(
+    async (snapshot: SelectionSnapshot, action: RewriteAction, tone?: SelectionTone) => {
+      const editor = editorRef.current
+      // `custom` is the AI-composer entry (and Cmd-J): it needs the conversation,
+      // not a single replacement, and has no instruction of its own.
+      if (!editor || !agent || action === 'custom') return
+      const block = session
+        .getEpisodeBlocks(episodeId)
+        .find((node) => node.blockId === snapshot.blockId)
+      // Structured blocks carry their visible text as formatted chrome over
+      // structured data; `updateBlockText` refuses them (and the bar only offers
+      // quick actions on prose blocks), so there is nothing to stream into.
+      if (
+        !block ||
+        block.type === 'sceneHeading' ||
+        block.type === 'characterCue' ||
+        block.type === 'transition'
+      ) {
+        return
+      }
+      const blockText = block.text
+      const instruction = tone ? t(`script.ai.tone.${tone}`) : t(`script.ai.${action}`)
+
+      // A new action supersedes the one in flight: one preview at a time.
+      abortRef.current?.abort()
+      const controller = new AbortController()
+      abortRef.current = controller
+      previewBuffer.current = ''
+      let cleared = false
+      const clearPreview = () => {
+        if (cleared) return
+        cleared = true
+        if (!editor.isDestroyed) editor.commands.clearPreviewText()
+      }
+
+      // The user touching the document invalidates the anchor and the base text
+      // (`snapshot.from/to` no longer describe what is on screen): stop at once
+      // instead of overwriting the edit with a rewrite of the old text.
+      const abortOnEdit = () => controller.abort()
+      editor.on('update', abortOnEdit)
+      const stopWatchingEdits = () => editor.off('update', abortOnEdit)
+
+      try {
+        for await (const chunk of requestRewrite({
+          agent,
+          dramaId: session.dramaId,
+          action,
+          instruction,
+          locale: i18n.language,
+          selection: { text: snapshot.text, blockType: snapshot.blockType },
+          context: buildRewriteContext({
+            session,
+            dictionary: entityStore,
+            episodeId,
+            blockId: snapshot.blockId,
+          }),
+          signal: controller.signal,
+        })) {
+          // A transport that ignores the abort still hands over buffered chunks.
+          if (controller.signal.aborted) break
+          if (editor.isDestroyed) {
+            controller.abort()
+            break
+          }
+          previewBuffer.current += chunk
+          editor.commands.setPreviewText({
+            blockId: snapshot.blockId,
+            from: snapshot.to,
+            text: previewBuffer.current,
+          })
+        }
+        if (controller.signal.aborted) return
+        // `updateBlockText` rejects empty text, and an empty body means the
+        // rewrite produced nothing: either way there is nothing to commit.
+        const generated = previewBuffer.current.trim()
+        if (generated === '') {
+          toast.error(t('script.ai.failed'))
+          return
+        }
+        stopWatchingEdits()
+        clearPreview()
+        const result = updateBlockText(session, {
+          blockId: snapshot.blockId as BlockId,
+          text: spliceSelection(blockText, snapshot.from, snapshot.to, generated),
+        })
+        // The session change already bumps `historyVersion` (the subscription
+        // above), so the batch list refreshes without a second bump.
+        if (!result.ok) toast.error(t('script.ai.failed'))
+      } catch (error) {
+        // An abort is the user's own doing (typing, Esc, a newer action): no toast.
+        if ((error as Error | null)?.name !== 'AbortError') toast.error(t('script.ai.failed'))
+      } finally {
+        stopWatchingEdits()
+        // A newer action already took over the preview: leave its widget and its
+        // buffer alone, or this (older) request would blank the one on screen.
+        if (abortRef.current === controller) {
+          clearPreview()
+          abortRef.current = null
+          previewBuffer.current = ''
+        }
+      }
+    },
+    [agent, editorRef, entityStore, episodeId, i18n.language, session, t],
+  )
+
+  // Esc stops a rewrite in flight (the same key also collapses the right panel;
+  // the two actions do not conflict).
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') abortRef.current?.abort()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
+  // Leaving the episode (or the view) abandons the rewrite: the preview and its
+  // offsets belong to a document that is gone.
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort()
+      previewBuffer.current = ''
+    }
+  }, [episodeId])
+
+  // The package's SelectionActionBarHost owns the snapshot and the close/refocus
+  // behaviour; this wrapper is the dispatcher that turns an action id into a
+  // rewrite request (the registry slot is the documented way to take it over).
+  const quickRewriteBar = useMemo<SelectionActionBarComponent>(
+    () =>
+      function QuickRewriteBar(props) {
+        return (
+          <SelectionActionBar
+            {...props}
+            onAction={(action, tone) => {
+              const snapshot = props.selection
+              // Close first: no bar should hang over the text while it streams.
+              props.onAction(action, tone)
+              if (snapshot) void runQuickRewrite(snapshot, action, tone)
+            }}
+          />
+        )
+      },
+    [runQuickRewrite],
+  )
+  useEffect(() => registerScriptComponents({ selectionActions: quickRewriteBar }), [quickRewriteBar])
 
   const changeFormat = (next: ScriptFormat) => {
     setPreferredFormat(session, next)
