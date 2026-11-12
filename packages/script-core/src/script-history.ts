@@ -127,7 +127,8 @@ export function applyEvent(
 /**
  * Fold a list of events. Callers pass events in chronological order with
  * `side: 'after'` to replay, or in reverse chronological order with
- * `side: 'before'` to reconstruct an earlier state.
+ * `side: 'before'` to reconstruct an earlier state. The input array is never
+ * returned as-is nor mutated, so callers can keep using it.
  */
 export function foldEvents(
   blocks: BlockLocation[],
@@ -136,10 +137,18 @@ export function foldEvents(
 ): BlockLocation[] {
   let current = blocks
   for (const event of events) current = applyEvent(current, event, side)
-  return current
+  return current === blocks ? [...blocks] : current
 }
 
-/** Convenience for the reverse direction: newest event first, `before` side. */
+/**
+ * Reverse a run of events. Deletes are restored FIRST in forward document
+ * order — a deleted block's own anchor is either still present or an earlier
+ * delete in the same run, so restoring them reversed would hit the
+ * append-fallback and silently reorder blocks. Everything else folds
+ * newest-first on `'before'`.
+ */
 export function revertEvents(blocks: BlockLocation[], events: ScriptEditEvent[]): BlockLocation[] {
-  return foldEvents(blocks, [...events].reverse(), 'before')
+  const deletes = events.filter((event) => event.kind === 'delete')
+  const rest = events.filter((event) => event.kind !== 'delete')
+  return foldEvents(foldEvents(blocks, deletes, 'before'), [...rest].reverse(), 'before')
 }
