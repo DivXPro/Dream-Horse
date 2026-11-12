@@ -104,6 +104,8 @@ export {
   diffBlockIndex,
   indexDramaBlocks,
   indexEpisodeBlocks,
+  orderedLocations,
+  revertEvents,
 } from './script-history.js'
 export type { BlockIndex, BlockLocation, ScriptEditEvent } from './script-history.js'
 export { HISTORY_SCALES, bucketStart, bucketWidthMs, groupIntoBuckets } from './history-buckets.js'
