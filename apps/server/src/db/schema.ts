@@ -431,3 +431,50 @@ export const scene3dSceneLibraryEntries = sqliteTable(
     index('scene3d_scene_library_entries_entry_idx').on(t.entryId),
   ],
 )
+
+/**
+ * 一批 AI / 手动改动。批次是变更历史的聚合单位,`source` 决定它出现在
+ * Agent 信息流的哪张卡片上;`baseVersion` / `version` 是 Loro version vector
+ * 的 base64,用于检测上报缺口。
+ */
+export const scriptEditBatch = sqliteTable(
+  'script_edit_batch',
+  {
+    id: text('id').primaryKey(),
+    dramaId: text('dramaId').notNull(),
+    userId: text('userId').notNull().default(LOCAL_USER_ID),
+    episodeId: text('episodeId').notNull(),
+    source: text('source').notNull(), // manual | quick-action | agent | revert
+    instruction: text('instruction'),
+    agentMessageId: text('agentMessageId'),
+    toolName: text('toolName'),
+    revertOf: text('revertOf'),
+    baseVersion: text('baseVersion').notNull(),
+    version: text('version').notNull(),
+    complete: integer('complete', { mode: 'boolean' }).notNull().default(true),
+    startedAt: integer('startedAt').notNull(),
+    finishedAt: integer('finishedAt').notNull(),
+  },
+  (t) => [index('script_edit_batch_drama_idx').on(t.dramaId, t.episodeId, t.startedAt)],
+)
+
+/** 块级事件:`beforeJson` / `afterJson` 存完整块节点 + 位置锚点。 */
+export const scriptEditEvent = sqliteTable(
+  'script_edit_event',
+  {
+    id: text('id').primaryKey(),
+    dramaId: text('dramaId').notNull(),
+    userId: text('userId').notNull().default(LOCAL_USER_ID),
+    batchId: text('batchId').notNull(),
+    episodeId: text('episodeId').notNull(),
+    sceneId: text('sceneId'),
+    blockId: text('blockId').notNull(),
+    kind: text('kind').notNull(), // insert | update | delete
+    beforeJson: text('beforeJson'),
+    afterJson: text('afterJson'),
+  },
+  (t) => [
+    index('script_edit_event_batch_idx').on(t.batchId),
+    index('script_edit_event_drama_idx').on(t.dramaId, t.episodeId),
+  ],
+)

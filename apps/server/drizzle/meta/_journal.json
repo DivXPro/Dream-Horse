@@ -218,6 +218,13 @@
       "when": 1793987536093,
       "tag": "0030_busy_guardian",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1794463945616,
+      "tag": "0031_happy_yellow_claw",
+      "breakpoints": true
     }
   ]
 }
