@@ -135,9 +135,10 @@ export {
   SELECTION_CHANGE_EVENT,
   SelectionActionsExtension,
   readSelection,
+  selectBlockRange,
   selectionActionsPluginKey,
 } from './extensions/selection-actions.js'
-export type { SelectionChangeDetail } from './extensions/selection-actions.js'
+export type { BlockRangeTarget, SelectionChangeDetail } from './extensions/selection-actions.js'
 export { PreviewTextExtension, previewTextPluginKey } from './extensions/preview-text.js'
 export type { PreviewText } from './extensions/preview-text.js'
 export { ScriptEditor } from './components/ScriptEditor.js'

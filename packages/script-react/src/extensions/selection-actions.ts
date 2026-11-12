@@ -1,5 +1,6 @@
 import { Extension } from '@tiptap/core'
-import { Plugin, PluginKey } from '@tiptap/pm/state'
+import type { Editor } from '@tiptap/core'
+import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
 import type { EditorState } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
@@ -187,6 +188,71 @@ function collectAnchors(
     current = following
   }
   return anchors
+}
+
+/** A stored selection: `[from, to)` character offsets of a block's plain text. */
+export type BlockRangeTarget = { blockId: string; from: number; to: number }
+
+/** Innermost textblock carrying `blockId`, with its document position. */
+function blockById(state: EditorState, blockId: string): BlockRange | null {
+  let found: BlockRange | null = null
+  state.doc.descendants((node, pos) => {
+    if (found) return false
+    if (node.isTextblock && node.attrs['blockId'] === blockId) {
+      found = { node, pos }
+      return false
+    }
+    return true
+  })
+  return found
+}
+
+/**
+ * Document position of character offset `offset` in the block's plain text:
+ * the inverse of `blockCharOffset`. Text runs advance both counters, inline
+ * atoms advance the position only, so an offset next to an atom resolves to the
+ * position before it — the atom joins the range without holding a character.
+ */
+function blockPosAtOffset(node: ProseMirrorNode, blockPos: number, offset: number): number {
+  let characters = 0
+  let childPos = blockPos + 1
+  for (let index = 0; index < node.childCount; index += 1) {
+    const child = node.child(index)
+    if (child.isText) {
+      const length = child.text?.length ?? 0
+      if (offset <= characters + length) return childPos + (offset - characters)
+      characters += length
+      childPos += length
+    } else {
+      if (offset <= characters) return childPos
+      childPos += child.nodeSize
+    }
+  }
+  return childPos
+}
+
+/**
+ * Select `[from, to)` of the block's plain text in the live editor and scroll
+ * it into view. Returns false when the block is gone or the range no longer
+ * fits the block's current text.
+ *
+ * A stale target is rejected outright, never clamped: selecting a neighbouring
+ * range would put text the card never showed under the user's selection. The
+ * document itself is untouched — only the selection moves.
+ */
+export function selectBlockRange(editor: Editor, target: BlockRangeTarget): boolean {
+  const { state } = editor
+  const block = blockById(state, target.blockId)
+  if (!block) return false
+  if (target.from < 0 || target.from > target.to || target.to > blockTextLength(block.node)) {
+    return false
+  }
+  const from = blockPosAtOffset(block.node, block.pos, target.from)
+  const to = blockPosAtOffset(block.node, block.pos, target.to)
+  const transaction = state.tr.setSelection(TextSelection.create(state.doc, from, to))
+  editor.view.dispatch(transaction.scrollIntoView())
+  editor.view.focus()
+  return true
 }
 
 function sameSelection(a: SelectionSnapshot | null, b: SelectionSnapshot | null): boolean {

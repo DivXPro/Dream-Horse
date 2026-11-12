@@ -16,7 +16,7 @@ import {
 import { SelectionActionBar } from '../components/SelectionActionBar.js'
 import type { SelectionSnapshot } from '../components/SelectionActionBar.js'
 import { registerScriptComponents } from '../component-registry.js'
-import { readSelection } from '../extensions/selection-actions.js'
+import { readSelection, selectBlockRange } from '../extensions/selection-actions.js'
 import { createScriptEditor, destroyScriptEditor, ScriptEditor } from '../index.js'
 
 const cssPath = ['packages/script-react/src/styles.css', 'src/styles.css']
@@ -451,6 +451,74 @@ describe('selection snapshot', () => {
       await nextTick()
     })
     expect(readSelection(editor.view)).toBeNull()
+  })
+
+  describe('selectBlockRange', () => {
+    function restore(editor: Editor, target: Parameters<typeof selectBlockRange>[1]): boolean {
+      let selected = false
+      act(() => {
+        selected = selectBlockRange(editor, target)
+      })
+      return selected
+    }
+
+    it('re-selects a stored range of a plain action block', async () => {
+      const editor = await createEditor()
+      const pos = blockPos(editor, 'block_002')
+      const node = editor.state.doc.nodeAt(pos)!
+      expect(restore(editor, { blockId: 'block_002', from: 2, to: 5 })).toBe(true)
+      expect(editor.state.selection).toBeInstanceOf(TextSelection)
+      expect(readSelection(editor.view)).toMatchObject({
+        blockId: 'block_002',
+        blockType: 'action',
+        from: 2,
+        to: 5,
+        text: node.textContent.slice(2, 5),
+      })
+    })
+
+    it('maps offsets around an inline atom back to document positions', async () => {
+      const editor = await createEditor()
+      const pos = blockPos(editor, 'block_004')
+      await act(async () => {
+        editor.commands.insertContentAt(pos + 1, [
+          { type: 'characterMention', attrs: { characterId: 'character_001' } },
+        ])
+        await nextTick()
+      })
+      expect(restore(editor, { blockId: 'block_004', from: 0, to: 2 })).toBe(true)
+      // The atom costs a document position but no character: the range starts
+      // before it and ends two characters in, i.e. pos+4 rather than pos+3.
+      expect(editor.state.selection.from).toBe(pos + 1)
+      expect(editor.state.selection.to).toBe(pos + 4)
+      expect(readSelection(editor.view)).toMatchObject({
+        blockId: 'block_004',
+        from: 0,
+        to: 2,
+        text: '我被',
+      })
+    })
+
+    it('rejects a range past the block end and leaves the selection alone', async () => {
+      const editor = await createEditor()
+      const pos = blockPos(editor, 'block_004')
+      const node = editor.state.doc.nodeAt(pos)!
+      select(editor, pos + 1, pos + 3)
+      const before = editor.state.selection
+      expect(
+        restore(editor, { blockId: 'block_004', from: 0, to: node.textContent.length + 1 }),
+      ).toBe(false)
+      expect(restore(editor, { blockId: 'block_004', from: 3, to: 2 })).toBe(false)
+      expect(editor.state.selection).toBe(before)
+      expect(readSelection(editor.view)).toMatchObject({ from: 0, to: 2 })
+    })
+
+    it('returns false for a block that is no longer in the document', async () => {
+      const editor = await createEditor()
+      const before = editor.state.selection
+      expect(restore(editor, { blockId: 'block_gone', from: 0, to: 1 })).toBe(false)
+      expect(editor.state.selection).toBe(before)
+    })
   })
 })
 
