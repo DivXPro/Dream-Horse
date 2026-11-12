@@ -764,4 +764,59 @@ describe('ChatPanel 剧本变更卡', () => {
       expect.anything(),
     )
   })
+
+  test('手动打字的批次不出卡片,agent 批次照常出', async () => {
+    renderWithHistory(
+      stubHistory([changeBatch, { ...changeBatch, id: 'm1', source: 'manual', instruction: null }]),
+    )
+
+    const strip = await screen.findByTestId('dl-change-strip')
+    // 修正案 1 只枚举 agent / quick-action / revert;手动输入属于用户自己的手。
+    expect(within(strip).getAllByTestId('dl-change-card')).toHaveLength(1)
+    expect(strip).toHaveTextContent('精简')
+  })
+
+  test('回退失败时提示失败,卡片保持可点', async () => {
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) =>
+      String(input).includes('/history/batches/b1/events')
+        ? new Response('boom', { status: 500 })
+        : jsonResponse({ messages: [], attachments: [] }),
+    ) as unknown as typeof fetch
+    renderWithHistory(stubHistory([changeBatch]), fetchFn)
+
+    const revertButton = await screen.findByTestId('dl-change-revert')
+    fireEvent.click(revertButton)
+
+    // 写失败要说「回退失败」,不能冒用加载失败的文案。
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('回退失败,剧本没有改动'))
+    await waitFor(() => expect(revertButton).toBeEnabled())
+    expect(revertButton).toHaveTextContent('回退')
+    expect(revertButton).not.toHaveTextContent('已回退')
+  })
+
+  test('同时回退两张卡时两张都保持「回退中」', async () => {
+    const pending: Array<() => void> = []
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/history/batches/') && url.endsWith('/events')) {
+        await new Promise<void>((resolve) => pending.push(resolve))
+        return jsonResponse({ batch: { ...changeBatch, blockCount: 0 }, events: [] })
+      }
+      return jsonResponse({ messages: [], attachments: [] })
+    }) as unknown as typeof fetch
+    renderWithHistory(stubHistory([changeBatch, { ...changeBatch, id: 'b2' }]), fetchFn)
+
+    const buttons = await screen.findAllByTestId('dl-change-revert')
+    fireEvent.click(buttons[0]!)
+    fireEvent.click(buttons[1]!)
+
+    // 单槽状态会让后一次回退把前一张的「回退中…」抹掉。
+    await waitFor(() => {
+      expect(buttons[0]).toHaveTextContent('回退中')
+      expect(buttons[1]).toHaveTextContent('回退中')
+    })
+    await act(async () => {
+      for (const resolve of pending) resolve()
+    })
+  })
 })

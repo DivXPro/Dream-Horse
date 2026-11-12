@@ -224,6 +224,7 @@ export const en: typeof zhCN = {
       stale: 'Some of these blocks were edited since, so their changes are not shown',
       loadFailed: 'Could not load this change batch',
       skipped: 'Skipped {{count}} blocks edited by hand since then',
+      revertFailed: 'Revert failed — the script is unchanged',
       running: 'Working on {{resource}}…',
       saved: 'Saved {{resource}}',
       updated: 'Updated {{resource}}',

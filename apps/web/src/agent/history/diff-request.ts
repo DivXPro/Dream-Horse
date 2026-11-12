@@ -30,7 +30,11 @@ export function requestDiff(batchId: string): void {
   emit()
 }
 
-/** Mark the current request as handled (called by the consumer, before loading). */
+/**
+ * Mark the current request as handled: the consumer calls this once the batch is
+ * loaded (or failed to load), not before — clearing first would re-run the
+ * consumer's effect and drop the load already in flight.
+ */
 export function clearDiffRequest(): void {
   if (pendingBatchId === null) return
   pendingBatchId = null

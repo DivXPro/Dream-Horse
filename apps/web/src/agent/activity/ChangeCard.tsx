@@ -28,7 +28,12 @@ export function ChangeCard({
 }: {
   batch: HistoryBatchSummary
   onShowInScript: () => void
-  onRevert: () => void
+  /**
+   * Runs the revert and resolves `true` only when it actually wrote back. A
+   * failed revert must leave the card actionable — locking it would strand the
+   * user with an untouched document and a memory-only strip.
+   */
+  onRevert: () => boolean | Promise<boolean>
   /** The revert run for this batch is in flight. */
   reverting?: boolean
   /**
@@ -39,6 +44,7 @@ export function ChangeCard({
 }) {
   const { t, i18n } = useTranslation()
   // 回退成功后就地锁定,避免同一张卡重复回退(回退本身是新批次,不会被复用)。
+  // 失败(解析出 false)不锁,按钮保持可点。
   const [reverted, setReverted] = useState(batch.source === 'revert')
   const time = new Intl.DateTimeFormat(i18n.language, { hour: '2-digit', minute: '2-digit' }).format(
     batch.startedAt,
@@ -79,8 +85,9 @@ export function ChangeCard({
           variant="ghost"
           disabled={reverting || reverted || revertDisabled}
           onClick={() => {
-            setReverted(true)
-            onRevert()
+            void Promise.resolve(onRevert()).then((ok) => {
+              if (ok) setReverted(true)
+            })
           }}
         >
           <Undo2 className="size-3.5" />

@@ -318,3 +318,20 @@ test('取不到批次事件时提示失败,不进入 diff 模式', async () => {
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith('无法加载这批改动'))
   expect(container.querySelector('.ProseMirror')).toHaveAttribute('contenteditable', 'true')
 })
+
+test('没有 agent 时请求被就地清掉,不会留给下一次挂载', async () => {
+  // 无 agent 就拉不到批次事件:这个请求必须在这里作废,而不是悬着——
+  // 悬着的请求会让下一次挂载(哪怕那会儿 agent 已在)突然进入 diff 模式。
+  const agentless = renderWithRuntime(<ScriptView />)
+  act(() => requestDiff('b1'))
+  agentless.unmount()
+
+  const fetchFn = vi.fn<typeof fetch>(async () => json({ batches: [] }))
+  const { container } = renderWithAgent(fetchFn)
+
+  expect(container.querySelector('.ProseMirror')).toHaveAttribute('contenteditable', 'true')
+  expect(fetchFn).not.toHaveBeenCalledWith(
+    expect.stringContaining('/history/batches/b1/events'),
+    expect.anything(),
+  )
+})

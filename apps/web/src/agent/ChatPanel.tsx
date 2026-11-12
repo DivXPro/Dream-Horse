@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useChat } from '@ai-sdk/react'
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from 'ai'
 import type { UIMessage } from 'ai'
@@ -23,7 +23,17 @@ import type { AgentPromptRequest } from './prompt-request.js'
 import { agentTurnContext } from './turn-context.js'
 
 /** Stable empty snapshot: the strip renders nothing while no batch exists. */
-const NO_RECENT_BATCHES: HistoryBatchSummary[] = []
+const NO_RECENT_BATCHES: readonly HistoryBatchSummary[] = []
+/**
+ * Amendment 1 enumerates which batches get a card. Raw typing is recorded too
+ * (one batch per typing pause), but those changes belong to the user's own
+ * hands and have neither an instruction nor a revert worth offering.
+ */
+const CHANGE_CARD_SOURCES: ReadonlySet<HistoryBatchSummary['source']> = new Set([
+  'agent',
+  'quick-action',
+  'revert',
+])
 function noopSubscribe(): () => void {
   return () => {}
 }
@@ -249,7 +259,12 @@ function ChatSurface({
     subscribeBatches,
     () => history?.getRecentBatches() ?? NO_RECENT_BATCHES,
   )
-  const [revertingBatchId, setRevertingBatchId] = useState<string | null>(null)
+  const changeBatches = useMemo(
+    () => recentBatches.filter((batch) => CHANGE_CARD_SOURCES.has(batch.source)),
+    [recentBatches],
+  )
+  // Set 而非单值:同时回退两张卡时,后一张不能把前一张的「回退中…」抹掉。
+  const [revertingBatchIds, setRevertingBatchIds] = useState<Set<string>>(new Set())
   const showInScript = useCallback(
     (batch: HistoryBatchSummary) => {
       // 「在剧本中查看」要落到这一集的活编辑器上:先切路由(从分镜/其他视图回来也一样),
@@ -265,8 +280,8 @@ function ChatSurface({
     [navigate, runtime.dramaId],
   )
   const revert = useCallback(
-    async (batch: HistoryBatchSummary) => {
-      setRevertingBatchId(batch.id)
+    async (batch: HistoryBatchSummary): Promise<boolean> => {
+      setRevertingBatchIds((ids) => new Set(ids).add(batch.id))
       try {
         const { skipped } = await revertBatch({
           agent,
@@ -278,10 +293,17 @@ function ChatSurface({
         })
         // 被跳过的块都是「此后被手动改过」的部分:必须说出来,不能静默丢弃。
         if (skipped.length > 0) toast.info(t('agent.change.skipped', { count: skipped.length }))
+        return true
       } catch {
-        toast.error(t('agent.change.loadFailed'))
+        // 写失败要说清是「回退失败」:卡片据此保持可点,文档其实没动。
+        toast.error(t('agent.change.revertFailed'))
+        return false
       } finally {
-        setRevertingBatchId(null)
+        setRevertingBatchIds((ids) => {
+          const next = new Set(ids)
+          next.delete(batch.id)
+          return next
+        })
       }
     },
     [agent, history, runtime, t],
@@ -455,20 +477,20 @@ function ChatSurface({
         onRetry={() => void chat.regenerate()}
         onEditMessage={editMessage}
       />
-      {/* 变更卡条:最近完成的批次,最新的在上。摘要一行而已(diff 只在剧本编辑器里
-          看),回退入口也在这里。 */}
-      {recentBatches.length > 0 && (
+      {/* 变更卡条:最近完成的 agent / 快捷动作 / 回退批次(手动打字的批次不占位),
+          最新的在上。摘要一行而已(diff 只在剧本编辑器里看),回退入口也在这里。 */}
+      {changeBatches.length > 0 && (
         <div
           data-testid="dl-change-strip"
           className="max-h-32 shrink-0 space-y-1 overflow-y-auto border-t border-border px-2 py-1.5"
         >
-          {recentBatches.map((batch) => (
+          {changeBatches.map((batch) => (
             <ChangeCard
               key={batch.id}
               batch={batch}
               onShowInScript={() => showInScript(batch)}
-              onRevert={() => void revert(batch)}
-              reverting={revertingBatchId === batch.id}
+              onRevert={() => revert(batch)}
+              reverting={revertingBatchIds.has(batch.id)}
               // 回退本身也是批次,再回退会绕圈;没有 recorder 时回退写不进历史。
               revertDisabled={batch.revertOf !== null || history === null}
             />

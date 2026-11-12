@@ -167,9 +167,10 @@ export class HistoryRecorder {
   /**
    * Finished batches, newest first, capped at `RECENT_BATCH_LIMIT`. The same
    * array identity is returned until the next batch lands, so it can back
-   * `useSyncExternalStore` directly.
+   * `useSyncExternalStore` directly. Read-only: mutating it in place would
+   * corrupt the snapshot React compares against.
    */
-  getRecentBatches(): HistoryBatchSummary[] {
+  getRecentBatches(): readonly HistoryBatchSummary[] {
     return this.recentBatches
   }
 

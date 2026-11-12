@@ -194,7 +194,13 @@ export function ScriptView() {
     onExit: () => void
   } | null>(null)
   useEffect(() => {
-    if (!diffRequest || !agent) return
+    if (!diffRequest) return
+    // 没有 agent 就拉不到批次事件。请求必须在这里清掉:否则它一直挂着,
+    // 下次挂载(即使那会儿 agent 已在)会突然进入一个没人要求的 diff 模式。
+    if (!agent) {
+      clearDiffRequest()
+      return
+    }
     let cancelled = false
     loadBatchChanges({ agent, dramaId: session.dramaId, batchId: diffRequest, session })
       .then(({ changes, stale }) => {

@@ -225,6 +225,7 @@ export const ja: typeof zhCN = {
       stale: 'その後手で編集されたブロックの変更は表示されません',
       loadFailed: 'この変更を読み込めませんでした',
       skipped: 'その後手で編集された {{count}} ブロックをスキップしました',
+      revertFailed: '取り消しに失敗しました(スクリプトは変更されていません)',
       running: '{{resource}}を処理中…',
       saved: '{{resource}}を保存しました',
       updated: '{{resource}}を更新しました',

@@ -218,6 +218,7 @@ export const zhCN = {
       stale: '部分块此后已被修改,这些块的改动不会显示',
       loadFailed: '无法加载这批改动',
       skipped: '已跳过 {{count}} 个被手动修改过的块',
+      revertFailed: '回退失败,剧本没有改动',
       running: '正在处理{{resource}}…',
       saved: '已保存{{resource}}',
       updated: '已更新{{resource}}',

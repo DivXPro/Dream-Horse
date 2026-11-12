@@ -116,8 +116,27 @@ test('a missing before/after body reads as empty text instead of throwing', asyn
     { blockId: actionBlockId, kind: 'insert', beforeText: '', afterText: '新块' },
     { blockId: 'block_gone', kind: 'delete', beforeText: '被删的', afterText: '' },
   ])
-  // 删除的块本来就不在文档里:它没有可装饰的锚点,不算"过期"。
+  // 删除的块本来就不在文档里:它没有可装饰的锚点,不单独计入 stale;这批里
+  // 还有一条画得出来的 insert,所以不算过期。
   expect(result.stale).toBe(false)
+})
+
+test('a batch made only of deletes counts as stale: nothing in it can be decorated', async () => {
+  const { session, episodeId, actionBlockId } = setup()
+  const before = currentLocation(session, episodeId, actionBlockId)
+  session.deleteBlockNode(actionBlockId)
+
+  const result = await loadBatchChanges({
+    agent: agentFor([event({ blockId: actionBlockId, kind: 'delete', before, after: null })]),
+    dramaId: 'd1',
+    batchId: 'b1',
+    session,
+  })
+
+  // 装饰插件无法给缺席的块落笔:不进 stale 的话,用户会看到带零个装饰的只读
+  // 编辑器,以为这批什么都没改。
+  expect(result.changes).toHaveLength(1)
+  expect(result.stale).toBe(true)
 })
 
 test('flags staleness when a block no longer holds the text the batch produced', async () => {
