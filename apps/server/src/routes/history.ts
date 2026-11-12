@@ -267,8 +267,58 @@ export function historyRoutes(app: FastifyInstance): void {
       parsed.push(batch)
     }
 
+    // 事件 id 是全局主键,凡是本请求的 scoped delete 清不掉、插入时必然撞主键的行,
+    // 一律先转成 409。这一步必须排在所有写入之前 —— 否则单批次 409 会留下幽灵批次行
+    // (blockCount: 0 出现在 GET /history/batches)。
+    if (eventIds.size > 0) {
+      const existingEvents = await db
+        .select({
+          id: scriptEditEvent.id,
+          dramaId: scriptEditEvent.dramaId,
+          batchId: scriptEditEvent.batchId,
+        })
+        .from(scriptEditEvent)
+        .where(inArray(scriptEditEvent.id, [...eventIds]))
+      const clashes = existingEvents.filter(
+        (row) => row.dramaId !== dramaId || !batchIds.has(row.batchId),
+      )
+      if (clashes.length > 0) {
+        // 两种原因的区分:冲突事件所在批次若正是本请求要写的批次、且该批次属于别的剧目,
+        // 根因是批次 id 被跨剧目占用(BATCH_NOT_OWNED);否则是事件 id 在本剧目内被
+        // 其它批次占用、或事件本身属于别的剧目(EVENT_ID_CONFLICT)。
+        const owningBatches = await db
+          .select({ id: scriptEditBatch.id, dramaId: scriptEditBatch.dramaId })
+          .from(scriptEditBatch)
+          .where(
+            inArray(scriptEditBatch.id, [...new Set(clashes.map((row) => row.batchId))]),
+          )
+        const foreignBatchIds = new Set(
+          owningBatches.filter((row) => row.dramaId !== dramaId).map((row) => row.id),
+        )
+        const hijacked = clashes.find(
+          (row) => batchIds.has(row.batchId) && foreignBatchIds.has(row.batchId),
+        )
+        if (hijacked) {
+          return reply.code(409).send({
+            error: {
+              code: 'BATCH_NOT_OWNED',
+              message: `batch ${hijacked.batchId} belongs to another drama`,
+            },
+          })
+        }
+        return reply.code(409).send({
+          error: {
+            code: 'EVENT_ID_CONFLICT',
+            message: `event ${clashes[0]!.id} already exists outside this batch`,
+          },
+        })
+      }
+    }
+
     // 与 entities.ts 的 props / world-settings 同理:setWhere 让冲突分支只在
     // 该 id 属于本剧目时生效,返回空行即跨剧目抢占 → 409,无竞态窗口。
+    // 这里是归属的权威裁决(上面的预检只是把常见情形提前成无写入的 409,
+    // 并发抢占仍由 returning 的空结果兜住)。
     for (const batch of parsed) {
       const written = await db
         .insert(scriptEditBatch)
@@ -309,28 +359,6 @@ export function historyRoutes(app: FastifyInstance): void {
       if (written.length === 0) {
         return reply.code(409).send({
           error: { code: 'BATCH_NOT_OWNED', message: `batch ${batch.id} belongs to another drama` },
-        })
-      }
-    }
-
-    // 事件 id 是全局主键,凡是本请求的 scoped delete 清不掉、插入时必然撞主键的行,
-    // 一律先转成 409。批次归属已由上面的 upsert 裁决(无竞态),所以跨剧目占用批次
-    // 的载荷在这里已经返回 BATCH_NOT_OWNED,不会走到事件冲突这条分支。
-    if (eventIds.size > 0) {
-      const existingEvents = await db
-        .select({
-          id: scriptEditEvent.id,
-          dramaId: scriptEditEvent.dramaId,
-          batchId: scriptEditEvent.batchId,
-        })
-        .from(scriptEditEvent)
-        .where(inArray(scriptEditEvent.id, [...eventIds]))
-      const clash = existingEvents.find(
-        (row) => row.dramaId !== dramaId || !batchIds.has(row.batchId),
-      )
-      if (clash) {
-        return reply.code(409).send({
-          error: { code: 'EVENT_ID_CONFLICT', message: `event ${clash.id} already exists outside this batch` },
         })
       }
     }
@@ -439,14 +467,20 @@ export function historyRoutes(app: FastifyInstance): void {
           eq(scriptEditEvent.dramaId, dramaId),
         ),
       )
-      .orderBy(asc(scriptEditEvent.sequence))
+      .orderBy(asc(scriptEditEvent.sequence), asc(scriptEditEvent.id))
     const events = rows
       .flatMap((row) => {
         const batch = byId.get(row.batchId)
         return batch ? [toEventDto(row, batch)] : []
       })
-      // 先按批次 startedAt,再按批次内 sequence;两者都比 SQLite rowid 顺序可移植。
-      .sort((a, b) => a.batchStartedAt - b.batchStartedAt || a.sequence - b.sequence)
+      // 先按批次 startedAt,再按批次内 sequence,同 sequence 用事件 id 打破平局;
+      // 这些都比 SQLite rowid 顺序可移植。
+      .sort(
+        (a, b) =>
+          a.batchStartedAt - b.batchStartedAt ||
+          a.sequence - b.sequence ||
+          a.id.localeCompare(b.id),
+      )
 
     return { events }
   })

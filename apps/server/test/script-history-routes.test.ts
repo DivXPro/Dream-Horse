@@ -242,6 +242,33 @@ test('events come back ordered by sequence within their batch', async () => {
   ).toEqual(['seq_ev_0', 'seq_ev_1'])
 })
 
+test('events with the same sequence come back ordered by id', async () => {
+  const episode = 'ep-tie'
+  const posted = await postBatches(drama, [
+    batchPayload({
+      id: 'batch_tie',
+      episodeId: episode,
+      startedAt: 8000,
+      finishedAt: 8500,
+      // 同 sequence 时按事件 id 升序打破平局,与上报顺序无关。
+      events: [
+        { id: 'tie_zz', blockId: 'b1', sceneId: null, kind: 'insert', beforeJson: null, afterJson: '{}', sequence: 0 },
+        { id: 'tie_aa', blockId: 'b2', sceneId: null, kind: 'insert', beforeJson: null, afterJson: '{}', sequence: 0 },
+      ],
+    }),
+  ])
+  expect(posted.statusCode).toBe(204)
+
+  const forRebuild = await app.inject({
+    method: 'GET',
+    url: historyUrl(drama, `events?episodeId=${episode}`),
+  })
+  expect(forRebuild.json().events.map((event: { id: string }) => event.id)).toEqual([
+    'tie_aa',
+    'tie_zz',
+  ])
+})
+
 test('event reads stay scoped to the drama, not just the batch id', async () => {
   // 模拟并发双写同一 batch id 后可能遗留的错挂行:batchId 指向本剧目批次,
   // dramaId 却是别的剧目。三个读路径都必须无视它。
@@ -442,6 +469,31 @@ test('batch detail returns 404 for unknown or foreign batches', async () => {
   ])
   expect(eventHijack.statusCode).toBe(409)
   expect(eventHijack.json().error.code).toBe('EVENT_ID_CONFLICT')
+  // 冲突必须在任何写入之前判定:被拒的载荷不得留下幽灵批次行
+  // (否则它会以 blockCount: 0 出现在 GET /history/batches)。
+  expect(
+    await app.db.select().from(scriptEditBatch).where(eq(scriptEditBatch.id, 'foreign_batch_2')),
+  ).toHaveLength(0)
+
+  // 同一剧目内把同一事件 id 换到另一个批次重报:仍是事件 id 冲突(不是批次归属问题),
+  // 同样不得留下被拒载荷的批次行。
+  const reusedInNewBatch = await postBatches(drama, [
+    batchPayload({
+      id: 'batch_reuse_target',
+      episodeId: 'ep1',
+      events: [
+        { id: 'event_1', blockId: 'b1', sceneId: null, kind: 'insert', beforeJson: null, afterJson: '{}' },
+      ],
+    }),
+  ])
+  expect(reusedInNewBatch.statusCode).toBe(409)
+  expect(reusedInNewBatch.json().error.code).toBe('EVENT_ID_CONFLICT')
+  expect(
+    await app.db
+      .select()
+      .from(scriptEditBatch)
+      .where(eq(scriptEditBatch.id, 'batch_reuse_target')),
+  ).toHaveLength(0)
 })
 
 test('POST /history/batches rejects malformed payloads with 400', async () => {
