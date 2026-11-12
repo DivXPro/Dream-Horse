@@ -26,7 +26,8 @@ CREATE TABLE `script_edit_event` (
 	`blockId` text NOT NULL,
 	`kind` text NOT NULL,
 	`beforeJson` text,
-	`afterJson` text
+	`afterJson` text,
+	FOREIGN KEY (`batchId`) REFERENCES `script_edit_batch`(`id`) ON UPDATE no action ON DELETE cascade
 );
 --> statement-breakpoint
 CREATE INDEX `script_edit_event_batch_idx` ON `script_edit_event` (`batchId`);--> statement-breakpoint

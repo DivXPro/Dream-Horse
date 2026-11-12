@@ -465,7 +465,9 @@ export const scriptEditEvent = sqliteTable(
     id: text('id').primaryKey(),
     dramaId: text('dramaId').notNull(),
     userId: text('userId').notNull().default(LOCAL_USER_ID),
-    batchId: text('batchId').notNull(),
+    batchId: text('batchId')
+      .notNull()
+      .references(() => scriptEditBatch.id, { onDelete: 'cascade' }),
     episodeId: text('episodeId').notNull(),
     sceneId: text('sceneId'),
     blockId: text('blockId').notNull(),

@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "03499600-1e04-4cf8-80d0-fab32a37a771",
+  "id": "b0165297-1864-4470-a083-cd8701239ed6",
   "prevId": "e9da5794-a5a5-4691-bb5f-3ed206a0646d",
   "tables": {
     "agent_attachment_quota_reservations": {
@@ -2116,7 +2116,21 @@
           "isUnique": false
         }
       },
-      "foreignKeys": {},
+      "foreignKeys": {
+        "script_edit_event_batchId_script_edit_batch_id_fk": {
+          "name": "script_edit_event_batchId_script_edit_batch_id_fk",
+          "tableFrom": "script_edit_event",
+          "tableTo": "script_edit_batch",
+          "columnsFrom": [
+            "batchId"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {}

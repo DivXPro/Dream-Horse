@@ -26,3 +26,29 @@ test('script edit batch defaults the local user and stores events by batch', asy
   expect(events).toHaveLength(1)
   expect(events[0]).toMatchObject({ kind: 'update', blockId: 'b1', userId: LOCAL_USER_ID })
 })
+
+test('deleting a batch cascades to its events', async () => {
+  const db = createDb(':memory:', migrationsFolder)
+  await db.insert(scriptEditBatch).values({
+    id: 'batch_2', dramaId: 'd1', episodeId: 'ep1', source: 'agent',
+    baseVersion: 'v1', version: 'v2', complete: true,
+    startedAt: 3, finishedAt: 4,
+  })
+  await db.insert(scriptEditEvent).values([
+    {
+      id: 'event_2a', dramaId: 'd1', batchId: 'batch_2', episodeId: 'ep1',
+      sceneId: 'sc1', blockId: 'b1', kind: 'delete',
+      beforeJson: '{"node":{"type":"action"}}', afterJson: null,
+    },
+    {
+      id: 'event_2b', dramaId: 'd1', batchId: 'batch_2', episodeId: 'ep1',
+      sceneId: 'sc2', blockId: 'b2', kind: 'insert',
+      beforeJson: null, afterJson: '{"node":{"type":"action"}}',
+    },
+  ])
+
+  await db.delete(scriptEditBatch).where(eq(scriptEditBatch.id, 'batch_2'))
+
+  const events = await db.select().from(scriptEditEvent)
+  expect(events).toHaveLength(0)
+})
