@@ -5,6 +5,7 @@ import type { UIMessage, UIMessageChunk } from 'ai'
 import { toast } from 'sonner'
 import { initI18n } from '../i18n/index.js'
 import { ChatPanel } from './ChatPanel.js'
+import { clearSelectionContext, publishSelectionContext } from './selection-context.js'
 import { useDiffRequest } from './history/diff-request.js'
 import type { HistoryRecorder } from './history/recorder.js'
 import type { HistoryBatchSummary } from './history/api.js'
@@ -16,7 +17,11 @@ vi.mock('sonner', () => ({
   toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
 }))
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  // 待发选区是模块级 store:不清掉会溜到本文件的下一个用例。
+  clearSelectionContext()
+})
 
 beforeEach(async () => {
   localStorage.clear()
@@ -857,5 +862,53 @@ describe('ChatPanel 剧本变更卡', () => {
     await act(async () => {
       for (const resolve of pending) resolve()
     })
+  })
+})
+
+describe('ChatPanel 剧本选区待发卡', () => {
+  const selection = {
+    episodeId: 'episode_001',
+    blockType: 'action',
+    preview: '雨水顺着铁皮屋顶滴落。',
+    anchors: [{ blockId: 'block_002', from: 0, to: 10 }],
+  }
+
+  function renderWithSelection() {
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/agent/chat')) return sseChatResponse()
+      if (url.includes('/messages')) return jsonResponse({ messages: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+    renderPanel(fetchFn)
+  }
+
+  test('发布中的选区显示在输入区上方,移除后消失', async () => {
+    renderWithSelection()
+    await screen.findByPlaceholderText(/让 Dream Loom（织梦机）帮你/)
+    expect(screen.queryByTestId('dl-selection-card')).toBeNull()
+
+    act(() => publishSelectionContext(selection))
+
+    const card = screen.getByTestId('dl-selection-card')
+    expect(card).toHaveAttribute('data-variant', 'pending')
+    expect(card).toHaveTextContent('雨水顺着铁皮屋顶滴落。')
+    // 卡片在 composer 之前(视口上方),不是气泡里。
+    const composer = screen.getByTestId('pi-composer')
+    expect(card.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: '移除选区' }))
+    expect(screen.queryByTestId('dl-selection-card')).toBeNull()
+  })
+
+  test('发送消息会清掉待发选区', async () => {
+    renderWithSelection()
+    await screen.findByPlaceholderText(/让 Dream Loom（织梦机）帮你/)
+    act(() => publishSelectionContext(selection))
+    expect(screen.getByTestId('dl-selection-card')).toBeInTheDocument()
+
+    typeAndSend('hi')
+    await screen.findByText('你好')
+    expect(screen.queryByTestId('dl-selection-card')).toBeNull()
   })
 })

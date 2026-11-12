@@ -40,6 +40,7 @@ import { loadBatchChanges } from '../agent/history/useBatchChanges.js'
 import { requestRewrite, spliceSelection } from '../agent/history/rewrite-client.js'
 import type { RewriteAction } from '../agent/history/rewrite-client.js'
 import { requestAgentPrompt } from '../agent/prompt-request.js'
+import { clearSelectionContext, publishSelectionContext } from '../agent/selection-context.js'
 import { buildSelectionPrompt } from '../agent/selection-prompt.js'
 import { SelectionPromptComposer } from './SelectionPromptComposer.js'
 import { buildRewriteContext } from './script-rewrite-context.js'
@@ -420,6 +421,8 @@ export function ScriptView() {
     return () => {
       abortRef.current?.abort()
       previewBuffer.current = ''
+      // 离开本集/本视图后编辑器里不再有选区:聊天面板的待发卡片也跟着撤。
+      clearSelectionContext()
     }
   }, [episodeId])
 
@@ -431,6 +434,22 @@ export function ScriptView() {
   const quickRewriteBar = useMemo<SelectionActionBarComponent>(
     () =>
       function QuickRewriteBar(props) {
+        // 选区快照既服务浮动操作条,也是 PI 输入区上方待发卡片的来源:
+        // 打开指令框后操作条会把快照清空,但指令框仍代表这次选区,所以
+        // 有 customEdit 时以它为准。
+        const pending = customEdit ?? props.selection
+        useEffect(() => {
+          publishSelectionContext(
+            pending
+              ? {
+                  episodeId,
+                  blockType: pending.blockType,
+                  preview: pending.text,
+                  anchors: pending.anchors,
+                }
+              : null,
+          )
+        }, [episodeId, pending])
         // One surface at a time: the instruction box replaces the bar, and the
         // editor can still report the old selection while the box is open.
         if (customEdit) return null

@@ -2,7 +2,9 @@ import '@testing-library/jest-dom/vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { toast } from 'sonner'
+import { SELECTION_CHANGE_EVENT } from '@dreamloom/script-react'
 import { ScriptView } from './ScriptView.js'
+import { useSelectionContext } from '../agent/selection-context.js'
 import { createTestRuntime, renderWithRuntime } from '../../test/helpers.js'
 import { AppRuntimeContext } from '../runtime.js'
 import type { AgentClientConfig } from '../agent/api.js'
@@ -336,4 +338,61 @@ test('没有 agent 时请求被就地清掉,不会留给下一次挂载', async 
     expect.stringContaining('/history/batches/b1/events'),
     expect.anything(),
   )
+})
+
+/** Reads the pending-selection store through its public hook. */
+function SelectionProbe() {
+  const selection = useSelectionContext()
+  return (
+    <div data-testid="dl-selection-probe">
+      {selection
+        ? `${selection.episodeId}|${selection.blockType ?? ''}|${selection.preview}|${selection.anchors.length}`
+        : 'none'}
+    </div>
+  )
+}
+
+test('剧本选区变化发布成待发上下文，选区清空后撤下', async () => {
+  const runtime = createTestRuntime()
+  const { container } = render(
+    <AppRuntimeContext.Provider value={runtime}>
+      <ScriptView />
+      <SelectionProbe />
+    </AppRuntimeContext.Provider>,
+  )
+  const dom = await waitFor(() => {
+    const element = container.querySelector<HTMLElement>('.ProseMirror')
+    if (!element) throw new Error('editor not mounted yet')
+    return element
+  })
+  expect(screen.getByTestId('dl-selection-probe')).toHaveTextContent('none')
+
+  const snapshot = {
+    blockId: 'block_002',
+    blockType: 'action',
+    from: 0,
+    to: 4,
+    text: '雨水顺着',
+    rect: { left: 0, top: 0, width: 10, height: 10 },
+    wholeBlock: false,
+    crossBlock: false,
+    anchors: [{ blockId: 'block_002', from: 0, to: 4 }],
+  }
+  // The bar host publishes snapshots as DOM events; retry until its listener
+  // is attached (the editor instance mounts a tick after the DOM node).
+  await waitFor(() => {
+    act(() => {
+      dom.dispatchEvent(
+        new CustomEvent(SELECTION_CHANGE_EVENT, { detail: { selection: snapshot } }),
+      )
+    })
+    expect(screen.getByTestId('dl-selection-probe')).toHaveTextContent(
+      'episode_001|action|雨水顺着|1',
+    )
+  })
+
+  act(() => {
+    dom.dispatchEvent(new CustomEvent(SELECTION_CHANGE_EVENT, { detail: { selection: null } }))
+  })
+  expect(screen.getByTestId('dl-selection-probe')).toHaveTextContent('none')
 })

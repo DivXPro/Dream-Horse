@@ -20,6 +20,8 @@ import type { HistoryBatchSummary } from './history/api.js'
 import { revertBatch } from './history/revert.js'
 import { MessageList } from './MessageList.js'
 import type { AgentPromptRequest } from './prompt-request.js'
+import { SelectionCard } from './SelectionCard.js'
+import { clearSelectionContext, useSelectionContext } from './selection-context.js'
 import { agentTurnContext } from './turn-context.js'
 
 /** Stable empty snapshot: the strip renders nothing while no batch exists. */
@@ -140,6 +142,8 @@ function ChatSurface({
   onPendingPromptSent: (() => void) | undefined
 }) {
   const { t } = useTranslation()
+  // 编辑器里选中的剧本片段:由 ScriptView 发布,在发出去之前悬在输入区上方。
+  const selectionContext = useSelectionContext()
   // 「在剧本中查看」跳转到变更所属剧集:聊天面板悬浮在所有视图之上,当前路由
   // 可能停在分镜、人物甚至另一个剧集。
   const { navigate } = useHashRoute()
@@ -327,6 +331,8 @@ function ChatSurface({
       parts: [{ type: 'text', text: request.text }, ...dataParts],
       ...(request.references?.length ? { metadata: { references: request.references } } : {}),
     })
+    // 选区已经作为 message part 发出,待发卡片到此为止。
+    clearSelectionContext()
     onPendingPromptSent?.()
   }, [busy, chat, pendingPrompt, onPendingPromptSent])
 
@@ -440,6 +446,7 @@ function ChatSurface({
     ]
     setInput('')
     setDrafts([])
+    clearSelectionContext()
     void chat.sendMessage({ parts })
   }, [input, drafts, busy, deletingKeys, chat])
 
@@ -507,6 +514,15 @@ function ChatSurface({
           的 textarea + 底行(左侧附件,右侧金属环发送按钮)。金属环为纯 CSS
           近似(见 app.css .dl-metal-send),不引入 WebGL 依赖。 */}
       <div className="border-t border-border p-2">
+        {selectionContext !== null && (
+          <div className="mb-1.5">
+            <SelectionCard
+              selection={selectionContext}
+              variant="pending"
+              onRemove={clearSelectionContext}
+            />
+          </div>
+        )}
         <div
           data-testid="pi-composer"
           className="rounded-[22px] border border-border bg-card p-3 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_32px_-12px_rgba(0,0,0,0.12)]"

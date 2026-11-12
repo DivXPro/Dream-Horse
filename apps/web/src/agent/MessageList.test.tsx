@@ -118,6 +118,34 @@ describe('MessageList', () => {
     expect(container.querySelectorAll('[data-role="assistant"]').length).toBe(1)
   })
 
+  test('a user selection part renders as a sent card next to the text', () => {
+    const messages: UIMessage[] = [
+      {
+        id: 'm1',
+        role: 'user',
+        parts: [
+          { type: 'text', text: '精简一下' },
+          {
+            type: 'data-selection',
+            data: {
+              episodeId: 'episode_001',
+              anchors: [{ blockId: 'block_002', from: 0, to: 5 }],
+              preview: '她轻轻推开窗。',
+            },
+          },
+        ],
+      },
+    ]
+    render(<MessageList messages={messages} status="ready" />)
+
+    const card = screen.getByTestId('dl-selection-card')
+    expect(card).toHaveAttribute('data-variant', 'sent')
+    expect(card).toHaveTextContent('她轻轻推开窗。')
+    // 文本 part 照旧单独渲染,选区卡片不吞掉正文。
+    expect(screen.getByText('精简一下')).toBeDefined()
+    expect(card.closest('[data-role="user"]')).not.toBeNull()
+  })
+
   test('tool parts render as ToolCard inside the flow', () => {
     const messages: UIMessage[] = [
       {

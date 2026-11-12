@@ -318,7 +318,7 @@ test('refuses to rewrite a block that holds inline mentions', async () => {
 
   // A whole-text commit would drop the atoms: no request is sent at all.
   await waitFor(() =>
-    expect(toast.info).toHaveBeenCalledWith('该块含 @人物 引用,请用「用 AI 编辑…」改写'),
+    expect(toast.info).toHaveBeenCalledWith('该块含 @人物 引用,请用「用 AI 编辑」改写'),
   )
   expect(fetchFn).not.toHaveBeenCalled()
   expect(container.querySelector('.dl-preview-text')).toBeNull()

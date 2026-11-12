@@ -14,6 +14,8 @@ import { groupAssistantParts } from './message-activity.js'
 import { ThinkingActivity } from './activity/ThinkingActivity.js'
 import { ReadToolGroup } from './activity/ReadToolGroup.js'
 import { ResourceChangeCard } from './activity/ResourceChangeCard.js'
+import { SelectionCard } from './SelectionCard.js'
+import type { SelectionContext } from './selection-context.js'
 import { useSmoothedText } from './smoothed-text.js'
 
 type ChatStatus = 'submitted' | 'streaming' | 'ready' | 'error'
@@ -79,6 +81,26 @@ function UserText({ text }: { text: string }) {
       </button>
     </>
   )
+}
+
+/**
+ * The selection a user message carries as a `data-selection` part. The payload
+ * is untyped on the wire (it is `data-<key>` from `buildSelectionPrompt`), so
+ * read it defensively: a malformed part renders nothing rather than throwing
+ * inside the transcript.
+ */
+function selectionOfPart(part: UIMessage['parts'][number]): SelectionContext | null {
+  if (part.type !== 'data-selection') return null
+  const data = part.data as Partial<SelectionContext> | null | undefined
+  if (
+    !data ||
+    typeof data.episodeId !== 'string' ||
+    typeof data.preview !== 'string' ||
+    !Array.isArray(data.anchors)
+  ) {
+    return null
+  }
+  return { episodeId: data.episodeId, preview: data.preview, anchors: data.anchors }
 }
 
 /** 提取用户消息的全部文本(编辑器的初始内容)。 */
@@ -347,6 +369,8 @@ export function MessageList({
                 {m.parts.map((part, i) => {
                   if (part.type === 'text') return <UserText key={i} text={part.text} />
                   if (part.type === 'file') return attachmentLink(part, String(i))
+                  const selection = selectionOfPart(part)
+                  if (selection) return <SelectionCard key={i} selection={selection} variant="sent" />
                   return null
                 })}
               </>
