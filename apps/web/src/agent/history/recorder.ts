@@ -252,6 +252,11 @@ export class HistoryRecorder {
 
   /** Detach every non-empty pending batch, stamped with the current version. */
   private takePendingBatches(): HistoryBatchPayload[] {
+    // `revertOf` marks at most one batch — the batch created next. Clearing it at
+    // the top (before the early return) keeps a turn that writes nothing from
+    // leaking the marker onto whatever the user edits afterwards; batches already
+    // created hold their own copy.
+    this.revertOf = null
     if (this.pending.size === 0) return []
     const version = bytesToBase64(this.session.getVersionBytes())
     const finishedAt = this.now()
@@ -275,7 +280,6 @@ export class HistoryRecorder {
         events: [...batch.events.values()],
       })
     }
-    this.revertOf = null
     return batches
   }
 

@@ -165,6 +165,27 @@ test('deletes the block an insert added', async () => {
   expect(session.getBlockNodeName(actionBlockId)).toBeUndefined()
 })
 
+test('skips an inserted block the user retyped since', async () => {
+  const { session, episodeId, actionBlockId } = setup()
+  const after = currentLocation(session, episodeId, actionBlockId)
+  session.setBlockText(actionBlockId, '用户重写的台词')
+  const outcome = await revertBatch({
+    agent: {} as never,
+    dramaId: 'd1',
+    session,
+    history: null,
+    batchId: 'b1',
+    loadEvents: async () => [
+      event({ blockId: actionBlockId, kind: 'insert', before: null, after }),
+    ],
+  })
+  // 插入回退要删块,但块里的内容已经不是该批次写下的那份:留着,报 skipped。
+  expect(outcome.applied).toEqual([])
+  expect(outcome.skipped).toEqual([actionBlockId])
+  expect(session.getBlockNodeName(actionBlockId)).toBe('action')
+  expect(session.getBlockText(actionBlockId)).toBe('用户重写的台词')
+})
+
 test('re-creates a deleted block after its recorded anchor', async () => {
   const { session, episodeId, actionBlockId } = setup()
   const before = currentLocation(session, episodeId, actionBlockId)
@@ -185,6 +206,27 @@ test('re-creates a deleted block after its recorded anchor', async () => {
   expect(blocks).toHaveLength(2)
   expect(blocks[1]!.blockId).not.toBe(actionBlockId)
   expect(blocks[1]!.text).toBe('改后文本')
+})
+
+test('skips re-creating a deleted block whose recorded text was empty', async () => {
+  const { session, episodeId, actionBlockId } = setup()
+  // 批次要重建的是一个空文本块,而 `appendBlocks` 拒绝空文本(默认分支
+  // `block.text.trim()` 为空即 INVALID_INPUT),所以这条删除只能留在 skipped。
+  const before = withText(currentLocation(session, episodeId, actionBlockId), '')
+  expect(deleteBlock(session, actionBlockId).ok).toBe(true)
+  const outcome = await revertBatch({
+    agent: {} as never,
+    dramaId: 'd1',
+    session,
+    history: null,
+    batchId: 'b1',
+    loadEvents: async () => [
+      event({ blockId: actionBlockId, kind: 'delete', before, after: null }),
+    ],
+  })
+  expect(outcome.applied).toEqual([])
+  expect(outcome.skipped).toEqual([actionBlockId])
+  expect(session.getEpisodeBlocks(episodeId)).toHaveLength(1)
 })
 
 test('records the revert as its own batch and always closes the turn', async () => {
@@ -325,4 +367,74 @@ test('lands the revert in history as its own tagged batch', async () => {
   )
   expect(manual?.source).toBe('manual')
   expect(manual?.revertOf).toBeNull()
+})
+
+test('a revert that applies nothing does not tag the next manual edit', async () => {
+  const session = createDramaSession({ dramaId: 'd1', episodes: {} })
+  const { episodeId } = session.createEpisodeTree({ title: 'EP1' })
+  const blocks = session.getEpisodeBlocks(episodeId)
+  const heading = blocks[0]!
+  if (heading.type !== 'sceneHeading') {
+    throw new Error('fixture: episode must open with a scene heading')
+  }
+  const actionBlockId = blocks[1]!.blockId as BlockId
+  const extraBlockId = 'block_extra' as BlockId
+  session.insertContentBlocks({
+    episodeId,
+    sceneId: heading.sceneId,
+    afterBlockId: actionBlockId,
+    nodes: [{ type: 'action', blockId: extraBlockId, text: '第二块' }],
+  })
+
+  const posts: HistoryBatchPayload[] = []
+  const recorder = new HistoryRecorder({
+    session,
+    post: async (batches) => {
+      posts.push(...batches)
+    },
+    now: () => 1000,
+  })
+  const stop = recorder.start()
+
+  recorder.beginAgentTurn({ source: 'agent', toolName: 'update_block' })
+  session.transaction(() => session.setBlockText(actionBlockId, '改后文本'), 'setBlockText')
+  await recorder.endAgentTurn()
+  const original = posts[0]!
+  const originalEvents: HistoryEvent[] = original.events.map((payload) => ({
+    ...payload,
+    batchId: original.id,
+    episodeId,
+    source: 'agent',
+    batchStartedAt: original.startedAt,
+    instruction: null,
+    agentMessageId: null,
+    toolName: 'update_block',
+    revertOf: null,
+  }))
+
+  // 用户在回退前改了这块:回退整批跳过,一笔都写不进文档。
+  session.transaction(() => session.setBlockText(actionBlockId, '用户又改了'), 'setBlockText')
+
+  const outcome = await revertBatch({
+    agent: {} as never,
+    dramaId: 'd1',
+    session,
+    history: recorder,
+    batchId: original.id,
+    loadEvents: async () => originalEvents,
+  })
+  expect(outcome).toEqual({ applied: [], skipped: [actionBlockId] })
+
+  // 一笔都没写进去的回退不能把 `revertOf` 留在记录器上:用户接下来的手动改动
+  // 必须是 manual,而不是「回退 b1」的下半场。
+  session.transaction(() => session.setBlockText(extraBlockId, '第二块改了'), 'setBlockText')
+  await recorder.flush()
+  stop()
+
+  const manual = posts.find((batch) =>
+    batch.events.some((payload) => payload.blockId === extraBlockId),
+  )
+  expect(manual?.source).toBe('manual')
+  expect(manual?.revertOf).toBeNull()
+  expect(posts.some((batch) => batch.source === 'revert')).toBe(false)
 })

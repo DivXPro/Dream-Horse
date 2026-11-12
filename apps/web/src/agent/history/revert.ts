@@ -93,6 +93,13 @@ function revertEvent(
   }
 
   if (event.kind === 'insert') {
+    const after = parseLocation(event.afterJson)
+    // 记录不出「批次当时写了什么」就无法判断块是否被动过,一律留手。
+    if (!after) return false
+    const current = session.getBlockText(blockId)
+    // 冲突规则同样适用于插入:块还在、内容却已不是该批次写下的那份,说明用户
+    // 重写过它,删掉就是静默吞掉用户的文本。
+    if (current !== undefined && current !== after.node.text) return false
     // `deleteBlock` 自己拒绝 sceneHeading,所以标题的插入回退也落进 skipped。
     return deleteBlock(session, blockId).ok
   }
