@@ -131,8 +131,10 @@ export async function bootApp(
     }
     // 切换剧目会丢掉这个 recorder:先把它手里最后一批(≤2s 的空闲窗口)发出去,
     // 再拆订阅/定时器——否则那次切换之后的编辑静默消失。
-    void history.flush()
-    stopHistory()
+    // stopHistory 必须等 flush 落定之后再跑:flush 的同步部分只走到第一个
+    // await,若此时先清掉重试定时器,失败的那次上报随后 enqueueRetry 会重新
+    // 武装一个定时器,把已切走的 recorder(连同它的 LoroDoc)钉在内存里。
+    void history.flush().finally(stopHistory)
   }
 
   return {
