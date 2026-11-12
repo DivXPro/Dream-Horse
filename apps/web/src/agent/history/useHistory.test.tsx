@@ -85,7 +85,8 @@ test('useHistoryBatches flags an incomplete chain but still returns the batches'
   const fetchFn = vi.fn<typeof fetch>(async () =>
     json({ batches: [batch('a', 0), { ...batch('b', 10), complete: false }] }),
   )
-  // The agent config must stay referentially stable: the hook refetches on it.
+  // The hook reads the config through a ref, so identity churn is harmless;
+  // keeping one object here just documents the intended caller shape.
   const agent = agentWith(fetchFn)
   const { result } = renderHook(() =>
     useHistoryBatches({ agent, dramaId: 'd1', episodeId: 'ep1', version: 0 }),
@@ -113,6 +114,41 @@ test('useHistoryBatches refetches on version change and keeps the last data when
   await waitFor(() => expect(result.current.loading).toBe(false))
   expect(result.current.batches.map((item) => item.id)).toEqual(['a'])
   expect(result.current.incomplete).toBe(false)
+})
+
+test('useHistoryBatches resets when the episode goes away mid-flight', async () => {
+  let calls = 0
+  const pending: Array<(response: Response) => void> = []
+  const fetchFn = vi.fn<typeof fetch>(() => {
+    calls += 1
+    if (calls === 1) return Promise.resolve(json({ batches: [batch('a', 0), batch('b', 10)] }))
+    return new Promise<Response>((resolve) => {
+      pending.push(resolve)
+    })
+  })
+  const agent = agentWith(fetchFn)
+  const { result, rerender } = renderHook(
+    ({ episodeId, version }: { episodeId: EpisodeId | null; version: number }) =>
+      useHistoryBatches({ agent, dramaId: 'd1', episodeId, version }),
+    { initialProps: { episodeId: 'ep1' as EpisodeId | null, version: 0 } },
+  )
+  await waitFor(() => expect(result.current.batches).toHaveLength(2))
+
+  // A refetch for ep1 is in flight when the panel loses its episode.
+  rerender({ episodeId: 'ep1', version: 1 })
+  await waitFor(() => expect(result.current.loading).toBe(true))
+  rerender({ episodeId: null, version: 1 })
+  await waitFor(() => expect(result.current.loading).toBe(false))
+  expect(result.current.batches).toEqual([])
+  expect(result.current.incomplete).toBe(false)
+
+  // The cancelled response must not resurrect the previous episode's batches.
+  await act(async () => {
+    pending[0]?.(json({ batches: [batch('a', 0)] }))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+  expect(result.current.batches).toEqual([])
+  expect(result.current.loading).toBe(false)
 })
 
 test('useHistoricalPreview caches per version and evicts past the eighth entry', async () => {

@@ -60,10 +60,17 @@ export type HistoryBatchesState = {
   loading: boolean
 }
 
+/** Shared empty snapshot so "nothing to show" is also a stable identity. */
+const NO_BATCHES: HistoryBatchesState = { batches: [], incomplete: false, loading: false }
+
 /**
  * Batches for one episode. `version` is an external change counter: bumping it
  * refetches. A failed read keeps whatever was last shown instead of clearing it,
  * so a transient error does not blank the timeline.
+ *
+ * `agent` is read through a ref and the effect depends on its primitive fields,
+ * mirroring `imagegen/useImageGenJobs`; callers may pass an inline config
+ * object without the effect re-running on every render.
  */
 export function useHistoryBatches(opts: {
   agent: AgentClientConfig | null
@@ -72,17 +79,24 @@ export function useHistoryBatches(opts: {
   version: number
 }): HistoryBatchesState {
   const { agent, dramaId, episodeId, version } = opts
-  const [state, setState] = useState<HistoryBatchesState>({
-    batches: [],
-    incomplete: false,
-    loading: false,
-  })
+  const [state, setState] = useState<HistoryBatchesState>(NO_BATCHES)
+
+  const agentRef = useRef(agent)
+  agentRef.current = agent
+  const baseUrl = agent?.baseUrl
 
   useEffect(() => {
-    if (!agent || !episodeId) return
+    const current = agentRef.current
+    if (!current || !episodeId) {
+      // Nothing to fetch: drop the previous episode's batches. The in-flight
+      // run of a superseded effect is cancelled, so it can never land and the
+      // state would otherwise keep a `loading: true` nobody ever clears.
+      setState((prev) => (prev === NO_BATCHES ? prev : NO_BATCHES))
+      return
+    }
     let cancelled = false
     setState((prev) => ({ ...prev, loading: true }))
-    listHistoryBatches(agent, dramaId, { episodeId })
+    listHistoryBatches(current, dramaId, { episodeId })
       .then((batches) => {
         if (cancelled) return
         setState({ batches, incomplete: !isCompleteChain(batches), loading: false })
@@ -94,7 +108,7 @@ export function useHistoryBatches(opts: {
     return () => {
       cancelled = true
     }
-  }, [agent, dramaId, episodeId, version])
+  }, [baseUrl, dramaId, episodeId, version])
 
   return state
 }
@@ -125,9 +139,17 @@ export type HistoricalPreviewState = {
   loading: boolean
 }
 
+const NO_PREVIEW: HistoricalPreviewState = { previewSession: null, loading: false }
+
 /**
  * Read-only session for the episode as it stood before `from`. `from: null`
  * means "no preview" (the live session is shown instead).
+ *
+ * Like `useHistoryBatches`, `agent` and `session` are read through refs so an
+ * inline config/wrapper per render does not re-run the effect; the deps are
+ * primitives. The cache key already ignores the session identity (a rebuild
+ * seeds from the live document at request time), so this is not a behaviour
+ * change.
  */
 export function useHistoricalPreview(opts: {
   agent: AgentClientConfig | null
@@ -138,16 +160,18 @@ export function useHistoricalPreview(opts: {
 }): HistoricalPreviewState {
   const { agent, dramaId, episodeId, session, from } = opts
   const cache = useRef(new Map<string, DramaSession>())
-  const [state, setState] = useState<HistoricalPreviewState>({
-    previewSession: null,
-    loading: false,
-  })
+  const [state, setState] = useState<HistoricalPreviewState>(NO_PREVIEW)
+
+  const agentRef = useRef(agent)
+  agentRef.current = agent
+  const sessionRef = useRef(session)
+  sessionRef.current = session
+  const baseUrl = agent?.baseUrl
 
   useEffect(() => {
-    if (!agent || !episodeId || from === null) {
-      setState((prev) =>
-        prev.previewSession === null && !prev.loading ? prev : { previewSession: null, loading: false },
-      )
+    const current = agentRef.current
+    if (!current || !episodeId || from === null) {
+      setState((prev) => (prev === NO_PREVIEW ? prev : NO_PREVIEW))
       return
     }
     const key = `${episodeId}:${from}`
@@ -159,10 +183,10 @@ export function useHistoricalPreview(opts: {
 
     let cancelled = false
     setState({ previewSession: null, loading: true })
-    listHistoryEvents(agent, dramaId, { episodeId, from })
+    listHistoryEvents(current, dramaId, { episodeId, from })
       .then((events) => {
         // 重建成功就入缓存,即使已切走:下次切回同一时间点时省掉一次重建。
-        const preview = createHistoricalSession(session, episodeId, events, dramaId)
+        const preview = createHistoricalSession(sessionRef.current, episodeId, events, dramaId)
         putInCache(cache.current, key, preview)
         if (!cancelled) setState({ previewSession: preview, loading: false })
       })
@@ -172,7 +196,7 @@ export function useHistoricalPreview(opts: {
     return () => {
       cancelled = true
     }
-  }, [agent, dramaId, episodeId, session, from])
+  }, [baseUrl, dramaId, episodeId, from])
 
   return state
 }
