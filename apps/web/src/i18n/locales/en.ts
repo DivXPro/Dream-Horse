@@ -216,6 +216,15 @@ export const en: typeof zhCN = {
       failed: '{{count}} failed',
     },
     change: {
+      summary: '{{count}} blocks · {{label}} · {{time}}',
+      showInScript: 'Show in script',
+      revert: 'Revert',
+      revertRunning: 'Reverting…',
+      reverted: 'Reverted',
+      stale: 'Some of these blocks were edited since, so their changes are not shown',
+      loadFailed: 'Could not load this change batch',
+      skipped: 'Skipped {{count}} blocks edited by hand since then',
+      revertFailed: 'Revert failed — the script is unchanged',
       running: 'Working on {{resource}}…',
       saved: 'Saved {{resource}}',
       updated: 'Updated {{resource}}',
@@ -343,6 +352,25 @@ export const en: typeof zhCN = {
     },
   },
   script: {
+    /** Quick rewrites; `instruction` is sent to the model verbatim. */
+    ai: {
+      polish: 'Polish: improve the writing without changing the information or the length',
+      tighten: 'Tighten: remove redundancy while keeping every information point',
+      expand: 'Expand: add detail without adding plot',
+      translate: 'Translate into the target language, keeping the screenplay format',
+      failed: 'The AI rewrite failed. Please try again.',
+      mentionsUnsupported: 'This block contains an @mention — rewrite it with "Edit with AI…" instead.',
+      customTitle: 'Edit with AI',
+      customPlaceholder: 'Describe the change, e.g. "make this line more restrained"',
+      customSubmit: 'Send to PI',
+      customHint: 'Keep going in the PI conversation once it is sent.',
+      tone: {
+        restrained: 'Make it more restrained',
+        intense: 'Make it more intense',
+        colloquial: 'Make it more colloquial',
+        literary: 'Make it more literary',
+      },
+    },
     mentionCard: {
       ageUnit: '{{age}}',
       bioFallback: 'No character bio yet…',
@@ -397,6 +425,17 @@ export const en: typeof zhCN = {
       notes: 'Notes',
       notesComing: 'Notes coming soon',
       closeLabel: 'Close {{label}}',
+    },
+    /** Version history tab: scale switcher plus the bucket/batch list. Read-only; reverting lives on the agent change card. */
+    history: {
+      tab: 'History',
+      title: 'Version history',
+      scale: { '5m': '5 min', '15m': '15 min', '1h': '1 hour', day: 'Day' },
+      empty: 'No changes recorded yet',
+      incomplete: 'Records for this range are incomplete; some changes may be missing below.',
+      source: { manual: 'Manual', agent: 'PI', quickAction: 'Quick action', revert: 'Revert' },
+      batch: { blocks_one: '{{count}} block', blocks_other: '{{count}} blocks' },
+      preview: { loading: 'Rebuilding this version…', back: 'Back to editing' },
     },
     episode: {
       all: 'All episodes',

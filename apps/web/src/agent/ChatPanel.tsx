@@ -1,19 +1,42 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useChat } from '@ai-sdk/react'
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from 'ai'
 import type { UIMessage } from 'ai'
 import { ArrowUp, Paperclip, Square } from 'lucide-react'
 import { toast } from 'sonner'
 import { useTranslation } from '@/i18n/index.js'
+import type { EpisodeId } from '@dreamloom/script-core'
+import { useHashRoute } from '../router.js'
 import { useAppRuntime } from '../runtime.js'
 import { getAgentMessages, putAgentMessages } from './api.js'
 import type { AgentClientConfig } from './api.js'
 import { deleteAgentAttachment, listAgentAttachments, uploadAgentAttachment } from './attachment-api.js'
 import type { AgentAttachmentDto, DraftAttachment } from './attachment-api.js'
 import { AttachmentChips } from './AttachmentChips.js'
+import { ChangeCard } from './activity/ChangeCard.js'
 import { CLIENT_TOOL_NAMES, dispatchClientToolCall, toolErrorText } from './client-tools.js'
+import { requestDiff } from './history/diff-request.js'
+import type { HistoryBatchSummary } from './history/api.js'
+import { revertBatch } from './history/revert.js'
 import { MessageList } from './MessageList.js'
 import type { AgentPromptRequest } from './prompt-request.js'
+import { agentTurnContext } from './turn-context.js'
+
+/** Stable empty snapshot: the strip renders nothing while no batch exists. */
+const NO_RECENT_BATCHES: readonly HistoryBatchSummary[] = []
+/**
+ * Amendment 1 enumerates which batches get a card. Raw typing is recorded too
+ * (one batch per typing pause), but those changes belong to the user's own
+ * hands and have neither an instruction nor a revert worth offering.
+ */
+const CHANGE_CARD_SOURCES: ReadonlySet<HistoryBatchSummary['source']> = new Set([
+  'agent',
+  'quick-action',
+  'revert',
+])
+function noopSubscribe(): () => void {
+  return () => {}
+}
 
 /**
  * The live chat surface: useChat against the agent SSE endpoint, client-side
@@ -117,6 +140,9 @@ function ChatSurface({
   onPendingPromptSent: (() => void) | undefined
 }) {
   const { t } = useTranslation()
+  // 「在剧本中查看」跳转到变更所属剧集:聊天面板悬浮在所有视图之上,当前路由
+  // 可能停在分镜、人物甚至另一个剧集。
+  const { navigate } = useHashRoute()
   const [input, setInput] = useState('')
   // 发送区草稿(uploading/ready/error)。初始态 = 附件列表里未被任何消息 file
   // part 引用的上传(按 URL pathname 比较,不依赖 origin):只恢复「还没发出去」的。
@@ -135,6 +161,10 @@ function ChatSurface({
   // onToolCall fires for server-executed tools too, so membership in this set
   // (not the tool part's state alone) is what marks a tool call as ours.
   const dispatchedClientToolCallIds = useRef<Set<string>>(new Set())
+  // onToolCall 只拿到 toolCall,却要把调用标回本轮消息;useChat 的 messages
+  // 是渲染快照,而 onToolCall 在同一 stream step 内就触发,所以由每次渲染
+  // 把这个快照存进 ref(与 useChat 内部 latestRef 的写法一致)。
+  const messagesRef = useRef<UIMessage[]>(initialMessages)
   const chat = useChat({
     messages: initialMessages,
     transport: new DefaultChatTransport({
@@ -160,7 +190,12 @@ function ChatSurface({
       if (toolCall.dynamic || !CLIENT_TOOL_NAMES.has(toolCall.toolName)) return
       dispatchedClientToolCallIds.current.add(toolCall.toolCallId)
       try {
-        const output = await dispatchClientToolCall(runtime, toolCall.toolName, toolCall.input)
+        const output = await dispatchClientToolCall(
+          runtime,
+          toolCall.toolName,
+          toolCall.input,
+          agentTurnContext(messagesRef.current),
+        )
         chat.addToolOutput({ tool: toolCall.toolName, toolCallId: toolCall.toolCallId, output })
       } catch (err) {
         // UiError 经 toolErrorText 解析为当前 UI 语言的转录文案(数组 param
@@ -210,6 +245,69 @@ function ChatSurface({
   })
 
   const busy = chat.status === 'submitted' || chat.status === 'streaming'
+  messagesRef.current = chat.messages
+
+  // ---- 剧本变更卡 ----
+  // 变更批次不随消息落库(消息流里没有对应 part),所以卡片直接读 recorder 的
+  // 实时列表:谁刚写完,谁就出现在输入区上方。
+  const history = runtime.history ?? null
+  const subscribeBatches = useCallback(
+    (listener: () => void) => (history ? history.subscribe(listener) : noopSubscribe()),
+    [history],
+  )
+  const recentBatches = useSyncExternalStore(
+    subscribeBatches,
+    () => history?.getRecentBatches() ?? NO_RECENT_BATCHES,
+  )
+  const changeBatches = useMemo(
+    () => recentBatches.filter((batch) => CHANGE_CARD_SOURCES.has(batch.source)),
+    [recentBatches],
+  )
+  // Set 而非单值:同时回退两张卡时,后一张不能把前一张的「回退中…」抹掉。
+  const [revertingBatchIds, setRevertingBatchIds] = useState<Set<string>>(new Set())
+  const showInScript = useCallback(
+    (batch: HistoryBatchSummary) => {
+      // 「在剧本中查看」要落到这一集的活编辑器上:先切路由(从分镜/其他视图回来也一样),
+      // 再投递 diff 请求,由 ScriptView 拉取该批事件并进入 diff 模式。
+      // dramaId 显式给:悬浮面板也可能开在非剧目路由上,不能靠当前路由推断。
+      navigate({
+        name: 'script',
+        dramaId: runtime.dramaId,
+        episodeId: batch.episodeId as EpisodeId,
+      })
+      requestDiff(batch.id)
+    },
+    [navigate, runtime.dramaId],
+  )
+  const revert = useCallback(
+    async (batch: HistoryBatchSummary): Promise<boolean> => {
+      setRevertingBatchIds((ids) => new Set(ids).add(batch.id))
+      try {
+        const { skipped } = await revertBatch({
+          agent,
+          dramaId: runtime.dramaId,
+          session: runtime.session,
+          history,
+          batchId: batch.id,
+          dictionary: runtime.entityStore,
+        })
+        // 被跳过的块都是「此后被手动改过」的部分:必须说出来,不能静默丢弃。
+        if (skipped.length > 0) toast.info(t('agent.change.skipped', { count: skipped.length }))
+        return true
+      } catch {
+        // 写失败要说清是「回退失败」:卡片据此保持可点,文档其实没动。
+        toast.error(t('agent.change.revertFailed'))
+        return false
+      } finally {
+        setRevertingBatchIds((ids) => {
+          const next = new Set(ids)
+          next.delete(batch.id)
+          return next
+        })
+      }
+    },
+    [agent, history, runtime, t],
+  )
   const sentPendingPrompt = useRef<AgentPromptRequest | string | null>(null)
   useEffect(() => {
     if (!pendingPrompt) {
@@ -219,8 +317,14 @@ function ChatSurface({
     if (busy || sentPendingPrompt.current === pendingPrompt) return
     sentPendingPrompt.current = pendingPrompt
     const request = typeof pendingPrompt === 'string' ? { text: pendingPrompt } : pendingPrompt
+    // 隐性结构化上下文(如选区引用)按 `data-<key>` part 随消息发出:转录里不渲染
+    // (MessageList 只画 text/file),但会进请求体与落库的会话记录。
+    const dataParts: UIMessage['parts'] = Object.entries(request.data ?? {}).map(([name, value]) => ({
+      type: `data-${name}` as `data-${string}`,
+      data: value,
+    }))
     void chat.sendMessage({
-      parts: [{ type: 'text', text: request.text }],
+      parts: [{ type: 'text', text: request.text }, ...dataParts],
       ...(request.references?.length ? { metadata: { references: request.references } } : {}),
     })
     onPendingPromptSent?.()
@@ -379,6 +483,26 @@ function ChatSurface({
         onRetry={() => void chat.regenerate()}
         onEditMessage={editMessage}
       />
+      {/* 变更卡条:最近完成的 agent / 快捷动作 / 回退批次(手动打字的批次不占位),
+          最新的在上。摘要一行而已(diff 只在剧本编辑器里看),回退入口也在这里。 */}
+      {changeBatches.length > 0 && (
+        <div
+          data-testid="dl-change-strip"
+          className="max-h-32 shrink-0 space-y-1 overflow-y-auto border-t border-border px-2 py-1.5"
+        >
+          {changeBatches.map((batch) => (
+            <ChangeCard
+              key={batch.id}
+              batch={batch}
+              onShowInScript={() => showInScript(batch)}
+              onRevert={() => revert(batch)}
+              reverting={revertingBatchIds.has(batch.id)}
+              // 回退本身也是批次,再回退会绕圈;没有 recorder 时回退写不进历史。
+              revertDisabled={batch.revertOf !== null || history === null}
+            />
+          ))}
+        </div>
+      )}
       {/* 输入区:spectrum Metal Prompt Bar 样式——圆角卡片容器,内部自动长高
           的 textarea + 底行(左侧附件,右侧金属环发送按钮)。金属环为纯 CSS
           近似(见 app.css .dl-metal-send),不引入 WebGL 依赖。 */}

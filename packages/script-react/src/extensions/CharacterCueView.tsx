@@ -218,6 +218,10 @@ export function CharacterCueView({ node, getPos, editor }: NodeViewProps) {
                   : 'dl-heading-segment'
               }
               onClick={(event) => {
+                // A read-only editor (the history preview's `lease={null}`, diff
+                // mode) shows the name as chrome only: the picker writes the
+                // cue and may upsert a character into the real dictionary.
+                if (!editor.isEditable) return
                 // A press that dragged (text selection) is not a click: keep
                 // the fresh selection instead of opening the picker.
                 const press = overlayPressRef.current

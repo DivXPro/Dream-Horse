@@ -6,6 +6,7 @@ import type { CharacterCardComponent } from './extensions/character-mention.js'
 import type { BlockDragStyles } from './extensions/block-drag-handle.js'
 import type { PickerComponents } from './extensions/heading-editor/pickers.js'
 import type { FormatPanelComponent } from './components/FormatPanel.js'
+import type { SelectionActionBarComponent } from './components/SelectionActionBar.js'
 
 /**
  * Registry for the consumer-owned pieces of the editor UI. Register once at
@@ -86,6 +87,13 @@ export type ScriptComponents = {
    * the built-in panel.
    */
   formatPanel?: FormatPanelComponent | undefined
+  /**
+   * Floating bar over a text selection. The package keeps the selection
+   * snapshot, the show/hide mechanics and the shortcut; the component owns the
+   * bar's content and decides whether a given selection deserves a bar. Omit
+   * to use the built-in bar.
+   */
+  selectionActions?: SelectionActionBarComponent | undefined
   /** Host actions for prop mentions (新建道具 flow). */
   propActions?: PropActions | undefined
 }
@@ -129,6 +137,7 @@ export function registerScriptComponents(
     propCard: components.propCard ?? current.propCard,
     blockDrag,
     formatPanel: components.formatPanel ?? current.formatPanel,
+    selectionActions: components.selectionActions ?? current.selectionActions,
     paper: components.paper ?? current.paper,
     pickers,
     propActions,

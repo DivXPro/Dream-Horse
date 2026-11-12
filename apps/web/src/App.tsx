@@ -101,6 +101,10 @@ export function App() {
 
   useEffect(() => {
     let disposed = false
+    // 这一次 boot 的结果一旦落定就由本 effect 的 cleanup 负责拆:上一次 boot 的
+    // recorder 仍订阅着旧 session、占着 pagehide/visibilitychange 监听器,不拆
+    // 就会随每次切剧/重试泄漏一份文档树。
+    let booted: AppBoot | null = null
     setBoot(null)
     setBootError(null)
     if (!dramaId && !stageSceneId) return () => { disposed = true }
@@ -113,7 +117,14 @@ export function App() {
       return bootApp(resolvedDramaId, fetch)
     })().then(
       (value) => {
-        if (value && !disposed) setBoot(value)
+        if (!value) return
+        // effect 已卸载后 boot 才返回:没人会用它,立刻拆掉。
+        if (disposed) {
+          value.dispose()
+          return
+        }
+        booted = value
+        setBoot(value)
       },
       (error: unknown) => {
         if (!disposed) setBootError(error)
@@ -121,6 +132,7 @@ export function App() {
     )
     return () => {
       disposed = true
+      booted?.dispose()
     }
   }, [dramaId, stageSceneId, bootAttempt])
 
@@ -189,6 +201,7 @@ export function App() {
         videoGen: boot.videoGen,
         imageGen: boot.imageGen,
         agent: boot.agent,
+        history: boot.history,
       }}
     >
       <EntityEventsBridge />

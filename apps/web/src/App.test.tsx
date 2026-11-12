@@ -10,6 +10,7 @@ import {
 import { DramaNotFoundError, DramaSnapshotInvalidError } from '@dreamloom/script-core'
 import { App } from './App.js'
 import { bootApp } from './boot.js'
+import type { AppBoot } from './boot.js'
 import { getStageSceneMetadata, LibraryError } from './stage/api.js'
 import { initI18n } from './i18n/index.js'
 
@@ -27,6 +28,8 @@ vi.mock('./boot.js', () => ({
       getStatus: () => ({ state: 'idle' }),
       dispose: () => {},
     },
+    // App 在切剧/重试/卸载时拆掉上一次 boot;每个 boot 一份,便于断言。
+    dispose: vi.fn(),
   })),
 }))
 
@@ -81,6 +84,36 @@ test('网络失败时提示「无法连接服务」', async () => {
   vi.mocked(bootApp).mockRejectedValueOnce(new TypeError('Failed to fetch'))
   render(<App />)
   expect(await screen.findByText('无法连接服务')).toBeInTheDocument()
+})
+
+test('切换剧目时拆掉上一次 boot(旧 recorder 与其监听器)', async () => {
+  render(<App />)
+  expect(await screen.findByRole('navigation', { name: '剧目模块导航' })).toBeInTheDocument()
+  const firstBoot = await vi.mocked(bootApp).mock.results[0]!.value
+  expect(firstBoot.dispose).not.toHaveBeenCalled()
+
+  location.hash = '#/dramas/other'
+  await waitFor(() => expect(firstBoot.dispose).toHaveBeenCalledTimes(1))
+  // 新 boot 自己的 recorder 活着。
+  const secondBoot = await vi.mocked(bootApp).mock.results[1]!.value
+  expect(secondBoot.dispose).not.toHaveBeenCalled()
+})
+
+test('boot 在 effect 清理后才返回时立即拆掉,不交给 state', async () => {
+  let resolveBoot: (value: AppBoot) => void = () => {}
+  vi.mocked(bootApp).mockImplementationOnce(
+    () => new Promise<AppBoot>((resolve) => { resolveBoot = resolve }),
+  )
+  render(<App />)
+  await waitFor(() => expect(bootApp).toHaveBeenCalledTimes(1))
+
+  // 第一次 boot 还没返回就切走剧目:返回后没人会用它,必须当场拆掉。
+  location.hash = '#/dramas/other'
+  await waitFor(() => expect(bootApp).toHaveBeenCalledTimes(2))
+
+  const dispose = vi.fn()
+  resolveBoot({ dispose } as unknown as AppBoot)
+  await waitFor(() => expect(dispose).toHaveBeenCalledTimes(1))
 })
 
 test('渲染图标轨道三项并默认进入写作区', async () => {

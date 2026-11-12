@@ -210,6 +210,15 @@ export const zhCN = {
       failed: '{{count}} 个失败',
     },
     change: {
+      summary: '{{count}} 个块 · {{label}} · {{time}}',
+      showInScript: '在剧本中查看',
+      revert: '回退',
+      revertRunning: '回退中…',
+      reverted: '已回退',
+      stale: '部分块此后已被修改,这些块的改动不会显示',
+      loadFailed: '无法加载这批改动',
+      skipped: '已跳过 {{count}} 个被手动修改过的块',
+      revertFailed: '回退失败,剧本没有改动',
       running: '正在处理{{resource}}…',
       saved: '已保存{{resource}}',
       updated: '已更新{{resource}}',
@@ -337,6 +346,28 @@ export const zhCN = {
     },
   },
   script: {
+    /**
+     * AI 选区快捷动作。`instruction` 原样作为模型指令发送(服务端不再按 action
+     * 补文案),所以是祈使句而不是 UI 标签;`failed` 是唯一的失败提示。
+     */
+    ai: {
+      polish: '润色:提升表达,不改变信息量与篇幅',
+      tighten: '精简:删掉冗余,保留信息点',
+      expand: '扩写:补细节,不新增情节',
+      translate: '翻译为目标语言,保留剧本格式',
+      failed: 'AI 改写失败,请重试',
+      mentionsUnsupported: '该块含 @人物 引用,请用「用 AI 编辑…」改写',
+      customTitle: '用 AI 编辑',
+      customPlaceholder: '描述你想要的改动,例如「让这句话更克制」',
+      customSubmit: '发送给 PI',
+      customHint: '发送后可以继续在对话里追问。',
+      tone: {
+        restrained: '改得更克制',
+        intense: '改得更强烈',
+        colloquial: '改得更口语',
+        literary: '改得更文学',
+      },
+    },
     mentionCard: {
       ageUnit: '{{age}}岁',
       bioFallback: '暂无人物小传…',
@@ -391,6 +422,17 @@ export const zhCN = {
       notes: '便签',
       notesComing: '便签功能即将开放',
       closeLabel: '关闭{{label}}',
+    },
+    /** 版本历史 tab:尺度切换 + 桶/批次列表。只读;回退入口在 Agent 信息流。 */
+    history: {
+      tab: '历史',
+      title: '历史版本',
+      scale: { '5m': '5 分钟', '15m': '15 分钟', '1h': '1 小时', day: '天' },
+      empty: '暂无改动记录',
+      incomplete: '该区间的记录不完整,以下内容可能缺少部分改动。',
+      source: { manual: '手动', agent: 'PI', quickAction: '快捷动作', revert: '回退' },
+      batch: { blocks_one: '{{count}} 个块', blocks_other: '{{count}} 个块' },
+      preview: { loading: '正在重建历史版本…', back: '返回编辑' },
     },
     episode: {
       all: '全部剧集',

@@ -1136,6 +1136,103 @@
   color: var(--accent-foreground, inherit);
   font-weight: 600;
 }
+/* Selection action bar: floats above the selected text, outside the ProseMirror
+   content. Same popover shell tokens as the format menu; open animation is the
+   popover motion token (150ms fade with a 0.98 micro-scale). */
+.dl-selection-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  background: var(--popover, #fff);
+  border: 1px solid var(--border, #d8dcd9);
+  border-radius: 8px;
+  box-shadow: var(--shadow-md, 0 6px 24px rgba(0, 0, 0, 0.16));
+  color: var(--popover-foreground, #2a2f2c);
+  font-size: 12px;
+  z-index: 40;
+  animation: dl-selection-bar-in 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+@keyframes dl-selection-bar-in {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) scale(1);
+  }
+}
+.dl-selection-action {
+  border: none;
+  background: none;
+  padding: 3px 7px;
+  font: inherit;
+  font-size: 12px;
+  color: inherit;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.dl-selection-action:hover {
+  background: var(--accent, rgba(107, 115, 112, 0.12));
+  color: var(--accent-foreground, inherit);
+}
+.dl-selection-action-custom {
+  font-weight: 500;
+}
+.dl-selection-close {
+  border: none;
+  background: none;
+  padding: 3px 6px;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--muted-foreground, #6b7370);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.dl-selection-close:hover {
+  background: var(--accent, rgba(107, 115, 112, 0.12));
+}
+/* Tone presets: a second-level menu hanging under the bar (the bar's own
+   transform makes it the positioning context). */
+.dl-selection-tone-anchor {
+  position: relative;
+}
+.dl-selection-tone-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 3px;
+  background: var(--popover, #fff);
+  border: 1px solid var(--border, #d8dcd9);
+  border-radius: 8px;
+  box-shadow: var(--shadow-md, 0 6px 24px rgba(0, 0, 0, 0.16));
+  animation: dl-selection-drop-in 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+@keyframes dl-selection-drop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+.dl-selection-tone-menu .dl-selection-action {
+  text-align: left;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dl-selection-bar,
+  .dl-selection-tone-menu {
+    animation: none;
+  }
+}
 /* Built-in character hover card (DefaultCharacterCard). Rendered inside the
    popover shell (a body portal), never in the ProseMirror content. */
 .dl-character-card {
@@ -1350,4 +1447,39 @@
 @keyframes dl-hover-scroll {
   from { transform: translateX(0); }
   to { transform: translateX(min(0px, calc(100cqw - 100%))); }
+}
+
+/* 待确认的 agent 改动(ChangeDiffExtension 的 DOM 契约):
+   新增/修改段 = .dl-diff-insert 的行内文本;删除段 = [data-dl-diff="delete"]
+   的 widget(划线文本);整块增删 = 块元素上的 data-dl-diff-block 标记。
+   颜色按语义固定(绿=新增、红=删除),不随纸张主题变化——它是审阅状态,
+   不是内容排版。 */
+.dl-diff-insert {
+  background: color-mix(in oklch, oklch(0.72 0.17 145) 26%, transparent);
+  border-radius: 2px;
+}
+
+.dl-diff-delete {
+  color: color-mix(in oklch, oklch(0.6 0.2 25) 85%, transparent);
+  text-decoration: line-through;
+  opacity: 0.75;
+}
+
+.dl-diff-block-insert {
+  box-shadow: inset 3px 0 0 oklch(0.72 0.17 145);
+}
+
+.dl-diff-block-delete {
+  box-shadow: inset 3px 0 0 oklch(0.6 0.2 25);
+  opacity: 0.6;
+}
+
+/* AI 改写流式预览(PreviewTextExtension 的 DOM 契约):.dl-preview-text 是
+   挂在文档里的装饰 widget,不是内容——用户看到替换将落在哪里,而正文与撤销
+   历史在提交前一个字都不动。颜色因此比正文淡一档、底色比 diff 的"已插入"
+   弱一档:它是还没发生的改写,不是已经落地的改动。 */
+.dl-preview-text {
+  color: color-mix(in oklch, var(--dl-text-color, #171a19) 55%, transparent);
+  background: color-mix(in oklch, oklch(0.75 0.12 250) 18%, transparent);
+  border-radius: 2px;
 }

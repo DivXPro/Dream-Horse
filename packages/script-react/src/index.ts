@@ -24,6 +24,8 @@ export type { HeadingFields } from './editor/format.js'
 export type { SceneRef } from './editor/format.js'
 export { locateScene, locateSceneHeading } from './editor/locate-scene.js'
 export { ScriptNodes } from './extensions/script-nodes.js'
+export { CHANGE_DIFF_KEY, ChangeDiffExtension } from './extensions/change-diff.js'
+export type { BlockChangeSet, TextDiffSegment } from './extensions/text-diff.js'
 export {
   BLOCK_TYPE_LABELS,
   blockTypeLabel,
@@ -120,6 +122,24 @@ export type {
   FormatPanelComponent,
   FormatPanelProps,
 } from './components/FormatPanel.js'
+export { SelectionActionBar, SelectionActionBarHost } from './components/SelectionActionBar.js'
+export type {
+  SelectionActionBarComponent,
+  SelectionActionBarProps,
+  SelectionActionId,
+  SelectionRect,
+  SelectionSnapshot,
+  SelectionTone,
+} from './components/SelectionActionBar.js'
+export {
+  SELECTION_CHANGE_EVENT,
+  SelectionActionsExtension,
+  readSelection,
+  selectionActionsPluginKey,
+} from './extensions/selection-actions.js'
+export type { SelectionChangeDetail } from './extensions/selection-actions.js'
+export { PreviewTextExtension, previewTextPluginKey } from './extensions/preview-text.js'
+export type { PreviewText } from './extensions/preview-text.js'
 export { ScriptEditor } from './components/ScriptEditor.js'
 export type { ScriptEditorProps, ScriptEditorTextStyle } from './components/ScriptEditor.js'
 export { ScriptOutline } from './components/ScriptOutline.js'

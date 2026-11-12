@@ -370,6 +370,33 @@ describe('block editing commands', () => {
       .toEqual({ ok: false, code: 'NOT_FOUND' })
   })
 
+  it('replaces the whole text of a block that holds an inline mention', () => {
+    // A mention splits a block into `[run, atom, run]`; replacing only the first
+    // run left the tail behind, so the block read back as `newText + oldTail`.
+    const snapshot = seedFeatureFilm()
+    const action = snapshot.episodes.episode_001!.blocks.find(
+      (block) => block.type === 'action',
+    )!
+    action.mentions = [{ characterId: 'character_001', index: 2 }]
+    const session = createDramaSession(snapshot)
+    const original = session.getBlockText('block_002')!
+    expect(original.startsWith('雨水')).toBe(true)
+
+    expect(updateBlockText(session, { blockId: 'block_002', text: '她凝视着走远了。' })).toEqual({
+      ok: true,
+      value: undefined,
+    })
+
+    expect(session.getBlockText('block_002')).toBe('她凝视着走远了。')
+    expect(session.getBlockNodeName('block_002')).toBe('action')
+    // The atoms cannot survive a whole-text write: they are dropped, not left at
+    // stale offsets.
+    const written = session
+      .exportSnapshot()
+      .episodes.episode_001!.blocks.find((block) => block.blockId === 'block_002')!
+    expect('mentions' in written).toBe(false)
+  })
+
   it('deletes an ordinary block and rejects scene headings or missing blocks', () => {
     const session = createDramaSession(seedFeatureFilm())
     const before = session.getEpisodeBlocks('episode_001').map((node) => node.blockId)

@@ -13,6 +13,9 @@ import type {
   PersistenceHandle,
   DramaSession,
 } from '@dreamloom/script-core'
+import type { AgentClientConfig } from './agent/api.js'
+import { postHistoryBatches } from './agent/history/api.js'
+import { HistoryRecorder } from './agent/history/recorder.js'
 import { appConfig } from './config.js'
 
 export type AppBoot = {
@@ -24,6 +27,14 @@ export type AppBoot = {
   videoGen: { baseUrl: string; dramaId: string; fetchFn: typeof fetch }
   imageGen: { baseUrl: string; dramaId: string; fetchFn: typeof fetch }
   agent: { baseUrl: string; dramaId: string; fetchFn: typeof fetch }
+  /** Script-history capture, subscribed to this boot's session by the time boot returns. */
+  history: HistoryRecorder
+  /**
+   * Tear this boot down: flush the history recorder's pending batches, then
+   * unsubscribe it from the session and drop its page-lifecycle listeners.
+   * Idempotent; call it when the drama is switched or boot is retried.
+   */
+  dispose: () => void
 }
 
 // 配置收口于 src/config.ts(SaaS 形态经 VITE_* 覆盖)。
@@ -87,6 +98,43 @@ export async function bootApp(
   await entityStore.ready
   const assetStore = createHttpAssetStore(API_BASE, dramaId, fetchFn)
 
+  const agent: AgentClientConfig = { baseUrl: API_BASE, dramaId, fetchFn }
+  // History capture starts with the session: every local write (typing, drag,
+  // AI tool call, undo) is diffed into batches and posted to the server. The
+  // recorder coalesces on its own, so this needs no flush policy of its own.
+  const history = new HistoryRecorder({
+    session,
+    post: (batches) => postHistoryBatches(agent, dramaId, batches),
+  })
+  const stopHistory = history.start()
+  // 关页/切后台时把未发出的批次冲出去——待发批次只存在内存里。
+  const flushPending = () => {
+    void history.flush()
+  }
+  const flushWhenHidden = () => {
+    if (document.visibilityState === 'hidden') void history.flush()
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pagehide', flushPending)
+    document.addEventListener('visibilitychange', flushWhenHidden)
+  }
+  // window 上的监听器是 GC root:留着会把本剧的 LoroDoc 连同整棵文档树一直
+  // 钉在内存里,并且每切换一次剧目就多一份陈旧的 visibilitychange 处理器去
+  // flush 已死的 recorder。所以 boot 必须可拆。
+  let disposed = false
+  const dispose = () => {
+    if (disposed) return
+    disposed = true
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pagehide', flushPending)
+      document.removeEventListener('visibilitychange', flushWhenHidden)
+    }
+    // 切换剧目会丢掉这个 recorder:先把它手里最后一批(≤2s 的空闲窗口)发出去,
+    // 再拆订阅/定时器——否则那次切换之后的编辑静默消失。
+    void history.flush()
+    stopHistory()
+  }
+
   return {
     dramaId,
     session,
@@ -95,6 +143,8 @@ export async function bootApp(
     persistence,
     videoGen: { baseUrl: API_BASE, dramaId, fetchFn },
     imageGen: { baseUrl: API_BASE, dramaId, fetchFn },
-    agent: { baseUrl: API_BASE, dramaId, fetchFn },
+    agent,
+    history,
+    dispose,
   }
 }

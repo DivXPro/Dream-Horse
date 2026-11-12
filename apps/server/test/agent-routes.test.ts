@@ -333,6 +333,77 @@ describe('agent routes', () => {
     }
   })
 
+  test('chat hands selection anchors to the model as text', async () => {
+    let capturedPrompt = ''
+    const capturing: AgentLlmProvider = {
+      id: 'mock',
+      capabilities: { models: ['mock-1'], toolCalling: true },
+      model: () =>
+        new MockLanguageModelV3({
+          doStream: async (options) => {
+            capturedPrompt = JSON.stringify(options.prompt)
+            return {
+              stream: simulateReadableStream({
+                chunks: [
+                  { type: 'text-start', id: 't1' },
+                  { type: 'text-delta', id: 't1', delta: 'ok' },
+                  { type: 'text-end', id: 't1' },
+                  {
+                    type: 'finish',
+                    finishReason: { unified: 'stop' as const, raw: 'stop' },
+                    usage: {
+                      inputTokens: { total: 3, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+                      outputTokens: { total: 3, text: undefined, reasoning: undefined },
+                    },
+                  },
+                ],
+              }),
+            }
+          },
+        }),
+    }
+    const local = await buildServer({
+      dbPath: join(tmp, 'selection.db'),
+      assetStorage: createLocalObjectStorage(join(tmp, 'assets-selection')),
+      agentLlm: { providers: new Map([['mock', capturing]]), defaultProvider: 'mock' },
+    })
+    await registerTestDramas(local, [WS])
+    try {
+      const created = await local.inject({ method: 'POST', url: `/api/dramas/${WS}/agent/sessions`, payload: {} })
+      const { session } = created.json()
+      const res = await local.inject({
+        method: 'POST',
+        url: `/api/dramas/${WS}/agent/chat`,
+        payload: {
+          sessionId: session.id,
+          messages: [
+            {
+              id: 'm1',
+              role: 'user',
+              parts: [
+                { type: 'text', text: '让这句话更克制\n\n选中内容:\n「雨水」' },
+                {
+                  type: 'data-selection',
+                  data: {
+                    episodeId: 'episode_001',
+                    anchors: [{ blockId: 'block_002', from: 0, to: 2 }],
+                    preview: '雨水',
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      })
+      expect(res.statusCode).toBe(200)
+      // The data part itself never reaches the model; the anchors ride in a text
+      // part instead, so the quote-only fallback is no longer all it sees.
+      expect(capturedPrompt).toContain('选区引用: episodeId=episode_001, blockId=block_002, chars 0-2, 原文「雨水」')
+    } finally {
+      await local.close()
+    }
+  })
+
   test('chat without any provider configured replies PROVIDER_NOT_CONFIGURED', async () => {
     const bare = await buildServer({
       dbPath: join(tmp, 'bare.db'),

@@ -331,6 +331,10 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
 
   /** Manual segment click: plain single-field edit, no auto sequence. */
   const openField = (field: HeadingField) => {
+    // A read-only editor (the history preview's `lease={null}`, diff mode)
+    // renders the segments as chrome only: ProseMirror's own read-only flag
+    // never reaches these node views, so every write path checks it here.
+    if (!editor.isEditable) return
     autoQueueRef.current = null
     appliedRef.current = false
     closeHandledRef.current = false
@@ -378,6 +382,10 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
     location?: HeadingLocationRef
     timeOfDay?: string
   }) => {
+    // Same read-only guard as `openField`: a picker mounted by an earlier
+    // editable render (or by the continuous sequence) must not write attrs,
+    // the heading text, or a fresh dictionary location after all.
+    if (!editor.isEditable) return
     const pos = getPos()
     if (pos === undefined || !dictionary) return
     const intExt = patch.intExt ?? fields.intExt
@@ -429,7 +437,9 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
   // 场号菜单:仅 OMITTED 开关。取消省略回到 draft(状态不记忆省略前的值)。
   const [numberMenuOpen, setNumberMenuOpen] = useState(false)
   const toggleOmitted = () => {
-    if (!session || !sceneId || !live) return
+    // `setSceneStatus` writes the real scene row behind the preview's session:
+    // never from a read-only editor.
+    if (!editor.isEditable || !session || !sceneId || !live) return
     const result = setSceneStatus(session, {
       sceneId,
       status: live.status === 'omitted' ? 'draft' : 'omitted',
@@ -509,8 +519,9 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
               对齐——实测 Blink 对嵌套 inline-block 结构算出的基线会偏低约
               13px,flex/原子盒方案都会把场号压到文字线之下。可点击的场号
               同样保持行内 span(用 Base UI Menu 的 render prop 换底),
-              菜单浮层 portal 到 body。 */}
-          {hidden || !session || sceneId === null ? (
+              菜单浮层 portal 到 body。只读编辑器(历史预览/diff)不挂菜单:
+              菜单项会改真实场状态,`toggleOmitted` 另有运行时守卫。 */}
+          {hidden || !session || sceneId === null || !editor.isEditable ? (
             <span className="dl-scene-no" contentEditable={false} hidden={hidden}>
               {numberText}
             </span>

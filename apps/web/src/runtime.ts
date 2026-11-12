@@ -3,6 +3,7 @@ import type { AssetStore, EntityStore, PersistenceHandle, DramaSession } from '@
 import type { VideoGenClientConfig } from './videogen/useVideoGenJobs.js'
 import type { ImageGenClientConfig } from './imagegen/useImageGenJobs.js'
 import type { AgentClientConfig } from './agent/api.js'
+import type { HistoryRecorder } from './agent/history/recorder.js'
 
 /**
  * Runtime services shared by every view (Tasks 12-16 consume this).
@@ -20,6 +21,11 @@ export type AppRuntime = {
   imageGen?: ImageGenClientConfig
   /** Agent (Dream Loom) API coordinates; absent in tests (the chat stays inert). */
   agent?: AgentClientConfig
+  /**
+   * Script-history change capture. Absent in tests, and writes then carry no
+   * agent-turn tag: client tools only open a turn when a recorder is wired.
+   */
+  history?: HistoryRecorder | null
 }
 
 export const AppRuntimeContext = createContext<AppRuntime | null>(null)

@@ -206,19 +206,31 @@ function getNodeMentions(node: LoroMap): InlineMention[] {
   return mentions
 }
 
+/**
+ * Write a block's whole plain text.
+ *
+ * A block without mentions holds a single `LoroText` run, which is rewritten in
+ * place so concurrent edits inside it survive. A block with mentions holds
+ * `[run, atom, run, …]`: replacing only run 0 would leave the trailing runs
+ * behind, so the block would read back as `newText + oldTail` with the atoms
+ * stranded past the end. A whole-text write carries no mention offsets either,
+ * so for those blocks the content is rebuilt as one clean run — text integrity
+ * over mention preservation: the atoms are dropped, never kept at stale offsets.
+ */
 function setNodeText(node: LoroMap, text: string): void {
   const children = node.get('children') as LoroList | undefined
   if (children && children.length > 0) {
     const first = children.get(0)
-    if (first instanceof LoroText) {
+    if (children.length === 1 && first instanceof LoroText) {
       if (first.toString() !== text) {
         first.delete(0, first.length)
         first.insert(0, text)
       }
       return
     }
+    children.delete(0, children.length)
   }
-  const target = node.getOrCreateContainer('children', new LoroList())
+  const target = children ?? node.getOrCreateContainer('children', new LoroList())
   const textContainer = target.insertContainer(0, new LoroText()).getAttached()!
   textContainer.insert(0, text)
 }

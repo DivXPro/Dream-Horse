@@ -105,4 +105,20 @@ export const ja: typeof zhCN = {
   dragHandle: {
     chooseType: (label: string) => `${label}の書式を選択`,
   },
+  selection: {
+    barAria: '選択テキストの操作',
+    polish: '推敲',
+    tighten: '簡潔に',
+    expand: '膨らませる',
+    tone: 'トーン',
+    translate: '翻訳',
+    custom: 'AI で編集…',
+    close: '閉じる',
+    tonePreset: {
+      restrained: 'より控えめ',
+      intense: 'より強烈',
+      colloquial: 'より口語的',
+      literary: 'より文学的',
+    },
+  },
 }

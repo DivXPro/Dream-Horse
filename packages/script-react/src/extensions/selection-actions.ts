@@ -1,0 +1,200 @@
+import { Extension } from '@tiptap/core'
+import { Plugin, PluginKey } from '@tiptap/pm/state'
+import type { EditorState } from '@tiptap/pm/state'
+import type { EditorView } from '@tiptap/pm/view'
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
+import type { SelectionRect, SelectionSnapshot } from '../components/SelectionActionBar.js'
+
+/**
+ * Selection events for the action bar. The extension publishes the current
+ * snapshot as a DOM event on the editor element (the same shell-out used by the
+ * block drag handle's format menu), and the React host in
+ * `components/SelectionActionBar.tsx` renders the bar from it.
+ */
+export const SELECTION_CHANGE_EVENT = 'dl-selection-change'
+
+export type SelectionChangeDetail = { selection: SelectionSnapshot | null }
+
+export const selectionActionsPluginKey = new PluginKey('dlSelectionActions')
+
+type BlockRange = { node: ProseMirrorNode; pos: number }
+
+/** Innermost textblock containing document position `pos`, if any. */
+function textblockAt(state: EditorState, pos: number): BlockRange | null {
+  const doc = state.doc
+  const $pos = doc.resolve(Math.max(0, Math.min(pos, doc.content.size)))
+  for (let depth = $pos.depth; depth > 0; depth -= 1) {
+    const node = $pos.node(depth)
+    if (node.isTextblock) return { node, pos: $pos.before(depth) }
+  }
+  return null
+}
+
+/**
+ * Characters of plain text in the block. Inline atoms (character/prop
+ * mentions) hold a document position but contribute no character, matching
+ * script-core's `getNodeText` and the diff decorations.
+ */
+function blockTextLength(node: ProseMirrorNode): number {
+  let length = 0
+  node.forEach((child) => {
+    if (child.isText) length += child.text?.length ?? 0
+  })
+  return length
+}
+
+/**
+ * Character offset of document position `pos` inside the block's plain text.
+ * Document offsets cannot be subtracted directly: each inline atom advances
+ * the document position without advancing the character offset.
+ */
+function blockCharOffset(node: ProseMirrorNode, blockPos: number, pos: number): number {
+  let offset = 0
+  let childPos = blockPos + 1
+  for (let index = 0; index < node.childCount; index += 1) {
+    const child = node.child(index)
+    if (child.isText) {
+      const length = child.text?.length ?? 0
+      if (pos <= childPos + length) return offset + Math.max(0, pos - childPos)
+      offset += length
+      childPos += length
+    } else {
+      if (pos <= childPos) return offset
+      childPos += child.nodeSize
+    }
+  }
+  return offset
+}
+
+function selectionRect(view: EditorView, from: number, to: number): SelectionRect {
+  const none: SelectionRect = { left: 0, top: 0, width: 0, height: 0 }
+  try {
+    const start = view.coordsAtPos(from)
+    const end = view.coordsAtPos(to)
+    const rect = {
+      left: Math.min(start.left, end.left),
+      top: Math.min(start.top, end.top),
+      width: Math.abs(end.left - start.left),
+      height: Math.max(start.bottom, end.bottom) - Math.min(start.top, end.top),
+    }
+    // Layout-less environments (jsdom) cannot measure: a non-finite number is
+    // no position at all, so the bar falls back to the default offset.
+    const values = [rect.left, rect.top, rect.width, rect.height]
+    return values.every((value) => Number.isFinite(value)) ? rect : none
+  } catch {
+    return none
+  }
+}
+
+/**
+ * Snapshot of the current text selection, or null when there is nothing to act
+ * on: a bare cursor, a selection outside any textblock, a block without a
+ * `blockId`, or a range covering no characters of the target block.
+ *
+ * `crossBlock` marks a selection running into a later block. A lower end that
+ * sits exactly on a block boundary ("select all" starts at the document edge,
+ * a whole-block node selection starts on the block's token) resolves into the
+ * block after the boundary, so `blockId` is always the block that holds the
+ * first selected character and `from < to` always holds.
+ *
+ * A whole-block `NodeSelection` is not rejected: it resolves to that block and
+ * reads as `wholeBlock` (offsets `0 … textLength`, the block's text).
+ */
+export function readSelection(view: EditorView): SelectionSnapshot | null {
+  const { state } = view
+  const { selection } = state
+  if (selection.empty) return null
+  const end = textblockAt(state, selection.to - 1)
+  if (!end) return null
+  let start =
+    textblockAt(state, selection.from) ??
+    (selection.from < state.doc.content.size ? textblockAt(state, selection.from + 1) : null)
+  if (!start) return null
+
+  // A drag that starts exactly at a block's text end (or runs through an empty
+  // block) selects none of that block's characters: walk forward to the block
+  // the first selected character belongs to. Otherwise the snapshot would name
+  // a block nothing was selected in, with `from === to` and a `text` leading
+  // with the block separator — a replacement target Task 18 cannot trust.
+  let textFrom = selection.from
+  while (
+    start.pos !== end.pos &&
+    blockCharOffset(start.node, start.pos, selection.from) >= blockTextLength(start.node)
+  ) {
+    const following = textblockAt(state, start.pos + start.node.nodeSize + 1)
+    if (!following || following.pos > end.pos) return null
+    start = following
+    textFrom = start.pos + 1
+  }
+
+  const blockId = start.node.attrs['blockId']
+  if (typeof blockId !== 'string' || blockId === '') return null
+
+  const crossBlock = start.pos !== end.pos
+  const textLength = blockTextLength(start.node)
+  const from = blockCharOffset(start.node, start.pos, selection.from)
+  // A selection reaching into a later block covers the first block to its end;
+  // `text` still carries everything the user selected.
+  const to = crossBlock ? textLength : blockCharOffset(start.node, start.pos, selection.to)
+  // No character of the target block is selected (an inline atom's node
+  // selection, the separator between two blocks): nothing to act on.
+  if (from === to) return null
+  return {
+    blockId,
+    blockType: start.node.type.name,
+    from,
+    to,
+    text: state.doc.textBetween(textFrom, selection.to, '\n'),
+    rect: selectionRect(view, selection.from, selection.to),
+    wholeBlock: !crossBlock && from === 0 && textLength > 0 && to === textLength,
+    crossBlock,
+  }
+}
+
+function sameSelection(a: SelectionSnapshot | null, b: SelectionSnapshot | null): boolean {
+  if (a === b) return true
+  if (!a || !b) return false
+  return (
+    a.blockId === b.blockId &&
+    a.blockType === b.blockType &&
+    a.from === b.from &&
+    a.to === b.to &&
+    a.text === b.text &&
+    a.wholeBlock === b.wholeBlock &&
+    a.crossBlock === b.crossBlock &&
+    a.rect.left === b.rect.left &&
+    a.rect.top === b.rect.top
+  )
+}
+
+/**
+ * Publishes the selection snapshot on every transaction that changes the
+ * selection (or the text under it) and on teardown.
+ */
+export const SelectionActionsExtension = Extension.create({
+  name: 'dlSelectionActions',
+
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        key: selectionActionsPluginKey,
+        view: (view) => {
+          let published: SelectionSnapshot | null = null
+          const publish = (next: SelectionSnapshot | null) => {
+            if (sameSelection(published, next)) return
+            published = next
+            view.dom.dispatchEvent(
+              new CustomEvent<SelectionChangeDetail>(SELECTION_CHANGE_EVENT, {
+                detail: { selection: next },
+              }),
+            )
+          }
+          return {
+            update: (currentView) => publish(readSelection(currentView)),
+            destroy: () => publish(null),
+          }
+        },
+      }),
+    ]
+  },
+})

@@ -217,6 +217,15 @@ export const ja: typeof zhCN = {
       failed: '{{count}} 件失敗',
     },
     change: {
+      summary: '{{count}} ブロック · {{label}} · {{time}}',
+      showInScript: 'スクリプトで表示',
+      revert: '取り消す',
+      revertRunning: '取り消しています…',
+      reverted: '取り消しました',
+      stale: 'その後手で編集されたブロックの変更は表示されません',
+      loadFailed: 'この変更を読み込めませんでした',
+      skipped: 'その後手で編集された {{count}} ブロックをスキップしました',
+      revertFailed: '取り消しに失敗しました(スクリプトは変更されていません)',
       running: '{{resource}}を処理中…',
       saved: '{{resource}}を保存しました',
       updated: '{{resource}}を更新しました',
@@ -344,6 +353,25 @@ export const ja: typeof zhCN = {
     },
   },
   script: {
+    /** 選択範囲の AI 書き換え。`instruction` はそのままモデルへ送られます。 */
+    ai: {
+      polish: '推敲:情報量と長さを変えずに表現を磨く',
+      tighten: '簡潔化:冗長な部分を削り、情報点は残す',
+      expand: '膨らませる:細部を足し、筋は増やさない',
+      translate: '目標言語に翻訳し、脚本の書式は保つ',
+      failed: 'AI による書き換えに失敗しました。もう一度お試しください。',
+      mentionsUnsupported: 'このブロックには @人物 参照が含まれます。「AI で編集…」で書き換えてください。',
+      customTitle: 'AI で編集',
+      customPlaceholder: '変更内容を入力(例:「この台詞をもっと控えめに」)',
+      customSubmit: 'PI に送信',
+      customHint: '送信後は PI の会話で続けて指示できます。',
+      tone: {
+        restrained: 'より抑制の効いた表現にする',
+        intense: 'より強い調子にする',
+        colloquial: 'より口語的にする',
+        literary: 'より文学的な表現にする',
+      },
+    },
     mentionCard: {
       ageUnit: '{{age}}歳',
       bioFallback: '人物紹介はまだありません…',
@@ -398,6 +426,17 @@ export const ja: typeof zhCN = {
       notes: 'メモ',
       notesComing: 'メモ機能は近日公開予定です',
       closeLabel: '{{label}}を閉じる',
+    },
+    /** バージョン履歴タブ:尺度の切り替えとバケット/バッチ一覧。読み取り専用(復元は Agent の変更カード側)。 */
+    history: {
+      tab: '履歴',
+      title: 'バージョン履歴',
+      scale: { '5m': '5 分', '15m': '15 分', '1h': '1 時間', day: '日' },
+      empty: '変更履歴はまだありません',
+      incomplete: 'この範囲の記録が不完全です。以下の内容には一部の変更が欠けている場合があります。',
+      source: { manual: '手動', agent: 'PI', quickAction: 'クイック操作', revert: '復元' },
+      batch: { blocks_one: '{{count}} ブロック', blocks_other: '{{count}} ブロック' },
+      preview: { loading: '履歴バージョンを再構築しています…', back: '編集に戻る' },
     },
     episode: {
       all: 'すべてのエピソード',

@@ -22,6 +22,8 @@ import {
   scene3dSceneLibraryEntries,
   scene3dScenes,
   scene3dWriteOperations,
+  scriptEditBatch,
+  scriptEditEvent,
   videoGenJobs,
   videoProviderResources,
   dramaSnapshot,
@@ -189,6 +191,11 @@ export function dramaRoutes(app: FastifyInstance) {
     await db.delete(locations).where(eq(locations.dramaId, dramaId))
     await db.delete(props).where(eq(props.dramaId, dramaId))
     await db.delete(worldSettings).where(eq(worldSettings.dramaId, dramaId))
+
+    // Script edit history: events are batch children (FK cascade), but delete
+    // them explicitly first so no orphan event outlives its batch.
+    await db.delete(scriptEditEvent).where(eq(scriptEditEvent.dramaId, dramaId))
+    await db.delete(scriptEditBatch).where(eq(scriptEditBatch.dramaId, dramaId))
 
     await db.delete(dramaUpdates).where(eq(dramaUpdates.dramaId, dramaId))
     await db.delete(dramaSnapshot).where(eq(dramaSnapshot.dramaId, dramaId))

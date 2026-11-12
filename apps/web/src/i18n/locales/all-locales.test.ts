@@ -104,6 +104,8 @@ describe('语言包漏翻走查', () => {
       'production.prereq.nameJoiner',
       'production.roll.customName',
       'production.roll.durationBadge',
+      // PI 是助手的产品名,各语言都不翻译。
+      'script.history.source.agent',
       'script.infoPanel.numberingHollywood',
       'settings.save.saving',
       'stage.editor.primitives.box',

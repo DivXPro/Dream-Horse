@@ -1,16 +1,25 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { Editor } from '@tiptap/core'
-import { Clapperboard, ClipboardPen, Info, ScrollText, Share2, X } from 'lucide-react'
+import { Clapperboard, ClipboardPen, History, Info, ScrollText, Share2, X } from 'lucide-react'
+import { toast } from 'sonner'
 import {
   ScriptEditor,
   ScriptOutline,
+  SelectionActionBar,
   locateScene,
+  registerScriptComponents,
   useScriptProjection,
 } from '@dreamloom/script-react'
-import { exportDramaSnapshot, setPreferredFormat } from '@dreamloom/script-core'
-import type { EpisodeId, SceneId, ScriptFormat } from '@dreamloom/script-core'
+import type {
+  BlockChangeSet,
+  SelectionActionBarComponent,
+  SelectionSnapshot,
+  SelectionTone,
+} from '@dreamloom/script-react'
+import { exportDramaSnapshot, setPreferredFormat, updateBlockText } from '@dreamloom/script-core'
+import type { BlockId, EpisodeId, SceneId, ScriptFormat } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
 import { IconSwap } from '@/components/ui/icon-swap'
 import { SegmentedTabs } from '@/components/SegmentedTabs'
@@ -19,7 +28,21 @@ import { useAppRuntime } from '../runtime.js'
 import { useHashRoute } from '../router.js'
 import { useTranslation } from '../i18n/index.js'
 import { EpisodeSwitcher } from '../components/EpisodeSwitcher.js'
+import { ScriptHistoryPanel } from '../components/ScriptHistoryPanel.js'
 import { ScriptInfoPanel } from '../components/ScriptInfoPanel.js'
+import {
+  useHistoricalPreview,
+  useHistoryBatches,
+  useHistoryScale,
+} from '../agent/history/useHistory.js'
+import { clearDiffRequest, useDiffRequest } from '../agent/history/diff-request.js'
+import { loadBatchChanges } from '../agent/history/useBatchChanges.js'
+import { requestRewrite, spliceSelection } from '../agent/history/rewrite-client.js'
+import type { RewriteAction } from '../agent/history/rewrite-client.js'
+import { requestAgentPrompt } from '../agent/prompt-request.js'
+import { buildSelectionPrompt } from '../agent/selection-prompt.js'
+import { SelectionPromptComposer } from './SelectionPromptComposer.js'
+import { buildRewriteContext } from './script-rewrite-context.js'
 import { StoryboardPage } from './StoryboardPage.js'
 
 /** 写作/分镜子导航;label 经 t() 取值,跟随界面语言。 */
@@ -31,23 +54,37 @@ function useSubNav() {
   ] as const
 }
 
+/** 右侧面板的 tab:信息 / 便签 / 历史版本。 */
+type ScriptPanelTab = 'info' | 'notes' | 'history'
+
+/** 每个 tab 的图标;展开时统一切成 X。 */
+const PANEL_TAB_ICON: Record<ScriptPanelTab, ReactNode> = {
+  info: <Info />,
+  notes: <ClipboardPen />,
+  history: <History />,
+}
+
 /**
  * The writing view: a scene-outline sidebar, the embedded script editor (or
  * the storyboard pages), and the right info panel (view-mode switch, format
- * switch, stats, and share/info/notes tabs — script sub-view only. Runtime
- * data comes from AppRuntimeContext; the editor and storyboard sub-view are
- * route-driven beneath the selected drama path.
+ * switch, stats, and share/info/notes/history tabs — script sub-view only.
+ * Runtime data comes from AppRuntimeContext; the editor and storyboard sub-view
+ * are route-driven beneath the selected drama path.
+ *
+ * The history tab swaps the middle pane for a read-only rebuild of the episode
+ * as it stood at the selected bucket (`lease={null}` keeps `ScriptEditor`
+ * read-only); reverting is not part of this tab.
  */
 export function ScriptView() {
-  const { session, entityStore } = useAppRuntime()
+  const { session, entityStore, agent, history } = useAppRuntime()
   const { route, navigate } = useHashRoute()
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const subNav = useSubNav()
   const subView = route.name === 'storyboard' ? 'storyboard' : 'script'
   const [format, setFormat] = useState<ScriptFormat>(() => session.getPreferredFormat())
   const [editor, setEditor] = useState<Editor | null>(null)
   const [panelOpen, setPanelOpen] = useState(false)
-  const [activeTab, setActiveTab] = useState<'info' | 'notes'>('info')
+  const [activeTab, setActiveTab] = useState<ScriptPanelTab>('info')
   const [infoPanelSlot, setInfoPanelSlot] = useState<HTMLElement | null>(null)
   useEffect(() => {
     setInfoPanelSlot(document.querySelector<HTMLElement>('[data-info-panel-slot]'))
@@ -121,6 +158,304 @@ export function ScriptView() {
   // 同上——projection 在 session 任意变化时重建,计数随之刷新。
   const shotCount = useMemo(() => session.getShotsByEpisode(episodeId).length, [session, projection])
 
+  // ---- 历史 tab:桶列表 + 中间区只读预览 ----
+  const historyOpen = activeTab === 'history'
+  const [historyScale, setHistoryScale] = useHistoryScale()
+  const [selectedBucketStart, setSelectedBucketStart] = useState<number | null>(null)
+  // 文档一变(本地写入/远端同步)就重拉批次;只在历史 tab 内拉,免得编辑时每次
+  // Loro 提交都打一次 /history/batches。
+  const [historyVersion, setHistoryVersion] = useState(0)
+  useEffect(() => session.subscribe(() => setHistoryVersion((version) => version + 1)), [session])
+  // 文档的订阅只在写入那一刻触发,批次却由 recorder 的空闲定时器事后发出(最后一次编辑
+  // 之后 2s):只跟 session 的话,最后一批永远不会出现在列表里。
+  useEffect(() => {
+    if (!history) return
+    return history.subscribe(() => setHistoryVersion((version) => version + 1))
+  }, [history])
+  // 换集后,旧的桶起点不再对应任何版本。
+  useEffect(() => setSelectedBucketStart(null), [episodeId])
+  const historyBatches = useHistoryBatches({
+    agent: agent ?? null,
+    dramaId: session.dramaId,
+    episodeId: historyOpen ? episodeId : null,
+    version: historyVersion,
+  })
+  const historyPreview = useHistoricalPreview({
+    agent: agent ?? null,
+    dramaId: session.dramaId,
+    episodeId,
+    session,
+    from: historyOpen ? selectedBucketStart : null,
+  })
+  const closeHistory = () => {
+    setActiveTab('info')
+    setSelectedBucketStart(null)
+  }
+  // 收起右栏必须退出历史模式:否则中间区还停在只读预览,而历史开关自称已收起、
+  // aside 也 inert 了,键盘/读屏用户无从知道还停在历史里。
+  useEffect(() => {
+    if (panelOpen || activeTab !== 'history') return
+    setActiveTab('info')
+    setSelectedBucketStart(null)
+  }, [panelOpen, activeTab])
+  // 中间区只渲染当前选中的那一版:未选桶时沿用实时文档;选了桶但重建还没成功
+  // (加载中/失败)时不回落到实时文档,否则用户会把自己现在的稿子当成历史版本,
+  // 结构化节点还能经实时 session 写回。
+  const previewDocument = selectedBucketStart === null ? session : historyPreview.previewSession
+
+  // ---- 信息流变更卡 →diff 模式 ----
+  // 变更卡长在全局聊天面板里,与这个视图没有父子关系,请求经模块级 store 传进来。
+  // 请求在加载完成后才清掉(不是一进 effect 就清):清空本身会重跑 effect,提前清
+  // 会把正在飞的加载当旧请求丢弃。
+  const diffRequest = useDiffRequest()
+  const [changeDiff, setChangeDiff] = useState<{
+    changes: BlockChangeSet[]
+    onExit: () => void
+  } | null>(null)
+  useEffect(() => {
+    if (!diffRequest) return
+    // 没有 agent 就拉不到批次事件。请求必须在这里清掉:否则它一直挂着,
+    // 下次挂载(即使那会儿 agent 已在)会突然进入一个没人要求的 diff 模式。
+    if (!agent) {
+      clearDiffRequest()
+      return
+    }
+    let cancelled = false
+    loadBatchChanges({ agent, dramaId: session.dramaId, batchId: diffRequest, session })
+      .then(({ changes, stale }) => {
+        if (cancelled) return
+        // 历史 tab 占着中间区时先退出:diff 只能落在活编辑器上。
+        setActiveTab('info')
+        setSelectedBucketStart(null)
+        setChangeDiff({ changes, onExit: () => setChangeDiff(null) })
+        // 装饰插件会静默跳过此后被改过的块:不说明的话看起来就像「这批没改东西」。
+        if (stale) toast.info(t('agent.change.stale'))
+        clearDiffRequest()
+      })
+      .catch(() => {
+        if (cancelled) return
+        toast.error(t('agent.change.loadFailed'))
+        clearDiffRequest()
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [diffRequest, agent, session, t])
+  // 换集后这一批的块 ID 已不在文档里:直接退出 diff,不留一排无处安放的装饰。
+  useEffect(() => {
+    setChangeDiff(null)
+  }, [episodeId])
+
+  // ---- 选区 AI 快捷改写:浮条 → 请求 → 流式预览 → 一次落地 ----
+  // 预览是编辑器里的装饰 widget(PreviewTextExtension),提交前正文与撤销历史
+  // 一个字都不动;整段生成完成后才由一次 updateBlockText 写回。
+  const previewBuffer = useRef('')
+  const abortRef = useRef<AbortController | null>(null)
+  // 「用 AI 编辑…」的指令输入框快照(空表示没开)。浮条先关闭,再在它的位置
+  // 打开输入框;提交后交给 PI 面板继续对话。
+  const [customEdit, setCustomEdit] = useState<SelectionSnapshot | null>(null)
+
+  /**
+   * Stream one quick rewrite of `snapshot` and commit it as a single block
+   * write. The generated fragment replaces `[from, to)` of the block's RAW text
+   * (the offsets the snapshot reports), never the display text: a block's
+   * `text` excludes mention atoms, and expanding those would shift every offset.
+   */
+  const runQuickRewrite = useCallback(
+    async (
+      snapshot: SelectionSnapshot,
+      action: Exclude<RewriteAction, 'custom'>,
+      tone?: SelectionTone,
+    ) => {
+      const editor = editorRef.current
+      if (!editor || !agent) return
+      const block = session
+        .getEpisodeBlocks(episodeId)
+        .find((node) => node.blockId === snapshot.blockId)
+      // Structured blocks carry their visible text as formatted chrome over
+      // structured data; `updateBlockText` refuses them (and the bar only offers
+      // quick actions on prose blocks), so there is nothing to stream into.
+      if (
+        !block ||
+        block.type === 'sceneHeading' ||
+        block.type === 'characterCue' ||
+        block.type === 'transition'
+      ) {
+        return
+      }
+      const blockText = block.text
+      // A whole-text write cannot carry mention offsets (`setNodeText` rebuilds the
+      // block as one run, dropping the atoms), so a quick rewrite of a block that
+      // holds `@人物` / `@道具` would silently unlink every one of them. Refuse it:
+      // the dispatcher already closed the bar, so all that is left is pointing at
+      // the entry that does support mentions.
+      if ('mentions' in block && block.mentions && block.mentions.length > 0) {
+        toast.info(t('script.ai.mentionsUnsupported'))
+        return
+      }
+      const instruction = tone ? t(`script.ai.tone.${tone}`) : t(`script.ai.${action}`)
+
+      // A new action supersedes the one in flight: one preview at a time.
+      abortRef.current?.abort()
+      const controller = new AbortController()
+      abortRef.current = controller
+      previewBuffer.current = ''
+      let cleared = false
+      const clearPreview = () => {
+        if (cleared) return
+        cleared = true
+        if (!editor.isDestroyed) editor.commands.clearPreviewText()
+      }
+      // The superseded request may still have a ghost segment on screen; blank it
+      // now instead of leaving stale text there until this request's first token.
+      // (The once-only `clearPreview` guard below stays unused: streaming re-adds
+      // the widget, so the commit/cleanup clears must still be able to run.)
+      if (!editor.isDestroyed) editor.commands.clearPreviewText()
+
+      // `update` fires for any change to the document — not only edits inside the
+      // target block — and covers session-side writes too (an agent's
+      // `update_block`). Either way the captured base text and `snapshot.from/to`
+      // may stop describing what is on screen, so stop instead of committing a
+      // rewrite of text that is gone.
+      const abortOnEdit = () => controller.abort()
+      editor.on('update', abortOnEdit)
+      const stopWatchingEdits = () => editor.off('update', abortOnEdit)
+      // Whether this request opened a history turn (see the commit below); the
+      // `finally` closes it, including when the write itself fails.
+      let turnOpen = false
+
+      try {
+        for await (const chunk of requestRewrite({
+          agent,
+          dramaId: session.dramaId,
+          action,
+          instruction,
+          locale: i18n.language,
+          selection: { text: snapshot.text, blockType: snapshot.blockType },
+          context: buildRewriteContext({
+            session,
+            dictionary: entityStore,
+            episodeId,
+            blockId: snapshot.blockId,
+          }),
+          signal: controller.signal,
+        })) {
+          // A transport that ignores the abort still hands over buffered chunks.
+          if (controller.signal.aborted) break
+          if (editor.isDestroyed) {
+            controller.abort()
+            break
+          }
+          previewBuffer.current += chunk
+          editor.commands.setPreviewText({
+            blockId: snapshot.blockId,
+            from: snapshot.to,
+            text: previewBuffer.current,
+          })
+        }
+        if (controller.signal.aborted) return
+        // `updateBlockText` rejects empty text, and an empty body means the
+        // rewrite produced nothing: either way there is nothing to commit.
+        const generated = previewBuffer.current.trim()
+        if (generated === '') {
+          toast.error(t('script.ai.failed'))
+          return
+        }
+        stopWatchingEdits()
+        clearPreview()
+        // 这次提交是一个 history turn:不标注 source 时 recorder 会回落成 `manual`,
+        // 变更卡条(agent | quick-action | revert)就收不到它 —— 没有卡、没有
+        // 「在剧本中查看」、也没有回退,历史 tab 还会把它记成「手动」。
+        // `instruction` 就是发给模型的那条动作/语气指令,历史里读得懂。
+        history?.beginAgentTurn({
+          source: 'quick-action',
+          instruction,
+          toolName: 'script_rewrite',
+        })
+        turnOpen = true
+        const result = updateBlockText(session, {
+          blockId: snapshot.blockId as BlockId,
+          text: spliceSelection(blockText, snapshot.from, snapshot.to, generated),
+        })
+        if (!result.ok) toast.error(t('script.ai.failed'))
+      } catch (error) {
+        // An abort is the user's own doing (typing, Esc, a newer action): no toast.
+        if (!controller.signal.aborted && (error as Error | null)?.name !== 'AbortError') {
+          toast.error(t('script.ai.failed'))
+        }
+      } finally {
+        stopWatchingEdits()
+        // 批次在此落地(而不是等空闲定时器):变更卡要等它发出后才长出来。
+        if (turnOpen) {
+          turnOpen = false
+          await history?.endAgentTurn()
+        }
+        // A newer action already took over the preview: leave its widget and its
+        // buffer alone, or this (older) request would blank the one on screen.
+        if (abortRef.current === controller) {
+          clearPreview()
+          abortRef.current = null
+          previewBuffer.current = ''
+        }
+      }
+    },
+    [agent, editorRef, entityStore, episodeId, history, i18n.language, session, t],
+  )
+
+  // Esc stops a rewrite in flight (the same key also collapses the right panel;
+  // the two actions do not conflict).
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') abortRef.current?.abort()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
+  // Leaving the episode (or the view) abandons the rewrite: the preview and its
+  // offsets belong to a document that is gone. An open composer for that
+  // episode goes with it — its anchors no longer name anything on screen.
+  useEffect(() => {
+    setCustomEdit(null)
+    return () => {
+      abortRef.current?.abort()
+      previewBuffer.current = ''
+    }
+  }, [episodeId])
+
+  // The package's SelectionActionBarHost owns the snapshot and the close/refocus
+  // behaviour; this wrapper is the dispatcher that turns an action id into a
+  // rewrite request (the registry slot is the documented way to take it over).
+  // `custom` / Cmd-J has no single replacement to stream: it opens the composer
+  // and continues in the PI panel instead.
+  const quickRewriteBar = useMemo<SelectionActionBarComponent>(
+    () =>
+      function QuickRewriteBar(props) {
+        // One surface at a time: the instruction box replaces the bar, and the
+        // editor can still report the old selection while the box is open.
+        if (customEdit) return null
+        return (
+          <SelectionActionBar
+            {...props}
+            onAction={(action, tone) => {
+              const snapshot = props.selection
+              // Close first: no bar should hang over the text (or the composer)
+              // while the next step runs; focus stays where it was.
+              props.onAction(action, tone)
+              if (!snapshot) return
+              if (action === 'custom') {
+                setCustomEdit(snapshot)
+                return
+              }
+              void runQuickRewrite(snapshot, action, tone)
+            }}
+          />
+        )
+      },
+    [customEdit, runQuickRewrite],
+  )
+  useEffect(() => registerScriptComponents({ selectionActions: quickRewriteBar }), [quickRewriteBar])
+
   const changeFormat = (next: ScriptFormat) => {
     setPreferredFormat(session, next)
     setFormat(next)
@@ -147,15 +482,32 @@ export function ScriptView() {
         charCount={charCount}
         shotCount={shotCount}
       />
-    ) : (
+    ) : activeTab === 'notes' ? (
       <div className="min-h-0 flex-1 p-5" data-testid="script-notes-panel-content">
         <h2 className="text-sm font-medium">{t('script.view.notes')}</h2>
         <p className="mt-2 text-xs text-muted-foreground">{t('script.view.notesComing')}</p>
       </div>
+    ) : (
+      <ScriptHistoryPanel
+        batches={historyBatches.batches}
+        scale={historyScale}
+        onScaleChange={setHistoryScale}
+        selectedBucketStart={selectedBucketStart}
+        onSelectBucket={setSelectedBucketStart}
+        incomplete={historyBatches.incomplete}
+        loading={historyBatches.loading}
+      />
     )
 
-  const panelAction = (kind: 'info' | 'notes') => {
-    const label = kind === 'notes' ? t('script.view.notes') : t('script.view.info')
+  const tabLabel = (kind: ScriptPanelTab) =>
+    kind === 'info'
+      ? t('script.view.info')
+      : kind === 'notes'
+        ? t('script.view.notes')
+        : t('script.history.tab')
+
+  const panelAction = (kind: ScriptPanelTab) => {
+    const label = tabLabel(kind)
     const expanded = panelOpen && activeTab === kind
     const actionLabel = expanded ? t('script.view.closeLabel', { label }) : label
     return (
@@ -177,7 +529,7 @@ export function ScriptView() {
       >
         <IconSwap
           state={expanded ? 'b' : 'a'}
-          iconA={kind === 'notes' ? <ClipboardPen /> : <Info />}
+          iconA={PANEL_TAB_ICON[kind]}
           iconB={<X />}
         />
       </Button>
@@ -230,6 +582,7 @@ export function ScriptView() {
         <div className="mx-1 h-5 w-px bg-border" aria-hidden="true" />
         {panelAction('info')}
         {panelAction('notes')}
+        {panelAction('history')}
       </nav>
     </div>
   ) : null
@@ -281,7 +634,62 @@ export function ScriptView() {
         </div>
       </aside>
       <section className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
-        {subView === 'script' ? (
+        {subView === 'storyboard' ? (
+          <StoryboardPage episodeId={episodeId} />
+        ) : historyOpen ? (
+          <div className="flex min-h-0 flex-1 flex-col" data-testid="script-history-preview">
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-6 py-1.5 text-xs text-muted-foreground">
+              <span>{t('script.history.title')}</span>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                data-testid="script-history-preview-back"
+                onClick={closeHistory}
+              >
+                {t('script.history.preview.back')}
+              </Button>
+            </div>
+            {historyBatches.incomplete ? (
+              <p
+                data-testid="script-history-preview-incomplete"
+                className="shrink-0 bg-amber-500/10 px-6 py-1 text-xs text-amber-700 dark:text-amber-400"
+              >
+                {t('script.history.incomplete')}
+              </p>
+            ) : null}
+            <div className="min-h-0 flex-1 overflow-auto">
+              <div className="px-6 py-16">
+                {previewDocument ? (
+                  /* lease={null} 是只读的唯一开关(useWriteLease);预览期间不写回。 */
+                  <ScriptEditor
+                    session={previewDocument}
+                    episodeId={episodeId}
+                    format={format}
+                    paged={paged}
+                    lease={null}
+                    entityDictionary={entityStore}
+                    editorRef={editorRef}
+                  />
+                ) : (
+                  <p
+                    data-testid={
+                      historyPreview.error
+                        ? 'script-history-preview-error'
+                        : 'script-history-preview-loading'
+                    }
+                    className="text-sm text-muted-foreground"
+                  >
+                    {/* 没有单独的“重建失败”文案键,沿用 empty 的“无记录”语义。 */}
+                    {historyPreview.error
+                      ? t('script.history.empty')
+                      : t('script.history.preview.loading')}
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+        ) : (
           <div className="flex min-h-0 flex-1">
             <div className="min-h-0 flex-1 overflow-auto">
               <div className="px-6 py-16">
@@ -292,15 +700,28 @@ export function ScriptView() {
                   entityDictionary={entityStore}
                   editorRef={editorRef}
                   paged={paged}
+                  diff={changeDiff ?? undefined}
                 />
               </div>
             </div>
           </div>
-        ) : (
-          <StoryboardPage episodeId={episodeId} />
         )}
       </section>
       {infoPanelSlot ? createPortal(rightPanel, infoPanelSlot) : rightPanel}
+      {customEdit && (
+        <SelectionPromptComposer
+          // 换一处选区就是一次新的指令:重新挂载,输入框清空并重新聚焦。
+          key={`${customEdit.blockId}:${customEdit.from}:${customEdit.to}`}
+          snapshot={customEdit}
+          onSubmit={(instruction) => {
+            // 消息文本带上引用的选区,结构化锚点随 `data-selection` 一起发出;
+            // 面板由 PiChat 的既有待发消息机制打开。
+            requestAgentPrompt(buildSelectionPrompt(customEdit, episodeId, instruction))
+            setCustomEdit(null)
+          }}
+          onClose={() => setCustomEdit(null)}
+        />
+      )}
     </div>
   )
 }

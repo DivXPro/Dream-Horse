@@ -5,8 +5,12 @@ import type { UIMessage, UIMessageChunk } from 'ai'
 import { toast } from 'sonner'
 import { initI18n } from '../i18n/index.js'
 import { ChatPanel } from './ChatPanel.js'
+import { useDiffRequest } from './history/diff-request.js'
+import type { HistoryRecorder } from './history/recorder.js'
+import type { HistoryBatchSummary } from './history/api.js'
 import { AppRuntimeContext } from '../runtime.js'
 import type { AppRuntime } from '../runtime.js'
+import { createTestRuntime } from '../../test/helpers.js'
 
 vi.mock('sonner', () => ({
   toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
@@ -550,6 +554,45 @@ describe('ChatPanel', () => {
     expect(savedMessages[0]?.metadata).toEqual({ references: [reference] })
   })
 
+  test('待发消息的 data 负载作为 data part 发给服务端,但不渲染', async () => {
+    let chatBody: Record<string, unknown> | null = null
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/agent/chat')) {
+        chatBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+        return sseChatResponse('已改写')
+      }
+      if (url.includes('/messages')) return jsonResponse({ messages: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+    const selection = {
+      episodeId: 'episode_001',
+      anchors: [{ blockId: 'block_002', from: 3, to: 9 }],
+      preview: '这一句台词',
+    }
+    render(
+      <AppRuntimeContext.Provider value={makeRuntime(fetchFn)}>
+        <ChatPanel
+          agent={{ baseUrl: '/api', dramaId: 'dreamloom', fetchFn }}
+          sessionId="s1"
+          ensureSession={vi.fn(async () => ({ id: 's1' }))}
+          activateSession={vi.fn()}
+          pendingPrompt={{ text: '让这句话更像中年人说', data: { selection } }}
+          onPendingPromptSent={vi.fn()}
+        />
+      </AppRuntimeContext.Provider>,
+    )
+    await screen.findByText('已改写')
+    await waitFor(() => expect(chatBody).not.toBeNull())
+    const messages = (chatBody as unknown as Record<string, unknown>).messages as UIMessage[]
+    expect(messages.at(-1)?.parts).toEqual([
+      { type: 'text', text: '让这句话更像中年人说' },
+      { type: 'data-selection', data: selection },
+    ])
+    // 结构化锚点不上屏:用户只看到自己说的话。
+    expect(screen.queryByText(/block_002/)).toBeNull()
+  })
+
   test('自动提示词等待当前回答结束再发送,并保留输入草稿', async () => {
     const prompt = '请使用 storyboarding Skill 自动分镜'
     const chatBodies: Array<Record<string, unknown>> = []
@@ -630,5 +673,189 @@ describe('ChatPanel', () => {
     expect(messages.at(-1)).toMatchObject({ role: 'user', parts: [{ type: 'text', text: prompt }] })
     expect(screen.getByPlaceholderText(/让 Dream Loom（织梦机）帮你/)).toHaveValue('保留这条草稿')
     expect(onPendingPromptSent).toHaveBeenCalledTimes(1)
+  })
+})
+
+/**
+ * Minimal recorder stand-in: the strip only reads `getRecentBatches` and
+ * subscribes for updates; the recorder's own behaviour is tested in
+ * `history/recorder.test.ts`.
+ */
+function stubHistory(batches: HistoryBatchSummary[]): HistoryRecorder {
+  const listeners = new Set<() => void>()
+  return {
+    getRecentBatches: () => batches,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    beginAgentTurn: vi.fn(),
+    setRevertOf: vi.fn(),
+    endAgentTurn: vi.fn(async () => {}),
+  } as unknown as HistoryRecorder
+}
+
+const changeBatch: HistoryBatchSummary = {
+  id: 'b1',
+  episodeId: 'ep1',
+  source: 'agent',
+  instruction: '精简',
+  agentMessageId: 'm1',
+  toolName: 'update_block',
+  revertOf: null,
+  baseVersion: 'v0',
+  version: 'v1',
+  complete: true,
+  startedAt: Date.UTC(2026, 0, 1, 6, 5),
+  finishedAt: Date.UTC(2026, 0, 1, 6, 6),
+  blockCount: 2,
+}
+
+/** Proves a diff request reached the cross-component store. */
+function DiffProbe() {
+  const batchId = useDiffRequest()
+  return <span data-testid="dl-diff-probe">{batchId ?? 'none'}</span>
+}
+
+function renderWithHistory(
+  history: HistoryRecorder,
+  fetchFn: typeof fetch = vi.fn(async () => jsonResponse({ messages: [], attachments: [] })) as unknown as typeof fetch,
+) {
+  const runtime: AppRuntime = { ...createTestRuntime(), agent: { baseUrl: '/api', dramaId: 'dreamloom', fetchFn }, history }
+  render(
+    <AppRuntimeContext.Provider value={runtime}>
+      <ChatPanel
+        agent={{ baseUrl: '/api', dramaId: 'dreamloom', fetchFn }}
+        sessionId="s1"
+        ensureSession={vi.fn(async () => ({ id: 's1' }))}
+        activateSession={vi.fn()}
+      />
+      <DiffProbe />
+    </AppRuntimeContext.Provider>,
+  )
+  return runtime
+}
+
+describe('ChatPanel 剧本变更卡', () => {
+  test('输入区上方按最近批次列出摘要行', async () => {
+    renderWithHistory(stubHistory([changeBatch]))
+
+    const strip = await screen.findByTestId('dl-change-strip')
+    expect(within(strip).getAllByTestId('dl-change-card')).toHaveLength(1)
+    expect(strip).toHaveTextContent('2')
+    expect(strip).toHaveTextContent('精简')
+    // 摘要行在输入区之上。
+    expect(strip.compareDocumentPosition(screen.getByTestId('pi-composer')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  test('没有批次时不渲染卡片条', async () => {
+    renderWithHistory(stubHistory([]))
+    await screen.findByTestId('pi-composer')
+    expect(screen.queryByTestId('dl-change-strip')).toBeNull()
+  })
+
+  test('「在剧本中查看」切到该批所属剧集并投递 diff 请求', async () => {
+    renderWithHistory(stubHistory([changeBatch]))
+    fireEvent.click(await screen.findByTestId('dl-change-show'))
+
+    expect(location.hash).toBe('#/dramas/dreamloom/episodes/ep1')
+    expect(screen.getByTestId('dl-diff-probe')).toHaveTextContent('b1')
+  })
+
+  test('「回退」写回文本,并把被跳过的块数说给用户', async () => {
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/history/batches/b1/events')) {
+        return jsonResponse({
+          batch: { ...changeBatch, blockCount: 1 },
+          events: [
+            {
+              id: 'event_1',
+              batchId: 'b1',
+              episodeId: 'ep1',
+              sceneId: null,
+              blockId: 'block_skipped',
+              kind: 'update',
+              // 批次写下的是「批次文本」,实时文档里不是这句话 → 视为此后被手动改过。
+              beforeJson: JSON.stringify({ node: { type: 'action', blockId: 'block_skipped', text: '原文' }, episodeId: 'ep1', sceneId: null, afterBlockId: null }),
+              afterJson: JSON.stringify({ node: { type: 'action', blockId: 'block_skipped', text: '批次文本' }, episodeId: 'ep1', sceneId: null, afterBlockId: null }),
+              sequence: 0,
+              source: 'agent',
+              batchStartedAt: 1,
+              instruction: '精简',
+              agentMessageId: 'm1',
+              toolName: 'update_block',
+              revertOf: null,
+            },
+          ],
+        })
+      }
+      return jsonResponse({ messages: [], attachments: [] })
+    }) as unknown as typeof fetch
+    renderWithHistory(stubHistory([changeBatch]), fetchFn)
+
+    fireEvent.click(await screen.findByTestId('dl-change-revert'))
+    await waitFor(() =>
+      expect(toast.info).toHaveBeenCalledWith('已跳过 1 个被手动修改过的块'),
+    )
+    expect(fetchFn).toHaveBeenCalledWith(
+      expect.stringContaining('/history/batches/b1/events'),
+      expect.anything(),
+    )
+  })
+
+  test('手动打字的批次不出卡片,agent 批次照常出', async () => {
+    renderWithHistory(
+      stubHistory([changeBatch, { ...changeBatch, id: 'm1', source: 'manual', instruction: null }]),
+    )
+
+    const strip = await screen.findByTestId('dl-change-strip')
+    // 修正案 1 只枚举 agent / quick-action / revert;手动输入属于用户自己的手。
+    expect(within(strip).getAllByTestId('dl-change-card')).toHaveLength(1)
+    expect(strip).toHaveTextContent('精简')
+  })
+
+  test('回退失败时提示失败,卡片保持可点', async () => {
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) =>
+      String(input).includes('/history/batches/b1/events')
+        ? new Response('boom', { status: 500 })
+        : jsonResponse({ messages: [], attachments: [] }),
+    ) as unknown as typeof fetch
+    renderWithHistory(stubHistory([changeBatch]), fetchFn)
+
+    const revertButton = await screen.findByTestId('dl-change-revert')
+    fireEvent.click(revertButton)
+
+    // 写失败要说「回退失败」,不能冒用加载失败的文案。
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('回退失败,剧本没有改动'))
+    await waitFor(() => expect(revertButton).toBeEnabled())
+    expect(revertButton).toHaveTextContent('回退')
+    expect(revertButton).not.toHaveTextContent('已回退')
+  })
+
+  test('同时回退两张卡时两张都保持「回退中」', async () => {
+    const pending: Array<() => void> = []
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/history/batches/') && url.endsWith('/events')) {
+        await new Promise<void>((resolve) => pending.push(resolve))
+        return jsonResponse({ batch: { ...changeBatch, blockCount: 0 }, events: [] })
+      }
+      return jsonResponse({ messages: [], attachments: [] })
+    }) as unknown as typeof fetch
+    renderWithHistory(stubHistory([changeBatch, { ...changeBatch, id: 'b2' }]), fetchFn)
+
+    const buttons = await screen.findAllByTestId('dl-change-revert')
+    fireEvent.click(buttons[0]!)
+    fireEvent.click(buttons[1]!)
+
+    // 单槽状态会让后一次回退把前一张的「回退中…」抹掉。
+    await waitFor(() => {
+      expect(buttons[0]).toHaveTextContent('回退中')
+      expect(buttons[1]).toHaveTextContent('回退中')
+    })
+    await act(async () => {
+      for (const resolve of pending) resolve()
+    })
   })
 })

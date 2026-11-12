@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import type { CSSProperties } from 'react'
 import { EditorContent } from '@tiptap/react'
 import type { Editor } from '@tiptap/core'
@@ -13,11 +13,14 @@ import type {
   DramaSession,
 } from '@dreamloom/script-core'
 import { formatClassName } from '../editor/format.js'
+import { CHANGE_DIFF_KEY } from '../extensions/change-diff.js'
+import type { BlockChangeSet } from '../extensions/text-diff.js'
 import { useScriptComponents } from '../component-registry.js'
 import { useScriptEditor } from '../hooks/useScriptEditor.js'
 import { useWriteLease } from '../hooks/useWriteLease.js'
 import type { WriteLease } from '../types.js'
 import { FormatPanel } from './FormatPanel.js'
+import { SelectionActionBarHost } from './SelectionActionBar.js'
 import { ScriptOutline } from './ScriptOutline.js'
 
 /**
@@ -78,6 +81,15 @@ export type ScriptEditorProps = {
   /** Paged preview: page seams + paper sheet styling. Default: continuous. */
   paged?: boolean
   /**
+   * Agent-change review mode. While set, the blocks named in `changes` carry
+   * the change-diff decorations and the editor is read-only even when the
+   * lease allows writing; the first press inside the text (or Esc) drops the
+   * decorations and calls `onExit` once — the caller decides whether to keep
+   * `diff` set, and a dismissed value stays undecorated until it changes.
+   * Pass a stable object (memoize it): a new identity is a new review session.
+   */
+  diff?: { changes: BlockChangeSet[]; onExit: () => void } | undefined
+  /**
    * UI customization (character hover card, structured-editor pickers, drag
    * ghost) is intentionally NOT a prop: register it once app-wide via
    * `registerScriptComponents` — see component-registry.ts.
@@ -99,8 +111,13 @@ export function ScriptEditor(props: ScriptEditorProps) {
     entityDictionary,
     editorStyle,
     paged = false,
+    diff,
   } = props
-  const editable = useWriteLease(lease)
+  // Diff mode wins over the lease: the agent's changes are reviewed read-only
+  // first, so a writable scene still renders as non-editable until the user
+  // exits diff mode.
+  const leaseEditable = useWriteLease(lease)
+  const editable = leaseEditable && diff === undefined
   // Registered paper style (background color/image/pattern) applies to the
   // sheet wrapper around the text column.
   const paper = useScriptComponents().paper
@@ -111,6 +128,11 @@ export function ScriptEditor(props: ScriptEditorProps) {
     editable,
     entityDictionary,
   })
+  // The diff value the user already dismissed. Latching on the object means the
+  // exit fires at most once per `diff` value and a dismissed diff cannot come
+  // back: neither a further press nor a document rebuild may re-decorate while
+  // the caller still holds the same `diff`.
+  const exitedDiff = useRef<ScriptEditorProps['diff']>(undefined)
 
   // The projection reads entity rows through the dictionary; the editor stays
   // fully editable against an empty in-memory dictionary when none is wired.
@@ -133,6 +155,74 @@ export function ScriptEditor(props: ScriptEditorProps) {
   useEffect(() => {
     editor?.commands.setPaginationEnabled(paged)
   }, [editor, paged])
+
+  // Change-diff decorations follow the React diff prop. The episode document is
+  // rebuilt from the session on the tick after the editor is created, replacing
+  // every node; the rebuild maps the decoration set through a full-document
+  // replace, which drops the ranges just built (and the transaction may not
+  // change the doc's content, so no `update` event follows). Re-apply against
+  // the new document the first time the decoration set is seen empty again.
+  useEffect(() => {
+    if (!editor) return
+    const changes = diff?.changes
+    if (!changes) {
+      exitedDiff.current = undefined
+      editor.commands.clearChangeDiff()
+      return
+    }
+    if (exitedDiff.current === diff) {
+      editor.commands.clearChangeDiff()
+      return
+    }
+    const apply = () => editor.commands.setChangeDiff(changes)
+    // Doc identity is the "a rebuild happened" signal: a transaction that does
+    // not change the document keeps the same node object, so this only re-runs
+    // once per replaced document.
+    let appliedDoc = editor.state.doc
+    const handleTransaction = () => {
+      const doc = editor.state.doc
+      if (doc === appliedDoc) return
+      appliedDoc = doc
+      if (exitedDiff.current === diff) return
+      if (CHANGE_DIFF_KEY.getState(editor.state)?.find().length) return
+      apply()
+    }
+    apply()
+    editor.on('transaction', handleTransaction)
+    return () => {
+      editor.off('transaction', handleTransaction)
+    }
+  }, [editor, diff])
+
+  // Press-to-exit: the capture-phase mousedown drops the decorations before
+  // ProseMirror handles the press, but never calls preventDefault. The press
+  // itself lands on `contenteditable="false"` content, so the caret arrives on
+  // the next interaction rather than on this one.
+  useEffect(() => {
+    if (!editor || !diff) return
+    const { onExit } = diff
+    const exit = () => {
+      if (exitedDiff.current === diff) return
+      exitedDiff.current = diff
+      editor.commands.clearChangeDiff()
+      onExit()
+    }
+    // The editor DOM is `contenteditable="false"` in diff mode and has no
+    // tabindex, so it never receives `keydown`; Esc has to be observed on the
+    // document (same pattern as the character-mention card).
+    const handleMouseDown = () => exit()
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      exit()
+    }
+    const dom = editor.view.dom
+    dom.addEventListener('mousedown', handleMouseDown, true)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      dom.removeEventListener('mousedown', handleMouseDown, true)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [editor, diff])
 
   // Free-text parsing: on every content change, parse the current block and
   // report non-authoritative suggestions. Acceptance is an explicit command.
@@ -172,6 +262,7 @@ export function ScriptEditor(props: ScriptEditorProps) {
           <EditorContent editor={editor} />
         </div>
         <FormatPanel editor={editor} />
+        <SelectionActionBarHost editor={editor} />
       </div>
     </div>
   )

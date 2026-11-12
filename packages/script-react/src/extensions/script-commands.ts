@@ -25,8 +25,11 @@ import type { LoroDocType, LoroNode, LoroNodeMapping } from 'loro-prosemirror'
 import { ScriptTabCycleExtension } from './script-tab-cycle.js'
 import { EntityMentionSuggestion } from './entity-mention-suggestion.js'
 import { BlockDragHandleExtension } from './block-drag-handle.js'
+import { SelectionActionsExtension } from './selection-actions.js'
 import { BlockConvertExtension } from './block-convert.js'
 import { BlockPlaceholderExtension } from './block-placeholder.js'
+import { PreviewTextExtension } from './preview-text.js'
+import { ChangeDiffExtension } from './change-diff.js'
 import { CharacterCueLinkExtension } from './character-cue-link.js'
 import { VirtualCursorExtension } from './virtual-cursor.js'
 import { StructuredCaretExtension } from './structured-caret.js'
@@ -312,10 +315,13 @@ export function createScriptExtensions(options: {
     ScriptCommandsExtension(options),
     ScriptTabCycleExtension(),
     BlockDragHandleExtension,
+    SelectionActionsExtension,
+    PreviewTextExtension,
     BlockConvertExtension,
     BlockPlaceholderExtension,
     VirtualCursorExtension,
     StructuredCaretExtension,
+    ChangeDiffExtension,
     CharacterCueLinkExtension,
     LoroBridgeExtension(options.session, options.episodeId),
     SceneDataCascadeExtension(options.session),

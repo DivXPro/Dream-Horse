@@ -14,24 +14,65 @@ const productionNodeReferenceSchema = z.object({
 const referencesSchema = z.array(productionNodeReferenceSchema).max(8)
 
 /**
- * 把 UI 不展示的 metadata 还原到对应历史用户消息中。引用跟随原消息的位置
- * 进入模型上下文，因此后续只发「再暗一点」也仍能看到此前引用的节点。
+ * 写作视图「用 AI 编辑…」随消息发出的 `data-selection` part（见 web 的
+ * `buildSelectionPrompt`）。模型不读 data part（`convertToModelMessages` 会
+ * 丢弃它们），所以这里把锚点摊平成一行一条的文本；引用的原文已在消息正文里，
+ * 这里只带上短预览帮助定位。
+ */
+const selectionSchema = z.object({
+  type: z.literal('data-selection'),
+  data: z.object({
+    episodeId: z.string().min(1).max(200),
+    anchors: z
+      .array(
+        z.object({
+          blockId: z.string().min(1).max(200),
+          from: z.number().int().nonnegative(),
+          to: z.number().int().nonnegative(),
+        }),
+      )
+      .min(1)
+      .max(8),
+    preview: z.string().max(4000).optional(),
+  }),
+})
+
+/** 一行一个锚点；预览压成单行，免得把「一行一条」的格式撑破。 */
+function selectionLines(parts: UIMessage['parts']): string[] {
+  const lines: string[] = []
+  for (const part of parts) {
+    const parsed = selectionSchema.safeParse(part)
+    if (!parsed.success) continue
+    const { episodeId, anchors, preview } = parsed.data.data
+    const quote = preview?.replace(/\s+/g, ' ').trim() ?? ''
+    for (const anchor of anchors) {
+      const base = `选区引用: episodeId=${episodeId}, blockId=${anchor.blockId}, chars ${anchor.from}-${anchor.to}`
+      lines.push(quote === '' ? base : `${base}, 原文「${quote}」`)
+    }
+  }
+  return lines
+}
+
+/**
+ * 把 UI 不展示的 metadata 与 data part 还原到对应历史用户消息中。引用跟随
+ * 原消息的位置进入模型上下文，因此后续只发「再暗一点」也仍能看到此前引用的
+ * 节点 / 选区。
  */
 export function injectAgentReferences(messages: UIMessage[]): UIMessage[] {
   return messages.map((message) => {
     if (message.role !== 'user') return message
+    const injected: UIMessage['parts'] = []
     const metadata = message.metadata as { references?: unknown } | undefined
     const parsed = referencesSchema.safeParse(metadata?.references)
-    if (!parsed.success || parsed.data.length === 0) return message
-    return {
-      ...message,
-      parts: [
-        {
-          type: 'text',
-          text: `[本条消息引用的制片画布节点;仅供理解上下文,不要复述内部 ID]\n${JSON.stringify(parsed.data)}`,
-        },
-        ...message.parts,
-      ],
+    if (parsed.success && parsed.data.length > 0) {
+      injected.push({
+        type: 'text',
+        text: `[本条消息引用的制片画布节点;仅供理解上下文,不要复述内部 ID]\n${JSON.stringify(parsed.data)}`,
+      })
     }
+    const selection = selectionLines(message.parts)
+    if (selection.length > 0) injected.push({ type: 'text', text: selection.join('\n') })
+    if (injected.length === 0) return message
+    return { ...message, parts: [...injected, ...message.parts] }
   })
 }

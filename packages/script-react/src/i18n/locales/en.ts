@@ -105,4 +105,20 @@ export const en: typeof zhCN = {
   dragHandle: {
     chooseType: (label: string) => `Choose format: ${label}`,
   },
+  selection: {
+    barAria: 'Actions for the selected text',
+    polish: 'Polish',
+    tighten: 'Tighten',
+    expand: 'Expand',
+    tone: 'Tone',
+    translate: 'Translate',
+    custom: 'Edit with AI…',
+    close: 'Close',
+    tonePreset: {
+      restrained: 'More restrained',
+      intense: 'More intense',
+      colloquial: 'More colloquial',
+      literary: 'More literary',
+    },
+  },
 }
