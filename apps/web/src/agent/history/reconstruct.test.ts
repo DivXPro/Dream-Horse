@@ -1,15 +1,24 @@
 import { expect, test } from 'vitest'
-import { createDramaSession, diffBlockIndex, indexEpisodeBlocks, orderedLocations } from '@dreamloom/script-core'
-import { buildHistoricalEpisode, createHistoricalSession, isCompleteChain } from './reconstruct.js'
+import {
+  createDramaSession,
+  diffBlockIndex,
+  indexEpisodeBlocks,
+  orderedLocations,
+} from '@dreamloom/script-core'
+import type { BlockId } from '@dreamloom/script-core'
+import {
+  buildHistoricalEpisode,
+  createHistoricalSession,
+  isCompleteChain,
+  parseLocation,
+} from './reconstruct.js'
 import type { HistoryBatchSummary, HistoryEvent } from './api.js'
 
-function eventsFrom(
-  before: ReturnType<typeof indexEpisodeBlocks>,
-  after: ReturnType<typeof indexEpisodeBlocks>,
-  batchStartedAt = 100,
-): HistoryEvent[] {
+type Index = ReturnType<typeof indexEpisodeBlocks>
+
+function eventsFrom(before: Index, after: Index, batchStartedAt = 100, batchId = 'b1'): HistoryEvent[] {
   return diffBlockIndex(before, after).map((event, index) => ({
-    id: `e${index}`, batchId: 'b1', episodeId: String([...after.values()][0]!.episodeId),
+    id: `${batchId}_e${index}`, batchId, episodeId: String([...after.values()][0]!.episodeId),
     sceneId: event.after?.sceneId ?? event.before?.sceneId ?? null,
     blockId: event.blockId, kind: event.kind, sequence: index,
     beforeJson: event.before ? JSON.stringify(event.before) : null,
@@ -17,6 +26,24 @@ function eventsFrom(
     source: 'manual' as const, batchStartedAt, instruction: null,
     agentMessageId: null, toolName: null, revertOf: null,
   }))
+}
+
+/** Heading + `action` + `block_c` + `block_d`, so a delete can chain two blocks. */
+function sessionWithFourBlocks() {
+  const session = createDramaSession({ dramaId: 'd1', episodes: {} })
+  const { episodeId } = session.createEpisodeTree({ title: 'EP1' })
+  const [heading, action] = session.getEpisodeBlocks(episodeId)
+  if (heading!.type !== 'sceneHeading') throw new Error('expected a scene heading')
+  session.insertContentBlocks({
+    episodeId,
+    sceneId: heading!.sceneId,
+    afterBlockId: action!.blockId,
+    nodes: [
+      { type: 'action', blockId: 'block_c' as BlockId, text: '第三块' },
+      { type: 'action', blockId: 'block_d' as BlockId, text: '第四块' },
+    ],
+  })
+  return { session, episodeId, actionBlockId: action!.blockId }
 }
 
 test('rebuilds the episode state that existed before the events', () => {
@@ -41,8 +68,10 @@ test('creates a read-only-capable synthetic session holding the historical block
   const after = indexEpisodeBlocks(session, episodeId)
 
   const historical = createHistoricalSession(session, episodeId, eventsFrom(before, after), 'd1')
-  expect(historical.getEpisodeBlocks(episodeId).map((node) => node.text))
-    .toEqual(orderedLocations(before).map((block) => block.node.text))
+  expect(historical.getEpisodeBlocks(episodeId))
+    .toEqual(orderedLocations(before).map((block) => block.node))
+  expect(historical.getEpisodeBlocks(episodeId).map((node) => node.blockId))
+    .toEqual([...before.keys()])
   expect(historical.getEpisodeTitle(episodeId)).toBe('EP1')
 })
 
@@ -57,12 +86,53 @@ test('orders events by batch start time before folding, whatever order they arri
   const secondEdit = indexEpisodeBlocks(session, episodeId)
 
   const newerFirst = [
-    ...eventsFrom(firstEdit, secondEdit, 200),
-    ...eventsFrom(original, firstEdit, 100),
+    ...eventsFrom(firstEdit, secondEdit, 200, 'b2'),
+    ...eventsFrom(original, firstEdit, 100, 'b1'),
   ]
   const rebuilt = buildHistoricalEpisode(session, episodeId, newerFirst)
   expect(rebuilt.blocks.map((block) => block.node))
     .toEqual(orderedLocations(original).map((block) => block.node))
+})
+
+test('restores blocks deleted in separate batches to their original order', () => {
+  const { session, episodeId, actionBlockId } = sessionWithFourBlocks()
+  const original = indexEpisodeBlocks(session, episodeId)
+  expect([...original.keys()].slice(1)).toEqual([actionBlockId, 'block_c', 'block_d'])
+  session.deleteBlockNode(actionBlockId)
+  const afterFirstDelete = indexEpisodeBlocks(session, episodeId)
+  session.deleteBlockNode('block_c' as BlockId)
+  const afterSecondDelete = indexEpisodeBlocks(session, episodeId)
+  expect([...afterSecondDelete.keys()]).toEqual([[...original.keys()][0], 'block_d'])
+
+  const rebuilt = buildHistoricalEpisode(session, episodeId, [
+    ...eventsFrom(original, afterFirstDelete, 100, 'b1'),
+    ...eventsFrom(afterFirstDelete, afterSecondDelete, 200, 'b2'),
+  ])
+  expect(rebuilt.blocks.map((block) => block.node))
+    .toEqual(orderedLocations(original).map((block) => block.node))
+})
+
+test('ignores events recorded for another episode', () => {
+  const session = createDramaSession({ dramaId: 'd1', episodes: {} })
+  const { episodeId } = session.createEpisodeTree({ title: 'EP1' })
+  const target = session.getEpisodeBlocks(episodeId)[1]!.blockId
+  const before = indexEpisodeBlocks(session, episodeId)
+  session.setBlockText(target, '改后')
+  const after = indexEpisodeBlocks(session, episodeId)
+  const foreign = eventsFrom(before, after).map((event) => ({ ...event, episodeId: 'episode_other' }))
+
+  const rebuilt = buildHistoricalEpisode(session, episodeId, foreign)
+  expect(rebuilt.blocks.map((block) => block.node))
+    .toEqual(orderedLocations(after).map((block) => block.node))
+})
+
+test('rejects JSON that is not a block location', () => {
+  expect(parseLocation(null)).toBeNull()
+  expect(parseLocation('{')).toBeNull()
+  expect(parseLocation('{"node":{}}')).toBeNull()
+  expect(parseLocation('[]')).toBeNull()
+  expect(parseLocation('{"node":{"blockId":"block_a"},"episodeId":"e1","sceneId":null,"afterBlockId":null}'))
+    .toEqual({ node: { blockId: 'block_a' }, episodeId: 'e1', sceneId: null, afterBlockId: null })
 })
 
 test('reports an incomplete range when any batch failed to report', () => {

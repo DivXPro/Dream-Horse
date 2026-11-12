@@ -13,14 +13,20 @@ import type {
 } from '@dreamloom/script-core'
 import type { HistoryBatchSummary, HistoryEvent } from './api.js'
 
-/** Decode the `beforeJson`/`afterJson` column; a truncated or absent body means "not there". */
+/** Decode the `beforeJson`/`afterJson` column; a truncated or wrong-shaped body means "not there". */
 export function parseLocation(json: string | null): BlockLocation | null {
   if (!json) return null
+  let parsed: unknown
   try {
-    return JSON.parse(json) as BlockLocation
+    parsed = JSON.parse(json)
   } catch {
     return null
   }
+  // 只靠 `JSON.parse` 会把任意合法 JSON 当成块位置,后面渲染时才炸;锚点字段
+  // 是后续 `afterBlockId` 排序和插入的唯一依据,缺失即视为无法使用。
+  const node = (parsed as { node?: { blockId?: unknown } } | null)?.node
+  if (typeof node?.blockId !== 'string') return null
+  return parsed as BlockLocation
 }
 
 function toEditEvent(event: HistoryEvent): ScriptEditEvent | null {
@@ -30,24 +36,51 @@ function toEditEvent(event: HistoryEvent): ScriptEditEvent | null {
   return { blockId: event.blockId, kind: event.kind, before, after }
 }
 
+type BatchEvents = { batchId: string; startedAt: number; events: HistoryEvent[] }
+
+/** Group events by batch, batches oldest first, events in ascending `sequence`. */
+function groupByBatch(events: HistoryEvent[]): BatchEvents[] {
+  const byBatch = new Map<string, BatchEvents>()
+  for (const event of events) {
+    const batch = byBatch.get(event.batchId)
+    if (batch) batch.events.push(event)
+    else byBatch.set(event.batchId, {
+      batchId: event.batchId,
+      startedAt: event.batchStartedAt,
+      events: [event],
+    })
+  }
+  return [...byBatch.values()]
+    .map((batch) => ({ ...batch, events: batch.events.sort((a, b) => a.sequence - b.sequence) }))
+    // 批次开始时间理论上唯一;同毫秒时按 id 兜底,保证折叠顺序可复现。
+    .sort((a, b) => a.startedAt - b.startedAt || a.batchId.localeCompare(b.batchId))
+}
+
 /**
  * Rebuild the block list of `episodeId` as it stood before `events`.
- * `events` may arrive in any order; they are sorted by batch start time and
- * folded newest-first on the `before` side.
+ *
+ * `events` may arrive in any order; they are grouped by batch and folded one
+ * batch at a time, newest batch first. `revertEvents` restores a batch's deletes
+ * next to the anchor recorded at delete time, and that anchor is only reliable
+ * inside the batch that recorded it: two blocks deleted in different batches walk
+ * the same anchor, so folding everything in one call shuffles them.
  */
 export function buildHistoricalEpisode(
   session: DramaSession,
   episodeId: EpisodeId,
   events: HistoryEvent[],
 ): { blocks: BlockLocation[]; complete: boolean } {
-  const editEvents = [...events]
-    .sort((a, b) => a.batchStartedAt - b.batchStartedAt || a.sequence - b.sequence)
-    .map(toEditEvent)
-    .filter((event): event is ScriptEditEvent => event !== null)
-  const current = orderedLocations(indexEpisodeBlocks(session, episodeId))
+  const batches = groupByBatch(events.filter((event) => event.episodeId === episodeId))
+  let blocks = orderedLocations(indexEpisodeBlocks(session, episodeId))
+  for (const batch of batches.reverse()) {
+    const editEvents = batch.events
+      .map(toEditEvent)
+      .filter((event): event is ScriptEditEvent => event !== null)
+    blocks = revertEvents(blocks, editEvents)
+  }
   // 块级事件本身不携带「批次是否上报成功」的信息,缺口由 `isCompleteChain`
   // 判定;这里的重建只要事件读得出就完整。
-  return { blocks: revertEvents(current, editEvents), complete: true }
+  return { blocks, complete: true }
 }
 
 /** Wrap the rebuilt block list in a throwaway session for read-only rendering. */
