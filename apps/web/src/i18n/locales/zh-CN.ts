@@ -357,6 +357,10 @@ export const zhCN = {
       translate: '翻译为目标语言,保留剧本格式',
       failed: 'AI 改写失败,请重试',
       mentionsUnsupported: '该块含 @人物 引用,请用「用 AI 编辑…」改写',
+      customTitle: '用 AI 编辑',
+      customPlaceholder: '描述你想要的改动,例如「让这句话更克制」',
+      customSubmit: '发送给 PI',
+      customHint: '发送后可以继续在对话里追问。',
       tone: {
         restrained: '改得更克制',
         intense: '改得更强烈',

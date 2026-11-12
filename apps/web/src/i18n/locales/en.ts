@@ -360,6 +360,10 @@ export const en: typeof zhCN = {
       translate: 'Translate into the target language, keeping the screenplay format',
       failed: 'The AI rewrite failed. Please try again.',
       mentionsUnsupported: 'This block contains an @mention — rewrite it with "Edit with AI…" instead.',
+      customTitle: 'Edit with AI',
+      customPlaceholder: 'Describe the change, e.g. "make this line more restrained"',
+      customSubmit: 'Send to PI',
+      customHint: 'Keep going in the PI conversation once it is sent.',
       tone: {
         restrained: 'Make it more restrained',
         intense: 'Make it more intense',

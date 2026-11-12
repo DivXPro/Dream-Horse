@@ -13,6 +13,12 @@ export type AgentNodeReference = {
 export type AgentPromptRequest = {
   text: string
   references?: AgentNodeReference[] | undefined
+  /**
+   * Structured context the transcript does not render. Each entry becomes a
+   * `data-<key>` part of the user message, so it travels to the server (and
+   * into the saved transcript) without being shown as text.
+   */
+  data?: Record<string, unknown> | undefined
 }
 
 /** 字符串参数保留给已有的一键提示词;节点对话用文字 + 隐性结构化引用。 */

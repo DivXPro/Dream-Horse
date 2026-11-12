@@ -361,6 +361,10 @@ export const ja: typeof zhCN = {
       translate: '目標言語に翻訳し、脚本の書式は保つ',
       failed: 'AI による書き換えに失敗しました。もう一度お試しください。',
       mentionsUnsupported: 'このブロックには @人物 参照が含まれます。「AI で編集…」で書き換えてください。',
+      customTitle: 'AI で編集',
+      customPlaceholder: '変更内容を入力(例:「この台詞をもっと控えめに」)',
+      customSubmit: 'PI に送信',
+      customHint: '送信後は PI の会話で続けて指示できます。',
       tone: {
         restrained: 'より抑制の効いた表現にする',
         intense: 'より強い調子にする',

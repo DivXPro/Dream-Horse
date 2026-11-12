@@ -39,6 +39,9 @@ import { clearDiffRequest, useDiffRequest } from '../agent/history/diff-request.
 import { loadBatchChanges } from '../agent/history/useBatchChanges.js'
 import { requestRewrite, spliceSelection } from '../agent/history/rewrite-client.js'
 import type { RewriteAction } from '../agent/history/rewrite-client.js'
+import { requestAgentPrompt } from '../agent/prompt-request.js'
+import { buildSelectionPrompt } from '../agent/selection-prompt.js'
+import { SelectionPromptComposer } from './SelectionPromptComposer.js'
 import { buildRewriteContext } from './script-rewrite-context.js'
 import { StoryboardPage } from './StoryboardPage.js'
 
@@ -242,6 +245,9 @@ export function ScriptView() {
   // 一个字都不动;整段生成完成后才由一次 updateBlockText 写回。
   const previewBuffer = useRef('')
   const abortRef = useRef<AbortController | null>(null)
+  // 「用 AI 编辑…」的指令输入框快照(空表示没开)。浮条先关闭,再在它的位置
+  // 打开输入框;提交后交给 PI 面板继续对话。
+  const [customEdit, setCustomEdit] = useState<SelectionSnapshot | null>(null)
 
   /**
    * Stream one quick rewrite of `snapshot` and commit it as a single block
@@ -250,11 +256,13 @@ export function ScriptView() {
    * `text` excludes mention atoms, and expanding those would shift every offset.
    */
   const runQuickRewrite = useCallback(
-    async (snapshot: SelectionSnapshot, action: RewriteAction, tone?: SelectionTone) => {
+    async (
+      snapshot: SelectionSnapshot,
+      action: Exclude<RewriteAction, 'custom'>,
+      tone?: SelectionTone,
+    ) => {
       const editor = editorRef.current
-      // `custom` is the AI-composer entry (and Cmd-J): it needs the conversation,
-      // not a single replacement, and has no instruction of its own.
-      if (!editor || !agent || action === 'custom') return
+      if (!editor || !agent) return
       const block = session
         .getEpisodeBlocks(episodeId)
         .find((node) => node.blockId === snapshot.blockId)
@@ -383,8 +391,10 @@ export function ScriptView() {
   }, [])
 
   // Leaving the episode (or the view) abandons the rewrite: the preview and its
-  // offsets belong to a document that is gone.
+  // offsets belong to a document that is gone. An open composer for that
+  // episode goes with it — its anchors no longer name anything on screen.
   useEffect(() => {
+    setCustomEdit(null)
     return () => {
       abortRef.current?.abort()
       previewBuffer.current = ''
@@ -394,6 +404,8 @@ export function ScriptView() {
   // The package's SelectionActionBarHost owns the snapshot and the close/refocus
   // behaviour; this wrapper is the dispatcher that turns an action id into a
   // rewrite request (the registry slot is the documented way to take it over).
+  // `custom` / Cmd-J has no single replacement to stream: it opens the composer
+  // and continues in the PI panel instead.
   const quickRewriteBar = useMemo<SelectionActionBarComponent>(
     () =>
       function QuickRewriteBar(props) {
@@ -402,9 +414,15 @@ export function ScriptView() {
             {...props}
             onAction={(action, tone) => {
               const snapshot = props.selection
-              // Close first: no bar should hang over the text while it streams.
+              // Close first: no bar should hang over the text (or the composer)
+              // while the next step runs; focus stays where it was.
               props.onAction(action, tone)
-              if (snapshot) void runQuickRewrite(snapshot, action, tone)
+              if (!snapshot) return
+              if (action === 'custom') {
+                setCustomEdit(snapshot)
+                return
+              }
+              void runQuickRewrite(snapshot, action, tone)
             }}
           />
         )
@@ -665,6 +683,20 @@ export function ScriptView() {
         )}
       </section>
       {infoPanelSlot ? createPortal(rightPanel, infoPanelSlot) : rightPanel}
+      {customEdit && (
+        <SelectionPromptComposer
+          // 换一处选区就是一次新的指令:重新挂载,输入框清空并重新聚焦。
+          key={`${customEdit.blockId}:${customEdit.from}:${customEdit.to}`}
+          snapshot={customEdit}
+          onSubmit={(instruction) => {
+            // 消息文本带上引用的选区,结构化锚点随 `data-selection` 一起发出;
+            // 面板由 PiChat 的既有待发消息机制打开。
+            requestAgentPrompt(buildSelectionPrompt(customEdit, episodeId, instruction))
+            setCustomEdit(null)
+          }}
+          onClose={() => setCustomEdit(null)}
+        />
+      )}
     </div>
   )
 }

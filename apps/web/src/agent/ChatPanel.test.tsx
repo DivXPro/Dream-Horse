@@ -554,6 +554,45 @@ describe('ChatPanel', () => {
     expect(savedMessages[0]?.metadata).toEqual({ references: [reference] })
   })
 
+  test('待发消息的 data 负载作为 data part 发给服务端,但不渲染', async () => {
+    let chatBody: Record<string, unknown> | null = null
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/agent/chat')) {
+        chatBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+        return sseChatResponse('已改写')
+      }
+      if (url.includes('/messages')) return jsonResponse({ messages: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+    const selection = {
+      episodeId: 'episode_001',
+      anchors: [{ blockId: 'block_002', from: 3, to: 9 }],
+      preview: '这一句台词',
+    }
+    render(
+      <AppRuntimeContext.Provider value={makeRuntime(fetchFn)}>
+        <ChatPanel
+          agent={{ baseUrl: '/api', dramaId: 'dreamloom', fetchFn }}
+          sessionId="s1"
+          ensureSession={vi.fn(async () => ({ id: 's1' }))}
+          activateSession={vi.fn()}
+          pendingPrompt={{ text: '让这句话更像中年人说', data: { selection } }}
+          onPendingPromptSent={vi.fn()}
+        />
+      </AppRuntimeContext.Provider>,
+    )
+    await screen.findByText('已改写')
+    await waitFor(() => expect(chatBody).not.toBeNull())
+    const messages = (chatBody as unknown as Record<string, unknown>).messages as UIMessage[]
+    expect(messages.at(-1)?.parts).toEqual([
+      { type: 'text', text: '让这句话更像中年人说' },
+      { type: 'data-selection', data: selection },
+    ])
+    // 结构化锚点不上屏:用户只看到自己说的话。
+    expect(screen.queryByText(/block_002/)).toBeNull()
+  })
+
   test('自动提示词等待当前回答结束再发送,并保留输入草稿', async () => {
     const prompt = '请使用 storyboarding Skill 自动分镜'
     const chatBodies: Array<Record<string, unknown>> = []
