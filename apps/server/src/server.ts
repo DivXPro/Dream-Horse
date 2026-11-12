@@ -22,6 +22,7 @@ import { OcrManager } from './agent/attachments/ocr/manager.js'
 import { ocrConfigFromEnv } from './agent/attachments/ocr/config.js'
 import type { OcrConfig } from './agent/attachments/ocr/types.js'
 import { eventRoutes } from './routes/events.js'
+import { historyRoutes } from './routes/history.js'
 import { settingsRoutes } from './routes/settings.js'
 import { accountRoutes } from './routes/account.js'
 import { createEventBus } from './realtime/event-bus.js'
@@ -212,6 +213,7 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   await app.register(entityRoutes)
   await app.register(assetRoutes)
   await app.register(eventRoutes)
+  await app.register(historyRoutes)
   await app.register(imageGenRoutes)
   await app.register(videoGenRoutes)
   await app.register(videoGenResourceRoutes)
