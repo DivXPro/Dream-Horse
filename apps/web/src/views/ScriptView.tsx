@@ -3,12 +3,14 @@ import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { Editor } from '@tiptap/core'
 import { Clapperboard, ClipboardPen, History, Info, ScrollText, Share2, X } from 'lucide-react'
+import { toast } from 'sonner'
 import {
   ScriptEditor,
   ScriptOutline,
   locateScene,
   useScriptProjection,
 } from '@dreamloom/script-react'
+import type { BlockChangeSet } from '@dreamloom/script-react'
 import { exportDramaSnapshot, setPreferredFormat } from '@dreamloom/script-core'
 import type { EpisodeId, SceneId, ScriptFormat } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
@@ -26,6 +28,8 @@ import {
   useHistoryBatches,
   useHistoryScale,
 } from '../agent/history/useHistory.js'
+import { clearDiffRequest, useDiffRequest } from '../agent/history/diff-request.js'
+import { loadBatchChanges } from '../agent/history/useBatchChanges.js'
 import { StoryboardPage } from './StoryboardPage.js'
 
 /** 写作/分镜子导航;label 经 t() 取值,跟随界面语言。 */
@@ -179,6 +183,43 @@ export function ScriptView() {
   // (加载中/失败)时不回落到实时文档,否则用户会把自己现在的稿子当成历史版本,
   // 结构化节点还能经实时 session 写回。
   const previewDocument = selectedBucketStart === null ? session : historyPreview.previewSession
+
+  // ---- 信息流变更卡 →diff 模式 ----
+  // 变更卡长在全局聊天面板里,与这个视图没有父子关系,请求经模块级 store 传进来。
+  // 请求在加载完成后才清掉(不是一进 effect 就清):清空本身会重跑 effect,提前清
+  // 会把正在飞的加载当旧请求丢弃。
+  const diffRequest = useDiffRequest()
+  const [changeDiff, setChangeDiff] = useState<{
+    changes: BlockChangeSet[]
+    onExit: () => void
+  } | null>(null)
+  useEffect(() => {
+    if (!diffRequest || !agent) return
+    let cancelled = false
+    loadBatchChanges({ agent, dramaId: session.dramaId, batchId: diffRequest, session })
+      .then(({ changes, stale }) => {
+        if (cancelled) return
+        // 历史 tab 占着中间区时先退出:diff 只能落在活编辑器上。
+        setActiveTab('info')
+        setSelectedBucketStart(null)
+        setChangeDiff({ changes, onExit: () => setChangeDiff(null) })
+        // 装饰插件会静默跳过此后被改过的块:不说明的话看起来就像「这批没改东西」。
+        if (stale) toast.info(t('agent.change.stale'))
+        clearDiffRequest()
+      })
+      .catch(() => {
+        if (cancelled) return
+        toast.error(t('agent.change.loadFailed'))
+        clearDiffRequest()
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [diffRequest, agent, session, t])
+  // 换集后这一批的块 ID 已不在文档里:直接退出 diff,不留一排无处安放的装饰。
+  useEffect(() => {
+    setChangeDiff(null)
+  }, [episodeId])
 
   const changeFormat = (next: ScriptFormat) => {
     setPreferredFormat(session, next)
@@ -424,6 +465,7 @@ export function ScriptView() {
                   entityDictionary={entityStore}
                   editorRef={editorRef}
                   paged={paged}
+                  diff={changeDiff ?? undefined}
                 />
               </div>
             </div>

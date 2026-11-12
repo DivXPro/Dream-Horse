@@ -261,3 +261,101 @@ describe('HistoryRecorder', () => {
     expect(attempts.every((batches) => batches.length > 0)).toBe(true)
   })
 })
+
+describe('HistoryRecorder recent batches', () => {
+  test('starts empty and exposes a stable snapshot', () => {
+    const { session } = fixture()
+    const recorder = new HistoryRecorder({ session, post: async () => {} })
+    expect(recorder.getRecentBatches()).toEqual([])
+    // useSyncExternalStore 依赖同一份引用:没有新批次时快照身份不变。
+    expect(recorder.getRecentBatches()).toBe(recorder.getRecentBatches())
+  })
+
+  test('appends flushed batches newest first with their summary fields', async () => {
+    const { session, edit } = fixture()
+    let clock = 1000
+    const recorder = new HistoryRecorder({
+      session,
+      post: async () => {},
+      now: () => clock,
+    })
+    const stop = recorder.start()
+    recorder.beginAgentTurn({ source: 'agent', instruction: '精简', toolName: 'update_block' })
+    edit('第一次')
+    await recorder.endAgentTurn()
+    clock = 2000
+    edit('第二次')
+    await flushQueue(recorder)
+    stop()
+
+    const recent = recorder.getRecentBatches()
+    expect(recent).toHaveLength(2)
+    expect(recent[0]!.startedAt).toBeGreaterThan(recent[1]!.startedAt)
+    expect(recent[0]).toMatchObject({ source: 'manual', instruction: null, blockCount: 1 })
+    expect(recent[1]).toMatchObject({
+      source: 'agent',
+      instruction: '精简',
+      toolName: 'update_block',
+      blockCount: 1,
+      revertOf: null,
+    })
+    expect(recent[1]!.baseVersion).not.toBe('')
+  })
+
+  test('keeps a revert batch marked so its card cannot revert again', async () => {
+    const { session, edit } = fixture()
+    const recorder = new HistoryRecorder({ session, post: async () => {}, now: () => 3000 })
+    recorder.start()
+    recorder.beginAgentTurn({ source: 'agent', toolName: 'revert' })
+    recorder.setRevertOf('batch_original')
+    edit('回退写回')
+    await recorder.endAgentTurn()
+
+    expect(recorder.getRecentBatches()[0]).toMatchObject({
+      source: 'revert',
+      revertOf: 'batch_original',
+    })
+  })
+
+  test('notifies subscribers and stops after unsubscribe', async () => {
+    const { session, edit } = fixture()
+    const recorder = new HistoryRecorder({ session, post: async () => {}, now: () => 4000 })
+    const listener = vi.fn()
+    const unsubscribe = recorder.subscribe(listener)
+    recorder.start()
+    edit('改动')
+    await flushQueue(recorder)
+    expect(listener).toHaveBeenCalled()
+
+    unsubscribe()
+    listener.mockClear()
+    edit('再改')
+    await flushQueue(recorder)
+    expect(listener).not.toHaveBeenCalled()
+    // 退订只断开通知,不影响采集本身。
+    expect(recorder.getRecentBatches()).toHaveLength(2)
+  })
+
+  test('caps the list at the 20 most recent batches', async () => {
+    const { session, edit } = fixture()
+    let clock = 10_000
+    const recorder = new HistoryRecorder({
+      session,
+      post: async () => {},
+      now: () => clock,
+    })
+    const stop = recorder.start()
+    for (let index = 0; index < 25; index += 1) {
+      clock += 1
+      edit(`第 ${index} 次`)
+      await flushQueue(recorder)
+    }
+    stop()
+
+    const recent = recorder.getRecentBatches()
+    expect(recent).toHaveLength(20)
+    // 最新的在最前,被裁掉的是最早的 5 个。
+    expect(recent[0]!.startedAt).toBe(10_025)
+    expect(recent.at(-1)!.startedAt).toBe(10_006)
+  })
+})

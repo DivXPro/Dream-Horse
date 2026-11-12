@@ -1,10 +1,16 @@
 import '@testing-library/jest-dom/vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, test, vi } from 'vitest'
+import { toast } from 'sonner'
 import { ScriptView } from './ScriptView.js'
 import { createTestRuntime, renderWithRuntime } from '../../test/helpers.js'
 import { AppRuntimeContext } from '../runtime.js'
 import type { AgentClientConfig } from '../agent/api.js'
+import { requestDiff } from '../agent/history/diff-request.js'
+
+vi.mock('sonner', () => ({
+  toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
+}))
 
 /** Same runtime, plus an agent so the history hooks actually hit the API. */
 function renderWithAgent(fetchFn: typeof fetch) {
@@ -181,4 +187,134 @@ test('重建失败时显示错误行，而不是把实时草稿当成历史版�
   // 选了桶就不能回落到实时文档(否则会被当成历史版本,还能写回实时会话)。
   await waitFor(() => expect(container.querySelector('.ProseMirror')).toBeNull())
   expect(screen.queryByTestId('script-history-preview-loading')).not.toBeInTheDocument()
+})
+
+/**
+ * Serve one history batch whose single `update` event claims the episode's
+ * second block went from `beforeText` to `afterText`.
+ */
+function batchEventsResponse(afterText: string, beforeText: string): Response {
+  const runtime = createTestRuntime()
+  const episodeId = runtime.session.getEpisodeIds()[0]!
+  const blocks = runtime.session.getEpisodeBlocks(episodeId)
+  const block = blocks[1]!
+  const anchor = {
+    episodeId,
+    sceneId: null,
+    afterBlockId: blocks[0]!.blockId,
+  }
+  return json({
+    batch: { ...batch, blockCount: 1 },
+    events: [
+      {
+        id: 'event_1',
+        batchId: 'b1',
+        episodeId,
+        sceneId: null,
+        blockId: block.blockId,
+        kind: 'update',
+        beforeJson: JSON.stringify({ ...anchor, node: { ...block, text: beforeText } }),
+        afterJson: JSON.stringify({ ...anchor, node: { ...block, text: afterText } }),
+        sequence: 0,
+        source: 'agent',
+        batchStartedAt: batch.startedAt,
+        instruction: '精简',
+        agentMessageId: 'm1',
+        toolName: 'update_block',
+        revertOf: null,
+      },
+    ],
+  })
+}
+
+/** Runtime + agent whose history endpoints answer with `events`. */
+function renderWithBatch(events: () => Response, prepare: (session: ReturnType<typeof createTestRuntime>['session']) => void) {
+  const runtime = createTestRuntime()
+  const fetchFn = vi.fn<typeof fetch>(async (input) =>
+    String(input).includes('/history/batches/b1/events') ? events() : json({ batches: [] }),
+  )
+  prepare(runtime.session)
+  const agent: AgentClientConfig = { baseUrl: '/api', dramaId: 'dreamloom', fetchFn }
+  return {
+    runtime,
+    ...render(
+      <AppRuntimeContext.Provider value={{ ...runtime, agent }}>
+        <ScriptView />
+      </AppRuntimeContext.Provider>,
+    ),
+  }
+}
+
+test('变更卡请求把活编辑器切进只读 diff 模式,按下鼠标即退出', async () => {
+  const { container, runtime } = renderWithBatch(
+    () => batchEventsResponse('她轻轻推开窗。', '她推开窗。'),
+    // 实时文本等于批次写下的文本:装饰插件才会真的画出 diff。
+    (session) =>
+      session.setBlockText(session.getEpisodeBlocks(session.getEpisodeIds()[0]!)[1]!.blockId, '她轻轻推开窗。'),
+  )
+  const prose = () => container.querySelector('.ProseMirror')
+  expect(prose()).toHaveAttribute('contenteditable', 'true')
+
+  act(() => requestDiff('b1'))
+
+  await waitFor(() => expect(prose()).toHaveAttribute('contenteditable', 'false'))
+  await waitFor(() => expect(container.querySelectorAll('.dl-diff-insert').length).toBeGreaterThan(0))
+  expect(toast.info).not.toHaveBeenCalled()
+
+  // jsdom 既没有布局也没有 `document.elementFromPoint`。补一个返回 null 的桩:
+  // 退出后这次按下会落到 ProseMirror 的落点计算上(真实浏览器里同一路径会落光标),
+  // 这里让它在 jsdom 里安全地返回"没有位置"。
+  const elementFromPoint = vi.fn(() => null)
+  Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: elementFromPoint })
+  try {
+    fireEvent.mouseDown(prose()!)
+    await waitFor(() => expect(prose()).toHaveAttribute('contenteditable', 'true'))
+    expect(elementFromPoint).toHaveBeenCalled()
+  } finally {
+    delete (document as { elementFromPoint?: unknown }).elementFromPoint
+  }
+  expect(container.querySelectorAll('.dl-diff-insert')).toHaveLength(0)
+  // 退出只清 diff,不动文档。
+  expect(
+    runtime.session.getBlockText(
+      runtime.session.getEpisodeBlocks(runtime.session.getEpisodeIds()[0]!)[1]!.blockId,
+    ),
+  ).toBe('她轻轻推开窗。')
+})
+
+test('此后被手动改过的批次会明确提示,而不是显示一批"没变化"', async () => {
+  const { container } = renderWithBatch(
+    () => batchEventsResponse('她轻轻推开窗。', '她推开窗。'),
+    (session) =>
+      session.setBlockText(session.getEpisodeBlocks(session.getEpisodeIds()[0]!)[1]!.blockId, '用户后来改的'),
+  )
+
+  act(() => requestDiff('b1'))
+
+  await waitFor(() =>
+    expect(toast.info).toHaveBeenCalledWith('部分块此后已被修改,这些块的改动不会显示'),
+  )
+  // 装饰插件静默跳过文本已变的块,装饰数为 0 —— 这正是需要提示的原因。
+  await waitFor(() => expect(container.querySelector('.ProseMirror')).toHaveAttribute('contenteditable', 'false'))
+  expect(container.querySelectorAll('.dl-diff-insert')).toHaveLength(0)
+})
+
+test('取不到批次事件时提示失败,不进入 diff 模式', async () => {
+  const runtime = createTestRuntime()
+  const fetchFn = vi.fn<typeof fetch>(async (input) =>
+    String(input).includes('/history/batches/b1/events')
+      ? new Response('boom', { status: 500 })
+      : json({ batches: [] }),
+  )
+  const agent: AgentClientConfig = { baseUrl: '/api', dramaId: 'dreamloom', fetchFn }
+  const { container } = render(
+    <AppRuntimeContext.Provider value={{ ...runtime, agent }}>
+      <ScriptView />
+    </AppRuntimeContext.Provider>,
+  )
+
+  act(() => requestDiff('b1'))
+
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('无法加载这批改动'))
+  expect(container.querySelector('.ProseMirror')).toHaveAttribute('contenteditable', 'true')
 })

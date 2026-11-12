@@ -1,6 +1,11 @@
 import { bytesToBase64, diffBlockIndex, indexDramaBlocks } from '@dreamloom/script-core'
 import type { BlockIndex, DramaSession, EpisodeId, ScriptEditEvent } from '@dreamloom/script-core'
-import type { HistoryBatchPayload, HistoryEventPayload, HistorySource } from './api.js'
+import type {
+  HistoryBatchPayload,
+  HistoryBatchSummary,
+  HistoryEventPayload,
+  HistorySource,
+} from './api.js'
 
 export type AgentTurnInfo = {
   source: 'agent' | 'quick-action'
@@ -27,6 +32,27 @@ type PendingBatch = {
 /** Exponential backoff for the retry queue: 500ms → 1s → 2s → 4s (capped). */
 const RETRY_DELAYS_MS = [500, 1000, 2000, 4000]
 const RETRY_QUEUE_LIMIT = 500
+/** How many finished batches the agent feed keeps for its change cards. */
+const RECENT_BATCH_LIMIT = 20
+
+/** Batch read shape (`blockCount`, no event bodies) for the change cards. */
+function toSummary(batch: HistoryBatchPayload): HistoryBatchSummary {
+  return {
+    id: batch.id,
+    episodeId: batch.episodeId,
+    source: batch.source,
+    instruction: batch.instruction ?? null,
+    agentMessageId: batch.agentMessageId ?? null,
+    toolName: batch.toolName ?? null,
+    revertOf: batch.revertOf ?? null,
+    baseVersion: batch.baseVersion,
+    version: batch.version,
+    complete: batch.complete,
+    startedAt: batch.startedAt,
+    finishedAt: batch.finishedAt,
+    blockCount: batch.events.length,
+  }
+}
 
 /**
  * Fold a repeated change to the same block into one event: keep the earliest
@@ -100,6 +126,9 @@ export class HistoryRecorder {
   private revertOf: string | null = null
   private counter = 0
   private indexes: Map<EpisodeId, BlockIndex> | null = null
+  /** Batches this recorder finished, newest first — the agent feed's change cards. */
+  private recentBatches: HistoryBatchSummary[] = []
+  private readonly listeners = new Set<() => void>()
   /**
    * Version of the last recorded state — i.e. the version *before* the next
    * change. Consumers chain batches by `prev.version === next.baseVersion`, so
@@ -121,6 +150,38 @@ export class HistoryRecorder {
     this.idleMs = opts.idleMs ?? 2000
     this.maxAgeMs = opts.maxAgeMs ?? 5000
     this.maxEvents = opts.maxEvents ?? 50
+  }
+
+  /**
+   * Notify whenever a batch is finished. The change cards live off this list:
+   * no chat message part carries a batch, so the live recorder is the only
+   * source (and it survives a page reload only as server history).
+   */
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  /**
+   * Finished batches, newest first, capped at `RECENT_BATCH_LIMIT`. The same
+   * array identity is returned until the next batch lands, so it can back
+   * `useSyncExternalStore` directly.
+   */
+  getRecentBatches(): HistoryBatchSummary[] {
+    return this.recentBatches
+  }
+
+  /** Remember the batches a flush just produced and wake the change cards. */
+  private recordRecent(batches: HistoryBatchPayload[]): void {
+    if (batches.length === 0) return
+    // Stable sort: batches finished in the same millisecond keep the
+    // newest-flush-first order the spread establishes.
+    this.recentBatches = [...batches.map(toSummary), ...this.recentBatches]
+      .sort((a, b) => b.startedAt - a.startedAt)
+      .slice(0, RECENT_BATCH_LIMIT)
+    for (const listener of this.listeners) listener()
   }
 
   /** Subscribe to local writes. Returns the unsubscribe function. */
@@ -280,6 +341,7 @@ export class HistoryRecorder {
         events: [...batch.events.values()],
       })
     }
+    this.recordRecent(batches)
     return batches
   }
 
