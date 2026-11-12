@@ -111,6 +111,29 @@ test('sends the instruction plus the selection anchors to the PI panel', async (
   window.removeEventListener(AGENT_PROMPT_EVENT, onPrompt)
 })
 
+test('Enter sends the instruction, but an IME composition does not', async () => {
+  const { container } = renderView()
+  const editor = await liveEditor(container)
+  const prompts: AgentPromptRequest[] = []
+  const onPrompt = (event: Event) => prompts.push((event as CustomEvent<AgentPromptRequest>).detail)
+  window.addEventListener(AGENT_PROMPT_EVENT, onPrompt)
+
+  fireEvent.click(await selectFirstTwoChars(editor))
+  const input = await screen.findByTestId('dl-selection-composer-input')
+  fireEvent.change(input, { target: { value: '让这句话更克制' } })
+  // An IME candidate commit (Chinese/Japanese) owns Enter: it must not send
+  // the half-typed instruction.
+  fireEvent.keyDown(input, { key: 'Enter', isComposing: true })
+  expect(prompts).toHaveLength(0)
+  expect(screen.queryByTestId('dl-selection-composer')).not.toBeNull()
+  fireEvent.keyDown(input, { key: 'Enter' })
+
+  await waitFor(() => expect(prompts).toHaveLength(1))
+  expect(prompts[0]?.text).toContain('让这句话更克制')
+  expect(screen.queryByTestId('dl-selection-composer')).toBeNull()
+  window.removeEventListener(AGENT_PROMPT_EVENT, onPrompt)
+})
+
 test('Escape closes the composer without sending anything', async () => {
   const { container } = renderView()
   const editor = await liveEditor(container)
@@ -119,13 +142,53 @@ test('Escape closes the composer without sending anything', async () => {
   window.addEventListener(AGENT_PROMPT_EVENT, onPrompt)
 
   fireEvent.click(await selectFirstTwoChars(editor))
-  await screen.findByTestId('dl-selection-composer-input')
-  fireEvent.keyDown(document, { key: 'Escape' })
+  const input = await screen.findByTestId('dl-selection-composer-input')
+  fireEvent.keyDown(input, { key: 'Escape' })
 
   await waitFor(() => expect(screen.queryByTestId('dl-selection-composer')).toBeNull())
   expect(prompts).toHaveLength(0)
   // Nothing was sent, so the document is untouched.
   expect(editor.state.doc.textContent).toContain('雨水')
+  window.removeEventListener(AGENT_PROMPT_EVENT, onPrompt)
+})
+
+// The Enter guard sits on the input; the form's own submit still serves the
+// button.
+test('the submit button still sends', async () => {
+  const { container } = renderView()
+  const editor = await liveEditor(container)
+  const prompts: AgentPromptRequest[] = []
+  const onPrompt = (event: Event) => prompts.push((event as CustomEvent<AgentPromptRequest>).detail)
+  window.addEventListener(AGENT_PROMPT_EVENT, onPrompt)
+
+  fireEvent.click(await selectFirstTwoChars(editor))
+  const input = await screen.findByTestId('dl-selection-composer-input')
+  fireEvent.change(input, { target: { value: '收一点' } })
+  // A mousedown inside the box is not a click-away.
+  fireEvent.mouseDown(screen.getByTestId('dl-selection-composer-submit'))
+  expect(screen.queryByTestId('dl-selection-composer')).not.toBeNull()
+  await act(async () => {
+    fireEvent.submit(screen.getByTestId('dl-selection-composer'))
+  })
+
+  await waitFor(() => expect(prompts).toHaveLength(1))
+  expect(prompts[0]?.text).toContain('收一点')
+  window.removeEventListener(AGENT_PROMPT_EVENT, onPrompt)
+})
+
+test('a click outside closes the composer without sending', async () => {
+  const { container } = renderView()
+  const editor = await liveEditor(container)
+  const prompts: AgentPromptRequest[] = []
+  const onPrompt = (event: Event) => prompts.push((event as CustomEvent<AgentPromptRequest>).detail)
+  window.addEventListener(AGENT_PROMPT_EVENT, onPrompt)
+
+  fireEvent.click(await selectFirstTwoChars(editor))
+  await screen.findByTestId('dl-selection-composer-input')
+  fireEvent.mouseDown(document.body)
+
+  await waitFor(() => expect(screen.queryByTestId('dl-selection-composer')).toBeNull())
+  expect(prompts).toHaveLength(0)
   window.removeEventListener(AGENT_PROMPT_EVENT, onPrompt)
 })
 

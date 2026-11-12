@@ -409,6 +409,9 @@ export function ScriptView() {
   const quickRewriteBar = useMemo<SelectionActionBarComponent>(
     () =>
       function QuickRewriteBar(props) {
+        // One surface at a time: the instruction box replaces the bar, and the
+        // editor can still report the old selection while the box is open.
+        if (customEdit) return null
         return (
           <SelectionActionBar
             {...props}
@@ -427,7 +430,7 @@ export function ScriptView() {
           />
         )
       },
-    [runQuickRewrite],
+    [customEdit, runQuickRewrite],
   )
   useEffect(() => registerScriptComponents({ selectionActions: quickRewriteBar }), [quickRewriteBar])
 

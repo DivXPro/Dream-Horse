@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
+import type { FormEvent, KeyboardEvent } from 'react'
 import type { SelectionSnapshot } from '@dreamloom/script-react'
 import { useTranslation } from '../i18n/index.js'
 
@@ -17,7 +17,7 @@ const COMPOSER_WIDTH_PX = 288
  *
  * Sending hands the instruction to `onSubmit`, which forwards a prompt to the
  * PI panel — the conversation continues there, not here. `Escape` closes it
- * without sending.
+ * without sending, as does clicking or tabbing away from it.
  */
 export function SelectionPromptComposer({
   snapshot,
@@ -31,6 +31,7 @@ export function SelectionPromptComposer({
   const { t } = useTranslation()
   const [instruction, setInstruction] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
+  const formRef = useRef<HTMLFormElement>(null)
 
   // The bar left focus where it was (the editor); the composer is where the
   // user types next, so it takes focus once — afterwards nothing steals it back.
@@ -38,14 +39,15 @@ export function SelectionPromptComposer({
     inputRef.current?.focus()
   }, [])
 
-  // Escape closes the composer wherever focus sits inside it (the hint text is
-  // selectable), without sending.
+  // A click anywhere else ends the instruction: the box belongs to the one
+  // selection it was opened for. (A mousedown inside — the input, the submit
+  // button — keeps it open.)
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
+    const onMouseDown = (event: MouseEvent) => {
+      if (!formRef.current?.contains(event.target as Node)) onClose()
     }
-    document.addEventListener('keydown', onKeyDown)
-    return () => document.removeEventListener('keydown', onKeyDown)
+    document.addEventListener('mousedown', onMouseDown)
+    return () => document.removeEventListener('mousedown', onMouseDown)
   }, [onClose])
 
   const submit = (event: FormEvent) => {
@@ -62,11 +64,27 @@ export function SelectionPromptComposer({
 
   return (
     <form
+      ref={formRef}
       data-testid="dl-selection-composer"
       aria-label={t('script.ai.customTitle')}
       className="fixed z-50 flex w-72 flex-col gap-1.5 rounded-xl border border-border bg-popover p-2.5 text-popover-foreground shadow-xl"
       style={{ top, left, transform: 'translateX(-50%)' }}
       onSubmit={submit}
+      /* Escape lives here, not on `document`: one Escape closes only this box,
+         never the PI panel behind it. Keyboard focus is always inside (the
+         input autofocuses, the button is its sibling). */
+      onKeyDown={(event: KeyboardEvent<HTMLFormElement>) => {
+        if (event.key !== 'Escape') return
+        event.stopPropagation()
+        onClose()
+      }}
+      /* Tab out to another element ends the instruction too. A null
+         `relatedTarget` (a click on inert chrome) is left to the mousedown
+         listener above, so clicking the hint text does not close the box. */
+      onBlur={(event) => {
+        const next = event.relatedTarget as Node | null
+        if (next && !event.currentTarget.contains(next)) onClose()
+      }}
     >
       <div className="flex items-center gap-1.5">
         <input
@@ -74,6 +92,15 @@ export function SelectionPromptComposer({
           data-testid="dl-selection-composer-input"
           value={instruction}
           onChange={(event) => setInstruction(event.target.value)}
+          /* IME composition owns Enter: committing a Chinese/Japanese
+             candidate must not send a half-typed instruction (same guard as
+             the chat composer). */
+          onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+              event.preventDefault()
+              onSubmit(instruction)
+            }
+          }}
           placeholder={t('script.ai.customPlaceholder')}
           aria-label={t('script.ai.customTitle')}
           className="min-w-0 flex-1 rounded-md bg-transparent px-1.5 py-1 text-sm outline-none placeholder:text-muted-foreground/70"
