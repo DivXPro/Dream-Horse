@@ -122,6 +122,22 @@ export type {
   FormatPanelComponent,
   FormatPanelProps,
 } from './components/FormatPanel.js'
+export { SelectionActionBar, SelectionActionBarHost } from './components/SelectionActionBar.js'
+export type {
+  SelectionActionBarComponent,
+  SelectionActionBarProps,
+  SelectionActionId,
+  SelectionRect,
+  SelectionSnapshot,
+  SelectionTone,
+} from './components/SelectionActionBar.js'
+export {
+  SELECTION_CHANGE_EVENT,
+  SelectionActionsExtension,
+  readSelection,
+  selectionActionsPluginKey,
+} from './extensions/selection-actions.js'
+export type { SelectionChangeDetail } from './extensions/selection-actions.js'
 export { ScriptEditor } from './components/ScriptEditor.js'
 export type { ScriptEditorProps, ScriptEditorTextStyle } from './components/ScriptEditor.js'
 export { ScriptOutline } from './components/ScriptOutline.js'

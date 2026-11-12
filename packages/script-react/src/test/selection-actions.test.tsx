@@ -1,0 +1,372 @@
+import '@testing-library/jest-dom/vitest'
+import { existsSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { act } from 'react'
+import { fireEvent, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { TextSelection } from '@tiptap/pm/state'
+import type { Editor } from '@tiptap/core'
+import {
+  createMemoryEntityDictionary,
+  createDramaSession,
+  seedFeatureFilm,
+  seedFeatureFilmEntities,
+} from '@dreamloom/script-core'
+import { SelectionActionBar } from '../components/SelectionActionBar.js'
+import type { SelectionSnapshot } from '../components/SelectionActionBar.js'
+import { registerScriptComponents } from '../component-registry.js'
+import { readSelection } from '../extensions/selection-actions.js'
+import { createScriptEditor, destroyScriptEditor, ScriptEditor } from '../index.js'
+
+const cssPath = ['packages/script-react/src/styles.css', 'src/styles.css']
+  .map((path) => resolve(process.cwd(), path))
+  .find(existsSync)
+if (!cssPath) throw new Error('styles.css not found')
+const css = readFileSync(cssPath, 'utf8')
+
+function declarations(selector: string): string {
+  const start = css.indexOf(`${selector} {`)
+  if (start === -1) throw new Error(`selector not found: ${selector}`)
+  return css.slice(css.indexOf('{', start), css.indexOf('}', start))
+}
+
+const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+const selection: SelectionSnapshot = {
+  blockId: 'b1',
+  blockType: 'dialogue',
+  from: 0,
+  to: 3,
+  text: '她喊。',
+  rect: { left: 10, top: 10, width: 20, height: 10 },
+  wholeBlock: false,
+  crossBlock: false,
+}
+
+describe('selection action bar', () => {
+  it('lists quick actions for a prose block and emits the chosen id', async () => {
+    const onAction = vi.fn()
+    render(<SelectionActionBar selection={selection} onAction={onAction} onClose={() => {}} />)
+    await userEvent.click(screen.getByTestId('dl-selection-action-tighten'))
+    expect(onAction).toHaveBeenCalledWith('tighten', undefined)
+  })
+
+  it('offers tone presets in a submenu', async () => {
+    const onAction = vi.fn()
+    render(<SelectionActionBar selection={selection} onAction={onAction} onClose={() => {}} />)
+    await userEvent.click(screen.getByTestId('dl-selection-action-tone'))
+    await userEvent.click(screen.getByTestId('dl-selection-tone-literary'))
+    expect(onAction).toHaveBeenCalledWith('tone', 'literary')
+  })
+
+  it('degrades to the single custom action for a structured block', () => {
+    render(
+      <SelectionActionBar
+        selection={{ ...selection, blockType: 'sceneHeading' }}
+        onAction={() => {}}
+        onClose={() => {}}
+      />,
+    )
+    expect(screen.getAllByTestId(/dl-selection-action-/)).toHaveLength(1)
+    expect(screen.getByTestId('dl-selection-action-custom')).toBeTruthy()
+  })
+
+  it('degrades to the single custom action for a block-spanning selection', () => {
+    render(
+      <SelectionActionBar
+        selection={{ ...selection, crossBlock: true }}
+        onAction={() => {}}
+        onClose={() => {}}
+      />,
+    )
+    expect(screen.getAllByTestId(/dl-selection-action-/)).toHaveLength(1)
+    expect(screen.getByTestId('dl-selection-action-custom')).toBeTruthy()
+  })
+
+  it('renders nothing without a selection or with only whitespace', () => {
+    const { container, rerender } = render(
+      <SelectionActionBar selection={null} onAction={() => {}} onClose={() => {}} />,
+    )
+    expect(container.firstChild).toBeNull()
+    rerender(
+      <SelectionActionBar
+        selection={{ ...selection, text: '   ' }}
+        onAction={() => {}}
+        onClose={() => {}}
+      />,
+    )
+    expect(container.firstChild).toBeNull()
+  })
+
+  it('opens the custom action with Mod-J while visible', () => {
+    const onAction = vi.fn()
+    render(<SelectionActionBar selection={selection} onAction={onAction} onClose={() => {}} />)
+    fireEvent.keyDown(document.body, { key: 'j', metaKey: true })
+    expect(onAction).toHaveBeenCalledWith('custom')
+  })
+
+  it('closes the tone submenu when the selection moves on', async () => {
+    const { rerender } = render(
+      <SelectionActionBar selection={selection} onAction={() => {}} onClose={() => {}} />,
+    )
+    await userEvent.click(screen.getByTestId('dl-selection-action-tone'))
+    expect(screen.getByTestId('dl-selection-tone-literary')).not.toBeNull()
+    rerender(
+      <SelectionActionBar
+        selection={{ ...selection, from: 1, to: 4 }}
+        onAction={() => {}}
+        onClose={() => {}}
+      />,
+    )
+    expect(screen.queryByTestId('dl-selection-tone-literary')).toBeNull()
+  })
+
+  it('closes from its close button', async () => {
+    const onClose = vi.fn()
+    render(<SelectionActionBar selection={selection} onAction={() => {}} onClose={onClose} />)
+    await userEvent.click(screen.getByTestId('dl-selection-close'))
+    expect(onClose).toHaveBeenCalled()
+  })
+})
+
+describe('selection snapshot', () => {
+  const open: { editor: Editor; element: HTMLElement }[] = []
+
+  async function createEditor() {
+    const element = document.createElement('div')
+    document.body.appendChild(element)
+    const editor = await act(async () => {
+      const created = createScriptEditor({
+        session: createDramaSession(seedFeatureFilm()),
+        episodeId: 'episode_001',
+        format: 'hollywood',
+        dictionary: createMemoryEntityDictionary(seedFeatureFilmEntities()),
+        element,
+      })
+      // The episode document arrives from the Loro bridge one tick later.
+      await nextTick()
+      return created
+    })
+    open.push({ editor, element })
+    return editor
+  }
+
+  afterEach(async () => {
+    for (const { editor, element } of open.splice(0)) {
+      await act(async () => {
+        destroyScriptEditor(editor)
+      })
+      element.remove()
+    }
+  })
+
+  function blockPos(editor: Editor, blockId: string): number {
+    let found = -1
+    editor.state.doc.descendants((node, pos) => {
+      if (found === -1 && node.attrs.blockId === blockId) {
+        found = pos
+        return false
+      }
+      return true
+    })
+    if (found === -1) throw new Error(`no block ${blockId}`)
+    return found
+  }
+
+  function select(editor: Editor, from: number, to: number) {
+    act(() => {
+      editor.commands.setTextSelection(TextSelection.create(editor.state.doc, from, to))
+    })
+  }
+
+  it('reads an in-block character range in document order', async () => {
+    const editor = await createEditor()
+    const pos = blockPos(editor, 'block_004')
+    select(editor, pos + 1, pos + 3)
+    expect(readSelection(editor.view)).toMatchObject({
+      blockId: 'block_004',
+      blockType: 'dialogue',
+      from: 0,
+      to: 2,
+      text: '我被',
+      wholeBlock: false,
+      crossBlock: false,
+    })
+  })
+
+  it('counts inline atoms as zero characters', async () => {
+    const editor = await createEditor()
+    const pos = blockPos(editor, 'block_004')
+    await act(async () => {
+      editor.commands.insertContentAt(pos + 1, [
+        { type: 'characterMention', attrs: { characterId: 'character_001' } },
+      ])
+      await nextTick()
+    })
+    // One extra document position (the atom) but no extra character.
+    select(editor, pos + 1, pos + 4)
+    expect(readSelection(editor.view)).toMatchObject({ from: 0, to: 2, text: '我被' })
+  })
+
+  it('marks a selection covering the whole block text', async () => {
+    const editor = await createEditor()
+    const pos = blockPos(editor, 'block_004')
+    const node = editor.state.doc.nodeAt(pos)!
+    select(editor, pos + 1, pos + node.nodeSize - 1)
+    expect(readSelection(editor.view)).toMatchObject({
+      from: 0,
+      to: node.textContent.length,
+      wholeBlock: true,
+      crossBlock: false,
+    })
+  })
+
+  it('flags a selection spanning several blocks and clamps it to the first block', async () => {
+    const editor = await createEditor()
+    const start = blockPos(editor, 'block_002')
+    const startNode = editor.state.doc.nodeAt(start)!
+    const end = blockPos(editor, 'block_004')
+    select(editor, start + 1, end + 3)
+    const snapshot = readSelection(editor.view)!
+    expect(snapshot.blockId).toBe('block_002')
+    expect(snapshot.blockType).toBe('action')
+    expect(snapshot.crossBlock).toBe(true)
+    expect(snapshot.from).toBe(0)
+    expect(snapshot.to).toBe(startNode.textContent.length)
+    expect(snapshot.text).toContain('\n')
+    expect(snapshot.text.startsWith(startNode.textContent)).toBe(true)
+  })
+
+  it('returns null for a bare cursor', async () => {
+    const editor = await createEditor()
+    const pos = blockPos(editor, 'block_004')
+    select(editor, pos + 2, pos + 2)
+    expect(readSelection(editor.view)).toBeNull()
+  })
+})
+
+describe('selection bar mount', () => {
+  function renderEditor() {
+    const editorRef: { current: Editor | null } = { current: null }
+    render(
+      <ScriptEditor
+        session={createDramaSession(seedFeatureFilm())}
+        episodeId="episode_001"
+        format="hollywood"
+        entityDictionary={createMemoryEntityDictionary(seedFeatureFilmEntities())}
+        editorRef={editorRef}
+      />,
+    )
+    return editorRef
+  }
+
+  async function selectInBlock(editor: Editor, blockId: string, from: number, to: number) {
+    let pos = -1
+    editor.state.doc.descendants((node, nodePos) => {
+      if (pos === -1 && node.attrs.blockId === blockId) {
+        pos = nodePos
+        return false
+      }
+      return true
+    })
+    if (pos === -1) throw new Error(`no block ${blockId}`)
+    act(() => {
+      editor.commands.setTextSelection(TextSelection.create(editor.state.doc, pos + from, pos + to))
+    })
+    await act(async () => {
+      await nextTick()
+    })
+    return pos
+  }
+
+  it('opens the bar for a prose selection and closes it after an action', async () => {
+    const editorRef = renderEditor()
+    await screen.findByTestId('dl-script-editor')
+    const editor = editorRef.current!
+
+    await selectInBlock(editor, 'block_004', 1, 3)
+    expect(await screen.findByTestId('dl-selection-bar')).not.toBeNull()
+    expect(screen.getByTestId('dl-selection-action-tighten')).not.toBeNull()
+
+    fireEvent.click(screen.getByTestId('dl-selection-action-polish'))
+    await act(async () => {
+      await nextTick()
+    })
+    expect(screen.queryByTestId('dl-selection-bar')).toBeNull()
+    expect(editor.isFocused).toBe(true)
+  })
+
+  it('does not open the bar for a collapsed or whitespace selection', async () => {
+    const editorRef = renderEditor()
+    await screen.findByTestId('dl-script-editor')
+    const editor = editorRef.current!
+
+    await selectInBlock(editor, 'block_004', 2, 2)
+    expect(screen.queryByTestId('dl-selection-bar')).toBeNull()
+
+    act(() => {
+      editor.commands.insertContentAt(0, {
+        type: 'action',
+        attrs: { blockId: 'block_ws' },
+        content: [{ type: 'text', text: '   ' }],
+      })
+    })
+    await selectInBlock(editor, 'block_ws', 1, 4)
+    expect(screen.queryByTestId('dl-selection-bar')).toBeNull()
+  })
+
+  it('shows only the custom action for a cross-block selection', async () => {
+    const editorRef = renderEditor()
+    await screen.findByTestId('dl-script-editor')
+    const editor = editorRef.current!
+
+    const start = await selectInBlock(editor, 'block_002', 1, 5)
+    const startNode = editor.state.doc.nodeAt(start)!
+    const end = start + startNode.nodeSize
+    const endNode = editor.state.doc.nodeAt(end)!
+    act(() => {
+      editor.commands.setTextSelection(
+        TextSelection.create(editor.state.doc, start + 1, end + endNode.nodeSize - 1),
+      )
+    })
+    await act(async () => {
+      await nextTick()
+    })
+    expect(screen.getAllByTestId(/dl-selection-action-/)).toHaveLength(1)
+    expect(screen.getByTestId('dl-selection-action-custom')).not.toBeNull()
+  })
+
+  it('lets the host replace the bar through the registry', async () => {
+    const unregister = await act(async () =>
+      registerScriptComponents({
+        selectionActions: ({ selection: snapshot }) => (
+          <output data-testid="stub-selection">{snapshot?.blockId ?? 'none'}</output>
+        ),
+      }),
+    )
+    const editorRef = renderEditor()
+    await screen.findByTestId('dl-script-editor')
+    const editor = editorRef.current!
+
+    await selectInBlock(editor, 'block_004', 1, 3)
+    expect((await screen.findByTestId('stub-selection')).textContent).toBe('block_004')
+    expect(screen.queryByTestId('dl-selection-bar')).toBeNull()
+    await act(async () => {
+      unregister()
+    })
+  })
+})
+
+describe('selection bar styles', () => {
+  it('uses the popover tokens and the 150ms fade + 0.98 scale motion', () => {
+    expect(declarations('.dl-selection-bar')).toContain('background: var(--popover, #fff)')
+    expect(declarations('.dl-selection-bar')).toContain(
+      'animation: dl-selection-bar-in 150ms',
+    )
+    const keyframes = css.slice(css.indexOf('@keyframes dl-selection-bar-in'))
+    expect(keyframes.slice(0, 300)).toContain('scale(0.98)')
+    expect(declarations('.dl-selection-action:hover')).toContain('background: var(--accent')
+    expect(declarations('.dl-selection-tone-menu')).toContain('background: var(--popover, #fff)')
+  })
+})

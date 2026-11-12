@@ -20,6 +20,7 @@ import { useScriptEditor } from '../hooks/useScriptEditor.js'
 import { useWriteLease } from '../hooks/useWriteLease.js'
 import type { WriteLease } from '../types.js'
 import { FormatPanel } from './FormatPanel.js'
+import { SelectionActionBarHost } from './SelectionActionBar.js'
 import { ScriptOutline } from './ScriptOutline.js'
 
 /**
@@ -261,6 +262,7 @@ export function ScriptEditor(props: ScriptEditorProps) {
           <EditorContent editor={editor} />
         </div>
         <FormatPanel editor={editor} />
+        <SelectionActionBarHost editor={editor} />
       </div>
     </div>
   )

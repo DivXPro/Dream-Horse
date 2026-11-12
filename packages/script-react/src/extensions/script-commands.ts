@@ -25,6 +25,7 @@ import type { LoroDocType, LoroNode, LoroNodeMapping } from 'loro-prosemirror'
 import { ScriptTabCycleExtension } from './script-tab-cycle.js'
 import { EntityMentionSuggestion } from './entity-mention-suggestion.js'
 import { BlockDragHandleExtension } from './block-drag-handle.js'
+import { SelectionActionsExtension } from './selection-actions.js'
 import { BlockConvertExtension } from './block-convert.js'
 import { BlockPlaceholderExtension } from './block-placeholder.js'
 import { ChangeDiffExtension } from './change-diff.js'
@@ -313,6 +314,7 @@ export function createScriptExtensions(options: {
     ScriptCommandsExtension(options),
     ScriptTabCycleExtension(),
     BlockDragHandleExtension,
+    SelectionActionsExtension,
     BlockConvertExtension,
     BlockPlaceholderExtension,
     VirtualCursorExtension,
