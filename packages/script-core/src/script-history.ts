@@ -85,3 +85,61 @@ export function diffBlockIndex(before: BlockIndex, after: BlockIndex): ScriptEdi
   }
   return events
 }
+
+/** Flatten an index back into document order. */
+export function orderedLocations(index: BlockIndex): BlockLocation[] {
+  return [...index.values()].sort((a, b) => {
+    if (a.afterBlockId === b.afterBlockId) return 0
+    if (a.afterBlockId === b.node.blockId) return 1
+    if (b.afterBlockId === a.node.blockId) return -1
+    return 0
+  })
+}
+
+function removeBlock(blocks: BlockLocation[], blockId: BlockId): BlockLocation[] {
+  return blocks.filter((block) => block.node.blockId !== blockId)
+}
+
+function insertAfter(blocks: BlockLocation[], location: BlockLocation): BlockLocation[] {
+  if (location.afterBlockId === null) return [location, ...blocks]
+  const at = blocks.findIndex((block) => block.node.blockId === location.afterBlockId)
+  if (at === -1) return [...blocks, location]
+  return [...blocks.slice(0, at + 1), location, ...blocks.slice(at + 1)]
+}
+
+/**
+ * Apply one event to an ordered block list.
+ *
+ * `side: 'after'` replays the change(用于从历史状态推进到当前状态);
+ * `side: 'before'` reverses it(用于从当前状态折叠回历史状态)。
+ * A `null` target on that side means "the block does not exist then".
+ */
+export function applyEvent(
+  blocks: BlockLocation[],
+  event: ScriptEditEvent,
+  side: 'before' | 'after',
+): BlockLocation[] {
+  const target = side === 'after' ? event.after : event.before
+  const without = removeBlock(blocks, event.blockId)
+  return target === null ? without : insertAfter(without, target)
+}
+
+/**
+ * Fold a list of events. Callers pass events in chronological order with
+ * `side: 'after'` to replay, or in reverse chronological order with
+ * `side: 'before'` to reconstruct an earlier state.
+ */
+export function foldEvents(
+  blocks: BlockLocation[],
+  events: ScriptEditEvent[],
+  side: 'before' | 'after',
+): BlockLocation[] {
+  let current = blocks
+  for (const event of events) current = applyEvent(current, event, side)
+  return current
+}
+
+/** Convenience for the reverse direction: newest event first, `before` side. */
+export function revertEvents(blocks: BlockLocation[], events: ScriptEditEvent[]): BlockLocation[] {
+  return foldEvents(blocks, [...events].reverse(), 'before')
+}
