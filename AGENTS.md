@@ -4,6 +4,12 @@
 
 - 包管理器:pnpm@10(pnpm-workspace 单仓,`apps/web` + `packages/*`)
 - 测试:vitest(运行 `npx vitest run <file>`)
+- **迁移只增不改**:`apps/server/drizzle/` 里已经生成/落过库的迁移文件禁止重写(改 SQL、改名、重新生成覆盖)。
+  drizzle 用 `__drizzle_migrations.created_at` 与 `meta/_journal.json` 的 `when` 比对判断是否已应用,
+  重写旧迁移会让它对不上账,在已升级过的库上重跑 `CREATE TABLE` 直接 `table already exists` 崩溃。
+  上了库之后要改结构,一律新增下一个迁移。
+  开发期确实需要覆盖时(迁移还没发布、本地库是空的),必须同时清掉本地库里那两张表并删掉
+  `__drizzle_migrations` 里对应的 `created_at` 行,而不是删整个 `app.db`(会丢剧目数据)。
 
 ## UI 组件:shadcn + Base UI
 
