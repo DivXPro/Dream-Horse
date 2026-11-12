@@ -33,6 +33,7 @@ type HistoryEventDto = {
   kind: HistoryKind
   beforeJson: string | null
   afterJson: string | null
+  sequence: number
   source: HistorySource
   batchStartedAt: number
   instruction: string | null
@@ -51,6 +52,7 @@ type ParsedEvent = {
   kind: HistoryKind
   beforeJson: string | null
   afterJson: string | null
+  sequence: number
 }
 
 type ParsedBatch = {
@@ -117,6 +119,11 @@ function parseEvent(raw: unknown): { ok: true; value: ParsedEvent } | { ok: fals
   if (!sceneId.ok || !beforeJson.ok || !afterJson.ok) {
     return { ok: false, message: 'event sceneId/beforeJson/afterJson must be strings or null' }
   }
+  // sequence 缺省为 0:老客户端不上报顺序时行为与迁移前一致。
+  const sequence = raw['sequence'] === undefined ? 0 : raw['sequence']
+  if (typeof sequence !== 'number' || !Number.isInteger(sequence) || sequence < 0) {
+    return { ok: false, message: 'event sequence must be a non-negative integer' }
+  }
   return {
     ok: true,
     value: {
@@ -126,6 +133,7 @@ function parseEvent(raw: unknown): { ok: true; value: ParsedEvent } | { ok: fals
       kind: raw['kind'],
       beforeJson: beforeJson.value,
       afterJson: afterJson.value,
+      sequence,
     },
   }
 }
@@ -212,6 +220,7 @@ function toEventDto(row: EventRow, batch: BatchRow): HistoryEventDto {
     kind: row.kind as HistoryKind,
     beforeJson: row.beforeJson,
     afterJson: row.afterJson,
+    sequence: row.sequence,
     source: batch.source as HistorySource,
     batchStartedAt: batch.startedAt,
     instruction: batch.instruction,
@@ -258,52 +267,10 @@ export function historyRoutes(app: FastifyInstance): void {
       parsed.push(batch)
     }
 
-    // 预检主键归属:批次/事件 id 是幂等键,绝不能借 upsert 覆盖别的剧目的行
-    // (事件 id 还必须是本批次自己的,否则插入会撞主键)。
-    if (batchIds.size > 0) {
-      const existingBatches = await db
-        .select({ id: scriptEditBatch.id, dramaId: scriptEditBatch.dramaId })
-        .from(scriptEditBatch)
-        .where(inArray(scriptEditBatch.id, [...batchIds]))
-      const foreignBatch = existingBatches.find((row) => row.dramaId !== dramaId)
-      if (foreignBatch) {
-        return reply.code(409).send({
-          error: { code: 'BATCH_NOT_OWNED', message: `batch ${foreignBatch.id} belongs to another drama` },
-        })
-      }
-    }
-    if (eventIds.size > 0) {
-      const existingEvents = await db
-        .select({
-          id: scriptEditEvent.id,
-          dramaId: scriptEditEvent.dramaId,
-          batchId: scriptEditEvent.batchId,
-        })
-        .from(scriptEditEvent)
-        .where(inArray(scriptEditEvent.id, [...eventIds]))
-      const clash = existingEvents.find(
-        (row) => row.dramaId !== dramaId || !batchIds.has(row.batchId),
-      )
-      if (clash) {
-        return reply.code(409).send({
-          error: { code: 'EVENT_ID_CONFLICT', message: `event ${clash.id} already exists outside this batch` },
-        })
-      }
-    }
-
-    // 覆盖前先清空这些批次已有的全部事件(一次查完,避免重放时事件 id
-    // 在同一请求的多个批次之间撞主键)。
-    if (batchIds.size > 0) {
-      await db.delete(scriptEditEvent).where(
-        and(
-          inArray(scriptEditEvent.batchId, [...batchIds]),
-          eq(scriptEditEvent.dramaId, dramaId),
-        ),
-      )
-    }
-
+    // 与 entities.ts 的 props / world-settings 同理:setWhere 让冲突分支只在
+    // 该 id 属于本剧目时生效,返回空行即跨剧目抢占 → 409,无竞态窗口。
     for (const batch of parsed) {
-      await db
+      const written = await db
         .insert(scriptEditBatch)
         .values({
           id: batch.id,
@@ -336,7 +303,50 @@ export function historyRoutes(app: FastifyInstance): void {
             startedAt: batch.startedAt,
             finishedAt: batch.finishedAt,
           },
+          setWhere: eq(scriptEditBatch.dramaId, dramaId),
         })
+        .returning({ id: scriptEditBatch.id })
+      if (written.length === 0) {
+        return reply.code(409).send({
+          error: { code: 'BATCH_NOT_OWNED', message: `batch ${batch.id} belongs to another drama` },
+        })
+      }
+    }
+
+    // 事件 id 是全局主键,凡是本请求的 scoped delete 清不掉、插入时必然撞主键的行,
+    // 一律先转成 409。批次归属已由上面的 upsert 裁决(无竞态),所以跨剧目占用批次
+    // 的载荷在这里已经返回 BATCH_NOT_OWNED,不会走到事件冲突这条分支。
+    if (eventIds.size > 0) {
+      const existingEvents = await db
+        .select({
+          id: scriptEditEvent.id,
+          dramaId: scriptEditEvent.dramaId,
+          batchId: scriptEditEvent.batchId,
+        })
+        .from(scriptEditEvent)
+        .where(inArray(scriptEditEvent.id, [...eventIds]))
+      const clash = existingEvents.find(
+        (row) => row.dramaId !== dramaId || !batchIds.has(row.batchId),
+      )
+      if (clash) {
+        return reply.code(409).send({
+          error: { code: 'EVENT_ID_CONFLICT', message: `event ${clash.id} already exists outside this batch` },
+        })
+      }
+    }
+
+    // 覆盖前先清空这些批次已有的全部事件(一次查完,避免重放时事件 id
+    // 在同一请求的多个批次之间撞主键),删除同样限定本剧目。
+    if (batchIds.size > 0) {
+      await db.delete(scriptEditEvent).where(
+        and(
+          inArray(scriptEditEvent.batchId, [...batchIds]),
+          eq(scriptEditEvent.dramaId, dramaId),
+        ),
+      )
+    }
+
+    for (const batch of parsed) {
       if (batch.events.length > 0) {
         await db.insert(scriptEditEvent).values(
           batch.events.map((event) => ({
@@ -350,6 +360,7 @@ export function historyRoutes(app: FastifyInstance): void {
             kind: event.kind,
             beforeJson: event.beforeJson,
             afterJson: event.afterJson,
+            sequence: event.sequence,
           })),
         )
       }
@@ -385,7 +396,12 @@ export function historyRoutes(app: FastifyInstance): void {
       const events = await db
         .select({ batchId: scriptEditEvent.batchId })
         .from(scriptEditEvent)
-        .where(inArray(scriptEditEvent.batchId, rows.map((row) => row.id)))
+        .where(
+          and(
+            inArray(scriptEditEvent.batchId, rows.map((row) => row.id)),
+            eq(scriptEditEvent.dramaId, dramaId),
+          ),
+        )
       for (const event of events) counts.set(event.batchId, (counts.get(event.batchId) ?? 0) + 1)
     }
 
@@ -417,13 +433,20 @@ export function historyRoutes(app: FastifyInstance): void {
     const rows = await db
       .select()
       .from(scriptEditEvent)
-      .where(inArray(scriptEditEvent.batchId, batches.map((batch) => batch.id)))
+      .where(
+        and(
+          inArray(scriptEditEvent.batchId, batches.map((batch) => batch.id)),
+          eq(scriptEditEvent.dramaId, dramaId),
+        ),
+      )
+      .orderBy(asc(scriptEditEvent.sequence))
     const events = rows
       .flatMap((row) => {
         const batch = byId.get(row.batchId)
         return batch ? [toEventDto(row, batch)] : []
       })
-      .sort((a, b) => a.batchStartedAt - b.batchStartedAt)
+      // 先按批次 startedAt,再按批次内 sequence;两者都比 SQLite rowid 顺序可移植。
+      .sort((a, b) => a.batchStartedAt - b.batchStartedAt || a.sequence - b.sequence)
 
     return { events }
   })
@@ -444,7 +467,13 @@ export function historyRoutes(app: FastifyInstance): void {
     const rows = await db
       .select()
       .from(scriptEditEvent)
-      .where(eq(scriptEditEvent.batchId, batchId))
+      .where(
+        and(
+          eq(scriptEditEvent.batchId, batchId),
+          eq(scriptEditEvent.dramaId, dramaId),
+        ),
+      )
+      .orderBy(asc(scriptEditEvent.sequence))
     return {
       batch: toBatchSummary(batch, rows.length),
       events: rows.map((row) => toEventDto(row, batch)),

@@ -149,6 +149,7 @@ test('POST /history/batches is idempotent and the queries read it back', async (
         kind: 'update',
         beforeJson: '{"node":{"type":"action"}}',
         afterJson: '{"node":{"type":"action","text":"hi"}}',
+        sequence: 0,
         source: 'manual',
         batchStartedAt: 1000,
         instruction: null,
@@ -175,6 +176,7 @@ test('POST /history/batches is idempotent and the queries read it back', async (
         kind: 'update',
         beforeJson: '{"node":{"type":"action"}}',
         afterJson: '{"node":{"type":"action","text":"hi"}}',
+        sequence: 0,
         source: 'manual',
         batchStartedAt: 1000,
         instruction: null,
@@ -184,6 +186,101 @@ test('POST /history/batches is idempotent and the queries read it back', async (
       },
     ],
   })
+})
+
+test('events come back ordered by sequence within their batch', async () => {
+  const episode = 'ep-seq'
+  const posted = await postBatches(drama, [
+    batchPayload({
+      id: 'batch_seq',
+      episodeId: episode,
+      startedAt: 7000,
+      finishedAt: 7500,
+      // 故意先报 sequence 1 再报 0:回读顺序必须由 sequence 决定,而不是插入顺序。
+      events: [
+        {
+          id: 'seq_ev_1',
+          blockId: 'b1',
+          sceneId: null,
+          kind: 'insert',
+          beforeJson: null,
+          afterJson: '{}',
+          sequence: 1,
+        },
+        {
+          id: 'seq_ev_0',
+          blockId: 'b2',
+          sceneId: null,
+          kind: 'insert',
+          beforeJson: null,
+          afterJson: '{}',
+          sequence: 0,
+        },
+      ],
+    }),
+  ])
+  expect(posted.statusCode).toBe(204)
+
+  const forRebuild = await app.inject({
+    method: 'GET',
+    url: historyUrl(drama, `events?episodeId=${episode}`),
+  })
+  expect(forRebuild.json().events.map((event: { id: string; sequence: number }) => [
+    event.id,
+    event.sequence,
+  ])).toEqual([
+    ['seq_ev_0', 0],
+    ['seq_ev_1', 1],
+  ])
+
+  const byBatch = await app.inject({
+    method: 'GET',
+    url: historyUrl(drama, 'batches/batch_seq/events'),
+  })
+  expect(
+    byBatch.json().events.map((event: { id: string }) => event.id),
+  ).toEqual(['seq_ev_0', 'seq_ev_1'])
+})
+
+test('event reads stay scoped to the drama, not just the batch id', async () => {
+  // 模拟并发双写同一 batch id 后可能遗留的错挂行:batchId 指向本剧目批次,
+  // dramaId 却是别的剧目。三个读路径都必须无视它。
+  await app.db.insert(scriptEditEvent).values({
+    id: 'leak_ev',
+    dramaId: otherDrama,
+    batchId: 'batch_1',
+    episodeId: 'ep1',
+    sceneId: null,
+    blockId: 'leak',
+    kind: 'insert',
+    beforeJson: null,
+    afterJson: '{}',
+  })
+  try {
+    const forRebuild = await app.inject({
+      method: 'GET',
+      url: historyUrl(drama, 'events?episodeId=ep1'),
+    })
+    expect(forRebuild.json().events.map((event: { id: string }) => event.id)).not.toContain('leak_ev')
+
+    const byBatch = await app.inject({
+      method: 'GET',
+      url: historyUrl(drama, 'batches/batch_1/events'),
+    })
+    expect(byBatch.json().events.map((event: { id: string }) => event.id)).not.toContain('leak_ev')
+    expect(byBatch.json().batch.blockCount).toBe(1)
+
+    const listed = await app.inject({
+      method: 'GET',
+      url: historyUrl(drama, 'batches?episodeId=ep1'),
+    })
+    const batchOne = listed
+      .json()
+      .batches.find((batch: { id: string }) => batch.id === 'batch_1')
+    expect(batchOne.blockCount).toBe(1)
+  } finally {
+    await app.db.delete(scriptEditEvent).where(eq(scriptEditEvent.id, 'leak_ev'))
+  }
 })
 
 test('re-posting a batch id overwrites its events instead of duplicating them', async () => {
@@ -276,6 +373,7 @@ test('batch and event queries are ordered and filtered by startedAt range', asyn
       kind: 'insert',
       beforeJson: null,
       afterJson: '{}',
+      sequence: 0,
       source: 'agent',
       batchStartedAt: 5000,
       instruction: '晚',
@@ -362,6 +460,16 @@ test('POST /history/batches rejects malformed payloads with 400', async () => {
     { batches: [batchPayload({ events: [{ id: 'e', blockId: 'b1', kind: 'replace' }] })] },
     { batches: [batchPayload({ instruction: 42 })] },
     { batches: [batchPayload(), batchPayload()] },
+    { batches: [batchPayload({ events: [{ id: 'e_neg', blockId: 'b1', kind: 'insert', sequence: -1 }] })] },
+    { batches: [batchPayload({ events: [{ id: 'e_frac', blockId: 'b1', kind: 'insert', sequence: 1.5 }] })] },
+    { batches: [batchPayload({ events: [{ id: 'e_str', blockId: 'b1', kind: 'insert', sequence: '0' }] })] },
+    // 首个批次完全合法、第二个批次畸形:证明整个载荷校验完才可能写入。
+    {
+      batches: [
+        batchPayload({ id: 'batch_none' }),
+        batchPayload({ id: 'batch_broken', startedAt: '1000' }),
+      ],
+    },
     {
       batches: [
         batchPayload({
@@ -387,6 +495,9 @@ test('POST /history/batches rejects malformed payloads with 400', async () => {
   // A rejected payload never lands a partial batch.
   expect(
     await app.db.select().from(scriptEditBatch).where(eq(scriptEditBatch.id, 'batch_none')),
+  ).toHaveLength(0)
+  expect(
+    await app.db.select().from(scriptEditEvent).where(eq(scriptEditEvent.batchId, 'batch_none')),
   ).toHaveLength(0)
 
   // Empty batch list is a valid no-op.

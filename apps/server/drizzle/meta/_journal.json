@@ -225,6 +225,13 @@
       "when": 1794463945616,
       "tag": "0031_happy_yellow_claw",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1794464682340,
+      "tag": "0032_odd_marvel_boy",
+      "breakpoints": true
     }
   ]
 }

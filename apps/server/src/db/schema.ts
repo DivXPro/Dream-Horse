@@ -474,6 +474,9 @@ export const scriptEditEvent = sqliteTable(
     kind: text('kind').notNull(), // insert | update | delete
     beforeJson: text('beforeJson'),
     afterJson: text('afterJson'),
+    // 事件在所属批次内的 0 基位置。主键 id 与插入顺序都不保证可移植的顺序
+    // (Postgres 没有 rowid 语义),所以重建必须显式按 sequence 排序。
+    sequence: integer('sequence').notNull().default(0),
   },
   (t) => [
     index('script_edit_event_batch_idx').on(t.batchId),
