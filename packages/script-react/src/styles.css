@@ -1351,3 +1351,28 @@
   from { transform: translateX(0); }
   to { transform: translateX(min(0px, calc(100cqw - 100%))); }
 }
+
+/* 待确认的 agent 改动(ChangeDiffExtension 的 DOM 契约):
+   新增/修改段 = .dl-diff-insert 的行内文本;删除段 = [data-dl-diff="delete"]
+   的 widget(划线文本);整块增删 = 块元素上的 data-dl-diff-block 标记。
+   颜色按语义固定(绿=新增、红=删除),不随纸张主题变化——它是审阅状态,
+   不是内容排版。 */
+.dl-diff-insert {
+  background: color-mix(in oklch, oklch(0.72 0.17 145) 26%, transparent);
+  border-radius: 2px;
+}
+
+.dl-diff-delete {
+  color: color-mix(in oklch, oklch(0.6 0.2 25) 85%, transparent);
+  text-decoration: line-through;
+  opacity: 0.75;
+}
+
+.dl-diff-block-insert {
+  box-shadow: inset 3px 0 0 oklch(0.72 0.17 145);
+}
+
+.dl-diff-block-delete {
+  box-shadow: inset 3px 0 0 oklch(0.6 0.2 25);
+  opacity: 0.6;
+}

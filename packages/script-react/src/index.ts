@@ -24,6 +24,7 @@ export type { HeadingFields } from './editor/format.js'
 export type { SceneRef } from './editor/format.js'
 export { locateScene, locateSceneHeading } from './editor/locate-scene.js'
 export { ScriptNodes } from './extensions/script-nodes.js'
+export { CHANGE_DIFF_KEY, ChangeDiffExtension } from './extensions/change-diff.js'
 export {
   BLOCK_TYPE_LABELS,
   blockTypeLabel,

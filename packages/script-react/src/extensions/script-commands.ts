@@ -27,6 +27,7 @@ import { EntityMentionSuggestion } from './entity-mention-suggestion.js'
 import { BlockDragHandleExtension } from './block-drag-handle.js'
 import { BlockConvertExtension } from './block-convert.js'
 import { BlockPlaceholderExtension } from './block-placeholder.js'
+import { ChangeDiffExtension } from './change-diff.js'
 import { CharacterCueLinkExtension } from './character-cue-link.js'
 import { VirtualCursorExtension } from './virtual-cursor.js'
 import { StructuredCaretExtension } from './structured-caret.js'
@@ -316,6 +317,7 @@ export function createScriptExtensions(options: {
     BlockPlaceholderExtension,
     VirtualCursorExtension,
     StructuredCaretExtension,
+    ChangeDiffExtension,
     CharacterCueLinkExtension,
     LoroBridgeExtension(options.session, options.episodeId),
     SceneDataCascadeExtension(options.session),
