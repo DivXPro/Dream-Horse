@@ -16,7 +16,7 @@ import {
 import { SelectionActionBar } from '../components/SelectionActionBar.js'
 import type { SelectionSnapshot } from '../components/SelectionActionBar.js'
 import { registerScriptComponents } from '../component-registry.js'
-import { readSelection, selectBlockRange } from '../extensions/selection-actions.js'
+import { readSelection, selectBlockRange, selectBlockRanges } from '../extensions/selection-actions.js'
 import { createScriptEditor, destroyScriptEditor, ScriptEditor } from '../index.js'
 
 const cssPath = ['packages/script-react/src/styles.css', 'src/styles.css']
@@ -517,6 +517,64 @@ describe('selection snapshot', () => {
       const editor = await createEditor()
       const before = editor.state.selection
       expect(restore(editor, { blockId: 'block_gone', from: 0, to: 1 })).toBe(false)
+      expect(editor.state.selection).toBe(before)
+    })
+  })
+
+  describe('selectBlockRanges', () => {
+    function restoreCrossBlock(
+      editor: Editor,
+      targets: Parameters<typeof selectBlockRanges>[1],
+    ): boolean {
+      let selected = false
+      act(() => {
+        selected = selectBlockRanges(editor, targets)
+      })
+      return selected
+    }
+
+    it('selects from the first anchor to the last anchor across two blocks', async () => {
+      const editor = await createEditor()
+      const startNode = editor.state.doc.nodeAt(blockPos(editor, 'block_002'))!
+      const middleNode = editor.state.doc.nodeAt(blockPos(editor, 'block_003'))!
+      const endNode = editor.state.doc.nodeAt(blockPos(editor, 'block_004'))!
+      expect(
+        restoreCrossBlock(editor, [
+          { blockId: 'block_002', from: 2, to: startNode.textContent.length },
+          { blockId: 'block_004', from: 0, to: 2 },
+        ]),
+      ).toBe(true)
+      // Round trip: the snapshot reads back the same span, first block to its
+      // end, last block starting at 0.
+      expect(readSelection(editor.view)).toMatchObject({
+        blockId: 'block_002',
+        from: 2,
+        to: startNode.textContent.length,
+        crossBlock: true,
+        anchors: [
+          { blockId: 'block_002', from: 2, to: startNode.textContent.length },
+          { blockId: 'block_003', from: 0, to: middleNode.textContent.length },
+          { blockId: 'block_004', from: 0, to: 2 },
+        ],
+      })
+      expect(endNode.textContent.slice(0, 2)).toBe('我被')
+    })
+
+    it('returns false when the first or the last block is missing', async () => {
+      const editor = await createEditor()
+      const before = editor.state.selection
+      expect(
+        restoreCrossBlock(editor, [
+          { blockId: 'block_gone', from: 0, to: 2 },
+          { blockId: 'block_004', from: 0, to: 2 },
+        ]),
+      ).toBe(false)
+      expect(
+        restoreCrossBlock(editor, [
+          { blockId: 'block_002', from: 0, to: 2 },
+          { blockId: 'block_gone', from: 0, to: 2 },
+        ]),
+      ).toBe(false)
       expect(editor.state.selection).toBe(before)
     })
   })

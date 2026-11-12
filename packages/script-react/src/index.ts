@@ -136,6 +136,7 @@ export {
   SelectionActionsExtension,
   readSelection,
   selectBlockRange,
+  selectBlockRanges,
   selectionActionsPluginKey,
 } from './extensions/selection-actions.js'
 export type { BlockRangeTarget, SelectionChangeDetail } from './extensions/selection-actions.js'

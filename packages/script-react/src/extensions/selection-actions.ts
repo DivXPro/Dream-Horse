@@ -232,27 +232,44 @@ function blockPosAtOffset(node: ProseMirrorNode, blockPos: number, offset: numbe
 }
 
 /**
- * Select `[from, to)` of the block's plain text in the live editor and scroll
- * it into view. Returns false when the block is gone or the range no longer
- * fits the block's current text.
+ * Select the span these stored targets describe and scroll it into view: from
+ * the first target's `from` to the last target's `to`. A cross-block selection
+ * arrives as one anchor per covered block, but the editor holds one selection
+ * anyway — the middle anchors only have to fall inside the span, so only the
+ * two ends need mapping back to document positions.
  *
- * A stale target is rejected outright, never clamped: selecting a neighbouring
- * range would put text the card never showed under the user's selection. The
- * document itself is untouched — only the selection moves.
+ * Returns false when either end's block is gone or either end no longer fits
+ * the block's current text. A stale target is rejected outright, never
+ * clamped: selecting a neighbouring range would put text the card never showed
+ * under the user's selection. The document itself is untouched — only the
+ * selection moves.
  */
-export function selectBlockRange(editor: Editor, target: BlockRangeTarget): boolean {
+export function selectBlockRanges(editor: Editor, targets: readonly BlockRangeTarget[]): boolean {
+  const first = targets[0]
+  const last = targets[targets.length - 1]
+  if (!first || !last) return false
   const { state } = editor
-  const block = blockById(state, target.blockId)
-  if (!block) return false
-  if (target.from < 0 || target.from > target.to || target.to > blockTextLength(block.node)) {
+  const firstBlock = blockById(state, first.blockId)
+  if (!firstBlock) return false
+  if (first.from < 0 || first.from > first.to || first.to > blockTextLength(firstBlock.node)) {
     return false
   }
-  const from = blockPosAtOffset(block.node, block.pos, target.from)
-  const to = blockPosAtOffset(block.node, block.pos, target.to)
+  const lastBlock = blockById(state, last.blockId)
+  if (!lastBlock) return false
+  if (last.from < 0 || last.from > last.to || last.to > blockTextLength(lastBlock.node)) {
+    return false
+  }
+  const from = blockPosAtOffset(firstBlock.node, firstBlock.pos, first.from)
+  const to = blockPosAtOffset(lastBlock.node, lastBlock.pos, last.to)
   const transaction = state.tr.setSelection(TextSelection.create(state.doc, from, to))
   editor.view.dispatch(transaction.scrollIntoView())
   editor.view.focus()
   return true
+}
+
+/** Select one block range — `selectBlockRanges` with a single target. */
+export function selectBlockRange(editor: Editor, target: BlockRangeTarget): boolean {
+  return selectBlockRanges(editor, [target])
 }
 
 function sameSelection(a: SelectionSnapshot | null, b: SelectionSnapshot | null): boolean {
