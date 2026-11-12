@@ -29,6 +29,12 @@ export type AppBoot = {
   agent: { baseUrl: string; dramaId: string; fetchFn: typeof fetch }
   /** Script-history capture, subscribed to this boot's session by the time boot returns. */
   history: HistoryRecorder
+  /**
+   * Tear this boot down: unsubscribe the history recorder from the session and
+   * drop its page-lifecycle listeners. Idempotent; call it when the drama is
+   * switched or boot is retried.
+   */
+  dispose: () => void
 }
 
 // 配置收口于 src/config.ts(SaaS 形态经 VITE_* 覆盖)。
@@ -100,15 +106,30 @@ export async function bootApp(
     session,
     post: (batches) => postHistoryBatches(agent, dramaId, batches),
   })
-  history.start()
+  const stopHistory = history.start()
+  // 关页/切后台时把未发出的批次冲出去——待发批次只存在内存里。
+  const flushPending = () => {
+    void history.flush()
+  }
+  const flushWhenHidden = () => {
+    if (document.visibilityState === 'hidden') void history.flush()
+  }
   if (typeof window !== 'undefined') {
-    // 关页/切后台时把未发出的批次冲出去——待发批次只存在内存里。
-    window.addEventListener('pagehide', () => {
-      void history.flush()
-    })
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') void history.flush()
-    })
+    window.addEventListener('pagehide', flushPending)
+    document.addEventListener('visibilitychange', flushWhenHidden)
+  }
+  // window 上的监听器是 GC root:留着会把本剧的 LoroDoc 连同整棵文档树一直
+  // 钉在内存里,并且每切换一次剧目就多一份陈旧的 visibilitychange 处理器去
+  // flush 已死的 recorder。所以 boot 必须可拆。
+  let disposed = false
+  const dispose = () => {
+    if (disposed) return
+    disposed = true
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pagehide', flushPending)
+      document.removeEventListener('visibilitychange', flushWhenHidden)
+    }
+    stopHistory()
   }
 
   return {
@@ -121,5 +142,6 @@ export async function bootApp(
     imageGen: { baseUrl: API_BASE, dramaId, fetchFn },
     agent,
     history,
+    dispose,
   }
 }

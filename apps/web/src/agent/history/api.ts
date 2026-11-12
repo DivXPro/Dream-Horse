@@ -70,12 +70,27 @@ function historyUrl(agent: AgentClientConfig, dramaId: string, path: string): st
   return `${agent.baseUrl}/dramas/${encodeURIComponent(dramaId)}/history${path}`
 }
 
+/**
+ * History writes sit on the agent tool path (`endAgentTurn` awaits the flush),
+ * so a stalled request must fail instead of hanging the assistant turn. Failing
+ * is safe: the recorder queues the batches for retry and the server upserts by
+ * batch id, so a re-post is idempotent.
+ */
+const REQUEST_TIMEOUT_MS = 5000
+
+/** Caller signal and the default timeout, whichever aborts first. */
+function requestSignal(signal?: AbortSignal | null): AbortSignal {
+  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+  return signal ? AbortSignal.any([signal, timeout]) : timeout
+}
+
 async function request<T>(agent: AgentClientConfig, input: string, init?: RequestInit): Promise<T> {
   // Call fetchFn as a free function, never as `agent.fetchFn(...)`: the real
   // `window.fetch` throws "Illegal invocation" when `this` is not the window.
   const { fetchFn } = agent
   const response = await fetchFn(input, {
     ...init,
+    signal: requestSignal(init?.signal),
     headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) },
   })
   if (response.status === 204) return undefined as T
