@@ -270,6 +270,15 @@ export function ScriptView() {
         return
       }
       const blockText = block.text
+      // A whole-text write cannot carry mention offsets (`setNodeText` rebuilds the
+      // block as one run, dropping the atoms), so a quick rewrite of a block that
+      // holds `@人物` / `@道具` would silently unlink every one of them. Refuse it:
+      // the dispatcher already closed the bar, so all that is left is pointing at
+      // the entry that does support mentions.
+      if ('mentions' in block && block.mentions && block.mentions.length > 0) {
+        toast.info(t('script.ai.mentionsUnsupported'))
+        return
+      }
       const instruction = tone ? t(`script.ai.tone.${tone}`) : t(`script.ai.${action}`)
 
       // A new action supersedes the one in flight: one preview at a time.
@@ -283,10 +292,17 @@ export function ScriptView() {
         cleared = true
         if (!editor.isDestroyed) editor.commands.clearPreviewText()
       }
+      // The superseded request may still have a ghost segment on screen; blank it
+      // now instead of leaving stale text there until this request's first token.
+      // (The once-only `clearPreview` guard below stays unused: streaming re-adds
+      // the widget, so the commit/cleanup clears must still be able to run.)
+      if (!editor.isDestroyed) editor.commands.clearPreviewText()
 
-      // The user touching the document invalidates the anchor and the base text
-      // (`snapshot.from/to` no longer describe what is on screen): stop at once
-      // instead of overwriting the edit with a rewrite of the old text.
+      // `update` fires for any change to the document — not only edits inside the
+      // target block — and covers session-side writes too (an agent's
+      // `update_block`). Either way the captured base text and `snapshot.from/to`
+      // may stop describing what is on screen, so stop instead of committing a
+      // rewrite of text that is gone.
       const abortOnEdit = () => controller.abort()
       editor.on('update', abortOnEdit)
       const stopWatchingEdits = () => editor.off('update', abortOnEdit)
@@ -339,7 +355,9 @@ export function ScriptView() {
         if (!result.ok) toast.error(t('script.ai.failed'))
       } catch (error) {
         // An abort is the user's own doing (typing, Esc, a newer action): no toast.
-        if ((error as Error | null)?.name !== 'AbortError') toast.error(t('script.ai.failed'))
+        if (!controller.signal.aborted && (error as Error | null)?.name !== 'AbortError') {
+          toast.error(t('script.ai.failed'))
+        }
       } finally {
         stopWatchingEdits()
         // A newer action already took over the preview: leave its widget and its

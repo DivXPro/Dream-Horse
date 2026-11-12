@@ -3,9 +3,12 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { toast } from 'sonner'
 import type { Editor } from '@tiptap/core'
+import { createDramaSession, seedFeatureFilm } from '@dreamloom/script-core'
+import type { CharacterId, DramaSnapshot, ScriptNode } from '@dreamloom/script-core'
 import { ScriptView } from './ScriptView.js'
 import { createTestRuntime } from '../../test/helpers.js'
 import { AppRuntimeContext } from '../runtime.js'
+import type { AppRuntime } from '../runtime.js'
 import type { AgentClientConfig } from '../agent/api.js'
 
 vi.mock('sonner', () => ({
@@ -37,9 +40,10 @@ function controlledStream() {
 
 type TestEditor = Editor & { state: Editor['state'] }
 
-function renderView(fetchFn: typeof fetch) {
+function renderView(fetchFn: typeof fetch, session?: AppRuntime['session']) {
   const runtime = {
     ...createTestRuntime(),
+    ...(session ? { session } : {}),
     agent: { baseUrl: '/api', dramaId: 'dreamloom', fetchFn } as AgentClientConfig,
   }
   const view = render(
@@ -82,6 +86,16 @@ async function selectFirstTwoChars(editor: Editor) {
     editor.commands.setTextSelection({ from: pos + 1, to: pos + 3 })
   })
   return screen.findByTestId('dl-selection-action-tighten')
+}
+
+/** The fixture with a character mention at char 2 of block_002 (splits its text). */
+function seedWithMention(): DramaSnapshot {
+  const snapshot: DramaSnapshot = { ...seedFeatureFilm(), dramaId: 'dreamloom' }
+  const action = snapshot.episodes.episode_001!.blocks.find(
+    (block) => block.type === 'action',
+  ) as Extract<ScriptNode, { type: 'action' }>
+  action.mentions = [{ characterId: 'character_001' as CharacterId, index: 2 }]
+  return snapshot
 }
 
 beforeEach(() => {
@@ -205,6 +219,9 @@ test('a new action supersedes the one in flight', async () => {
   })
   fireEvent.click(await screen.findByTestId('dl-selection-action-expand'))
   await waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(2))
+  // The superseded request's ghost text is gone at once, not once the new
+  // request produces its first token.
+  expect(container.querySelector('.dl-preview-text')).toBeNull()
   await act(async () => {
     second.push('新改写')
   })
@@ -274,6 +291,50 @@ test('clears the preview and reports a failed rewrite', async () => {
 
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith('AI 改写失败,请重试'))
   expect(container.querySelector('.dl-preview-text')).toBeNull()
+  expect(runtime.session.getBlockText('block_002' as never)).toBe(ACTION_TEXT)
+})
+
+test('refuses to rewrite a block that holds inline mentions', async () => {
+  const fetchFn = vi.fn(async (_url: string, _init: RequestInit) => controlledStream().response)
+  const session = createDramaSession(seedWithMention())
+  const { container } = renderView(fetchFn as unknown as typeof fetch, session)
+  const editor = await liveEditor(container)
+  const button = await selectFirstTwoChars(editor)
+
+  fireEvent.click(button)
+
+  // A whole-text commit would drop the atoms: no request is sent at all.
+  await waitFor(() =>
+    expect(toast.info).toHaveBeenCalledWith('该块含 @人物 引用,请用「用 AI 编辑…」改写'),
+  )
+  expect(fetchFn).not.toHaveBeenCalled()
+  expect(container.querySelector('.dl-preview-text')).toBeNull()
+  expect(session.getBlockText('block_002' as never)).toBe(ACTION_TEXT)
+})
+
+test('stays quiet when the transport fails after the user aborted', async () => {
+  const stream = controlledStream()
+  const fetchFn = vi.fn(async (_url: string, _init: RequestInit) => stream.response)
+  const { container, runtime } = renderView(fetchFn as unknown as typeof fetch)
+  const editor = await liveEditor(container)
+  const button = await selectFirstTwoChars(editor)
+
+  fireEvent.click(button)
+  await waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(1))
+  await act(async () => {
+    stream.push('冷风')
+  })
+  await waitFor(() => expect(container.querySelector('.dl-preview-text')).not.toBeNull())
+
+  fireEvent.keyDown(window, { key: 'Escape' })
+  // A transport that ignores the abort reports the torn socket as its own error;
+  // that is still the user's abort, not a failure worth a toast.
+  await act(async () => {
+    stream.fail(new TypeError('terminated'))
+  })
+
+  await waitFor(() => expect(container.querySelector('.dl-preview-text')).toBeNull())
+  expect(toast.error).not.toHaveBeenCalled()
   expect(runtime.session.getBlockText('block_002' as never)).toBe(ACTION_TEXT)
 })
 

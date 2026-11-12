@@ -360,6 +360,7 @@ export const ja: typeof zhCN = {
       expand: '膨らませる:細部を足し、筋は増やさない',
       translate: '目標言語に翻訳し、脚本の書式は保つ',
       failed: 'AI による書き換えに失敗しました。もう一度お試しください。',
+      mentionsUnsupported: 'このブロックには @人物 参照が含まれます。「AI で編集…」で書き換えてください。',
       tone: {
         restrained: 'より抑制の効いた表現にする',
         intense: 'より強い調子にする',

@@ -356,6 +356,7 @@ export const zhCN = {
       expand: '扩写:补细节,不新增情节',
       translate: '翻译为目标语言,保留剧本格式',
       failed: 'AI 改写失败,请重试',
+      mentionsUnsupported: '该块含 @人物 引用,请用「用 AI 编辑…」改写',
       tone: {
         restrained: '改得更克制',
         intense: '改得更强烈',

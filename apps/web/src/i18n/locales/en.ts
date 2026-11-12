@@ -359,6 +359,7 @@ export const en: typeof zhCN = {
       expand: 'Expand: add detail without adding plot',
       translate: 'Translate into the target language, keeping the screenplay format',
       failed: 'The AI rewrite failed. Please try again.',
+      mentionsUnsupported: 'This block contains an @mention — rewrite it with "Edit with AI…" instead.',
       tone: {
         restrained: 'Make it more restrained',
         intense: 'Make it more intense',
