@@ -184,6 +184,8 @@ test('重建失败时显示错误行，而不是把实时草稿当成历史版�
   fireEvent.click(version)
 
   expect(await screen.findByTestId('script-history-preview-error')).toBeInTheDocument()
+  // 失败要有自己的文案,不能复用“暂无改动记录”(那会把失败说成没有历史)。
+  expect(screen.getByTestId('script-history-preview-error')).toHaveTextContent('没能重建出来')
   // 选了桶就不能回落到实时文档(否则会被当成历史版本,还能写回实时会话)。
   await waitFor(() => expect(container.querySelector('.ProseMirror')).toBeNull())
   expect(screen.queryByTestId('script-history-preview-loading')).not.toBeInTheDocument()

@@ -680,9 +680,8 @@ export function ScriptView() {
                     }
                     className="text-sm text-muted-foreground"
                   >
-                    {/* 没有单独的“重建失败”文案键,沿用 empty 的“无记录”语义。 */}
                     {historyPreview.error
-                      ? t('script.history.empty')
+                      ? t('script.history.preview.failed')
                       : t('script.history.preview.loading')}
                   </p>
                 )}

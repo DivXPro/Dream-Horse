@@ -435,7 +435,11 @@ export const en: typeof zhCN = {
       incomplete: 'Records for this range are incomplete; some changes may be missing below.',
       source: { manual: 'Manual', agent: 'PI', quickAction: 'Quick action', revert: 'Revert' },
       batch: { blocks_one: '{{count}} block', blocks_other: '{{count}} blocks' },
-      preview: { loading: 'Rebuilding this version…', back: 'Back to editing' },
+      preview: {
+        loading: 'Rebuilding this version…',
+        back: 'Back to editing',
+        failed: 'This version could not be rebuilt. Retry, or pick another point in time.',
+      },
     },
     episode: {
       all: 'All episodes',

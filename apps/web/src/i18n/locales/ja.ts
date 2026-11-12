@@ -436,7 +436,11 @@ export const ja: typeof zhCN = {
       incomplete: 'この範囲の記録が不完全です。以下の内容には一部の変更が欠けている場合があります。',
       source: { manual: '手動', agent: 'PI', quickAction: 'クイック操作', revert: '復元' },
       batch: { blocks_one: '{{count}} ブロック', blocks_other: '{{count}} ブロック' },
-      preview: { loading: '履歴バージョンを再構築しています…', back: '編集に戻る' },
+      preview: {
+        loading: '履歴バージョンを再構築しています…',
+        back: '編集に戻る',
+        failed: 'このバージョンを再構築できませんでした。再試行するか、別の時点を選んでください。',
+      },
     },
     episode: {
       all: 'すべてのエピソード',

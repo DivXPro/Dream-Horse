@@ -432,7 +432,11 @@ export const zhCN = {
       incomplete: '该区间的记录不完整,以下内容可能缺少部分改动。',
       source: { manual: '手动', agent: 'PI', quickAction: '快捷动作', revert: '回退' },
       batch: { blocks_one: '{{count}} 个块', blocks_other: '{{count}} 个块' },
-      preview: { loading: '正在重建历史版本…', back: '返回编辑' },
+      preview: {
+        loading: '正在重建历史版本…',
+        back: '返回编辑',
+        failed: '这个版本没能重建出来,请重试或换个时间点。',
+      },
     },
     episode: {
       all: '全部剧集',
