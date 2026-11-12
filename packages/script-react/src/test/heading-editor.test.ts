@@ -58,7 +58,19 @@ describe('heading editing constants', () => {
       { label: '内外', value: 'INT_EXT' },
       { label: '外内', value: 'EXT_INT' },
     ])
-    expect(TIME_OF_DAY_OPTIONS).toEqual(['日', '夜', '黄昏', '黎明', '清晨', '午后'])
+    // 绝对时间在前,相对时间标记在后(连续/稍后/片刻之后/同时)。
+    expect(TIME_OF_DAY_OPTIONS).toEqual([
+      '日',
+      '夜',
+      '黄昏',
+      '黎明',
+      '清晨',
+      '午后',
+      '连续',
+      '稍后',
+      '片刻之后',
+      '同时',
+    ])
   })
 
   it('localizes the I/O markers and time-of-day values for English', () => {
@@ -76,13 +88,37 @@ describe('heading editing constants', () => {
       { value: '黎明', label: 'DAWN' },
       { value: '清晨', label: 'MORNING' },
       { value: '午后', label: 'AFTERNOON' },
+      { value: '连续', label: 'CONTINUOUS' },
+      { value: '稍后', label: 'LATER' },
+      { value: '片刻之后', label: 'MOMENTS LATER' },
+      { value: '同时', label: 'SAME TIME' },
     ])
   })
 
   it('keeps a custom time-of-day value as its own display label', () => {
     setScriptLanguage('en')
-    expect(timeOfDayLabel('午夜')).toBe('午夜')
+    expect(timeOfDayLabel('雨夜')).toBe('雨夜')
     expect(timeOfDayLabel('夜')).toBe('NIGHT')
+  })
+
+  // 场次的时段是自由文本:编辑器预设只有十个,Agent 会写「晨/昏」,英文剧本
+  // 会写 NIGHT/MOMENTS LATER。展示层必须把这些同义写法都折到同一档并翻译,
+  // 存储值一律不动(落库仍是原样)。
+  it('translates non-preset time-of-day spellings in both directions', () => {
+    setScriptLanguage('en')
+    expect(timeOfDayLabel('晨')).toBe('MORNING')
+    expect(timeOfDayLabel('傍晚')).toBe('DUSK')
+    expect(timeOfDayLabel('凌晨')).toBe('LATE NIGHT')
+    expect(timeOfDayLabel('中午')).toBe('NOON')
+    expect(timeOfDayLabel('night')).toBe('NIGHT')
+    expect(timeOfDayLabel('  moments   later ')).toBe('MOMENTS LATER')
+    expect(timeOfDayLabel('SAME TIME')).toBe('SAME TIME')
+
+    setScriptLanguage('zh-CN')
+    expect(timeOfDayLabel('NIGHT')).toBe('夜')
+    expect(timeOfDayLabel('Day')).toBe('日')
+    expect(timeOfDayLabel('MORNING')).toBe('清晨')
+    expect(timeOfDayLabel('EVENING')).toBe('晚上')
   })
 })
 

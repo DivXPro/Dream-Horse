@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { TFunction } from 'i18next'
 import { Handle, Position } from '@xyflow/react'
 import {
@@ -1058,7 +1058,13 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
  *  成片播放与版本。尾帧接力与各段关键帧完全由分镜素材自动决定。 */
 export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) {
   const flow = useProductionFlow()
-  const { t } = useTranslation()
+  // 版本时间走 app 语言的时间格式,不跟随浏览器/系统 locale(英文界面下不能
+  // 冒出中文式或系统式日期)。
+  const { t, i18n } = useTranslation()
+  const timeFormat = useMemo(
+    () => new Intl.DateTimeFormat(i18n.language, { dateStyle: 'short', timeStyle: 'short' }),
+    [i18n.language],
+  )
   const { session, entityStore, assetStore, settings, scene, characters, location, currentRoll, videoGen } = flow
   const [shooting, setShooting] = useState(false)
   const [shootError, setShootError] = useState<string | null>(null)
@@ -1512,7 +1518,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
                     >
                       <span className="shrink-0 font-medium">V{video.versions.length - versionIndex}</span>
                       <span className="min-w-0 flex-1 truncate text-muted-foreground">
-                        {new Date(version.createdAt).toLocaleString()}
+                        {timeFormat.format(new Date(version.createdAt))}
                       </span>
                       {selected && <Check className="size-3.5 shrink-0" />}
                     </button>

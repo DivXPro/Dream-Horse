@@ -103,7 +103,9 @@ describe('client script tools', () => {
     expect(out.shotIds).toHaveLength(2)
     const shots = (await dispatchClientToolCall(runtime, 'get_shots_by_scene', { sceneId })) as { shots: { description: string; framing?: string }[] }
     expect(shots.shots.map((s) => s.description)).toContain('码头全景,雾中吊机剪影')
-    expect(shots.shots[0]!.framing).toBe('远景')
+    // Agent 传的短名在入库时归一化为 canonical 选项(带景别缩写后缀),
+    // 否则展示层映射不到、英文界面会露中文。
+    expect(shots.shots[0]!.framing).toBe('远景 (LS)')
   })
 
   test('update_storyboard_shot 局部更新,未传字段原样保留', async () => {
@@ -120,7 +122,7 @@ describe('client script tools', () => {
 
     await dispatchClientToolCall(runtime, 'update_storyboard_shot', { shotId, framing: '特写' })
     const shot = runtime.session.getShot(shotId as never)!
-    expect(shot.framing).toBe('特写')
+    expect(shot.framing).toBe('特写 (ECU)')
     // 未传的 description/durationMs 保持不变(局部更新,不是重建)。
     expect(shot.description).toBe('码头全景')
     expect(shot.durationMs).toBe(4000)

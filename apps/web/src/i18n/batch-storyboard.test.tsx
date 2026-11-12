@@ -184,17 +184,48 @@ describe('batch B5c storyboard/media i18n', () => {
         description: '',
         mentions: [],
       },
+      {
+        // 归一化前落库的旧行（Agent 的短名）:展示层也要能认出。
+        id: 'shot_2',
+        episodeId: 'episode_1',
+        sceneId: 'scene_1',
+        order: 1,
+        framing: '全景',
+        description: '',
+        mentions: [],
+      },
     ]
     render(<ShotTableView episodeId="episode_1" onLocateShot={() => {}} />, {
       wrapper: runtimeWrapper(shots),
     })
     expect(screen.getByText('Medium shot (MS)')).toBeInTheDocument()
+    expect(screen.getByText('Full shot (FS)')).toBeInTheDocument()
     expect(screen.getByText('Eye level')).toBeInTheDocument()
     expect(screen.getByText('Push in')).toBeInTheDocument()
     // 场次头的内外与时段也走展示层翻译(落库仍是 canonical 值)。
     const group = screen.getByTestId('shot-group-scene_1')
     expect(group.textContent).toContain('INT.')
     expect(group.textContent).toContain('NIGHT')
+  })
+
+  test('en:场次时段是非预设写法时也走展示层翻译(Agent 写入的「晨」等自由文本)', async () => {
+    await getI18n().changeLanguage('en')
+    mockScenes = [
+      {
+        sceneId: 'scene_02',
+        order: 0,
+        intExt: 'EXT',
+        locationName: '天台',
+        headingText: '外景. 天台 - 晨',
+        timeOfDay: '晨',
+      },
+    ]
+    render(<ShotTableView episodeId="episode_1" onLocateShot={() => {}} />, {
+      wrapper: runtimeWrapper([]),
+    })
+    const group = screen.getByTestId('shot-group-scene_02')
+    expect(group.textContent).toContain('MORNING')
+    expect(group.textContent).not.toContain('晨')
   })
 
   test('en:ShotTableView/StoryboardView 空态渲染英文', async () => {    await getI18n().changeLanguage('en')

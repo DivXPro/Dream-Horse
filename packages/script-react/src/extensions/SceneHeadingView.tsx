@@ -18,9 +18,9 @@ import type { SceneRef } from '../editor/format.js'
 import { applySceneHeadingFields } from './heading-editor/apply-fields.js'
 import type { HeadingLocationRef } from './heading-editor/apply-fields.js'
 import {
-  isPresetTimeOfDay,
   intExtLabelKey,
   intExtOptions,
+  presetTimeOfDayFor,
   timeOfDayLabel,
   timeOfDayOptions,
 } from './heading-editor/constants.js'
@@ -438,12 +438,16 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
   }
 
   // Keep a custom (non-preset) value selectable; an empty value is not an
-  // option — it is what the placeholder is for. Preset labels are localized;
-  // the stored value always stays canonical (e.g. 夜).
+  // option — it is what the placeholder is for. Labels are localized and the
+  // stored value stays canonical (e.g. 夜). A custom value that folds onto a
+  // preset bucket (an agent's 「晨」 → MORNING) presents that preset as the
+  // selection, so each bucket appears once; a value no bucket knows (「雨夜」)
+  // gets its own row.
+  const presetTime = presetTimeOfDayFor(fields.timeOfDay)
   const timeOptions =
-    fields.timeOfDay === '' || isPresetTimeOfDay(fields.timeOfDay)
+    fields.timeOfDay === '' || presetTime !== null
       ? timeOfDayOptions()
-      : [...timeOfDayOptions(), { value: fields.timeOfDay, label: fields.timeOfDay }]
+      : [...timeOfDayOptions(), { value: fields.timeOfDay, label: timeOfDayLabel(fields.timeOfDay) }]
 
   const locationRef: EntityRef | null = fields.locationId
     ? { id: fields.locationId }
@@ -639,7 +643,7 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
               editingField === 'timeOfDay' ? (
                 <OptionSelectImpl
                   options={timeOptions}
-                  value={fields.timeOfDay}
+                  value={presetTime ?? fields.timeOfDay}
                   ariaLabel={tEditor('heading.time.aria')}
                   onChange={(value) => {
                     appliedRef.current = true

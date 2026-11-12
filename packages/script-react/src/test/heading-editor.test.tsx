@@ -14,6 +14,7 @@ import type { CharacterId, LocationId } from '@dreamloom/script-core'
 import { createScriptEditor } from '../index.js'
 import { setScriptLanguage } from '../i18n/index.js'
 import { CharacterCueEditor } from '../extensions/heading-editor/CharacterCueEditor.js'
+import { applySceneHeadingFields } from '../extensions/heading-editor/apply-fields.js'
 import { EntityCombobox } from '../extensions/heading-editor/EntityCombobox.js'
 import { OptionSelect } from '../extensions/heading-editor/OptionSelect.js'
 
@@ -338,6 +339,10 @@ describe('SceneHeadingView segments', () => {
       'DAWN',
       'MORNING',
       'AFTERNOON',
+      'CONTINUOUS',
+      'LATER',
+      'MOMENTS LATER',
+      'SAME TIME',
     ])
     const option = Array.from(document.body.querySelectorAll('.dl-option-item')).find(
       (item) => item.textContent === 'DAY',
@@ -352,6 +357,75 @@ describe('SceneHeadingView segments', () => {
     const node = editor.state.doc.nodeAt(headingPos)!
     expect(node.attrs.timeOfDay).toBe('日')
     expect(heading.querySelectorAll('.dl-heading-segment')[2]!.textContent).toBe('DAY')
+    editor.destroy()
+  })
+
+  // 相对时间标记(连续/稍后/片刻之后/同时)也在同一个时段的选项里:写入的是
+  // canonical 中文值,显示跟随语言。
+  it('picks a relative time marker and stores its canonical value', async () => {
+    setScriptLanguage('en')
+    const { editor, heading } = await mountHeadingView()
+
+    act(() => {
+      fireEvent.click(heading.querySelectorAll('.dl-heading-segment')[2]!)
+    })
+    await nextTick()
+    const option = Array.from(document.body.querySelectorAll('.dl-option-item')).find(
+      (item) => item.textContent === 'MOMENTS LATER',
+    ) as HTMLElement
+    act(() => {
+      fireEvent.pointerDown(option)
+      fireEvent.click(option)
+    })
+    await nextTick()
+
+    const node = editor.state.doc.nodeAt(findFirstNodePos(editor, 'sceneHeading'))!
+    expect(node.attrs.timeOfDay).toBe('片刻之后')
+    expect(heading.querySelectorAll('.dl-heading-segment')[2]!.textContent).toBe('MOMENTS LATER')
+    editor.destroy()
+  })
+
+  // Agent 写出的时段是自由文本(「晨」). 展示层按档译成 MORNING,且选择器
+  // 每个档只占一行(不会同时出现 MORNING 与 晨),存储值保持原样。
+  it('presents a non-preset time as its translated bucket in the picker', async () => {
+    setScriptLanguage('en')
+    const { editor, heading, dictionary } = await mountHeadingView()
+    const headingPos = findFirstNodePos(editor, 'sceneHeading')
+    act(() => {
+      applySceneHeadingFields(
+        editor,
+        headingPos,
+        { intExt: 'INT', location: { name: '旧货码头' }, timeOfDay: '晨' },
+        dictionary,
+      )
+    })
+    await nextTick()
+    expect(heading.querySelectorAll('.dl-heading-segment')[2]!.textContent).toBe('MORNING')
+
+    act(() => {
+      fireEvent.click(heading.querySelectorAll('.dl-heading-segment')[2]!)
+    })
+    await nextTick()
+    expect(popupItems()).toEqual([
+      'DAY',
+      'NIGHT',
+      'DUSK',
+      'DAWN',
+      'MORNING',
+      'AFTERNOON',
+      'CONTINUOUS',
+      'LATER',
+      'MOMENTS LATER',
+      'SAME TIME',
+    ])
+
+    const node = editor.state.doc.nodeAt(findFirstNodePos(editor, 'sceneHeading'))!
+    expect(node.attrs.timeOfDay).toBe('晨')
+
+    act(() => {
+      fireEvent.keyDown(document.body, { key: 'Escape' })
+    })
+    await nextTick()
     editor.destroy()
   })
 

@@ -8,7 +8,12 @@ import {
 } from '@/components/ui/select'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
 import { useTranslation } from '@/i18n/index.js'
-import { SHOT_SETTING_FIELDS, shotSettingLabel, type ShotSettingKey } from './shot-settings-labels.js'
+import {
+  SHOT_SETTING_FIELDS,
+  canonicalShotSetting,
+  shotSettingLabel,
+  type ShotSettingKey,
+} from './shot-settings-labels.js'
 
 // Re-exported for the index-pinning test: locale optionLabel arrays must stay
 // same-length and order-aligned with these canonical (zh) option arrays.
@@ -62,11 +67,14 @@ export function ShotSettingsPopover({
 
   const handleOpenChange = (next: boolean) => {
     if (next) {
+      // Seed canonical: a row written before ingest normalization (the agent's
+      // short 全景) opens on the real option instead of a one-off raw entry,
+      // and saving any other field rewrites it canonical.
       setValues({
-        framing: shot.framing ?? '',
-        angle: shot.angle ?? '',
-        movement: shot.movement ?? '',
-        lens: shot.lens ?? '',
+        framing: shot.framing === undefined ? '' : canonicalShotSetting('framing', shot.framing),
+        angle: shot.angle === undefined ? '' : canonicalShotSetting('angle', shot.angle),
+        movement: shot.movement === undefined ? '' : canonicalShotSetting('movement', shot.movement),
+        lens: shot.lens === undefined ? '' : canonicalShotSetting('lens', shot.lens),
       })
     } else {
       const nextShot = applyShotSettings(shot, values)

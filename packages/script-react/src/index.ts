@@ -75,6 +75,7 @@ export { PropMention } from './extensions/prop-mention.js'
 export type { PropCardComponent, PropCardProps } from './extensions/prop-mention.js'
 export { resolvePropName } from './extensions/prop-name.js'
 export type { PickerComponents } from './extensions/heading-editor/pickers.js'
+export type { TimeOfDayKey } from './extensions/heading-editor/constants.js'
 export { OptionSelect } from './extensions/heading-editor/OptionSelect.js'
 export {
   INT_EXT_VALUES,
@@ -83,6 +84,8 @@ export {
   intExtLabelKey,
   intExtOptions,
   isPresetTimeOfDay,
+  presetTimeOfDayFor,
+  timeOfDayBucket,
   timeOfDayLabel,
   timeOfDayLabelKey,
   timeOfDayOptions,

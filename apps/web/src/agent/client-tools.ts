@@ -28,6 +28,7 @@ import type { AppRuntime } from '../runtime.js'
 import type { TFunction } from 'i18next'
 import { errorText, UiError } from '@/i18n/ui-error.js'
 import { displayBlockText } from '../lib/script-block-text.js'
+import { canonicalShotSetting } from '../components/shot-settings-labels.js'
 
 type Ctx = { session: AppRuntime['session']; dictionary: EntityDictionary }
 
@@ -201,10 +202,13 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
         order: order++,
         description: parsed.text,
         ...(parsed.mentions.length > 0 ? { mentions: parsed.mentions } : {}),
-        ...(s.framing ? { framing: s.framing } : {}),
-        ...(s.angle ? { angle: s.angle } : {}),
-        ...(s.movement ? { movement: s.movement } : {}),
-        ...(s.lens ? { lens: s.lens } : {}),
+        // The agent passes the short preset names its tool description lists
+        // (全景/中景); store the canonical option so the value stays
+        // display-translatable and the shot-settings select can show it.
+        ...(s.framing ? { framing: canonicalShotSetting('framing', s.framing) } : {}),
+        ...(s.angle ? { angle: canonicalShotSetting('angle', s.angle) } : {}),
+        ...(s.movement ? { movement: canonicalShotSetting('movement', s.movement) } : {}),
+        ...(s.lens ? { lens: canonicalShotSetting('lens', s.lens) } : {}),
         ...(s.durationMs !== undefined ? { durationMs: s.durationMs } : {}),
         createdAt: Date.now(),
       }
@@ -267,10 +271,14 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
     ctx.session.upsertShot({
       ...shot,
       ...(parsed ? { description: parsed.text, mentions: parsed.mentions } : {}),
-      ...(input.framing !== undefined ? { framing: input.framing } : {}),
-      ...(input.angle !== undefined ? { angle: input.angle } : {}),
-      ...(input.movement !== undefined ? { movement: input.movement } : {}),
-      ...(input.lens !== undefined ? { lens: input.lens } : {}),
+      ...(input.framing !== undefined
+        ? { framing: canonicalShotSetting('framing', input.framing) }
+        : {}),
+      ...(input.angle !== undefined ? { angle: canonicalShotSetting('angle', input.angle) } : {}),
+      ...(input.movement !== undefined
+        ? { movement: canonicalShotSetting('movement', input.movement) }
+        : {}),
+      ...(input.lens !== undefined ? { lens: canonicalShotSetting('lens', input.lens) } : {}),
       ...(input.durationMs !== undefined ? { durationMs: input.durationMs } : {}),
     })
     return { updated: true }

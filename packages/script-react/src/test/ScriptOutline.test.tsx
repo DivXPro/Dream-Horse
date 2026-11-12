@@ -9,6 +9,7 @@ import {
   seedFeatureFilmEntities,
 } from '@dreamloom/script-core'
 import { ScriptOutline } from '../index.js'
+import { setScriptLanguage } from '../i18n/index.js'
 
 function renderOutline(
   format: 'hollywood' | 'asian' = 'hollywood',
@@ -80,6 +81,29 @@ describe('ScriptOutline 固定亚洲格式', () => {
     expect(text).toHaveClass('dl-hover-scroll-text')
     expect(text?.textContent).toBe('1. 旧货码头 夜 内')
     expect(text?.querySelector('.dl-outline-meta')?.textContent).toBe('夜 内')
+  })
+
+  it('translates a non-preset time of day instead of leaking the stored text', () => {
+    // Agent 写出的时段是自由文本(「晨」「昏」)或英文 tokens(NIGHT)。左侧场次
+    // 列表必须把已知写法翻译成当前语言,落库值不动。
+    setScriptLanguage('en')
+    try {
+      const session = createDramaSession(seedFeatureFilm())
+      const dictionary = createMemoryEntityDictionary(seedFeatureFilmEntities())
+      session.insertSceneHeading({
+        episodeId: 'episode_001',
+        afterSceneId: 'scene_003',
+        heading: { intExt: 'EXT', timeOfDay: '晨', text: '外景. 天台 - 晨' },
+      })
+      const projection = getEpisodeProjection(session, dictionary, 'episode_001')
+      render(
+        <ScriptOutline session={session} projection={projection} editor={null} format="asian" />,
+      )
+      const last = mainButtons(screen.getByTestId('dl-outline')).at(-1)!
+      expect(last.querySelector('.dl-outline-meta')?.textContent).toBe('MORNING EXT')
+    } finally {
+      setScriptLanguage('zh-CN')
+    }
   })
 
   it('uses a hook rail for the selected scene and a dimmer rail on hover or focus', () => {

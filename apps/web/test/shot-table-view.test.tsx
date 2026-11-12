@@ -42,7 +42,9 @@ test('groups shots by scene with counts and columns', () => {
   expect(screen.getByText(/\(2\)/)).toBeInTheDocument()
   expect(screen.getByText('01-01')).toBeInTheDocument()
   expect(screen.getByText('01-02')).toBeInTheDocument()
-  expect(screen.getByText('中近景')).toBeInTheDocument()
+  // 直接写进 session 的存量短名(旧数据/未归一化的写入)在展示层折叠到
+  // canonical 选项上渲染,不再是孤立的一行原文。
+  expect(screen.getByText('中近景 (MCU)')).toBeInTheDocument()
   expect(screen.getByText('4s')).toBeInTheDocument()
   expect(screen.getByText('镜头乙')).toBeInTheDocument()
 })
