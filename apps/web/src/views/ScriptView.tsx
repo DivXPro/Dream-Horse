@@ -76,7 +76,7 @@ const PANEL_TAB_ICON: Record<ScriptPanelTab, ReactNode> = {
  * read-only); reverting is not part of this tab.
  */
 export function ScriptView() {
-  const { session, entityStore, agent } = useAppRuntime()
+  const { session, entityStore, agent, history } = useAppRuntime()
   const { route, navigate } = useHashRoute()
   const { t, i18n } = useTranslation()
   const subNav = useSubNav()
@@ -166,6 +166,12 @@ export function ScriptView() {
   // Loro 提交都打一次 /history/batches。
   const [historyVersion, setHistoryVersion] = useState(0)
   useEffect(() => session.subscribe(() => setHistoryVersion((version) => version + 1)), [session])
+  // 文档的订阅只在写入那一刻触发,批次却由 recorder 的空闲定时器事后发出(最后一次编辑
+  // 之后 2s):只跟 session 的话,最后一批永远不会出现在列表里。
+  useEffect(() => {
+    if (!history) return
+    return history.subscribe(() => setHistoryVersion((version) => version + 1))
+  }, [history])
   // 换集后,旧的桶起点不再对应任何版本。
   useEffect(() => setSelectedBucketStart(null), [episodeId])
   const historyBatches = useHistoryBatches({
@@ -314,6 +320,9 @@ export function ScriptView() {
       const abortOnEdit = () => controller.abort()
       editor.on('update', abortOnEdit)
       const stopWatchingEdits = () => editor.off('update', abortOnEdit)
+      // Whether this request opened a history turn (see the commit below); the
+      // `finally` closes it, including when the write itself fails.
+      let turnOpen = false
 
       try {
         for await (const chunk of requestRewrite({
@@ -354,12 +363,20 @@ export function ScriptView() {
         }
         stopWatchingEdits()
         clearPreview()
+        // 这次提交是一个 history turn:不标注 source 时 recorder 会回落成 `manual`,
+        // 变更卡条(agent | quick-action | revert)就收不到它 —— 没有卡、没有
+        // 「在剧本中查看」、也没有回退,历史 tab 还会把它记成「手动」。
+        // `instruction` 就是发给模型的那条动作/语气指令,历史里读得懂。
+        history?.beginAgentTurn({
+          source: 'quick-action',
+          instruction,
+          toolName: 'script_rewrite',
+        })
+        turnOpen = true
         const result = updateBlockText(session, {
           blockId: snapshot.blockId as BlockId,
           text: spliceSelection(blockText, snapshot.from, snapshot.to, generated),
         })
-        // The session change already bumps `historyVersion` (the subscription
-        // above), so the batch list refreshes without a second bump.
         if (!result.ok) toast.error(t('script.ai.failed'))
       } catch (error) {
         // An abort is the user's own doing (typing, Esc, a newer action): no toast.
@@ -368,6 +385,11 @@ export function ScriptView() {
         }
       } finally {
         stopWatchingEdits()
+        // 批次在此落地(而不是等空闲定时器):变更卡要等它发出后才长出来。
+        if (turnOpen) {
+          turnOpen = false
+          await history?.endAgentTurn()
+        }
         // A newer action already took over the preview: leave its widget and its
         // buffer alone, or this (older) request would blank the one on screen.
         if (abortRef.current === controller) {
@@ -377,7 +399,7 @@ export function ScriptView() {
         }
       }
     },
-    [agent, editorRef, entityStore, episodeId, i18n.language, session, t],
+    [agent, editorRef, entityStore, episodeId, history, i18n.language, session, t],
   )
 
   // Esc stops a rewrite in flight (the same key also collapses the right panel;

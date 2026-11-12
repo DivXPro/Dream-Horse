@@ -299,7 +299,9 @@ test.describe('script AI editing and history', () => {
 
     const card = page.getByTestId('dl-change-card').first()
     await expect(card).toBeVisible({ timeout: 30_000 })
-    await expect(card.getByTestId('dl-change-summary')).toContainText('个块')
+    // 摘要 = 「N 个块 · 指令 · 时间」;界面语言随浏览器,所以只断言「计数 + 块」
+    // 这条与语言无关的形状。
+    await expect(card.getByTestId('dl-change-summary')).toContainText(/\d+ (个块|blocks?)/)
 
     // 在剧本中查看 → 活编辑器只读 + 字符级 diff。
     await card.getByTestId('dl-change-show').click()

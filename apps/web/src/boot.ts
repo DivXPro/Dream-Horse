@@ -30,9 +30,9 @@ export type AppBoot = {
   /** Script-history capture, subscribed to this boot's session by the time boot returns. */
   history: HistoryRecorder
   /**
-   * Tear this boot down: unsubscribe the history recorder from the session and
-   * drop its page-lifecycle listeners. Idempotent; call it when the drama is
-   * switched or boot is retried.
+   * Tear this boot down: flush the history recorder's pending batches, then
+   * unsubscribe it from the session and drop its page-lifecycle listeners.
+   * Idempotent; call it when the drama is switched or boot is retried.
    */
   dispose: () => void
 }
@@ -129,6 +129,9 @@ export async function bootApp(
       window.removeEventListener('pagehide', flushPending)
       document.removeEventListener('visibilitychange', flushWhenHidden)
     }
+    // 切换剧目会丢掉这个 recorder:先把它手里最后一批(≤2s 的空闲窗口)发出去,
+    // 再拆订阅/定时器——否则那次切换之后的编辑静默消失。
+    void history.flush()
     stopHistory()
   }
 

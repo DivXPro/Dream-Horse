@@ -10,6 +10,8 @@ import { createTestRuntime } from '../../test/helpers.js'
 import { AppRuntimeContext } from '../runtime.js'
 import type { AppRuntime } from '../runtime.js'
 import type { AgentClientConfig } from '../agent/api.js'
+import type { HistoryBatchPayload } from '../agent/history/api.js'
+import { HistoryRecorder } from '../agent/history/recorder.js'
 
 vi.mock('sonner', () => ({
   toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
@@ -40,10 +42,15 @@ function controlledStream() {
 
 type TestEditor = Editor & { state: Editor['state'] }
 
-function renderView(fetchFn: typeof fetch, session?: AppRuntime['session']) {
+function renderView(
+  fetchFn: typeof fetch,
+  session?: AppRuntime['session'],
+  history?: AppRuntime['history'],
+) {
   const runtime = {
     ...createTestRuntime(),
     ...(session ? { session } : {}),
+    ...(history ? { history } : {}),
     agent: { baseUrl: '/api', dramaId: 'dreamloom', fetchFn } as AgentClientConfig,
   }
   const view = render(
@@ -353,4 +360,46 @@ test('treats a rewrite that produced no text as a failure', async () => {
 
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith('AI 改写失败,请重试'))
   expect(runtime.session.getBlockText('block_002' as never)).toBe(ACTION_TEXT)
+})
+
+test('records the committed rewrite as a quick-action history turn', async () => {
+  const stream = controlledStream()
+  const fetchFn = vi.fn(async (_url: string, _init: RequestInit) => stream.response)
+  const session = createDramaSession({ ...seedFeatureFilm(), dramaId: 'dreamloom' })
+  const posted: HistoryBatchPayload[][] = []
+  // A real recorder (not a stub): the batch's `source`/`instruction` come from
+  // the turn the view opens around the commit, not from the test.
+  const history = new HistoryRecorder({
+    session,
+    post: async (batches) => {
+      posted.push(batches)
+    },
+  })
+  const stopHistory = history.start()
+  const { container } = renderView(fetchFn as unknown as typeof fetch, session, history)
+  const editor = await liveEditor(container)
+  const button = await selectFirstTwoChars(editor)
+
+  fireEvent.click(button)
+  await waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(1))
+  await act(async () => {
+    stream.push('冷风灌了进来。')
+    stream.close()
+  })
+  await waitFor(() =>
+    expect(session.getBlockText('block_002' as never)).toBe(
+      `冷风灌了进来。${ACTION_TEXT.slice(2)}`,
+    ),
+  )
+
+  // The commit is posted as its own batch, tagged so the change-card strip
+  // (`agent | quick-action | revert`) picks it up and the history tab labels it
+  // 「快捷动作」 instead of 「手动」.
+  await waitFor(() => expect(posted.flat()).toHaveLength(1))
+  const [batch] = posted.flat()
+  expect(batch!.source).toBe('quick-action')
+  expect(batch!.instruction).toBe('精简:删掉冗余,保留信息点')
+  expect(batch!.toolName).toBe('script_rewrite')
+  expect(batch!.events.map((event) => event.blockId)).toEqual(['block_002'])
+  stopHistory()
 })
