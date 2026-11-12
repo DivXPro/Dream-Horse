@@ -10,6 +10,7 @@ import {
   SelectionActionBar,
   locateScene,
   registerScriptComponents,
+  selectBlockRanges,
   useScriptProjection,
 } from '@dreamloom/script-react'
 import type {
@@ -43,6 +44,8 @@ import { requestAgentPrompt } from '../agent/prompt-request.js'
 import { clearSelectionContext, publishSelectionContext } from '../agent/selection-context.js'
 import { buildSelectionPrompt } from '../agent/selection-prompt.js'
 import { SelectionPromptComposer } from './SelectionPromptComposer.js'
+import { clearSelectionRequest, useSelectionRequest } from './selection-request.js'
+import type { SelectionRequestTarget } from './selection-request.js'
 import { buildRewriteContext } from './script-rewrite-context.js'
 import { StoryboardPage } from './StoryboardPage.js'
 
@@ -148,6 +151,62 @@ export function ScriptView() {
       editor.off('update', tryLocate)
     }
   }, [editor, episodeId, routeSceneId])
+  // ---- 选区卡片 →活编辑器里选中那段范围 ----
+  // 卡片长在全局聊天面板里,与这个视图没有父子关系,请求经模块级 store 传进来。
+  // 请求必须活到跨集导航落地(点卡片本身就会触发换集),所以由这里消费而不是
+  // 点击时清:选中成功、或确定做不到之后才清,同一张卡片不会触发第二次。
+  const selectionRequest = useSelectionRequest()
+  const selectionNavTarget = useRef<SelectionRequestTarget | null>(null)
+  useEffect(() => {
+    if (!selectionRequest) return
+    const target = selectionRequest
+    if (target.anchors.length === 0) {
+      clearSelectionRequest()
+      return
+    }
+    if (target.episodeId !== episodeId) {
+      // 目标集已经不存在(卡片来自被删掉的集):没有能落地的文档,直接放手。
+      if (!(session.getEpisodeIds() as string[]).includes(target.episodeId)) {
+        clearSelectionRequest()
+        return
+      }
+      // 换集后编辑器会重建:请求留到新 editor 就位的那次 effect 再消费。
+      if (selectionNavTarget.current !== target) {
+        selectionNavTarget.current = target
+        navigate({
+          name: 'script',
+          episodeId: target.episodeId,
+          ...(route.name === 'script' && route.view === 'paged' ? { view: 'paged' as const } : {}),
+        })
+      }
+      return
+    }
+    if (!editor) return
+    let settled = false
+    const settle = () => {
+      if (settled) return
+      settled = true
+      selectionNavTarget.current = null
+      clearSelectionRequest()
+    }
+    if (selectBlockRanges(editor, target.anchors)) {
+      settle()
+      return
+    }
+    // 刚换集/首次挂载时文档可能晚一拍才进编辑器:挂在编辑器事务上再试一次,
+    // 再失败也放手 —— 一张过期卡片不该一直把选区往这里拉。
+    const retry = () => {
+      editor.off('update', retry)
+      if (!settled) selectBlockRanges(editor, target.anchors)
+      settle()
+    }
+    editor.on('update', retry)
+    return () => {
+      settled = true
+      editor.off('update', retry)
+    }
+  }, [selectionRequest, editor, episodeId, route, navigate, session])
+
   // 字数: plain text-length sum over the episode blocks. Piggybacks on the
   // projection memo so it recomputes whenever the session changes.
   const charCount = useMemo(() => {

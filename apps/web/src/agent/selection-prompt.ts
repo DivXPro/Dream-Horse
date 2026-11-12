@@ -12,15 +12,17 @@ export type SelectionRef = { blockId: string; from: number; to: number }
 export const MAX_SELECTION_REFS = 8
 
 /**
- * How much selected text rides along as the quote. The full selection is
- * already in the message text; this copy only helps the model locate the
- * anchor, so a long selection is truncated rather than shipped twice.
+ * How much selected text rides along as the quote. The server injects it into
+ * the anchor line the model reads; a long selection is truncated rather than
+ * shipped whole (the agent can read the script for the rest).
  */
 export const MAX_PREVIEW_CHARS = 2000
 
 /** What rides along with the message as `data-selection`. */
 export type SelectionReference = {
   episodeId: string
+  /** Starting block's type, so the sent card shows the same chip as the pending one. */
+  blockType: string
   anchors: SelectionRef[]
   preview: string
 }
@@ -34,10 +36,9 @@ export const DEFAULT_SELECTION_INSTRUCTION = '按剧本写作规范改写选中�
 
 /**
  * Turn a selection plus the user's own instruction into the prompt the PI panel
- * sends. The instruction (or the default) and the quoted selection go into the
- * message text so the model sees them even if it ignores the data part; the
- * anchors ride in `data-selection` and reach the server as `data-selection`
- * parts of the same user message.
+ * sends. The message text is the instruction alone — the user's own words, not
+ * a quote of the script: the selection reaches the model through the anchor
+ * line the server injects from the `data-selection` part of the same message.
  */
 export function buildSelectionPrompt(
   snapshot: SelectionSnapshot,
@@ -48,6 +49,7 @@ export function buildSelectionPrompt(
   const text = trimmed === '' ? DEFAULT_SELECTION_INSTRUCTION : trimmed
   const reference: SelectionReference = {
     episodeId,
+    blockType: snapshot.blockType,
     anchors: (snapshot.anchors.length > 0
       ? snapshot.anchors
       : [{ blockId: snapshot.blockId, from: snapshot.from, to: snapshot.to }]
@@ -55,7 +57,7 @@ export function buildSelectionPrompt(
     preview: snapshot.text.slice(0, MAX_PREVIEW_CHARS),
   }
   return {
-    text: `${text}\n\n选中内容:\n「${snapshot.text}」`,
+    text,
     data: { selection: reference },
   }
 }

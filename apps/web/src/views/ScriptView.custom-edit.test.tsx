@@ -96,9 +96,11 @@ test('sends the instruction plus the selection anchors to the PI panel', async (
 
   await waitFor(() => expect(prompts).toHaveLength(1))
   expect(prompts[0]?.text).toContain('让这句话更克制')
-  expect(prompts[0]?.text).toContain('雨水')
+  // 正文只有用户的指令;原文改由 `data-selection` 的预览带到服务端(注入锚点行)。
+  expect(prompts[0]?.text).not.toContain('雨水')
   expect(prompts[0]?.data?.['selection']).toEqual({
     episodeId: 'episode_001',
+    blockType: 'action',
     anchors: [{ blockId: 'block_002', from: 0, to: 2 }],
     preview: '雨水',
   })

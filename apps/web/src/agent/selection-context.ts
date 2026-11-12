@@ -10,8 +10,9 @@ import type { SelectionRef } from './selection-prompt.js'
 export type SelectionContext = {
   episodeId: string
   /**
-   * Starting block's type. Absent on a sent message: `data-selection` carries
-   * only the anchors and the quote (see `buildSelectionPrompt`).
+   * Starting block's type — the label chip. Sent messages carry it inside
+   * `data-selection` as well (see `buildSelectionPrompt`); older messages saved
+   * before that field existed simply render no chip.
    */
   blockType?: string
   preview: string

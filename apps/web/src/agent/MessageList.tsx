@@ -16,6 +16,7 @@ import { ReadToolGroup } from './activity/ReadToolGroup.js'
 import { ResourceChangeCard } from './activity/ResourceChangeCard.js'
 import { SelectionCard } from './SelectionCard.js'
 import type { SelectionContext } from './selection-context.js'
+import { requestSelectionRange } from '../views/selection-request.js'
 import { useSmoothedText } from './smoothed-text.js'
 
 type ChatStatus = 'submitted' | 'streaming' | 'ready' | 'error'
@@ -100,7 +101,12 @@ function selectionOfPart(part: UIMessage['parts'][number]): SelectionContext | n
   ) {
     return null
   }
-  return { episodeId: data.episodeId, preview: data.preview, anchors: data.anchors }
+  return {
+    episodeId: data.episodeId,
+    ...(typeof data.blockType === 'string' ? { blockType: data.blockType } : {}),
+    preview: data.preview,
+    anchors: data.anchors,
+  }
 }
 
 /** 提取用户消息的全部文本(编辑器的初始内容)。 */
@@ -370,7 +376,16 @@ export function MessageList({
                   if (part.type === 'text') return <UserText key={i} text={part.text} />
                   if (part.type === 'file') return attachmentLink(part, String(i))
                   const selection = selectionOfPart(part)
-                  if (selection) return <SelectionCard key={i} selection={selection} variant="sent" />
+                  if (selection) {
+                    return (
+                      <SelectionCard
+                        key={i}
+                        selection={selection}
+                        variant="sent"
+                        onSelect={requestSelectionRange}
+                      />
+                    )
+                  }
                   return null
                 })}
               </>

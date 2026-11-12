@@ -57,14 +57,18 @@ test('caps anchors and truncates the preview instead of dropping them', () => {
   expect(reference.preview).toHaveLength(MAX_PREVIEW_CHARS)
 })
 
-test('carries block anchors and a preview of the selected text', () => {
+test('carries block anchors, the block type and a preview of the selected text', () => {
   const request = buildSelectionPrompt(snapshot, 'ep1', '让这句话更像中年人说')
   expect(request.text).toContain('让这句话更像中年人说')
-  // The quoted selection rides in the text too: the model sees it even if the
-  // structured part is ignored.
-  expect(request.text).toContain('这一句台词')
+  // 正文只有指令:原文由服务端从 `data-selection` 注入成锚点行,不在消息里
+  // 再抄一遍(否则用户消息里会多出一段不是他说的话)。
+  expect(request.text).not.toContain('这一句台词')
+  expect(request.text).not.toContain('选中内容')
+  const reference = request.data?.['selection'] as { preview: string }
+  expect(reference.preview).toBe('这一句台词')
   expect(request.data?.['selection']).toEqual({
     episodeId: 'ep1',
+    blockType: 'dialogue',
     preview: '这一句台词',
     anchors: [{ blockId: 'b1', from: 3, to: 9 }],
   })

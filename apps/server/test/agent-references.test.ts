@@ -82,6 +82,31 @@ describe('injectAgentReferences', () => {
     expect(text).toContain('选区引用: episodeId=episode_001, blockId=block_002, chars 0-2, 原文「雨水」')
   })
 
+  test('keeps the anchor line when the payload also carries the block type', () => {
+    const message: UIMessage = {
+      id: 'm2-block-type',
+      role: 'user',
+      parts: [
+        { type: 'text', text: '让这句话更克制' },
+        {
+          type: 'data-selection',
+          data: {
+            episodeId: 'episode_001',
+            // web 侧新增的头字段:schema 不认它,但不能因此丢掉整条锚点。
+            blockType: 'dialogue',
+            anchors: [{ blockId: 'block_004', from: 0, to: 5 }],
+            preview: '我被跟踪了。',
+          },
+        },
+      ],
+    }
+
+    const [resolved] = injectAgentReferences([message])
+    const text = resolved?.parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n')
+
+    expect(text).toContain('选区引用: episodeId=episode_001, blockId=block_004, chars 0-5, 原文「我被跟踪了。」')
+  })
+
   test('does not invent an anchor line for a malformed selection part', () => {
     const message: UIMessage = {
       id: 'm3',

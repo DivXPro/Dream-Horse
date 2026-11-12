@@ -7,6 +7,10 @@ import { initI18n } from '../i18n/index.js'
 import { ChatPanel } from './ChatPanel.js'
 import { clearSelectionContext, publishSelectionContext } from './selection-context.js'
 import { useDiffRequest } from './history/diff-request.js'
+import {
+  clearSelectionRequest,
+  useSelectionRequest,
+} from '../views/selection-request.js'
 import type { HistoryRecorder } from './history/recorder.js'
 import type { HistoryBatchSummary } from './history/api.js'
 import { AppRuntimeContext } from '../runtime.js'
@@ -19,8 +23,9 @@ vi.mock('sonner', () => ({
 
 afterEach(() => {
   cleanup()
-  // 待发选区是模块级 store:不清掉会溜到本文件的下一个用例。
+  // 待发选区与选区请求都是模块级 store:不清掉会溜到本文件的下一个用例。
   clearSelectionContext()
+  clearSelectionRequest()
 })
 
 beforeEach(async () => {
@@ -873,6 +878,11 @@ describe('ChatPanel 剧本选区待发卡', () => {
     anchors: [{ blockId: 'block_002', from: 0, to: 10 }],
   }
 
+  function SelectionRequestProbe() {
+    const request = useSelectionRequest()
+    return <span data-testid="selection-request">{JSON.stringify(request)}</span>
+  }
+
   function renderWithSelection() {
     const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
@@ -899,6 +909,22 @@ describe('ChatPanel 剧本选区待发卡', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '移除选区' }))
     expect(screen.queryByTestId('dl-selection-card')).toBeNull()
+  })
+
+  test('点击待发卡片请求在剧本里选中这段范围', async () => {
+    renderWithSelection()
+    await screen.findByPlaceholderText(/让 Dream Loom（织梦机）帮你/)
+    act(() => publishSelectionContext(selection))
+    // 请求探针跟随面板渲染,读模块级 store 的当前值。
+    render(<SelectionRequestProbe />)
+
+    fireEvent.click(screen.getByRole('button', { name: '在剧本中选中' }))
+
+    await waitFor(() =>
+      expect(screen.getByTestId('selection-request')).toHaveTextContent(
+        JSON.stringify({ episodeId: 'episode_001', anchors: [{ blockId: 'block_002', from: 0, to: 10 }] }),
+      ),
+    )
   })
 
   test('发送消息会清掉待发选区', async () => {

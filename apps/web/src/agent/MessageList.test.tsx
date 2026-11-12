@@ -3,8 +3,21 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { UIMessage } from 'ai'
 import { initI18n } from '../i18n/index.js'
 import { MessageList } from './MessageList.js'
+import {
+  clearSelectionRequest,
+  useSelectionRequest,
+} from '../views/selection-request.js'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  clearSelectionRequest()
+})
+
+/** Reads the module-level selection request the sent card asks for. */
+function SelectionRequestProbe() {
+  const request = useSelectionRequest()
+  return <span data-testid="selection-request">{JSON.stringify(request)}</span>
+}
 
 beforeEach(async () => {
   localStorage.clear()
@@ -129,21 +142,35 @@ describe('MessageList', () => {
             type: 'data-selection',
             data: {
               episodeId: 'episode_001',
-              anchors: [{ blockId: 'block_002', from: 0, to: 5 }],
+              blockType: 'dialogue',
+              anchors: [{ blockId: 'block_004', from: 0, to: 5 }],
               preview: '她轻轻推开窗。',
             },
           },
         ],
       },
     ]
-    render(<MessageList messages={messages} status="ready" />)
+    render(
+      <>
+        <MessageList messages={messages} status="ready" />
+        <SelectionRequestProbe />
+      </>,
+    )
 
     const card = screen.getByTestId('dl-selection-card')
     expect(card).toHaveAttribute('data-variant', 'sent')
     expect(card).toHaveTextContent('她轻轻推开窗。')
+    // 发出去的消息也带着块类型:卡片头部与待发时一样有类型标签。
+    expect(card).toHaveTextContent('台词')
     // 文本 part 照旧单独渲染,选区卡片不吞掉正文。
     expect(screen.getByText('精简一下')).toBeDefined()
     expect(card.closest('[data-role="user"]')).not.toBeNull()
+
+    // 点击卡片 = 请剧本视图选中这段范围(卡片带着锚点,不只是文字)。
+    fireEvent.click(screen.getByRole('button', { name: '在剧本中选中' }))
+    expect(screen.getByTestId('selection-request')).toHaveTextContent(
+      JSON.stringify({ episodeId: 'episode_001', anchors: [{ blockId: 'block_004', from: 0, to: 5 }] }),
+    )
   })
 
   test('tool parts render as ToolCard inside the flow', () => {

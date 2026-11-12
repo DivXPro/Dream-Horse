@@ -16,8 +16,9 @@ const referencesSchema = z.array(productionNodeReferenceSchema).max(8)
 /**
  * 写作视图「用 AI 编辑…」随消息发出的 `data-selection` part（见 web 的
  * `buildSelectionPrompt`）。模型不读 data part（`convertToModelMessages` 会
- * 丢弃它们），所以这里把锚点摊平成一行一条的文本；引用的原文已在消息正文里，
- * 这里只带上短预览帮助定位。
+ * 丢弃它们），所以这里把锚点摊平成一行一条的文本，原文取自预览：消息正文只有
+ * 用户自己的指令，不重复引用剧本原文。web 侧还可以多带 `blockType` 之类的
+ * 头字段，zod 只取它认识的键，锚点不受影响。
  */
 const selectionSchema = z.object({
   type: z.literal('data-selection'),

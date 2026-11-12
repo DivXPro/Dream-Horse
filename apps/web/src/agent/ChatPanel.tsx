@@ -22,6 +22,7 @@ import { MessageList } from './MessageList.js'
 import type { AgentPromptRequest } from './prompt-request.js'
 import { SelectionCard } from './SelectionCard.js'
 import { clearSelectionContext, useSelectionContext } from './selection-context.js'
+import { requestSelectionRange } from '../views/selection-request.js'
 import { agentTurnContext } from './turn-context.js'
 
 /** Stable empty snapshot: the strip renders nothing while no batch exists. */
@@ -519,6 +520,7 @@ function ChatSurface({
             <SelectionCard
               selection={selectionContext}
               variant="pending"
+              onSelect={requestSelectionRange}
               onRemove={clearSelectionContext}
             />
           </div>
