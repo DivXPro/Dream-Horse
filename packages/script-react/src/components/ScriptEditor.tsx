@@ -13,6 +13,8 @@ import type {
   DramaSession,
 } from '@dreamloom/script-core'
 import { formatClassName } from '../editor/format.js'
+import { CHANGE_DIFF_KEY } from '../extensions/change-diff.js'
+import type { BlockChangeSet } from '../extensions/text-diff.js'
 import { useScriptComponents } from '../component-registry.js'
 import { useScriptEditor } from '../hooks/useScriptEditor.js'
 import { useWriteLease } from '../hooks/useWriteLease.js'
@@ -78,6 +80,15 @@ export type ScriptEditorProps = {
   /** Paged preview: page seams + paper sheet styling. Default: continuous. */
   paged?: boolean
   /**
+   * Agent-change review mode. While set, the blocks named in `changes` carry
+   * the change-diff decorations and the editor is read-only even when the
+   * lease allows writing; the first press inside the text (or Esc) drops the
+   * decorations and calls `onExit` — the caller decides whether to keep
+   * `diff` set. Pass a stable object (memoize it): a new identity re-applies
+   * the decorations.
+   */
+  diff?: { changes: BlockChangeSet[]; onExit: () => void } | undefined
+  /**
    * UI customization (character hover card, structured-editor pickers, drag
    * ghost) is intentionally NOT a prop: register it once app-wide via
    * `registerScriptComponents` — see component-registry.ts.
@@ -99,8 +110,13 @@ export function ScriptEditor(props: ScriptEditorProps) {
     entityDictionary,
     editorStyle,
     paged = false,
+    diff,
   } = props
-  const editable = useWriteLease(lease)
+  // Diff mode wins over the lease: the agent's changes are reviewed read-only
+  // first, so a writable scene still renders as non-editable until the user
+  // exits diff mode.
+  const leaseEditable = useWriteLease(lease)
+  const editable = leaseEditable && diff === undefined
   // Registered paper style (background color/image/pattern) applies to the
   // sheet wrapper around the text column.
   const paper = useScriptComponents().paper
@@ -133,6 +149,62 @@ export function ScriptEditor(props: ScriptEditorProps) {
   useEffect(() => {
     editor?.commands.setPaginationEnabled(paged)
   }, [editor, paged])
+
+  // Change-diff decorations follow the React diff prop. The episode document is
+  // rebuilt from the session on the tick after the editor is created, replacing
+  // every node; the rebuild maps the decoration set through a full-document
+  // replace, which drops the ranges just built (and the transaction may not
+  // change the doc's content, so no `update` event follows). Re-apply against
+  // the new document the first time the decoration set is seen empty again.
+  useEffect(() => {
+    if (!editor) return
+    const changes = diff?.changes
+    if (!changes) {
+      editor.commands.clearChangeDiff()
+      return
+    }
+    const apply = () => editor.commands.setChangeDiff(changes)
+    // Doc identity is the "a rebuild happened" signal: a transaction that does
+    // not change the document keeps the same node object, so this only re-runs
+    // once per replaced document.
+    let appliedDoc = editor.state.doc
+    const handleTransaction = () => {
+      const doc = editor.state.doc
+      if (doc === appliedDoc) return
+      appliedDoc = doc
+      if (CHANGE_DIFF_KEY.getState(editor.state)?.find().length) return
+      apply()
+    }
+    apply()
+    editor.on('transaction', handleTransaction)
+    return () => {
+      editor.off('transaction', handleTransaction)
+    }
+  }, [editor, diff])
+
+  // Click-to-exit: the capture-phase mousedown drops the decorations before
+  // ProseMirror handles the press, but never calls preventDefault — the same
+  // click still places the caret where the user aimed.
+  useEffect(() => {
+    if (!editor || !diff) return
+    const { onExit } = diff
+    const exit = () => {
+      editor.commands.clearChangeDiff()
+      onExit()
+    }
+    const handleMouseDown = () => exit()
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      exit()
+    }
+    const dom = editor.view.dom
+    dom.addEventListener('mousedown', handleMouseDown, true)
+    dom.addEventListener('keydown', handleKeyDown)
+    return () => {
+      dom.removeEventListener('mousedown', handleMouseDown, true)
+      dom.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [editor, diff])
 
   // Free-text parsing: on every content change, parse the current block and
   // report non-authoritative suggestions. Acceptance is an explicit command.
