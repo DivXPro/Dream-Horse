@@ -181,6 +181,12 @@ export function ScriptView() {
       }
       return
     }
+    // 卡片也可能是在分镜子视图里点的:选区只存在于剧本编辑器,先回写作视图,
+    // 请求留着等编辑器重新挂载后再消费。
+    if (route.name !== 'script') {
+      navigate({ name: 'script', episodeId: target.episodeId })
+      return
+    }
     if (!editor) return
     let settled = false
     const settle = () => {

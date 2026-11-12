@@ -147,6 +147,29 @@ test('目标在另一集时先切过去,再选中那段范围', async () => {
   })
 })
 
+test('在分镜子视图里点卡片会先回到写作视图,再选中那段范围', async () => {
+  location.hash = '#/dramas/dreamloom/storyboard'
+  const { container } = renderView()
+  // 分镜视图没有剧本编辑器:请求先躺着,不该被丢掉。
+  await waitFor(() => expect(container.querySelector('.ProseMirror')).toBeNull())
+
+  act(() => {
+    requestSelectionRange({
+      episodeId: 'episode_001',
+      anchors: [{ blockId: 'block_002', from: 0, to: 2 }],
+    })
+  })
+
+  // 导航回写作视图,编辑器挂载后请求被消费,选区落在卡片描述的那一段。
+  const editor = await liveEditor(container, '雨水')
+  await waitFor(() => {
+    expect(readSelection(editor.view)).toMatchObject({ blockId: 'block_002', from: 0, to: 2 })
+  })
+  await waitFor(() =>
+    expect(document.querySelector('[data-testid="selection-request"]')).toHaveTextContent('null'),
+  )
+})
+
 test('锚点已经失效时在重试之后丢掉请求,不留下会二次触发的请求', async () => {
   const { container } = renderView()
   const editor = await liveEditor(container, '雨水')
