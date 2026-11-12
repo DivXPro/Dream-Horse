@@ -399,6 +399,17 @@ export const ja: typeof zhCN = {
       notesComing: 'メモ機能は近日公開予定です',
       closeLabel: '{{label}}を閉じる',
     },
+    /** バージョン履歴タブ:尺度の切り替えとバケット/バッチ一覧。読み取り専用(復元は Agent の変更カード側)。 */
+    history: {
+      tab: '履歴',
+      title: 'バージョン履歴',
+      scale: { '5m': '5 分', '15m': '15 分', '1h': '1 時間', day: '日' },
+      empty: '変更履歴はまだありません',
+      incomplete: 'この範囲の記録が不完全です。以下の内容には一部の変更が欠けている場合があります。',
+      source: { manual: '手動', agent: 'PI', quickAction: 'クイック操作', revert: '復元' },
+      batch: { blocks_one: '{{count}} ブロック', blocks_other: '{{count}} ブロック' },
+      preview: { loading: '履歴バージョンを再構築しています…', back: '編集に戻る' },
+    },
     episode: {
       all: 'すべてのエピソード',
       filterBy: 'エピソードで絞り込み',

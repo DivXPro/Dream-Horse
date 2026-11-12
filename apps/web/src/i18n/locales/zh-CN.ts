@@ -392,6 +392,17 @@ export const zhCN = {
       notesComing: '便签功能即将开放',
       closeLabel: '关闭{{label}}',
     },
+    /** 版本历史 tab:尺度切换 + 桶/批次列表。只读;回退入口在 Agent 信息流。 */
+    history: {
+      tab: '历史',
+      title: '历史版本',
+      scale: { '5m': '5 分钟', '15m': '15 分钟', '1h': '1 小时', day: '天' },
+      empty: '暂无改动记录',
+      incomplete: '该区间的记录不完整,以下内容可能缺少部分改动。',
+      source: { manual: '手动', agent: 'PI', quickAction: '快捷动作', revert: '回退' },
+      batch: { blocks_one: '{{count}} 个块', blocks_other: '{{count}} 个块' },
+      preview: { loading: '正在重建历史版本…', back: '返回编辑' },
+    },
     episode: {
       all: '全部剧集',
       filterBy: '按剧集筛选',

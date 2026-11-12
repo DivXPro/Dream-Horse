@@ -84,3 +84,21 @@ test('开关右栏不会重挂载工具条，Escape 会关闭当前展开内容'
   fireEvent.keyDown(window, { key: 'Escape' })
   expect(screen.getByTestId('script-right-panel')).toHaveAttribute('data-state', 'closed')
 })
+
+test('历史 tab 把中间区换成只读预览，返回按钮回到编辑', () => {
+  const { container } = renderWithRuntime(<ScriptView />)
+  expect(container.querySelector('.ProseMirror')).toHaveAttribute('contenteditable', 'true')
+
+  fireEvent.click(screen.getByTestId('script-right-action-history'))
+  expect(screen.getByTestId('script-right-panel')).toHaveAttribute('data-state', 'open')
+  expect(screen.getByTestId('dl-history-panel')).toBeInTheDocument()
+  expect(screen.getByTestId('script-history-preview')).toBeInTheDocument()
+  expect(screen.getByText('历史版本')).toBeInTheDocument()
+  // lease={null} 让预览只读:同一个编辑器在历史 tab 里不可写。
+  expect(container.querySelector('.ProseMirror')).toHaveAttribute('contenteditable', 'false')
+
+  fireEvent.click(screen.getByTestId('script-history-preview-back'))
+  expect(screen.queryByTestId('script-history-preview')).not.toBeInTheDocument()
+  expect(screen.getByTestId('script-right-action-info')).toHaveAttribute('aria-expanded', 'true')
+  expect(container.querySelector('.ProseMirror')).toHaveAttribute('contenteditable', 'true')
+})

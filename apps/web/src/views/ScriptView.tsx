@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { Editor } from '@tiptap/core'
-import { Clapperboard, ClipboardPen, Info, ScrollText, Share2, X } from 'lucide-react'
+import { Clapperboard, ClipboardPen, History, Info, ScrollText, Share2, X } from 'lucide-react'
 import {
   ScriptEditor,
   ScriptOutline,
@@ -19,7 +19,13 @@ import { useAppRuntime } from '../runtime.js'
 import { useHashRoute } from '../router.js'
 import { useTranslation } from '../i18n/index.js'
 import { EpisodeSwitcher } from '../components/EpisodeSwitcher.js'
+import { ScriptHistoryPanel } from '../components/ScriptHistoryPanel.js'
 import { ScriptInfoPanel } from '../components/ScriptInfoPanel.js'
+import {
+  useHistoricalPreview,
+  useHistoryBatches,
+  useHistoryScale,
+} from '../agent/history/useHistory.js'
 import { StoryboardPage } from './StoryboardPage.js'
 
 /** 写作/分镜子导航;label 经 t() 取值,跟随界面语言。 */
@@ -31,15 +37,29 @@ function useSubNav() {
   ] as const
 }
 
+/** 右侧面板的 tab:信息 / 便签 / 历史版本。 */
+type ScriptPanelTab = 'info' | 'notes' | 'history'
+
+/** 每个 tab 的图标;展开时统一切成 X。 */
+const PANEL_TAB_ICON: Record<ScriptPanelTab, ReactNode> = {
+  info: <Info />,
+  notes: <ClipboardPen />,
+  history: <History />,
+}
+
 /**
  * The writing view: a scene-outline sidebar, the embedded script editor (or
  * the storyboard pages), and the right info panel (view-mode switch, format
- * switch, stats, and share/info/notes tabs — script sub-view only. Runtime
- * data comes from AppRuntimeContext; the editor and storyboard sub-view are
- * route-driven beneath the selected drama path.
+ * switch, stats, and share/info/notes/history tabs — script sub-view only.
+ * Runtime data comes from AppRuntimeContext; the editor and storyboard sub-view
+ * are route-driven beneath the selected drama path.
+ *
+ * The history tab swaps the middle pane for a read-only rebuild of the episode
+ * as it stood at the selected bucket (`lease={null}` keeps `ScriptEditor`
+ * read-only); reverting is not part of this tab.
  */
 export function ScriptView() {
-  const { session, entityStore } = useAppRuntime()
+  const { session, entityStore, agent } = useAppRuntime()
   const { route, navigate } = useHashRoute()
   const { t } = useTranslation()
   const subNav = useSubNav()
@@ -47,7 +67,7 @@ export function ScriptView() {
   const [format, setFormat] = useState<ScriptFormat>(() => session.getPreferredFormat())
   const [editor, setEditor] = useState<Editor | null>(null)
   const [panelOpen, setPanelOpen] = useState(false)
-  const [activeTab, setActiveTab] = useState<'info' | 'notes'>('info')
+  const [activeTab, setActiveTab] = useState<ScriptPanelTab>('info')
   const [infoPanelSlot, setInfoPanelSlot] = useState<HTMLElement | null>(null)
   useEffect(() => {
     setInfoPanelSlot(document.querySelector<HTMLElement>('[data-info-panel-slot]'))
@@ -121,6 +141,34 @@ export function ScriptView() {
   // 同上——projection 在 session 任意变化时重建,计数随之刷新。
   const shotCount = useMemo(() => session.getShotsByEpisode(episodeId).length, [session, projection])
 
+  // ---- 历史 tab:桶列表 + 中间区只读预览 ----
+  const historyOpen = activeTab === 'history'
+  const [historyScale, setHistoryScale] = useHistoryScale()
+  const [selectedBucketStart, setSelectedBucketStart] = useState<number | null>(null)
+  // 文档一变(本地写入/远端同步)就重拉批次;只在历史 tab 内拉,免得编辑时每次
+  // Loro 提交都打一次 /history/batches。
+  const [historyVersion, setHistoryVersion] = useState(0)
+  useEffect(() => session.subscribe(() => setHistoryVersion((version) => version + 1)), [session])
+  // 换集后,旧的桶起点不再对应任何版本。
+  useEffect(() => setSelectedBucketStart(null), [episodeId])
+  const historyBatches = useHistoryBatches({
+    agent: agent ?? null,
+    dramaId: session.dramaId,
+    episodeId: historyOpen ? episodeId : null,
+    version: historyVersion,
+  })
+  const historyPreview = useHistoricalPreview({
+    agent: agent ?? null,
+    dramaId: session.dramaId,
+    episodeId,
+    session,
+    from: historyOpen ? selectedBucketStart : null,
+  })
+  const closeHistory = () => {
+    setActiveTab('info')
+    setSelectedBucketStart(null)
+  }
+
   const changeFormat = (next: ScriptFormat) => {
     setPreferredFormat(session, next)
     setFormat(next)
@@ -147,15 +195,32 @@ export function ScriptView() {
         charCount={charCount}
         shotCount={shotCount}
       />
-    ) : (
+    ) : activeTab === 'notes' ? (
       <div className="min-h-0 flex-1 p-5" data-testid="script-notes-panel-content">
         <h2 className="text-sm font-medium">{t('script.view.notes')}</h2>
         <p className="mt-2 text-xs text-muted-foreground">{t('script.view.notesComing')}</p>
       </div>
+    ) : (
+      <ScriptHistoryPanel
+        batches={historyBatches.batches}
+        scale={historyScale}
+        onScaleChange={setHistoryScale}
+        selectedBucketStart={selectedBucketStart}
+        onSelectBucket={setSelectedBucketStart}
+        incomplete={historyBatches.incomplete}
+        loading={historyBatches.loading}
+      />
     )
 
-  const panelAction = (kind: 'info' | 'notes') => {
-    const label = kind === 'notes' ? t('script.view.notes') : t('script.view.info')
+  const tabLabel = (kind: ScriptPanelTab) =>
+    kind === 'info'
+      ? t('script.view.info')
+      : kind === 'notes'
+        ? t('script.view.notes')
+        : t('script.history.tab')
+
+  const panelAction = (kind: ScriptPanelTab) => {
+    const label = tabLabel(kind)
     const expanded = panelOpen && activeTab === kind
     const actionLabel = expanded ? t('script.view.closeLabel', { label }) : label
     return (
@@ -177,7 +242,7 @@ export function ScriptView() {
       >
         <IconSwap
           state={expanded ? 'b' : 'a'}
-          iconA={kind === 'notes' ? <ClipboardPen /> : <Info />}
+          iconA={PANEL_TAB_ICON[kind]}
           iconB={<X />}
         />
       </Button>
@@ -230,6 +295,7 @@ export function ScriptView() {
         <div className="mx-1 h-5 w-px bg-border" aria-hidden="true" />
         {panelAction('info')}
         {panelAction('notes')}
+        {panelAction('history')}
       </nav>
     </div>
   ) : null
@@ -281,7 +347,51 @@ export function ScriptView() {
         </div>
       </aside>
       <section className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
-        {subView === 'script' ? (
+        {subView === 'storyboard' ? (
+          <StoryboardPage episodeId={episodeId} />
+        ) : historyOpen ? (
+          <div className="flex min-h-0 flex-1 flex-col" data-testid="script-history-preview">
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-6 py-1.5 text-xs text-muted-foreground">
+              <span>{t('script.history.title')}</span>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                data-testid="script-history-preview-back"
+                onClick={closeHistory}
+              >
+                {t('script.history.preview.back')}
+              </Button>
+            </div>
+            {historyBatches.incomplete ? (
+              <p
+                data-testid="script-history-preview-incomplete"
+                className="shrink-0 bg-amber-500/10 px-6 py-1 text-xs text-amber-700 dark:text-amber-400"
+              >
+                {t('script.history.incomplete')}
+              </p>
+            ) : null}
+            {historyPreview.loading ? (
+              <p className="shrink-0 px-6 py-1 text-xs text-muted-foreground">
+                {t('script.history.preview.loading')}
+              </p>
+            ) : null}
+            <div className="min-h-0 flex-1 overflow-auto">
+              <div className="px-6 py-16">
+                {/* lease={null} 是只读的唯一开关(useWriteLease);预览期间不写回。 */}
+                <ScriptEditor
+                  session={historyPreview.previewSession ?? session}
+                  episodeId={episodeId}
+                  format={format}
+                  paged={paged}
+                  lease={null}
+                  entityDictionary={entityStore}
+                  editorRef={editorRef}
+                />
+              </div>
+            </div>
+          </div>
+        ) : (
           <div className="flex min-h-0 flex-1">
             <div className="min-h-0 flex-1 overflow-auto">
               <div className="px-6 py-16">
@@ -296,8 +406,6 @@ export function ScriptView() {
               </div>
             </div>
           </div>
-        ) : (
-          <StoryboardPage episodeId={episodeId} />
         )}
       </section>
       {infoPanelSlot ? createPortal(rightPanel, infoPanelSlot) : rightPanel}

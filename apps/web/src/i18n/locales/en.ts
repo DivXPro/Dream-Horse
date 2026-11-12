@@ -398,6 +398,17 @@ export const en: typeof zhCN = {
       notesComing: 'Notes coming soon',
       closeLabel: 'Close {{label}}',
     },
+    /** Version history tab: scale switcher plus the bucket/batch list. Read-only; reverting lives on the agent change card. */
+    history: {
+      tab: 'History',
+      title: 'Version history',
+      scale: { '5m': '5 min', '15m': '15 min', '1h': '1 hour', day: 'Day' },
+      empty: 'No changes recorded yet',
+      incomplete: 'Records for this range are incomplete; some changes may be missing below.',
+      source: { manual: 'Manual', agent: 'PI', quickAction: 'Quick action', revert: 'Revert' },
+      batch: { blocks_one: '{{count}} block', blocks_other: '{{count}} blocks' },
+      preview: { loading: 'Rebuilding this version…', back: 'Back to editing' },
+    },
     episode: {
       all: 'All episodes',
       filterBy: 'Filter by episode',
