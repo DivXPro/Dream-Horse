@@ -107,12 +107,15 @@ export const en: typeof zhCN = {
   },
   selection: {
     barAria: 'Actions for the selected text',
+    rewrite: 'Rewrite',
+    rewriteAria: 'Rewrite options',
+    toneGroup: 'Tone',
     polish: 'Polish',
     tighten: 'Tighten',
     expand: 'Expand',
     tone: 'Tone',
     translate: 'Translate',
-    custom: 'Edit with AI…',
+    custom: 'Edit with AI',
     close: 'Close',
     tonePreset: {
       restrained: 'More restrained',

@@ -86,13 +86,19 @@ function blockPos(editor: Editor, blockId: string): number {
   return found
 }
 
-/** Select "雨水" in block_002 and wait for the selection bar. */
+/** Select "雨水" in block_002 and wait for the selection bar's rewrite trigger. */
 async function selectFirstTwoChars(editor: Editor) {
   const pos = blockPos(editor, 'block_002')
   await act(async () => {
     editor.commands.setTextSelection({ from: pos + 1, to: pos + 3 })
   })
-  return screen.findByTestId('dl-selection-action-tighten')
+  return screen.findByTestId('dl-selection-action-rewrite')
+}
+
+/** Open the rewrite menu and run one action (the bar has no flat rewrite buttons). */
+async function pickRewrite(action: 'polish' | 'tighten' | 'expand' | 'translate') {
+  fireEvent.click(await screen.findByTestId('dl-selection-action-rewrite'))
+  fireEvent.click(screen.getByTestId(`dl-selection-menu-${action}`))
 }
 
 /** The fixture with a character mention at char 2 of block_002 (splits its text). */
@@ -115,9 +121,9 @@ test('streams the rewrite into a preview and commits it as one block write', asy
   const fetchFn = vi.fn(async (_url: string, _init: RequestInit) => stream.response)
   const { container, runtime } = renderView(fetchFn as unknown as typeof fetch)
   const editor = await liveEditor(container)
-  const button = await selectFirstTwoChars(editor)
+  await selectFirstTwoChars(editor)
 
-  fireEvent.click(button)
+  await pickRewrite('tighten')
   await waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(1))
 
   // The request carries the server contract: the action, its localized
@@ -171,9 +177,9 @@ test('aborts the rewrite when the user edits the document mid-stream', async () 
   const fetchFn = vi.fn(async (_url: string, _init: RequestInit) => stream.response)
   const { container, runtime } = renderView(fetchFn as unknown as typeof fetch)
   const editor = await liveEditor(container)
-  const button = await selectFirstTwoChars(editor)
+  await selectFirstTwoChars(editor)
 
-  fireEvent.click(button)
+  await pickRewrite('tighten')
   await waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(1))
   await act(async () => {
     stream.push('冷风')
@@ -210,7 +216,7 @@ test('a new action supersedes the one in flight', async () => {
   const editor = await liveEditor(container)
   const pos = blockPos(editor, 'block_002')
   await selectFirstTwoChars(editor)
-  fireEvent.click(screen.getByTestId('dl-selection-action-tighten'))
+  await pickRewrite('tighten')
   await waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(1))
   await act(async () => {
     first.push('旧改写')
@@ -224,7 +230,7 @@ test('a new action supersedes the one in flight', async () => {
   await act(async () => {
     editor.commands.setTextSelection({ from: pos + 1, to: pos + 4 })
   })
-  fireEvent.click(await screen.findByTestId('dl-selection-action-expand'))
+  await pickRewrite('expand')
   await waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(2))
   // The superseded request's ghost text is gone at once, not once the new
   // request produces its first token.
@@ -257,9 +263,9 @@ test('stops a rewrite in flight when the user presses Escape', async () => {
   const fetchFn = vi.fn(async (_url: string, _init: RequestInit) => stream.response)
   const { container, runtime } = renderView(fetchFn as unknown as typeof fetch)
   const editor = await liveEditor(container)
-  const button = await selectFirstTwoChars(editor)
+  await selectFirstTwoChars(editor)
 
-  fireEvent.click(button)
+  await pickRewrite('tighten')
   await waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(1))
   await act(async () => {
     stream.push('冷风')
@@ -281,9 +287,9 @@ test('clears the preview and reports a failed rewrite', async () => {
   const fetchFn = vi.fn(async (_url: string, _init: RequestInit) => stream.response)
   const { container, runtime } = renderView(fetchFn as unknown as typeof fetch)
   const editor = await liveEditor(container)
-  const button = await selectFirstTwoChars(editor)
+  await selectFirstTwoChars(editor)
 
-  fireEvent.click(button)
+  await pickRewrite('tighten')
   await waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(1))
   await act(async () => {
     stream.push('冷风')
@@ -306,9 +312,9 @@ test('refuses to rewrite a block that holds inline mentions', async () => {
   const session = createDramaSession(seedWithMention())
   const { container } = renderView(fetchFn as unknown as typeof fetch, session)
   const editor = await liveEditor(container)
-  const button = await selectFirstTwoChars(editor)
+  await selectFirstTwoChars(editor)
 
-  fireEvent.click(button)
+  await pickRewrite('tighten')
 
   // A whole-text commit would drop the atoms: no request is sent at all.
   await waitFor(() =>
@@ -324,9 +330,9 @@ test('stays quiet when the transport fails after the user aborted', async () => 
   const fetchFn = vi.fn(async (_url: string, _init: RequestInit) => stream.response)
   const { container, runtime } = renderView(fetchFn as unknown as typeof fetch)
   const editor = await liveEditor(container)
-  const button = await selectFirstTwoChars(editor)
+  await selectFirstTwoChars(editor)
 
-  fireEvent.click(button)
+  await pickRewrite('tighten')
   await waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(1))
   await act(async () => {
     stream.push('冷风')
@@ -350,9 +356,9 @@ test('treats a rewrite that produced no text as a failure', async () => {
   const fetchFn = vi.fn(async (_url: string, _init: RequestInit) => stream.response)
   const { container, runtime } = renderView(fetchFn as unknown as typeof fetch)
   const editor = await liveEditor(container)
-  const button = await selectFirstTwoChars(editor)
+  await selectFirstTwoChars(editor)
 
-  fireEvent.click(button)
+  await pickRewrite('tighten')
   await waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(1))
   await act(async () => {
     stream.close()
@@ -378,9 +384,9 @@ test('records the committed rewrite as a quick-action history turn', async () =>
   const stopHistory = history.start()
   const { container } = renderView(fetchFn as unknown as typeof fetch, session, history)
   const editor = await liveEditor(container)
-  const button = await selectFirstTwoChars(editor)
+  await selectFirstTwoChars(editor)
 
-  fireEvent.click(button)
+  await pickRewrite('tighten')
   await waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(1))
   await act(async () => {
     stream.push('冷风灌了进来。')

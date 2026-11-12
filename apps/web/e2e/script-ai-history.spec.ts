@@ -245,29 +245,39 @@ test.describe('script AI editing and history', () => {
     }
   })
 
-  test('script AI: 选区浮条显示快捷动作与语气二级菜单,点别处收起', async ({ page }) => {
+  test('script AI: 选区浮条只有改写菜单与 AI 编辑,菜单开合都留在浮条内', async ({ page }) => {
     await openScript(page)
     const action = proseBlock(page, 'action')
     const bar = page.getByTestId('dl-selection-bar')
 
-    // 只选中块内前三个字:不是整块、不跨块 → 快捷动作全量可见。
+    // 只选中块内前三个字:不是整块、不跨块 → 改写入口可用。
     await selectFromBlockStart(page, action, 3)
     await expect(bar).toHaveAttribute('role', 'toolbar')
-    for (const action of ['polish', 'tighten', 'expand', 'tone', 'translate', 'custom']) {
-      await expect(page.getByTestId(`dl-selection-action-${action}`)).toBeVisible()
+    const trigger = page.getByTestId('dl-selection-action-rewrite')
+    await expect(trigger).toBeVisible()
+    await expect(page.getByTestId('dl-selection-action-custom')).toBeVisible()
+    // 旧的平铺快捷动作已经从浮条上撤掉,只留在改写菜单里。
+    for (const flat of ['polish', 'tighten', 'expand', 'tone', 'translate']) {
+      await expect(page.getByTestId(`dl-selection-action-${flat}`)).toHaveCount(0)
     }
 
-    // 语气二级菜单开/关都留在浮条内,不抢走编辑器选区。
-    await page.getByTestId('dl-selection-action-tone').click()
-    await expect(page.getByTestId('dl-selection-action-tone')).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    )
-    for (const tone of ['restrained', 'intense', 'colloquial', 'literary']) {
-      await expect(page.getByTestId(`dl-selection-tone-${tone}`)).toBeVisible()
+    // 改写菜单:四个改写动作 + 语气预设;开/关都不抢走编辑器选区。
+    await trigger.click()
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    for (const item of [
+      'polish',
+      'tighten',
+      'expand',
+      'translate',
+      'restrained',
+      'intense',
+      'colloquial',
+      'literary',
+    ]) {
+      await expect(page.getByTestId(`dl-selection-menu-${item}`)).toBeVisible()
     }
-    await page.getByTestId('dl-selection-action-tone').click()
-    await expect(page.getByTestId('dl-selection-tone-restrained')).toHaveCount(0)
+    await trigger.click()
+    await expect(page.getByTestId('dl-selection-menu')).toHaveCount(0)
     await expect(bar).toBeVisible()
 
     // 选区塌成光标 → 浮条收起(点正文别处)。
@@ -291,7 +301,8 @@ test.describe('script AI editing and history', () => {
     const before = (await action.innerText()).trim()
     // 从块首扩选到句子尾部(留两字余量,绝不跨块)。
     await selectFromBlockStart(page, action, Math.max(2, before.length - 2))
-    await page.getByTestId('dl-selection-action-tighten').click()
+    await page.getByTestId('dl-selection-action-rewrite').click()
+    await page.getByTestId('dl-selection-menu-tighten').click()
 
     // 流式预览先当 widget 挂在块内,整段生成完成后一次性写回并清掉 widget。
     await expect(page.locator('.dl-preview-text')).toHaveCount(0, { timeout: 60_000 })
@@ -330,7 +341,8 @@ test.describe('script AI editing and history', () => {
     // 上一张卡可能已经把这块改过一次:基线取「本次改写前」的实际正文。
     const before = (await action.innerText()).trim()
     await selectFromBlockStart(page, action, Math.max(2, before.length - 2))
-    await page.getByTestId('dl-selection-action-polish').click()
+    await page.getByTestId('dl-selection-action-rewrite').click()
+    await page.getByTestId('dl-selection-menu-polish').click()
     await expect(page.locator('.dl-preview-text')).toHaveCount(0, { timeout: 60_000 })
     await expect(action).not.toHaveText(before)
 

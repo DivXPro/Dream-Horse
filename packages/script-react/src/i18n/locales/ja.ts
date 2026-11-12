@@ -107,12 +107,15 @@ export const ja: typeof zhCN = {
   },
   selection: {
     barAria: '選択テキストの操作',
+    rewrite: '書き換え',
+    rewriteAria: '書き換えの選択肢',
+    toneGroup: 'トーン',
     polish: '推敲',
     tighten: '簡潔に',
     expand: '膨らませる',
     tone: 'トーン',
     translate: '翻訳',
-    custom: 'AI で編集…',
+    custom: 'AI で編集',
     close: '閉じる',
     tonePreset: {
       restrained: 'より控えめ',

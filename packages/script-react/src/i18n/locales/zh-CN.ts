@@ -113,15 +113,18 @@ export const zhCN = {
   dragHandle: {
     chooseType: (label: string) => `选择${label}格式`,
   },
-  /** Selection action bar: quick rewrite actions, tone submenu, close. */
+  /** Selection action bar: rewrite menu, AI edit, close. */
   selection: {
     barAria: '选中文字的操作',
+    rewrite: '改写',
+    rewriteAria: '改写选项',
+    toneGroup: '语气',
     polish: '润色',
     tighten: '精简',
     expand: '扩写',
     tone: '语气',
     translate: '翻译',
-    custom: '用 AI 编辑…',
+    custom: '用 AI 编辑',
     close: '关闭',
     tonePreset: {
       restrained: '更克制',

@@ -1164,6 +1164,9 @@
   }
 }
 .dl-selection-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   border: none;
   background: none;
   padding: 3px 7px;
@@ -1177,6 +1180,22 @@
 .dl-selection-action:hover {
   background: var(--accent, rgba(107, 115, 112, 0.12));
   color: var(--accent-foreground, inherit);
+}
+/* Trigger icon + caret: the glyph is decorative, the label carries the name. */
+.dl-selection-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--muted-foreground, #6b7370);
+}
+.dl-selection-icon > svg {
+  display: block;
+}
+.dl-selection-caret {
+  font-size: 9px;
+  line-height: 1;
+  color: var(--muted-foreground, #6b7370);
 }
 .dl-selection-action-custom {
   font-weight: 500;
@@ -1195,18 +1214,20 @@
 .dl-selection-close:hover {
   background: var(--accent, rgba(107, 115, 112, 0.12));
 }
-/* Tone presets: a second-level menu hanging under the bar (the bar's own
-   transform makes it the positioning context). */
-.dl-selection-tone-anchor {
+/* Rewrite menu: a dropdown hanging under the trigger (the bar's own transform
+   makes it the positioning context). Same shell look as the format menu; open
+   animation is the popover motion token. */
+.dl-selection-rewrite-anchor {
   position: relative;
 }
-.dl-selection-tone-menu {
+.dl-selection-menu {
   position: absolute;
   top: calc(100% + 4px);
   left: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 132px;
   padding: 3px;
   background: var(--popover, #fff);
   border: 1px solid var(--border, #d8dcd9);
@@ -1224,12 +1245,28 @@
     transform: scale(1);
   }
 }
-.dl-selection-tone-menu .dl-selection-action {
+.dl-selection-menu-item {
+  justify-content: flex-start;
+  width: 100%;
   text-align: left;
+}
+.dl-selection-menu-item-tone {
+  padding-left: 24px;
+}
+/* Tone presets read as one visually separated block under the actions. */
+.dl-selection-menu-separator {
+  height: 1px;
+  margin: 2px 1px;
+  background: var(--border, #d8dcd9);
+}
+.dl-selection-menu-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 @media (prefers-reduced-motion: reduce) {
   .dl-selection-bar,
-  .dl-selection-tone-menu {
+  .dl-selection-menu {
     animation: none;
   }
 }

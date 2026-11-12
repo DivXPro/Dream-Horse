@@ -107,12 +107,15 @@ export const ru: typeof zhCN = {
   },
   selection: {
     barAria: 'Действия с выделенным текстом',
+    rewrite: 'Переписать',
+    rewriteAria: 'Варианты переписывания',
+    toneGroup: 'Тон',
     polish: 'Отшлифовать',
     tighten: 'Сжать',
     expand: 'Расширить',
     tone: 'Тон',
     translate: 'Перевести',
-    custom: 'Редактировать с ИИ…',
+    custom: 'Редактировать с ИИ',
     close: 'Закрыть',
     tonePreset: {
       restrained: 'Сдержаннее',

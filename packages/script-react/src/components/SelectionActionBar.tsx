@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import type { ComponentType } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { ComponentType, KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { Editor } from '@tiptap/core'
 import { useScriptComponents } from '../component-registry.js'
 import { SELECTION_CHANGE_EVENT } from '../extensions/selection-actions.js'
@@ -80,17 +80,60 @@ export type SelectionActionBarProps = {
 
 export type SelectionActionBarComponent = ComponentType<SelectionActionBarProps>
 
-/** Quick actions in display order; each id is also its `selection.*` label key. */
-const QUICK_ACTIONS: readonly SelectionActionId[] = [
-  'polish',
-  'tighten',
-  'expand',
-  'tone',
-  'translate',
-]
+/** Rewrite actions in display order; each id is also its `selection.*` label key. */
+type RewriteActionId = Exclude<SelectionActionId, 'tone' | 'custom'>
+const REWRITE_ACTIONS: readonly RewriteActionId[] = ['polish', 'tighten', 'expand', 'translate']
 
 /** Tone presets in display order; each id is its `selection.tonePreset.*` key. */
 const TONES: readonly SelectionTone[] = ['restrained', 'intense', 'colloquial', 'literary']
+
+/**
+ * Inline markup for the bar's icons. The package ships no icon library, so
+ * chrome glyphs are plain SVG strings (same pattern as the drag handle and the
+ * @-mention popup): 1.6px strokes on `currentColor`, 14px box.
+ */
+const ICON_ATTRS =
+  'width="14" height="14" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"'
+
+const REWRITE_ICON_SVG =
+  `<svg ${ICON_ATTRS}>` +
+  '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/>' +
+  '<path d="M18.5 15.5l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/>' +
+  '</svg>'
+
+const AI_EDIT_ICON_SVG =
+  `<svg ${ICON_ATTRS}>` +
+  '<path d="M12 20h9"/>' +
+  '<path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>' +
+  '</svg>'
+
+const REWRITE_ACTION_ICONS: Record<RewriteActionId, string> = {
+  polish:
+    `<svg ${ICON_ATTRS}>` +
+    '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/>' +
+    '</svg>',
+  tighten:
+    `<svg ${ICON_ATTRS}>` +
+    '<path d="M20 10h-6V4"/><path d="M14 10l6-6"/>' +
+    '<path d="M4 14h6v6"/><path d="M10 14l-6 6"/>' +
+    '</svg>',
+  expand:
+    `<svg ${ICON_ATTRS}>` +
+    '<path d="M14 4h6v6"/><path d="M20 4l-7 7"/>' +
+    '<path d="M10 20H4v-6"/><path d="M4 20l7-7"/>' +
+    '</svg>',
+  translate:
+    `<svg ${ICON_ATTRS}>` +
+    '<circle cx="12" cy="12" r="8"/><path d="M4 12h16"/>' +
+    '<path d="M12 4c2.2 2.2 3.4 5 3.4 8S14.2 17.8 12 20c-2.2-2.2-3.4-5-3.4-8S9.8 6.2 12 4z"/>' +
+    '</svg>',
+}
+
+/** Focusable menu items in DOM order (the roving focus ring for keyboard use). */
+function menuItems(root: HTMLElement | null): HTMLElement[] {
+  if (!root) return []
+  return Array.from(root.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+}
 
 /**
  * Structured fields (scene heading, character cue, transition): their visible
@@ -125,7 +168,13 @@ export function SelectionActionBar({
   editorElement,
 }: SelectionActionBarProps) {
   useScriptLanguage()
-  const [toneOpen, setToneOpen] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const triggerRef = useRef<HTMLButtonElement | null>(null)
+  const menuRef = useRef<HTMLSpanElement | null>(null)
+  // Set when the menu was opened from the keyboard: the first/last item takes
+  // focus once the menu is mounted. A pointer press leaves focus alone (the
+  // bar never pulls focus out of the editor).
+  const focusOnOpen = useRef<'first' | 'last' | null>(null)
 
   // Mod-J (Cmd-J on macOS) is the keyboard route to the custom action. It is
   // armed only while the bar is actually visible, and only for key events
@@ -146,21 +195,101 @@ export function SelectionActionBar({
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [shortcutArmed, editorElement, onAction])
 
-  // The preset menu belongs to the current selection: picking a new range
+  // The rewrite menu belongs to the current selection: picking a new range
   // closes it instead of leaving it hanging over unrelated text.
   useEffect(() => {
-    setToneOpen(false)
+    setMenuOpen(false)
   }, [selection?.blockId, selection?.from, selection?.to])
+
+  useEffect(() => {
+    if (!menuOpen) return
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target
+      if (!(target instanceof Node)) return
+      if (menuRef.current?.contains(target) || triggerRef.current?.contains(target)) return
+      setMenuOpen(false)
+    }
+    document.addEventListener('mousedown', onPointerDown)
+    return () => document.removeEventListener('mousedown', onPointerDown)
+  }, [menuOpen])
+
+  useEffect(() => {
+    if (!menuOpen) return
+    const wanted = focusOnOpen.current
+    if (!wanted) return
+    focusOnOpen.current = null
+    const items = menuItems(menuRef.current)
+    const item = wanted === 'last' ? items[items.length - 1] : items[0]
+    item?.focus()
+  }, [menuOpen])
 
   if (!isActionableSelection(selection)) return null
 
-  const quick = selection.crossBlock || STRUCTURED_BLOCK_TYPES.has(selection.blockType)
-    ? []
-    : QUICK_ACTIONS
+  // Cross-block and structured selections cannot be rewritten verbatim; they
+  // fall back to the conversational action only (not a disabled trigger).
+  const rewriteOffered =
+    !selection.crossBlock && !STRUCTURED_BLOCK_TYPES.has(selection.blockType)
   const top = Math.max(VIEWPORT_MARGIN_PX, selection.rect.top - BAR_OFFSET_PX)
   const left = Math.max(VIEWPORT_MARGIN_PX, selection.rect.left + selection.rect.width / 2)
-  // Plain quick actions never carry a tone preset.
-  const run = (action: SelectionActionId) => onAction(action, undefined)
+
+  const pick = (action: SelectionActionId, tone?: SelectionTone) => {
+    setMenuOpen(false)
+    onAction(action, tone)
+  }
+
+  const openMenu = (focus: 'first' | 'last') => {
+    if (menuOpen) {
+      const items = menuItems(menuRef.current)
+      const item = focus === 'last' ? items[items.length - 1] : items[0]
+      item?.focus()
+      return
+    }
+    focusOnOpen.current = focus
+    setMenuOpen(true)
+  }
+
+  const onTriggerKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      openMenu(event.key === 'ArrowUp' ? 'last' : 'first')
+      return
+    }
+    if (event.key === 'Escape' && menuOpen) {
+      event.preventDefault()
+      setMenuOpen(false)
+    }
+  }
+
+  const onMenuKeyDown = (event: ReactKeyboardEvent<HTMLSpanElement>) => {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      // Only the menu closes: the selection bar (and the selection) stay put.
+      event.stopPropagation()
+      setMenuOpen(false)
+      triggerRef.current?.focus()
+      return
+    }
+    if (event.key === 'Tab') {
+      setMenuOpen(false)
+      return
+    }
+    const isMove =
+      event.key === 'ArrowDown' ||
+      event.key === 'ArrowUp' ||
+      event.key === 'Home' ||
+      event.key === 'End'
+    if (!isMove) return
+    const items = menuItems(menuRef.current)
+    if (items.length === 0) return
+    event.preventDefault()
+    const index = items.indexOf(document.activeElement as HTMLElement)
+    let next: number
+    if (event.key === 'Home') next = 0
+    else if (event.key === 'End') next = items.length - 1
+    else if (event.key === 'ArrowDown') next = index < 0 ? 0 : (index + 1) % items.length
+    else next = index <= 0 ? items.length - 1 : index - 1
+    items[next]?.focus()
+  }
 
   return (
     <div
@@ -171,57 +300,82 @@ export function SelectionActionBar({
       role="toolbar"
       aria-label={tEditor('selection.barAria')}
     >
-      {quick.map((action) =>
-        action === 'tone' ? (
-          <span key={action} className="dl-selection-tone-anchor">
-            <button
-              type="button"
-              data-testid="dl-selection-action-tone"
-              className="dl-selection-action"
-              aria-haspopup="menu"
-              aria-expanded={toneOpen}
-              onClick={() => setToneOpen((open) => !open)}
+      {rewriteOffered ? (
+        <span className="dl-selection-rewrite-anchor">
+          <button
+            ref={triggerRef}
+            type="button"
+            data-testid="dl-selection-action-rewrite"
+            className="dl-selection-action dl-selection-action-rewrite"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((open) => !open)}
+            onKeyDown={onTriggerKeyDown}
+          >
+            <span
+              className="dl-selection-icon"
+              dangerouslySetInnerHTML={{ __html: REWRITE_ICON_SVG }}
+            />
+            {tEditor('selection.rewrite')}
+            <span className="dl-selection-caret" aria-hidden="true">
+              ▾
+            </span>
+          </button>
+          {menuOpen ? (
+            <span
+              ref={menuRef}
+              className="dl-selection-menu"
+              data-testid="dl-selection-menu"
+              role="menu"
+              aria-label={tEditor('selection.rewriteAria')}
+              onKeyDown={onMenuKeyDown}
             >
-              {tEditor('selection.tone')}
-            </button>
-            {toneOpen ? (
-              <span className="dl-selection-tone-menu" role="menu">
+              {REWRITE_ACTIONS.map((action) => (
+                <button
+                  key={action}
+                  type="button"
+                  role="menuitem"
+                  data-testid={`dl-selection-menu-${action}`}
+                  className="dl-selection-action dl-selection-menu-item"
+                  onClick={() => pick(action)}
+                >
+                  <span
+                    className="dl-selection-icon"
+                    dangerouslySetInnerHTML={{ __html: REWRITE_ACTION_ICONS[action] }}
+                  />
+                  {tEditor(`selection.${action}`)}
+                </button>
+              ))}
+              <span className="dl-selection-menu-separator" role="separator" />
+              <span
+                className="dl-selection-menu-group"
+                role="group"
+                aria-label={tEditor('selection.toneGroup')}
+              >
                 {TONES.map((tone) => (
                   <button
                     key={tone}
                     type="button"
                     role="menuitem"
-                    data-testid={`dl-selection-tone-${tone}`}
-                    className="dl-selection-action"
-                    onClick={() => {
-                      setToneOpen(false)
-                      onAction('tone', tone)
-                    }}
+                    data-testid={`dl-selection-menu-${tone}`}
+                    className="dl-selection-action dl-selection-menu-item dl-selection-menu-item-tone"
+                    onClick={() => pick('tone', tone)}
                   >
                     {tEditor(`selection.tonePreset.${tone}`)}
                   </button>
                 ))}
               </span>
-            ) : null}
-          </span>
-        ) : (
-          <button
-            key={action}
-            type="button"
-            data-testid={`dl-selection-action-${action}`}
-            className="dl-selection-action"
-            onClick={() => run(action)}
-          >
-            {tEditor(`selection.${action}`)}
-          </button>
-        ),
-      )}
+            </span>
+          ) : null}
+        </span>
+      ) : null}
       <button
         type="button"
         data-testid="dl-selection-action-custom"
         className="dl-selection-action dl-selection-action-custom"
         onClick={() => onAction('custom')}
       >
+        <span className="dl-selection-icon" dangerouslySetInnerHTML={{ __html: AI_EDIT_ICON_SVG }} />
         {tEditor('selection.custom')}
       </button>
       <button
