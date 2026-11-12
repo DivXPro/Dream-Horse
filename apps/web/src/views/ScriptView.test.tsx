@@ -1,8 +1,44 @@
 import '@testing-library/jest-dom/vitest'
-import { fireEvent, screen } from '@testing-library/react'
-import { beforeEach, expect, test } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { beforeEach, expect, test, vi } from 'vitest'
 import { ScriptView } from './ScriptView.js'
-import { renderWithRuntime } from '../../test/helpers.js'
+import { createTestRuntime, renderWithRuntime } from '../../test/helpers.js'
+import { AppRuntimeContext } from '../runtime.js'
+import type { AgentClientConfig } from '../agent/api.js'
+
+/** Same runtime, plus an agent so the history hooks actually hit the API. */
+function renderWithAgent(fetchFn: typeof fetch) {
+  const agent: AgentClientConfig = { baseUrl: '/api', dramaId: 'dreamloom', fetchFn }
+  const runtime = { ...createTestRuntime(), agent }
+  return render(
+    <AppRuntimeContext.Provider value={runtime}>
+      <ScriptView />
+    </AppRuntimeContext.Provider>,
+  )
+}
+
+const batch = {
+  id: 'b1',
+  episodeId: 'ep1',
+  source: 'manual' as const,
+  instruction: null,
+  agentMessageId: null,
+  toolName: null,
+  revertOf: null,
+  baseVersion: 'v0',
+  version: 'v1',
+  complete: true,
+  startedAt: Date.UTC(2026, 0, 1, 10, 0),
+  finishedAt: Date.UTC(2026, 0, 1, 10, 1),
+  blockCount: 1,
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  })
+}
 
 beforeEach(() => {
   location.hash = '#/dramas/dreamloom'
@@ -101,4 +137,48 @@ test('历史 tab 把中间区换成只读预览，返回按钮回到编辑', () 
   expect(screen.queryByTestId('script-history-preview')).not.toBeInTheDocument()
   expect(screen.getByTestId('script-right-action-info')).toHaveAttribute('aria-expanded', 'true')
   expect(container.querySelector('.ProseMirror')).toHaveAttribute('contenteditable', 'true')
+})
+
+test('收起历史面板会退出历史模式，中间区回到实时文档', () => {
+  const { container } = renderWithRuntime(<ScriptView />)
+  const history = screen.getByTestId('script-right-action-history')
+
+  fireEvent.click(history)
+  expect(screen.getByTestId('script-history-preview')).toBeInTheDocument()
+
+  // 再点一次收起:历史开关不能自称已收起而中间区还停在历史预览。
+  fireEvent.click(history)
+  expect(screen.getByTestId('script-right-panel')).toHaveAttribute('data-state', 'closed')
+  expect(history).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.getByTestId('script-right-panel')).toHaveAttribute('inert')
+  expect(screen.queryByTestId('script-history-preview')).not.toBeInTheDocument()
+  expect(container.querySelector('.ProseMirror')).toHaveAttribute('contenteditable', 'true')
+})
+
+test('Escape 收起历史面板同样退出历史模式', () => {
+  renderWithRuntime(<ScriptView />)
+  fireEvent.click(screen.getByTestId('script-right-action-history'))
+  expect(screen.getByTestId('script-history-preview')).toBeInTheDocument()
+
+  fireEvent.keyDown(window, { key: 'Escape' })
+  expect(screen.queryByTestId('script-history-preview')).not.toBeInTheDocument()
+  expect(screen.getByTestId('script-right-action-history')).toHaveAttribute('aria-expanded', 'false')
+})
+
+test('重建失败时显示错误行，而不是把实时草稿当成历史版本', async () => {
+  const fetchFn = vi.fn<typeof fetch>(async (input) =>
+    String(input).includes('/history/events')
+      ? new Response('boom', { status: 500 })
+      : json({ batches: [batch] }),
+  )
+  const { container } = renderWithAgent(fetchFn)
+
+  fireEvent.click(screen.getByTestId('script-right-action-history'))
+  const version = await screen.findByTestId('dl-history-version')
+  fireEvent.click(version)
+
+  expect(await screen.findByTestId('script-history-preview-error')).toBeInTheDocument()
+  // 选了桶就不能回落到实时文档(否则会被当成历史版本,还能写回实时会话)。
+  await waitFor(() => expect(container.querySelector('.ProseMirror')).toBeNull())
+  expect(screen.queryByTestId('script-history-preview-loading')).not.toBeInTheDocument()
 })

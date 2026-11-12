@@ -10,6 +10,7 @@ import {
   useHistoricalPreview,
   useHistoryScale,
 } from './useHistory.js'
+import { createHistoricalSession } from './reconstruct.js'
 
 // `createHistoricalSession` rebuilds a whole episode; the hooks only hand its
 // result through, so the preview tests replace it with a cheap marker object.
@@ -174,6 +175,40 @@ test('useHistoricalPreview caches per version and evicts past the eighth entry',
   for (let from = 3; from <= 9; from += 1) await show(from, from)
   await show(2, 10) // evicted when the ninth version was cached
   await show(9, 10) // still the most recent entry
+})
+
+test('useHistoricalPreview reports a failed rebuild instead of an empty preview', async () => {
+  const fetchFn = vi.fn<typeof fetch>(async () => new Response('boom', { status: 500 }))
+  const agent = agentWith(fetchFn)
+  const session = {} as DramaSession
+
+  const { result } = renderHook(() =>
+    useHistoricalPreview({ agent, dramaId: 'd1', episodeId: 'ep1', session, from: 1 }),
+  )
+  await waitFor(() => expect(result.current.loading).toBe(false))
+  expect(result.current.previewSession).toBeNull()
+  expect(result.current.error).toBe(true)
+})
+
+test('useHistoricalPreview reports a throwing rebuild as an error and clears it on the next success', async () => {
+  const fetchFn = vi.fn<typeof fetch>(async () => json({ events: [] }))
+  const agent = agentWith(fetchFn)
+  const session = {} as DramaSession
+  vi.mocked(createHistoricalSession).mockImplementationOnce(() => {
+    throw new Error('fold failed')
+  })
+
+  const { result, rerender } = renderHook(
+    ({ from }) => useHistoricalPreview({ agent, dramaId: 'd1', episodeId: 'ep1', session, from }),
+    { initialProps: { from: 1 as number | null } },
+  )
+  await waitFor(() => expect(result.current.loading).toBe(false))
+  expect(result.current.previewSession).toBeNull()
+  expect(result.current.error).toBe(true)
+
+  rerender({ from: 2 })
+  await waitFor(() => expect(result.current.previewSession).not.toBeNull())
+  expect(result.current.error).toBe(false)
 })
 
 test('useEpisodeList follows the session episode list', () => {

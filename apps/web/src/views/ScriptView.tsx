@@ -168,6 +168,17 @@ export function ScriptView() {
     setActiveTab('info')
     setSelectedBucketStart(null)
   }
+  // 收起右栏必须退出历史模式:否则中间区还停在只读预览,而历史开关自称已收起、
+  // aside 也 inert 了,键盘/读屏用户无从知道还停在历史里。
+  useEffect(() => {
+    if (panelOpen || activeTab !== 'history') return
+    setActiveTab('info')
+    setSelectedBucketStart(null)
+  }, [panelOpen, activeTab])
+  // 中间区只渲染当前选中的那一版:未选桶时沿用实时文档;选了桶但重建还没成功
+  // (加载中/失败)时不回落到实时文档,否则用户会把自己现在的稿子当成历史版本,
+  // 结构化节点还能经实时 session 写回。
+  const previewDocument = selectedBucketStart === null ? session : historyPreview.previewSession
 
   const changeFormat = (next: ScriptFormat) => {
     setPreferredFormat(session, next)
@@ -371,23 +382,34 @@ export function ScriptView() {
                 {t('script.history.incomplete')}
               </p>
             ) : null}
-            {historyPreview.loading ? (
-              <p className="shrink-0 px-6 py-1 text-xs text-muted-foreground">
-                {t('script.history.preview.loading')}
-              </p>
-            ) : null}
             <div className="min-h-0 flex-1 overflow-auto">
               <div className="px-6 py-16">
-                {/* lease={null} 是只读的唯一开关(useWriteLease);预览期间不写回。 */}
-                <ScriptEditor
-                  session={historyPreview.previewSession ?? session}
-                  episodeId={episodeId}
-                  format={format}
-                  paged={paged}
-                  lease={null}
-                  entityDictionary={entityStore}
-                  editorRef={editorRef}
-                />
+                {previewDocument ? (
+                  /* lease={null} 是只读的唯一开关(useWriteLease);预览期间不写回。 */
+                  <ScriptEditor
+                    session={previewDocument}
+                    episodeId={episodeId}
+                    format={format}
+                    paged={paged}
+                    lease={null}
+                    entityDictionary={entityStore}
+                    editorRef={editorRef}
+                  />
+                ) : (
+                  <p
+                    data-testid={
+                      historyPreview.error
+                        ? 'script-history-preview-error'
+                        : 'script-history-preview-loading'
+                    }
+                    className="text-sm text-muted-foreground"
+                  >
+                    {/* 没有单独的“重建失败”文案键,沿用 empty 的“无记录”语义。 */}
+                    {historyPreview.error
+                      ? t('script.history.empty')
+                      : t('script.history.preview.loading')}
+                  </p>
+                )}
               </div>
             </div>
           </div>

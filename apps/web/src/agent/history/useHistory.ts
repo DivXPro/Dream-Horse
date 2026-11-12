@@ -137,13 +137,21 @@ function putInCache(cache: Map<string, DramaSession>, key: string, value: DramaS
 export type HistoricalPreviewState = {
   previewSession: DramaSession | null
   loading: boolean
+  /**
+   * The rebuild failed (events fetch, or a throw inside
+   * `createHistoricalSession`). Callers must show an error instead of falling
+   * back to the live document, which is not the version that was asked for.
+   */
+  error: boolean
 }
 
-const NO_PREVIEW: HistoricalPreviewState = { previewSession: null, loading: false }
+const NO_PREVIEW: HistoricalPreviewState = { previewSession: null, loading: false, error: false }
 
 /**
  * Read-only session for the episode as it stood before `from`. `from: null`
- * means "no preview" (the live session is shown instead).
+ * means "no preview" (the caller shows the live session instead); a failed
+ * rebuild reports `error` rather than an empty result, so a caller can tell
+ * "nothing selected yet" from "this version could not be rebuilt".
  *
  * Like `useHistoryBatches`, `agent` and `session` are read through refs so an
  * inline config/wrapper per render does not re-run the effect; the deps are
@@ -177,21 +185,22 @@ export function useHistoricalPreview(opts: {
     const key = `${episodeId}:${from}`
     const hit = takeFromCache(cache.current, key)
     if (hit) {
-      setState({ previewSession: hit, loading: false })
+      setState({ previewSession: hit, loading: false, error: false })
       return
     }
 
     let cancelled = false
-    setState({ previewSession: null, loading: true })
+    setState({ previewSession: null, loading: true, error: false })
     listHistoryEvents(current, dramaId, { episodeId, from })
       .then((events) => {
         // 重建成功就入缓存,即使已切走:下次切回同一时间点时省掉一次重建。
         const preview = createHistoricalSession(sessionRef.current, episodeId, events, dramaId)
         putInCache(cache.current, key, preview)
-        if (!cancelled) setState({ previewSession: preview, loading: false })
+        if (!cancelled) setState({ previewSession: preview, loading: false, error: false })
       })
       .catch(() => {
-        if (!cancelled) setState({ previewSession: null, loading: false })
+        // 重建失败(含 createHistoricalSession 抛错)不能回落到实时文档。
+        if (!cancelled) setState({ previewSession: null, loading: false, error: true })
       })
     return () => {
       cancelled = true
