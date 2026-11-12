@@ -100,3 +100,9 @@ export type { EntityRefreshKind, EntityRelation, EntityStore } from './entity-st
 export { parseMentionMarkers } from './mention-markers.js'
 export type { MentionMarkerParse } from './mention-markers.js'
 export { resolveInlineMentionText } from './inline-mentions.js'
+export {
+  diffBlockIndex,
+  indexDramaBlocks,
+  indexEpisodeBlocks,
+} from './script-history.js'
+export type { BlockIndex, BlockLocation, ScriptEditEvent } from './script-history.js'
