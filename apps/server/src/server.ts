@@ -2,7 +2,7 @@ import Fastify from 'fastify'
 import type { FastifyInstance } from 'fastify'
 import multipart from '@fastify/multipart'
 import { fileURLToPath } from 'node:url'
-import { createDb } from './db/index.js'
+import { closeDb, createDb } from './db/index.js'
 import type { Db } from './db/index.js'
 import { ensureLocalUser } from './identity.js'
 import { registerTenancyHook } from './tenancy.js'
@@ -200,10 +200,7 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   app.decorate('agentSkillsDir', opts.agentSkillsDir ?? defaultAgentSkillsDir())
   if (opts.localApiToken) registerLocalApiGuard(app, opts.localApiToken)
   // 宿主关闭(含 Electron main 退出)时同步释放 better-sqlite3 连接。
-  app.addHook('onClose', async () => {
-    const client = (db as { $client?: { open: boolean; close: () => void } }).$client
-    if (client && client.open) client.close()
-  })
+  app.addHook('onClose', async () => closeDb(db))
   app.get('/api/health', async () => ({ ok: true }))
   app.get('/api/app-info', async () => ({ version: app.appVersion, runtime: app.appRuntime }))
   // 剧目注册校验 + 身份挂载(对所有 /api/dramas/:dramaId 路由,

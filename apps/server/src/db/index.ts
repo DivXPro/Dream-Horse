@@ -35,3 +35,8 @@ export function createDb(dbPath: string, migrationsFolder: string) {
   return db
 }
 export type Db = ReturnType<typeof createDb>
+
+export function closeDb(db: Db): void {
+  const client = (db as { $client?: { open: boolean; close: () => void } }).$client
+  if (client?.open) client.close()
+}

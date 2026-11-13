@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { MockLanguageModelV4 } from 'ai/test'
-import { createDb } from '../src/db/index.js'
+import { closeDb, createDb } from '../src/db/index.js'
 import { characters, locations, props, videoGenJobs } from '../src/db/schema.js'
 import { storeAsset } from '../src/storage/assets.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
@@ -115,7 +115,10 @@ beforeAll(() => {
   tmp = mkdtempSync(join(tmpdir(), 'dreamloom-agent-video-'))
   db = createDb(join(tmp, 'app.db'), migrationsFolder)
 })
-afterAll(() => rmSync(tmp, { recursive: true, force: true }))
+afterAll(() => {
+  closeDb(db)
+  rmSync(tmp, { recursive: true, force: true })
+})
 
 const storage = () => createLocalObjectStorage(join(tmp, 'assets'))
 

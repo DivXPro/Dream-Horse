@@ -1,9 +1,9 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
-import { createDb } from '../src/db/index.js'
+import { closeDb, createDb } from '../src/db/index.js'
 import type { Db } from '../src/db/index.js'
 import { imageGenJobs, videoGenJobs } from '../src/db/schema.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
@@ -79,7 +79,10 @@ beforeAll(() => {
   tmp = mkdtempSync(join(tmpdir(), 'dreamloom-genjobs-'))
   db = createDb(join(tmp, 'app.db'), migrationsFolder)
 })
-afterAll(() => rmSync(tmp, { recursive: true, force: true }))
+afterAll(() => {
+  closeDb(db)
+  rmSync(tmp, { recursive: true, force: true })
+})
 
 describe('advanceRunningJobs:不经任何读取把任务推到终态', () => {
   test('image job: running → succeeded,资产入库', async () => {
@@ -146,9 +149,8 @@ describe('createGenJobSweep:定时驱动多个推进器', () => {
     }
     const sweep = createGenJobSweep([advancer], { intervalMs: 5 })
     sweep.start()
-    await sleep(40)
+    await vi.waitFor(() => expect(calls).toBeGreaterThanOrEqual(2), { timeout: 1000, interval: 5 })
     sweep.stop()
-    expect(calls).toBeGreaterThanOrEqual(2)
     const atStop = calls
     await sleep(20)
     expect(calls).toBe(atStop)
@@ -170,9 +172,8 @@ describe('createGenJobSweep:定时驱动多个推进器', () => {
     const errors: unknown[] = []
     const sweep = createGenJobSweep([bad, good], { intervalMs: 5, onError: (err) => errors.push(err) })
     sweep.start()
-    await sleep(30)
+    await vi.waitFor(() => expect(goodCalls).toBeGreaterThanOrEqual(2), { timeout: 1000, interval: 5 })
     sweep.stop()
-    expect(goodCalls).toBeGreaterThanOrEqual(2)
     expect(errors.length).toBe(goodCalls)
   })
 })

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
-import { createDb } from '../src/db/index.js'
+import { closeDb, createDb } from '../src/db/index.js'
 import type { Db } from '../src/db/index.js'
 import { assets, characters, locations, props } from '../src/db/schema.js'
 import { createEventBus } from '../src/realtime/event-bus.js'
@@ -56,7 +56,10 @@ beforeAll(() => {
     events: bus,
   })
 })
-afterAll(() => rmSync(tmp, { recursive: true, force: true }))
+afterAll(() => {
+  closeDb(db)
+  rmSync(tmp, { recursive: true, force: true })
+})
 
 const insertCharacter = (id: string, avatarAssetId?: string) =>
   db.insert(characters).values({

@@ -355,7 +355,10 @@ describe('MessageList', () => {
         get: () => 200 + (assistant.textContent?.length ?? 0) * 20,
       })
 
-      await waitFor(() => expect(assistant.textContent!.length).toBeGreaterThan(8))
+      await waitFor(() => expect(assistant.textContent!.length).toBeGreaterThan(8), {
+        timeout: 5000,
+        interval: 50,
+      })
       // jsdom 不会把 scrollTop 钳制到 scrollHeight - clientHeight;与上方
       // 滚动测试一致,断言 pin 写入的值,真实浏览器会自行钳制到最大位置。
       expect(el.scrollTop).toBe(el.scrollHeight)

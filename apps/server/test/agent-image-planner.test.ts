@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { MockLanguageModelV4 } from 'ai/test'
-import { createDb } from '../src/db/index.js'
+import { closeDb, createDb } from '../src/db/index.js'
 import { characters, imageGenJobs, locations, props } from '../src/db/schema.js'
 import { storeAsset } from '../src/storage/assets.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
@@ -93,7 +93,10 @@ beforeAll(() => {
   db = createDb(join(tmp, 'app.db'), migrationsFolder)
 })
 
-afterAll(() => rmSync(tmp, { recursive: true, force: true }))
+afterAll(() => {
+  closeDb(db)
+  rmSync(tmp, { recursive: true, force: true })
+})
 
 /** 造一个实体并把一张资产绑到它的图片字段。 */
 async function seedEntityImage(

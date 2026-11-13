@@ -8,7 +8,7 @@ import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import type { FastifyInstance } from 'fastify'
 import type { StageBlobRef, StageLibraryEntry } from '@dreamloom/script-core'
 import { buildServer } from '../src/server.js'
-import { createDb } from '../src/db/index.js'
+import { closeDb, createDb } from '../src/db/index.js'
 import {
   scene3dBlobGrants,
   scene3dBlobRefs,
@@ -379,14 +379,14 @@ test('0016 does not promote stale cache and source recovery restores only commit
     operationId: 'pending-obsolete',
     createdAt: now,
   })
-  ;(legacy as any).$client.close()
+  closeDb(legacy)
 
   const migrated = createDb(dbPath, migrationsDir)
   const migratedScene = (
     await migrated.select().from(scene3dScenes).where(eq(scene3dScenes.id, 'scene-upgrade'))
   )[0]
   expect(migratedScene?.blobRefsJson).toEqual([])
-  ;(migrated as any).$client.close()
+  closeDb(migrated)
 
   const recovered = createDb(dbPath, migrationsDir)
   await reconcileStageReferenceCaches(recovered)
@@ -399,5 +399,5 @@ test('0016 does not promote stale cache and source recovery restores only commit
     eq(scene3dBlobRefs.ownerId, 'scene-upgrade'),
   ))
   expect(cached.map((row) => row.blobId)).toEqual(['committed-blob'])
-  ;(recovered as any).$client.close()
+  closeDb(recovered)
 })

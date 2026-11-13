@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
-import { createDb } from '../src/db/index.js'
+import { closeDb, createDb } from '../src/db/index.js'
 import { characters, imageGenJobs, locations, props } from '../src/db/schema.js'
 import { createEventBus } from '../src/realtime/event-bus.js'
 import type { EventBus } from '../src/realtime/event-bus.js'
@@ -67,7 +67,10 @@ beforeAll(() => {
     locale: 'zh-CN',
   }
 })
-afterAll(() => rmSync(tmp, { recursive: true, force: true }))
+afterAll(() => {
+  closeDb(ctx.db)
+  rmSync(tmp, { recursive: true, force: true })
+})
 
 const insertCharacter = (id: string) =>
   ctx.db.insert(characters).values({ id, dramaId: WS, name: '阿黎', color: 'slate', createdAt: 1, updatedAt: 1 })
