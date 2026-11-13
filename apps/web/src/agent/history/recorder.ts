@@ -154,8 +154,9 @@ export class HistoryRecorder {
 
   /**
    * Notify whenever a batch is finished. The change cards live off this list:
-   * no chat message part carries a batch, so the live recorder is the only
-   * source (and it survives a page reload only as server history).
+   * no chat message part carries a batch. The recorder is the live source;
+   * ChatPanel hydrates the durable, session-scoped copy from the server when it
+   * opens a conversation.
    */
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener)

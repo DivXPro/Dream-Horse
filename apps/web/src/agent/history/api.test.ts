@@ -1,6 +1,11 @@
 import { expect, test, vi } from 'vitest'
 import type { AgentClientConfig } from '../api.js'
-import { listHistoryBatches, listHistoryEvents, postHistoryBatches } from './api.js'
+import {
+  listHistoryBatches,
+  listHistoryEvents,
+  listSessionHistoryBatches,
+  postHistoryBatches,
+} from './api.js'
 
 const agent = (fetchFn: typeof fetch): AgentClientConfig => ({
   baseUrl: '/api',
@@ -30,6 +35,14 @@ test('lists batches with query parameters', async () => {
   const [url] = fetchMock.mock.calls[0] as unknown as [string]
   expect(url).toContain('episodeId=ep1')
   expect(url).toContain('from=10')
+  expect(batches[0]).toMatchObject({ id: 'batch_1', blockCount: 2 })
+})
+
+test('lists the durable change cards for one agent session', async () => {
+  const fetchMock = mockFetch({ batches: [{ id: 'batch_1', blockCount: 2 }] })
+  const batches = await listSessionHistoryBatches(agent(fetchMock), 'd1', 'session/1')
+  const [url] = fetchMock.mock.calls[0] as unknown as [string]
+  expect(url).toContain('/api/dramas/d1/history/sessions/session%2F1/batches')
   expect(batches[0]).toMatchObject({ id: 'batch_1', blockCount: 2 })
 })
 

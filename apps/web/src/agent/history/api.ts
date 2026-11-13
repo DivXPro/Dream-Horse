@@ -174,6 +174,23 @@ export async function listHistoryEvents(
   return collectPages<HistoryEvent>(agent, dramaId, '/events', 'events', params)
 }
 
+/**
+ * Recent change cards for one agent session. The server resolves the session
+ * through the assistant messages the batches point at, so these cards survive
+ * a reload without making the transcript own a copy of the history summaries.
+ */
+export async function listSessionHistoryBatches(
+  agent: AgentClientConfig,
+  dramaId: string,
+  sessionId: string,
+): Promise<HistoryBatchSummary[]> {
+  const response = await request<{ batches: HistoryBatchSummary[] }>(
+    agent,
+    historyUrl(agent, dramaId, `/sessions/${encodeURIComponent(sessionId)}/batches`),
+  )
+  return Array.isArray(response.batches) ? response.batches : []
+}
+
 export async function getBatchEvents(
   agent: AgentClientConfig,
   dramaId: string,

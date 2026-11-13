@@ -227,7 +227,6 @@ export const en: typeof zhCN = {
     change: {
       title: 'AI edited this text',
       revertTitle: 'AI reverted this edit',
-      summary: '{{count}} blocks · {{label}} · {{time}}',
       showChanges: 'Show changes',
       hideChanges: 'Hide changes',
       revert: 'Revert',

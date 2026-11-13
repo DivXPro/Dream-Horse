@@ -228,7 +228,6 @@ export const ru: typeof zhCN = {
     change: {
       title: 'ИИ изменил этот текст',
       revertTitle: 'ИИ отменил это изменение',
-      summary: 'Блоков: {{count}} · {{label}} · {{time}}',
       showChanges: 'Показать изменения',
       hideChanges: 'Скрыть изменения',
       revert: 'Откатить',

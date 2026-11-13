@@ -221,7 +221,6 @@ export const zhCN = {
     change: {
       title: 'AI 修改了这段文字',
       revertTitle: 'AI 回退了这次修改',
-      summary: '{{count}} 个块 · {{label}} · {{time}}',
       showChanges: '显示变更',
       hideChanges: '隐藏变更',
       revert: '回退',

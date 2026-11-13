@@ -1,8 +1,13 @@
-import { and, asc, eq, gt, gte, inArray, lte, or } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, gte, inArray, lte, or } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import type { Db } from '../db/index.js'
-import { scriptEditBatch, scriptEditEvent } from '../db/schema.js'
+import {
+  agentMessages,
+  agentSessions,
+  scriptEditBatch,
+  scriptEditEvent,
+} from '../db/schema.js'
 import { requireTenant } from '../tenancy.js'
 
 // 契约见 docs(web 侧 Task 6 直接消费这些形状):批次不含事件正文,
@@ -244,6 +249,8 @@ function parseQueryNumber(
 
 const DEFAULT_PAGE_LIMIT = 200
 const MAX_PAGE_LIMIT = 500
+/** The transcript only keeps a short Recent-change strip; loading more is wasted. */
+const SESSION_CHANGE_LIMIT = 20
 
 /** `limit`:缺省 200,越界夹到 1..500;非整数视为畸形参数。 */
 function parsePageLimit(raw: string | undefined): { ok: true; value: number } | { ok: false } {
@@ -602,4 +609,96 @@ export function historyRoutes(app: FastifyInstance): void {
       events: rows.map((row) => toEventDto(row, batch)),
     }
   })
+
+  // GET /api/dramas/:dramaId/history/sessions/:sessionId/batches
+  // The chat transcript persists messages, but history batches only reference
+  // the assistant turn that produced them. Joining through that message gives
+  // the session-scoped change cards a durable source after reload / drama
+  // switches, without duplicating transcript data into the history tables.
+  app.get(
+    '/api/dramas/:dramaId/history/sessions/:sessionId/batches',
+    async (request, reply) => {
+      const { dramaId, userId } = requireTenant(request)
+      const { sessionId } = request.params as { sessionId: string }
+      const session = (
+        await db
+          .select({ id: agentSessions.id })
+          .from(agentSessions)
+          .where(
+            and(
+              eq(agentSessions.id, sessionId),
+              eq(agentSessions.dramaId, dramaId),
+              eq(agentSessions.userId, userId),
+            ),
+          )
+          .limit(1)
+      )[0]
+      if (!session) {
+        reply.code(404)
+        return { error: { code: 'SESSION_NOT_FOUND', message: 'agent session not found' } }
+      }
+
+      const direct = await db
+        .select({ batch: scriptEditBatch })
+        .from(scriptEditBatch)
+        .innerJoin(
+          agentMessages,
+          eq(scriptEditBatch.agentMessageId, agentMessages.id),
+        )
+        .where(
+          and(
+            eq(scriptEditBatch.dramaId, dramaId),
+            eq(scriptEditBatch.source, 'agent'),
+            eq(agentMessages.sessionId, sessionId),
+          ),
+        )
+        .orderBy(desc(scriptEditBatch.startedAt), desc(scriptEditBatch.id))
+        .limit(SESSION_CHANGE_LIMIT)
+
+      const directIds = direct.map((row) => row.batch.id)
+      const reverts =
+        directIds.length === 0
+          ? []
+          : await db
+              .select()
+              .from(scriptEditBatch)
+              .where(
+                and(
+                  eq(scriptEditBatch.dramaId, dramaId),
+                  eq(scriptEditBatch.source, 'revert'),
+                  inArray(scriptEditBatch.revertOf, directIds),
+                ),
+              )
+              .orderBy(desc(scriptEditBatch.startedAt), desc(scriptEditBatch.id))
+              .limit(SESSION_CHANGE_LIMIT)
+
+      const rows = [
+        ...new Map(
+          [...direct.map((row) => row.batch), ...reverts].map((batch) => [batch.id, batch]),
+        ).values(),
+      ]
+        .sort((a, b) => b.startedAt - a.startedAt || b.id.localeCompare(a.id))
+        .slice(0, SESSION_CHANGE_LIMIT)
+
+      const counts = new Map<string, number>()
+      if (rows.length > 0) {
+        const events = await db
+          .select({ batchId: scriptEditEvent.batchId })
+          .from(scriptEditEvent)
+          .where(
+            and(
+              inArray(scriptEditEvent.batchId, rows.map((row) => row.id)),
+              eq(scriptEditEvent.dramaId, dramaId),
+            ),
+          )
+        for (const event of events) {
+          counts.set(event.batchId, (counts.get(event.batchId) ?? 0) + 1)
+        }
+      }
+
+      return {
+        batches: rows.map((row) => toBatchSummary(row, counts.get(row.id) ?? 0)),
+      }
+    },
+  )
 }

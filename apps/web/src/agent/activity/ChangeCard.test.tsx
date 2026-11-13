@@ -32,7 +32,7 @@ const batch: HistoryBatchSummary = {
 describe('ChangeCard', () => {
   const noop = () => {}
 
-  test('renders a Notion-style title and summary without any diff body', () => {
+  test('renders the Notion-style title and actions without batch metadata', () => {
     render(
       <ChangeCard
         batch={batch}
@@ -44,14 +44,15 @@ describe('ChangeCard', () => {
 
     const card = screen.getByTestId('dl-change-card')
     expect(card).toHaveTextContent('AI 修改了这段文字')
-    expect(card.textContent).toContain('3')
-    expect(card.textContent).toContain('精简')
-    expect(card.textContent).toMatch(/\d{1,2}:\d{2}/)
+    expect(card.textContent).not.toContain('3')
+    expect(card.textContent).not.toContain('精简')
+    expect(card.textContent).not.toMatch(/\d{1,2}:\d{2}/)
+    expect(screen.queryByTestId('dl-change-summary')).toBeNull()
     expect(screen.getByTestId('dl-change-show')).toHaveTextContent('显示变更')
     expect(screen.queryByTestId('dl-change-diff')).toBeNull()
   })
 
-  test('falls back to the source label when the batch carries no instruction', () => {
+  test('does not fall back to a source label when the batch carries no instruction', () => {
     render(
       <ChangeCard
         batch={{ ...batch, source: 'quick-action', instruction: null }}
@@ -60,7 +61,7 @@ describe('ChangeCard', () => {
         onRevert={() => true}
       />,
     )
-    expect(screen.getByTestId('dl-change-card').textContent).toContain('快捷动作')
+    expect(screen.getByTestId('dl-change-card').textContent).not.toContain('快捷动作')
   })
 
   test('the text action switches between showing and hiding the diff', async () => {

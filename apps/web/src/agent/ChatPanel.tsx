@@ -3,7 +3,7 @@ import type { DragEvent } from 'react'
 import { useChat } from '@ai-sdk/react'
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from 'ai'
 import type { UIMessage } from 'ai'
-import { ArrowUp, Plus, Square } from 'lucide-react'
+import { ArrowUp, Plus, Square } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { useTranslation } from '@/i18n/index.js'
 import { cn } from '@/lib/utils'
@@ -22,6 +22,7 @@ import {
   requestHideDiff,
   useActiveDiffBatch,
 } from './history/diff-request.js'
+import { listSessionHistoryBatches } from './history/api.js'
 import type { HistoryBatchSummary } from './history/api.js'
 import { revertBatch } from './history/revert.js'
 import { MessageList } from './MessageList.js'
@@ -74,18 +75,20 @@ export function ChatPanel({
   const [initialData, setInitialData] = useState<{
     messages: UIMessage[]
     attachments: AgentAttachmentDto[]
+    changeBatches: HistoryBatchSummary[]
   } | null>(null)
   const sessionIdRef = useRef<string | null>(sessionId)
 
   useEffect(() => {
     sessionIdRef.current = sessionId
     if (!sessionId) {
-      setInitialData({ messages: [], attachments: [] })
+      setInitialData({ messages: [], attachments: [], changeBatches: [] })
       return
     }
     let cancelled = false
-    // 初次加载并行拉取消息与附件列表:消息里的 file part 引用(按 URL pathname)
-    // 用来区分「已发送附件」和「未发送草稿」,后者恢复进发送区。
+    // 初次加载并行拉取消息、附件和本会话的变更批次。消息里的 file part 引用
+    // (按 URL pathname)用来区分「已发送附件」和「未发送草稿」,后者恢复进发送区;
+    // 变更批次从服务端恢复,刷新/重启/切剧目后信息流卡片不会只剩内存里那一份。
     Promise.all([
       getAgentMessages(agent, sessionId).then(
         ({ messages }) => messages,
@@ -95,8 +98,11 @@ export function ChatPanel({
         ({ attachments }) => attachments,
         () => [] as AgentAttachmentDto[],
       ),
-    ]).then(([messages, attachments]) => {
-      if (!cancelled) setInitialData({ messages, attachments })
+      listSessionHistoryBatches(agent, agent.dramaId, sessionId).catch(
+        () => [] as HistoryBatchSummary[],
+      ),
+    ]).then(([messages, attachments, changeBatches]) => {
+      if (!cancelled) setInitialData({ messages, attachments, changeBatches })
     })
     return () => {
       cancelled = true
@@ -111,6 +117,7 @@ export function ChatPanel({
       agent={agent}
       initialMessages={initialData.messages}
       initialAttachments={initialData.attachments}
+      initialChangeBatches={initialData.changeBatches}
       runtime={runtime}
       activateSession={activateSession}
       contextText={contextText}
@@ -130,6 +137,7 @@ function ChatSurface({
   agent,
   initialMessages,
   initialAttachments,
+  initialChangeBatches,
   runtime,
   getSessionId,
   activateSession,
@@ -140,6 +148,7 @@ function ChatSurface({
   agent: AgentClientConfig
   initialMessages: UIMessage[]
   initialAttachments: AgentAttachmentDto[]
+  initialChangeBatches: readonly HistoryBatchSummary[]
   runtime: ReturnType<typeof useAppRuntime>
   getSessionId: () => Promise<string>
   activateSession: (sessionId: string) => void
@@ -258,8 +267,9 @@ function ChatSurface({
   messagesRef.current = chat.messages
 
   // ---- 剧本变更卡 ----
-  // 变更批次不随消息落库(消息流里没有对应 part),所以卡片直接读 recorder 的
-  // 实时列表,并按 agentMessageId/revertOf 锚回对应的 assistant 消息。
+  // 变更批次不随消息 part 落库:当前会话先读服务端按 agentMessageId 关联出的
+  // 持久列表,再与 recorder 的实时列表按批次 id 合并,最后按
+  // agentMessageId/revertOf 锚回对应的 assistant 消息。
   const history = runtime.history ?? null
   const subscribeBatches = useCallback(
     (listener: () => void) => (history ? history.subscribe(listener) : noopSubscribe()),
@@ -269,15 +279,47 @@ function ChatSurface({
     subscribeBatches,
     () => history?.getRecentBatches() ?? NO_RECENT_BATCHES,
   )
+  const messageIds = useMemo(
+    () => new Set(chat.messages.map((message) => message.id)),
+    [chat.messages],
+  )
+  // 持久化列表天然只属于当前会话;实时 recorder 按剧目共享,必须再用当前
+  // assistant message id / revertOf 链过滤,否则切换 Chat 会话后会把另一会话
+  // 的变更也算进“最新一条”的回退判断。
+  const batches = useMemo(() => {
+    const byId = new Map(initialChangeBatches.map((batch) => [batch.id, batch]))
+    const initialIds = new Set(initialChangeBatches.map((batch) => batch.id))
+    let added = true
+    while (added) {
+      added = false
+      for (const batch of recentBatches) {
+        if (byId.has(batch.id)) {
+          // A live update wins over the stale server snapshot.
+          if (initialIds.has(batch.id)) byId.set(batch.id, batch)
+          continue
+        }
+        const anchored =
+          batch.agentMessageId !== null && messageIds.has(batch.agentMessageId)
+        const revertsKnown =
+          batch.source === 'revert' &&
+          batch.revertOf !== null &&
+          byId.has(batch.revertOf)
+        if (!anchored && !revertsKnown) continue
+        byId.set(batch.id, batch)
+        added = true
+      }
+    }
+    return [...byId.values()]
+  }, [initialChangeBatches, messageIds, recentBatches])
   const changeBatches = useMemo(
     () =>
-      recentBatches
+      batches
         .filter((batch) => CHANGE_CARD_SOURCES.has(batch.source))
         .sort((a, b) => b.startedAt - a.startedAt),
-    [recentBatches],
+    [batches],
   )
   const changeFeed = useMemo(() => {
-    const byId = new Map(recentBatches.map((batch) => [batch.id, batch]))
+    const byId = new Map(batches.map((batch) => [batch.id, batch]))
     const anchorMessageId = (batch: HistoryBatchSummary): string | null => {
       let current: HistoryBatchSummary | undefined = batch
       const seen = new Set<string>()
@@ -292,11 +334,7 @@ function ChatSurface({
       batch,
       anchorMessageId: anchorMessageId(batch),
     }))
-  }, [changeBatches, recentBatches])
-  const messageIds = useMemo(
-    () => new Set(chat.messages.map((message) => message.id)),
-    [chat.messages],
-  )
+  }, [batches, changeBatches])
   const changeFeeds = useMemo(() => {
     const byMessageId = new Map<string, HistoryBatchSummary[]>()
     const tail: HistoryBatchSummary[] = []
@@ -579,6 +617,12 @@ function ChatSurface({
     if (blocked || (!text && ready.length === 0)) return
     const parts: UIMessage['parts'] = [
       ...(text ? [{ type: 'text' as const, text }] : []),
+      // The pending card is not just decoration: it must travel with the user
+      // turn so the transcript can render it after sending and the server can
+      // resolve the anchored script range.
+      ...(selectionContext
+        ? [{ type: 'data-selection' as const, data: selectionContext }]
+        : []),
       ...ready.map((d) => ({
         type: 'file' as const,
         filename: d.attachment!.originalName,
@@ -590,7 +634,7 @@ function ChatSurface({
     setDrafts([])
     clearSelectionContext()
     void chat.sendMessage({ parts })
-  }, [input, drafts, busy, deletingKeys, chat])
+  }, [input, drafts, busy, deletingKeys, selectionContext, chat])
 
   // ChatGPT 式再编辑重发:截断该消息之后的全部分支,替换文本后重跑;
   // onFinish 的回写会把新分支落库(旧分支自然被覆盖)。非文本 parts(file 等)

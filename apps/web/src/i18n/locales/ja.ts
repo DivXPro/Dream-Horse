@@ -228,7 +228,6 @@ export const ja: typeof zhCN = {
     change: {
       title: 'AI がこのテキストを編集しました',
       revertTitle: 'AI がこの編集を取り消しました',
-      summary: '{{count}} ブロック · {{label}} · {{time}}',
       showChanges: '変更を表示',
       hideChanges: '変更を隠す',
       revert: '取り消す',

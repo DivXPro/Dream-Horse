@@ -1,22 +1,14 @@
-import { LoaderCircle, Undo2 } from 'lucide-react'
+import { CircleNotch as LoaderCircle, ArrowUUpLeft as Undo2 } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import { useTranslation } from '@/i18n/index.js'
 import type { HistoryBatchSummary } from '../history/api.js'
 
-/** 批次来源的显示文案;摘要有指令时用指令,否则用来源。 */
-const SOURCE_KEY: Record<HistoryBatchSummary['source'], string> = {
-  manual: 'script.history.source.manual',
-  agent: 'script.history.source.agent',
-  'quick-action': 'script.history.source.quickAction',
-  revert: 'script.history.source.revert',
-}
-
 /**
  * One change batch in the agent feed, following Notion's compact change card:
- * a title, a quiet metadata line, then one text action and one icon-only undo.
- * The diff itself never renders here — "显示变更" hands the batch to the script
- * editor's read-only diff mode, which is the only place a change is shown in
- * context.
+ * a title, then one text action and one icon-only undo. Batch metadata stays
+ * out of the feed; the diff itself never renders here either — "显示变更"
+ * hands the batch to the script editor's read-only diff mode, which is the only
+ * place a change is shown in context.
  */
 export function ChangeCard({
   batch,
@@ -52,11 +44,7 @@ export function ChangeCard({
    */
   revertDisabled?: boolean
 }) {
-  const { t, i18n } = useTranslation()
-  const time = new Intl.DateTimeFormat(i18n.language, { hour: '2-digit', minute: '2-digit' }).format(
-    batch.startedAt,
-  )
-  const label = batch.instruction ?? t(SOURCE_KEY[batch.source])
+  const { t } = useTranslation()
   const title = t(batch.source === 'revert' ? 'agent.change.revertTitle' : 'agent.change.title')
   const revertLabel = reverted
     ? t('agent.change.reverted')
@@ -70,12 +58,6 @@ export function ChangeCard({
       className="rounded-xl border border-border/80 bg-card p-3.5 text-sm shadow-[0_1px_2px_oklch(0_0_0/0.04),0_8px_24px_-20px_oklch(0_0_0/0.35)]"
     >
       <p className="font-medium text-foreground">{title}</p>
-      <p
-        data-testid="dl-change-summary"
-        className="mt-1 truncate text-xs text-muted-foreground"
-      >
-        {t('agent.change.summary', { count: batch.blockCount, label, time })}
-      </p>
       <div className="mt-3 flex items-center gap-2">
         <Button
           type="button"

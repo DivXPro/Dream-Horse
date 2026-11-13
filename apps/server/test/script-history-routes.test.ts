@@ -3,10 +3,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { FastifyInstance } from 'fastify'
+import type { UIMessage } from 'ai'
 import { eq } from 'drizzle-orm'
 import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { scriptEditBatch, scriptEditEvent } from '../src/db/schema.js'
+import { AgentSessionsStore } from '../src/agent/sessions.js'
+import { LOCAL_USER_ID } from '../src/identity.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
 
 let app: FastifyInstance
@@ -209,6 +212,87 @@ test('POST /history/batches is idempotent and the queries read it back', async (
       },
     ],
   })
+})
+
+test('session change cards restore from durable history and stay session-scoped', async () => {
+  const sessions = new AgentSessionsStore(app.db)
+  const session = await sessions.create(drama, LOCAL_USER_ID)
+  const other = await sessions.create(drama, LOCAL_USER_ID)
+  const transcript = (assistantId: string): UIMessage[] => [
+    { id: `u_${assistantId}`, role: 'user', parts: [{ type: 'text', text: '把这段改短' }] },
+    { id: assistantId, role: 'assistant', parts: [{ type: 'text', text: '改好了' }] },
+  ]
+  await sessions.putMessages(drama, LOCAL_USER_ID, session.id, transcript('assistant_a1'))
+  await sessions.putMessages(drama, LOCAL_USER_ID, other.id, transcript('assistant_a2'))
+
+  const posted = await postBatches(drama, [
+    batchPayload({
+      id: 'batch_session_change',
+      episodeId: 'ep-session',
+      source: 'agent',
+      agentMessageId: 'assistant_a1',
+      startedAt: 10_000,
+      finishedAt: 10_100,
+      events: [
+        { id: 'ev_session_change', blockId: 'b1', sceneId: null, kind: 'update', beforeJson: '{}', afterJson: '{}' },
+      ],
+    }),
+    batchPayload({
+      id: 'batch_session_revert',
+      episodeId: 'ep-session',
+      source: 'revert',
+      agentMessageId: null,
+      revertOf: 'batch_session_change',
+      startedAt: 10_200,
+      finishedAt: 10_300,
+      events: [
+        { id: 'ev_session_revert', blockId: 'b1', sceneId: null, kind: 'update', beforeJson: '{}', afterJson: '{}' },
+      ],
+    }),
+    batchPayload({
+      id: 'batch_other_session',
+      episodeId: 'ep-session',
+      source: 'agent',
+      agentMessageId: 'assistant_a2',
+      startedAt: 10_400,
+      finishedAt: 10_500,
+      events: [
+        { id: 'ev_other_session', blockId: 'b2', sceneId: null, kind: 'update', beforeJson: '{}', afterJson: '{}' },
+      ],
+    }),
+    batchPayload({
+      id: 'batch_manual_session',
+      episodeId: 'ep-session',
+      source: 'manual',
+      startedAt: 10_600,
+      finishedAt: 10_700,
+      events: [
+        { id: 'ev_manual_session', blockId: 'b3', sceneId: null, kind: 'update', beforeJson: '{}', afterJson: '{}' },
+      ],
+    }),
+  ])
+  expect(posted.statusCode).toBe(204)
+
+  const restored = await app.inject({
+    method: 'GET',
+    url: historyUrl(drama, `sessions/${session.id}/batches`),
+  })
+  expect(restored.statusCode).toBe(200)
+  expect(
+    (restored.json().batches as Array<{ id: string; blockCount: number }>).map((batch) => [
+      batch.id,
+      batch.blockCount,
+    ]),
+  ).toEqual([
+    ['batch_session_revert', 1],
+    ['batch_session_change', 1],
+  ])
+
+  const missing = await app.inject({
+    method: 'GET',
+    url: historyUrl(drama, 'sessions/session_missing/batches'),
+  })
+  expect(missing.statusCode).toBe(404)
 })
 
 test('events come back ordered by sequence within their batch', async () => {

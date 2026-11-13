@@ -802,12 +802,20 @@ function DiffProbe() {
 function renderWithHistory(
   history: HistoryRecorder,
   fetchFn: typeof fetch = vi.fn(async () => jsonResponse({ messages: [], attachments: [] })) as unknown as typeof fetch,
+  serverBatches: readonly HistoryBatchSummary[] = history.getRecentBatches(),
 ) {
-  const runtime: AppRuntime = { ...createTestRuntime(), agent: { baseUrl: '/api', dramaId: 'dreamloom', fetchFn }, history }
+  const fetchWithHistory = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).includes('/history/sessions/s1/batches')) {
+      return jsonResponse({ batches: serverBatches })
+    }
+    return fetchFn(input, init)
+  }) as unknown as typeof fetch
+  const agent = { baseUrl: '/api', dramaId: 'dreamloom', fetchFn: fetchWithHistory }
+  const runtime: AppRuntime = { ...createTestRuntime(), agent, history }
   render(
     <AppRuntimeContext.Provider value={runtime}>
       <ChatPanel
-        agent={{ baseUrl: '/api', dramaId: 'dreamloom', fetchFn }}
+        agent={agent}
         sessionId="s1"
         ensureSession={vi.fn(async () => ({ id: 's1' }))}
         activateSession={vi.fn()}
@@ -824,10 +832,62 @@ describe('ChatPanel 剧本变更卡', () => {
 
     const feed = await screen.findByTestId('dl-change-feed')
     expect(within(feed).getAllByTestId('dl-change-card')).toHaveLength(1)
-    expect(feed).toHaveTextContent('2')
-    expect(feed).toHaveTextContent('精简')
+    expect(within(feed).queryByTestId('dl-change-summary')).toBeNull()
+    expect(feed).not.toHaveTextContent('2 个块')
+    expect(feed).not.toHaveTextContent('精简')
     expect(screen.getByTestId('dl-message-scroll')).toContainElement(feed)
     expect(screen.queryByTestId('dl-change-strip')).toBeNull()
+  })
+
+  test('重新打开会话时从服务端恢复变更卡', async () => {
+    const messages: UIMessage[] = [
+      { id: 'u1', role: 'user', parts: [{ type: 'text', text: '精简短一点' }] },
+      { id: 'm1', role: 'assistant', parts: [{ type: 'text', text: '已经改好了' }] },
+    ]
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/history/sessions/s1/batches')) {
+        return jsonResponse({ batches: [changeBatch] })
+      }
+      if (url.includes('/attachments')) return jsonResponse({ attachments: [] })
+      if (url.includes('/messages')) return jsonResponse({ messages })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+
+    // The live recorder is empty after a reload; only the server copy remains.
+    renderWithHistory(stubHistory([]), fetchFn, [changeBatch])
+
+    const feed = await screen.findByTestId('dl-change-feed')
+    expect(feed).toHaveAttribute('data-message-id', 'm1')
+    expect(within(feed).getAllByTestId('dl-change-card')).toHaveLength(1)
+  })
+
+  test('回退的最新判断不会串到另一个 chat session', async () => {
+    const current = {
+      ...changeBatch,
+      id: 'batch_current_session',
+      agentMessageId: 'assistant_current',
+      startedAt: changeBatch.startedAt,
+    }
+    const otherSession = {
+      ...changeBatch,
+      id: 'batch_other_session',
+      agentMessageId: 'assistant_other',
+      startedAt: changeBatch.startedAt + 60_000,
+    }
+
+    // The recorder is shared across the drama and still holds the other
+    // session's newer batch; only the persisted current-session batch should
+    // participate in the revert eligibility calculation.
+    renderWithHistory(
+      stubHistory([otherSession, current]),
+      undefined,
+      [current],
+    )
+
+    const cards = await screen.findAllByTestId('dl-change-card')
+    expect(cards).toHaveLength(1)
+    expect(screen.getByTestId('dl-change-revert')).toBeEnabled()
   })
 
   test('agent 变更卡按 agentMessageId 插在对应回复之后,不堆到信息流底部', async () => {
@@ -856,9 +916,10 @@ describe('ChatPanel 剧本变更卡', () => {
     const feeds = await screen.findAllByTestId('dl-change-feed')
     const firstFeed = feeds.find((feed) => feed.dataset['messageId'] === 'a1')!
     const secondFeed = feeds.find((feed) => feed.dataset['messageId'] === 'a2')!
-    expect(firstFeed).toHaveTextContent('第一处变更')
-    expect(firstFeed).not.toHaveTextContent('第二处变更')
-    expect(secondFeed).toHaveTextContent('第二处变更')
+    expect(within(firstFeed).getAllByTestId('dl-change-card')).toHaveLength(1)
+    expect(within(secondFeed).getAllByTestId('dl-change-card')).toHaveLength(1)
+    expect(firstFeed).not.toHaveTextContent('第一处变更')
+    expect(secondFeed).not.toHaveTextContent('第二处变更')
 
     const firstAnswer = screen.getByText('第一处改好了').closest('[data-role="assistant"]')!
     const secondQuestion = screen.getByText('再改第二处').closest('[data-role="user"]')!
@@ -894,7 +955,7 @@ describe('ChatPanel 剧本变更卡', () => {
     const feed = await screen.findByTestId('dl-change-feed')
     expect(feed).toHaveAttribute('data-message-id', 'a1')
     expect(within(feed).getAllByTestId('dl-change-card')).toHaveLength(2)
-    expect(within(feed).getAllByTestId('dl-change-summary')[0]).toHaveTextContent('原变更')
+    expect(within(feed).queryByTestId('dl-change-summary')).toBeNull()
     expect(within(feed).getAllByTestId('dl-change-revert')[1]).toHaveAccessibleName('已回退')
   })
 
@@ -970,7 +1031,7 @@ describe('ChatPanel 剧本变更卡', () => {
     const feed = await screen.findByTestId('dl-change-feed')
     // 手动输入属于用户自己的手,不占用 Agent 信息流。
     expect(within(feed).getAllByTestId('dl-change-card')).toHaveLength(1)
-    expect(feed).toHaveTextContent('精简')
+    expect(feed).not.toHaveTextContent('精简')
   })
 
   test('快捷动作已有编辑器内 diff 与审批,不再生成 Agent 变更卡', async () => {
@@ -989,7 +1050,7 @@ describe('ChatPanel 剧本变更卡', () => {
 
     const feed = await screen.findByTestId('dl-change-feed')
     expect(within(feed).getAllByTestId('dl-change-card')).toHaveLength(1)
-    expect(feed).toHaveTextContent('精简')
+    expect(feed).not.toHaveTextContent('精简')
     expect(feed).not.toHaveTextContent('润色')
   })
 
@@ -1119,6 +1180,40 @@ describe('ChatPanel 剧本选区待发卡', () => {
 
     typeAndSend('hi')
     await screen.findByText('你好')
-    expect(screen.queryByTestId('dl-selection-card')).toBeNull()
+    // Pending state is gone; the chip now belongs to the sent transcript turn.
+    expect(screen.getByTestId('dl-selection-card')).toHaveAttribute('data-variant', 'sent')
+  })
+
+  test('发送消息会把选区作为 data-selection 发出,并继续显示在用户消息里', async () => {
+    let chatBody: Record<string, unknown> | null = null
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/agent/chat')) {
+        chatBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+        return sseChatResponse()
+      }
+      if (url.endsWith('/messages') && init?.method === 'PUT') return new Response(null, { status: 204 })
+      if (url.includes('/messages')) return jsonResponse({ messages: [] })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+    renderPanel(fetchFn)
+    await screen.findByPlaceholderText(/让 Dream Loom 帮你/)
+    act(() => publishSelectionContext(selection))
+
+    typeAndSend('按这个范围改')
+    await screen.findByText('你好')
+    await waitFor(() => expect(chatBody).not.toBeNull())
+
+    const messages = (chatBody as unknown as Record<string, unknown>).messages as UIMessage[]
+    const user = messages.find((message) => message.role === 'user')
+    expect(user?.parts).toContainEqual({ type: 'data-selection', data: selection })
+
+    // The pending chip is gone, but the sent user turn renders the same
+    // selection as a transcript card.
+    const cards = screen.getAllByTestId('dl-selection-card')
+    expect(cards).toHaveLength(1)
+    expect(cards[0]).toHaveAttribute('data-variant', 'sent')
+    expect(cards[0]).toHaveTextContent('雨水顺着铁皮屋顶滴落…')
   })
 })
