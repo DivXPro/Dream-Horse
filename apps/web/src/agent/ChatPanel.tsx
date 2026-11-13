@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import type { DragEvent } from 'react'
 import { useChat } from '@ai-sdk/react'
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from 'ai'
 import type { UIMessage } from 'ai'
-import { ArrowUp, Paperclip, Square } from 'lucide-react'
+import { ArrowUp, Plus, Square } from 'lucide-react'
 import { toast } from 'sonner'
 import { useTranslation } from '@/i18n/index.js'
+import { cn } from '@/lib/utils'
 import type { EpisodeId } from '@dreamloom/script-core'
 import { useHashRoute } from '../router.js'
 import { useAppRuntime } from '../runtime.js'
@@ -15,7 +17,11 @@ import type { AgentAttachmentDto, DraftAttachment } from './attachment-api.js'
 import { AttachmentChips } from './AttachmentChips.js'
 import { ChangeCard } from './activity/ChangeCard.js'
 import { CLIENT_TOOL_NAMES, dispatchClientToolCall, toolErrorText } from './client-tools.js'
-import { requestDiff } from './history/diff-request.js'
+import {
+  requestDiff,
+  requestHideDiff,
+  useActiveDiffBatch,
+} from './history/diff-request.js'
 import type { HistoryBatchSummary } from './history/api.js'
 import { revertBatch } from './history/revert.js'
 import { MessageList } from './MessageList.js'
@@ -28,13 +34,12 @@ import { agentTurnContext } from './turn-context.js'
 /** Stable empty snapshot: the strip renders nothing while no batch exists. */
 const NO_RECENT_BATCHES: readonly HistoryBatchSummary[] = []
 /**
- * Amendment 1 enumerates which batches get a card. Raw typing is recorded too
- * (one batch per typing pause), but those changes belong to the user's own
- * hands and have neither an instruction nor a revert worth offering.
+ * Agent edits and their reverts get a card in the transcript. Raw typing and
+ * confirmed quick actions stay out: the former belongs to the user's own hands,
+ * while the latter already has an inline diff and approval in the editor.
  */
 const CHANGE_CARD_SOURCES: ReadonlySet<HistoryBatchSummary['source']> = new Set([
   'agent',
-  'quick-action',
   'revert',
 ])
 function noopSubscribe(): () => void {
@@ -143,9 +148,9 @@ function ChatSurface({
   onPendingPromptSent: (() => void) | undefined
 }) {
   const { t } = useTranslation()
-  // 编辑器里选中的剧本片段:由 ScriptView 发布,在发出去之前悬在输入区上方。
+  // 编辑器里选中的剧本片段:由 ScriptView 发布,在发出去之前挂在输入框内。
   const selectionContext = useSelectionContext()
-  // 「在剧本中查看」跳转到变更所属剧集:聊天面板悬浮在所有视图之上,当前路由
+  // 「显示变更」跳转到变更所属剧集:聊天面板悬浮在所有视图之上,当前路由
   // 可能停在分镜、人物甚至另一个剧集。
   const { navigate } = useHashRoute()
   const [input, setInput] = useState('')
@@ -254,7 +259,7 @@ function ChatSurface({
 
   // ---- 剧本变更卡 ----
   // 变更批次不随消息落库(消息流里没有对应 part),所以卡片直接读 recorder 的
-  // 实时列表:谁刚写完,谁就出现在输入区上方。
+  // 实时列表,并按 agentMessageId/revertOf 锚回对应的 assistant 消息。
   const history = runtime.history ?? null
   const subscribeBatches = useCallback(
     (listener: () => void) => (history ? history.subscribe(listener) : noopSubscribe()),
@@ -265,14 +270,79 @@ function ChatSurface({
     () => history?.getRecentBatches() ?? NO_RECENT_BATCHES,
   )
   const changeBatches = useMemo(
-    () => recentBatches.filter((batch) => CHANGE_CARD_SOURCES.has(batch.source)),
+    () =>
+      recentBatches
+        .filter((batch) => CHANGE_CARD_SOURCES.has(batch.source))
+        .sort((a, b) => b.startedAt - a.startedAt),
     [recentBatches],
   )
-  // Set 而非单值:同时回退两张卡时,后一张不能把前一张的「回退中…」抹掉。
+  const changeFeed = useMemo(() => {
+    const byId = new Map(recentBatches.map((batch) => [batch.id, batch]))
+    const anchorMessageId = (batch: HistoryBatchSummary): string | null => {
+      let current: HistoryBatchSummary | undefined = batch
+      const seen = new Set<string>()
+      while (current && current.agentMessageId === null && current.revertOf !== null) {
+        if (seen.has(current.id)) return null
+        seen.add(current.id)
+        current = byId.get(current.revertOf)
+      }
+      return current?.agentMessageId ?? null
+    }
+    return [...changeBatches].reverse().map((batch) => ({
+      batch,
+      anchorMessageId: anchorMessageId(batch),
+    }))
+  }, [changeBatches, recentBatches])
+  const messageIds = useMemo(
+    () => new Set(chat.messages.map((message) => message.id)),
+    [chat.messages],
+  )
+  const changeFeeds = useMemo(() => {
+    const byMessageId = new Map<string, HistoryBatchSummary[]>()
+    const tail: HistoryBatchSummary[] = []
+    for (const { batch, anchorMessageId } of changeFeed) {
+      if (anchorMessageId === null || !messageIds.has(anchorMessageId)) {
+        tail.push(batch)
+        continue
+      }
+      const batches = byMessageId.get(anchorMessageId)
+      if (batches) batches.push(batch)
+      else byMessageId.set(anchorMessageId, [batch])
+    }
+    return { byMessageId, tail }
+  }, [changeFeed, messageIds])
+  // A successful revert normally shows up as a new revert batch from the
+  // recorder. Keep the ids we just reverted as well so the card locks
+  // immediately even if the history store has not republished yet.
+  const [locallyRevertedBatchIds, setLocallyRevertedBatchIds] = useState<Set<string>>(
+    () => new Set(),
+  )
+  const revertedBatchIds = useMemo(() => {
+    const reverted = new Set(
+      changeBatches.flatMap((batch) => (batch.revertOf === null ? [] : [batch.revertOf])),
+    )
+    for (const batchId of locallyRevertedBatchIds) reverted.add(batchId)
+    return reverted
+  }, [changeBatches, locallyRevertedBatchIds])
+  // The newest remaining, not-yet-reverted change is the only one that may
+  // revert: rewinding older history before the latest change would fork the
+  // record.
+  const latestRevertibleBatchId = useMemo(() => {
+    return (
+      changeBatches.find(
+        (batch) =>
+          batch.source !== 'revert' &&
+          batch.revertOf === null &&
+          !revertedBatchIds.has(batch.id),
+      )?.id ?? null
+    )
+  }, [changeBatches, revertedBatchIds])
+  // 单次只允许回退最新一笔,但保留 Set 让失败/重试状态不串卡。
   const [revertingBatchIds, setRevertingBatchIds] = useState<Set<string>>(new Set())
+  const activeDiffBatchId = useActiveDiffBatch()
   const showInScript = useCallback(
     (batch: HistoryBatchSummary) => {
-      // 「在剧本中查看」要落到这一集的活编辑器上:先切路由(从分镜/其他视图回来也一样),
+      // 「显示变更」要落到这一集的活编辑器上:先切路由(从分镜/其他视图回来也一样),
       // 再投递 diff 请求,由 ScriptView 拉取该批事件并进入 diff 模式。
       // dramaId 显式给:悬浮面板也可能开在非剧目路由上,不能靠当前路由推断。
       navigate({
@@ -284,11 +354,14 @@ function ChatSurface({
     },
     [navigate, runtime.dramaId],
   )
+  const hideInScript = useCallback((batch: HistoryBatchSummary) => {
+    requestHideDiff(batch.id)
+  }, [])
   const revert = useCallback(
     async (batch: HistoryBatchSummary): Promise<boolean> => {
       setRevertingBatchIds((ids) => new Set(ids).add(batch.id))
       try {
-        const { skipped } = await revertBatch({
+        const { applied, skipped } = await revertBatch({
           agent,
           dramaId: runtime.dramaId,
           session: runtime.session,
@@ -298,6 +371,11 @@ function ChatSurface({
         })
         // 被跳过的块都是「此后被手动改过」的部分:必须说出来,不能静默丢弃。
         if (skipped.length > 0) toast.info(t('agent.change.skipped', { count: skipped.length }))
+        // Nothing written means no revert batch was recorded, so the current
+        // card must stay actionable instead of blocking the previous one.
+        if (applied.length === 0) return false
+        setLocallyRevertedBatchIds((ids) => new Set(ids).add(batch.id))
+        requestHideDiff(batch.id)
         return true
       } catch {
         // 写失败要说清是「回退失败」:卡片据此保持可点,文档其实没动。
@@ -312,6 +390,38 @@ function ChatSurface({
       }
     },
     [agent, history, runtime, t],
+  )
+  // A revert can also arrive from the history store (or another panel). Close
+  // that batch's diff so the editor never keeps decorations for a change the
+  // user just undid.
+  useEffect(() => {
+    if (activeDiffBatchId === null || !revertedBatchIds.has(activeDiffBatchId)) return
+    requestHideDiff(activeDiffBatchId)
+  }, [activeDiffBatchId, revertedBatchIds])
+  const renderChangeFeed = (
+    batches: readonly HistoryBatchSummary[],
+    messageId?: string,
+  ) => (
+    <div data-testid="dl-change-feed" data-message-id={messageId} className="space-y-1.5 pt-1">
+      {batches.map((batch) => (
+        <ChangeCard
+          key={batch.id}
+          batch={batch}
+          onShowInScript={() => showInScript(batch)}
+          onHideInScript={() => hideInScript(batch)}
+          onRevert={() => revert(batch)}
+          showing={activeDiffBatchId === batch.id}
+          // A reverted change cannot be reopened, and a revert batch itself is
+          // only a record that the prior change was undone.
+          showDisabled={batch.source === 'revert' || revertedBatchIds.has(batch.id)}
+          reverted={revertedBatchIds.has(batch.id) || batch.source === 'revert'}
+          reverting={revertingBatchIds.has(batch.id)}
+          // Only the latest surviving change may be reverted. Revert batches
+          // themselves merely mark the previous change undone.
+          revertDisabled={batch.id !== latestRevertibleBatchId || history === null}
+        />
+      ))}
+    </div>
   )
   const sentPendingPrompt = useRef<AgentPromptRequest | string | null>(null)
   useEffect(() => {
@@ -381,6 +491,37 @@ function ChatSurface({
     },
     [getSessionId, postDraft],
   )
+
+  // 拖拽入站:输入框本身是投放目标,文件沿用回形针入口的 uploadFiles 流程。
+  // dragenter/dragleave 会随子元素冒泡,用计数器避免在输入框内部移动时闪烁。
+  const [dragActive, setDragActive] = useState(false)
+  const dragDepth = useRef(0)
+  const isFileDrag = (event: DragEvent<HTMLElement>) =>
+    Array.from(event.dataTransfer.types).includes('Files')
+  const handleDragEnter = (event: DragEvent<HTMLDivElement>) => {
+    if (!isFileDrag(event)) return
+    event.preventDefault()
+    dragDepth.current += 1
+    setDragActive(true)
+  }
+  const handleDragLeave = () => {
+    if (dragDepth.current === 0) return
+    dragDepth.current -= 1
+    if (dragDepth.current === 0) setDragActive(false)
+  }
+  const handleDragOver = (event: DragEvent<HTMLDivElement>) => {
+    if (!isFileDrag(event)) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'copy'
+  }
+  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
+    if (!isFileDrag(event)) return
+    event.preventDefault()
+    dragDepth.current = 0
+    setDragActive(false)
+    const files = Array.from(event.dataTransfer.files)
+    if (files.length > 0) void uploadFiles(files)
+  }
 
   // 删除进行中的附件 key:DELETE 未 settle 前阻塞发送,且忽略重复移除点击。
   const [deletingKeys, setDeletingKeys] = useState<Set<string>>(new Set())
@@ -466,12 +607,21 @@ function ChatSurface({
     [chat],
   )
 
-  // 输入条随内容自动长高,封顶 6 行(与 Metal Prompt Bar 的 maxRows 一致)。
-  // 空值不能按 scrollHeight 测量:placeholder 也会占行并折行,输入后便会突然变矮。
+  // 输入条随内容自动长高,封顶 6 行。短文本与按钮同排;换行或测宽超限时,
+  // 输入区抬到控制行上方,保持 Beautiful UI Prompt Bar 的紧凑布局。
   const textareaRef = useRef<HTMLTextAreaElement>(null)
-  useEffect(() => {
+  const controlsRef = useRef<HTMLDivElement>(null)
+  const draftMeasureRef = useRef<HTMLSpanElement>(null)
+  const [composerExpanded, setComposerExpanded] = useState(false)
+  useLayoutEffect(() => {
     const el = textareaRef.current
     if (!el) return
+    const controls = controlsRef.current
+    const measure = draftMeasureRef.current
+    const inlineInputWidth = controls ? controls.clientWidth - 28 * 2 - 8 * 2 : 0
+    const needsFullWidth =
+      input.includes('\n') || (inlineInputWidth > 0 && measure !== null && measure.offsetWidth + 8 > inlineInputWidth)
+    if (needsFullWidth !== composerExpanded) setComposerExpanded(needsFullWidth)
     const style = getComputedStyle(el)
     const line = parseFloat(style.lineHeight) || 24
     if (input === '') {
@@ -481,7 +631,7 @@ function ChatSurface({
     }
     el.style.height = '0px'
     el.style.height = `${Math.min(el.scrollHeight, line * 6)}px`
-  }, [input])
+  }, [composerExpanded, input])
 
   return (
     <>
@@ -490,63 +640,53 @@ function ChatSurface({
         status={chat.status}
         onRetry={() => void chat.regenerate()}
         onEditMessage={editMessage}
+        renderAfterMessage={(message) => {
+          const batches = changeFeeds.byMessageId.get(message.id)
+          return batches ? renderChangeFeed(batches, message.id) : null
+        }}
+        afterMessages={
+          changeFeeds.tail.length > 0 ? renderChangeFeed(changeFeeds.tail) : undefined
+        }
       />
-      {/* 变更卡条:最近完成的 agent / 快捷动作 / 回退批次(手动打字的批次不占位),
-          最新的在上。摘要一行而已(diff 只在剧本编辑器里看),回退入口也在这里。 */}
-      {changeBatches.length > 0 && (
-        <div
-          data-testid="dl-change-strip"
-          className="max-h-32 shrink-0 space-y-1 overflow-y-auto border-t border-border px-2 py-1.5"
-        >
-          {changeBatches.map((batch) => (
-            <ChangeCard
-              key={batch.id}
-              batch={batch}
-              onShowInScript={() => showInScript(batch)}
-              onRevert={() => revert(batch)}
-              reverting={revertingBatchIds.has(batch.id)}
-              // 回退本身也是批次,再回退会绕圈;没有 recorder 时回退写不进历史。
-              revertDisabled={batch.revertOf !== null || history === null}
-            />
-          ))}
-        </div>
-      )}
-      {/* 输入区:spectrum Metal Prompt Bar 样式——圆角卡片容器,内部自动长高
-          的 textarea + 底行(左侧附件,右侧金属环发送按钮)。金属环为纯 CSS
-          近似(见 app.css .dl-metal-send),不引入 WebGL 依赖。 */}
-      <div className="border-t border-border p-2">
-        {selectionContext !== null && (
-          <div className="mb-1.5">
-            <SelectionCard
-              selection={selectionContext}
-              variant="pending"
-              onSelect={requestSelectionRange}
-              onRemove={clearSelectionContext}
-            />
-          </div>
-        )}
+      {/* Beautiful UI Prompt Bar:紧凑圆角卡片,短文本与按钮同排,
+          换行后输入区抬到控制行上方。 */}
+      <div className="p-2">
         <div
           data-testid="pi-composer"
-          className="rounded-[22px] border border-border bg-card p-3 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_32px_-12px_rgba(0,0,0,0.12)]"
+          data-dragging={dragActive ? 'true' : undefined}
+          data-expanded={composerExpanded ? 'true' : undefined}
+          onDragEnter={handleDragEnter}
+          onDragLeave={handleDragLeave}
+          onDragOver={handleDragOver}
+          onDrop={handleDrop}
+          className={cn(
+            'relative isolate flex flex-col gap-1.5 overflow-hidden rounded-[14px] border border-border bg-card p-1.5 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_-14px_rgba(0,0,0,0.18)] transition-[border-color,box-shadow] duration-150 focus-within:border-ring/50',
+            dragActive && 'border-ring ring-2 ring-ring/20',
+          )}
         >
-          {drafts.length > 0 && <AttachmentChips items={drafts} onRemove={removeDraft} onRetry={retryDraft} />}
-          <textarea
-            ref={textareaRef}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault()
-                send()
-              }
-            }}
-            rows={1}
-            placeholder={t('agent.chat.placeholder')}
-            className="block w-full resize-none bg-transparent px-1 pt-1 text-[15px] leading-6 outline-none placeholder:text-muted-foreground/50"
-          />
-          <div className="mt-1 flex items-center justify-between">
-            {/* 隐藏的多选文件 input:回形针按钮代为触发;选完后清空 value,
-                允许连续两次选择同一个文件。上传失败信息由各草稿 chip 呈现。 */}
+          {(selectionContext !== null || drafts.length > 0) && (
+            <AttachmentChips items={drafts} onRemove={removeDraft} onRetry={retryDraft}>
+              {selectionContext !== null && (
+                <SelectionCard
+                  selection={selectionContext}
+                  variant="pending"
+                  onSelect={requestSelectionRange}
+                  onRemove={clearSelectionContext}
+                />
+              )}
+            </AttachmentChips>
+          )}
+          <div
+            ref={controlsRef}
+            className="grid grid-cols-[28px_minmax(0,1fr)_28px] items-end gap-x-1 gap-y-1.5"
+          >
+            <span
+              ref={draftMeasureRef}
+              aria-hidden="true"
+              className="pointer-events-none invisible absolute whitespace-pre text-[13px] leading-[18px]"
+            >
+              {input}
+            </span>
             <input
               ref={fileInputRef}
               type="file"
@@ -563,32 +703,54 @@ function ChatSurface({
               type="button"
               aria-label={t('agent.chat.attachments')}
               onClick={() => fileInputRef.current?.click()}
-              className="flex size-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              className={cn(
+                'col-start-1 flex size-7 items-center justify-center justify-self-start rounded-lg text-muted-foreground transition-[background-color,color,transform] duration-150 hover:bg-muted hover:text-foreground active:scale-[0.94]',
+                composerExpanded ? 'row-start-2' : 'row-start-1',
+              )}
             >
-              <Paperclip className="size-4" />
+              <Plus className="size-4" />
             </button>
-            {/* 提交前后共用金属环样式,仅中间图标 ArrowUp ↔ Square 互换
-                (250ms ease-in-out 对称交叉淡入,对齐 motion-token icon swap)。 */}
+            <textarea
+              ref={textareaRef}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault()
+                  send()
+                }
+              }}
+              rows={1}
+              placeholder={t('agent.chat.placeholder')}
+              className={cn(
+                'min-h-7 min-w-0 resize-none bg-transparent text-foreground outline-none [overflow-wrap:anywhere] placeholder:text-muted-foreground/50',
+                composerExpanded
+                  ? 'col-span-full col-start-1 row-start-1 px-1.5 py-1.5 text-[14px] leading-5'
+                  : 'col-start-2 row-start-1 px-1 py-[5px] text-[13px] leading-[18px]',
+              )}
+            />
             <button
               type="button"
+              data-testid="pi-send"
               aria-label={busy ? t('agent.chat.stop') : t('agent.chat.send')}
               disabled={!busy && (draftsBlocking || deletingKeys.size > 0 || (!input.trim() && readyDrafts.length === 0))}
               onClick={busy ? () => void chat.stop() : send}
-              className="dl-metal-send"
+              className={cn(
+                'flex size-7 shrink-0 items-center justify-center rounded-lg bg-foreground text-background transition-[background-color,color,transform] duration-200 enabled:active:scale-[0.94] disabled:bg-muted disabled:text-muted-foreground',
+                composerExpanded ? 'col-start-3 row-start-2' : 'col-start-3 row-start-1',
+              )}
             >
-              <span className="dl-metal-send-disc">
-                <span className="grid size-4 place-items-center">
-                  <ArrowUp
-                    className={`col-start-1 row-start-1 size-4 transition-[opacity,scale] duration-250 ease-in-out ${
-                      busy ? 'scale-50 opacity-0' : 'scale-100 opacity-100'
-                    }`}
-                  />
-                  <Square
-                    className={`col-start-1 row-start-1 size-4 transition-[opacity,scale] duration-250 ease-in-out ${
-                      busy ? 'scale-100 opacity-100' : 'scale-50 opacity-0'
-                    }`}
-                  />
-                </span>
+              <span className="grid size-4 place-items-center">
+                <ArrowUp
+                  className={`col-start-1 row-start-1 size-4 transition-[opacity,scale] duration-250 ease-in-out ${
+                    busy ? 'scale-50 opacity-0' : 'scale-100 opacity-100'
+                  }`}
+                />
+                <Square
+                  className={`col-start-1 row-start-1 size-4 transition-[opacity,scale] duration-250 ease-in-out ${
+                    busy ? 'scale-100 opacity-100' : 'scale-50 opacity-0'
+                  }`}
+                />
               </span>
             </button>
           </div>

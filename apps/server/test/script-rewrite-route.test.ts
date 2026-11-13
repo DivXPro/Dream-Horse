@@ -157,7 +157,12 @@ function rewriteBody(overrides: Record<string, unknown> = {}): Record<string, un
     action: 'polish',
     instruction: '更克制一点',
     locale: 'zh-CN',
-    selection: { text: '林晚:你走吧。', blockType: 'dialogue' },
+    selection: {
+      text: '林晚:你走吧。',
+      blockType: 'dialogue',
+      prefix: '她把杯子放下,',
+      suffix: '陈默没有回答。',
+    },
     context: {
       episodeTitle: '第一集',
       sceneHeading: '内景 咖啡馆 夜',
@@ -227,6 +232,7 @@ describe('rewrite prompt', () => {
     const zh = buildRewriteSystemPrompt('zh-CN')
     expect(zh).toContain('@人名')
     expect(zh).toContain('只输出改写后的片段')
+    expect(zh).toContain('不要复述、包含或改写选区前后文')
     expect(zh).toContain('不得新增情节')
     expect(buildRewriteSystemPrompt('en')).toContain('Output only the rewritten fragment')
   })
@@ -269,6 +275,10 @@ describe('POST /api/dramas/:dramaId/script/rewrite', () => {
     expect(captured.prompt).toContain('林晚:女主角')
     expect(captured.prompt).toContain('林晚把杯子推到一边。')
     expect(captured.prompt).toContain('陈默看着她。')
+    expect(captured.prompt).toContain('选区前文(只用于衔接,绝不能出现在输出中)')
+    expect(captured.prompt).toContain('她把杯子放下,')
+    expect(captured.prompt).toContain('选区后文(只用于衔接,绝不能出现在输出中)')
+    expect(captured.prompt).toContain('陈默没有回答。')
   })
 
   test('concatenates every text delta and ends cleanly', async () => {
@@ -306,7 +316,12 @@ describe('POST /api/dramas/:dramaId/script/rewrite', () => {
     const res = await rewrite(
       rewriteBody({
         instruction: longInstruction,
-        selection: { text: longSelection, blockType: `${'y'.repeat(400)}TYPE-END` },
+        selection: {
+          text: longSelection,
+          blockType: `${'y'.repeat(400)}TYPE-END`,
+          prefix: `${'b'.repeat(800)}PREFIX-END`,
+          suffix: `${'a'.repeat(800)}SUFFIX-END`,
+        },
         context: {
           episodeTitle: `${'t'.repeat(400)}TITLE-END`,
           sceneHeading: `${'h'.repeat(400)}HEADING-END`,
@@ -317,7 +332,16 @@ describe('POST /api/dramas/:dramaId/script/rewrite', () => {
       }),
     )
     expect(res.statusCode).toBe(200)
-    for (const marker of ['INST-END', 'TITLE-END', 'HEADING-END', 'TYPE-END', 'PREV-END', 'CHAR-END']) {
+    for (const marker of [
+      'INST-END',
+      'TITLE-END',
+      'HEADING-END',
+      'TYPE-END',
+      'PREV-END',
+      'CHAR-END',
+      'PREFIX-END',
+      'SUFFIX-END',
+    ]) {
       expect(captured.prompt).not.toContain(marker)
     }
     // selection.text 是载荷本身,不截断。

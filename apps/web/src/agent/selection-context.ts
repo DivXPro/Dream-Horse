@@ -4,7 +4,7 @@ import type { SelectionRef } from './selection-prompt.js'
 /**
  * The script selection currently waiting to be sent to PI. `ScriptView` owns
  * the editor snapshot and publishes it here; the chat panel (a sibling, not an
- * ancestor) renders it above its composer. A module-level store is the whole
+ * ancestor) renders it inside its composer. A module-level store is the whole
  * contract — no context plumbing, no React state duplication, no timers.
  */
 export type SelectionContext = {

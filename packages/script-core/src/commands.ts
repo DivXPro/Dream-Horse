@@ -185,6 +185,34 @@ export function updateBlockText(
   return { ok: true, value: undefined }
 }
 
+/**
+ * Replace `[from, to)` of an ordinary content block. The rest of the block is
+ * left byte-for-byte intact, including inline mentions outside the range.
+ */
+export function updateBlockTextRange(
+  session: DramaSession,
+  input: { blockId: BlockId; from: number; to: number; text: string },
+): CommandResult<void> {
+  const blockType = session.getBlockNodeName(input.blockId)
+  if (!blockType) return { ok: false, code: 'NOT_FOUND' }
+  const blockText = session.getBlockText(input.blockId)
+  if (blockText === undefined) return { ok: false, code: 'NOT_FOUND' }
+  if (
+    blockType === 'sceneHeading' ||
+    blockType === 'characterCue' ||
+    input.text.trim().length === 0 ||
+    !Number.isInteger(input.from) ||
+    !Number.isInteger(input.to) ||
+    input.from < 0 ||
+    input.to < input.from ||
+    input.to > blockText.length
+  ) {
+    return { ok: false, code: 'INVALID_INPUT' }
+  }
+  session.replaceBlockTextRange(input.blockId, input.from, input.to, input.text)
+  return { ok: true, value: undefined }
+}
+
 /** Delete an ordinary content block. Scene headings require a separate cascade-aware command. */
 export function deleteBlock(session: DramaSession, blockId: BlockId): CommandResult<void> {
   const blockType = session.getBlockNodeName(blockId)

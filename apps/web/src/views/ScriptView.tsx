@@ -1,14 +1,28 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { Editor } from '@tiptap/core'
-import { Clapperboard, ClipboardPen, History, Info, ScrollText, Share2, X } from 'lucide-react'
+import type { Transaction } from '@tiptap/pm/state'
+import {
+  Check,
+  Clapperboard,
+  ClipboardPen,
+  History,
+  Info,
+  LoaderCircle,
+  RefreshCw,
+  ScrollText,
+  Share2,
+  Undo2,
+  X,
+} from 'lucide-react'
 import { toast } from 'sonner'
 import {
   ScriptEditor,
   ScriptOutline,
   SelectionActionBar,
   locateScene,
+  measureSelectionRect,
   registerScriptComponents,
   selectBlockRanges,
   useScriptProjection,
@@ -19,7 +33,13 @@ import type {
   SelectionSnapshot,
   SelectionTone,
 } from '@dreamloom/script-react'
-import { exportDramaSnapshot, setPreferredFormat, updateBlockText } from '@dreamloom/script-core'
+import {
+  bucketStart,
+  bucketWidthMs,
+  exportDramaSnapshot,
+  setPreferredFormat,
+  updateBlockTextRange,
+} from '@dreamloom/script-core'
 import type { BlockId, EpisodeId, SceneId, ScriptFormat } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
 import { IconSwap } from '@/components/ui/icon-swap'
@@ -36,9 +56,17 @@ import {
   useHistoryBatches,
   useHistoryScale,
 } from '../agent/history/useHistory.js'
-import { clearDiffRequest, useDiffRequest } from '../agent/history/diff-request.js'
+import {
+  clearDiffRequest,
+  setActiveDiffBatch,
+  useDiffRequest,
+} from '../agent/history/diff-request.js'
 import { loadBatchChanges } from '../agent/history/useBatchChanges.js'
-import { requestRewrite, spliceSelection } from '../agent/history/rewrite-client.js'
+import {
+  normalizeRewriteFragment,
+  requestRewrite,
+  spliceSelection,
+} from '../agent/history/rewrite-client.js'
 import type { RewriteAction } from '../agent/history/rewrite-client.js'
 import { requestAgentPrompt } from '../agent/prompt-request.js'
 import { clearSelectionContext, publishSelectionContext } from '../agent/selection-context.js'
@@ -66,6 +94,138 @@ const PANEL_TAB_ICON: Record<ScriptPanelTab, ReactNode> = {
   info: <Info />,
   notes: <ClipboardPen />,
   history: <History />,
+}
+
+/** Notion-like diff swatches used by the historical version preview. */
+function DiffLegend() {
+  const { t } = useTranslation()
+  return (
+    <span className="flex shrink-0 items-center gap-1.5 text-[11px]">
+      <span className="inline-flex h-5 items-center gap-1.5 rounded-md border border-sky-600/10 bg-[#ecf2fb] px-1.5 font-medium text-[#4481d7] dark:border-sky-300/15 dark:bg-sky-400/15 dark:text-sky-300">
+        <span aria-hidden className="size-1.5 rounded-full bg-[#4481d7]" />
+        {t('script.diff.added')}
+      </span>
+      <span className="inline-flex h-5 items-center gap-1.5 rounded-md border border-border bg-muted/45 px-1.5 font-medium text-muted-foreground">
+        <span aria-hidden className="size-1.5 rounded-full bg-muted-foreground/60" />
+        <span className="line-through">{t('script.diff.removed')}</span>
+      </span>
+    </span>
+  )
+}
+
+type RewritePhase = 'streaming' | 'review'
+
+/** Selections whose text can be replaced verbatim in one block. */
+function supportsRangeRewrite(snapshot: SelectionSnapshot): boolean {
+  return (
+    !snapshot.crossBlock &&
+    snapshot.blockType !== 'sceneHeading' &&
+    snapshot.blockType !== 'characterCue' &&
+    snapshot.blockType !== 'transition'
+  )
+}
+
+type PendingRewrite = {
+  requestId: number
+  snapshot: SelectionSnapshot
+  blockText: string
+  generated: string
+  instruction: string
+  phase: RewritePhase
+}
+
+/**
+ * Streaming keeps the editor read-only without decorating the old text yet:
+ * there is no proposal to compare until the model has finished returning one.
+ */
+const STREAMING_PROPOSAL_DIFF = {
+  changes: [] as BlockChangeSet[],
+  onExit: () => {},
+  dismissible: false,
+  mode: 'proposal' as const,
+}
+
+const REWRITE_GATE_MAX_WIDTH = 520
+const REWRITE_GATE_GAP = 12
+const REWRITE_GATE_MARGIN = 8
+
+/**
+ * Notion-style change confirmation: one quiet rounded card, a circular state
+ * icon, a single message and icon-only undo/confirm controls. Streaming and
+ * review keep the same shape, so the hand-off does not move the layout.
+ */
+function RewriteGate({
+  phase,
+  onCancel,
+  onDiscard,
+  onApply,
+}: {
+  phase: RewritePhase
+  onCancel: () => void
+  onDiscard: () => void
+  onApply: () => void
+}) {
+  const { t } = useTranslation()
+  const streaming = phase === 'streaming'
+  return (
+    <div
+      data-testid="dl-rewrite-gate"
+      data-phase={phase}
+      className="dl-change-bar dl-rewrite-gate"
+      role="status"
+      aria-live="polite"
+      aria-busy={streaming || undefined}
+    >
+      <span aria-hidden className="dl-change-icon">
+        {streaming ? <LoaderCircle className="size-4" /> : <RefreshCw className="size-4" />}
+      </span>
+      <div className="dl-change-copy">
+        <p className="dl-change-title">
+          {streaming ? t('script.ai.processing') : t('script.ai.review')}
+        </p>
+        <p className="dl-change-hint">
+          {streaming ? t('script.ai.processingHint') : t('script.ai.reviewHint')}
+        </p>
+      </div>
+      <div className="dl-change-actions">
+        {streaming ? (
+          <button
+            type="button"
+            data-testid="dl-rewrite-cancel"
+            className="dl-change-action dl-change-action-undo"
+            aria-label={t('script.ai.cancel')}
+            title={t('script.ai.cancel')}
+            onClick={onCancel}
+          >
+            <X />
+          </button>
+        ) : (
+          <>
+            <button
+              type="button"
+              data-testid="dl-rewrite-discard"
+              className="dl-change-action dl-change-action-undo"
+              aria-label={t('script.ai.discard')}
+              title={t('script.ai.discard')}
+              onClick={onDiscard}
+            >
+              <Undo2 />
+            </button>
+            <button
+              type="button"
+              data-testid="dl-rewrite-apply"
+              className="dl-change-action dl-change-action-apply"
+              aria-label={t('script.ai.apply')}
+              title={t('script.ai.apply')}
+              onClick={onApply}
+            >
+              <Check />
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  )
 }
 
 /**
@@ -227,7 +387,9 @@ export function ScriptView() {
   // ---- 历史 tab:桶列表 + 中间区只读预览 ----
   const historyOpen = activeTab === 'history'
   const [historyScale, setHistoryScale] = useHistoryScale()
-  const [selectedBucketStart, setSelectedBucketStart] = useState<number | null>(null)
+  // The selected row carries both edges: the preview renders the version at
+  // `end` and the diff describes how it differs from the version at `start`.
+  const [selectedBucket, setSelectedBucket] = useState<{ start: number; end: number } | null>(null)
   // 文档一变(本地写入/远端同步)就重拉批次;只在历史 tab 内拉,免得编辑时每次
   // Loro 提交都打一次 /history/batches。
   const [historyVersion, setHistoryVersion] = useState(0)
@@ -239,7 +401,7 @@ export function ScriptView() {
     return history.subscribe(() => setHistoryVersion((version) => version + 1))
   }, [history])
   // 换集后,旧的桶起点不再对应任何版本。
-  useEffect(() => setSelectedBucketStart(null), [episodeId])
+  useEffect(() => setSelectedBucket(null), [episodeId])
   const historyBatches = useHistoryBatches({
     agent: agent ?? null,
     dramaId: session.dramaId,
@@ -251,23 +413,37 @@ export function ScriptView() {
     dramaId: session.dramaId,
     episodeId,
     session,
-    from: historyOpen ? selectedBucketStart : null,
+    from: historyOpen ? (selectedBucket?.start ?? null) : null,
+    to: historyOpen ? (selectedBucket?.end ?? null) : null,
   })
   const closeHistory = () => {
     setActiveTab('info')
-    setSelectedBucketStart(null)
+    setSelectedBucket(null)
   }
   // 收起右栏必须退出历史模式:否则中间区还停在只读预览,而历史开关自称已收起、
   // aside 也 inert 了,键盘/读屏用户无从知道还停在历史里。
   useEffect(() => {
     if (panelOpen || activeTab !== 'history') return
     setActiveTab('info')
-    setSelectedBucketStart(null)
+    setSelectedBucket(null)
   }, [panelOpen, activeTab])
   // 中间区只渲染当前选中的那一版:未选桶时沿用实时文档;选了桶但重建还没成功
   // (加载中/失败)时不回落到实时文档,否则用户会把自己现在的稿子当成历史版本,
   // 结构化节点还能经实时 session 写回。
-  const previewDocument = selectedBucketStart === null ? session : historyPreview.previewSession
+  const previewDocument = selectedBucket === null ? session : historyPreview.previewSession
+  // History previews are already read-only (`lease={null}`); keep the diff on
+  // screen while the user scrolls instead of dismissing it on the first press.
+  const historyDiff = useMemo(
+    () =>
+      selectedBucket !== null && historyPreview.changes.length > 0
+        ? {
+            changes: historyPreview.changes,
+            onExit: () => {},
+            dismissible: false,
+          }
+        : undefined,
+    [selectedBucket, historyPreview.changes],
+  )
 
   // ---- 信息流变更卡 →diff 模式 ----
   // 变更卡长在全局聊天面板里,与这个视图没有父子关系,请求经模块级 store 传进来。
@@ -278,54 +454,153 @@ export function ScriptView() {
     changes: BlockChangeSet[]
     onExit: () => void
   } | null>(null)
+  const exitChangeDiff = useCallback(() => {
+    setChangeDiff(null)
+    setActiveDiffBatch(null)
+  }, [])
   useEffect(() => {
     if (!diffRequest) return
+    if (diffRequest.action === 'hide') {
+      exitChangeDiff()
+      clearDiffRequest(diffRequest)
+      return
+    }
+    // A newly opened review supersedes any inline diff already on screen.
+    setChangeDiff(null)
+    setActiveDiffBatch(null)
     // 没有 agent 就拉不到批次事件。请求必须在这里清掉:否则它一直挂着,
     // 下次挂载(即使那会儿 agent 已在)会突然进入一个没人要求的 diff 模式。
     if (!agent) {
-      clearDiffRequest()
+      clearDiffRequest(diffRequest)
       return
     }
     let cancelled = false
-    loadBatchChanges({ agent, dramaId: session.dramaId, batchId: diffRequest, session })
+    loadBatchChanges({ agent, dramaId: session.dramaId, batchId: diffRequest.batchId, session })
       .then(({ changes, stale }) => {
         if (cancelled) return
         // 历史 tab 占着中间区时先退出:diff 只能落在活编辑器上。
         setActiveTab('info')
-        setSelectedBucketStart(null)
-        setChangeDiff({ changes, onExit: () => setChangeDiff(null) })
+        setSelectedBucket(null)
+        setChangeDiff({ changes, onExit: exitChangeDiff })
+        setActiveDiffBatch(diffRequest.batchId)
         // 装饰插件会静默跳过此后被改过的块:不说明的话看起来就像「这批没改东西」。
         if (stale) toast.info(t('agent.change.stale'))
-        clearDiffRequest()
+        clearDiffRequest(diffRequest)
       })
       .catch(() => {
         if (cancelled) return
         toast.error(t('agent.change.loadFailed'))
-        clearDiffRequest()
+        clearDiffRequest(diffRequest)
       })
     return () => {
       cancelled = true
     }
-  }, [diffRequest, agent, session, t])
+  }, [diffRequest, agent, session, t, exitChangeDiff])
   // 换集后这一批的块 ID 已不在文档里:直接退出 diff,不留一排无处安放的装饰。
   useEffect(() => {
-    setChangeDiff(null)
-  }, [episodeId])
+    exitChangeDiff()
+  }, [episodeId, exitChangeDiff])
+  useEffect(() => () => setActiveDiffBatch(null), [])
 
-  // ---- 选区 AI 快捷改写:浮条 → 请求 → 流式预览 → 一次落地 ----
-  // 预览是编辑器里的装饰 widget(PreviewTextExtension),提交前正文与撤销历史
-  // 一个字都不动;整段生成完成后才由一次 updateBlockText 写回。
+  // ---- 选区快捷改写:浮条预设动作 → 流式 proposal diff → 审批 → 一次落地 ----
+  // 流式期间正文与撤销历史一个字都不动。生成完成后 diff 留在编辑器里等待
+  // 审批,只有「应用改写」才会发起一次 updateBlockText 并开启 history turn。
   const previewBuffer = useRef('')
   const abortRef = useRef<AbortController | null>(null)
+  const rewriteSequence = useRef(0)
+  const commitLock = useRef(false)
+  const [pendingRewrite, setPendingRewrite] = useState<PendingRewrite | null>(null)
+  const [rewriteGateBox, setRewriteGateBox] = useState<{
+    top: number
+    left: number
+    width: number
+  } | null>(null)
+  const rewriteGateRef = useRef<HTMLDivElement | null>(null)
+  const rewriteSnapshot = pendingRewrite?.snapshot
+  const rewritePhase = pendingRewrite?.phase
+  useLayoutEffect(() => {
+    if (!rewriteSnapshot) {
+      setRewriteGateBox(null)
+      return
+    }
+    const measure = () => {
+      const editor = editorRef.current
+      const paper = editor?.view.dom.closest<HTMLElement>('.dl-paper') ?? null
+      const paperRect = paper?.getBoundingClientRect()
+      const selectionRect = (editor && measureSelectionRect(editor.view)) ?? rewriteSnapshot.rect
+      const viewportWidth = window.innerWidth || 1024
+      const paperWidth =
+        paperRect && Number.isFinite(paperRect.width) && paperRect.width > 0
+          ? paperRect.width
+          : null
+      const width = Math.max(
+        1,
+        Math.min(
+          REWRITE_GATE_MAX_WIDTH,
+          viewportWidth - REWRITE_GATE_MARGIN * 2,
+          paperWidth === null ? Number.POSITIVE_INFINITY : paperWidth - REWRITE_GATE_MARGIN * 2,
+        ),
+      )
+      const hasPaper =
+        paperRect !== undefined &&
+        Number.isFinite(paperRect.left) &&
+        Number.isFinite(paperRect.right) &&
+        paperWidth !== null
+      // The card tracks the selection vertically, but stays centered on the
+      // paper horizontally so it reads as part of the document rather than as
+      // an edge-anchored selection popover.
+      const left = hasPaper
+        ? paperRect.left + (paperWidth - width) / 2
+        : viewportWidth / 2 - width / 2
+      const gateHeight = rewriteGateRef.current?.offsetHeight || 64
+      const top = Math.max(
+        REWRITE_GATE_MARGIN,
+        selectionRect.top - gateHeight - REWRITE_GATE_GAP,
+      )
+
+      setRewriteGateBox((current) =>
+        current &&
+        Math.abs(current.top - top) < 0.5 &&
+        Math.abs(current.left - left) < 0.5 &&
+        Math.abs(current.width - width) < 0.5
+          ? current
+          : { top, left, width },
+      )
+    }
+    measure()
+    window.addEventListener('scroll', measure, true)
+    window.addEventListener('resize', measure)
+    const observer =
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => measure())
+    const paper = editorRef.current?.view.dom.closest<HTMLElement>('.dl-paper') ?? null
+    if (paper) observer?.observe(paper)
+    if (rewriteGateRef.current) observer?.observe(rewriteGateRef.current)
+    return () => {
+      window.removeEventListener('scroll', measure, true)
+      window.removeEventListener('resize', measure)
+      observer?.disconnect()
+    }
+  }, [editorRef, rewritePhase, rewriteSnapshot])
   // 「用 AI 编辑…」的指令输入框快照(空表示没开)。浮条先关闭,再在它的位置
-  // 打开输入框;提交后交给 PI 面板继续对话。
+  // 打开输入框;提交后统一交给 PI 对话,由 agent 在当前选区范围内改写。
   const [customEdit, setCustomEdit] = useState<SelectionSnapshot | null>(null)
 
+  const discardPendingRewrite = useCallback(() => {
+    // Bumping the sequence invalidates any transport that ignores its abort and
+    // would otherwise hand one more chunk to the next rewrite.
+    rewriteSequence.current += 1
+    abortRef.current?.abort()
+    abortRef.current = null
+    previewBuffer.current = ''
+    setPendingRewrite(null)
+  }, [])
+
   /**
-   * Stream one quick rewrite of `snapshot` and commit it as a single block
-   * write. The generated fragment replaces `[from, to)` of the block's RAW text
-   * (the offsets the snapshot reports), never the display text: a block's
-   * `text` excludes mention atoms, and expanding those would shift every offset.
+   * Stream one quick rewrite into a proposal. The generated fragment replaces
+   * `[from, to)` of the block's RAW text (the offsets the snapshot reports),
+   * never the display text: a block's `text` excludes mention atoms, and
+   * expanding those would shift every offset. Nothing is written until the
+   * user approves the proposal.
    */
   const runQuickRewrite = useCallback(
     async (
@@ -334,7 +609,7 @@ export function ScriptView() {
       tone?: SelectionTone,
     ) => {
       const editor = editorRef.current
-      if (!editor || !agent) return
+      if (!editor || !agent || !supportsRangeRewrite(snapshot)) return
       const block = session
         .getEpisodeBlocks(episodeId)
         .find((node) => node.blockId === snapshot.blockId)
@@ -350,45 +625,41 @@ export function ScriptView() {
         return
       }
       const blockText = block.text
-      // A whole-text write cannot carry mention offsets (`setNodeText` rebuilds the
-      // block as one run, dropping the atoms), so a quick rewrite of a block that
-      // holds `@人物` / `@道具` would silently unlink every one of them. Refuse it:
-      // the dispatcher already closed the bar, so all that is left is pointing at
-      // the entry that does support mentions.
-      if ('mentions' in block && block.mentions && block.mentions.length > 0) {
-        toast.info(t('script.ai.mentionsUnsupported'))
-        return
-      }
       const instruction = tone ? t(`script.ai.tone.${tone}`) : t(`script.ai.${action}`)
+      const prefix = blockText.slice(0, snapshot.from)
+      const suffix = blockText.slice(snapshot.to)
 
-      // A new action supersedes the one in flight: one preview at a time.
+      // A new action supersedes the one in flight: one proposal at a time.
       abortRef.current?.abort()
       const controller = new AbortController()
       abortRef.current = controller
       previewBuffer.current = ''
-      let cleared = false
-      const clearPreview = () => {
-        if (cleared) return
-        cleared = true
-        if (!editor.isDestroyed) editor.commands.clearPreviewText()
-      }
-      // The superseded request may still have a ghost segment on screen; blank it
-      // now instead of leaving stale text there until this request's first token.
-      // (The once-only `clearPreview` guard below stays unused: streaming re-adds
-      // the widget, so the commit/cleanup clears must still be able to run.)
-      if (!editor.isDestroyed) editor.commands.clearPreviewText()
+      const requestId = (rewriteSequence.current += 1)
+      exitChangeDiff()
+      setPendingRewrite({
+        requestId,
+        snapshot,
+        blockText,
+        generated: '',
+        instruction,
+        phase: 'streaming',
+      })
 
       // `update` fires for any change to the document — not only edits inside the
       // target block — and covers session-side writes too (an agent's
       // `update_block`). Either way the captured base text and `snapshot.from/to`
-      // may stop describing what is on screen, so stop instead of committing a
+      // may stop describing what is on screen, so stop instead of proposing a
       // rewrite of text that is gone.
-      const abortOnEdit = () => controller.abort()
-      editor.on('update', abortOnEdit)
-      const stopWatchingEdits = () => editor.off('update', abortOnEdit)
-      // Whether this request opened a history turn (see the commit below); the
-      // `finally` closes it, including when the write itself fails.
-      let turnOpen = false
+      const abortOnEdit = ({ transaction }: { transaction: Transaction }) => {
+        // Tiptap emits `update` when only editability changes; the proposal
+        // itself flips the editor read-only, so watch actual document edits.
+        if (!transaction.docChanged) return
+        controller.abort()
+        setPendingRewrite((current) => (current?.requestId === requestId ? null : current))
+      }
+      editor.on('transaction', abortOnEdit)
+      const stopWatchingEdits = () => editor.off('transaction', abortOnEdit)
+      let reviewReady = false
 
       try {
         for await (const chunk of requestRewrite({
@@ -397,7 +668,12 @@ export function ScriptView() {
           action,
           instruction,
           locale: i18n.language,
-          selection: { text: snapshot.text, blockType: snapshot.blockType },
+          selection: {
+            text: snapshot.text,
+            blockType: snapshot.blockType,
+            prefix,
+            suffix,
+          },
           context: buildRewriteContext({
             session,
             dictionary: entityStore,
@@ -413,37 +689,24 @@ export function ScriptView() {
             break
           }
           previewBuffer.current += chunk
-          editor.commands.setPreviewText({
-            blockId: snapshot.blockId,
-            from: snapshot.to,
-            text: previewBuffer.current,
-          })
+          const generated = previewBuffer.current
+          setPendingRewrite((current) =>
+            current?.requestId === requestId ? { ...current, generated } : current,
+          )
         }
         if (controller.signal.aborted) return
-        // `updateBlockText` rejects empty text, and an empty body means the
-        // rewrite produced nothing: either way there is nothing to commit.
-        const generated = previewBuffer.current.trim()
+        const generated = normalizeRewriteFragment(previewBuffer.current, { prefix, suffix })
         if (generated === '') {
           toast.error(t('script.ai.failed'))
           return
         }
         stopWatchingEdits()
-        clearPreview()
-        // 这次提交是一个 history turn:不标注 source 时 recorder 会回落成 `manual`,
-        // 变更卡条(agent | quick-action | revert)就收不到它 —— 没有卡、没有
-        // 「在剧本中查看」、也没有回退,历史 tab 还会把它记成「手动」。
-        // `instruction` 就是发给模型的那条动作/语气指令,历史里读得懂。
-        history?.beginAgentTurn({
-          source: 'quick-action',
-          instruction,
-          toolName: 'script_rewrite',
-        })
-        turnOpen = true
-        const result = updateBlockText(session, {
-          blockId: snapshot.blockId as BlockId,
-          text: spliceSelection(blockText, snapshot.from, snapshot.to, generated),
-        })
-        if (!result.ok) toast.error(t('script.ai.failed'))
+        reviewReady = true
+        setPendingRewrite((current) =>
+          current?.requestId === requestId
+            ? { ...current, generated, phase: 'review' }
+            : current,
+        )
       } catch (error) {
         // An abort is the user's own doing (typing, Esc, a newer action): no toast.
         if (!controller.signal.aborted && (error as Error | null)?.name !== 'AbortError') {
@@ -451,40 +714,116 @@ export function ScriptView() {
         }
       } finally {
         stopWatchingEdits()
-        // 批次在此落地(而不是等空闲定时器):变更卡要等它发出后才长出来。
-        if (turnOpen) {
-          turnOpen = false
-          await history?.endAgentTurn()
-        }
-        // A newer action already took over the preview: leave its widget and its
-        // buffer alone, or this (older) request would blank the one on screen.
         if (abortRef.current === controller) {
-          clearPreview()
           abortRef.current = null
           previewBuffer.current = ''
         }
+        if (!reviewReady) {
+          setPendingRewrite((current) => (current?.requestId === requestId ? null : current))
+        }
       }
     },
-    [agent, editorRef, entityStore, episodeId, history, i18n.language, session, t],
+    [agent, editorRef, entityStore, episodeId, exitChangeDiff, i18n.language, session, t],
   )
 
-  // Esc stops a rewrite in flight (the same key also collapses the right panel;
-  // the two actions do not conflict).
+  const applyPendingRewrite = useCallback(async () => {
+    const pending = pendingRewrite
+    if (!pending || pending.phase !== 'review' || commitLock.current) return
+    const currentText = session.getBlockText(pending.snapshot.blockId as BlockId)
+    if (currentText !== pending.blockText) {
+      toast.error(t('script.ai.stale'))
+      setPendingRewrite(null)
+      return
+    }
+    const generated = normalizeRewriteFragment(pending.generated, {
+      prefix: pending.blockText.slice(0, pending.snapshot.from),
+      suffix: pending.blockText.slice(pending.snapshot.to),
+    })
+    if (generated === '') {
+      toast.error(t('script.ai.failed'))
+      setPendingRewrite(null)
+      return
+    }
+    const nextText = spliceSelection(
+      pending.blockText,
+      pending.snapshot.from,
+      pending.snapshot.to,
+      generated,
+    )
+    if (nextText === pending.blockText) {
+      setPendingRewrite(null)
+      return
+    }
+
+    commitLock.current = true
+    // This commit is one history turn. Quick actions keep their inline diff and
+    // are recorded for the history tab, but they do not create an Agent card.
+    // Nothing was recorded before approval.
+    history?.beginAgentTurn({
+      source: 'quick-action',
+      instruction: pending.instruction,
+      toolName: 'script_rewrite',
+    })
+    try {
+      const result = updateBlockTextRange(session, {
+        blockId: pending.snapshot.blockId as BlockId,
+        from: pending.snapshot.from,
+        to: pending.snapshot.to,
+        text: generated,
+      })
+      if (!result.ok) {
+        toast.error(t('script.ai.failed'))
+        return
+      }
+      setPendingRewrite(null)
+      setChangeDiff({
+        changes: [
+          {
+            blockId: pending.snapshot.blockId,
+            kind: 'update',
+            beforeText: pending.blockText,
+            afterText: nextText,
+          },
+        ],
+        onExit: exitChangeDiff,
+      })
+    } finally {
+      commitLock.current = false
+      await history?.endAgentTurn()
+    }
+  }, [exitChangeDiff, history, pendingRewrite, session, t])
+
+  // Esc cancels the processing state or discards a review that has not been
+  // approved. It never writes the proposal.
   useEffect(() => {
+    if (!pendingRewrite) return
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') abortRef.current?.abort()
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      discardPendingRewrite()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
+  }, [discardPendingRewrite, pendingRewrite])
 
-  // Leaving the episode (or the view) abandons the rewrite: the preview and its
+  // A proposal is anchored to the live editor. Switching to the storyboard or
+  // the history preview retires that surface; dropping the proposal is safer
+  // than re-attaching it to an editor rebuilt from a different document.
+  useEffect(() => {
+    if (pendingRewrite && (subView !== 'script' || historyOpen)) {
+      discardPendingRewrite()
+    }
+  }, [discardPendingRewrite, historyOpen, pendingRewrite, subView])
+
+  // Leaving the episode (or the view) abandons the rewrite: the proposal and its
   // offsets belong to a document that is gone. An open composer for that
   // episode goes with it — its anchors no longer name anything on screen.
   useEffect(() => {
+    setPendingRewrite(null)
     setCustomEdit(null)
     return () => {
       abortRef.current?.abort()
+      abortRef.current = null
       previewBuffer.current = ''
       // 离开本集/本视图后编辑器里不再有选区:聊天面板的待发卡片也跟着撤。
       clearSelectionContext()
@@ -494,12 +833,12 @@ export function ScriptView() {
   // The package's SelectionActionBarHost owns the snapshot and the close/refocus
   // behaviour; this wrapper is the dispatcher that turns an action id into a
   // rewrite request (the registry slot is the documented way to take it over).
-  // `custom` / Cmd-J has no single replacement to stream: it opens the composer
-  // and continues in the PI panel instead.
+  // 预设动作走脚本快改;`custom`(含 Cmd-J 与浮条内输入)统一交给 Agent。
+  // 只有 Cmd-J 没带指令时才打开较大的输入框,提交后同样进入 Agent。
   const quickRewriteBar = useMemo<SelectionActionBarComponent>(
     () =>
       function QuickRewriteBar(props) {
-        // 选区快照既服务浮动操作条,也是 PI 输入区上方待发卡片的来源:
+        // 选区快照既服务浮动操作条,也是 PI 输入框内待发卡片的来源:
         // 打开指令框后操作条会把快照清空,但指令框仍代表这次选区,所以
         // 有 customEdit 时以它为准。
         const pending = customEdit ?? props.selection
@@ -521,14 +860,19 @@ export function ScriptView() {
         return (
           <SelectionActionBar
             {...props}
-            onAction={(action, tone) => {
+            onAction={(action, tone, instruction) => {
               const snapshot = props.selection
               // Close first: no bar should hang over the text (or the composer)
               // while the next step runs; focus stays where it was.
               props.onAction(action, tone)
               if (!snapshot) return
               if (action === 'custom') {
-                setCustomEdit(snapshot)
+                const text = instruction?.trim()
+                if (text) {
+                  requestAgentPrompt(buildSelectionPrompt(snapshot, episodeId, text))
+                } else {
+                  setCustomEdit(snapshot)
+                }
                 return
               }
               void runQuickRewrite(snapshot, action, tone)
@@ -536,9 +880,38 @@ export function ScriptView() {
           />
         )
       },
-    [customEdit, runQuickRewrite],
+    [customEdit, episodeId, runQuickRewrite],
   )
   useEffect(() => registerScriptComponents({ selectionActions: quickRewriteBar }), [quickRewriteBar])
+
+  // The editor still holds `blockText` while a rewrite is pending. The
+  // proposal diff therefore receives before/after text while the document is
+  // on the "before" side. Until the stream finishes there is no proposal yet,
+  // so keep the editor read-only with an empty diff rather than prematurely
+  // striking through the user's selected text.
+  const proposalDiff = useMemo(() => {
+    if (!pendingRewrite) return undefined
+    if (pendingRewrite.phase === 'streaming') return STREAMING_PROPOSAL_DIFF
+    const nextText = spliceSelection(
+      pendingRewrite.blockText,
+      pendingRewrite.snapshot.from,
+      pendingRewrite.snapshot.to,
+      pendingRewrite.generated,
+    )
+    return {
+      changes: [
+        {
+          blockId: pendingRewrite.snapshot.blockId,
+          kind: 'update' as const,
+          beforeText: pendingRewrite.blockText,
+          afterText: nextText,
+        },
+      ],
+      onExit: () => {},
+      dismissible: false,
+      mode: 'proposal' as const,
+    }
+  }, [pendingRewrite])
 
   const changeFormat = (next: ScriptFormat) => {
     setPreferredFormat(session, next)
@@ -575,9 +948,19 @@ export function ScriptView() {
       <ScriptHistoryPanel
         batches={historyBatches.batches}
         scale={historyScale}
-        onScaleChange={setHistoryScale}
-        selectedBucketStart={selectedBucketStart}
-        onSelectBucket={setSelectedBucketStart}
+        onScaleChange={(scale) => {
+          setHistoryScale(scale)
+          // Keep the selected moment, re-bucket it at the new scale: the row's
+          // old end belongs to the previous aggregation and would diff a
+          // partial window.
+          setSelectedBucket((current) => {
+            if (!current) return null
+            const start = bucketStart(current.start, scale, new Date().getTimezoneOffset())
+            return { start, end: start + bucketWidthMs(scale) }
+          })
+        }}
+        selectedBucketStart={selectedBucket?.start ?? null}
+        onSelectBucket={(start, end) => setSelectedBucket({ start, end })}
         incomplete={historyBatches.incomplete}
         loading={historyBatches.loading}
       />
@@ -722,8 +1105,29 @@ export function ScriptView() {
           <StoryboardPage episodeId={episodeId} />
         ) : historyOpen ? (
           <div className="flex min-h-0 flex-1 flex-col" data-testid="script-history-preview">
-            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-6 py-1.5 text-xs text-muted-foreground">
-              <span>{t('script.history.title')}</span>
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border/70 bg-background/80 px-6 py-2 text-xs text-muted-foreground backdrop-blur">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="font-medium text-foreground">{t('script.history.title')}</span>
+                {selectedBucket !== null && !historyPreview.loading && !historyPreview.error ? (
+                  historyPreview.changes.length > 0 ? (
+                    <>
+                      <span
+                        data-testid="script-history-diff-summary"
+                        className="rounded-full bg-muted px-2 py-0.5 text-[11px]"
+                      >
+                        {t('script.history.preview.diffCount', {
+                          count: historyPreview.changes.length,
+                        })}
+                      </span>
+                      <DiffLegend />
+                    </>
+                  ) : (
+                    <span data-testid="script-history-diff-none">
+                      {t('script.history.preview.diffNone')}
+                    </span>
+                  )
+                ) : null}
+              </div>
               <Button
                 type="button"
                 size="sm"
@@ -754,6 +1158,7 @@ export function ScriptView() {
                     lease={null}
                     entityDictionary={entityStore}
                     editorRef={editorRef}
+                    diff={historyDiff}
                   />
                 ) : (
                   <p
@@ -775,7 +1180,30 @@ export function ScriptView() {
         ) : (
           <div className="flex min-h-0 flex-1">
             <div className="min-h-0 flex-1 overflow-auto">
-              <div className="px-6 py-16">
+              {pendingRewrite ? (
+                <div
+                  ref={rewriteGateRef}
+                  data-testid="dl-rewrite-gate-anchor"
+                  className="dl-rewrite-gate-anchor"
+                  style={
+                    rewriteGateBox
+                      ? {
+                          top: rewriteGateBox.top,
+                          left: rewriteGateBox.left,
+                          width: rewriteGateBox.width,
+                        }
+                      : { visibility: 'hidden' }
+                  }
+                >
+                  <RewriteGate
+                    phase={pendingRewrite.phase}
+                    onCancel={discardPendingRewrite}
+                    onDiscard={discardPendingRewrite}
+                    onApply={() => void applyPendingRewrite()}
+                  />
+                </div>
+              ) : null}
+              <div className={changeDiff ? 'px-6 py-8' : 'px-6 py-16'}>
                 <ScriptEditor
                   session={session}
                   episodeId={episodeId}
@@ -783,7 +1211,7 @@ export function ScriptView() {
                   entityDictionary={entityStore}
                   editorRef={editorRef}
                   paged={paged}
-                  diff={changeDiff ?? undefined}
+                  diff={proposalDiff ?? changeDiff ?? undefined}
                 />
               </div>
             </div>
@@ -797,8 +1225,6 @@ export function ScriptView() {
           key={`${customEdit.blockId}:${customEdit.from}:${customEdit.to}`}
           snapshot={customEdit}
           onSubmit={(instruction) => {
-            // 消息文本带上引用的选区,结构化锚点随 `data-selection` 一起发出;
-            // 面板由 PiChat 的既有待发消息机制打开。
             requestAgentPrompt(buildSelectionPrompt(customEdit, episodeId, instruction))
             setCustomEdit(null)
           }}

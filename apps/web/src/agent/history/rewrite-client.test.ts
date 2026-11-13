@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import type { AgentClientConfig } from '../api.js'
-import { requestRewrite, spliceSelection } from './rewrite-client.js'
+import { normalizeRewriteFragment, requestRewrite, spliceSelection } from './rewrite-client.js'
 import type { RewriteRequest } from './rewrite-client.js'
 
 const encoder = new TextEncoder()
@@ -26,7 +26,12 @@ const request: RewriteRequest = {
   action: 'polish',
   instruction: '润色:提升表达',
   locale: 'zh-CN',
-  selection: { text: '她推开窗。', blockType: 'action' },
+  selection: {
+    text: '她推开窗。',
+    blockType: 'action',
+    prefix: '雨停了。',
+    suffix: '她关上门。',
+  },
   context: {
     episodeTitle: '暗河',
     sceneHeading: '内景. 旧货码头 - 夜',
@@ -56,6 +61,33 @@ test('splices at the block edges without touching the rest', () => {
   expect(spliceSelection('她推开窗。', 0, 1, '他')).toBe('他推开窗。')
   expect(spliceSelection('她推开窗。', 5, 5, '风灌进来。')).toBe('她推开窗。风灌进来。')
   expect(spliceSelection('她推开窗。', 0, 5, '')).toBe('')
+})
+
+test('drops surrounding context when the model echoes a block boundary', () => {
+  expect(
+    normalizeRewriteFragment('雨停了。她轻轻推开窗。她关上门。', {
+      prefix: '雨停了。',
+      suffix: '她关上门。',
+    }),
+  ).toBe('她轻轻推开窗。')
+  expect(
+    normalizeRewriteFragment('她轻轻推开窗。', {
+      prefix: '雨停了。',
+      suffix: '她关上门。',
+    }),
+  ).toBe('她轻轻推开窗。')
+  expect(
+    normalizeRewriteFragment('她轻轻推开窗。她关上门。', {
+      prefix: '',
+      suffix: '她关上门。',
+    }),
+  ).toBe('她轻轻推开窗。')
+  expect(
+    normalizeRewriteFragment('雨停了。她轻轻推开窗。', {
+      prefix: '雨停了。',
+      suffix: '',
+    }),
+  ).toBe('她轻轻推开窗。')
 })
 
 test('streams chunks from the rewrite endpoint', async () => {
@@ -95,7 +127,12 @@ test('posts the server rewrite contract verbatim', async () => {
     action: 'polish',
     instruction: '润色:提升表达',
     locale: 'zh-CN',
-    selection: { text: '她推开窗。', blockType: 'action' },
+    selection: {
+      text: '她推开窗。',
+      blockType: 'action',
+      prefix: '雨停了。',
+      suffix: '她关上门。',
+    },
     context: {
       episodeTitle: '暗河',
       sceneHeading: '内景. 旧货码头 - 夜',

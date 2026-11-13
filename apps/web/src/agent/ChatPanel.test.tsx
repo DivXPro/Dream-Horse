@@ -6,7 +6,11 @@ import { toast } from 'sonner'
 import { initI18n } from '../i18n/index.js'
 import { ChatPanel } from './ChatPanel.js'
 import { clearSelectionContext, publishSelectionContext } from './selection-context.js'
-import { useDiffRequest } from './history/diff-request.js'
+import {
+  clearDiffRequest,
+  setActiveDiffBatch,
+  useDiffRequest,
+} from './history/diff-request.js'
 import {
   clearSelectionRequest,
   useSelectionRequest,
@@ -26,6 +30,8 @@ afterEach(() => {
   // 待发选区与选区请求都是模块级 store:不清掉会溜到本文件的下一个用例。
   clearSelectionContext()
   clearSelectionRequest()
+  clearDiffRequest()
+  setActiveDiffBatch(null)
 })
 
 beforeEach(async () => {
@@ -103,7 +109,7 @@ function renderPanel(
 }
 
 function typeAndSend(text: string) {
-  fireEvent.change(screen.getByPlaceholderText(/让 Dream Loom（织梦机）帮你/), { target: { value: text } })
+  fireEvent.change(screen.getByPlaceholderText(/让 Dream Loom 帮你/), { target: { value: text } })
   fireEvent.click(screen.getByRole('button', { name: '发送' }))
 }
 
@@ -116,7 +122,7 @@ describe('ChatPanel', () => {
       return jsonResponse({}, 404)
     }) as unknown as typeof fetch
     renderPanel(fetchFn)
-    expect(await screen.findByPlaceholderText(/梳理故事、打磨人物、设计分镜/)).toBeDefined()
+    expect(await screen.findByPlaceholderText(/梳理故事与分镜/)).toBeDefined()
   })
 
   test('流式错误出现重试按钮,点击 regenerate 重新请求', async () => {
@@ -248,7 +254,7 @@ describe('ChatPanel', () => {
     expect(fail.activateSession).not.toHaveBeenCalled()
   })
 
-  test('输入区为 Metal Prompt Bar 布局:左侧附件按钮,右侧金属发送按钮', async () => {
+  test('输入区为 Beautiful UI Prompt Bar 布局:左侧加号,右侧方形发送按钮', async () => {
     const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url.includes('/messages')) return jsonResponse({ messages: [] })
@@ -257,11 +263,11 @@ describe('ChatPanel', () => {
     renderPanel(fetchFn)
     await screen.findByText(/我是 Dream Loom（织梦机）/)
 
-    // 整体为一张圆角卡片容器(spectrum metal-prompt-bar 的 22px 卡片)。
+    // 整体为一张紧凑圆角卡片容器。
     const composer = screen.getByTestId('pi-composer')
-    expect(composer).toHaveClass('rounded-[22px]')
+    expect(composer).toHaveClass('rounded-[14px]')
 
-    // 左侧:仅附件一个按钮(chips 位),点击唤起隐藏的文件选择 input;
+    // 左侧:加号用于添加附件,点击唤起隐藏的文件选择 input;
     // 它在 DOM 上先于发送按钮(左→右顺序)。
     const attach = screen.getByRole('button', { name: '附件' })
     expect(attach.compareDocumentPosition(screen.getByRole('button', { name: '发送' })) &
@@ -272,11 +278,28 @@ describe('ChatPanel', () => {
     expect(clickSpy).toHaveBeenCalledTimes(1)
     clickSpy.mockRestore()
 
-    // 右侧:金属质感发送按钮(类钩子 + 图标),空输入禁用;发送语义不变。
+    // 右侧:方形深色发送按钮,空输入禁用;发送语义不变。
     const send = screen.getByRole('button', { name: '发送' })
-    expect(send).toHaveClass('dl-metal-send')
+    expect(send).toHaveClass('rounded-lg', 'bg-foreground')
     expect(send.querySelector('svg')).not.toBeNull()
     expect(send).toBeDisabled()
+  })
+
+  test('输入换行后 Prompt Bar 把输入区抬到控制行上方', async () => {
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/messages')) return jsonResponse({ messages: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+    renderPanel(fetchFn)
+    await screen.findByText(/我是 Dream Loom（织梦机）/)
+
+    const composer = screen.getByTestId('pi-composer')
+    const textarea = screen.getByPlaceholderText(/让 Dream Loom 帮你/)
+    expect(composer).not.toHaveAttribute('data-expanded')
+    fireEvent.change(textarea, { target: { value: '第一行\n第二行' } })
+    expect(composer).toHaveAttribute('data-expanded', 'true')
+    expect(textarea).toHaveClass('col-span-full', 'row-start-1')
   })
 
   test('空白占位文本折行时,输入一行文字不改变输入框高度', async () => {
@@ -294,7 +317,7 @@ describe('ChatPanel', () => {
       }) as unknown as typeof fetch
       renderPanel(fetchFn)
       await screen.findByText(/我是 Dream Loom（织梦机）/)
-      const textarea = screen.getByPlaceholderText(/让 Dream Loom（织梦机）帮你/)
+      const textarea = screen.getByPlaceholderText(/让 Dream Loom 帮你/)
       const emptyHeight = textarea.style.height
       fireEvent.change(textarea, { target: { value: '测' } })
       expect(textarea.style.height).toBe(emptyHeight)
@@ -328,6 +351,42 @@ describe('ChatPanel', () => {
     expect(messages.at(-1)?.parts).toEqual([expect.objectContaining({ type: 'file', filename: 'note.txt', mediaType: 'text/plain' })])
   })
 
+  test('拖拽文件到输入框会注册草稿并上传', async () => {
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/attachments') && init?.method === 'POST') {
+        return jsonResponse({
+          attachment: {
+            id: 'a1',
+            originalName: 'dropped.txt',
+            mimeType: 'text/plain',
+            sizeBytes: 7,
+            createdAt: 1,
+            downloadUrl: 'http://localhost/api/dramas/dreamloom/agent/sessions/s1/attachments/a1/content',
+          },
+        }, 201)
+      }
+      if (url.includes('/messages')) return jsonResponse({ messages: [] })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+    const panel = renderPanel(fetchFn, null)
+    await screen.findByText(/我是 Dream Loom（织梦机）/)
+
+    const composer = screen.getByTestId('pi-composer')
+    const file = new File(['dropped'], 'dropped.txt', { type: 'text/plain' })
+    const dataTransfer = { types: ['Files'], files: [file], dropEffect: 'none' }
+
+    fireEvent.dragEnter(composer, { dataTransfer })
+    expect(composer).toHaveAttribute('data-dragging', 'true')
+    fireEvent.dragOver(composer, { dataTransfer })
+    fireEvent.drop(composer, { dataTransfer })
+
+    expect(await screen.findByText('dropped.txt')).toBeDefined()
+    expect(panel.ensureSession).toHaveBeenCalled()
+    expect(composer).not.toHaveAttribute('data-dragging')
+  })
+
   test('uploading and failed drafts block sending; removing a failure unblocks it', async () => {
     let resolveUpload!: (response: Response) => void
     const pending = new Promise<Response>((resolve) => { resolveUpload = resolve })
@@ -344,7 +403,7 @@ describe('ChatPanel', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: '发送' })).toBeDisabled())
     resolveUpload(new Response('failed', { status: 500 }))
     await screen.findByRole('button', { name: '重试 bad.txt' })
-    fireEvent.change(screen.getByPlaceholderText(/让 Dream Loom（织梦机）帮你/), { target: { value: 'hello' } })
+    fireEvent.change(screen.getByPlaceholderText(/让 Dream Loom 帮你/), { target: { value: 'hello' } })
     expect(screen.getByRole('button', { name: '发送' })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: '移除 bad.txt' }))
     expect(screen.getByRole('button', { name: '发送' })).toBeEnabled()
@@ -366,7 +425,7 @@ describe('ChatPanel', () => {
     const fetchFn = mockFetch as unknown as typeof fetch
     renderPanel(fetchFn, null, ensureSession)
     await screen.findByText(/我是 Dream Loom（织梦机）/)
-    fireEvent.change(screen.getByPlaceholderText(/让 Dream Loom（织梦机）帮你/), { target: { value: 'hi' } })
+    fireEvent.change(screen.getByPlaceholderText(/让 Dream Loom 帮你/), { target: { value: 'hi' } })
     expect(screen.getByRole('button', { name: '发送' })).toBeEnabled()
     fireEvent.change(screen.getByLabelText('选择附件'), { target: { files: [new File(['hello'], 'note.txt', { type: 'text/plain' })] } })
     // 会话创建尚未完成,但上传中草稿已同步注册:即使有文本也禁止发送。
@@ -459,7 +518,7 @@ describe('ChatPanel', () => {
     await screen.findByText(/我是 Dream Loom（织梦机）/)
     fireEvent.change(screen.getByLabelText('选择附件'), { target: { files: [new File(['hello'], 'note.txt', { type: 'text/plain' })] } })
     await waitFor(() => expect(screen.getByRole('button', { name: '发送' })).toBeEnabled())
-    fireEvent.change(screen.getByPlaceholderText(/让 Dream Loom（织梦机）帮你/), { target: { value: 'hi' } })
+    fireEvent.change(screen.getByPlaceholderText(/让 Dream Loom 帮你/), { target: { value: 'hi' } })
     // 点击移除后 DELETE 挂起:草稿仍在,但发送被阻塞;重复点击只发一次 DELETE。
     fireEvent.click(screen.getByRole('button', { name: '移除 note.txt' }))
     expect(screen.getByRole('button', { name: '发送' })).toBeDisabled()
@@ -663,7 +722,7 @@ describe('ChatPanel', () => {
     await screen.findByText(/我是 Dream Loom（织梦机）/)
     typeAndSend('先处理这条')
     await waitFor(() => expect(chatBodies).toHaveLength(1))
-    fireEvent.change(screen.getByPlaceholderText(/让 Dream Loom（织梦机）帮你/), { target: { value: '保留这条草稿' } })
+    fireEvent.change(screen.getByPlaceholderText(/让 Dream Loom 帮你/), { target: { value: '保留这条草稿' } })
 
     view.rerender(panel(prompt))
     await act(async () => {
@@ -681,13 +740,13 @@ describe('ChatPanel', () => {
       parts: Array<{ type: string; text?: string }>
     }>
     expect(messages.at(-1)).toMatchObject({ role: 'user', parts: [{ type: 'text', text: prompt }] })
-    expect(screen.getByPlaceholderText(/让 Dream Loom（织梦机）帮你/)).toHaveValue('保留这条草稿')
+    expect(screen.getByPlaceholderText(/让 Dream Loom 帮你/)).toHaveValue('保留这条草稿')
     expect(onPendingPromptSent).toHaveBeenCalledTimes(1)
   })
 })
 
 /**
- * Minimal recorder stand-in: the strip only reads `getRecentBatches` and
+ * Minimal recorder stand-in: the change feed only reads `getRecentBatches` and
  * subscribes for updates; the recorder's own behaviour is tested in
  * `history/recorder.test.ts`.
  */
@@ -721,10 +780,23 @@ const changeBatch: HistoryBatchSummary = {
   blockCount: 2,
 }
 
+function timelineFetch(messages: UIMessage[]): typeof fetch {
+  return vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.includes('/attachments')) return jsonResponse({ attachments: [] })
+    if (url.includes('/messages')) return jsonResponse({ messages })
+    return jsonResponse({}, 404)
+  }) as unknown as typeof fetch
+}
+
 /** Proves a diff request reached the cross-component store. */
 function DiffProbe() {
-  const batchId = useDiffRequest()
-  return <span data-testid="dl-diff-probe">{batchId ?? 'none'}</span>
+  const request = useDiffRequest()
+  return (
+    <span data-testid="dl-diff-probe">
+      {request ? `${request.action}:${request.batchId}` : 'none'}
+    </span>
+  )
 }
 
 function renderWithHistory(
@@ -747,29 +819,105 @@ function renderWithHistory(
 }
 
 describe('ChatPanel 剧本变更卡', () => {
-  test('输入区上方按最近批次列出摘要行', async () => {
+  test('变更卡出现在对话信息流内,不再占用输入区上方', async () => {
     renderWithHistory(stubHistory([changeBatch]))
 
-    const strip = await screen.findByTestId('dl-change-strip')
-    expect(within(strip).getAllByTestId('dl-change-card')).toHaveLength(1)
-    expect(strip).toHaveTextContent('2')
-    expect(strip).toHaveTextContent('精简')
-    // 摘要行在输入区之上。
-    expect(strip.compareDocumentPosition(screen.getByTestId('pi-composer')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  })
-
-  test('没有批次时不渲染卡片条', async () => {
-    renderWithHistory(stubHistory([]))
-    await screen.findByTestId('pi-composer')
+    const feed = await screen.findByTestId('dl-change-feed')
+    expect(within(feed).getAllByTestId('dl-change-card')).toHaveLength(1)
+    expect(feed).toHaveTextContent('2')
+    expect(feed).toHaveTextContent('精简')
+    expect(screen.getByTestId('dl-message-scroll')).toContainElement(feed)
     expect(screen.queryByTestId('dl-change-strip')).toBeNull()
   })
 
-  test('「在剧本中查看」切到该批所属剧集并投递 diff 请求', async () => {
+  test('agent 变更卡按 agentMessageId 插在对应回复之后,不堆到信息流底部', async () => {
+    const first = {
+      ...changeBatch,
+      id: 'b1',
+      instruction: '第一处变更',
+      agentMessageId: 'a1',
+      startedAt: changeBatch.startedAt,
+    }
+    const second = {
+      ...changeBatch,
+      id: 'b2',
+      instruction: '第二处变更',
+      agentMessageId: 'a2',
+      startedAt: changeBatch.startedAt + 60_000,
+    }
+    const messages: UIMessage[] = [
+      { id: 'u1', role: 'user', parts: [{ type: 'text', text: '先改第一处' }] },
+      { id: 'a1', role: 'assistant', parts: [{ type: 'text', text: '第一处改好了' }] },
+      { id: 'u2', role: 'user', parts: [{ type: 'text', text: '再改第二处' }] },
+      { id: 'a2', role: 'assistant', parts: [{ type: 'text', text: '第二处改好了' }] },
+    ]
+    renderWithHistory(stubHistory([second, first]), timelineFetch(messages))
+
+    const feeds = await screen.findAllByTestId('dl-change-feed')
+    const firstFeed = feeds.find((feed) => feed.dataset['messageId'] === 'a1')!
+    const secondFeed = feeds.find((feed) => feed.dataset['messageId'] === 'a2')!
+    expect(firstFeed).toHaveTextContent('第一处变更')
+    expect(firstFeed).not.toHaveTextContent('第二处变更')
+    expect(secondFeed).toHaveTextContent('第二处变更')
+
+    const firstAnswer = screen.getByText('第一处改好了').closest('[data-role="assistant"]')!
+    const secondQuestion = screen.getByText('再改第二处').closest('[data-role="user"]')!
+    const secondAnswer = screen.getByText('第二处改好了').closest('[data-role="assistant"]')!
+    expect(
+      firstAnswer.compareDocumentPosition(firstFeed) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(
+      firstFeed.compareDocumentPosition(secondQuestion) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(
+      secondAnswer.compareDocumentPosition(secondFeed) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+
+  test('回退卡跟随原变更插在同一条回复后', async () => {
+    const change = { ...changeBatch, id: 'b1', instruction: '原变更', agentMessageId: 'a1' }
+    const revert = {
+      ...changeBatch,
+      id: 'r1',
+      source: 'revert' as const,
+      instruction: null,
+      agentMessageId: null,
+      revertOf: 'b1',
+      startedAt: changeBatch.startedAt + 60_000,
+    }
+    const messages: UIMessage[] = [
+      { id: 'u1', role: 'user', parts: [{ type: 'text', text: '改一下' }] },
+      { id: 'a1', role: 'assistant', parts: [{ type: 'text', text: '改好了' }] },
+    ]
+    renderWithHistory(stubHistory([revert, change]), timelineFetch(messages))
+
+    const feed = await screen.findByTestId('dl-change-feed')
+    expect(feed).toHaveAttribute('data-message-id', 'a1')
+    expect(within(feed).getAllByTestId('dl-change-card')).toHaveLength(2)
+    expect(within(feed).getAllByTestId('dl-change-summary')[0]).toHaveTextContent('原变更')
+    expect(within(feed).getAllByTestId('dl-change-revert')[1]).toHaveAccessibleName('已回退')
+  })
+
+  test('没有批次时不渲染变更流', async () => {
+    renderWithHistory(stubHistory([]))
+    await screen.findByTestId('pi-composer')
+    expect(screen.queryByTestId('dl-change-feed')).toBeNull()
+  })
+
+  test('「显示变更」切到该批所属剧集,再按一次隐藏 diff', async () => {
     renderWithHistory(stubHistory([changeBatch]))
     fireEvent.click(await screen.findByTestId('dl-change-show'))
 
     expect(location.hash).toBe('#/dramas/dreamloom/episodes/ep1')
-    expect(screen.getByTestId('dl-diff-probe')).toHaveTextContent('b1')
+    expect(screen.getByTestId('dl-diff-probe')).toHaveTextContent('show:b1')
+
+    // ScriptView 加载完成后会把 active batch 回写;卡片据此切成「隐藏变更」。
+    act(() => setActiveDiffBatch('b1'))
+    const hide = screen.getByTestId('dl-change-show')
+    expect(hide).toHaveTextContent('隐藏变更')
+    fireEvent.click(hide)
+    expect(screen.getByTestId('dl-diff-probe')).toHaveTextContent('hide:b1')
+    expect(screen.getByTestId('dl-change-show')).toHaveTextContent('显示变更')
   })
 
   test('「回退」写回文本,并把被跳过的块数说给用户', async () => {
@@ -819,10 +967,30 @@ describe('ChatPanel 剧本变更卡', () => {
       stubHistory([changeBatch, { ...changeBatch, id: 'm1', source: 'manual', instruction: null }]),
     )
 
-    const strip = await screen.findByTestId('dl-change-strip')
-    // 修正案 1 只枚举 agent / quick-action / revert;手动输入属于用户自己的手。
-    expect(within(strip).getAllByTestId('dl-change-card')).toHaveLength(1)
-    expect(strip).toHaveTextContent('精简')
+    const feed = await screen.findByTestId('dl-change-feed')
+    // 手动输入属于用户自己的手,不占用 Agent 信息流。
+    expect(within(feed).getAllByTestId('dl-change-card')).toHaveLength(1)
+    expect(feed).toHaveTextContent('精简')
+  })
+
+  test('快捷动作已有编辑器内 diff 与审批,不再生成 Agent 变更卡', async () => {
+    renderWithHistory(
+      stubHistory([
+        changeBatch,
+        {
+          ...changeBatch,
+          id: 'q1',
+          source: 'quick-action',
+          instruction: '润色',
+          agentMessageId: null,
+        },
+      ]),
+    )
+
+    const feed = await screen.findByTestId('dl-change-feed')
+    expect(within(feed).getAllByTestId('dl-change-card')).toHaveLength(1)
+    expect(feed).toHaveTextContent('精简')
+    expect(feed).not.toHaveTextContent('润色')
   })
 
   test('回退失败时提示失败,卡片保持可点', async () => {
@@ -839,34 +1007,48 @@ describe('ChatPanel 剧本变更卡', () => {
     // 写失败要说「回退失败」,不能冒用加载失败的文案。
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('回退失败,剧本没有改动'))
     await waitFor(() => expect(revertButton).toBeEnabled())
-    expect(revertButton).toHaveTextContent('回退')
-    expect(revertButton).not.toHaveTextContent('已回退')
+    expect(revertButton).toHaveAccessibleName('回退')
+    expect(screen.getByTestId('dl-change-show')).toBeEnabled()
   })
 
-  test('同时回退两张卡时两张都保持「回退中」', async () => {
-    const pending: Array<() => void> = []
-    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input)
-      if (url.includes('/history/batches/') && url.endsWith('/events')) {
-        await new Promise<void>((resolve) => pending.push(resolve))
-        return jsonResponse({ batch: { ...changeBatch, blockCount: 0 }, events: [] })
-      }
-      return jsonResponse({ messages: [], attachments: [] })
-    }) as unknown as typeof fetch
-    renderWithHistory(stubHistory([changeBatch, { ...changeBatch, id: 'b2' }]), fetchFn)
+  test('只有信息流里最后一个未回退的 change 可以回退', async () => {
+    const newest = {
+      ...changeBatch,
+      id: 'b2',
+      startedAt: changeBatch.startedAt + 60_000,
+    }
+    renderWithHistory(stubHistory([newest, changeBatch]))
 
     const buttons = await screen.findAllByTestId('dl-change-revert')
-    fireEvent.click(buttons[0]!)
-    fireEvent.click(buttons[1]!)
+    // Feed is chronological: older b1 first, newest b2 last.
+    expect(buttons[0]).toBeDisabled()
+    expect(buttons[1]).toBeEnabled()
+  })
 
-    // 单槽状态会让后一次回退把前一张的「回退中…」抹掉。
-    await waitFor(() => {
-      expect(buttons[0]).toHaveTextContent('回退中')
-      expect(buttons[1]).toHaveTextContent('回退中')
-    })
-    await act(async () => {
-      for (const resolve of pending) resolve()
-    })
+  test('最后一个 change 回退后,倒数第二个 change 才可回退', async () => {
+    const first = changeBatch
+    const second = {
+      ...changeBatch,
+      id: 'b2',
+      startedAt: changeBatch.startedAt + 60_000,
+    }
+    const revertOfSecond = {
+      ...changeBatch,
+      id: 'r2',
+      source: 'revert' as const,
+      revertOf: second.id,
+      startedAt: changeBatch.startedAt + 120_000,
+    }
+    renderWithHistory(stubHistory([revertOfSecond, second, first]))
+
+    const buttons = await screen.findAllByTestId('dl-change-revert')
+    expect(buttons[0]).toBeEnabled()
+    expect(buttons[1]).toBeDisabled()
+    expect(buttons[2]).toBeDisabled()
+    const showButtons = screen.getAllByTestId('dl-change-show')
+    // 原变更与回退记录都不能再重新打开 diff。
+    expect(showButtons[1]).toBeDisabled()
+    expect(showButtons[2]).toBeDisabled()
   })
 })
 
@@ -893,19 +1075,21 @@ describe('ChatPanel 剧本选区待发卡', () => {
     renderPanel(fetchFn)
   }
 
-  test('发布中的选区显示在输入区上方,移除后消失', async () => {
+  test('发布中的选区显示在输入框内,移除后消失', async () => {
     renderWithSelection()
-    await screen.findByPlaceholderText(/让 Dream Loom（织梦机）帮你/)
+    await screen.findByPlaceholderText(/让 Dream Loom 帮你/)
     expect(screen.queryByTestId('dl-selection-card')).toBeNull()
 
     act(() => publishSelectionContext(selection))
 
-    const card = screen.getByTestId('dl-selection-card')
+    const card = await screen.findByTestId('dl-selection-card')
     expect(card).toHaveAttribute('data-variant', 'pending')
-    expect(card).toHaveTextContent('雨水顺着铁皮屋顶滴落。')
-    // 卡片在 composer 之前(视口上方),不是气泡里。
+    expect(card).toHaveTextContent('雨水顺着铁皮屋顶滴落…')
+    expect(card).not.toHaveTextContent('动作')
+    // 卡片在 composer 内部,与附件 chip 共用待发区。
     const composer = screen.getByTestId('pi-composer')
-    expect(card.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(composer.contains(card)).toBe(true)
+    expect(card.closest('[data-testid="pi-attachments"]')).not.toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: '移除选区' }))
     expect(screen.queryByTestId('dl-selection-card')).toBeNull()
@@ -913,12 +1097,12 @@ describe('ChatPanel 剧本选区待发卡', () => {
 
   test('点击待发卡片请求在剧本里选中这段范围', async () => {
     renderWithSelection()
-    await screen.findByPlaceholderText(/让 Dream Loom（织梦机）帮你/)
+    await screen.findByPlaceholderText(/让 Dream Loom 帮你/)
     act(() => publishSelectionContext(selection))
     // 请求探针跟随面板渲染,读模块级 store 的当前值。
     render(<SelectionRequestProbe />)
 
-    fireEvent.click(screen.getByRole('button', { name: '在剧本中选中' }))
+    fireEvent.click(await screen.findByRole('button', { name: '在剧本中选中' }))
 
     await waitFor(() =>
       expect(screen.getByTestId('selection-request')).toHaveTextContent(
@@ -929,9 +1113,9 @@ describe('ChatPanel 剧本选区待发卡', () => {
 
   test('发送消息会清掉待发选区', async () => {
     renderWithSelection()
-    await screen.findByPlaceholderText(/让 Dream Loom（织梦机）帮你/)
+    await screen.findByPlaceholderText(/让 Dream Loom 帮你/)
     act(() => publishSelectionContext(selection))
-    expect(screen.getByTestId('dl-selection-card')).toBeInTheDocument()
+    expect(await screen.findByTestId('dl-selection-card')).toBeInTheDocument()
 
     typeAndSend('hi')
     await screen.findByText('你好')

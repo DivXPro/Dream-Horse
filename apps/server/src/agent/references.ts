@@ -53,7 +53,10 @@ function selectionLines(parts: UIMessage['parts']): string[] {
     const quote = preview?.replace(/\s+/g, ' ').trim() ?? ''
     for (const anchor of anchors) {
       const base = `选区引用: episodeId=${episodeId}, blockId=${anchor.blockId}, chars ${anchor.from}-${anchor.to}`
-      lines.push(quote === '' ? base : `${base}, 原文「${quote}」`)
+      const line = quote === '' ? base : `${base}, 原文「${quote}」`
+      lines.push(
+        `${line}。改写这段选区时调用 update_block_range,并原样使用以上 blockId/from/to;text 只放选区内的替换文字,不要用 update_block 改写整块。`,
+      )
     }
   }
   return lines

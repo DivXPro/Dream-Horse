@@ -703,6 +703,32 @@
   border-radius: 2px;
 }
 
+/* A selection stays legible while the user types into the selection bar or the
+   agent composer: the browser's inactive DOM selection drops its background,
+   so the extension decorates the same range with this quieter fill. The inset
+   border keeps the range visible on low-contrast paper themes without making
+   it look like an active editing selection. */
+.dl-selection-persisted {
+  background: color-mix(in srgb, Highlight 38%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, Highlight 18%, transparent);
+  border-radius: 2px;
+}
+
+/* Inactive native selections and the structured-block DOM range use the same
+   faded treatment; active selections keep the browser's regular Highlight. */
+.ProseMirror:not(:focus) ::selection {
+  background: color-mix(in srgb, Highlight 38%, transparent);
+}
+
+.ProseMirror:not(:focus) [data-text-selected] {
+  background: color-mix(in srgb, Highlight 38%, transparent);
+  color: inherit;
+}
+
+::highlight(dl-text-selection) {
+  background-color: color-mix(in srgb, Highlight 38%, transparent);
+}
+
 /* Option popups (Base UI Select/Combobox): a floating panel below the edited
    segment; trigger/input keep the segment's plain-text look. Theme tokens keep
    the portaled popup consistent with the host in light and dark modes. */
@@ -1148,18 +1174,23 @@
   color: var(--accent-foreground, inherit);
   font-weight: 600;
 }
-/* Selection action bar: floats above the selected text, outside the ProseMirror
-   content. Same popover shell tokens as the format menu; open animation is the
-   popover motion token (150ms fade with a 0.98 micro-scale). */
+/* Selection action bar: a compact contextual pill above the selected text,
+   outside the ProseMirror content. It follows Beautiful UI's Selection Actions
+   hierarchy — inline prompt, primary edits, More menu — while the package
+   keeps its own positioning, keyboard and selection-preservation logic. */
 .dl-selection-bar {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
+  min-height: 36px;
+  max-width: calc(100vw - 16px);
   padding: 4px;
   background: var(--popover, #fff);
-  border: 1px solid var(--border, #d8dcd9);
-  border-radius: 10px;
-  box-shadow: var(--shadow-md, 0 6px 24px rgba(0, 0, 0, 0.16));
+  border: 1px solid color-mix(in oklab, var(--popover-foreground, #2a2f2c) 18%, transparent);
+  border-radius: 999px;
+  box-shadow:
+    0 1px 0 color-mix(in oklab, var(--popover-foreground, #2a2f2c) 10%, transparent),
+    0 16px 40px -22px rgba(0, 0, 0, 0.48);
   color: var(--popover-foreground, #2a2f2c);
   /* One font stack and size for the bar AND its dropdown: menu items only
      inherit, so an action label and a tone preset can never drift apart. */
@@ -1176,42 +1207,121 @@
     'Noto Sans',
     sans-serif
   );
-  font-size: 13px;
+  font-size: 12.5px;
   line-height: 1.25;
   z-index: 40;
-  animation: dl-selection-bar-in 150ms cubic-bezier(0.2, 0, 0, 1);
+  animation: dl-selection-bar-in 220ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 @keyframes dl-selection-bar-in {
   from {
     opacity: 0;
-    transform: translateX(-50%) scale(0.98);
+    transform: translateX(-50%) translateY(4px) scale(0.97);
   }
   to {
     opacity: 1;
-    transform: translateX(-50%) scale(1);
+    transform: translateX(-50%) translateY(0) scale(1);
   }
+}
+.dl-selection-prompt {
+  display: flex;
+  width: 148px;
+  height: 28px;
+  flex: none;
+  align-items: center;
+  padding-inline-start: 10px;
+  transition: width 320ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.dl-selection-bar[data-has-prompt] .dl-selection-prompt {
+  width: 228px;
+}
+.dl-selection-prompt input {
+  min-width: 0;
+  height: 100%;
+  flex: 1;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+}
+.dl-selection-prompt input::placeholder {
+  color: var(--muted-foreground, #6b7370);
+  opacity: 0.78;
+}
+.dl-selection-send {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  background: var(--popover-foreground, #2a2f2c);
+  color: var(--popover, #fff);
+  cursor: pointer;
+  transition:
+    opacity 120ms ease,
+    transform 120ms ease;
+}
+.dl-selection-send:hover {
+  opacity: 0.9;
+}
+.dl-selection-send:active {
+  transform: scale(0.94);
+}
+.dl-selection-send .dl-selection-icon {
+  color: inherit;
+}
+.dl-selection-send .dl-selection-icon > svg {
+  width: 14px;
+  height: 14px;
+}
+.dl-selection-divider {
+  width: 1px;
+  height: 16px;
+  flex: none;
+  margin: 0 2px;
+  background: var(--border, #d8dcd9);
 }
 .dl-selection-action {
   display: inline-flex;
+  height: 28px;
   align-items: center;
   gap: 5px;
   border: none;
   background: none;
-  padding: 5px 9px;
+  padding: 0 8px;
   font: inherit;
   font-size: inherit;
   font-weight: 400;
   line-height: inherit;
   color: inherit;
-  border-radius: 7px;
+  border-radius: 999px;
   cursor: pointer;
   white-space: nowrap;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    transform 80ms ease;
 }
 .dl-selection-action:hover {
   background: var(--accent, rgba(107, 115, 112, 0.12));
   color: var(--accent-foreground, inherit);
 }
-/* Trigger icon + caret: the glyph is decorative, the label carries the name. */
+.dl-selection-action:active {
+  background: var(--popover-foreground, #2a2f2c);
+  color: var(--popover, #fff);
+  transform: scale(0.96);
+}
+.dl-selection-action:active .dl-selection-icon {
+  color: inherit;
+}
+.dl-selection-action:focus-visible {
+  outline: 2px solid var(--ring, var(--popover-foreground, #2a2f2c));
+  outline-offset: -2px;
+}
+/* Trigger icon: the glyph is decorative, the label carries the name. */
 .dl-selection-icon {
   display: inline-flex;
   align-items: center;
@@ -1221,13 +1331,25 @@
 }
 .dl-selection-icon > svg {
   display: block;
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
 }
-.dl-selection-caret {
-  font-size: 10px;
-  line-height: 1;
+.dl-selection-action-more {
+  width: 28px;
+  flex: none;
+  justify-content: center;
+  padding: 0;
+}
+.dl-selection-more-icon {
+  display: inline-flex;
   color: var(--muted-foreground, #6b7370);
+  transition: transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.dl-selection-more-icon > span {
+  display: inline-flex;
+}
+.dl-selection-action-more[aria-expanded='true'] .dl-selection-more-icon {
+  transform: rotate(180deg);
 }
 /* Rewrite menu: a dropdown hanging under the trigger (the bar's own transform
    makes it the positioning context). Same shell look as the format menu; open
@@ -1237,33 +1359,37 @@
 }
 .dl-selection-menu {
   position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
+  top: calc(100% + 6px);
+  right: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  min-width: 148px;
+  min-width: 176px;
   padding: 4px;
   background: var(--popover, #fff);
-  border: 1px solid var(--border, #d8dcd9);
-  border-radius: 10px;
-  box-shadow: var(--shadow-md, 0 6px 24px rgba(0, 0, 0, 0.16));
+  border: 1px solid color-mix(in oklab, var(--popover-foreground, #2a2f2c) 18%, transparent);
+  border-radius: 12px;
+  box-shadow:
+    0 1px 0 color-mix(in oklab, var(--popover-foreground, #2a2f2c) 10%, transparent),
+    0 16px 38px -20px rgba(0, 0, 0, 0.46);
   font: inherit;
-  animation: dl-selection-drop-in 150ms cubic-bezier(0.2, 0, 0, 1);
+  animation: dl-selection-drop-in 180ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 @keyframes dl-selection-drop-in {
   from {
     opacity: 0;
-    transform: scale(0.98);
+    transform: translateY(-3px) scale(0.98);
   }
   to {
     opacity: 1;
-    transform: scale(1);
+    transform: translateY(0) scale(1);
   }
 }
 .dl-selection-menu-item {
   justify-content: flex-start;
   width: 100%;
+  height: 30px;
+  border-radius: 8px;
   text-align: left;
 }
 .dl-selection-menu-item-tone {
@@ -1286,6 +1412,11 @@
   .dl-selection-bar,
   .dl-selection-menu {
     animation: none;
+  }
+  .dl-selection-prompt,
+  .dl-selection-action,
+  .dl-selection-more-icon {
+    transition: none;
   }
 }
 /* Built-in character hover card (DefaultCharacterCard). Rendered inside the
@@ -1507,26 +1638,55 @@
 /* 待确认的 agent 改动(ChangeDiffExtension 的 DOM 契约):
    新增/修改段 = .dl-diff-insert 的行内文本;删除段 = [data-dl-diff="delete"]
    的 widget(划线文本);整块增删 = 块元素上的 data-dl-diff-block 标记。
-   颜色按语义固定(绿=新增、红=删除),不随纸张主题变化——它是审阅状态,
-   不是内容排版。 */
+   采用 Notion 式审阅观感:浅色底标记整段文字,不再用满屏下划线;块级只留
+   一条低对比度侧边带,避免正文被切成一块块高饱和色条。 */
+.dl-script-editor {
+  /* Notion review palette: additions are ink-blue on a very light blue wash;
+     deletions are neutral gray with a hairline strikethrough. */
+  --dl-diff-add: #4481d7;
+  --dl-diff-add-bg: #ecf2fb;
+  --dl-diff-del: #ababaa;
+  --dl-diff-del-bg: transparent;
+}
+
+.dark .dl-script-editor {
+  --dl-diff-add: #8ab4f8;
+  --dl-diff-add-bg: color-mix(in oklch, #8ab4f8 16%, transparent);
+  --dl-diff-del: #8b8b88;
+  --dl-diff-del-bg: transparent;
+}
+
 .dl-diff-insert {
-  background: color-mix(in oklch, oklch(0.72 0.17 145) 26%, transparent);
+  color: var(--dl-diff-add);
+  background: var(--dl-diff-add-bg);
   border-radius: 2px;
+  padding: 0.02em 0.12em;
+  margin-inline: -0.04em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
 .dl-diff-delete {
-  color: color-mix(in oklch, oklch(0.6 0.2 25) 85%, transparent);
-  text-decoration: line-through;
-  opacity: 0.75;
+  color: var(--dl-diff-del);
+  background: var(--dl-diff-del-bg);
+  text-decoration-line: line-through;
+  text-decoration-color: currentColor;
+  text-decoration-thickness: 1px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
 .dl-diff-block-insert {
-  box-shadow: inset 3px 0 0 oklch(0.72 0.17 145);
+  background: linear-gradient(90deg, var(--dl-diff-add-bg), transparent 86px);
+  border-radius: 3px;
+  box-shadow: inset 2px 0 0 color-mix(in oklch, var(--dl-diff-add) 45%, transparent);
 }
 
 .dl-diff-block-delete {
-  box-shadow: inset 3px 0 0 oklch(0.6 0.2 25);
-  opacity: 0.6;
+  background: linear-gradient(90deg, color-mix(in oklch, var(--dl-diff-del) 16%, transparent), transparent 86px);
+  border-radius: 3px;
+  box-shadow: inset 2px 0 0 color-mix(in oklch, var(--dl-diff-del) 55%, transparent);
+  opacity: 0.8;
 }
 
 /**
@@ -1547,8 +1707,16 @@
   color: var(--dl-text-color, inherit);
 }
 
+.dl-diff-block-update [data-node-view-content-react] .dl-diff-insert {
+  color: var(--dl-diff-add);
+}
+
+.dl-diff-block-update [data-node-view-content-react] .dl-diff-delete {
+  color: var(--dl-diff-del);
+}
+
 .dl-diff-block-update {
-  box-shadow: inset 3px 0 0 oklch(0.72 0.17 145);
+  background: none;
 }
 
 /* AI 改写流式预览(PreviewTextExtension 的 DOM 契约):.dl-preview-text 是

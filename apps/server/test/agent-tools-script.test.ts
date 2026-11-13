@@ -30,7 +30,7 @@ describe('script tool declarations', () => {
       agentApi: unusedAgentApi,
       locale: 'zh-CN',
     })
-    for (const name of ['read_script', 'create_scene', 'append_blocks', 'update_block', 'delete_block', 'create_character_cue', 'set_scene_status', 'move_block', 'get_shots_by_scene', 'create_storyboard_shots', 'create_production_shots', 'update_storyboard_shot', 'delete_storyboard_shot', 'delete_storyboard_shots']) {
+    for (const name of ['read_script', 'create_scene', 'append_blocks', 'update_block', 'update_block_range', 'delete_block', 'create_character_cue', 'set_scene_status', 'move_block', 'get_shots_by_scene', 'create_storyboard_shots', 'create_production_shots', 'update_storyboard_shot', 'delete_storyboard_shot', 'delete_storyboard_shots']) {
       expect(tools[name], name).toBeDefined()
       expect(tools[name]?.execute, `${name} must be client-executed`).toBeUndefined()
     }

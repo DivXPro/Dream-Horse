@@ -2,6 +2,17 @@ import { useEffect } from 'react'
 import type { RefObject } from 'react'
 
 const DRAG_SLOP_PX = 4
+const PERSISTENT_HIGHLIGHT = 'dl-text-selection'
+
+type HighlightRegistryLike = {
+  set(name: string, highlight: Highlight): void
+  delete(name: string): void
+}
+
+function highlightRegistry(): HighlightRegistryLike | null {
+  if (typeof CSS === 'undefined' || typeof Highlight === 'undefined') return null
+  return (CSS as unknown as { highlights?: HighlightRegistryLike }).highlights ?? null
+}
 
 type CharRect = {
   node: Text
@@ -87,20 +98,21 @@ function nearestPoint(rects: CharRect[], x: number, y: number): TextPoint | null
   }
 }
 
-function applySelection(a: TextPoint, b: TextPoint): void {
+function applySelection(a: TextPoint, b: TextPoint): Range | null {
   const start = a.order <= b.order ? a : b
   const end = a.order <= b.order ? b : a
-  if (start.node === end.node && start.offset === end.offset) return
+  if (start.node === end.node && start.offset === end.offset) return null
   // A re-render (e.g. a remote update) can detach the cached text nodes
   // mid-drag; skip rather than build a Range over a detached node.
-  if (!start.node.isConnected || !end.node.isConnected) return
+  if (!start.node.isConnected || !end.node.isConnected) return null
   const range = document.createRange()
   range.setStart(start.node, start.offset)
   range.setEnd(end.node, end.offset)
   const selection = window.getSelection()
-  if (!selection) return
+  if (!selection) return null
   selection.removeAllRanges()
   selection.addRange(range)
+  return range
 }
 
 function selectedTextOf(rects: CharRect[], a: TextPoint, b: TextPoint): string {
@@ -153,11 +165,31 @@ export function useStructuredTextSelection(
     let dragging = false
     let rects: CharRect[] | null = null
     let selectedText: string | null = null
+    let selectedRange: Range | null = null
     let selectedFormatted: HTMLElement[] = []
+
+    const clearPersistentHighlight = () => {
+      highlightRegistry()?.delete(PERSISTENT_HIGHLIGHT)
+    }
+
+    const paintPersistentHighlight = () => {
+      const registry = highlightRegistry()
+      if (
+        !registry ||
+        !selectedRange ||
+        !selectedRange.startContainer.isConnected ||
+        !selectedRange.endContainer.isConnected
+      ) {
+        return
+      }
+      registry.set(PERSISTENT_HIGHLIGHT, new Highlight(selectedRange))
+    }
 
     const clearSelectedText = () => {
       wrapper.removeAttribute('data-text-selection')
       selectedText = null
+      selectedRange = null
+      clearPersistentHighlight()
       for (const el of selectedFormatted) el.removeAttribute('data-text-selected')
       selectedFormatted = []
     }
@@ -186,7 +218,7 @@ export function useStructuredTextSelection(
       if (!rects || !start.point) return
       const end = nearestPoint(rects, event.clientX, event.clientY)
       if (!end) return
-      applySelection(start.point, end)
+      selectedRange = applySelection(start.point, end)
       selectedText = selectedTextOf(rects, start.point, end)
       const lo = Math.min(start.point.order, end.order)
       const hi = Math.max(start.point.order, end.order)
@@ -245,6 +277,11 @@ export function useStructuredTextSelection(
 
     const onSelectionChange = () => {
       if (!wrapper.hasAttribute('data-text-selection')) return
+      // Focus moving into the selection bar or the agent composer is not the
+      // end of the selection: keep the DOM range and its painted highlight
+      // until the user returns to the editor or starts another selection.
+      const active = document.activeElement
+      if (active instanceof Node && !root.contains(active)) return
       const selection = window.getSelection()
       if (!selection || selection.isCollapsed || !root.contains(selection.anchorNode)) {
         clearSelectedText()
@@ -253,12 +290,16 @@ export function useStructuredTextSelection(
 
     const onCopy = (event: ClipboardEvent) => {
       if (!selectedText) return
+      const target = event.target
+      if (!(target instanceof Node) || !root.contains(target)) return
       event.preventDefault()
       event.clipboardData?.setData('text/plain', selectedText)
     }
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (!selectedText) return
+      const target = event.target
+      if (!(target instanceof Node) || !root.contains(target)) return
       // Modifier keys alone (notably the Meta keydown before Cmd+C) must not
       // drop the selection before the copy event reads it.
       if (['Meta', 'Shift', 'Control', 'Alt', 'CapsLock'].includes(event.key)) return
@@ -267,16 +308,28 @@ export function useStructuredTextSelection(
     }
 
     const onOutsideDown = (event: MouseEvent) => {
-      if (event.target instanceof Node && !wrapper.contains(event.target)) clearSelectedText()
+      const target = event.target
+      if (!(target instanceof Node) || wrapper.contains(target)) return
+      // Controls outside the editor (the selection bar, the agent composer)
+      // belong to this selection. Only a press on another part of the script
+      // ends it.
+      if (root.contains(target)) clearSelectedText()
     }
 
+    const onEditorFocus = () => clearPersistentHighlight()
+    const onEditorBlur = () => paintPersistentHighlight()
+
     wrapper.addEventListener('mousedown', onDown, true)
+    root.addEventListener('focus', onEditorFocus)
+    root.addEventListener('blur', onEditorBlur)
     document.addEventListener('selectionchange', onSelectionChange)
     document.addEventListener('copy', onCopy)
     document.addEventListener('keydown', onKeyDown, true)
     document.addEventListener('mousedown', onOutsideDown, true)
     return () => {
       wrapper.removeEventListener('mousedown', onDown, true)
+      root.removeEventListener('focus', onEditorFocus)
+      root.removeEventListener('blur', onEditorBlur)
       document.removeEventListener('selectionchange', onSelectionChange)
       document.removeEventListener('copy', onCopy)
       document.removeEventListener('keydown', onKeyDown, true)

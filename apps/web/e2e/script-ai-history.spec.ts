@@ -8,12 +8,12 @@ import type { APIRequestContext, Locator, Page } from '@playwright/test'
  * 分两组:
  *
  * - 确定性组(不需要模型):手写改动进历史批次 → 历史 tab 的桶/批次列表 →
- *   选中桶后中间区变成只读版本预览 → 「返回编辑」回到活编辑器;尺度切换
+ *   选中桶后中间区变成只读版本预览并显示字符级 diff → 「返回编辑」回到活编辑器;尺度切换
  *   5 分钟 / 15 分钟 / 1 小时 / 天 重新聚合而不丢批次、不崩;正文选区浮条
  *   带快捷动作与语气二级菜单,点别处收起。
- * - 模型组(必须已配置 provider,用 `E2E_LLM` 开):选中台词 → 精简 → 正文改写
- *   落地 + 信息流变更卡 → 「在剧本中查看」进只读 diff → 点剧本退出;变更卡
- *   「回退」把正文还原。
+ * - 模型组(必须已配置 provider,用 `E2E_LLM` 开):选中台词 → 精简 → proposal
+ *   快捷动作的编辑器内 diff 审批;自定义选区经 Agent 改写入库 + 信息流变更卡 →
+ *   「显示变更」进只读 diff → 点剧本退出;变更卡「回退」把正文还原。
  *
  * 数据:本 spec 只往播种剧集的第一个 dialogue 块追加带 runId 的标记文本
  * (播种内容由 globalSetup 服务端写入,不在历史里,所以版本预览能区分
@@ -21,7 +21,7 @@ import type { APIRequestContext, Locator, Page } from '@playwright/test'
  */
 
 const DRAMA_ID = 'dreamloom'
-/** 本次运行的唯一标记:历史预览里必须看不到它。 */
+/** 本次运行的唯一标记:历史预览里必须能看到它,并作为 diff 的新增段出现。 */
 const MARKER = `端到端标记${Math.random().toString(36).slice(2, 8)}`
 
 type BatchSummary = {
@@ -142,7 +142,7 @@ function scaleTab(page: Page, index: number): Locator {
 }
 
 test.describe('script AI editing and history', () => {
-  test('script AI: 手动输入进历史,选中版本是只读预览,返回编辑回到活编辑器', async ({
+  test('script AI: 手动输入进历史,选中版本是带 diff 的只读预览,返回编辑回到活编辑器', async ({
     page,
     request,
   }) => {
@@ -173,9 +173,10 @@ test.describe('script AI editing and history', () => {
     await expect(previewEditor(page)).toHaveAttribute('contenteditable', 'false', {
       timeout: 15_000,
     })
-    // 预览是「这批改动之前」的整集:本 run 写的标记必须不在里面,
-    // 而播种内容(早于历史,不在任何批次里)照旧在。
-    await expect(previewEditor(page)).not.toContainText(MARKER)
+    // 预览是选中桶结束时的整集:本 run 写的标记在里面,并与桶开始时的
+    // 版本做字符级 diff。播种内容(早于历史)照旧在。
+    await expect(previewEditor(page)).toContainText(MARKER)
+    await expect(previewEditor(page).locator('.dl-diff-insert').first()).toBeVisible()
     await expect(previewEditor(page).locator('.dl-scene-heading').first()).toBeVisible()
 
     // ── 返回编辑:回到活编辑器,本 run 的字还在 ─────────────────────────
@@ -245,7 +246,7 @@ test.describe('script AI editing and history', () => {
     }
   })
 
-  test('script AI: 选区浮条只有改写菜单与 AI 编辑,菜单开合都留在浮条内', async ({ page }) => {
+  test('script AI: 选区浮条提供内联指令、润色/精简与 More 菜单', async ({ page }) => {
     await openScript(page)
     const action = proseBlock(page, 'action')
     const bar = page.getByTestId('dl-selection-bar')
@@ -253,26 +254,27 @@ test.describe('script AI editing and history', () => {
     // 只选中块内前三个字:不是整块、不跨块 → 改写入口可用。
     await selectFromBlockStart(page, action, 3)
     await expect(bar).toHaveAttribute('role', 'toolbar')
-    const trigger = page.getByTestId('dl-selection-action-rewrite')
+    await expect(page.getByTestId('dl-selection-prompt')).toBeVisible()
+    const trigger = page.getByTestId('dl-selection-action-more')
+    await expect(page.getByTestId('dl-selection-action-polish')).toBeVisible()
+    await expect(page.getByTestId('dl-selection-action-tighten')).toBeVisible()
     await expect(trigger).toBeVisible()
-    await expect(page.getByTestId('dl-selection-action-custom')).toBeVisible()
-    // 旧的平铺快捷动作已经从浮条上撤掉,只留在改写菜单里。
-    for (const flat of ['polish', 'tighten', 'expand', 'tone', 'translate']) {
+    // 次要动作和会话式编辑只留在 More 菜单里。
+    for (const flat of ['expand', 'tone', 'translate', 'custom']) {
       await expect(page.getByTestId(`dl-selection-action-${flat}`)).toHaveCount(0)
     }
 
-    // 改写菜单:四个改写动作 + 语气预设;开/关都不抢走编辑器选区。
+    // More:剩余改写动作 + 语气预设 + 会话式编辑;开/关都不抢走编辑器选区。
     await trigger.click()
     await expect(trigger).toHaveAttribute('aria-expanded', 'true')
     for (const item of [
-      'polish',
-      'tighten',
       'expand',
       'translate',
       'restrained',
       'intense',
       'colloquial',
       'literary',
+      'custom',
     ]) {
       await expect(page.getByTestId(`dl-selection-menu-${item}`)).toBeVisible()
     }
@@ -285,7 +287,7 @@ test.describe('script AI editing and history', () => {
     await expect(bar).toHaveCount(0)
   })
 
-  test('script AI: 精简改写落地并出现变更卡,在剧本中查看进只读 diff,点剧本退出', async ({
+  test('script AI: 自定义选区经 Agent 改写并在信息流查看 diff', async ({
     page,
   }) => {
     test.skip(
@@ -301,21 +303,25 @@ test.describe('script AI editing and history', () => {
     const before = (await action.innerText()).trim()
     // 从块首扩选到句子尾部(留两字余量,绝不跨块)。
     await selectFromBlockStart(page, action, Math.max(2, before.length - 2))
-    await page.getByTestId('dl-selection-action-rewrite').click()
-    await page.getByTestId('dl-selection-menu-tighten').click()
+    await page
+      .getByTestId('dl-selection-prompt')
+      .fill('把选中的文字改得更克制,只改选区,不要动选区外的文字')
+    await page.getByTestId('dl-selection-send').click()
 
-    // 流式预览先当 widget 挂在块内,整段生成完成后一次性写回并清掉 widget。
-    await expect(page.locator('.dl-preview-text')).toHaveCount(0, { timeout: 60_000 })
-    await expect(action).not.toHaveText(before)
+    // 自定义选区走 Agent:编辑器里不出现 proposal/审批条。
+    await expect(page.getByTestId('dl-rewrite-gate')).toHaveCount(0)
+    await expect(action).not.toHaveText(before, { timeout: 60_000 })
 
-    const card = page.getByTestId('dl-change-card').first()
+    const transcript = page.getByTestId('dl-message-scroll')
+    const card = transcript.getByTestId('dl-change-card').last()
     await expect(card).toBeVisible({ timeout: 30_000 })
     // 摘要 = 「N 个块 · 指令 · 时间」;界面语言随浏览器,所以只断言「计数 + 块」
     // 这条与语言无关的形状。
     await expect(card.getByTestId('dl-change-summary')).toContainText(/\d+ (个块|blocks?)/)
 
-    // 在剧本中查看 → 活编辑器只读 + 字符级 diff。
+    // 显示变更 → 活编辑器只读 + 字符级 diff;卡片同步切成「隐藏变更」。
     await card.getByTestId('dl-change-show').click()
+    await expect(card.getByTestId('dl-change-show')).toHaveAttribute('aria-pressed', 'true')
     const editor = page.getByTestId('dl-script-editor').locator('.ProseMirror')
     await expect(editor).toHaveAttribute('contenteditable', 'false', { timeout: 15_000 })
     await expect(page.locator('.dl-diff-insert, .dl-diff-delete').first()).toBeVisible({
@@ -328,7 +334,7 @@ test.describe('script AI editing and history', () => {
     await expect(page.locator('.dl-diff-insert, .dl-diff-delete')).toHaveCount(0)
   })
 
-  test('script AI: 变更卡回退把正文还原', async ({ page }) => {
+  test('script AI: Agent 变更卡按 LIFO 回退并还原正文', async ({ page }) => {
     test.skip(
       !process.env.E2E_LLM,
       'needs a configured LLM provider: POST /script/rewrite answers PROVIDER_NOT_CONFIGURED without one',
@@ -341,21 +347,23 @@ test.describe('script AI editing and history', () => {
     // 上一张卡可能已经把这块改过一次:基线取「本次改写前」的实际正文。
     const before = (await action.innerText()).trim()
     await selectFromBlockStart(page, action, Math.max(2, before.length - 2))
-    await page.getByTestId('dl-selection-action-rewrite').click()
-    await page.getByTestId('dl-selection-menu-polish').click()
-    await expect(page.locator('.dl-preview-text')).toHaveCount(0, { timeout: 60_000 })
-    await expect(action).not.toHaveText(before)
+    await page
+      .getByTestId('dl-selection-prompt')
+      .fill('只把选中的文字改得更简洁,保留选区外内容')
+    await page.getByTestId('dl-selection-send').click()
+    await expect(action).not.toHaveText(before, { timeout: 60_000 })
 
-    const card = page.getByTestId('dl-change-card').first()
+    const card = page.getByTestId('dl-message-scroll').getByTestId('dl-change-card').last()
     await expect(card).toBeVisible({ timeout: 30_000 })
     const revertButton = card.getByTestId('dl-change-revert')
     await expect(revertButton).toBeEnabled()
-    const revertLabel = await revertButton.innerText()
+    const revertLabel = await revertButton.getAttribute('aria-label')
     await revertButton.click()
 
     await expect(action).toHaveText(before, { timeout: 15_000 })
     // 回退成功 = 按钮就地锁定(回退本身是新批次,不能被复用)。
     await expect(revertButton).toBeDisabled()
-    await expect(revertButton).not.toHaveText(revertLabel)
+    await expect(revertButton).not.toHaveAttribute('aria-label', revertLabel ?? '')
+    await expect(card.getByTestId('dl-change-show')).toBeDisabled()
   })
 })

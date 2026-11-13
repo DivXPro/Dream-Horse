@@ -71,7 +71,18 @@ export type SelectionSnapshot = {
 export type SelectionActionBarProps = {
   /** Current selection, or null when the editor has none worth acting on. */
   selection: SelectionSnapshot | null
-  onAction: (action: SelectionActionId, tone?: SelectionTone) => void
+  /**
+   * Whether the bar may render. The host hides it when focus moves to another
+   * control (the agent composer) without discarding the selection snapshot, so
+   * consumers can keep using that selection downstream.
+   */
+  visible?: boolean
+  /**
+   * `instruction` is set when the user submitted the inline edit prompt. An
+   * instruction-less `custom` action still opens the consumer's larger
+   * composer (Cmd-J / structured selections).
+   */
+  onAction: (action: SelectionActionId, tone?: SelectionTone, instruction?: string) => void
   onClose: () => void
   /**
    * Re-measures the live selection in viewport coordinates. The bar calls it
@@ -91,7 +102,8 @@ export type SelectionActionBarComponent = ComponentType<SelectionActionBarProps>
 
 /** Rewrite actions in display order; each id is also its `selection.*` label key. */
 type RewriteActionId = Exclude<SelectionActionId, 'tone' | 'custom'>
-const REWRITE_ACTIONS: readonly RewriteActionId[] = ['polish', 'tighten', 'expand', 'translate']
+const PRIMARY_REWRITE_ACTIONS: readonly RewriteActionId[] = ['polish', 'tighten']
+const MORE_REWRITE_ACTIONS: readonly RewriteActionId[] = ['expand', 'translate']
 
 /** Tone presets in display order; each id is its `selection.tonePreset.*` key. */
 const TONES: readonly SelectionTone[] = ['restrained', 'intense', 'colloquial', 'literary']
@@ -104,16 +116,20 @@ const TONES: readonly SelectionTone[] = ['restrained', 'intense', 'colloquial', 
 const ICON_ATTRS =
   'width="14" height="14" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"'
 
-const REWRITE_ICON_SVG =
-  `<svg ${ICON_ATTRS}>` +
-  '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/>' +
-  '<path d="M18.5 15.5l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/>' +
-  '</svg>'
-
 const AI_EDIT_ICON_SVG =
   `<svg ${ICON_ATTRS}>` +
   '<path d="M12 20h9"/>' +
   '<path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>' +
+  '</svg>'
+
+const MORE_ICON_SVG =
+  `<svg ${ICON_ATTRS}>` +
+  '<path d="M6 9l6 6 6-6"/>' +
+  '</svg>'
+
+const SEND_ICON_SVG =
+  `<svg ${ICON_ATTRS}>` +
+  '<path d="M12 19V5"/><path d="M5 12l7-7 7 7"/>' +
   '</svg>'
 
 const REWRITE_ACTION_ICONS: Record<RewriteActionId, string> = {
@@ -176,12 +192,14 @@ function sameRect(a: SelectionRect, b: SelectionRect): boolean {
  */
 export function SelectionActionBar({
   selection,
+  visible = true,
   onAction,
   measureSelectionRect,
   editorElement,
 }: SelectionActionBarProps) {
   useScriptLanguage()
   const [menuOpen, setMenuOpen] = useState(false)
+  const [prompt, setPrompt] = useState('')
   // The snapshot carries viewport coordinates from the moment the selection
   // was published. Scrolling leaves it stale, so remember the last live
   // measurement and use it until the selection snapshot itself changes.
@@ -219,6 +237,7 @@ export function SelectionActionBar({
   // closes it instead of leaving it hanging over unrelated text.
   useEffect(() => {
     setMenuOpen(false)
+    setPrompt('')
   }, [selection?.blockId, selection?.from, selection?.to])
 
   useEffect(() => {
@@ -242,6 +261,12 @@ export function SelectionActionBar({
     const item = wanted === 'last' ? items[items.length - 1] : items[0]
     item?.focus()
   }, [menuOpen])
+
+  useEffect(() => {
+    if (visible) return
+    setMenuOpen(false)
+    setPrompt('')
+  }, [visible])
 
   const selectionKey = isActionableSelection(selection)
     ? [
@@ -275,7 +300,7 @@ export function SelectionActionBar({
     }
   }, [measureSelectionRect, selectionKey])
 
-  if (!isActionableSelection(selection)) return null
+  if (!visible || !isActionableSelection(selection)) return null
 
   // Cross-block and structured selections cannot be rewritten verbatim; they
   // fall back to the conversational action only (not a disabled trigger).
@@ -285,9 +310,22 @@ export function SelectionActionBar({
   const top = Math.max(VIEWPORT_MARGIN_PX, rect.top - BAR_OFFSET_PX)
   const left = Math.max(VIEWPORT_MARGIN_PX, rect.left + rect.width / 2)
 
-  const pick = (action: SelectionActionId, tone?: SelectionTone) => {
+  const hasPrompt = prompt.trim() !== ''
+
+  const pick = (
+    action: SelectionActionId,
+    tone?: SelectionTone,
+    instruction?: string,
+  ) => {
     setMenuOpen(false)
-    onAction(action, tone)
+    if (instruction) onAction(action, tone, instruction)
+    else onAction(action, tone)
+  }
+
+  const submitPrompt = () => {
+    const instruction = prompt.trim()
+    if (!instruction) return
+    pick('custom', undefined, instruction)
   }
 
   const openMenu = (focus: 'first' | 'last') => {
@@ -348,30 +386,92 @@ export function SelectionActionBar({
     <div
       data-testid="dl-selection-bar"
       className="dl-selection-bar"
+      data-has-prompt={hasPrompt || undefined}
       style={{ position: 'fixed', top, left, transform: 'translateX(-50%)' }}
-      onMouseDown={(event) => event.preventDefault()}
+      onMouseDown={(event) => {
+        // Buttons must not take focus away from the editor and collapse the
+        // native selection. The inline prompt is the one control that must be
+        // allowed to accept focus.
+        if ((event.target as Element | null)?.closest('input')) return
+        event.preventDefault()
+      }}
       role="toolbar"
       aria-label={tEditor('selection.barAria')}
     >
-      {rewriteOffered ? (
+      <form
+        className="dl-selection-prompt"
+        onSubmit={(event) => {
+          event.preventDefault()
+          submitPrompt()
+        }}
+      >
+        <input
+          data-testid="dl-selection-prompt"
+          value={prompt}
+          onChange={(event) => setPrompt(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && menuOpen) {
+              event.preventDefault()
+              setMenuOpen(false)
+              return
+            }
+            // IME composition owns Enter: committing a Chinese/Japanese
+            // candidate must not send a half-typed instruction.
+            if (event.key === 'Enter' && event.nativeEvent.isComposing) {
+              event.preventDefault()
+            }
+          }}
+          placeholder={tEditor('selection.promptPlaceholder')}
+          aria-label={tEditor('selection.promptAria')}
+          autoComplete="off"
+        />
+        {hasPrompt ? (
+          <button
+            type="submit"
+            data-testid="dl-selection-send"
+            className="dl-selection-send"
+            aria-label={tEditor('selection.send')}
+          >
+            <span className="dl-selection-icon" dangerouslySetInnerHTML={{ __html: SEND_ICON_SVG }} />
+          </button>
+        ) : null}
+      </form>
+      {rewriteOffered && !hasPrompt ? (
+        <>
+          <span className="dl-selection-divider" aria-hidden="true" />
+          {PRIMARY_REWRITE_ACTIONS.map((action) => (
+            <button
+              key={action}
+              type="button"
+              data-testid={`dl-selection-action-${action}`}
+              className="dl-selection-action dl-selection-action-primary"
+              onClick={() => pick(action)}
+            >
+              <span
+                className="dl-selection-icon"
+                dangerouslySetInnerHTML={{ __html: REWRITE_ACTION_ICONS[action] }}
+              />
+              {tEditor(`selection.${action}`)}
+            </button>
+          ))}
+          <span className="dl-selection-divider" aria-hidden="true" />
+        </>
+      ) : null}
+      {rewriteOffered && !hasPrompt ? (
         <span className="dl-selection-rewrite-anchor">
           <button
             ref={triggerRef}
             type="button"
-            data-testid="dl-selection-action-rewrite"
-            className="dl-selection-action dl-selection-action-rewrite"
+            data-testid="dl-selection-action-more"
+            className="dl-selection-action dl-selection-action-more"
             aria-haspopup="menu"
             aria-expanded={menuOpen}
+            aria-label={tEditor('selection.more')}
             onClick={() => setMenuOpen((open) => !open)}
             onKeyDown={onTriggerKeyDown}
           >
-            <span
-              className="dl-selection-icon"
-              dangerouslySetInnerHTML={{ __html: REWRITE_ICON_SVG }}
-            />
-            {tEditor('selection.rewrite')}
-            <span className="dl-selection-caret" aria-hidden="true">
-              ▾
+            <span className="dl-selection-more-icon" aria-hidden="true">
+              <span dangerouslySetInnerHTML={{ __html: MORE_ICON_SVG }} />
             </span>
           </button>
           {menuOpen ? (
@@ -383,7 +483,7 @@ export function SelectionActionBar({
               aria-label={tEditor('selection.rewriteAria')}
               onKeyDown={onMenuKeyDown}
             >
-              {REWRITE_ACTIONS.map((action) => (
+              {MORE_REWRITE_ACTIONS.map((action) => (
                 <button
                   key={action}
                   type="button"
@@ -418,19 +518,44 @@ export function SelectionActionBar({
                   </button>
                 ))}
               </span>
+              <span className="dl-selection-menu-separator" role="separator" />
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="dl-selection-menu-custom"
+                className="dl-selection-action dl-selection-menu-item"
+                onClick={() => {
+                  setMenuOpen(false)
+                  onAction('custom')
+                }}
+              >
+                <span
+                  className="dl-selection-icon"
+                  dangerouslySetInnerHTML={{ __html: AI_EDIT_ICON_SVG }}
+                />
+                {tEditor('selection.custom')}
+              </button>
             </span>
           ) : null}
         </span>
       ) : null}
-      <button
-        type="button"
-        data-testid="dl-selection-action-custom"
-        className="dl-selection-action dl-selection-action-custom"
-        onClick={() => onAction('custom')}
-      >
-        <span className="dl-selection-icon" dangerouslySetInnerHTML={{ __html: AI_EDIT_ICON_SVG }} />
-        {tEditor('selection.custom')}
-      </button>
+      {!rewriteOffered ? (
+        <>
+          <span className="dl-selection-divider" aria-hidden="true" />
+          <button
+            type="button"
+            data-testid="dl-selection-action-custom"
+            className="dl-selection-action dl-selection-action-custom"
+            onClick={() => onAction('custom')}
+          >
+            <span
+              className="dl-selection-icon"
+              dangerouslySetInnerHTML={{ __html: AI_EDIT_ICON_SVG }}
+            />
+            {tEditor('selection.custom')}
+          </button>
+        </>
+      ) : null}
     </div>
   )
 }
@@ -447,6 +572,8 @@ export function SelectionActionBar({
  */
 export function SelectionActionBarHost({ editor }: { editor: Editor | null }) {
   const [selection, setSelection] = useState<SelectionSnapshot | null>(null)
+  const [barVisible, setBarVisible] = useState(false)
+  const barHostRef = useRef<HTMLDivElement | null>(null)
   const Bar = useScriptComponents().selectionActions ?? SelectionActionBar
   const measureRect = useCallback(
     () => (editor ? measureSelectionRect(editor.view) : null),
@@ -458,27 +585,59 @@ export function SelectionActionBarHost({ editor }: { editor: Editor | null }) {
     const dom = editor.view.dom
     const onChange = (event: Event) => {
       const detail = (event as CustomEvent<SelectionChangeDetail>).detail
-      setSelection(detail?.selection ?? null)
+      const next = detail?.selection ?? null
+      setSelection(next)
+      if (!next) {
+        setBarVisible(false)
+        return
+      }
+      const active = document.activeElement
+      setBarVisible(
+        !(active instanceof HTMLElement) ||
+          active === document.body ||
+          dom.contains(active) ||
+          barHostRef.current?.contains(active) === true,
+      )
     }
     dom.addEventListener(SELECTION_CHANGE_EVENT, onChange)
     return () => dom.removeEventListener(SELECTION_CHANGE_EVENT, onChange)
   }, [editor])
 
+  // Moving focus into the agent composer hides the floating bar but keeps the
+  // selection snapshot and its faded highlight. Returning to the editor (or
+  // the bar's own prompt/menu) brings the bar back.
+  useEffect(() => {
+    if (!editor) return
+    const onFocusIn = (event: FocusEvent) => {
+      const target = event.target
+      if (!(target instanceof Node)) return
+      const inEditor = editor.view.dom.contains(target)
+      const inBar = barHostRef.current?.contains(target) === true
+      setBarVisible(inEditor || inBar)
+    }
+    document.addEventListener('focusin', onFocusIn)
+    return () => document.removeEventListener('focusin', onFocusIn)
+  }, [editor])
+
   if (!editor || !editor.isEditable) return null
   const close = () => {
     setSelection(null)
+    setBarVisible(false)
     // Keep focus where it already is: an action taken while another control
     // owns focus (a shortcut typed in the AI composer, or a press on the bar
     // from there) must not yank focus back into the script.
     if (editor.isFocused) editor.view.dom.focus({ preventScroll: true })
   }
   return (
-    <Bar
-      selection={selection}
-      onAction={close}
-      onClose={close}
-      measureSelectionRect={measureRect}
-      editorElement={editor.view.dom}
-    />
+    <div ref={barHostRef} hidden={!barVisible}>
+      <Bar
+        selection={selection}
+        visible={barVisible}
+        onAction={close}
+        onClose={close}
+        measureSelectionRect={measureRect}
+        editorElement={editor.view.dom}
+      />
+    </div>
   )
 }

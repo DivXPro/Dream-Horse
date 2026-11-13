@@ -10,10 +10,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { HISTORY_SCALES, groupIntoBuckets } from '@dreamloom/script-core'
 import type { DramaSession, EpisodeId, HistoryBucket, HistoryScale } from '@dreamloom/script-core'
+import type { BlockChangeSet } from '@dreamloom/script-react'
 import type { AgentClientConfig } from '../api.js'
 import { listHistoryBatches, listHistoryEvents } from './api.js'
 import type { HistoryBatchSummary } from './api.js'
 import { createHistoricalSession, isCompleteChain } from './reconstruct.js'
+import { diffVersionSessions } from './version-diff.js'
 
 const SCALE_KEY = 'dl.history.scale'
 const DEFAULT_SCALE: HistoryScale = '5m'
@@ -114,9 +116,15 @@ export function useHistoryBatches(opts: {
 }
 
 const PREVIEW_CACHE_LIMIT = 8
+const NO_CHANGES: BlockChangeSet[] = []
+
+type CachedPreview = {
+  previewSession: DramaSession
+  changes: BlockChangeSet[]
+}
 
 /** LRU read: a hit is re-inserted so the eviction order follows recent use. */
-function takeFromCache(cache: Map<string, DramaSession>, key: string): DramaSession | null {
+function takeFromCache(cache: Map<string, CachedPreview>, key: string): CachedPreview | null {
   const hit = cache.get(key)
   if (!hit) return null
   cache.delete(key)
@@ -124,7 +132,7 @@ function takeFromCache(cache: Map<string, DramaSession>, key: string): DramaSess
   return hit
 }
 
-function putInCache(cache: Map<string, DramaSession>, key: string, value: DramaSession): void {
+function putInCache(cache: Map<string, CachedPreview>, key: string, value: CachedPreview): void {
   cache.delete(key)
   cache.set(key, value)
   while (cache.size > PREVIEW_CACHE_LIMIT) {
@@ -136,6 +144,12 @@ function putInCache(cache: Map<string, DramaSession>, key: string, value: DramaS
 
 export type HistoricalPreviewState = {
   previewSession: DramaSession | null
+  /**
+   * Character-level changes from the version before `from` to the version at
+   * `to`. Empty when the caller only asks for a version (`to` omitted) or when
+   * the bucket produced no block text changes.
+   */
+  changes: BlockChangeSet[]
   loading: boolean
   /**
    * The rebuild failed (events fetch, or a throw inside
@@ -145,13 +159,23 @@ export type HistoricalPreviewState = {
   error: boolean
 }
 
-const NO_PREVIEW: HistoricalPreviewState = { previewSession: null, loading: false, error: false }
+const NO_PREVIEW: HistoricalPreviewState = {
+  previewSession: null,
+  changes: NO_CHANGES,
+  loading: false,
+  error: false,
+}
 
 /**
- * Read-only session for the episode as it stood before `from`. `from: null`
- * means "no preview" (the caller shows the live session instead); a failed
- * rebuild reports `error` rather than an empty result, so a caller can tell
- * "nothing selected yet" from "this version could not be rebuilt".
+ * Read-only session for the episode as it stood before `from`, plus the changes
+ * between `from` and `to` when `to` is supplied. With `to`, `previewSession` is
+ * the version at `to` and `changes` describe how it differs from `from`, so the
+ * editor can paint added runs green and removed runs struck through. Omitting
+ * `to` keeps the old version-only behaviour.
+ *
+ * `from: null` means "no preview" (the caller shows the live session instead);
+ * a failed rebuild reports `error` rather than an empty result, so a caller can
+ * tell "nothing selected yet" from "this version could not be rebuilt".
  *
  * Like `useHistoryBatches`, `agent` and `session` are read through refs so an
  * inline config/wrapper per render does not re-run the effect; the deps are
@@ -165,9 +189,12 @@ export function useHistoricalPreview(opts: {
   episodeId: EpisodeId | null
   session: DramaSession
   from: number | null
+  /** End of the selected bucket; omitted for a version-only preview. */
+  to?: number | null
 }): HistoricalPreviewState {
-  const { agent, dramaId, episodeId, session, from } = opts
-  const cache = useRef(new Map<string, DramaSession>())
+  const { agent, dramaId, episodeId, session, from, to } = opts
+  const end = to ?? from
+  const cache = useRef(new Map<string, CachedPreview>())
   const [state, setState] = useState<HistoricalPreviewState>(NO_PREVIEW)
 
   const agentRef = useRef(agent)
@@ -178,34 +205,47 @@ export function useHistoricalPreview(opts: {
 
   useEffect(() => {
     const current = agentRef.current
-    if (!current || !episodeId || from === null) {
+    if (!current || !episodeId || from === null || end === null) {
       setState((prev) => (prev === NO_PREVIEW ? prev : NO_PREVIEW))
       return
     }
-    const key = `${episodeId}:${from}`
+    const key = `${episodeId}:${from}:${end}`
     const hit = takeFromCache(cache.current, key)
     if (hit) {
-      setState({ previewSession: hit, loading: false, error: false })
+      setState({ ...hit, loading: false, error: false })
       return
     }
 
     let cancelled = false
-    setState({ previewSession: null, loading: true, error: false })
+    setState({ previewSession: null, changes: NO_CHANGES, loading: true, error: false })
     listHistoryEvents(current, dramaId, { episodeId, from })
       .then((events) => {
         // 重建成功就入缓存,即使已切走:下次切回同一时间点时省掉一次重建。
-        const preview = createHistoricalSession(sessionRef.current, episodeId, events, dramaId)
+        const before = createHistoricalSession(sessionRef.current, episodeId, events, dramaId)
+        const after =
+          end === from
+            ? before
+            : createHistoricalSession(
+                sessionRef.current,
+                episodeId,
+                events.filter((event) => event.batchStartedAt >= end),
+                dramaId,
+              )
+        const changes = end === from ? NO_CHANGES : diffVersionSessions(before, after, episodeId)
+        const preview = { previewSession: after, changes }
         putInCache(cache.current, key, preview)
-        if (!cancelled) setState({ previewSession: preview, loading: false, error: false })
+        if (!cancelled) setState({ ...preview, loading: false, error: false })
       })
       .catch(() => {
         // 重建失败(含 createHistoricalSession 抛错)不能回落到实时文档。
-        if (!cancelled) setState({ previewSession: null, loading: false, error: true })
+        if (!cancelled) {
+          setState({ previewSession: null, changes: NO_CHANGES, loading: false, error: true })
+        }
       })
     return () => {
       cancelled = true
     }
-  }, [baseUrl, dramaId, episodeId, from])
+  }, [baseUrl, dramaId, episodeId, from, end])
 
   return state
 }

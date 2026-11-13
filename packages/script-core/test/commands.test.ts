@@ -12,6 +12,7 @@ import {
   seedFeatureFilm,
   undo,
   updateBlockText,
+  updateBlockTextRange,
 } from '../src/index.js'
 import type { Character, CharacterId, LocationId } from '../src/index.js'
 
@@ -395,6 +396,83 @@ describe('block editing commands', () => {
       .exportSnapshot()
       .episodes.episode_001!.blocks.find((block) => block.blockId === 'block_002')!
     expect('mentions' in written).toBe(false)
+  })
+
+  it('replaces only the requested range and preserves mentions outside it', () => {
+    const snapshot = seedFeatureFilm()
+    const action = snapshot.episodes.episode_001!.blocks.find(
+      (block) => block.type === 'action',
+    )!
+    action.text = '甲乙丙丁戊己'
+    action.mentions = [
+      { characterId: 'character_001', index: 1 },
+      { characterId: 'character_002', index: 2 },
+      { propId: 'prop_001' as never, name: '灯', index: 4 },
+    ]
+    const session = createDramaSession(snapshot)
+    const events: number[] = []
+    session.subscribe(() => events.push(1))
+
+    expect(
+      updateBlockTextRange(session, {
+        blockId: 'block_002',
+        from: 2,
+        to: 4,
+        text: '新文字',
+      }),
+    ).toEqual({ ok: true, value: undefined })
+
+    expect(session.getBlockText('block_002')).toBe('甲乙新文字戊己')
+    const written = session
+      .exportSnapshot()
+      .episodes.episode_001!.blocks.find((block) => block.blockId === 'block_002')!
+    expect('mentions' in written && written.mentions).toEqual([
+      { characterId: 'character_001', index: 1 },
+      { propId: 'prop_001', name: '灯', index: 5 },
+    ])
+    expect(events).toHaveLength(1)
+  })
+
+  it('rejects out-of-range replacements without writing', () => {
+    const session = createDramaSession(seedFeatureFilm())
+    const before = session.getBlockText('block_002')
+    const events: number[] = []
+    session.subscribe(() => events.push(1))
+
+    expect(
+      updateBlockTextRange(session, {
+        blockId: 'block_002',
+        from: 0,
+        to: (before?.length ?? 0) + 1,
+        text: '越界',
+      }),
+    ).toEqual({ ok: false, code: 'INVALID_INPUT' })
+    expect(
+      updateBlockTextRange(session, {
+        blockId: 'block_002',
+        from: 3,
+        to: 2,
+        text: '逆序',
+      }),
+    ).toEqual({ ok: false, code: 'INVALID_INPUT' })
+    expect(
+      updateBlockTextRange(session, {
+        blockId: 'block_001',
+        from: 0,
+        to: 1,
+        text: '标题',
+      }),
+    ).toEqual({ ok: false, code: 'INVALID_INPUT' })
+    expect(
+      updateBlockTextRange(session, {
+        blockId: 'block_nope' as never,
+        from: 0,
+        to: 1,
+        text: '不存在',
+      }),
+    ).toEqual({ ok: false, code: 'NOT_FOUND' })
+    expect(session.getBlockText('block_002')).toBe(before)
+    expect(events).toHaveLength(0)
   })
 
   it('deletes an ordinary block and rejects scene headings or missing blocks', () => {

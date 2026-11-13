@@ -325,6 +325,29 @@ describe('client script tools', () => {
     ).rejects.toThrow(/update_block failed/)
   })
 
+  test('update_block_range 只替换选中区间并拒绝越界', async () => {
+    const runtime = makeRuntime()
+    const before = runtime.session.getBlockText('block_002' as never)!
+    await dispatchClientToolCall(runtime, 'update_block_range', {
+      blockId: 'block_002',
+      from: 2,
+      to: 4,
+      text: '新词',
+    })
+
+    expect(runtime.session.getBlockText('block_002' as never)).toBe(
+      before.slice(0, 2) + '新词' + before.slice(4),
+    )
+    await expect(
+      dispatchClientToolCall(runtime, 'update_block_range', {
+        blockId: 'block_002',
+        from: 0,
+        to: before.length + 1,
+        text: '越界',
+      }),
+    ).rejects.toThrow(/update_block_range failed/)
+  })
+
   test('delete_block 删除普通正文块并拒绝场景标题', async () => {
     const runtime = makeRuntime()
     await dispatchClientToolCall(runtime, 'delete_block', { blockId: 'block_002' })
@@ -558,7 +581,7 @@ describe('client script tools', () => {
     expect(posted[0]!.agentMessageId).toBeNull()
   })
 
-  test('CLIENT_TOOL_NAMES covers exactly the fourteen client script tools', () => {
+  test('CLIENT_TOOL_NAMES covers exactly the fifteen client script tools', () => {
     expect([...CLIENT_TOOL_NAMES].sort()).toEqual(
       [
         'append_blocks',
@@ -574,6 +597,7 @@ describe('client script tools', () => {
         'read_script',
         'set_scene_status',
         'update_block',
+        'update_block_range',
         'update_storyboard_shot',
       ].sort(),
     )

@@ -31,8 +31,13 @@ const DESCRIPTIONS = {
   },
   update_block: {
     'zh-CN':
-      '就地改写一个既有正文块的文本,保留 blockId;用于翻译、润色或纠错。支持动作行/括号提示/台词/转场等文本块;场景标题和角色 cue 不可用。',
-    en: 'Rewrite the text of an existing block in place, keeping its blockId; use for translation, polishing, or fixes. Supports text blocks such as action/parenthetical/dialogue/transition; scene headings and character cues are not supported.',
+      '整块改写一个既有正文块的文本,保留 blockId。只改用户选中的片段时不要用本工具,应使用 update_block_range。支持动作行/括号提示/台词/转场等文本块;场景标题和角色 cue 不可用。',
+    en: 'Rewrite an entire existing block in place, keeping its blockId. Do not use this when only the user-selected fragment should change; use update_block_range instead. Supports text blocks such as action/parenthetical/dialogue/transition; scene headings and character cues are not supported.',
+  },
+  update_block_range: {
+    'zh-CN':
+      '只替换正文块中一段字符区间 [from, to),区间外文本与人物提及保持原样。改写用户选区时必须使用选区引用给出的精确 from/to,text 只放选中范围的替换文本。支持动作行/括号提示/台词/转场等普通正文块。',
+    en: 'Replace only the character range [from, to) inside an existing block; text and inline mentions outside the range stay unchanged. For a selected passage, use the exact from/to from the selection reference and put only the replacement for that range in text. Supports ordinary content blocks such as action/parenthetical/dialogue/transition.',
   },
   delete_block: {
     'zh-CN': '按 blockId 删除一个普通正文块;场景标题不可用,避免连带删除场景关联数据。',
@@ -194,6 +199,28 @@ export function clientScriptToolDeclarations(locale: AgentLocale = 'zh-CN') {
         text: z.string().min(1).describe(pick({
           'zh-CN': '替换后的完整文本',
           en: 'The full replacement text.',
+        }, locale)),
+      }),
+    }),
+
+    update_block_range: clientTool({
+      description: desc('update_block_range', locale),
+      inputSchema: z.object({
+        blockId: z.string().describe(pick({
+          'zh-CN': '选区引用中的 blockId',
+          en: 'The blockId from the selection reference.',
+        }, locale)),
+        from: z.number().int().nonnegative().describe(pick({
+          'zh-CN': '选区起始字符偏移(包含)',
+          en: 'Inclusive start character offset of the selection.',
+        }, locale)),
+        to: z.number().int().nonnegative().describe(pick({
+          'zh-CN': '选区结束字符偏移(不包含)',
+          en: 'Exclusive end character offset of the selection.',
+        }, locale)),
+        text: z.string().min(1).describe(pick({
+          'zh-CN': '仅替换选中范围的文本,不要包含区间外前后文',
+          en: 'Replacement text for the selected range only; do not include surrounding context outside the range.',
         }, locale)),
       }),
     }),

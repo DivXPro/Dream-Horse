@@ -8,7 +8,17 @@ import type { BlockChangeSet } from './text-diff.js'
 
 export const CHANGE_DIFF_KEY = new PluginKey<DecorationSet>('dlChangeDiff')
 
-type ChangeDiffMeta = { changes: BlockChangeSet[] } | { clear: true }
+/**
+ * `applied` decorates a document that already holds `afterText`.
+ * `proposal` decorates a document that still holds `beforeText`: deleted runs
+ * are struck through in place and inserted runs are widgets, so a rewrite can
+ * be reviewed before anything is written to the document.
+ */
+export type ChangeDiffMode = 'applied' | 'proposal'
+
+type ChangeDiffMeta =
+  | { changes: BlockChangeSet[]; mode: ChangeDiffMode }
+  | { clear: true }
 
 type BlockRange = { from: number; to: number; node: ProseMirrorNode }
 
@@ -87,7 +97,19 @@ function deleteWidget(text: string): HTMLElement {
   return span
 }
 
-function buildDecorations(doc: ProseMirrorNode, changes: BlockChangeSet[]): DecorationSet {
+function insertWidget(text: string): HTMLElement {
+  const span = document.createElement('span')
+  span.className = 'dl-diff-insert dl-diff-insert-widget'
+  span.dataset['dlDiff'] = 'insert'
+  span.textContent = text
+  return span
+}
+
+function buildDecorations(
+  doc: ProseMirrorNode,
+  changes: BlockChangeSet[],
+  mode: ChangeDiffMode,
+): DecorationSet {
   const decorations: Decoration[] = []
   for (const change of changes) {
     const block = findBlock(doc, change.blockId)
@@ -117,11 +139,12 @@ function buildDecorations(doc: ProseMirrorNode, changes: BlockChangeSet[]): Deco
       }
       continue
     }
-    // The change set describes `afterText`, so the block's raw text must still
-    // be exactly that; otherwise the user has edited the block since the agent
-    // wrote it and every offset in the diff points somewhere else. A length
-    // check alone is blind to a same-length edit, hence the text comparison.
-    if (block.node.textContent !== change.afterText) continue
+    // An applied change expects `afterText`; a proposal expects `beforeText`.
+    // Either way the block's raw text must match exactly or every offset in the
+    // diff points somewhere else. A length check alone is blind to a
+    // same-length edit, hence the text comparison.
+    const expectedText = mode === 'proposal' ? change.beforeText : change.afterText
+    if (block.node.textContent !== expectedText) continue
     // Structured blocks (scene heading / character cue / transition) draw their
     // readable text in a formatted overlay whose content is composed from
     // fields, not from the raw text — inline spans would land in the transparent
@@ -134,6 +157,31 @@ function buildDecorations(doc: ProseMirrorNode, changes: BlockChangeSet[]): Deco
         class: 'dl-diff-block-update',
       }),
     )
+    if (mode === 'proposal') {
+      const { positionAt, textLength } = createTextPositionMap(block)
+      let offset = 0
+      for (const segment of diffSegments(change.beforeText, change.afterText)) {
+        const start = offset
+        if (segment.type !== 'insert') offset += segment.text.length
+        if (start > textLength) continue
+        if (segment.type === 'insert') {
+          decorations.push(
+            Decoration.widget(positionAt(start, 'after'), () => insertWidget(segment.text), {
+              side: 1,
+            }),
+          )
+          continue
+        }
+        if (segment.type === 'delete') {
+          const from = positionAt(start, 'after')
+          const to = positionAt(offset, 'before')
+          if (to > from) {
+            decorations.push(Decoration.inline(from, to, { class: 'dl-diff-delete' }))
+          }
+        }
+      }
+      continue
+    }
     // Offsets come from the diff and become positions through the block's own
     // text runs. An offset the block cannot cover means the document text moved
     // on from `afterText` (a stale change) — that segment is dropped instead of
@@ -165,8 +213,14 @@ function buildDecorations(doc: ProseMirrorNode, changes: BlockChangeSet[]): Deco
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
     changeDiff: {
-      /** Decorate a freshly applied set of agent changes; replaces any previous set. */
-      setChangeDiff: (changes: BlockChangeSet[]) => ReturnType
+      /**
+       * Decorate an applied change set or a proposal that has not been written
+       * yet; replaces any previous set.
+       */
+      setChangeDiff: (
+        changes: BlockChangeSet[],
+        options?: { mode?: ChangeDiffMode },
+      ) => ReturnType
       /** Drop every change decoration. */
       clearChangeDiff: () => ReturnType
     }
@@ -188,9 +242,14 @@ export const ChangeDiffExtension = Extension.create({
   addCommands() {
     return {
       setChangeDiff:
-        (changes: BlockChangeSet[]) =>
+        (changes: BlockChangeSet[], options?: { mode?: ChangeDiffMode }) =>
         ({ tr, dispatch }) => {
-          if (dispatch) tr.setMeta(CHANGE_DIFF_KEY, { changes } satisfies ChangeDiffMeta)
+          if (dispatch) {
+            tr.setMeta(CHANGE_DIFF_KEY, {
+              changes,
+              mode: options?.mode ?? 'applied',
+            } satisfies ChangeDiffMeta)
+          }
           return true
         },
       clearChangeDiff:
@@ -212,7 +271,7 @@ export const ChangeDiffExtension = Extension.create({
             const meta = tr.getMeta(CHANGE_DIFF_KEY) as ChangeDiffMeta | undefined
             if (meta) {
               if ('clear' in meta) return DecorationSet.empty
-              return buildDecorations(tr.doc, meta.changes)
+              return buildDecorations(tr.doc, meta.changes, meta.mode)
             }
             // Any other edit keeps the decorations aligned with the text; ranges
             // the edit invalidated are dropped by the mapping.

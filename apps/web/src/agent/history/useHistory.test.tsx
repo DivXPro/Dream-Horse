@@ -21,6 +21,7 @@ vi.mock('./reconstruct.js', async (importOriginal) => {
     createHistoricalSession: vi.fn(
       (_session: DramaSession, episodeId: EpisodeId, events: HistoryEvent[], dramaId: string) => ({
         marker: `${dramaId}/${episodeId}/${events.length}`,
+        getEpisodeBlocks: () => [],
       }),
     ),
   }

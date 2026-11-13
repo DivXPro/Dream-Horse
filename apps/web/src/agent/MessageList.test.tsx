@@ -96,6 +96,8 @@ describe('MessageList error & edit interactions', () => {
     expect(link).toHaveAttribute('href', 'http://localhost/api/a1/content')
     expect(link).toHaveAttribute('target', '_blank')
     expect(link).toHaveAttribute('rel', 'noreferrer')
+    expect(link.closest('[data-testid="dl-message-chips"]')).not.toBeNull()
+    expect(screen.queryByTestId('dl-user-text')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '编辑消息' }))
     expect(screen.getByRole('button', { name: '发送' })).toBeEnabled()
     fireEvent.click(screen.getByRole('button', { name: '发送' }))
@@ -131,7 +133,30 @@ describe('MessageList', () => {
     expect(container.querySelectorAll('[data-role="assistant"]').length).toBe(1)
   })
 
-  test('a user selection part renders as a sent card next to the text', () => {
+  test('renders anchored activity after its message and before the next message', () => {
+    const messages: UIMessage[] = [
+      { id: 'm1', role: 'user', parts: [{ type: 'text', text: '第一问' }] },
+      { id: 'a1', role: 'assistant', parts: [{ type: 'text', text: '第一答' }] },
+      { id: 'm2', role: 'user', parts: [{ type: 'text', text: '第二问' }] },
+    ]
+    render(
+      <MessageList
+        messages={messages}
+        status="ready"
+        renderAfterMessage={(message) =>
+          message.id === 'a1' ? <span data-testid="anchored-activity">变更卡</span> : null
+        }
+      />,
+    )
+
+    const answer = screen.getByText('第一答').closest('[data-role="assistant"]')!
+    const activity = screen.getByTestId('anchored-activity')
+    const nextQuestion = screen.getByText('第二问').closest('[data-role="user"]')!
+    expect(answer.compareDocumentPosition(activity) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(activity.compareDocumentPosition(nextQuestion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  test('selection and attachment chips render above the text bubble, outside it', () => {
     const messages: UIMessage[] = [
       {
         id: 'm1',
@@ -147,6 +172,12 @@ describe('MessageList', () => {
               preview: '她轻轻推开窗。',
             },
           },
+          {
+            type: 'file',
+            url: 'http://localhost/api/a1/content',
+            mediaType: 'text/plain',
+            filename: 'note.txt',
+          },
         ],
       },
     ]
@@ -160,10 +191,18 @@ describe('MessageList', () => {
     const card = screen.getByTestId('dl-selection-card')
     expect(card).toHaveAttribute('data-variant', 'sent')
     expect(card).toHaveTextContent('她轻轻推开窗。')
-    // 发出去的消息也带着块类型:卡片头部与待发时一样有类型标签。
-    expect(card).toHaveTextContent('台词')
-    // 文本 part 照旧单独渲染,选区卡片不吞掉正文。
-    expect(screen.getByText('精简一下')).toBeDefined()
+    // 标签只保留摘要,不显示块类型。
+    expect(card).not.toHaveTextContent('台词')
+    // 附件与选区标签在文本气泡外,且标签行排在正文之前。
+    const chips = screen.getByTestId('dl-message-chips')
+    const textBubble = screen.getByTestId('dl-user-text')
+    expect(textBubble).toHaveClass('bg-muted/55', 'text-foreground')
+    expect(textBubble).not.toHaveClass('bg-primary')
+    expect(chips.contains(card)).toBe(true)
+    expect(chips.contains(screen.getByRole('link', { name: /note.txt/ }))).toBe(true)
+    expect(chips.compareDocumentPosition(textBubble) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(textBubble.contains(screen.getByText('精简一下'))).toBe(true)
+    expect(textBubble.contains(card)).toBe(false)
     expect(card.closest('[data-role="user"]')).not.toBeNull()
 
     // 点击卡片 = 请剧本视图选中这段范围(卡片带着锚点,不只是文字)。
@@ -409,6 +448,27 @@ describe('MessageList', () => {
         { id: 'u1', role: 'user', parts: [{ type: 'text', text: '继续' }] },
       ]
       rerender(<MessageList messages={withUser} status="submitted" />)
+      expect(el.scrollTop).toBe(1400)
+    })
+
+    test('a user message still re-pins when an assistant placeholder arrives with it', () => {
+      const { container, rerender } = render(<MessageList messages={chat(3)} status="streaming" />)
+      const el = scrollEl(container)
+      setMetrics(el, 1000, 400)
+      rerender(<MessageList messages={chat(4)} status="streaming" />)
+
+      fireEvent.wheel(el, { deltaY: -120 })
+      el.scrollTop = 200
+      setMetrics(el, 1400, 400)
+      const batched: UIMessage[] = [
+        ...chat(4),
+        userMsg('u1', '用 AI 改这一句'),
+        { id: 'a-next', role: 'assistant', parts: [] },
+      ]
+      rerender(<MessageList messages={batched} status="submitted" />)
+
+      // The last item is already the assistant placeholder, but the new user
+      // message still owns the jump to the latest turn.
       expect(el.scrollTop).toBe(1400)
     })
   })

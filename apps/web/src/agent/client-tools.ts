@@ -10,6 +10,7 @@ import {
   ROLL_MAX_SEC,
   setSceneStatus,
   updateBlockText,
+  updateBlockTextRange,
 } from '@dreamloom/script-core'
 import type {
   AppendBlockInput,
@@ -43,6 +44,7 @@ export const CLIENT_TOOL_NAMES: ReadonlySet<string> = new Set([
   'create_scene',
   'append_blocks',
   'update_block',
+  'update_block_range',
   'delete_block',
   'create_character_cue',
   'set_scene_status',
@@ -159,6 +161,17 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
     const result = updateBlockText(ctx.session, { blockId: input.blockId as BlockId, text: input.text })
     if (!result.ok) throw new Error(`update_block failed: ${result.code}`)
     return { blockId: input.blockId, updated: true }
+  },
+
+  update_block_range: (ctx, input: { blockId: string; from: number; to: number; text: string }) => {
+    const result = updateBlockTextRange(ctx.session, {
+      blockId: input.blockId as BlockId,
+      from: input.from,
+      to: input.to,
+      text: input.text,
+    })
+    if (!result.ok) throw new Error(`update_block_range failed: ${result.code}`)
+    return { blockId: input.blockId, from: input.from, to: input.to, updated: true }
   },
 
   delete_block: (ctx, input: { blockId: string }) => {

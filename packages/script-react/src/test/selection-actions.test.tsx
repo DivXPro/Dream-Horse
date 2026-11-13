@@ -45,30 +45,32 @@ const selection: SelectionSnapshot = {
   anchors: [{ blockId: 'b1', from: 0, to: 3 }],
 }
 
-const REWRITE_ACTIONS = ['polish', 'tighten', 'expand', 'translate'] as const
 const TONE_PRESETS = ['restrained', 'intense', 'colloquial', 'literary'] as const
 
 describe('selection action bar', () => {
-  it('shows only the rewrite trigger and the AI edit action, without a close button', () => {
+  it('shows the inline prompt, two primary edits and a More menu', () => {
     render(<SelectionActionBar selection={selection} onAction={() => {}} onClose={() => {}} />)
     const actions = screen.getAllByTestId(/dl-selection-action-/)
-    expect(actions).toHaveLength(2)
-    expect(screen.getByTestId('dl-selection-action-rewrite')).toBeTruthy()
-    expect(screen.getByTestId('dl-selection-action-custom')).toBeTruthy()
+    expect(actions).toHaveLength(3)
+    expect(screen.getByTestId('dl-selection-prompt')).toBeTruthy()
+    expect(screen.getByTestId('dl-selection-action-polish')).toBeTruthy()
+    expect(screen.getByTestId('dl-selection-action-tighten')).toBeTruthy()
+    expect(screen.getByTestId('dl-selection-action-more')).toBeTruthy()
+    expect(screen.queryByTestId('dl-selection-action-custom')).toBeNull()
     expect(screen.queryByTestId('dl-selection-close')).toBeNull()
-    // The old flat rewrite buttons are gone (not merely hidden behind a menu).
-    for (const action of [...REWRITE_ACTIONS, 'tone']) {
+    // The remaining rewrite actions live behind More, not in the pill.
+    for (const action of ['expand', 'translate', 'tone']) {
       expect(screen.queryByTestId(`dl-selection-action-${action}`)).toBeNull()
     }
     expect(screen.queryByTestId('dl-selection-menu')).toBeNull()
   })
 
-  it('opens the rewrite menu with the four actions then the tone presets, one id each', async () => {
+  it('opens More with the remaining rewrites, tones and AI edit, one id each', async () => {
     const onAction = vi.fn()
     render(<SelectionActionBar selection={selection} onAction={onAction} onClose={() => {}} />)
 
-    await userEvent.click(screen.getByTestId('dl-selection-action-rewrite'))
-    expect(screen.getByTestId('dl-selection-action-rewrite').getAttribute('aria-expanded')).toBe(
+    await userEvent.click(screen.getByTestId('dl-selection-action-more'))
+    expect(screen.getByTestId('dl-selection-action-more').getAttribute('aria-expanded')).toBe(
       'true',
     )
     const menu = screen.getByTestId('dl-selection-menu')
@@ -77,39 +79,44 @@ describe('selection action bar', () => {
         item.getAttribute('data-testid'),
       ),
     ).toEqual([
-      'dl-selection-menu-polish',
-      'dl-selection-menu-tighten',
       'dl-selection-menu-expand',
       'dl-selection-menu-translate',
       'dl-selection-menu-restrained',
       'dl-selection-menu-intense',
       'dl-selection-menu-colloquial',
       'dl-selection-menu-literary',
+      'dl-selection-menu-custom',
     ])
     // Close the menu the ordering check left open: each pick starts from the trigger.
-    await userEvent.click(screen.getByTestId('dl-selection-action-rewrite'))
+    await userEvent.click(screen.getByTestId('dl-selection-action-more'))
     expect(screen.queryByTestId('dl-selection-menu')).toBeNull()
 
-    for (const action of REWRITE_ACTIONS) {
-      await userEvent.click(screen.getByTestId('dl-selection-action-rewrite'))
+    for (const action of ['expand', 'translate'] as const) {
+      await userEvent.click(screen.getByTestId('dl-selection-action-more'))
       await userEvent.click(screen.getByTestId(`dl-selection-menu-${action}`))
       expect(onAction).toHaveBeenLastCalledWith(action, undefined)
     }
     for (const tone of TONE_PRESETS) {
-      await userEvent.click(screen.getByTestId('dl-selection-action-rewrite'))
+      await userEvent.click(screen.getByTestId('dl-selection-action-more'))
       await userEvent.click(screen.getByTestId(`dl-selection-menu-${tone}`))
       expect(onAction).toHaveBeenLastCalledWith('tone', tone)
     }
+
+    await userEvent.click(screen.getByTestId('dl-selection-action-more'))
+    await userEvent.click(screen.getByTestId('dl-selection-menu-custom'))
+    expect(onAction).toHaveBeenLastCalledWith('custom')
   })
 
-  it('emits custom from the AI edit action and drops the ellipsis from its label', async () => {
+  it('emits an inline instruction as a custom edit request', async () => {
     const onAction = vi.fn()
     render(<SelectionActionBar selection={selection} onAction={onAction} onClose={() => {}} />)
-    const custom = screen.getByTestId('dl-selection-action-custom')
-    expect(custom.textContent).toBe('用 AI 编辑')
-    expect(custom.textContent).not.toContain('…')
-    await userEvent.click(custom)
-    expect(onAction).toHaveBeenCalledWith('custom')
+    const prompt = screen.getByTestId('dl-selection-prompt')
+    await userEvent.type(prompt, '让这句话更克制')
+    // The prompt owns the bar while typing: primary actions step aside for Send.
+    expect(screen.queryByTestId('dl-selection-action-polish')).toBeNull()
+    expect(screen.queryByTestId('dl-selection-action-more')).toBeNull()
+    await userEvent.click(screen.getByTestId('dl-selection-send'))
+    expect(onAction).toHaveBeenCalledWith('custom', undefined, '让这句话更克制')
   })
 
   it('degrades to the single custom action for a structured block', () => {
@@ -121,7 +128,7 @@ describe('selection action bar', () => {
       />,
     )
     expect(screen.getAllByTestId(/dl-selection-action-/)).toHaveLength(1)
-    expect(screen.queryByTestId('dl-selection-action-rewrite')).toBeNull()
+    expect(screen.queryByTestId('dl-selection-action-more')).toBeNull()
     expect(screen.getByTestId('dl-selection-action-custom')).toBeTruthy()
   })
 
@@ -134,34 +141,34 @@ describe('selection action bar', () => {
       />,
     )
     expect(screen.getAllByTestId(/dl-selection-action-/)).toHaveLength(1)
-    expect(screen.queryByTestId('dl-selection-action-rewrite')).toBeNull()
+    expect(screen.queryByTestId('dl-selection-action-more')).toBeNull()
     expect(screen.getByTestId('dl-selection-action-custom')).toBeTruthy()
   })
 
   it('opens the rewrite menu from the keyboard and picks with Enter', async () => {
     const onAction = vi.fn()
     render(<SelectionActionBar selection={selection} onAction={onAction} onClose={() => {}} />)
-    const trigger = screen.getByTestId('dl-selection-action-rewrite')
+    const trigger = screen.getByTestId('dl-selection-action-more')
     trigger.focus()
 
     await userEvent.keyboard('{ArrowDown}')
     expect(screen.getByTestId('dl-selection-menu')).toBeTruthy()
     // Focus lands on the first item, ArrowDown moves down the list.
-    expect(document.activeElement).toBe(screen.getByTestId('dl-selection-menu-polish'))
+    expect(document.activeElement).toBe(screen.getByTestId('dl-selection-menu-expand'))
     await userEvent.keyboard('{ArrowDown}')
-    expect(document.activeElement).toBe(screen.getByTestId('dl-selection-menu-tighten'))
+    expect(document.activeElement).toBe(screen.getByTestId('dl-selection-menu-translate'))
     await userEvent.keyboard('{Enter}')
-    expect(onAction).toHaveBeenCalledWith('tighten', undefined)
+    expect(onAction).toHaveBeenCalledWith('translate', undefined)
     expect(screen.queryByTestId('dl-selection-menu')).toBeNull()
   })
 
   it('closes the menu with Escape, keeps the bar, and returns focus to the trigger', async () => {
     const onAction = vi.fn()
     render(<SelectionActionBar selection={selection} onAction={onAction} onClose={() => {}} />)
-    const trigger = screen.getByTestId('dl-selection-action-rewrite')
+    const trigger = screen.getByTestId('dl-selection-action-more')
     trigger.focus()
     await userEvent.keyboard('{ArrowDown}')
-    expect(document.activeElement).toBe(screen.getByTestId('dl-selection-menu-polish'))
+    expect(document.activeElement).toBe(screen.getByTestId('dl-selection-menu-expand'))
 
     await userEvent.keyboard('{Escape}')
     expect(screen.queryByTestId('dl-selection-menu')).toBeNull()
@@ -235,7 +242,7 @@ describe('selection action bar', () => {
     const { rerender } = render(
       <SelectionActionBar selection={selection} onAction={() => {}} onClose={() => {}} />,
     )
-    await userEvent.click(screen.getByTestId('dl-selection-action-rewrite'))
+    await userEvent.click(screen.getByTestId('dl-selection-action-more'))
     expect(screen.getByTestId('dl-selection-menu-literary')).not.toBeNull()
     rerender(
       <SelectionActionBar
@@ -620,15 +627,103 @@ describe('selection bar mount', () => {
     })
     await selectInBlock(editor, 'block_004', 1, 3)
     expect(await screen.findByTestId('dl-selection-bar')).not.toBeNull()
-    expect(screen.getByTestId('dl-selection-action-rewrite')).not.toBeNull()
+    expect(screen.getByTestId('dl-selection-action-polish')).not.toBeNull()
 
-    fireEvent.click(screen.getByTestId('dl-selection-action-rewrite'))
-    fireEvent.click(screen.getByTestId('dl-selection-menu-polish'))
+    fireEvent.click(screen.getByTestId('dl-selection-action-polish'))
     await act(async () => {
       await nextTick()
     })
     expect(screen.queryByTestId('dl-selection-bar')).toBeNull()
     expect(editor.isFocused).toBe(true)
+  })
+
+  it('waits for mouseup before showing the bar for a dragged selection', async () => {
+    const editorRef = renderEditor()
+    await screen.findByTestId('dl-script-editor')
+    const editor = editorRef.current!
+
+    fireEvent.mouseDown(editor.view.dom)
+    await selectInBlock(editor, 'block_004', 1, 3)
+    expect(screen.queryByTestId('dl-selection-bar')).toBeNull()
+
+    fireEvent.mouseUp(window)
+    expect(await screen.findByTestId('dl-selection-bar')).not.toBeNull()
+  })
+
+  it('keeps a faded highlight while focus moves outside the editor', async () => {
+    const editorRef = renderEditor()
+    await screen.findByTestId('dl-script-editor')
+    const editor = editorRef.current!
+
+    fireEvent.focus(editor.view.dom)
+    await selectInBlock(editor, 'block_004', 1, 3)
+    expect(editor.view.dom.querySelector('.dl-selection-persisted')).toBeNull()
+
+    fireEvent.blur(editor.view.dom)
+    expect(editor.view.dom.querySelector('.dl-selection-persisted')).not.toBeNull()
+
+    fireEvent.focus(editor.view.dom)
+    expect(editor.view.dom.querySelector('.dl-selection-persisted')).toBeNull()
+  })
+
+  it('hides the bar when another input takes focus without clearing the selection', async () => {
+    const editorRef = renderEditor()
+    await screen.findByTestId('dl-script-editor')
+    const editor = editorRef.current!
+
+    fireEvent.focus(editor.view.dom)
+    await selectInBlock(editor, 'block_004', 1, 3)
+    expect(await screen.findByTestId('dl-selection-bar')).not.toBeNull()
+
+    const input = document.createElement('textarea')
+    document.body.appendChild(input)
+    await act(async () => {
+      input.focus()
+      fireEvent.focusIn(input)
+      fireEvent.blur(editor.view.dom)
+      await nextTick()
+    })
+
+    expect(screen.queryByTestId('dl-selection-bar')).toBeNull()
+    expect(editor.state.selection.empty).toBe(false)
+    expect(editor.view.dom.querySelector('.dl-selection-persisted')).not.toBeNull()
+
+    fireEvent.focusIn(editor.view.dom)
+    fireEvent.focus(editor.view.dom)
+    expect(await screen.findByTestId('dl-selection-bar')).not.toBeNull()
+    input.remove()
+  })
+
+  it('keeps a registered bar mounted while hidden so its selection context survives', async () => {
+    const unregister = await act(async () =>
+      registerScriptComponents({
+        selectionActions: ({ selection: snapshot, visible }) => (
+          <output data-testid="stub-selection" data-visible={String(visible)}>
+            {snapshot?.blockId ?? 'none'}
+          </output>
+        ),
+      }),
+    )
+    const editorRef = renderEditor()
+    await screen.findByTestId('dl-script-editor')
+    const editor = editorRef.current!
+    await selectInBlock(editor, 'block_004', 1, 3)
+
+    const input = document.createElement('textarea')
+    document.body.appendChild(input)
+    await act(async () => {
+      input.focus()
+      fireEvent.focusIn(input)
+      await nextTick()
+    })
+
+    const stub = screen.getByTestId('stub-selection')
+    expect(stub).toHaveTextContent('block_004')
+    expect(stub).toHaveAttribute('data-visible', 'false')
+    input.remove()
+    await act(async () => {
+      unregister()
+    })
   })
 
   it('re-measures the bar over the text when the page scrolls', async () => {
@@ -663,7 +758,7 @@ describe('selection bar mount', () => {
     }
   })
 
-  it('leaves another control its focus, and its Cmd-J, when the selection is not focused', async () => {
+  it('does not let the hidden bar steal another control its focus or its Cmd-J', async () => {
     const editorRef = renderEditor()
     await screen.findByTestId('dl-script-editor')
     const editor = editorRef.current!
@@ -671,22 +766,19 @@ describe('selection bar mount', () => {
     await selectInBlock(editor, 'block_004', 1, 3)
     const input = document.createElement('input')
     document.body.appendChild(input)
-    input.focus()
-
-    // The PM selection is still standing, the bar is still up, but the chord
-    // belongs to the focused input.
-    fireEvent.keyDown(input, { key: 'j', metaKey: true })
-    expect(screen.getByTestId('dl-selection-bar')).not.toBeNull()
-    expect(document.activeElement).toBe(input)
-    expect(editor.isFocused).toBe(false)
-
-    fireEvent.click(screen.getByTestId('dl-selection-action-rewrite'))
-    fireEvent.click(screen.getByTestId('dl-selection-menu-polish'))
     await act(async () => {
+      input.focus()
+      fireEvent.focusIn(input)
       await nextTick()
     })
+
+    // The PM selection is still standing, the bar is hidden, and the chord
+    // belongs to the focused input.
     expect(screen.queryByTestId('dl-selection-bar')).toBeNull()
+    expect(fireEvent.keyDown(input, { key: 'j', metaKey: true })).toBe(true)
     expect(document.activeElement).toBe(input)
+    expect(editor.isFocused).toBe(false)
+    expect(editor.state.selection.empty).toBe(false)
     input.remove()
   })
 
@@ -727,7 +819,7 @@ describe('selection bar mount', () => {
       await nextTick()
     })
     expect(screen.getAllByTestId(/dl-selection-action-/)).toHaveLength(1)
-    expect(screen.queryByTestId('dl-selection-action-rewrite')).toBeNull()
+    expect(screen.queryByTestId('dl-selection-action-more')).toBeNull()
     expect(screen.getByTestId('dl-selection-action-custom')).not.toBeNull()
   })
 
@@ -753,23 +845,34 @@ describe('selection bar mount', () => {
 })
 
 describe('selection bar styles', () => {
-  it('uses the popover tokens and the 150ms fade + 0.98 scale motion', () => {
+  it('uses the Selection Actions pill shell and prompt motion tokens', () => {
     expect(declarations('.dl-selection-bar')).toContain('background: var(--popover, #fff)')
     expect(declarations('.dl-selection-bar')).toContain(
-      'animation: dl-selection-bar-in 150ms',
+      'animation: dl-selection-bar-in 220ms',
     )
+    expect(declarations('.dl-selection-bar')).toContain('border-radius: 999px')
     // The bar owns the typography; actions and their menu items inherit it so
     // trigger labels, action labels and tone presets cannot drift apart.
-    expect(declarations('.dl-selection-bar')).toContain('font-size: 13px')
+    expect(declarations('.dl-selection-bar')).toContain('font-size: 12.5px')
     expect(declarations('.dl-selection-bar')).toContain('font-family: var(')
     expect(declarations('.dl-selection-action')).toContain('font: inherit')
     expect(declarations('.dl-selection-action')).toContain('font-weight: 400')
+    expect(declarations('.dl-selection-prompt')).toContain('width: 148px')
+    expect(declarations('.dl-selection-prompt input')).toContain('background: transparent')
+    expect(declarations('.dl-selection-send')).toContain(
+      'background: var(--popover-foreground, #2a2f2c)',
+    )
     expect(css).not.toContain('.dl-selection-action-custom')
     expect(css).not.toContain('.dl-selection-close')
     const keyframes = css.slice(css.indexOf('@keyframes dl-selection-bar-in'))
-    expect(keyframes.slice(0, 300)).toContain('scale(0.98)')
+    expect(keyframes.slice(0, 300)).toContain('scale(0.97)')
     expect(declarations('.dl-selection-action:hover')).toContain('background: var(--accent')
     expect(declarations('.dl-selection-menu')).toContain('background: var(--popover, #fff)')
-    expect(declarations('.dl-selection-menu')).toContain('animation: dl-selection-drop-in 150ms')
+    expect(declarations('.dl-selection-menu')).toContain('animation: dl-selection-drop-in 180ms')
+    expect(declarations('.dl-selection-persisted')).toContain(
+      'background: color-mix(in srgb, Highlight 38%, transparent)',
+    )
+    expect(css).toContain('.ProseMirror:not(:focus) [data-text-selected]')
+    expect(css).toContain('::highlight(dl-text-selection)')
   })
 })

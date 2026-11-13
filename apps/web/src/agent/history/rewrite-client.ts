@@ -15,7 +15,14 @@ import type { AgentClientConfig } from '../api.js'
 /** The quick actions the endpoint accepts; the ids come from the selection bar. */
 export type RewriteAction = SelectionActionId
 
-export type RewriteSelection = { text: string; blockType: string }
+export type RewriteSelection = {
+  text: string
+  blockType: string
+  /** Text immediately before the selection in the same block. */
+  prefix?: string
+  /** Text immediately after the selection in the same block. */
+  suffix?: string
+}
 
 export type RewriteCharacter = { name: string; description?: string }
 
@@ -48,6 +55,30 @@ export function spliceSelection(
   replacement: string,
 ): string {
   return blockText.slice(0, from) + replacement + blockText.slice(to)
+}
+
+/**
+ * Keep a model response inside the selection even when it echoes the
+ * surrounding lines it was given for context. The endpoint tells the model
+ * not to do this, but instruction-following is not a safety boundary: the
+ * write itself is range-clipped, and stripping an exact prefix/suffix echo
+ * prevents context from being duplicated inside that range.
+ */
+export function normalizeRewriteFragment(
+  generated: string,
+  selection: Pick<RewriteSelection, 'prefix' | 'suffix'>,
+): string {
+  let value = generated.trim()
+  const prefix = selection.prefix ?? ''
+  const suffix = selection.suffix ?? ''
+  if (prefix !== '' && value.startsWith(prefix) && value.length > prefix.length) {
+    value = value.slice(prefix.length)
+  }
+  if (suffix !== '' && value.endsWith(suffix) && value.length > suffix.length) {
+    value = value.slice(0, value.length - suffix.length)
+  }
+  value = value.trim()
+  return value
 }
 
 /**

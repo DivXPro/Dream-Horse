@@ -2,6 +2,7 @@ import { Extension } from '@tiptap/core'
 import type { Editor } from '@tiptap/core'
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
 import type { EditorState } from '@tiptap/pm/state'
+import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { EditorView } from '@tiptap/pm/view'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import type { SelectionAnchor, SelectionRect, SelectionSnapshot } from '../components/SelectionActionBar.js'
@@ -16,7 +17,11 @@ export const SELECTION_CHANGE_EVENT = 'dl-selection-change'
 
 export type SelectionChangeDetail = { selection: SelectionSnapshot | null }
 
-export const selectionActionsPluginKey = new PluginKey('dlSelectionActions')
+type SelectionActionsState = { focused: boolean }
+
+export const selectionActionsPluginKey = new PluginKey<SelectionActionsState>(
+  'dlSelectionActions',
+)
 
 /** How many blocks a cross-block selection reports (matches the server schema). */
 export const MAX_SELECTION_ANCHORS = 8
@@ -309,6 +314,12 @@ function sameSelection(a: SelectionSnapshot | null, b: SelectionSnapshot | null)
 /**
  * Publishes the selection snapshot on every transaction that changes the
  * selection (or the text under it) and on teardown.
+ *
+ * Pointer selections are held back until mouseup: ProseMirror emits a
+ * transaction for every dragged-over position, and publishing those would make
+ * the bar chase the pointer instead of appearing over the finished selection.
+ * Keyboard and programmatic selections never see a mousedown, so they continue
+ * to publish immediately.
  */
 export const SelectionActionsExtension = Extension.create({
   name: 'dlSelectionActions',
@@ -317,8 +328,28 @@ export const SelectionActionsExtension = Extension.create({
     return [
       new Plugin({
         key: selectionActionsPluginKey,
+        state: {
+          init: () => ({ focused: true }),
+          apply: (transaction, value) => {
+            const meta = transaction.getMeta(selectionActionsPluginKey) as
+              | SelectionActionsState
+              | undefined
+            return meta ?? value
+          },
+        },
+        props: {
+          decorations(state) {
+            if (selectionActionsPluginKey.getState(state)?.focused !== false) return null
+            const { from, to } = state.selection
+            if (from === to) return null
+            return DecorationSet.create(state.doc, [
+              Decoration.inline(from, to, { class: 'dl-selection-persisted' }),
+            ])
+          },
+        },
         view: (view) => {
           let published: SelectionSnapshot | null = null
+          let pointerSelecting = false
           const publish = (next: SelectionSnapshot | null) => {
             if (sameSelection(published, next)) return
             published = next
@@ -328,9 +359,38 @@ export const SelectionActionsExtension = Extension.create({
               }),
             )
           }
+          const onMouseDown = (event: MouseEvent) => {
+            if (event.button !== 0) return
+            pointerSelecting = true
+            publish(null)
+          }
+          const onMouseUp = () => {
+            if (!pointerSelecting) return
+            pointerSelecting = false
+            publish(readSelection(view))
+          }
+          const setFocused = (focused: boolean) => {
+            if (selectionActionsPluginKey.getState(view.state)?.focused === focused) return
+            view.dispatch(view.state.tr.setMeta(selectionActionsPluginKey, { focused }))
+          }
+          const onFocus = () => setFocused(true)
+          const onBlur = () => setFocused(false)
+          view.dom.addEventListener('mousedown', onMouseDown)
+          view.dom.addEventListener('focus', onFocus)
+          view.dom.addEventListener('blur', onBlur)
+          window.addEventListener('mouseup', onMouseUp)
           return {
-            update: (currentView) => publish(readSelection(currentView)),
-            destroy: () => publish(null),
+            update: (currentView) => {
+              if (pointerSelecting) return
+              publish(readSelection(currentView))
+            },
+            destroy: () => {
+              view.dom.removeEventListener('mousedown', onMouseDown)
+              view.dom.removeEventListener('focus', onFocus)
+              view.dom.removeEventListener('blur', onBlur)
+              window.removeEventListener('mouseup', onMouseUp)
+              publish(null)
+            },
           }
         },
       }),

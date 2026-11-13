@@ -8,7 +8,7 @@ import { useSelectionContext } from '../agent/selection-context.js'
 import { createTestRuntime, renderWithRuntime } from '../../test/helpers.js'
 import { AppRuntimeContext } from '../runtime.js'
 import type { AgentClientConfig } from '../agent/api.js'
-import { requestDiff } from '../agent/history/diff-request.js'
+import { requestDiff, requestHideDiff } from '../agent/history/diff-request.js'
 
 vi.mock('sonner', () => ({
   toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
@@ -249,6 +249,52 @@ function renderWithBatch(events: () => Response, prepare: (session: ReturnType<t
   }
 }
 
+/**
+ * A single history batch whose block went from `beforeText` to `afterText`, with
+ * the live session holding the after text. Selecting its bucket should render
+ * the version at the bucket end and diff it against the version at the start.
+ */
+function renderWithHistoryDiff() {
+  const runtime = createTestRuntime()
+  const episodeId = runtime.session.getEpisodeIds()[0]!
+  const blocks = runtime.session.getEpisodeBlocks(episodeId)
+  const block = blocks[1]!
+  const beforeText = '她推开窗户。'
+  const afterText = '她轻轻推开窗。'
+  runtime.session.setBlockText(block.blockId, afterText)
+  const anchor = { episodeId, sceneId: null, afterBlockId: blocks[0]!.blockId }
+  const summary = { ...batch, episodeId, blockCount: 1 }
+  const event = {
+    id: 'event_1',
+    batchId: summary.id,
+    episodeId,
+    sceneId: null,
+    blockId: block.blockId,
+    kind: 'update' as const,
+    beforeJson: JSON.stringify({ ...anchor, node: { ...block, text: beforeText } }),
+    afterJson: JSON.stringify({ ...anchor, node: { ...block, text: afterText } }),
+    sequence: 0,
+    source: 'agent' as const,
+    batchStartedAt: summary.startedAt,
+    instruction: '精简',
+    agentMessageId: 'm1',
+    toolName: 'update_block',
+    revertOf: null,
+  }
+  const fetchFn = vi.fn<typeof fetch>(async (input) => {
+    const url = String(input)
+    if (url.includes('/history/events')) return json({ events: [event], nextCursor: null })
+    if (url.includes('/history/batches')) return json({ batches: [summary] })
+    return new Response('not found', { status: 404 })
+  })
+  const agent: AgentClientConfig = { baseUrl: '/api', dramaId: 'dreamloom', fetchFn }
+  return render(
+    <AppRuntimeContext.Provider value={{ ...runtime, agent }}>
+      <ScriptView />
+    </AppRuntimeContext.Provider>,
+  )
+}
+
 test('变更卡请求把活编辑器切进只读 diff 模式,按下鼠标即退出', async () => {
   const { container, runtime } = renderWithBatch(
     () => batchEventsResponse('她轻轻推开窗。', '她推开窗。'),
@@ -264,6 +310,8 @@ test('变更卡请求把活编辑器切进只读 diff 模式,按下鼠标即退�
   await waitFor(() => expect(prose()).toHaveAttribute('contenteditable', 'false'))
   await waitFor(() => expect(container.querySelectorAll('.dl-diff-insert').length).toBeGreaterThan(0))
   expect(toast.info).not.toHaveBeenCalled()
+  // 卡片的「显示变更」已经承担提示与退出,编辑器上不再压一条提醒横幅。
+  expect(screen.queryByTestId('script-diff-banner')).toBeNull()
 
   // jsdom 既没有布局也没有 `document.elementFromPoint`。补一个返回 null 的桩:
   // 退出后这次按下会落到 ProseMirror 的落点计算上(真实浏览器里同一路径会落光标),
@@ -284,6 +332,44 @@ test('变更卡请求把活编辑器切进只读 diff 模式,按下鼠标即退�
       runtime.session.getEpisodeBlocks(runtime.session.getEpisodeIds()[0]!)[1]!.blockId,
     ),
   ).toBe('她轻轻推开窗。')
+})
+
+test('隐藏变更请求会清掉行内 diff 并恢复编辑', async () => {
+  const { container } = renderWithBatch(
+    () => batchEventsResponse('她轻轻推开窗。', '她推开窗。'),
+    (session) =>
+      session.setBlockText(
+        session.getEpisodeBlocks(session.getEpisodeIds()[0]!)[1]!.blockId,
+        '她轻轻推开窗。',
+      ),
+  )
+  const prose = () => container.querySelector('.ProseMirror')
+
+  act(() => requestDiff('b1'))
+  await waitFor(() => expect(prose()).toHaveAttribute('contenteditable', 'false'))
+  expect(container.querySelectorAll('.dl-diff-insert').length).toBeGreaterThan(0)
+
+  act(() => requestHideDiff('b1'))
+
+  await waitFor(() => expect(prose()).toHaveAttribute('contenteditable', 'true'))
+  expect(container.querySelectorAll('.dl-diff-insert')).toHaveLength(0)
+  expect(container.querySelectorAll('[data-dl-diff="delete"]')).toHaveLength(0)
+})
+
+test('历史版本预览按上一版本 → 选中版本渲染字符级 diff', async () => {
+  const { container } = renderWithHistoryDiff()
+
+  fireEvent.click(screen.getByTestId('script-right-action-history'))
+  fireEvent.click(await screen.findByTestId('dl-history-version'))
+
+  await waitFor(() =>
+    expect(container.querySelectorAll('.dl-diff-insert').length).toBeGreaterThan(0),
+  )
+  expect(container.querySelectorAll('[data-dl-diff="delete"]').length).toBeGreaterThan(0)
+  expect(await screen.findByTestId('script-history-diff-summary')).toHaveTextContent(
+    '1 个块有改动',
+  )
+  expect(container.querySelector('.ProseMirror')).toHaveAttribute('contenteditable', 'false')
 })
 
 test('此后被手动改过的批次会明确提示,而不是显示一批"没变化"', async () => {

@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { initI18n } from '../../i18n/index.js'
@@ -30,14 +30,24 @@ const batch: HistoryBatchSummary = {
 }
 
 describe('ChangeCard', () => {
-  test('renders a one-line summary without any diff body', () => {
-    render(<ChangeCard batch={batch} onShowInScript={() => {}} onRevert={() => true} />)
+  const noop = () => {}
+
+  test('renders a Notion-style title and summary without any diff body', () => {
+    render(
+      <ChangeCard
+        batch={batch}
+        onShowInScript={noop}
+        onHideInScript={noop}
+        onRevert={() => true}
+      />,
+    )
 
     const card = screen.getByTestId('dl-change-card')
-    // 摘要行 = 「N 个块 · 指令/来源 · 时间」,不留任何 diff 正文。
+    expect(card).toHaveTextContent('AI 修改了这段文字')
     expect(card.textContent).toContain('3')
     expect(card.textContent).toContain('精简')
     expect(card.textContent).toMatch(/\d{1,2}:\d{2}/)
+    expect(screen.getByTestId('dl-change-show')).toHaveTextContent('显示变更')
     expect(screen.queryByTestId('dl-change-diff')).toBeNull()
   })
 
@@ -45,40 +55,85 @@ describe('ChangeCard', () => {
     render(
       <ChangeCard
         batch={{ ...batch, source: 'quick-action', instruction: null }}
-        onShowInScript={() => {}}
+        onShowInScript={noop}
+        onHideInScript={noop}
         onRevert={() => true}
       />,
     )
     expect(screen.getByTestId('dl-change-card').textContent).toContain('快捷动作')
   })
 
-  test('invokes the show-in-script and revert actions', async () => {
+  test('the text action switches between showing and hiding the diff', async () => {
     const onShowInScript = vi.fn()
+    const onHideInScript = vi.fn()
     const onRevert = vi.fn(() => true)
-    render(<ChangeCard batch={batch} onShowInScript={onShowInScript} onRevert={onRevert} />)
+    const { rerender } = render(
+      <ChangeCard
+        batch={batch}
+        onShowInScript={onShowInScript}
+        onHideInScript={onHideInScript}
+        onRevert={onRevert}
+      />,
+    )
 
-    await userEvent.click(screen.getByTestId('dl-change-show'))
-    await userEvent.click(screen.getByTestId('dl-change-revert'))
-
+    const show = screen.getByTestId('dl-change-show')
+    expect(show).toHaveAttribute('aria-pressed', 'false')
+    await userEvent.click(show)
     expect(onShowInScript).toHaveBeenCalledTimes(1)
+
+    rerender(
+      <ChangeCard
+        batch={batch}
+        showing
+        onShowInScript={onShowInScript}
+        onHideInScript={onHideInScript}
+        onRevert={onRevert}
+      />,
+    )
+    const hide = screen.getByTestId('dl-change-show')
+    expect(hide).toHaveTextContent('隐藏变更')
+    expect(hide).toHaveAttribute('aria-pressed', 'true')
+    await userEvent.click(hide)
+    expect(onHideInScript).toHaveBeenCalledTimes(1)
+
+    await userEvent.click(screen.getByTestId('dl-change-revert'))
     expect(onRevert).toHaveBeenCalledTimes(1)
   })
 
-  test('a revert batch cannot be reverted again', async () => {
+  test('a revert batch cannot be shown or reverted again', async () => {
+    const onShow = vi.fn()
     const onRevert = vi.fn(() => true)
     render(
-      <ChangeCard batch={{ ...batch, source: 'revert', revertOf: 'b0' }} onShowInScript={() => {}} onRevert={onRevert} />,
+      <ChangeCard
+        batch={{ ...batch, source: 'revert', revertOf: 'b0' }}
+        showDisabled
+        reverted
+        onShowInScript={onShow}
+        onHideInScript={noop}
+        onRevert={onRevert}
+      />,
     )
 
+    expect(screen.getByTestId('dl-change-card')).toHaveTextContent('AI 回退了这次修改')
+    expect(screen.getByTestId('dl-change-show')).toBeDisabled()
     expect(screen.getByTestId('dl-change-revert')).toBeDisabled()
+    expect(screen.getByTestId('dl-change-revert')).toHaveAccessibleName('已回退')
+    await userEvent.click(screen.getByTestId('dl-change-show'))
     await userEvent.click(screen.getByTestId('dl-change-revert'))
+    expect(onShow).not.toHaveBeenCalled()
     expect(onRevert).not.toHaveBeenCalled()
   })
 
   test('a caller that cannot revert disables the button', async () => {
     const onRevert = vi.fn(() => true)
     render(
-      <ChangeCard batch={batch} onShowInScript={() => {}} onRevert={onRevert} revertDisabled />,
+      <ChangeCard
+        batch={batch}
+        onShowInScript={noop}
+        onHideInScript={noop}
+        onRevert={onRevert}
+        revertDisabled
+      />,
     )
 
     expect(screen.getByTestId('dl-change-revert')).toBeDisabled()
@@ -86,33 +141,45 @@ describe('ChangeCard', () => {
     expect(onRevert).not.toHaveBeenCalled()
   })
 
-  test('revert is locked while it runs and reads as reverted afterwards', async () => {
+  test('revert is locked while it runs', () => {
     const onRevert = vi.fn(() => true)
     const { rerender } = render(
-      <ChangeCard batch={batch} onShowInScript={() => {}} onRevert={onRevert} />,
+      <ChangeCard
+        batch={batch}
+        onShowInScript={noop}
+        onHideInScript={noop}
+        onRevert={onRevert}
+      />,
     )
 
-    rerender(<ChangeCard batch={batch} onShowInScript={() => {}} onRevert={onRevert} reverting />)
+    rerender(
+      <ChangeCard
+        batch={batch}
+        onShowInScript={noop}
+        onHideInScript={noop}
+        onRevert={onRevert}
+        reverting
+      />,
+    )
     const revert = screen.getByTestId('dl-change-revert')
     expect(revert).toBeDisabled()
-    expect(revert.textContent).toContain('回退中')
-
-    rerender(<ChangeCard batch={batch} onShowInScript={() => {}} onRevert={onRevert} />)
-    await userEvent.click(screen.getByTestId('dl-change-revert'))
-    expect(screen.getByTestId('dl-change-revert')).toBeDisabled()
-    expect(screen.getByTestId('dl-change-revert').textContent).toContain('已回退')
+    expect(revert).toHaveAccessibleName('回退中…')
   })
 
-  test('a failed revert leaves the card actionable', async () => {
-    const onRevert = vi.fn(async () => false)
-    render(<ChangeCard batch={batch} onShowInScript={() => {}} onRevert={onRevert} />)
+  test('a reverted change disables both actions', () => {
+    render(
+      <ChangeCard
+        batch={batch}
+        reverted
+        showDisabled
+        onShowInScript={noop}
+        onHideInScript={noop}
+        onRevert={() => true}
+      />,
+    )
 
-    await userEvent.click(screen.getByTestId('dl-change-revert'))
-
-    // 失败(Promise resolves false)不锁卡:文档其实没动,必须还能再点一次。
-    expect(onRevert).toHaveBeenCalledTimes(1)
-    await waitFor(() => expect(screen.getByTestId('dl-change-revert')).toBeEnabled())
-    expect(screen.getByTestId('dl-change-revert').textContent).toContain('回退')
-    expect(screen.getByTestId('dl-change-revert').textContent).not.toContain('已回退')
+    expect(screen.getByTestId('dl-change-show')).toBeDisabled()
+    expect(screen.getByTestId('dl-change-revert')).toBeDisabled()
+    expect(screen.getByTestId('dl-change-revert')).toHaveAccessibleName('已回退')
   })
 })

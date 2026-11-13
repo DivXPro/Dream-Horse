@@ -26,7 +26,8 @@ export type ScriptHistoryPanelProps = {
   onScaleChange: (scale: HistoryScale) => void
   /** Bucket start (ms) of the version previewed in the middle pane, if any. */
   selectedBucketStart: number | null
-  onSelectBucket: (start: number) => void
+  /** The selected bucket includes its end, so the preview can diff start → end. */
+  onSelectBucket: (start: number, end: number) => void
   /** Some batch in the range was not reported successfully (gap banner). */
   incomplete: boolean
   loading: boolean
@@ -113,7 +114,7 @@ export function ScriptHistoryPanel(props: ScriptHistoryPanelProps) {
                 type="button"
                 data-testid="dl-history-version"
                 aria-current={selected ? 'true' : undefined}
-                onClick={() => onSelectBucket(bucket.start)}
+                onClick={() => onSelectBucket(bucket.start, bucket.end)}
                 className={cn(
                   'flex flex-col gap-0.5 rounded-md px-2 py-1.5 text-left text-xs transition-colors duration-150',
                   selected ? 'bg-accent text-accent-foreground' : 'hover:bg-muted',

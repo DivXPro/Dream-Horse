@@ -80,6 +80,8 @@ describe('injectAgentReferences', () => {
     const text = resolved?.parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n')
 
     expect(text).toContain('选区引用: episodeId=episode_001, blockId=block_002, chars 0-2, 原文「雨水」')
+    expect(text).toContain('update_block_range')
+    expect(text).toContain('不要用 update_block 改写整块')
   })
 
   test('keeps the anchor line when the payload also carries the block type', () => {

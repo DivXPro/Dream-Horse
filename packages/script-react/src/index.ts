@@ -25,6 +25,7 @@ export type { SceneRef } from './editor/format.js'
 export { locateScene, locateSceneHeading } from './editor/locate-scene.js'
 export { ScriptNodes } from './extensions/script-nodes.js'
 export { CHANGE_DIFF_KEY, ChangeDiffExtension } from './extensions/change-diff.js'
+export type { ChangeDiffMode } from './extensions/change-diff.js'
 export type { BlockChangeSet, TextDiffSegment } from './extensions/text-diff.js'
 export {
   BLOCK_TYPE_LABELS,
@@ -134,6 +135,7 @@ export type {
 export {
   SELECTION_CHANGE_EVENT,
   SelectionActionsExtension,
+  measureSelectionRect,
   readSelection,
   selectBlockRange,
   selectBlockRanges,

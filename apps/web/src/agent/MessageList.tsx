@@ -1,4 +1,5 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { ArrowDown, ChevronDown, ChevronUp, Paperclip, Pencil, RotateCcw, TriangleAlert } from 'lucide-react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -45,6 +46,15 @@ const BOTTOM_EPS = 8
 /** 折叠预览把硬换行合并成流动文本:空行也占 line-clamp 的行数预算,不合并
     的话截断省略号会落在某一行行首,那一行就只剩省略号没有字。 */
 const previewText = (text: string): string => text.replace(/\s*\n\s*/g, ' ')
+
+/** Newest user message in the transcript; assistant/tool-only turns return null. */
+function latestUserMessageId(messages: readonly UIMessage[]): string | null {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]
+    if (message?.role === 'user') return message.id
+  }
+  return null
+}
 
 /**
  * 单条消息的 markdown 解析是整棵消息流最贵的部分(react-markdown/micromark
@@ -216,6 +226,8 @@ export function MessageList({
   status,
   onRetry,
   onEditMessage,
+  renderAfterMessage,
+  afterMessages,
 }: {
   messages: UIMessage[]
   status: ChatStatus
@@ -223,6 +235,10 @@ export function MessageList({
   onRetry?: () => void
   /** 用户消息再编辑重发:截断该消息之后的内容,以新文本重跑。 */
   onEditMessage?: (messageId: string, text: string) => void
+  /** Extra transcript activity anchored to a specific message. */
+  renderAfterMessage?: (message: UIMessage, index: number) => ReactNode
+  /** Activity that belongs to the transcript, rendered after its messages. */
+  afterMessages?: ReactNode
 }) {
   const { t } = useTranslation()
   const busy = status === 'submitted' || status === 'streaming'
@@ -238,7 +254,7 @@ export function MessageList({
   // 恒为 0,用户刚滚出的那点位移会被下一个 token 抹平,表现就是滚动被抢走。
   const stickRef = useRef(true)
   const [detached, setDetached] = useState(false)
-  const messageCountRef = useRef(0)
+  const lastUserMessageIdRef = useRef<string | null>(latestUserMessageId(messages))
   const touchYRef = useRef<number | null>(null)
 
   const setStick = useCallback((next: boolean) => {
@@ -259,16 +275,19 @@ export function MessageList({
     if (stickRef.current) pin()
   }, [pin])
 
-  useEffect(() => {
-    const last = messages[messages.length - 1]
-    if (messages.length > messageCountRef.current && last?.role === 'user') {
-      // 自己发消息:无条件回到最新,并重新贴底。
+  useLayoutEffect(() => {
+    const lastUserId = latestUserMessageId(messages)
+    const sentByUser = lastUserId !== null && lastUserId !== lastUserMessageIdRef.current
+    lastUserMessageIdRef.current = lastUserId
+    if (sentByUser) {
+      // 自己发消息:无条件回到最新,并重新贴底。只认最新 user id,而不是
+      // 「数组最后一条是 user」:useChat 可能把 user 消息和 assistant 占位
+      // 放在同一批 React 更新里,此时最后一条已经是 assistant。
       setStick(true)
       pin()
     } else if (stickRef.current) {
       pin()
     }
-    messageCountRef.current = messages.length
   }, [messages, pin, setStick])
 
   // 图片 / 视频 / 工具卡这类不经过 messages 的长高:内容变了补一次贴底。
@@ -349,13 +368,14 @@ export function MessageList({
       <div
         ref={scrollRef}
         onScroll={handleScroll}
+        data-testid="dl-message-scroll"
         className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         <div ref={contentRef} className="space-y-3">
           {messages.length === 0 && (
             <p className="pt-8 text-center text-sm text-muted-foreground">{t('agent.chat.greeting')}</p>
           )}
-          {messages.map((m) => {
+          {messages.map((m, index) => {
             const isUser = m.role === 'user'
             const attachmentLink = (part: Extract<UIMessage['parts'][number], { type: 'file' }>, key: string) => (
               <a
@@ -370,24 +390,54 @@ export function MessageList({
                 <span className="text-xs opacity-70">{part.mediaType}</span>
               </a>
             )
+            const userFileChip = (part: Extract<UIMessage['parts'][number], { type: 'file' }>, key: string) => (
+              <a
+                key={key}
+                href={part.url}
+                target="_blank"
+                rel="noreferrer"
+                className="flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-md bg-muted/70 py-1 pr-1.5 pl-1.5 text-[11.5px] text-muted-foreground transition-colors hover:bg-muted"
+              >
+                <Paperclip className="size-3 shrink-0 opacity-70" />
+                <span className="min-w-0 truncate">{part.filename ?? t('agent.chat.attachmentFallback')}</span>
+                <span className="shrink-0 opacity-60">{part.mediaType}</span>
+              </a>
+            )
+            const userTextParts = m.parts.filter((part) => part.type === 'text')
             const body = isUser ? (
               <>
-                {m.parts.map((part, i) => {
-                  if (part.type === 'text') return <UserText key={i} text={part.text} />
-                  if (part.type === 'file') return attachmentLink(part, String(i))
-                  const selection = selectionOfPart(part)
-                  if (selection) {
-                    return (
-                      <SelectionCard
-                        key={i}
-                        selection={selection}
-                        variant="sent"
-                        onSelect={requestSelectionRange}
-                      />
-                    )
-                  }
-                  return null
-                })}
+                {m.parts.some((part) => part.type === 'file' || selectionOfPart(part) !== null) && (
+                  <div
+                    data-testid="dl-message-chips"
+                    className="mb-1.5 flex max-w-[85%] flex-wrap justify-end gap-2"
+                  >
+                    {m.parts.map((part, i) => {
+                      if (part.type === 'file') return userFileChip(part, String(i))
+                      const selection = selectionOfPart(part)
+                      if (selection) {
+                        return (
+                          <SelectionCard
+                            key={i}
+                            selection={selection}
+                            variant="sent"
+                            onSelect={requestSelectionRange}
+                          />
+                        )
+                      }
+                      return null
+                    })}
+                  </div>
+                )}
+                {userTextParts.length > 0 && (
+                  <div
+                    data-testid="dl-user-text"
+                    className="max-w-[85%] rounded-xl bg-muted/55 px-3 py-2 text-sm text-foreground"
+                  >
+                    {userTextParts.map((part, i) => (
+                      <UserText key={i} text={part.text} />
+                    ))}
+                  </div>
+                )}
               </>
             ) : (
               <>
@@ -426,41 +476,45 @@ export function MessageList({
               </>
             )
             // assistant 回复全宽、无气泡;user 保持右侧气泡。
-            return isUser ? (
-              <div key={m.id} data-role={m.role} className="group flex flex-col items-end">
-                {editingId === m.id ? (
-                  <UserMessageEditor
-                    initialText={userTextOf(m)}
-                    allowEmpty={m.parts.some((p) => p.type === 'file')}
-                    onSubmit={(text) => {
-                      setEditingId(null)
-                      onEditMessage?.(m.id, text)
-                    }}
-                    onCancel={() => setEditingId(null)}
-                  />
-                ) : (
-                  <>
-                    <div className="max-w-[85%] rounded-xl bg-primary px-3 py-2 text-sm text-primary-foreground">{body}</div>
-                    {/* ChatGPT 式 hover 操作行:铅笔进编辑;150ms 淡入(motion-token)。 */}
-                    {onEditMessage !== undefined && !busy && (
-                      <button
-                        type="button"
-                        aria-label={t('agent.message.edit')}
-                        onClick={() => setEditingId(m.id)}
-                        className="mt-0.5 flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity duration-150 hover:bg-muted hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
-                      >
-                        <Pencil className="size-3.5" />
-                      </button>
+            return (
+              <Fragment key={m.id}>
+                {isUser ? (
+                  <div data-role={m.role} className="group flex flex-col items-end">
+                    {editingId === m.id ? (
+                      <UserMessageEditor
+                        initialText={userTextOf(m)}
+                        allowEmpty={m.parts.some((p) => p.type === 'file')}
+                        onSubmit={(text) => {
+                          setEditingId(null)
+                          onEditMessage?.(m.id, text)
+                        }}
+                        onCancel={() => setEditingId(null)}
+                      />
+                    ) : (
+                      <>
+                        {body}
+                        {/* ChatGPT 式 hover 操作行:铅笔进编辑;150ms 淡入(motion-token)。 */}
+                        {onEditMessage !== undefined && !busy && (
+                          <button
+                            type="button"
+                            aria-label={t('agent.message.edit')}
+                            onClick={() => setEditingId(m.id)}
+                            className="mt-0.5 flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity duration-150 hover:bg-muted hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
+                          >
+                            <Pencil className="size-3.5" />
+                          </button>
+                        )}
+                      </>
                     )}
-                  </>
+                  </div>
+                ) : (
+                  <div data-role={m.role}>{body}</div>
                 )}
-              </div>
-            ) : (
-              <div key={m.id} data-role={m.role}>
-                {body}
-              </div>
+                {renderAfterMessage?.(m, index)}
+              </Fragment>
             )
           })}
+          {afterMessages}
           {showThinkingDots && <ThinkingDots />}
           {/* 失败附着在消息流末尾(ChatGPT 式),重试即 regenerate 失败轮次。 */}
           {status === 'error' && (

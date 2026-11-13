@@ -159,3 +159,62 @@ test('leaving diff mode removes the exit listeners', async () => {
   fireEvent.mouseDown(container.querySelector('[contenteditable]')!)
   expect(onExit).not.toHaveBeenCalled()
 })
+
+test('a non-dismissible diff stays visible while the user presses or scrolls', async () => {
+  const { session, episodeId, blockId } = fixture()
+  const onExit = vi.fn()
+  const { container } = render(
+    <ScriptEditor
+      session={session}
+      episodeId={episodeId}
+      format="hollywood"
+      diff={{ changes: [{ blockId, ...CHANGE }], onExit, dismissible: false }}
+    />,
+  )
+  await waitFor(() =>
+    expect(container.querySelectorAll('.dl-diff-insert').length).toBeGreaterThan(0),
+  )
+
+  fireEvent.mouseDown(container.querySelector('.dl-diff-insert')!)
+  fireEvent.keyDown(document.body, { key: 'Escape' })
+
+  expect(onExit).not.toHaveBeenCalled()
+  expect(container.querySelectorAll('.dl-diff-insert').length).toBeGreaterThan(0)
+})
+
+test('proposal mode reviews before/after without writing the document', async () => {
+  const session = createDramaSession({ dramaId: 'd1', episodes: {} })
+  const { episodeId } = session.createEpisodeTree({ title: 'EP1' })
+  const blockId = session.getEpisodeBlocks(episodeId)[1]!.blockId
+  session.setBlockText(blockId, '她推开窗。')
+  const { container } = render(
+    <ScriptEditor
+      session={session}
+      episodeId={episodeId}
+      format="hollywood"
+      diff={{
+        changes: [
+          {
+            blockId,
+            kind: 'update',
+            beforeText: '她推开窗。',
+            afterText: '她轻轻关上窗。',
+          },
+        ],
+        onExit: vi.fn(),
+        dismissible: false,
+        mode: 'proposal',
+      }}
+    />,
+  )
+
+  await waitFor(() =>
+    expect(container.querySelector('.dl-diff-insert')?.textContent).toBe('轻轻关上'),
+  )
+  expect(container.querySelector('.dl-diff-delete')?.textContent).toBe('推开')
+  expect(session.getBlockText(blockId)).toBe('她推开窗。')
+  expect(container.querySelector('[contenteditable]')).toHaveAttribute(
+    'contenteditable',
+    'false',
+  )
+})

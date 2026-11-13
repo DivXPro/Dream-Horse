@@ -14,6 +14,7 @@ import type {
 } from '@dreamloom/script-core'
 import { formatClassName } from '../editor/format.js'
 import { CHANGE_DIFF_KEY } from '../extensions/change-diff.js'
+import type { ChangeDiffMode } from '../extensions/change-diff.js'
 import type { BlockChangeSet } from '../extensions/text-diff.js'
 import { useScriptComponents } from '../component-registry.js'
 import { useScriptEditor } from '../hooks/useScriptEditor.js'
@@ -83,12 +84,31 @@ export type ScriptEditorProps = {
   /**
    * Agent-change review mode. While set, the blocks named in `changes` carry
    * the change-diff decorations and the editor is read-only even when the
-   * lease allows writing; the first press inside the text (or Esc) drops the
-   * decorations and calls `onExit` once — the caller decides whether to keep
-   * `diff` set, and a dismissed value stays undecorated until it changes.
+   * lease allows writing. A dismissible diff (the default) drops its
+   * decorations on the first press inside the text (or Esc) and calls
+   * `onExit` once — the caller decides whether to keep `diff` set, and a
+   * dismissed value stays undecorated until it changes. `dismissible: false`
+   * is for read-only history previews that must keep the comparison visible.
    * Pass a stable object (memoize it): a new identity is a new review session.
    */
-  diff?: { changes: BlockChangeSet[]; onExit: () => void } | undefined
+  diff?:
+    | {
+        changes: BlockChangeSet[]
+        onExit: () => void
+        /**
+         * Review mode exits on the next press or Esc. History pre-filters the
+         * document, so its diff stays visible while the user scrolls/selects.
+         */
+        dismissible?: boolean
+        /**
+         * `applied` (default) decorates a document already holding
+         * `afterText`. `proposal` keeps the document on `beforeText`, strikes
+         * through removals and inserts the proposed text as widgets, so the
+         * caller can ask for approval before writing anything.
+         */
+        mode?: ChangeDiffMode
+      }
+    | undefined
   /**
    * UI customization (character hover card, structured-editor pickers, drag
    * ghost) is intentionally NOT a prop: register it once app-wide via
@@ -174,7 +194,8 @@ export function ScriptEditor(props: ScriptEditorProps) {
       editor.commands.clearChangeDiff()
       return
     }
-    const apply = () => editor.commands.setChangeDiff(changes)
+    const apply = () =>
+      editor.commands.setChangeDiff(changes, diff.mode ? { mode: diff.mode } : undefined)
     // Doc identity is the "a rebuild happened" signal: a transaction that does
     // not change the document keeps the same node object, so this only re-runs
     // once per replaced document.
@@ -199,7 +220,7 @@ export function ScriptEditor(props: ScriptEditorProps) {
   // itself lands on `contenteditable="false"` content, so the caret arrives on
   // the next interaction rather than on this one.
   useEffect(() => {
-    if (!editor || !diff) return
+    if (!editor || !diff || diff.dismissible === false) return
     const { onExit } = diff
     const exit = () => {
       if (exitedDiff.current === diff) return

@@ -38,7 +38,7 @@ test('lists versions at the selected scale and reports bucket selection', async 
   )
   expect(screen.getAllByTestId('dl-history-version')).toHaveLength(1)
   await userEvent.click(screen.getByTestId('dl-history-version'))
-  expect(onSelectBucket).toHaveBeenCalledWith(0)
+  expect(onSelectBucket).toHaveBeenCalledWith(0, 5 * 60_000)
 })
 
 test('shows the incomplete banner when the chain is broken', () => {

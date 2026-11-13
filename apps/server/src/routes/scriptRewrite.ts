@@ -9,12 +9,18 @@ import { isAgentLocale, resolveAgentLocale } from '../i18n/locale.js'
  */
 const MAX_INSTRUCTION_CHARS = 2_000
 const MAX_CONTEXT_FIELD_CHARS = 200
+const MAX_SELECTION_BOUNDARY_CHARS = 400
 const MAX_CONTEXT_BLOCKS = 8
 const MAX_BLOCK_CHARS = 2_000
 const MAX_CONTEXT_CHARACTERS = 12
 const MAX_CHARACTER_DESCRIPTION_CHARS = 500
 
-type RewriteSelection = { text?: unknown; blockType?: unknown }
+type RewriteSelection = {
+  text?: unknown
+  blockType?: unknown
+  prefix?: unknown
+  suffix?: unknown
+}
 
 type RewriteRequestBody = {
   action?: unknown
@@ -86,6 +92,14 @@ export function scriptRewriteRoutes(app: FastifyInstance) {
       : resolveAgentLocale(request.headers['accept-language'])
     const action = typeof body.action === 'string' ? body.action : 'custom'
     const context = body.context ?? {}
+    const prefix =
+      typeof selection.prefix === 'string'
+        ? clip(selection.prefix, MAX_SELECTION_BOUNDARY_CHARS)
+        : ''
+    const suffix =
+      typeof selection.suffix === 'string'
+        ? clip(selection.suffix, MAX_SELECTION_BOUNDARY_CHARS)
+        : ''
 
     const userPrompt = [
       actionInstruction(locale, action),
@@ -96,7 +110,9 @@ export function scriptRewriteRoutes(app: FastifyInstance) {
       `前文:\n${stringList(context['prevBlocks']).join('\n')}`,
       `后文:\n${stringList(context['nextBlocks']).join('\n')}`,
       `块类型:${contextText(selection.blockType)}`,
-      `待改写片段(只输出这段的改写结果):\n${selection.text}`,
+      `选区前文(只用于衔接,绝不能出现在输出中):\n${prefix || '(无)'}`,
+      `选区内待改写文本(只输出这一段的改写结果):\n${selection.text}`,
+      `选区后文(只用于衔接,绝不能出现在输出中):\n${suffix || '(无)'}`,
     ].join('\n\n')
 
     // 客户端取消(关闭连接)时中止上游生成,避免继续烧 token。

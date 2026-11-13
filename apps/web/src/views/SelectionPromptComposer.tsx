@@ -15,9 +15,9 @@ const COMPOSER_WIDTH_PX = 288
  * opens (so no toolbar hangs over the text), and it lands in the bar's slot,
  * centred over the selection.
  *
- * Sending hands the instruction to `onSubmit`, which forwards a prompt to the
- * PI panel — the conversation continues there, not here. `Escape` closes it
- * without sending, as does clicking or tabbing away from it.
+ * Sending hands the instruction to `onSubmit`, which sends the selection and
+ * instruction to the PI conversation. `Escape` closes it without sending, as
+ * does clicking or tabbing away from it.
  */
 export function SelectionPromptComposer({
   snapshot,
@@ -113,7 +113,9 @@ export function SelectionPromptComposer({
           {t('script.ai.customSubmit')}
         </button>
       </div>
-      <p className="px-1.5 text-xs text-muted-foreground">{t('script.ai.customHint')}</p>
+      <p className="px-1.5 text-xs text-muted-foreground">
+        {t('script.ai.customHint')}
+      </p>
     </form>
   )
 }

@@ -168,6 +168,7 @@ const TOOL_LABEL_KEYS: Record<string, string> = {
   create_scene: 'agent.tool.createScene',
   append_blocks: 'agent.tool.appendBlocks',
   update_block: 'agent.tool.updateBlock',
+  update_block_range: 'agent.tool.updateBlockRange',
   delete_block: 'agent.tool.deleteBlock',
   create_character_cue: 'agent.tool.createCharacterCue',
   set_scene_status: 'agent.tool.setSceneStatus',

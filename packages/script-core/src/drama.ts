@@ -869,6 +869,36 @@ export class DramaSession {
     if (found) setNodeText(found.node, text)
   }
 
+  /**
+   * Replace `[from, to)` of a block's plain text while keeping inline mention
+   * atoms outside that range. Mentions inside the replaced range are dropped
+   * because the replacement no longer describes their old positions.
+   */
+  replaceBlockTextRange(blockId: BlockId, from: number, to: number, replacement: string): void {
+    const found = findBlockNode(this.doc, blockId)
+    if (!found) return
+    const text = getNodeText(found.node)
+    if (
+      !Number.isInteger(from) ||
+      !Number.isInteger(to) ||
+      from < 0 ||
+      to < from ||
+      to > text.length
+    ) {
+      return
+    }
+    const nextText = text.slice(0, from) + replacement + text.slice(to)
+    const delta = replacement.length - (to - from)
+    const nextMentions = getNodeMentions(found.node)
+      .filter((mention) => mention.index < from || mention.index >= to)
+      .map((mention) =>
+        mention.index >= to ? { ...mention, index: mention.index + delta } : mention,
+      )
+    this.transaction(() => {
+      writeNodeInlineContent(found.node, nextText, nextMentions)
+    }, 'replaceBlockTextRange')
+  }
+
   /** The episode that owns a block, or `undefined`. */
   getBlockEpisode(blockId: BlockId): EpisodeId | undefined {
     return findBlockNode(this.doc, blockId)?.episodeId
@@ -1326,22 +1356,24 @@ function writeNode(node: LoroMap, block: ScriptNode): void {
  * `children` list) so the editor binding reads back the identical node
  * structure.
  */
-function writeNodeContent(node: LoroMap, block: ScriptNode): void {
-  const mentions =
-    'mentions' in block && block.mentions
-      ? [...block.mentions].sort((a, b) => a.index - b.index)
-      : []
-  if (mentions.length === 0) {
-    setNodeText(node, block.text)
+function writeNodeInlineContent(
+  node: LoroMap,
+  text: string,
+  mentions: readonly InlineMention[],
+): void {
+  const sorted = [...mentions].sort((a, b) => a.index - b.index)
+  if (sorted.length === 0) {
+    setNodeText(node, text)
     return
   }
   const children = node.getOrCreateContainer('children', new LoroList())
+  if (children.length > 0) children.delete(0, children.length)
   let cursor = 0
-  for (const mention of mentions) {
-    const index = Math.min(Math.max(mention.index, cursor), block.text.length)
+  for (const mention of sorted) {
+    const index = Math.min(Math.max(mention.index, cursor), text.length)
     if (index > cursor) {
       const run = children.insertContainer(children.length, new LoroText()).getAttached()!
-      run.insert(0, block.text.slice(cursor, index))
+      run.insert(0, text.slice(cursor, index))
     }
     const atom = children.insertContainer(children.length, new LoroMap()).getAttached()!
     if ('characterId' in mention) {
@@ -1356,10 +1388,16 @@ function writeNodeContent(node: LoroMap, block: ScriptNode): void {
     atom.getOrCreateContainer('children', new LoroList())
     cursor = index
   }
-  if (cursor < block.text.length) {
+  if (cursor < text.length) {
     const run = children.insertContainer(children.length, new LoroText()).getAttached()!
-    run.insert(0, block.text.slice(cursor))
+    run.insert(0, text.slice(cursor))
   }
+}
+
+function writeNodeContent(node: LoroMap, block: ScriptNode): void {
+  const mentions =
+    'mentions' in block && block.mentions ? block.mentions : []
+  writeNodeInlineContent(node, block.text, mentions)
 }
 
 function decodeScriptTree(script: LoroMap, strict = false): ScriptNode[] {

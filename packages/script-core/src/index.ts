@@ -22,6 +22,7 @@ export {
   setSceneStatus,
   undo,
   updateBlockText,
+  updateBlockTextRange,
 } from './commands.js'
 export type { AppendBlockInput, AppendBlocksResult, CommandResult } from './commands.js'
 export {

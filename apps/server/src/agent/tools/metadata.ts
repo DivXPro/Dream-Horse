@@ -64,6 +64,7 @@ export const TOOL_METADATA = {
   create_scene: { impact: 'write', resource: 'scene' },
   append_blocks: { impact: 'write', resource: 'script' },
   update_block: { impact: 'write', resource: 'script' },
+  update_block_range: { impact: 'write', resource: 'script' },
   delete_block: { impact: 'write', resource: 'script' },
   create_character_cue: { impact: 'write', resource: 'script' },
   set_scene_status: { impact: 'write', resource: 'scene' },

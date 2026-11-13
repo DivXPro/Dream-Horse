@@ -110,7 +110,7 @@ describe('ResourceChangeCard', () => {
     expect(screen.getByRole('button').className).toContain('text-destructive')
   })
 
-  test('the user can collapse a completed card', () => {
+  test('the user can expand and collapse a completed chip', () => {
     render(
       <ResourceChangeCard
         part={write('upsert_character', {
@@ -119,9 +119,13 @@ describe('ResourceChangeCard', () => {
         })}
       />,
     )
-    fireEvent.click(screen.getByRole('button'))
-    expect(screen.getByRole('button')).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByText('老周')).not.toBeInTheDocument()
+    const toggle = screen.getByRole('button')
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByText('老周')).toBeInTheDocument()
   })
 
   test('an error-shaped write output is a failure, not a success', () => {

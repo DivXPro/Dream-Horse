@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { ChevronDown, ChevronRight, Loader2 } from 'lucide-react'
+import { ChevronDown, FileText, Loader2 } from 'lucide-react'
 import { useTranslation } from '@/i18n/index.js'
 import { cn } from '@/lib/utils'
 import { summarizeTool, toolHasFailed, toolLabelKey, toolNameOf, type ToolPart } from '../tool-presentation.js'
+import { ToolChipLine } from './ToolChipRow.js'
 
 /**
  * Adjacent read-only tool calls collapsed into one row. Collapsed by default,
@@ -18,14 +19,14 @@ export function ReadToolGroup({ parts }: { parts: ToolPart[] }) {
   const expanded = userExpanded ?? failures > 0
 
   return (
-    <div className="my-1 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+    <div className="my-1 text-xs text-muted-foreground">
       <button
         type="button"
         aria-expanded={expanded}
         onClick={() => setUserExpanded(!expanded)}
-        className="flex w-full items-center gap-1.5 rounded text-left transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        className="-mx-1.5 flex w-fit items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-[12.5px] transition-colors duration-100 hover:bg-muted/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
       >
-        {expanded ? <ChevronDown className="size-3.5 shrink-0" /> : <ChevronRight className="size-3.5 shrink-0" />}
+        <ChevronDown className={cn('size-3 shrink-0 transition-transform duration-200', !expanded && '-rotate-90')} />
         {running && <Loader2 className="size-3.5 shrink-0 animate-spin" />}
         <span>{running ? t('agent.readGroup.running') : t('agent.readGroup.summary', { count: parts.length })}</span>
         {failures > 0 && (
@@ -34,33 +35,36 @@ export function ReadToolGroup({ parts }: { parts: ToolPart[] }) {
       </button>
 
       {expanded && failures > 0 && (
-        <p className="mt-1 pl-[1.125rem] text-[11px] text-destructive">
+        <p className="mt-1 pl-5 text-[11px] text-destructive">
           {t('agent.readGroup.calls', { count: parts.length })} · {t('agent.readGroup.failed', { count: failures })}
         </p>
       )}
 
       {expanded && (
-        <ul className="mt-1.5 space-y-1 border-t border-border/60 pt-1.5">
+        <div className="mt-1 flex flex-col gap-0.5">
           {parts.map((part) => {
             const name = toolNameOf(part)
             const labelKey = toolLabelKey(name)
             const summary = part.state === 'output-available' ? summarizeTool(part) : null
             const failed = toolHasFailed(part)
             const stillRunning = part.state === 'input-streaming' || part.state === 'input-available'
+            const summaryText = summary ? t(summary.key, summary.params ?? {}) : undefined
+            const chip = stillRunning
+              ? t('agent.toolRunning')
+              : failed
+                ? (part.errorText ?? summaryText)
+                : summaryText
             return (
-              <li key={part.toolCallId} className={cn('flex items-start gap-2', failed && 'text-destructive')}>
-                <span className="shrink-0 font-medium text-foreground/90">{labelKey ? t(labelKey) : name}</span>
-                {stillRunning && <span className="shrink-0">{t('agent.toolRunning')}</span>}
-                {summary && (
-                  <span className="min-w-0 break-words">
-                    {summary.params ? t(summary.key, summary.params) : t(summary.key)}
-                  </span>
-                )}
-                {failed && <span className="min-w-0 break-words">{part.errorText}</span>}
-              </li>
+              <ToolChipLine
+                key={part.toolCallId}
+                icon={stillRunning ? <Loader2 className="size-3.5 animate-spin" /> : <FileText className="size-3.5" />}
+                label={labelKey ? t(labelKey) : name}
+                chip={chip}
+                failed={failed}
+              />
             )
           })}
-        </ul>
+        </div>
       )}
     </div>
   )

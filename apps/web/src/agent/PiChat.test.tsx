@@ -418,8 +418,8 @@ describe('PiChat', () => {
       </AppRuntimeContext.Provider>,
     )
     fireEvent.click(screen.getByRole('button', { name: /Dream Loom（织梦机）/ }))
-    await screen.findByPlaceholderText(/梳理故事、打磨人物、设计分镜/)
-    fireEvent.change(screen.getByPlaceholderText(/梳理故事、打磨人物、设计分镜/), {
+    await screen.findByPlaceholderText(/梳理故事与分镜/)
+    fireEvent.change(screen.getByPlaceholderText(/梳理故事与分镜/), {
       target: { value: '读一下剧本' },
     })
     fireEvent.click(screen.getByRole('button', { name: '发送' }))
