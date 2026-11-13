@@ -187,7 +187,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: dreamloom-desktop-${{ matrix.slug }}-updater-meta
-          path: apps/desktop/release/latest-*.yml
+          # Windows 元数据固定叫 latest.yml(无 arch 后缀),不能用
+          # latest-*.yml —— 那个 glob 只匹配 mac 的 latest-mac.yml。
+          path: apps/desktop/release/latest*.yml
           if-no-files-found: error
 
   # 仅正式 tag:汇总三平台产物创建/更新 GitHub Release。
