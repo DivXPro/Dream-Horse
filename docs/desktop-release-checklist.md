@@ -14,7 +14,7 @@
 ## 1. 发布前门禁(全部通过才可打 tag)
 
 - [ ] **版本号已提升**:`apps/desktop/package.json` 的 `version` 当前是
-      **`0.0.3`**。Workflow 不会代做版本提升;产物文件名
+      **`0.0.4`**。Workflow 不会代做版本提升;产物文件名
       (`DreamLoom-<version>-...`)、GitHub Release tag 都以它为准。打正式
       tag 前必须改成真实的 `X.Y.Z`。
 - [ ] **干净机器人工验收**(Task 9 评审 deferred Minor,逐目标平台执行):
