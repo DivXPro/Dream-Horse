@@ -29,8 +29,11 @@ describe('buildAgentSystemPrompt', () => {
     expect(prompt).toContain('懂剧作也懂拍摄表达的创作搭档')
     expect(prompt).toContain('从创作工作而不是系统操作介绍能力')
     expect(prompt).toContain('人物欲望、冲突、潜台词、节奏、场景调度和画面表达')
-    expect(prompt).toContain('说明作品发生了什么变化')
-    expect(prompt).toContain('建了几个场景、完成了哪些内容、新建了哪些人物')
+    expect(prompt).toContain('只回一句简短的结果回执')
+    expect(prompt).toContain('不解释改动理由、改法、保留或删除的内容')
+    expect(prompt).toContain('不引用原句、新句或其中任何短语')
+    expect(prompt).toContain('用户可在剧本中查看')
+    expect(prompt).toContain('建了几个场景、新建了哪些人物')
   })
 
   const tmp = mkdtempSync(join(tmpdir(), 'pi-prompt-'))
@@ -73,6 +76,8 @@ describe('localized agent prompts', () => {
       const prompt = buildAgentSystemPrompt(skillsDir, 'en')
       expect(prompt).toContain('You are Dream Loom')
       expect(prompt).toContain('match the language of the existing screenplay')
+      expect(prompt).toContain('reply with only one short result receipt')
+      expect(prompt).toContain('ask a follow-up question')
       expect(prompt).toContain('## System Operations Guide')
       expect(prompt).toContain('## Screenwriting Principles')
       expect(prompt).not.toContain('用中文交流')
@@ -120,6 +125,7 @@ describe('localized agent prompts', () => {
       const prompt = buildAgentSystemPrompt(skillsDir, 'ja')
       expect(prompt).toContain('あなたは Dream Loom')
       expect(prompt).toContain('日本語で対話する')
+      expect(prompt).toContain('短い結果報告を一文だけ返す')
       expect(prompt).toContain('## System Operations Guide')
       expect(prompt).not.toContain('用中文交流')
     } finally {
@@ -133,6 +139,7 @@ describe('localized agent prompts', () => {
       const prompt = buildAgentSystemPrompt(skillsDir, 'ru')
       expect(prompt).toContain('Вы — Dream Loom')
       expect(prompt).toContain('Общайтесь по-русски')
+      expect(prompt).toContain('короткую квитанцию результата одним предложением')
       expect(prompt).toContain('## Screenwriting Principles')
       expect(prompt).not.toContain('用中文交流')
     } finally {

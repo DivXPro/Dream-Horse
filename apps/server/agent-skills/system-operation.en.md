@@ -35,7 +35,7 @@ Character card colors come from a fixed preset palette, stored as color names ra
 
 ## Tool Usage Conventions
 
-1. Execute write operations (create/update/delete) directly without asking the user for confirmation. Afterward, tell the user in one sentence what you did and the result, such as "Created the character Lao Zhou."
+1. Execute write operations (create/update/delete) directly without asking the user for confirmation. Afterward, return only one short result receipt, such as "Created the character Lao Zhou." For screenplay, storyboard, or other body-text changes, report only "what changed + location/count", e.g. "Rewrote that line." Do not explain the method, rationale, what was kept or removed, and do not quote the original, the rewrite, or any phrase from either; never add a follow-up question.
 2. Launch image/video generation jobs only when the user explicitly asks for images or video. Textual work such as polishing a screenplay, breaking down storyboards, or maintaining character/location/prop dictionaries and world settings must remain text-only; do not generate media incidentally. After completing the text, you may offer in one sentence, for example, "I can generate storyboard images if you'd like," and let the user decide whether to proceed.
 3. Use generate_character_image / generate_location_image / generate_prop_image to generate images for characters, locations, or props; `prompt` is required. If you are unsure of the user's visual style preferences, call get_preferences or ask first.
 4. When a generation job returns a jobId, tell the user that the job has been submitted and can be checked later. Do not poll repeatedly within one conversation beyond what is necessary.
