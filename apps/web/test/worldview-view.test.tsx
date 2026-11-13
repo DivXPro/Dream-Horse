@@ -30,6 +30,15 @@ afterEach(() => {
   Element.prototype.getBoundingClientRect = originalGetBoundingClientRect
 })
 
+async function openEditor(name: string) {
+  fireEvent.click(screen.getByRole('button', { name: `查看${name}` }))
+  return await screen.findByLabelText('设定内容')
+}
+
+function closeEditor() {
+  fireEvent.click(screen.getByRole('button', { name: '关闭' }))
+}
+
 test('empty state, cancel create writes nothing, and create asks only for a name', async () => {
   const { runtime } = renderWithRuntime(<WorldviewView />)
   expect(screen.getByText('还没有世界观设定')).toBeInTheDocument()
@@ -69,7 +78,7 @@ test('template appends without replacing content and delete requires confirmatio
   await waitFor(() => expect(runtime.entityStore.getWorldSetting('world_a')).toBeUndefined())
 })
 
-test('inline content edit and dnd reorder persist without replacing data', async () => {
+test('content edit through the card editor and dnd reorder persist without replacing data', async () => {
   mockCardRects({
     'world-setting-card-world_a': { x: 0, y: 0 },
     'world-setting-card-world_b': { x: 320, y: 0 },
@@ -81,9 +90,9 @@ test('inline content edit and dnd reorder persist without replacing data', async
     runtime.entityStore.upsertWorldSetting(seed('world_b', '设定 B', 1))
     runtime.entityStore.upsertWorldSetting(seed('world_c', '设定 C', 2))
   })
-  const contentA = within(screen.getByTestId('world-setting-card-world_a')).getByLabelText('设定内容')
+  const contentA = await openEditor('设定 A')
   fireEvent.change(contentA, { target: { value: '新的正文' } })
-  fireEvent.blur(contentA)
+  closeEditor()
   await waitFor(() => expect(runtime.entityStore.getWorldSetting('world_a')?.content).toBe('新的正文'))
   expect(runtime.entityStore.getWorldSetting('world_a')?.name).toBe('设定 A')
   expect(runtime.entityStore.getWorldSetting('world_b')?.content).toBe('设定 B内容')
@@ -109,32 +118,32 @@ test('inline content edit and dnd reorder persist without replacing data', async
   expect(screen.queryByRole('button', { name: '下移' })).not.toBeInTheDocument()
 })
 
-test('unchanged content blur does not write', async () => {
+test('opening and closing the editor without changes does not write', async () => {
   const { runtime } = renderWithRuntime(<WorldviewView />)
   act(() => { runtime.entityStore.upsertWorldSetting(seed('world_only', '唯一设定', 0)) })
   const card = screen.getByTestId('world-setting-card-world_only')
-  const content = within(card).getByLabelText('设定内容')
-  fireEvent.blur(content)
+  await openEditor('唯一设定')
+  closeEditor()
   expect(runtime.entityStore.getWorldSetting('world_only')?.content).toBe('唯一设定内容')
   expect(within(card).getByText('唯一设定')).toBeInTheDocument()
 })
 
-test('external store update syncs the textarea while content is not focused', async () => {
+test('external store update refreshes the card preview', () => {
   const { runtime } = renderWithRuntime(<WorldviewView />)
   act(() => { runtime.entityStore.upsertWorldSetting(seed('world_ext', '外部设定', 0)) })
-  const content = () => within(screen.getByTestId('world-setting-card-world_ext')).getByLabelText('设定内容')
-  expect(content()).toHaveValue('外部设定内容')
+  const card = () => screen.getByTestId('world-setting-card-world_ext')
+  expect(within(card()).getByText('外部设定内容')).toBeInTheDocument()
   act(() => {
     runtime.entityStore.upsertWorldSetting({ id: 'world_ext', name: '外部设定', content: '外部新正文', sortOrder: 0, createdAt: 1 })
   })
-  expect(content()).toHaveValue('外部新正文')
+  expect(within(card()).getByText('外部新正文')).toBeInTheDocument()
 })
 
-test('clearing content saves an empty string on blur', async () => {
+test('clearing content in the editor saves an empty string', async () => {
   const { runtime } = renderWithRuntime(<WorldviewView />)
   act(() => { runtime.entityStore.upsertWorldSetting(seed('world_clear', '待清空', 0)) })
-  const content = within(screen.getByTestId('world-setting-card-world_clear')).getByLabelText('设定内容')
+  const content = await openEditor('待清空')
   fireEvent.change(content, { target: { value: '' } })
-  fireEvent.blur(content)
+  closeEditor()
   await waitFor(() => expect(runtime.entityStore.getWorldSetting('world_clear')?.content).toBe(''))
 })

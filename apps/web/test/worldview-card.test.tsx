@@ -1,14 +1,19 @@
 import '@testing-library/jest-dom/vitest'
 import { expect, test, vi } from 'vitest'
 import { DndContext, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { WorldSettingCard } from '../src/components/WorldSettingCard.js'
 
 const setting = { id: 'world_a', name: '核心规则', content: '愿望有代价', sortOrder: 0, createdAt: 1 }
 
 function renderCard(onChange = vi.fn(), onDelete = vi.fn()) {
-  render(<DndContext><WorldSettingCard setting={setting} onChange={onChange} onDelete={onDelete} /></DndContext>)
+  render(<DndContext><WorldSettingCard setting={setting} index={0} onChange={onChange} onDelete={onDelete} /></DndContext>)
   return { onChange, onDelete }
+}
+
+async function openEditor(name = '核心规则') {
+  fireEvent.click(screen.getByRole('button', { name: `查看${name}` }))
+  return await screen.findByLabelText('设定内容')
 }
 
 // jsdom 的 PointerEvent 构造器会丢弃 pointerId/isPrimary,这里手工补齐 dnd-kit 激活所需的字段
@@ -18,16 +23,17 @@ function firePointer(target: Element | Document, type: 'pointerdown' | 'pointerm
   fireEvent(target, event)
 }
 
-test('read-only title, invisible header handle and plain textarea styling', () => {
+test('read-only title, invisible header handle and plain textarea inside the editor', async () => {
   renderCard()
   expect(screen.getByText('核心规则')).toBeInTheDocument()
   expect(screen.queryByDisplayValue('核心规则')).not.toBeInTheDocument()
   expect(screen.queryByLabelText('拖拽核心规则排序')).not.toBeInTheDocument()
-  const content = screen.getByLabelText('设定内容')
-  expect(content).toHaveClass('border-0', 'bg-transparent', 'shadow-none', 'focus-visible:bg-muted/30')
-  expect(content).not.toHaveClass('text-muted-foreground')
   const header = screen.getByText('核心规则').closest('[data-slot="card-header"]')!
   expect(header).toHaveClass('cursor-grab')
+
+  const content = await openEditor()
+  expect(content).toHaveClass('border-0', 'bg-transparent', 'shadow-none', 'focus-visible:ring-0')
+  expect(content).not.toHaveClass('text-muted-foreground')
 })
 
 test('card header holds only the read-only title and the delete action lives outside it', () => {
@@ -38,32 +44,32 @@ test('card header holds only the read-only title and the delete action lives out
   expect(within(header).getByText('核心规则')).toBeInTheDocument()
 })
 
-test('content saves on blur and metadata stays unchanged', () => {
+test('content autosaves after the debounce and metadata stays unchanged', async () => {
   const { onChange } = renderCard()
-  const content = screen.getByLabelText('设定内容')
+  const content = await openEditor()
   fireEvent.change(content, { target: { value: '新的正文' } })
-  fireEvent.blur(content)
-  expect(onChange).toHaveBeenCalledWith({ ...setting, content: '新的正文' })
+  await waitFor(
+    () => expect(onChange).toHaveBeenCalledWith({ ...setting, content: '新的正文' }),
+    { timeout: 2000 },
+  )
 })
 
-test('unchanged blur does not write and content does not start drag', () => {
+test('opening the preview does not start drag', () => {
   const onChange = vi.fn()
   const onDragStart = vi.fn()
   function Harness() {
     const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }))
     return (
       <DndContext sensors={sensors} onDragStart={onDragStart}>
-        <WorldSettingCard setting={setting} onChange={onChange} onDelete={vi.fn()} />
+        <WorldSettingCard setting={setting} index={0} onChange={onChange} onDelete={vi.fn()} />
       </DndContext>
     )
   }
   render(<Harness />)
-  fireEvent.blur(screen.getByLabelText('设定内容'))
-  expect(onChange).not.toHaveBeenCalled()
+  const preview = screen.getByRole('button', { name: '查看核心规则' })
   expect(screen.getByTestId('world-setting-card-world_a')).toHaveClass('group')
 
-  const content = screen.getByLabelText('设定内容')
-  firePointer(content, 'pointerdown', { clientX: 0, clientY: 0, pointerId: 1 })
+  firePointer(preview, 'pointerdown', { clientX: 0, clientY: 0, pointerId: 1 })
   firePointer(document, 'pointermove', { clientX: 8, clientY: 0, pointerId: 1 })
   firePointer(document, 'pointerup', { clientX: 8, clientY: 0, pointerId: 1 })
   expect(onDragStart).not.toHaveBeenCalled()
@@ -76,7 +82,7 @@ test('delete button stops pointer propagation and does not start drag', () => {
     const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }))
     return (
       <DndContext sensors={sensors} onDragStart={onDragStart}>
-        <WorldSettingCard setting={setting} onChange={vi.fn()} onDelete={onDelete} />
+        <WorldSettingCard setting={setting} index={0} onChange={vi.fn()} onDelete={onDelete} />
       </DndContext>
     )
   }
