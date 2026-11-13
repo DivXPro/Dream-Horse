@@ -461,6 +461,15 @@ export const en: typeof zhCN = {
     history: {
       tab: 'History',
       title: 'Version history',
+      groupBy: 'Group by',
+      today: 'Today',
+      yesterday: 'Yesterday',
+      bucketLabel: '{{day}} {{time}}',
+      detail: {
+        toggle: 'Version details for {{time}}',
+        changedBlocks_one: 'changed {{count}} text block',
+        changedBlocks_other: 'changed {{count}} text blocks',
+      },
       scale: { '5m': '5 min', '15m': '15 min', '1h': '1 hour', day: 'Day' },
       empty: 'No changes recorded yet',
       incomplete: 'Records for this range are incomplete; some changes may be missing below.',

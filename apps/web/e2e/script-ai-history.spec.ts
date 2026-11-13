@@ -113,9 +113,9 @@ function bucketRows(page: Page): Locator {
   return page.getByTestId('dl-history-version')
 }
 
-/** 桶内的批次明细行;与尺度无关,条数应恒等于服务端批次条数。 */
-function batchRows(page: Page): Locator {
-  return page.getByTestId('dl-history-batch')
+/** 时间卡片里的修改者/来源摘要:同一来源只出现一次。 */
+function sourceRows(page: Page): Locator {
+  return page.getByTestId('dl-history-source')
 }
 
 /**
@@ -137,8 +137,8 @@ function liveEditor(page: Page): Locator {
 }
 
 /** 历史面板的尺度切换器;选项顺序即 `HISTORY_SCALES`(5m / 15m / 1h / day)。 */
-function scaleTab(page: Page, index: number): Locator {
-  return page.getByTestId('dl-history-panel').getByRole('tab').nth(index)
+function scaleOption(page: Page, scale: '5m' | '15m' | '1h' | 'day'): Locator {
+  return page.getByTestId(`dl-history-scale-${scale}`)
 }
 
 test.describe('script AI editing and history', () => {
@@ -161,8 +161,8 @@ test.describe('script AI editing and history', () => {
     await historyTabButton(page).click()
     await expect(page.getByTestId('dl-history-panel')).toBeVisible()
     await expect(bucketRows(page).first()).toBeVisible()
-    // 桶把批次折叠起来,但一条批次都不能少。
-    await expect(batchRows(page)).toHaveCount(batches.length)
+    // 卡片只保留时间;详情与变更次数要等箭头展开后才渲染。
+    await expect(page.getByTestId('dl-history-details')).toHaveCount(0)
     // 上报全部成功:不该出现「记录不完整」横幅。
     await expect(page.getByTestId('dl-history-incomplete')).toHaveCount(0)
 
@@ -186,7 +186,7 @@ test.describe('script AI editing and history', () => {
     await expect(proseBlock(page, 'dialogue')).toContainText(MARKER)
   })
 
-  test('script AI: 历史尺度切换重新聚合,批次一条不丢,预览不崩', async ({ page, request }) => {
+  test('script AI: 历史按时间归并卡片,尺度切换后预览不崩', async ({ page, request }) => {
     await openScript(page)
     const episodeId = await activeEpisodeId(page)
     const dialogue = proseBlock(page, 'dialogue')
@@ -198,6 +198,8 @@ test.describe('script AI editing and history', () => {
 
     await historyTabButton(page).click()
     await expect(bucketRows(page).first()).toBeVisible()
+    expect(await bucketRows(page).count()).toBeLessThanOrEqual(batches.length)
+    expect(await sourceRows(page).count()).toBeGreaterThanOrEqual(1)
     // 选中最新的桶,后面的尺度切换都发生在「预览已经打开」的状态下。
     await bucketRows(page).last().click()
     await expect(previewEditor(page)).toHaveAttribute('contenteditable', 'false', {
@@ -207,7 +209,7 @@ test.describe('script AI editing and history', () => {
     const bucketLabel = (): Locator => bucketRows(page).first().locator('span').first()
     const countBuckets = async (): Promise<number> => bucketRows(page).count()
     // 从 5m 依次切到 15m / 1h / day:每一档都只可能合并桶,不会拆细。
-    const scaleTabIndexes = [1, 2, 3]
+    const scaleIndexes = ['15m', '1h', 'day'] as const
 
     const timeBucketCount = await countBuckets()
     expect(timeBucketCount).toBeGreaterThanOrEqual(1)
@@ -215,10 +217,10 @@ test.describe('script AI editing and history', () => {
     expect(await bucketLabel().innerText()).toMatch(/\d{1,2}:\d{2}/)
 
     let previous = timeBucketCount
-    for (const index of scaleTabIndexes) {
-      const tab = scaleTab(page, index)
-      await tab.click()
-      await expect(tab).toHaveAttribute('aria-selected', 'true')
+    for (const scale of scaleIndexes) {
+      await page.getByTestId('dl-history-scale').click()
+      await scaleOption(page, scale).click()
+      await expect(page.getByTestId('dl-history-scale')).toHaveAttribute('data-scale', scale)
       await expect(bucketRows(page).first()).toBeVisible()
 
       const buckets = await countBuckets()
@@ -227,11 +229,11 @@ test.describe('script AI editing and history', () => {
       expect(buckets).toBeGreaterThanOrEqual(1)
       previous = buckets
 
-      // 批次行与尺度无关:任何尺度下都还是那么多条。
-      await expect(batchRows(page)).toHaveCount(batches.length)
+      // 卡片始终只展示时间,展开前不渲染任何变动明细。
+      await expect(page.getByTestId('dl-history-details')).toHaveCount(0)
 
       const label = await bucketLabel().innerText()
-      if (index === 3) {
+      if (scale === 'day') {
         // 天桶只标日期(固定 24h 宽,不做时分)。
         expect(label).not.toMatch(/\d{1,2}:\d{2}/)
         expect(label.trim()).not.toBe('')

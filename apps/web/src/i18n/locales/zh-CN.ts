@@ -458,6 +458,15 @@ export const zhCN = {
     history: {
       tab: '历史',
       title: '历史版本',
+      groupBy: '分组依据',
+      today: '今天',
+      yesterday: '昨天',
+      bucketLabel: '{{day}}{{time}}',
+      detail: {
+        toggle: '{{time}} 的版本详情',
+        changedBlocks_one: '改动了 {{count}} 个文字块',
+        changedBlocks_other: '改动了 {{count}} 个文字块',
+      },
       scale: { '5m': '5 分钟', '15m': '15 分钟', '1h': '1 小时', day: '天' },
       empty: '暂无改动记录',
       incomplete: '该区间的记录不完整,以下内容可能缺少部分改动。',

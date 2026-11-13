@@ -462,6 +462,15 @@ export const ja: typeof zhCN = {
     history: {
       tab: '履歴',
       title: 'バージョン履歴',
+      groupBy: 'グループ化',
+      today: '今日',
+      yesterday: '昨日',
+      bucketLabel: '{{day}} {{time}}',
+      detail: {
+        toggle: '{{time}} のバージョン詳細',
+        changedBlocks_one: '{{count}} 個のテキストブロックを変更',
+        changedBlocks_other: '{{count}} 個のテキストブロックを変更',
+      },
       scale: { '5m': '5 分', '15m': '15 分', '1h': '1 時間', day: '日' },
       empty: '変更履歴はまだありません',
       incomplete: 'この範囲の記録が不完全です。以下の内容には一部の変更が欠けている場合があります。',

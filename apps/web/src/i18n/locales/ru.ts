@@ -462,6 +462,15 @@ export const ru: typeof zhCN = {
     history: {
       tab: 'История',
       title: 'История версий',
+      groupBy: 'Группировка',
+      today: 'Сегодня',
+      yesterday: 'Вчера',
+      bucketLabel: '{{day}}, {{time}}',
+      detail: {
+        toggle: 'Детали версии {{time}}',
+        changedBlocks_one: 'Изменено текстовых блоков: {{count}}',
+        changedBlocks_other: 'Изменено текстовых блоков: {{count}}',
+      },
       scale: { '5m': '5 мин', '15m': '15 мин', '1h': '1 ч', day: 'День' },
       empty: 'Изменений пока нет',
       incomplete: 'Записи за этот интервал неполные: часть изменений ниже может отсутствовать.',

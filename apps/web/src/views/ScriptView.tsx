@@ -936,6 +936,7 @@ export function ScriptView() {
       <ScriptHistoryPanel
         batches={historyBatches.batches}
         scale={historyScale}
+        title={session.getEpisodeTitle(episodeId) ?? ''}
         onScaleChange={(scale) => {
           setHistoryScale(scale)
           // Keep the selected moment, re-bucket it at the new scale: the row's
