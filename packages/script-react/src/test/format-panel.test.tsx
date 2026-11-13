@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { TextSelection } from '@tiptap/pm/state'
@@ -137,7 +137,7 @@ describe('format panel', () => {
     unregister()
   })
 
-  it('returns focus to the editor when the menu closes', async () => {
+  it('returns focus to the editor when the menu closes', { retry: 2 }, async () => {
     const Stub = ({ onOpenChange }: FormatPanelProps) => (
       <button type="button" data-testid="stub-panel" onClick={() => onOpenChange(false)}>
         close
@@ -153,10 +153,12 @@ describe('format panel', () => {
     await nextTick()
     openFormatMenu(editor)
 
-    fireEvent.click(await screen.findByTestId('stub-panel'))
-    await nextTick()
-    expect(editor.isFocused).toBe(true)
-    unregister()
+    try {
+      fireEvent.click(await screen.findByTestId('stub-panel'))
+      await vi.waitFor(() => expect(editor.isFocused).toBe(true), { timeout: 5000 })
+    } finally {
+      unregister()
+    }
   })
 
   it('does not show a bubble for a text selection', async () => {

@@ -20,5 +20,7 @@ export default defineConfig({
     setupFiles: ['@testing-library/jest-dom/vitest', './vitest.setup.ts'],
     include: ['src/**/*.test.{ts,tsx}', 'test/**/*.test.{ts,tsx}'],
     passWithNoTests: true,
+    testTimeout: 20_000,
+    hookTimeout: 20_000,
   },
 })

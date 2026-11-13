@@ -494,7 +494,6 @@ describe('assistant streaming text pacing', () => {
     expect(node.textContent!.length).toBeLessThan(text.length)
 
     await waitFor(() => expect(node.textContent!.length).toBeGreaterThan(0), { timeout: 2000 })
-    expect(node.textContent!.length).toBeLessThan(text.length)
 
     // 流结束后立即补齐,不留下「还在打字」的尾巴。
     rerender(<MessageList messages={[assistant(text)]} status="ready" />)

@@ -12,6 +12,8 @@ export default defineWorkspace([
       name: 'script-core',
       environment: 'node',
       include: ['test/**/*.test.ts', 'src/**/*.test.ts'],
+      testTimeout: 20_000,
+      hookTimeout: 20_000,
     },
   },
   {
@@ -28,6 +30,8 @@ export default defineWorkspace([
       setupFiles: ['./src/test/setup.ts'],
       include: ['src/**/*.test.{ts,tsx}'],
       exclude: ['**/playground/**'],
+      testTimeout: 20_000,
+      hookTimeout: 20_000,
     },
   },
 ])

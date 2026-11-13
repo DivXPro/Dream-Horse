@@ -129,7 +129,7 @@ export function FormatPanel({ editor }: { editor: Editor | null }) {
       }),
     )
     setMenu(null)
-    editor.view.dom.focus({ preventScroll: true })
+    editor.view.focus()
   }
 
   return (
