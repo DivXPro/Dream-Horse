@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronLeft, ChevronRight, Download, Expand, ImageOff, X } from 'lucide-react'
+import { CaretLeft as ChevronLeft, CaretRight as ChevronRight, DownloadSimple as Download, ArrowsOut as Expand, ImageBroken as ImageOff, X } from '@phosphor-icons/react'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n/index.js'

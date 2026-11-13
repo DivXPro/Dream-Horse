@@ -1,4 +1,4 @@
-import { TextCursorInput, X } from 'lucide-react'
+import { CursorText as TextCursorInput, X } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n/index.js'
 import type { SelectionContext } from './selection-context.js'

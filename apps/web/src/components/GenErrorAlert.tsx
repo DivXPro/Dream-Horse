@@ -1,4 +1,4 @@
-import { TriangleAlert } from 'lucide-react'
+import { Warning as TriangleAlert } from '@phosphor-icons/react'
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { useTranslation } from '@/i18n/index.js'

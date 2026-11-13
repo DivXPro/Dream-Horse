@@ -3,19 +3,7 @@ import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { Editor } from '@tiptap/core'
 import type { Transaction } from '@tiptap/pm/state'
-import {
-  Check,
-  Clapperboard,
-  ClipboardPen,
-  History,
-  Info,
-  LoaderCircle,
-  RefreshCw,
-  ScrollText,
-  Share2,
-  Undo2,
-  X,
-} from 'lucide-react'
+import { Check, FilmSlate as Clapperboard, ClipboardText as ClipboardPen, ClockCounterClockwise as History, Info, CircleNotch as LoaderCircle, ArrowsClockwise as RefreshCw, Scroll as ScrollText, ShareNetwork as Share2, ArrowUUpLeft as Undo2, X } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import {
   ScriptEditor,

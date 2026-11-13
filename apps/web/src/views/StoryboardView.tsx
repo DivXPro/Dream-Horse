@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createId } from '@dreamloom/script-core'
-import { Maximize2, Plus, Sparkles } from 'lucide-react'
+import { ArrowsOut as Maximize2, Plus, Sparkle as Sparkles } from '@phosphor-icons/react'
 import type { EpisodeId, SceneId, ShotId } from '@dreamloom/script-core'
 import { useScriptProjection, timeOfDayLabel, useScriptLanguage } from '@dreamloom/script-react'
 import { Button } from '@/components/ui/button'

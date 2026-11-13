@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import type { LucideIcon } from 'lucide-react'
-import { ImageUp, Loader2, RefreshCw, Shirt, Sparkles, Trash2, User, Users } from 'lucide-react'
+import type { Icon as LucideIcon } from '@phosphor-icons/react'
+import { UploadSimple as ImageUp, CircleNotch as Loader2, ArrowsClockwise as RefreshCw, TShirt as Shirt, Sparkle as Sparkles, Trash as Trash2, User, Users } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
 import {
   AlertDialog,

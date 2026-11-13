@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Images, ImageUp, RefreshCw, Trash2 } from 'lucide-react'
+import { Images, UploadSimple as ImageUp, ArrowsClockwise as RefreshCw, Trash as Trash2 } from '@phosphor-icons/react'
 import {
   AlertDialog,
   AlertDialogAction,

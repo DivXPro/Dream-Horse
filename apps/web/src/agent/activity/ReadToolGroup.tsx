@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronDown, FileText, Loader2 } from 'lucide-react'
+import { CaretDown as ChevronDown, FileText, CircleNotch as Loader2 } from '@phosphor-icons/react'
 import { useTranslation } from '@/i18n/index.js'
 import { cn } from '@/lib/utils'
 import { summarizeTool, toolHasFailed, toolLabelKey, toolNameOf, type ToolPart } from '../tool-presentation.js'

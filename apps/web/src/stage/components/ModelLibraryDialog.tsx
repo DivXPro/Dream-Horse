@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Download, Package, Upload } from 'lucide-react'
+import { DownloadSimple as Download, Package, UploadSimple as Upload } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import type {
   CameraStudioApi,

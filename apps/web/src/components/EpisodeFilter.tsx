@@ -1,4 +1,4 @@
-import { Clapperboard } from 'lucide-react'
+import { FilmSlate as Clapperboard } from '@phosphor-icons/react'
 import type { EpisodeId } from '@dreamloom/script-core'
 import {
   Select,

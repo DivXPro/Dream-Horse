@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
+import { DotsThree as MoreHorizontal, Pencil, Plus, Trash as Trash2 } from '@phosphor-icons/react'
 import { createEpisode, deleteEpisode, renameEpisode } from '@dreamloom/script-core'
 import type { EpisodeId, DramaSession } from '@dreamloom/script-core'
 import { HoverScrollText, HookSidebar } from '@dreamloom/script-react'

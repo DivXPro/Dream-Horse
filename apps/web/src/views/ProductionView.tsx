@@ -11,7 +11,7 @@ import {
   type OnNodesChange,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { Eye, EyeOff } from 'lucide-react'
+import { Eye, EyeSlash as EyeOff } from '@phosphor-icons/react'
 import { useTheme } from 'next-themes'
 import { createId } from '@dreamloom/script-core'
 import type {

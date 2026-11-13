@@ -1,4 +1,4 @@
-import { ArrowLeft, BookOpenText, Images, MoreHorizontal, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react'
+import { ArrowLeft, BookOpenText, Images, DotsThree as MoreHorizontal, Pencil, Plus, Sparkle as Sparkles, Trash as Trash2 } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'

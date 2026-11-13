@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { Box, Download, Package, Upload } from 'lucide-react'
+import { Cube as Box, DownloadSimple as Download, Package, UploadSimple as Upload } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import type { StageLibraryEntry, StageSceneSummary } from '@dreamloom/script-core'
 import type { DramaSummary } from '../dramas/api.js'

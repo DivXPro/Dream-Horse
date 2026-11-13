@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { MapPin, Package, User, Image as ImageIcon } from 'lucide-react'
+import { MapPin, Package, User, Image as ImageIcon } from '@phosphor-icons/react'
 import { createId } from '@dreamloom/script-core'
 import type { ProductionImageNodeId } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'

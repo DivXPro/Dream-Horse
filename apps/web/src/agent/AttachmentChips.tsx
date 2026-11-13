@@ -4,7 +4,7 @@
  * parent owns the items; this component only reports remove/retry intent.
  */
 import type { ReactNode } from 'react'
-import { Paperclip, X } from 'lucide-react'
+import { Paperclip, X } from '@phosphor-icons/react'
 import { useTranslation } from '@/i18n/index.js'
 import type { DraftAttachment } from './attachment-api.js'
 

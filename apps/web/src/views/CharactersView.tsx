@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Atom, Clapperboard, MessageSquare, Plus, UserRound } from 'lucide-react'
+import { Atom, FilmSlate as Clapperboard, ChatText as MessageSquare, Plus, UserCircle as UserRound } from '@phosphor-icons/react'
 import {
   CHARACTER_GENDER_OPTIONS,
   characterColorHex,

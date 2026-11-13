@@ -1,4 +1,4 @@
-import { Plus } from 'lucide-react'
+import { Plus } from '@phosphor-icons/react'
 import { useTranslation } from '@/i18n'
 import { Button } from '@/components/ui/button'
 

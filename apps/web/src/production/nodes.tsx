@@ -1,25 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { TFunction } from 'i18next'
 import { Handle, Position } from '@xyflow/react'
-import {
-  AlertTriangle,
-  ArrowUp,
-  AtSign,
-  Check,
-  ChevronRight,
-  Clapperboard,
-  Clock,
-  Image as ImageIcon,
-  Loader2,
-  MessageSquare,
-  Palette,
-  Plus,
-  RefreshCw,
-  Settings2,
-  Sparkles,
-  Trash2,
-  Upload,
-} from 'lucide-react'
+import { Warning as AlertTriangle, ArrowUp, At as AtSign, Check, CaretRight as ChevronRight, FilmSlate as Clapperboard, Clock, Image as ImageIcon, CircleNotch as Loader2, ChatText as MessageSquare, Palette, Plus, ArrowsClockwise as RefreshCw, SlidersHorizontal as Settings2, Sparkle as Sparkles, Trash as Trash2, UploadSimple as Upload } from '@phosphor-icons/react'
 import { createId, resolveInlineMentionText, ROLL_BUDGET_OPTIONS } from '@dreamloom/script-core'
 import type { InlineMention, ProductionImageNodeId, ProductionShot, Shot } from '@dreamloom/script-core'
 import { toast } from 'sonner'

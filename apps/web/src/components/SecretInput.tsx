@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Eye, EyeOff, Lock } from 'lucide-react'
+import { Eye, EyeSlash as EyeOff, Lock } from '@phosphor-icons/react'
 import { Input } from '@/components/ui/input'
 import { useTranslation } from '@/i18n/index.js'
 import { cn } from '@/lib/utils'

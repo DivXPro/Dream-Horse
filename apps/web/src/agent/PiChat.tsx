@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Menu, MessageSquarePlus, Sparkles, Trash2, X } from 'lucide-react'
+import { List as Menu, ChatCircleDots as MessageSquarePlus, Sparkle as Sparkles, Trash as Trash2, X } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
 import { Button } from '../components/ui/button.js'
 import { IconSwap } from '../components/ui/icon-swap.js'

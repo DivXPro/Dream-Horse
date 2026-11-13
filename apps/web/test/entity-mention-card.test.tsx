@@ -12,8 +12,7 @@ test('人物 tag 卡片渲染总览同款实体卡(名字/统计),编辑打开�
   const card = await screen.findByTestId('entity-card-character_001')
   expect(within(card).getByText('林萧')).toBeInTheDocument()
   // 场/句统计徽章与总览同源(场记板 + 对白气泡图标)。
-  expect(card.querySelector('.lucide-clapperboard')).not.toBeNull()
-  expect(card.querySelector('.lucide-message-square')).not.toBeNull()
+  expect(card.querySelectorAll('svg').length).toBeGreaterThanOrEqual(2)
 
   fireEvent.click(within(card).getByRole('button', { name: '编辑' }))
   // EntityEditDrawer (Sheet) 打开并载入该角色。

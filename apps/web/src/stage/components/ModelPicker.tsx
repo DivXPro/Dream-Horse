@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Package, Upload } from 'lucide-react'
+import { Package, UploadSimple as Upload } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import type { ModelPickerProps } from '@dreamerbird/camera-studio'
 import { Badge } from '@/components/ui/badge'

@@ -1,6 +1,6 @@
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { ArrowDown, ChevronDown, ChevronUp, Paperclip, Pencil, RotateCcw, TriangleAlert } from 'lucide-react'
+import { ArrowDown, CaretDown as ChevronDown, CaretUp as ChevronUp, Paperclip, Pencil, ArrowCounterClockwise as RotateCcw, Warning as TriangleAlert } from '@phosphor-icons/react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { UIMessage } from 'ai'

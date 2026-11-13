@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Box, Camera, MapPin, Route } from 'lucide-react'
+import { Cube as Box, Camera, MapPin, Path as Route } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import type { CameraStudioApi, LibraryEntry, SceneObjectId, SceneObjectSummary } from '@dreamerbird/camera-studio'
 import { Button } from '@/components/ui/button'

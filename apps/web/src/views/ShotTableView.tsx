@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ChevronDown, ChevronRight, ImageOff } from 'lucide-react'
+import { CaretDown as ChevronDown, CaretRight as ChevronRight, ImageBroken as ImageOff } from '@phosphor-icons/react'
 import { resolveInlineMentionText } from '@dreamloom/script-core'
 import type { EntityDictionary, EpisodeId, SceneId, ShotId, Shot } from '@dreamloom/script-core'
 import type { SceneProjection } from '@dreamloom/script-core'

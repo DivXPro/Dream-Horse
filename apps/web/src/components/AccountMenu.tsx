@@ -1,14 +1,4 @@
-import {
-  CircleHelp,
-  Gauge,
-  Languages,
-  LogOut,
-  Palette,
-  Settings,
-  Sun,
-  Moon,
-  Monitor,
-} from 'lucide-react'
+import { Question as CircleHelp, Gauge, Translate as Languages, SignOut as LogOut, Palette, Gear as Settings, Sun, Moon, Monitor } from '@phosphor-icons/react'
 import { useTheme } from 'next-themes'
 import { Button } from '@/components/ui/button'
 import {

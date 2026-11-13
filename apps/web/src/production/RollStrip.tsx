@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Ellipsis, Film, Pencil, Plus, Settings2, Trash2 } from 'lucide-react'
+import { DotsThree as Ellipsis, FilmStrip as Film, Pencil, Plus, SlidersHorizontal as Settings2, Trash as Trash2 } from '@phosphor-icons/react'
 import type { ProductionRoll, ProductionSettings, ProductionShot, DramaSession } from '@dreamloom/script-core'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'

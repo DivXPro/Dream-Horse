@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Plus } from 'lucide-react'
+import { Plus } from '@phosphor-icons/react'
 import type { WorldSetting } from '@dreamloom/script-core'
 import {
   AlertDialog,

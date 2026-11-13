@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react'
 import { render } from '@testing-library/react'
+import { IconContext } from '@phosphor-icons/react'
 import {
   createMemoryEntityStore,
   createDramaSession,
@@ -31,6 +32,10 @@ export function renderWithRuntime(ui: ReactElement): ReturnType<typeof render> &
   const runtime = createTestRuntime()
   return {
     runtime,
-    ...render(<AppRuntimeContext.Provider value={runtime}>{ui}</AppRuntimeContext.Provider>),
+    ...render(
+      <IconContext.Provider value={{ weight: 'light', size: '1em' }}>
+        <AppRuntimeContext.Provider value={runtime}>{ui}</AppRuntimeContext.Provider>
+      </IconContext.Provider>,
+    ),
   }
 }

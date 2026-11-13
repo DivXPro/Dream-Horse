@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { screen } from '@testing-library/react'
-import { Circle } from 'lucide-react'
+import { Circle } from '@phosphor-icons/react'
 import { beforeEach, describe, expect, test } from 'vitest'
 import { getI18n, initI18n } from './index.js'
 import { en } from './locales/en.js'

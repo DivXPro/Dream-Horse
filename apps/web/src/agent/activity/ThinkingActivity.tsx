@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight } from 'lucide-react'
+import { CaretDown as ChevronDown, CaretRight as ChevronRight } from '@phosphor-icons/react'
 import type { ReasoningUIPart } from 'ai'
 import { useTranslation } from '@/i18n/index.js'
 import { cn } from '@/lib/utils'

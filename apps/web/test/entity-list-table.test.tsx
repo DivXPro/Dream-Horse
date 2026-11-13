@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { expect, test, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { Package } from 'lucide-react'
+import { Package } from '@phosphor-icons/react'
 import { EntityListTable } from '../src/components/EntityListTable.js'
 import type { EntityListRow } from '../src/components/EntityListTable.js'
 

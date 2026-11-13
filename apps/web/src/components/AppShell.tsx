@@ -1,19 +1,5 @@
 import { lazy, Suspense, useCallback, useContext, useEffect, useSyncExternalStore, useState } from 'react'
-import {
-  ArrowLeft,
-  Box,
-  BookOpenText,
-  Check,
-  Clapperboard,
-  Earth,
-  FolderOpen,
-  Images,
-  MapPin,
-  Package,
-  PenLine,
-  Plus,
-  Users,
-} from 'lucide-react'
+import { ArrowLeft, Cube as Box, BookOpenText, Check, FilmSlate as Clapperboard, Globe as Earth, FolderOpen, Images, MapPin, Package, PencilLine as PenLine, Plus, Users } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -169,18 +155,18 @@ export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) 
   return (
     <div className="flex h-screen bg-background text-foreground">
       {/* --sidebar 是半透明填充(Flora 式),靠 backdrop blur 与内容区分层。 */}
-      <aside className="flex w-14 shrink-0 flex-col items-center border-r border-border bg-sidebar px-1.5 py-3 backdrop-blur-xl">
+      <aside className="flex w-14 shrink-0 flex-col items-center border-r border-border bg-sidebar px-1.5 py-4 backdrop-blur-xl">
         <button
           type="button"
           onClick={() => navigate({ name: 'dramas' })}
-          className="mb-5 flex size-10 items-center justify-center rounded-lg text-left text-sm font-semibold text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
+          className="mb-6 flex size-10 items-center justify-center rounded-lg text-left text-sm font-semibold text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
           aria-label="DreamLoom"
           title="DreamLoom"
         >
           <BookOpenText className="size-4 shrink-0" />
         </button>
 
-        <nav aria-label={t('shell.nav.dramasSection')} className="flex w-full flex-col items-center gap-1">
+        <nav aria-label={t('shell.nav.dramasSection')} className="flex w-full flex-col items-center gap-2">
           <button
             type="button"
             aria-label={t('shell.nav.dramas')}
@@ -192,7 +178,10 @@ export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) 
             )}
             title={t('shell.nav.dramas')}
           >
-            <Clapperboard className="size-4" />
+            <Clapperboard
+              className="size-6"
+              weight={(route.name === 'home' || route.name === 'dramas' || !isPortal) ? 'fill' : 'light'}
+            />
           </button>
           <button
             type="button"
@@ -205,7 +194,7 @@ export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) 
             )}
             title={t('shell.nav.media')}
           >
-            <Images className="size-4" />
+            <Images className="size-6" weight={route.name === 'media' ? 'fill' : 'light'} />
           </button>
           <button
             type="button"
@@ -218,11 +207,14 @@ export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) 
             )}
             title={t('shell.nav.stage')}
           >
-            <Box className="size-4" />
+            <Box
+              className="size-6"
+              weight={(route.name === 'stageGlobal' || route.name === 'stageEditor') ? 'fill' : 'light'}
+            />
           </button>
         </nav>
 
-        <div className="mt-auto flex w-full justify-center border-t border-sidebar-border pt-3">
+        <div className="mt-auto flex w-full justify-center border-t border-sidebar-border pt-4">
           <AccountMenu onOpenSettings={() => navigate({ name: 'settings' })} />
         </div>
       </aside>
@@ -318,7 +310,7 @@ export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) 
                         active && 'font-medium text-foreground after:bg-foreground',
                       )}
                     >
-                      <Icon className="size-4" />
+                      <Icon className="size-6" weight={active ? 'fill' : 'light'} />
                       {item.label}
                       {item.count !== undefined && <span className="text-xs text-muted-foreground">{item.count}</span>}
                     </button>

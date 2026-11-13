@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
 import type { Shot } from '@dreamloom/script-core'
-import { Clapperboard, ImageOff, ImagePlus, ImageUp, MoreHorizontal, Settings2, Sparkles, Trash2 } from 'lucide-react'
+import { FilmSlate as Clapperboard, ImageBroken as ImageOff, ImageSquare as ImagePlus, UploadSimple as ImageUp, DotsThree as MoreHorizontal, SlidersHorizontal as Settings2, Sparkle as Sparkles, Trash as Trash2 } from '@phosphor-icons/react'
 import { useTranslation } from '@/i18n/index.js'
 import {
   AlertDialog,

@@ -757,7 +757,7 @@ describe('ProductionView 场次导航与泳道', () => {
         fireEvent.mouseEnter(node)
         const toolbar = screen.getByTestId(`${testId}-toolbar`)
         const chatButton = within(toolbar).getByRole('button', { name: '与 Agent 讨论' })
-        expect(chatButton.querySelector('svg')).toHaveClass('lucide-message-square')
+        expect(chatButton.querySelector('svg')).not.toBeNull()
         fireEvent.click(chatButton)
         expect(prompts).toHaveLength(index)
         const input = within(toolbar).getByRole('textbox', { name: '发送给 Agent 的消息' })
@@ -768,7 +768,7 @@ describe('ProductionView 场次导航与泳道', () => {
         expect(input).toHaveClass('focus-visible:border-input', 'focus-visible:ring-0')
         const sendButton = within(toolbar).getByRole('button', { name: '发送到 Agent' })
         expect(sendButton).toBeDisabled()
-        expect(sendButton.querySelector('svg')).toHaveClass('lucide-arrow-up')
+        expect(sendButton.querySelector('svg')).not.toBeNull()
         fireEvent.change(input, { target: { value: userMessages[index] } })
         fireEvent.blur(input, { relatedTarget: sendButton })
         expect(input).toBeInTheDocument()
@@ -2315,7 +2315,7 @@ describe('ProductionView 主题与 OMITTED 过滤', () => {
     expect(trigger).toBeEnabled()
     fireEvent.click(trigger)
     expect(trigger).toHaveAttribute('aria-label', 'OMITTED 场次已显示')
-    expect(trigger.querySelector('.lucide-eye')).not.toBeNull()
+    expect(trigger.querySelector('svg')).not.toBeNull()
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
   })
 
@@ -2330,7 +2330,7 @@ describe('ProductionView 主题与 OMITTED 过滤', () => {
     expect(within(rail).getByText(SCENE_HEADINGS[2]!)).toBeInTheDocument()
     // 过滤器使用图标表达当前隐藏状态,不再显示计数文本。
     const trigger = screen.getByRole('button', { name: 'OMITTED 场次已隐藏' })
-    expect(trigger.querySelector('.lucide-eye-off')).not.toBeNull()
+    expect(trigger.querySelector('svg')).not.toBeNull()
   })
 
   test('打开「显示已省略」后 OMITTED 场次置灰出现在导航,点选后画布照常显示', async () => {
@@ -2344,7 +2344,7 @@ describe('ProductionView 主题与 OMITTED 过滤', () => {
     const item = within(rail).getByTestId('scene-rail-item-scene_002')
     expect(item.closest('[data-omitted="true"]')).not.toBeNull()
     expect(trigger).toHaveAttribute('aria-label', 'OMITTED 场次已显示')
-    expect(trigger.querySelector('.lucide-eye')).not.toBeNull()
+    expect(trigger.querySelector('svg')).not.toBeNull()
 
     fireEvent.click(item)
     // 画布照常:本场无卷,显示「还没有胶片」引导即算选中成功。
@@ -2410,7 +2410,7 @@ describe('ProductionView 底部工具条(添加素材节点 + 智能补全)', ()
     // 林萧没有头像,回退为人物类型图标。
     const withoutAvatar = screen.getByTestId('production-add-option-character:character_001')
     expect(withoutAvatar.querySelector('img')).toBeNull()
-    expect(withoutAvatar.querySelector('svg')).toHaveClass('lucide-user')
+    expect(withoutAvatar.querySelector('svg')).not.toBeNull()
 
     fireEvent.click(within(toolbar).getByTestId('production-add-prop'))
     const withImage = await screen.findByTestId('production-add-option-prop:prop_001')

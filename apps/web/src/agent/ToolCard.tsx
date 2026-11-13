@@ -1,4 +1,4 @@
-import { Loader2, Wrench } from 'lucide-react'
+import { CircleNotch as Loader2, Wrench } from '@phosphor-icons/react'
 import { useTranslation } from '@/i18n/index.js'
 import { summarizeTool, toolLabelKey, toolNameOf } from './tool-presentation.js'
 import type { ToolPart } from './tool-presentation.js'

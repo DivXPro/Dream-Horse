@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Diamond, X } from 'lucide-react'
+import { Diamond, X } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import type {
   CameraStudioApi,

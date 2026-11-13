@@ -1,4 +1,4 @@
-import { Clapperboard, PencilLine, Sparkles, Trash2 } from 'lucide-react'
+import { FilmSlate as Clapperboard, PencilLine, Sparkle as Sparkles, Trash as Trash2 } from '@phosphor-icons/react'
 import { useTranslation } from '@/i18n/index.js'
 import { describeToolChange, toolLabelKey, toolNameOf, type ToolPart } from '../tool-presentation.js'
 import { ToolChipLine, ToolChipRow } from './ToolChipRow.js'

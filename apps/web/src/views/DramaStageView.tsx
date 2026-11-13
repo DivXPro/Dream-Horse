@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useState } from 'react'
-import { Box, MoreHorizontal, Pencil, Plus, SquareArrowOutUpRight, Trash2, Upload } from 'lucide-react'
+import { Cube as Box, DotsThree as MoreHorizontal, Pencil, Plus, ArrowSquareOut as SquareArrowOutUpRight, Trash as Trash2, UploadSimple as Upload } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import type { StageSceneDocument, StageSceneSummary } from '@dreamloom/script-core'
 import { appConfig } from '../config.js'

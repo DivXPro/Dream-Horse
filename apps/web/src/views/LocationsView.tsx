@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Clapperboard, List, MapPin, Plus, Users } from 'lucide-react'
+import { FilmSlate as Clapperboard, List, MapPin, Plus, Users } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { computeDramaEntityStats } from '@dreamloom/script-core'
 import type { Location, LocationId } from '@dreamloom/script-core'

@@ -1,6 +1,7 @@
 import { createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ThemeProvider } from 'next-themes'
+import { IconContext } from '@phosphor-icons/react'
 import { registerScriptComponents } from '@dreamloom/script-react'
 import { App } from './App.js'
 import { ScriptFormatPanel } from './components/ScriptFormatPanel.js'
@@ -31,7 +32,10 @@ async function bootstrap() {
   createRoot(document.getElementById('root')!).render(
     // attribute="class" 驱动 app.css 的 `.dark` token 覆盖;默认跟随系统。
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
-      <App />
+      {/* 全站图标默认使用 Phosphor Light;需要强调时用 weight 单独覆盖。 */}
+      <IconContext.Provider value={{ weight: 'light', size: '1em' }}>
+        <App />
+      </IconContext.Provider>
     </ThemeProvider>,
   )
 }

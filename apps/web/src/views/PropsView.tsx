@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { List, Package, Plus } from 'lucide-react'
+import { List, Package, Plus } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import type { PropId } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'

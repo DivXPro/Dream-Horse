@@ -1,4 +1,4 @@
-import { Check, RectangleHorizontal, RectangleVertical, Square } from 'lucide-react'
+import { Check, Rectangle as RectangleHorizontal, Rectangle as RectangleVertical, Square } from '@phosphor-icons/react'
 import type { ProductionSettings } from '@dreamloom/script-core'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n'

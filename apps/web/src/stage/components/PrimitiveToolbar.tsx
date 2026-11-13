@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Box, Circle, Cylinder, Library, Square } from 'lucide-react'
+import { Cube as Box, Circle, Cylinder, Books as Library, Square } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import type { CameraStudioApi, PrimitiveKind } from '@dreamerbird/camera-studio'
 import { Button } from '@/components/ui/button'

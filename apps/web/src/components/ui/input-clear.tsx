@@ -1,5 +1,5 @@
 import * as React from "react"
-import { X } from "lucide-react"
+import { X } from '@phosphor-icons/react'
 import { Input as InputPrimitive } from "@base-ui/react/input"
 
 import { useTranslation } from "@/i18n/index.js"

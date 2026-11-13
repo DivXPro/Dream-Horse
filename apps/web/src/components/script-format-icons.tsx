@@ -1,15 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import type { LucideIcon } from 'lucide-react'
-import {
-  AlignLeft,
-  ArrowRightLeft,
-  Clapperboard,
-  MessageSquare,
-  Parentheses,
-  StickyNote,
-  Subtitles,
-  UserRound,
-} from 'lucide-react'
+import type { Icon as LucideIcon } from '@phosphor-icons/react'
+import { TextAlignLeft as AlignLeft, ArrowsLeftRight as ArrowRightLeft, FilmSlate as Clapperboard, ChatText as MessageSquare, BracketsRound as Parentheses, Note as StickyNote, Subtitles, UserCircle as UserRound } from '@phosphor-icons/react'
 import type { ConvertibleBlockType } from '@dreamloom/script-react'
 
 export const FORMAT_ICONS: Record<ConvertibleBlockType, LucideIcon> = {
