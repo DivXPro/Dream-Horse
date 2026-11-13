@@ -1,3 +1,9 @@
+import { configure } from '@testing-library/react'
+
+// 慢速 CI(macOS x64)上流式首字可能超过 RTL 默认 1s;统一放宽异步查询等待,
+// 避免 findBy*/waitFor 在业务成功前先超时。
+configure({ asyncUtilTimeout: 5_000 })
+
 // jsdom polyfills for ProseMirror coordinate queries used by Tiptap.
 // Without these, EditorView.scrollToSelection throws
 // "target.getClientRects is not a function" when tests focus the editor.

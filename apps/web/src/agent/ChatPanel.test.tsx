@@ -168,7 +168,7 @@ describe('ChatPanel', () => {
     renderPanel(fetchFn)
     await screen.findByText(/我是 Dream Loom（织梦机）/)
     typeAndSend('自动分镜')
-    await screen.findByText('分镜完成')
+    await findAssistantText('分镜完成')
     await new Promise((resolve) => setTimeout(resolve, 100))
     expect(chatCalls).toBe(2)
     expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
@@ -665,7 +665,7 @@ describe('ChatPanel', () => {
         />
       </AppRuntimeContext.Provider>,
     )
-    await screen.findByText('已调整')
+    await findAssistantText('已调整')
     await waitFor(() => expect(chatBody).not.toBeNull())
     const messages = (chatBody as unknown as Record<string, unknown>).messages as UIMessage[]
     expect(messages.at(-1)?.parts).toEqual([{ type: 'text', text: '调整氛围' }])
@@ -704,7 +704,7 @@ describe('ChatPanel', () => {
         />
       </AppRuntimeContext.Provider>,
     )
-    await screen.findByText('已改写')
+    await findAssistantText('已改写')
     await waitFor(() => expect(chatBody).not.toBeNull())
     const messages = (chatBody as unknown as Record<string, unknown>).messages as UIMessage[]
     expect(messages.at(-1)?.parts).toEqual([
@@ -786,7 +786,7 @@ describe('ChatPanel', () => {
     await act(async () => {
       finishFirstResponse?.()
     })
-    await screen.findByText('开始分镜')
+    await findAssistantText('开始分镜')
     await waitFor(() => expect(chatBodies).toHaveLength(2))
     const messages = chatBodies[1]?.messages as Array<{
       role: string
