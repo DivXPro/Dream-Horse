@@ -79,6 +79,17 @@ test('信息和便签共用右栏，再次点击当前入口会收起', () => {
   expect(info.querySelector('[data-icon="b"] svg')).not.toBeNull()
   expect(info).toHaveClass('bg-muted')
   expect(screen.getByText('剧本数据')).toBeInTheDocument()
+  expect(screen.getByRole('tab', { name: '普通' }).querySelector('svg')).not.toBeNull()
+  expect(screen.getByRole('tab', { name: '分页' }).querySelector('svg')).not.toBeNull()
+  expect(screen.getByRole('tab', { name: '好莱坞' }).querySelector('svg')).not.toBeNull()
+  expect(screen.getByRole('tab', { name: '亚洲' }).querySelector('svg')).not.toBeNull()
+  expect(screen.getByText('格式配置').closest('section')).toBe(
+    screen.getByText('格式').closest('section'),
+  )
+  expect(screen.getByText('剧本数据').closest('section')).toHaveClass('mt-auto')
+  expect(screen.getByText('剧本数据').closest('section')?.querySelector('dl')).toHaveClass(
+    'gap-2.5',
+  )
 
   fireEvent.click(comments)
   expect(screen.getByTestId('script-right-panel')).toHaveAttribute('data-state', 'open')

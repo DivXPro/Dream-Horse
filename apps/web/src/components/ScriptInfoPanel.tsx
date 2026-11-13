@@ -1,5 +1,11 @@
 import { useScriptFormatConfig } from '@dreamloom/script-react'
 import type { EpisodeProjection, ScriptFormat } from '@dreamloom/script-core'
+import {
+  BookOpenText,
+  FileText,
+  TextAlignCenter,
+  TextAlignLeft,
+} from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
 import { Switch } from '@/components/ui/switch'
 import { useTranslation } from '../i18n/index.js'
@@ -47,8 +53,8 @@ export function ScriptInfoPanel(props: ScriptInfoPanelProps) {
           className='w-full'
           triggerClassName="font-normal"
           options={[
-            { key: 'normal', label: t('script.infoPanel.normal') },
-            { key: 'paged', label: t('script.infoPanel.paged') },
+            { key: 'normal', label: t('script.infoPanel.normal'), icon: FileText },
+            { key: 'paged', label: t('script.infoPanel.paged'), icon: BookOpenText },
           ]}
           value={paged ? 'paged' : 'normal'}
           onChange={(key) => onPagedChange(key === 'paged')}
@@ -58,50 +64,49 @@ export function ScriptInfoPanel(props: ScriptInfoPanelProps) {
       <section>
         <h2 className="mb-2 text-sm font-medium">{t('script.infoPanel.format')}</h2>
         <SegmentedTabs
-        className='w-full'
+          className="w-full"
           triggerClassName="font-normal"
           options={[
-            { key: 'hollywood', label: t('script.infoPanel.hollywood') },
-            { key: 'asian', label: t('script.infoPanel.asian') },
+            { key: 'hollywood', label: t('script.infoPanel.hollywood'), icon: TextAlignCenter },
+            { key: 'asian', label: t('script.infoPanel.asian'), icon: TextAlignLeft },
           ]}
           value={format}
           onChange={onFormatChange}
         />
+        <div className="mt-4">
+          <h3 className="mb-2 text-sm font-medium">{t('script.infoPanel.configTitle')}</h3>
+          <dl className="flex flex-col gap-1 text-sm">
+            <div className="flex items-center justify-between">
+              <dt className="text-muted-foreground">{t('script.infoPanel.sceneNumber')}</dt>
+              <dd>
+                <Switch
+                  size="sm"
+                  checked={config.showSceneNumbers}
+                  aria-label={t('script.infoPanel.showSceneNumbers')}
+                  data-testid="show-scene-numbers"
+                  onCheckedChange={(checked) =>
+                    session.setFormatConfig({ ...config, showSceneNumbers: checked })
+                  }
+                />
+              </dd>
+            </div>
+            <div className="flex items-baseline justify-between">
+              <dt className="text-muted-foreground">{t('script.infoPanel.numberingStyle')}</dt>
+              <dd>{config.numberingStyle === 'asian' ? t('script.infoPanel.numberingAsian') : t('script.infoPanel.numberingHollywood')}</dd>
+            </div>
+          </dl>
+        </div>
       </section>
 
-      <section>
+      <section className="mt-auto">
         <h2 className="mb-2 text-sm font-medium">{t('script.infoPanel.statsTitle')}</h2>
-        <dl className="flex flex-col gap-1 text-sm">
+        <dl className="flex flex-col gap-2.5 text-sm">
           {stats.map((item) => (
             <div key={item.label} className="flex items-baseline justify-between">
               <dt className="text-muted-foreground">{item.label}</dt>
               <dd className="font-normal tabular-nums">{item.value}</dd>
             </div>
           ))}
-        </dl>
-      </section>
-
-      <section>
-        <h2 className="mb-2 text-sm font-medium">{t('script.infoPanel.configTitle')}</h2>
-        <dl className="flex flex-col gap-1 text-sm">
-          <div className="flex items-center justify-between">
-            <dt className="text-muted-foreground">{t('script.infoPanel.sceneNumber')}</dt>
-            <dd>
-              <Switch
-                size="sm"
-                checked={config.showSceneNumbers}
-                aria-label={t('script.infoPanel.showSceneNumbers')}
-                data-testid="show-scene-numbers"
-                onCheckedChange={(checked) =>
-                  session.setFormatConfig({ ...config, showSceneNumbers: checked })
-                }
-              />
-            </dd>
-          </div>
-          <div className="flex items-baseline justify-between">
-            <dt className="text-muted-foreground">{t('script.infoPanel.numberingStyle')}</dt>
-            <dd>{config.numberingStyle === 'asian' ? t('script.infoPanel.numberingAsian') : t('script.infoPanel.numberingHollywood')}</dd>
-          </div>
         </dl>
       </section>
     </aside>
