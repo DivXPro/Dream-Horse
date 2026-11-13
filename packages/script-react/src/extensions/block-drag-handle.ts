@@ -1,6 +1,7 @@
 import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
 import type { EditorState, Transaction } from '@tiptap/pm/state'
+import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { EditorView } from '@tiptap/pm/view'
 import type { ScriptBlockType } from '@dreamloom/script-core'
 import { getScriptComponents } from '../component-registry.js'
@@ -8,6 +9,11 @@ import { blockTypeLabel } from './block-convert.js'
 import { tEditor } from '../i18n/index.js'
 
 export const BLOCK_FORMAT_MENU_EVENT = 'dl-block-format-menu'
+export const BLOCK_FORMAT_MENU_STATE_EVENT = 'dl-block-format-menu-state'
+
+type BlockFormatMenuState = {
+  activePos: number | null
+}
 
 /**
  * Block drag handle, modeled on laper.ai: a six-dot grip appears in the left
@@ -187,6 +193,7 @@ class BlockDragHandleView {
   private hoveredType: ScriptBlockType | null = null
   /** Icon HTML cached per hovered block type (host styles change via registration, not per-mousemove). */
   private hoveredIconHtml: string | null = null
+  private menuOpen = false
   private dragged: DraggedBlocks | null = null
   private ghost: HTMLDivElement | null = null
   private hideTimer: ReturnType<typeof setTimeout> | null = null
@@ -208,6 +215,8 @@ class BlockDragHandleView {
     this.typeHandle.setAttribute('data-testid', 'dl-block-type-handle')
     this.typeHandle.draggable = false
     this.typeHandle.contentEditable = 'false'
+    this.typeHandle.tabIndex = -1
+    this.typeHandle.setAttribute('aria-hidden', 'true')
 
     this.handle = document.createElement('button')
     this.handle.type = 'button'
@@ -236,22 +245,28 @@ class BlockDragHandleView {
     // would otherwise insert the drag's text/plain payload into the document
     // before our handler runs.
     view.dom.addEventListener('drop', this.onDrop, true)
+    view.dom.addEventListener(BLOCK_FORMAT_MENU_STATE_EVENT, this.onFormatMenuState)
     this.typeHandle.addEventListener('mouseenter', this.onHandleEnter)
     this.typeHandle.addEventListener('mouseleave', this.onEditorLeave)
-    this.typeHandle.addEventListener('click', this.onTypeClick)
+    this.handle.addEventListener('click', this.onHandleClick)
     this.handle.addEventListener('mouseenter', this.onHandleEnter)
     this.handle.addEventListener('mouseleave', this.onEditorLeave)
     this.handle.addEventListener('dragstart', this.onDragStart)
     this.handle.addEventListener('dragend', this.onDragEnd)
   }
 
-  private onTypeClick = (event: MouseEvent) => {
+  private onHandleClick = (event: MouseEvent) => {
     event.preventDefault()
     event.stopPropagation()
     if (this.hoveredPos === null) return
     const node = this.editor.state.doc.nodeAt(this.hoveredPos)
     if (!node) return
-    const rect = this.typeHandle.getBoundingClientRect()
+    this.editor.dispatch(
+      this.editor.state.tr.setSelection(
+        TextSelection.create(this.editor.state.doc, this.hoveredPos + 1),
+      ),
+    )
+    const rect = this.handle.getBoundingClientRect()
     this.editor.dom.dispatchEvent(
       new CustomEvent(BLOCK_FORMAT_MENU_EVENT, {
         bubbles: true,
@@ -267,6 +282,30 @@ class BlockDragHandleView {
         },
       }),
     )
+  }
+
+  private onFormatMenuState = (event: Event) => {
+    const detail = (event as CustomEvent<{ open?: boolean; pos?: number }>).detail
+    this.setMenuOpen(detail?.open === true, detail?.pos)
+  }
+
+  private setMenuOpen = (open: boolean, pos?: number) => {
+    this.menuOpen = open
+    if (open) {
+      const activePos = pos ?? this.hoveredPos
+      if (activePos === null || activePos === undefined) return
+      this.cancelHide()
+      this.handle.dataset.menuOpen = 'true'
+      this.editor.dispatch(
+        this.editor.state.tr.setMeta(blockDragHandlePluginKey, { activePos }),
+      )
+    } else {
+      delete this.handle.dataset.menuOpen
+      this.editor.dispatch(
+        this.editor.state.tr.setMeta(blockDragHandlePluginKey, { activePos: null }),
+      )
+      this.scheduleHide()
+    }
   }
 
   private pollAttach = () => {
@@ -344,6 +383,7 @@ class BlockDragHandleView {
   }
 
   private hideHandle = () => {
+    if (this.menuOpen) return
     delete this.typeHandle.dataset.visible
     delete this.handle.dataset.visible
     this.hoveredPos = null
@@ -615,6 +655,7 @@ class BlockDragHandleView {
     this.editor.dom.removeEventListener('dragover', this.onDragOver)
     this.editor.dom.removeEventListener('dragleave', this.onDragLeave)
     this.editor.dom.removeEventListener('drop', this.onDrop, true)
+    this.editor.dom.removeEventListener(BLOCK_FORMAT_MENU_STATE_EVENT, this.onFormatMenuState)
     this.typeHandle.remove()
     this.handle.remove()
     this.dropLine.remove()
@@ -627,6 +668,33 @@ export const BlockDragHandleExtension = Extension.create({
     return [
       new Plugin({
         key: blockDragHandlePluginKey,
+        state: {
+          init: (): BlockFormatMenuState => ({ activePos: null }),
+          apply(transaction, previous) {
+            const next = transaction.getMeta(blockDragHandlePluginKey) as
+              | BlockFormatMenuState
+              | undefined
+            if (next) return next
+            if (previous.activePos === null) return previous
+            const activePos = transaction.mapping.map(previous.activePos)
+            return {
+              activePos: transaction.doc.nodeAt(activePos) ? activePos : null,
+            }
+          },
+        },
+        props: {
+          decorations(state) {
+            const activePos = blockDragHandlePluginKey.getState(state)?.activePos
+            if (activePos === null || activePos === undefined) return null
+            const node = state.doc.nodeAt(activePos)
+            if (!node) return null
+            return DecorationSet.create(state.doc, [
+              Decoration.node(activePos, activePos + node.nodeSize, {
+                class: 'dl-block-menu-active',
+              }),
+            ])
+          },
+        },
         view: (view) => new BlockDragHandleView(view),
       }),
     ]

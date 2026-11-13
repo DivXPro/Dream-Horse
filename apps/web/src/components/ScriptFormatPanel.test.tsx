@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { Editor } from '@tiptap/core'
 import { CONVERTIBLE_BLOCK_TYPES } from '@dreamloom/script-react'
@@ -28,18 +28,26 @@ afterEach(() => {
 })
 
 describe('ScriptFormatPanel', () => {
-  it('renders named icon menu items and checks only the current format', () => {
+  it('renders named icon menu items and checks only the current format', async () => {
+    const user = userEvent.setup()
     render(
       <ScriptFormatPanel
         editor={editor}
+        blockId="block_001"
+        blockText="雨夜，林萧提着灯穿过码头。"
         blockTypes={['dialogue']}
         current="dialogue"
         convert={vi.fn()}
+        remove={vi.fn()}
         open
         anchor={anchor}
         onOpenChange={vi.fn()}
       />,
     )
+    const submenu = screen.getByRole('menuitem', { name: '更改块类型' })
+    fireEvent.pointerEnter(submenu)
+    fireEvent.click(submenu)
+    await screen.findByRole('menuitemradio', { name: '场次' })
     for (const type of CONVERTIBLE_BLOCK_TYPES) {
       const item = screen.getByRole('menuitemradio', { name: ZH_BLOCK_TYPE_LABELS[type] })
       expect(item).toHaveAttribute('data-testid', `dl-format-panel-${type}`)
@@ -55,33 +63,47 @@ describe('ScriptFormatPanel', () => {
     render(
       <ScriptFormatPanel
         editor={editor}
+        blockId="block_001"
+        blockText="雨夜，林萧提着灯穿过码头。"
         blockTypes={['action']}
         current="action"
         convert={convert}
+        remove={vi.fn()}
         open
         anchor={anchor}
         onOpenChange={vi.fn()}
       />,
     )
+    const submenu = screen.getByRole('menuitem', { name: '更改块类型' })
+    fireEvent.pointerEnter(submenu)
+    fireEvent.click(submenu)
+    await screen.findByRole('menuitemradio', { name: '旁注' })
     await user.click(screen.getByRole('menuitemradio', { name: '旁注' }))
     expect(convert).toHaveBeenCalledWith('note')
   })
 
-  it('re-renders block labels in English after a language switch', () => {
+  it('re-renders block labels in English after a language switch', async () => {
     setScriptLanguage('en')
+    const user = userEvent.setup()
     render(
       <ScriptFormatPanel
         editor={editor}
+        blockId="block_001"
+        blockText="雨夜，林萧提着灯穿过码头。"
         blockTypes={['dialogue']}
         current="dialogue"
         convert={vi.fn()}
+        remove={vi.fn()}
         open
         anchor={anchor}
         onOpenChange={vi.fn()}
       />,
     )
+    const submenu = screen.getByRole('menuitem', { name: '更改块类型' })
+    fireEvent.pointerEnter(submenu)
+    fireEvent.click(submenu)
     expect(
-      screen.getByRole('menuitemradio', { name: 'Dialogue' }),
+      await screen.findByRole('menuitemradio', { name: 'Dialogue' }),
     ).toBeInTheDocument()
     expect(
       screen.getByRole('menuitemradio', { name: 'Scene heading' }),

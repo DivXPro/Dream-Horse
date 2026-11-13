@@ -387,7 +387,7 @@ describe('drag ghost customization', () => {
     unregister()
   })
 
-  it('opens the format menu after the block text receives focus', async () => {
+  it('opens the format menu from the block handler without selecting raw text', async () => {
     const session = createDramaSession(seedFeatureFilm())
     const element = document.createElement('div')
     document.body.appendChild(element)
@@ -401,14 +401,16 @@ describe('drag ghost customization', () => {
     vi.spyOn(editor.view, 'posAtCoords').mockReturnValue({ pos: 1, inside: 0 })
     const handle = element.querySelector<HTMLButtonElement>('.dl-block-drag-handle')!
     handle.dispatchEvent(new MouseEvent('mouseenter'))
-    const typeHandle = element.querySelector<HTMLButtonElement>('.dl-block-type-handle')!
     const onFormatMenu = vi.fn()
     editor.view.dom.addEventListener(BLOCK_FORMAT_MENU_EVENT, onFormatMenu)
 
     editor.commands.focus()
-    typeHandle.click()
+    editor.commands.setTextSelection({ from: 1, to: 5 })
+    handle.click()
 
     expect(onFormatMenu).toHaveBeenCalledTimes(1)
+    expect(editor.state.selection.empty).toBe(true)
+    expect(editor.state.selection).toBeInstanceOf(TextSelection)
     editor.destroy()
     element.remove()
   })

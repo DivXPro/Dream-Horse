@@ -160,6 +160,39 @@ test('leaving diff mode removes the exit listeners', async () => {
   expect(onExit).not.toHaveBeenCalled()
 })
 
+test('switching rebuilt sessions does not act on the destroyed editor', async () => {
+  const first = fixture()
+  const second = fixture()
+  const firstDiff = {
+    changes: [{ blockId: first.blockId, ...CHANGE }],
+    onExit: vi.fn(),
+    dismissible: false,
+  }
+  const secondDiff = {
+    changes: [{ blockId: second.blockId, ...CHANGE }],
+    onExit: vi.fn(),
+    dismissible: false,
+  }
+  const { rerender } = render(
+    <ScriptEditor
+      session={first.session}
+      episodeId={first.episodeId}
+      format="hollywood"
+      diff={firstDiff}
+    />,
+  )
+  expect(() =>
+    rerender(
+      <ScriptEditor
+        session={second.session}
+        episodeId={second.episodeId}
+        format="hollywood"
+        diff={secondDiff}
+      />,
+    ),
+  ).not.toThrow()
+})
+
 test('a non-dismissible diff stays visible while the user presses or scrolls', async () => {
   const { session, episodeId, blockId } = fixture()
   const onExit = vi.fn()

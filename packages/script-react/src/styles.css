@@ -838,6 +838,15 @@
 .dl-block-type-handle[data-visible]:hover {
   opacity: 0.9;
 }
+.dl-block-drag-handle[data-menu-open] {
+  opacity: 1;
+  border-radius: 6px;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+.dl-block-menu-active {
+  background: color-mix(in srgb, currentColor 11%, transparent);
+  border-radius: 6px;
+}
 .dl-block-type-handle {
   cursor: pointer;
   color: var(--muted-foreground, #6b7370);
@@ -861,10 +870,9 @@
   position: absolute;
   z-index: 25;
   box-sizing: border-box;
-  /* White veil + gray border: the block underneath reads as faded gray text
-     instead of disappearing outright. */
+  /* White veil: the block underneath reads as faded gray text instead of
+     disappearing outright. */
   background: rgba(255, 255, 255, 0.6);
-  border: 1px solid #d8ddd9;
   border-radius: 8px;
   pointer-events: none;
 }

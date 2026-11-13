@@ -173,7 +173,8 @@ export function ScriptEditor(props: ScriptEditorProps) {
   // Paged preview: keep the pagination extension's enabled flag in step with
   // the React paged prop (page seams render as widget decorations).
   useEffect(() => {
-    editor?.commands.setPaginationEnabled(paged)
+    if (!editor || editor.isDestroyed) return
+    editor.commands.setPaginationEnabled(paged)
   }, [editor, paged])
 
   // Change-diff decorations follow the React diff prop. The episode document is
@@ -183,7 +184,11 @@ export function ScriptEditor(props: ScriptEditorProps) {
   // change the doc's content, so no `update` event follows). Re-apply against
   // the new document the first time the decoration set is seen empty again.
   useEffect(() => {
-    if (!editor) return
+    // Switching sessions (history versions) rebuilds the editor. On that
+    // commit Tiptap's own effect destroys the old instance before this effect
+    // runs, so `editor` is a destroyed husk whose command manager is already
+    // null. Skip it and wait for the replacement instance's render.
+    if (!editor || editor.isDestroyed) return
     const changes = diff?.changes
     if (!changes) {
       exitedDiff.current = undefined
@@ -194,13 +199,16 @@ export function ScriptEditor(props: ScriptEditorProps) {
       editor.commands.clearChangeDiff()
       return
     }
-    const apply = () =>
+    const apply = () => {
+      if (editor.isDestroyed) return
       editor.commands.setChangeDiff(changes, diff.mode ? { mode: diff.mode } : undefined)
+    }
     // Doc identity is the "a rebuild happened" signal: a transaction that does
     // not change the document keeps the same node object, so this only re-runs
     // once per replaced document.
     let appliedDoc = editor.state.doc
     const handleTransaction = () => {
+      if (editor.isDestroyed) return
       const doc = editor.state.doc
       if (doc === appliedDoc) return
       appliedDoc = doc
@@ -220,7 +228,7 @@ export function ScriptEditor(props: ScriptEditorProps) {
   // itself lands on `contenteditable="false"` content, so the caret arrives on
   // the next interaction rather than on this one.
   useEffect(() => {
-    if (!editor || !diff || diff.dismissible === false) return
+    if (!editor || editor.isDestroyed || !diff || diff.dismissible === false) return
     const { onExit } = diff
     const exit = () => {
       if (exitedDiff.current === diff) return
@@ -248,7 +256,7 @@ export function ScriptEditor(props: ScriptEditorProps) {
   // Free-text parsing: on every content change, parse the current block and
   // report non-authoritative suggestions. Acceptance is an explicit command.
   useEffect(() => {
-    if (!editor) return
+    if (!editor || editor.isDestroyed) return
     const handler = (event: { editor: Editor; transaction: Transaction }) => {
       if (!event.transaction.docChanged) return
       const block = getChangedBlock(event.editor, event.transaction)

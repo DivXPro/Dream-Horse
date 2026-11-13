@@ -3,7 +3,10 @@ import type { ComponentType } from 'react'
 import type { Editor } from '@tiptap/core'
 import { CONVERTIBLE_BLOCK_TYPES, blockTypeLabel } from '../extensions/block-convert.js'
 import type { ConvertibleBlockType } from '../extensions/block-convert.js'
-import { BLOCK_FORMAT_MENU_EVENT } from '../extensions/block-drag-handle.js'
+import {
+  BLOCK_FORMAT_MENU_EVENT,
+  BLOCK_FORMAT_MENU_STATE_EVENT,
+} from '../extensions/block-drag-handle.js'
 import { useScriptComponents } from '../component-registry.js'
 import { useScriptLanguage } from '../i18n/index.js'
 
@@ -16,9 +19,12 @@ export type FormatPanelAnchor = {
 
 export type FormatPanelProps = {
   editor: Editor
+  blockId: string | null
+  blockText: string
   blockTypes: readonly ConvertibleBlockType[]
   current: ConvertibleBlockType | null
   convert: (target: ConvertibleBlockType) => void
+  remove: () => void
   open: boolean
   anchor: FormatPanelAnchor
   onOpenChange: (open: boolean) => void
@@ -34,6 +40,20 @@ type MenuState = {
 
 type FormatMenuEventDetail = MenuState & {
   blockId: string | null
+}
+
+function resolveBlockPos(editor: Editor, blockId: string | null, fallback: number): number | null {
+  if (!blockId) return editor.state.doc.nodeAt(fallback) ? fallback : null
+  let found: number | null = null
+  editor.state.doc.descendants((candidate, pos) => {
+    if (found !== null) return false
+    if (candidate.attrs.blockId === blockId) {
+      found = pos
+      return false
+    }
+    return true
+  })
+  return found
 }
 
 function DefaultFormatPanel({ open, anchor, current, convert }: FormatPanelProps) {
@@ -83,6 +103,11 @@ export function FormatPanel({ editor }: { editor: Editor | null }) {
       const detail = (event as CustomEvent<FormatMenuEventDetail>).detail
       if (!detail || !editor.state.doc.nodeAt(detail.pos)) return
       setMenu({ blockId: detail.blockId, pos: detail.pos, anchor: detail.anchor })
+      dom.dispatchEvent(
+        new CustomEvent(BLOCK_FORMAT_MENU_STATE_EVENT, {
+          detail: { open: true, pos: detail.pos },
+        }),
+      )
     }
     dom.addEventListener(BLOCK_FORMAT_MENU_EVENT, onFormatMenu)
     return () => {
@@ -91,12 +116,18 @@ export function FormatPanel({ editor }: { editor: Editor | null }) {
   }, [editor])
 
   if (!editor || !editor.isEditable || !menu) return null
-  const node = editor.state.doc.nodeAt(menu.pos)
+  const pos = resolveBlockPos(editor, menu.blockId, menu.pos)
+  const node = pos === null ? null : editor.state.doc.nodeAt(pos)
   if (!node || !(CONVERTIBLE_BLOCK_TYPES as readonly string[]).includes(node.type.name)) {
     return null
   }
   const current = node.type.name as ConvertibleBlockType
   const closeMenu = () => {
+    editor.view.dom.dispatchEvent(
+      new CustomEvent(BLOCK_FORMAT_MENU_STATE_EVENT, {
+        detail: { open: false, pos: menu.pos },
+      }),
+    )
     setMenu(null)
     editor.view.dom.focus({ preventScroll: true })
   }
@@ -104,32 +135,35 @@ export function FormatPanel({ editor }: { editor: Editor | null }) {
   return (
     <PanelContent
       editor={editor}
+      blockId={menu.blockId}
+      blockText={node.textContent}
       blockTypes={[current]}
       current={current}
+      remove={() => {
+        const currentPos = resolveBlockPos(editor, menu.blockId, menu.pos)
+        const currentNode = currentPos === null ? null : editor.state.doc.nodeAt(currentPos)
+        if (currentPos === null || !currentNode) {
+          closeMenu()
+          return
+        }
+        closeMenu()
+        editor.commands.deleteRange({
+          from: currentPos,
+          to: currentPos + currentNode.nodeSize,
+        })
+      }}
       open
       anchor={menu.anchor}
       onOpenChange={(open) => {
         if (!open) closeMenu()
       }}
       convert={(type) => {
-        let pos = menu.pos
-        if (menu.blockId) {
-          let found: number | undefined
-          editor.state.doc.descendants((candidate, candidatePos) => {
-            if (found !== undefined) return false
-            if (candidate.attrs.blockId === menu.blockId) {
-              found = candidatePos
-              return false
-            }
-            return true
-          })
-          if (found === undefined) {
-            closeMenu()
-            return
-          }
-          pos = found
+        const currentPos = resolveBlockPos(editor, menu.blockId, menu.pos)
+        if (currentPos === null) {
+          closeMenu()
+          return
         }
-        editor.commands.setTextSelection(pos + 1)
+        editor.commands.setTextSelection(currentPos + 1)
         editor.commands.convertBlocksToFormat(type)
         closeMenu()
       }}

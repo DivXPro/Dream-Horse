@@ -68,13 +68,15 @@ export function useScriptEditor(options: UseScriptEditorOptions): UseScriptEdito
   )
 
   useEffect(() => {
-    editor?.commands.setScriptFormat(format)
+    if (!editor || editor.isDestroyed) return
+    editor.commands.setScriptFormat(format)
     // 分页几何跟随版式:换页宽/页高配置并强制全量重测(缓存块高已失效)。
-    editor?.commands.setPaginationFormat(format)
+    editor.commands.setPaginationFormat(format)
   }, [editor, format])
 
   useEffect(() => {
-    editor?.setEditable(editable ?? true)
+    if (!editor || editor.isDestroyed) return
+    editor.setEditable(editable ?? true)
   }, [editor, editable])
 
   const projection = useScriptProjection(session, entityDictionary ?? EMPTY_DICTIONARY, episodeId)

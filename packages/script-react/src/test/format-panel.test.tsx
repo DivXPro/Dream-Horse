@@ -98,12 +98,14 @@ describe('format panel', () => {
     expect(stub.textContent).toBe('stub:1:sceneHeading')
     expect(seen[0]?.open).toBe(true)
     expect(seen[0]?.anchor).toEqual({ left: 20, top: 30, width: 24, height: 24 })
+    expect(editor.view.dom.querySelector('.dl-block-menu-active')).not.toBeNull()
 
     fireEvent.click(stub)
     await nextTick()
     expect(editor.state.doc.child(0).type.name).toBe('dialogue')
     expect(editor.state.doc.child(1).type.name).toBe('action')
     expect(screen.queryByTestId('stub-panel')).toBeNull()
+    expect(editor.view.dom.querySelector('.dl-block-menu-active')).toBeNull()
     unregister()
   })
 
