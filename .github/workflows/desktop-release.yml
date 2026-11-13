@@ -206,6 +206,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      # checkout 必须最先执行:它会 git clean 工作区,若放在下载产物之后会把
+      # 尚未合并的 updater-meta/ 与 release-assets/ 当作未跟踪文件删掉。
+      - uses: actions/checkout@v4
+
       # 二进制产物按 slug 精确下载(不能用 dreamloom-desktop-* 通配 + merge-multiple:
       # 它同样匹配 *-updater-meta artifact,会把同名的 latest-mac.yml 互相覆盖)。
       - name: Download mac-arm64 artifacts
@@ -247,8 +251,6 @@ jobs:
 
       # 合并脚本依赖 apps/desktop 的 yaml devDep;--ignore-scripts 跳过
       # better-sqlite3 等原生编译(本 job 只做元数据合并,不需要)。
-      - uses: actions/checkout@v4
-
       - uses: pnpm/action-setup@v4
         with:
           run_install: false
