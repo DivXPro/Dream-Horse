@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { Editor } from '@tiptap/core'
 import type { Transaction } from '@tiptap/pm/state'
-import { Check, FilmSlate as Clapperboard, ClipboardText as ClipboardPen, ClockCounterClockwise as History, Info, CircleNotch as LoaderCircle, ArrowsClockwise as RefreshCw, Scroll as ScrollText, ShareNetwork as Share2, ArrowUUpLeft as Undo2, X } from '@phosphor-icons/react'
+import { CardsThree, Check, FilmSlate as Clapperboard, ClipboardText as ClipboardPen, Info, CircleNotch as LoaderCircle, ArrowsClockwise as RefreshCw, Scroll as ScrollText, ShareNetwork as Share2, ArrowUUpLeft as Undo2, X } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import {
   ScriptEditor,
@@ -81,7 +81,7 @@ type ScriptPanelTab = 'info' | 'notes' | 'history'
 const PANEL_TAB_ICON: Record<ScriptPanelTab, ReactNode> = {
   info: <Info />,
   notes: <ClipboardPen />,
-  history: <History />,
+  history: <CardsThree />,
 }
 
 /** Notion-like diff swatches used by the historical version preview. */

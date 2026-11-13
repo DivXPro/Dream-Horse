@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useContext, useEffect, useSyncExternalStore, useState } from 'react'
-import { ArrowLeft, Cube as Box, BookOpenText, Check, FilmSlate as Clapperboard, Globe as Earth, FolderOpen, Images, MapPin, Package, PencilLine as PenLine, Plus, Users } from '@phosphor-icons/react'
+import { ArrowLeft, Cube as Box, BookOpenText, Check, FilmReel, FilmScript, FilmSlate as Clapperboard, Globe as Earth, FolderOpen, Images, MapPin, Package, Plus, UsersThree } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -39,8 +39,8 @@ const StageEditorView = lazy(() => import('../views/StageEditorView.js').then((m
 })))
 
 const modules = [
-  { route: { name: 'script' }, labelKey: 'shell.nav.script', icon: PenLine },
-  { route: { name: 'characters' }, labelKey: 'shell.nav.characters', icon: Users },
+  { route: { name: 'script' }, labelKey: 'shell.nav.script', icon: FilmScript },
+  { route: { name: 'characters' }, labelKey: 'shell.nav.characters', icon: UsersThree },
   { route: { name: 'locations' }, labelKey: 'shell.nav.locations', icon: MapPin },
   { route: { name: 'props' }, labelKey: 'shell.nav.props', icon: Package },
   { route: { name: 'worldview' }, labelKey: 'shell.nav.worldview', icon: Earth },
@@ -178,7 +178,7 @@ export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) 
             )}
             title={t('shell.nav.dramas')}
           >
-            <Clapperboard
+            <FilmReel
               className="size-6"
               weight={(route.name === 'home' || route.name === 'dramas' || !isPortal) ? 'fill' : 'light'}
             />
