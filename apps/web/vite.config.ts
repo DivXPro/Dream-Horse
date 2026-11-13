@@ -4,7 +4,7 @@ import topLevelAwait from 'vite-plugin-top-level-await'
 import wasm from 'vite-plugin-wasm'
 import { defineConfig } from 'vite'
 import { fileURLToPath } from 'node:url'
-import { dirname } from 'node:path'
+import { basename, dirname } from 'node:path'
 import { createRequire } from 'node:module'
 
 // @dreamerbird/* packages are vendored as prebuilt tarballs (see
@@ -23,7 +23,7 @@ const dreamerbirdRoot = (name: string): string => {
   // All vendored packages ship their entry in dist/; the package root sits
   // one level up (package.json subpath resolution is unavailable for the
   // packages that declare an exports map).
-  return entryDir.endsWith('/dist') ? dirname(entryDir) : entryDir
+  return basename(entryDir) === 'dist' ? dirname(entryDir) : entryDir
 }
 const transitiveDreamerbirdRoot = (name: string): string =>
   dirname(

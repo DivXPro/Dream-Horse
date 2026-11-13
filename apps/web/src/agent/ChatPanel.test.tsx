@@ -25,6 +25,10 @@ vi.mock('sonner', () => ({
   toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
 }))
 
+// 平滑吐字在慢速 CI 上首字可能超过默认 1s,聊天文本断言统一放宽。
+const findAssistantText = (text: string) =>
+  screen.findByText(text, {}, { timeout: 5000 })
+
 afterEach(() => {
   cleanup()
   // 待发选区与选区请求都是模块级 store:不清掉会溜到本文件的下一个用例。
@@ -143,7 +147,7 @@ describe('ChatPanel', () => {
     const retry = await screen.findByRole('button', { name: '重试' })
     expect(chatCalls).toBe(1)
     fireEvent.click(retry)
-    await screen.findByText('你好')
+    await findAssistantText('你好')
     expect(chatCalls).toBe(2)
   })
 
@@ -184,7 +188,7 @@ describe('ChatPanel', () => {
     renderPanel(fetchFn)
     await screen.findByText(/我是 Dream Loom（织梦机）/)
     typeAndSend('hi')
-    await screen.findByText('你好')
+    await findAssistantText('你好')
     expect(chatBodies).toHaveLength(1)
 
     // hover 操作行 → 行内编辑 → 发送:ChatGPT 式截断重跑。
@@ -215,7 +219,7 @@ describe('ChatPanel', () => {
     renderPanel(fetchFn)
     await screen.findByText(/我是 Dream Loom（织梦机）/)
     typeAndSend('hi')
-    await screen.findByText('你好')
+    await findAssistantText('你好')
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith('会话保存失败,下次成功回写将覆盖'),
     )
@@ -233,7 +237,7 @@ describe('ChatPanel', () => {
     const ok = renderPanel(okFetch, null)
     await screen.findByText(/我是 Dream Loom（织梦机）/)
     typeAndSend('hi')
-    await screen.findByText('你好')
+    await findAssistantText('你好')
     await waitFor(() => expect(ok.activateSession).toHaveBeenCalledWith('s1'))
 
     cleanup()
@@ -249,7 +253,7 @@ describe('ChatPanel', () => {
     const fail = renderPanel(failFetch, null)
     await screen.findByText(/我是 Dream Loom（织梦机）/)
     typeAndSend('hi')
-    await screen.findByText('你好')
+    await findAssistantText('你好')
     await waitFor(() => expect(toast.error).toHaveBeenCalled())
     expect(fail.activateSession).not.toHaveBeenCalled()
   })
@@ -294,7 +298,7 @@ describe('ChatPanel', () => {
     )
     await screen.findByText(/我是 Dream Loom（织梦机）/)
     typeAndSend('hi')
-    await screen.findByText('你好')
+    await findAssistantText('你好')
     await waitFor(() =>
       expect(onSessionUpdated).toHaveBeenCalledWith(
         expect.objectContaining({ id: 's-new', title: 'AI 总结标题' }),
@@ -392,7 +396,7 @@ describe('ChatPanel', () => {
     await screen.findByText('note.txt')
     await waitFor(() => expect(screen.getByRole('button', { name: '发送' })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: '发送' }))
-    await screen.findByText('你好')
+    await findAssistantText('你好')
     expect(panel.ensureSession).toHaveBeenCalled()
     // chatBody 只在 fetch mock 闭包里赋值,主流程读取时被窄化为 null,需显式放宽。
     const body = chatBody as Record<string, unknown> | null
@@ -617,7 +621,7 @@ describe('ChatPanel', () => {
     )
     await screen.findByText(/我是 Dream Loom（织梦机）/)
     typeAndSend('hi')
-    await screen.findByText('你好')
+    await findAssistantText('你好')
     await waitFor(() =>
       expect(chatBody?.context).toBe('用户正在「写作」视图,编辑剧目《暗河》'),
     )
@@ -1228,7 +1232,7 @@ describe('ChatPanel 剧本选区待发卡', () => {
     expect(await screen.findByTestId('dl-selection-card')).toBeInTheDocument()
 
     typeAndSend('hi')
-    await screen.findByText('你好')
+    await findAssistantText('你好')
     // Pending state is gone; the chip now belongs to the sent transcript turn.
     expect(screen.getByTestId('dl-selection-card')).toHaveAttribute('data-variant', 'sent')
   })
@@ -1251,7 +1255,7 @@ describe('ChatPanel 剧本选区待发卡', () => {
     act(() => publishSelectionContext(selection))
 
     typeAndSend('按这个范围改')
-    await screen.findByText('你好')
+    await findAssistantText('你好')
     await waitFor(() => expect(chatBody).not.toBeNull())
 
     const messages = (chatBody as unknown as Record<string, unknown>).messages as UIMessage[]
