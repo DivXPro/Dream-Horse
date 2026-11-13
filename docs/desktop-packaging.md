@@ -11,8 +11,8 @@
 
 | Job | Runner | 产物 |
 |---|---|---|
-| `mac-arm64` | `macos-14` | `DreamLoom-<version>-mac-arm64.dmg` / `.zip` |
-| `mac-x64` | `macos-13` | `DreamLoom-<version>-mac-x64.dmg` / `.zip` |
+| `mac-arm64` | `macos-15` | `DreamLoom-<version>-mac-arm64.dmg` / `.zip` |
+| `mac-x64` | `macos-15-intel` | `DreamLoom-<version>-mac-x64.dmg` / `.zip` |
 | `win-x64` | `windows-latest` | `DreamLoom-<version>-win-x64.exe`(NSIS) |
 
 触发方式:
@@ -29,7 +29,7 @@ CI 每个平台只在自己的 runner 上构建自己的产物,不用 `--mac --w
 
 1. **better-sqlite3 ABI**:原生绑定按 Node ABI 预编译,Electron 使用不同 ABI。`scripts/ensure-electron-native.mjs` 在**当前** runner 上按 Electron headers 编译**当前 arch** 的影子副本(`apps/desktop/native/better_sqlite3.node`),经 `BETTER_SQLITE3_BINDING` 注入。一台机器交叉产出另一 arch/平台的包,会用错绑定(启动即崩溃)。
 2. **平台原生依赖**:`@napi-rs/canvas` 等平台包通过 optionalDependencies 按**安装时**平台解析;交叉构建拿不到目标平台的二进制。
-3. mac 的 `--mac` 脚本固定不带 win target;win 反之。矩阵中 mac 两个 arch 也是分开的 runner(`macos-14` 是 arm64,`macos-13` 是 x64),由 `--arm64` / `--x64` 限定 electron-builder arch。
+3. mac 的 `--mac` 脚本固定不带 win target;win 反之。矩阵中 mac 两个 arch 也是分开的 runner(`macos-15` 是 arm64,`macos-15-intel` 是 x64),由 `--arm64` / `--x64` 限定 electron-builder arch。
 
 ## 签名与 Notarization
 

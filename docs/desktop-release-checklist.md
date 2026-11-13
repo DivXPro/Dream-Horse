@@ -14,7 +14,7 @@
 ## 1. 发布前门禁(全部通过才可打 tag)
 
 - [ ] **版本号已提升**:`apps/desktop/package.json` 的 `version` 当前是
-      **`0.0.0`**(占位值)。Workflow 不会代做版本提升;产物文件名
+      **`0.0.2`**。Workflow 不会代做版本提升;产物文件名
       (`DreamLoom-<version>-...`)、GitHub Release tag 都以它为准。打正式
       tag 前必须改成真实的 `X.Y.Z`。
 - [ ] **干净机器人工验收**(Task 9 评审 deferred Minor,逐目标平台执行):
@@ -61,7 +61,7 @@
 
 1. **打 tag**:格式 `vX.Y.Z`,且 `X.Y.Z` 与 `apps/desktop/package.json`
    的 `version` 一致。push tag 触发 `desktop-release.yml` 正式构建。
-2. **CI 做什么**:三目标原生矩阵(macos-14 arm64 / macos-13 x64 /
+2. **CI 做什么**:三目标原生矩阵(macos-15 arm64 / macos-15-intel x64 /
    windows-latest x64)各自 `pnpm test` → 条件签名(mac 签名 + notarize,
    win Authenticode)→ 打包 → packaged E2E(mac 完整 Playwright 4 测试;
    Windows 启动冒烟)→ 生成 `SHA256SUMS-<slug>.txt` → 上传产物。三目标

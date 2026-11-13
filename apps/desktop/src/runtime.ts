@@ -42,7 +42,7 @@ export function resolveNativeAsset(
 ): string | null {
   const candidate = join(pkgDir, 'native', name)
   // 先看 unpacked:asar 虚拟路径即使 existsSync 为真,child_process 也无法执行。
-  const unpacked = candidate.replace(/app\.asar(?=$|\/)/, 'app.asar.unpacked')
+  const unpacked = candidate.replace(/app\.asar(?=$|[\\/])/, 'app.asar.unpacked')
   if (unpacked !== candidate && existsSync(unpacked)) return unpacked
   if (existsSync(candidate)) return candidate
   return null
