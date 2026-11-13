@@ -92,10 +92,15 @@ test('uploads, lists, downloads and deletes a session attachment', async () => {
   expect((await app.inject({ method: 'GET', url: attachmentBase(session.id) })).json().attachments).toHaveLength(0)
 })
 
-test('session deletion also removes attachment bytes', async () => {
-  const { session, attachment } = await uploadFixture('delete.txt')
-  expect((await app.inject({ method: 'DELETE', url: `/api/dramas/${WS}/agent/sessions/${session.id}` })).statusCode).toBe(204)
-  expect(await storage.get(`agent-attachments/${WS}/${session.id}/${attachment.id}`)).toBeNull()
+test('archiving a session keeps its attachment bytes', async () => {
+  const { session, attachment } = await uploadFixture('archive.txt')
+  const archived = await app.inject({
+    method: 'PATCH',
+    url: `/api/dramas/${WS}/agent/sessions/${session.id}`,
+    payload: { archived: true },
+  })
+  expect(archived.statusCode).toBe(200)
+  expect(await storage.get(`agent-attachments/${WS}/${session.id}/${attachment.id}`)).not.toBeNull()
 })
 
 test('isolates sessions and enforces file and session byte limits', async () => {

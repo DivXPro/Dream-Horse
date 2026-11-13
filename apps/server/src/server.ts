@@ -1,6 +1,7 @@
 import Fastify from 'fastify'
 import type { FastifyInstance } from 'fastify'
 import multipart from '@fastify/multipart'
+import { fileURLToPath } from 'node:url'
 import { createDb } from './db/index.js'
 import type { Db } from './db/index.js'
 import { ensureLocalUser } from './identity.js'
@@ -151,7 +152,7 @@ function registerLocalApiGuard(app: FastifyInstance, localApiToken: string): voi
 
 export async function buildServer(opts: BuildServerOptions): Promise<FastifyInstance> {
   const migrationsFolder =
-    opts.migrationsFolder ?? new URL('../drizzle', import.meta.url).pathname
+    opts.migrationsFolder ?? fileURLToPath(new URL('../drizzle', import.meta.url))
   const db = createDb(opts.dbPath, migrationsFolder)
   // 单机形态的隐式身份:所有剧目归属列落固定本地用户。
   await ensureLocalUser(db)
