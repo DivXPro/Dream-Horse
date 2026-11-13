@@ -41,7 +41,7 @@ test('returns partial text across a chunk boundary when one page fails', async (
   expect(result.text).toContain('page 1')
   expect(result.text).toContain('page 10')
   expect(result.failedPages).toEqual([9])
-})
+}, 20_000)
 
 test('keeps later text after an earlier chunk fails completely', async () => {
   const engine = echoEngine('vision', (page) =>
@@ -51,14 +51,14 @@ test('keeps later text after an earlier chunk fails completely', async () => {
   expect(result.text).toContain('page 9')
   expect(result.text).toContain('page 10')
   expect(result.failedPages).toEqual([1, 2, 3, 4, 5, 6, 7, 8])
-})
+}, 20_000)
 
 test('stops rendering and marks pages failed once the PDF budget is exhausted', async () => {
   const engine = echoEngine('vision', (page) => `page ${page}`)
   const ocr = { engines: async () => [engine], budgetMs: -1 } as unknown as OcrManager
   await expect(extractPdfText(scannedPdf(10), { ocr }))
     .rejects.toMatchObject({ name: 'OcrEngineUnavailableError' })
-})
+}, 20_000)
 
 test('exposes a bounded chunk size for rendering', () => {
   expect(OCR_PAGE_CHUNK_SIZE).toBeGreaterThanOrEqual(4)

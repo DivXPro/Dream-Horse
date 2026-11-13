@@ -3,6 +3,11 @@ import { drizzle } from 'drizzle-orm/better-sqlite3'
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator'
 import * as schema from './schema.js'
 
+/** `new URL(...).pathname` on Windows yields `/D:/path/...`; strip the drive prefix slash. */
+function normalizeMigrationsFolder(folder: string): string {
+  return /^\/[A-Za-z]:[\\/]/.test(folder) ? folder.slice(1) : folder
+}
+
 /**
  * 数据库工厂:按连接串 scheme 分派方言——单机形态是 sqlite 文件/:memory:,
  * SaaS 形态换成 postgres://(目标 Postgres:MySQL 没有 drizzle 的
@@ -26,7 +31,7 @@ export function createDb(dbPath: string, migrationsFolder: string) {
   // better-sqlite3 默认关闭外键;声明了 ON DELETE cascade 的表(如 agent_messages)依赖它。
   sqlite.pragma('foreign_keys = ON')
   const db = drizzle(sqlite, { schema })
-  migrate(db, { migrationsFolder })
+  migrate(db, { migrationsFolder: normalizeMigrationsFolder(migrationsFolder) })
   return db
 }
 export type Db = ReturnType<typeof createDb>

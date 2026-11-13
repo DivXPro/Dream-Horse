@@ -57,6 +57,9 @@ jobs:
             arch: x64
             package_script: package:win
     env:
+      # The web build compiles the vendored theatre sources from source; the
+      # arm64 hosted runner's default V8 heap is too small and aborts.
+      NODE_OPTIONS: --max-old-space-size=6144
       # 签名材料可用性(fork/PR 上 secrets 为空,全部签名步骤据此跳过)。
       MACOS_CERTS_READY: ${{ secrets.MAC_CERTS != '' && secrets.MAC_CERTS_PASSWORD != '' }}
       WIN_CERTS_READY: ${{ secrets.WIN_CERTS != '' && secrets.WIN_CERTS_PASSWORD != '' }}
