@@ -18,7 +18,17 @@ startOfToday.setHours(0, 0, 0, 0)
 const TODAY = startOfToday.getTime()
 
 function makeSession(id: string, updatedAt: number): AgentSessionDto {
-  return { id, dramaId: 'dreamloom', title: `Session ${id}`, provider: null, model: null, createdAt: updatedAt, updatedAt }
+  return {
+    id,
+    dramaId: 'dreamloom',
+    title: `Session ${id}`,
+    provider: null,
+    model: null,
+    pinnedAt: null,
+    archivedAt: null,
+    createdAt: updatedAt,
+    updatedAt,
+  }
 }
 
 function interpolationVars(template: string): string[] {

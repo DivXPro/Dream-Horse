@@ -3,6 +3,7 @@ import { createId } from '@dreamloom/script-core'
 import type { UIMessage } from 'ai'
 import type { Db } from '../db/index.js'
 import { agentMessages, agentSessions } from '../db/schema.js'
+import { SESSION_TITLE_MAX } from './session-title.js'
 
 export type AgentSessionDto = {
   id: string
@@ -10,13 +11,19 @@ export type AgentSessionDto = {
   title: string
   provider: string | null
   model: string | null
+  pinnedAt: number | null
+  archivedAt: number | null
   createdAt: number
   updatedAt: number
 }
 
-type SessionRow = typeof agentSessions.$inferSelect
+export type AgentSessionPatch = {
+  title?: string
+  pinned?: boolean
+  archived?: boolean
+}
 
-const TITLE_MAX = 30
+type SessionRow = typeof agentSessions.$inferSelect
 
 function toDto(row: SessionRow): AgentSessionDto {
   return {
@@ -25,6 +32,8 @@ function toDto(row: SessionRow): AgentSessionDto {
     title: row.title,
     provider: row.provider,
     model: row.model,
+    pinnedAt: row.pinnedAt,
+    archivedAt: row.archivedAt,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   }
@@ -34,9 +43,11 @@ function toDto(row: SessionRow): AgentSessionDto {
 function deriveTitle(messages: UIMessage[]): string {
   const firstUser = messages.find((m) => m.role === 'user')
   const text = firstUser?.parts.find((p) => p.type === 'text')
-  if (text && text.type === 'text') return text.text.replace(/\s+/g, ' ').trim().slice(0, TITLE_MAX)
+  if (text && text.type === 'text') {
+    return text.text.replace(/\s+/g, ' ').trim().slice(0, SESSION_TITLE_MAX)
+  }
   const file = firstUser?.parts.find((p) => p.type === 'file')
-  return file && file.type === 'file' ? (file.filename ?? '附件').slice(0, TITLE_MAX) : ''
+  return file && file.type === 'file' ? (file.filename ?? '附件').slice(0, SESSION_TITLE_MAX) : ''
 }
 
 export class AgentSessionsStore {
@@ -64,6 +75,8 @@ export class AgentSessionsStore {
       title: '',
       provider: opts.provider ?? null,
       model: opts.model ?? null,
+      pinnedAt: null,
+      archivedAt: null,
       createdAt: now,
       updatedAt: now,
     }
@@ -77,7 +90,12 @@ export class AgentSessionsStore {
       .from(agentSessions)
       .where(and(eq(agentSessions.dramaId, dramaId), eq(agentSessions.userId, userId)))
       .orderBy(desc(agentSessions.updatedAt))
-    return rows.map(toDto)
+    return rows.map(toDto).sort((a, b) => {
+      if (a.pinnedAt !== null && b.pinnedAt === null) return -1
+      if (a.pinnedAt === null && b.pinnedAt !== null) return 1
+      if (a.pinnedAt !== null && b.pinnedAt !== null) return b.pinnedAt - a.pinnedAt
+      return b.updatedAt - a.updatedAt
+    })
   }
 
   async remove(dramaId: string, userId: string, sessionId: string): Promise<void> {
@@ -90,6 +108,48 @@ export class AgentSessionsStore {
           eq(agentSessions.id, sessionId),
         ),
       )
+  }
+
+  async get(dramaId: string, userId: string, sessionId: string): Promise<AgentSessionDto | null> {
+    const row = await this.getRow(dramaId, userId, sessionId)
+    return row ? toDto(row) : null
+  }
+
+  /** Replace the display title; null when the session is not visible to this user. */
+  async setTitle(
+    dramaId: string,
+    userId: string,
+    sessionId: string,
+    title: string,
+  ): Promise<AgentSessionDto | null> {
+    const session = await this.getRow(dramaId, userId, sessionId)
+    if (!session) return null
+    const normalized = title.slice(0, SESSION_TITLE_MAX)
+    await this.db
+      .update(agentSessions)
+      .set({ title: normalized })
+      .where(eq(agentSessions.id, sessionId))
+    return { ...toDto(session), title: normalized }
+  }
+
+  /** Rename, pin/unpin, or archive/unarchive a session. */
+  async update(
+    dramaId: string,
+    userId: string,
+    sessionId: string,
+    patch: AgentSessionPatch,
+  ): Promise<AgentSessionDto | null> {
+    const session = await this.getRow(dramaId, userId, sessionId)
+    if (!session) return null
+    const now = this.now()
+    const next = {
+      ...(patch.title !== undefined ? { title: patch.title.slice(0, SESSION_TITLE_MAX) } : {}),
+      ...(patch.pinned !== undefined ? { pinnedAt: patch.pinned ? now : null } : {}),
+      ...(patch.archived !== undefined ? { archivedAt: patch.archived ? now : null } : {}),
+    }
+    if (Object.keys(next).length === 0) return toDto(session)
+    await this.db.update(agentSessions).set(next).where(eq(agentSessions.id, sessionId))
+    return { ...toDto(session), ...next }
   }
 
   /** null when the session does not exist for this user in this drama. */

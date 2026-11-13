@@ -35,6 +35,20 @@ describe('AgentSessionsStore', () => {
     expect(a.provider).toBe('kimi')
   })
 
+  test('update renames, pins and archives; pinned sessions list first', async () => {
+    const { store } = makeStore()
+    const a = await store.create(WS, USER)
+    const b = await store.create(WS, USER)
+    const renamed = await store.update(WS, USER, a.id, { title: '置顶会话', pinned: true })
+    expect(renamed).toMatchObject({ title: '置顶会话', pinnedAt: expect.any(Number) })
+    expect((await store.list(WS, USER)).map((session) => session.id)).toEqual([a.id, b.id])
+    const archived = await store.update(WS, USER, b.id, { archived: true })
+    expect(archived?.archivedAt).toEqual(expect.any(Number))
+    const unarchived = await store.update(WS, USER, b.id, { archived: false })
+    expect(unarchived?.archivedAt).toBeNull()
+    expect(await store.update(WS, 'user_other', a.id, { title: 'x' })).toBeNull()
+  })
+
   test('putMessages round-trips UIMessages and auto-titles from first user text', async () => {
     const { store } = makeStore()
     const s = await store.create(WS, USER)

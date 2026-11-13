@@ -13,10 +13,8 @@ type ToolChipLineProps = {
 
 function chipClass(failed: boolean, mono: boolean): string {
   return cn(
-    'inline-flex h-[22px] min-w-0 flex-1 items-center truncate rounded-md px-1.5 text-[11.5px] ring-1 ring-inset',
-    failed
-      ? 'bg-destructive/10 text-destructive ring-destructive/25'
-      : 'bg-muted/60 text-muted-foreground ring-border/40',
+    'inline-flex h-[22px] min-w-0 flex-1 items-center truncate text-[11.5px] font-normal',
+    failed ? 'text-destructive' : 'text-muted-foreground',
     mono && 'font-mono',
   )
 }

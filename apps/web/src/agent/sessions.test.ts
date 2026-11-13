@@ -5,7 +5,17 @@ import { groupSessionsByRecency } from './sessions.js'
 const DAY_MS = 24 * 60 * 60 * 1000
 
 function makeSession(id: string, updatedAt: number): AgentSessionDto {
-  return { id, dramaId: 'dreamloom', title: `会话 ${id}`, provider: null, model: null, createdAt: updatedAt, updatedAt }
+  return {
+    id,
+    dramaId: 'dreamloom',
+    title: `会话 ${id}`,
+    provider: null,
+    model: null,
+    pinnedAt: null,
+    archivedAt: null,
+    createdAt: updatedAt,
+    updatedAt,
+  }
 }
 
 // 固定锚点 2026-09-20 12:00 本地时间。
@@ -52,5 +62,21 @@ describe('groupSessionsByRecency', () => {
       NOW,
     )
     expect(groups.map((g) => g.label)).toEqual([{ key: 'agent.sessions.today' }, { key: 'agent.sessions.month' }])
+  })
+
+  test('置顶会话单独成组并排在所有时间分组之前', () => {
+    const pinned = {
+      ...makeSession('pinned', TODAY - 60 * DAY_MS),
+      pinnedAt: TODAY - DAY_MS,
+    }
+    const groups = groupSessionsByRecency(
+      [makeSession('today', TODAY + 60_000), pinned],
+      NOW,
+    )
+    expect(groups.map((group) => group.label)).toEqual([
+      { key: 'agent.sessions.pinned' },
+      { key: 'agent.sessions.today' },
+    ])
+    expect(groups[0]?.sessions.map((session) => session.id)).toEqual(['pinned'])
   })
 })

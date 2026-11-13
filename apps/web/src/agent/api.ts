@@ -24,8 +24,17 @@ export type AgentSessionDto = {
   title: string
   provider: string | null
   model: string | null
+  pinnedAt: number | null
+  archivedAt: number | null
   createdAt: number
   updatedAt: number
+}
+
+/** Rename, pin/unpin, or archive/unarchive a session. */
+export type AgentSessionPatch = {
+  title?: string
+  pinned?: boolean
+  archived?: boolean
 }
 
 function agentUrl(cfg: AgentClientConfig, path: string): string {
@@ -61,8 +70,16 @@ export async function createAgentSession(cfg: AgentClientConfig) {
   return request<{ session: AgentSessionDto }>(cfg, '/sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
 }
 
-export async function deleteAgentSession(cfg: AgentClientConfig, sessionId: string) {
-  return request<void>(cfg, `/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' })
+export async function updateAgentSession(
+  cfg: AgentClientConfig,
+  sessionId: string,
+  patch: AgentSessionPatch,
+) {
+  return request<{ session: AgentSessionDto }>(cfg, `/sessions/${encodeURIComponent(sessionId)}`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(patch),
+  })
 }
 
 export async function getAgentMessages(cfg: AgentClientConfig, sessionId: string) {
@@ -75,4 +92,13 @@ export async function putAgentMessages(cfg: AgentClientConfig, sessionId: string
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ messages }),
   })
+}
+
+/** Ask the server to summarize the stored transcript into a short AI title. */
+export async function generateAgentSessionTitle(cfg: AgentClientConfig, sessionId: string) {
+  return request<{ session: AgentSessionDto }>(
+    cfg,
+    `/sessions/${encodeURIComponent(sessionId)}/title`,
+    { method: 'POST' },
+  )
 }

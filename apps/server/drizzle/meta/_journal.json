@@ -232,6 +232,13 @@
       "when": 1794464682340,
       "tag": "0032_odd_marvel_boy",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1794555110650,
+      "tag": "0033_shallow_annihilus",
+      "breakpoints": true
     }
   ]
 }

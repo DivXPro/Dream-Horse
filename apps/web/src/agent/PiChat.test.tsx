@@ -48,7 +48,17 @@ function sseResponse(chunks: UIMessageChunk[]): Response {
 }
 
 function makeSession(id: string, title: string, updatedAt: number): AgentSessionDto {
-  return { id, dramaId: 'dreamloom', title, provider: null, model: null, createdAt: updatedAt, updatedAt }
+  return {
+    id,
+    dramaId: 'dreamloom',
+    title,
+    provider: null,
+    model: null,
+    pinnedAt: null,
+    archivedAt: null,
+    createdAt: updatedAt,
+    updatedAt,
+  }
 }
 
 function chatFetch(sessions: AgentSessionDto[]) {
@@ -59,7 +69,39 @@ function chatFetch(sessions: AgentSessionDto[]) {
     if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
     if (url.includes('/agent/sessions/')) return jsonResponse({ messages: [] })
     return jsonResponse({}, 404)
-  }) as unknown as typeof fetch
+  })
+}
+
+function sessionFetch(
+  sessions: AgentSessionDto[],
+  onPatch?: (sessionId: string, patch: Record<string, unknown>) => void,
+) {
+  return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url.includes('/agent/providers')) return jsonResponse({ providers: [{ id: 'mock', capabilities: { models: ['m'], toolCalling: true } }], defaultProvider: 'mock' })
+    if (url.endsWith('/agent/sessions')) return jsonResponse({ sessions })
+    if (url.includes('/agent/sessions/') && init?.method === 'PATCH') {
+      const sessionId = decodeURIComponent(url.split('/agent/sessions/')[1]!.split('/')[0]!)
+      const base = sessions.find((session) => session.id === sessionId)!
+      const patch = JSON.parse(String(init.body)) as Record<string, unknown>
+      onPatch?.(sessionId, patch)
+      return jsonResponse({
+        session: {
+          ...base,
+          ...(typeof patch.title === 'string' ? { title: patch.title } : {}),
+          ...(typeof patch.pinned === 'boolean'
+            ? { pinnedAt: patch.pinned ? Date.now() : null }
+            : {}),
+          ...(typeof patch.archived === 'boolean'
+            ? { archivedAt: patch.archived ? Date.now() : null }
+            : {}),
+        },
+      })
+    }
+    if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+    if (url.includes('/agent/sessions/')) return jsonResponse({ messages: [] })
+    return jsonResponse({}, 404)
+  })
 }
 
 describe('PiChat', () => {
@@ -86,7 +128,7 @@ describe('PiChat', () => {
     expect(screen.getByRole('button', { name: '会话历史' })).toHaveAttribute('aria-expanded', 'false')
     fireEvent.click(screen.getByRole('button', { name: '会话历史' }))
     expect(await screen.findByText('暂无历史会话')).toBeDefined()
-    // Escape 先收历史侧栏,再关整个面板。
+    // Escape 先收历史列表,再关整个面板。
     fireEvent.keyDown(document, { key: 'Escape' })
     await waitFor(() => expect(screen.getByTestId('pi-session-list')).toHaveAttribute('data-state', 'closed'))
     expect(screen.getByTestId('pi-panel')).toBeDefined()
@@ -96,7 +138,7 @@ describe('PiChat', () => {
     expect(screen.getByRole('button', { name: 'Dream Loom（织梦机）' })).toBeDefined()
   })
 
-  test('历史侧栏列出会话,选择后切换 active 会话并收起', async () => {
+  test('历史列表列出会话,选择后切换 active 会话并收起', async () => {
     const sessions = [
       makeSession('s1', '剧本讨论', Date.UTC(2026, 8, 14, 10, 0)),
       makeSession('s2', '自动分镜', Date.UTC(2026, 8, 15, 9, 30)),
@@ -112,7 +154,7 @@ describe('PiChat', () => {
     await waitFor(() =>
       expect(fetchFn).toHaveBeenCalledWith(expect.stringContaining('/sessions/s1/messages'), undefined),
     )
-    // 打开历史侧栏并渲染标题。
+    // 打开历史列表并渲染标题。
     fireEvent.click(screen.getByRole('button', { name: '会话历史' }))
     expect(screen.getByRole('button', { name: '会话历史' })).toHaveAttribute('aria-expanded', 'true')
     const first = await screen.findByTestId('pi-session-s1')
@@ -123,12 +165,46 @@ describe('PiChat', () => {
     expect(first).toHaveAttribute('aria-current', 'true')
     expect(second).not.toHaveAttribute('aria-current')
     // 选择另一会话:ChatPanel 按 key remount,改为拉取新会话的消息;侧栏收起。
-    fireEvent.click(second)
+    fireEvent.click(within(second).getByRole('button', { name: '自动分镜' }))
     await waitFor(() =>
       expect(fetchFn).toHaveBeenCalledWith(expect.stringContaining('/sessions/s2/messages'), undefined),
     )
     expect(screen.getByTestId('pi-session-list')).toHaveAttribute('data-state', 'closed')
     expect(screen.getByRole('button', { name: '会话历史' })).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  test('顶部显示当前会话标题,切换历史会话后同步更新', async () => {
+    const sessions = [
+      makeSession('s1', '剧本讨论', Date.UTC(2026, 8, 14, 10, 0)),
+      makeSession('s2', '自动分镜', Date.UTC(2026, 8, 15, 9, 30)),
+    ]
+    const fetchFn = chatFetch(sessions)
+    render(
+      <AppRuntimeContext.Provider value={makeRuntime(fetchFn)}>
+        <PiChat />
+      </AppRuntimeContext.Provider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Dream Loom（织梦机）/ }))
+    await waitFor(() => expect(screen.getByTestId('pi-chat-title').textContent).toBe('剧本讨论'))
+    fireEvent.click(screen.getByRole('button', { name: '会话历史' }))
+    fireEvent.click(
+      within(await screen.findByTestId('pi-session-s2')).getByRole('button', { name: '自动分镜' }),
+    )
+    await waitFor(() => expect(screen.getByTestId('pi-chat-title').textContent).toBe('自动分镜'))
+  })
+
+  test('新会话顶部显示占位标题,不显示上一个会话标题', async () => {
+    const sessions = [makeSession('s1', '剧本讨论', Date.UTC(2026, 8, 14, 10, 0))]
+    const fetchFn = chatFetch(sessions)
+    render(
+      <AppRuntimeContext.Provider value={makeRuntime(fetchFn)}>
+        <PiChat />
+      </AppRuntimeContext.Provider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Dream Loom（织梦机）/ }))
+    await waitFor(() => expect(screen.getByTestId('pi-chat-title').textContent).toBe('剧本讨论'))
+    fireEvent.click(screen.getByRole('button', { name: '新会话' }))
+    await waitFor(() => expect(screen.getByTestId('pi-chat-title').textContent).toBe('新会话'))
   })
 
   test('历史列表按相对时间成组,条目不显示具体时间', async () => {
@@ -157,7 +233,7 @@ describe('PiChat', () => {
     // 月份组走 i18n 模板(zh:「{{y}} 年 {{m}} 月」)。
     expect(screen.getByText(`${oldDate.getFullYear()} 年 ${oldDate.getMonth() + 1} 月`)).toBeDefined()
     expect(screen.queryByText('30 天内')).toBeNull()
-    // 条目只显示标题(删除按钮无文本),不再渲染具体时间行。
+    // 条目只显示标题(操作按钮无文本),不再渲染具体时间行。
     for (const [id, title] of [
       ['s-now', '今天聊的'],
       ['s-yest', '昨天聊的'],
@@ -166,17 +242,18 @@ describe('PiChat', () => {
     ] as const) {
       const item = screen.getByTestId(`pi-session-${id}`)
       expect(item.textContent).toBe(title)
-      // 删除按钮在文档流内占位(shrink-0),不再绝对定位压标题。
-      expect(within(item).getByRole('button', { name: `删除会话 ${title}` })).not.toHaveClass('absolute')
+      expect(within(item).getByRole('button', { name: `会话操作:${title}` })).toBeDefined()
+      expect(within(item).queryByRole('button', { name: /删除/ })).toBeNull()
     }
   })
 
-  test('历史列表项内删除会话:仅删除该项,列表保持展开,激活会话不受影响', async () => {
+  test('会话操作菜单提供重命名、置顶、归档,没有删除', async () => {
     const sessions = [
       makeSession('s1', '剧本讨论', Date.UTC(2026, 8, 14, 10, 0)),
       makeSession('s2', '自动分镜', Date.UTC(2026, 8, 15, 9, 30)),
     ]
-    const fetchFn = chatFetch(sessions)
+    const patches: { id: string; patch: Record<string, unknown> }[] = []
+    const fetchFn = sessionFetch(sessions, (id, patch) => patches.push({ id, patch }))
     render(
       <AppRuntimeContext.Provider value={makeRuntime(fetchFn)}>
         <PiChat />
@@ -186,31 +263,31 @@ describe('PiChat', () => {
     await waitFor(() =>
       expect(fetchFn).toHaveBeenCalledWith(expect.stringContaining('/sessions/s1/messages'), undefined),
     )
-    // 打开历史侧栏,非激活项(s2)内有删除按钮,顶栏不再有删除按钮。
     fireEvent.click(screen.getByRole('button', { name: '会话历史' }))
-    const second = await screen.findByTestId('pi-session-s2')
-    expect(within(second).getByRole('button', { name: '删除会话 自动分镜' })).toBeDefined()
-    expect(screen.queryByRole('button', { name: '删除当前会话' })).toBeNull()
-    // 点击删除:发 DELETE,该项从列表移除。
-    fireEvent.click(within(second).getByRole('button', { name: '删除会话 自动分镜' }))
-    await waitFor(() =>
-      expect(fetchFn).toHaveBeenCalledWith(
-        expect.stringContaining('/agent/sessions/s2'),
-        expect.objectContaining({ method: 'DELETE' }),
-      ),
+    fireEvent.click(
+      within(await screen.findByTestId('pi-session-s2')).getByRole('button', {
+        name: '会话操作:自动分镜',
+      }),
     )
-    await waitFor(() => expect(screen.queryByTestId('pi-session-s2')).toBeNull())
-    // 列表保持展开,其余会话仍在;激活会话仍是 s1。
-    expect(screen.getByTestId('pi-session-list')).toBeDefined()
-    expect(screen.getByTestId('pi-session-s1')).toHaveAttribute('aria-current', 'true')
+    expect(await screen.findByRole('menuitem', { name: '重命名' })).toBeDefined()
+    expect(screen.getByRole('menuitem', { name: '置顶' })).toBeDefined()
+    expect(screen.getByRole('menuitem', { name: '归档' })).toBeDefined()
+    expect(screen.queryByRole('menuitem', { name: /删除/ })).toBeNull()
+    fireEvent.click(screen.getByRole('menuitem', { name: '置顶' }))
+    await waitFor(() => expect(patches).toContainEqual({ id: 's2', patch: { pinned: true } }))
+    expect(await screen.findByText('置顶')).toBeDefined()
+    expect(
+      fetchFn.mock.calls.some(([, init]) => init?.method === 'DELETE'),
+    ).toBe(false)
   })
 
-  test('删除当前激活会话:立即切到空白新会话,不回落到其他会话', async () => {
+  test('重命名会话:内联输入提交 PATCH 并更新列表标题', async () => {
     const sessions = [
       makeSession('s1', '剧本讨论', Date.UTC(2026, 8, 14, 10, 0)),
       makeSession('s2', '自动分镜', Date.UTC(2026, 8, 15, 9, 30)),
     ]
-    const fetchFn = chatFetch(sessions)
+    const patches: { id: string; patch: Record<string, unknown> }[] = []
+    const fetchFn = sessionFetch(sessions, (id, patch) => patches.push({ id, patch }))
     render(
       <AppRuntimeContext.Provider value={makeRuntime(fetchFn)}>
         <PiChat />
@@ -221,36 +298,28 @@ describe('PiChat', () => {
       expect(fetchFn).toHaveBeenCalledWith(expect.stringContaining('/sessions/s1/messages'), undefined),
     )
     fireEvent.click(screen.getByRole('button', { name: '会话历史' }))
-    const first = await screen.findByTestId('pi-session-s1')
-    fireEvent.click(within(first).getByRole('button', { name: '删除会话 剧本讨论' }))
-    // 乐观删除:该项立即消失,不等 DELETE 往返(先 await 再更新的旧逻辑在此表现为卡点)。
-    expect(screen.queryByTestId('pi-session-s1')).toBeNull()
-    // 切到空白新会话(activeId=null):不激活、也不拉取任何其他会话的消息。
-    expect(screen.getByTestId('pi-session-s2')).not.toHaveAttribute('aria-current')
-    expect(fetchFn).not.toHaveBeenCalledWith(expect.stringContaining('/sessions/s2/messages'), undefined)
-    // 服务端删除仍在后台发出。
-    await waitFor(() =>
-      expect(fetchFn).toHaveBeenCalledWith(
-        expect.stringContaining('/agent/sessions/s1'),
-        expect.objectContaining({ method: 'DELETE' }),
-      ),
+    fireEvent.click(
+      within(await screen.findByTestId('pi-session-s1')).getByRole('button', {
+        name: '会话操作:剧本讨论',
+      }),
     )
+    fireEvent.click(await screen.findByRole('menuitem', { name: '重命名' }))
+    const input = await screen.findByRole('textbox', { name: '会话标题' })
+    fireEvent.change(input, { target: { value: '重命名后的标题' } })
+    fireEvent.blur(input)
+    await waitFor(() =>
+      expect(patches).toContainEqual({ id: 's1', patch: { title: '重命名后的标题' } }),
+    )
+    expect(await screen.findByText('重命名后的标题')).toBeDefined()
   })
 
-  test('删除会话失败:列表回滚并 toast 提示', async () => {
+  test('归档会话后从活动列表移出,可在已归档分组中取消归档', async () => {
     const sessions = [
       makeSession('s1', '剧本讨论', Date.UTC(2026, 8, 14, 10, 0)),
       makeSession('s2', '自动分镜', Date.UTC(2026, 8, 15, 9, 30)),
     ]
-    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input)
-      if (url.includes('/agent/providers')) return jsonResponse({ providers: [{ id: 'mock', capabilities: { models: ['m'], toolCalling: true } }], defaultProvider: 'mock' })
-      if (url.includes('/agent/sessions/') && init?.method === 'DELETE') return new Response('nope', { status: 500 })
-      if (url.endsWith('/agent/sessions')) return jsonResponse({ sessions })
-      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
-      if (url.includes('/agent/sessions/')) return jsonResponse({ messages: [] })
-      return jsonResponse({}, 404)
-    }) as unknown as typeof fetch
+    const patches: { id: string; patch: Record<string, unknown> }[] = []
+    const fetchFn = sessionFetch(sessions, (id, patch) => patches.push({ id, patch }))
     render(
       <AppRuntimeContext.Provider value={makeRuntime(fetchFn)}>
         <PiChat />
@@ -261,12 +330,52 @@ describe('PiChat', () => {
       expect(fetchFn).toHaveBeenCalledWith(expect.stringContaining('/sessions/s1/messages'), undefined),
     )
     fireEvent.click(screen.getByRole('button', { name: '会话历史' }))
-    const second = await screen.findByTestId('pi-session-s2')
-    fireEvent.click(within(second).getByRole('button', { name: '删除会话 自动分镜' }))
-    // 乐观移除先发生;DELETE 失败后列表回滚(s2 重新出现)并提示。
+    fireEvent.click(
+      within(await screen.findByTestId('pi-session-s2')).getByRole('button', {
+        name: '会话操作:自动分镜',
+      }),
+    )
+    fireEvent.click(await screen.findByRole('menuitem', { name: '归档' }))
+    await waitFor(() => expect(patches).toContainEqual({ id: 's2', patch: { archived: true } }))
     expect(screen.queryByTestId('pi-session-s2')).toBeNull()
-    await screen.findByTestId('pi-session-s2')
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('删除会话失败,请重试'))
+    const archivedToggle = await screen.findByTestId('pi-session-archived-toggle')
+    expect(archivedToggle.textContent).toContain('已归档')
+    fireEvent.click(archivedToggle)
+    const archivedItem = await screen.findByTestId('pi-session-s2')
+    expect(archivedItem).toBeDefined()
+    fireEvent.click(within(archivedItem).getByRole('button', { name: '会话操作:自动分镜' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '取消归档' }))
+    await waitFor(() => expect(patches).toContainEqual({ id: 's2', patch: { archived: false } }))
+    await waitFor(() => expect(screen.queryByTestId('pi-session-archived-toggle')).toBeNull())
+    expect(screen.getByTestId('pi-session-s2')).toBeDefined()
+  })
+
+  test('归档当前会话后切到空白新会话', async () => {
+    const sessions = [
+      makeSession('s1', '剧本讨论', Date.UTC(2026, 8, 14, 10, 0)),
+      makeSession('s2', '自动分镜', Date.UTC(2026, 8, 15, 9, 30)),
+    ]
+    const fetchFn = sessionFetch(sessions)
+    render(
+      <AppRuntimeContext.Provider value={makeRuntime(fetchFn)}>
+        <PiChat />
+      </AppRuntimeContext.Provider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Dream Loom（织梦机）/ }))
+    await waitFor(() =>
+      expect(fetchFn).toHaveBeenCalledWith(expect.stringContaining('/sessions/s1/messages'), undefined),
+    )
+    fireEvent.click(screen.getByRole('button', { name: '会话历史' }))
+    fireEvent.click(
+      within(await screen.findByTestId('pi-session-s1')).getByRole('button', {
+        name: '会话操作:剧本讨论',
+      }),
+    )
+    fireEvent.click(await screen.findByRole('menuitem', { name: '归档' }))
+    expect(await screen.findByTestId('pi-session-archived-toggle')).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: '会话历史' }))
+    await waitFor(() => expect(screen.getByTestId('pi-chat-title').textContent).toBe('新会话'))
+    expect(screen.getByTestId('pi-session-s2')).not.toHaveAttribute('aria-current')
   })
 
   test('新会话不落盘:点击只切到空白信息流,不产生服务端会话', async () => {

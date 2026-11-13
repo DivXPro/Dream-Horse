@@ -10,8 +10,8 @@ import { cn } from '@/lib/utils'
 import type { EpisodeId } from '@dreamloom/script-core'
 import { useHashRoute } from '../router.js'
 import { useAppRuntime } from '../runtime.js'
-import { getAgentMessages, putAgentMessages } from './api.js'
-import type { AgentClientConfig } from './api.js'
+import { generateAgentSessionTitle, getAgentMessages, putAgentMessages } from './api.js'
+import type { AgentClientConfig, AgentSessionDto } from './api.js'
 import { deleteAgentAttachment, listAgentAttachments, uploadAgentAttachment } from './attachment-api.js'
 import type { AgentAttachmentDto, DraftAttachment } from './attachment-api.js'
 import { AttachmentChips } from './AttachmentChips.js'
@@ -59,6 +59,7 @@ export function ChatPanel({
   contextText,
   pendingPrompt,
   onPendingPromptSent,
+  onSessionUpdated,
 }: {
   agent: AgentClientConfig
   sessionId: string | null
@@ -69,6 +70,8 @@ export function ChatPanel({
   contextText?: string
   pendingPrompt?: AgentPromptRequest | string | undefined
   onPendingPromptSent?: (() => void) | undefined
+  /** Receives the server-updated session after an AI title is generated. */
+  onSessionUpdated?: ((session: AgentSessionDto) => void) | undefined
 }) {
   const { t } = useTranslation()
   const runtime = useAppRuntime()
@@ -123,6 +126,8 @@ export function ChatPanel({
       contextText={contextText}
       pendingPrompt={pendingPrompt}
       onPendingPromptSent={onPendingPromptSent}
+      onSessionUpdated={onSessionUpdated}
+      autoTitle={sessionId === null}
       getSessionId={async () => {
         if (sessionIdRef.current) return sessionIdRef.current
         const session = await ensureSession()
@@ -144,6 +149,8 @@ function ChatSurface({
   contextText,
   pendingPrompt,
   onPendingPromptSent,
+  onSessionUpdated,
+  autoTitle,
 }: {
   agent: AgentClientConfig
   initialMessages: UIMessage[]
@@ -155,6 +162,9 @@ function ChatSurface({
   contextText?: string | undefined
   pendingPrompt: AgentPromptRequest | string | undefined
   onPendingPromptSent: (() => void) | undefined
+  onSessionUpdated: ((session: AgentSessionDto) => void) | undefined
+  /** A freshly materialized session gets a one-shot AI title after its first turn. */
+  autoTitle: boolean
 }) {
   const { t } = useTranslation()
   // 编辑器里选中的剧本片段:由 ScriptView 发布,在发出去之前挂在输入框内。
@@ -180,6 +190,10 @@ function ChatSurface({
   // onToolCall fires for server-executed tools too, so membership in this set
   // (not the tool part's state alone) is what marks a tool call as ours.
   const dispatchedClientToolCallIds = useRef<Set<string>>(new Set())
+  // One-shot per fresh chat: only summarize after the assistant actually said
+  // something, so a first step that ends in a client tool call does not produce
+  // a title from the bare user prompt.
+  const needsAiTitle = useRef(autoTitle)
   // onToolCall 只拿到 toolCall,却要把调用标回本轮消息;useChat 的 messages
   // 是渲染快照,而 onToolCall 在同一 stream step 内就触发,所以由每次渲染
   // 把这个快照存进 ref(与 useChat 内部 latestRef 的写法一致)。
@@ -229,6 +243,11 @@ function ChatSurface({
     },
     onFinish: async ({ messages }) => {
       const sid = await getSessionId().catch(() => null)
+      const assistantHasText = messages.some(
+        (message) =>
+          message.role === 'assistant' &&
+          message.parts.some((part) => part.type === 'text' && part.text.trim()),
+      )
       // spec §7: 回写失败要可见——静默丢失会让用户以为已保存,下次成功回写覆盖。
       if (sid) {
         const saved = await putAgentMessages(agent, sid, messages).then(
@@ -240,7 +259,17 @@ function ChatSurface({
         )
         // 首回合物化的会话在保存成功后才激活:激活会切换 PiChat 的面板 key
         // 触发 remount,保存失败时 remount 会丢掉尚未落库的消息。
-        if (saved) activateSession(sid)
+        if (saved) {
+          activateSession(sid)
+          if (needsAiTitle.current && assistantHasText) {
+            needsAiTitle.current = false
+            // Title generation is best-effort: the fallback written by PUT
+            // (first user text) stays when the model call fails.
+            void generateAgentSessionTitle(agent, sid)
+              .then(({ session }) => onSessionUpdated?.(session))
+              .catch(() => {})
+          }
+        }
       }
     },
     // ai v7 (unlike the v5-era brief) does NOT auto-resubmit after

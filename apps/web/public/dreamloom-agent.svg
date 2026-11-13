@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none" role="img" aria-labelledby="title desc">
+  <title id="title">Dream Loom 创作机器人</title>
+  <desc id="desc">圆润友善的小型创作机器人，带有胶片卷盘耳饰和镜头胸章。</desc>
+  <defs>
+    <linearGradient id="shell" x1="147" y1="91" x2="354" y2="342" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFDF7"/>
+      <stop offset="1" stop-color="#E7E1D5"/>
+    </linearGradient>
+    <linearGradient id="body" x1="171" y1="330" x2="344" y2="484" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F7F2E8"/>
+      <stop offset="1" stop-color="#D8D1C4"/>
+    </linearGradient>
+    <linearGradient id="visor" x1="159" y1="174" x2="352" y2="293" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#263E50"/>
+      <stop offset="1" stop-color="#142A3A"/>
+    </linearGradient>
+    <linearGradient id="teal" x1="205" y1="205" x2="309" y2="273" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#8CE4D0"/>
+      <stop offset="1" stop-color="#43BCA9"/>
+    </linearGradient>
+    <linearGradient id="amber" x1="326" y1="341" x2="378" y2="393" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFD58A"/>
+      <stop offset="1" stop-color="#F3A94F"/>
+    </linearGradient>
+    <filter id="shadow" x="55" y="57" width="402" height="438" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feFlood flood-opacity="0" result="BackgroundImageFix"/>
+      <feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+      <feOffset dy="9"/>
+      <feGaussianBlur stdDeviation="11"/>
+      <feComposite in2="hardAlpha" operator="out"/>
+      <feColorMatrix type="matrix" values="0 0 0 0 0.071 0 0 0 0 0.153 0 0 0 0 0.204 0 0 0 0.18 0"/>
+      <feBlend in2="BackgroundImageFix" result="effect1_dropShadow"/>
+      <feBlend in="SourceGraphic" in2="effect1_dropShadow" result="shape"/>
+    </filter>
+  </defs>
+
+  <!-- Floating story spark -->
+  <path d="M381 92c2.9 10.6 7.4 15.1 18 18-10.6 2.9-15.1 7.4-18 18-2.9-10.6-7.4-15.1-18-18 10.6-2.9 15.1-7.4 18-18Z" fill="#F3B65F"/>
+  <circle cx="119" cy="147" r="5" fill="#66C9B6"/>
+  <circle cx="399" cy="166" r="3.5" fill="#66C9B6"/>
+
+  <g filter="url(#shadow)" stroke="#233C4D" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Neck and shoulders -->
+    <path d="M224 311h64v39h-64z" fill="#D7E8E1" stroke-width="7"/>
+    <path d="M172 376c0-29 24-52 53-52h62c29 0 53 23 53 52v83H172v-83Z" fill="url(#body)" stroke-width="8"/>
+    <path d="M179 409c-20 2-34 15-38 33-2 11 6 20 17 20h17" fill="#E7E1D5" stroke-width="8"/>
+    <path d="M333 409c20 2 34 15 38 33 2 11-6 20-17 20h-17" fill="#E7E1D5" stroke-width="8"/>
+    <path d="M205 464v13m102-13v13" stroke-width="9"/>
+
+    <!-- Camera-lens maker badge -->
+    <circle cx="256" cy="393" r="33" fill="#F7F2E8" stroke-width="7"/>
+    <circle cx="256" cy="393" r="23" fill="#203A4C" stroke-width="5"/>
+    <path d="m256 375 8 13-8 5-8-5 8-13Z" fill="#60C8B4" stroke-width="3"/>
+    <path d="m273 393-13 8-5-8 5-8 13 8Z" fill="#60C8B4" stroke-width="3"/>
+    <path d="m256 411-8-13 8-5 8 5-8 13Z" fill="#60C8B4" stroke-width="3"/>
+    <path d="m239 393 13-8 5 8-5 8-13-8Z" fill="#60C8B4" stroke-width="3"/>
+    <circle cx="256" cy="393" r="5" fill="url(#amber)" stroke-width="2.5"/>
+
+    <!-- Head antenna -->
+    <path d="M256 91V70" stroke-width="8"/>
+    <circle cx="256" cy="62" r="12" fill="url(#amber)" stroke-width="6"/>
+
+    <!-- Film-reel ear, left -->
+    <path d="M147 202h-26c-13 0-23 10-23 23v19c0 13 10 23 23 23h26" fill="#D7E8E1" stroke-width="8"/>
+    <circle cx="106" cy="234" r="32" fill="#F2B969" stroke-width="8"/>
+    <circle cx="106" cy="234" r="20" fill="#FFF7E8" stroke-width="5"/>
+    <circle cx="106" cy="220" r="5" fill="#233C4D" stroke="none"/>
+    <circle cx="119" cy="234" r="5" fill="#233C4D" stroke="none"/>
+    <circle cx="106" cy="248" r="5" fill="#233C4D" stroke="none"/>
+    <circle cx="93" cy="234" r="5" fill="#233C4D" stroke="none"/>
+    <circle cx="106" cy="234" r="4" fill="#66C9B6" stroke="none"/>
+
+    <!-- Main head -->
+    <path d="M256 94c-69 0-123 50-123 118v57c0 55 44 99 99 99h48c55 0 99-44 99-99v-57c0-68-54-118-123-118Z" fill="url(#shell)" stroke-width="9"/>
+    <path d="M155 191c5-44 43-77 93-82" stroke="#FFF" stroke-width="7" opacity=".9"/>
+
+    <!-- Face display -->
+    <rect x="160" y="177" width="192" height="119" rx="42" fill="url(#visor)" stroke-width="7"/>
+    <path d="M185 197c7-8 17-13 28-14" stroke="#7E9BAA" stroke-width="4" opacity=".8"/>
+    <ellipse cx="211" cy="231" rx="11" ry="16" fill="url(#teal)" stroke="none"/>
+    <ellipse cx="301" cy="231" rx="11" ry="16" fill="url(#teal)" stroke="none"/>
+    <path d="M236 256c6 7 13 10 20 10s14-3 20-10" stroke="#F2B969" stroke-width="5"/>
+    <circle cx="187" cy="270" r="4" fill="#F2B969" stroke="none"/>
+    <circle cx="325" cy="270" r="4" fill="#F2B969" stroke="none"/>
+
+    <!-- Small right control, like a focus dial -->
+    <path d="M379 216h17c10 0 18 8 18 18v4c0 10-8 18-18 18h-17" fill="#D7E8E1" stroke-width="7"/>
+    <circle cx="407" cy="236" r="8" fill="#66C9B6" stroke-width="5"/>
+  </g>
+
+  <!-- Tiny stitched line motif -->
+  <path d="M208 351h16m9 0h8m37 0h8m9 0h16" stroke="#F3B65F" stroke-width="4" stroke-linecap="round"/>
+</svg>

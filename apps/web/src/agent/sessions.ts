@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useTranslation } from '@/i18n/index.js'
-import type { AgentClientConfig, AgentSessionDto } from './api.js'
-import { createAgentSession, deleteAgentSession, listAgentSessions } from './api.js'
+import type { AgentClientConfig, AgentSessionDto, AgentSessionPatch } from './api.js'
+import { createAgentSession, listAgentSessions, updateAgentSession } from './api.js'
 
 /**
  * 分组标签不携带翻译后文本,只带 i18n key + 插值参数;渲染侧经 t() 展开,
@@ -23,6 +23,10 @@ export function groupSessionsByRecency(
   sessions: AgentSessionDto[],
   now: number = Date.now(),
 ): SessionRecencyGroup[] {
+  const pinned = sessions
+    .filter((session) => session.pinnedAt !== null)
+    .sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0))
+  const unpinned = sessions.filter((session) => session.pinnedAt === null)
   const startOfToday = new Date(now)
   startOfToday.setHours(0, 0, 0, 0)
   const todayStart = startOfToday.getTime()
@@ -31,7 +35,7 @@ export function groupSessionsByRecency(
   const week: AgentSessionDto[] = []
   const month: AgentSessionDto[] = []
   const byMonth = new Map<string, { y: number; m: number; sessions: AgentSessionDto[] }>()
-  for (const s of sessions) {
+  for (const s of unpinned) {
     if (s.updatedAt >= todayStart) today.push(s)
     else if (s.updatedAt >= todayStart - DAY_MS) yesterday.push(s)
     else if (s.updatedAt >= todayStart - 7 * DAY_MS) week.push(s)
@@ -48,6 +52,7 @@ export function groupSessionsByRecency(
   const push = (label: SessionGroupLabel, list: AgentSessionDto[]) => {
     if (list.length > 0) groups.push({ label, sessions: list })
   }
+  push({ key: 'agent.sessions.pinned' }, pinned)
   push({ key: 'agent.sessions.today' }, today)
   push({ key: 'agent.sessions.yesterday' }, yesterday)
   push({ key: 'agent.sessions.week' }, week)
@@ -65,7 +70,7 @@ export function useAgentSessions(cfg: AgentClientConfig) {
   const [sessions, setSessions] = useState<AgentSessionDto[]>([])
   // 历史列表高亮的会话。activate 只改它,不重建面板。
   const [activeId, setActiveId] = useState<string | null>(null)
-  // 面板实际挂载的会话 + 挂载版本。只有显式导航(选历史会话 / 新会话 / 删除
+  // 面板实际挂载的会话 + 挂载版本。只有显式导航(选历史会话 / 新会话 / 归档
   // 当前会话)才切换或重建面板。activate 把 materialize 出来的会话设为 active
   // 时绝不能再动它:首回合常以客户端工具(read_script 等)收尾,useChat 会在流
   // 结束后自动续发一轮请求;此时 remount 会把续跑的流式输出丢进已卸载的
@@ -75,12 +80,17 @@ export function useAgentSessions(cfg: AgentClientConfig) {
 
   const reload = useCallback(async () => {
     const { sessions: list } = await listAgentSessions(cfg)
+    const firstActive = list.find((session) => session.archivedAt === null)
     setSessions(list)
-    setActiveId((current) => current ?? list[0]?.id ?? null)
-    // 仅首次加载自动挂载最近会话;之后的 reload(如删除失败回滚)不打断当前面板。
+    setActiveId((current) =>
+      current && list.some((session) => session.id === current && session.archivedAt === null)
+        ? current
+        : (firstActive?.id ?? null),
+    )
+    // 仅首次加载自动挂载最近会话;之后的 reload(如更新失败回滚)不打断当前面板。
     if (!panelInitialized.current) {
       panelInitialized.current = true
-      setPanel((current) => ({ id: list[0]?.id ?? null, version: current.version }))
+      setPanel((current) => ({ id: firstActive?.id ?? null, version: current.version }))
     }
   }, [cfg])
 
@@ -124,24 +134,51 @@ export function useAgentSessions(cfg: AgentClientConfig) {
     )
   }, [])
 
-  // 乐观删除:立即从列表移除;删的是当前会话则马上切到空白新会话
-  // (activeId=null,与「新会话」同一条懒物化路径),不等服务端往返——先 await
-  // 再更新曾让被删会话挂在屏上,表现为卡点。服务端删除后台发,失败回滚
-  // 列表并提示。面板正在展示该会话(含刚 activate、面板 id 仍为 null 的首回合
-  // 会话)时才强制重建为空白会话。
-  const remove = useCallback(
-    (sessionId: string) => {
-      setSessions((prev) => prev.filter((s) => s.id !== sessionId))
-      setActiveId((current) => (current === sessionId ? null : current))
-      if (panel.id === sessionId || (panel.id === null && activeId === sessionId)) {
-        setPanel((current) => ({ id: null, version: current.version + 1 }))
-      }
-      void deleteAgentSession(cfg, sessionId).catch(() => {
-        toast.error(t('agent.sessions.deleteFailed'))
+  /** Merge a server-updated session (e.g. an AI title) without disturbing order. */
+  const upsert = useCallback((session: AgentSessionDto) => {
+    setSessions((prev) => {
+      const index = prev.findIndex((item) => item.id === session.id)
+      if (index === -1) return [session, ...prev]
+      const next = prev.slice()
+      next[index] = session
+      return next
+    })
+  }, [])
+
+  // Metadata updates are optimistic: the row reacts immediately, then the
+  // server snapshot replaces the provisional values. Archiving the session
+  // currently on screen switches back to a blank conversation.
+  const update = useCallback(
+    async (sessionId: string, patch: AgentSessionPatch) => {
+      const now = Date.now()
+      setSessions((prev) =>
+        prev.map((session) =>
+          session.id === sessionId
+            ? {
+                ...session,
+                ...(patch.title !== undefined ? { title: patch.title } : {}),
+                ...(patch.pinned !== undefined ? { pinnedAt: patch.pinned ? now : null } : {}),
+                ...(patch.archived !== undefined ? { archivedAt: patch.archived ? now : null } : {}),
+              }
+            : session,
+        ),
+      )
+      try {
+        const { session } = await updateAgentSession(cfg, sessionId, patch)
+        upsert(session)
+        // Only leave the transcript after the server confirms the archive:
+        // a failed request should not strand the user on a blank conversation.
+        if (patch.archived === true && (panel.id === sessionId || activeId === sessionId)) {
+          panelInitialized.current = true
+          setActiveId(null)
+          setPanel((current) => ({ id: null, version: current.version + 1 }))
+        }
+      } catch {
+        toast.error(t('agent.sessions.updateFailed'))
         void reload().catch(() => {})
-      })
+      }
     },
-    [activeId, cfg, panel.id, reload, t],
+    [activeId, cfg, panel.id, reload, t, upsert],
   )
 
   return {
@@ -153,7 +190,8 @@ export function useAgentSessions(cfg: AgentClientConfig) {
     createNew,
     materialize,
     activate,
-    remove,
+    upsert,
+    update,
     reload,
   }
 }

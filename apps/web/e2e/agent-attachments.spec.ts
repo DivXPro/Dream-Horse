@@ -23,13 +23,13 @@ test('Agent 会话附件上传、发送、刷新恢复并下载', async ({ page 
   await page.reload()
   await page.getByRole('button', { name: 'Dream Loom（织梦机）', exact: true }).click()
   await page.getByRole('button', { name: '会话历史' }).click()
-  // 侧栏容器自身是 pi-session-list,与条目共享 pi-session- 前缀:必须在容器内
+  // 列表容器自身是 pi-session-list,与条目共享 pi-session- 前缀:必须在容器内
   //  scope,否则 strict mode 下容器(同样含该文本)与条目一起命中两个元素。
-  await page
+  const sessionRow = page
     .getByTestId('pi-session-list')
     .locator('[data-testid^="pi-session-"]')
     .filter({ hasText: 'agent-note.txt' })
-    .click()
+  await sessionRow.getByRole('button', { name: 'agent-note.txt', exact: true }).click()
   const link = page.getByRole('link', { name: /agent-note.txt/ })
   await expect(link).toBeVisible()
   const pending = page.waitForEvent('download')

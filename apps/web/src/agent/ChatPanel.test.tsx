@@ -254,6 +254,55 @@ describe('ChatPanel', () => {
     expect(fail.activateSession).not.toHaveBeenCalled()
   })
 
+  test('新会话首轮结束后请求 AI 标题并回传更新', async () => {
+    const onSessionUpdated = vi.fn()
+    const titleCalls: string[] = []
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/agent/chat')) return sseChatResponse()
+      if (url.endsWith('/title') && init?.method === 'POST') {
+        titleCalls.push(url)
+        return jsonResponse({
+          session: {
+            id: 's-new',
+            dramaId: 'dreamloom',
+            title: 'AI 总结标题',
+            provider: null,
+            model: null,
+            pinnedAt: null,
+            archivedAt: null,
+            createdAt: 1,
+            updatedAt: 2,
+          },
+        })
+      }
+      if (url.includes('/messages') && init?.method === 'PUT') return new Response(null, { status: 204 })
+      if (url.includes('/messages')) return jsonResponse({ messages: [] })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+    render(
+      <AppRuntimeContext.Provider value={makeRuntime(fetchFn)}>
+        <ChatPanel
+          agent={{ baseUrl: '/api', dramaId: 'dreamloom', fetchFn }}
+          sessionId={null}
+          ensureSession={vi.fn(async () => ({ id: 's-new' }))}
+          activateSession={vi.fn()}
+          onSessionUpdated={onSessionUpdated}
+        />
+      </AppRuntimeContext.Provider>,
+    )
+    await screen.findByText(/我是 Dream Loom（织梦机）/)
+    typeAndSend('hi')
+    await screen.findByText('你好')
+    await waitFor(() =>
+      expect(onSessionUpdated).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 's-new', title: 'AI 总结标题' }),
+      ),
+    )
+    expect(titleCalls).toHaveLength(1)
+  })
+
   test('输入区为 Beautiful UI Prompt Bar 布局:左侧加号,右侧方形发送按钮', async () => {
     const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)

@@ -20,6 +20,15 @@ function mockProvider(): AgentLlmProvider {
     capabilities: { models: ['mock-1'], toolCalling: true },
     model: () =>
       new MockLanguageModelV3({
+        doGenerate: async () => ({
+          content: [{ type: 'text', text: '第二集自动分镜' }],
+          finishReason: { unified: 'stop' as const, raw: 'stop' },
+          usage: {
+            inputTokens: { total: 3, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+            outputTokens: { total: 6, text: undefined, reasoning: undefined },
+          },
+          warnings: [],
+        }),
         doStream: async () => ({
           stream: simulateReadableStream({
             chunks: [
@@ -63,7 +72,7 @@ describe('agent routes', () => {
     expect(res.json().providers[0].capabilities.toolCalling).toBe(true)
   })
 
-  test('session lifecycle: create → put/get messages → delete', async () => {
+  test('session lifecycle: create → put/get messages → rename/pin/archive', async () => {
     const created = await app.inject({ method: 'POST', url: `/api/dramas/${WS}/agent/sessions`, payload: {} })
     expect(created.statusCode).toBe(200)
     const { session } = created.json()
@@ -76,9 +85,35 @@ describe('agent routes', () => {
     expect(put.statusCode).toBe(204)
     const got = await app.inject({ method: 'GET', url: `/api/dramas/${WS}/agent/sessions/${session.id}/messages` })
     expect(got.json().messages).toHaveLength(1)
-    const del = await app.inject({ method: 'DELETE', url: `/api/dramas/${WS}/agent/sessions/${session.id}` })
-    expect(del.statusCode).toBe(204)
-    expect((await app.inject({ method: 'GET', url: `/api/dramas/${WS}/agent/sessions/${session.id}/messages` })).statusCode).toBe(404)
+    const renamed = await app.inject({
+      method: 'PATCH',
+      url: `/api/dramas/${WS}/agent/sessions/${session.id}`,
+      payload: { title: '  重命名后的会话  ', pinned: true },
+    })
+    expect(renamed.statusCode).toBe(200)
+    expect(renamed.json().session).toMatchObject({
+      title: '重命名后的会话',
+      pinnedAt: expect.any(Number),
+      archivedAt: null,
+    })
+    const archived = await app.inject({
+      method: 'PATCH',
+      url: `/api/dramas/${WS}/agent/sessions/${session.id}`,
+      payload: { archived: true },
+    })
+    expect(archived.json().session.archivedAt).toEqual(expect.any(Number))
+    const unarchived = await app.inject({
+      method: 'PATCH',
+      url: `/api/dramas/${WS}/agent/sessions/${session.id}`,
+      payload: { archived: false },
+    })
+    expect(unarchived.json().session.archivedAt).toBeNull()
+    const rejected = await app.inject({
+      method: 'PATCH',
+      url: `/api/dramas/${WS}/agent/sessions/${session.id}`,
+      payload: { title: '   ' },
+    })
+    expect(rejected.statusCode).toBe(400)
   })
 
   test('put messages accepts a body over the 1 MiB Fastify default', async () => {
@@ -89,12 +124,36 @@ describe('agent routes', () => {
     const put = await app.inject({
       method: 'PUT',
       url: `/api/dramas/${WS}/agent/sessions/${session.id}/messages`,
-      payload: { messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: longText }] }] },
+      payload: { messages: [{ id: 'long-1', role: 'user', parts: [{ type: 'text', text: longText }] }] },
     })
     expect(put.statusCode).toBe(204)
     const got = await app.inject({ method: 'GET', url: `/api/dramas/${WS}/agent/sessions/${session.id}/messages` })
     expect(got.json().messages[0].parts[0].text).toBe(longText)
-    await app.inject({ method: 'DELETE', url: `/api/dramas/${WS}/agent/sessions/${session.id}` })
+  })
+
+  test('session title endpoint summarizes the conversation with the provider', async () => {
+    const created = await app.inject({ method: 'POST', url: `/api/dramas/${WS}/agent/sessions`, payload: {} })
+    const { session } = created.json()
+    await app.inject({
+      method: 'PUT',
+      url: `/api/dramas/${WS}/agent/sessions/${session.id}/messages`,
+      payload: {
+        messages: [
+          { id: 'title-m1', role: 'user', parts: [{ type: 'text', text: '帮我把第二集自动分镜' }] },
+          { id: 'title-m2', role: 'assistant', parts: [{ type: 'text', text: '好的,我先读一下剧本。' }] },
+        ],
+      },
+    })
+    const titled = await app.inject({
+      method: 'POST',
+      url: `/api/dramas/${WS}/agent/sessions/${session.id}/title`,
+    })
+    expect(titled.statusCode).toBe(200)
+    expect(titled.json().session.title).toBe('第二集自动分镜')
+    const listed = await app.inject({ method: 'GET', url: `/api/dramas/${WS}/agent/sessions` })
+    expect(listed.json().sessions.find((item: { id: string }) => item.id === session.id).title).toBe(
+      '第二集自动分镜',
+    )
   })
 
   test('chat streams a UI message stream over SSE', async () => {

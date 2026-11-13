@@ -6,6 +6,8 @@ import { resolveAgentLocale } from '../i18n/locale.js'
 import { resolveAgentAttachmentMessages } from '../agent/attachments/message-conversion.js'
 import { AgentAttachmentError } from '../agent/attachments/types.js'
 import { AgentSessionsStore } from '../agent/sessions.js'
+import type { AgentSessionPatch } from '../agent/sessions.js'
+import { generateSessionTitle } from '../agent/session-title.js'
 import { buildAgentTools } from '../agent/tools/registry.js'
 import { requireTenant } from '../tenancy.js'
 import { createInjectAgentApi } from '../agent/tools/api.js'
@@ -46,13 +48,66 @@ export function agentRoutes(app: FastifyInstance) {
     }
   })
 
-  // DELETE /api/dramas/:dramaId/agent/sessions/:sessionId
-  // Scoped session row delete plus best-effort attachment object cleanup.
-  app.delete('/api/dramas/:dramaId/agent/sessions/:sessionId', async (request, reply) => {
+  // PATCH /api/dramas/:dramaId/agent/sessions/:sessionId
+  // Rename, pin/unpin, or archive/unarchive. Sessions are never deleted.
+  app.patch('/api/dramas/:dramaId/agent/sessions/:sessionId', async (request, reply) => {
     const tenant = requireTenant(request)
     const { sessionId } = request.params as { sessionId: string }
-    await app.agentAttachments.deleteForSession({ ...tenant, sessionId })
-    return reply.code(204).send()
+    const body = request.body as { title?: unknown; pinned?: unknown; archived?: unknown } | null
+    if (!body || typeof body !== 'object') return invalidBody(reply, 'patch body is required')
+    const patch: AgentSessionPatch = {}
+    if (body.title !== undefined) {
+      if (typeof body.title !== 'string') return invalidBody(reply, 'title must be a string')
+      const title = body.title.trim()
+      if (!title) return invalidBody(reply, 'title must not be empty')
+      patch.title = title
+    }
+    if (body.pinned !== undefined) {
+      if (typeof body.pinned !== 'boolean') return invalidBody(reply, 'pinned must be a boolean')
+      patch.pinned = body.pinned
+    }
+    if (body.archived !== undefined) {
+      if (typeof body.archived !== 'boolean') return invalidBody(reply, 'archived must be a boolean')
+      patch.archived = body.archived
+    }
+    if (Object.keys(patch).length === 0) return invalidBody(reply, 'no supported fields')
+    const session = await sessions.update(tenant.dramaId, tenant.userId, sessionId, patch)
+    if (!session) {
+      return reply.code(404).send({ error: { code: 'SESSION_NOT_FOUND', message: 'agent session not found' } })
+    }
+    return { session }
+  })
+
+  // POST /api/dramas/:dramaId/agent/sessions/:sessionId/title
+  // Summarize the stored transcript into a short display title. Best-effort:
+  // when the provider is unavailable or generation fails, the fallback title
+  // written by putMessages is returned unchanged.
+  app.post('/api/dramas/:dramaId/agent/sessions/:sessionId/title', async (request, reply) => {
+    const tenant = requireTenant(request)
+    const { sessionId } = request.params as { sessionId: string }
+    const session = await sessions.get(tenant.dramaId, tenant.userId, sessionId)
+    if (!session) {
+      return reply.code(404).send({ error: { code: 'SESSION_NOT_FOUND', message: 'agent session not found' } })
+    }
+    const messages = await sessions.getMessages(tenant.dramaId, tenant.userId, sessionId)
+    if (!messages) {
+      return reply.code(404).send({ error: { code: 'SESSION_NOT_FOUND', message: 'agent session not found' } })
+    }
+    const providerId = app.agentLlm.defaultProvider
+    const provider = providerId ? app.agentLlm.providers.get(providerId) : undefined
+    if (!provider) return { session }
+    try {
+      const title = await generateSessionTitle({
+        model: provider.model(),
+        messages,
+        locale: resolveAgentLocale(request.headers['accept-language']),
+      })
+      if (!title) return { session }
+      return { session: (await sessions.setTitle(tenant.dramaId, tenant.userId, sessionId, title)) ?? session }
+    } catch (err) {
+      console.error('[agent] session title generation failed:', err)
+      return { session }
+    }
   })
 
   // GET /api/dramas/:dramaId/agent/sessions/:sessionId/messages

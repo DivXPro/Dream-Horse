@@ -227,6 +227,10 @@ export const agentSessions = sqliteTable(
     title: text('title').notNull(),
     provider: text('provider'),
     model: text('model'),
+    /** Non-null when the session is pinned; newer pinned sessions sort first. */
+    pinnedAt: integer('pinnedAt'),
+    /** Non-null when archived: hidden from the active history list. */
+    archivedAt: integer('archivedAt'),
     createdAt: integer('createdAt').notNull(),
     updatedAt: integer('updatedAt').notNull(),
   },
