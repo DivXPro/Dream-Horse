@@ -5,7 +5,13 @@ import type { Prop, PropId } from '@dreamloom/script-core'
 import { AppShell } from './AppShell.js'
 import { AppRuntimeContext } from '../runtime.js'
 import { createTestRuntime } from '../../test/helpers.js'
-import { deleteDrama, listDramas, renameDrama } from '../dramas/api.js'
+import {
+  createDrama,
+  deleteDrama,
+  getWritingEntry,
+  listDramas,
+  renameDrama,
+} from '../dramas/api.js'
 import { initI18n } from '../i18n/index.js'
 
 vi.mock('../dramas/api.js', () => ({
@@ -13,6 +19,7 @@ vi.mock('../dramas/api.js', () => ({
   renameDrama: vi.fn(),
   createDrama: vi.fn(),
   deleteDrama: vi.fn(),
+  getWritingEntry: vi.fn(),
 }))
 vi.mock('../agent/PiChat.js', () => ({ PiChat: () => null }))
 
@@ -24,6 +31,42 @@ beforeEach(async () => {
   localStorage.setItem('dreamloom-language', 'zh-CN')
   await initI18n()
   vi.mocked(listDramas).mockResolvedValue([drama])
+  vi.mocked(getWritingEntry).mockResolvedValue(null)
+  vi.mocked(createDrama).mockReset()
+})
+
+test('新建剧目默认剧集，选择电影后携带形态创建并进入创作起点', async () => {
+  vi.mocked(createDrama).mockResolvedValue({
+    id: 'film_1',
+    name: '雾中列车',
+    medium: 'film',
+    createdAt: 2,
+  })
+  const runtime = createTestRuntime()
+  render(<AppRuntimeContext.Provider value={runtime}><AppShell /></AppRuntimeContext.Provider>)
+
+  fireEvent.click(await screen.findByRole('button', { name: '新建剧目' }))
+  expect(screen.getByRole('button', { name: '剧集' })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByRole('button', { name: '电影' })).toHaveAttribute('aria-pressed', 'false')
+
+  fireEvent.change(screen.getByLabelText('剧目名称'), { target: { value: '雾中列车' } })
+  fireEvent.click(screen.getByRole('button', { name: '电影' }))
+  expect(screen.getByRole('button', { name: '电影' })).toHaveAttribute('aria-pressed', 'true')
+  fireEvent.click(screen.getByRole('button', { name: '创建并进入' }))
+
+  await waitFor(() => expect(createDrama).toHaveBeenCalledWith('雾中列车', 'film'))
+  await waitFor(() => expect(location.hash).toBe('#/dramas/film_1/start'))
+})
+
+test('从剧目库打开时恢复上次写作工作区', async () => {
+  vi.mocked(getWritingEntry).mockResolvedValue('script')
+  const runtime = createTestRuntime()
+  render(<AppRuntimeContext.Provider value={runtime}><AppShell /></AppRuntimeContext.Provider>)
+
+  fireEvent.click(await screen.findByRole('button', { name: '打开剧目 暗河' }))
+
+  await waitFor(() => expect(location.hash).toBe('#/dramas/dreamloom/script'))
+  expect(getWritingEntry).toHaveBeenCalledWith('dreamloom')
 })
 
 test('rename updates the catalog and the drama selector from the same state', async () => {
@@ -94,7 +137,7 @@ test('剧目选择区与下方右侧面板共享 256px 分隔线', async () => {
 })
 
 test('剧本右侧栏从顶部 Panel 下方展开', async () => {
-  location.hash = '#/dramas/dreamloom'
+  location.hash = '#/dramas/dreamloom/episodes/episode_001'
   const runtime = createTestRuntime()
   render(<AppRuntimeContext.Provider value={runtime}><AppShell /></AppRuntimeContext.Provider>)
 

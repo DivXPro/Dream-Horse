@@ -126,10 +126,12 @@ describe('batch B6 misc i18n', () => {
     render(<CreateDramaDialog open onOpenChange={() => {}} onCreated={() => {}} />)
     expect(screen.getByText('New drama')).toBeInTheDocument()
     expect(
-      screen.getByText('Create a standalone drama and organize its content by episode.'),
+      screen.getByText('Create a standalone drama and choose the film or series form.'),
     ).toBeInTheDocument()
     expect(screen.getByText('Drama name')).toBeInTheDocument()
     expect(screen.getByPlaceholderText('e.g. Rainy Night Convenience Store')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Series' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Film' })).toHaveAttribute('aria-pressed', 'false')
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Create & open' })).toBeInTheDocument()
   })
@@ -138,9 +140,11 @@ describe('batch B6 misc i18n', () => {
     await getI18n().changeLanguage('zh-CN')
     render(<CreateDramaDialog open onOpenChange={() => {}} onCreated={() => {}} />)
     expect(screen.getByText('新建剧目')).toBeInTheDocument()
-    expect(screen.getByText('创建一部独立剧目，之后可以在剧目中按集组织内容。')).toBeInTheDocument()
+    expect(screen.getByText('创建一部独立剧目，并选择电影或剧集形态。')).toBeInTheDocument()
     expect(screen.getByText('剧目名称')).toBeInTheDocument()
     expect(screen.getByPlaceholderText('例如：雨夜便利店')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '剧集' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '电影' })).toHaveAttribute('aria-pressed', 'false')
     expect(screen.getByRole('button', { name: '创建并进入' })).toBeInTheDocument()
   })
 

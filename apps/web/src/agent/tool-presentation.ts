@@ -171,7 +171,7 @@ const TOOL_LABEL_KEYS: Record<string, string> = {
   update_block_range: 'agent.tool.updateBlockRange',
   delete_block: 'agent.tool.deleteBlock',
   create_character_cue: 'agent.tool.createCharacterCue',
-  set_scene_status: 'agent.tool.setSceneStatus',
+  set_scene_omitted: 'agent.tool.setSceneOmitted',
   move_block: 'agent.tool.moveBlock',
   get_shots_by_scene: 'agent.tool.getShotsByScene',
   create_storyboard_shots: 'agent.tool.createStoryboardShots',

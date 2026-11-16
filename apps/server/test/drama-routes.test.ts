@@ -264,7 +264,7 @@ test('PATCH /api/dramas/:dramaId renames and persists the drama', async () => {
     payload: { name: '  雨夜便利店  ' },
   })
   expect(res.statusCode).toBe(200)
-  expect(res.json()).toEqual({ id: 'w1', name: '雨夜便利店', createdAt })
+  expect(res.json()).toEqual({ id: 'w1', name: '雨夜便利店', medium: 'series', createdAt })
   const after = await app.inject({ method: 'GET', url: '/api/dramas' })
   expect(after.json().dramas.find((item: { id: string }) => item.id === 'w1').name).toBe('雨夜便利店')
 })

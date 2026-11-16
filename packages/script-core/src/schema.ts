@@ -59,6 +59,10 @@ export function createId(prefix: string): string {
 
 // ─── Presentation formats ────────────────────────────────────────────────────
 
+/** 作品形态。与剧本排版格式（hollywood / asian）无关。 */
+export const DramaMediumSchema = z.enum(['film', 'series'])
+export type DramaMedium = z.infer<typeof DramaMediumSchema>
+
 export const ScriptFormatSchema = z.enum(['hollywood', 'asian'])
 export type ScriptFormat = z.infer<typeof ScriptFormatSchema>
 
@@ -104,9 +108,6 @@ export const SCRIPT_BLOCK_TYPES = [
   'note',
 ] as const
 export type ScriptBlockType = (typeof SCRIPT_BLOCK_TYPES)[number]
-
-export const SceneStatusSchema = z.enum(['outline', 'draft', 'final', 'omitted'])
-export type SceneStatus = z.infer<typeof SceneStatusSchema>
 
 // ─── Transitions ─────────────────────────────────────────────────────────────
 //
@@ -160,7 +161,7 @@ export type SceneHeadingAttrs = {
   intExt: IntExt
   locationId: LocationId | null
   timeOfDay: string
-  status: SceneStatus
+  omitted: boolean
 }
 
 export const SceneHeadingNodeSchema = z.object({
@@ -170,7 +171,7 @@ export const SceneHeadingNodeSchema = z.object({
   intExt: IntExtSchema,
   locationId: LocationIdSchema.nullable(),
   timeOfDay: z.string(),
-  status: SceneStatusSchema.default('draft'),
+  omitted: z.boolean().default(false),
   text: z.string(),
 })
 /**
@@ -241,7 +242,7 @@ export const NoteNodeSchema = z.object({
   mentions: mentionsField,
 })
 
-export const ScriptNodeSchema = z.discriminatedUnion('type', [
+const ScriptNodeObjectSchema = z.discriminatedUnion('type', [
   SceneHeadingNodeSchema,
   ActionNodeSchema,
   CharacterCueNodeSchema,
@@ -251,6 +252,16 @@ export const ScriptNodeSchema = z.discriminatedUnion('type', [
   SubtitleNodeSchema,
   NoteNodeSchema,
 ])
+
+/** 旧快照把 OMITTED 存在 `status`;解析时归一到布尔 `omitted`。 */
+export const ScriptNodeSchema = z.preprocess((value) => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return value
+  const node = value as Record<string, unknown>
+  if (node.type !== 'sceneHeading' || node.omitted !== undefined || node.status !== 'omitted') {
+    return value
+  }
+  return { ...node, omitted: true }
+}, ScriptNodeObjectSchema)
 export type ScriptNode = z.infer<typeof ScriptNodeSchema>
 
 // ─── Entities ────────────────────────────────────────────────────────────────
@@ -532,7 +543,7 @@ export type Scene = {
   headingBlockId: BlockId
   locationId: LocationId | null
   order: number
-  status: SceneStatus
+  omitted: boolean
 }
 
 // ─── Drama snapshot ──────────────────────────────────────────────────────

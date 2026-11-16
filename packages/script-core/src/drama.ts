@@ -19,7 +19,6 @@ import type {
   Scene,
   SceneId,
   SceneProduction,
-  SceneStatus,
   ScriptBlockType,
   ScriptFormat,
   ScriptNode,
@@ -452,7 +451,7 @@ export class DramaSession {
             headingBlockId: attrs.get('blockId') as BlockId,
             locationId: (attrs.get('locationId') as LocationId | undefined) ?? null,
             order,
-            status: (attrs.get('status') as SceneStatus | undefined) ?? 'draft',
+            omitted: readSceneOmitted(attrs),
           }
         }
         order += 1
@@ -1010,13 +1009,16 @@ export class DramaSession {
     }
   }
 
-  setSceneStatusRef(sceneId: SceneId, status: SceneStatus): void {
+  setSceneOmittedRef(sceneId: SceneId, omitted: boolean): void {
     for (const episodeId of this.getEpisodeIds()) {
       const index = findSceneHeadingIndex(this.doc, episodeId, sceneId)
       if (index !== undefined) {
         const node = getScriptChildren(getScriptMap(this.doc, episodeId)).get(index)
         if (node instanceof LoroMap) {
-          getNodeAttrs(node).set('status', status)
+          const attrs = getNodeAttrs(node)
+          attrs.set('omitted', omitted)
+          // 旧文档用 status 存 OMITTED;写入新字段后删掉旧值,避免两者冲突。
+          attrs.delete('status')
         }
         return
       }
@@ -1057,6 +1059,7 @@ export class DramaSession {
     attrs.set('sceneId', sceneId)
     attrs.set('intExt', input.heading.intExt)
     attrs.set('timeOfDay', input.heading.timeOfDay)
+    attrs.set('omitted', false)
     if (input.heading.locationId) attrs.set('locationId', input.heading.locationId)
     setNodeText(node, input.heading.text ?? '')
     return { blockId, sceneId }
@@ -1319,7 +1322,8 @@ function writeNode(node: LoroMap, block: ScriptNode): void {
       attrs.set('intExt', block.intExt)
       if (block.locationId) attrs.set('locationId', block.locationId)
       attrs.set('timeOfDay', block.timeOfDay)
-      attrs.set('status', block.status)
+      attrs.set('omitted', readSceneOmittedValue(block))
+      attrs.delete('status')
       break
     case 'action':
       attrs.set('blockId', block.blockId)
@@ -1440,7 +1444,7 @@ function decodeNode(node: LoroMap, strict = false): ScriptNode {
         intExt: (attrs?.get('intExt') as IntExt) ?? 'INT',
         locationId: (attrs?.get('locationId') as LocationId | undefined) ?? null,
         timeOfDay: (attrs?.get('timeOfDay') as string | undefined) ?? '',
-        status: (attrs?.get('status') as SceneStatus | undefined) ?? 'draft',
+        omitted: readSceneOmitted(attrs),
         text,
       }
     }
@@ -1487,6 +1491,21 @@ function findSceneHeadingIndex(doc: LoroDoc, episodeId: EpisodeId, sceneId: Scen
     }
   }
   return undefined
+}
+
+/** 新文档读 `omitted`;旧文档的 `status === 'omitted'` 继续兼容。 */
+function readSceneOmitted(attrs: LoroMap | undefined): boolean {
+  if (!attrs) return false
+  return readSceneOmittedValue({
+    omitted: attrs.get('omitted'),
+    status: attrs.get('status'),
+  })
+}
+
+function readSceneOmittedValue(value: { omitted?: unknown; status?: unknown }): boolean {
+  const omitted = value.omitted
+  if (typeof omitted === 'boolean') return omitted
+  return value.status === 'omitted'
 }
 
 function findBlockNode(

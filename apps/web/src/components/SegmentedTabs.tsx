@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { cn } from '@/lib/utils'
 
 /**
  * 分段胶囊 tabs:系统内统一的 segmented 切换器(视图切换、格式切换等)。
@@ -16,21 +17,38 @@ export function SegmentedTabs<T extends string>(props: {
   value: T
   onChange: (key: T) => void
   className?: string
+  listClassName?: string
   triggerClassName?: string
+  compact?: boolean
 }) {
   return (
-    <Tabs value={props.value} onValueChange={(key) => props.onChange(key as T)}>
-      <TabsList className={`h-11 rounded-lg p-0.5 ${props.className ?? ''}`}>
+    <Tabs className={cn('min-w-0', props.className)} value={props.value} onValueChange={(key) => props.onChange(key as T)}>
+      <TabsList
+        className={cn(
+          'h-11 max-w-full rounded-lg p-0.5',
+          props.compact && 'h-10 min-w-0 gap-0.5 overflow-hidden',
+          props.listClassName,
+        )}
+      >
         {props.options.map((item) => {
           const Icon = item.icon
           return (
             <TabsTrigger
               key={item.key}
               value={item.key}
-              className={`rounded-md px-5 py-1 text-sm ${props.triggerClassName ?? ''}`}
+              title={props.compact ? item.label : undefined}
+              className={cn(
+                'rounded-md py-1',
+                props.compact
+                  ? 'min-w-0 flex-1 basis-0 gap-1 overflow-hidden px-2 text-xs'
+                  : 'px-5 text-sm',
+                props.triggerClassName,
+              )}
             >
-              {Icon && <Icon />}
-              {item.label}
+              {Icon && (props.compact ? <Icon className="hidden size-3.5 sm:block" /> : <Icon />)}
+              <span className={props.compact ? 'min-w-0 truncate' : undefined}>
+                {item.label}
+              </span>
             </TabsTrigger>
           )
         })}

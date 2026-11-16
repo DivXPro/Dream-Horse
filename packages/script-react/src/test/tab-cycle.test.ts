@@ -3,7 +3,7 @@ import {
   createEpisode,
   createDramaSession,
   seedFeatureFilm,
-  setSceneStatus,
+  setSceneOmitted,
 } from '@dreamloom/script-core'
 import type { Editor } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
@@ -87,7 +87,7 @@ describe('Tab 切换剧本元素类型', () => {
     expect(node?.attrs.intExt).toBe('INT')
     expect(node?.attrs.locationId).toBeNull()
     expect(node?.attrs.timeOfDay).toBe('')
-    expect(node?.attrs.status).toBe('draft')
+    expect(node?.attrs.omitted).toBe(false)
     editor.destroy()
   })
 
@@ -301,7 +301,7 @@ describe('Backspace 删除结构化块整块', () => {
     const episodeId = createEpisode(session, { title: '空剧本' })
     const heading = session.getEpisodeBlocks(episodeId)[0]
     if (heading?.type !== 'sceneHeading') throw new Error('missing initial scene heading')
-    setSceneStatus(session, { sceneId: heading.sceneId, status: 'omitted' })
+    setSceneOmitted(session, { sceneId: heading.sceneId, omitted: true })
     const editor = createScriptEditor({
       session,
       episodeId,

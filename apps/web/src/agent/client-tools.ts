@@ -8,7 +8,7 @@ import {
   parseMentionMarkers,
   pickCharacterColor,
   ROLL_MAX_SEC,
-  setSceneStatus,
+  setSceneOmitted,
   updateBlockText,
   updateBlockTextRange,
 } from '@dreamloom/script-core'
@@ -21,7 +21,6 @@ import type {
   IntExt,
   ProductionShot,
   SceneId,
-  SceneStatus,
   Shot,
   ShotId,
 } from '@dreamloom/script-core'
@@ -47,7 +46,7 @@ export const CLIENT_TOOL_NAMES: ReadonlySet<string> = new Set([
   'update_block_range',
   'delete_block',
   'create_character_cue',
-  'set_scene_status',
+  'set_scene_omitted',
   'move_block',
   'get_shots_by_scene',
   'create_storyboard_shots',
@@ -89,7 +88,7 @@ function readScript(ctx: Ctx, episodeId?: string) {
 type SceneDigest = {
   sceneId: string
   heading: string
-  status: string
+  omitted: boolean
   blocks: { blockId: string; type: string; text: string }[]
 }
 
@@ -100,7 +99,7 @@ function projectScenes(ctx: Ctx, episodeId: EpisodeId): SceneDigest[] {
       scenes.push({
         sceneId: node.sceneId,
         heading: `${node.intExt} ${node.text} ${node.timeOfDay}`.trim(),
-        status: node.status,
+        omitted: node.omitted,
         blocks: [],
       })
     } else {
@@ -180,10 +179,10 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
     return { blockId: input.blockId, deleted: true }
   },
 
-  set_scene_status: (ctx, input: { sceneId: string; status: SceneStatus }) => {
-    const result = setSceneStatus(ctx.session, { sceneId: input.sceneId as SceneId, status: input.status })
-    if (!result.ok) throw new Error(`set_scene_status failed: ${result.code}`)
-    return { sceneId: input.sceneId, status: input.status }
+  set_scene_omitted: (ctx, input: { sceneId: string; omitted: boolean }) => {
+    const result = setSceneOmitted(ctx.session, { sceneId: input.sceneId as SceneId, omitted: input.omitted })
+    if (!result.ok) throw new Error(`set_scene_omitted failed: ${result.code}`)
+    return { sceneId: input.sceneId, omitted: input.omitted }
   },
 
   move_block: (ctx, input: { blockId: string; fromSceneId: string; toSceneId: string; afterBlockId?: string }) => {

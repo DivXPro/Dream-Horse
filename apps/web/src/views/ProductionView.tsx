@@ -150,11 +150,11 @@ export function ProductionView() {
     () =>
       showOmitted
         ? activeInputs
-        : activeInputs.filter((input) => input.scene.status !== 'omitted'),
+        : activeInputs.filter((input) => !input.scene.omitted),
     [activeInputs, showOmitted],
   )
   const sequenceInputs = useMemo(
-    () => activeInputs.filter((input) => input.scene.status !== 'omitted'),
+    () => activeInputs.filter((input) => !input.scene.omitted),
     [activeInputs],
   )
 
@@ -434,7 +434,7 @@ export function ProductionView() {
       railInputs.map((input) => ({
         sceneId: input.scene.sceneId,
         title: input.scene.headingText,
-        omitted: input.scene.status === 'omitted',
+        omitted: input.scene.omitted,
       })),
     [railInputs],
   )

@@ -12,14 +12,18 @@ import type {
   EntityStore,
   PersistenceHandle,
   DramaSession,
+  DramaMedium,
 } from '@dreamloom/script-core'
 import type { AgentClientConfig } from './agent/api.js'
 import { postHistoryBatches } from './agent/history/api.js'
 import { HistoryRecorder } from './agent/history/recorder.js'
 import { appConfig } from './config.js'
+import { getDrama } from './dramas/api.js'
 
 export type AppBoot = {
   dramaId: string
+  dramaName: string
+  medium: DramaMedium
   session: DramaSession
   entityStore: EntityStore
   assetStore: AssetStore
@@ -68,6 +72,7 @@ export async function bootApp(
   }
 
   const store = createHttpDramaStore(API_BASE, dramaId, fetchFn)
+  const drama = await getDrama(dramaId, fetchFn)
   const snapshot = await store.readSnapshot(dramaId)
   const session = snapshot
     ? await restoreDrama(store, dramaId)
@@ -139,6 +144,8 @@ export async function bootApp(
 
   return {
     dramaId,
+    dramaName: drama.name,
+    medium: drama.medium ?? 'series',
     session,
     entityStore,
     assetStore,

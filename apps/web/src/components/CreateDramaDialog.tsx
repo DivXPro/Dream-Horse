@@ -1,8 +1,11 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
+import { FilmSlate, TelevisionSimple } from '@phosphor-icons/react'
+import type { DramaMedium } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { cn } from '@/lib/utils'
 import { createDrama } from '../dramas/api.js'
 import type { DramaSummary } from '../dramas/api.js'
 import { useTranslation } from '@/i18n/index.js'
@@ -16,6 +19,7 @@ type CreateDramaDialogProps = {
 
 export function CreateDramaDialog({ open, onOpenChange, onCreated }: CreateDramaDialogProps) {
   const [name, setName] = useState('')
+  const [medium, setMedium] = useState<DramaMedium>('series')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const { t } = useTranslation()
@@ -30,7 +34,7 @@ export function CreateDramaDialog({ open, onOpenChange, onCreated }: CreateDrama
     setSaving(true)
     setError(null)
     try {
-      const drama = await createDrama(trimmed)
+      const drama = await createDrama(trimmed, medium)
       setName('')
       onCreated(drama)
       onOpenChange(false)
@@ -67,6 +71,40 @@ export function CreateDramaDialog({ open, onOpenChange, onCreated }: CreateDrama
               autoFocus
             />
           </div>
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-medium">{t('dialogs.createDrama.mediumLabel')}</legend>
+            <div className="grid grid-cols-2 gap-2">
+              {([
+                { value: 'series', label: t('dialogs.createDrama.mediumSeries'), icon: TelevisionSimple },
+                { value: 'film', label: t('dialogs.createDrama.mediumFilm'), icon: FilmSlate },
+              ] as const).map((option) => {
+                const Icon = option.icon
+                const selected = medium === option.value
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => setMedium(option.value)}
+                    className={cn(
+                      'flex items-center gap-2 rounded-xl border px-3 py-3 text-left text-sm transition-colors',
+                      selected
+                        ? 'border-foreground/25 bg-muted text-foreground'
+                        : 'border-border bg-background text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    <Icon className="size-5 shrink-0" weight={selected ? 'fill' : 'light'} />
+                    {option.label}
+                  </button>
+                )
+              })}
+            </div>
+            <p className="text-xs leading-5 text-muted-foreground">
+              {medium === 'film'
+                ? t('dialogs.createDrama.mediumFilmHint')
+                : t('dialogs.createDrama.mediumSeriesHint')}
+            </p>
+          </fieldset>
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>

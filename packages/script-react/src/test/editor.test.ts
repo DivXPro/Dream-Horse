@@ -4,7 +4,7 @@ import {
   createDramaSession,
   seedFeatureFilm,
   setPreferredFormat,
-  setSceneStatus,
+  setSceneOmitted,
 } from '@dreamloom/script-core'
 import { createScriptEditor } from '../index.js'
 
@@ -211,7 +211,7 @@ describe('script editor core', () => {
     })
     await nextTick()
 
-    setSceneStatus(session, { sceneId: 'scene_002', status: 'omitted' })
+    setSceneOmitted(session, { sceneId: 'scene_002', omitted: true })
     await nextTick()
 
     const numbers = Array.from(editor.view.dom.querySelectorAll('.dl-scene-no'))

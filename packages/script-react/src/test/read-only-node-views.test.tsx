@@ -77,7 +77,7 @@ test('a read-only editor keeps the scene number non-interactive', async () => {
   await nextTick()
 
   expect(document.body.querySelector('.dl-scene-no-popup')).toBeNull()
-  expect(session.getScene('scene_001' as SceneId)?.status).toBe('draft')
+  expect(session.getScene('scene_001' as SceneId)?.omitted).toBe(false)
 })
 
 test('a read-only editor never opens the character-cue picker', async () => {

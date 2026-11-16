@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { Editor } from '@tiptap/core'
 import type { Transaction } from '@tiptap/pm/state'
-import { CardsThree, Check, FilmSlate as Clapperboard, ClipboardText as ClipboardPen, Info, CircleNotch as LoaderCircle, ArrowsClockwise as RefreshCw, Scroll as ScrollText, ShareNetwork as Share2, ArrowUUpLeft as Undo2, X } from '@phosphor-icons/react'
+import { CardsThree, Check, FilmSlate as Clapperboard, FilmScript, ClipboardText as ClipboardPen, Info, CircleNotch as LoaderCircle, ArrowsClockwise as RefreshCw, Scroll as ScrollText, ShareNetwork as Share2, TreeStructure, ArrowUUpLeft as Undo2, X } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import {
   ScriptEditor,
@@ -64,11 +64,19 @@ import { clearSelectionRequest, useSelectionRequest } from './selection-request.
 import type { SelectionRequestTarget } from './selection-request.js'
 import { buildRewriteContext } from './script-rewrite-context.js'
 import { StoryboardPage } from './StoryboardPage.js'
+import { SeriesOutlineView } from './SeriesOutlineView.js'
+import { FilmBlueprintView } from './FilmBlueprintView.js'
+import { deleteEpisodeOutline } from '../outline/api.js'
+import { setWritingEntry } from '../dramas/api.js'
 
 /** 写作/分镜子导航;label 经 t() 取值,跟随界面语言。 */
-function useSubNav() {
+function useSubNav(medium: 'film' | 'series') {
   const { t } = useTranslation()
+  const structure = medium === 'film'
+    ? { key: 'blueprint' as const, label: t('script.view.blueprint'), icon: FilmScript }
+    : { key: 'outline' as const, label: t('script.view.outline'), icon: TreeStructure }
   return [
+    structure,
     { key: 'script', label: t('script.view.script'), icon: ScrollText },
     { key: 'storyboard', label: t('script.view.storyboard'), icon: Clapperboard },
   ] as const
@@ -228,11 +236,17 @@ function RewriteGate({
  * read-only); reverting is not part of this tab.
  */
 export function ScriptView() {
-  const { session, entityStore, agent, history } = useAppRuntime()
+  const { session, entityStore, agent, history, medium = 'series' } = useAppRuntime()
   const { route, navigate } = useHashRoute()
   const { t, i18n } = useTranslation()
-  const subNav = useSubNav()
-  const subView = route.name === 'storyboard' ? 'storyboard' : 'script'
+  const subNav = useSubNav(medium)
+  const subView = route.name === 'storyboard'
+    ? 'storyboard'
+    : route.name === 'outline'
+      ? 'outline'
+      : route.name === 'blueprint'
+        ? 'blueprint'
+        : 'script'
   const [format, setFormat] = useState<ScriptFormat>(() => session.getPreferredFormat())
   const [editor, setEditor] = useState<Editor | null>(null)
   const [panelOpen, setPanelOpen] = useState(false)
@@ -255,7 +269,9 @@ export function ScriptView() {
   const episodeId = useMemo(() => {
     const ids = session.getEpisodeIds()
     const requested =
-      route.name === 'script' || route.name === 'storyboard' ? route.episodeId : undefined
+      route.name === 'script' || route.name === 'storyboard' || route.name === 'outline'
+        ? route.episodeId
+        : undefined
     return (requested && (ids as string[]).includes(requested)
       ? requested
       : ids[0]) as EpisodeId
@@ -1048,49 +1064,89 @@ export function ScriptView() {
       <aside className="flex w-64 shrink-0 flex-col border-r border-border bg-sidebar backdrop-blur-xl">
         <nav aria-label={t('script.view.writingMode')} className="shrink-0 px-2 pt-2" data-testid="script-subnav">
           <SegmentedTabs
-            className="w-full"
+            compact
+            listClassName="w-full min-w-0"
             triggerClassName="font-normal"
             options={subNav}
             value={subView}
-            onChange={(key) =>
+            onChange={(key) => {
+              void setWritingEntry(
+                session.dramaId,
+                key === 'outline' ? 'outline' : key === 'blueprint' ? 'blueprint' : 'script',
+              ).catch(() => {})
               navigate(
                 key === 'storyboard'
                   ? { name: 'storyboard', episodeId, tab: 'board' }
-                  : { name: 'script', episodeId },
+                  : key === 'outline'
+                    ? { name: 'outline', episodeId }
+                    : key === 'blueprint'
+                      ? { name: 'blueprint' }
+                      : { name: 'script', episodeId },
               )
-            }
+            }}
           />
         </nav>
-        <EpisodeSwitcher episodeId={episodeId} />
-        <div className="flex min-h-0 flex-1 flex-col px-2 py-2" data-testid="script-outline-sidebar">
-          <h2 className="px-0.5 pb-3 text-sm font-medium text-muted-foreground">{t('script.view.scenesHeading')}</h2>
-          <div className="min-h-0 flex-1 overflow-auto">
-            {(editor || subView === 'storyboard') && (
-              <ScriptOutline
-                session={session}
-                projection={projection}
-                editor={editor}
-                format={format}
-                {...(subView === 'storyboard'
-                  ? {
-                      // Outside the editor the outline mirrors the canvas: the
-                      // current item is the canvas's open scene (none on the
-                      // board/table), clicking a scene opens it in the canvas.
-                      selectedSceneId:
-                        route.name === 'storyboard' && route.tab === 'canvas'
-                          ? ((route.sceneId ?? null) as SceneId | null)
-                          : null,
-                      onSelectScene: (sceneId: SceneId) =>
-                        navigate({ name: 'storyboard', episodeId, tab: 'canvas', sceneId }),
-                    }
-                  : {})}
-              />
-            )}
+        {medium === 'series' ? (
+          <EpisodeSwitcher
+            episodeId={episodeId}
+            target={subView === 'outline' ? 'outline' : 'script'}
+            onEpisodeDeleted={(id) => {
+              void deleteEpisodeOutline(session.dramaId, id).catch(() => {})
+            }}
+          />
+        ) : (
+          <div className="border-b border-border px-3 py-3">
+            <p className="text-xs font-medium tracking-[0.14em] text-muted-foreground uppercase">
+              {t('script.view.filmScope')}
+            </p>
+            <p className="mt-1 text-sm">{t('script.view.filmScopeHint')}</p>
           </div>
-        </div>
+        )}
+        {(subView === 'script' || subView === 'storyboard') && (
+          <div className="flex min-h-0 flex-1 flex-col px-2 py-2" data-testid="script-outline-sidebar">
+            <h2 className="px-0.5 pb-3 text-sm font-medium text-muted-foreground">{t('script.view.scenesHeading')}</h2>
+            <div className="min-h-0 flex-1 overflow-auto">
+              {(editor || subView === 'storyboard') && (
+                <ScriptOutline
+                  session={session}
+                  projection={projection}
+                  editor={editor}
+                  format={format}
+                  {...(subView === 'storyboard'
+                    ? {
+                        // Outside the editor the outline mirrors the canvas: the
+                        // current item is the canvas's open scene (none on the
+                        // board/table), clicking a scene opens it in the canvas.
+                        selectedSceneId:
+                          route.name === 'storyboard' && route.tab === 'canvas'
+                            ? ((route.sceneId ?? null) as SceneId | null)
+                            : null,
+                        onSelectScene: (sceneId: SceneId) =>
+                          navigate({ name: 'storyboard', episodeId, tab: 'canvas', sceneId }),
+                      }
+                    : {})}
+                />
+              )}
+            </div>
+          </div>
+        )}
+        {subView === 'outline' && (
+          <div className="flex min-h-0 flex-1 flex-col px-3 py-4 text-xs leading-5 text-muted-foreground">
+            {t('outline.series.sidebarHint')}
+          </div>
+        )}
+        {subView === 'blueprint' && (
+          <div className="flex min-h-0 flex-1 flex-col px-3 py-4 text-xs leading-5 text-muted-foreground">
+            {t('outline.film.sidebarHint')}
+          </div>
+        )}
       </aside>
       <section className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
-        {subView === 'storyboard' ? (
+        {subView === 'outline' ? (
+          <SeriesOutlineView episodeId={episodeId} />
+        ) : subView === 'blueprint' ? (
+          <FilmBlueprintView medium={medium} />
+        ) : subView === 'storyboard' ? (
           <StoryboardPage episodeId={episodeId} />
         ) : historyOpen ? (
           <div className="flex min-h-0 flex-1 flex-col" data-testid="script-history-preview">

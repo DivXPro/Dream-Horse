@@ -130,7 +130,7 @@ export const SceneHeading = Node.create({
       intExt: { default: 'INT', rendered: false },
       locationId: { default: null, rendered: false },
       timeOfDay: { default: '', rendered: false },
-      status: { default: 'draft', rendered: false },
+      omitted: { default: false, rendered: false },
     }
   },
   parseHTML() {
@@ -143,7 +143,9 @@ export const SceneHeading = Node.create({
           intExt: (el as HTMLElement).getAttribute('data-int-ext'),
           locationId: (el as HTMLElement).getAttribute('data-location-id'),
           timeOfDay: (el as HTMLElement).getAttribute('data-time-of-day'),
-          status: (el as HTMLElement).getAttribute('data-status'),
+          omitted:
+            (el as HTMLElement).getAttribute('data-omitted') === 'true' ||
+            (el as HTMLElement).getAttribute('data-status') === 'omitted',
         }),
       },
     ]
@@ -158,7 +160,7 @@ export const SceneHeading = Node.create({
         'data-int-ext': node.attrs.intExt ?? '',
         'data-location-id': node.attrs.locationId ?? '',
         'data-time-of-day': node.attrs.timeOfDay ?? '',
-        'data-status': node.attrs.status ?? 'draft',
+        'data-omitted': node.attrs.omitted ? 'true' : 'false',
       }),
       0,
     ]

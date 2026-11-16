@@ -367,6 +367,227 @@
   }
 }
 
+.outline-page {
+  --dl-paper-bg: #fafaf8;
+  --dl-desk-bg: transparent;
+  --dl-page-width: min(816px, calc(100% - 48px));
+  --dl-page-height: 1056px;
+  --dl-page-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.08),
+    0 8px 24px rgba(0, 0, 0, 0.10);
+}
+
+.dark .outline-page {
+  --dl-paper-bg: var(--card, #232323);
+  --dl-desk-bg: var(--background, #161616);
+  --dl-page-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.4),
+    0 8px 24px rgba(0, 0, 0, 0.5);
+}
+
+.outline-paper {
+  --dl-font-family:
+    'Courier New',
+    Courier,
+    'Noto Serif SC',
+    'Songti SC',
+    'Songti TC',
+    SimSun,
+    serif;
+  padding: 16px 0 64px;
+}
+
+.outline-paper .dl-paper {
+  --dl-paper-gutter: 0px;
+}
+
+.outline-document-title {
+  margin:
+    var(--dl-page-margin-top, 32px)
+    var(--dl-page-margin-right, 96px)
+    1.5rem
+    var(--dl-page-margin-left, 96px);
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0.75rem;
+  color: var(--muted-foreground);
+  font-family: var(--dl-font-family);
+  font-size: 1.5rem;
+  font-weight: 500;
+  line-height: 1.5;
+  user-select: none;
+}
+
+.outline-markdown-editor,
+.outline-markdown-source {
+  min-height: var(--dl-page-height);
+  color: var(--foreground);
+  font-size: 1rem;
+  line-height: 1.9;
+  outline: none;
+}
+
+.outline-markdown-editor {
+  cursor: text;
+  font-family: var(--dl-font-family);
+}
+
+.outline-markdown-editor p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--muted-foreground);
+  pointer-events: none;
+  white-space: pre-wrap;
+}
+
+.outline-markdown-source {
+  display: block;
+  width: 100%;
+  resize: none;
+  border: 0;
+  background: transparent;
+  padding: 32px 96px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.875rem;
+  line-height: 1.9;
+}
+
+.outline-selection-toolbar {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--popover);
+  padding: 4px;
+  color: var(--popover-foreground);
+  box-shadow:
+    0 4px 12px rgba(0, 0, 0, 0.08),
+    0 12px 32px rgba(0, 0, 0, 0.10);
+  visibility: hidden;
+  animation: outline-toolbar-in 150ms ease-out;
+}
+
+.outline-selection-toolbar[data-positioned='true'] {
+  visibility: visible;
+}
+
+.outline-toolbar-divider {
+  width: 1px;
+  height: 18px;
+  margin: 0 3px;
+  background: var(--border);
+}
+
+.outline-selection-toolbar button[data-active],
+.outline-selection-toolbar button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+@keyframes outline-toolbar-in {
+  from { opacity: 0; transform: translateY(3px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.outline-markdown-editor > :first-child {
+  margin-top: 0;
+}
+
+.outline-markdown-editor h1 {
+  margin: 0 0 1rem;
+  font-size: 1.875rem;
+  font-weight: 600;
+  line-height: 1.45;
+  letter-spacing: -0.025em;
+}
+
+.outline-markdown-editor p {
+  margin: 0 0 1rem;
+}
+
+.outline-markdown-editor h2 {
+  margin: 1.75rem 0 0.75rem;
+  color: var(--foreground);
+  font-size: 1.375rem;
+  font-weight: 600;
+  line-height: 1.45;
+  letter-spacing: -0.02em;
+}
+
+.outline-markdown-editor h3 {
+  margin: 1.5rem 0 0.5rem;
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.55;
+}
+
+.outline-markdown-editor blockquote {
+  margin: 1rem 0;
+  border-left: 3px solid var(--foreground);
+  padding-left: 1rem;
+}
+
+.outline-markdown-editor blockquote p {
+  margin: 0.25rem 0;
+}
+
+.outline-markdown-editor hr {
+  margin: 2rem 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.outline-markdown-editor ul {
+  margin: 0.75rem 0 1rem;
+  padding-left: 1.5rem;
+  list-style: disc;
+}
+
+.outline-markdown-editor ol {
+  margin: 0.75rem 0 1rem;
+  padding-left: 1.5rem;
+  list-style: decimal;
+}
+
+.outline-markdown-editor li {
+  margin: 0.25rem 0;
+}
+
+.outline-markdown-editor li > p {
+  margin: 0;
+}
+
+.outline-markdown-editor strong {
+  font-weight: 600;
+}
+
+@media (max-width: 720px) {
+  .outline-page {
+    --dl-page-width: calc(100% - 24px);
+  }
+
+  .outline-document-title {
+    margin-right: 48px;
+    margin-left: 48px;
+  }
+
+  .outline-paper .dl-paper .outline-markdown-editor,
+  .outline-markdown-source {
+    padding-right: 48px;
+    padding-left: 48px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .outline-selection-toolbar {
+    animation: none;
+  }
+}
+
+
 /* PI Agent 思考指示器——matrix-dot-loader(transitions.dev P33)同款配方:
    4×4 的 2px 点阵共享一个 1200ms 颜色脉冲,逐点 animation-delay 错相。
    采用 centre-pulse 变体:内圈 4 点先亮,外圈 12 点滞后 192ms 跟进。

@@ -1,5 +1,11 @@
 import { createContext, useContext } from 'react'
-import type { AssetStore, EntityStore, PersistenceHandle, DramaSession } from '@dreamloom/script-core'
+import type {
+  AssetStore,
+  DramaMedium,
+  EntityStore,
+  PersistenceHandle,
+  DramaSession,
+} from '@dreamloom/script-core'
 import type { VideoGenClientConfig } from './videogen/useVideoGenJobs.js'
 import type { ImageGenClientConfig } from './imagegen/useImageGenJobs.js'
 import type { AgentClientConfig } from './agent/api.js'
@@ -10,6 +16,8 @@ import type { HistoryRecorder } from './agent/history/recorder.js'
  */
 export type AppRuntime = {
   dramaId: string
+  dramaName?: string
+  medium?: DramaMedium
   selectDrama?: (dramaId: string) => void
   session: DramaSession
   entityStore: EntityStore

@@ -30,14 +30,14 @@ describe('scene-number OMITTED menu', () => {
     fireEvent.click(secondSceneNo())
     fireEvent.click(await screen.findByText('标记为 OMITTED'))
     await nextTick()
-    expect(session.getScene('scene_002' as SceneId)?.status).toBe('omitted')
+    expect(session.getScene('scene_002' as SceneId)?.omitted).toBe(true)
     expect(secondSceneNo().textContent).toBe('OMITTED')
 
     // 再点一次 → 取消 OMITTED,场号恢复(回到 draft)。
     fireEvent.click(secondSceneNo())
     fireEvent.click(await screen.findByText('取消 OMITTED'))
     await nextTick()
-    expect(session.getScene('scene_002' as SceneId)?.status).toBe('draft')
+    expect(session.getScene('scene_002' as SceneId)?.omitted).toBe(false)
     expect(secondSceneNo().textContent).toBe('2.')
 
     editor.destroy()

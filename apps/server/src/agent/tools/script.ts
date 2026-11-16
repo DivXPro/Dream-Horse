@@ -17,8 +17,8 @@ const STORYBOARD_PEOPLE_POLICY: LocalizedText = {
 /** 各客户端剧本工具的双语 description(zh-CN 为迁移前原文,逐字保留)。 */
 const DESCRIPTIONS = {
   read_script: {
-    'zh-CN': '读取剧本文档结构:剧集、场景(标题/状态)、各块(动作行/台词)的文本。创作顾问与自动分镜前必调。',
-    en: 'Read the script document structure: episodes, scenes (title/status), and the text of each block (action/dialogue). Always call this before advising on the story or generating storyboards.',
+    'zh-CN': '读取剧本文档结构:剧集、场景(标题/OMITTED 标记)、各块(动作行/台词)的文本。创作顾问与自动分镜前必调。',
+    en: 'Read the script document structure: episodes, scenes (title/OMITTED marker), and the text of each block (action/dialogue). Always call this before advising on the story or generating storyboards.',
   },
   create_scene: {
     'zh-CN': '在指定剧集中创建新场景(场景标题块 + 空动作行);location 给地点名即可,字典中不存在的场地会自动创建并关联',
@@ -47,10 +47,10 @@ const DESCRIPTIONS = {
     'zh-CN': '新建人物并指派到指定的角色 cue 块(台词归属)',
     en: 'Create a new character and assign it to the given character cue block (dialogue attribution).',
   },
-  set_scene_status: {
+  set_scene_omitted: {
     'zh-CN':
-      '设置场景工作流状态(outline/draft/final)或 omitted 排版标记。只改标题/场号显示,不删除正文;场次通过普通编辑删除块时一并清理关联数据。',
-    en: "Set a scene's workflow status (outline/draft/final) or the omitted layout marker. Only changes the heading/scene-number display, never deletes content; scenes are cleaned up with their related data when blocks are deleted through normal editing.",
+      '设置场次是否以 OMITTED 参与排版。只改标题/场号显示,不删除正文;场次通过普通编辑删除块时一并清理关联数据。',
+    en: 'Set whether a scene is OMITTED from layout. Only changes the heading/scene-number display, never deletes content; scenes are cleaned up with their related data when blocks are deleted through normal editing.',
   },
   move_block: {
     'zh-CN': '把一个非场景标题块移动到另一个场景',
@@ -253,11 +253,11 @@ export function clientScriptToolDeclarations(locale: AgentLocale = 'zh-CN') {
       }),
     }),
 
-    set_scene_status: clientTool({
-      description: desc('set_scene_status', locale),
+    set_scene_omitted: clientTool({
+      description: desc('set_scene_omitted', locale),
       inputSchema: z.object({
         sceneId: z.string(),
-        status: z.enum(['outline', 'draft', 'final', 'omitted']),
+        omitted: z.boolean(),
       }),
     }),
 

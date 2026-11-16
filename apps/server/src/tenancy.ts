@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
+import type { DramaMedium } from '@dreamloom/script-core'
 import type { Db } from './db/index.js'
 import { dramas } from './db/schema.js'
 import { LOCAL_USER_ID } from './identity.js'
@@ -10,10 +11,11 @@ export async function registerDrama(
   id: string,
   name = id,
   userId = LOCAL_USER_ID,
+  medium: DramaMedium = 'series',
 ): Promise<void> {
   const existing = await db.select({ id: dramas.id }).from(dramas).where(eq(dramas.id, id))
   if (existing.length > 0) return
-  await db.insert(dramas).values({ id, userId, name, createdAt: Date.now() })
+  await db.insert(dramas).values({ id, userId, name, medium, createdAt: Date.now() })
 }
 
 /** 当前请求的租户上下文:已校验的剧目 + 当前身份(单机=固定本地用户)。 */

@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { toast } from 'sonner'
 import { SELECTION_CHANGE_EVENT } from '@dreamloom/script-react'
@@ -9,9 +9,24 @@ import { createTestRuntime, renderWithRuntime } from '../../test/helpers.js'
 import { AppRuntimeContext } from '../runtime.js'
 import type { AgentClientConfig } from '../agent/api.js'
 import { requestDiff, requestHideDiff } from '../agent/history/diff-request.js'
+import { setWritingEntry } from '../dramas/api.js'
 
 vi.mock('sonner', () => ({
   toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
+}))
+vi.mock('../dramas/api.js', () => ({
+  setWritingEntry: vi.fn().mockResolvedValue(undefined),
+}))
+vi.mock('../outline/api.js', () => ({
+  listEpisodeOutlines: vi.fn().mockResolvedValue([]),
+  saveEpisodeOutline: vi.fn().mockResolvedValue(undefined),
+  deleteEpisodeOutline: vi.fn().mockResolvedValue(undefined),
+  getFilmBlueprint: vi.fn().mockResolvedValue({ blueprint: null, beats: [] }),
+  saveFilmBlueprint: vi.fn().mockResolvedValue(undefined),
+  createFilmBeat: vi.fn(),
+  updateFilmBeat: vi.fn(),
+  deleteFilmBeat: vi.fn(),
+  reorderFilmBeats: vi.fn(),
 }))
 
 /** Same runtime, plus an agent so the history hooks actually hit the API. */
@@ -50,6 +65,40 @@ function json(body: unknown, status = 200): Response {
 
 beforeEach(() => {
   location.hash = '#/dramas/dreamloom'
+  vi.mocked(setWritingEntry).mockClear()
+})
+
+test('剧集写作子导航显示大纲，并保留分集导航', () => {
+  renderWithRuntime(<ScriptView />)
+
+  const subnav = screen.getByTestId('script-subnav')
+  expect(within(subnav).getByRole('tab', { name: '大纲' })).toBeInTheDocument()
+  expect(within(subnav).queryByRole('tab', { name: '蓝图' })).not.toBeInTheDocument()
+  expect(screen.getByTestId('episode-switcher')).toBeInTheDocument()
+})
+
+test('电影写作子导航显示蓝图，并隐藏分集导航', () => {
+  const runtime = { ...createTestRuntime(), medium: 'film' as const }
+  render(
+    <AppRuntimeContext.Provider value={runtime}>
+      <ScriptView />
+    </AppRuntimeContext.Provider>,
+  )
+
+  const subnav = screen.getByTestId('script-subnav')
+  expect(within(subnav).getByRole('tab', { name: '蓝图' })).toBeInTheDocument()
+  expect(within(subnav).queryByRole('tab', { name: '大纲' })).not.toBeInTheDocument()
+  expect(screen.queryByTestId('episode-switcher')).not.toBeInTheDocument()
+  expect(screen.getByText('电影 · 全片')).toBeInTheDocument()
+})
+
+test('切换写作子导航会记录下次打开的工作区', async () => {
+  renderWithRuntime(<ScriptView />)
+
+  fireEvent.click(within(screen.getByTestId('script-subnav')).getByRole('tab', { name: '大纲' }))
+  expect(location.hash).toBe('#/dramas/dreamloom/outline/episode_001')
+  expect(setWritingEntry).toHaveBeenCalledWith('dreamloom', 'outline')
+  expect(await screen.findByTestId('series-outline-view')).toBeInTheDocument()
 })
 
 test('剧本初始只显示固定工具条，信息面板处于关闭状态', () => {

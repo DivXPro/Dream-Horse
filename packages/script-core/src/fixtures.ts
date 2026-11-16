@@ -24,7 +24,7 @@ export function seedFeatureFilm(): DramaSnapshot {
             intExt: 'INT',
             locationId: 'location_001',
             timeOfDay: '夜',
-            status: 'draft',
+            omitted: false,
             text: '内景. 旧货码头 - 夜',
           },
           {
@@ -50,7 +50,7 @@ export function seedFeatureFilm(): DramaSnapshot {
             intExt: 'EXT',
             locationId: 'location_002',
             timeOfDay: '日',
-            status: 'draft',
+            omitted: false,
             text: '外景. 茶馆后门 - 日',
           },
           {
@@ -65,7 +65,7 @@ export function seedFeatureFilm(): DramaSnapshot {
             intExt: 'INT',
             locationId: 'location_001',
             timeOfDay: '黄昏',
-            status: 'draft',
+            omitted: false,
             text: '内景. 旧货码头 - 黄昏',
           },
           {

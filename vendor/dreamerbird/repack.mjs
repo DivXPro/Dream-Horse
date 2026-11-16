@@ -28,7 +28,7 @@ import { fileURLToPath } from 'node:url'
 const HERE = fileURLToPath(new URL('.', import.meta.url))
 const OUT_DIR = resolve(HERE)
 const WORKSPACE_VERSIONS = {
-  '@dreamerbird/camera-studio': '0.2.0',
+  '@dreamerbird/camera-studio': '0.4.0',
   '@dreamerbird/core': '1.0.0',
   '@dreamerbird/dataverse': '1.0.0',
   '@dreamerbird/r3f': '1.0.0',

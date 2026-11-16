@@ -8,11 +8,10 @@ import type {
   IntExt,
   LocationId,
   SceneId,
-  SceneStatus,
   ScriptFormatConfig,
   DramaSession,
 } from '@dreamloom/script-core'
-import { setSceneStatus } from '@dreamloom/script-core'
+import { setSceneOmitted } from '@dreamloom/script-core'
 import { deriveSceneNumber, parseHeadingFields, shortIntExt } from '../editor/format.js'
 import type { SceneRef } from '../editor/format.js'
 import { applySceneHeadingFields } from './heading-editor/apply-fields.js'
@@ -422,10 +421,10 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
   const hidden = config ? config.minimal || !config.showSceneNumbers : false
   const sceneId = node.attrs.sceneId as SceneId | null
   const live = sceneId ? session?.getScene(sceneId) : undefined
-  const status = (live?.status ?? node.attrs.status) as SceneStatus
+  const omitted = live?.omitted ?? Boolean(node.attrs.omitted)
   let numberText = ''
   if (config && !hidden) {
-    if (status === 'omitted') {
+    if (omitted) {
       numberText = config.omittedText
     } else {
       const number = computeSceneNumber(editor, node, config)
@@ -434,15 +433,15 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
     }
   }
 
-  // 场号菜单:仅 OMITTED 开关。取消省略回到 draft(状态不记忆省略前的值)。
+  // 场号菜单:仅 OMITTED 开关。取消省略即恢复正常场号。
   const [numberMenuOpen, setNumberMenuOpen] = useState(false)
   const toggleOmitted = () => {
-    // `setSceneStatus` writes the real scene row behind the preview's session:
+    // `setSceneOmitted` writes the real scene row behind the preview's session:
     // never from a read-only editor.
     if (!editor.isEditable || !session || !sceneId || !live) return
-    const result = setSceneStatus(session, {
+    const result = setSceneOmitted(session, {
       sceneId,
-      status: live.status === 'omitted' ? 'draft' : 'omitted',
+      omitted: !live.omitted,
     })
     if (result.ok) setNumberMenuOpen(false)
   }
@@ -534,7 +533,7 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
                     contentEditable={false}
                     role="button"
                     aria-label={
-                      status === 'omitted'
+                      omitted
                         ? tEditor('heading.numberAria.omitted')(numberText)
                         : tEditor('heading.numberAria.normal')(numberText)
                     }
@@ -552,7 +551,7 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
                 >
                   <Menu.Popup className="dl-option-popup dl-scene-no-popup">
                     <Menu.Item className="dl-option-item" onClick={toggleOmitted}>
-                      {status === 'omitted' ? tEditor('heading.number.unmark') : tEditor('heading.number.mark')}
+                      {omitted ? tEditor('heading.number.unmark') : tEditor('heading.number.mark')}
                     </Menu.Item>
                   </Menu.Popup>
                 </Menu.Positioner>

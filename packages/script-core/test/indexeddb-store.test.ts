@@ -193,7 +193,7 @@ describe('indexeddb persistence', () => {
       intExt: 'INT',
       locationId: null,
       timeOfDay: '',
-      status: 'draft',
+      omitted: false,
       text: '',
     }
     const store = memorySnapshotStore(

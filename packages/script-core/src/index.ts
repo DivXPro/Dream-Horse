@@ -19,7 +19,7 @@ export {
   moveBlock,
   redo,
   renameEpisode,
-  setSceneStatus,
+  setSceneOmitted,
   undo,
   updateBlockText,
   updateBlockTextRange,

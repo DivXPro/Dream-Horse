@@ -10,14 +10,14 @@ pinned via `pnpm.overrides` in the root `package.json`.
 - Source repo: `/Users/huhui/Projects/theatre` (local monorepo; not committed
   anywhere DreamLoom can fetch from).
 - Source commit the current tarballs were packed from:
-  `ab124576112e0ddac9242cf3a887346257f8bef5`
-- Pack date: 2026-11-07
+  `77229f088681aabb43181daf46a0eccec1dac0c6`
+- Pack date: 2026-11-14
 
 ## Vendored packages
 
 | Package                      | Version | License        | Role in web build            |
 | ---------------------------- | ------- | -------------- | ---------------------------- |
-| `@dreamerbird/camera-studio` | 0.2.0   | Apache-2.0     | direct dep (stage feature)   |
+| `@dreamerbird/camera-studio` | 0.4.0   | Apache-2.0     | direct dep (stage feature)   |
 | `@dreamerbird/core`          | 1.0.0   | Apache-2.0     | direct dep                   |
 | `@dreamerbird/r3f`           | 1.0.0   | Apache-2.0     | direct dep                   |
 | `@dreamerbird/studio`        | 1.0.0   | AGPL-3.0-only  | direct dep                   |

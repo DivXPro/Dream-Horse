@@ -142,7 +142,7 @@ export function buildConvertedNode(
         intExt: 'INT',
         locationId: null,
         timeOfDay: '',
-        status: 'draft',
+        omitted: false,
       })
     }
     const locationId = parsed.location
@@ -155,7 +155,7 @@ export function buildConvertedNode(
         intExt: parsed.intExt,
         locationId,
         timeOfDay: parsed.timeOfDay,
-        status: 'draft',
+        omitted: false,
       },
       [schema.text(text)],
     )

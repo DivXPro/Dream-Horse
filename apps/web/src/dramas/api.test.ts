@@ -1,5 +1,17 @@
 import { expect, test, vi } from 'vitest'
-import { renameDrama } from './api.js'
+import { createDrama, renameDrama } from './api.js'
+
+test('createDrama sends the selected medium', async () => {
+  const drama = { id: 'film_1', name: '雾中列车', medium: 'film', createdAt: 9 }
+  const fetchFn = vi.fn().mockResolvedValue(new Response(JSON.stringify(drama), { status: 201 }))
+
+  await expect(createDrama('雾中列车', 'film', fetchFn)).resolves.toEqual(drama)
+  expect(fetchFn).toHaveBeenCalledWith('/api/dramas', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: '雾中列车', medium: 'film' }),
+  })
+})
 
 test('renameDrama sends PATCH and returns the updated summary', async () => {
   const drama = { id: 'drama 1', name: '新名称', createdAt: 7 }

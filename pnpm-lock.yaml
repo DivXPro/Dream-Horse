@@ -5,7 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@dreamerbird/camera-studio': file:vendor/dreamerbird/dreamerbird-camera-studio-0.2.0.tgz
+  '@dreamerbird/camera-studio': file:vendor/dreamerbird/dreamerbird-camera-studio-0.4.0.tgz
   '@dreamerbird/core': file:vendor/dreamerbird/dreamerbird-core-1.0.0.tgz
   '@dreamerbird/dataverse': file:vendor/dreamerbird/dreamerbird-dataverse-1.0.0.tgz
   '@dreamerbird/r3f': file:vendor/dreamerbird/dreamerbird-r3f-1.0.0.tgz
@@ -214,8 +214,8 @@ importers:
         specifier: ^3.2.2
         version: 3.2.2(react@19.2.8)
       '@dreamerbird/camera-studio':
-        specifier: file:../../vendor/dreamerbird/dreamerbird-camera-studio-0.2.0.tgz
-        version: file:vendor/dreamerbird/dreamerbird-camera-studio-0.2.0.tgz(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1))(@types/node@22.20.1)(@types/react@19.2.18)(@types/three@0.186.0)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1)
+        specifier: file:../../vendor/dreamerbird/dreamerbird-camera-studio-0.4.0.tgz
+        version: file:vendor/dreamerbird/dreamerbird-camera-studio-0.4.0.tgz(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1))(@types/node@22.20.1)(@types/react@19.2.18)(@types/three@0.186.0)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1)
       '@dreamerbird/core':
         specifier: file:../../vendor/dreamerbird/dreamerbird-core-1.0.0.tgz
         version: file:vendor/dreamerbird/dreamerbird-core-1.0.0.tgz
@@ -231,6 +231,9 @@ importers:
       '@dreamloom/script-react':
         specifier: workspace:*
         version: link:../../packages/script-react
+      '@floating-ui/dom':
+        specifier: 1.8.0
+        version: 1.8.0
       '@fontsource-variable/geist':
         specifier: ^5.3.0
         version: 5.3.0
@@ -249,6 +252,36 @@ importers:
       '@tiptap/core':
         specifier: ^3.0.0
         version: 3.29.2(@tiptap/pm@3.29.2)
+      '@tiptap/extension-blockquote':
+        specifier: 3.29.2
+        version: 3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2))(@tiptap/pm@3.29.2)
+      '@tiptap/extension-bold':
+        specifier: 3.29.2
+        version: 3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2))
+      '@tiptap/extension-document':
+        specifier: 3.29.2
+        version: 3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2))
+      '@tiptap/extension-hard-break':
+        specifier: 3.29.2
+        version: 3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2))
+      '@tiptap/extension-heading':
+        specifier: 3.29.2
+        version: 3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2))
+      '@tiptap/extension-horizontal-rule':
+        specifier: 3.29.2
+        version: 3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2))(@tiptap/pm@3.29.2)
+      '@tiptap/extension-italic':
+        specifier: 3.29.2
+        version: 3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2))
+      '@tiptap/extension-list':
+        specifier: 3.29.2
+        version: 3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2))(@tiptap/pm@3.29.2)
+      '@tiptap/extension-paragraph':
+        specifier: 3.29.2
+        version: 3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2))
+      '@tiptap/extension-text':
+        specifier: 3.29.2
+        version: 3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2))
       '@tiptap/extensions':
         specifier: 3.29.2
         version: 3.29.2(@tiptap/core@3.29.2(@tiptap/pm@3.29.2))(@tiptap/pm@3.29.2)
@@ -258,6 +291,9 @@ importers:
       '@tiptap/react':
         specifier: ^3.0.0
         version: 3.29.2(@floating-ui/dom@1.8.0)(@tiptap/core@3.29.2(@tiptap/pm@3.29.2))(@tiptap/pm@3.29.2)(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@types/mdast':
+        specifier: ^4.0.4
+        version: 4.0.4
       '@xyflow/react':
         specifier: ^12.11.6
         version: 12.11.6(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -282,6 +318,12 @@ importers:
       i18next-browser-languagedetector:
         specifier: ^8.3.0
         version: 8.3.0
+      mdast-util-from-markdown:
+        specifier: ^2.0.3
+        version: 2.0.3
+      mdast-util-to-markdown:
+        specifier: ^2.1.2
+        version: 2.1.2
       motion:
         specifier: ^13.4.4
         version: 13.4.4(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -807,9 +849,9 @@ packages:
   '@dotenvx/primitives@0.8.0':
     resolution: {integrity: sha512-VYJy0uhFm9zTJ1TxBaW/pA8bjbOM/OttaNMwZ1RHG4JKyRG7DhSdiqD1ipQoAyoD22olUtxbP78W9xY3Wd11bg==}
 
-  '@dreamerbird/camera-studio@file:vendor/dreamerbird/dreamerbird-camera-studio-0.2.0.tgz':
-    resolution: {integrity: sha512-x4FKx7Pn/EmPEZWryU6E3LzYlYFUbRvM1t2BKaGLyuoiZTY2WZbTlff7rs96lfhjFMpjSYYdjXBFzVUwHep/Ig==, tarball: file:vendor/dreamerbird/dreamerbird-camera-studio-0.2.0.tgz}
-    version: 0.2.0
+  '@dreamerbird/camera-studio@file:vendor/dreamerbird/dreamerbird-camera-studio-0.4.0.tgz':
+    resolution: {integrity: sha512-YvJMLbi3T69p/ELRyBNrWhqjAT9aq0ZeQHE1WnpvS8AQvKHNEbWsEJbz7vZfZecmjQk+Vag3YtdVsq+e2Q3N3g==, tarball: file:vendor/dreamerbird/dreamerbird-camera-studio-0.4.0.tgz}
+    version: 0.4.0
     peerDependencies:
       '@react-three/fiber': ^9.0.0
       react: '>=19'
@@ -7106,7 +7148,7 @@ snapshots:
 
   '@dotenvx/primitives@0.8.0': {}
 
-  '@dreamerbird/camera-studio@file:vendor/dreamerbird/dreamerbird-camera-studio-0.2.0.tgz(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1))(@types/node@22.20.1)(@types/react@19.2.18)(@types/three@0.186.0)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1)':
+  '@dreamerbird/camera-studio@file:vendor/dreamerbird/dreamerbird-camera-studio-0.4.0.tgz(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1))(@types/node@22.20.1)(@types/react@19.2.18)(@types/three@0.186.0)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1)':
     dependencies:
       '@dreamerbird/dataverse': file:vendor/dreamerbird/dreamerbird-dataverse-1.0.0.tgz
       '@dreamerbird/r3f': file:vendor/dreamerbird/dreamerbird-r3f-1.0.0.tgz(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.185.1)

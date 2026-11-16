@@ -16,7 +16,7 @@ import { errorText } from '@/i18n/ui-error.js'
 import { useHashRoute } from '../router.js'
 import type { AppRoute } from '../router.js'
 import { AppRuntimeContext } from '../runtime.js'
-import { listDramas } from '../dramas/api.js'
+import { getWritingEntry, listDramas } from '../dramas/api.js'
 import type { DramaSummary } from '../dramas/api.js'
 import { ScriptView } from '../views/ScriptView.js'
 import { CharactersView } from '../views/CharactersView.js'
@@ -33,6 +33,7 @@ import { PiChat } from '../agent/PiChat.js'
 import { Toaster } from './ui/sonner.js'
 import { AccountMenu } from './AccountMenu.js'
 import { StageEditorErrorBoundary } from '../stage/StageEditorErrorBoundary.js'
+import { WritingStartView } from '../views/WritingStartView.js'
 
 const StageEditorView = lazy(() => import('../views/StageEditorView.js').then((module) => ({
   default: module.StageEditorView,
@@ -117,14 +118,24 @@ export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) 
     if (!id) return
     onSelectDrama?.(id)
     runtime?.selectDrama?.(id)
-    navigate({ name: 'script', dramaId: id })
+    void getWritingEntry(id)
+      .then((entry) => {
+        navigate(entry === 'script'
+          ? { name: 'script', dramaId: id }
+          : entry === 'outline'
+            ? { name: 'outline', dramaId: id }
+            : entry === 'blueprint'
+              ? { name: 'blueprint', dramaId: id }
+              : { name: 'start', dramaId: id })
+      })
+      .catch(() => navigate({ name: 'start', dramaId: id }))
   }
 
   const onCreated = (drama: DramaSummary) => {
     setDramas((current) => [drama, ...current.filter((item) => item.id !== drama.id)])
     onSelectDrama?.(drama.id)
     runtime?.selectDrama?.(drama.id)
-    navigate({ name: 'script', dramaId: drama.id })
+    navigate({ name: 'start', dramaId: drama.id })
   }
 
   const onDramaRenamed = (updated: DramaSummary) => {
@@ -283,6 +294,13 @@ export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) 
                     <DropdownMenuItem onClick={() => setCreateOpen(true)}>
                       <Plus /> {t('shell.dramas.create')}
                     </DropdownMenuItem>
+                    {currentDrama && (
+                      <DropdownMenuItem
+                        onClick={() => navigate({ name: 'start', dramaId: currentDrama.id })}
+                      >
+                        <FilmReel /> {t('shell.dramas.startPoint')}
+                      </DropdownMenuItem>
+                    )}
                     <DropdownMenuItem onClick={() => navigate({ name: 'dramas' })}>
                       <FolderOpen /> {t('shell.dramas.viewAll')}
                     </DropdownMenuItem>
@@ -296,7 +314,11 @@ export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) 
                 {moduleItems.map((item) => {
                   const active =
                     item.route.name === 'script'
-                      ? route.name === 'script' || route.name === 'storyboard'
+                      ? route.name === 'script' ||
+                        route.name === 'storyboard' ||
+                        route.name === 'start' ||
+                        route.name === 'outline' ||
+                        route.name === 'blueprint'
                       : route.name === item.route.name
                   const Icon = item.icon
                   return (
@@ -320,7 +342,16 @@ export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) 
             </header>
             <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
               <main className="min-h-0 min-w-0 flex-1 overflow-hidden">
-                {(route.name === 'script' || route.name === 'storyboard') && <ScriptView />}
+                {route.name === 'start' && (
+                  <WritingStartView
+                    dramaName={currentDrama?.name ?? t('shell.dramas.select')}
+                    medium={runtime?.medium ?? currentDrama?.medium ?? 'series'}
+                  />
+                )}
+                {(route.name === 'script' ||
+                  route.name === 'storyboard' ||
+                  route.name === 'outline' ||
+                  route.name === 'blueprint') && <ScriptView />}
                 {route.name === 'characters' && <CharactersView />}
                 {route.name === 'locations' && <LocationsView />}
                 {route.name === 'props' && <PropsView />}

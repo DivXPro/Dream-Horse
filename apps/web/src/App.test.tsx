@@ -210,13 +210,12 @@ test('顶部仅显示返回图标，点击回到剧本目录', async () => {
   expect(screen.queryByRole('heading', { name: '所有剧目' })).not.toBeInTheDocument()
 })
 
-test('显式 drama 路径进入第一集', async () => {
+test('显式 drama 路径进入创作起点页', async () => {
   location.hash = '#/dramas/dreamloom'
   render(<App />)
-  // fixture 第一集标题 暗河,场景大纲渲染即视为命中第一集。
-  expect(await screen.findByTestId('script-view')).toBeInTheDocument()
-  // 旧货码头 在大纲与正文场标中各出现一次,用 findAllByText 断言存在。
-  expect((await screen.findAllByText('旧货码头')).length).toBeGreaterThan(0)
+  expect(await screen.findByTestId('writing-start-view')).toBeInTheDocument()
+  expect(screen.getByTestId('start-script')).toBeInTheDocument()
+  expect(screen.getByTestId('start-outline')).toBeInTheDocument()
 })
 
 test('未知 episode id 回退第一集并保留 drama ID', async () => {
@@ -228,6 +227,7 @@ test('未知 episode id 回退第一集并保留 drama ID', async () => {
 })
 
 test('集切换器:新建集并切换,删除后回退第一集,最后一集删除禁用', async () => {
+  location.hash = '#/dramas/dreamloom/episodes/episode_001'
   render(<App />)
   expect(await screen.findByTestId('episode-switcher')).toBeInTheDocument()
 
@@ -290,6 +290,7 @@ test('人物徽章按全剧汇总(跨集合计)', async () => {
 })
 
 test('集切换器:行内重命名当前集,其他集保持可见,回车或失焦确认', async () => {
+  location.hash = '#/dramas/dreamloom/episodes/episode_001'
   render(<App />)
   expect(await screen.findByTestId('episode-switcher')).toBeInTheDocument()
   // 造出第二集,重命名时另一集的行不应消失。

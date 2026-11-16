@@ -193,6 +193,8 @@ export function App() {
     <AppRuntimeContext.Provider
       value={{
         dramaId: boot.dramaId,
+        dramaName: boot.dramaName,
+        medium: boot.medium,
         selectDrama,
         session: boot.session,
         entityStore: boot.entityStore,

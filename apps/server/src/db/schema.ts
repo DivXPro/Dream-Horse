@@ -1,5 +1,5 @@
 import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
-import type { StageBlobRef } from '@dreamloom/script-core'
+import type { DramaMedium, StageBlobRef } from '@dreamloom/script-core'
 import { LOCAL_USER_ID } from '../identity.js'
 
 /** 用户表:单机版只有一行固定本地用户(种子见 src/identity.ts)。 */
@@ -14,8 +14,54 @@ export const dramas = sqliteTable('dramas', {
   id: text('id').primaryKey(),
   userId: text('userId').notNull().default(LOCAL_USER_ID),
   name: text('name').notNull(),
+  medium: text('medium', { enum: ['film', 'series'] }).$type<DramaMedium>().notNull().default('series'),
   createdAt: integer('createdAt').notNull(),
 }, (t) => [index('dramas_user_idx').on(t.userId)])
+
+/** 剧集大纲的旁路数据。集名/顺序仍以 Loro 会话中的 episode 元数据为准。 */
+export const seriesEpisodeOutlines = sqliteTable(
+  'series_episode_outlines',
+  {
+    dramaId: text('dramaId').notNull(),
+    episodeId: text('episodeId').notNull(),
+    synopsis: text('synopsis').notNull().default(''),
+    durationMinutes: integer('durationMinutes'),
+    createdAt: integer('createdAt').notNull(),
+    updatedAt: integer('updatedAt').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.dramaId, t.episodeId] }),
+    index('series_episode_outlines_drama_updated_idx').on(t.dramaId, t.updatedAt),
+  ],
+)
+
+/** 电影的全片概览。一张蓝图对应一部电影。 */
+export const filmBlueprints = sqliteTable('film_blueprints', {
+  dramaId: text('dramaId').primaryKey(),
+  logline: text('logline').notNull().default(''),
+  synopsis: text('synopsis').notNull().default(''),
+  runtimeMinutes: integer('runtimeMinutes'),
+  createdAt: integer('createdAt').notNull(),
+  updatedAt: integer('updatedAt').notNull(),
+})
+
+/** 电影节拍。幕用 actLabel 分组，时间码只做节奏参考，不参与校验。 */
+export const filmBeats = sqliteTable(
+  'film_beats',
+  {
+    id: text('id').primaryKey(),
+    dramaId: text('dramaId').notNull(),
+    actLabel: text('actLabel').notNull().default('第一幕'),
+    sortOrder: integer('sortOrder').notNull(),
+    title: text('title').notNull(),
+    summary: text('summary').notNull().default(''),
+    beatType: text('beatType'),
+    approxMinute: integer('approxMinute'),
+    createdAt: integer('createdAt').notNull(),
+    updatedAt: integer('updatedAt').notNull(),
+  },
+  (t) => [index('film_beats_drama_order_idx').on(t.dramaId, t.sortOrder)],
+)
 
 export const dramaSnapshot = sqliteTable('drama_snapshot', {
   dramaId: text('dramaId').primaryKey(),

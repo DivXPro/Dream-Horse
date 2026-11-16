@@ -37,7 +37,7 @@
   },
   "pnpm": {
     "overrides": {
-      "@dreamerbird/camera-studio": "file:vendor/dreamerbird/dreamerbird-camera-studio-0.2.0.tgz",
+      "@dreamerbird/camera-studio": "file:vendor/dreamerbird/dreamerbird-camera-studio-0.4.0.tgz",
       "@dreamerbird/core": "file:vendor/dreamerbird/dreamerbird-core-1.0.0.tgz",
       "@dreamerbird/dataverse": "file:vendor/dreamerbird/dreamerbird-dataverse-1.0.0.tgz",
       "@dreamerbird/r3f": "file:vendor/dreamerbird/dreamerbird-r3f-1.0.0.tgz",

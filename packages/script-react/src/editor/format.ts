@@ -115,7 +115,7 @@ export function renderSceneHeading(
   config: ScriptFormatConfig,
   sceneNumber: number | null,
 ): string {
-  if (attrs.status === 'omitted') return config.omittedText
+  if (attrs.omitted) return config.omittedText
   const heading = renderSceneHeadingText(rawText, format)
   if (sceneNumber === null || config.minimal || !config.showSceneNumbers) return heading
   const label = config.numberingStyle === 'asian' ? `第${sceneNumber}场` : `${sceneNumber}.`
@@ -146,7 +146,7 @@ export function renderEpisodeText(
             intExt: block.intExt,
             locationId: block.locationId,
             timeOfDay: block.timeOfDay,
-            status: block.status,
+            omitted: block.omitted,
           },
           format,
           config,

@@ -51,7 +51,7 @@ test('keeps at most three blocks on each side', () => {
     intExt: 'INT',
     locationId: 'location_001',
     timeOfDay: '夜',
-    status: 'draft',
+    omitted: false,
     text: '内景. 旧货码头 - 夜',
   }
   const line = (n: number): ActionNode => ({

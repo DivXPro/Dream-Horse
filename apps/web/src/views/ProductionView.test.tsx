@@ -7,7 +7,7 @@ import {
   createDramaSession,
   seedFeatureFilm,
   seedFeatureFilmEntities,
-  setSceneStatus,
+  setSceneOmitted,
 } from '@dreamloom/script-core'
 import type {
   EntityStore,
@@ -2321,7 +2321,7 @@ describe('ProductionView 主题与 OMITTED 过滤', () => {
 
   test('OMITTED 场次默认不出现在场次导航', async () => {
     const { session, entityStore } = makeWorld()
-    setSceneStatus(session, { sceneId: 'scene_002' as SceneId, status: 'omitted' })
+    setSceneOmitted(session, { sceneId: 'scene_002' as SceneId, omitted: true })
     renderView(session, entityStore)
 
     const rail = await screen.findByTestId('scene-rail')
@@ -2335,7 +2335,7 @@ describe('ProductionView 主题与 OMITTED 过滤', () => {
 
   test('打开「显示已省略」后 OMITTED 场次置灰出现在导航,点选后画布照常显示', async () => {
     const { session, entityStore } = makeWorld()
-    setSceneStatus(session, { sceneId: 'scene_002' as SceneId, status: 'omitted' })
+    setSceneOmitted(session, { sceneId: 'scene_002' as SceneId, omitted: true })
     renderView(session, entityStore)
 
     const trigger = screen.getByTestId('production-show-omitted')

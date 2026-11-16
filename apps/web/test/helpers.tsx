@@ -14,6 +14,8 @@ import type { AppRuntime } from '../src/runtime.js'
 export function createTestRuntime(): AppRuntime {
   return {
     dramaId: 'dreamloom',
+    dramaName: '暗河',
+    medium: 'series',
     session: createDramaSession({ ...seedFeatureFilm(), dramaId: 'dreamloom' }),
     entityStore: createMemoryEntityStore(seedFeatureFilmEntities()),
     assetStore: {

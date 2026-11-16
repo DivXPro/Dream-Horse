@@ -34,13 +34,14 @@ describe('client script tools', () => {
   test('read_script projects episodes with scenes and blocks', async () => {
     const runtime = makeRuntime()
     const out = (await dispatchClientToolCall(runtime, 'read_script', {})) as {
-      episodes: { episodeId: string; title: string; scenes: { sceneId: string; heading: string; blocks: { blockId: string; type: string; text: string }[] }[] }[]
+      episodes: { episodeId: string; title: string; scenes: { sceneId: string; heading: string; omitted: boolean; blocks: { blockId: string; type: string; text: string }[] }[] }[]
     }
     expect(out.episodes.length).toBeGreaterThan(0)
     const first = out.episodes[0]!
     expect(first.title.length).toBeGreaterThan(0)
     expect(first.scenes.length).toBeGreaterThan(0)
     expect(first.scenes[0]!.heading.length).toBeGreaterThan(0)
+    expect(first.scenes[0]!.omitted).toBe(false)
   })
 
   test('read_script resolves cue names from the entity dictionary', async () => {
@@ -224,12 +225,12 @@ describe('client script tools', () => {
     ).rejects.toThrow(/delete_storyboard_shots failed/)
   })
 
-  test('set_scene_status updates the scene heading status', async () => {
+  test('set_scene_omitted updates the scene heading marker', async () => {
     const runtime = makeRuntime()
     const read = (await dispatchClientToolCall(runtime, 'read_script', {})) as { episodes: { scenes: { sceneId: string }[] }[] }
     const { sceneId } = read.episodes[0]!.scenes[0]!
-    await dispatchClientToolCall(runtime, 'set_scene_status', { sceneId, status: 'final' })
-    expect(runtime.session.getScene(sceneId as never)?.status).toBe('final')
+    await dispatchClientToolCall(runtime, 'set_scene_omitted', { sceneId, omitted: true })
+    expect(runtime.session.getScene(sceneId as never)?.omitted).toBe(true)
   })
 
   test('create_character_cue auto-assigns an unused preset color when omitted', async () => {
@@ -595,7 +596,7 @@ describe('client script tools', () => {
         'get_shots_by_scene',
         'move_block',
         'read_script',
-        'set_scene_status',
+        'set_scene_omitted',
         'update_block',
         'update_block_range',
         'update_storyboard_shot',

@@ -5,7 +5,6 @@ import type {
   IntExt,
   LocationId,
   SceneId,
-  SceneStatus,
   ScriptNode,
   TransitionKind,
 } from './schema.js'
@@ -328,16 +327,16 @@ export function appendBlocks(
   return { ok: true, value: result }
 }
 
-export function setSceneStatus(
+export function setSceneOmitted(
   session: DramaSession,
-  input: { sceneId: SceneId; status: SceneStatus },
+  input: { sceneId: SceneId; omitted: boolean },
 ): CommandResult<void> {
   if (!session.getScene(input.sceneId)) {
     return { ok: false, code: 'NOT_FOUND' }
   }
   session.transaction(() => {
-    session.setSceneStatusRef(input.sceneId, input.status)
-  }, 'setSceneStatus')
+    session.setSceneOmittedRef(input.sceneId, input.omitted)
+  }, 'setSceneOmitted')
   return { ok: true, value: undefined }
 }
 

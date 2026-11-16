@@ -74,7 +74,7 @@ describe('computeEntityStats', () => {
               intExt: 'INT',
               locationId: null,
               timeOfDay: '日',
-              status: 'draft',
+              omitted: false,
               text: '内景. 未知地点 - 日',
             },
             { type: 'dialogue', blockId: 'block_f', text: '场内但没有 cue 的对白。' },
@@ -139,7 +139,7 @@ describe('computeDramaEntityStats', () => {
               intExt: 'INT',
               locationId: 'location_001' as LocationId,
               timeOfDay: '日',
-              status: 'draft',
+              omitted: false,
               text: '内景. 旧货码头 - 日',
             },
             {

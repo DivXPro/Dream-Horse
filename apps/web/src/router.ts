@@ -10,6 +10,9 @@ export type AppRoute =
   | { name: 'stageDrama'; dramaId?: string }
   | { name: 'stageEditor'; sceneId: string }
   | { name: 'settings' }
+  | { name: 'start'; dramaId?: string }
+  | { name: 'outline'; dramaId?: string; episodeId?: string }
+  | { name: 'blueprint'; dramaId?: string }
   | { name: 'script'; dramaId?: string; episodeId?: string; sceneId?: string; view?: 'paged' }
   | { name: 'storyboard'; dramaId?: string; episodeId?: string; tab?: StoryboardTab; sceneId?: string }
   | { name: 'characters'; dramaId?: string }
@@ -19,7 +22,19 @@ export type AppRoute =
   | { name: 'production'; dramaId?: string; episodeId?: string; sceneId?: string }
 
 const STORYBOARD_TABS: readonly StoryboardTab[] = ['board', 'canvas', 'table']
-const DRAMA_ROUTE_NAMES = new Set(['script', 'storyboard', 'characters', 'locations', 'props', 'worldview', 'production', 'stageDrama'])
+const DRAMA_ROUTE_NAMES = new Set([
+  'start',
+  'outline',
+  'blueprint',
+  'script',
+  'storyboard',
+  'characters',
+  'locations',
+  'props',
+  'worldview',
+  'production',
+  'stageDrama',
+])
 
 const LEGACY_PATH_PREFIXES = ['#/scripts', '#/workspaces'] as const
 const DRAMA_PATH_PREFIX = '#/dramas'
@@ -71,7 +86,20 @@ function parseHash(hash = resolveHash()): AppRoute {
   if (!scriptIndex?.[1]) return { name: 'home' }
   const dramaId = decodeURIComponent(scriptIndex[1])
   const rest = scriptIndex[2] ?? ''
-  if (!rest) return { name: 'script', dramaId }
+  if (!rest) return { name: 'start', dramaId }
+  if (rest === 'start') return { name: 'start', dramaId }
+  if (rest === 'script') {
+    return { name: 'script', dramaId, ...(paged ? { view: 'paged' as const } : {}) }
+  }
+  if (rest === 'blueprint') return { name: 'blueprint', dramaId }
+  const outline = /^outline(?:\/([^/]+))?$/.exec(rest)
+  if (outline) {
+    return {
+      name: 'outline',
+      dramaId,
+      ...(outline[1] ? { episodeId: decodeURIComponent(outline[1]) } : {}),
+    }
+  }
   if (rest === 'characters') return { name: 'characters', dramaId }
   if (rest === 'locations') return { name: 'locations', dramaId }
   if (rest === 'props') return { name: 'props', dramaId }
@@ -121,12 +149,20 @@ function buildHash(route: AppRoute): string {
   if (route.name === 'stageDrama') return `#/dramas/${encodeURIComponent(dramaId)}/stage`
   const base = `#/dramas/${encodeURIComponent(dramaId)}`
   switch (route.name) {
+    case 'start':
+      return `${base}/start`
+    case 'outline':
+      return route.episodeId
+        ? `${base}/outline/${encodeURIComponent(route.episodeId)}`
+        : `${base}/outline`
+    case 'blueprint':
+      return `${base}/blueprint`
     case 'script':
       return route.episodeId
         ? `${base}/episodes/${encodeURIComponent(route.episodeId)}${
             route.sceneId ? `/${encodeURIComponent(route.sceneId)}` : ''
           }${route.view === 'paged' ? '?view=paged' : ''}`
-        : `${base}${route.view === 'paged' ? '?view=paged' : ''}`
+        : `${base}/script${route.view === 'paged' ? '?view=paged' : ''}`
     case 'storyboard': {
       if (!route.episodeId) return `${base}/storyboard`
       const tab = route.tab ?? 'board'

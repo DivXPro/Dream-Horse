@@ -50,7 +50,7 @@ const scene: SceneProjection = {
   locationName: '旧货码头',
   timeOfDay: '夜',
   blockIds: [],
-  status: 'draft',
+  omitted: false,
   warnings: [],
 }
 

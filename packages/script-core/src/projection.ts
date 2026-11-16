@@ -6,7 +6,6 @@ import type {
   IntExt,
   LocationId,
   SceneId,
-  SceneStatus,
   ScriptFormat,
 } from './schema.js'
 
@@ -29,7 +28,7 @@ export type SceneProjection = {
   locationName: string | null
   timeOfDay: string
   blockIds: BlockId[]
-  status: SceneStatus
+  omitted: boolean
   warnings: ProjectionWarning[]
 }
 
@@ -98,7 +97,7 @@ export function getEpisodeProjection(
         locationName: block.locationId ? (locations.get(block.locationId) ?? null) : null,
         timeOfDay: block.timeOfDay,
         blockIds: [],
-        status: block.status,
+        omitted: block.omitted,
         warnings: [],
       }
       order += 1

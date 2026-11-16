@@ -31,9 +31,13 @@ import { useTranslation } from '../i18n/index.js'
  * segment never carries over — a new episode's canvas starts on its first
  * scene. Shared by the sidebar episode list and the header's 新建集 button.
  */
-export function useGoEpisode() {
+export function useGoEpisode(target: 'script' | 'outline' = 'script') {
   const { route, navigate } = useHashRoute()
   return (id: EpisodeId) => {
+    if (target === 'outline') {
+      navigate({ name: 'outline', episodeId: id })
+      return
+    }
     if (route.name === 'storyboard') {
       navigate({ name: 'storyboard', episodeId: id, ...(route.tab ? { tab: route.tab } : {}) })
     } else {
@@ -63,10 +67,18 @@ export function createEpisodeAndGo(
  * cancels. Selection lives in the hash route, so a reload lands on the same
  * episode.
  */
-export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
+export function EpisodeSwitcher({
+  episodeId,
+  target = 'script',
+  onEpisodeDeleted,
+}: {
+  episodeId: EpisodeId
+  target?: 'script' | 'outline'
+  onEpisodeDeleted?: (episodeId: EpisodeId) => void
+}) {
   const { session } = useAppRuntime()
   const { t } = useTranslation()
-  const goEpisode = useGoEpisode()
+  const goEpisode = useGoEpisode(target)
   // 行级操作按行作用:hover 任意行即可唤出该行菜单(不必先选中),因此
   // 重命名/删除的目标集记录在状态里,而不是隐含的「当前选中集」。
   const [renamingId, setRenamingId] = useState<EpisodeId | null>(null)
@@ -88,6 +100,7 @@ export function EpisodeSwitcher({ episodeId }: { episodeId: EpisodeId }) {
     if (deletingId === null) return
     const fallback = episodeIds.find((id) => id !== deletingId)
     deleteEpisode(session, { episodeId: deletingId })
+    onEpisodeDeleted?.(deletingId)
     setDeletingId(null)
     if (fallback) goEpisode(fallback)
   }

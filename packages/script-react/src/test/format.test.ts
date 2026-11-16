@@ -25,7 +25,7 @@ const heading = (overrides: Partial<SceneHeadingAttrs> = {}): SceneHeadingAttrs 
   intExt: 'INT',
   locationId: 'location_001',
   timeOfDay: '夜',
-  status: 'draft',
+  omitted: false,
   ...overrides,
 })
 
@@ -93,7 +93,7 @@ describe('renderSceneHeading', () => {
       renderSceneHeading('内景. 旧货码头 - 夜', heading(), 'hollywood', DEFAULT_FORMAT_CONFIG, null),
     ).toBe('内. 旧货码头 - 夜')
     expect(
-      renderSceneHeading('内景. 旧货码头 - 夜', heading({ status: 'omitted' }), 'hollywood', DEFAULT_FORMAT_CONFIG, 1),
+      renderSceneHeading('内景. 旧货码头 - 夜', heading({ omitted: true }), 'hollywood', DEFAULT_FORMAT_CONFIG, 1),
     ).toBe('OMITTED')
   })
 

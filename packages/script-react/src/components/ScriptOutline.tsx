@@ -153,7 +153,7 @@ function OutlineHeading({
   // Time-of-day and I/O are document values (stable Chinese tokens); the
   // outline shows their language-aware display labels.
   useScriptLanguage()
-  if (scene.status === 'omitted') return <>{omittedText}</>
+  if (scene.omitted) return <>{omittedText}</>
   const fields = parseHeadingFields(scene.headingText)
   if (!fields) return <>{scene.headingText}</>
   return (

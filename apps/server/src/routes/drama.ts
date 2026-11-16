@@ -12,6 +12,8 @@ import {
   localPreferences,
   locationRelations,
   locations,
+  filmBeats,
+  filmBlueprints,
   props,
   providerSettings,
   scene3dBlobGrants,
@@ -24,6 +26,7 @@ import {
   scene3dWriteOperations,
   scriptEditBatch,
   scriptEditEvent,
+  seriesEpisodeOutlines,
   videoGenJobs,
   videoProviderResources,
   dramaSnapshot,
@@ -91,11 +94,34 @@ export function dramaRoutes(app: FastifyInstance) {
   // GET /api/dramas: list the current user's drama catalog.
   app.get('/api/dramas', async () => {
     const rows = await db
-      .select({ id: dramas.id, name: dramas.name, createdAt: dramas.createdAt })
+      .select({
+        id: dramas.id,
+        name: dramas.name,
+        medium: dramas.medium,
+        createdAt: dramas.createdAt,
+      })
       .from(dramas)
       .where(eq(dramas.userId, LOCAL_USER_ID))
       .orderBy(desc(dramas.createdAt))
     return { dramas: rows }
+  })
+
+  app.get('/api/dramas/:dramaId', async (request, reply) => {
+    const { dramaId } = request.params as { dramaId: string }
+    const row = (
+      await db
+        .select({
+          id: dramas.id,
+          name: dramas.name,
+          medium: dramas.medium,
+          createdAt: dramas.createdAt,
+        })
+        .from(dramas)
+        .where(and(eq(dramas.id, dramaId), eq(dramas.userId, LOCAL_USER_ID)))
+        .limit(1)
+    )[0]
+    if (!row) return notFound(reply, 'drama not found')
+    return row
   })
 
   // POST /api/dramas: create a script drama without fixture data.
@@ -108,8 +134,13 @@ export function dramaRoutes(app: FastifyInstance) {
     if (typeof name !== 'string' || name.trim().length === 0 || name.trim().length > 120) {
       return badRequest(reply, 'name must be between 1 and 120 characters')
     }
-    const drama = { id: randomUUID(), name: name.trim(), createdAt: Date.now() }
-    await registerDrama(db, drama.id, drama.name, LOCAL_USER_ID)
+    const rawMedium = (body as { medium?: unknown }).medium
+    const medium = rawMedium === undefined ? 'series' : rawMedium
+    if (medium !== 'film' && medium !== 'series') {
+      return badRequest(reply, 'medium must be film or series')
+    }
+    const drama = { id: randomUUID(), name: name.trim(), medium, createdAt: Date.now() }
+    await registerDrama(db, drama.id, drama.name, LOCAL_USER_ID, medium)
     return reply.code(201).send(drama)
   })
 
@@ -127,7 +158,12 @@ export function dramaRoutes(app: FastifyInstance) {
       .update(dramas)
       .set({ name: name.trim() })
       .where(and(eq(dramas.id, dramaId), eq(dramas.userId, LOCAL_USER_ID)))
-      .returning({ id: dramas.id, name: dramas.name, createdAt: dramas.createdAt })
+      .returning({
+        id: dramas.id,
+        name: dramas.name,
+        medium: dramas.medium,
+        createdAt: dramas.createdAt,
+      })
     if (!rows[0]) return notFound(reply, 'drama not found')
     return rows[0]
   })
@@ -191,6 +227,9 @@ export function dramaRoutes(app: FastifyInstance) {
     await db.delete(locations).where(eq(locations.dramaId, dramaId))
     await db.delete(props).where(eq(props.dramaId, dramaId))
     await db.delete(worldSettings).where(eq(worldSettings.dramaId, dramaId))
+    await db.delete(filmBeats).where(eq(filmBeats.dramaId, dramaId))
+    await db.delete(filmBlueprints).where(eq(filmBlueprints.dramaId, dramaId))
+    await db.delete(seriesEpisodeOutlines).where(eq(seriesEpisodeOutlines.dramaId, dramaId))
 
     // Script edit history: events are batch children (FK cascade), but delete
     // them explicitly first so no orphan event outlives its batch.

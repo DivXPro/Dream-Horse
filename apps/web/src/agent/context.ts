@@ -29,6 +29,9 @@ const ZH_TEXT: AgentContextText = {
     stageGlobal: '全局 3D 场景库',
     stageDrama: '3D 场景',
     stageEditor: '3D 场景编辑器',
+    start: '创作起点',
+    outline: '分集大纲',
+    blueprint: '全片蓝图',
     script: '写作',
     storyboard: '分镜',
     characters: '人物',
@@ -51,6 +54,9 @@ const ZH_TEXT: AgentContextText = {
     stageGlobal: '用户正在浏览全局 3D 场景库',
     stageDrama: '用户正在浏览剧目 3D 场景',
     stageEditor: '用户正在编辑 3D 场景',
+    start: '用户正在创作起点页选择写作入口',
+    outline: '用户正在「分集大纲」视图,尚未选择剧集',
+    blueprint: '用户正在「全片蓝图」视图',
     script: '用户正在「写作」视图,尚未选择剧集',
     storyboard: '用户正在「分镜」视图,尚未选择剧集',
     characters: '用户正在「人物」视图浏览人物库(可维护人物、关系与形象)',
@@ -70,6 +76,9 @@ const EN_TEXT: AgentContextText = {
     stageGlobal: 'Global 3D Stages',
     stageDrama: '3D Stages',
     stageEditor: '3D Stage Editor',
+    start: 'Creation start',
+    outline: 'Episode outline',
+    blueprint: 'Film blueprint',
     script: 'Writing',
     storyboard: 'Storyboard',
     characters: 'Characters',
@@ -92,6 +101,9 @@ const EN_TEXT: AgentContextText = {
     stageGlobal: 'User is browsing the global 3D stage library',
     stageDrama: "User is browsing the drama's 3D stages",
     stageEditor: 'User is editing a 3D stage',
+    start: 'User is choosing a starting point on the creation start screen',
+    outline: 'User is in the "Episode outline" view, no episode selected yet',
+    blueprint: 'User is in the "Film blueprint" view',
     script: 'User is in the "Writing" view, no episode selected yet',
     storyboard: 'User is in the "Storyboard" view, no episode selected yet',
     characters:
@@ -120,7 +132,10 @@ function sceneHeadingText(runtime: AppRuntime, episodeId: string, sceneId: strin
 export function buildAgentContext(runtime: AppRuntime, route: AppRoute, language: AppLanguage): string {
   const text = language === 'zh-CN' ? ZH_TEXT : EN_TEXT
   const episodeId =
-    route.name === 'script' || route.name === 'storyboard' || route.name === 'production'
+    route.name === 'script' ||
+    route.name === 'storyboard' ||
+    route.name === 'outline' ||
+    route.name === 'production'
       ? route.episodeId
       : undefined
 
@@ -146,6 +161,8 @@ export function buildAgentContext(runtime: AppRuntime, route: AppRoute, language
       const heading = sceneHeadingText(runtime, episodeId, route.sceneId)
       if (heading) segments.push(`当前场景「${heading}」`)
     }
+  } else if (route.name === 'outline') {
+    segments.push(`撰写剧集《${title}》的剧情大纲`)
   } else {
     segments.push(`处理剧集《${title}》`)
   }
@@ -175,6 +192,8 @@ function buildEnContext(
       const heading = sceneHeadingText(runtime, episodeId, route.sceneId)
       if (heading) segments.push(`current scene "${heading}"`)
     }
+  } else if (route.name === 'outline') {
+    segments.push(`writing the story outline for episode "${title}"`)
   } else {
     segments.push(`working on episode "${title}"`)
   }

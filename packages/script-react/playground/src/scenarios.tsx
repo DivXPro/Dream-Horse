@@ -14,7 +14,7 @@ import {
   createDramaSession,
   openDramaStore,
   restoreDrama,
-  setSceneStatus,
+  setSceneOmitted,
 } from '@dreamloom/script-core'
 import type {
   EntityDictionary,
@@ -169,7 +169,7 @@ function FormatConfigPanel({
         OMITTED 文案
         <input value={config.omittedText} onChange={(e) => set({ omittedText: e.target.value })} />
       </label>
-      <button type="button" onClick={() => setSceneStatus(session, { sceneId: 'scene_002', status: 'omitted' })}>
+      <button type="button" onClick={() => setSceneOmitted(session, { sceneId: 'scene_002', omitted: true })}>
         标记本场 OMITTED
       </button>
       {episode && (

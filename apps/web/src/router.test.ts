@@ -61,13 +61,19 @@ describe('useHashRoute', () => {
     expect(location.hash).toBe(`#/dramas/${WS}/characters`)
   })
 
-  test('a drama root is an explicit writing route; missing IDs go to the catalog', () => {
+  test('a drama root opens the creation start; script stays an explicit route', () => {
     const { result } = renderHook(() => useHashRoute())
     act(() => result.current.navigate({ name: 'script' }))
     expect(location.hash).toBe('#/dramas')
     act(() => result.current.navigate({ name: 'script', dramaId: WS }))
-    expect(location.hash).toBe(`#/dramas/${WS}`)
+    expect(location.hash).toBe(`#/dramas/${WS}/script`)
     expect(result.current.route).toEqual({ name: 'script', dramaId: WS })
+  })
+
+  test('a bare drama route opens the creation start', () => {
+    location.hash = `#/dramas/${WS}`
+    const { result } = renderHook(() => useHashRoute())
+    expect(result.current.route).toEqual({ name: 'start', dramaId: WS })
   })
 })
 

@@ -53,7 +53,7 @@ function defaultAttrsForType(target: ScriptBlockType, blockId: string) {
         intExt: 'INT',
         locationId: null,
         timeOfDay: '',
-        status: 'draft',
+        omitted: false,
       }
     case 'characterCue':
       return { blockId, characterId: null }

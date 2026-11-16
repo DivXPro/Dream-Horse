@@ -27,7 +27,7 @@ describe('episode commands', () => {
       intExt: 'INT',
       locationId: null,
       timeOfDay: '',
-      status: 'draft',
+      omitted: false,
       text: '',
     })
     expect(blocks[1]).toMatchObject({ type: 'action', text: '' })

@@ -67,7 +67,7 @@ export const TOOL_METADATA = {
   update_block_range: { impact: 'write', resource: 'script' },
   delete_block: { impact: 'write', resource: 'script' },
   create_character_cue: { impact: 'write', resource: 'script' },
-  set_scene_status: { impact: 'write', resource: 'scene' },
+  set_scene_omitted: { impact: 'write', resource: 'scene' },
   move_block: { impact: 'write', resource: 'script' },
   create_storyboard_shots: { impact: 'write', resource: 'storyboard-shot' },
   create_production_shots: { impact: 'write', resource: 'production-roll' },
