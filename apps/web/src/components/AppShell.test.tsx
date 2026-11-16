@@ -69,6 +69,16 @@ test('从剧目库打开时恢复上次写作工作区', async () => {
   expect(getWritingEntry).toHaveBeenCalledWith('dreamloom')
 })
 
+test('尚无写作入口的旧剧目从剧目库打开时直接进入剧本', async () => {
+  vi.mocked(getWritingEntry).mockResolvedValue(null)
+  const runtime = createTestRuntime()
+  render(<AppRuntimeContext.Provider value={runtime}><AppShell /></AppRuntimeContext.Provider>)
+
+  fireEvent.click(await screen.findByRole('button', { name: '打开剧目 暗河' }))
+
+  await waitFor(() => expect(location.hash).toBe('#/dramas/dreamloom/script'))
+})
+
 test('rename updates the catalog and the drama selector from the same state', async () => {
   vi.mocked(renameDrama).mockResolvedValue({ ...drama, name: '新暗河' })
   const runtime = createTestRuntime()

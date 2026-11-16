@@ -126,9 +126,9 @@ export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) 
             ? { name: 'outline', dramaId: id }
             : entry === 'blueprint'
               ? { name: 'blueprint', dramaId: id }
-              : { name: 'start', dramaId: id })
+              : { name: 'script', dramaId: id })
       })
-      .catch(() => navigate({ name: 'start', dramaId: id }))
+      .catch(() => navigate({ name: 'script', dramaId: id }))
   }
 
   const onCreated = (drama: DramaSummary) => {
@@ -294,13 +294,6 @@ export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) 
                     <DropdownMenuItem onClick={() => setCreateOpen(true)}>
                       <Plus /> {t('shell.dramas.create')}
                     </DropdownMenuItem>
-                    {currentDrama && (
-                      <DropdownMenuItem
-                        onClick={() => navigate({ name: 'start', dramaId: currentDrama.id })}
-                      >
-                        <FilmReel /> {t('shell.dramas.startPoint')}
-                      </DropdownMenuItem>
-                    )}
                     <DropdownMenuItem onClick={() => navigate({ name: 'dramas' })}>
                       <FolderOpen /> {t('shell.dramas.viewAll')}
                     </DropdownMenuItem>

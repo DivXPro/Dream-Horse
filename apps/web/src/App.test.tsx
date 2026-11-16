@@ -194,6 +194,7 @@ test('顶部剧本选择器打开后显示切换标题和菜单项', async () =>
   expect(await screen.findByText('切换剧目')).toBeInTheDocument()
   expect(screen.getByRole('menuitem', { name: '新建剧目' })).toBeInTheDocument()
   expect(screen.getByRole('menuitem', { name: '查看所有剧目' })).toBeInTheDocument()
+  expect(screen.queryByRole('menuitem', { name: '创作起点' })).not.toBeInTheDocument()
 })
 
 test('顶部仅显示返回图标，点击回到剧本目录', async () => {
@@ -210,8 +211,14 @@ test('顶部仅显示返回图标，点击回到剧本目录', async () => {
   expect(screen.queryByRole('heading', { name: '所有剧目' })).not.toBeInTheDocument()
 })
 
-test('显式 drama 路径进入创作起点页', async () => {
+test('剧目根路径直接进入剧本工作区', async () => {
   location.hash = '#/dramas/dreamloom'
+  render(<App />)
+  expect(await screen.findByTestId('script-view')).toBeInTheDocument()
+})
+
+test('显式 start 路径显示新建剧目引导', async () => {
+  location.hash = '#/dramas/dreamloom/start'
   render(<App />)
   expect(await screen.findByTestId('writing-start-view')).toBeInTheDocument()
   expect(screen.getByTestId('start-script')).toBeInTheDocument()

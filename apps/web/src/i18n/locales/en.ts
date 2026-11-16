@@ -43,7 +43,6 @@ export const en: typeof zhCN = {
       renameFailed: 'Failed to rename the drama',
       deleteFailed: 'Failed to delete the drama',
       prefSaveFailed: 'Failed to remember the last workspace',
-      startPoint: 'Creation start',
       film: 'Film',
       series: 'Series',
     },

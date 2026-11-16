@@ -46,7 +46,6 @@ export const ja: typeof zhCN = {
       renameFailed: 'ドラマ名を変更できませんでした',
       deleteFailed: 'ドラマを削除できませんでした',
       prefSaveFailed: '前回のワークスペースを記憶できませんでした',
-      startPoint: '創作の起点',
       film: '映画',
       series: 'シリーズ',
     },

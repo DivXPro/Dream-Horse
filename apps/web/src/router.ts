@@ -86,7 +86,7 @@ function parseHash(hash = resolveHash()): AppRoute {
   if (!scriptIndex?.[1]) return { name: 'home' }
   const dramaId = decodeURIComponent(scriptIndex[1])
   const rest = scriptIndex[2] ?? ''
-  if (!rest) return { name: 'start', dramaId }
+  if (!rest) return { name: 'script', dramaId }
   if (rest === 'start') return { name: 'start', dramaId }
   if (rest === 'script') {
     return { name: 'script', dramaId, ...(paged ? { view: 'paged' as const } : {}) }

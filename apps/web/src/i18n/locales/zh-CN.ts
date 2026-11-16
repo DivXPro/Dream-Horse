@@ -39,7 +39,6 @@ export const zhCN = {
       renameFailed: '剧目重命名失败',
       deleteFailed: '剧目删除失败',
       prefSaveFailed: '记忆上次工作区失败',
-      startPoint: '创作起点',
       film: '电影',
       series: '剧集',
     },

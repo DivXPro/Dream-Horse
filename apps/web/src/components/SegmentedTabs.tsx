@@ -26,7 +26,7 @@ export function SegmentedTabs<T extends string>(props: {
       <TabsList
         className={cn(
           'h-11 max-w-full rounded-lg p-0.5',
-          props.compact && 'h-10 min-w-0 gap-0.5 overflow-hidden',
+          props.compact && 'group-data-horizontal/tabs:h-12 min-w-0 gap-0.5 overflow-hidden',
           props.listClassName,
         )}
       >
@@ -40,12 +40,12 @@ export function SegmentedTabs<T extends string>(props: {
               className={cn(
                 'rounded-md py-1',
                 props.compact
-                  ? 'min-w-0 flex-1 basis-0 gap-1 overflow-hidden px-2 text-xs'
+                  ? 'min-w-0 flex-1 basis-0 flex-col gap-0.5 overflow-hidden px-1.5 py-1 text-[11px] leading-none'
                   : 'px-5 text-sm',
                 props.triggerClassName,
               )}
             >
-              {Icon && (props.compact ? <Icon className="hidden size-3.5 sm:block" /> : <Icon />)}
+              {Icon && (props.compact ? <Icon className="size-3.5" /> : <Icon />)}
               <span className={props.compact ? 'min-w-0 truncate' : undefined}>
                 {item.label}
               </span>

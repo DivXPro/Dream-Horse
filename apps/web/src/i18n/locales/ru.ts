@@ -46,7 +46,6 @@ export const ru: typeof zhCN = {
       renameFailed: 'Не удалось переименовать драму',
       deleteFailed: 'Не удалось удалить драму',
       prefSaveFailed: 'Не удалось запомнить последнее рабочее пространство',
-      startPoint: 'Начало работы',
       film: 'Фильм',
       series: 'Сериал',
     },
