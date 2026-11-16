@@ -886,6 +886,24 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(await screen.findByTestId(`flow-timeline-${roll.id}-divider-0`)).toBeInTheDocument()
   })
 
+  test('制片分镜中的中文引号对白整段着色,引号本身也在范围内', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    const shot = upsertProductionShot(session, {
+      rollId: roll.id,
+      text: '林萧低声说：“别出声。”随后转身。',
+    })
+    renderView(session, entityStore)
+
+    const node = await screen.findByTestId(`flow-shot-${shot.id}`)
+    const highlight = await waitFor(() => {
+      const element = node.querySelector('.dl-dialogue-highlight')
+      expect(element).toBeInTheDocument()
+      return element
+    })
+    expect(highlight).toHaveTextContent('“别出声。”')
+  })
+
   test('分镜卡提供直接删除入口,不再使用省略号菜单', async () => {
     const { session, entityStore } = makeWorld()
     const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })

@@ -8,6 +8,7 @@ import { Placeholder, UndoRedo } from '@tiptap/extensions'
 import { CharacterMention, CharacterMentionSuggestion, PropMention, mentionSuggestionPluginKey } from '@dreamloom/script-react'
 import type { EntityDictionary, InlineMention } from '@dreamloom/script-core'
 import { useTranslation } from '@/i18n/index.js'
+import { DialogueHighlight } from './dialogue-highlight.js'
 
 // @tiptap/core does not export Document/Paragraph/Text and the extension-*
 // packages are not dependencies of this app, so the minimal host schema for a
@@ -257,6 +258,7 @@ export function ShotDescriptionEditor({
       PlainParagraph,
       PlainText,
       PlainHardBreak,
+      DialogueHighlight,
       CharacterMention,
       PropMention,
       CharacterMentionSuggestion,

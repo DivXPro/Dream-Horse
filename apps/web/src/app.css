@@ -237,6 +237,16 @@
   min-height: 5rem;
   font-size: 0.75rem;
   line-height: 1rem;
+  --dl-dialogue-color: #376fbf;
+}
+
+.dark .shot-description-editor {
+  --dl-dialogue-color: #8fb8ff;
+}
+
+/* 制片分镜文本中的 `“对白”`:颜色只作用于展示装饰,不改写存储文本。 */
+.shot-description-editor .dl-dialogue-highlight {
+  color: var(--dl-dialogue-color);
 }
 
 .shot-description-editor p.is-editor-empty:first-child::before {
