@@ -156,7 +156,7 @@ function RatioGlyph({ ratio }: { ratio: string }) {
 }
 
 const TOOLBAR_TRIGGER_CLASS =
-  'h-6 max-w-24 gap-1 rounded-full px-1.5 text-[11px] text-muted-foreground hover:bg-muted! hover:text-foreground!'
+  'h-7 max-w-28 gap-1.5 rounded-full px-2.5 text-[13px] text-muted-foreground hover:bg-muted! hover:text-foreground!'
 
 /** 模式独立成一个 toolbar selector,不再和画幅/分辨率挤在设置弹层里。 */
 export function ShootModeControl({
@@ -186,7 +186,7 @@ export function ShootModeControl({
         }
       >
         <span className="truncate">{selectedMode?.label ?? 'Standard'}</span>
-        <CaretDown className="size-2.5 shrink-0 opacity-60" />
+        <CaretDown className="size-3.5 shrink-0 opacity-60" />
       </ToolbarDropdownMenuTrigger>
       <DropdownMenuContent
         side="top"
@@ -254,7 +254,7 @@ export function ShootAspectRatioControl({
         <span className="truncate">
           {effectiveAspectRatio ?? t('production.nodes.defaultAspect')}
         </span>
-        <CaretDown className="size-2.5 shrink-0 opacity-60" />
+        <CaretDown className="size-3.5 shrink-0 opacity-60" />
       </ToolbarDropdownMenuTrigger>
       <DropdownMenuContent
         side="top"
@@ -324,7 +324,7 @@ export function ShootResolutionControl({
             ? '4K'
             : (effectiveResolution ?? t('production.nodes.defaultResolution'))}
         </span>
-        <CaretDown className="size-2.5 shrink-0 opacity-60" />
+        <CaretDown className="size-3.5 shrink-0 opacity-60" />
       </ToolbarDropdownMenuTrigger>
       <DropdownMenuContent
         side="top"

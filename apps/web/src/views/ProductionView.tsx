@@ -10,9 +10,20 @@ import {
   type Node,
   type NodeTypes,
   type OnNodesChange,
+  type ReactFlowInstance,
+  SelectionMode,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { Eye, EyeSlash as EyeOff } from '@phosphor-icons/react'
+import {
+  ArrowsOut,
+  Eye,
+  EyeSlash as EyeOff,
+  ImageSquare,
+  SelectionAll,
+  TextT,
+  Trash as Trash2,
+  X,
+} from '@phosphor-icons/react'
 import { useTheme } from 'next-themes'
 import { createId } from '@dreamloom/script-core'
 import type {
@@ -69,6 +80,27 @@ import { ProductionEmptyState } from '../production/ProductionEmptyState.js'
 import { ProductionToolbar } from '../production/ProductionToolbar.js'
 import { RollStrip } from '../production/RollStrip.js'
 import { SceneRail, type SceneRailItem } from '../production/SceneRail.js'
+import {
+  CanvasContextMenu,
+  type CanvasMenuEntry,
+} from '../production/CanvasContextMenu.js'
+import { rollShootSettings } from '../production/reference-config.js'
+
+type CanvasMenuState =
+  | { kind: 'pane'; x: number; y: number; flowX: number; flowY: number }
+  | { kind: 'node'; x: number; y: number; nodeId: string }
+  | { kind: 'edge'; x: number; y: number; edgeId: string }
+  | { kind: 'selection'; x: number; y: number }
+
+const isDeletableFlowNode = (node: Node): boolean =>
+  node.type !== 'roll' && node.type !== 'shoot' && node.deletable !== false
+
+const isEditableTarget = (target: EventTarget | null): boolean =>
+  target instanceof HTMLElement &&
+  target.closest('input, textarea, select, [contenteditable="true"]') !== null
+
+const isMacPlatform = (): boolean =>
+  typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 
 const nodeTypes: NodeTypes = {
   roll: RollFlowNode,
@@ -346,8 +378,10 @@ export function ProductionView() {
   }, [currentInput, currentRollModel, currentProps])
 
   const [rfNodes, setRfNodes] = useState<Node[]>([])
+  const [contextMenu, setContextMenu] = useState<CanvasMenuState | null>(null)
   const [nearNodeId, setNearNodeId] = useState<string | null>(null)
   const [connecting, setConnecting] = useState(false)
+  const flowInstanceRef = useRef<ReactFlowInstance | null>(null)
   const nearbyFrame = useRef<number | null>(null)
   const nearbyPointer = useRef({ x: 0, y: 0 })
   const flowContainerRef = useRef<HTMLDivElement | null>(null)
@@ -361,6 +395,7 @@ export function ProductionView() {
       id: node.id,
       type: node.kind,
       position: { x: node.x, y: node.y },
+      deletable: node.kind !== 'roll' && node.kind !== 'shoot',
       connectable:
         node.kind === 'image' ||
         node.kind === 'text' ||
@@ -386,6 +421,21 @@ export function ProductionView() {
       return nodes.map((node) => ({ ...node, selected: selectedById.get(node.id) ?? false }))
     })
   }, [flow])
+
+  const selectedNodes = useMemo(() => rfNodes.filter((node) => node.selected), [rfNodes])
+  const selectAllNodes = useCallback(() => {
+    setRfNodes((nodes) =>
+      nodes.map((node) => (node.selected === true ? node : { ...node, selected: true })),
+    )
+  }, [])
+  const clearNodeSelection = useCallback(() => {
+    setRfNodes((nodes) =>
+      nodes.map((node) => (node.selected === false ? node : { ...node, selected: false })),
+    )
+  }, [])
+  const fitCanvas = useCallback(() => {
+    flowInstanceRef.current?.fitView({ padding: 0.16, duration: 220 })
+  }, [])
 
   const updateNearbyNode = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
@@ -455,14 +505,19 @@ export function ProductionView() {
     setRfNodes((nodes) => applyNodeChanges(changes, nodes))
   }, [])
   const onNodeDragStop = useCallback(
-    (_event: unknown, node: Node) => {
+    (_event: unknown, _node: Node, draggedNodes: Node[]) => {
       if (!currentRollModel) return
-      const position = { x: node.position.x, y: node.position.y }
       const latest = session.getProductionRoll(currentRollModel.roll.id)
       if (!latest) return
+      // 框选后拖动会一次移动整组节点；React Flow 把本次实际拖动的节点
+      // 作为第三个参数传入，全部落盘，避免只有被按住的那张卡记住位置。
+      const nodePositions = { ...(latest.nodePositions ?? {}) }
+      for (const node of draggedNodes) {
+        nodePositions[node.id] = { x: node.position.x, y: node.position.y }
+      }
       session.upsertProductionRoll({
         ...latest,
-        nodePositions: { ...(latest.nodePositions ?? {}), [node.id]: position },
+        nodePositions,
       })
     },
     [currentRollModel, session],
@@ -680,6 +735,260 @@ export function ProductionView() {
     [currentRollModel, session],
   )
 
+  const addTextNodeAt = useCallback(
+    (x: number, y: number) => {
+      if (!currentRollModel) return
+      const latest = session.getProductionRoll(currentRollModel.roll.id)
+      if (!latest) return
+      const now = Date.now()
+      const id = createId('ptext') as ProductionTextNodeId
+      session.upsertProductionRoll({
+        ...latest,
+        textNodes: [
+          ...(latest.textNodes ?? []),
+          {
+            id,
+            name: t('production.textDefaultName', { index: (latest.textNodes?.length ?? 0) + 1 }),
+            text: '',
+            format: 'plain',
+            createdAt: now,
+            updatedAt: now,
+          },
+        ],
+        nodePositions: {
+          ...(latest.nodePositions ?? {}),
+          [`text:${id}`]: { x, y },
+        },
+      })
+    },
+    [currentRollModel, session, t],
+  )
+
+  const addImageNodeAt = useCallback(
+    (x: number, y: number) => {
+      if (!currentRollModel) return
+      const latest = session.getProductionRoll(currentRollModel.roll.id)
+      if (!latest) return
+      const now = Date.now()
+      const id = createId('pimage') as ProductionImageNodeId
+      const rollAspectRatio = rollShootSettings(latest, settings).aspectRatio
+      const aspectRatio =
+        rollAspectRatio !== undefined && rollAspectRatio !== 'adaptive'
+          ? rollAspectRatio
+          : '1:1'
+      session.upsertProductionRoll({
+        ...latest,
+        imageNodes: [
+          ...(latest.imageNodes ?? []),
+          {
+            id,
+            name: t('production.imageDefaultName', { index: (latest.imageNodes?.length ?? 0) + 1 }),
+            kind: 'generate',
+            prompt: '',
+            aspectRatio,
+            createdAt: now,
+            updatedAt: now,
+          },
+        ],
+        nodePositions: {
+          ...(latest.nodePositions ?? {}),
+          [`image:${id}`]: { x, y },
+        },
+      })
+    },
+    [currentRollModel, session, settings, t],
+  )
+
+  const deleteFlowNodes = useCallback(
+    (nodes: Node[]) => {
+      for (const node of nodes) {
+        if (isDeletableFlowNode(node)) removeNode(node.id)
+      }
+      setContextMenu(null)
+    },
+    [removeNode],
+  )
+
+  const onNodesDelete = useCallback(
+    (deleted: Node[]) => {
+      deleteFlowNodes(deleted)
+    },
+    [deleteFlowNodes],
+  )
+
+  const onNodeContextMenu = useCallback((event: React.MouseEvent, node: Node) => {
+    event.preventDefault()
+    event.stopPropagation()
+    if (node.selected !== true) {
+      setRfNodes((nodes) =>
+        nodes.map((item) => ({
+          ...item,
+          selected: item.id === node.id,
+        })),
+      )
+    }
+    setContextMenu({ kind: 'node', x: event.clientX, y: event.clientY, nodeId: node.id })
+  }, [])
+
+  const onEdgeContextMenu = useCallback((event: React.MouseEvent, edge: Edge) => {
+    event.preventDefault()
+    event.stopPropagation()
+    setContextMenu({ kind: 'edge', x: event.clientX, y: event.clientY, edgeId: edge.id })
+  }, [])
+
+  const onSelectionContextMenu = useCallback((event: React.MouseEvent) => {
+    event.preventDefault()
+    event.stopPropagation()
+    setContextMenu({ kind: 'selection', x: event.clientX, y: event.clientY })
+  }, [])
+
+  const onPaneContextMenu = useCallback((event: React.MouseEvent | MouseEvent) => {
+    event.preventDefault()
+    const flowPosition = flowInstanceRef.current?.screenToFlowPosition({
+      x: event.clientX,
+      y: event.clientY,
+    }) ?? { x: 0, y: 0 }
+    setContextMenu({
+      kind: 'pane',
+      x: event.clientX,
+      y: event.clientY,
+      flowX: flowPosition.x,
+      flowY: flowPosition.y,
+    })
+  }, [])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (isEditableTarget(event.target)) return
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a') {
+        event.preventDefault()
+        selectAllNodes()
+        setContextMenu(null)
+        return
+      }
+      if (event.key === 'Escape') {
+        setContextMenu(null)
+        clearNodeSelection()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [clearNodeSelection, selectAllNodes])
+
+  const menuEntries = useMemo<CanvasMenuEntry[]>(() => {
+    if (!contextMenu) return []
+    const deleteShortcut = isMacPlatform() ? '⌫' : 'Del'
+    const selectAllShortcut = isMacPlatform() ? '⌘A' : 'Ctrl+A'
+    const viewEntries: CanvasMenuEntry[] = [
+      { type: 'separator', key: 'view-separator' },
+      {
+        type: 'item',
+        key: 'select-all',
+        label: t('production.canvas.selectAll'),
+        icon: <SelectionAll />,
+        shortcut: selectAllShortcut,
+        onSelect: selectAllNodes,
+      },
+      {
+        type: 'item',
+        key: 'fit-view',
+        label: t('production.canvas.fitView'),
+        icon: <ArrowsOut />,
+        onSelect: fitCanvas,
+      },
+    ]
+
+    if (contextMenu.kind === 'pane') {
+      return [
+        {
+          type: 'item',
+          key: 'add-text',
+          label: t('production.canvas.addText'),
+          icon: <TextT />,
+          onSelect: () => addTextNodeAt(contextMenu.flowX, contextMenu.flowY),
+        },
+        {
+          type: 'item',
+          key: 'add-image',
+          label: t('production.canvas.addImage'),
+          icon: <ImageSquare />,
+          onSelect: () => addImageNodeAt(contextMenu.flowX, contextMenu.flowY),
+        },
+        ...viewEntries,
+      ]
+    }
+
+    if (contextMenu.kind === 'edge') {
+      const edge = rfEdges.find((item) => item.id === contextMenu.edgeId)
+      return [
+        ...(edge?.deletable === true
+          ? [
+              {
+                type: 'item' as const,
+                key: 'delete-edge',
+                label: t('production.canvas.deleteEdge'),
+                icon: <Trash2 />,
+                destructive: true,
+                onSelect: () => onEdgesDelete([edge]),
+              },
+            ]
+          : []),
+        ...viewEntries,
+      ]
+    }
+
+    const selectedCount = selectedNodes.length
+    if (contextMenu.kind === 'selection' || selectedCount > 1) {
+      return [
+        {
+          type: 'item',
+          key: 'delete-selection',
+          label: t('production.canvas.deleteSelection', { count: selectedCount }),
+          icon: <Trash2 />,
+          shortcut: deleteShortcut,
+          destructive: true,
+          onSelect: () => deleteFlowNodes(selectedNodes),
+        },
+        ...viewEntries,
+      ]
+    }
+
+    const node = rfNodes.find((item) => item.id === contextMenu.nodeId)
+    if (!node) return viewEntries
+    const deletable = isDeletableFlowNode(node)
+    return [
+      ...(deletable
+        ? [
+            {
+              type: 'item' as const,
+              key: 'delete-node',
+              label:
+                node.type === 'image' || node.type === 'text'
+                  ? t('production.canvas.deleteCard')
+                  : t('production.canvas.removeNode'),
+              icon: <Trash2 />,
+              shortcut: deleteShortcut,
+              destructive: true,
+              onSelect: () => deleteFlowNodes([node]),
+            },
+          ]
+        : []),
+      ...viewEntries,
+    ]
+  }, [
+    addImageNodeAt,
+    addTextNodeAt,
+    contextMenu,
+    deleteFlowNodes,
+    fitCanvas,
+    onEdgesDelete,
+    rfEdges,
+    rfNodes,
+    selectAllNodes,
+    selectedNodes,
+    t,
+  ])
+
   // 导航项:序号/场名;分镜数与就绪状态不在这里展示。
   const railItems = useMemo<SceneRailItem[]>(
     () =>
@@ -882,16 +1191,31 @@ export function ProductionView() {
                     nodes={rfNodes}
                     edges={rfEdges}
                     nodeTypes={nodeTypes}
+                    onInit={(instance) => {
+                      flowInstanceRef.current = instance
+                    }}
                     onNodesChange={onNodesChange}
                     onNodeDragStop={onNodeDragStop}
+                    onNodesDelete={onNodesDelete}
                     onConnect={onConnect}
                     onConnectStart={() => {
                       setConnecting(true)
                       setNearNodeId(null)
                     }}
                     onConnectEnd={() => setConnecting(false)}
+                    onPaneContextMenu={onPaneContextMenu}
+                    onNodeContextMenu={onNodeContextMenu}
+                    onEdgeContextMenu={onEdgeContextMenu}
+                    onSelectionContextMenu={onSelectionContextMenu}
                     onEdgesDelete={onEdgesDelete}
                     isValidConnection={isValidConnection}
+                    // Flora / Figma 式画布:左键拖空白 = 框选,按住空格或中键
+                    // 拖动 = 平移;右键留给上下文菜单,不参与平移。
+                    selectionOnDrag
+                    selectionMode={SelectionMode.Partial}
+                    panOnDrag={[1]}
+                    panActivationKeyCode="Space"
+                    deleteKeyCode={['Delete', 'Backspace']}
                     nodesConnectable
                     connectionLineStyle={{
                       stroke: 'var(--canvas-edge)',
@@ -915,6 +1239,41 @@ export function ProductionView() {
                     <Controls showInteractive={false} />
                   </ReactFlow>
                   <ProductionToolbar />
+                  {selectedNodes.length > 0 && (
+                    <div
+                      data-testid="production-selection-status"
+                      className="nodrag nopan absolute bottom-5 left-4 z-10 flex items-center gap-2 rounded-full border border-border/60 bg-background/75 py-1 pr-1 pl-3 text-xs text-muted-foreground shadow-[0_12px_35px_-20px_rgba(0,0,0,0.9)] backdrop-blur-xl"
+                    >
+                      <span>
+                        {t('production.canvas.selected', { count: selectedNodes.length })}
+                      </span>
+                      <kbd className="rounded border border-border/70 bg-muted/70 px-1.5 py-0.5 text-[10px] font-medium text-foreground/80">
+                        {isMacPlatform() ? '⌫' : 'Del'}
+                      </kbd>
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label={t('production.canvas.clearSelection')}
+                        onClick={clearNodeSelection}
+                        className="rounded-full text-muted-foreground hover:text-foreground"
+                      >
+                        <X />
+                      </Button>
+                    </div>
+                  )}
+                  <CanvasContextMenu
+                    open={contextMenu !== null}
+                    anchor={
+                      contextMenu === null
+                        ? null
+                        : { x: contextMenu.x, y: contextMenu.y }
+                    }
+                    label={t('production.canvas.menu')}
+                    entries={menuEntries}
+                    onOpenChange={(open) => {
+                      if (!open) setContextMenu(null)
+                    }}
+                  />
                 </ProductionFlowContext.Provider>
               </div>
             )

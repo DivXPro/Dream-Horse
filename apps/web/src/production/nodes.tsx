@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { TFunction } from 'i18next'
 import { Handle, NodeToolbar, Position, useNodeId, useUpdateNodeInternals } from '@xyflow/react'
-import { ArrowCounterClockwise, ArrowUp, At as AtSign, CaretDown, CaretLeft as ChevronLeft, Check, CaretRight as ChevronRight, FilmSlate as Clapperboard, Clock, Image as ImageIcon, CircleNotch as Loader2, MapPin, ChatText as MessageSquare, Package, PaintBrush, PaintBrushHousehold, Palette, Paperclip, Play as PlayIcon, Plus, ArrowsClockwise as RefreshCw, Sparkle as Sparkles, TextT, Trash as Trash2, UploadSimple as Upload, Users, VideoCamera, WarningCircle, X } from '@phosphor-icons/react'
-import { createId, resolveInlineMentionText, ROLL_BUDGET_OPTIONS } from '@dreamloom/script-core'
+import { ArrowCounterClockwise, ArrowUp, At as AtSign, CaretDown, CaretLeft as ChevronLeft, Check, CaretRight as ChevronRight, FilmSlate as Clapperboard, Clock, Image as ImageIcon, Images, CircleNotch as Loader2, MapPin, ChatText as MessageSquare, Package, PaintBrush, PaintBrushHousehold, Palette, Paperclip, Play as PlayIcon, Plus, ArrowsClockwise as RefreshCw, Sparkle as Sparkles, TextT, Trash as Trash2, UploadSimple as Upload, Users, VideoCamera, WarningCircle, X } from '@phosphor-icons/react'
+import { createId, resolveInlineMentionText, ROLL_MAX_SEC } from '@dreamloom/script-core'
 import type {
   CharacterId,
   InlineMention,
@@ -34,22 +34,20 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { InlineSlider } from '@/components/motion/range-slider-inline'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
   ToolbarDropdownMenu,
   ToolbarDropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-} from '@/components/ui/select'
 import { ImageArea } from '../components/ImageArea.js'
 import {
   ProductionEntityCard,
@@ -294,7 +292,7 @@ function FlowNodeFrame({
           aria-hidden={!toolbarVisible}
           data-testid={`${testId}-toolbar`}
           className={cn(
-            'nodrag flex h-8 w-fit items-center gap-1 rounded-full border border-border/60 bg-background/75 p-1 text-popover-foreground shadow-[0_8px_24px_-12px_rgba(0,0,0,0.75)] backdrop-blur-2xl transition-[opacity,translate] duration-150 ease-out',
+            'nodrag flex h-9 w-fit items-center gap-1.5 rounded-full border border-border/60 bg-background/75 p-1 text-sm text-popover-foreground shadow-[0_8px_24px_-12px_rgba(0,0,0,0.75)] backdrop-blur-2xl transition-[opacity,translate] duration-150 ease-out',
             toolbarVisible
               ? 'pointer-events-auto translate-y-0 opacity-100'
               : 'pointer-events-none translate-y-1 opacity-0',
@@ -323,7 +321,7 @@ function FlowNodeFrame({
             <span
               role="separator"
               aria-orientation="vertical"
-              className="mx-0.5 h-4 w-px shrink-0 bg-border/80"
+              className="mx-0.5 h-5 w-px shrink-0 bg-border/80"
             />
           )}
           <Tooltip delay={150}>
@@ -332,10 +330,10 @@ function FlowNodeFrame({
                 <Button
                   type="button"
                   variant="ghost"
-                  size="icon-xs"
+                  size="icon-sm"
                   aria-label={t('production.nodes.discuss')}
                   aria-expanded={chatOpen}
-                  className="size-6 rounded-full [&_svg]:size-4"
+                  className="size-7 rounded-full [&_svg]:size-[18px]"
                   onClick={(event) => {
                     event.stopPropagation()
                     setChatOpen((open) => !open)
@@ -352,7 +350,7 @@ function FlowNodeFrame({
               <span
                 role="separator"
                 aria-orientation="vertical"
-                className="mx-0.5 h-4 w-px shrink-0 bg-border/80"
+                className="mx-0.5 h-5 w-px shrink-0 bg-border/80"
               />
               <Tooltip delay={150}>
                 <TooltipTrigger
@@ -360,9 +358,9 @@ function FlowNodeFrame({
                     <Button
                       type="button"
                       variant="ghost"
-                      size="icon-xs"
+                      size="icon-sm"
                       aria-label={t('production.nodes.removeFromRoll')}
-                      className="size-6 rounded-full [&_svg]:size-4"
+                      className="size-7 rounded-full [&_svg]:size-[18px]"
                       onClick={(event) => {
                         event.stopPropagation()
                         onRemove()
@@ -1425,17 +1423,17 @@ export function ImageFlowNode({
           <Button
             type="button"
             variant="ghost"
-            size="icon-xs"
+            size="sm"
             disabled={busy}
             aria-label={t('production.nodes.imageAspectRatio')}
             title={t('production.nodes.imageAspectRatio')}
             data-testid={`image-aspect-ratio-${node.id}`}
-            className="h-6 min-w-12 gap-1 rounded-full border border-border/55 bg-background/45 px-2 text-[11px] font-medium tabular-nums text-muted-foreground hover:bg-muted! hover:text-foreground!"
+            className="h-7 min-w-14 gap-1.5 rounded-full border border-border/55 bg-background/45 px-2.5 text-[13px] font-medium tabular-nums text-muted-foreground hover:bg-muted! hover:text-foreground!"
           />
         }
       >
         <span>{aspectRatio}</span>
-        <CaretDown className="size-3 opacity-60" />
+        <CaretDown className="size-3.5 opacity-60" />
       </ToolbarDropdownMenuTrigger>
       <DropdownMenuContent
         align="start"
@@ -1472,13 +1470,13 @@ export function ImageFlowNode({
               <span
                 role="separator"
                 aria-orientation="vertical"
-                className="h-4 w-px shrink-0 bg-border/80"
+                className="h-5 w-px shrink-0 bg-border/80"
               />
             )}
             <Button
               type="button"
               variant="ghost"
-              size="icon-xs"
+              size="icon-sm"
               aria-label={t('production.nodes.inpaint')}
               aria-pressed={inpaintOpen}
               title={supportsInpaint
@@ -1486,7 +1484,7 @@ export function ImageFlowNode({
                 : t('production.nodes.inpaintUnsupported')}
               disabled={busy || !supportsInpaint}
               className={cn(
-                'size-6 rounded-full [&_svg]:size-4',
+                'size-7 rounded-full [&_svg]:size-[18px]',
                 'text-muted-foreground hover:bg-muted! hover:text-foreground!',
                 inpaintOpen && 'bg-[#ff7a59]/20! text-[#ff8a65]! hover:bg-[#ff7a59]/25!',
               )}
@@ -2537,9 +2535,21 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
   return (
     <div
       data-testid={`flow-shot-${shot.id}`}
-      className="grid grid-cols-[minmax(0,1fr)_250px] gap-4 rounded-lg border border-border/60 px-4 py-4"
+      className={cn(
+        'group/shot relative isolate grid grid-cols-[minmax(0,1fr)_250px] gap-4 rounded-[18px] px-4 py-4',
+      )}
     >
-      <div className="flex min-w-0 flex-col">
+      <span
+        aria-hidden="true"
+        data-testid={`flow-shot-glass-${shot.id}`}
+        className={cn(
+          'pointer-events-none absolute inset-0 scale-[0.96] rounded-[18px] border border-transparent bg-transparent opacity-0 shadow-none backdrop-blur-md',
+          'transition-[transform,opacity,background-color,border-color,box-shadow] duration-200 ease-out',
+          'group-hover/shot:scale-100 group-hover/shot:border-border/70 group-hover/shot:bg-background/55 group-hover/shot:opacity-100 group-hover/shot:shadow-[0_16px_48px_-20px_rgba(0,0,0,0.45)]',
+          'group-focus-within/shot:scale-100 group-focus-within/shot:border-border/70 group-focus-within/shot:bg-background/55 group-focus-within/shot:opacity-100 group-focus-within/shot:shadow-[0_16px_48px_-20px_rgba(0,0,0,0.45)]',
+        )}
+      />
+      <div className="relative z-10 flex min-w-0 flex-col">
         <div className="mb-2 flex items-center gap-1.5">
           <span
             aria-label={t('production.nodes.shotNumber', { index })}
@@ -2587,7 +2597,7 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
           {t('production.nodes.reference')}
         </span>
       </div>
-      <div data-testid={`flow-shot-image-${shot.id}`} className="relative self-start">
+      <div data-testid={`flow-shot-image-${shot.id}`} className="relative z-10 self-start">
         <ImageArea
           imageUrl={shot.imageAssetId !== undefined ? assetStore.url(shot.imageAssetId) : null}
           alt={t('production.nodes.shotImageAlt', { index })}
@@ -2597,7 +2607,7 @@ function ShotCard({ shot, index }: { shot: ProductionShot; index: number }) {
             <div
               className={cn(
                 'nodrag absolute bottom-2 right-2 z-10 flex items-center gap-1 transition-opacity focus-within:opacity-100',
-                shot.imageAssetId !== undefined && 'opacity-0 group-hover:opacity-100',
+                shot.imageAssetId !== undefined && 'opacity-0 group-hover/shot:opacity-100',
               )}
             >
               <Button
@@ -2796,6 +2806,7 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
   const { session, scene, scriptShots, currentRoll } = flow
   const { roll, shots } = currentRoll
   const [batchSubmitting, setBatchSubmitting] = useState(false)
+  const [budgetOpen, setBudgetOpen] = useState(false)
   const batchSubmittingRef = useRef(false)
 
   const budgetSec = rollBudgetSec(roll)
@@ -2875,49 +2886,184 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
           sceneId: scene.sceneId,
           rollId: roll.id,
         }}
-        header={
-          <div
-            className="flex items-center justify-end gap-3"
-            data-testid={`flow-roll-header-${roll.id}`}
-          >
-            <div className="flex items-center gap-2">
-              <span className="shrink-0 text-xs text-muted-foreground">{t('production.nodes.totalDuration')}</span>
-              <Select
-                value={String(budgetSec)}
-                onValueChange={(value) => {
-                  const next = Number(value)
-                  // 禁用项之外的兜底:小于现有 Σ 的预算一律拒绝。
-                  if (next >= totalSec - 1e-6) patchRoll({ budgetSec: next })
-                }}
+        toolbarPersistent
+        toolbarActions={
+          <>
+            <Popover open={budgetOpen} onOpenChange={setBudgetOpen}>
+              <Tooltip delay={150}>
+                <TooltipTrigger
+                  render={
+                    <PopoverTrigger
+                      onClick={() => setBudgetOpen((open) => !open)}
+                      render={
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          data-popup-open
+                          aria-label={t('production.nodes.budgetAria')}
+                          className="nodrag h-7 gap-1.5 rounded-full px-2.5 text-[13px] tabular-nums"
+                          data-testid={`flow-roll-budget-${roll.id}`}
+                        >
+                          <Clock className="size-4" />
+                          <span>{budgetSec}s</span>
+                          <CaretDown className="size-3.5 opacity-60" />
+                        </Button>
+                      }
+                    />
+                  }
+                />
+                <TooltipContent>
+                  {t('production.nodes.totalDuration')} · {budgetSec}s
+                </TooltipContent>
+              </Tooltip>
+              <PopoverContent
+                align="start"
+                sideOffset={8}
+                className="nodrag w-auto p-0"
               >
-                <SelectTrigger
-                  size="sm"
+                <InlineSlider
+                  className="w-64"
+                  label={t('production.nodes.totalDuration')}
                   aria-label={t('production.nodes.budgetAria')}
-                  className="nodrag w-24 text-xs tabular-nums"
-                  data-testid={`flow-roll-budget-${roll.id}`}
+                  min={Math.max(1, Math.ceil(totalSec))}
+                  max={ROLL_MAX_SEC}
+                  step={1}
+                  value={Math.max(budgetSec, Math.ceil(totalSec))}
+                  format={(value) => `${value}s`}
+                  onValueChange={(value) => {
+                    if (value >= totalSec - 1e-6) patchRoll({ budgetSec: value })
+                  }}
+                />
+              </PopoverContent>
+            </Popover>
+            <span
+              role="separator"
+              aria-orientation="vertical"
+              className="mx-0.5 h-5 w-px shrink-0 bg-border/80"
+            />
+            <Tooltip delay={150}>
+              <TooltipTrigger render={<span className="inline-flex" />}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={t('production.nodes.addShot')}
+                  data-testid="flow-add-shot"
+                  className="nodrag size-7 rounded-full [&_svg]:size-[18px]"
+                  disabled={rollFull}
+                  onClick={() => addShot('')}
                 >
-                  {budgetSec}s
-                </SelectTrigger>
-                <SelectContent align="start" alignItemWithTrigger={false}>
-                  {ROLL_BUDGET_OPTIONS.map((option) => {
-                    const tooSmall = option < totalSec - 1e-6
-                    return (
-                      <SelectItem
-                        key={option}
-                        value={String(option)}
-                        disabled={tooSmall}
-                        title={tooSmall ? t('production.nodes.budgetTooSmall', { total: totalSec }) : undefined}
-                        className="text-xs tabular-nums"
-                        data-testid={`flow-roll-budget-${roll.id}-${option}`}
+                  <Plus />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                {rollFull
+                  ? t('production.nodes.rollFullTitle', { budget: budgetSec })
+                  : t('production.nodes.addShot')}
+              </TooltipContent>
+            </Tooltip>
+            <Tooltip delay={150}>
+              <TooltipTrigger render={<span className="inline-flex" />}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={t('production.nodes.smartShots')}
+                  data-testid={`flow-roll-smart-${roll.id}`}
+                  className="nodrag size-7 rounded-full [&_svg]:size-[18px]"
+                  disabled={rollFull}
+                  onClick={requestSmartShots}
+                >
+                  <Sparkles />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                {rollFull ? t('production.nodes.rollFull') : t('production.nodes.smartShots')}
+              </TooltipContent>
+            </Tooltip>
+            <span
+              role="separator"
+              aria-orientation="vertical"
+              className="mx-0.5 h-5 w-px shrink-0 bg-border/80"
+            />
+            <Tooltip delay={150}>
+              <TooltipTrigger render={<span className="inline-flex" />}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={t('production.nodes.generateImages')}
+                  data-testid={`flow-roll-generate-images-${roll.id}`}
+                  className="nodrag size-7 rounded-full [&_svg]:size-[18px]"
+                  disabled={
+                    !flow.imageGen?.capabilitiesReady ||
+                    missingImageShots.length === 0 ||
+                    batchSubmitting
+                  }
+                  onClick={() => void generateImages()}
+                >
+                  <Images />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                {missingImageShots.length === 0
+                  ? t('production.nodes.allHaveImages')
+                  : t('production.nodes.generateImages')}
+              </TooltipContent>
+            </Tooltip>
+            {scriptShots.length > 0 && (
+              <>
+                <span
+                  role="separator"
+                  aria-orientation="vertical"
+                  className="mx-0.5 h-5 w-px shrink-0 bg-border/80"
+                />
+                <ToolbarDropdownMenu>
+                  <ToolbarDropdownMenuTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="nodrag rounded-full px-2.5"
                       >
-                        {option}s
-                      </SelectItem>
-                    )
-                  })}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
+                        <Clapperboard className="size-4" />
+                        {t('production.nodes.rollActions')}
+                        <CaretDown className="size-3.5 opacity-60" />
+                      </Button>
+                    }
+                  />
+                  <DropdownMenuContent
+                    align="start"
+                    sideOffset={8}
+                    aria-label={t('production.nodes.rollActions')}
+                    className="nodrag min-w-40"
+                  >
+                    <DropdownMenuSub>
+                      <DropdownMenuSubTrigger
+                        disabled={rollFull}
+                        data-testid={`flow-add-shot-script-${roll.id}`}
+                      >
+                        {t('production.nodes.addScriptShot')}
+                      </DropdownMenuSubTrigger>
+                      <DropdownMenuSubContent className="nodrag">
+                        {scriptShots.map((scriptShot, scriptIndex) => (
+                          <DropdownMenuItem
+                            key={scriptShot.id}
+                            data-testid={`flow-add-shot-script-${roll.id}-${scriptShot.id}`}
+                            onClick={() => addShot(scriptShot.description, scriptShot.id)}
+                          >
+                            {scriptIndex + 1}. {scriptShot.description || t('production.nodes.emptyScriptShot')}
+                          </DropdownMenuItem>
+                        ))}
+                      </DropdownMenuSubContent>
+                    </DropdownMenuSub>
+                  </DropdownMenuContent>
+                </ToolbarDropdownMenu>
+              </>
+            )}
+          </>
         }
       >
         <RollTimeline shots={shots} budgetSec={budgetSec} testId={`flow-timeline-${roll.id}`} />
@@ -2928,79 +3074,6 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
           {shots.map((shot, shotIndex) => (
             <ShotCard key={shot.id} shot={shot} index={shotIndex + 1} />
           ))}
-          {/* 添加分镜是列表的新增行;新段立即上时长轴,占满预算后禁用。 */}
-          <div className="flex items-center justify-center gap-1.5 px-4 py-2.5" data-testid="flow-add-shot">
-            <Button
-              variant="ghost"
-              size="xs"
-              disabled={rollFull}
-              title={rollFull ? t('production.nodes.rollFullTitle', { budget: budgetSec }) : undefined}
-              onClick={() => addShot('')}
-            >
-              <Plus data-icon="inline-start" />
-              {t('production.nodes.addShot')}
-            </Button>
-            {scriptShots.length > 0 && (
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={
-                    <Button
-                      variant="ghost"
-                      size="xs"
-                      disabled={rollFull}
-                      data-testid={`flow-add-shot-script-${roll.id}`}
-                    />
-                  }
-                >
-                  {t('production.nodes.addScriptShot')}
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start">
-                  {scriptShots.map((scriptShot, scriptIndex) => (
-                    <DropdownMenuItem
-                      key={scriptShot.id}
-                      data-testid={`flow-add-shot-script-${roll.id}-${scriptShot.id}`}
-                      onClick={() => addShot(scriptShot.description, scriptShot.id)}
-                    >
-                      {scriptIndex + 1}. {scriptShot.description || t('production.nodes.emptyScriptShot')}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
-            {rollFull && (
-              <span className="text-[10px] text-muted-foreground">
-                {t('production.nodes.rollFullHint', { budget: budgetSec })}
-              </span>
-            )}
-          </div>
-        </div>
-        <div
-          className="-mx-3 grid grid-cols-2 gap-2 border-t border-border/60 px-3 pt-2"
-          data-testid={`flow-roll-actions-${roll.id}`}
-        >
-          <Button
-            size="sm"
-            className="w-full"
-            disabled={rollFull}
-            title={rollFull ? t('production.nodes.rollFull') : undefined}
-            data-testid={`flow-roll-smart-${roll.id}`}
-            onClick={requestSmartShots}
-          >
-            <Sparkles data-icon="inline-start" />
-            {t('production.nodes.smartShots')}
-          </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            className="w-full"
-            disabled={!flow.imageGen?.capabilitiesReady || missingImageShots.length === 0 || batchSubmitting}
-            title={missingImageShots.length === 0 ? t('production.nodes.allHaveImages') : t('production.nodes.batchGenTitle')}
-            data-testid={`flow-roll-generate-images-${roll.id}`}
-            onClick={() => void generateImages()}
-          >
-            <ImageIcon data-icon="inline-start" />
-            {t('production.nodes.generateImages')}
-          </Button>
         </div>
       </NodeShell>
       <FlowSourceHandle />
@@ -3422,17 +3495,17 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
     <Tooltip delay={150}>
       <TooltipTrigger render={<span className="inline-flex" />}>
         <Button
-          size="icon-xs"
+          size="icon-sm"
           disabled={!canShoot || !capabilitiesReady || video.activeJob !== null || shooting}
           aria-label={shootActionLabel}
           data-testid={`flow-shoot-${roll.id}`}
-          className="size-6 rounded-full bg-primary! text-primary-foreground! hover:bg-primary/85! disabled:bg-muted! disabled:text-muted-foreground!"
+          className="size-7 rounded-full bg-primary! text-primary-foreground! hover:bg-primary/85! disabled:bg-muted! disabled:text-muted-foreground! [&_svg]:size-[18px]"
           onClick={() => void shoot()}
         >
           {video.activeJob !== null || shooting ? (
-            <Loader2 className="size-3.5 animate-spin" />
+            <Loader2 className="size-[18px] animate-spin" />
           ) : (
-            <Clapperboard className="size-3.5" />
+            <Clapperboard className="size-[18px]" />
           )}
         </Button>
       </TooltipTrigger>
@@ -3468,15 +3541,15 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
       <span
         aria-label={t('production.nodes.totalDuration')}
         title={t('production.nodes.totalDuration')}
-        className="flex h-6 shrink-0 items-center gap-1 rounded-full px-1.5 text-[11px] tabular-nums text-muted-foreground"
+        className="flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2 text-[13px] tabular-nums text-muted-foreground"
       >
-        <Clock className="size-3" />
+        <Clock className="size-3.5" />
         {durationSec}s
       </span>
       <span
         role="separator"
         aria-orientation="vertical"
-        className="h-4 w-px shrink-0 bg-border/80"
+        className="h-5 w-px shrink-0 bg-border/80"
       />
       <Popover>
         <Tooltip delay={150}>
@@ -3486,10 +3559,10 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
                 render={
                   <Button
                     variant="ghost"
-                    size="icon-xs"
+                    size="icon-sm"
                     aria-label={t('production.shootSettings.styleHeading')}
                     data-testid={`flow-shoot-style-${roll.id}`}
-                    className="size-6 rounded-full [&_svg]:size-4"
+                    className="size-7 rounded-full [&_svg]:size-[18px]"
                   >
                     <Palette />
                   </Button>
@@ -3516,7 +3589,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
           <span
             role="separator"
             aria-orientation="vertical"
-            className="h-4 w-px shrink-0 bg-border/80"
+            className="h-5 w-px shrink-0 bg-border/80"
           />
           {shootButton}
         </>

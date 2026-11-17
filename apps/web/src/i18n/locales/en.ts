@@ -871,6 +871,19 @@ export const en: typeof zhCN = {
       allOmitted:
         'All scenes in this episode are marked OMITTED — use the eye button above to show them.',
     },
+    canvas: {
+      menu: 'Canvas menu',
+      addText: 'Add text',
+      addImage: 'Add image card',
+      selectAll: 'Select all cards',
+      fitView: 'Fit to view',
+      deleteCard: 'Delete card',
+      removeNode: 'Remove from this roll',
+      deleteSelection: 'Delete {{count}} selected',
+      deleteEdge: 'Delete connection',
+      selected: '{{count}} selected',
+      clearSelection: 'Clear selection',
+    },
     toolbar: {
       label: 'Production tools',
       kind: {
@@ -998,6 +1011,7 @@ export const en: typeof zhCN = {
       genShotImage: 'Generate storyboard image',
       generating: 'Generating…',
       rollTitle: 'Storyboard shots',
+      rollActions: 'Shots',
       totalDuration: 'Total duration',
       budgetAria: 'Roll total duration',
       budgetTooSmall:
@@ -1012,7 +1026,6 @@ export const en: typeof zhCN = {
       rollFull: 'This roll is full; shorten shots or raise the total first',
       generateImages: 'Generate shot images',
       allHaveImages: 'All shots in this roll already have images',
-      batchGenTitle: 'Batch-generate images for every shot missing one',
       shootTitle: 'Shoot',
       generatingBadge: 'Generating',
       completed: 'Completed',
