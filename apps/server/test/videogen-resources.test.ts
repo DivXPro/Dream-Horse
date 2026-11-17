@@ -30,6 +30,7 @@ function resourceProvider(id = 'kres') {
   const voices: VideoGenVoiceInput[] = []
   const deleted: { kind: string; externalId: string }[] = []
   let downloads = 0
+  let voiceSeq = 0
   const provider: VideoGenProvider = {
     id,
     capabilities: CAPABILITIES,
@@ -61,7 +62,8 @@ function resourceProvider(id = 'kres') {
         return { providerTaskId: 'task_voice' }
       },
       async checkVoice() {
-        return { status: 'succeeded', externalId: 'voice_1' }
+        voiceSeq += 1
+        return { status: 'succeeded', externalId: `voice_${voiceSeq}` }
       },
       async deleteResource(kind, externalId) {
         deleted.push({ kind, externalId })
@@ -231,12 +233,105 @@ describe('video-gen resources routes', () => {
     expect(afterAnotherRead.json().resources[0].isDefault).toBe(false)
   })
 
+  test('voice resources are shared across characters with one default each', async () => {
+    const charA = 'character_shared_a'
+    const charB = 'character_shared_b'
+    for (const [id, name] of [[charA, '林萧'], [charB, '顾里']] as const) {
+      const res = await app.inject({
+        method: 'PUT',
+        url: `/api/dramas/w-res/characters/${id}`,
+        payload: { id, name, color: '#fff', createdAt: Date.now() },
+      })
+      expect(res.statusCode).toBe(204)
+    }
+
+    const audio = await upload(app, 'w-res', 'reference_audio', Buffer.from('ID3'), 'audio/mpeg', 'shared.mp3')
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/dramas/w-res/video-gen/resources/voices',
+      payload: { name: '共享音色', description: '两个角色共用', characterId: charA, audioAssetId: audio },
+    })
+    expect(created.statusCode).toBe(201)
+    const voiceId = created.json().resource.id as string
+
+    const listA = await app.inject({
+      method: 'GET',
+      url: `/api/dramas/w-res/video-gen/resources?kind=voice&characterId=${charA}`,
+    })
+    expect(listA.json().resources.find((row: { id: string }) => row.id === voiceId)).toMatchObject({
+      status: 'succeeded',
+      isDefault: true,
+    })
+
+    // B sees the same drama-level voice and can bind it without taking it
+    // away from A.
+    const listB = await app.inject({
+      method: 'GET',
+      url: `/api/dramas/w-res/video-gen/resources?kind=voice&characterId=${charB}`,
+    })
+    expect(listB.json().resources.find((row: { id: string }) => row.id === voiceId)).toMatchObject({
+      isDefault: false,
+    })
+    const bound = await app.inject({
+      method: 'POST',
+      url: `/api/dramas/w-res/video-gen/resources/${voiceId}/bind`,
+      payload: { characterId: charB },
+    })
+    expect(bound.statusCode).toBe(200)
+    expect(bound.json().resource.isDefault).toBe(true)
+
+    const listAAfterBind = await app.inject({
+      method: 'GET',
+      url: `/api/dramas/w-res/video-gen/resources?kind=voice&characterId=${charA}`,
+    })
+    expect(listAAfterBind.json().resources.find((row: { id: string }) => row.id === voiceId)?.isDefault).toBe(true)
+
+    // A later custom voice must not silently replace an existing default.
+    const audioB = await upload(app, 'w-res', 'reference_audio', Buffer.from('ID3'), 'audio/mpeg', 'b.mp3')
+    const createdB = await app.inject({
+      method: 'POST',
+      url: '/api/dramas/w-res/video-gen/resources/voices',
+      payload: { name: '顾里音色', description: '新录', characterId: charB, audioAssetId: audioB },
+    })
+    const voiceBId = createdB.json().resource.id as string
+    const listBAfterCreate = await app.inject({
+      method: 'GET',
+      url: `/api/dramas/w-res/video-gen/resources?kind=voice&characterId=${charB}`,
+    })
+    expect(listBAfterCreate.json().resources.find((row: { id: string }) => row.id === voiceBId)?.isDefault).toBe(false)
+    expect(listBAfterCreate.json().resources.find((row: { id: string }) => row.id === voiceId)?.isDefault).toBe(true)
+
+    // Unbinding B keeps A's default intact.
+    const unbound = await app.inject({
+      method: 'DELETE',
+      url: `/api/dramas/w-res/video-gen/resources/${voiceId}/bind?characterId=${charB}`,
+    })
+    expect(unbound.statusCode).toBe(204)
+    const listAStill = await app.inject({
+      method: 'GET',
+      url: `/api/dramas/w-res/video-gen/resources?kind=voice&characterId=${charA}`,
+    })
+    expect(listAStill.json().resources.find((row: { id: string }) => row.id === voiceId)?.isDefault).toBe(true)
+
+    // Deleting a shared voice clears every character reference.
+    const deleted = await app.inject({ method: 'DELETE', url: `/api/dramas/w-res/video-gen/resources/${voiceId}` })
+    expect(deleted.statusCode).toBe(204)
+    for (const id of [charA, charB]) {
+      const listed = await app.inject({
+        method: 'GET',
+        url: `/api/dramas/w-res/video-gen/resources?kind=voice&characterId=${id}`,
+      })
+      expect(listed.json().resources.some((row: { id: string; isDefault: boolean }) => row.id === voiceId && row.isDefault))
+        .toBe(false)
+    }
+  })
+
   test('delete removes the row and calls the provider', async () => {
     const list = await app.inject({ method: 'GET', url: '/api/dramas/w-res/video-gen/resources?kind=subject' })
     const id = list.json().resources[0].id as string
     const del = await app.inject({ method: 'DELETE', url: `/api/dramas/w-res/video-gen/resources/${id}` })
     expect(del.statusCode).toBe(204)
-    expect(recorder.deleted).toEqual([{ kind: 'subject', externalId: 'element_1' }])
+    expect(recorder.deleted).toContainEqual({ kind: 'subject', externalId: 'element_1' })
     const after = await app.inject({ method: 'GET', url: `/api/dramas/w-res/video-gen/resources/${id}` })
     expect(after.statusCode).toBe(404)
   })

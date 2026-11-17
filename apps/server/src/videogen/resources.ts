@@ -365,27 +365,24 @@ export class VideoGenResourceService {
     if (kind !== undefined && kind !== 'subject' && kind !== 'voice') {
       throw new VideoGenError('INVALID_REQUEST', 'kind must be "subject" or "voice"')
     }
-    const character = filters.characterId
-      ? (await this.deps.db.select({ voiceResourceId: characters.voiceResourceId }).from(characters)
-          .where(and(eq(characters.id, filters.characterId), eq(characters.dramaId, dramaId))))[0]
-      : undefined
+    const conditions = [eq(videoProviderResources.dramaId, dramaId)]
+    if (kind) conditions.push(eq(videoProviderResources.kind, kind))
+    if (filters.characterId) {
+      if (kind === 'subject') {
+        conditions.push(eq(videoProviderResources.characterId, filters.characterId))
+      } else if (kind !== 'voice') {
+        // Combined view (subject history + usable voices): subjects belong to
+        // the character, voices are a drama-level shared library.
+        conditions.push(or(
+          eq(videoProviderResources.characterId, filters.characterId),
+          eq(videoProviderResources.kind, 'voice'),
+        )!)
+      }
+    }
     const rows = await this.deps.db
       .select()
       .from(videoProviderResources)
-      .where(
-        and(
-          eq(videoProviderResources.dramaId, dramaId),
-          ...(kind ? [eq(videoProviderResources.kind, kind)] : []),
-          ...(filters.characterId
-            ? [or(
-                eq(videoProviderResources.characterId, filters.characterId),
-                ...(character?.voiceResourceId
-                  ? [eq(videoProviderResources.id, character.voiceResourceId)]
-                  : []),
-              )!]
-            : []),
-        ),
-      )
+      .where(and(...conditions))
       .orderBy(desc(videoProviderResources.createdAt))
     const defaultVoiceIds = new Map(
       (await this.deps.db.select({ id: characters.id, voiceResourceId: characters.voiceResourceId })
@@ -397,18 +394,16 @@ export class VideoGenResourceService {
       if (
         synced.kind === 'voice' && synced.origin === 'custom' && synced.characterId &&
         row.status === 'processing' && synced.status === 'succeeded' && synced.externalId &&
-        defaultVoiceIds.get(synced.characterId) !== synced.id
+        defaultVoiceIds.get(synced.characterId) == null
       ) {
         await this.bindVoice(dramaId, synced.characterId, synced.id)
         defaultVoiceIds.set(synced.characterId, synced.id)
       }
       return toDto(
         synced,
-        synced.characterId
-          ? defaultVoiceIds.get(synced.characterId) ?? null
-          : character?.voiceResourceId === synced.id
-            ? synced.id
-            : null,
+        filters.characterId
+          ? defaultVoiceIds.get(filters.characterId) === synced.id ? synced.id : null
+          : [...defaultVoiceIds.values()].includes(synced.id) ? synced.id : null,
       )
     }))
   }
