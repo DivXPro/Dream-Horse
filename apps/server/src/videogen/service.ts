@@ -2,7 +2,7 @@ import { and, desc, eq, inArray, isNotNull, or } from 'drizzle-orm'
 import { createId } from '@dreamloom/script-core'
 import type { Db } from '../db/index.js'
 import { assets, characters, videoGenJobs, videoProviderResources } from '../db/schema.js'
-import { REFERENCE_AUDIO_MAX_BYTES, storeAsset } from '../storage/assets.js'
+import { storeAsset } from '../storage/assets.js'
 import type { ObjectStorage } from '../storage/types.js'
 import type { GenJobAdvancer } from '../genjobs.js'
 import { templateComposer, type VideoBrief, type VideoBriefCharacter } from './compose.js'
@@ -10,12 +10,14 @@ import { readDefaultLook } from '../entities/looks.js'
 import { isVideoGenError, VideoGenError } from './errors.js'
 import { extractLastFrame } from './frames.js'
 import type { VideoGenEnvConfig } from './index.js'
+import { mediaConstraintViolation, probeMediaMetadata } from './media.js'
 import { VideoGenResourceService } from './resources.js'
 import { selectSubjectImages } from './subjects.js'
 import { VIDEO_GEN_OPERATIONS, VIDEO_GEN_PROVIDER_IDS } from './types.js'
 import type {
   VideoGenCapabilities,
   VideoGenFrameRef,
+  VideoGenMediaConstraint,
   VideoGenMode,
   VideoGenOperation,
   VideoGenProvider,
@@ -429,6 +431,10 @@ export function parseVideoBrief(value: unknown): VideoBrief {
 const ASSET_ID_MAX = 100
 const ASSET_ARRAY_MAX = 50
 
+function formatByteLimit(bytes: number): string {
+  return bytes >= 1024 * 1024 ? `${Math.floor(bytes / 1024 / 1024)} MB` : `${bytes} bytes`
+}
+
 /** Parse an optional array of non-empty asset/provider id strings. */
 function parseAssetIdArray(value: unknown, field: string): string[] | undefined {
   if (value === undefined || value === null) return undefined
@@ -476,6 +482,135 @@ export class VideoGenService implements GenJobAdvancer {
       storage: this.deps.storage,
       config: this.deps.config,
     })
+  }
+
+  /**
+   * Enforce provider-declared reference-media limits before a job is persisted
+   * or submitted. Capabilities decide which checks run; providers without a
+   * constraint keep their previous behaviour.
+   */
+  private async inspectReferenceAssets(input: {
+    dramaId: string
+    ids: string[]
+    kind: 'image' | 'video' | 'audio'
+    field: string
+    constraint: VideoGenMediaConstraint | undefined
+  }): Promise<Map<string, number>> {
+    const ids = [...new Set(input.ids)]
+    const sizes = new Map<string, number>()
+    if (ids.length === 0) return sizes
+    const { constraint } = input
+    if (constraint === undefined) return sizes
+
+    const rows = await this.deps.db
+      .select({
+        id: assets.id,
+        mimeType: assets.mimeType,
+        width: assets.width,
+        height: assets.height,
+      })
+      .from(assets)
+      .where(and(eq(assets.dramaId, input.dramaId), inArray(assets.id, ids)))
+    const rowById = new Map(rows.map((row) => [row.id, row]))
+    const needsMetadata =
+      constraint.minDurationSec !== undefined ||
+      constraint.maxDurationSec !== undefined ||
+      constraint.maxTotalDurationSec !== undefined ||
+      constraint.minWidth !== undefined ||
+      constraint.maxWidth !== undefined ||
+      constraint.minHeight !== undefined ||
+      constraint.maxHeight !== undefined ||
+      constraint.minAspectRatio !== undefined ||
+      constraint.maxAspectRatio !== undefined ||
+      constraint.minFrameRate !== undefined ||
+      constraint.maxFrameRate !== undefined ||
+      constraint.minPixels !== undefined ||
+      constraint.maxPixels !== undefined
+    const accepted = constraint.mimeTypes ?? []
+    const probe = this.deps.config.mediaProbe ?? probeMediaMetadata
+    let totalDurationSec = 0
+    let durationComplete = true
+
+    for (const assetId of ids) {
+      const row = rowById.get(assetId)
+      if (!row) throw new VideoGenError('INVALID_REQUEST', `${input.field} asset not found: ${assetId}`)
+      if (accepted.length > 0 && !accepted.includes(row.mimeType)) {
+        throw new VideoGenError(
+          'INVALID_REQUEST',
+          `${input.field} asset ${assetId} has unsupported type ${row.mimeType}; expected ${accepted.join(' or ')}`,
+        )
+      }
+      const data = await this.deps.storage.get(assetId)
+      if (data === null) {
+        throw new VideoGenError('INVALID_REQUEST', `${input.field} asset file missing: ${assetId}`)
+      }
+      sizes.set(assetId, data.length)
+      if (constraint.maxBytes !== undefined && data.length > constraint.maxBytes) {
+        throw new VideoGenError(
+          'INVALID_REQUEST',
+          `${input.field} asset ${assetId} exceeds ${formatByteLimit(constraint.maxBytes)}`,
+        )
+      }
+      if (!needsMetadata) continue
+
+      const metadata =
+        input.kind === 'image' && row.width !== null && row.height !== null
+          ? { width: row.width, height: row.height }
+          : await probe({ data, mimeType: row.mimeType, kind: input.kind })
+      const violation = mediaConstraintViolation(metadata, constraint)
+      if (violation !== null) {
+        throw new VideoGenError('INVALID_REQUEST', `${input.field} asset ${assetId}: ${violation}`)
+      }
+      if (metadata?.durationSec !== undefined) {
+        totalDurationSec += metadata.durationSec
+      } else {
+        durationComplete = false
+      }
+    }
+
+    if (constraint.maxTotalDurationSec !== undefined) {
+      if (!durationComplete) {
+        throw new VideoGenError(
+          'INVALID_REQUEST',
+          `${input.field} total duration could not be inspected`,
+        )
+      }
+      if (totalDurationSec > constraint.maxTotalDurationSec) {
+        throw new VideoGenError(
+          'INVALID_REQUEST',
+          `${input.field} total duration ${totalDurationSec}s exceeds ${constraint.maxTotalDurationSec}s`,
+        )
+      }
+    }
+    return sizes
+  }
+
+  private assertInlineRequestSize(
+    providerId: string,
+    caps: VideoGenCapabilities,
+    prompt: string,
+    mediaBytes: Map<string, number>,
+    imageIds: string[],
+    audioIds: string[],
+  ): void {
+    if (caps.maxRequestBytes === undefined || this.deps.config.publicBaseUrl !== undefined) return
+    let inlineBytes = 0
+    if (caps.frameInput === 'bytes') {
+      for (const id of new Set(imageIds)) inlineBytes += mediaBytes.get(id) ?? 0
+    }
+    if (caps.referenceAudioInput === 'bytes') {
+      for (const id of new Set(audioIds)) inlineBytes += mediaBytes.get(id) ?? 0
+    }
+    const base64Bytes = Math.ceil(inlineBytes / 3) * 4
+    const estimated = Buffer.byteLength(prompt) + base64Bytes + 4096
+    if (estimated > caps.maxRequestBytes) {
+      throw new VideoGenError(
+        'INVALID_REQUEST',
+        `provider "${providerId}" request body would exceed ${Math.floor(
+          caps.maxRequestBytes / 1024 / 1024,
+        )} MB`,
+      )
+    }
   }
 
   /**
@@ -1366,28 +1501,53 @@ export class VideoGenService implements GenJobAdvancer {
         `provider "${provider.id}" accepts at most ${caps.maxReferenceAudios ?? 0} reference audios`,
       )
     }
-    if (allAudioAssetIds.length > 0 && caps.referenceAudioMaxBytes !== undefined) {
-      const audioRows = await this.deps.db.select({ mimeType: assets.mimeType }).from(assets)
-        .where(and(eq(assets.dramaId, dramaId), inArray(assets.id, allAudioAssetIds)))
-      if (audioRows.length !== allAudioAssetIds.length) {
-        throw new VideoGenError('INVALID_REQUEST', 'one or more reference audio assets were not found')
-      }
-      const accepted = caps.referenceAudioMimeTypes ?? []
-      if (accepted.length > 0 && audioRows.some((row) => !accepted.includes(row.mimeType))) {
-        throw new VideoGenError('INVALID_REQUEST', `provider "${provider.id}" reference audio must be ${accepted.join(' or ')}`)
-      }
-      const audioBytes = await Promise.all(allAudioAssetIds.map(async (assetId) => {
-        const data = await this.deps.storage.get(assetId)
-        if (!data) throw new VideoGenError('INVALID_REQUEST', `audio asset file missing: ${assetId}`)
-        return data.length
-      }))
-      const maxAudioBytes = caps.referenceAudioMaxBytes ?? REFERENCE_AUDIO_MAX_BYTES
-      if (audioBytes.some((bytes) => bytes > maxAudioBytes)) {
-        throw new VideoGenError(
-          'INVALID_REQUEST',
-          `provider "${provider.id}" reference audio files must not exceed ${Math.floor(maxAudioBytes / 1024 / 1024)} MB each`,
-        )
-      }
+    const imageAssetIds = [
+      ...keyframeAssetIds,
+      ...(firstFrameAssetId ? [firstFrameAssetId] : []),
+      ...(lastFrameAssetId ? [lastFrameAssetId] : []),
+      ...referenceImageAssetIds,
+    ]
+    const videoAssetIds = [
+      ...referenceVideoAssetIds,
+      ...(baseVideoAssetId ? [baseVideoAssetId] : []),
+    ]
+    const audioConstraint: VideoGenMediaConstraint | undefined =
+      caps.referenceAudioConstraint ??
+      (caps.referenceAudioMaxBytes !== undefined
+        ? {
+            ...(caps.referenceAudioMimeTypes !== undefined
+              ? { mimeTypes: caps.referenceAudioMimeTypes }
+              : {}),
+            maxBytes: caps.referenceAudioMaxBytes,
+          }
+        : undefined)
+    const bytesOnly: VideoGenMediaConstraint = { maxBytes: Number.MAX_SAFE_INTEGER }
+    const inlineSizeCheck = caps.maxRequestBytes !== undefined && this.deps.config.publicBaseUrl === undefined
+    const mediaBytes = new Map<string, number>()
+    for (const [ids, kind, field, constraint] of [
+      [
+        imageAssetIds,
+        'image',
+        'reference image',
+        caps.referenceImageConstraint ?? (inlineSizeCheck && caps.frameInput === 'bytes' ? bytesOnly : undefined),
+      ],
+      [videoAssetIds, 'video', 'reference video', caps.referenceVideoConstraint],
+      [
+        allAudioAssetIds,
+        'audio',
+        'reference audio',
+        audioConstraint ??
+          (inlineSizeCheck && caps.referenceAudioInput === 'bytes' ? bytesOnly : undefined),
+      ],
+    ] as const) {
+      const inspected = await this.inspectReferenceAssets({
+        dramaId,
+        ids,
+        kind,
+        field,
+        constraint,
+      })
+      for (const [id, bytes] of inspected) mediaBytes.set(id, bytes)
     }
     const totalImages = keyframeAssetIds.length + referenceImageAssetIds.length
     if (caps.maxTotalImages !== undefined && totalImages > caps.maxTotalImages) {
@@ -1460,6 +1620,14 @@ export class VideoGenService implements GenJobAdvancer {
       composedPrompt = composed.prompt
       composerEngine = composed.engine
     }
+    this.assertInlineRequestSize(
+      provider.id,
+      caps,
+      composedPrompt ?? rawPrompt,
+      mediaBytes,
+      imageAssetIds,
+      allAudioAssetIds,
+    )
 
     const persisted: PersistedRequest = {
       ...(model ? { model } : {}),

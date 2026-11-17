@@ -907,7 +907,7 @@ export const zhCN = {
       unsupportedAspect: '所选模型不支持此画幅',
       resolutionHeading: '分辨率',
       unsupportedResolution: '所选模型不支持此分辨率',
-      modelModeHeading: '模型模式',
+      modelHeading: '模型',
       notConfigured: '未配置',
       proModelFallback: '未配置 Pro 模型',
       providerDefaultModel: 'Provider 默认模型',

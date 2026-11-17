@@ -4,6 +4,7 @@ import { createKlingVideoProvider } from './providers/kling.js'
 import { createMiniMaxVideoProvider } from './providers/minimax.js'
 import { createSeedanceVideoProvider } from './providers/seedance.js'
 import { createVeoProvider } from './providers/veo.js'
+import type { VideoGenMediaProbe } from './media.js'
 import type { VideoGenProvider } from './types.js'
 
 export type VideoGenEnvConfig = {
@@ -25,6 +26,8 @@ export type VideoGenEnvConfig = {
    * the same when omitted). Injectable so tests never spawn ffmpeg.
    */
   frameExtractor?: (video: Buffer) => Promise<Buffer | null>
+  /** Metadata probe for reference media capability checks; defaults to ffprobe. */
+  mediaProbe?: VideoGenMediaProbe
 }
 
 /**

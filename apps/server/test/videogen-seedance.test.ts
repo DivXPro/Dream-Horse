@@ -255,6 +255,28 @@ describe('seedance 2.5 video provider (ark tasks)', () => {
     })
   })
 
+  test('advertises Seedance 2.5 media constraints', () => {
+    const p = createSeedanceVideoProvider({ apiKey: 'k' })
+    expect(p.capabilities.referenceImageConstraint).toMatchObject({
+      maxBytes: 30 * 1024 * 1024,
+      minWidth: 300,
+      maxWidth: 6000,
+      minAspectRatio: 0.4,
+      maxAspectRatio: 2.5,
+    })
+    expect(p.capabilities.referenceAudioConstraint).toMatchObject({
+      maxBytes: 15 * 1024 * 1024,
+      minDurationSec: 2,
+      maxDurationSec: 30,
+      maxTotalDurationSec: 30,
+    })
+    expect(p.capabilities.referenceVideoConstraint).toMatchObject({
+      minFrameRate: 24,
+      maxFrameRate: 60,
+      maxTotalDurationSec: 30,
+    })
+  })
+
   test('rejects prompt references that do not exist in the content array', async () => {
     const { fetchFn } = fakeFetch(() => okJson({ id: 'x' }))
     const p = createSeedanceVideoProvider({ apiKey: 'k', fetchFn })

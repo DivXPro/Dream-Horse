@@ -910,7 +910,7 @@ export const ja: typeof zhCN = {
       unsupportedAspect: '選択中のモデルはこのアスペクト比に対応していません',
       resolutionHeading: '解像度',
       unsupportedResolution: '選択中のモデルはこの解像度に対応していません',
-      modelModeHeading: 'モデルモード',
+      modelHeading: 'モデル',
       notConfigured: '未設定',
       proModelFallback: 'Pro モデルが未設定',
       providerDefaultModel: 'プロバイダーの既定モデル',

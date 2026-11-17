@@ -2479,7 +2479,7 @@ describe('ProductionView 开拍链路(按卷)', () => {
     expect(videoA).toMatchObject({
       aspectRatio: '9:16',
       resolution: '1080p',
-      productionLevel: 'ultra',
+      model: 'seedance-pro-v1',
       artStyle: '复古胶片',
       brief: { artStyle: '复古胶片' },
     })
@@ -2492,7 +2492,11 @@ describe('ProductionView 开拍链路(按卷)', () => {
     })
     expect(imageB.brief).not.toHaveProperty('artStyle')
     const videoB = calls.find((call) => call.body?.rollId === rollB.id)!.body!
-    expect(videoB).toMatchObject({ aspectRatio: '1:1', resolution: '720p' })
+    expect(videoB).toMatchObject({
+      aspectRatio: '1:1',
+      resolution: '720p',
+      model: 'doubao-seedance-2-5-260628',
+    })
     expect(videoB).not.toHaveProperty('productionLevel')
     expect(videoB).not.toHaveProperty('artStyle')
     expect(videoB.brief).not.toHaveProperty('artStyle')
@@ -2590,7 +2594,7 @@ describe('ProductionView 开拍链路(按卷)', () => {
     expect((body.brief as { artStyle?: string }).artStyle).toBe('复古胶片')
   })
 
-  test('Provider 配置 Pro 后可选择,开拍映射为 productionLevel=ultra', async () => {
+  test('Provider 配置 Pro 后可选择,开拍提交显式模型 ID', async () => {
     const { session, entityStore, roll } = shootableWorld()
     upsertProductionShot(session, {
       rollId: roll.id,
@@ -2626,7 +2630,8 @@ describe('ProductionView 开拍链路(按卷)', () => {
       expect(calls.some((call) => (call.url.includes('/video-gen/jobs') || call.url.includes('/video-gen/agent-jobs')) && call.body)).toBe(true)
     })
     const body = calls.find((call) => (call.url.includes('/video-gen/jobs') || call.url.includes('/video-gen/agent-jobs')) && call.body)!.body!
-    expect(body.productionLevel).toBe('ultra')
+    expect(body.model).toBe('seedance-pro-v1')
+    expect(session.getProductionRoll(roll.id)!.model).toBe('seedance-pro-v1')
     expect(body.resolution).toBe('4k')
   })
 

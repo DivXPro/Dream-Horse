@@ -540,6 +540,8 @@ export const ProductionRollSchema = z.object({
   artStyle: z.string().optional(),
   aspectRatio: z.enum(['16:9', '9:16', '1:1', '4:3', '3:4', 'adaptive']).optional(),
   resolution: z.enum(['480p', '720p', '1080p', '4k']).optional(),
+  /** 本卷显式选择的视频模型;缺省时由拍摄 Provider 的默认档位决定。 */
+  model: z.string().min(1).max(200).optional(),
   productionLevel: z.enum(['classic', 'ultra']).optional(),
   /** 首帧模式:firstShot = 首镜图作首帧(默认);manual = 手动关键帧拼接。 */
   keyframeMode: z.enum(['firstShot', 'manual']).optional(),
@@ -612,6 +614,8 @@ export type SceneProduction = z.infer<typeof SceneProductionSchema>
 export const ProductionSettingsSchema = z.object({
   artStyle: z.string().optional(),
   resolution: z.enum(['480p', '720p', '1080p', '4k']).optional(),
+  /** 共享默认视频模型;胶片可用 ProductionRoll.model 单卷覆盖。 */
+  model: z.string().min(1).max(200).optional(),
   productionLevel: z.enum(['classic', 'ultra']).optional(),
   /** 画幅比例;未设置时客户端不传,保留服务端 adaptive/默认行为。 */
   aspectRatio: z.enum(['16:9', '9:16', '1:1', '4:3', '3:4', 'adaptive']).optional(),

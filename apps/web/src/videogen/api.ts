@@ -18,6 +18,7 @@ export type VideoGenJobStatus =
 /** Persisted request fields the UI reads back (frame bytes never persist). */
 export type VideoGenJobRequest = {
   prompt: string
+  model?: string
   mode: 'text_to_video' | 'image_to_video'
   aspectRatio: string
   durationSec: number
@@ -98,6 +99,9 @@ export type VideoGenCapabilitiesDto = {
   maxVoices?: number
   maxTotalImages?: number
   maxTotalReferences?: number
+  referenceImageConstraint?: VideoGenMediaConstraintDto
+  referenceVideoConstraint?: VideoGenMediaConstraintDto
+  referenceAudioConstraint?: VideoGenMediaConstraintDto
   supports: {
     seed: boolean
     negativePrompt: boolean
@@ -112,6 +116,24 @@ export type VideoGenCapabilitiesDto = {
     mixedReferences?: boolean
   }
   execution: 'async'
+}
+
+export type VideoGenMediaConstraintDto = {
+  mimeTypes?: string[]
+  maxBytes?: number
+  minDurationSec?: number
+  maxDurationSec?: number
+  maxTotalDurationSec?: number
+  minWidth?: number
+  maxWidth?: number
+  minHeight?: number
+  maxHeight?: number
+  minAspectRatio?: number
+  maxAspectRatio?: number
+  minFrameRate?: number
+  maxFrameRate?: number
+  minPixels?: number
+  maxPixels?: number
 }
 
 /** Standard/Pro 模型模式;能力随模式返回,未配置的 Pro 为 available=false。 */

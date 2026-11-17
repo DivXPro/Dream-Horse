@@ -3,6 +3,29 @@ export type VideoGenMode = 'text_to_video' | 'image_to_video'
 /** Canonical resolution vocabulary; adapters map to provider-specific enums. */
 export type VideoGenResolution = '480p' | '720p' | '1080p' | '4k'
 
+/**
+ * Provider-declared reference-media limits. Adapters advertise only the
+ * checks their API applies; omitted fields stay unvalidated for that provider.
+ */
+export interface VideoGenMediaConstraint {
+  mimeTypes?: string[]
+  maxBytes?: number
+  minDurationSec?: number
+  maxDurationSec?: number
+  /** Aggregate duration across all files in this material class. */
+  maxTotalDurationSec?: number
+  minWidth?: number
+  maxWidth?: number
+  minHeight?: number
+  maxHeight?: number
+  minAspectRatio?: number
+  maxAspectRatio?: number
+  minFrameRate?: number
+  maxFrameRate?: number
+  minPixels?: number
+  maxPixels?: number
+}
+
 export interface VideoGenCapabilities {
   modes: VideoGenMode[]
   /** Aspect-ratio strings accepted by the provider, e.g. ['16:9','9:16']. */
@@ -39,6 +62,12 @@ export interface VideoGenCapabilities {
   referenceAudioMaxBytes?: number
   /** Accepted MIME types for reference audio; omitted means no local check. */
   referenceAudioMimeTypes?: string[]
+  /** Capability-gated image constraints (frames + reference images). */
+  referenceImageConstraint?: VideoGenMediaConstraint
+  /** Capability-gated reference-video constraints. */
+  referenceVideoConstraint?: VideoGenMediaConstraint
+  /** Capability-gated reference-audio constraints. */
+  referenceAudioConstraint?: VideoGenMediaConstraint
   /** Per-file limit for provider-managed voice samples (Kling custom voices). */
   voiceSampleMaxBytes?: number
   /** Maximum serialized submit payload; adapters enforce it before fetching. */

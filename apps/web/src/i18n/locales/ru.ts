@@ -914,7 +914,7 @@ export const ru: typeof zhCN = {
       unsupportedAspect: 'Выбранная модель не поддерживает это соотношение',
       resolutionHeading: 'Разрешение',
       unsupportedResolution: 'Выбранная модель не поддерживает это разрешение',
-      modelModeHeading: 'Режим модели',
+      modelHeading: 'Модель',
       notConfigured: 'Не настроено',
       proModelFallback: 'Pro-модель не настроена',
       providerDefaultModel: 'Модель провайдера по умолчанию',

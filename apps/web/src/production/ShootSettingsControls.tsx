@@ -25,7 +25,7 @@ import type {
 } from '../videogen/api.js'
 
 export type ShootSettingsPatch = Partial<
-  Pick<ProductionSettings, 'artStyle' | 'aspectRatio' | 'resolution' | 'productionLevel'>
+  Pick<ProductionSettings, 'artStyle' | 'aspectRatio' | 'resolution' | 'model' | 'productionLevel'>
 >
 
 type ShootSettingsControlProps = {
@@ -107,8 +107,14 @@ export function resolveShootProviderSettings(
 } {
   const standardMode = provider?.modelModes.find((mode) => mode.id === 'standard')
   const proMode = provider?.modelModes.find((mode) => mode.id === 'pro')
-  const selectedMode =
+  const legacySelectedMode =
     settings.productionLevel === 'ultra' && proMode?.available === true ? proMode : standardMode
+  const selectedMode =
+    settings.model !== undefined
+      ? (provider?.modelModes.find(
+          (mode) => mode.available && mode.model !== null && mode.model === settings.model,
+        ) ?? standardMode)
+      : legacySelectedMode
   const capabilities = selectedMode?.capabilities ?? provider?.capabilities
   return {
     standardMode,
@@ -158,7 +164,7 @@ function RatioGlyph({ ratio }: { ratio: string }) {
 const TOOLBAR_TRIGGER_CLASS =
   'h-7 max-w-28 gap-1.5 rounded-full px-2.5 text-[13px] text-muted-foreground hover:bg-muted! hover:text-foreground!'
 
-/** 模式独立成一个 toolbar selector,不再和画幅/分辨率挤在设置弹层里。 */
+/** 模型独立成一个 toolbar selector,不再和画幅/分辨率挤在设置弹层里。 */
 export function ShootModeControl({
   rollId,
   settings,
@@ -178,14 +184,16 @@ export function ShootModeControl({
             variant="ghost"
             size="sm"
             disabled={modeOptions.length === 0}
-            aria-label={t('production.shootSettings.modelModeHeading')}
-            title={selectedMode?.model ?? t('production.shootSettings.modelModeHeading')}
+            aria-label={t('production.shootSettings.modelHeading')}
+            title={selectedMode?.model ?? t('production.shootSettings.modelHeading')}
             data-testid={`flow-shoot-toolbar-model-${rollId}`}
             className={TOOLBAR_TRIGGER_CLASS}
           />
         }
       >
-        <span className="truncate">{selectedMode?.label ?? 'Standard'}</span>
+        <span className="truncate">
+          {selectedMode?.model ?? selectedMode?.label ?? t('production.shootSettings.modelHeading')}
+        </span>
         <CaretDown className="size-3.5 shrink-0 opacity-60" />
       </ToolbarDropdownMenuTrigger>
       <DropdownMenuContent
@@ -199,9 +207,11 @@ export function ShootModeControl({
         {modeOptions.length > 0 && (
           <DropdownMenuRadioGroup
             value={selectedMode?.id ?? 'standard'}
-            onValueChange={(value) =>
-              onChange({ productionLevel: value === 'pro' ? 'ultra' : 'classic' })
-            }
+            onValueChange={(value) => {
+              const mode = modeOptions.find((item) => item.id === value)
+              if (mode?.model) onChange({ model: mode.model })
+              else onChange({ productionLevel: value === 'pro' ? 'ultra' : 'classic' })
+            }}
           >
             {modeOptions.map((mode) => (
               <DropdownMenuRadioItem
@@ -212,12 +222,13 @@ export function ShootModeControl({
                 data-testid={`flow-shoot-model-${rollId}-${mode.id}`}
                 className="gap-2 text-xs"
               >
-                <span className="font-medium">{mode.label}</span>
-                {mode.model !== undefined && (
-                  <span className="min-w-0 flex-1 truncate text-[10px] text-muted-foreground">
-                    {mode.model}
-                  </span>
-                )}
+                <span className="min-w-0 flex-1 truncate font-medium">
+                  {mode.model ??
+                    (mode.id === 'pro'
+                      ? t('production.shootSettings.proModelFallback')
+                      : t('production.shootSettings.providerDefaultModel'))}
+                </span>
+                <span className="text-[10px] text-muted-foreground">{mode.label}</span>
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>
@@ -475,7 +486,7 @@ export function ShootGenerationSettings({
         </div>
       </section>
       <section>
-        <h4 className="mb-1.5 text-[11px] text-muted-foreground">{t('production.shootSettings.modelModeHeading')}</h4>
+        <h4 className="mb-1.5 text-[11px] text-muted-foreground">{t('production.shootSettings.modelHeading')}</h4>
         <div className="flex flex-col gap-1.5">
           {[standardMode, proMode].map((mode) => {
             if (!mode) return null
@@ -491,7 +502,10 @@ export function ShootGenerationSettings({
                   'flex items-start gap-2 rounded-md border px-2.5 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50',
                   selected ? 'border-primary bg-primary/10' : 'border-border/60 hover:bg-muted/50',
                 )}
-                onClick={() => onChange({ productionLevel: mode.id === 'pro' ? 'ultra' : 'classic' })}
+                onClick={() => {
+                  if (mode.model) onChange({ model: mode.model })
+                  else onChange({ productionLevel: mode.id === 'pro' ? 'ultra' : 'classic' })
+                }}
               >
                 <span
                   className={cn(
@@ -501,14 +515,15 @@ export function ShootGenerationSettings({
                 />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center justify-between gap-2 text-xs font-medium">
-                    {mode.label}
+                    {mode.model ??
+                      (mode.id === 'pro'
+                        ? t('production.shootSettings.proModelFallback')
+                        : t('production.shootSettings.providerDefaultModel'))}
                     {!mode.available && (
                       <span className="text-[10px] font-normal text-muted-foreground">{t('production.shootSettings.notConfigured')}</span>
                     )}
                   </span>
-                  <span className="mt-0.5 block break-all text-[10px] text-muted-foreground">
-                    {mode.model ?? (mode.id === 'pro' ? t('production.shootSettings.proModelFallback') : t('production.shootSettings.providerDefaultModel'))}
-                  </span>
+                  <span className="mt-0.5 block text-[10px] text-muted-foreground">{mode.label}</span>
                 </span>
               </button>
             )

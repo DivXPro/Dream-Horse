@@ -939,7 +939,7 @@ export const en: typeof zhCN = {
       unsupportedAspect: 'The selected model does not support this aspect ratio',
       resolutionHeading: 'Resolution',
       unsupportedResolution: 'The selected model does not support this resolution',
-      modelModeHeading: 'Model mode',
+      modelHeading: 'Model',
       notConfigured: 'Not configured',
       proModelFallback: 'No Pro model configured',
       providerDefaultModel: 'Provider default model',

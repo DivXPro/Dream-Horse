@@ -3385,7 +3385,11 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
         ...(shootSettings.artStyle !== undefined && shootSettings.artStyle !== ''
           ? { artStyle: shootSettings.artStyle }
           : {}),
-        ...(selectedMode?.id === 'pro' ? { productionLevel: 'ultra' as const } : {}),
+        ...(selectedMode?.model
+          ? { model: selectedMode.model }
+          : selectedMode?.id === 'pro'
+            ? { productionLevel: 'ultra' as const }
+            : {}),
         referenceMode,
         referenceImageAssetIds: actualReferences.map((asset) => asset.assetId),
         referenceMissingPolicy: 'skip',

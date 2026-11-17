@@ -25,9 +25,12 @@ export function videoGenRoutes(app: FastifyInstance) {
   app.get('/api/dramas/:dramaId/video-gen/providers', async () => ({
     providers: [...app.videoGen.providers.values()].map((p) => {
       const proModel = proModelForProvider(p.id)
+      const standardCaps = p.capabilitiesFor?.(p.defaultModel) ?? p.capabilities
+      const proCaps =
+        proModel !== undefined ? (p.capabilitiesFor?.(proModel) ?? p.capabilities) : p.capabilities
       return {
         id: p.id,
-        capabilities: p.capabilities,
+        capabilities: standardCaps,
         resources: p.resources !== undefined,
         // Standard/Pro 各自携带能力,UI 只按所选模型决定选项可用性。
         modelModes: [
@@ -36,14 +39,14 @@ export function videoGenRoutes(app: FastifyInstance) {
             label: 'Standard',
             model: p.defaultModel ?? null,
             available: true,
-            capabilities: p.capabilities,
+            capabilities: standardCaps,
           },
           {
             id: 'pro',
             label: 'Pro',
             model: proModel ?? null,
             available: proModel !== undefined,
-            capabilities: p.capabilities,
+            capabilities: proCaps,
           },
         ],
       }

@@ -16,6 +16,7 @@ describe('胶片拍摄参数继承', () => {
     artStyle: '写实电影',
     aspectRatio: '16:9',
     resolution: '1080p',
+    model: 'model-default',
     productionLevel: 'classic',
   }
 
@@ -26,12 +27,16 @@ describe('胶片拍摄参数继承', () => {
   test('单字段覆盖不影响其他继承字段、共享默认值或显式无风格', () => {
     const original = structuredClone(defaults)
     expect(
-      rollShootSettings({ ...roll, artStyle: '', aspectRatio: '9:16' }, defaults),
+      rollShootSettings(
+        { ...roll, artStyle: '', aspectRatio: '9:16', model: 'model-roll' },
+        defaults,
+      ),
     ).toEqual({
       ...defaults,
       artStyle: '',
       aspectRatio: '9:16',
       resolution: '1080p',
+      model: 'model-roll',
       productionLevel: 'classic',
     })
     expect(defaults).toEqual(original)
