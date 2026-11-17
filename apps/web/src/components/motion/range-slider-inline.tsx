@@ -58,6 +58,8 @@ export interface InlineSliderProps extends SliderOptions {
   label: string;
   /** Formats the inline value without changing its precision. */
   format?: (value: number) => string;
+  /** Fires once when a gesture settles (pointer release or keyboard step). */
+  onValueCommit?: (value: number) => void;
   /** Show markers for the ten evenly spaced snap stops, except where they overlap inline text. */
   showTicks?: boolean;
   className?: string;
@@ -187,6 +189,12 @@ export function InlineSlider({
       .filter((x) => !overlapsText(x, labelBounds) && !overlapsText(x, readoutBounds))
     : [];
 
+  const commitAndSettle = (value: number) => {
+    const clean = snapSliderValue(value, min, max, step);
+    commit(clean);
+    options.onValueCommit?.(clean);
+  };
+
   const queueDragCommit = (value: number) => {
     pendingDragValue.current = value;
     if (dragFrame.current !== null) return;
@@ -214,7 +222,7 @@ export function InlineSlider({
         ? event.clientX - active.left - active.offset
         : active.x;
       const stop = nearestStop(stops, x);
-      commit(stop.value);
+      commitAndSettle(stop.value);
       settleTo(options.value === undefined ? stop.x : restingX);
     } else {
       settleTo(restingX);
@@ -321,7 +329,7 @@ export function InlineSlider({
           }[event.key];
           if (next !== undefined) {
             event.preventDefault();
-            commit(next);
+            commitAndSettle(next);
           }
         }}
         className="absolute inset-0 cursor-inherit touch-none rounded-lg border-0 outline-none"

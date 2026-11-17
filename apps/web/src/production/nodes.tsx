@@ -9,6 +9,7 @@ import type {
   LocationId,
   ProductionImageNode,
   ProductionImageNodeId,
+  ProductionRoll,
   ProductionShot,
   ProductionTextNode,
   ProductionTextNodeId,
@@ -2799,6 +2800,83 @@ export function PropFlowNode({
   )
 }
 
+/** 卷总时长预算:拖动期间只更新本地草稿,松手才写会话,避免整张画布逐帧重渲染。 */
+function RollBudgetControl({
+  rollId,
+  budgetSec,
+  totalSec,
+  onCommit,
+}: {
+  rollId: ProductionRoll['id']
+  budgetSec: number
+  totalSec: number
+  onCommit(value: number): void
+}) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState<number | null>(null)
+  const min = Math.max(1, Math.ceil(totalSec))
+  const displaySec = draft ?? budgetSec
+
+  const handleOpenChange = (next: boolean) => {
+    setOpen(next)
+    if (!next) setDraft(null)
+  }
+
+  return (
+    <Popover open={open} onOpenChange={handleOpenChange}>
+      <Tooltip delay={150}>
+        <TooltipTrigger
+          render={
+            <PopoverTrigger
+              onClick={() => setOpen((value) => !value)}
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  data-popup-open
+                  aria-label={t('production.nodes.budgetAria')}
+                  className="nodrag h-7 gap-1.5 rounded-full px-2.5 text-[13px] tabular-nums"
+                  data-testid={`flow-roll-budget-${rollId}`}
+                >
+                  <Clock className="size-4" />
+                  <span className="inline-block w-6 shrink-0 text-center tabular-nums">{displaySec}s</span>
+                  <CaretDown className="size-3.5 opacity-60" />
+                </Button>
+              }
+            />
+          }
+        />
+        <TooltipContent>
+          {t('production.nodes.totalDuration')} · {displaySec}s
+        </TooltipContent>
+      </Tooltip>
+      <PopoverContent
+        align="start"
+        sideOffset={8}
+        className="nodrag w-auto border-0 bg-transparent p-0 shadow-none ring-0"
+      >
+        <InlineSlider
+          className="w-64"
+          label={t('production.nodes.totalDuration')}
+          aria-label={t('production.nodes.budgetAria')}
+          min={min}
+          max={ROLL_MAX_SEC}
+          step={1}
+          value={draft ?? Math.max(budgetSec, min)}
+          format={(value) => `${value}s`}
+          onValueChange={setDraft}
+          onValueCommit={(value) => {
+            if (value >= totalSec - 1e-6) onCommit(value)
+            setDraft(null)
+          }}
+        />
+      </PopoverContent>
+    </Popover>
+  )
+}
+
 /** 胶片节点(当前选中卷):分镜卡列表 + 总时长预算 + 时间轴 + 添加分镜。 */
 export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
   const flow = useProductionFlow()
@@ -2806,7 +2884,6 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
   const { session, scene, scriptShots, currentRoll } = flow
   const { roll, shots } = currentRoll
   const [batchSubmitting, setBatchSubmitting] = useState(false)
-  const [budgetOpen, setBudgetOpen] = useState(false)
   const batchSubmittingRef = useRef(false)
 
   const budgetSec = rollBudgetSec(roll)
@@ -2889,54 +2966,12 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
         toolbarPersistent
         toolbarActions={
           <>
-            <Popover open={budgetOpen} onOpenChange={setBudgetOpen}>
-              <Tooltip delay={150}>
-                <TooltipTrigger
-                  render={
-                    <PopoverTrigger
-                      onClick={() => setBudgetOpen((open) => !open)}
-                      render={
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          data-popup-open
-                          aria-label={t('production.nodes.budgetAria')}
-                          className="nodrag h-7 gap-1.5 rounded-full px-2.5 text-[13px] tabular-nums"
-                          data-testid={`flow-roll-budget-${roll.id}`}
-                        >
-                          <Clock className="size-4" />
-                          <span>{budgetSec}s</span>
-                          <CaretDown className="size-3.5 opacity-60" />
-                        </Button>
-                      }
-                    />
-                  }
-                />
-                <TooltipContent>
-                  {t('production.nodes.totalDuration')} · {budgetSec}s
-                </TooltipContent>
-              </Tooltip>
-              <PopoverContent
-                align="start"
-                sideOffset={8}
-                className="nodrag w-auto p-0"
-              >
-                <InlineSlider
-                  className="w-64"
-                  label={t('production.nodes.totalDuration')}
-                  aria-label={t('production.nodes.budgetAria')}
-                  min={Math.max(1, Math.ceil(totalSec))}
-                  max={ROLL_MAX_SEC}
-                  step={1}
-                  value={Math.max(budgetSec, Math.ceil(totalSec))}
-                  format={(value) => `${value}s`}
-                  onValueChange={(value) => {
-                    if (value >= totalSec - 1e-6) patchRoll({ budgetSec: value })
-                  }}
-                />
-              </PopoverContent>
-            </Popover>
+            <RollBudgetControl
+              rollId={roll.id}
+              budgetSec={budgetSec}
+              totalSec={totalSec}
+              onCommit={(value) => patchRoll({ budgetSec: value })}
+            />
             <span
               role="separator"
               aria-orientation="vertical"
@@ -3544,7 +3579,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
         className="flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2 text-[13px] tabular-nums text-muted-foreground"
       >
         <Clock className="size-3.5" />
-        {durationSec}s
+        <span className="inline-block w-9 shrink-0 text-center tabular-nums">{durationSec}s</span>
       </span>
       <span
         role="separator"

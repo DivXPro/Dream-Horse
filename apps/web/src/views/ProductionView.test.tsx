@@ -913,6 +913,13 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(toolbar).toHaveAttribute('data-node-toolbar-align', 'center')
     expect(budget).toHaveAttribute('aria-label', '胶片总时长')
     expect(budget).toHaveTextContent('15s')
+    expect(within(budget).getByText('15s')).toHaveClass(
+      'inline-block',
+      'w-6',
+      'shrink-0',
+      'text-center',
+      'tabular-nums',
+    )
     expect(budget).not.toHaveTextContent('总时长')
     expect(budget.querySelector('svg')).not.toBeNull()
     const rollActions = within(toolbar).getByRole('button', { name: '分镜' })
@@ -1404,6 +1411,7 @@ describe('ProductionView 场次导航与泳道', () => {
     const content = slider.closest<HTMLElement>('[data-slot="popover-content"]')!
     expect(content).toHaveClass('w-auto', 'p-0')
     expect(content).toHaveClass('nodrag')
+    expect(content).toHaveClass('border-0', 'bg-transparent', 'shadow-none', 'ring-0')
     expect(content).not.toHaveClass('w-72', 'p-4')
     expect(slider.parentElement).toHaveClass('h-9')
     expect(within(content).getByText('总时长')).toHaveClass('text-[13px]', 'leading-[18px]')
@@ -1807,6 +1815,43 @@ describe('ProductionView 场次导航与泳道', () => {
     await waitFor(() => expect(addButton()).toBeEnabled())
     expect(session.getProductionRoll(roll.id)!.budgetSec).toBe(15)
     expect(screen.getByTestId(`roll-duration-${roll.id}`)).toHaveTextContent('Σ 5s / 15s')
+  })
+
+  test('总时长滑块拖动时只更新本地预览,松手才写入一次会话', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    upsertProductionShot(session, { rollId: roll.id, order: 0, durationMs: 5000 })
+    renderView(session, entityStore)
+
+    const slider = await openRollBudget(roll)
+    const track = slider.parentElement!
+    vi.spyOn(track, 'getBoundingClientRect').mockReturnValue({
+      x: 0,
+      y: 0,
+      left: 0,
+      top: 0,
+      right: 256,
+      bottom: 36,
+      width: 256,
+      height: 36,
+      toJSON: () => ({}),
+    } as DOMRect)
+    const upsert = vi.spyOn(session, 'upsertProductionRoll')
+
+    fireEvent.pointerDown(track, { pointerId: 1, pointerType: 'mouse', button: 0, clientX: 40 })
+    fireEvent.pointerMove(track, { pointerId: 1, pointerType: 'mouse', clientX: 120 })
+    fireEvent.pointerMove(track, { pointerId: 1, pointerType: 'mouse', clientX: 200 })
+    await act(async () => {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+    })
+
+    // 拖动中的值只留在 RollBudgetControl 的本地草稿里。
+    expect(upsert).not.toHaveBeenCalled()
+    expect(session.getProductionRoll(roll.id)!.budgetSec).toBeUndefined()
+
+    fireEvent.pointerUp(track, { pointerId: 1, pointerType: 'mouse', clientX: 200 })
+    expect(upsert).toHaveBeenCalledTimes(1)
+    expect(session.getProductionRoll(roll.id)!.budgetSec).not.toBe(15)
   })
 
   test('历史数据预算小于 Σ 时禁拍;滑块最小值保持已用时长', async () => {
