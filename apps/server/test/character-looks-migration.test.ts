@@ -17,7 +17,7 @@ import {
 
 const migrationsFolder = new URL('../drizzle', import.meta.url).pathname
 
-describe('0035 character looks migration', () => {
+describe('0036 character looks migration', () => {
   let tmp: string
 
   beforeAll(() => {
@@ -31,14 +31,14 @@ describe('0035 character looks migration', () => {
   test('backfills a default look, styling note and look assets from legacy characters', async () => {
     const oldMigrations = join(tmp, 'old-migrations')
     cpSync(migrationsFolder, oldMigrations, { recursive: true })
-    rmSync(join(oldMigrations, '0035_cloudy_shadow_king.sql'))
-    rmSync(join(oldMigrations, 'meta', '0035_snapshot.json'))
+    rmSync(join(oldMigrations, '0036_cloudy_shadow_king.sql'))
+    rmSync(join(oldMigrations, 'meta', '0036_snapshot.json'))
 
     const oldJournalPath = join(oldMigrations, 'meta', '_journal.json')
     const journal = JSON.parse(readFileSync(oldJournalPath, 'utf8')) as {
       entries: { tag: string }[]
     }
-    journal.entries = journal.entries.filter((entry) => entry.tag !== '0035_cloudy_shadow_king')
+    journal.entries = journal.entries.filter((entry) => entry.tag !== '0036_cloudy_shadow_king')
     writeFileSync(oldJournalPath, JSON.stringify(journal))
 
     const dbPath = join(tmp, 'app.db')
