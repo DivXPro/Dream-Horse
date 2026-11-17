@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { MapPin, Package, User, Image as ImageIcon } from '@phosphor-icons/react'
+import { MapPin, Package, User, Image as ImageIcon, Sparkle, TextT } from '@phosphor-icons/react'
 import { createId } from '@dreamloom/script-core'
-import type { ProductionImageNodeId } from '@dreamloom/script-core'
+import type { ProductionImageNodeId, ProductionTextNodeId } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
 import { InputClear } from '@/components/ui/input-clear'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -9,7 +9,7 @@ import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useTranslation } from '@/i18n'
 import { useProductionFlow } from './flow-context.js'
-import { rollReferenceMode } from './reference-config.js'
+import { rollReferenceMode, rollShootSettings } from './reference-config.js'
 
 type EntityKind = 'character' | 'prop' | 'location'
 
@@ -19,7 +19,15 @@ type EntityKind = 'character' | 'prop' | 'location'
  */
 export function ProductionToolbar() {
   const { t } = useTranslation()
-  const { entityStore, assetStore, session, currentRoll, references, addNode } = useProductionFlow()
+  const {
+    entityStore,
+    assetStore,
+    session,
+    settings,
+    currentRoll,
+    references,
+    addNode,
+  } = useProductionFlow()
   const { roll } = currentRoll
   const mode = rollReferenceMode(roll)
 
@@ -74,7 +82,7 @@ export function ProductionToolbar() {
       role="toolbar"
       aria-label={t('production.toolbar.label')}
       data-testid="production-toolbar"
-      className="nodrag absolute bottom-4 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg"
+      className="nodrag absolute bottom-5 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-full border border-border/60 bg-background/70 p-1 text-popover-foreground shadow-[0_18px_55px_-24px_rgba(0,0,0,0.9)] backdrop-blur-2xl"
       onMouseDown={(event) => event.stopPropagation()}
     >
       {groups.map((group) => (
@@ -87,13 +95,20 @@ export function ProductionToolbar() {
       ))}
       <Button
         variant="ghost"
-        size="xs"
+        size="icon-sm"
         aria-label={t('production.toolbar.addImage')}
+        title={t('production.toolbar.addImage')}
         data-testid="production-add-image"
+        className="size-8 rounded-full text-muted-foreground hover:bg-muted/70 hover:text-foreground"
         onClick={() => {
           const latest = session.getProductionRoll(roll.id)
           if (!latest) return
           const now = Date.now()
+          const rollAspectRatio = rollShootSettings(latest, settings).aspectRatio
+          const aspectRatio =
+            rollAspectRatio !== undefined && rollAspectRatio !== 'adaptive'
+              ? rollAspectRatio
+              : '1:1'
           session.upsertProductionRoll({
             ...latest,
             imageNodes: [
@@ -102,6 +117,7 @@ export function ProductionToolbar() {
                 id: createId('pimage') as ProductionImageNodeId,
                 name: t('production.imageDefaultName', { index: (latest.imageNodes?.length ?? 0) + 1 }),
                 prompt: '',
+                aspectRatio,
                 createdAt: now,
                 updatedAt: now,
               },
@@ -109,19 +125,50 @@ export function ProductionToolbar() {
           })
         }}
       >
-        <ImageIcon data-icon="inline-start" />
-        {t('production.toolbar.image')}
+        <ImageIcon className="size-4" />
+        <span className="sr-only">{t('production.toolbar.image')}</span>
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label={t('production.toolbar.addText')}
+        title={t('production.toolbar.addText')}
+        data-testid="production-add-text"
+        className="size-8 rounded-full text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+        onClick={() => {
+          const latest = session.getProductionRoll(roll.id)
+          if (!latest) return
+          const now = Date.now()
+          session.upsertProductionRoll({
+            ...latest,
+            textNodes: [
+              ...(latest.textNodes ?? []),
+              {
+                id: createId('ptext') as ProductionTextNodeId,
+                name: t('production.textDefaultName', { index: (latest.textNodes?.length ?? 0) + 1 }),
+                text: '',
+                format: 'plain',
+                createdAt: now,
+                updatedAt: now,
+              },
+            ],
+          })
+        }}
+      >
+        <TextT className="size-4" />
+        <span className="sr-only">{t('production.toolbar.text')}</span>
       </Button>
       <span
         role="separator"
         aria-orientation="vertical"
-        className="mx-1 h-4 w-px shrink-0 bg-border"
+        className="mx-1 h-5 w-px shrink-0 bg-border/80"
       />
       <Tooltip>
         <TooltipTrigger
           render={
-            <span className="flex items-center gap-1.5 px-1.5">
-              <span className="text-[11px] text-muted-foreground">{t('production.toolbar.smartComplete')}</span>
+            <span className="flex h-8 items-center gap-1 rounded-full px-2 text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground">
+              <Sparkle className="size-3.5" />
+              <span className="sr-only">{t('production.toolbar.smartComplete')}</span>
               <Switch
                 size="sm"
                 aria-label={t('production.toolbar.smartComplete')}
@@ -177,14 +224,16 @@ function EntityPicker({
         render={
           <Button
             variant="ghost"
-            size="xs"
+            size="icon-sm"
             data-testid={`production-add-${group.kind}`}
             aria-label={t('production.toolbar.addCardAria', { kind: group.label })}
+            title={group.label}
+            className="size-8 rounded-full text-muted-foreground hover:bg-muted/70 hover:text-foreground"
           />
         }
       >
-        <Icon data-icon="inline-start" />
-        {group.label}
+        <Icon className="size-4" />
+        <span className="sr-only">{group.label}</span>
       </PopoverTrigger>
       <PopoverContent side="top" align="center" sideOffset={12} className="w-56 p-2">
         <InputClear

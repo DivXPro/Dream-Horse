@@ -42,6 +42,9 @@ export const ProductionRollIdSchema: z.ZodType<ProductionRollId> = z.string()
 export type ProductionImageNodeId = Brand<'ProductionImageNodeId'>
 export const ProductionImageNodeIdSchema: z.ZodType<ProductionImageNodeId> = z.string()
 
+export type ProductionTextNodeId = Brand<'ProductionTextNodeId'>
+export const ProductionTextNodeIdSchema: z.ZodType<ProductionTextNodeId> = z.string()
+
 const ID_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789'
 const ID_SUFFIX_LENGTH = 12
 
@@ -482,7 +485,15 @@ export const ProductionImageNodeSchema = z.object({
   /** 用户可编辑的参考图名称;旧节点缺省时按创建顺序显示「图片 N」。 */
   name: z.string().optional(),
   prompt: z.string(),
+  /** 该节点后续生成图片时使用的输出画幅;不控制卡片按原图比例显示。 */
+  aspectRatio: z.enum(['16:9', '9:16', '1:1', '4:3', '3:4']).optional(),
   imageAssetId: z.string().optional(),
+  /** 生成/上传过的图片版本(含当前图),按时间顺序;旧节点缺省。 */
+  imageVersionAssetIds: z.array(z.string()).optional(),
+  /** 显式引用的其他图片节点产物;生成时作为 image-to-image 参考。 */
+  referenceAssetIds: z.array(z.string()).optional(),
+  /** 画布连线接入的源节点 id(图片/人物/场地/道具);生成时解析为实际参考图。 */
+  referenceNodeIds: z.array(z.string()).optional(),
   createdAt: z.number(),
   /** Legacy display/edit timestamp; not an async operation guard. */
   updatedAt: z.number(),
@@ -490,6 +501,21 @@ export const ProductionImageNodeSchema = z.object({
   operationId: z.string().optional(),
 })
 export type ProductionImageNode = z.infer<typeof ProductionImageNodeSchema>
+
+/** A user-owned text node within one production roll, used to compose prompts and notes. */
+export const ProductionTextNodeSchema = z.object({
+  id: ProductionTextNodeIdSchema,
+  /** 用户可编辑名称;缺省时按创建顺序显示「文本 N」。 */
+  name: z.string().optional(),
+  text: z.string(),
+  /** TXT/MD 两种编辑与展示模式。 */
+  format: z.enum(['plain', 'markdown']).optional(),
+  /** 画布连线接入的源节点 id(文本/图片/人物/场地/道具)。 */
+  referenceNodeIds: z.array(z.string()).optional(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+})
+export type ProductionTextNode = z.infer<typeof ProductionTextNodeSchema>
 
 /**
  * A production roll (胶片): one scene can hold several rolls; each roll is one
@@ -529,6 +555,8 @@ export const ProductionRollSchema = z.object({
   addedNodeIds: z.array(z.string()).optional(),
   /** 本卷用户创建的图片节点;旧快照缺省为空。 */
   imageNodes: z.array(ProductionImageNodeSchema).optional(),
+  /** 本卷用户创建的文本节点;旧快照缺省为空。 */
+  textNodes: z.array(ProductionTextNodeSchema).optional(),
   createdAt: z.number(),
 })
 export type ProductionRoll = z.infer<typeof ProductionRollSchema>

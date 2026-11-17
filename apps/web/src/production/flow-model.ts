@@ -1,5 +1,5 @@
 import { ROLL_MAX_SEC, resolveInlineMentionText } from '@dreamloom/script-core'
-import type { Character, EntityDictionary, Location, ProductionImageNode, ProductionRoll, ProductionShot, Prop } from '@dreamloom/script-core'
+import type { Character, EntityDictionary, Location, ProductionImageNode, ProductionRoll, ProductionShot, ProductionTextNode, Prop } from '@dreamloom/script-core'
 
 /**
  * The scene flow model (pure): node/edge derivation for the production flow
@@ -12,10 +12,11 @@ import type { Character, EntityDictionary, Location, ProductionImageNode, Produc
  * 汇入拍摄节点;胶片的选择与管理在画布上方的胶片卡条(RollStrip)。
  */
 
-export type FlowNodeKind = 'roll' | 'location' | 'character' | 'prop' | 'image' | 'shoot'
+export type FlowNodeKind = 'roll' | 'location' | 'character' | 'prop' | 'image' | 'text' | 'shoot'
+export type FlowInputKind = 'text' | 'image' | 'character' | 'location' | 'prop'
 
 export type FlowNodeModel = {
-  /** React Flow node id: `roll` / `location:<id>` / `character:<id>` / `prop:<id>` / `image:<id>` / `shoot`. */
+  /** React Flow node id: `roll` / `location:<id>` / `character:<id>` / `prop:<id>` / `image:<id>` / `text:<id>` / `shoot`. */
   id: string
   kind: FlowNodeKind
   x: number
@@ -23,6 +24,7 @@ export type FlowNodeModel = {
   character?: Character
   prop?: Prop
   image?: ProductionImageNode
+  text?: ProductionTextNode
 }
 
 export type FlowEdgeModel = {
@@ -31,6 +33,19 @@ export type FlowEdgeModel = {
   target: string
   /** reference = 素材参考关系(弱样式);main = 胶片汇入拍摄的主线。 */
   kind: 'reference' | 'main'
+  /** User-created image input connections are editable; model-derived lines are fixed. */
+  editable?: boolean
+  /** 图片节点多类型输入端;素材 → 拍摄的旧连线仍留空。 */
+  targetHandle?: FlowInputKind
+}
+
+export function flowInputKindForNodeId(nodeId: string): FlowInputKind | null {
+  const separator = nodeId.indexOf(':')
+  if (separator <= 0) return null
+  const kind = nodeId.slice(0, separator)
+  return kind === 'text' || kind === 'image' || kind === 'character' || kind === 'location' || kind === 'prop'
+    ? kind
+    : null
 }
 
 /** 素材列 x(最左);胶片节点在有素材时右移。 */
@@ -55,6 +70,8 @@ export type SceneFlowInput = {
   }
   /** 当前选中卷的图片节点(上传或独立文生图)。 */
   imageNodes?: ProductionImageNode[] | undefined
+  /** 当前选中卷的文本节点(提示词/备注)。 */
+  textNodes?: ProductionTextNode[] | undefined
   /** 当前选中胶片的分镜(卷内 order 排序),胶片节点内容。 */
   shots: ProductionShot[]
   /** 当前卷合并后的持久化节点坐标(旧场级基线 + 卷级覆盖)。 */
@@ -151,6 +168,18 @@ export function buildSceneFlow(input: SceneFlowInput): {
       image,
     })
   }
+  const textBaseY = imageBaseY + imageNodes.length * CHARACTER_ROW_DY
+  const textNodes = [...(input.textNodes ?? [])]
+    .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
+  for (const [index, text] of textNodes.entries()) {
+    refNodes.push({
+      id: `text:${text.id}`,
+      kind: 'text',
+      x: overrides[`text:${text.id}`]?.x ?? REF_X,
+      y: overrides[`text:${text.id}`]?.y ?? textBaseY + index * CHARACTER_ROW_DY,
+      text,
+    })
+  }
   const visibleRefNodes = refNodes
   nodes.push(...visibleRefNodes)
 
@@ -174,6 +203,7 @@ export function buildSceneFlow(input: SceneFlowInput): {
 
   // 连线:素材 → 拍摄(弱样式);胶片 → 拍摄(主线)。
   for (const ref of visibleRefNodes) {
+    if (ref.kind === 'text') continue
     if (ref.kind === 'image' && !ref.image?.imageAssetId) continue
     edges.push({
       id: `${ref.id}->shoot`,
@@ -181,6 +211,37 @@ export function buildSceneFlow(input: SceneFlowInput): {
       target: 'shoot',
       kind: 'reference',
     })
+  }
+  const visibleNodeIds = new Set(visibleRefNodes.map((node) => node.id))
+  for (const image of imageNodes) {
+    const targetId = `image:${image.id}`
+    for (const sourceId of new Set(image.referenceNodeIds ?? [])) {
+      const inputKind = flowInputKindForNodeId(sourceId)
+      if (!inputKind || sourceId === targetId || !visibleNodeIds.has(sourceId)) continue
+      edges.push({
+        id: `${sourceId}->${targetId}:${inputKind}`,
+        source: sourceId,
+        target: targetId,
+        kind: 'reference',
+        editable: true,
+        targetHandle: inputKind,
+      })
+    }
+  }
+  for (const text of textNodes) {
+    const targetId = `text:${text.id}`
+    for (const sourceId of new Set(text.referenceNodeIds ?? [])) {
+      const inputKind = flowInputKindForNodeId(sourceId)
+      if (!inputKind || sourceId === targetId || !visibleNodeIds.has(sourceId)) continue
+      edges.push({
+        id: `${sourceId}->${targetId}:${inputKind}`,
+        source: sourceId,
+        target: targetId,
+        kind: 'reference',
+        editable: true,
+        targetHandle: inputKind,
+      })
+    }
   }
   edges.push({ id: 'roll->shoot', source: 'roll', target: 'shoot', kind: 'main' })
 

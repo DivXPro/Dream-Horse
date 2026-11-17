@@ -212,6 +212,67 @@ describe('buildSceneFlow (素材列 → 胶片节点 → 拍摄节点)', () => {
       { key: 'production.prereq.segmentTooShort', params: { sec: 1 } },
     ])
   })
+
+  it('derives editable typed image input edges and keeps model edges fixed', () => {
+    const { edges } = buildSceneFlow({
+      location: location('loc_1'),
+      characters: [character('char_1')],
+      props: [prop('prop_1')],
+      imageNodes: [
+        {
+          id: 'pimage_1' as ProductionImageNode['id'],
+          prompt: '',
+          imageAssetId: 'asset_1',
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        {
+          id: 'pimage_2' as ProductionImageNode['id'],
+          prompt: '',
+          referenceNodeIds: ['image:pimage_1', 'character:char_1', 'location:loc_1', 'prop:prop_1'],
+          createdAt: 2,
+          updatedAt: 2,
+        },
+      ],
+      shots: [shot('pshot_1')],
+    })
+
+    expect(edges.filter((edge) => edge.editable)).toEqual([
+      {
+        id: 'image:pimage_1->image:pimage_2:image',
+        source: 'image:pimage_1',
+        target: 'image:pimage_2',
+        kind: 'reference',
+        editable: true,
+        targetHandle: 'image',
+      },
+      {
+        id: 'character:char_1->image:pimage_2:character',
+        source: 'character:char_1',
+        target: 'image:pimage_2',
+        kind: 'reference',
+        editable: true,
+        targetHandle: 'character',
+      },
+      {
+        id: 'location:loc_1->image:pimage_2:location',
+        source: 'location:loc_1',
+        target: 'image:pimage_2',
+        kind: 'reference',
+        editable: true,
+        targetHandle: 'location',
+      },
+      {
+        id: 'prop:prop_1->image:pimage_2:prop',
+        source: 'prop:prop_1',
+        target: 'image:pimage_2',
+        kind: 'reference',
+        editable: true,
+        targetHandle: 'prop',
+      },
+    ])
+    expect(edges.filter((edge) => !edge.editable).every((edge) => edge.target === 'shoot')).toBe(true)
+  })
 })
 
 describe('resolveRollReferences (显性参考实体)', () => {

@@ -33,71 +33,186 @@ vi.mock('sonner', () => ({
 // jsdom 里 React Flow 真身无法布局(需要 ResizeObserver/DOM 测量),
 // 用渲染节点组件的桩替代;节点组件本身仍走完整逻辑。
 vi.mock('@xyflow/react', () => ({
-  ReactFlow: ({ nodes, nodeTypes, colorMode, edges, onNodeDragStop, onNodesChange, nodesConnectable }: never) => (
-    <div
-      data-testid="react-flow"
-      data-colormode={(colorMode as string) ?? 'system'}
-      data-nodes-connectable={nodesConnectable as boolean | undefined}
-    >
-      {(edges as {
-        id: string
-        style?: { strokeWidth?: number; strokeDasharray?: string; opacity?: number }
-        markerStart?: unknown
-        markerEnd?: unknown
-      }[]).map((edge) => (
-        <div
-          key={edge.id}
-          data-testid={`rf-edge-${edge.id}`}
-          data-stroke-width={edge.style?.strokeWidth}
-          data-stroke-dasharray={edge.style?.strokeDasharray}
-          data-opacity={edge.style?.opacity}
-          data-marker-start={edge.markerStart === undefined ? undefined : JSON.stringify(edge.markerStart)}
-          data-marker-end={edge.markerEnd === undefined ? undefined : JSON.stringify(edge.markerEnd)}
-        />
-      ))}
-      {(nodes as { id: string; type: string; data: unknown; position: { x: number; y: number }; selected?: boolean }[]).map((node) => {
-        const NodeComponent = (nodeTypes as Record<string, React.ComponentType<{ data: unknown; selected?: boolean | undefined }>>)[
-          node.type
-        ]!
-        return (
+  ReactFlow: ({
+    nodes,
+    nodeTypes,
+    colorMode,
+    edges,
+    onNodeDragStop,
+    onNodesChange,
+    onConnect,
+    onEdgesDelete,
+    isValidConnection,
+    nodesConnectable,
+  }: {
+    nodes: {
+      id: string
+      type: string
+      data: unknown
+      position: { x: number; y: number }
+      selected?: boolean
+      connectable?: boolean
+    }[]
+    nodeTypes: Record<string, React.ComponentType<{ data: unknown; selected?: boolean | undefined }>>
+    colorMode?: string
+    edges: {
+      id: string
+      source: string
+      target: string
+      selectable?: boolean
+      deletable?: boolean
+      targetHandle?: string
+      style?: { strokeWidth?: number; strokeDasharray?: string; opacity?: number }
+      markerStart?: unknown
+      markerEnd?: unknown
+    }[]
+    onNodeDragStop?: (event: unknown, node: unknown) => void
+    onNodesChange?: (changes: unknown[]) => void
+    onConnect?: (connection: { source: string; target: string; targetHandle: string }) => void
+    onEdgesDelete?: (deleted: { source: string; target: string }[]) => void
+    isValidConnection?: (connection: {
+      source: string
+      target: string
+      targetHandle: string
+    }) => boolean
+    nodesConnectable?: boolean
+  }) => {
+    const imageTargets = nodes.filter((node) => node.type === 'image')
+    const connectionTests = nodes
+      .filter((node) => node.connectable === true)
+      .flatMap((source) => {
+        const separator = source.id.indexOf(':')
+        const kind = separator > 0 ? source.id.slice(0, separator) : ''
+        return imageTargets.map((target) => {
+          const connection = { source: source.id, target: target.id, targetHandle: kind }
+          const mismatch = {
+            ...connection,
+            targetHandle: kind === 'image' ? 'character' : 'image',
+          }
+          return {
+            source,
+            target,
+            connection,
+            mismatch,
+            valid: isValidConnection?.(connection) ?? true,
+          }
+        })
+      })
+
+    return (
+      <div
+        data-testid="react-flow"
+        data-colormode={colorMode ?? 'system'}
+        data-nodes-connectable={nodesConnectable}
+      >
+        {edges.map((edge) => (
           <div
-            key={node.id}
-            data-testid={`rf-node-${node.id}`}
-            data-x={node.position.x}
-            data-y={node.position.y}
+            key={edge.id}
+            data-testid={`rf-edge-${edge.id}`}
+            data-selectable={edge.selectable}
+            data-deletable={edge.deletable}
+            data-target-handle={edge.targetHandle}
+            data-stroke-width={edge.style?.strokeWidth}
+            data-stroke-dasharray={edge.style?.strokeDasharray}
+            data-opacity={edge.style?.opacity}
+            data-marker-start={edge.markerStart === undefined ? undefined : JSON.stringify(edge.markerStart)}
+            data-marker-end={edge.markerEnd === undefined ? undefined : JSON.stringify(edge.markerEnd)}
           >
-            <NodeComponent data={node.data} selected={node.selected} />
-            <button
-              type="button"
-              data-testid={`rf-select-${node.id}`}
-              onClick={() =>
-                (onNodesChange as (changes: unknown[]) => void)([
-                  { id: node.id, type: 'select', selected: true },
-                ])
-              }
-            >
-              选中节点
-            </button>
-            <button
-              type="button"
-              data-testid={`rf-drag-stop-${node.id}`}
-              onClick={() =>
-                (onNodeDragStop as (event: unknown, node: unknown) => void)(null, {
-                  ...node,
-                  position: { x: 460, y: 140 },
-                })
-              }
-            >
-              拖动结束
-            </button>
+            {edge.deletable === true && (
+              <button
+                type="button"
+                data-testid={`rf-delete-${edge.id}`}
+                onClick={() => onEdgesDelete?.([edge])}
+              >
+                删除连线
+              </button>
+            )}
           </div>
-        )
-      })}
-    </div>
-  ),
+        ))}
+        {connectionTests.map(({ source, target, connection, mismatch, valid }) => (
+          <span key={`${source.id}->${target.id}`}>
+            <button
+              type="button"
+              data-testid={`rf-connect-${source.id}->${target.id}`}
+              data-valid={valid}
+              onClick={() => onConnect?.(connection)}
+            >
+              连接
+            </button>
+            <button
+              type="button"
+              data-testid={`rf-connect-mismatch-${source.id}->${target.id}`}
+              onClick={() => onConnect?.(mismatch)}
+            >
+              错误类型连接
+            </button>
+          </span>
+        ))}
+        {nodes.map((node) => {
+          const NodeComponent = nodeTypes[node.type]!
+          return (
+            <div
+              key={node.id}
+              data-testid={`rf-node-${node.id}`}
+              data-x={node.position.x}
+              data-y={node.position.y}
+              data-connectable={node.connectable}
+            >
+              <NodeComponent data={node.data} selected={node.selected} />
+              <button
+                type="button"
+                data-testid={`rf-select-${node.id}`}
+                onClick={() =>
+                  onNodesChange?.([{ id: node.id, type: 'select', selected: true }])
+                }
+              >
+                选中节点
+              </button>
+              <button
+                type="button"
+                data-testid={`rf-drag-stop-${node.id}`}
+                onClick={() =>
+                  onNodeDragStop?.(null, {
+                    ...node,
+                    position: { x: 460, y: 140 },
+                  })
+                }
+              >
+                拖动结束
+              </button>
+            </div>
+          )
+        })}
+      </div>
+    )
+  },
   Background: () => null,
   Controls: () => null,
-  Handle: () => null,
+  useNodeId: () => null,
+  useUpdateNodeInternals: () => () => undefined,
+  Handle: ({
+    id,
+    type,
+    className,
+    children,
+    ...rest
+  }: {
+    id?: string
+    type?: string
+    className?: string
+    children?: React.ReactNode
+    [key: `data-${string}`]: string | undefined
+  }) => (
+    <div
+      data-testid={id ? `rf-handle-${id}` : `rf-handle-${type}`}
+      data-handle-id={id}
+      data-handle-type={type}
+      className={className}
+      {...rest}
+    >
+      {children}
+    </div>
+  ),
   Position: { Left: 'left', Right: 'right' },
   MarkerType: { ArrowClosed: 'arrowclosed' },
   BackgroundVariant: { Dots: 'dots' },
@@ -209,7 +324,13 @@ function videoProvidersWithReferences(options: { mixedReferences?: boolean } = {
 
 /** Fake fetch covering both gen APIs; the POST echo carries the submitted body
  * as `request` so the hook indexes the new job under its rollId/refId. */
-function fakeApi(videoJobsList: () => VideoGenJobDto[], videoProviders = VIDEO_PROVIDERS, imageMaxReferences = 3, imageJobsList: () => ImageGenJobDto[] = () => []) {
+function fakeApi(
+  videoJobsList: () => VideoGenJobDto[],
+  videoProviders = VIDEO_PROVIDERS,
+  imageMaxReferences = 3,
+  imageJobsList: () => ImageGenJobDto[] = () => [],
+  imageMaskSupport = false,
+) {
   const calls: { url: string; body?: Record<string, unknown> }[] = []
   const fetchFn = (async (url: unknown, init?: RequestInit) => {
     const u = String(url)
@@ -220,10 +341,18 @@ function fakeApi(videoJobsList: () => VideoGenJobDto[], videoProviders = VIDEO_P
       providers: [{
         id: 'fake',
         capabilities: {
-          modes: ['text_to_image', 'image_to_image'],
+          modes: imageMaskSupport
+            ? ['text_to_image', 'image_to_image', 'edit']
+            : ['text_to_image', 'image_to_image'],
           sizeHandling: 'arbitrary',
           maxReferences: imageMaxReferences,
-          supports: { seed: false, negativePrompt: false, watermark: false, mask: false, series: false },
+          supports: {
+            seed: false,
+            negativePrompt: false,
+            watermark: false,
+            mask: imageMaskSupport,
+            series: false,
+          },
           execution: 'sync',
         },
       }],
@@ -575,7 +704,7 @@ describe('ProductionView 场次导航与泳道', () => {
     }
   })
 
-  test('「画面分镜」标题与总时长在同一行左右分布', async () => {
+  test('「画面分镜」标题位于卡片上方,总时长控制留在卡内标题区右侧', async () => {
     const { session, entityStore } = makeWorld()
     const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
     const shot = upsertProductionShot(session, { rollId: roll.id })
@@ -583,73 +712,103 @@ describe('ProductionView 场次导航与泳道', () => {
 
     const node = await screen.findByTestId(`flow-roll-node-${roll.id}`)
     const header = within(node).getByTestId(`flow-roll-header-${roll.id}`)
-    const title = within(header).getByText('画面分镜')
+    const title = within(node).getByText('画面分镜')
     const budget = within(header).getByRole('combobox', { name: '胶片总时长' })
-    expect(header).toHaveClass('flex', 'items-center', 'justify-between')
-    expect(title.compareDocumentPosition(budget)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(header).toHaveClass('flex', 'items-center', 'justify-end')
+    expect(within(header).queryByText('画面分镜')).not.toBeInTheDocument()
+    expect(title.compareDocumentPosition(header)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(budget).toBeInTheDocument()
     expect(within(node).queryByText('胶片 1')).not.toBeInTheDocument()
     expect(within(node).getByTestId(`flow-shot-${shot.id}`)).toBeInTheDocument()
     expect(within(node).getByTestId(`flow-timeline-${roll.id}`)).toBeInTheDocument()
   })
 
-  test('场景与人物节点复用完整实体卡片并保留编辑交互', async () => {
-    const { session, entityStore } = makeWorld()
-    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
-    upsertProductionShot(session, { rollId: roll.id })
-    renderView(session, entityStore)
-
-    const locationNode = await screen.findByTestId('flow-location-location_001')
-    expect(within(locationNode).getByTestId('entity-card-location_001')).toBeInTheDocument()
-    const characterNode = screen.getByTestId('flow-character-character_001')
-    const characterCard = within(characterNode).getByTestId('entity-card-character_001')
-    expect(within(characterCard).getByRole('tab', { name: '形象' })).toBeInTheDocument()
-    expect(within(characterCard).getByRole('tab', { name: '服化道' })).toBeInTheDocument()
-
-    fireEvent.click(within(characterCard).getByRole('button', { name: '编辑' }))
-    expect(await screen.findByTestId('entity-edit-drawer')).toHaveTextContent('编辑角色')
-  })
-
-  test('实体卡片节点不显示上方独立文字标题', async () => {
-    const { session, entityStore } = makeWorld()
-    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
-    upsertProductionShot(session, { rollId: roll.id })
-    renderView(session, entityStore)
-
-    const locationNode = await screen.findByTestId('flow-location-location_001')
-    expect(within(locationNode).queryByText('场景地点')).not.toBeInTheDocument()
-    expect(within(locationNode).getByTestId('entity-card-location_001')).toBeInTheDocument()
-    const characterNode = screen.getByTestId('flow-character-character_001')
-    expect(within(characterNode).queryByText('出场人物')).not.toBeInTheDocument()
-    expect(within(characterNode).getByTestId('entity-card-character_001')).toBeInTheDocument()
-  })
-
-  test('实体卡片整体可拖动,按钮与输入区域仍排除画布拖拽', async () => {
+  test('场景与人物节点渲染只读阅览卡并可切换已有视图', async () => {
     const { session, entityStore } = makeWorld()
     const location = entityStore.getLocation('location_001')!
-    entityStore.upsertLocation({ ...location, imageAssetId: 'asset_location' })
+    entityStore.upsertLocation({
+      ...location,
+      imageAssetId: 'asset_location',
+      topViewAssetId: 'asset_location_top',
+      multiViewAssetId: 'asset_location_multi',
+    })
+    const character = entityStore.getCharacter('character_001')!
+    entityStore.upsertCharacter({
+      ...character,
+      avatarAssetId: 'asset_character',
+      stylingAssetId: 'asset_character_styling',
+      stylingThreeViewAssetId: 'asset_character_three',
+    })
     const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
     upsertProductionShot(session, { rollId: roll.id })
     renderView(session, entityStore)
 
-    const locationCard = await screen.findByTestId('entity-card-location_001')
+    const locationNode = await screen.findByTestId('flow-location-location_001')
+    const locationCard = within(locationNode).getByTestId('production-entity-card-location_001')
+    const locationMedia = within(locationCard).getByTestId('production-entity-media-location_001')
+    expect(within(locationMedia).getByRole('img', { name: '场地「旧货码头」堪景图' })).toBeInTheDocument()
+    expect(within(locationCard).queryByRole('button', { name: '编辑' })).not.toBeInTheDocument()
+    expect(within(locationCard).queryByRole('button', { name: '删除堪景图' })).not.toBeInTheDocument()
+    fireEvent.click(within(locationCard).getByTestId('production-entity-image-location_001-1'))
+    expect(within(locationMedia).getByRole('img', { name: '旧货码头俯视图' })).toBeInTheDocument()
+
+    const characterNode = screen.getByTestId('flow-character-character_001')
+    const characterCard = within(characterNode).getByTestId('production-entity-card-character_001')
+    const characterMedia = within(characterCard).getByTestId('production-entity-media-character_001')
+    expect(within(characterMedia).getByRole('img', { name: '林萧' })).toBeInTheDocument()
+    expect(within(characterCard).queryByRole('tab')).not.toBeInTheDocument()
+    expect(within(characterCard).queryByRole('button', { name: '编辑' })).not.toBeInTheDocument()
+    fireEvent.click(within(characterCard).getByTestId('production-entity-image-character_001-1'))
+    expect(within(characterMedia).getByRole('img', { name: '林萧定妆照' })).toBeInTheDocument()
+  })
+
+  test('素材节点标题使用实体名称,不显示通用节点标题', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    upsertProductionShot(session, { rollId: roll.id })
+    renderView(session, entityStore)
+
+    const locationNode = await screen.findByTestId('flow-location-location_001')
+    const locationTitle = within(locationNode).getByTestId('flow-location-location_001-title-row')
+    expect(locationTitle.firstElementChild).toHaveClass('justify-start')
+    expect(within(locationNode).queryByText('场景地点')).not.toBeInTheDocument()
+    expect(within(locationTitle).getByText('旧货码头')).toBeInTheDocument()
+    const locationIcon = locationTitle.querySelector('[aria-hidden="true"]')
+    expect(locationIcon).toHaveClass('size-4', '[&_svg]:size-3.5')
+    expect(locationIcon?.querySelector('svg')).toHaveClass('size-3.5')
+    expect(locationTitle.closest('[data-testid$="-surface"]')).toBeNull()
+    expect(within(locationNode).getByTestId('production-entity-card-location_001')).toBeInTheDocument()
+    const characterNode = screen.getByTestId('flow-character-character_001')
+    const characterTitle = within(characterNode).getByTestId('flow-character-character_001-title-row')
+    expect(within(characterNode).queryByText('出场人物')).not.toBeInTheDocument()
+    expect(within(characterTitle).getByText('林萧')).toBeInTheDocument()
+    expect(within(characterNode).getByTestId('production-entity-card-character_001')).toBeInTheDocument()
+  })
+
+  test('阅览卡整体可拖动,预览与图库控件仍排除画布拖拽', async () => {
+    const { session, entityStore } = makeWorld()
+    const location = entityStore.getLocation('location_001')!
+    entityStore.upsertLocation({
+      ...location,
+      imageAssetId: 'asset_location',
+      topViewAssetId: 'asset_location_top',
+    })
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    upsertProductionShot(session, { rollId: roll.id })
+    renderView(session, entityStore)
+
+    const locationNode = await screen.findByTestId('flow-location-location_001')
+    const locationCard = within(locationNode).getByTestId('production-entity-card-location_001')
     expect(locationCard.closest('.nodrag')).toBeNull()
-    expect(within(locationCard).getByText('旧货码头').closest('.nodrag')).toBeNull()
-    expect(
-      within(locationCard).getByRole('button', { name: '编辑' }).closest('.nodrag'),
-    ).not.toBeNull()
+    expect(within(locationNode).getByText('旧货码头').closest('.nodrag')).toBeNull()
     expect(
       within(locationCard).getByRole('button', { name: '预览图片' }).closest('.nodrag'),
     ).not.toBeNull()
     expect(
-      within(locationCard).getByRole('button', { name: '删除堪景图' }).closest('.nodrag'),
+      within(locationCard).getByTestId('production-entity-image-location_001-1').closest('.nodrag'),
     ).not.toBeNull()
-
-    const characterCard = screen.getByTestId('entity-card-character_001')
-    expect(
-      within(characterCard).getByRole('tab', { name: '服化道' }).closest('.nodrag'),
-    ).not.toBeNull()
-    fireEvent.click(within(characterCard).getByRole('tab', { name: '服化道' }))
-    expect(screen.getByLabelText('服化道描述').closest('.nodrag')).not.toBeNull()
+    expect(within(locationCard).queryByRole('button', { name: '编辑' })).not.toBeInTheDocument()
+    expect(within(locationCard).queryByRole('button', { name: '删除堪景图' })).not.toBeInTheDocument()
   })
 
   test('素材节点 hover 显示工具栏,选中后移出仍保持显示', async () => {
@@ -663,11 +822,11 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(screen.queryByTestId(toolbarId)).not.toBeInTheDocument()
     fireEvent.mouseEnter(node)
     const toolbar = screen.getByTestId(toolbarId)
-    expect(within(toolbar).getByRole('button', { name: '与 Agent 讨论' })).toBeInTheDocument()
-    expect(within(toolbar).getByRole('button', { name: '从当前胶片移除' })).toBeInTheDocument()
+    expect(within(toolbar).getByRole('button', { name: '与 Agent 讨论' })).toHaveClass('size-6')
+    expect(within(toolbar).getByRole('button', { name: '从当前胶片移除' })).toHaveClass('size-6')
     const separator = within(toolbar).getByRole('separator')
     expect(separator).toHaveAttribute('aria-orientation', 'vertical')
-    expect(separator).toHaveClass('h-4', 'w-px', 'bg-border')
+    expect(separator).toHaveClass('h-4', 'w-px', 'bg-border/80')
     fireEvent.mouseLeave(node)
     expect(screen.queryByTestId(toolbarId)).not.toBeInTheDocument()
 
@@ -678,7 +837,7 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(screen.getByTestId(toolbarId)).toBeInTheDocument()
   })
 
-  test('工具栏位于节点上方右角并采用 Panel 配色', async () => {
+  test('工具栏悬浮在卡片上方并采用 Flora 式玻璃胶囊', async () => {
     const { session, entityStore } = makeWorld()
     const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
     upsertProductionShot(session, { rollId: roll.id })
@@ -687,10 +846,23 @@ describe('ProductionView 场次导航与泳道', () => {
     const node = await screen.findByTestId('flow-location-location_001')
     fireEvent.mouseEnter(node)
     const toolbar = screen.getByTestId('flow-location-location_001-toolbar')
-    expect(toolbar).toHaveClass('bg-popover', 'text-popover-foreground')
-    expect(toolbar.parentElement).toHaveClass('bottom-full', 'right-0', 'pb-2')
-    expect(toolbar.parentElement).not.toHaveClass('top-2')
-    fireEvent.mouseOut(node, { relatedTarget: toolbar.parentElement })
+    expect(toolbar).toHaveClass(
+      'absolute',
+      'inset-x-0',
+      'bottom-full',
+      'mx-auto',
+      'mb-2',
+      'w-fit',
+      'bg-background/75',
+      'text-popover-foreground',
+      'h-8',
+      'rounded-full',
+      'backdrop-blur-2xl',
+    )
+    expect(toolbar.nextElementSibling).toBe(
+      screen.getByTestId('flow-location-location_001-title-row'),
+    )
+    fireEvent.mouseOut(node, { relatedTarget: toolbar })
     expect(toolbar).toBeInTheDocument()
     fireEvent.mouseLeave(node)
   })
@@ -2385,6 +2557,11 @@ describe('ProductionView 底部工具条(添加素材节点 + 智能补全)', ()
     await screen.findByTestId(`flow-roll-node-${roll.id}`)
 
     const toolbar = await screen.findByTestId('production-toolbar')
+    expect(toolbar).toHaveClass('rounded-full', 'bg-background/70', 'backdrop-blur-2xl')
+    expect(within(toolbar).getByTestId('production-add-character')).toHaveClass(
+      'size-8',
+      'rounded-full',
+    )
     fireEvent.click(within(toolbar).getByTestId('production-add-character'))
     // 自动带出的林萧已在画布上,置灰不可重复添加。
     expect(await screen.findByTestId('production-add-option-character:character_001')).toBeDisabled()
@@ -2546,7 +2723,7 @@ describe('ProductionView 图片节点', () => {
     expect(screen.queryByTestId(`rf-node-image:${nodeId}`)).not.toBeInTheDocument()
   })
 
-  test('图片名称可编辑并持久化到当前卷', async () => {
+  test('图片名称 hover 高亮,双击后才进入编辑并持久化', async () => {
     const { session, entityStore } = makeWorld()
     const roll = addRoll(session, {
       sceneId: 'scene_001' as SceneId,
@@ -2554,10 +2731,29 @@ describe('ProductionView 图片节点', () => {
     })
     renderView(session, entityStore)
 
+    const trigger = await screen.findByTestId('image-name-trigger-pimage_1')
+    expect(trigger).toHaveTextContent('旧名称')
+    expect(trigger).toHaveClass('hover:bg-muted/75', 'cursor-text')
+    expect(screen.queryByRole('textbox', { name: '图片名称' })).not.toBeInTheDocument()
+    fireEvent.doubleClick(trigger)
+
     const name = await screen.findByRole('textbox', { name: '图片名称' })
+    expect(name).toHaveClass(
+      'w-auto',
+      '[field-sizing:content]',
+      'text-xs',
+      'md:text-xs',
+      'leading-4',
+      'font-normal',
+      'border',
+      'border-border/80',
+      'focus-visible:border-border',
+    )
+    expect(name).not.toHaveClass('w-full')
     fireEvent.change(name, { target: { value: '红色雨伞' } })
     fireEvent.blur(name)
     expect(session.getProductionRoll(roll.id)?.imageNodes?.[0]?.name).toBe('红色雨伞')
+    expect(screen.getByTestId('image-name-trigger-pimage_1')).toHaveTextContent('红色雨伞')
   })
 
   test('上传成功写当前图片,失败保留旧图并提示', async () => {
@@ -2581,6 +2777,113 @@ describe('ProductionView 图片节点', () => {
     })
     await waitFor(() => expect(toast.error).toHaveBeenCalled())
     expect(session.getProductionRoll(roll.id)?.imageNodes?.[0]?.imageAssetId).toBe('asset_uploaded')
+  })
+
+  test('空图提示词从顶部录入,有图时才挂载底部悬浮输入栏', async () => {
+    const { session, entityStore } = makeWorld()
+    const emptyRoll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [imageNode('pimage_empty')],
+    })
+    const { unmount } = renderView(session, entityStore)
+    expect(await screen.findByTestId('image-empty-state-pimage_empty')).toBeInTheDocument()
+    expect(screen.getByTestId('image-empty-prompt-pimage_empty')).toBeInTheDocument()
+    expect(screen.queryByTestId('image-prompt-surface-pimage_empty')).not.toBeInTheDocument()
+    unmount()
+    session.upsertProductionRoll({
+      ...session.getProductionRoll(emptyRoll.id)!,
+      imageNodes: [imageNode('pimage_empty', { imageAssetId: 'asset_existing' })],
+    })
+    renderView(session, entityStore)
+    const surface = await screen.findByTestId('image-prompt-surface-pimage_empty')
+    expect(surface).toHaveClass('opacity-0')
+    expect(surface).toHaveClass('group-hover/image:opacity-100')
+    expect(surface).toHaveClass('group-focus-within/image:opacity-100')
+  })
+
+  test('可从同卷其他图片添加参考图,并以 image-to-image 生成', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [
+        imageNode('pimage_1', { prompt: '参考雨伞生成新图', createdAt: 1 }),
+        imageNode('pimage_2', { name: '红色雨伞', imageAssetId: 'asset_ref', createdAt: 2 }),
+      ],
+    })
+    const api = fakeApi(() => [])
+    renderView(session, entityStore, api)
+    const target = await screen.findByTestId('flow-image-node-pimage_1')
+    const picker = within(target).getByTestId('image-reference-picker-pimage_1')
+    await waitFor(() => expect(picker).toBeEnabled())
+    fireEvent.click(picker)
+    fireEvent.click(await screen.findByTestId('image-reference-option-pimage_2'))
+    await waitFor(() =>
+      expect(session.getProductionRoll(roll.id)?.imageNodes?.[0]?.referenceAssetIds).toEqual([
+        'asset_ref',
+      ]),
+    )
+    expect(within(target).getByTestId('image-reference-chips-pimage_1')).toBeInTheDocument()
+    const footer = within(target).getByTestId('image-empty-footer-pimage_1')
+    expect(within(footer).getByTestId('image-reference-chips-pimage_1')).toBeInTheDocument()
+    expect(within(footer).getByTestId('image-empty-controls-pimage_1')).toBeInTheDocument()
+    const chip = within(footer).getByTestId('image-reference-chips-pimage_1')
+      .firstElementChild as HTMLElement
+    expect(chip).toHaveClass('rounded-lg')
+    const thumbnail = chip.querySelector('img')
+    expect(thumbnail?.parentElement).toHaveClass(
+      'flex',
+      'size-7',
+      'items-center',
+      'justify-center',
+    )
+    expect(thumbnail).toHaveClass(
+      'rounded-md',
+      'duration-[250ms]',
+      'group-hover/ref:size-6',
+    )
+    expect(chip.querySelector('button')).toHaveClass(
+      'border',
+      'border-border!',
+      'bg-background!',
+      'opacity-0',
+      'group-hover/ref:opacity-100',
+    )
+
+    const prompt = within(target).getByRole('textbox', { name: '图片提示词' })
+    fireEvent.keyDown(prompt, { key: 'Enter' })
+    await waitFor(() => expect(api.calls.some((call) => call.url.endsWith('/image-gen/jobs'))).toBe(true))
+    expect(api.calls.find((call) => call.url.endsWith('/image-gen/jobs'))?.body).toMatchObject({
+      mode: 'image_to_image',
+      referenceAssetIds: ['asset_ref'],
+      targetAssetType: 'production_image',
+      refId: 'pimage_1',
+    })
+  })
+
+  test('历史版本在图片下方切换,不触发重新生成', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [
+        imageNode('pimage_1', {
+          imageAssetId: 'asset_v2',
+          imageVersionAssetIds: ['asset_v1', 'asset_v2'],
+        }),
+      ],
+    })
+    const api = fakeApi(() => [])
+    renderView(session, entityStore, api)
+
+    expect(await screen.findByTestId('image-version-strip-pimage_1')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '版本 1' }))
+    await waitFor(() =>
+      expect(session.getProductionRoll(roll.id)?.imageNodes?.[0]?.imageAssetId).toBe('asset_v1'),
+    )
+    expect(screen.getByRole('img', { name: '图片节点参考图' })).toHaveAttribute(
+      'src',
+      '/api/assets/asset_v1',
+    )
+    expect(api.calls.some((call) => call.url.endsWith('/image-gen/jobs'))).toBe(false)
   })
 
   test('Enter 以独立文生图提交,Shift+Enter 只换行', async () => {
@@ -2617,6 +2920,71 @@ describe('ProductionView 图片节点', () => {
     })
     expect(call.body?.referenceAssetIds).toBeUndefined()
     expect(call.url).not.toContain('agent-jobs')
+  })
+
+  test('图片工具栏画幅选择控制生成尺寸', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      aspectRatio: '9:16',
+      imageNodes: [imageNode()],
+    })
+    const api = fakeApi(() => [])
+    renderView(session, entityStore, api)
+
+    const node = await screen.findByTestId('flow-image-node-pimage_1')
+    fireEvent.mouseEnter(node)
+    const ratio = within(node).getByRole('button', { name: '图片生成画幅' })
+    expect(ratio).toHaveTextContent('9:16')
+    expect(ratio).toHaveClass('h-6', 'min-w-12', 'px-2')
+    expect(ratio.querySelector('[data-aspect-ratio-glyph]')).toBeNull()
+    fireEvent.click(ratio)
+    const wideOption = await screen.findByTestId('image-aspect-option-pimage_1-16:9')
+    const landscapeGlyph = wideOption.querySelector('[data-aspect-ratio-glyph="16:9"]')
+    expect(landscapeGlyph).not.toBeNull()
+    expect(landscapeGlyph).toHaveClass('size-6', 'rounded-[8px]', 'bg-muted/55')
+    expect(landscapeGlyph?.firstElementChild).toHaveStyle({
+      width: '12px',
+      height: '6.75px',
+    })
+    fireEvent.click(wideOption)
+    await waitFor(() =>
+      expect(session.getProductionRoll(roll.id)?.imageNodes?.[0]?.aspectRatio).toBe('16:9'),
+    )
+
+    const prompt = within(node).getByRole('textbox', { name: '图片提示词' })
+    fireEvent.change(prompt, { target: { value: '宽幅雨夜霓虹' } })
+    fireEvent.keyDown(prompt, { key: 'Enter' })
+    await waitFor(() => expect(api.calls.some((call) => call.url.endsWith('/image-gen/jobs'))).toBe(true))
+    expect(api.calls.find((call) => call.url.endsWith('/image-gen/jobs'))?.body).toMatchObject({
+      prompt: '宽幅雨夜霓虹',
+      size: { width: 1920, height: 1080 },
+    })
+  })
+
+  test('图片卡片按原图实际比例显示,不跟随生成画幅', async () => {
+    const { session, entityStore } = makeWorld()
+    addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [
+        imageNode('pimage_1', {
+          aspectRatio: '9:16',
+          imageAssetId: 'asset_wide',
+        }),
+      ],
+    })
+    renderView(session, entityStore)
+
+    const node = await screen.findByTestId('flow-image-node-pimage_1')
+    const frame = within(node).getByTestId('image-card-frame-pimage_1')
+    expect(frame.closest('.nodrag')).toBeNull()
+    expect(frame.style.aspectRatio.replace(/\s+/g, ' ')).toBe('1 / 1')
+    const image = within(node).getByRole('img', { name: '图片节点参考图' })
+    expect(image).toHaveAttribute('draggable', 'false')
+    Object.defineProperty(image, 'naturalWidth', { configurable: true, value: 1600 })
+    Object.defineProperty(image, 'naturalHeight', { configurable: true, value: 900 })
+    fireEvent.load(image)
+    expect(frame.style.aspectRatio.replace(/\s+/g, ' ')).toBe('1600 / 900')
   })
 
   test('运行中恢复互斥,失败保留旧图并用当前提示词重试', async () => {
@@ -2778,6 +3146,151 @@ describe('ProductionView 图片节点', () => {
     fireEvent.blur(prompt)
     expect(session.getProductionRoll(roll.id)?.imageNodes?.[0]?.prompt).toBe('本地编辑中')
   })
+
+  test('局部重绘使用独立提示词并生成新的图片卡片', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [
+        imageNode('pimage_1', {
+          prompt: '保留原提示词',
+          imageAssetId: 'asset_old',
+          aspectRatio: '4:3',
+        }),
+      ],
+    })
+    const upload = vi.fn(async () => ({ assetId: 'asset_mask' }))
+    const api = fakeApi(() => [], VIDEO_PROVIDERS, 3, () => [], true)
+    const originalGetContext = HTMLCanvasElement.prototype.getContext
+    const originalToBlob = HTMLCanvasElement.prototype.toBlob
+    const context = {
+      fillStyle: '',
+      strokeStyle: '',
+      lineCap: '',
+      lineJoin: '',
+      lineWidth: 0,
+      fillRect: vi.fn(),
+      beginPath: vi.fn(),
+      arc: vi.fn(),
+      fill: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      stroke: vi.fn(),
+    }
+    Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+      configurable: true,
+      value: () => context,
+    })
+    Object.defineProperty(HTMLCanvasElement.prototype, 'toBlob', {
+      configurable: true,
+      value: (callback: BlobCallback) => callback(new Blob(['mask'], { type: 'image/png' })),
+    })
+    try {
+      renderView(session, entityStore, { fetchFn: api.fetchFn, upload })
+      const imageNodeCard = await screen.findByTestId('flow-image-node-pimage_1')
+      fireEvent.mouseEnter(imageNodeCard)
+      fireEvent.click(within(imageNodeCard).getByRole('button', { name: '局部重绘' }))
+
+      const source = await screen.findByTestId('inpaint-source-image')
+      Object.defineProperty(source, 'naturalWidth', { configurable: true, value: 1024 })
+      Object.defineProperty(source, 'naturalHeight', { configurable: true, value: 1024 })
+      fireEvent.load(source)
+
+      const mask = await screen.findByTestId('inpaint-mask-canvas')
+      mask.getBoundingClientRect = () => ({
+        x: 0,
+        y: 0,
+        width: 200,
+        height: 200,
+        top: 0,
+        right: 200,
+        bottom: 200,
+        left: 0,
+        toJSON: () => ({}),
+      })
+      fireEvent.pointerDown(mask, { clientX: 60, clientY: 60 })
+      fireEvent.pointerMove(mask, { clientX: 140, clientY: 140 })
+      fireEvent.pointerUp(mask, { clientX: 140, clientY: 140 })
+      expect(mask.querySelector('path')).toHaveAttribute('stroke', '#ff8a65')
+
+      const inpaintPrompt = within(imageNodeCard).getByRole('textbox', {
+        name: '局部重绘提示词',
+      })
+      expect(inpaintPrompt).toHaveValue('')
+      expect(
+        within(imageNodeCard).queryByRole('textbox', { name: '图片提示词' }),
+      ).not.toBeInTheDocument()
+      fireEvent.change(inpaintPrompt, { target: { value: '换成蓝色外套' } })
+
+      const apply = within(imageNodeCard).getByRole('button', { name: '应用局部重绘' })
+      await waitFor(() => expect(apply).toBeEnabled())
+      fireEvent.click(apply)
+
+      await waitFor(() => expect(upload).toHaveBeenCalledWith(expect.any(Blob), 'production_image'))
+      await waitFor(() => expect(api.calls.some((call) => call.url.endsWith('/image-gen/jobs'))).toBe(true))
+      const body = api.calls.find((call) => call.url.endsWith('/image-gen/jobs'))?.body
+      const imageNodes = session.getProductionRoll(roll.id)?.imageNodes ?? []
+      const sourceNode = imageNodes.find((item) => item.id === 'pimage_1')
+      const resultNode = imageNodes.find((item) => item.id !== 'pimage_1')
+      expect(body).toMatchObject({
+        prompt: '换成蓝色外套',
+        mode: 'edit',
+        referenceAssetIds: ['asset_old'],
+        maskAssetId: 'asset_mask',
+        size: { width: 1024, height: 1024 },
+      })
+      expect(imageNodes).toHaveLength(2)
+      expect(sourceNode).toMatchObject({
+        prompt: '保留原提示词',
+        imageAssetId: 'asset_old',
+      })
+      expect(sourceNode?.imageVersionAssetIds).toBeUndefined()
+      expect(resultNode).toMatchObject({
+        prompt: '换成蓝色外套',
+        aspectRatio: '4:3',
+        operationId: expect.any(String),
+      })
+      expect(body).toMatchObject({
+        refId: resultNode?.id,
+        binding: {
+          entity: 'productionImage',
+          entityId: resultNode?.id,
+          rollId: roll.id,
+          expectedOperationId: resultNode?.operationId,
+        },
+      })
+    } finally {
+      Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+        configurable: true,
+        value: originalGetContext,
+      })
+      Object.defineProperty(HTMLCanvasElement.prototype, 'toBlob', {
+        configurable: true,
+        value: originalToBlob,
+      })
+    }
+  })
+
+  test('当前模型不支持蒙版时禁用局部重绘', async () => {
+    const { session, entityStore } = makeWorld()
+    addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [imageNode('pimage_1', { imageAssetId: 'asset_old' })],
+    })
+    renderView(session, entityStore, {
+      fetchFn: fakeApi(() => []).fetchFn,
+      upload: async () => ({ assetId: 'asset_uploaded' }),
+    })
+    const node = await screen.findByTestId('flow-image-node-pimage_1')
+    fireEvent.mouseEnter(node)
+    const inpaint = within(node).getByRole('button', { name: '局部重绘' })
+    expect(inpaint).toBeDisabled()
+    expect(inpaint).toHaveClass('size-6')
+    expect(inpaint).toHaveAttribute(
+      'title',
+      '当前图片模型不支持蒙版局部重绘',
+    )
+  })
 })
 
 describe('ProductionView 图片节点自动参考', () => {
@@ -2804,13 +3317,271 @@ describe('ProductionView 图片节点自动参考', () => {
     return { session, entityStore, roll, shot, providers: videoProvidersWithReferences(options) }
   }
 
-  test('禁用手动连线并保留有效图片的自动参考线', async () => {
+  test('启用图片手动连线并保留固定参考线', async () => {
     const { session, entityStore } = readyImageWorld()
     renderView(session, entityStore)
 
-    expect(await screen.findByTestId('react-flow')).toHaveAttribute('data-nodes-connectable', 'false')
+    expect(await screen.findByTestId('react-flow')).toHaveAttribute('data-nodes-connectable', 'true')
+    expect(screen.getByTestId('rf-node-image:pimage_1')).toHaveAttribute('data-connectable', 'true')
+    expect(screen.getByTestId('rf-node-image:pimage_2')).toHaveAttribute('data-connectable', 'true')
+    expect(screen.getByTestId('rf-node-location:location_001')).toHaveAttribute(
+      'data-connectable',
+      'true',
+    )
+    expect(screen.getByTestId('rf-node-character:character_001')).toHaveAttribute(
+      'data-connectable',
+      'true',
+    )
+    expect(screen.getByTestId('rf-node-roll')).toHaveAttribute('data-connectable', 'false')
+    expect(screen.getByTestId('rf-node-shoot')).toHaveAttribute('data-connectable', 'false')
     expect(screen.getByTestId('rf-edge-image:pimage_1->shoot')).toBeInTheDocument()
     expect(screen.queryByTestId('rf-edge-image:pimage_2->shoot')).not.toBeInTheDocument()
+    expect(screen.getByTestId('rf-edge-roll->shoot')).toHaveAttribute('data-deletable', 'false')
+    for (const edgeId of [
+      'location:location_001->shoot',
+      'character:character_001->shoot',
+    ]) {
+      const edge = screen.getByTestId(`rf-edge-${edgeId}`)
+      expect(edge).toHaveAttribute('data-selectable', 'false')
+      expect(edge).toHaveAttribute('data-deletable', 'false')
+      expect(within(edge).queryByRole('button', { name: '删除连线' })).not.toBeInTheDocument()
+    }
+  })
+
+  test('图片节点提供四类接入点,手动连线可编辑', async () => {
+    const { session, entityStore, roll } = readyImageWorld()
+    session.upsertProductionRoll({
+      ...roll,
+      imageNodes: (roll.imageNodes ?? []).map((node) =>
+        node.id === 'pimage_2'
+          ? {
+              ...node,
+              referenceNodeIds: ['image:pimage_1', 'character:character_001'],
+            }
+          : node,
+      ),
+    })
+    renderView(session, entityStore)
+
+    const target = await screen.findByTestId('flow-image-node-pimage_2')
+    expect(within(target).getByTestId('image-input-image-pimage_2')).toBeInTheDocument()
+    expect(within(target).getByTestId('image-input-character-pimage_2')).toBeInTheDocument()
+    expect(within(target).getByTestId('image-input-location-pimage_2')).toBeInTheDocument()
+    expect(within(target).getByTestId('image-input-prop-pimage_2')).toBeInTheDocument()
+    expect(
+      within(within(target).getByTestId('image-input-image-pimage_2')).getByTestId(
+        'handle-connection-dot-left',
+      ),
+    ).toBeInTheDocument()
+    expect(
+      within(within(target).getByTestId('image-input-character-pimage_2')).getByTestId(
+        'handle-connection-dot-left',
+      ),
+    ).toBeInTheDocument()
+    expect(
+      within(within(target).getByTestId('image-input-location-pimage_2')).queryByTestId(
+        'handle-connection-dot-left',
+      ),
+    ).not.toBeInTheDocument()
+
+    expect(screen.getByTestId('rf-edge-image:pimage_1->image:pimage_2:image')).toHaveAttribute(
+      'data-target-handle',
+      'image',
+    )
+    expect(
+      screen.getByTestId('rf-edge-character:character_001->image:pimage_2:character'),
+    ).toHaveAttribute('data-deletable', 'true')
+    expect(screen.getByTestId('rf-edge-roll->shoot')).toHaveAttribute('data-deletable', 'false')
+  })
+
+  test('连线点默认隐藏,hover 时浮现并轻微吸附鼠标', async () => {
+    const { session, entityStore } = readyImageWorld()
+    renderView(session, entityStore)
+
+    const node = await screen.findByTestId('flow-image-node-pimage_2')
+    const inputPort = within(node).getByTestId('image-input-character-pimage_2')
+    const inputHandle = within(inputPort).getByTestId('rf-handle-character')
+    const inputVisual = within(inputHandle).getByTestId('handle-visual-left')
+    const inputLabel = within(inputPort).getByTestId('image-input-label-character-pimage_2')
+    expect(inputPort).toHaveTextContent('人物')
+    expect(inputPort).toHaveTextContent('0/')
+    expect(inputVisual).toHaveClass(
+      'opacity-0',
+      'scale-50',
+      'group-hover/flow:opacity-100',
+      'group-hover/flow:scale-100',
+      'translate-x-1',
+      'group-hover/flow:translate-x-0',
+    )
+
+    const inputRing = inputVisual.querySelector('span')
+    expect(inputRing).toHaveClass('rounded-full', 'border-dashed')
+
+    const sourceHandle = within(node).getByTestId('rf-handle-source')
+    const sourceVisual = within(sourceHandle).getByTestId('handle-visual-right')
+    expect(sourceVisual).toHaveClass(
+      'opacity-0',
+      'group-hover/flow:opacity-100',
+      '-translate-x-1',
+      'group-hover/flow:translate-x-0',
+    )
+    expect(sourceVisual.querySelector('svg')).toBeInTheDocument()
+
+    vi.spyOn(inputHandle, 'getBoundingClientRect').mockReturnValue({
+      x: 100,
+      y: 200,
+      left: 100,
+      top: 200,
+      right: 122,
+      bottom: 222,
+      width: 22,
+      height: 22,
+      toJSON: () => ({}),
+    } as DOMRect)
+    vi.spyOn(sourceHandle, 'getBoundingClientRect').mockReturnValue({
+      x: 500,
+      y: 400,
+      left: 500,
+      top: 400,
+      right: 524,
+      bottom: 424,
+      width: 24,
+      height: 24,
+      toJSON: () => ({}),
+    } as DOMRect)
+    fireEvent.pointerMove(node, { clientX: 112, clientY: 198 })
+    expect(Number.parseFloat(inputPort.style.getPropertyValue('--handle-pull-x'))).toBeGreaterThan(
+      0,
+    )
+    expect(Number.parseFloat(inputPort.style.getPropertyValue('--handle-pull-y'))).toBeLessThan(0)
+    expect(sourceHandle.style.getPropertyValue('--handle-pull-x')).toBe('0px')
+    expect(sourceHandle.style.getPropertyValue('--handle-pull-y')).toBe('0px')
+    const pullTransform = 'translate(var(--handle-pull-x, 0px), var(--handle-pull-y, 0px))'
+    expect(inputRing?.style.transform).toBe('')
+    expect(inputHandle.style.translate).toBe(
+      'var(--handle-pull-x, 0px) var(--handle-pull-y, 0px)',
+    )
+    expect(sourceHandle.style.translate).toBe(
+      'calc(var(--flow-port-base-x, 0px) + var(--handle-pull-x, 0px)) var(--handle-pull-y, 0px)',
+    )
+    expect(inputLabel).toHaveStyle({
+      transform: pullTransform,
+    })
+
+    fireEvent.mouseLeave(node)
+    expect(inputPort.style.getPropertyValue('--handle-pull-x')).toBe('0px')
+    expect(inputPort.style.getPropertyValue('--handle-pull-y')).toBe('0px')
+    expect(sourceHandle.style.getPropertyValue('--handle-pull-x')).toBe('0px')
+    expect(sourceHandle.style.getPropertyValue('--handle-pull-y')).toBe('0px')
+
+    const location = screen.getByTestId('flow-location-location_001')
+    expect(within(location).getByTestId('rf-handle-source')).toBeInTheDocument()
+  })
+
+  test('拖拽人物到图片端口会写入参考来源,并可删除该连线', async () => {
+    const { session, entityStore, roll } = readyImageWorld()
+    renderView(session, entityStore)
+
+    const connect = await screen.findByTestId(
+      'rf-connect-character:character_001->image:pimage_2',
+    )
+    expect(connect).toHaveAttribute('data-valid', 'true')
+    fireEvent.click(connect)
+
+    await waitFor(() =>
+      expect(
+        session.getProductionRoll(roll.id)?.imageNodes?.find((node) => node.id === 'pimage_2')
+          ?.referenceNodeIds,
+      ).toEqual(['character:character_001']),
+    )
+    const edge = screen.getByTestId(
+      'rf-edge-character:character_001->image:pimage_2:character',
+    )
+    expect(edge).toHaveAttribute('data-target-handle', 'character')
+    expect(edge).toHaveAttribute('data-selectable', 'true')
+    expect(edge).toHaveAttribute('data-deletable', 'true')
+
+    fireEvent.click(within(edge).getByTestId(
+      'rf-delete-character:character_001->image:pimage_2:character',
+    ))
+    await waitFor(() =>
+      expect(
+        session.getProductionRoll(roll.id)?.imageNodes?.find((node) => node.id === 'pimage_2')
+          ?.referenceNodeIds,
+      ).toEqual([]),
+    )
+    expect(
+      screen.queryByTestId('rf-edge-character:character_001->image:pimage_2:character'),
+    ).not.toBeInTheDocument()
+  })
+
+  test('类型不匹配、自连和重复连线都不会写入参考来源', async () => {
+    const { session, entityStore, roll } = readyImageWorld()
+    renderView(session, entityStore)
+
+    const mismatch = await screen.findByTestId(
+      'rf-connect-mismatch-character:character_001->image:pimage_2',
+    )
+    fireEvent.click(mismatch)
+    fireEvent.click(screen.getByTestId('rf-connect-image:pimage_2->image:pimage_2'))
+    await waitFor(() =>
+      expect(
+        session.getProductionRoll(roll.id)?.imageNodes?.find((node) => node.id === 'pimage_2')
+          ?.referenceNodeIds,
+      ).toBeUndefined(),
+    )
+
+    const connect = screen.getByTestId('rf-connect-character:character_001->image:pimage_2')
+    fireEvent.click(connect)
+    await waitFor(() =>
+      expect(screen.getByTestId('rf-connect-character:character_001->image:pimage_2')).toHaveAttribute(
+        'data-valid',
+        'false',
+      ),
+    )
+    fireEvent.click(screen.getByTestId('rf-connect-character:character_001->image:pimage_2'))
+    expect(
+      session.getProductionRoll(roll.id)?.imageNodes?.find((node) => node.id === 'pimage_2')
+        ?.referenceNodeIds,
+    ).toEqual(['character:character_001'])
+  })
+
+  test('已连线的图片在选择器中保持选中,再次点击只移除连线', async () => {
+    const { session, entityStore, roll } = readyImageWorld()
+    session.upsertProductionRoll({
+      ...roll,
+      imageNodes: (roll.imageNodes ?? []).map((node) =>
+        node.id === 'pimage_2'
+          ? { ...node, referenceNodeIds: ['image:pimage_1'] }
+          : node,
+      ),
+    })
+    renderView(session, entityStore, fakeApi(() => []))
+
+    const target = await screen.findByTestId('flow-image-node-pimage_2')
+    const picker = within(target).getByTestId('image-reference-picker-pimage_2')
+    await waitFor(() => expect(picker).toBeEnabled())
+    fireEvent.click(picker)
+    const option = await screen.findByTestId('image-reference-option-pimage_1')
+    expect(option).toHaveAttribute('aria-pressed', 'true')
+    expect(within(target).getByTestId('image-reference-chips-pimage_2')).toHaveTextContent(
+      '红色雨伞',
+    )
+
+    fireEvent.click(option)
+    await waitFor(() =>
+      expect(
+        session.getProductionRoll(roll.id)?.imageNodes?.find((node) => node.id === 'pimage_2')
+          ?.referenceNodeIds,
+      ).toEqual([]),
+    )
+    expect(
+      session.getProductionRoll(roll.id)?.imageNodes?.find((node) => node.id === 'pimage_2')
+        ?.referenceAssetIds,
+    ).toBeUndefined()
+    expect(
+      within(target).queryByTestId('image-reference-chips-pimage_2'),
+    ).not.toBeInTheDocument()
   })
 
   test('分镜生图与视频开拍追加去重图片,首帧仍来自分镜', async () => {

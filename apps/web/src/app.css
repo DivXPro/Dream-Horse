@@ -314,7 +314,7 @@
 .dl-flow-card {
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 1rem;
+  border-radius: 1.5rem;
   box-shadow: var(--shadow-flow-card);
   transition:
     border-color 150ms ease-out,
@@ -331,17 +331,6 @@
   box-shadow:
     0 0 0 2px var(--outline-active),
     var(--shadow-flow-card);
-}
-
-/* 实体参考节点复用 EntityCard(自带外壳),flow 包装层只负责选中聚焦环;
- * 圆角与卡身 rounded-3xl 对齐,环贴在卡片外缘。 */
-.dl-flow-node-frame {
-  border-radius: 1.5rem;
-  transition: box-shadow 150ms ease-out;
-}
-
-.react-flow__node.selected .dl-flow-node-frame {
-  box-shadow: 0 0 0 2px var(--outline-active);
 }
 
 /* React Flow 自带缩放控件:改半透明浮动面板(Flora 式),细边框 + 轻背景 +

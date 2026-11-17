@@ -1,9 +1,20 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { TFunction } from 'i18next'
-import { Handle, Position } from '@xyflow/react'
-import { Warning as AlertTriangle, ArrowUp, At as AtSign, Check, CaretRight as ChevronRight, FilmSlate as Clapperboard, Clock, Image as ImageIcon, CircleNotch as Loader2, ChatText as MessageSquare, Palette, Plus, ArrowsClockwise as RefreshCw, SlidersHorizontal as Settings2, Sparkle as Sparkles, Trash as Trash2, UploadSimple as Upload } from '@phosphor-icons/react'
+import { Handle, Position, useNodeId, useUpdateNodeInternals } from '@xyflow/react'
+import { Warning as AlertTriangle, ArrowCounterClockwise, ArrowUp, At as AtSign, CaretDown, CaretLeft as ChevronLeft, Check, CaretRight as ChevronRight, FilmSlate as Clapperboard, Clock, Image as ImageIcon, CircleNotch as Loader2, MapPin, ChatText as MessageSquare, Package, PaintBrush, PaintBrushHousehold, Palette, Paperclip, Plus, ArrowsClockwise as RefreshCw, SlidersHorizontal as Settings2, Sparkle as Sparkles, TextT, Trash as Trash2, UploadSimple as Upload, Users, VideoCamera, X } from '@phosphor-icons/react'
 import { createId, resolveInlineMentionText, ROLL_BUDGET_OPTIONS } from '@dreamloom/script-core'
-import type { InlineMention, ProductionImageNodeId, ProductionShot, Shot } from '@dreamloom/script-core'
+import type {
+  CharacterId,
+  InlineMention,
+  LocationId,
+  ProductionImageNode,
+  ProductionImageNodeId,
+  ProductionShot,
+  ProductionTextNode,
+  ProductionTextNodeId,
+  PropId,
+  Shot,
+} from '@dreamloom/script-core'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n'
@@ -26,6 +37,8 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import {
@@ -35,12 +48,22 @@ import {
   SelectTrigger,
 } from '@/components/ui/select'
 import { ImageArea } from '../components/ImageArea.js'
-import { EntityCardById } from '../components/EntityMentionCard.js'
+import {
+  ProductionEntityCard,
+  productionEntityMeta,
+  type ProductionEntityRef,
+} from './ProductionEntityCard.js'
 import { GenErrorAlert } from '../components/GenErrorAlert.js'
 import { ShotDescriptionEditor } from '../components/ShotDescriptionEditor.js'
 import { collectLocationReferences, collectRollReferences } from '../imagegen/references.js'
 import { imageSizeForAspectRatio, rollReferenceMode, rollShootSettings } from './reference-config.js'
-import { patchProductionImageNode, productionImageReferences } from './image-nodes.js'
+import {
+  patchProductionImageNode,
+  productionImageReferences,
+  productionImageVersions,
+} from './image-nodes.js'
+import { patchProductionTextNode, setProductionTextReferenceNode } from './text-nodes.js'
+import { ImageInpaintCanvas, type ImageInpaintCanvasHandle } from './ImageInpaintCanvas.js'
 import { noteKind } from './planner-note.js'
 import {
   ShootGenerationSettings,
@@ -54,6 +77,7 @@ import {
   rollBudgetSec,
   rollDisplayName,
   rollTotalSec,
+  type FlowInputKind,
   videoDurationSec,
   videoTimeline,
 } from './flow-model.js'
@@ -75,6 +99,10 @@ function FlowNodeFrame({
   selected = false,
   agentReference,
   onRemove,
+  title,
+  titleIcon,
+  titleMeta,
+  toolbarActions,
 }: {
   testId: string
   className?: string
@@ -82,11 +110,94 @@ function FlowNodeFrame({
   selected?: boolean | undefined
   agentReference: AgentNodeReference
   onRemove?: () => void
+  title: React.ReactNode
+  titleIcon?: React.ReactNode
+  titleMeta?: string | undefined
+  toolbarActions?: React.ReactNode
 }) {
   const [hovered, setHovered] = useState(false)
   const [chatOpen, setChatOpen] = useState(false)
   const [draft, setDraft] = useState('')
+  const rootRef = useRef<HTMLDivElement>(null)
   const { t } = useTranslation()
+  const nodeId = useNodeId()
+  const updateNodeInternals = useUpdateNodeInternals()
+  const mountedRef = useRef(false)
+  const boundsSyncFrame = useRef<number | null>(null)
+  const expanded = hovered || selected || chatOpen
+
+  useEffect(() => {
+    if (nodeId === null) return
+    if (!mountedRef.current) {
+      mountedRef.current = true
+      return
+    }
+    const startedAt = performance.now()
+    let frame = 0
+    const syncPortBounds = (now: number) => {
+      updateNodeInternals(nodeId)
+      if (now - startedAt < 240) frame = window.requestAnimationFrame(syncPortBounds)
+    }
+    frame = window.requestAnimationFrame(syncPortBounds)
+    return () => window.cancelAnimationFrame(frame)
+  }, [expanded, nodeId, updateNodeInternals])
+
+  const syncHandleBounds = useCallback(() => {
+    if (nodeId === null || boundsSyncFrame.current !== null) return
+    boundsSyncFrame.current = window.requestAnimationFrame(() => {
+      boundsSyncFrame.current = null
+      updateNodeInternals(nodeId)
+    })
+  }, [nodeId, updateNodeInternals])
+
+  useEffect(
+    () => () => {
+      if (boundsSyncFrame.current === null) return
+      window.cancelAnimationFrame(boundsSyncFrame.current)
+    },
+    [],
+  )
+
+  const setHandlePull = (anchor: HTMLElement, x: string, y: string) => {
+    const port = anchor.closest<HTMLElement>('[data-magnetic-port]') ?? anchor
+    port.style.setProperty('--handle-pull-x', x)
+    port.style.setProperty('--handle-pull-y', y)
+    anchor.style.setProperty('--handle-pull-x', x)
+    anchor.style.setProperty('--handle-pull-y', y)
+  }
+
+  const updateHandlePull = (event: React.PointerEvent<HTMLDivElement>) => {
+    const root = rootRef.current
+    if (!root) return
+    const range = 72
+    const maxPull = 3.5
+    for (const anchor of root.querySelectorAll<HTMLElement>('[data-magnetic-anchor]')) {
+      const rect = anchor.getBoundingClientRect()
+      const dx = event.clientX - (rect.left + rect.width / 2)
+      const dy = event.clientY - (rect.top + rect.height / 2)
+      const distance = Math.hypot(dx, dy)
+      if (distance < 0.01 || distance > range) {
+        setHandlePull(anchor, '0px', '0px')
+        continue
+      }
+      const strength = 1 - distance / range
+      setHandlePull(
+        anchor,
+        `${((dx / distance) * strength * maxPull).toFixed(2)}px`,
+        `${((dy / distance) * strength * maxPull).toFixed(2)}px`,
+      )
+    }
+    syncHandleBounds()
+  }
+
+  const resetHandlePull = () => {
+    const root = rootRef.current
+    if (!root) return
+    for (const anchor of root.querySelectorAll<HTMLElement>('[data-magnetic-anchor]')) {
+      setHandlePull(anchor, '0px', '0px')
+    }
+    syncHandleBounds()
+  }
 
   const sendToAgent = () => {
     const message = draft.trim()
@@ -98,100 +209,149 @@ function FlowNodeFrame({
 
   return (
     <div
+      ref={rootRef}
       data-testid={testId}
-      className={cn('relative', className)}
+      data-flow-expanded={expanded}
+      className={cn('group/flow relative', className)}
       onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
+      onMouseLeave={() => {
+        setHovered(false)
+        resetHandlePull()
+      }}
+      onPointerMove={updateHandlePull}
     >
-      {(hovered || selected) && (
-        <div className="absolute bottom-full right-0 z-50 pb-2">
-          <div
-            role="toolbar"
-            aria-label={t('production.nodes.nodeToolbar')}
-            data-testid={`${testId}-toolbar`}
-            className="nodrag animate-in fade-in zoom-in-95 flex items-center gap-0.5 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg duration-150"
-            onMouseDown={(event) => event.stopPropagation()}
-            onBlur={(event) => {
-              const nextTarget = event.relatedTarget
-              if (nextTarget instanceof Node && event.currentTarget.contains(nextTarget)) return
-              setChatOpen(false)
+      {(hovered || selected || chatOpen) && (
+        <div
+          role="toolbar"
+          aria-label={t('production.nodes.nodeToolbar')}
+          data-testid={`${testId}-toolbar`}
+          className="nodrag animate-in fade-in slide-in-from-bottom-1 absolute inset-x-0 bottom-full z-30 mx-auto mb-2 flex h-8 w-fit items-center gap-1 rounded-full border border-border/60 bg-background/75 p-1 text-popover-foreground shadow-[0_8px_24px_-12px_rgba(0,0,0,0.75)] backdrop-blur-2xl duration-150"
+          onMouseDown={(event) => event.stopPropagation()}
+          onBlur={(event) => {
+            const nextTarget = event.relatedTarget
+            if (nextTarget instanceof Node && event.currentTarget.contains(nextTarget)) return
+            setChatOpen(false)
+          }}
+        >
+          {toolbarActions}
+          {toolbarActions !== undefined && (
+            <span
+              role="separator"
+              aria-orientation="vertical"
+              className="mx-0.5 h-4 w-px shrink-0 bg-border/80"
+            />
+          )}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label={t('production.nodes.discuss')}
+            aria-expanded={chatOpen}
+            title={t('production.nodes.discuss')}
+            className="size-6 rounded-full [&_svg]:size-4"
+            onClick={(event) => {
+              event.stopPropagation()
+              setChatOpen((open) => !open)
             }}
           >
-            {chatOpen && (
-              <form
-                className="animate-in fade-in slide-in-from-right-2 flex items-center gap-1 duration-200"
-                onSubmit={(event) => {
-                  event.preventDefault()
+            <MessageSquare />
+          </Button>
+          {onRemove && (
+            <>
+              <span
+                role="separator"
+                aria-orientation="vertical"
+                className="mx-0.5 h-4 w-px shrink-0 bg-border/80"
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                aria-label={t('production.nodes.removeFromRoll')}
+                title={t('production.nodes.removeFromRoll')}
+                className="size-6 rounded-full [&_svg]:size-4"
+                onClick={(event) => {
                   event.stopPropagation()
-                  sendToAgent()
+                  onRemove()
                 }}
               >
-                <Input
-                  autoFocus
-                  value={draft}
-                  onChange={(event) => setDraft(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key !== 'Escape') return
-                    event.stopPropagation()
-                    setChatOpen(false)
-                  }}
-                  aria-label={t('production.nodes.agentMessage')}
-                  placeholder={t('production.nodes.agentPlaceholder')}
-                  className="h-7 w-52 bg-background/70 text-xs focus-visible:border-input focus-visible:ring-0"
-                />
-                <Button
-                  type="submit"
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={t('production.nodes.sendToAgent')}
-                  title={t('production.nodes.sendToAgent')}
-                  disabled={!draft.trim()}
-                  onClick={(event) => event.stopPropagation()}
-                >
-                  <ArrowUp />
-                </Button>
-              </form>
-            )}
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              aria-label={t('production.nodes.discuss')}
-              aria-expanded={chatOpen}
-              title={t('production.nodes.discuss')}
-              onClick={(event) => {
+                <Trash2 />
+              </Button>
+            </>
+          )}
+          {chatOpen && (
+            <form
+              className="animate-in fade-in slide-in-from-top-1 absolute top-full left-0 z-50 mt-1.5 flex w-64 items-center gap-1 rounded-xl border border-border/70 bg-popover/90 p-1 shadow-lg backdrop-blur-xl duration-150"
+              onSubmit={(event) => {
+                event.preventDefault()
                 event.stopPropagation()
-                setChatOpen((open) => !open)
+                sendToAgent()
               }}
             >
-              <MessageSquare />
-            </Button>
-            {onRemove && (
-              <>
-                <span
-                  role="separator"
-                  aria-orientation="vertical"
-                  className="mx-0.5 h-4 w-px shrink-0 bg-border"
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={t('production.nodes.removeFromRoll')}
-                  title={t('production.nodes.removeFromRoll')}
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    onRemove()
-                  }}
-                >
-                  <Trash2 />
-                </Button>
-              </>
-            )}
-          </div>
+              <Input
+                autoFocus
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Escape') return
+                  event.stopPropagation()
+                  setChatOpen(false)
+                }}
+                aria-label={t('production.nodes.agentMessage')}
+                placeholder={t('production.nodes.agentPlaceholder')}
+                className="h-7 min-w-0 flex-1 bg-background/70 text-xs placeholder:text-muted-foreground/50 focus-visible:border-input focus-visible:ring-0"
+              />
+              <Button
+                type="submit"
+                variant="ghost"
+                size="icon-xs"
+                aria-label={t('production.nodes.sendToAgent')}
+                title={t('production.nodes.sendToAgent')}
+                disabled={!draft.trim()}
+                onClick={(event) => event.stopPropagation()}
+              >
+                <ArrowUp />
+              </Button>
+            </form>
+          )}
         </div>
       )}
-      {children}
+      <div
+        data-testid={`${testId}-title-row`}
+        className="mb-2 flex h-7 min-w-0 items-center gap-2 px-2"
+      >
+        <div className="flex min-w-0 flex-1 items-center justify-start gap-2">
+          {titleIcon !== undefined && (
+            <span
+              aria-hidden="true"
+              className={cn(
+                'flex size-4 shrink-0 items-center justify-center text-muted-foreground/80 transition-colors duration-150 group-hover/flow:text-foreground [&_svg]:size-3.5',
+                selected && 'text-foreground',
+              )}
+            >
+              {titleIcon}
+            </span>
+          )}
+          {typeof title === 'string' ? (
+            <span className="min-w-0 truncate text-xs leading-4 font-normal text-foreground">
+              {title}
+            </span>
+          ) : (
+            <div className="flex min-w-0 max-w-full items-center">{title}</div>
+          )}
+          {titleMeta !== undefined && titleMeta !== '' && (
+            <span className="max-w-28 shrink-0 truncate text-[10px] leading-3 text-muted-foreground/75">
+              {titleMeta}
+            </span>
+          )}
+        </div>
+      </div>
+      <div
+        data-testid={`${testId}-surface`}
+        className="dl-flow-card relative w-full"
+      >
+        {children}
+      </div>
     </div>
   )
 }
@@ -213,31 +373,370 @@ function NodeShell({
   selected?: boolean | undefined
   agentReference: AgentNodeReference
 }) {
+  const titleIcon =
+    tone === 'roll' ? <Clapperboard className="size-3.5" /> : <VideoCamera className="size-3.5" />
   return (
     <FlowNodeFrame
       testId={testId}
       selected={selected}
       agentReference={agentReference}
+      title={title}
+      titleIcon={titleIcon}
       className={cn(
-        'dl-flow-card w-72',
+        'w-80',
         tone === 'roll' && 'w-[47.5rem]',
         tone === 'shoot' && 'w-96',
       )}
     >
-      <div className="border-b border-border/60 px-3 py-2">
-        {header ?? (
-          <span className="text-[11px] font-semibold tracking-wide text-muted-foreground">{title}</span>
-        )}
-      </div>
+      {header !== undefined && (
+        <div className="border-b border-border/60 px-3 py-2">{header}</div>
+      )}
       <div className="flex flex-col gap-2 px-3 py-2.5">{children}</div>
     </FlowNodeFrame>
+  )
+}
+
+function MagneticHandleVisual({
+  side,
+  connected = false,
+}: {
+  side: 'left' | 'right'
+  connected?: boolean
+}) {
+  return (
+    <span
+      data-testid={`handle-visual-${side}`}
+      className={cn(
+        'pointer-events-none absolute inset-0 flex items-center justify-center opacity-0 transition-[opacity,translate,scale] duration-200 ease-out',
+        side === 'left'
+          ? 'translate-x-1 group-hover/flow:translate-x-0'
+          : '-translate-x-1 group-hover/flow:translate-x-0',
+        'scale-50 group-hover/flow:scale-100 group-hover/flow:opacity-100',
+      )}
+    >
+      {side === 'left' ? (
+        <span
+          className="pointer-events-none flex size-[22px] shrink-0 items-center justify-center rounded-full border-[1.5px] border-dashed border-foreground/70 bg-background/55 shadow-[0_1px_3px_rgba(0,0,0,0.16)] backdrop-blur-sm group-hover/flow:pointer-events-auto"
+        >
+          {connected && (
+            <span
+              data-testid="handle-connection-dot-left"
+              className="size-1.5 shrink-0 rounded-full bg-foreground/80 shadow-[0_0_0_1px_rgba(255,255,255,0.08)]"
+            />
+          )}
+        </span>
+      ) : (
+        <span
+          className="flex size-6 shrink-0 items-center justify-center rounded-full border border-border/80 bg-background/92 text-muted-foreground shadow-[0_2px_8px_-2px_rgba(0,0,0,0.28)] backdrop-blur-sm transition-[transform,color,background-color] duration-100 ease-out group-hover/flow:text-foreground"
+        >
+          <Plus className="size-3.5" weight="bold" />
+        </span>
+      )}
+    </span>
   )
 }
 
 const nodeChrome =
   'rounded-lg border border-border/60 bg-background/60 px-2.5 py-2 text-xs'
 
-/** User-owned reference image: upload or standalone text-to-image, never implicit image-to-image. */
+type ImageAspectRatio = NonNullable<ProductionImageNode['aspectRatio']>
+
+const IMAGE_ASPECT_RATIOS: readonly ImageAspectRatio[] = ['1:1', '16:9', '9:16', '4:3', '3:4']
+
+const IMAGE_INPUT_TYPES = [
+  { kind: 'text', labelKey: 'production.nodes.textInput', Icon: TextT },
+  { kind: 'image', labelKey: 'production.nodes.imageInput', Icon: ImageIcon },
+  { kind: 'character', labelKey: 'production.nodes.characterInput', Icon: Users },
+  { kind: 'location', labelKey: 'production.nodes.locationInput', Icon: MapPin },
+  { kind: 'prop', labelKey: 'production.nodes.propInput', Icon: Package },
+] as const satisfies readonly {
+  kind: FlowInputKind
+  labelKey: string
+  Icon: typeof ImageIcon
+}[]
+
+type ConnectedImageReference = {
+  sourceId: string
+  name: string
+  typeLabel: string
+  imageUrl: string
+  assetIds: string[]
+}
+
+function FlowSourceHandle({ className }: { className?: string }) {
+  return (
+    <Handle
+      type="source"
+      position={Position.Right}
+      data-magnetic-anchor="right"
+      style={{
+        translate:
+          'calc(var(--flow-port-base-x, 0px) + var(--handle-pull-x, 0px)) var(--handle-pull-y, 0px)',
+      }}
+      className={cn(
+        'right-[-27px]! h-6! w-0.5! min-w-0! [--flow-port-base-x:-28px] border-0! bg-transparent! transition-transform duration-200 ease-out group-data-[flow-expanded=true]/flow:w-6! group-data-[flow-expanded=true]/flow:[--flow-port-base-x:0px]',
+        className,
+      )}
+    >
+      <MagneticHandleVisual side="right" />
+    </Handle>
+  )
+}
+
+function NodeInputPort({
+  testIdPrefix,
+  nodeId,
+  kind,
+  label,
+  Icon,
+  current,
+  total,
+  selected,
+  connected,
+}: {
+  testIdPrefix: 'image' | 'text'
+  nodeId: string
+  kind: FlowInputKind
+  label: string
+  Icon: typeof ImageIcon
+  current: number
+  total: number
+  selected: boolean
+  connected: boolean
+}) {
+  return (
+    <div
+      data-testid={`${testIdPrefix}-input-${kind}-${nodeId}`}
+      data-magnetic-port="left"
+      className="group/port relative flex h-[22px] items-center justify-end gap-2"
+    >
+      <span
+        data-testid={`${testIdPrefix}-input-label-${kind}-${nodeId}`}
+        className={cn(
+          'pointer-events-none flex items-center gap-1.5 whitespace-nowrap text-[11px] leading-4 font-medium text-muted-foreground/90 transition-[opacity,translate] duration-200 ease-out',
+          selected
+            ? 'translate-x-0 opacity-100'
+            : 'translate-x-1 opacity-0 group-hover/flow:translate-x-0 group-hover/flow:opacity-100 group-focus-within/flow:translate-x-0 group-focus-within/flow:opacity-100',
+        )}
+        style={{
+          transform: 'translate(var(--handle-pull-x, 0px), var(--handle-pull-y, 0px))',
+        }}
+      >
+        <Icon className="size-3.5 shrink-0 opacity-75" />
+        <span>{label}</span>
+        <span className="text-[10px] font-normal tabular-nums text-muted-foreground/55">
+          {current}/{total}
+        </span>
+      </span>
+      <span className="relative block size-[22px] shrink-0">
+        <Handle
+          id={kind}
+          type="target"
+          position={Position.Left}
+          data-magnetic-anchor="left"
+          style={{
+            translate: 'var(--handle-pull-x, 0px) var(--handle-pull-y, 0px)',
+          }}
+          className="absolute! top-0! left-1/2! -ml-px! h-[22px]! w-0.5! min-w-0! transform-none! border-0! bg-transparent!"
+        >
+          <MagneticHandleVisual side="left" connected={connected} />
+        </Handle>
+      </span>
+    </div>
+  )
+}
+
+function ImageInputPort({
+  nodeId,
+  kind,
+  label,
+  current,
+  total,
+  selected,
+  connected,
+}: {
+  nodeId: ProductionImageNodeId
+  kind: FlowInputKind
+  label: string
+  current: number
+  total: number
+  selected: boolean
+  connected: boolean
+}) {
+  const input = IMAGE_INPUT_TYPES.find((item) => item.kind === kind)!
+  return (
+    <NodeInputPort
+      testIdPrefix="image"
+      nodeId={nodeId}
+      kind={kind}
+      label={label}
+      Icon={input.Icon}
+      current={current}
+      total={total}
+      selected={selected}
+      connected={connected}
+    />
+  )
+}
+
+const TEXT_INPUT_TYPES = [
+  { kind: 'text', labelKey: 'production.nodes.textInput', Icon: TextT },
+  { kind: 'image', labelKey: 'production.nodes.imageInput', Icon: ImageIcon },
+  { kind: 'character', labelKey: 'production.nodes.characterInput', Icon: Users },
+  { kind: 'location', labelKey: 'production.nodes.locationInput', Icon: MapPin },
+  { kind: 'prop', labelKey: 'production.nodes.propInput', Icon: Package },
+] as const satisfies readonly {
+  kind: FlowInputKind
+  labelKey: string
+  Icon: typeof ImageIcon
+}[]
+
+function aspectRatioGlyphSize(
+  ratio: ImageAspectRatio,
+  maxSize: number,
+): { width: number; height: number } {
+  const [width = 1, height = 1] = ratio.split(':').map(Number)
+  const scale = maxSize / Math.max(width, height)
+  return {
+    width: Math.round(width * scale * 100) / 100,
+    height: Math.round(height * scale * 100) / 100,
+  }
+}
+
+function AspectRatioGlyph({
+  ratio,
+  className,
+}: {
+  ratio: ImageAspectRatio
+  className?: string
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      data-aspect-ratio-glyph={ratio}
+      className={cn(
+        'flex size-6 shrink-0 items-center justify-center rounded-[8px] bg-muted/55 p-1.5 text-muted-foreground',
+        className,
+      )}
+    >
+      <span
+        className="rounded-[2px] bg-current"
+        style={aspectRatioGlyphSize(ratio, 12)}
+      />
+    </span>
+  )
+}
+
+/** Fallback width in character cells; modern browsers also use field-sizing. */
+function titleTextUnits(value: string): number {
+  let units = 0
+  for (const char of value) {
+    units += (char.codePointAt(0) ?? 0) > 0x2e80 ? 2 : 1
+  }
+  return Math.max(4, units + 1)
+}
+
+function ImageReferenceChip({
+  imageUrl,
+  name,
+  typeLabel,
+  removeLabel,
+  glass,
+  onRemove,
+}: {
+  imageUrl: string
+  name: string
+  typeLabel: string
+  removeLabel: string
+  glass: boolean
+  onRemove(): void
+}) {
+  return (
+    <div
+      className={cn(
+        'group/ref nodrag relative flex h-8 shrink-0 items-center rounded-lg border p-0.5 transition-colors duration-[250ms]',
+        glass
+          ? 'border-white/15 bg-white/8 text-white group-hover/ref:bg-white/14'
+          : 'border-border/70 bg-background/75 text-foreground group-hover/ref:bg-muted',
+      )}
+      title={name}
+    >
+      <span className="flex size-7 shrink-0 items-center justify-center">
+        <img
+          src={imageUrl}
+          alt=""
+          className="size-7 rounded-md object-cover transition-[width,height] duration-[250ms] ease-out group-hover/ref:size-6"
+        />
+      </span>
+      <span className="flex max-w-0 flex-col justify-center overflow-hidden whitespace-nowrap opacity-0 transition-[max-width,opacity] duration-[250ms] ease-out group-hover/ref:max-w-36 group-hover/ref:opacity-100 group-focus-within/ref:max-w-36 group-focus-within/ref:opacity-100">
+        <span className="truncate px-2 text-[11px] leading-[14px] font-medium">{name}</span>
+        <span className={cn('truncate px-2 text-[9px] leading-3', glass ? 'text-white/55' : 'text-muted-foreground')}>
+          {typeLabel}
+        </span>
+      </span>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-xs"
+        aria-label={removeLabel}
+        title={removeLabel}
+        className={cn(
+          'pointer-events-none absolute -top-1.5 -left-1.5 size-4 rounded-full border p-0 opacity-0 shadow-sm transition-[opacity,background-color,color] duration-150 group-hover/ref:pointer-events-auto group-hover/ref:opacity-100 group-focus-within/ref:pointer-events-auto group-focus-within/ref:opacity-100',
+          glass
+            ? 'border-white/25! bg-neutral-950/80! text-white hover:bg-neutral-900! hover:text-white'
+            : 'border-border! bg-background! text-foreground hover:bg-muted! hover:text-foreground',
+        )}
+        onClick={(event) => {
+          event.stopPropagation()
+          onRemove()
+        }}
+      >
+        <X className="size-2.5" />
+      </Button>
+    </div>
+  )
+}
+
+function SimpleReferenceChip({
+  name,
+  typeLabel,
+  Icon,
+  removeLabel,
+  onRemove,
+}: {
+  name: string
+  typeLabel: string
+  Icon: typeof ImageIcon
+  removeLabel: string
+  onRemove(): void
+}) {
+  return (
+    <div
+      className="group/ref nodrag relative flex h-8 shrink-0 items-center gap-1.5 rounded-xl border border-border/70 bg-background/75 px-2 text-foreground transition-colors duration-150 group-hover/ref:bg-muted"
+      title={name}
+    >
+      <Icon className="size-3.5 shrink-0 text-muted-foreground" />
+      <span className="max-w-28 truncate text-[11px] font-medium">{name}</span>
+      <span className="text-[9px] text-muted-foreground">{typeLabel}</span>
+      <Button
+        type="button"
+        variant="secondary"
+        size="icon-xs"
+        aria-label={removeLabel}
+        title={removeLabel}
+        className="pointer-events-none absolute -top-1.5 -left-1.5 size-4 rounded-full border border-border p-0 opacity-0 shadow-md transition-opacity duration-150 group-hover/ref:pointer-events-auto group-hover/ref:opacity-100 group-focus-within/ref:pointer-events-auto group-focus-within/ref:opacity-100"
+        onClick={(event) => {
+          event.stopPropagation()
+          onRemove()
+        }}
+      >
+        <X className="size-2.5" />
+      </Button>
+    </div>
+  )
+}
+
+/** User-owned image: upload or generate from text, with only explicitly selected references. */
 export function ImageFlowNode({
   data,
   selected,
@@ -247,27 +746,220 @@ export function ImageFlowNode({
 }) {
   const flow = useProductionFlow()
   const { t } = useTranslation()
-  const { session, assetStore, settings, currentRoll, imageGen, scene, removeNode } = flow
-  const node = currentRoll.roll.imageNodes?.find((item) => item.id === data.nodeId)
-  const nodeIndex = [...(currentRoll.roll.imageNodes ?? [])]
-    .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
-    .findIndex((item) => item.id === data.nodeId)
+  const {
+    session,
+    entityStore,
+    assetStore,
+    settings,
+    currentRoll,
+    imageGen,
+    scene,
+    removeNode,
+    references,
+  } = flow
+  const imageNodes = useMemo(
+    () =>
+      [...(currentRoll.roll.imageNodes ?? [])].sort(
+        (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id),
+      ),
+    [currentRoll.roll.imageNodes],
+  )
+  const textNodes = useMemo(
+    () =>
+      [...(currentRoll.roll.textNodes ?? [])].sort(
+        (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id),
+      ),
+    [currentRoll.roll.textNodes],
+  )
+  const node = imageNodes.find((item) => item.id === data.nodeId)
+  const nodeIndex = imageNodes.findIndex((item) => item.id === data.nodeId)
   const defaultName = t('production.imageDefaultName', { index: Math.max(0, nodeIndex) + 1 })
   const [nameDraft, setNameDraft] = useState(node?.name || defaultName)
+  const [editingName, setEditingName] = useState(false)
   const nameDirty = useRef(false)
+  const cancelNameRef = useRef(false)
   const nameNodeId = useRef(data.nodeId)
   const [draft, setDraft] = useState(node?.prompt ?? '')
   const draftDirty = useRef(false)
   const draftNodeId = useRef(data.nodeId)
   const [uploading, setUploading] = useState(false)
   const uploadInput = useRef<HTMLInputElement>(null)
+  const [inpaintOpen, setInpaintOpen] = useState(false)
+  const [inpaintPrompt, setInpaintPrompt] = useState('')
+  const [inpaintSubmitting, setInpaintSubmitting] = useState(false)
+  const [hasMask, setHasMask] = useState(false)
+  const [brushPercent, setBrushPercent] = useState(6)
+  const [imageCardRatio, setImageCardRatio] = useState<string | null>(null)
+  const [referencePickerOpen, setReferencePickerOpen] = useState(false)
+  const maskEditor = useRef<ImageInpaintCanvasHandle>(null)
   const imageState = imageGen?.stateForRef(data.nodeId)
-  const busy = uploading || imageState?.activeJob != null
+  const busy = uploading || inpaintSubmitting || imageState?.activeJob != null
+  const supportsInpaint = imageGen?.supportsMask === true && node?.imageAssetId !== undefined
+  const handleMaskChange = useCallback((next: boolean) => setHasMask(next), [])
+  const maxReferences = imageGen?.maxReferences ?? 0
+  const referenceAssetIds = node?.referenceAssetIds ?? []
+  const referenceCandidates = imageNodes.flatMap((candidate, index) => {
+    const assetId = candidate.imageAssetId
+    if (!assetId || candidate.id === data.nodeId) return []
+    return [{
+      assetId,
+      nodeId: candidate.id,
+      label: candidate.name?.trim() || t('production.imageDefaultName', { index: index + 1 }),
+      imageUrl: assetStore.url(assetId),
+    }]
+  })
+  const connectedReferences: ConnectedImageReference[] = (node?.referenceNodeIds ?? []).flatMap(
+    (sourceId) => {
+      const separator = sourceId.indexOf(':')
+      if (separator <= 0) return []
+      const kind = sourceId.slice(0, separator)
+      const id = sourceId.slice(separator + 1)
+      if (kind === 'image') {
+        const source = imageNodes.find((candidate) => candidate.id === id)
+        if (!source?.imageAssetId) return []
+        const sourceIndex = imageNodes.indexOf(source)
+        return [{
+          sourceId,
+          name:
+            source.name?.trim() ||
+            t('production.imageDefaultName', { index: sourceIndex + 1 }),
+          typeLabel: t('production.nodes.imageInput'),
+          imageUrl: assetStore.url(source.imageAssetId),
+          assetIds: [source.imageAssetId],
+        }]
+      }
+      if (kind === 'character') {
+        const character = entityStore.getCharacter(id as CharacterId)
+        const assetIds = [character?.avatarAssetId, character?.stylingAssetId].filter(
+          (assetId): assetId is string => assetId !== undefined,
+        )
+        if (!character || assetIds.length === 0) return []
+        return [{
+          sourceId,
+          name: character.name,
+          typeLabel: t('production.nodes.characterInput'),
+          imageUrl: assetStore.url(assetIds[0]!),
+          assetIds,
+        }]
+      }
+      if (kind === 'location') {
+        const location = entityStore.getLocation(id as LocationId)
+        const assetIds = [
+          location?.imageAssetId,
+          location?.multiViewAssetId,
+          location?.topViewAssetId,
+        ].filter((assetId): assetId is string => assetId !== undefined)
+        if (!location || assetIds.length === 0) return []
+        return [{
+          sourceId,
+          name: location.name,
+          typeLabel: t('production.nodes.locationInput'),
+          imageUrl: assetStore.url(assetIds[0]!),
+          assetIds,
+        }]
+      }
+      if (kind === 'prop') {
+        const prop = entityStore.getProp(id as PropId)
+        if (!prop?.imageAssetId) return []
+        return [{
+          sourceId,
+          name: prop.name,
+          typeLabel: t('production.nodes.propInput'),
+          imageUrl: assetStore.url(prop.imageAssetId),
+          assetIds: [prop.imageAssetId],
+        }]
+      }
+      return []
+    },
+  )
+  const connectedAssetIds = new Set(connectedReferences.flatMap((reference) => reference.assetIds))
+  const connectedTextNodes = (node?.referenceNodeIds ?? []).flatMap((sourceId) => {
+    if (!sourceId.startsWith('text:')) return []
+    const source = textNodes.find((candidate) => candidate.id === sourceId.slice('text:'.length))
+    return source ? [source] : []
+  })
+  const effectivePrompt = [
+    draft.trim(),
+    ...connectedTextNodes.map((source) => source.text.trim()).filter(Boolean),
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+  const connectedNodeIds = new Set(node?.referenceNodeIds ?? [])
+  const countForInput = (kind: FlowInputKind) => ({
+    current: (node?.referenceNodeIds ?? []).filter((sourceId) =>
+      sourceId.startsWith(`${kind}:`),
+    ).length,
+    total:
+      kind === 'text'
+        ? textNodes.length
+        : kind === 'image'
+        ? referenceCandidates.length
+        : kind === 'character'
+          ? references.characters.length
+          : kind === 'location'
+            ? references.locations.length
+            : references.props.length,
+  })
+  const removeReferenceNode = (sourceId: string) => {
+    if (!node) return
+    const latest = session.getProductionRoll(currentRoll.roll.id)
+    if (!latest) return
+    const next = patchProductionImageNode(latest, node.id, {
+      referenceNodeIds: (node.referenceNodeIds ?? []).filter((id) => id !== sourceId),
+    })
+    if (next) session.upsertProductionRoll(next)
+  }
+  const manualReferences = referenceAssetIds
+    .filter((assetId) => !connectedAssetIds.has(assetId))
+    .map((assetId) => {
+    const sourceIndex = imageNodes.findIndex((candidate) => candidate.imageAssetId === assetId)
+    const source = sourceIndex >= 0 ? imageNodes[sourceIndex] : undefined
+    return {
+      key: `asset:${assetId}`,
+      assetId,
+      label:
+        source?.name?.trim() ||
+        (sourceIndex >= 0
+          ? t('production.imageDefaultName', { index: sourceIndex + 1 })
+          : t('production.nodes.referenceImage')),
+      imageUrl: assetStore.url(assetId),
+      typeLabel: t('production.nodes.referenceImage'),
+      onRemove: () => toggleReference(assetId),
+    }
+  })
+  const activeReferences = [
+    ...connectedReferences.map((reference) => ({
+      key: reference.sourceId,
+      label: reference.name,
+      typeLabel: reference.typeLabel,
+      imageUrl: reference.imageUrl,
+      onRemove: () => removeReferenceNode(reference.sourceId),
+    })),
+    ...manualReferences,
+  ]
+  const referenceAssetCount = new Set([...connectedAssetIds, ...referenceAssetIds]).size
+  const referencesAtLimit = referenceAssetCount >= maxReferences
+  const canAddReference =
+    imageGen?.capabilitiesReady === true &&
+    referenceCandidates.length > 0 &&
+    maxReferences > 0 &&
+    !referencesAtLimit
+  const referenceButtonTitle =
+    imageGen?.capabilitiesReady !== true
+      ? t('production.nodes.referencesLoading')
+      : maxReferences <= 0
+        ? t('production.nodes.referenceUnsupported')
+        : referencesAtLimit
+          ? t('production.nodes.referenceLimit', { count: maxReferences })
+          : referenceCandidates.length === 0
+            ? t('production.nodes.noReferenceImages')
+            : t('production.nodes.addReference')
 
   useEffect(() => {
     if (nameNodeId.current !== data.nodeId) {
       nameNodeId.current = data.nodeId
       nameDirty.current = false
+      setEditingName(false)
     }
     if (!nameDirty.current) setNameDraft(node?.name || defaultName)
   }, [data.nodeId, defaultName, node?.name])
@@ -280,7 +972,41 @@ export function ImageFlowNode({
     if (!draftDirty.current) setDraft(node?.prompt ?? '')
   }, [data.nodeId, node?.prompt])
 
+  useEffect(() => {
+    setInpaintOpen(false)
+    setInpaintPrompt('')
+    setHasMask(false)
+    setReferencePickerOpen(false)
+  }, [data.nodeId, node?.imageAssetId])
+
+  useEffect(() => {
+    setImageCardRatio(null)
+  }, [node?.imageAssetId])
+
   if (!node) return null
+
+  const versions = productionImageVersions(node)
+  const rollAspectRatio = rollShootSettings(currentRoll.roll, settings).aspectRatio
+  const fallbackAspectRatio: ImageAspectRatio =
+    rollAspectRatio !== undefined && rollAspectRatio !== 'adaptive'
+      ? rollAspectRatio
+      : '1:1'
+  const aspectRatio = node.aspectRatio ?? fallbackAspectRatio
+  const currentVersionIndex = Math.max(
+    0,
+    node.imageAssetId ? versions.indexOf(node.imageAssetId) : 0,
+  )
+
+  const applyPatch = (
+    patch: Parameters<typeof patchProductionImageNode>[2],
+    expectedOperationId?: string,
+  ) => {
+    const latest = session.getProductionRoll(currentRoll.roll.id)
+    if (!latest) return null
+    const next = patchProductionImageNode(latest, node.id, patch, expectedOperationId)
+    if (next) session.upsertProductionRoll(next)
+    return next
+  }
 
   const commitName = () => {
     const latest = session.getProductionRoll(currentRoll.roll.id)
@@ -299,6 +1025,13 @@ export function ImageFlowNode({
     }
   }
 
+  const cancelNameEditing = () => {
+    cancelNameRef.current = true
+    nameDirty.current = false
+    setNameDraft(node?.name || defaultName)
+    setEditingName(false)
+  }
+
   const commitPrompt = () => {
     const latest = session.getProductionRoll(currentRoll.roll.id)
     const current = latest?.imageNodes?.find((item) => item.id === node.id)
@@ -312,6 +1045,33 @@ export function ImageFlowNode({
       draftDirty.current = false
       session.upsertProductionRoll(next)
     }
+  }
+
+  const toggleReference = (assetId: string) => {
+    const latest = session.getProductionRoll(currentRoll.roll.id)
+    const current = latest?.imageNodes?.find((item) => item.id === node.id)
+    if (!latest || !current) return
+    const selected = current.referenceAssetIds ?? []
+    const isSelected = selected.includes(assetId)
+    if (!isSelected && selected.length >= maxReferences) {
+      toast.info(t('production.nodes.referenceLimit', { count: maxReferences }))
+      return
+    }
+    const referenceAssetIds = isSelected
+      ? selected.filter((id) => id !== assetId)
+      : [...selected, assetId]
+    const next = patchProductionImageNode(latest, node.id, { referenceAssetIds })
+    if (next) session.upsertProductionRoll(next)
+  }
+
+  const selectVersion = (assetId: string) => {
+    if (busy || assetId === node.imageAssetId) return
+    applyPatch({ imageAssetId: assetId })
+  }
+
+  const selectAspectRatio = (value: string) => {
+    if (busy || !IMAGE_ASPECT_RATIOS.includes(value as ImageAspectRatio)) return
+    applyPatch({ aspectRatio: value as ImageAspectRatio })
   }
 
   const upload = async (file: File) => {
@@ -336,22 +1096,47 @@ export function ImageFlowNode({
     }
   }
 
+  const commitGeneratedAsset = (
+    targetNodeId: ProductionImageNodeId,
+    assetId: string,
+    expectedOperationId: string,
+  ) => {
+    const current = session.getProductionRoll(currentRoll.roll.id)
+    if (!current) return
+    const next = patchProductionImageNode(
+      current,
+      targetNodeId,
+      { imageAssetId: assetId },
+      expectedOperationId,
+    )
+    if (next) session.upsertProductionRoll(next)
+  }
+
   const generate = async () => {
-    const prompt = draft.trim()
+    const prompt = effectivePrompt
     if (!prompt || busy || !imageGen?.capabilitiesReady) return
     const latest = session.getProductionRoll(currentRoll.roll.id)
     if (!latest) return
-    const touched = patchProductionImageNode(latest, node.id, { prompt })
+    const touched = patchProductionImageNode(latest, node.id, { prompt: draft })
     if (!touched) return
-    const expectedOperationId = touched.imageNodes?.find((item) => item.id === node.id)?.operationId
+    const touchedNode = touched.imageNodes?.find((item) => item.id === node.id)
+    const expectedOperationId = touchedNode?.operationId
     if (expectedOperationId === undefined) return
+    const explicitReferenceAssetIds = [
+      ...new Set([
+        ...connectedReferences.flatMap((reference) => reference.assetIds),
+        ...(touchedNode?.referenceAssetIds ?? []),
+      ]),
+    ].slice(0, Math.max(0, maxReferences))
     session.upsertProductionRoll(touched)
     draftDirty.current = false
     try {
       const job = await imageGen.createJob({
         prompt,
-        mode: 'text_to_image',
-        size: imageSizeForAspectRatio(rollShootSettings(latest, settings).aspectRatio),
+        ...(explicitReferenceAssetIds.length > 0
+          ? { mode: 'image_to_image' as const, referenceAssetIds: explicitReferenceAssetIds }
+          : { mode: 'text_to_image' as const }),
+        size: imageSizeForAspectRatio(aspectRatio),
         targetAssetType: 'production_image',
         refId: node.id,
         binding: {
@@ -364,12 +1149,312 @@ export function ImageFlowNode({
       }, { agent: false })
       const assetId = job.assetIds?.[0]
       if (job.status !== 'succeeded' || assetId === undefined) return
-      const current = session.getProductionRoll(currentRoll.roll.id)
-      if (!current) return
-      const next = patchProductionImageNode(current, node.id, { imageAssetId: assetId }, expectedOperationId)
-      if (next) session.upsertProductionRoll(next)
+      commitGeneratedAsset(node.id, assetId, expectedOperationId)
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : t('production.nodes.imageGenFailed'))
+      toast.error(
+        error instanceof Error ? error.message : t('production.nodes.imageGenFailed'),
+      )
+    }
+  }
+
+  const exitInpaint = () => {
+    maskEditor.current?.clear()
+    setInpaintPrompt('')
+    setInpaintOpen(false)
+    setHasMask(false)
+  }
+
+  const applyInpaint = async () => {
+    const prompt = inpaintPrompt.trim()
+    const sourceAssetId = node.imageAssetId
+    if (
+      prompt === '' ||
+      busy ||
+      !supportsInpaint ||
+      sourceAssetId === undefined ||
+      !imageGen?.capabilitiesReady
+    ) {
+      return
+    }
+    const mask = await maskEditor.current?.exportMask()
+    if (!mask) {
+      toast.info(t('production.nodes.inpaintNeedsMask'))
+      return
+    }
+    setInpaintSubmitting(true)
+    try {
+      const { assetId: maskAssetId } = await assetStore.upload(mask.blob, 'production_image')
+      const latest = session.getProductionRoll(currentRoll.roll.id)
+      if (!latest) return
+
+      const resultNodeId = createId('pimage') as ProductionImageNodeId
+      const expectedOperationId = createId('pimageop')
+      const now = Date.now()
+      const resultNode: ProductionImageNode = {
+        id: resultNodeId,
+        name: t('production.nodes.inpaintResultName', {
+          index: (latest.imageNodes?.length ?? 0) + 1,
+        }),
+        prompt,
+        aspectRatio,
+        createdAt: now,
+        updatedAt: now,
+        operationId: expectedOperationId,
+      }
+      session.upsertProductionRoll({
+        ...latest,
+        imageNodes: [...(latest.imageNodes ?? []), resultNode],
+      })
+
+      try {
+        const job = await imageGen.createJob({
+          prompt,
+          mode: 'edit',
+          referenceAssetIds: [sourceAssetId],
+          maskAssetId,
+          size: { width: mask.width, height: mask.height },
+          targetAssetType: 'production_image',
+          refId: resultNodeId,
+          binding: {
+            entity: 'productionImage',
+            entityId: resultNodeId,
+            rollId: latest.id,
+            sceneId: scene.sceneId,
+            expectedOperationId,
+          },
+        }, { agent: false })
+        const assetId = job.assetIds?.[0]
+        if (job.status === 'succeeded' && assetId !== undefined) {
+          commitGeneratedAsset(resultNodeId, assetId, expectedOperationId)
+        }
+        exitInpaint()
+      } catch (error) {
+        const current = session.getProductionRoll(currentRoll.roll.id)
+        if (current) {
+          session.upsertProductionRoll({
+            ...current,
+            imageNodes: (current.imageNodes ?? []).filter((item) => item.id !== resultNodeId),
+          })
+        }
+        throw error
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('production.nodes.inpaintFailed'))
+    } finally {
+      setInpaintSubmitting(false)
+    }
+  }
+
+  const renderReferencePicker = (glass: boolean) => (
+    <Popover open={referencePickerOpen} onOpenChange={setReferencePickerOpen}>
+      <PopoverTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            disabled={busy || !canAddReference}
+            aria-label={t('production.nodes.addReference')}
+            title={referenceButtonTitle}
+            data-testid={`image-reference-picker-${node.id}`}
+            className={cn(
+              'nodrag size-8 rounded-full [&_svg]:size-4',
+              glass
+                ? 'text-white/70 hover:bg-white/12! hover:text-white!'
+                : 'text-muted-foreground hover:bg-muted! hover:text-foreground!',
+            )}
+          />
+        }
+      >
+        <ImageIcon />
+      </PopoverTrigger>
+      <PopoverContent side="top" align="start" sideOffset={8} className="w-64 p-2">
+        <PopoverTitle className="px-1 text-xs">{t('production.nodes.referenceImages')}</PopoverTitle>
+        <p className="mt-0.5 px-1 text-[10px] text-muted-foreground">
+          {t('production.nodes.referenceLimit', { count: maxReferences })}
+        </p>
+        <div className="mt-2 flex max-h-60 flex-col gap-0.5 overflow-y-auto">
+          {referenceCandidates.length === 0 ? (
+            <p className="px-2 py-4 text-center text-xs text-muted-foreground">
+              {t('production.nodes.noReferenceImages')}
+            </p>
+          ) : (
+            referenceCandidates.map((candidate) => {
+              const connectedNodeId = `image:${candidate.nodeId}`
+              const connected = connectedNodeIds.has(connectedNodeId)
+              const selected = connected || referenceAssetIds.includes(candidate.assetId)
+              return (
+                <button
+                  key={`${candidate.nodeId}:${candidate.assetId}`}
+                  type="button"
+                  data-testid={`image-reference-option-${candidate.nodeId}`}
+                  aria-pressed={selected}
+                  disabled={!selected && referencesAtLimit}
+                  className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs hover:bg-muted disabled:cursor-not-allowed disabled:opacity-45"
+                  onClick={() =>
+                    connected ? removeReferenceNode(connectedNodeId) : toggleReference(candidate.assetId)
+                  }
+                >
+                  <img src={candidate.imageUrl} alt="" className="size-7 shrink-0 rounded-md object-cover" />
+                  <span className="min-w-0 flex-1 truncate">{candidate.label}</span>
+                  {selected ? <Check className="size-3.5 shrink-0" /> : <Plus className="size-3.5 shrink-0" />}
+                </button>
+              )
+            })
+          )}
+        </div>
+      </PopoverContent>
+    </Popover>
+  )
+
+  const renderReferenceChips = (glass: boolean) =>
+    activeReferences.length > 0 ? (
+      <div
+        className="flex min-h-8 flex-wrap items-center gap-1 px-1 pt-0.5"
+        data-testid={`image-reference-chips-${node.id}`}
+      >
+        {activeReferences.map((reference) => (
+          <ImageReferenceChip
+            key={reference.key}
+            imageUrl={reference.imageUrl}
+            name={reference.label}
+            typeLabel={reference.typeLabel}
+            removeLabel={t('production.nodes.removeReference', { name: reference.label })}
+            glass={glass}
+            onRemove={reference.onRemove}
+          />
+        ))}
+      </div>
+    ) : null
+
+  const renderAspectRatioPicker = () => (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            disabled={busy}
+            aria-label={t('production.nodes.imageAspectRatio')}
+            title={t('production.nodes.imageAspectRatio')}
+            data-testid={`image-aspect-ratio-${node.id}`}
+            className="h-6 min-w-12 gap-1 rounded-full border border-border/55 bg-background/45 px-2 text-[11px] font-medium tabular-nums text-muted-foreground hover:bg-muted! hover:text-foreground!"
+          />
+        }
+      >
+        <span>{aspectRatio}</span>
+        <CaretDown className="size-3 opacity-60" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" side="bottom" sideOffset={8} className="min-w-28">
+        <DropdownMenuRadioGroup value={aspectRatio} onValueChange={selectAspectRatio}>
+          {IMAGE_ASPECT_RATIOS.map((ratio) => (
+            <DropdownMenuRadioItem
+              key={ratio}
+              value={ratio}
+              data-testid={`image-aspect-option-${node.id}-${ratio}`}
+              className="gap-2 text-xs"
+            >
+              <AspectRatioGlyph ratio={ratio} className="text-muted-foreground" />
+              {ratio}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+
+  const toolbarActions = (
+    <>
+      {renderAspectRatioPicker()}
+      {node.imageAssetId !== undefined && (
+        <>
+          <span
+            role="separator"
+            aria-orientation="vertical"
+            className="h-4 w-px shrink-0 bg-border/80"
+          />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label={t('production.nodes.inpaint')}
+            aria-pressed={inpaintOpen}
+            title={supportsInpaint
+              ? t('production.nodes.inpaint')
+              : t('production.nodes.inpaintUnsupported')}
+            disabled={busy || !supportsInpaint}
+            className={cn(
+              'size-6 rounded-full [&_svg]:size-4',
+              'text-muted-foreground hover:bg-muted! hover:text-foreground!',
+              inpaintOpen && 'bg-[#ff7a59]/20! text-[#ff8a65]! hover:bg-[#ff7a59]/25!',
+            )}
+            onClick={(event) => {
+              event.stopPropagation()
+              if (inpaintOpen) {
+                exitInpaint()
+              } else {
+                maskEditor.current?.clear()
+                setHasMask(false)
+                setInpaintPrompt('')
+                setInpaintOpen(true)
+              }
+            }}
+          >
+            <PaintBrush />
+          </Button>
+        </>
+      )}
+    </>
+  )
+
+  const renderControls = (glass: boolean) => (
+    <div className="mt-0.5 flex h-9 items-center gap-0.5 px-0.5">
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        disabled={busy}
+        aria-label={node.imageAssetId ? t('production.nodes.replaceImage') : t('production.nodes.uploadImage')}
+        title={node.imageAssetId ? t('production.nodes.replaceImage') : t('production.nodes.uploadImage')}
+        className={cn(
+          'size-8 rounded-full [&_svg]:size-4',
+          glass
+            ? 'text-white/70 hover:bg-white/12! hover:text-white!'
+            : 'text-muted-foreground hover:bg-muted! hover:text-foreground!',
+        )}
+        onClick={() => uploadInput.current?.click()}
+      >
+        <Upload />
+      </Button>
+      {renderReferencePicker(glass)}
+      <Button
+        type="button"
+        size="icon-sm"
+        aria-label={node.imageAssetId
+          ? t('production.nodes.regenerateImage')
+          : t('production.nodes.generateImage')}
+        title={node.imageAssetId
+          ? t('production.nodes.regenerateImage')
+          : t('production.nodes.generateImage')}
+        disabled={busy || !imageGen?.capabilitiesReady || !effectivePrompt}
+        className={cn(
+          'ml-auto size-9 rounded-full [&_svg]:size-4',
+          glass
+            ? 'bg-white! text-black! shadow-[0_2px_12px_rgba(0,0,0,0.25)] hover:bg-white/90! disabled:bg-white/55!'
+            : 'bg-primary! text-primary-foreground! hover:bg-primary/85!',
+        )}
+        onClick={() => void generate()}
+      >
+        {busy ? <Loader2 className="animate-spin" /> : <ArrowUp weight="bold" />}
+      </Button>
+    </div>
+  )
+
+  const handleImageLoad = (event: React.SyntheticEvent<HTMLImageElement>) => {
+    const image = event.currentTarget
+    if (image.naturalWidth > 0 && image.naturalHeight > 0) {
+      setImageCardRatio(`${image.naturalWidth} / ${image.naturalHeight}`)
     }
   }
 
@@ -378,61 +1463,343 @@ export function ImageFlowNode({
       testId={`flow-image-node-${node.id}`}
       selected={selected}
       onRemove={() => removeNode(`image:${node.id}`)}
+      toolbarActions={toolbarActions}
       agentReference={{
         type: 'production-node', nodeType: 'image', label: t('production.nodes.imageNode'), entityId: node.id,
         episodeId: currentRoll.roll.episodeId, sceneId: scene.sceneId, rollId: currentRoll.roll.id,
       }}
-      className="dl-flow-card w-72"
-    >
-      <div className="border-b border-border/60 px-3 py-2">
-        <Input
-          aria-label={t('production.nodes.imageName')}
-          value={nameDraft}
-          className="nodrag h-6 border-transparent px-1 py-0 text-[11px] font-semibold tracking-wide text-muted-foreground"
-          onChange={(event) => {
-            nameDirty.current = true
-            setNameDraft(event.target.value)
-          }}
-          onBlur={commitName}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.currentTarget.blur()
-          }}
-        />
-      </div>
-      <div className="flex flex-col gap-2 px-3 py-2.5">
-        <div className="group relative">
-          <ImageArea
-            imageUrl={node.imageAssetId ? assetStore.url(node.imageAssetId) : null}
-            alt={t('production.nodes.imageRefAlt')}
-            placeholder={t('production.nodes.imagePlaceholder')}
-            className="aspect-video w-full overflow-hidden rounded-lg border border-dashed border-border"
-            actions={
-              <div className="nodrag absolute right-2 bottom-2 z-10 flex items-center gap-1">
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  disabled={busy}
-                  aria-label={node.imageAssetId ? t('production.nodes.replaceImage') : t('production.nodes.uploadImage')}
-                  title={node.imageAssetId ? t('production.nodes.replaceImage') : t('production.nodes.uploadImage')}
-                  className="bg-black/50! text-white hover:bg-black/60! hover:text-white!"
-                  onClick={() => uploadInput.current?.click()}
-                >
-                  <Upload />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  disabled={busy || !imageGen?.capabilitiesReady || !draft.trim()}
-                  aria-label={node.imageAssetId ? t('production.nodes.regenerateImage') : t('production.nodes.generateImage')}
-                  title={node.imageAssetId ? t('production.nodes.regenerateImage') : t('production.nodes.generateImage')}
-                  className="bg-black/50! text-white hover:bg-black/60! hover:text-white!"
-                  onClick={() => void generate()}
-                >
-                  {busy ? <Loader2 className="animate-spin" /> : node.imageAssetId ? <RefreshCw /> : <Sparkles />}
-                </Button>
-              </div>
-            }
+      title={
+        editingName ? (
+          <Input
+            autoFocus
+            aria-label={t('production.nodes.imageName')}
+            size={titleTextUnits(nameDraft)}
+            value={nameDraft}
+            className="nodrag -mx-1 h-5 w-auto min-w-0 max-w-64 rounded-md border border-border/80 bg-muted/70! px-1 py-0 text-xs leading-4 font-normal text-foreground shadow-none [field-sizing:content] focus-visible:border-border focus-visible:ring-0 md:text-xs"
+            onChange={(event) => {
+              nameDirty.current = true
+              setNameDraft(event.target.value)
+            }}
+            onFocus={(event) => event.currentTarget.select()}
+            onBlur={() => {
+              if (cancelNameRef.current) {
+                cancelNameRef.current = false
+                return
+              }
+              commitName()
+              setEditingName(false)
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault()
+                event.stopPropagation()
+                cancelNameEditing()
+                return
+              }
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                event.currentTarget.blur()
+              }
+            }}
           />
+        ) : (
+          <button
+            type="button"
+            aria-label={`${t('production.nodes.imageName')}: ${nameDraft.trim() || defaultName}`}
+            data-testid={`image-name-trigger-${node.id}`}
+            className="nodrag -mx-1 w-auto min-w-0 max-w-64 cursor-text truncate rounded-md px-1 py-0.5 text-left text-xs leading-4 font-normal text-foreground transition-colors duration-150 hover:bg-muted/75 focus-visible:bg-muted/75 focus-visible:outline-none"
+            onDoubleClick={(event) => {
+              event.stopPropagation()
+              cancelNameRef.current = false
+              setEditingName(true)
+            }}
+          >
+            {nameDraft.trim() || defaultName}
+          </button>
+        )
+      }
+      titleIcon={<ImageIcon className="size-3.5" />}
+      className="group/image w-80"
+    >
+      <div className="absolute top-1/2 right-full z-30 flex translate-x-[calc(1rem+11px)] -translate-y-1/2 flex-col items-end gap-3 pr-4 transition-transform duration-200 ease-out group-data-[flow-expanded=true]/flow:translate-x-0">
+        {IMAGE_INPUT_TYPES.map((input) => {
+          const count = countForInput(input.kind)
+          return (
+            <ImageInputPort
+              key={input.kind}
+              nodeId={node.id}
+              kind={input.kind}
+              label={t(input.labelKey)}
+              current={count.current}
+              total={count.total}
+              selected={selected === true}
+              connected={count.current > 0}
+            />
+          )
+        })}
+      </div>
+      <div className="flex flex-col gap-2">
+        <div
+          data-testid={`image-card-frame-${node.id}`}
+          className="relative w-full"
+          style={{ aspectRatio: imageCardRatio ?? '1 / 1' }}
+        >
+          {node.imageAssetId ? (
+            <>
+              <ImageArea
+                imageUrl={assetStore.url(node.imageAssetId)}
+                alt={t('production.nodes.imageRefAlt')}
+                onImageLoad={handleImageLoad}
+                previewImages={versions.map((assetId, index) => ({
+                  url: assetStore.url(assetId),
+                  alt: t('production.nodes.imageVersion', { index: index + 1 }),
+                }))}
+                className="h-full w-full overflow-hidden rounded-[calc(1.5rem-1px)] bg-muted"
+              />
+              {inpaintOpen && (
+                <ImageInpaintCanvas
+                  ref={maskEditor}
+                  imageUrl={assetStore.url(node.imageAssetId)}
+                  brushPercent={brushPercent}
+                  disabled={busy}
+                  onMaskChange={handleMaskChange}
+                />
+              )}
+              {inpaintOpen && (
+                <div
+                  data-testid={`image-inpaint-surface-${node.id}`}
+                  aria-label={t('production.nodes.inpaint')}
+                  className="nodrag absolute inset-x-2 bottom-2 z-20"
+                  onMouseDown={(event) => event.stopPropagation()}
+                >
+                  <div className="rounded-2xl border border-[#ff7a59]/35 bg-neutral-950/58 p-2 text-white shadow-[0_16px_48px_-14px_rgba(0,0,0,0.85)] backdrop-blur-xl">
+                    <div className="flex h-7 items-center gap-1.5 px-1">
+                      <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-[#ff7a59]/20 text-[#ffad94]">
+                        <PaintBrush className="size-3" />
+                      </span>
+                      <span className="shrink-0 text-[11px] font-medium">
+                        {t('production.nodes.inpaint')}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-[10px] text-white/45">
+                        {t('production.nodes.inpaintHint')}
+                      </span>
+                      <input
+                        type="range"
+                        min={2}
+                        max={18}
+                        step={1}
+                        value={brushPercent}
+                        aria-label={t('production.nodes.inpaintBrushSize')}
+                        title={t('production.nodes.inpaintBrushSize')}
+                        className="h-1 w-20 shrink-0 accent-[#ff7a59]"
+                        onChange={(event) => setBrushPercent(Number(event.target.value))}
+                      />
+                    </div>
+                    <Textarea
+                      data-testid={`image-inpaint-prompt-${node.id}`}
+                      value={inpaintPrompt}
+                      disabled={busy}
+                      aria-label={t('production.nodes.inpaintPrompt')}
+                      placeholder={t('production.nodes.inpaintPromptPlaceholder')}
+                      className="mt-1 max-h-24 min-h-14 resize-none overflow-y-auto border-0 bg-transparent px-2 py-1.5 text-[13px] leading-5 text-white shadow-none placeholder:text-white/45 focus-visible:border-0 focus-visible:ring-0 disabled:opacity-70"
+                      rows={2}
+                      onChange={(event) => setInpaintPrompt(event.target.value)}
+                    />
+                    <div className="flex items-center gap-0.5 px-0.5">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label={t('production.nodes.inpaintUndo')}
+                        title={t('production.nodes.inpaintUndo')}
+                        disabled={!hasMask || busy}
+                        className="size-7 text-white/70 hover:bg-white/12! hover:text-white!"
+                        onClick={() => maskEditor.current?.undo()}
+                      >
+                        <ArrowCounterClockwise className="size-3.5" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label={t('production.nodes.inpaintClear')}
+                        title={t('production.nodes.inpaintClear')}
+                        disabled={!hasMask || busy}
+                        className="size-7 text-white/70 hover:bg-white/12! hover:text-white!"
+                        onClick={() => maskEditor.current?.clear()}
+                      >
+                        <Trash2 className="size-3.5" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label={t('production.nodes.inpaintCancel')}
+                        title={t('production.nodes.inpaintCancel')}
+                        disabled={busy}
+                        className="ml-auto size-7 text-white/60 hover:bg-white/12! hover:text-white!"
+                        onClick={exitInpaint}
+                      >
+                        <X className="size-3.5" />
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        aria-label={t('production.nodes.inpaintApply')}
+                        title={t('production.nodes.inpaintApply')}
+                        disabled={busy || !hasMask || !inpaintPrompt.trim()}
+                        className="h-7 gap-1 rounded-full bg-[#ff7a59]! px-2.5 text-[11px] text-neutral-950! shadow-[0_2px_12px_rgba(0,0,0,0.3)] hover:bg-[#ff9479]! disabled:bg-white/20! disabled:text-white/45!"
+                        onClick={() => void applyInpaint()}
+                      >
+                        {inpaintSubmitting ? (
+                          <Loader2 className="size-3.5 animate-spin" />
+                        ) : (
+                          <Check className="size-3.5" weight="bold" />
+                        )}
+                        {t('production.nodes.inpaintApply')}
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              )}
+              {!inpaintOpen && (
+                <div
+                  data-testid={`image-prompt-surface-${node.id}`}
+                  className={cn(
+                    'nodrag absolute inset-x-2 bottom-2 z-10 transition-[opacity,transform] duration-150 ease-out',
+                    busy || referencePickerOpen
+                      ? 'pointer-events-auto translate-y-0 opacity-100'
+                      : 'pointer-events-none translate-y-1 opacity-0 group-hover/image:pointer-events-auto group-hover/image:translate-y-0 group-hover/image:opacity-100 group-focus-within/image:pointer-events-auto group-focus-within/image:translate-y-0 group-focus-within/image:opacity-100',
+                  )}
+                  onMouseDown={(event) => event.stopPropagation()}
+                >
+                  <div className="rounded-2xl border border-white/10 bg-neutral-950/45 p-1.5 text-white shadow-[0_12px_40px_-12px_rgba(0,0,0,0.75)] backdrop-blur-xl">
+                    {renderReferenceChips(true)}
+                    <Textarea
+                      value={draft}
+                      disabled={busy}
+                      aria-label={t('production.nodes.imagePrompt')}
+                      placeholder={t('production.nodes.imagePromptPlaceholder')}
+                      className="nodrag max-h-20 min-h-8 resize-none overflow-y-auto border-0 bg-transparent px-2.5 py-1.5 text-[13px] leading-5 text-white shadow-none placeholder:text-white/45 focus-visible:border-0 focus-visible:ring-0 disabled:opacity-70"
+                      rows={1}
+                      onChange={(event) => {
+                        draftDirty.current = true
+                        setDraft(event.target.value)
+                      }}
+                      onBlur={commitPrompt}
+                      onKeyDown={(event) => {
+                        if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+                        event.preventDefault()
+                        void generate()
+                      }}
+                    />
+                    {renderControls(true)}
+                  </div>
+                </div>
+              )}
+              {versions.length > 1 && (
+                <div
+                  data-testid={`image-version-strip-${node.id}`}
+                  className="nodrag pointer-events-none absolute inset-x-2 top-full z-20 flex justify-center pt-1.5 opacity-0 transition-opacity duration-150 group-hover/image:pointer-events-auto group-hover/image:opacity-100 group-focus-within/image:pointer-events-auto group-focus-within/image:opacity-100"
+                >
+                  <div className="flex items-center gap-1 rounded-full border border-border/70 bg-card/90 px-1.5 py-1 text-card-foreground shadow-[0_8px_24px_-10px_rgba(0,0,0,0.45)] backdrop-blur-xl">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={t('production.nodes.previousVersion')}
+                      disabled={busy || currentVersionIndex <= 0}
+                      className="size-5 rounded-full"
+                      onClick={() => selectVersion(versions[currentVersionIndex - 1]!)}
+                    >
+                      <ChevronLeft />
+                    </Button>
+                    <div className="flex items-center gap-1">
+                      {versions.map((assetId, index) => (
+                        <button
+                          key={assetId}
+                          type="button"
+                          disabled={busy}
+                          aria-label={t('production.nodes.imageVersion', { index: index + 1 })}
+                          aria-pressed={assetId === node.imageAssetId}
+                          title={t('production.nodes.imageVersion', { index: index + 1 })}
+                          className={cn(
+                            'size-6 overflow-hidden rounded-lg border border-border/70 transition-[opacity,box-shadow,transform] duration-150 hover:scale-105 disabled:opacity-40',
+                            assetId === node.imageAssetId
+                              ? 'opacity-100 ring-2 ring-foreground/70 ring-offset-2 ring-offset-card'
+                              : 'opacity-55 hover:opacity-100',
+                          )}
+                          onClick={() => selectVersion(assetId)}
+                        >
+                          <img
+                            src={assetStore.url(assetId)}
+                            alt=""
+                            className="size-full object-cover"
+                          />
+                        </button>
+                      ))}
+                    </div>
+                    <span className="px-1 text-[10px] tabular-nums text-muted-foreground">
+                      {currentVersionIndex + 1}/{versions.length}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={t('production.nodes.nextVersion')}
+                      disabled={busy || currentVersionIndex >= versions.length - 1}
+                      className="size-5 rounded-full"
+                      onClick={() => selectVersion(versions[currentVersionIndex + 1]!)}
+                    >
+                      <ChevronRight />
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </>
+          ) : (
+            <div
+              data-testid={`image-empty-state-${node.id}`}
+              className="relative flex h-full flex-col overflow-hidden bg-transparent"
+            >
+              <div className="relative z-10 flex min-h-0 flex-1 flex-col">
+                <Textarea
+                  data-testid={`image-empty-prompt-${node.id}`}
+                  value={draft}
+                  disabled={busy}
+                  aria-label={t('production.nodes.imagePrompt')}
+                  placeholder={t('production.nodes.imagePromptPlaceholder')}
+                  className="min-h-24 flex-1 resize-none rounded-none border-0 bg-transparent! px-3 pt-3 pb-4 text-sm leading-6 shadow-none placeholder:text-muted-foreground/55 focus-visible:border-0 focus-visible:ring-0"
+                  onChange={(event) => {
+                    draftDirty.current = true
+                    setDraft(event.target.value)
+                  }}
+                  onBlur={commitPrompt}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+                    event.preventDefault()
+                    void generate()
+                  }}
+                />
+                <div
+                  data-testid={`image-empty-footer-${node.id}`}
+                  className="relative z-10 shrink-0 px-2 pb-2"
+                >
+                  {renderReferenceChips(false)}
+                  <div
+                    data-testid={`image-empty-controls-${node.id}`}
+                    className={cn(
+                      'transition-[opacity,transform] duration-150',
+                      referencePickerOpen
+                        ? 'translate-y-0 opacity-100'
+                        : 'pointer-events-none translate-y-1 opacity-0 group-hover/image:pointer-events-auto group-hover/image:translate-y-0 group-hover/image:opacity-100 group-focus-within/image:pointer-events-auto group-focus-within/image:translate-y-0 group-focus-within/image:opacity-100',
+                    )}
+                  >
+                    {renderControls(false)}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
           <input
             ref={uploadInput}
             type="file"
@@ -447,23 +1814,6 @@ export function ImageFlowNode({
             }}
           />
         </div>
-        <Textarea
-          value={draft}
-          disabled={busy}
-          aria-label={t('production.nodes.imagePrompt')}
-          placeholder={t('production.nodes.imagePromptPlaceholder')}
-          className="nodrag min-h-16 resize-none text-xs"
-          onChange={(event) => {
-            draftDirty.current = true
-            setDraft(event.target.value)
-          }}
-          onBlur={commitPrompt}
-          onKeyDown={(event) => {
-            if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
-            event.preventDefault()
-            void generate()
-          }}
-        />
         {imageState?.failedJob && !imageState.activeJob && (
           <InlineGenError
             title={t('production.nodes.genFailed')}
@@ -472,7 +1822,462 @@ export function ImageFlowNode({
           />
         )}
       </div>
-      <Handle type="source" position={Position.Right} />
+      <FlowSourceHandle />
+    </FlowNodeFrame>
+  )
+}
+
+/** User-owned text node for prompt composition and production notes. */
+export function TextFlowNode({
+  data,
+  selected,
+}: {
+  data: { nodeId: ProductionTextNodeId }
+  selected?: boolean | undefined
+}) {
+  const flow = useProductionFlow()
+  const { t } = useTranslation()
+  const { session, assetStore, entityStore, references, scene, currentRoll, removeNode } = flow
+  const textNodes = useMemo(
+    () =>
+      [...(currentRoll.roll.textNodes ?? [])].sort(
+        (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id),
+      ),
+    [currentRoll.roll.textNodes],
+  )
+  const imageNodes = useMemo(
+    () =>
+      [...(currentRoll.roll.imageNodes ?? [])].sort(
+        (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id),
+      ),
+    [currentRoll.roll.imageNodes],
+  )
+  const node = textNodes.find((item) => item.id === data.nodeId)
+  const nodeIndex = textNodes.findIndex((item) => item.id === data.nodeId)
+  const defaultName = t('production.textDefaultName', { index: Math.max(0, nodeIndex) + 1 })
+  const [nameDraft, setNameDraft] = useState(node?.name || defaultName)
+  const [editingName, setEditingName] = useState(false)
+  const nameDirty = useRef(false)
+  const cancelNameRef = useRef(false)
+  const nameNodeId = useRef(data.nodeId)
+  const [draft, setDraft] = useState(node?.text ?? '')
+  const draftDirty = useRef(false)
+  const draftNodeId = useRef(data.nodeId)
+  const [referencePickerOpen, setReferencePickerOpen] = useState(false)
+
+  useEffect(() => {
+    if (nameNodeId.current !== data.nodeId) {
+      nameNodeId.current = data.nodeId
+      nameDirty.current = false
+      setEditingName(false)
+    }
+    if (!nameDirty.current) setNameDraft(node?.name || defaultName)
+  }, [data.nodeId, defaultName, node?.name])
+
+  useEffect(() => {
+    if (draftNodeId.current !== data.nodeId) {
+      draftNodeId.current = data.nodeId
+      draftDirty.current = false
+    }
+    if (!draftDirty.current) setDraft(node?.text ?? '')
+  }, [data.nodeId, node?.text])
+
+  useEffect(() => {
+    setReferencePickerOpen(false)
+  }, [data.nodeId])
+
+  if (!node) return null
+
+  const format = node.format ?? 'plain'
+  const sourceIds = node.referenceNodeIds ?? []
+  const applyPatch = (patch: Parameters<typeof patchProductionTextNode>[2]) => {
+    const latest = session.getProductionRoll(currentRoll.roll.id)
+    if (!latest) return null
+    const next = patchProductionTextNode(latest, node.id, patch)
+    if (next) session.upsertProductionRoll(next)
+    return next
+  }
+  const commitName = () => {
+    const latest = session.getProductionRoll(currentRoll.roll.id)
+    const current = latest?.textNodes?.find((item) => item.id === node.id)
+    if (!latest || !current) return
+    const name = nameDraft.trim()
+    if ((current.name ?? '') === name) {
+      nameDirty.current = false
+      setNameDraft(name || defaultName)
+      return
+    }
+    const next = patchProductionTextNode(latest, node.id, { name })
+    if (next) {
+      session.upsertProductionRoll(next)
+      nameDirty.current = false
+    }
+  }
+  const cancelNameEditing = () => {
+    cancelNameRef.current = true
+    nameDirty.current = false
+    setNameDraft(node.name || defaultName)
+    setEditingName(false)
+  }
+  const commitText = () => {
+    const latest = session.getProductionRoll(currentRoll.roll.id)
+    const current = latest?.textNodes?.find((item) => item.id === node.id)
+    if (!latest || !current) return
+    if (current.text === draft) {
+      draftDirty.current = false
+      return
+    }
+    const next = patchProductionTextNode(latest, node.id, { text: draft })
+    if (next) {
+      draftDirty.current = false
+      session.upsertProductionRoll(next)
+    }
+  }
+  const toggleReference = (sourceId: string) => {
+    const latest = session.getProductionRoll(currentRoll.roll.id)
+    if (!latest) return
+    const next = setProductionTextReferenceNode(
+      latest,
+      node.id,
+      sourceId,
+      !sourceIds.includes(sourceId),
+    )
+    if (next && next !== latest) session.upsertProductionRoll(next)
+  }
+  const countForInput = (kind: FlowInputKind) => ({
+    current: sourceIds.filter((sourceId) => sourceId.startsWith(`${kind}:`)).length,
+    total:
+      kind === 'text'
+        ? Math.max(0, textNodes.length - 1)
+        : kind === 'image'
+          ? imageNodes.length
+          : kind === 'character'
+            ? references.characters.length
+            : kind === 'location'
+              ? references.locations.length
+              : references.props.length,
+  })
+  const connectedReferences = sourceIds.flatMap((sourceId) => {
+    const separator = sourceId.indexOf(':')
+    if (separator <= 0) return []
+    const kind = sourceId.slice(0, separator)
+    const id = sourceId.slice(separator + 1)
+    if (kind === 'text') {
+      const source = textNodes.find((candidate) => candidate.id === id)
+      if (!source) return []
+      const index = textNodes.indexOf(source)
+      return [{
+        sourceId,
+        name: source.name?.trim() || t('production.textDefaultName', { index: index + 1 }),
+        typeLabel: t('production.nodes.textInput'),
+        Icon: TextT,
+        imageUrl: null,
+      }]
+    }
+    if (kind === 'image') {
+      const source = imageNodes.find((candidate) => candidate.id === id)
+      if (!source) return []
+      const index = imageNodes.indexOf(source)
+      return [{
+        sourceId,
+        name: source.name?.trim() || t('production.imageDefaultName', { index: index + 1 }),
+        typeLabel: t('production.nodes.imageInput'),
+        Icon: ImageIcon,
+        imageUrl: source.imageAssetId ? assetStore.url(source.imageAssetId) : null,
+      }]
+    }
+    if (kind === 'character') {
+      const source = entityStore.getCharacter(id as CharacterId)
+      if (!source) return []
+      return [{
+        sourceId,
+        name: source.name,
+        typeLabel: t('production.nodes.characterInput'),
+        Icon: Users,
+        imageUrl: source.avatarAssetId ? assetStore.url(source.avatarAssetId) : null,
+      }]
+    }
+    if (kind === 'location') {
+      const source = entityStore.getLocation(id as LocationId)
+      if (!source) return []
+      return [{
+        sourceId,
+        name: source.name,
+        typeLabel: t('production.nodes.locationInput'),
+        Icon: MapPin,
+        imageUrl: source.imageAssetId ? assetStore.url(source.imageAssetId) : null,
+      }]
+    }
+    if (kind === 'prop') {
+      const source = entityStore.getProp(id as PropId)
+      if (!source) return []
+      return [{
+        sourceId,
+        name: source.name,
+        typeLabel: t('production.nodes.propInput'),
+        Icon: Package,
+        imageUrl: source.imageAssetId ? assetStore.url(source.imageAssetId) : null,
+      }]
+    }
+    return []
+  })
+  const pickerSources = [
+    ...imageNodes.map((source, index) => ({
+      sourceId: `image:${source.id}`,
+      name:
+        source.name?.trim() ||
+        t('production.imageDefaultName', { index: index + 1 }),
+      typeLabel: t('production.nodes.imageInput'),
+      Icon: ImageIcon,
+      imageUrl: source.imageAssetId ? assetStore.url(source.imageAssetId) : null,
+    })),
+    ...textNodes
+      .filter((source) => source.id !== node.id)
+      .map((source, index) => ({
+        sourceId: `text:${source.id}`,
+        name:
+          source.name?.trim() ||
+          t('production.textDefaultName', { index: index + 1 }),
+        typeLabel: t('production.nodes.textInput'),
+        Icon: TextT,
+        imageUrl: null,
+      })),
+  ]
+  const agentReference: AgentNodeReference = {
+    type: 'production-node',
+    nodeType: 'text',
+    label: t('production.nodes.textNode'),
+    entityId: node.id,
+    episodeId: currentRoll.roll.episodeId,
+    sceneId: scene.sceneId,
+    rollId: currentRoll.roll.id,
+  }
+  const sendToAgent = () => {
+    const text = draft.trim()
+    if (!text) return
+    requestAgentPrompt({ text, references: [agentReference] })
+  }
+
+  return (
+    <FlowNodeFrame
+      testId={`flow-text-node-${node.id}`}
+      selected={selected}
+      onRemove={() => removeNode(`text:${node.id}`)}
+      title={
+        editingName ? (
+          <Input
+            autoFocus
+            aria-label={t('production.nodes.textName')}
+            size={titleTextUnits(nameDraft)}
+            value={nameDraft}
+            className="nodrag -mx-1 h-5 w-auto min-w-0 max-w-64 rounded-md border border-border/80 bg-muted/70! px-1 py-0 text-xs leading-4 font-normal text-foreground shadow-none [field-sizing:content] focus-visible:border-border focus-visible:ring-0 md:text-xs"
+            onChange={(event) => {
+              nameDirty.current = true
+              setNameDraft(event.target.value)
+            }}
+            onFocus={(event) => event.currentTarget.select()}
+            onBlur={() => {
+              if (cancelNameRef.current) {
+                cancelNameRef.current = false
+                return
+              }
+              commitName()
+              setEditingName(false)
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault()
+                event.stopPropagation()
+                cancelNameEditing()
+                return
+              }
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                event.currentTarget.blur()
+              }
+            }}
+          />
+        ) : (
+          <button
+            type="button"
+            aria-label={`${t('production.nodes.textName')}: ${nameDraft.trim() || defaultName}`}
+            data-testid={`text-name-trigger-${node.id}`}
+            className="nodrag -mx-1 w-auto min-w-0 max-w-64 cursor-text truncate rounded-md px-1 py-0.5 text-left text-xs leading-4 font-normal text-foreground transition-colors duration-150 hover:bg-muted/75 focus-visible:bg-muted/75 focus-visible:outline-none"
+            onDoubleClick={(event) => {
+              event.stopPropagation()
+              cancelNameRef.current = false
+              setEditingName(true)
+            }}
+          >
+            {nameDraft.trim() || defaultName}
+          </button>
+        )
+      }
+      titleIcon={<TextT className="size-3.5" />}
+      titleMeta={format === 'markdown' ? 'MD' : 'TXT'}
+      agentReference={agentReference}
+      className="group/text w-80"
+    >
+      <div className="absolute top-1/2 right-full z-30 flex translate-x-[calc(1rem+11px)] -translate-y-1/2 flex-col items-end gap-2.5 pr-4 transition-transform duration-200 ease-out group-data-[flow-expanded=true]/flow:translate-x-0">
+        {TEXT_INPUT_TYPES.map((input) => {
+          const count = countForInput(input.kind)
+          return (
+            <NodeInputPort
+              key={input.kind}
+              testIdPrefix="text"
+              nodeId={node.id}
+              kind={input.kind}
+              label={t(input.labelKey)}
+              Icon={input.Icon}
+              current={count.current}
+              total={count.total}
+              selected={selected === true}
+              connected={count.current > 0}
+            />
+          )
+        })}
+      </div>
+      <div className="flex min-h-[17rem] flex-col" data-testid={`text-node-card-${node.id}`}>
+        {connectedReferences.length > 0 && (
+          <div className="flex min-h-10 flex-wrap items-start gap-1 px-3 pt-3">
+            {connectedReferences.map((reference) =>
+              reference.imageUrl ? (
+                <ImageReferenceChip
+                  key={reference.sourceId}
+                  imageUrl={reference.imageUrl}
+                  name={reference.name}
+                  typeLabel={reference.typeLabel}
+                  removeLabel={t('production.nodes.removeReference', { name: reference.name })}
+                  glass={false}
+                  onRemove={() => toggleReference(reference.sourceId)}
+                />
+              ) : (
+                <SimpleReferenceChip
+                  key={reference.sourceId}
+                  name={reference.name}
+                  typeLabel={reference.typeLabel}
+                  Icon={reference.Icon}
+                  removeLabel={t('production.nodes.removeReference', { name: reference.name })}
+                  onRemove={() => toggleReference(reference.sourceId)}
+                />
+              ),
+            )}
+          </div>
+        )}
+        <Textarea
+          data-testid={`text-node-content-${node.id}`}
+          value={draft}
+          aria-label={t('production.nodes.textContent')}
+          placeholder={t('production.nodes.textPlaceholder')}
+          rows={7}
+          className="nodrag min-h-[12rem] flex-1 resize-none rounded-none border-0 bg-transparent! px-3 pt-3 pb-2 text-sm leading-6 shadow-none placeholder:text-muted-foreground/50 focus-visible:border-0 focus-visible:ring-0"
+          onChange={(event) => {
+            draftDirty.current = true
+            setDraft(event.target.value)
+          }}
+          onBlur={commitText}
+        />
+        <div className="mt-auto flex h-10 items-center gap-0.5 px-2 pb-2">
+          <Popover open={referencePickerOpen} onOpenChange={setReferencePickerOpen}>
+            <PopoverTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={t('production.nodes.addReference')}
+                  title={t('production.nodes.addReference')}
+                  data-testid={`text-reference-picker-${node.id}`}
+                  className="size-8 rounded-full text-muted-foreground hover:bg-muted! hover:text-foreground!"
+                />
+              }
+            >
+              <Paperclip />
+            </PopoverTrigger>
+            <PopoverContent side="top" align="start" sideOffset={8} className="w-64 p-2">
+              <PopoverTitle className="px-1 text-xs">
+                {t('production.nodes.referenceNodes')}
+              </PopoverTitle>
+              <div className="mt-2 flex max-h-60 flex-col gap-0.5 overflow-y-auto">
+                {pickerSources.length === 0 ? (
+                  <p className="px-2 py-4 text-center text-xs text-muted-foreground">
+                    {t('production.nodes.noReferenceNodes')}
+                  </p>
+                ) : (
+                  pickerSources.map((source) => {
+                    const selected = sourceIds.includes(source.sourceId)
+                    const Icon = source.Icon
+                    return (
+                      <button
+                        key={source.sourceId}
+                        type="button"
+                        aria-pressed={selected}
+                        data-testid={`text-reference-option-${source.sourceId}`}
+                        className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs hover:bg-muted"
+                        onClick={() => toggleReference(source.sourceId)}
+                      >
+                        {source.imageUrl ? (
+                          <img src={source.imageUrl} alt="" className="size-7 rounded-md object-cover" />
+                        ) : (
+                          <span className="flex size-7 items-center justify-center rounded-md bg-muted">
+                            <Icon className="size-3.5 text-muted-foreground" />
+                          </span>
+                        )}
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate">{source.name}</span>
+                          <span className="block text-[10px] text-muted-foreground">
+                            {source.typeLabel}
+                          </span>
+                        </span>
+                        {selected ? (
+                          <Check className="size-3.5 shrink-0" />
+                        ) : (
+                          <Plus className="size-3.5 shrink-0" />
+                        )}
+                      </button>
+                    )
+                  })
+                )}
+              </div>
+            </PopoverContent>
+          </Popover>
+          <div className="ml-auto flex h-7 items-center rounded-lg bg-muted/65 p-0.5">
+            {(['plain', 'markdown'] as const).map((value) => (
+              <Button
+                key={value}
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                aria-pressed={format === value}
+                aria-label={value === 'plain' ? 'TXT' : 'Markdown'}
+                className={cn(
+                  'h-6 rounded-md px-2 text-[10px] font-medium',
+                  format === value
+                    ? 'bg-background text-foreground shadow-sm hover:bg-background!'
+                    : 'text-muted-foreground hover:bg-background/60! hover:text-foreground!',
+                )}
+                onClick={() => applyPatch({ format: value })}
+              >
+                {value === 'plain' ? 'TXT' : 'MD'}
+              </Button>
+            ))}
+          </div>
+          <span className="px-1 text-[10px] tabular-nums text-muted-foreground/70">
+            {draft.length}
+          </span>
+          <Button
+            type="button"
+            size="icon-sm"
+            aria-label={t('production.nodes.sendToAgent')}
+            title={t('production.nodes.sendToAgent')}
+            disabled={!draft.trim()}
+            className="size-8 rounded-full bg-primary! text-primary-foreground! hover:bg-primary/85!"
+            onClick={sendToAgent}
+          >
+            <ArrowUp weight="bold" />
+          </Button>
+        </div>
+      </div>
+      <FlowSourceHandle />
     </FlowNodeFrame>
   )
 }
@@ -683,33 +2488,42 @@ function EntityFlowNodeShell({
   selected,
   agentReference,
   onRemove,
+  entityRef,
 }: {
   testId: string
   children: React.ReactNode
   selected?: boolean | undefined
   agentReference: AgentNodeReference
   onRemove(): void
+  entityRef: ProductionEntityRef
 }) {
+  const { t } = useTranslation()
+  const titleIcon =
+    entityRef.kind === 'character' ? (
+      <Users className="size-3.5" />
+    ) : entityRef.kind === 'location' ? (
+      <MapPin className="size-3.5" />
+    ) : (
+      <Package className="size-3.5" />
+    )
   return (
-    <>
-      <Handle type="source" position={Position.Right} className="opacity-0" />
-      {/* 卡片主体可拖动;按钮、tab、输入区在卡片内部局部标记 nodrag。
-          dl-flow-node-frame 只承担画布选中聚焦环,卡身样式由复用的
-          EntityCard 自带。 */}
-      <FlowNodeFrame
-        testId={testId}
-        className="dl-flow-node-frame w-72"
-        selected={selected}
-        agentReference={agentReference}
-        onRemove={onRemove}
-      >
-        {children}
-      </FlowNodeFrame>
-    </>
+    <FlowNodeFrame
+      testId={testId}
+      className="w-80"
+      selected={selected}
+      agentReference={agentReference}
+      onRemove={onRemove}
+      title={entityRef.entity.name}
+      titleIcon={titleIcon}
+      titleMeta={productionEntityMeta(entityRef, t)}
+    >
+      {children}
+      <FlowSourceHandle />
+    </FlowNodeFrame>
   )
 }
 
-/** 场景参考节点:与场景总览共用完整卡片、编辑抽屉及堪景图链。 */
+/** 场景参考节点:画布内只读阅览卡,编辑与生图仍在场景总览完成。 */
 export function LocationFlowNode({
   data,
   selected,
@@ -717,7 +2531,7 @@ export function LocationFlowNode({
   data: { locationId: string }
   selected?: boolean | undefined
 }) {
-  const { entityStore, imageGen, scene, currentRoll, removeNode } = useProductionFlow()
+  const { entityStore, assetStore, scene, currentRoll, removeNode } = useProductionFlow()
   const location = entityStore.getLocation(data.locationId)
   if (!location) return null
   return (
@@ -734,18 +2548,18 @@ export function LocationFlowNode({
         rollId: currentRoll.roll.id,
       }}
       onRemove={() => removeNode(`location:${location.id}`)}
+      entityRef={{ kind: 'location', entity: location }}
     >
-      <EntityCardById
+      <ProductionEntityCard
         kind="location"
-        locationId={location.id}
-        name={location.name}
-        {...(imageGen ? { imageJobs: imageGen } : {})}
+        entity={location}
+        assetStore={assetStore}
       />
     </EntityFlowNodeShell>
   )
 }
 
-/** 人物参考节点:与人物总览共用完整卡片、服化道 tab 及编辑交互。 */
+/** 人物参考节点:画布内只读阅览卡,可查看形象、定妆照与三视图。 */
 export function CharacterFlowNode({
   data,
   selected,
@@ -753,7 +2567,7 @@ export function CharacterFlowNode({
   data: { characterId: string }
   selected?: boolean | undefined
 }) {
-  const { entityStore, imageGen, scene, currentRoll, removeNode } = useProductionFlow()
+  const { entityStore, assetStore, scene, currentRoll, removeNode } = useProductionFlow()
   const character = entityStore.getCharacter(data.characterId)
   if (!character) return null
   return (
@@ -770,17 +2584,18 @@ export function CharacterFlowNode({
         rollId: currentRoll.roll.id,
       }}
       onRemove={() => removeNode(`character:${character.id}`)}
+      entityRef={{ kind: 'character', entity: character }}
     >
-      <EntityCardById
-        characterId={character.id}
-        name={character.name}
-        {...(imageGen ? { imageJobs: imageGen } : {})}
+      <ProductionEntityCard
+        kind="character"
+        entity={character}
+        assetStore={assetStore}
       />
     </EntityFlowNodeShell>
   )
 }
 
-/** 道具参考节点:与道具总览共用完整卡片、设定图链及编辑交互。 */
+/** 道具参考节点:画布内只读阅览卡,编辑与生图仍在道具总览完成。 */
 export function PropFlowNode({
   data,
   selected,
@@ -788,7 +2603,7 @@ export function PropFlowNode({
   data: { propId: string }
   selected?: boolean | undefined
 }) {
-  const { entityStore, imageGen, scene, currentRoll, removeNode } = useProductionFlow()
+  const { entityStore, assetStore, scene, currentRoll, removeNode } = useProductionFlow()
   const prop = entityStore.getProp(data.propId)
   if (!prop) return null
   return (
@@ -805,12 +2620,12 @@ export function PropFlowNode({
         rollId: currentRoll.roll.id,
       }}
       onRemove={() => removeNode(`prop:${prop.id}`)}
+      entityRef={{ kind: 'prop', entity: prop }}
     >
-      <EntityCardById
+      <ProductionEntityCard
         kind="prop"
-        propId={prop.id}
-        name={prop.name}
-        {...(imageGen ? { imageJobs: imageGen } : {})}
+        entity={prop}
+        assetStore={assetStore}
       />
     </EntityFlowNodeShell>
   )
@@ -904,10 +2719,9 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
         }}
         header={
           <div
-            className="flex items-center justify-between gap-3"
+            className="flex items-center justify-end gap-3"
             data-testid={`flow-roll-header-${roll.id}`}
           >
-            <span className="text-[11px] font-semibold tracking-wide text-muted-foreground">{t('production.nodes.rollTitle')}</span>
             <div className="flex items-center gap-2">
               <span className="shrink-0 text-xs text-muted-foreground">{t('production.nodes.totalDuration')}</span>
               <Select
@@ -1234,11 +3048,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
         header={
           <div className="flex items-center gap-2">
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                <Clapperboard className="size-3.5 text-primary" />
-                {t('production.nodes.shootTitle')}
-              </div>
-              <p className="mt-0.5 truncate text-[11px] font-normal text-muted-foreground">
+              <p className="truncate text-[11px] font-normal text-muted-foreground">
                 {t(rollNameLabel.key, rollNameLabel.params)} · {rollTotalSec(shots)}s / {budgetSec}s
               </p>
             </div>

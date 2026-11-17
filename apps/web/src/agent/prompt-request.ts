@@ -2,7 +2,7 @@ export const AGENT_PROMPT_EVENT = 'dreamloom:agent-prompt'
 
 export type AgentNodeReference = {
   type: 'production-node'
-  nodeType: 'location' | 'character' | 'prop' | 'image' | 'roll' | 'shoot'
+  nodeType: 'location' | 'character' | 'prop' | 'image' | 'text' | 'roll' | 'shoot'
   label?: string | undefined
   entityId?: string | undefined
   episodeId: string

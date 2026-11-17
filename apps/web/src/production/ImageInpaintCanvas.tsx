@@ -1,0 +1,274 @@
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { cn } from '@/lib/utils'
+
+export type ImageInpaintCanvasHandle = {
+  exportMask(): Promise<{ blob: Blob; width: number; height: number } | null>
+  clear(): void
+  undo(): void
+}
+
+type Point = { x: number; y: number }
+
+/** Visual-only brush color; exported masks stay pure black/white. */
+const INPAINT_VISIBLE_STROKE = '#ff8a65'
+
+export type InpaintStroke = {
+  points: Point[]
+  width: number
+}
+
+type Size = { width: number; height: number }
+
+type CoverRect = {
+  scale: number
+  width: number
+  height: number
+  offsetX: number
+  offsetY: number
+}
+
+/** Geometry used by both the visible SVG mask and pointer hit-testing. */
+export function coverRect(image: Size, box: Size): CoverRect {
+  if (image.width <= 0 || image.height <= 0 || box.width <= 0 || box.height <= 0) {
+    return { scale: 0, width: 0, height: 0, offsetX: 0, offsetY: 0 }
+  }
+  const scale = Math.max(box.width / image.width, box.height / image.height)
+  const width = image.width * scale
+  const height = image.height * scale
+  return {
+    scale,
+    width,
+    height,
+    offsetX: (box.width - width) / 2,
+    offsetY: (box.height - height) / 2,
+  }
+}
+
+/** Convert a pointer inside the image frame to natural-image pixel space. */
+export function pointerToImagePoint(
+  point: Point,
+  image: Size,
+  box: Size,
+): Point | null {
+  const cover = coverRect(image, box)
+  if (cover.scale <= 0) return null
+  const x = (point.x - cover.offsetX) / cover.scale
+  const y = (point.y - cover.offsetY) / cover.scale
+  if (x < 0 || y < 0 || x > image.width || y > image.height) return null
+  return { x, y }
+}
+
+function strokePath(stroke: InpaintStroke): string {
+  const first = stroke.points[0]
+  if (!first) return ''
+  if (stroke.points.length === 1) return `M ${first.x} ${first.y} l 0.01 0`
+  return stroke.points
+    .map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x} ${point.y}`)
+    .join(' ')
+}
+
+/**
+ * Transparent SVG brush layer over a cover-fitted image. Strokes are stored in
+ * natural-image coordinates so the exported mask stays aligned no matter how
+ * far the canvas is zoomed or how large the image is.
+ */
+export const ImageInpaintCanvas = forwardRef<
+  ImageInpaintCanvasHandle,
+  {
+    imageUrl: string
+    brushPercent: number
+    disabled?: boolean
+    className?: string
+    onMaskChange?(hasMask: boolean): void
+  }
+>(function ImageInpaintCanvas(
+  { imageUrl, brushPercent, disabled = false, className, onMaskChange },
+  ref,
+) {
+  const [imageSize, setImageSize] = useState<Size | null>(null)
+  const [strokes, setStrokes] = useState<InpaintStroke[]>([])
+  const [cursor, setCursor] = useState<Point | null>(null)
+  const drawing = useRef(false)
+  const svgRef = useRef<SVGSVGElement>(null)
+  const sourceRef = useRef<HTMLImageElement>(null)
+
+  const readSize = (image: HTMLImageElement) => {
+    if (image.naturalWidth > 0 && image.naturalHeight > 0) {
+      setImageSize({ width: image.naturalWidth, height: image.naturalHeight })
+    }
+  }
+
+  useEffect(() => {
+    setStrokes([])
+    setCursor(null)
+    setImageSize(null)
+    const image = sourceRef.current
+    if (image?.complete) readSize(image)
+  }, [imageUrl])
+
+  useEffect(() => {
+    onMaskChange?.(strokes.length > 0)
+  }, [onMaskChange, strokes.length])
+
+  useEffect(() => {
+    if (disabled) {
+      drawing.current = false
+      setCursor(null)
+    }
+  }, [disabled])
+
+  useImperativeHandle(ref, () => ({
+    async exportMask() {
+      if (!imageSize || strokes.length === 0) return null
+      const canvas = document.createElement('canvas')
+      canvas.width = imageSize.width
+      canvas.height = imageSize.height
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return null
+      ctx.fillStyle = '#000'
+      ctx.fillRect(0, 0, canvas.width, canvas.height)
+      ctx.strokeStyle = '#fff'
+      ctx.fillStyle = '#fff'
+      ctx.lineCap = 'round'
+      ctx.lineJoin = 'round'
+      for (const stroke of strokes) {
+        ctx.lineWidth = stroke.width
+        if (stroke.points.length === 1) {
+          const point = stroke.points[0]!
+          ctx.beginPath()
+          ctx.arc(point.x, point.y, stroke.width / 2, 0, Math.PI * 2)
+          ctx.fill()
+        } else if (stroke.points.length > 1) {
+          ctx.beginPath()
+          for (const [index, point] of stroke.points.entries()) {
+            if (index === 0) ctx.moveTo(point.x, point.y)
+            else ctx.lineTo(point.x, point.y)
+          }
+          ctx.stroke()
+        }
+      }
+      return await new Promise<{ blob: Blob; width: number; height: number } | null>((resolve) => {
+        if (typeof canvas.toBlob !== 'function') {
+          resolve(null)
+          return
+        }
+        canvas.toBlob(
+          (blob) => resolve(blob ? { blob, width: canvas.width, height: canvas.height } : null),
+          'image/png',
+        )
+      })
+    },
+    clear() {
+      setStrokes([])
+    },
+    undo() {
+      setStrokes((current) => current.slice(0, -1))
+    },
+  }), [imageSize, strokes])
+
+  const pointerPoint = (event: React.PointerEvent<SVGSVGElement>): Point | null => {
+    if (!imageSize) return null
+    const rect = event.currentTarget.getBoundingClientRect()
+    return pointerToImagePoint(
+      { x: event.clientX - rect.left, y: event.clientY - rect.top },
+      imageSize,
+      { width: rect.width, height: rect.height },
+    )
+  }
+
+  const addPoint = (point: Point) => {
+    if (!imageSize) return
+    const width = Math.max(1, (imageSize.width * brushPercent) / 100)
+    setStrokes((current) => {
+      if (!drawing.current || current.length === 0) {
+        return [...current, { points: [point], width }]
+      }
+      const last = current[current.length - 1]!
+      const next = [...current.slice(0, -1), { ...last, points: [...last.points, point] }]
+      return next
+    })
+  }
+
+  return (
+    <>
+      <img
+        ref={sourceRef}
+        data-testid="inpaint-source-image"
+        src={imageUrl}
+        alt=""
+        aria-hidden="true"
+        className="hidden"
+        onLoad={(event) => readSize(event.currentTarget)}
+      />
+      {imageSize && (
+        <svg
+          ref={svgRef}
+          data-testid="inpaint-mask-canvas"
+          viewBox={`0 0 ${imageSize.width} ${imageSize.height}`}
+          preserveAspectRatio="xMidYMid slice"
+          className={cn(
+            'nodrag absolute inset-0 h-full w-full touch-none',
+            disabled ? 'pointer-events-none' : 'cursor-crosshair',
+            className,
+          )}
+          aria-label="Inpaint mask"
+          onPointerDown={(event) => {
+            if (disabled) return
+            event.preventDefault()
+            event.stopPropagation()
+            const point = pointerPoint(event)
+            if (!point) return
+            drawing.current = true
+            event.currentTarget.setPointerCapture?.(event.pointerId)
+            addPoint(point)
+            setCursor(point)
+          }}
+          onPointerMove={(event) => {
+            if (disabled) return
+            const point = pointerPoint(event)
+            setCursor(point)
+            if (!point || !drawing.current) return
+            event.preventDefault()
+            addPoint(point)
+          }}
+          onPointerUp={(event) => {
+            drawing.current = false
+            event.currentTarget.releasePointerCapture?.(event.pointerId)
+          }}
+          onPointerCancel={() => {
+            drawing.current = false
+          }}
+          onPointerLeave={() => {
+            if (!drawing.current) setCursor(null)
+          }}
+        >
+          {strokes.map((stroke, index) => (
+            <path
+              key={index}
+              d={strokePath(stroke)}
+              fill="none"
+              stroke={INPAINT_VISIBLE_STROKE}
+              strokeOpacity={0.58}
+              strokeWidth={stroke.width}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              pointerEvents="none"
+            />
+          ))}
+          {cursor && (
+            <circle
+              cx={cursor.x}
+              cy={cursor.y}
+              r={Math.max(1, (imageSize.width * brushPercent) / 200)}
+              fill="none"
+              stroke={INPAINT_VISIBLE_STROKE}
+              strokeOpacity={0.9}
+              strokeWidth={Math.max(1, imageSize.width * 0.002)}
+              pointerEvents="none"
+            />
+          )}
+        </svg>
+      )}
+    </>
+  )
+})

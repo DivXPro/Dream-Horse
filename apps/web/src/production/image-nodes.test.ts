@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { ProductionImageNode, ProductionRoll } from '@dreamloom/script-core'
-import { patchProductionImageNode, productionImageReferences } from './image-nodes.js'
+import {
+  patchProductionImageNode,
+  productionImageReferences,
+  productionImageVersions,
+  setProductionImageReferenceNode,
+} from './image-nodes.js'
 
 const imageNode = (
   id: string,
@@ -100,6 +105,72 @@ describe('patchProductionImageNode', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('records every replacement image once and keeps historical versions selectable', () => {
+    const nodeId = 'pimage_1' as ProductionImageNode['id']
+    const first = patchProductionImageNode(
+      roll([imageNode('pimage_1', { imageAssetId: 'asset_1' })]),
+      nodeId,
+      { imageAssetId: 'asset_2' },
+    )
+    expect(first?.imageNodes?.[0]?.imageVersionAssetIds).toEqual(['asset_1', 'asset_2'])
+
+    const switched = patchProductionImageNode(first!, nodeId, { imageAssetId: 'asset_1' })
+    expect(switched?.imageNodes?.[0]?.imageAssetId).toBe('asset_1')
+    expect(switched?.imageNodes?.[0]?.imageVersionAssetIds).toEqual(['asset_1', 'asset_2'])
+
+    const regenerated = patchProductionImageNode(switched!, nodeId, { imageAssetId: 'asset_3' })
+    expect(regenerated?.imageNodes?.[0]?.imageVersionAssetIds).toEqual([
+      'asset_1',
+      'asset_2',
+      'asset_3',
+    ])
+  })
+})
+
+describe('productionImageVersions', () => {
+  it('deduplicates stored versions and appends legacy current images', () => {
+    expect(
+      productionImageVersions(
+        imageNode('pimage_1', {
+          imageAssetId: 'asset_2',
+          imageVersionAssetIds: ['asset_1', 'asset_2', 'asset_1'],
+        }),
+      ),
+    ).toEqual(['asset_1', 'asset_2'])
+    expect(
+      productionImageVersions(imageNode('pimage_1', { imageAssetId: 'asset_legacy' })),
+    ).toEqual(['asset_legacy'])
+  })
+})
+
+describe('setProductionImageReferenceNode', () => {
+  it('adds and removes source nodes idempotently', () => {
+    const current = roll([imageNode('pimage_1'), imageNode('pimage_2')])
+    const connected = setProductionImageReferenceNode(
+      current,
+      'pimage_2' as ProductionImageNode['id'],
+      'image:pimage_1',
+      true,
+    )
+    expect(connected?.imageNodes?.[1]?.referenceNodeIds).toEqual(['image:pimage_1'])
+    expect(
+      setProductionImageReferenceNode(
+        connected!,
+        'pimage_2' as ProductionImageNode['id'],
+        'image:pimage_1',
+        true,
+      ),
+    ).toBe(connected)
+
+    const disconnected = setProductionImageReferenceNode(
+      connected!,
+      'pimage_2' as ProductionImageNode['id'],
+      'image:pimage_1',
+      false,
+    )
+    expect(disconnected?.imageNodes?.[1]?.referenceNodeIds).toEqual([])
   })
 })
 

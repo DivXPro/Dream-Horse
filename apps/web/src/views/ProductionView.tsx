@@ -5,6 +5,7 @@ import {
   BackgroundVariant,
   Controls,
   ReactFlow,
+  type Connection,
   type Edge,
   type Node,
   type NodeTypes,
@@ -19,6 +20,8 @@ import type {
   EpisodeId,
   Location,
   ProductionRoll,
+  ProductionImageNodeId,
+  ProductionTextNodeId,
   ProductionShot,
   Prop,
   SceneId,
@@ -37,7 +40,13 @@ import { useAppRuntime } from '../runtime.js'
 import { useHashRoute } from '../router.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 import { useVideoGenJobs } from '../videogen/useVideoGenJobs.js'
-import { buildSceneFlow, resolveRollReferences } from '../production/flow-model.js'
+import {
+  buildSceneFlow,
+  flowInputKindForNodeId,
+  resolveRollReferences,
+} from '../production/flow-model.js'
+import { setProductionImageReferenceNode } from '../production/image-nodes.js'
+import { setProductionTextReferenceNode } from '../production/text-nodes.js'
 import {
   ProductionFlowContext,
   type ProductionFlowContextValue,
@@ -50,6 +59,7 @@ import {
   PropFlowNode,
   RollFlowNode,
   ShootFlowNode,
+  TextFlowNode,
 } from '../production/nodes.js'
 import { ProductionEmptyState } from '../production/ProductionEmptyState.js'
 import { ProductionToolbar } from '../production/ProductionToolbar.js'
@@ -62,6 +72,7 @@ const nodeTypes: NodeTypes = {
   character: CharacterFlowNode,
   prop: PropFlowNode,
   image: ImageFlowNode,
+  text: TextFlowNode,
   shoot: ShootFlowNode,
 }
 
@@ -317,6 +328,7 @@ export function ProductionView() {
       props: currentProps,
       added: addedEntities,
       imageNodes: currentRollModel.roll.imageNodes,
+      textNodes: currentRollModel.roll.textNodes,
       shots: currentRollModel.shots,
       hiddenNodeIds: currentRollModel.roll.hiddenNodeIds,
       overrides: {
@@ -333,6 +345,12 @@ export function ProductionView() {
       id: node.id,
       type: node.kind,
       position: { x: node.x, y: node.y },
+      connectable:
+        node.kind === 'image' ||
+        node.kind === 'text' ||
+        node.kind === 'character' ||
+        node.kind === 'location' ||
+        node.kind === 'prop',
       data:
         node.kind === 'location'
           ? { locationId: node.id.slice('location:'.length) }
@@ -342,6 +360,8 @@ export function ProductionView() {
               ? { propId: node.prop!.id }
               : node.kind === 'image'
                 ? { nodeId: node.image!.id }
+                : node.kind === 'text'
+                  ? { nodeId: node.text!.id }
                 : {},
     }))
     setRfNodes((previous) => {
@@ -356,7 +376,10 @@ export function ProductionView() {
         id: edge.id,
         source: edge.source,
         target: edge.target,
+        ...(edge.targetHandle !== undefined ? { targetHandle: edge.targetHandle } : {}),
         type: 'bezier',
+        selectable: edge.editable === true,
+        deletable: edge.editable === true,
         style: {
           // 连线颜色走主题 token(--canvas-edge),不再吃 React Flow 默认值。
           stroke: 'var(--canvas-edge)',
@@ -386,18 +409,124 @@ export function ProductionView() {
     [currentRollModel, session],
   )
 
+  const onConnect = useCallback(
+    (connection: Connection) => {
+      if (!currentRollModel) return
+      const { source, target, targetHandle } = connection
+      if (
+        !source ||
+        !target ||
+        (!target.startsWith('image:') && !target.startsWith('text:')) ||
+        source === target
+      ) {
+        return
+      }
+      const inputKind = flowInputKindForNodeId(source)
+      if (!inputKind) return
+      if (inputKind !== targetHandle) return
+      const latest = session.getProductionRoll(currentRollModel.roll.id)
+      if (!latest) return
+      const next: ProductionRoll | null = target.startsWith('image:')
+        ? setProductionImageReferenceNode(
+            latest,
+            target.slice('image:'.length) as ProductionImageNodeId,
+            source,
+            true,
+          )
+        : setProductionTextReferenceNode(
+            latest,
+            target.slice('text:'.length) as ProductionTextNodeId,
+            source,
+            true,
+          )
+      if (next && next !== latest) session.upsertProductionRoll(next)
+    },
+    [currentRollModel, session],
+  )
+
+  const onEdgesDelete = useCallback(
+    (deleted: Edge[]) => {
+      if (!currentRollModel) return
+      let latest = session.getProductionRoll(currentRollModel.roll.id)
+      if (!latest) return
+      for (const edge of deleted) {
+        if (edge.deletable !== true) continue
+        if (!edge.target.startsWith('image:') && !edge.target.startsWith('text:')) continue
+        const next: ProductionRoll | null = edge.target.startsWith('image:')
+          ? setProductionImageReferenceNode(
+              latest,
+              edge.target.slice('image:'.length) as ProductionImageNodeId,
+              edge.source,
+              false,
+            )
+          : setProductionTextReferenceNode(
+              latest,
+              edge.target.slice('text:'.length) as ProductionTextNodeId,
+              edge.source,
+              false,
+            )
+        if (next) latest = next
+      }
+      session.upsertProductionRoll(latest)
+    },
+    [currentRollModel, session],
+  )
+
+  const isValidConnection = useCallback(
+    (connection: Connection | Edge) => {
+      const { source, target, targetHandle } = connection
+      if (
+        !source ||
+        !target ||
+        (!target.startsWith('image:') && !target.startsWith('text:')) ||
+        source === target
+      ) {
+        return false
+      }
+      const inputKind = flowInputKindForNodeId(source)
+      if (!inputKind) return false
+      if (inputKind !== targetHandle) return false
+      const targetNode = target.startsWith('image:')
+        ? currentRollModel?.roll.imageNodes?.find((node) => `image:${node.id}` === target)
+        : currentRollModel?.roll.textNodes?.find((node) => `text:${node.id}` === target)
+      return targetNode?.referenceNodeIds?.includes(source) !== true
+    },
+    [currentRollModel],
+  )
+
   // 图片节点真正从当前卷删除;素材实体仍只隐藏,不修改字典或其他胶片。
   const removeNode = useCallback(
     (nodeId: string) => {
       if (!currentRollModel) return
       const latest = session.getProductionRoll(currentRollModel.roll.id)
       if (!latest) return
-      if (nodeId.startsWith('image:')) {
+      if (nodeId.startsWith('image:') || nodeId.startsWith('text:')) {
         const nodePositions = { ...(latest.nodePositions ?? {}) }
         delete nodePositions[nodeId]
+        const imageNodes = (latest.imageNodes ?? [])
+          .filter((node) => `image:${node.id}` !== nodeId)
+          .map((node) =>
+            node.referenceNodeIds?.includes(nodeId)
+              ? {
+                  ...node,
+                  referenceNodeIds: node.referenceNodeIds.filter((sourceId) => sourceId !== nodeId),
+                }
+              : node,
+          )
+        const textNodes = (latest.textNodes ?? [])
+          .filter((node) => `text:${node.id}` !== nodeId)
+          .map((node) =>
+            node.referenceNodeIds?.includes(nodeId)
+              ? {
+                  ...node,
+                  referenceNodeIds: node.referenceNodeIds.filter((sourceId) => sourceId !== nodeId),
+                }
+              : node,
+          )
         session.upsertProductionRoll({
           ...latest,
-          imageNodes: (latest.imageNodes ?? []).filter((node) => `image:${node.id}` !== nodeId),
+          imageNodes,
+          textNodes,
           nodePositions,
         })
         return
@@ -465,6 +594,9 @@ export function ProductionView() {
               createJob: imageJobs.createJob,
               maxReferences: imageJobs.maxReferences,
               capabilitiesReady: imageJobs.capabilitiesReady,
+              supportsMask:
+                imageJobs.providers.find((provider) => provider.id === imageJobs.defaultProvider)
+                  ?.capabilities.supports.mask ?? false,
             },
       videoGen:
         videoGen === undefined
@@ -487,6 +619,8 @@ export function ProductionView() {
     imageJobs.createJob,
     imageJobs.maxReferences,
     imageJobs.capabilitiesReady,
+    imageJobs.providers,
+    imageJobs.defaultProvider,
     videoJobs.createJob,
     videoJobs.providers,
     videoJobs.defaultProvider,
@@ -615,7 +749,14 @@ export function ProductionView() {
                     nodeTypes={nodeTypes}
                     onNodesChange={onNodesChange}
                     onNodeDragStop={onNodeDragStop}
-                    nodesConnectable={false}
+                    onConnect={onConnect}
+                    onEdgesDelete={onEdgesDelete}
+                    isValidConnection={isValidConnection}
+                    nodesConnectable
+                    connectionLineStyle={{
+                      stroke: 'var(--canvas-edge)',
+                      strokeWidth: 2,
+                    }}
                     fitView
                     minZoom={0.2}
                     maxZoom={1.5}

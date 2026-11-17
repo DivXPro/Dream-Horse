@@ -49,6 +49,8 @@ export type ImageAreaProps = {
   badge?: React.ReactNode
   /** Bottom-left overlay actions (e.g. an upload button). */
   actions?: React.ReactNode
+  /** Observe the decoded dimensions of the card image. */
+  onImageLoad?(event: React.SyntheticEvent<HTMLImageElement>): void
 }
 
 /**
@@ -70,6 +72,7 @@ export function ImageArea({
   onClick,
   badge,
   actions,
+  onImageLoad,
   previewImages,
 }: ImageAreaProps) {
   const { t } = useTranslation()
@@ -228,7 +231,15 @@ export function ImageArea({
     >
       {badge}
       {imageUrl ? (
-        <img ref={imageRef} src={imageUrl} alt={alt} className="h-full w-full object-cover" />
+        <img
+          ref={imageRef}
+          src={imageUrl}
+          alt={alt}
+          draggable={false}
+          className="h-full w-full select-none object-cover"
+          onLoad={onImageLoad}
+          onDragStart={(event) => event.preventDefault()}
+        />
       ) : (
         <span className="flex flex-col items-center gap-1 text-xs text-muted-foreground/40">
           <ImageOff className="size-5" />

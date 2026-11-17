@@ -62,6 +62,7 @@ export type ProductionFlowContextValue = {
         createJob(body: CreateImageJobBody, options?: { agent?: boolean }): Promise<ImageGenJobDto>
         maxReferences: number
         capabilitiesReady: boolean
+        supportsMask: boolean
       }
     | undefined
   videoGen?:
