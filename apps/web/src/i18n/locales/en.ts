@@ -1019,7 +1019,6 @@ export const en: typeof zhCN = {
       ready: 'Ready to shoot',
       missingAria: 'View {{count}} missing prerequisites',
       missingCount: '{{count}} missing',
-      missingTitle: 'A few things are still needed before shooting:',
       genParams: 'Generation settings',
       settingsSummary: 'Shoot settings summary',
       styleLabel: 'Style',
@@ -1029,6 +1028,7 @@ export const en: typeof zhCN = {
       shooting: 'Shooting…',
       reshoot: 'Reshoot',
       startShoot: 'Start shooting',
+      playVideo: 'Play video',
       videoUnavailable: 'Video generation not configured',
       keyframeUnsupported:
         'This model does not support multi-keyframe stitching; generated from the first frame plus a text timeline',

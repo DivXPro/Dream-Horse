@@ -6,6 +6,7 @@ import {
   productionImageVersions,
   setProductionImageReferenceNode,
 } from './image-nodes.js'
+import { setProductionShootReferenceNode } from './shoot-references.js'
 
 const imageNode = (
   id: string,
@@ -174,6 +175,19 @@ describe('setProductionImageReferenceNode', () => {
   })
 })
 
+describe('setProductionShootReferenceNode', () => {
+  it('adds and removes shoot references without mutating the source roll', () => {
+    const current = roll([imageNode('pimage_1'), imageNode('pimage_2')])
+    const connected = setProductionShootReferenceNode(current, 'image:pimage_1', true)
+    expect(connected.shootReferenceNodeIds).toEqual(['image:pimage_1'])
+    expect(current.shootReferenceNodeIds).toBeUndefined()
+    expect(setProductionShootReferenceNode(connected, 'image:pimage_1', true)).toBe(connected)
+
+    const disconnected = setProductionShootReferenceNode(connected, 'image:pimage_1', false)
+    expect(disconnected.shootReferenceNodeIds).toEqual([])
+  })
+})
+
 describe('productionImageReferences', () => {
   it('sorts stably, omits empty images, and numbers labels before filtering', () => {
     const current = roll([
@@ -194,6 +208,18 @@ describe('productionImageReferences', () => {
     ])
     expect(productionImageReferences(current)).toEqual([
       { assetId: 'asset_1', label: { key: 'production.imageName', params: { name: '红色雨伞' } } },
+      { assetId: 'asset_2', label: { key: 'production.imageDefaultName', params: { index: 2 } } },
+    ])
+  })
+
+  it('limits video references to explicitly connected image nodes', () => {
+    const current = roll([
+      imageNode('pimage_1', { createdAt: 10, imageAssetId: 'asset_1' }),
+      imageNode('pimage_2', { createdAt: 20, imageAssetId: 'asset_2' }),
+    ])
+    expect(
+      productionImageReferences(current, { nodeIds: ['image:pimage_2'] }),
+    ).toEqual([
       { assetId: 'asset_2', label: { key: 'production.imageDefaultName', params: { index: 2 } } },
     ])
   })

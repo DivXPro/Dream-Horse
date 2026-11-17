@@ -58,6 +58,8 @@ export type ProductionFlowContextValue = {
   addNode(nodeId: string): void
   /** 当前卷可见素材实体 = 显性参考;智能补全只在此集合之外补充。 */
   references: RollReferenceEntities
+  /** 制片画布容器;工具栏弹层以此为碰撞边界,越过画布边缘时自动翻转。 */
+  canvasElement: HTMLElement | null
   imageGen?:
     | {
         stateForRef(refId: string): RefImageState

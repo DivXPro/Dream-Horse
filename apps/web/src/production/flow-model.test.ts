@@ -71,7 +71,13 @@ describe('buildSceneFlow (素材列 → 胶片节点 → 拍摄节点)', () => {
 
     // 连线:素材 → 拍摄(虚线 reference),胶片 → 拍摄(实线 main)。
     expect(edges.filter((e) => e.kind === 'main')).toEqual([
-      { id: 'roll->shoot', source: 'roll', target: 'shoot', kind: 'main' },
+      {
+        id: 'roll->shoot',
+        source: 'roll',
+        target: 'shoot',
+        kind: 'main',
+        targetHandle: 'roll',
+      },
     ])
     expect(edges.filter((e) => e.kind === 'reference').map((e) => e.source).sort()).toEqual([
       'character:char_1',
@@ -104,7 +110,15 @@ describe('buildSceneFlow (素材列 → 胶片节点 → 拍摄节点)', () => {
     const byId = new Map(nodes.map((n) => [n.id, n]))
     expect(byId.get('roll')!.x).toBe(0)
     expect(byId.get('shoot')!.x).toBeGreaterThan(0)
-    expect(edges).toEqual([{ id: 'roll->shoot', source: 'roll', target: 'shoot', kind: 'main' }])
+    expect(edges).toEqual([
+      {
+        id: 'roll->shoot',
+        source: 'roll',
+        target: 'shoot',
+        kind: 'main',
+        targetHandle: 'roll',
+      },
+    ])
 
     const empty = buildSceneFlow({ location: location('loc_1'), characters: [], props: [], shots: [] })
     expect(empty.nodes.map((n) => n.kind).sort()).toEqual(['location', 'roll', 'shoot'])
@@ -166,7 +180,7 @@ describe('buildSceneFlow (素材列 → 胶片节点 → 拍摄节点)', () => {
     expect(byId.get('shoot')).toMatchObject({ x: 900, y: 50 })
   })
 
-  it('places image nodes after props, keeps empty nodes, and only connects available images', () => {
+  it('places image nodes after props and only connects explicit shoot references', () => {
     const { nodes, edges } = buildSceneFlow({
       location: null,
       characters: [],
@@ -175,6 +189,7 @@ describe('buildSceneFlow (素材列 → 胶片节点 → 拍摄节点)', () => {
         { id: 'pimage_2' as ProductionImageNode['id'], prompt: '', imageAssetId: 'asset_2', createdAt: 2, updatedAt: 2 },
         { id: 'pimage_1' as ProductionImageNode['id'], prompt: '', createdAt: 1, updatedAt: 1 },
       ],
+      shootReferenceNodeIds: ['image:pimage_2'],
       shots: [shot('pshot_1')],
       overrides: { 'image:pimage_2': { x: 60, y: 900 } },
     })
@@ -190,8 +205,22 @@ describe('buildSceneFlow (素材列 → 胶片节点 → 拍摄节点)', () => {
     expect(byId.get('image:pimage_2')).toMatchObject({ x: 60, y: 900 })
     expect(byId.get('image:pimage_1')!.y).toBeGreaterThan(byId.get('prop:prop_1')!.y)
     expect(edges.filter((edge) => edge.kind === 'reference')).toEqual([
-      { id: 'prop:prop_1->shoot', source: 'prop:prop_1', target: 'shoot', kind: 'reference' },
-      { id: 'image:pimage_2->shoot', source: 'image:pimage_2', target: 'shoot', kind: 'reference' },
+      {
+        id: 'prop:prop_1->shoot',
+        source: 'prop:prop_1',
+        target: 'shoot',
+        kind: 'reference',
+        editable: true,
+        targetHandle: 'prop',
+      },
+      {
+        id: 'image:pimage_2->shoot',
+        source: 'image:pimage_2',
+        target: 'shoot',
+        kind: 'reference',
+        editable: true,
+        targetHandle: 'image',
+      },
     ])
   })
 
@@ -202,7 +231,15 @@ describe('buildSceneFlow (素材列 → 胶片节点 → 拍摄节点)', () => {
     const input = { location: null, characters: [], props: [], shots: [shot('pshot_1')], imageNodes }
     const { nodes, edges } = buildSceneFlow(input)
     expect(nodes.find((node) => node.id === 'roll')?.x).toBeGreaterThan(0)
-    expect(edges).toEqual([{ id: 'roll->shoot', source: 'roll', target: 'shoot', kind: 'main' }])
+    expect(edges).toEqual([
+      {
+        id: 'roll->shoot',
+        source: 'roll',
+        target: 'shoot',
+        kind: 'main',
+        targetHandle: 'roll',
+      },
+    ])
     const currentRoll = roll('roll_1', { imageNodes })
     expect(currentRoll.imageNodes).toHaveLength(1)
     expect(firstFrameShot(input.shots)).toBeUndefined()
@@ -238,6 +275,30 @@ describe('buildSceneFlow (素材列 → 胶片节点 → 拍摄节点)', () => {
     })
 
     expect(edges.filter((edge) => edge.editable)).toEqual([
+      {
+        id: 'location:loc_1->shoot',
+        source: 'location:loc_1',
+        target: 'shoot',
+        kind: 'reference',
+        editable: true,
+        targetHandle: 'location',
+      },
+      {
+        id: 'character:char_1->shoot',
+        source: 'character:char_1',
+        target: 'shoot',
+        kind: 'reference',
+        editable: true,
+        targetHandle: 'character',
+      },
+      {
+        id: 'prop:prop_1->shoot',
+        source: 'prop:prop_1',
+        target: 'shoot',
+        kind: 'reference',
+        editable: true,
+        targetHandle: 'prop',
+      },
       {
         id: 'image:pimage_1->image:pimage_2:image',
         source: 'image:pimage_1',

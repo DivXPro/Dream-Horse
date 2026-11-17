@@ -14,6 +14,7 @@ import type { Character, EntityDictionary, Location, ProductionImageNode, Produc
 
 export type FlowNodeKind = 'roll' | 'location' | 'character' | 'prop' | 'image' | 'text' | 'shoot'
 export type FlowInputKind = 'text' | 'image' | 'character' | 'location' | 'prop'
+export type FlowTargetHandle = FlowInputKind | 'roll'
 
 export type FlowNodeModel = {
   /** React Flow node id: `roll` / `location:<id>` / `character:<id>` / `prop:<id>` / `image:<id>` / `text:<id>` / `shoot`. */
@@ -36,7 +37,7 @@ export type FlowEdgeModel = {
   /** User-created image input connections are editable; model-derived lines are fixed. */
   editable?: boolean
   /** 图片节点多类型输入端;素材 → 拍摄的旧连线仍留空。 */
-  targetHandle?: FlowInputKind
+  targetHandle?: FlowTargetHandle
 }
 
 export function flowInputKindForNodeId(nodeId: string): FlowInputKind | null {
@@ -72,6 +73,10 @@ export type SceneFlowInput = {
   imageNodes?: ProductionImageNode[] | undefined
   /** 当前选中卷的文本节点(提示词/备注)。 */
   textNodes?: ProductionTextNode[] | undefined
+  /** 显式连到拍摄节点的图片节点 id。 */
+  shootReferenceNodeIds?: string[] | undefined
+  /** 从拍摄节点断开的自动素材实体节点 id。 */
+  shootExcludedNodeIds?: string[] | undefined
   /** 当前选中胶片的分镜(卷内 order 排序),胶片节点内容。 */
   shots: ProductionShot[]
   /** 当前卷合并后的持久化节点坐标(旧场级基线 + 卷级覆盖)。 */
@@ -202,17 +207,40 @@ export function buildSceneFlow(input: SceneFlowInput): {
   })
 
   // 连线:素材 → 拍摄(弱样式);胶片 → 拍摄(主线)。
+  const shootExcluded = new Set(input.shootExcludedNodeIds ?? [])
   for (const ref of visibleRefNodes) {
-    if (ref.kind === 'text') continue
-    if (ref.kind === 'image' && !ref.image?.imageAssetId) continue
+    // 图片只有显式连到拍摄节点时才参与视频生成,避免中间图被自动引用。
+    if (ref.kind === 'text' || ref.kind === 'image') continue
+    if (shootExcluded.has(ref.id)) continue
+    if (ref.kind !== 'location' && ref.kind !== 'character' && ref.kind !== 'prop') continue
     edges.push({
       id: `${ref.id}->shoot`,
       source: ref.id,
       target: 'shoot',
       kind: 'reference',
+      editable: true,
+      targetHandle: ref.kind,
     })
   }
   const visibleNodeIds = new Set(visibleRefNodes.map((node) => node.id))
+  const imageNodeIds = new Set(imageNodes.map((image) => `image:${image.id}`))
+  const textNodeIds = new Set(textNodes.map((text) => `text:${text.id}`))
+  for (const sourceId of new Set(input.shootReferenceNodeIds ?? [])) {
+    const targetHandle = imageNodeIds.has(sourceId)
+      ? 'image'
+      : textNodeIds.has(sourceId)
+        ? 'text'
+        : null
+    if (targetHandle === null) continue
+    edges.push({
+      id: `${sourceId}->shoot`,
+      source: sourceId,
+      target: 'shoot',
+      kind: 'reference',
+      editable: true,
+      targetHandle,
+    })
+  }
   for (const image of imageNodes) {
     const targetId = `image:${image.id}`
     for (const sourceId of new Set(image.referenceNodeIds ?? [])) {
@@ -243,7 +271,13 @@ export function buildSceneFlow(input: SceneFlowInput): {
       })
     }
   }
-  edges.push({ id: 'roll->shoot', source: 'roll', target: 'shoot', kind: 'main' })
+  edges.push({
+    id: 'roll->shoot',
+    source: 'roll',
+    target: 'shoot',
+    kind: 'main',
+    targetHandle: 'roll',
+  })
 
   return { nodes, edges }
 }

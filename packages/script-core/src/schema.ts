@@ -559,6 +559,10 @@ export const ProductionRollSchema = z.object({
   imageNodes: z.array(ProductionImageNodeSchema).optional(),
   /** 本卷用户创建的文本节点;旧快照缺省为空。 */
   textNodes: z.array(ProductionTextNodeSchema).optional(),
+  /** 显式连到拍摄节点的图片/文本节点 id。 */
+  shootReferenceNodeIds: z.array(z.string()).optional(),
+  /** 从拍摄节点断开、暂不参与视频参考的自动素材实体节点 id。 */
+  shootExcludedNodeIds: z.array(z.string()).optional(),
   createdAt: z.number(),
 })
 export type ProductionRoll = z.infer<typeof ProductionRollSchema>

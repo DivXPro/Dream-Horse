@@ -1,7 +1,23 @@
-import { Check, Rectangle as RectangleHorizontal, Rectangle as RectangleVertical, Square } from '@phosphor-icons/react'
+import {
+  CaretDown,
+  Check,
+  Rectangle as RectangleHorizontal,
+  Rectangle as RectangleVertical,
+  Square,
+} from '@phosphor-icons/react'
 import type { ProductionSettings } from '@dreamloom/script-core'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n'
+import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+  ToolbarDropdownMenu,
+  ToolbarDropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import type {
   VideoGenCapabilitiesDto,
   VideoGenModelModeDto,
@@ -16,6 +32,11 @@ type ShootSettingsControlProps = {
   rollId: string
   settings: ProductionSettings
   onChange(patch: ShootSettingsPatch): void
+}
+
+type ShootToolbarControlProps = ShootSettingsControlProps & {
+  provider: VideoGenProviderDto | undefined
+  collisionBoundary?: HTMLElement | undefined
 }
 
 /**
@@ -104,6 +125,239 @@ export function resolveShootProviderSettings(
         ? settings.resolution
         : undefined,
   }
+}
+
+/** Flora 风格的矩形画幅图示:只在选项菜单里出现,trigger 只显示数值。 */
+function RatioGlyph({ ratio }: { ratio: string }) {
+  const adaptive = ratio === 'adaptive'
+  const [width = 1, height = 1] = ratio.split(':').map(Number)
+  const scale = 12 / Math.max(width, height)
+  return (
+    <span
+      aria-hidden="true"
+      className="flex size-6 shrink-0 items-center justify-center rounded-[8px] bg-muted/55 p-1.5 text-muted-foreground"
+    >
+      <span
+        className={cn(
+          'rounded-[2px] bg-current',
+          adaptive && 'border border-dashed border-current bg-transparent',
+        )}
+        style={
+          adaptive
+            ? { width: 12, height: 12 }
+            : {
+                width: Math.round(width * scale * 100) / 100,
+                height: Math.round(height * scale * 100) / 100,
+              }
+        }
+      />
+    </span>
+  )
+}
+
+const TOOLBAR_TRIGGER_CLASS =
+  'h-6 max-w-24 gap-1 rounded-full px-1.5 text-[11px] text-muted-foreground hover:bg-muted! hover:text-foreground!'
+
+/** 模式独立成一个 toolbar selector,不再和画幅/分辨率挤在设置弹层里。 */
+export function ShootModeControl({
+  rollId,
+  settings,
+  provider,
+  collisionBoundary,
+  onChange,
+}: ShootToolbarControlProps) {
+  const { t } = useTranslation()
+  const { standardMode, proMode, selectedMode } = resolveShootProviderSettings(settings, provider)
+  const modeOptions = [standardMode, proMode].flatMap((mode) => (mode ? [mode] : []))
+  return (
+    <ToolbarDropdownMenu>
+      <ToolbarDropdownMenuTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={modeOptions.length === 0}
+            aria-label={t('production.shootSettings.modelModeHeading')}
+            title={selectedMode?.model ?? t('production.shootSettings.modelModeHeading')}
+            data-testid={`flow-shoot-toolbar-model-${rollId}`}
+            className={TOOLBAR_TRIGGER_CLASS}
+          />
+        }
+      >
+        <span className="truncate">{selectedMode?.label ?? 'Standard'}</span>
+        <CaretDown className="size-2.5 shrink-0 opacity-60" />
+      </ToolbarDropdownMenuTrigger>
+      <DropdownMenuContent
+        side="top"
+        align="start"
+        sideOffset={8}
+        collisionBoundary={collisionBoundary ?? undefined}
+        collisionPadding={8}
+        className="w-60"
+      >
+        {modeOptions.length > 0 && (
+          <DropdownMenuRadioGroup
+            value={selectedMode?.id ?? 'standard'}
+            onValueChange={(value) =>
+              onChange({ productionLevel: value === 'pro' ? 'ultra' : 'classic' })
+            }
+          >
+            {modeOptions.map((mode) => (
+              <DropdownMenuRadioItem
+                key={mode.id}
+                value={mode.id}
+                disabled={!mode.available}
+                aria-pressed={selectedMode?.id === mode.id}
+                data-testid={`flow-shoot-model-${rollId}-${mode.id}`}
+                className="gap-2 text-xs"
+              >
+                <span className="font-medium">{mode.label}</span>
+                {mode.model !== undefined && (
+                  <span className="min-w-0 flex-1 truncate text-[10px] text-muted-foreground">
+                    {mode.model}
+                  </span>
+                )}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        )}
+      </DropdownMenuContent>
+    </ToolbarDropdownMenu>
+  )
+}
+
+/** 画幅独立 selector;选项中显示矩形图示,trigger 只显示当前值。 */
+export function ShootAspectRatioControl({
+  rollId,
+  settings,
+  provider,
+  collisionBoundary,
+  onChange,
+}: ShootToolbarControlProps) {
+  const { t } = useTranslation()
+  const { capabilities, effectiveAspectRatio } = resolveShootProviderSettings(settings, provider)
+  return (
+    <ToolbarDropdownMenu>
+      <ToolbarDropdownMenuTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-label={t('production.shootSettings.aspectRatioHeading')}
+            data-testid={`flow-shoot-aspect-trigger-${rollId}`}
+            className={TOOLBAR_TRIGGER_CLASS}
+          />
+        }
+      >
+        <span className="truncate">
+          {effectiveAspectRatio ?? t('production.nodes.defaultAspect')}
+        </span>
+        <CaretDown className="size-2.5 shrink-0 opacity-60" />
+      </ToolbarDropdownMenuTrigger>
+      <DropdownMenuContent
+        side="top"
+        align="start"
+        sideOffset={8}
+        collisionBoundary={collisionBoundary ?? undefined}
+        collisionPadding={8}
+        className="min-w-48"
+      >
+        <DropdownMenuRadioGroup
+          value={effectiveAspectRatio ?? ''}
+          onValueChange={(value) => onChange({ aspectRatio: value })}
+        >
+          {ASPECT_RATIOS.map(({ value, direction }) => {
+            const disabled = !aspectRatioSupported(capabilities, value)
+            return (
+              <DropdownMenuRadioItem
+                key={value}
+                value={value}
+                disabled={disabled}
+                aria-label={`${t(ASPECT_DIRECTION_LABEL_KEYS[direction]!)} ${value}`}
+                aria-pressed={effectiveAspectRatio === value}
+                title={disabled ? t('production.shootSettings.unsupportedAspect') : undefined}
+                data-testid={`flow-shoot-aspect-${rollId}-${value}`}
+                className="gap-2 text-xs"
+              >
+                <RatioGlyph ratio={value} />
+                <span className="font-medium tabular-nums">{value}</span>
+                <span className="ml-auto text-[10px] text-muted-foreground">
+                  {t(ASPECT_DIRECTION_LABEL_KEYS[direction]!)}
+                </span>
+              </DropdownMenuRadioItem>
+            )
+          })}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </ToolbarDropdownMenu>
+  )
+}
+
+/** 分辨率独立 selector;只列 provider 支持的档位。 */
+export function ShootResolutionControl({
+  rollId,
+  settings,
+  provider,
+  collisionBoundary,
+  onChange,
+}: ShootToolbarControlProps) {
+  const { t } = useTranslation()
+  const { capabilities, effectiveResolution } = resolveShootProviderSettings(settings, provider)
+  return (
+    <ToolbarDropdownMenu>
+      <ToolbarDropdownMenuTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-label={t('production.shootSettings.resolutionHeading')}
+            data-testid={`flow-shoot-resolution-trigger-${rollId}`}
+            className={TOOLBAR_TRIGGER_CLASS}
+          />
+        }
+      >
+        <span className="truncate">
+          {effectiveResolution === '4k'
+            ? '4K'
+            : (effectiveResolution ?? t('production.nodes.defaultResolution'))}
+        </span>
+        <CaretDown className="size-2.5 shrink-0 opacity-60" />
+      </ToolbarDropdownMenuTrigger>
+      <DropdownMenuContent
+        side="top"
+        align="start"
+        sideOffset={8}
+        collisionBoundary={collisionBoundary ?? undefined}
+        collisionPadding={8}
+        className="min-w-28"
+      >
+        <DropdownMenuRadioGroup
+          value={effectiveResolution ?? ''}
+          onValueChange={(value) => onChange({ resolution: value })}
+        >
+          {RESOLUTIONS.map(({ value, label }) => {
+            const disabled = !capabilities?.resolutions.includes(value)
+            return (
+              <DropdownMenuRadioItem
+                key={value}
+                value={value}
+                disabled={disabled}
+                aria-pressed={effectiveResolution === value}
+                title={disabled ? t('production.shootSettings.unsupportedResolution') : undefined}
+                data-testid={`flow-shoot-resolution-${rollId}-${value}`}
+                className="text-xs"
+              >
+                {label}
+              </DropdownMenuRadioItem>
+            )
+          })}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </ToolbarDropdownMenu>
+  )
 }
 
 export function ShootStyleGrid({ rollId, settings, onChange }: ShootSettingsControlProps) {

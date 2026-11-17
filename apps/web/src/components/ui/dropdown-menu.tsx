@@ -18,26 +18,72 @@ function DropdownMenuTrigger({ ...props }: MenuPrimitive.Trigger.Props) {
   return <MenuPrimitive.Trigger data-slot="dropdown-menu-trigger" {...props} />
 }
 
+type ToolbarMenuContextValue = {
+  open: boolean
+  setOpen: (open: boolean) => void
+}
+
+const ToolbarMenuContext = React.createContext<ToolbarMenuContextValue | null>(null)
+
+function ToolbarDropdownMenu({ children }: { children: React.ReactNode }) {
+  const [open, setOpen] = React.useState(false)
+  const value = React.useMemo(() => ({ open, setOpen }), [open])
+  return (
+    <ToolbarMenuContext.Provider value={value}>
+      <DropdownMenu open={open} onOpenChange={setOpen}>
+        {children}
+      </DropdownMenu>
+    </ToolbarMenuContext.Provider>
+  )
+}
+
+function ToolbarDropdownMenuTrigger({ onClick, ...props }: MenuPrimitive.Trigger.Props) {
+  const menu = React.useContext(ToolbarMenuContext)
+  if (!menu) throw new Error('ToolbarDropdownMenuTrigger must be used inside ToolbarDropdownMenu')
+  return (
+    <DropdownMenuTrigger
+      {...props}
+      onClick={(event) => {
+        onClick?.(event)
+        if (event.defaultPrevented || event.detail === 0) return
+        event.preventBaseUIHandler()
+        menu.setOpen(!menu.open)
+      }}
+    />
+  )
+}
+
 function DropdownMenuContent({
   align = "start",
   alignOffset = 0,
   side = "bottom",
   sideOffset = 4,
+  collisionBoundary,
+  collisionPadding,
   className,
   ...props
 }: MenuPrimitive.Popup.Props &
   Pick<
     MenuPrimitive.Positioner.Props,
-    "align" | "alignOffset" | "side" | "sideOffset"
+    | "align"
+    | "alignOffset"
+    | "side"
+    | "sideOffset"
+    | "collisionBoundary"
+    | "collisionPadding"
   >) {
   return (
     <MenuPrimitive.Portal>
       <MenuPrimitive.Positioner
+        data-slot="dropdown-menu-positioner"
+        data-collision-boundary={collisionBoundary ? "custom" : undefined}
         className="isolate z-50 outline-none"
         align={align}
         alignOffset={alignOffset}
         side={side}
         sideOffset={sideOffset}
+        collisionBoundary={collisionBoundary}
+        collisionPadding={collisionPadding}
       >
         <MenuPrimitive.Popup
           data-slot="dropdown-menu-content"
@@ -248,8 +294,10 @@ function DropdownMenuShortcut({
 
 export {
   DropdownMenu,
+  ToolbarDropdownMenu,
   DropdownMenuPortal,
   DropdownMenuTrigger,
+  ToolbarDropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuLabel,

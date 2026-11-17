@@ -46,6 +46,10 @@ import {
   resolveRollReferences,
 } from '../production/flow-model.js'
 import { setProductionImageReferenceNode } from '../production/image-nodes.js'
+import {
+  setProductionShootExcludedNode,
+  setProductionShootReferenceNode,
+} from '../production/shoot-references.js'
 import { setProductionTextReferenceNode } from '../production/text-nodes.js'
 import {
   ProductionFlowContext,
@@ -329,6 +333,8 @@ export function ProductionView() {
       added: addedEntities,
       imageNodes: currentRollModel.roll.imageNodes,
       textNodes: currentRollModel.roll.textNodes,
+      shootReferenceNodeIds: currentRollModel.roll.shootReferenceNodeIds,
+      shootExcludedNodeIds: currentRollModel.roll.shootExcludedNodeIds,
       shots: currentRollModel.shots,
       hiddenNodeIds: currentRollModel.roll.hiddenNodeIds,
       overrides: {
@@ -345,6 +351,11 @@ export function ProductionView() {
   const nearbyFrame = useRef<number | null>(null)
   const nearbyPointer = useRef({ x: 0, y: 0 })
   const flowContainerRef = useRef<HTMLDivElement | null>(null)
+  const [canvasElement, setCanvasElement] = useState<HTMLDivElement | null>(null)
+  const setFlowContainerRef = useCallback((element: HTMLDivElement | null) => {
+    flowContainerRef.current = element
+    setCanvasElement(element)
+  }, [])
   useEffect(() => {
     const nodes: Node[] = flow.nodes.map((node) => ({
       id: node.id,
@@ -355,7 +366,8 @@ export function ProductionView() {
         node.kind === 'text' ||
         node.kind === 'character' ||
         node.kind === 'location' ||
-        node.kind === 'prop',
+        node.kind === 'prop' ||
+        node.kind === 'shoot',
       data:
         node.kind === 'location'
           ? { locationId: node.id.slice('location:'.length) }
@@ -460,6 +472,29 @@ export function ProductionView() {
     (connection: Connection) => {
       if (!currentRollModel) return
       const { source, target, targetHandle } = connection
+      const inputKind = flowInputKindForNodeId(source)
+      if (target === 'shoot') {
+        const latest = session.getProductionRoll(currentRollModel.roll.id)
+        if (!latest || inputKind === null || targetHandle !== inputKind) return
+        if (
+          inputKind === 'image' &&
+          !latest.imageNodes?.some((node) => `image:${node.id}` === source)
+        ) {
+          return
+        }
+        if (
+          inputKind === 'text' &&
+          !latest.textNodes?.some((node) => `text:${node.id}` === source)
+        ) {
+          return
+        }
+        const next =
+          inputKind === 'image' || inputKind === 'text'
+            ? setProductionShootReferenceNode(latest, source, true)
+            : setProductionShootExcludedNode(latest, source, false)
+        if (next !== latest) session.upsertProductionRoll(next)
+        return
+      }
       if (
         !source ||
         !target ||
@@ -468,7 +503,6 @@ export function ProductionView() {
       ) {
         return
       }
-      const inputKind = flowInputKindForNodeId(source)
       if (!inputKind) return
       if (inputKind !== targetHandle) return
       const latest = session.getProductionRoll(currentRollModel.roll.id)
@@ -498,6 +532,13 @@ export function ProductionView() {
       if (!latest) return
       for (const edge of deleted) {
         if (edge.deletable !== true) continue
+        if (edge.target === 'shoot') {
+          latest =
+            edge.source.startsWith('image:') || edge.source.startsWith('text:')
+              ? setProductionShootReferenceNode(latest, edge.source, false)
+              : setProductionShootExcludedNode(latest, edge.source, true)
+          continue
+        }
         if (!edge.target.startsWith('image:') && !edge.target.startsWith('text:')) continue
         const next: ProductionRoll | null = edge.target.startsWith('image:')
           ? setProductionImageReferenceNode(
@@ -522,6 +563,14 @@ export function ProductionView() {
   const isValidConnection = useCallback(
     (connection: Connection | Edge) => {
       const { source, target, targetHandle } = connection
+      const inputKind = flowInputKindForNodeId(source)
+      if (target === 'shoot') {
+        if (inputKind === null || targetHandle !== inputKind) return false
+        if (inputKind === 'image' || inputKind === 'text') {
+          return currentRollModel?.roll.shootReferenceNodeIds?.includes(source) !== true
+        }
+        return currentRollModel?.roll.shootExcludedNodeIds?.includes(source) === true
+      }
       if (
         !source ||
         !target ||
@@ -530,7 +579,6 @@ export function ProductionView() {
       ) {
         return false
       }
-      const inputKind = flowInputKindForNodeId(source)
       if (!inputKind) return false
       if (inputKind !== targetHandle) return false
       const targetNode = target.startsWith('image:')
@@ -575,6 +623,20 @@ export function ProductionView() {
           imageNodes,
           textNodes,
           nodePositions,
+          ...(latest.shootReferenceNodeIds !== undefined
+            ? {
+                shootReferenceNodeIds: latest.shootReferenceNodeIds.filter(
+                  (sourceId) => sourceId !== nodeId,
+                ),
+              }
+            : {}),
+          ...(latest.shootExcludedNodeIds !== undefined
+            ? {
+                shootExcludedNodeIds: latest.shootExcludedNodeIds.filter(
+                  (sourceId) => sourceId !== nodeId,
+                ),
+              }
+            : {}),
         })
         return
       }
@@ -582,6 +644,13 @@ export function ProductionView() {
       session.upsertProductionRoll({
         ...latest,
         hiddenNodeIds: [...(latest.hiddenNodeIds ?? []), nodeId],
+        ...(latest.shootExcludedNodeIds !== undefined
+          ? {
+              shootExcludedNodeIds: latest.shootExcludedNodeIds.filter(
+                (sourceId) => sourceId !== nodeId,
+              ),
+            }
+          : {}),
       })
     },
     [currentRollModel, session],
@@ -599,6 +668,13 @@ export function ProductionView() {
           ? latest.addedNodeIds
           : [...(latest.addedNodeIds ?? []), nodeId],
         hiddenNodeIds: (latest.hiddenNodeIds ?? []).filter((id) => id !== nodeId),
+        ...(latest.shootExcludedNodeIds !== undefined
+          ? {
+              shootExcludedNodeIds: latest.shootExcludedNodeIds.filter(
+                (sourceId) => sourceId !== nodeId,
+              ),
+            }
+          : {}),
       })
     },
     [currentRollModel, session],
@@ -635,6 +711,7 @@ export function ProductionView() {
       removeNode,
       addNode,
       references: rollReferences,
+      canvasElement,
       imageGen:
         imageGen === undefined
           ? undefined
@@ -657,6 +734,7 @@ export function ProductionView() {
     currentRollModel,
     nearNodeId,
     connecting,
+    canvasElement,
     removeNode,
     addNode,
     rollReferences,
@@ -795,7 +873,7 @@ export function ProductionView() {
               <div
                 className="relative min-h-0 flex-1"
                 data-testid="production-flow"
-                ref={flowContainerRef}
+                ref={setFlowContainerRef}
                 onPointerMove={updateNearbyNode}
                 onPointerLeave={clearNearbyNode}
               >

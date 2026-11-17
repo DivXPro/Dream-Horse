@@ -75,10 +75,13 @@ export function setProductionImageReferenceNode(
  */
 export function productionImageReferences(
   roll: ProductionRoll,
+  options?: { nodeIds?: readonly string[] },
 ): { assetId: string; label: { key: string; params?: Record<string, unknown> } }[] {
+  const allowed = options?.nodeIds === undefined ? null : new Set(options.nodeIds)
   return [...(roll.imageNodes ?? [])]
     .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
     .flatMap((node, index) => {
+      if (allowed !== null && !allowed.has(`image:${node.id}`)) return []
       if (!node.imageAssetId) return []
       const name = node.name?.trim()
       return [

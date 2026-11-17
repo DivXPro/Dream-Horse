@@ -14,6 +14,7 @@ import type {
   ProductionImageNode,
   ProductionRoll,
   ProductionShot,
+  ProductionTextNode,
   SceneId,
   Shot,
   DramaSession,
@@ -86,13 +87,17 @@ vi.mock('@xyflow/react', async () => {
     nodesConnectable?: boolean
   }) => {
     const imageTargets = nodes.filter((node) => node.type === 'image')
+    const shootTarget = nodes.find((node) => node.id === 'shoot' && node.connectable === true)
+    const connectionTargets =
+      shootTarget === undefined ? imageTargets : [...imageTargets, shootTarget]
     const connectionTests = nodes
       .filter((node) => node.connectable === true)
       .flatMap((source) => {
         const separator = source.id.indexOf(':')
         const kind = separator > 0 ? source.id.slice(0, separator) : ''
-        return imageTargets.map((target) => {
-          const connection = { source: source.id, target: target.id, targetHandle: kind }
+        return connectionTargets.map((target) => {
+          const targetHandle = kind
+          const connection = { source: source.id, target: target.id, targetHandle }
           const mismatch = {
             ...connection,
             targetHandle: kind === 'image' ? 'character' : 'image',
@@ -239,7 +244,40 @@ vi.mock('@xyflow/react', async () => {
       {children}
     </div>
   ),
-  Position: { Left: 'left', Right: 'right' },
+  NodeToolbar: ({
+    children,
+    className,
+    isVisible = true,
+    position,
+    offset,
+    align,
+    nodeId,
+    ...rest
+  }: {
+    children?: React.ReactNode
+    className?: string
+    isVisible?: boolean
+    position?: string
+    offset?: number
+    align?: string
+    nodeId?: string | string[]
+    [key: `data-${string}`]: string | undefined
+  }) => {
+    if (!isVisible) return null
+    return (
+      <div
+        className={className}
+        data-node-toolbar-position={position}
+        data-node-toolbar-offset={offset}
+        data-node-toolbar-align={align}
+        data-node-toolbar-node-id={Array.isArray(nodeId) ? nodeId.join(',') : nodeId}
+        {...rest}
+      >
+        {children}
+      </div>
+    )
+  },
+  Position: { Top: 'top', Left: 'left', Right: 'right' },
   MarkerType: { ArrowClosed: 'arrowclosed' },
   BackgroundVariant: { Dots: 'dots' },
   applyNodeChanges: (changes: { id: string; type: string; selected?: boolean }[], nodes: { id: string; selected?: boolean }[]) =>
@@ -855,7 +893,7 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(separator).toHaveAttribute('aria-orientation', 'vertical')
     expect(separator).toHaveClass('h-4', 'w-px', 'bg-border/80')
     fireEvent.mouseLeave(node)
-    expect(screen.queryByTestId(toolbarId)).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByTestId(toolbarId)).not.toBeInTheDocument())
 
     fireEvent.click(screen.getByTestId('rf-select-location:location_001'))
     expect(await screen.findByTestId(toolbarId)).toBeInTheDocument()
@@ -874,11 +912,6 @@ describe('ProductionView 场次导航与泳道', () => {
     fireEvent.mouseEnter(node)
     const toolbar = screen.getByTestId('flow-location-location_001-toolbar')
     expect(toolbar).toHaveClass(
-      'absolute',
-      'inset-x-0',
-      'bottom-full',
-      'mx-auto',
-      'mb-2',
       'w-fit',
       'bg-background/75',
       'text-popover-foreground',
@@ -886,12 +919,34 @@ describe('ProductionView 场次导航与泳道', () => {
       'rounded-full',
       'backdrop-blur-2xl',
     )
-    expect(toolbar.nextElementSibling).toBe(
-      screen.getByTestId('flow-location-location_001-title-row'),
-    )
+    expect(toolbar).toHaveAttribute('data-node-toolbar-position', 'top')
+    expect(toolbar).toHaveAttribute('data-node-toolbar-offset', '8')
+    expect(toolbar).toHaveAttribute('data-node-toolbar-align', 'center')
+    expect(screen.getByTestId('flow-location-location_001-title-row')).toBeInTheDocument()
     fireEvent.mouseOut(node, { relatedTarget: toolbar })
     expect(toolbar).toBeInTheDocument()
     fireEvent.mouseLeave(node)
+  })
+
+  test('工具栏移出节点后可直接移入并保持显示,离开后收起', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    upsertProductionShot(session, { rollId: roll.id })
+    renderView(session, entityStore)
+
+    const node = await screen.findByTestId('flow-location-location_001')
+    fireEvent.mouseEnter(node)
+    const toolbar = screen.getByTestId('flow-location-location_001-toolbar')
+    fireEvent.mouseLeave(node)
+    fireEvent.mouseEnter(toolbar)
+
+    await new Promise((resolve) => window.setTimeout(resolve, 180))
+    expect(toolbar).toBeInTheDocument()
+
+    fireEvent.mouseLeave(toolbar)
+    await waitFor(() =>
+      expect(screen.queryByTestId('flow-location-location_001-toolbar')).not.toBeInTheDocument(),
+    )
   })
 
   test('选中节点后发生画布数据重建,工具栏仍保持固定', async () => {
@@ -915,7 +970,7 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(screen.getByTestId(toolbarId)).toBeInTheDocument()
   })
 
-  test('画面分镜和拍摄节点只有 Agent 工具,没有移除入口', async () => {
+  test('画面分镜和拍摄节点没有移除入口,拍摄设置位于上方 toolbar', async () => {
     const { session, entityStore } = makeWorld()
     const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
     upsertProductionShot(session, { rollId: roll.id })
@@ -927,7 +982,34 @@ describe('ProductionView 场次导航与泳道', () => {
       const toolbar = screen.getByTestId(`${testId}-toolbar`)
       expect(within(toolbar).getByRole('button', { name: '与 Agent 讨论' })).toBeInTheDocument()
       expect(within(toolbar).queryByRole('button', { name: '从当前胶片移除' })).not.toBeInTheDocument()
-      expect(within(toolbar).queryByRole('separator')).not.toBeInTheDocument()
+      if (testId.startsWith('flow-shoot-node-')) {
+        const preview = within(node).getByTestId(`flow-shoot-preview-${roll.id}`)
+        expect(preview).toHaveAttribute(
+          'data-aspect-ratio',
+          '16:9',
+        )
+        const titleRow = within(node).getByTestId(`flow-shoot-node-${roll.id}-title-row`)
+        expect(within(titleRow).getByTestId(`flow-shoot-status-${roll.id}`)).toHaveTextContent('')
+        expect(
+          within(titleRow).getByTestId(`flow-shoot-status-${roll.id}`).querySelector('svg'),
+        ).not.toBeNull()
+        expect(within(preview).queryByTestId(`flow-shoot-status-${roll.id}`)).not.toBeInTheDocument()
+        expect(within(preview).queryByTestId(`flow-shoot-slate-${roll.id}`)).not.toBeInTheDocument()
+        expect(within(preview).queryByRole('img')).not.toBeInTheDocument()
+        expect(within(node).queryByLabelText('拍摄设置摘要')).not.toBeInTheDocument()
+        expect(within(toolbar).getByTestId(`flow-shoot-style-${roll.id}`)).toBeInTheDocument()
+        expect(within(toolbar).getByTestId(`flow-shoot-toolbar-model-${roll.id}`)).toBeInTheDocument()
+        expect(within(toolbar).getByTestId(`flow-shoot-aspect-trigger-${roll.id}`)).toBeInTheDocument()
+        expect(within(toolbar).getByTestId(`flow-shoot-resolution-trigger-${roll.id}`)).toBeInTheDocument()
+        expect(within(toolbar).queryByTestId(`flow-shoot-settings-${roll.id}`)).not.toBeInTheDocument()
+        const toolbarShoot = within(toolbar).getByTestId(`flow-shoot-${roll.id}`)
+        expect(toolbarShoot).toHaveAttribute('aria-label', '开机拍摄')
+        expect(toolbarShoot).toHaveTextContent('')
+        expect(toolbarShoot.querySelector('svg')).not.toBeNull()
+        const previewAction = within(node).getByTestId(`flow-shoot-preview-action-${roll.id}`)
+        expect(previewAction).toHaveAttribute('aria-label', '开机拍摄')
+        expect(previewAction.querySelector('svg')).not.toBeNull()
+      }
       fireEvent.mouseLeave(node)
     }
   })
@@ -1293,7 +1375,7 @@ describe('ProductionView 场次导航与泳道', () => {
     renderView(session, entityStore, api)
 
     const shootNode = await screen.findByTestId(`flow-shoot-node-${roll.id}`)
-    fireEvent.click(within(shootNode).getByTestId(`flow-shoot-settings-${roll.id}`))
+    fireEvent.click(within(shootNode).getByTestId(`flow-shoot-aspect-trigger-${roll.id}`))
     fireEvent.click(await screen.findByTestId(`flow-shoot-aspect-${roll.id}-9:16`))
     fireEvent.click(screen.getByTestId(`flow-shot-gen-${shot.id}`))
 
@@ -1355,7 +1437,7 @@ describe('ProductionView 场次导航与泳道', () => {
     renderView(session, entityStore, api)
 
     const shootNode = await screen.findByTestId(`flow-shoot-node-${roll.id}`)
-    fireEvent.click(within(shootNode).getByTestId(`flow-shoot-settings-${roll.id}`))
+    fireEvent.click(within(shootNode).getByTestId(`flow-shoot-aspect-trigger-${roll.id}`))
     fireEvent.click(await screen.findByTestId(`flow-shoot-aspect-${roll.id}-adaptive`))
     fireEvent.click(screen.getByTestId(`flow-shot-gen-${shot.id}`))
 
@@ -1378,7 +1460,7 @@ describe('ProductionView 场次导航与泳道', () => {
     renderView(session, entityStore, api)
 
     const shootNode = await screen.findByTestId(`flow-shoot-node-${roll.id}`)
-    fireEvent.click(within(shootNode).getByTestId(`flow-shoot-settings-${roll.id}`))
+    fireEvent.click(within(shootNode).getByTestId(`flow-shoot-aspect-trigger-${roll.id}`))
     fireEvent.click(await screen.findByTestId(`flow-shoot-aspect-${roll.id}-adaptive`))
     fireEvent.click(screen.getByTestId(`flow-shot-gen-${shot.id}`))
 
@@ -1806,7 +1888,10 @@ describe('ProductionView 开拍链路(按卷)', () => {
     })
     renderView(session, entityStore)
 
-    expect(await screen.findByTestId(`flow-shoot-ready-${roll.id}`)).toHaveTextContent('可开拍')
+    expect(await screen.findByTestId(`flow-shoot-ready-${roll.id}`)).toHaveAttribute(
+      'aria-label',
+      '可开拍',
+    )
   })
 
   test('未就绪时开拍按钮禁用并列出缺项(含时长约束)', async () => {
@@ -1820,6 +1905,10 @@ describe('ProductionView 开拍链路(按卷)', () => {
     const missing = await screen.findByTestId(`flow-shoot-missing-${roll.id}`)
     expect(missing).toHaveTextContent('至少一个分镜有分镜图')
     expect(missing).toHaveTextContent('存在不足 1s 的分镜段')
+    const dots = missing.querySelectorAll('li > span[aria-hidden="true"]')
+    expect(dots).toHaveLength(2)
+    expect(dots[0]).toHaveClass('bg-amber-400')
+    expect(dots[1]).toHaveClass('bg-orange-400')
     expect(screen.getByTestId(`flow-shoot-${roll.id}`)).toBeDisabled()
   })
 
@@ -1889,8 +1978,11 @@ describe('ProductionView 开拍链路(按卷)', () => {
     expect(body).not.toHaveProperty('resolution')
     expect(body).not.toHaveProperty('aspectRatio')
 
-    // POST 回显进入任务列表 → 开拍节点进入「拍摄中」。
-    await screen.findByText('拍摄中…')
+    // POST 回显进入任务列表 → 开拍节点进入拍摄中状态。
+    expect(await screen.findByTestId(`flow-shoot-busy-${roll.id}`)).toHaveAttribute(
+      'aria-label',
+      '拍摄中…',
+    )
   })
 
   test('provider 能力未加载时禁用开拍,加载后提交显性参考', async () => {
@@ -1993,7 +2085,7 @@ describe('ProductionView 开拍链路(按卷)', () => {
     const { fetchFn, calls } = fakeApi(() => [], videoProvidersWithReferences())
     renderView(session, entityStore, { fetchFn })
 
-    fireEvent.click(await screen.findByTestId(`flow-shoot-settings-${roll.id}`))
+    fireEvent.click(await screen.findByTestId(`flow-shoot-aspect-trigger-${roll.id}`))
     fireEvent.click(await screen.findByTestId(`flow-shoot-aspect-${roll.id}-adaptive`))
     fireEvent.click(screen.getByTestId(`flow-shoot-${roll.id}`))
     await waitFor(() => expect(calls.some((call) => call.body?.rollId === roll.id)).toBe(true))
@@ -2016,7 +2108,7 @@ describe('ProductionView 开拍链路(按卷)', () => {
     const { fetchFn, calls } = fakeApi(() => [], videoProvidersWithReferences())
     renderView(session, entityStore, { fetchFn })
 
-    fireEvent.click(await screen.findByTestId(`flow-shoot-settings-${roll.id}`))
+    fireEvent.click(await screen.findByTestId(`flow-shoot-aspect-trigger-${roll.id}`))
     fireEvent.click(await screen.findByTestId(`flow-shoot-aspect-${roll.id}-adaptive`))
     fireEvent.click(screen.getByTestId(`flow-shoot-${roll.id}`))
     await waitFor(() => expect(calls.some((call) => call.body?.rollId === roll.id)).toBe(true))
@@ -2069,7 +2161,7 @@ describe('ProductionView 开拍链路(按卷)', () => {
     const post = calls.find((call) => call.body?.rollId === roll.id)!
     expect(post.body!.referenceImageAssetIds).toEqual(['asset_avatar_1'])
     expect(vi.mocked(toast.info)).toHaveBeenCalledWith('缺少参考图，已继续生成')
-    expect(await screen.findByText('拍摄中…')).toBeInTheDocument()
+    expect(await screen.findByTestId(`flow-shoot-busy-${roll.id}`)).toBeInTheDocument()
   })
 
   test('拍摄参数单字段只写当前胶片,切卷继承与覆盖互不影响', async () => {
@@ -2087,9 +2179,9 @@ describe('ProductionView 开拍链路(按卷)', () => {
     const api = fakeApi(() => [])
     renderView(session, entityStore, api)
 
-    fireEvent.click(await screen.findByTestId(`flow-shoot-settings-${rollA.id}`))
+    fireEvent.click(await screen.findByTestId(`flow-shoot-aspect-trigger-${rollA.id}`))
     const aspectA = await screen.findByTestId(`flow-shoot-aspect-${rollA.id}-9:16`)
-    await waitFor(() => expect(aspectA).toBeEnabled())
+    await waitFor(() => expect(aspectA).not.toHaveAttribute('aria-disabled', 'true'))
     fireEvent.click(aspectA)
 
     expect(session.getProductionRoll(rollA.id)).toMatchObject({ aspectRatio: '9:16' })
@@ -2100,12 +2192,20 @@ describe('ProductionView 开拍链路(按卷)', () => {
     expect(session.getProductionSettings()).toEqual(shared)
 
     fireEvent.click(screen.getByTestId(`roll-select-${rollB.id}`))
-    fireEvent.click(await screen.findByTestId(`flow-shoot-settings-${rollB.id}`))
+    const triggerB = await screen.findByTestId(`flow-shoot-aspect-trigger-${rollB.id}`)
+    await act(async () => {
+      triggerB.focus()
+      fireEvent.keyDown(triggerB, { key: 'Enter' })
+    })
     expect(await screen.findByTestId(`flow-shoot-aspect-${rollB.id}-16:9`)).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByTestId(`flow-shoot-aspect-${rollB.id}-9:16`)).toHaveAttribute('aria-pressed', 'false')
 
     fireEvent.click(screen.getByTestId(`roll-select-${rollA.id}`))
-    fireEvent.click(await screen.findByTestId(`flow-shoot-settings-${rollA.id}`))
+    const triggerA = await screen.findByTestId(`flow-shoot-aspect-trigger-${rollA.id}`)
+    await act(async () => {
+      triggerA.focus()
+      fireEvent.keyDown(triggerA, { key: 'Enter' })
+    })
     expect(await screen.findByTestId(`flow-shoot-aspect-${rollA.id}-9:16`)).toHaveAttribute('aria-pressed', 'true')
     expect(session.getProductionSettings()).toEqual(shared)
   })
@@ -2213,19 +2313,46 @@ describe('ProductionView 开拍链路(按卷)', () => {
     const { fetchFn, calls } = fakeApi(() => [])
     renderView(session, entityStore, { fetchFn })
 
-    // 画幅使用带方向图标的选项;能力之外的画幅/4K/Pro 保留但禁用。
+    // 模式、画幅、分辨率各有独立 toolbar 菜单;能力之外的画幅/4K/Pro 保留但禁用。
     const shootNode = await screen.findByTestId(`flow-shoot-node-${roll.id}`)
-    fireEvent.click(within(shootNode).getByTestId(`flow-shoot-settings-${roll.id}`))
+    fireEvent.click(within(shootNode).getByTestId(`flow-shoot-aspect-trigger-${roll.id}`))
     const aspectOption = await screen.findByTestId(`flow-shoot-aspect-${roll.id}-9:16`)
     expect(aspectOption).toHaveAttribute('aria-label', '竖屏 9:16')
-    expect(screen.getByTestId(`flow-shoot-aspect-${roll.id}-4:3`)).toBeDisabled()
-    expect(screen.getByTestId(`flow-shoot-resolution-${roll.id}-4k`)).toBeDisabled()
+    expect(aspectOption.closest('[data-slot="dropdown-menu-positioner"]')).toHaveAttribute(
+      'data-collision-boundary',
+      'custom',
+    )
+    expect(screen.getByTestId(`flow-shoot-aspect-${roll.id}-4:3`)).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    fireEvent.click(aspectOption)
+
+    fireEvent.click(within(shootNode).getByTestId(`flow-shoot-resolution-trigger-${roll.id}`))
+    const resolutionOption = screen.getByTestId(`flow-shoot-resolution-${roll.id}-4k`)
+    expect(resolutionOption).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    expect(resolutionOption.closest('[data-slot="dropdown-menu-positioner"]')).toHaveAttribute(
+      'data-collision-boundary',
+      'custom',
+    )
     expect(screen.queryByTestId(`flow-shoot-resolution-${roll.id}-480p`)).not.toBeInTheDocument()
-    expect(screen.getByTestId(`flow-shoot-model-${roll.id}-pro`)).toBeDisabled()
+
+    fireEvent.click(within(shootNode).getByTestId(`flow-shoot-toolbar-model-${roll.id}`))
+    const modeOption = screen.getByTestId(`flow-shoot-model-${roll.id}-pro`)
+    expect(modeOption).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    expect(modeOption.closest('[data-slot="dropdown-menu-positioner"]')).toHaveAttribute(
+      'data-collision-boundary',
+      'custom',
+    )
     expect(screen.getByTestId(`flow-shoot-model-${roll.id}-standard`)).toHaveAttribute('aria-pressed', 'true')
     expect(screen.queryByTestId(`flow-shoot-continuity-${roll.id}`)).not.toBeInTheDocument()
     expect(screen.queryByTestId(`flow-shoot-keyframe-${roll.id}`)).not.toBeInTheDocument()
-    fireEvent.click(aspectOption)
 
     expect(await screen.findByTestId(`flow-shoot-ready-${roll.id}`)).toBeInTheDocument()
     fireEvent.click(screen.getByTestId(`flow-shoot-${roll.id}`))
@@ -2287,13 +2414,15 @@ describe('ProductionView 开拍链路(按卷)', () => {
     const { fetchFn, calls } = fakeApi(() => [], providers)
     renderView(session, entityStore, { fetchFn })
 
-    fireEvent.click(await screen.findByTestId(`flow-shoot-settings-${roll.id}`))
+    const shootNode = await screen.findByTestId(`flow-shoot-node-${roll.id}`)
+    fireEvent.click(within(shootNode).getByTestId(`flow-shoot-toolbar-model-${roll.id}`))
     const pro = await screen.findByTestId(`flow-shoot-model-${roll.id}-pro`)
-    expect(pro).toBeEnabled()
+    expect(pro).not.toHaveAttribute('aria-disabled', 'true')
     expect(pro).toHaveTextContent('seedance-pro-v1')
     fireEvent.click(pro)
-    const resolution4k = screen.getByTestId(`flow-shoot-resolution-${roll.id}-4k`)
-    expect(resolution4k).toBeEnabled()
+    fireEvent.click(within(shootNode).getByTestId(`flow-shoot-resolution-trigger-${roll.id}`))
+    const resolution4k = await screen.findByTestId(`flow-shoot-resolution-${roll.id}-4k`)
+    expect(resolution4k).not.toHaveAttribute('aria-disabled', 'true')
     fireEvent.click(resolution4k)
     fireEvent.click(screen.getByTestId(`flow-shoot-${roll.id}`))
 
@@ -2369,11 +2498,30 @@ describe('ProductionView 开拍链路(按卷)', () => {
     renderView(session, entityStore, { fetchFn })
 
     // rollA 的成片区渲染选中版本(未显式选择时回落到最新成功版本)。
-    expect(await screen.findByTestId(`flow-video-${rollA.id}`)).toHaveAttribute(
+    const video = await screen.findByTestId(`flow-video-${rollA.id}`)
+    expect(video).toHaveAttribute(
       'src',
       '/api/assets/asset_vid1',
     )
     const shootA = screen.getByTestId(`flow-shoot-node-${rollA.id}`)
+    const titleRow = within(shootA).getByTestId(`flow-shoot-node-${rollA.id}-title-row`)
+    expect(within(titleRow).getByTestId(`flow-shoot-completed-${rollA.id}`)).toHaveAttribute(
+      'aria-label',
+      '已成片',
+    )
+    expect(within(shootA).getByTestId(`flow-video-play-${rollA.id}`)).toHaveAttribute(
+      'aria-label',
+      '播放视频',
+    )
+    expect(within(shootA).getByTestId(`flow-shoot-reshoot-${rollA.id}`)).toHaveTextContent(
+      '重新拍摄',
+    )
+    // 成片后 toolbar 只保留参数与辅助动作,重新拍摄入口移到预览右下角。
+    expect(
+      within(within(shootA).getByTestId(`flow-shoot-node-${rollA.id}-toolbar`)).queryByTestId(
+        `flow-shoot-${rollA.id}`,
+      ),
+    ).not.toBeInTheDocument()
     const versionsToggle = within(shootA).getByRole('button', {
       name: /历史版本\(1\).*当前 V1/,
     })
@@ -3057,6 +3205,10 @@ describe('ProductionView 图片节点', () => {
     expect(ratio.querySelector('[data-aspect-ratio-glyph]')).toBeNull()
     fireEvent.click(ratio)
     const wideOption = await screen.findByTestId('image-aspect-option-pimage_1-16:9')
+    expect(wideOption.closest('[data-slot="dropdown-menu-positioner"]')).toHaveAttribute(
+      'data-collision-boundary',
+      'custom',
+    )
     const landscapeGlyph = wideOption.querySelector('[data-aspect-ratio-glyph="16:9"]')
     expect(landscapeGlyph).not.toBeNull()
     expect(landscapeGlyph).toHaveClass('size-6', 'rounded-[8px]', 'bg-muted/55')
@@ -3077,6 +3229,74 @@ describe('ProductionView 图片节点', () => {
       prompt: '宽幅雨夜霓虹',
       size: { width: 1920, height: 1080 },
     })
+  })
+
+  test('工具栏下拉选项打开后不会被 hover 延时隐藏', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      aspectRatio: '9:16',
+      imageNodes: [imageNode()],
+    })
+    renderView(session, entityStore, fakeApi(() => []))
+
+    const node = await screen.findByTestId('flow-image-node-pimage_1')
+    fireEvent.mouseEnter(node)
+    const toolbar = screen.getByTestId('flow-image-node-pimage_1-toolbar')
+    fireEvent.mouseLeave(node)
+    fireEvent.mouseEnter(toolbar)
+    const trigger = within(toolbar).getByRole('button', { name: '图片生成画幅' })
+    await act(async () => {
+      fireEvent.pointerDown(trigger, { pointerType: 'mouse', button: 0 })
+      fireEvent.mouseDown(trigger, { button: 0 })
+      fireEvent.mouseUp(trigger, { button: 0 })
+      fireEvent.click(trigger, { detail: 1 })
+      await new Promise((resolve) => window.setTimeout(resolve, 0))
+    })
+    const option = await screen.findByTestId('image-aspect-option-pimage_1-16:9')
+    expect(trigger).toHaveAttribute('data-popup-open')
+
+    await act(async () => {
+      fireEvent.blur(trigger, { relatedTarget: option })
+      fireEvent.mouseLeave(toolbar)
+      await new Promise((resolve) => window.setTimeout(resolve, 180))
+    })
+    expect(option).toBeInTheDocument()
+    expect(toolbar).toBeInTheDocument()
+  })
+
+  test('工具栏下拉选项支持鼠标完整点击与键盘打开', async () => {
+    const { session, entityStore } = makeWorld()
+    addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [imageNode()],
+    })
+    renderView(session, entityStore)
+
+    const node = await screen.findByTestId('flow-image-node-pimage_1')
+    fireEvent.mouseEnter(node)
+    const trigger = within(screen.getByTestId('flow-image-node-pimage_1-toolbar')).getByRole(
+      'button',
+      { name: '图片生成画幅' },
+    )
+    await act(async () => {
+      fireEvent.pointerDown(trigger, { pointerType: 'mouse', button: 0 })
+      fireEvent.mouseDown(trigger, { button: 0 })
+      fireEvent.mouseUp(trigger, { button: 0 })
+      fireEvent.click(trigger, { detail: 1 })
+    })
+    expect(await screen.findByTestId('image-aspect-option-pimage_1-16:9')).toBeInTheDocument()
+
+    fireEvent.keyDown(trigger, { key: 'Escape' })
+    await waitFor(() =>
+      expect(screen.queryByTestId('image-aspect-option-pimage_1-16:9')).not.toBeInTheDocument(),
+    )
+    await act(async () => {
+      trigger.focus()
+      fireEvent.keyDown(trigger, { key: 'Enter' })
+      fireEvent.click(trigger, { detail: 0 })
+    })
+    expect(await screen.findByTestId('image-aspect-option-pimage_1-16:9')).toBeInTheDocument()
   })
 
   test('图片卡片按原图实际比例显示,不跟随生成画幅', async () => {
@@ -3435,7 +3655,7 @@ describe('ProductionView 图片节点自动参考', () => {
   }
 
   test('启用图片手动连线并保留固定参考线', async () => {
-    const { session, entityStore } = readyImageWorld()
+    const { session, entityStore, roll } = readyImageWorld()
     renderView(session, entityStore)
 
     expect(await screen.findByTestId('react-flow')).toHaveAttribute('data-nodes-connectable', 'true')
@@ -3450,19 +3670,73 @@ describe('ProductionView 图片节点自动参考', () => {
       'true',
     )
     expect(screen.getByTestId('rf-node-roll')).toHaveAttribute('data-connectable', 'false')
-    expect(screen.getByTestId('rf-node-shoot')).toHaveAttribute('data-connectable', 'false')
-    expect(screen.getByTestId('rf-edge-image:pimage_1->shoot')).toBeInTheDocument()
+    expect(screen.getByTestId('rf-node-shoot')).toHaveAttribute('data-connectable', 'true')
+    const shootNode = screen.getByTestId('rf-node-shoot')
+    expect(within(shootNode).getByTestId('shoot-input-image-shoot')).toBeInTheDocument()
+    expect(
+      within(within(shootNode).getByTestId('shoot-input-image-shoot')).getByTestId(
+        'handle-visual-left',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByTestId('rf-edge-image:pimage_1->shoot')).not.toBeInTheDocument()
     expect(screen.queryByTestId('rf-edge-image:pimage_2->shoot')).not.toBeInTheDocument()
+    const imageToShoot = screen.getByTestId('rf-connect-image:pimage_1->shoot')
+    expect(imageToShoot).toHaveAttribute('data-valid', 'true')
+    fireEvent.click(imageToShoot)
+    await waitFor(() =>
+      expect(session.getProductionRoll(roll.id)?.shootReferenceNodeIds).toEqual([
+        'image:pimage_1',
+      ]),
+    )
+    const shootEdge = screen.getByTestId('rf-edge-image:pimage_1->shoot')
+    expect(shootEdge).toHaveAttribute('data-target-handle', 'image')
+    expect(shootEdge).toHaveAttribute('data-deletable', 'true')
+    expect(screen.getByTestId('rf-connect-image:pimage_1->shoot')).toHaveAttribute(
+      'data-valid',
+      'false',
+    )
+    expect(screen.getByTestId('rf-connect-character:character_001->shoot')).toHaveAttribute(
+      'data-valid',
+      'false',
+    )
+    fireEvent.click(within(shootEdge).getByRole('button', { name: '删除连线' }))
+    await waitFor(() =>
+      expect(session.getProductionRoll(roll.id)?.shootReferenceNodeIds).toEqual([]),
+    )
+    expect(screen.queryByTestId('rf-edge-image:pimage_1->shoot')).not.toBeInTheDocument()
     expect(screen.getByTestId('rf-edge-roll->shoot')).toHaveAttribute('data-deletable', 'false')
     for (const edgeId of [
       'location:location_001->shoot',
       'character:character_001->shoot',
     ]) {
       const edge = screen.getByTestId(`rf-edge-${edgeId}`)
-      expect(edge).toHaveAttribute('data-selectable', 'false')
-      expect(edge).toHaveAttribute('data-deletable', 'false')
-      expect(within(edge).queryByRole('button', { name: '删除连线' })).not.toBeInTheDocument()
+      expect(edge).toHaveAttribute('data-selectable', 'true')
+      expect(edge).toHaveAttribute('data-deletable', 'true')
+      expect(within(edge).getByRole('button', { name: '删除连线' })).toBeInTheDocument()
     }
+    fireEvent.click(
+      within(screen.getByTestId('rf-edge-character:character_001->shoot')).getByRole('button', {
+        name: '删除连线',
+      }),
+    )
+    await waitFor(() =>
+      expect(session.getProductionRoll(roll.id)?.shootExcludedNodeIds).toEqual([
+        'character:character_001',
+      ]),
+    )
+    expect(screen.queryByTestId('rf-edge-character:character_001->shoot')).not.toBeInTheDocument()
+    expect(screen.getByTestId('rf-connect-character:character_001->shoot')).toHaveAttribute(
+      'data-valid',
+      'true',
+    )
+    fireEvent.click(screen.getByTestId('rf-connect-character:character_001->shoot'))
+    await waitFor(() =>
+      expect(session.getProductionRoll(roll.id)?.shootExcludedNodeIds).toEqual([]),
+    )
+    expect(screen.getByTestId('rf-edge-character:character_001->shoot')).toHaveAttribute(
+      'data-target-handle',
+      'character',
+    )
   })
 
   test('图片节点提供四类接入点,手动连线可编辑', async () => {
@@ -3594,6 +3868,39 @@ describe('ProductionView 图片节点自动参考', () => {
 
     const location = screen.getByTestId('flow-location-location_001')
     expect(within(location).getByTestId('rf-handle-source')).toBeInTheDocument()
+  })
+
+  test('多类型入口未聚焦时汇到边线同一点,聚焦后回到各自类型位置', async () => {
+    const { session, entityStore } = readyImageWorld()
+    renderView(session, entityStore)
+
+    const image = await screen.findByTestId('flow-image-node-pimage_2')
+    const imageOffsets = ['text', 'image', 'character', 'location', 'prop'].map((kind) =>
+      Number.parseFloat(
+        within(image).getByTestId(`image-input-${kind}-pimage_2`).style.getPropertyValue(
+          '--port-collapse-y',
+        ),
+      ),
+    )
+    expect(imageOffsets).toEqual([68, 34, 0, -34, -68])
+    for (const kind of ['text', 'image', 'character', 'location', 'prop']) {
+      expect(within(image).getByTestId(`image-input-${kind}-pimage_2`)).toHaveClass(
+        'group-data-[flow-expanded=false]/flow:[transform:translateY(var(--port-collapse-y,0px))]',
+      )
+    }
+    expect(image).toHaveAttribute('data-flow-expanded', 'false')
+    fireEvent.mouseEnter(image)
+    expect(image).toHaveAttribute('data-flow-expanded', 'true')
+
+    const shoot = screen.getByTestId('rf-node-shoot')
+    const shootOffsets = ['roll', 'image', 'character', 'location'].map((kind) =>
+      Number.parseFloat(
+        within(shoot).getByTestId(`shoot-input-${kind}-shoot`).style.getPropertyValue(
+          '--port-collapse-y',
+        ),
+      ),
+    )
+    expect(shootOffsets).toEqual([51, 17, -17, -51])
   })
 
   test('靠近卡片 28px 内显示连线点,离开 44px 才隐藏', async () => {
@@ -3823,8 +4130,12 @@ describe('ProductionView 图片节点自动参考', () => {
     ).toEqual(['image:pimage_1'])
   })
 
-  test('分镜生图与视频开拍追加去重图片,首帧仍来自分镜', async () => {
+  test('分镜生图使用全部图片,视频开拍只使用显式连到拍摄节点的图片', async () => {
     const { session, entityStore, roll, shot, providers } = readyImageWorld()
+    session.upsertProductionRoll({
+      ...roll,
+      shootReferenceNodeIds: ['image:pimage_4'],
+    })
     const api = fakeApi(() => [], providers, 10)
     renderView(session, entityStore, api)
     fireEvent.click(await screen.findByTestId(`flow-shot-gen-${shot.id}`))
@@ -3838,11 +4149,48 @@ describe('ProductionView 图片节点自动参考', () => {
     fireEvent.click(await screen.findByTestId(`flow-shoot-${roll.id}`))
     await waitFor(() => expect(api.calls.some((call) => call.url.endsWith('/video-gen/jobs'))).toBe(true))
     const videoRequest = api.calls.find((call) => call.url.endsWith('/video-gen/jobs'))?.body
-    expect(videoRequest?.referenceImageAssetIds).toEqual(['asset_loc', 'asset_avatar', 'asset_extra_1', 'asset_extra_2'])
+    expect(videoRequest?.referenceImageAssetIds).toEqual(['asset_loc', 'asset_avatar', 'asset_extra_2'])
     expect((videoRequest?.brief as { references: string[] }).references).toEqual([
-      '场地「旧货码头」堪景图', '角色「林萧」形象图', '图片「红色雨伞」', '图片「码头细节」',
+      '场地「旧货码头」堪景图', '角色「林萧」形象图', '图片「码头细节」',
     ])
     expect(videoRequest?.firstFrameAssetId).toBe('asset_first_frame')
+  })
+
+  test('文本连线追加视频提示词,断开的素材不参与开拍检查与请求', async () => {
+    const { session, entityStore, roll, providers } = readyImageWorld()
+    const character = entityStore.getCharacter('character_001')!
+    entityStore.upsertCharacter({ ...character, avatarAssetId: undefined })
+    session.upsertProductionRoll({
+      ...roll,
+      textNodes: [
+        {
+          id: 'ptext_1' as ProductionTextNode['id'],
+          text: '镜头缓慢推进,雨水打在玻璃上',
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+      shootReferenceNodeIds: ['text:ptext_1'],
+      shootExcludedNodeIds: ['character:character_001'],
+    })
+    const api = fakeApi(() => [], providers, 10)
+    renderView(session, entityStore, api)
+
+    expect(await screen.findByTestId(`flow-shoot-ready-${roll.id}`)).toBeInTheDocument()
+    expect(screen.getByTestId('rf-edge-text:ptext_1->shoot')).toHaveAttribute(
+      'data-target-handle',
+      'text',
+    )
+    expect(screen.queryByTestId('rf-edge-character:character_001->shoot')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByTestId(`flow-shoot-${roll.id}`))
+    await waitFor(() =>
+      expect(api.calls.some((call) => call.url.endsWith('/video-gen/jobs'))).toBe(true),
+    )
+    const videoRequest = api.calls.find((call) => call.url.endsWith('/video-gen/jobs'))?.body
+    expect(videoRequest?.prompt).toContain('镜头缓慢推进,雨水打在玻璃上')
+    expect(videoRequest?.referenceImageAssetIds).toEqual(['asset_loc'])
+    expect((videoRequest?.brief as { characters?: unknown[] }).characters).toEqual([])
   })
 
   test('模型不能混用参考与帧时清空外观参考并保留首帧和关键帧', async () => {
