@@ -241,6 +241,65 @@ test('character 服化道字段 round-trip via HTTP', async () => {
   expect(res.json()).toEqual({ characters: [withStyling] })
 })
 
+test('character looks keep one default and legacy styling saves update the current default', async () => {
+  for (const id of ['look_asset_a', 'look_asset_b', 'look_asset_c']) {
+    await seedAsset(id, 'character_styling', 'w-styling')
+  }
+  const base = { id: 'char_looks', name: '林晚', color: 'slate', createdAt: 10 }
+  expect((await putCharacter('w-styling', {
+    ...base,
+    stylingAssetId: 'look_asset_a',
+    stylingNote: '初始造型',
+  })).statusCode).toBe(204)
+
+  let looks = (await app.inject({
+    method: 'GET',
+    url: '/api/dramas/w-styling/characters/char_looks/looks',
+  })).json().looks as { id: string; isDefault: boolean; assets: { assetId: string }[] }[]
+  expect(looks).toHaveLength(1)
+  expect(looks[0]).toMatchObject({
+    id: 'look_default_char_looks',
+    isDefault: true,
+    assets: [{ assetId: 'look_asset_a' }],
+  })
+
+  const alt = await app.inject({
+    method: 'PUT',
+    url: '/api/dramas/w-styling/characters/char_looks/looks/look_alt',
+    payload: {
+      name: '雨夜造型',
+      stylingNote: '湿发风衣',
+      isDefault: true,
+      assets: [{ assetId: 'look_asset_b', role: 'reference', sortOrder: 0 }],
+    },
+  })
+  expect(alt.statusCode).toBe(200)
+  looks = (await app.inject({
+    method: 'GET',
+    url: '/api/dramas/w-styling/characters/char_looks/looks',
+  })).json().looks
+  expect(looks.filter((look) => look.isDefault)).toHaveLength(1)
+  expect(looks.find((look) => look.isDefault)?.id).toBe('look_alt')
+
+  // Saving the legacy character fields must update the current default look,
+  // not create a second default or fail the partial unique index.
+  expect((await putCharacter('w-styling', {
+    ...base,
+    stylingAssetId: 'look_asset_c',
+    stylingNote: '最终造型',
+  })).statusCode).toBe(204)
+  looks = (await app.inject({
+    method: 'GET',
+    url: '/api/dramas/w-styling/characters/char_looks/looks',
+  })).json().looks
+  expect(looks.filter((look) => look.isDefault)).toHaveLength(1)
+  expect(looks.find((look) => look.isDefault)).toMatchObject({
+    id: 'look_alt',
+    stylingNote: '最终造型',
+  })
+  expect(looks.find((look) => look.isDefault)?.assets.some((asset) => asset.assetId === 'look_asset_c')).toBe(true)
+})
+
 test('PUT /characters/:id upserts (overwrites existing row)', async () => {
   const put = await app.inject({
     method: 'PUT',

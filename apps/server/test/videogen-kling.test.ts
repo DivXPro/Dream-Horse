@@ -156,7 +156,7 @@ describe('kling video provider (4 Flash / 4.0)', () => {
     expect(body.contents[3]).toEqual({ type: 'feature_video', url: 'https://my.host/feat', id: 'video_1' })
     expect(body.contents[4]).toEqual({ type: 'base_video', url: 'https://my.host/base', id: 'base_1' })
     expect(body.contents[5]).toEqual({ type: 'element', element_id: 'el_1', id: 'element_1' })
-    expect(body.contents[6]).toEqual({ type: 'voice', voice_id: 'vc_1', id: 'voice_1' })
+    expect(body.contents[6]).toEqual({ type: 'voice', voice_id: 'vc_1', id: '1' })
     expect(body.settings.aspect_ratio).toBe('adaptive')
     const prompt = body.contents[0].text as string
     expect(prompt).toContain('Avoid: 模糊')
@@ -165,7 +165,7 @@ describe('kling video provider (4 Flash / 4.0)', () => {
     expect(prompt).toContain('@video_1=参考视频 1')
     expect(prompt).toContain('@base_1=待编辑视频')
     expect(prompt).toContain('@element_1=主体 1')
-    expect(prompt).toContain('@voice_1=音色 1')
+    expect(prompt).toContain('@1=音色 1')
   })
 
   test('omni honours an explicit aspect ratio', async () => {
@@ -180,6 +180,22 @@ describe('kling video provider (4 Flash / 4.0)', () => {
     )
     const body = JSON.parse(String(calls[0]!.init.body))
     expect(body.settings.aspect_ratio).toBe('9:16')
+  })
+
+  test('compiled prompt includes the negative instruction exactly once', async () => {
+    const { fetchFn, calls } = fakeFetch(subOk)
+    const p = createKlingVideoProvider({ apiKey: 'k', fetchFn })
+    const request = baseRequest({
+      options: { negativePrompt: '模糊' },
+      subjects: [{ id: 'el_1', label: '主体「林萧」' }],
+    })
+    const compiled = p.compilePrompt!(request)
+    expect(compiled.prompt).toContain('Avoid: 模糊')
+
+    await p.generate({ ...request, compiled, prompt: compiled.prompt })
+    const body = JSON.parse(String(calls[0]!.init.body))
+    const prompt = body.contents[0].text as string
+    expect(prompt.match(/Avoid: 模糊/g)).toHaveLength(1)
   })
 
   test('resolution snaps 480p→720p / 4k→1080p, ratio 21:9 is kept', async () => {

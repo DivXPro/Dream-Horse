@@ -9,10 +9,21 @@ import {
   type VideoGenProviderDto,
 } from './api.js'
 
-/** How often running jobs are re-fetched (the server lazy-polls on read). */
+/** How often active jobs are re-fetched (the server lazy-polls on read). */
 const POLL_MS = 2000
 /** Jobs fetched per refresh; the list endpoint clamps to 100 server-side. */
 const LIST_LIMIT = 100
+
+const ACTIVE_JOB_STATUSES = new Set<VideoGenJobDto['status']>([
+  'queued',
+  'preparing_subject',
+  'submitting_video',
+  'running',
+])
+
+function isActiveJob(job: VideoGenJobDto): boolean {
+  return ACTIVE_JOB_STATUSES.has(job.status)
+}
 
 /** Per-shot view of the job list (what a canvas card renders). */
 export type ShotVideoState = {
@@ -120,12 +131,12 @@ export function useVideoGenJobs(config: VideoGenClientConfig | null) {
   }, [baseUrl, dramaId, refresh])
 
   // Poll only while something can still advance.
-  const hasRunning = jobs.some((job) => job.status === 'running')
+  const hasActive = jobs.some(isActiveJob)
   useEffect(() => {
-    if (!hasRunning) return
+    if (!hasActive) return
     const timer = setInterval(() => void refresh(), POLL_MS)
     return () => clearInterval(timer)
-  }, [hasRunning, refresh])
+  }, [hasActive, refresh])
 
   const createJob = useCallback(async (
     body: CreateVideoJobBody,
@@ -151,7 +162,7 @@ export function useVideoGenJobs(config: VideoGenClientConfig | null) {
     }
     const map = new Map<string, ShotVideoState>()
     for (const [shotId, list] of grouped) {
-      const activeJob = list.find((job) => job.status === 'running') ?? null
+      const activeJob = list.find(isActiveJob) ?? null
       const succeeded = list.find((job) => job.status === 'succeeded' && job.assetIds?.length)
       const latestFailed = list.find((job) => job.status === 'failed') ?? null
       // A failure older than the latest success is stale — don't surface it.
@@ -178,7 +189,7 @@ export function useVideoGenJobs(config: VideoGenClientConfig | null) {
   // shotId. New jobs group by rollId; legacy jobs (no rollId) group by sceneId
   // and surface on that scene's FIRST roll (stateForRoll's legacySceneId).
   const summarizeRollJobs = (list: VideoGenJobDto[]): SceneVideoState => {
-    const activeJob = list.find((job) => job.status === 'running') ?? null
+    const activeJob = list.find(isActiveJob) ?? null
     const succeededJobs = list.filter((job) => job.status === 'succeeded' && job.assetIds?.length)
     const latestFailed = list.find((job) => job.status === 'failed') ?? null
     const latestSucceeded = succeededJobs[0] ?? null

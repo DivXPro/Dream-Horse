@@ -7,7 +7,13 @@
 
 import type { VideoBrief } from './brief'
 
-export type VideoGenJobStatus = 'queued' | 'running' | 'succeeded' | 'failed'
+export type VideoGenJobStatus =
+  | 'queued'
+  | 'preparing_subject'
+  | 'submitting_video'
+  | 'running'
+  | 'succeeded'
+  | 'failed'
 
 /** Persisted request fields the UI reads back (frame bytes never persist). */
 export type VideoGenJobRequest = {

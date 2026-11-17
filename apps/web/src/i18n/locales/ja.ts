@@ -1500,7 +1500,7 @@ export const ja: typeof zhCN = {
     resources: {
       title: '動画リソース',
       description:
-        'ビジュアル画像や衣装・メイク写真から主体を作成し、5〜30 秒のクリーンな音声で声質を作成します。動画撮影時に自動で使われます。',
+        '人物主体は初回撮影時にオンデマンドで登録されます。人物や造型の保存では Provider を呼びません。5〜30 秒のクリーンな音声で声質を作成できます。',
       subject: '主体',
       subjectNeedsImages: 'ビジュアル画像 + 衣装・メイク写真（または三面図）が必要',
       subjectHint: 'キャラクター画像が最低 2 枚必要です（ビジュアル画像 + 衣装・メイク写真/三面図）。',
@@ -1578,9 +1578,22 @@ export const ja: typeof zhCN = {
       setDefault: 'デフォルトに設定',
       notCreated: 'まだ作成されていません。',
       status: {
+        queued: '待機中',
         processing: '生成中…',
         succeeded: '準備完了',
         failed: '失敗',
+      },
+      subjectStatus: {
+        hint: '既定の造型と画像内容から自動判定します。素材や Provider 設定が変わると、次回撮影時に再登録します。',
+        notRegistered: '未登録',
+        ready: '主体準備完了',
+        stale: '素材が更新されました',
+        registering: '登録中',
+        failed: '登録失敗',
+        retry: '登録を再試行',
+        providerUnavailable: 'この Provider は人物主体に対応していません。撮影時は通常の参照画像を使用します。',
+        noLook: '既定の造型がありません。',
+        needsImages: '主体の登録には画像が 2 枚以上必要です。撮影時は通常の参照画像を使用します。',
       },
       characterRef: 'キャラクター「{{name}}」',
       voiceName: '{{name}}の声質',

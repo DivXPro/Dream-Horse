@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNotNull, or } from 'drizzle-orm'
 import { createId } from '@dreamloom/script-core'
 import type { Db } from '../db/index.js'
 import { assets, characters, videoGenJobs, videoProviderResources } from '../db/schema.js'
@@ -6,14 +6,19 @@ import { REFERENCE_AUDIO_MAX_BYTES, storeAsset } from '../storage/assets.js'
 import type { ObjectStorage } from '../storage/types.js'
 import type { GenJobAdvancer } from '../genjobs.js'
 import { templateComposer, type VideoBrief, type VideoBriefCharacter } from './compose.js'
+import { readDefaultLook } from '../entities/looks.js'
 import { isVideoGenError, VideoGenError } from './errors.js'
 import { extractLastFrame } from './frames.js'
 import type { VideoGenEnvConfig } from './index.js'
+import { VideoGenResourceService } from './resources.js'
+import { selectSubjectImages } from './subjects.js'
 import { VIDEO_GEN_OPERATIONS, VIDEO_GEN_PROVIDER_IDS } from './types.js'
 import type {
+  VideoGenCapabilities,
   VideoGenFrameRef,
   VideoGenMode,
   VideoGenOperation,
+  VideoGenProvider,
   VideoGenRequest,
   VideoGenResolution,
   VideoGenResult,
@@ -53,6 +58,18 @@ function toDto(row: JobRow): JobDto {
   }
 }
 
+export type PersistedSubjectBinding = {
+  characterId: string
+  lookId: string | null
+  resourceId?: string
+  sourceRevision?: string
+  externalId?: string
+  /** Ordered identity/look assets used to register this subject. */
+  sourceAssets?: { assetId: string; label: string }[]
+  /** Set when this character fell back to ordinary reference images. */
+  degradedReason?: string
+}
+
 /** Normalized request fields persisted on the job row (frame bytes stay out). */
 type PersistedRequest = Omit<
   VideoGenRequest,
@@ -79,6 +96,8 @@ type PersistedRequest = Omit<
   keyframeAssetIds?: string[]
   /** Reference images sent to Omni-style providers (auto or explicit). */
   referenceImageAssetIds?: string[]
+  /** Labels parallel to referenceImageAssetIds (audit + re-submit). */
+  referenceImageLabels?: string[]
   /** feature_video asset ids. */
   referenceVideoAssetIds?: string[]
   /** reference_audio asset ids. */
@@ -90,8 +109,18 @@ type PersistedRequest = Omit<
   voiceIds?: string[]
   /** Video task intent (generate/edit/extend). */
   videoOperation?: VideoGenOperation
+  /** Whether the caller supplied aspectRatio; adapters may prefer 'adaptive'. */
+  aspectRatioExplicit?: boolean
   /** Whether brief materials were auto-promoted to reference images. */
   autoReferences?: boolean
+  /** Resolved subject plan; preparation advances these resource ids. */
+  subjectBindings?: PersistedSubjectBinding[]
+  /** Auto-bound succeeded voices (default voice only; never auto-created). */
+  voiceBindings?: { id: string; label: string; characterId?: string }[]
+  /** Voice samples injected as reference audio when the provider has no native voice slot. */
+  autoAudioBindings?: { assetId: string; label: string; characterId: string }[]
+  /** Per-character subject degradation reasons (also mirrored into brief.note). */
+  subjectDegraded?: string[]
   /** Keyframes were capped at the provider limit (first N-1 + last kept). */
   keyframesTruncated?: boolean
   /** How many keyframes actually survived the cap (drives the UI notice copy). */
@@ -126,6 +155,9 @@ const BRIEF_NOTE_MAX = 200
 export type ProductionLevel = 'classic' | 'ultra'
 const PRODUCTION_LEVELS: ProductionLevel[] = ['classic', 'ultra']
 
+/** 主体注册准备时限:超过后按任务策略降级为普通参考图。 */
+const SUBJECT_PREPARE_TIMEOUT_MS = 10 * 60_000
+
 /**
  * 院线级 model per provider; classic stays at the provider's own default.
  * Override per provider via VIDEO_GEN_ULTRA_MODEL_<ID> (id uppercased,
@@ -152,6 +184,50 @@ function briefString(value: unknown, field: string, max: number): string | undef
     throw new VideoGenError('INVALID_REQUEST', `brief.${field} must be a string of at most ${max} chars`)
   }
   return value
+}
+
+/**
+ * Subject fallback: add the character's identity/look images as ordinary
+ * reference images, respecting the provider's image limits. The reason is
+ * already recorded in the job note/audit; this only restores capability.
+ */
+function addDegradedReferences(
+  persisted: PersistedRequest,
+  binding: PersistedSubjectBinding,
+  character: VideoBriefCharacter | undefined,
+  _reason: string,
+  caps: VideoGenCapabilities | undefined,
+): void {
+  if (!caps) return
+  const maxReferenceImages = caps.maxReferenceImages ?? 0
+  if (maxReferenceImages === 0) return
+  const maxTotalImages = caps.maxTotalImages
+  const cap = Math.max(
+    0,
+    Math.min(
+      maxReferenceImages,
+      maxTotalImages !== undefined
+        ? maxTotalImages - (persisted.keyframeAssetIds?.length ?? 0)
+        : maxReferenceImages,
+    ),
+  )
+  const assetIds = [...(persisted.referenceImageAssetIds ?? [])]
+  const labels = [...(persisted.referenceImageLabels ?? [])]
+  const push = (assetId: string | undefined, label: string) => {
+    if (!assetId || assetIds.includes(assetId) || assetIds.length >= cap) return
+    assetIds.push(assetId)
+    labels.push(label)
+  }
+  if (binding.sourceAssets && binding.sourceAssets.length > 0) {
+    for (const asset of binding.sourceAssets) push(asset.assetId, asset.label)
+  } else if (character) {
+    // Compatibility for jobs persisted before sourceAssets was introduced.
+    push(character.avatarAssetId, `角色「${character.name}」形象图`)
+    push(character.stylingAssetId, `角色「${character.name}」定妆照(降级)`)
+  }
+  persisted.referenceImageAssetIds = assetIds
+  persisted.referenceImageLabels = labels
+  if (persisted.brief) persisted.brief.references = labels
 }
 
 /**
@@ -209,6 +285,7 @@ export function parseVideoBrief(value: unknown): VideoBrief {
     const occupation = briefString(c['occupation'], `characters[${index}].occupation`, BRIEF_NAME_MAX)
     const avatarAssetId = briefString(c['avatarAssetId'], `characters[${index}].avatarAssetId`, BRIEF_NAME_MAX)
     const stylingAssetId = briefString(c['stylingAssetId'], `characters[${index}].stylingAssetId`, BRIEF_NAME_MAX)
+    const lookName = briefString(c['lookName'], `characters[${index}].lookName`, BRIEF_NAME_MAX)
     if (appearance !== undefined) character.appearance = appearance
     if (bio !== undefined) character.bio = bio
     if (stylingNote !== undefined) character.stylingNote = stylingNote
@@ -216,6 +293,7 @@ export function parseVideoBrief(value: unknown): VideoBrief {
     if (occupation !== undefined) character.occupation = occupation
     if (avatarAssetId !== undefined) character.avatarAssetId = avatarAssetId
     if (stylingAssetId !== undefined) character.stylingAssetId = stylingAssetId
+    if (lookName !== undefined) character.lookName = lookName
     if (c['age'] !== undefined && c['age'] !== null) {
       if (typeof c['age'] !== 'number' || !Number.isFinite(c['age'])) {
         throw new VideoGenError('INVALID_REQUEST', `brief.characters[${index}].age must be a number`)
@@ -279,6 +357,35 @@ export function parseVideoBrief(value: unknown): VideoBrief {
       return label
     })
   }
+  const rawMaterialUsages = b['materialUsages']
+  let materialUsages: VideoBrief['materialUsages']
+  if (rawMaterialUsages !== undefined && rawMaterialUsages !== null) {
+    if (!Array.isArray(rawMaterialUsages) || rawMaterialUsages.length > BRIEF_REFERENCES_MAX) {
+      throw new VideoGenError(
+        'INVALID_REQUEST',
+        `brief.materialUsages must be an array of at most ${BRIEF_REFERENCES_MAX}`,
+      )
+    }
+    materialUsages = rawMaterialUsages.map((entry, index) => {
+      if (typeof entry !== 'object' || entry === null) {
+        throw new VideoGenError('INVALID_REQUEST', `brief.materialUsages[${index}] must be an object`)
+      }
+      const m = entry as Record<string, unknown>
+      const purpose = briefString(m['purpose'], `materialUsages[${index}].purpose`, BRIEF_NAME_MAX)
+      const scope = briefString(m['scope'], `materialUsages[${index}].scope`, BRIEF_NAME_MAX)
+      const assetId = briefString(m['assetId'], `materialUsages[${index}].assetId`, BRIEF_NAME_MAX)
+      const characterId = briefString(m['characterId'], `materialUsages[${index}].characterId`, BRIEF_NAME_MAX)
+      if (!purpose || !scope) {
+        throw new VideoGenError('INVALID_REQUEST', `brief.materialUsages[${index}] requires purpose and scope`)
+      }
+      return {
+        purpose,
+        scope,
+        ...(assetId !== undefined ? { assetId } : {}),
+        ...(characterId !== undefined ? { characterId } : {}),
+      }
+    })
+  }
   const note = briefString(b['note'], 'note', BRIEF_NOTE_MAX)
 
   return {
@@ -289,6 +396,7 @@ export function parseVideoBrief(value: unknown): VideoBrief {
     ...(artStyle !== undefined ? { artStyle } : {}),
     ...(shots !== undefined ? { shots } : {}),
     ...(references !== undefined ? { references } : {}),
+    ...(materialUsages !== undefined ? { materialUsages } : {}),
     ...(note !== undefined ? { note } : {}),
   }
 }
@@ -335,6 +443,491 @@ export class VideoGenService implements GenJobAdvancer {
       throw new VideoGenError('INVALID_REQUEST', `unknown provider "${id}"`)
     }
     return provider
+  }
+
+  private resources(): VideoGenResourceService {
+    return new VideoGenResourceService({ db: this.deps.db, config: this.deps.config })
+  }
+
+  /**
+   * Resolve each referenced character's default look to a subject version.
+   * Ready versions are bound immediately; missing versions are enqueued and
+   * the job waits in `preparing_subject`.
+   */
+  private async planSubjects(
+    dramaId: string,
+    provider: VideoGenProvider,
+    briefCharacters: (VideoBriefCharacter & { characterId: string })[],
+  ): Promise<{ bindings: PersistedSubjectBinding[]; degraded: string[] }> {
+    const maxSubjects = provider.capabilities.maxSubjects ?? 0
+    if (maxSubjects === 0 || !provider.resources?.createSubject) {
+      return { bindings: [], degraded: [] }
+    }
+    const bindings: PersistedSubjectBinding[] = []
+    const degraded: string[] = []
+    const seen = new Set<string>()
+    let subjectSlots = 0
+    const resourceService = this.resources()
+    for (const character of briefCharacters) {
+      if (seen.has(character.characterId)) continue
+      seen.add(character.characterId)
+      const row = (
+        await this.deps.db
+          .select({ name: characters.name, avatarAssetId: characters.avatarAssetId })
+          .from(characters)
+          .where(and(eq(characters.id, character.characterId), eq(characters.dramaId, dramaId)))
+      )[0]
+      if (!row) {
+        degraded.push(`角色「${character.name}」不存在,已降级为普通参考图`)
+        continue
+      }
+      const name = row.name
+      if (subjectSlots >= maxSubjects) {
+        degraded.push(`角色「${name}」超过主体上限,已降级为普通参考图`)
+        continue
+      }
+      const look = await readDefaultLook(this.deps.db, dramaId, character.characterId)
+      if (!look) {
+        degraded.push(`角色「${name}」没有默认造型,已降级为普通参考图`)
+        continue
+      }
+      const selection = selectSubjectImages({
+        ...(row.avatarAssetId ? { avatarAssetId: row.avatarAssetId } : {}),
+        lookAssets: look.assets,
+      })
+      if (!selection.ok) {
+        degraded.push(
+          selection.reason === 'no_images'
+            ? `角色「${name}」没有可用于主体的图片,已降级为普通参考图`
+            : `角色「${name}」主体至少需要两张图片,已降级为普通参考图`,
+        )
+        continue
+      }
+      const roleLabels = {
+        frontal: `角色「${name}」正面图`,
+        reference: `角色「${name}」定妆照`,
+        three_view: `角色「${name}」三视图`,
+      } as const
+      const sourceAssets: { assetId: string; label: string }[] = []
+      const sourceSeen = new Set<string>()
+      const pushSource = (assetId: string | null | undefined, label: string) => {
+        if (!assetId || sourceSeen.has(assetId)) return
+        sourceSeen.add(assetId)
+        sourceAssets.push({ assetId, label })
+      }
+      pushSource(row.avatarAssetId, `角色「${name}」形象图`)
+      for (const asset of look.assets) pushSource(asset.assetId, roleLabels[asset.role])
+      const ensured = await resourceService.ensureSubject({
+        dramaId,
+        providerId: provider.id,
+        characterId: character.characterId,
+        characterName: name,
+        lookId: look.id,
+        stylingNote: look.stylingNote,
+        frontalAssetId: selection.frontalAssetId,
+        referAssetIds: selection.referAssetIds,
+      })
+      const binding: PersistedSubjectBinding = {
+        characterId: character.characterId,
+        lookId: look.id,
+        ...(ensured.resourceId ? { resourceId: ensured.resourceId } : {}),
+        ...(ensured.sourceRevision ? { sourceRevision: ensured.sourceRevision } : {}),
+        ...(sourceAssets.length > 0 ? { sourceAssets } : {}),
+      }
+      if (ensured.state === 'ready' && ensured.externalId) {
+        binding.externalId = ensured.externalId
+        subjectSlots += 1
+      } else if (ensured.state === 'registering') {
+        subjectSlots += 1
+      } else {
+        binding.degradedReason = ensured.reason ?? '主体不可用'
+        degraded.push(`角色「${name}」主体不可用,已降级为普通参考图`)
+      }
+      bindings.push(binding)
+    }
+    return { bindings, degraded }
+  }
+
+  /**
+   * Rebuild a provider request from persisted ids. Used both at submit time and
+   * when a video job resumes after its subject finished registering.
+   */
+  private async resolveProviderRequest(input: {
+    dramaId: string
+    caps: VideoGenCapabilities
+    persisted: PersistedRequest
+    subjectRefs: { id: string; label: string; purpose?: string; scope?: string }[]
+    voiceRefs: { id: string; label: string }[]
+  }): Promise<VideoGenRequest> {
+    const { dramaId, caps, persisted } = input
+    const firstFrameAssetId = persisted.firstFrameAssetId
+    const lastFrameAssetId = persisted.lastFrameAssetId
+    const keyframeAssetIds = persisted.keyframeAssetIds ?? []
+    const referenceImageAssetIds = persisted.referenceImageAssetIds ?? []
+    const referenceVideoAssetIds = persisted.referenceVideoAssetIds ?? []
+    const referenceAudioAssetIds = persisted.referenceAudioAssetIds ?? []
+    const autoAudioBindings = persisted.autoAudioBindings ?? []
+    const autoAudioAssetIds = autoAudioBindings.map((binding) => binding.assetId)
+    const baseVideoAssetId = persisted.baseVideoAssetId
+    const referenceImageLabels = persisted.referenceImageLabels ?? []
+    const videoCount = referenceVideoAssetIds.length + (baseVideoAssetId ? 1 : 0)
+
+    const frameCache = new Map<string, VideoGenFrameRef>()
+    const loadAssetRow = async (assetId: string, kind: 'image' | 'video' | 'audio') => {
+      const rows = await this.deps.db
+        .select()
+        .from(assets)
+        .where(and(eq(assets.id, assetId), eq(assets.dramaId, dramaId)))
+      const row = rows[0]
+      if (!row) throw new VideoGenError('INVALID_REQUEST', `asset not found: ${assetId}`)
+      if (!row.mimeType.startsWith(`${kind}/`)) {
+        throw new VideoGenError(
+          'INVALID_REQUEST',
+          `asset ${assetId} is not ${kind === 'image' ? 'an image' : kind === 'video' ? 'a video' : 'an audio'} (${row.mimeType})`,
+        )
+      }
+      return row
+    }
+    const loadFrame = async (assetId: string): Promise<VideoGenFrameRef> => {
+      const cached = frameCache.get(assetId)
+      if (cached) return cached
+      const row = await loadAssetRow(assetId, 'image')
+      const data = await this.deps.storage.get(assetId)
+      if (data === null) throw new VideoGenError('INVALID_REQUEST', `frame asset file missing: ${assetId}`)
+      const frame = { mimeType: row.mimeType, data }
+      frameCache.set(assetId, frame)
+      return frame
+    }
+
+    for (const assetId of keyframeAssetIds) await loadAssetRow(assetId, 'image')
+    for (const assetId of referenceImageAssetIds) await loadAssetRow(assetId, 'image')
+    for (const assetId of referenceVideoAssetIds) await loadAssetRow(assetId, 'video')
+    for (const assetId of [...referenceAudioAssetIds, ...autoAudioAssetIds]) await loadAssetRow(assetId, 'audio')
+    if (baseVideoAssetId) await loadAssetRow(baseVideoAssetId, 'video')
+
+    const publicBaseUrl = this.deps.config.publicBaseUrl
+    const assetUrl = (assetId: string): string => {
+      if (!publicBaseUrl) {
+        throw new VideoGenError(
+          'PROVIDER_ERROR',
+          'reference videos/audios require reachable URLs: set VIDEO_GEN_PUBLIC_BASE_URL (or IMAGE_GEN_PUBLIC_BASE_URL) to a public address of this server',
+        )
+      }
+      return `${publicBaseUrl}/api/dramas/${encodeURIComponent(dramaId)}/assets/${assetId}`
+    }
+    const totalImages = keyframeAssetIds.length + referenceImageAssetIds.length
+    const needsRemoteUrls =
+      videoCount > 0 ||
+      (referenceAudioAssetIds.length + autoAudioAssetIds.length > 0 && caps.referenceAudioInput !== 'bytes') ||
+      (totalImages > 0 && caps.frameInput !== 'bytes')
+    if (publicBaseUrl === undefined && needsRemoteUrls) {
+      throw new VideoGenError(
+        'PROVIDER_ERROR',
+        'reference frames/videos require reachable URLs: set VIDEO_GEN_PUBLIC_BASE_URL (or IMAGE_GEN_PUBLIC_BASE_URL) to a public address of this server',
+      )
+    }
+
+    const firstFrame = firstFrameAssetId ? await loadFrame(firstFrameAssetId) : undefined
+    const lastFrame = lastFrameAssetId ? await loadFrame(lastFrameAssetId) : undefined
+    const keyframes =
+      caps.frameInput === 'bytes' && keyframeAssetIds.length > 0
+        ? await Promise.all(keyframeAssetIds.map((assetId) => loadFrame(assetId)))
+        : undefined
+    const referenceImages =
+      caps.frameInput === 'bytes' && referenceImageAssetIds.length > 0
+        ? await Promise.all(referenceImageAssetIds.map((assetId) => loadFrame(assetId)))
+        : undefined
+    const loadAudio = async (assetId: string) => {
+      const row = await loadAssetRow(assetId, 'audio')
+      const data = await this.deps.storage.get(assetId)
+      if (data === null) throw new VideoGenError('INVALID_REQUEST', `audio asset file missing: ${assetId}`)
+      return { mimeType: row.mimeType, data }
+    }
+    const referenceAudioData =
+      caps.referenceAudioInput === 'bytes' && referenceAudioAssetIds.length > 0
+        ? await Promise.all(referenceAudioAssetIds.map((assetId) => loadAudio(assetId)))
+        : undefined
+
+    const frameUrls = publicBaseUrl
+      ? {
+          ...(firstFrameAssetId ? { first: assetUrl(firstFrameAssetId) } : {}),
+          ...(lastFrameAssetId ? { last: assetUrl(lastFrameAssetId) } : {}),
+        }
+      : undefined
+    const keyframeUrls = publicBaseUrl && keyframeAssetIds.length > 0 ? keyframeAssetIds.map(assetUrl) : undefined
+    const referenceImageUrls =
+      publicBaseUrl && referenceImageAssetIds.length > 0 ? referenceImageAssetIds.map(assetUrl) : undefined
+    const referenceVideos = [
+      ...referenceVideoAssetIds.map((assetId, index) => ({
+        url: assetUrl(assetId),
+        label: `参考视频 ${index + 1}`,
+        role: 'feature' as const,
+      })),
+      ...(baseVideoAssetId
+        ? [{ url: assetUrl(baseVideoAssetId), label: '待编辑视频', role: 'edit' as const }]
+        : []),
+    ]
+    const referenceAudios = referenceAudioAssetIds.map((assetId, index) => ({
+      ...(publicBaseUrl ? { url: assetUrl(assetId) } : {}),
+      ...(referenceAudioData?.[index]
+        ? { mimeType: referenceAudioData[index]!.mimeType, data: referenceAudioData[index]!.data }
+        : {}),
+      label: `参考音频 ${index + 1}`,
+    }))
+    for (const binding of autoAudioBindings) {
+      const data = await loadAudio(binding.assetId)
+      referenceAudios.push({
+        ...(publicBaseUrl ? { url: assetUrl(binding.assetId) } : {}),
+        mimeType: data.mimeType,
+        data: data.data,
+        label: binding.label,
+      })
+    }
+    const referenceImageUsages = referenceImageAssetIds.map((assetId) => {
+      const usage = persisted.brief?.materialUsages?.find((item) => item.assetId === assetId)
+      return usage
+        ? { purpose: usage.purpose, scope: usage.scope }
+        : { purpose: '外观参考', scope: '全片' }
+    })
+
+    return {
+      ...(persisted.model ? { model: persisted.model } : {}),
+      prompt: persisted.composedPrompt ?? persisted.prompt,
+      mode: persisted.mode,
+      aspectRatio: persisted.aspectRatio,
+      aspectRatioExplicit: persisted.aspectRatioExplicit ?? false,
+      durationSec: persisted.durationSec,
+      resolution: persisted.resolution,
+      ...(firstFrame ? { firstFrame } : {}),
+      ...(lastFrame ? { lastFrame } : {}),
+      ...(keyframes ? { keyframes } : {}),
+      ...(keyframeUrls ? { keyframeUrls } : {}),
+      ...(referenceImageUrls ? { referenceImageUrls } : {}),
+      ...(referenceImages ? { referenceImages } : {}),
+      ...(referenceImageLabels.length > 0 ? { referenceImageLabels } : {}),
+      ...(referenceImageUsages.length > 0 ? { referenceImageUsages } : {}),
+      ...(referenceVideos.length > 0 ? { referenceVideos } : {}),
+      ...(referenceAudios.length > 0 ? { referenceAudios } : {}),
+      ...(persisted.videoOperation && persisted.videoOperation !== 'generate'
+        ? { videoOperation: persisted.videoOperation }
+        : {}),
+      ...(input.subjectRefs.length > 0 ? { subjects: input.subjectRefs } : {}),
+      ...(input.voiceRefs.length > 0 ? { voices: input.voiceRefs } : {}),
+      ...(persisted.seed !== undefined ? { seed: persisted.seed } : {}),
+      options: persisted.options,
+      ...(frameUrls ? { frameUrls } : {}),
+    }
+  }
+
+  /**
+   * One preparation step: advance pending subject registrations, degrade the
+   * job if they failed/timed out, then submit once every subject is resolved.
+   */
+  private async advancePreparingJob(row: JobRow): Promise<JobRow> {
+    const persisted = row.requestJson as PersistedRequest
+    const bindings = persisted.subjectBindings ?? []
+    if (bindings.length === 0) {
+      return this.transitionToSubmitting(row, persisted, bindings)
+    }
+    const resourceService = this.resources()
+    const provider = this.deps.config.providers.get(row.provider)
+    const now = Date.now()
+    const timedOut = now - row.createdAt > SUBJECT_PREPARE_TIMEOUT_MS
+    let changed = false
+    for (const binding of bindings) {
+      if (binding.externalId || binding.degradedReason) continue
+      if (!binding.resourceId) {
+        binding.degradedReason = '主体资源缺失'
+        changed = true
+        continue
+      }
+      const resource = await resourceService.advanceById(row.dramaId, binding.resourceId)
+      if (resource?.status === 'succeeded' && resource.externalId) {
+        binding.externalId = resource.externalId
+        changed = true
+      } else if (resource?.status === 'failed') {
+        binding.degradedReason = resource.errorMessage ?? '主体注册失败'
+        changed = true
+      } else if (timedOut) {
+        binding.degradedReason = '主体注册超时'
+        changed = true
+      }
+    }
+    const stillPending = bindings.some((binding) => !binding.externalId && !binding.degradedReason)
+    if (stillPending) {
+      if (changed) {
+        await this.deps.db
+          .update(videoGenJobs)
+          .set({ requestJson: persisted, subjectBindingsJson: bindings, updatedAt: Date.now() })
+          .where(and(eq(videoGenJobs.id, row.id), eq(videoGenJobs.status, 'preparing_subject')))
+      }
+      return (await this.getRow(row.dramaId, row.id)) ?? row
+    }
+
+    let degraded = false
+    for (const binding of bindings) {
+      if (!binding.degradedReason) continue
+      degraded = true
+      const character = persisted.brief?.characters.find((item) => item.characterId === binding.characterId)
+      addDegradedReferences(persisted, binding, character, binding.degradedReason, provider?.capabilities)
+    }
+    if (degraded) {
+      const note = bindings
+        .filter((binding) => binding.degradedReason)
+        .map((binding) => {
+          const name = persisted.brief?.characters.find((item) => item.characterId === binding.characterId)?.name
+          return `主体降级:${name ?? binding.characterId}(${binding.degradedReason})`
+        })
+        .join(';')
+      persisted.brief = {
+        shotDescription: persisted.brief?.shotDescription ?? persisted.prompt,
+        camera: persisted.brief?.camera ?? {},
+        characters: persisted.brief?.characters ?? [],
+        location: persisted.brief?.location ?? null,
+        ...persisted.brief,
+        note: persisted.brief?.note ? `${persisted.brief.note};${note}`.slice(0, BRIEF_NOTE_MAX) : note.slice(0, BRIEF_NOTE_MAX),
+      }
+      persisted.subjectDegraded = [...new Set([...(persisted.subjectDegraded ?? []), ...bindings.map((b) => b.degradedReason!).filter(Boolean)])]
+    }
+    return this.transitionToSubmitting(row, persisted, bindings)
+  }
+
+  private async transitionToSubmitting(
+    row: JobRow,
+    persisted: PersistedRequest,
+    bindings: PersistedSubjectBinding[],
+  ): Promise<JobRow> {
+    await this.deps.db
+      .update(videoGenJobs)
+      .set({
+        status: 'submitting_video',
+        requestJson: persisted,
+        subjectBindingsJson: bindings,
+        ...(persisted.subjectDegraded ? { subjectDegradedJson: persisted.subjectDegraded } : {}),
+        updatedAt: Date.now(),
+      })
+      .where(and(eq(videoGenJobs.id, row.id), eq(videoGenJobs.status, 'preparing_subject')))
+    const next = (await this.getRow(row.dramaId, row.id)) ?? row
+    return next.status === 'submitting_video' ? this.submitJob(next) : next
+  }
+
+  /** Claim the submit step, rebuild the request, then call the provider once. */
+  private async submitJob(row: JobRow, opts: { throwOnError?: boolean } = {}): Promise<JobRow> {
+    const provider = this.deps.config.providers.get(row.provider)
+    if (!provider) {
+      await this.failJob(row.id, 'PROVIDER_NOT_CONFIGURED', `provider "${row.provider}" is not configured`)
+      return (await this.getRow(row.dramaId, row.id)) ?? row
+    }
+    const claimed = await this.deps.db
+      .update(videoGenJobs)
+      .set({ status: 'running', updatedAt: Date.now() })
+      .where(and(eq(videoGenJobs.id, row.id), eq(videoGenJobs.status, 'submitting_video')))
+      .returning({ id: videoGenJobs.id })
+    if (claimed.length === 0) return (await this.getRow(row.dramaId, row.id)) ?? row
+
+    const persisted = row.requestJson as PersistedRequest
+    const bindings = persisted.subjectBindings ?? []
+    const subjectRefs = bindings
+      .filter((binding): binding is PersistedSubjectBinding & { externalId: string } => Boolean(binding.externalId && !binding.degradedReason))
+      .map((binding) => {
+        const name = persisted.brief?.characters.find((item) => item.characterId === binding.characterId)?.name
+        const usage = persisted.brief?.materialUsages?.find(
+          (item) => item.characterId === binding.characterId,
+        )
+        return {
+          id: binding.externalId,
+          label: `主体「${name ?? binding.characterId}」`,
+          ...(usage ? { purpose: usage.purpose, scope: usage.scope } : {}),
+        }
+      })
+    for (const [index, id] of (persisted.subjectIds ?? []).entries()) {
+      if (!subjectRefs.some((ref) => ref.id === id)) subjectRefs.push({ id, label: `主体 ${index + 1}` })
+    }
+    const voiceRefs = (persisted.voiceBindings ?? []).map((voice) => ({ id: voice.id, label: voice.label }))
+    for (const [index, id] of (persisted.voiceIds ?? []).entries()) {
+      if (!voiceRefs.some((ref) => ref.id === id)) voiceRefs.push({ id, label: `音色 ${index + 1}` })
+    }
+    let request: VideoGenRequest
+    try {
+      request = await this.resolveProviderRequest({
+        dramaId: row.dramaId,
+        caps: provider.capabilities,
+        persisted,
+        subjectRefs,
+        voiceRefs,
+      })
+      const compiled = provider.compilePrompt?.(request)
+      if (compiled) {
+        request.compiled = compiled
+        request.prompt = compiled.prompt
+      }
+    } catch (err) {
+      // Initial synchronous submission keeps the old contract: bad/missing
+      // assets are a 400, not a persisted failed job.
+      if (opts.throwOnError && isVideoGenError(err)) {
+        await this.deps.db
+          .delete(videoGenJobs)
+          .where(and(eq(videoGenJobs.id, row.id), eq(videoGenJobs.status, 'running')))
+        throw err
+      }
+      await this.deps.db
+        .update(videoGenJobs)
+        .set({
+          status: 'failed',
+          errorCode: isVideoGenError(err) ? err.code : 'PROVIDER_ERROR',
+          errorMessage: err instanceof Error ? err.message : String(err),
+          updatedAt: Date.now(),
+        })
+        .where(and(eq(videoGenJobs.id, row.id), eq(videoGenJobs.status, 'running')))
+      return (await this.getRow(row.dramaId, row.id)) ?? row
+    }
+    try {
+      await this.deps.db
+        .update(videoGenJobs)
+        .set({ providerPrompt: request.prompt, updatedAt: Date.now() })
+        .where(and(eq(videoGenJobs.id, row.id), eq(videoGenJobs.status, 'running')))
+      const result = await provider.generate(request)
+      if (result.kind === 'pending') {
+        await this.deps.db
+          .update(videoGenJobs)
+          .set({ providerTaskId: result.providerTaskId, updatedAt: Date.now() })
+          .where(and(eq(videoGenJobs.id, row.id), eq(videoGenJobs.status, 'running')))
+      } else {
+        await this.finalizeJob(row.id, result)
+      }
+    } catch (err) {
+      const code = isVideoGenError(err) ? err.code : 'PROVIDER_ERROR'
+      await this.deps.db
+        .update(videoGenJobs)
+        .set({
+          status: 'failed',
+          errorCode: code,
+          errorMessage: err instanceof Error ? err.message : String(err),
+          updatedAt: Date.now(),
+        })
+        .where(and(eq(videoGenJobs.id, row.id), eq(videoGenJobs.status, 'running')))
+    }
+    return (await this.getRow(row.dramaId, row.id)) ?? row
+  }
+
+  private async failJob(jobId: string, code: string, message: string): Promise<void> {
+    await this.deps.db
+      .update(videoGenJobs)
+      .set({ status: 'failed', errorCode: code, errorMessage: message, updatedAt: Date.now() })
+      .where(and(eq(videoGenJobs.id, jobId), eq(videoGenJobs.status, 'submitting_video')))
+  }
+
+  /** Route any non-terminal job to the right preparation/submission/poll step. */
+  private async advanceJob(
+    dramaId: string,
+    jobId: string,
+    opts: { throwOnError?: boolean } = {},
+  ): Promise<JobRow | undefined> {
+    const row = await this.getRow(dramaId, jobId)
+    if (!row) return undefined
+    if (row.status === 'preparing_subject') return this.advancePreparingJob(row)
+    if (row.status === 'submitting_video') return this.submitJob(row, opts)
+    return this.syncJobIfNeeded(row)
   }
 
   async createJob(dramaId: string, body: unknown): Promise<JobDto> {
@@ -510,12 +1103,21 @@ export class VideoGenService implements GenJobAdvancer {
       throw new VideoGenError('INVALID_REQUEST', 'reference frames require mode "image_to_video"')
     }
 
-    // Auto-bind succeeded subject/voice resources for the brief's characters.
+    // Resolve subject versions on demand. Nothing is registered while saving;
+    // this is the only place a video request triggers subject preparation.
     const briefCharacters = (brief?.characters ?? []).filter(
       (character): character is typeof character & { characterId: string } =>
         typeof character.characterId === 'string' && character.characterId.length > 0,
     )
     const briefCharacterIds = [...new Set(briefCharacters.map((character) => character.characterId))]
+    const subjectPlan = await this.planSubjects(dramaId, provider, briefCharacters)
+    if (subjectPlan.degraded.length > 0 && brief) {
+      const note = subjectPlan.degraded.join(';')
+      brief = {
+        ...brief,
+        note: brief.note ? `${brief.note};${note}`.slice(0, BRIEF_NOTE_MAX) : note.slice(0, BRIEF_NOTE_MAX),
+      }
+    }
     const autoSubjectRefs: { id: string; label: string; characterId: string }[] = []
     const autoVoiceRefs: { id: string; label: string; characterId: string }[] = []
     const autoAudioAssetIds: { assetId: string; label: string; characterId: string }[] = []
@@ -559,19 +1161,29 @@ export class VideoGenService implements GenJobAdvancer {
       for (const row of rows) {
         if (!row.characterId) continue
         const characterName = names.get(row.characterId) ?? row.characterId
-        if (row.kind === 'subject' && row.provider === provider.id && row.externalId && (caps.maxSubjects ?? 0) > 0) {
-          autoSubjectRefs.push({ id: row.externalId, label: `主体「${characterName}」`, characterId: row.characterId })
-        } else if (row.kind === 'voice' && !boundCharacters.has(row.characterId)) {
+        if (row.kind === 'voice' && !boundCharacters.has(row.characterId)) {
           boundCharacters.add(row.characterId)
           if (row.provider === provider.id && row.externalId && (caps.maxVoices ?? 0) > 0) {
-          autoVoiceRefs.push({ id: row.externalId, label: `音色「${characterName}」`, characterId: row.characterId })
+            autoVoiceRefs.push({ id: row.externalId, label: `音色「${characterName}」`, characterId: row.characterId })
           } else if (row.sampleAssetId && (caps.maxReferenceAudios ?? 0) > 0) {
             autoAudioAssetIds.push({ assetId: row.sampleAssetId, label: `角色「${characterName}」音色参考`, characterId: row.characterId })
           }
         }
       }
     }
-    const subjectCharacterIds = new Set(autoSubjectRefs.map((ref) => ref.characterId))
+    for (const binding of subjectPlan.bindings) {
+      if (binding.externalId && (caps.maxSubjects ?? 0) > 0) {
+        const name = briefCharacters.find((character) => character.characterId === binding.characterId)?.name ?? binding.characterId
+        autoSubjectRefs.push({ id: binding.externalId, label: `主体「${name}」`, characterId: binding.characterId })
+      }
+    }
+    // Characters with a ready/pending subject must not also become plain
+    // reference images; degraded ones fall back to their images.
+    const subjectCharacterIds = new Set(
+      subjectPlan.bindings
+        .filter((binding) => binding.degradedReason === undefined)
+        .map((binding) => binding.characterId),
+    )
 
     const hasFrames = frameCount > 0 || keyframeAssetIds.length > 0
     // Auto references: brief materials become refer_image inputs when the
@@ -654,6 +1266,27 @@ export class VideoGenService implements GenJobAdvancer {
         push(character.avatarAssetId, `角色「${character.name}」形象图`)
         push(character.stylingAssetId, `角色「${character.name}」定妆照`)
       }
+    }
+    // A usable subject already carries the character's identity/look images.
+    // Keep those images out of the ordinary refer_image list so the same
+    // person is not bound twice through different material types.
+    const subjectOwnedAssetIds = new Set(
+      subjectPlan.bindings
+        .filter((binding) => binding.degradedReason === undefined)
+        .flatMap((binding) => binding.sourceAssets?.map((asset) => asset.assetId) ?? []),
+    )
+    if (subjectOwnedAssetIds.size > 0 && referenceImageAssetIds.length > 0) {
+      const kept: { assetId: string; label: string }[] = []
+      referenceImageAssetIds.forEach((assetId, index) => {
+        if (subjectOwnedAssetIds.has(assetId)) return
+        kept.push({
+          assetId,
+          label: referenceImageLabels[index] ?? `参考图 ${index + 1}`,
+        })
+      })
+      referenceImageAssetIds = kept.map((item) => item.assetId)
+      referenceImageLabels = kept.map((item) => item.label)
+      if (brief?.references) brief = { ...brief, references: referenceImageLabels }
     }
 
     const videoCount = referenceVideoAssetIds.length + (baseVideoAssetId ? 1 : 0)
@@ -738,128 +1371,21 @@ export class VideoGenService implements GenJobAdvancer {
       )
     }
 
-    // Resolve frame assets: row gives the true mimeType + existence check,
-    // storage gives the bytes. URLs are built for URL-only providers.
-    const frameCache = new Map<string, VideoGenFrameRef>()
-    const loadAssetRow = async (assetId: string, kind: 'image' | 'video' | 'audio') => {
-      const rows = await this.deps.db
-        .select()
-        .from(assets)
-        .where(and(eq(assets.id, assetId), eq(assets.dramaId, dramaId)))
-      const row = rows[0]
-      if (!row) throw new VideoGenError('INVALID_REQUEST', `asset not found: ${assetId}`)
-      if (!row.mimeType.startsWith(`${kind}/`)) {
-        throw new VideoGenError(
-          'INVALID_REQUEST',
-          `asset ${assetId} is not ${kind === 'image' ? 'an image' : kind === 'video' ? 'a video' : 'an audio'} (${row.mimeType})`,
-        )
-      }
-      return row
-    }
-    const loadFrame = async (assetId: string): Promise<VideoGenFrameRef> => {
-      const cached = frameCache.get(assetId)
-      if (cached) return cached
-      const row = await loadAssetRow(assetId, 'image')
-      const data = await this.deps.storage.get(assetId)
-      if (data === null) throw new VideoGenError('INVALID_REQUEST', `frame asset file missing: ${assetId}`)
-      const frame = { mimeType: row.mimeType, data }
-      frameCache.set(assetId, frame)
-      return frame
-    }
-
-    for (const assetId of keyframeAssetIds) await loadAssetRow(assetId, 'image')
-    for (const assetId of referenceImageAssetIds) await loadAssetRow(assetId, 'image')
-    for (const assetId of referenceVideoAssetIds) await loadAssetRow(assetId, 'video')
-    for (const assetId of referenceAudioAssetIds) await loadAssetRow(assetId, 'audio')
-    if (baseVideoAssetId) await loadAssetRow(baseVideoAssetId, 'video')
-
-    const publicBaseUrl = this.deps.config.publicBaseUrl
-    const assetUrl = (assetId: string): string => {
-      if (!publicBaseUrl) {
-        throw new VideoGenError(
-          'PROVIDER_ERROR',
-          'reference videos/audios require reachable URLs: set VIDEO_GEN_PUBLIC_BASE_URL (or IMAGE_GEN_PUBLIC_BASE_URL) to a public address of this server',
-        )
-      }
-      return `${publicBaseUrl}/api/dramas/${encodeURIComponent(dramaId)}/assets/${assetId}`
-    }
-    // Images can travel inline (Base64) when the provider supports bytes;
-    // videos/audios always need URLs.
-    const needsRemoteUrls =
-      videoCount > 0 ||
-      (allAudioAssetIds.length > 0 && caps.referenceAudioInput !== 'bytes') ||
-      (totalImages > 0 && caps.frameInput !== 'bytes')
-    if (publicBaseUrl === undefined && needsRemoteUrls) {
-      throw new VideoGenError(
-        'PROVIDER_ERROR',
-        'reference frames/videos require reachable URLs: set VIDEO_GEN_PUBLIC_BASE_URL (or IMAGE_GEN_PUBLIC_BASE_URL) to a public address of this server',
-      )
-    }
-
-    const firstFrame = firstFrameAssetId ? await loadFrame(firstFrameAssetId) : undefined
-    const lastFrame = lastFrameAssetId ? await loadFrame(lastFrameAssetId) : undefined
-    const keyframes =
-      caps.frameInput === 'bytes' && keyframeAssetIds.length > 0
-        ? await Promise.all(keyframeAssetIds.map((assetId) => loadFrame(assetId)))
-        : undefined
-    const referenceImages =
-      caps.frameInput === 'bytes' && referenceImageAssetIds.length > 0
-        ? await Promise.all(referenceImageAssetIds.map((assetId) => loadFrame(assetId)))
-        : undefined
-    const loadAudio = async (assetId: string) => {
-      const row = await loadAssetRow(assetId, 'audio')
-      const data = await this.deps.storage.get(assetId)
-      if (data === null) throw new VideoGenError('INVALID_REQUEST', `audio asset file missing: ${assetId}`)
-      return { mimeType: row.mimeType, data }
-    }
-    const referenceAudioData =
-      caps.referenceAudioInput === 'bytes' && referenceAudioAssetIds.length > 0
-        ? await Promise.all(referenceAudioAssetIds.map((assetId) => loadAudio(assetId)))
-        : undefined
-
-    const frameUrls = publicBaseUrl
-      ? {
-          ...(firstFrameAssetId ? { first: assetUrl(firstFrameAssetId) } : {}),
-          ...(lastFrameAssetId ? { last: assetUrl(lastFrameAssetId) } : {}),
-        }
-      : undefined
-    const keyframeUrls = publicBaseUrl && keyframeAssetIds.length > 0 ? keyframeAssetIds.map(assetUrl) : undefined
-    const referenceImageUrls =
-      publicBaseUrl && referenceImageAssetIds.length > 0 ? referenceImageAssetIds.map(assetUrl) : undefined
-    const referenceVideos = [
-      ...referenceVideoAssetIds.map((assetId, index) => ({
-        url: assetUrl(assetId),
-        label: `参考视频 ${index + 1}`,
-        role: 'feature' as const,
-      })),
-      ...(baseVideoAssetId
-        ? [{ url: assetUrl(baseVideoAssetId), label: '待编辑视频', role: 'edit' as const }]
-        : []),
-    ]
-    const referenceAudios = referenceAudioAssetIds.map((assetId, index) => ({
-      ...(publicBaseUrl ? { url: assetUrl(assetId) } : {}),
-      ...(referenceAudioData?.[index]
-        ? { mimeType: referenceAudioData[index]!.mimeType, data: referenceAudioData[index]!.data }
-        : {}),
-      label: `参考音频 ${index + 1}`,
-    }))
-    for (const ref of autoAudioAssetIds) {
-      const data = await loadAudio(ref.assetId)
-      referenceAudios.push({
-        ...(publicBaseUrl ? { url: assetUrl(ref.assetId) } : {}),
-        mimeType: data.mimeType,
-        data: data.data,
-        label: ref.label,
-      })
-    }
-    const subjects = subjectRefs
-    const voices = voiceRefs
-
     // Composition (agent layer): with a brief, synthesize the final prompt
     // from the structured materials; without one the raw prompt stands (v1).
     // Roll jobs always compose: a body-level timeline/artStyle without a
     // brief still yields a minimal brief so the timeline reaches the model.
     const rawPrompt = b['prompt'] as string
+    const rawNormalizedPrompt = b['normalizedPrompt']
+    if (
+      rawNormalizedPrompt !== undefined &&
+      (typeof rawNormalizedPrompt !== 'string' ||
+        rawNormalizedPrompt.trim().length === 0 ||
+        rawNormalizedPrompt.length > 2500)
+    ) {
+      throw new VideoGenError('INVALID_REQUEST', 'normalizedPrompt must be a string of 1..2500 chars')
+    }
+    const normalizedPrompt = typeof rawNormalizedPrompt === 'string' ? rawNormalizedPrompt.trim() : undefined
     let effectiveBrief = brief
     if (effectiveBrief && (artStyleBody || timeline)) {
       effectiveBrief = {
@@ -879,7 +1405,11 @@ export class VideoGenService implements GenJobAdvancer {
     }
     let composedPrompt: string | undefined
     let composerEngine: string | undefined
-    if (effectiveBrief) {
+    if (normalizedPrompt !== undefined) {
+      // Agent 规范化后的创作提示词优先;编译器只负责确定性引用与素材说明。
+      composedPrompt = normalizedPrompt
+      composerEngine = 'agent'
+    } else if (effectiveBrief) {
       const composer = this.deps.config.composer ?? templateComposer
       const composed = await composer.compose({ brief: effectiveBrief, prompt: rawPrompt, durationSec, aspectRatio })
       composedPrompt = composed.prompt
@@ -891,6 +1421,7 @@ export class VideoGenService implements GenJobAdvancer {
       prompt: rawPrompt,
       mode,
       aspectRatio,
+      aspectRatioExplicit: typeof b['aspectRatio'] === 'string',
       durationSec,
       resolution,
       ...(shotId ? { shotId } : {}),
@@ -900,12 +1431,27 @@ export class VideoGenService implements GenJobAdvancer {
       ...(lastFrameAssetId ? { lastFrameAssetId } : {}),
       ...(keyframeAssetIds.length > 0 ? { keyframeAssetIds } : {}),
       ...(referenceImageAssetIds.length > 0 ? { referenceImageAssetIds } : {}),
+      ...(referenceImageLabels.length > 0 ? { referenceImageLabels } : {}),
       ...(referenceVideoAssetIds.length > 0 ? { referenceVideoAssetIds } : {}),
       ...(referenceAudioAssetIds.length > 0 ? { referenceAudioAssetIds } : {}),
       ...(baseVideoAssetId ? { baseVideoAssetId } : {}),
       ...(videoOperation !== 'generate' ? { videoOperation } : {}),
       ...(subjectRefs.length > 0 ? { subjectIds: subjectRefs.map((ref) => ref.id) } : {}),
       ...(voiceRefs.length > 0 ? { voiceIds: voiceRefs.map((ref) => ref.id) } : {}),
+      ...(subjectPlan.bindings.length > 0 ? { subjectBindings: subjectPlan.bindings } : {}),
+      ...(voiceRefs.length > 0
+        ? {
+            voiceBindings: voiceRefs.map((ref) => ({
+              id: ref.id,
+              label: ref.label,
+              ...(autoVoiceRefs.find((voice) => voice.id === ref.id)?.characterId
+                ? { characterId: autoVoiceRefs.find((voice) => voice.id === ref.id)!.characterId }
+                : {}),
+            })),
+          }
+        : {}),
+      ...(autoAudioAssetIds.length > 0 ? { autoAudioBindings: autoAudioAssetIds } : {}),
+      ...(subjectPlan.degraded.length > 0 ? { subjectDegraded: subjectPlan.degraded } : {}),
       autoReferences,
       ...(seed !== undefined ? { seed } : {}),
       options,
@@ -919,61 +1465,30 @@ export class VideoGenService implements GenJobAdvancer {
       ...(composerEngine !== undefined ? { composerEngine } : {}),
     }
 
-    const request: VideoGenRequest = {
-      ...(model ? { model } : {}),
-      prompt: composedPrompt ?? rawPrompt,
-      mode,
-      aspectRatio,
-      aspectRatioExplicit: typeof b['aspectRatio'] === 'string',
-      durationSec,
-      resolution,
-      ...(firstFrame ? { firstFrame } : {}),
-      ...(lastFrame ? { lastFrame } : {}),
-      ...(keyframes ? { keyframes } : {}),
-      ...(keyframeUrls ? { keyframeUrls } : {}),
-      ...(referenceImageUrls ? { referenceImageUrls } : {}),
-      ...(referenceImages ? { referenceImages } : {}),
-      ...(referenceImageLabels.length > 0 ? { referenceImageLabels } : {}),
-      ...(referenceVideos.length > 0 ? { referenceVideos } : {}),
-      ...(referenceAudios.length > 0 ? { referenceAudios } : {}),
-      ...(videoOperation !== 'generate' ? { videoOperation } : {}),
-      ...(subjects.length > 0 ? { subjects } : {}),
-      ...(voices.length > 0 ? { voices } : {}),
-      ...(seed !== undefined ? { seed } : {}),
-      options,
-      ...(frameUrls ? { frameUrls } : {}),
-    }
-
     const now = Date.now()
     const jobId = createId('vidjob')
+    const hasPendingSubject = subjectPlan.bindings.some(
+      (binding) => binding.degradedReason === undefined && binding.externalId === undefined,
+    )
     await this.deps.db.insert(videoGenJobs).values({
       id: jobId,
       dramaId,
       provider: provider.id,
       model: model ?? null,
-      status: 'running',
+      status: hasPendingSubject ? 'preparing_subject' : 'submitting_video',
       requestJson: persisted,
+      prompt: rawPrompt,
+      ...(composedPrompt !== undefined ? { composedPrompt } : {}),
+      ...(composerEngine !== undefined ? { promptEngine: composerEngine } : {}),
+      ...(subjectPlan.bindings.length > 0 ? { subjectBindingsJson: subjectPlan.bindings } : {}),
+      ...(subjectPlan.degraded.length > 0 ? { subjectDegradedJson: subjectPlan.degraded } : {}),
       createdAt: now,
       updatedAt: now,
     })
-
-    try {
-      const result = await provider.generate(request)
-      if (result.kind === 'pending') {
-        await this.deps.db
-          .update(videoGenJobs)
-          .set({ providerTaskId: result.providerTaskId, updatedAt: Date.now() })
-          .where(eq(videoGenJobs.id, jobId))
-      } else {
-        await this.finalizeJob(jobId, result)
-      }
-    } catch (err) {
-      const code = isVideoGenError(err) ? err.code : 'PROVIDER_ERROR'
-      await this.deps.db
-        .update(videoGenJobs)
-        .set({ status: 'failed', errorCode: code, errorMessage: err instanceof Error ? err.message : String(err), updatedAt: Date.now() })
-        .where(and(eq(videoGenJobs.id, jobId), eq(videoGenJobs.status, 'running')))
-    }
+    // Subject registration must not block the submit request: enqueue and let
+    // lazy reads / the background sweep advance it. Jobs with no pending
+    // subject keep the synchronous submit contract.
+    if (!hasPendingSubject) await this.advanceJob(dramaId, jobId, { throwOnError: true })
     return toDto((await this.getRow(dramaId, jobId))!)
   }
 
@@ -981,7 +1496,7 @@ export class VideoGenService implements GenJobAdvancer {
   async getJob(dramaId: string, jobId: string): Promise<JobDto | null> {
     const row = await this.getRow(dramaId, jobId)
     if (!row) return null
-    return toDto(await this.syncJobIfNeeded(row))
+    return toDto((await this.advanceJob(dramaId, jobId)) ?? row)
   }
 
   /** Recent jobs for a drama; running jobs get a lazy poll each. */
@@ -992,7 +1507,8 @@ export class VideoGenService implements GenJobAdvancer {
       .where(eq(videoGenJobs.dramaId, dramaId))
       .orderBy(desc(videoGenJobs.createdAt))
       .limit(limit)
-    const synced = await Promise.all(rows.map((row) => this.syncJobIfNeeded(row)))
+    const synced: JobRow[] = []
+    for (const row of rows) synced.push((await this.advanceJob(dramaId, row.id)) ?? row)
     return synced.map(toDto)
   }
 
@@ -1004,8 +1520,14 @@ export class VideoGenService implements GenJobAdvancer {
     const rows = await this.deps.db
       .select()
       .from(videoGenJobs)
-      .where(and(eq(videoGenJobs.status, 'running'), isNotNull(videoGenJobs.providerTaskId)))
-    await Promise.all(rows.map((row) => this.syncJobIfNeeded(row)))
+      .where(
+        or(
+          eq(videoGenJobs.status, 'preparing_subject'),
+          eq(videoGenJobs.status, 'submitting_video'),
+          and(eq(videoGenJobs.status, 'running'), isNotNull(videoGenJobs.providerTaskId)),
+        ),
+      )
+    for (const row of rows) await this.advanceJob(row.dramaId, row.id)
     return rows.length
   }
 

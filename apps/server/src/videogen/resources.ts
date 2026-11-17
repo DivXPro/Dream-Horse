@@ -1,11 +1,13 @@
-import { and, desc, eq, or } from 'drizzle-orm'
+import { and, asc, desc, eq, isNull, lte, or } from 'drizzle-orm'
 import { createId } from '@dreamloom/script-core'
 import type { Db } from '../db/index.js'
 import { assets, characters, videoProviderResources } from '../db/schema.js'
+import { readDefaultLook } from '../entities/looks.js'
 import { storeAsset } from '../storage/assets.js'
 import type { ObjectStorage } from '../storage/types.js'
 import type { VideoGenEnvConfig } from './index.js'
 import { VideoGenError, isVideoGenError } from './errors.js'
+import { computeSourceRevision, selectSubjectImages } from './subjects.js'
 import { VIDEO_GEN_PROVIDER_IDS } from './types.js'
 import type { VideoGenPresetVoicePage, VideoGenResourceKind, VideoGenResourceStatus } from './types.js'
 
@@ -24,6 +26,10 @@ export type VideoResourceDto = {
   sampleAssetId: string | null
   isDefault: boolean
   characterId: string | null
+  lookId: string | null
+  sourceRevision: string | null
+  attemptCount: number
+  nextAttemptAt: number | null
   sourceAssetIds: string[]
   error: { code: string; message: string } | null
   createdAt: number
@@ -44,6 +50,10 @@ function toDto(row: ResourceRow, defaultVoiceResourceId: string | null = null): 
     sampleAssetId: row.sampleAssetId ?? null,
     isDefault: row.kind === 'voice' && row.id === defaultVoiceResourceId,
     characterId: row.characterId ?? null,
+    lookId: row.lookId ?? null,
+    sourceRevision: row.sourceRevision ?? null,
+    attemptCount: row.attemptCount,
+    nextAttemptAt: row.nextAttemptAt ?? null,
     sourceAssetIds: (row.sourceAssetIdsJson as string[] | null) ?? [],
     error: row.errorCode ? { code: row.errorCode, message: row.errorMessage ?? '' } : null,
     createdAt: row.createdAt,
@@ -56,6 +66,8 @@ const PRESET_VOICE_NAME_MAX = 100
 const DESCRIPTION_MAX = 100
 const ID_MAX = 100
 const IMAGES_MAX = 4
+const FAILED_COOLDOWN_MS = 5 * 60_000
+const SUBMIT_LEASE_MS = 2 * 60_000
 
 function requireString(value: unknown, field: string, max: number): string {
   if (typeof value !== 'string' || value.trim().length === 0 || value.length > max) {
@@ -81,13 +93,53 @@ function idArray(value: unknown, field: string, min: number, max: number): strin
   return [...new Set(value as string[])]
 }
 
+/** Network hiccups / rate limits retry; 4xx content errors do not. */
+function isTransientResourceError(err: unknown): boolean {
+  const message = [
+    err instanceof Error ? err.message : String(err),
+    isVideoGenError(err) ? err.code : '',
+  ].join(' ')
+  return /(429|rate.?limit|too many requests|timeout|timed out|ECONN|ETIMEDOUT|fetch failed|network|socket hang up|\b5\d\d\b)/i.test(
+    message,
+  )
+}
+
+function retryDelayMs(attemptCount: number): number {
+  const base = Math.min(60_000, 2_000 * 2 ** Math.max(0, attemptCount - 1))
+  return base + Math.floor(Math.random() * 1_000)
+}
+
+export type SubjectReadyState = 'ready' | 'registering' | 'failed' | 'unavailable'
+
+export type EnsuredSubject = {
+  state: SubjectReadyState
+  resourceId?: string
+  externalId?: string
+  sourceRevision?: string
+  nextAttemptAt?: number
+  reason?: string
+}
+
+export type CharacterSubjectState = {
+  state: 'not_registered' | 'ready' | 'stale' | 'registering' | 'failed'
+  provider: string | null
+  lookId: string | null
+  sourceRevision: string | null
+  resourceId: string | null
+  externalId: string | null
+  nextAttemptAt: number | null
+  error: { code: string; message: string } | null
+  reason?: string
+}
+
 /**
  * Subject/voice resource lifecycle (Kling elements/voices, future providers).
  *
- * Creation returns a provider task id; reads lazily poll `processing` rows once,
- * mirroring the video job pattern. Provider-specific limits (e.g. Kling's
- * 1 frontal + 1–3 refer images) are enforced by the adapter; this service
- * enforces generic shape, drama ownership and mime types.
+ * Saving characters/looks never calls this service. Video generation calls
+ * {@link ensureSubject}: it only fingerprints and enqueues; the actual Provider
+ * call runs from {@link advancePendingResources} or a lazy read. Status
+ * transitions use conditional UPDATE … WHERE status=… so concurrent instances
+ * cannot register the same version twice.
  */
 export class VideoGenResourceService {
   constructor(private deps: { db: Db; storage: ObjectStorage; config: VideoGenEnvConfig }) {}
@@ -135,6 +187,216 @@ export class VideoGenResourceService {
       )
     }
     return `${base}/api/dramas/${encodeURIComponent(dramaId)}/assets/${assetId}`
+  }
+
+  /**
+   * Idempotently resolve the subject for one character/look/material version.
+   * Never calls the Provider; enqueues when no version exists yet.
+   */
+  async ensureSubject(input: {
+    dramaId: string
+    providerId: string
+    characterId: string
+    characterName: string
+    lookId: string
+    stylingNote?: string | null
+    frontalAssetId: string
+    referAssetIds: string[]
+  }): Promise<EnsuredSubject> {
+    const provider = this.deps.config.providers.get(input.providerId)
+    if (!provider?.resources?.createSubject) {
+      return { state: 'unavailable', reason: `provider "${input.providerId}" does not support subjects` }
+    }
+    const providerConfigHash = provider.configHash ?? provider.id
+    const sourceRevision = computeSourceRevision(input)
+    const find = async () =>
+      (
+        await this.deps.db
+          .select()
+          .from(videoProviderResources)
+          .where(
+            and(
+              eq(videoProviderResources.dramaId, input.dramaId),
+              eq(videoProviderResources.provider, input.providerId),
+              eq(videoProviderResources.kind, 'subject'),
+              eq(videoProviderResources.characterId, input.characterId),
+              eq(videoProviderResources.lookId, input.lookId),
+              eq(videoProviderResources.sourceRevision, sourceRevision),
+              eq(videoProviderResources.providerConfigHash, providerConfigHash),
+            ),
+          )
+      )[0]
+
+    let row = await find()
+    if (row) {
+      if (row.status === 'failed' && (row.nextAttemptAt === null || row.nextAttemptAt <= Date.now())) {
+        const now = Date.now()
+        const retried = await this.deps.db
+          .update(videoProviderResources)
+          .set({
+            status: 'queued',
+            nextAttemptAt: now,
+            errorCode: null,
+            errorMessage: null,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(videoProviderResources.id, row.id),
+              eq(videoProviderResources.status, 'failed'),
+            ),
+          )
+          .returning({ id: videoProviderResources.id })
+        if (retried.length > 0) {
+          return { state: 'registering', resourceId: row.id, sourceRevision }
+        }
+        row = await find()
+        if (!row) throw new VideoGenError('PROVIDER_ERROR', 'failed to requeue subject resource')
+      }
+      return this.stateFromRow(row, sourceRevision)
+    }
+
+    const now = Date.now()
+    const id = createId('vres')
+    try {
+      await this.deps.db.insert(videoProviderResources).values({
+        id,
+        dramaId: input.dramaId,
+        provider: input.providerId,
+        kind: 'subject',
+        name: input.characterName.slice(0, NAME_MAX),
+        description: (input.stylingNote ?? `角色「${input.characterName}」主体`).slice(0, DESCRIPTION_MAX),
+        status: 'queued',
+        characterId: input.characterId,
+        lookId: input.lookId,
+        sourceRevision,
+        providerConfigHash,
+        attemptCount: 0,
+        nextAttemptAt: now,
+        sourceAssetIdsJson: [input.frontalAssetId, ...input.referAssetIds],
+        createdAt: now,
+        updatedAt: now,
+      })
+    } catch {
+      // Concurrent request won the unique-key race; reuse its row.
+      row = await find()
+      if (!row) throw new VideoGenError('PROVIDER_ERROR', 'failed to create subject resource')
+      return this.stateFromRow(row, sourceRevision)
+    }
+    return { state: 'registering', resourceId: id, sourceRevision }
+  }
+
+  private stateFromRow(row: ResourceRow, sourceRevision: string): EnsuredSubject {
+    if (row.status === 'succeeded' && row.externalId) {
+      return {
+        state: 'ready',
+        resourceId: row.id,
+        externalId: row.externalId,
+        sourceRevision,
+      }
+    }
+    if (row.status === 'failed') {
+      return {
+        state: 'failed',
+        resourceId: row.id,
+        sourceRevision,
+        ...(row.nextAttemptAt ? { nextAttemptAt: row.nextAttemptAt } : {}),
+        reason: row.errorMessage ?? 'subject registration failed',
+      }
+    }
+    return { state: 'registering', resourceId: row.id, sourceRevision }
+  }
+
+  /**
+   * Derived UI state for a character's default look. No rows are created here:
+   * "not registered" is computed from the current fingerprint.
+   */
+  async characterSubjectState(
+    dramaId: string,
+    opts: { characterId: string; providerId?: string },
+  ): Promise<CharacterSubjectState> {
+    const providerId = opts.providerId ?? this.deps.config.defaultProvider ?? null
+    const provider = providerId ? this.deps.config.providers.get(providerId) : undefined
+    const character = (
+      await this.deps.db
+        .select({ avatarAssetId: characters.avatarAssetId })
+        .from(characters)
+        .where(and(eq(characters.id, opts.characterId), eq(characters.dramaId, dramaId)))
+    )[0]
+    const look = await readDefaultLook(this.deps.db, dramaId, opts.characterId)
+    const base: CharacterSubjectState = {
+      state: 'not_registered',
+      provider: providerId,
+      lookId: look?.id ?? null,
+      sourceRevision: null,
+      resourceId: null,
+      externalId: null,
+      nextAttemptAt: null,
+      error: null,
+    }
+    if (!character) return { ...base, reason: 'no_character' }
+    if (!providerId || !provider?.resources?.createSubject) {
+      return { ...base, reason: 'provider_unavailable' }
+    }
+    if (!look) return { ...base, reason: 'no_look' }
+    const selection = selectSubjectImages({
+      ...(character.avatarAssetId ? { avatarAssetId: character.avatarAssetId } : {}),
+      lookAssets: look.assets,
+    })
+    if (!selection.ok) return { ...base, reason: selection.reason }
+    const sourceRevision = computeSourceRevision(selection)
+    const providerConfigHash = provider.configHash ?? provider.id
+    const rows = await this.deps.db
+      .select()
+      .from(videoProviderResources)
+      .where(
+        and(
+          eq(videoProviderResources.dramaId, dramaId),
+          eq(videoProviderResources.provider, providerId),
+          eq(videoProviderResources.kind, 'subject'),
+          eq(videoProviderResources.characterId, opts.characterId),
+          eq(videoProviderResources.lookId, look.id),
+        ),
+      )
+      .orderBy(desc(videoProviderResources.createdAt))
+    const current = rows.find(
+      (row) => row.sourceRevision === sourceRevision && row.providerConfigHash === providerConfigHash,
+    )
+    const withBase = { ...base, sourceRevision }
+    if (current) {
+      if (current.status === 'succeeded' && current.externalId) {
+        return {
+          ...withBase,
+          state: 'ready',
+          resourceId: current.id,
+          externalId: current.externalId,
+        }
+      }
+      if (current.status === 'failed') {
+        return {
+          ...withBase,
+          state: 'failed',
+          resourceId: current.id,
+          nextAttemptAt: current.nextAttemptAt ?? null,
+          error: {
+            code: current.errorCode ?? 'PROVIDER_ERROR',
+            message: current.errorMessage ?? 'subject registration failed',
+          },
+        }
+      }
+      return { ...withBase, state: 'registering', resourceId: current.id }
+    }
+    const stale = rows.find((row) => row.status === 'succeeded' && row.externalId)
+    if (stale) {
+      return {
+        ...withBase,
+        state: 'stale',
+        resourceId: stale.id,
+        externalId: stale.externalId,
+        lookId: stale.lookId ?? look.id,
+      }
+    }
+    return withBase
   }
 
   async createSubject(dramaId: string, body: unknown): Promise<VideoResourceDto> {
@@ -187,6 +449,8 @@ export class VideoGenResourceService {
       description,
       status: 'processing',
       providerTaskId,
+      providerConfigHash: provider.configHash ?? provider.id,
+      attemptCount: 1,
       ...(characterId ? { characterId } : {}),
       sourceAssetIdsJson: videoAssetId ? [videoAssetId] : imageAssetIds,
       createdAt: now,
@@ -220,6 +484,8 @@ export class VideoGenResourceService {
       providerTaskId,
       origin: 'custom',
       sampleAssetId: audioAssetId,
+      providerConfigHash: provider.configHash ?? provider.id,
+      attemptCount: 1,
       ...(characterId ? { characterId } : {}),
       sourceAssetIdsJson: [audioAssetId],
       createdAt: now,
@@ -389,8 +655,9 @@ export class VideoGenResourceService {
         .from(characters).where(eq(characters.dramaId, dramaId)))
         .map((character) => [character.id, character.voiceResourceId]),
     )
-    return Promise.all(rows.map(async (row) => {
-      const synced = await this.sync(row)
+    const result: VideoResourceDto[] = []
+    for (const row of rows) {
+      const synced = await this.advanceResource(row)
       if (
         synced.kind === 'voice' && synced.origin === 'custom' && synced.characterId &&
         row.status === 'processing' && synced.status === 'succeeded' && synced.externalId &&
@@ -399,23 +666,25 @@ export class VideoGenResourceService {
         await this.bindVoice(dramaId, synced.characterId, synced.id)
         defaultVoiceIds.set(synced.characterId, synced.id)
       }
-      return toDto(
+      result.push(toDto(
         synced,
         filters.characterId
           ? defaultVoiceIds.get(filters.characterId) === synced.id ? synced.id : null
           : [...defaultVoiceIds.values()].includes(synced.id) ? synced.id : null,
-      )
-    }))
+      ))
+    }
+    return result
   }
 
   async get(dramaId: string, id: string): Promise<VideoResourceDto | null> {
     const row = await this.getRow(dramaId, id)
     if (!row) return null
+    const synced = await this.advanceResource(row)
     const bound = row.kind === 'voice'
       ? (await this.deps.db.select({ id: characters.id }).from(characters)
           .where(and(eq(characters.voiceResourceId, row.id), eq(characters.dramaId, dramaId))))[0]
       : undefined
-    return toDto(await this.sync(row), bound ? row.id : null)
+    return toDto(synced, bound ? row.id : null)
   }
 
   async delete(dramaId: string, id: string): Promise<boolean> {
@@ -438,6 +707,61 @@ export class VideoGenResourceService {
     return true
   }
 
+  /** Manual retry from the UI: clear the cooldown and enqueue again. */
+  async retry(dramaId: string, id: string): Promise<VideoResourceDto | null> {
+    const row = await this.getRow(dramaId, id)
+    if (!row) return null
+    if (row.status === 'failed') {
+      await this.deps.db
+        .update(videoProviderResources)
+        .set({
+          status: 'queued',
+          nextAttemptAt: Date.now(),
+          errorCode: null,
+          errorMessage: null,
+          updatedAt: Date.now(),
+        })
+        .where(
+          and(
+            eq(videoProviderResources.id, row.id),
+            eq(videoProviderResources.dramaId, dramaId),
+            eq(videoProviderResources.status, 'failed'),
+          ),
+        )
+    }
+    const next = await this.getRow(dramaId, id)
+    return next ? toDto(await this.advanceResource(next)) : null
+  }
+
+  async advanceById(dramaId: string, id: string): Promise<ResourceRow | undefined> {
+    const row = await this.getRow(dramaId, id)
+    return row ? this.advanceResource(row) : undefined
+  }
+
+  /**
+   * Sweep entrypoint: advance due queued rows and every processing row once.
+   * Registered with createGenJobSweep alongside video job advancement.
+   */
+  async advancePendingResources(limit = 20): Promise<number> {
+    const now = Date.now()
+    const rows = await this.deps.db
+      .select()
+      .from(videoProviderResources)
+      .where(
+        or(
+          and(
+            eq(videoProviderResources.status, 'queued'),
+            or(isNull(videoProviderResources.nextAttemptAt), lte(videoProviderResources.nextAttemptAt, now)),
+          ),
+          eq(videoProviderResources.status, 'processing'),
+        ),
+      )
+      .orderBy(asc(videoProviderResources.updatedAt))
+      .limit(limit)
+    for (const row of rows) await this.advanceResource(row)
+    return rows.length
+  }
+
   private async getRow(dramaId: string, id: string): Promise<ResourceRow | undefined> {
     return (
       await this.deps.db
@@ -447,16 +771,108 @@ export class VideoGenResourceService {
     )[0]
   }
 
-  /** Poll one processing resource once; terminal rows are returned untouched. */
-  private async sync(row: ResourceRow): Promise<ResourceRow> {
+  private async refetch(id: string): Promise<ResourceRow> {
+    return (await this.deps.db.select().from(videoProviderResources).where(eq(videoProviderResources.id, id)))[0]!
+  }
+
+  /** Advance one queued/processing resource step; terminal rows are untouched. */
+  private async advanceResource(row: ResourceRow): Promise<ResourceRow> {
+    if (row.kind === 'voice') return this.advanceVoice(row)
+    if (row.status === 'queued') return this.submitQueuedSubject(row)
+    if (row.status !== 'processing') return row
+
+    const provider = this.deps.config.providers.get(row.provider)
+    if (!provider?.resources) return row
+
+    // Crash between claim and provider submit: recycle after the submit lease.
+    if (!row.providerTaskId) {
+      if (Date.now() - row.updatedAt < SUBMIT_LEASE_MS) return row
+      await this.deps.db
+        .update(videoProviderResources)
+        .set({ status: 'queued', nextAttemptAt: Date.now(), updatedAt: Date.now() })
+        .where(
+          and(
+            eq(videoProviderResources.id, row.id),
+            eq(videoProviderResources.status, 'processing'),
+            isNull(videoProviderResources.providerTaskId),
+          ),
+        )
+      return this.refetch(row.id)
+    }
+
+    const now = Date.now()
+    if (row.nextAttemptAt !== null && row.nextAttemptAt > now) return row
+    try {
+      const check = await provider.resources.checkSubject(row.providerTaskId)
+      if (check.status === 'processing') {
+        await this.deps.db
+          .update(videoProviderResources)
+          .set({ updatedAt: now, nextAttemptAt: null })
+          .where(
+            and(eq(videoProviderResources.id, row.id), eq(videoProviderResources.status, 'processing')),
+          )
+        return this.refetch(row.id)
+      }
+      if (check.status === 'succeeded' && check.externalId) {
+        await this.deps.db
+          .update(videoProviderResources)
+          .set({
+            status: 'succeeded',
+            externalId: check.externalId,
+            nextAttemptAt: null,
+            errorCode: null,
+            errorMessage: null,
+            updatedAt: now,
+          })
+          .where(
+            and(eq(videoProviderResources.id, row.id), eq(videoProviderResources.status, 'processing')),
+          )
+      } else {
+        await this.deps.db
+          .update(videoProviderResources)
+          .set({
+            status: 'failed',
+            errorCode: 'PROVIDER_ERROR',
+            errorMessage: check.message ?? 'subject registration failed',
+            nextAttemptAt: now + FAILED_COOLDOWN_MS,
+            updatedAt: now,
+          })
+          .where(
+            and(eq(videoProviderResources.id, row.id), eq(videoProviderResources.status, 'processing')),
+          )
+      }
+    } catch (err) {
+      if (isTransientResourceError(err)) {
+        await this.deps.db
+          .update(videoProviderResources)
+          .set({ nextAttemptAt: now + retryDelayMs(row.attemptCount), updatedAt: now })
+          .where(
+            and(eq(videoProviderResources.id, row.id), eq(videoProviderResources.status, 'processing')),
+          )
+      } else {
+        await this.deps.db
+          .update(videoProviderResources)
+          .set({
+            status: 'failed',
+            errorCode: isVideoGenError(err) ? err.code : 'PROVIDER_ERROR',
+            errorMessage: err instanceof Error ? err.message : String(err),
+            nextAttemptAt: now + FAILED_COOLDOWN_MS,
+            updatedAt: now,
+          })
+          .where(
+            and(eq(videoProviderResources.id, row.id), eq(videoProviderResources.status, 'processing')),
+          )
+      }
+    }
+    return this.refetch(row.id)
+  }
+
+  private async advanceVoice(row: ResourceRow): Promise<ResourceRow> {
     if (row.status !== 'processing' || !row.providerTaskId) return row
     const provider = this.deps.config.providers.get(row.provider)
     if (!provider?.resources) return row
     try {
-      const check =
-        row.kind === 'subject'
-          ? await provider.resources.checkSubject(row.providerTaskId)
-          : await provider.resources.checkVoice(row.providerTaskId)
+      const check = await provider.resources.checkVoice(row.providerTaskId)
       if (check.status === 'processing') return row
       await this.deps.db
         .update(videoProviderResources)
@@ -469,28 +885,105 @@ export class VideoGenResourceService {
           updatedAt: Date.now(),
         })
         .where(
-          and(
-            eq(videoProviderResources.id, row.id),
-            eq(videoProviderResources.status, 'processing'),
-          ),
+          and(eq(videoProviderResources.id, row.id), eq(videoProviderResources.status, 'processing')),
         )
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err)
       await this.deps.db
         .update(videoProviderResources)
         .set({
           status: 'failed',
           errorCode: isVideoGenError(err) ? err.code : 'PROVIDER_ERROR',
-          errorMessage: message,
+          errorMessage: err instanceof Error ? err.message : String(err),
           updatedAt: Date.now(),
         })
         .where(
-          and(
-            eq(videoProviderResources.id, row.id),
-            eq(videoProviderResources.status, 'processing'),
-          ),
+          and(eq(videoProviderResources.id, row.id), eq(videoProviderResources.status, 'processing')),
         )
     }
-    return (await this.deps.db.select().from(videoProviderResources).where(eq(videoProviderResources.id, row.id)))[0] ?? row
+    return this.refetch(row.id)
+  }
+
+  /** Claim a queued row (conditional) and submit it to the Provider. */
+  private async submitQueuedSubject(row: ResourceRow): Promise<ResourceRow> {
+    const now = Date.now()
+    if (row.nextAttemptAt !== null && row.nextAttemptAt > now) return row
+    const provider = this.deps.config.providers.get(row.provider)
+    if (!provider?.resources?.createSubject) {
+      await this.deps.db
+        .update(videoProviderResources)
+        .set({
+          status: 'failed',
+          errorCode: 'PROVIDER_NOT_CONFIGURED',
+          errorMessage: `provider "${row.provider}" does not support subjects`,
+          nextAttemptAt: now + FAILED_COOLDOWN_MS,
+          updatedAt: now,
+        })
+        .where(and(eq(videoProviderResources.id, row.id), eq(videoProviderResources.status, 'queued')))
+      return this.refetch(row.id)
+    }
+
+    const claimed = await this.deps.db
+      .update(videoProviderResources)
+      .set({
+        status: 'processing',
+        attemptCount: row.attemptCount + 1,
+        nextAttemptAt: null,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(videoProviderResources.id, row.id),
+          eq(videoProviderResources.dramaId, row.dramaId),
+          eq(videoProviderResources.status, 'queued'),
+        ),
+      )
+      .returning({ id: videoProviderResources.id })
+    if (claimed.length === 0) return this.refetch(row.id)
+
+    const assetIds = (row.sourceAssetIdsJson as string[] | null) ?? []
+    try {
+      if (assetIds.length < 2) {
+        throw new VideoGenError('INVALID_REQUEST', 'subject requires a frontal image and at least one reference image')
+      }
+      for (const assetId of assetIds) await this.loadAsset(row.dramaId, assetId, 'image')
+      const urls = assetIds.map((assetId) => this.assetUrl(row.dramaId, assetId))
+      const { providerTaskId } = await provider.resources.createSubject({
+        name: row.name,
+        description: row.description ?? row.name,
+        imageUrls: { frontal: urls[0]!, refer: urls.slice(1) },
+      })
+      await this.deps.db
+        .update(videoProviderResources)
+        .set({ providerTaskId, updatedAt: Date.now() })
+        .where(
+          and(eq(videoProviderResources.id, row.id), eq(videoProviderResources.status, 'processing')),
+        )
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      if (isTransientResourceError(err)) {
+        await this.deps.db
+          .update(videoProviderResources)
+          .set({
+            status: 'queued',
+            errorCode: isVideoGenError(err) ? err.code : 'PROVIDER_ERROR',
+            errorMessage: message,
+            nextAttemptAt: Date.now() + retryDelayMs(row.attemptCount + 1),
+            updatedAt: Date.now(),
+          })
+          .where(and(eq(videoProviderResources.id, row.id), eq(videoProviderResources.status, 'processing')))
+      } else {
+        await this.deps.db
+          .update(videoProviderResources)
+          .set({
+            status: 'failed',
+            errorCode: isVideoGenError(err) ? err.code : 'PROVIDER_ERROR',
+            errorMessage: message,
+            nextAttemptAt: Date.now() + FAILED_COOLDOWN_MS,
+            updatedAt: Date.now(),
+          })
+          .where(and(eq(videoProviderResources.id, row.id), eq(videoProviderResources.status, 'processing')))
+      }
+    }
+    return this.refetch(row.id)
   }
 }

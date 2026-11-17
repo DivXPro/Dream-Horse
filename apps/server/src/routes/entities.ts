@@ -1,8 +1,26 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
-import { and, asc, eq } from 'drizzle-orm'
+import { and, asc, eq, inArray } from 'drizzle-orm'
 import { CharacterSchema, LocationSchema, PropSchema, WorldSettingSchema } from '@dreamloom/script-core'
 import type { Character, EntityRelation, Location, Prop, WorldSetting } from '@dreamloom/script-core'
-import { assets, characterRelations, characters, locationRelations, locations, props, worldSettings } from '../db/schema.js'
+import {
+  assets,
+  characterLookAssets,
+  characterLooks,
+  characterRelations,
+  characters,
+  locationRelations,
+  locations,
+  props,
+  worldSettings,
+} from '../db/schema.js'
+import {
+  isLookAssetRole,
+  listCharacterLooks,
+  readDefaultLook,
+  readDefaultLooks,
+  syncDefaultLook,
+  type CharacterLookDto,
+} from '../entities/looks.js'
 import { createAssetReaper } from '../storage/reap.js'
 import type { EntityChangeKind } from '../realtime/event-bus.js'
 import { requireTenant } from '../tenancy.js'
@@ -15,17 +33,26 @@ function invalidBody(reply: FastifyReply, message: string) {
 
 type CharacterRow = typeof characters.$inferSelect
 
-function characterToDto(row: CharacterRow): Character {
+/**
+ * Prefer the default look (new write path). Legacy columns stay as a read-only
+ * fallback for rows created before the look tables existed.
+ */
+function characterToDto(row: CharacterRow, look?: CharacterLookDto): Character {
+  const references = look?.assets.filter((asset) => asset.role === 'reference') ?? []
+  const threeView = look?.assets.find((asset) => asset.role === 'three_view')
+  const stylingNote = look ? look.stylingNote : row.stylingNote
+  const stylingAssetId = look ? references[0]?.assetId : (row.stylingAssetId ?? undefined)
+  const stylingThreeViewAssetId = look
+    ? threeView?.assetId
+    : (row.stylingThreeViewAssetId ?? undefined)
   return {
     id: row.id as Character['id'],
     name: row.name,
     color: row.color,
     ...(row.avatarAssetId != null ? { avatarAssetId: row.avatarAssetId } : {}),
-    ...(row.stylingNote != null ? { stylingNote: row.stylingNote } : {}),
-    ...(row.stylingAssetId != null ? { stylingAssetId: row.stylingAssetId } : {}),
-    ...(row.stylingThreeViewAssetId != null
-      ? { stylingThreeViewAssetId: row.stylingThreeViewAssetId }
-      : {}),
+    ...(stylingNote != null ? { stylingNote } : {}),
+    ...(stylingAssetId != null ? { stylingAssetId } : {}),
+    ...(stylingThreeViewAssetId != null ? { stylingThreeViewAssetId } : {}),
     ...(row.bio != null ? { bio: row.bio } : {}),
     ...(row.appearance != null ? { appearance: row.appearance } : {}),
     ...(row.age != null ? { age: row.age } : {}),
@@ -198,7 +225,111 @@ export function entityRoutes(app: FastifyInstance) {
       .from(characters)
       .where(eq(characters.dramaId, dramaId))
       .orderBy(asc(characters.createdAt))
-    return { characters: rows.map(characterToDto) }
+    const looks = await readDefaultLooks(db, dramaId, rows.map((row) => row.id))
+    return { characters: rows.map((row) => characterToDto(row, looks.get(row.id))) }
+  })
+
+  // GET /api/dramas/:dramaId/characters/:id/looks
+  app.get('/api/dramas/:dramaId/characters/:id/looks', async (request, reply) => {
+    const { dramaId, id } = request.params as { dramaId: string; id: string }
+    const character = (
+      await db.select({ id: characters.id }).from(characters).where(and(eq(characters.id, id), eq(characters.dramaId, dramaId)))
+    )[0]
+    if (!character) {
+      return reply.code(404).send({ error: { code: 'CHARACTER_NOT_FOUND', message: 'character not found' } })
+    }
+    return { looks: await listCharacterLooks(db, dramaId, id) }
+  })
+
+  // PUT /api/dramas/:dramaId/characters/:id/looks/:lookId (upsert)
+  // 数据层多造型入口;本期前端只编辑默认造型。
+  app.put('/api/dramas/:dramaId/characters/:id/looks/:lookId', async (request, reply) => {
+    const { dramaId, id, lookId } = request.params as { dramaId: string; id: string; lookId: string }
+    const body = request.body
+    if (typeof body !== 'object' || body === null) return invalidBody(reply, 'invalid look body')
+    const b = body as Record<string, unknown>
+    if (typeof b['name'] !== 'string' || b['name'].trim().length === 0 || b['name'].length > 40) {
+      return invalidBody(reply, 'look name must be 1..40 chars')
+    }
+    if (b['stylingNote'] !== undefined && b['stylingNote'] !== null && typeof b['stylingNote'] !== 'string') {
+      return invalidBody(reply, 'stylingNote must be a string or null')
+    }
+    if (typeof b['isDefault'] !== 'boolean') return invalidBody(reply, 'isDefault must be a boolean')
+    if (!Array.isArray(b['assets'])) return invalidBody(reply, 'assets must be an array')
+    const rawAssets = b['assets'] as unknown[]
+    if (rawAssets.length > 8) return invalidBody(reply, 'a look accepts at most 8 assets')
+    const assetsById = new Map<string, { assetId: string; role: 'frontal' | 'reference' | 'three_view'; sortOrder: number }>()
+    for (const [index, entry] of rawAssets.entries()) {
+      if (typeof entry !== 'object' || entry === null) return invalidBody(reply, `assets[${index}] must be an object`)
+      const a = entry as Record<string, unknown>
+      if (typeof a['assetId'] !== 'string' || a['assetId'].length === 0 || a['assetId'].length > 100) {
+        return invalidBody(reply, `assets[${index}].assetId must be an id string`)
+      }
+      if (!isLookAssetRole(a['role'])) return invalidBody(reply, `assets[${index}].role is invalid`)
+      const sortOrder = typeof a['sortOrder'] === 'number' && Number.isInteger(a['sortOrder']) ? a['sortOrder'] : index
+      if (assetsById.has(a['assetId'])) return invalidBody(reply, `duplicate look asset: ${a['assetId']}`)
+      assetsById.set(a['assetId'], { assetId: a['assetId'], role: a['role'], sortOrder })
+    }
+    const character = (
+      await db.select({ id: characters.id }).from(characters).where(and(eq(characters.id, id), eq(characters.dramaId, dramaId)))
+    )[0]
+    if (!character) {
+      return reply.code(404).send({ error: { code: 'CHARACTER_NOT_FOUND', message: 'character not found' } })
+    }
+    const assetIds = [...assetsById.keys()]
+    if (assetIds.length > 0) {
+      const owned = await db
+        .select({ id: assets.id, mimeType: assets.mimeType })
+        .from(assets)
+        .where(and(eq(assets.dramaId, dramaId), inArray(assets.id, assetIds)))
+      if (owned.length !== assetIds.length) return invalidBody(reply, 'look assets must belong to this drama')
+      if (owned.some((asset) => !asset.mimeType.startsWith('image/'))) {
+        return invalidBody(reply, 'look assets must be images')
+      }
+    }
+
+    const now = Date.now()
+    const prior = (
+      await db.select().from(characterLooks).where(and(eq(characterLooks.id, lookId), eq(characterLooks.dramaId, dramaId)))
+    )[0]
+    if (prior && prior.characterId !== id) return invalidBody(reply, 'look does not belong to this character')
+    if (b['isDefault']) {
+      await db
+        .update(characterLooks)
+        .set({ isDefault: false, updatedAt: now })
+        .where(and(eq(characterLooks.dramaId, dramaId), eq(characterLooks.characterId, id)))
+    }
+    const values = {
+      id: lookId,
+      dramaId,
+      characterId: id,
+      name: b['name'].trim(),
+      stylingNote: typeof b['stylingNote'] === 'string' ? b['stylingNote'] : null,
+      isDefault: b['isDefault'],
+      createdAt: prior?.createdAt ?? now,
+      updatedAt: now,
+    }
+    if (prior) {
+      await db.update(characterLooks).set(values).where(and(eq(characterLooks.id, lookId), eq(characterLooks.dramaId, dramaId)))
+    } else {
+      await db.insert(characterLooks).values(values)
+    }
+    await db.delete(characterLookAssets).where(and(eq(characterLookAssets.dramaId, dramaId), eq(characterLookAssets.lookId, lookId)))
+    if (assetsById.size > 0) {
+      await db.insert(characterLookAssets).values(
+        [...assetsById.values()].map((asset, index) => ({
+          id: `lookasset_${lookId}_${index}`,
+          dramaId,
+          lookId,
+          assetId: asset.assetId,
+          role: asset.role,
+          sortOrder: asset.sortOrder,
+          createdAt: now,
+        })),
+      )
+    }
+    publishChanged(request, ['characters'])
+    return { look: (await listCharacterLooks(db, dramaId, id)).find((look) => look.id === lookId) ?? null }
   })
 
   // PUT /api/dramas/:dramaId/characters/:id (upsert, body is full Character)
@@ -215,6 +346,7 @@ export function entityRoutes(app: FastifyInstance) {
         .from(characters)
         .where(and(eq(characters.id, id), eq(characters.dramaId, dramaId)))
     )[0]
+    const priorLook = prior ? await readDefaultLook(db, dramaId, id) : undefined
     const values = {
       id,
       dramaId,
@@ -226,10 +358,6 @@ export function entityRoutes(app: FastifyInstance) {
       gender: c.gender ?? null,
       occupation: c.occupation ?? null,
       avatarAssetId: c.avatarAssetId ?? null,
-      stylingNote: c.stylingNote ?? null,
-      stylingAssetId: c.stylingAssetId ?? null,
-      stylingThreeViewAssetId: c.stylingThreeViewAssetId ?? null,
-    voiceResourceId: prior?.voiceResourceId ?? null,
       createdAt: c.createdAt,
       updatedAt: c.createdAt,
     }
@@ -240,12 +368,22 @@ export function entityRoutes(app: FastifyInstance) {
         target: characters.id,
         set: { ...values, updatedAt: Date.now() },
       })
+    // 新写入路径只维护默认造型;人物上的 styling* 旧字段保持只读兼容。
+    await syncDefaultLook(db, {
+      dramaId,
+      characterId: id,
+      stylingNote: c.stylingNote ?? null,
+      stylingAssetId: c.stylingAssetId ?? null,
+      stylingThreeViewAssetId: c.stylingThreeViewAssetId ?? null,
+      createdAt: c.createdAt,
+    })
     // Reap is a no-op when the row still references the same asset (or when
     // the id was never uploaded). New entities have no prior row.
     if (prior) {
       await reaper(prior.avatarAssetId)
       await reaper(prior.stylingAssetId)
       await reaper(prior.stylingThreeViewAssetId)
+      for (const asset of priorLook?.assets ?? []) await reaper(asset.assetId)
     }
     publishChanged(request, ['characters'])
     return reply.code(204).send()
@@ -260,6 +398,28 @@ export function entityRoutes(app: FastifyInstance) {
         .from(characters)
         .where(and(eq(characters.id, id), eq(characters.dramaId, dramaId)))
     )[0]
+    const lookIds = (
+      await db
+        .select({ id: characterLooks.id })
+        .from(characterLooks)
+        .where(and(eq(characterLooks.dramaId, dramaId), eq(characterLooks.characterId, id)))
+    ).map((look) => look.id)
+    const lookAssetIds = lookIds.length === 0
+      ? []
+      : (
+          await db
+            .select({ assetId: characterLookAssets.assetId })
+            .from(characterLookAssets)
+            .where(and(eq(characterLookAssets.dramaId, dramaId), inArray(characterLookAssets.lookId, lookIds)))
+        ).map((row) => row.assetId)
+    if (lookIds.length > 0) {
+      await db
+        .delete(characterLookAssets)
+        .where(and(eq(characterLookAssets.dramaId, dramaId), inArray(characterLookAssets.lookId, lookIds)))
+    }
+    await db
+      .delete(characterLooks)
+      .where(and(eq(characterLooks.dramaId, dramaId), eq(characterLooks.characterId, id)))
     await db
       .delete(characters)
       .where(and(eq(characters.dramaId, dramaId), eq(characters.id, id)))
@@ -267,6 +427,7 @@ export function entityRoutes(app: FastifyInstance) {
       await reaper(prior.avatarAssetId)
       await reaper(prior.stylingAssetId)
       await reaper(prior.stylingThreeViewAssetId)
+      for (const assetId of lookAssetIds) await reaper(assetId)
     }
     publishChanged(request, ['characters'])
     return reply.code(204).send()

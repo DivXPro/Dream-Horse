@@ -197,7 +197,7 @@ test('Agent 按整卷提示词动态选人物道具,保留场地锚点且 IDs/la
     autoReferences: boolean
     rollId: string
     timeline: unknown[]
-    brief: { references: string[]; note: string; shots: unknown[] }
+    brief: { references: string[]; note: string; shots: unknown[]; characters: Record<string, unknown>[] }
   }
   expect(request.referenceImageAssetIds).toEqual([locationAsset, characterAsset, propAsset])
   expect(request.brief.references).toEqual([
@@ -206,6 +206,9 @@ test('Agent 按整卷提示词动态选人物道具,保留场地锚点且 IDs/la
     '道具「青铜罗经」设定图',
   ])
   expect(request.brief.note).toBe('整卷提示词包含人物与道具')
+  expect(request.brief.characters).toEqual([
+    { characterId: 'video_character_dynamic', name: '阿黎', avatarAssetId: characterAsset },
+  ])
   expect(request.autoReferences).toBe(false)
   expect(request.rollId).toBe('roll_1')
   expect(request.timeline).toHaveLength(1)
@@ -527,7 +530,9 @@ const VIDEO_PLANNER_SYSTEM_ZH = [
   '- 先调用 list_characters / list_locations / list_props 查看实体(可只查相关类别)。',
   '- 只选提示词或时间轴明确出现、或指代能唯一对应的实体;没有把握就不选。',
   '- 不存在的实体不要编造;实体缺少图片时仍提交,由系统记录缺少参考图。',
-  '- 不要改写提示词、时间轴、首帧、尾帧或关键帧;一次任务只调用一次 submit_video_job。',
+  '- 把用户提示词规范化为一段连贯的创作提示词:保留人物姓名、外观/造型要点、运镜与时间轴顺序;不新增剧本外事件。',
+  '- 为引用的素材写明用途与作用范围;提交相关实体 id、造型意图和素材用途。',
+  '- 不要改写时间轴、首帧、尾帧或关键帧;不要输出 Provider JSON 或模型参数;一次任务只调用一次 submit_video_job。',
 ].join('\n')
 
 test('locale=zh-CN 时系统提示、用户提示与提交工具描述保持迁移前原文', async () => {
@@ -551,7 +556,7 @@ test('locale=zh-CN 时系统提示、用户提示与提交工具描述保持迁�
     `本次整卷内容:\n${body.prompt}\n镜头时间轴:\n${JSON.stringify(body.timeline)}`,
   )
   const submit = (call.tools ?? []).find((t) => t.name === 'submit_video_job')
-  expect(submit?.description).toBe('提交视频任务。只需选择相关实体 id;adaptive 请求另选画幅。其他参数由系统按原请求注入。')
+  expect(submit?.description).toBe('提交视频任务:选择相关实体、给出规范化创作提示词、造型意图与素材用途;adaptive 请求另选画幅。其他参数由系统注入。')
 })
 
 test('locale=en 时规划器面向模型的输出(系统提示/用户提示/工具描述)无中文', async () => {

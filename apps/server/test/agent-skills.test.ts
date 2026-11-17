@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { buildAgentTools } from '../src/agent/tools/registry.js'
 import type { AgentToolContext } from '../src/agent/tools/registry.js'
+import { discoverAgentSkills } from '../src/agent/skills.js'
 import { unusedAgentApi } from './fixtures/unused-agent-api.js'
 
 const toolOptions = { toolCallId: 'skill-test', messages: [], context: {} }
@@ -127,5 +128,19 @@ describe('load_agent_skill', () => {
     expect(operations.content).toContain('get_shots_by_scene')
     expect(operations.content).toContain('durationMs')
     expect(operations.content).toContain('Rack Focus')
+  })
+
+  test('discovers and loads the video-generation and kling-video skill packages', async () => {
+    const realDir = new URL('../agent-skills/', import.meta.url)
+    expect(discoverAgentSkills(realDir).map((skill) => skill.id)).toEqual(
+      expect.arrayContaining(['video-generation', 'kling-video']),
+    )
+    const general = await callSkillTool(realDir, { skillId: 'video-generation' })
+    const kling = await callSkillTool(realDir, { skillId: 'kling-video' })
+    expect(general).toMatchObject({ skillId: 'video-generation', path: 'SKILL.md' })
+    expect(general.content).toContain('submit_video_job')
+    expect(kling).toMatchObject({ skillId: 'kling-video', path: 'SKILL.md' })
+    expect(kling.content).toContain('@element_1')
+    expect(kling.content).toContain('2.0.3')
   })
 })

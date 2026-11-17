@@ -6,7 +6,7 @@ import { AppRuntimeContext } from '../runtime.js'
 import type { AppRuntime } from '../runtime.js'
 import { CharacterVoice } from './CharacterVoice.js'
 import type { VideoResourceDto } from '../videogen/resources.js'
-import type { VideoPresetVoiceDto } from '../videogen/resources.js'
+import type { CharacterSubjectState, VideoPresetVoiceDto } from '../videogen/resources.js'
 
 vi.mock('./VoiceCaptureDialog.audio.js', async (importOriginal) => ({
   ...await importOriginal<typeof import('./VoiceCaptureDialog.audio.js')>(),
@@ -32,10 +32,28 @@ function resource(over: Partial<VideoResourceDto>): VideoResourceDto {
     sampleAssetId: 'asset_audio',
     isDefault: false,
     characterId: 'character_1',
+    lookId: null,
+    sourceRevision: null,
+    attemptCount: 0,
+    nextAttemptAt: null,
     sourceAssetIds: ['asset_audio'],
     error: null,
     createdAt: 1,
     updatedAt: 1,
+    ...over,
+  }
+}
+
+function subjectState(over: Partial<CharacterSubjectState> = {}): CharacterSubjectState {
+  return {
+    state: 'not_registered',
+    provider: 'kling-video',
+    lookId: null,
+    sourceRevision: null,
+    resourceId: null,
+    externalId: null,
+    nextAttemptAt: null,
+    error: null,
     ...over,
   }
 }
@@ -45,14 +63,22 @@ function harness(
   presets: VideoPresetVoiceDto[] = [
     { id: 'voice-preset-1', name: '清亮女声', previewUrl: 'https://cdn.klingai.com/voice.mp3', ownedBy: 'kling' },
   ],
+  options: { subject?: CharacterSubjectState } = {},
 ) {
   const calls: { url: string; method: string; body?: unknown }[] = []
   let rows = [...initial]
   let presetRows = [...presets]
+  let subject = options.subject ?? subjectState()
   const fetchFn = (async (url: unknown, init?: RequestInit) => {
     const u = String(url)
     const body = init?.body ? JSON.parse(String(init.body)) : undefined
     calls.push({ url: u, method: init?.method ?? 'GET', ...(body !== undefined ? { body } : {}) })
+    if (u.includes('/video-gen/subjects/status')) {
+      return new Response(JSON.stringify({ status: subject }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
     if (u.includes('/preset-voices?')) {
       return new Response(JSON.stringify({ voices: presetRows }), {
         status: 200,
@@ -115,6 +141,13 @@ function harness(
         ? { ...row, isDefault: false }
         : row)
       return new Response(null, { status: 204 })
+    }
+    if (u.endsWith('/retry') && init?.method === 'POST') {
+      subject = subjectState({ state: 'registering', resourceId: 'vres_failed' })
+      return new Response(JSON.stringify({ resource: resource({ id: 'vres_failed', kind: 'subject' }) }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
     }
     throw new Error(`unexpected request: ${u}`)
   }) as unknown as typeof fetch
@@ -287,11 +320,36 @@ describe('CharacterVoice', () => {
     expect(screen.getByText('低沉克制，适合成熟角色')).toBeInTheDocument()
   })
 
-  test('does not render video-resource or subject sections', async () => {
-    const { wrapper } = harness()
+  test('shows the derived subject state without a manual create button', async () => {
+    const { wrapper } = harness([], undefined, {
+      subject: subjectState({ state: 'not_registered' }),
+    })
     render(<CharacterVoice characterId="character_1" characterName="林萧" />, { wrapper })
-    await screen.findByRole('button', { name: '音色：尚未选择音色' })
-    expect(screen.queryByText('视频资源')).not.toBeInTheDocument()
-    expect(screen.queryByText('主体')).not.toBeInTheDocument()
+    expect(await screen.findByTestId('character-subject-status')).toHaveTextContent('未注册')
+    expect(screen.queryByTestId('create-video-subject')).not.toBeInTheDocument()
+    expect(screen.getByText(/按默认造型/)).toBeInTheDocument()
+  })
+
+  test('shows registering and polls the derived subject status', async () => {
+    const { wrapper, calls } = harness([], undefined, {
+      subject: subjectState({ state: 'registering', resourceId: 'vres_q' }),
+    })
+    render(<CharacterVoice characterId="character_1" characterName="林萧" />, { wrapper })
+    expect(await screen.findByTestId('character-subject-status')).toHaveTextContent('注册中')
+    expect(calls.some((call) => call.url.includes('/subjects/status'))).toBe(true)
+  })
+
+  test('failed subject registration offers a manual retry', async () => {
+    const { wrapper, calls } = harness([], undefined, {
+      subject: subjectState({
+        state: 'failed',
+        resourceId: 'vres_failed',
+        error: { code: 'PROVIDER_ERROR', message: 'boom' },
+      }),
+    })
+    render(<CharacterVoice characterId="character_1" characterName="林萧" />, { wrapper })
+    expect(await screen.findByTestId('character-subject-status')).toHaveTextContent('注册失败')
+    fireEvent.click(screen.getByTestId('retry-video-subject'))
+    await waitFor(() => expect(calls.some((call) => call.url.endsWith('/retry'))).toBe(true))
   })
 })

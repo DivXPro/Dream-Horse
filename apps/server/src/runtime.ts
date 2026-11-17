@@ -10,6 +10,7 @@ import { agentAttachmentLimitsFromEnv } from './agent/attachments/config.js'
 import { ocrConfigFromEnv } from './agent/attachments/ocr/config.js'
 import { ImageGenService } from './imagegen/service.js'
 import { VideoGenService } from './videogen/service.js'
+import { VideoGenResourceService } from './videogen/resources.js'
 import { createGenJobSweep } from './genjobs.js'
 
 /**
@@ -97,6 +98,10 @@ export async function createServerRuntime(
             config: app.imageGen,
             events: app.events,
           }).advanceRunningJobs(),
+      },
+      {
+        advanceRunningJobs: () =>
+          new VideoGenResourceService({ db: app.db, config: app.videoGen }).advancePendingResources(),
       },
       {
         advanceRunningJobs: () =>

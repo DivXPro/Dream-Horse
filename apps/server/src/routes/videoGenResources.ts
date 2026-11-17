@@ -109,6 +109,27 @@ export function videoGenResourceRoutes(app: FastifyInstance) {
     }
   })
 
+  // GET /api/dramas/:dramaId/video-gen/subjects/status?characterId=&provider=
+  // 人物界面按需派生主体状态(不创建持久化记录)。
+  app.get('/api/dramas/:dramaId/video-gen/subjects/status', async (request, reply) => {
+    const { dramaId } = request.params as { dramaId: string }
+    const { characterId, provider } = request.query as { characterId?: string; provider?: string }
+    if (typeof characterId !== 'string' || characterId.length === 0) {
+      return reply.code(400).send({ error: { code: 'INVALID_QUERY', message: 'characterId is required' } })
+    }
+    try {
+      return {
+        status: await createService().characterSubjectState(dramaId, {
+          characterId,
+          ...(provider ? { providerId: provider } : {}),
+        }),
+      }
+    } catch (err) {
+      if (isVideoGenError(err)) return errorEnvelope(reply, err)
+      throw err
+    }
+  })
+
   // GET /api/dramas/:dramaId/video-gen/resources/:id
   app.get('/api/dramas/:dramaId/video-gen/resources/:id', async (request, reply) => {
     const { dramaId, id } = request.params as { dramaId: string; id: string }
@@ -132,5 +153,20 @@ export function videoGenResourceRoutes(app: FastifyInstance) {
       return reply.code(404).send({ error: { code: 'RESOURCE_NOT_FOUND', message: 'video resource not found' } })
     }
     return reply.code(204).send()
+  })
+
+  // POST /api/dramas/:dramaId/video-gen/resources/:id/retry
+  app.post('/api/dramas/:dramaId/video-gen/resources/:id/retry', async (request, reply) => {
+    const { dramaId, id } = request.params as { dramaId: string; id: string }
+    try {
+      const resource = await createService().retry(dramaId, id)
+      if (!resource) {
+        return reply.code(404).send({ error: { code: 'RESOURCE_NOT_FOUND', message: 'video resource not found' } })
+      }
+      return { resource }
+    } catch (err) {
+      if (isVideoGenError(err)) return errorEnvelope(reply, err)
+      throw err
+    }
   })
 }

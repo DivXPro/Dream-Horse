@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   CaretDown,
@@ -23,10 +24,13 @@ import { useAppRuntime } from '../runtime.js'
 import {
   bindVideoVoice,
   createVideoVoice,
+  getCharacterSubjectStatus,
   listPresetVoices,
   listVideoResources,
+  retryVideoResource,
   selectPresetVoice,
   unbindVideoVoice,
+  type CharacterSubjectState,
   type VideoPresetVoiceDto,
   type VideoResourceDto,
 } from '../videogen/resources.js'
@@ -46,6 +50,40 @@ function VoiceStatus({ resource }: { resource: VideoResourceDto }) {
       {t(`media.resources.status.${resource.status}`)}
     </Badge>
   )
+}
+
+function subjectStateLabel(state: CharacterSubjectState['state'], t: TFunction): string {
+  switch (state) {
+    case 'ready':
+      return t('media.resources.subjectStatus.ready')
+    case 'stale':
+      return t('media.resources.subjectStatus.stale')
+    case 'registering':
+      return t('media.resources.subjectStatus.registering')
+    case 'failed':
+      return t('media.resources.subjectStatus.failed')
+    default:
+      return t('media.resources.subjectStatus.notRegistered')
+  }
+}
+
+function subjectStateVariant(
+  state: CharacterSubjectState['state'],
+): 'secondary' | 'destructive' | 'outline' {
+  return state === 'ready' ? 'secondary' : state === 'failed' ? 'destructive' : 'outline'
+}
+
+function subjectReason(
+  status: CharacterSubjectState,
+  t: TFunction,
+): string | null {
+  if (status.reason === 'provider_unavailable') return t('media.resources.subjectStatus.providerUnavailable')
+  if (status.reason === 'no_look') return t('media.resources.subjectStatus.noLook')
+  if (status.reason === 'no_images' || status.reason === 'needs_two_images') {
+    return t('media.resources.subjectStatus.needsImages')
+  }
+  if (status.state === 'failed') return status.error?.message ?? t('media.resources.subjectStatus.failed')
+  return null
 }
 
 function PreviewButton({
@@ -155,6 +193,7 @@ export function CharacterVoice({
   const { t } = useTranslation()
   const [presets, setPresets] = useState<VideoPresetVoiceDto[]>([])
   const [resources, setResources] = useState<VideoResourceDto[]>([])
+  const [subjectState, setSubjectState] = useState<CharacterSubjectState | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -168,7 +207,7 @@ export function CharacterVoice({
   const refresh = useCallback(async () => {
     if (!videoGen) return
     try {
-      const [nextResources, nextPresets] = await Promise.all([
+      const [nextResources, nextPresets, nextSubject] = await Promise.all([
         listVideoResources(
           videoGen.baseUrl,
           videoGen.dramaId,
@@ -183,10 +222,18 @@ export function CharacterVoice({
           100,
           videoGen.fetchFn,
         ),
+        getCharacterSubjectStatus(
+          videoGen.baseUrl,
+          videoGen.dramaId,
+          characterId,
+          KLING_PROVIDER,
+          videoGen.fetchFn,
+        ).catch(() => null),
       ])
       if (!mounted.current) return
       setResources(nextResources)
       setPresets(nextPresets.voices)
+      if (nextSubject) setSubjectState(nextSubject)
       setError(null)
     } catch (err) {
       if (mounted.current) setError(err instanceof Error ? err.message : String(err))
@@ -198,13 +245,24 @@ export function CharacterVoice({
   const refreshResources = useCallback(async () => {
     if (!videoGen) return
     try {
-      const next = await listVideoResources(
-        videoGen.baseUrl,
-        videoGen.dramaId,
-        { kind: 'voice', characterId },
-        videoGen.fetchFn,
-      )
-      if (mounted.current) setResources(next)
+      const [next, status] = await Promise.all([
+        listVideoResources(
+          videoGen.baseUrl,
+          videoGen.dramaId,
+          { kind: 'voice', characterId },
+          videoGen.fetchFn,
+        ),
+        getCharacterSubjectStatus(
+          videoGen.baseUrl,
+          videoGen.dramaId,
+          characterId,
+          KLING_PROVIDER,
+          videoGen.fetchFn,
+        ).catch(() => null),
+      ])
+      if (!mounted.current) return
+      setResources(next)
+      if (status) setSubjectState(status)
     } catch (err) {
       if (mounted.current) setError(err instanceof Error ? err.message : String(err))
     }
@@ -221,12 +279,15 @@ export function CharacterVoice({
     void refresh()
   }, [refresh])
 
-  const hasProcessing = resources.some((resource) => resource.status === 'processing')
+  const hasProcessing = resources.some(
+    (resource) => resource.status === 'processing' || resource.status === 'queued',
+  )
+  const registering = subjectState?.state === 'registering'
   useEffect(() => {
-    if (!hasProcessing) return
+    if (!hasProcessing && !registering) return
     const timer = setInterval(() => void refreshResources(), POLL_MS)
     return () => clearInterval(timer)
-  }, [hasProcessing, refreshResources])
+  }, [hasProcessing, registering, refreshResources])
 
   if (!videoGen) return null
 
@@ -379,9 +440,29 @@ export function CharacterVoice({
     setLibraryOpen(true)
   }
 
+  const retrySubject = async () => {
+    if (busy || !subjectState?.resourceId) return
+    setBusy(true)
+    setError(null)
+    try {
+      await retryVideoResource(
+        videoGen.baseUrl,
+        videoGen.dramaId,
+        subjectState.resourceId,
+        videoGen.fetchFn,
+      )
+      await refreshResources()
+    } catch (err) {
+      if (mounted.current) setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      if (mounted.current) setBusy(false)
+    }
+  }
+
   const currentDescription = currentVoice
     ? descriptionFor(currentVoice)
     : t('media.resources.noVoiceHint')
+  const reason = subjectState ? subjectReason(subjectState, t) : null
   const fieldLabel = currentVoice
     ? t('media.resources.currentVoice')
     : t('media.resources.voice')
@@ -635,6 +716,38 @@ export function CharacterVoice({
               </Tabs>
             </PopoverContent>
           </Popover>
+
+          {subjectState && (
+            <div data-testid="character-subject" className="mt-4 border-t pt-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium">{t('media.resources.subject')}</span>
+                <Badge
+                  variant={subjectStateVariant(subjectState.state)}
+                  data-testid="character-subject-status"
+                >
+                  {subjectStateLabel(subjectState.state, t)}
+                </Badge>
+              </div>
+              <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+                {t('media.resources.subjectStatus.hint')}
+              </p>
+              {reason && (
+                <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">{reason}</p>
+              )}
+              {subjectState.state === 'failed' && subjectState.resourceId && (
+                <Button
+                  size="xs"
+                  variant="secondary"
+                  className="mt-2"
+                  data-testid="retry-video-subject"
+                  disabled={busy}
+                  onClick={() => void retrySubject()}
+                >
+                  {t('media.resources.subjectStatus.retry')}
+                </Button>
+              )}
+            </div>
+          )}
 
           {error && (
             <p role="alert" className="mt-3 text-xs text-destructive">

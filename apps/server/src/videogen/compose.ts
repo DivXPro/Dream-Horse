@@ -21,6 +21,8 @@ export type VideoBriefCharacter = {
   occupation?: string
   avatarAssetId?: string
   stylingAssetId?: string
+  /** 造型意图(本期只有默认造型参与生成;记录以保留未来语义)。 */
+  lookName?: string
 }
 
 /** One entry of the roll's shot timeline (文字分镜). */
@@ -44,6 +46,8 @@ export type VideoBrief = {
   shots?: VideoBriefShot[]
   /** 与 referenceImageAssetIds 同序的外观参考说明。 */
   references?: string[]
+  /** Agent 给出的素材用途与作用范围。 */
+  materialUsages?: { assetId?: string; characterId?: string; purpose: string; scope: string }[]
   /** Agent 选择说明或缺参考/能力降级原因。 */
   note?: string
 }

@@ -1,4 +1,5 @@
-import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import { sql } from 'drizzle-orm'
 import type { DramaMedium, StageBlobRef } from '@dreamloom/script-core'
 import { LOCAL_USER_ID } from '../identity.js'
 
@@ -111,6 +112,52 @@ export const characters = sqliteTable('characters', {
   updatedAt: integer('updatedAt').notNull(),
 })
 
+export const CHARACTER_LOOK_ASSET_ROLES = ['frontal', 'reference', 'three_view'] as const
+export type CharacterLookAssetRole = (typeof CHARACTER_LOOK_ASSET_ROLES)[number]
+
+/**
+ * 人物定妆造型。一个人物可有多套;`isDefault` 造型是本期唯一参与生成的造型。
+ * 默认造型的唯一性由部分唯一索引保证(仅约束 is_default 为真的行)。
+ */
+export const characterLooks = sqliteTable(
+  'character_looks',
+  {
+    id: text('id').primaryKey(),
+    dramaId: text('dramaId').notNull(),
+    characterId: text('characterId').notNull(),
+    name: text('name').notNull(),
+    stylingNote: text('stylingNote'),
+    isDefault: integer('isDefault', { mode: 'boolean' }).notNull().default(false),
+    createdAt: integer('createdAt').notNull(),
+    updatedAt: integer('updatedAt').notNull(),
+  },
+  (t) => [
+    index('character_looks_ws_character_idx').on(t.dramaId, t.characterId),
+    // `WHERE is_default` 同时适用于 sqlite(1/0)与 Postgres(boolean)。
+    uniqueIndex('character_looks_character_default_uidx')
+      .on(t.characterId)
+      .where(sql`${t.isDefault}`),
+  ],
+)
+
+/** 造型与现有 assets 的关联;图片二进制仍由对象存储管理。 */
+export const characterLookAssets = sqliteTable(
+  'character_look_assets',
+  {
+    id: text('id').primaryKey(),
+    dramaId: text('dramaId').notNull(),
+    lookId: text('lookId').notNull(),
+    assetId: text('assetId').notNull(),
+    role: text('role', { enum: CHARACTER_LOOK_ASSET_ROLES }).notNull(),
+    sortOrder: integer('sortOrder').notNull(),
+    createdAt: integer('createdAt').notNull(),
+  },
+  (t) => [
+    index('character_look_assets_ws_look_idx').on(t.dramaId, t.lookId, t.sortOrder),
+    index('character_look_assets_asset_idx').on(t.assetId),
+  ],
+)
+
 export const locations = sqliteTable('locations', {
   id: text('id').primaryKey(),
   dramaId: text('dramaId').notNull(),
@@ -176,7 +223,14 @@ export const assets = sqliteTable('assets', {
   createdAt: integer('createdAt').notNull(),
 })
 
-export const VIDEO_GEN_JOB_STATUSES = ['queued', 'running', 'succeeded', 'failed'] as const
+export const VIDEO_GEN_JOB_STATUSES = [
+  'queued',
+  'preparing_subject',
+  'submitting_video',
+  'running',
+  'succeeded',
+  'failed',
+] as const
 export type VideoGenJobStatus = (typeof VIDEO_GEN_JOB_STATUSES)[number]
 
 export const videoGenJobs = sqliteTable(
@@ -192,6 +246,15 @@ export const videoGenJobs = sqliteTable(
     /** 尾帧接力: last frame extracted from the first finalized video asset. */
     lastFrameAssetId: text('lastFrameAssetId'),
     providerTaskId: text('providerTaskId'),
+    /** 审计快照(设计 7.3):原始/规范化/最终提交提示词分开保存。 */
+    prompt: text('prompt'),
+    composedPrompt: text('composedPrompt'),
+    providerPrompt: text('providerPrompt'),
+    promptEngine: text('promptEngine'),
+    /** 使用的主体资源、造型、素材版本与最终 Provider 引用 ID。 */
+    subjectBindingsJson: text('subjectBindingsJson', { mode: 'json' }),
+    /** 主体降级原因(素材不足、Provider 不支持等)。 */
+    subjectDegradedJson: text('subjectDegradedJson', { mode: 'json' }),
     errorCode: text('errorCode'),
     errorMessage: text('errorMessage'),
     createdAt: integer('createdAt').notNull(),
@@ -200,7 +263,7 @@ export const videoGenJobs = sqliteTable(
   (t) => [index('video_gen_jobs_ws_created_idx').on(t.dramaId, t.createdAt)],
 )
 export const VIDEO_PROVIDER_RESOURCE_KINDS = ['subject', 'voice'] as const
-export const VIDEO_PROVIDER_RESOURCE_STATUSES = ['processing', 'succeeded', 'failed'] as const
+export const VIDEO_PROVIDER_RESOURCE_STATUSES = ['queued', 'processing', 'succeeded', 'failed'] as const
 
 /** Drama-scoped subject/voice resources created on a video provider. */
 export const videoProviderResources = sqliteTable(
@@ -218,6 +281,17 @@ export const videoProviderResources = sqliteTable(
     origin: text('origin', { enum: ['custom', 'provider_preset'] }).notNull().default('custom'),
     sampleAssetId: text('sampleAssetId'),
     characterId: text('characterId'),
+    /** 主体对应的定妆造型;历史记录允许为空。 */
+    lookId: text('lookId'),
+    /** 身份图、造型图及其顺序的规范化内容指纹。 */
+    sourceRevision: text('sourceRevision'),
+    /** Provider 区域与凭据环境的不可逆配置指纹。 */
+    providerConfigHash: text('providerConfigHash'),
+    /** 异步调度与重试信息。 */
+    attemptCount: integer('attemptCount').notNull().default(0),
+    nextAttemptAt: integer('nextAttemptAt'),
+    /** 可选:指向替代当前版本的新主体。 */
+    supersededById: text('supersededById'),
     sourceAssetIdsJson: text('sourceAssetIdsJson', { mode: 'json' }),
     errorCode: text('errorCode'),
     errorMessage: text('errorMessage'),
@@ -227,6 +301,15 @@ export const videoProviderResources = sqliteTable(
   (t) => [
     index('video_provider_resources_ws_kind_idx').on(t.dramaId, t.kind, t.createdAt),
     index('video_provider_resources_ws_character_idx').on(t.dramaId, t.characterId),
+    uniqueIndex('video_provider_resources_subject_version_uidx').on(
+      t.dramaId,
+      t.provider,
+      t.providerConfigHash,
+      t.characterId,
+      t.lookId,
+      t.sourceRevision,
+    ),
+    index('video_provider_resources_due_idx').on(t.status, t.nextAttemptAt),
   ],
 )
 

@@ -1497,7 +1497,7 @@ export const zhCN = {
     resources: {
       title: '视频资源',
       description:
-        '用形象图/定妆图创建主体，上传 5–30 秒干净人声创建音色；拍视频时会自动带上。',
+        '人物主体在首次开拍时按需注册；保存人物/造型不会调用 Provider。上传 5–30 秒干净人声可创建音色。',
       subject: '主体',
       subjectNeedsImages: '需要形象图 + 定妆图（或三视图）',
       subjectHint: '需要至少 2 张角色图（形象图 + 定妆图/三视图）。',
@@ -1575,9 +1575,22 @@ export const zhCN = {
       setDefault: '设为默认',
       notCreated: '尚未创建。',
       status: {
+        queued: '排队中',
         processing: '生成中…',
         succeeded: '已就绪',
         failed: '失败',
+      },
+      subjectStatus: {
+        hint: '按默认造型与图片内容自动判断；素材或 Provider 配置变化后，下次开拍会重新注册。',
+        notRegistered: '未注册',
+        ready: '主体已就绪',
+        stale: '素材已更新',
+        registering: '注册中',
+        failed: '注册失败',
+        retry: '重试注册',
+        providerUnavailable: '当前 Provider 不支持人物主体，开拍将使用普通参考图。',
+        noLook: '尚无默认造型。',
+        needsImages: '至少需要两张图片才能注册主体，开拍将使用普通参考图。',
       },
       characterRef: '角色「{{name}}」',
       voiceName: '{{name}}音色',

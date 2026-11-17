@@ -1553,7 +1553,7 @@ export const en: typeof zhCN = {
     resources: {
       title: 'Video resources',
       description:
-        'Create a subject from look/styling images and a voice from a 5–30s clean vocal sample; both attach automatically when this character shoots video.',
+        'Character subjects register on demand at the first shoot; saving a character or look never calls the provider. Upload a 5–30s clean vocal sample to create a voice.',
       subject: 'Subject',
       subjectNeedsImages: 'Requires a look image plus a styling image (or three-view)',
       subjectHint: 'At least 2 character images are required (look image + styling/three-view).',
@@ -1631,9 +1631,22 @@ export const en: typeof zhCN = {
       setDefault: 'Set default',
       notCreated: 'Not created yet.',
       status: {
+        queued: 'Queued',
         processing: 'Processing…',
         succeeded: 'Ready',
         failed: 'Failed',
+      },
+      subjectStatus: {
+        hint: 'Derived from the default look and its images; a material or provider-config change re-registers on the next shoot.',
+        notRegistered: 'Not registered',
+        ready: 'Subject ready',
+        stale: 'Materials updated',
+        registering: 'Registering',
+        failed: 'Registration failed',
+        retry: 'Retry registration',
+        providerUnavailable: 'This provider does not support character subjects; the shoot will use ordinary reference images.',
+        noLook: 'No default look yet.',
+        needsImages: 'At least two images are required to register a subject; the shoot will use ordinary reference images.',
       },
       characterRef: 'Character "{{name}}"',
       voiceName: '{{name}} voice',

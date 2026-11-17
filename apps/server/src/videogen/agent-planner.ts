@@ -8,6 +8,7 @@ import { pick } from '../i18n/localized.js'
 import type { LocalizedText } from '../i18n/localized.js'
 import type { Db } from '../db/index.js'
 import { characters, locations, props } from '../db/schema.js'
+import { readDefaultLooks } from '../entities/looks.js'
 import type { ObjectStorage } from '../storage/types.js'
 import { mergeAgentReferences } from '../imagegen/agent-references.js'
 import type { CollectedReference } from '../imagegen/agent-references.js'
@@ -29,7 +30,9 @@ const PLANNER_SYSTEM: LocalizedText = {
     '- 先调用 list_characters / list_locations / list_props 查看实体(可只查相关类别)。',
     '- 只选提示词或时间轴明确出现、或指代能唯一对应的实体;没有把握就不选。',
     '- 不存在的实体不要编造;实体缺少图片时仍提交,由系统记录缺少参考图。',
-    '- 不要改写提示词、时间轴、首帧、尾帧或关键帧;一次任务只调用一次 submit_video_job。',
+    '- 把用户提示词规范化为一段连贯的创作提示词:保留人物姓名、外观/造型要点、运镜与时间轴顺序;不新增剧本外事件。',
+    '- 为引用的素材写明用途与作用范围;提交相关实体 id、造型意图和素材用途。',
+    '- 不要改写时间轴、首帧、尾帧或关键帧;不要输出 Provider JSON 或模型参数;一次任务只调用一次 submit_video_job。',
   ].join('\n'),
   en: [
     'You are a video appearance-reference planner. Based on this roll\'s prompt and the shot timeline, decide which registered characters, locations, and props are explicitly referenced, then call submit_video_job.',
@@ -37,13 +40,15 @@ const PLANNER_SYSTEM: LocalizedText = {
     '- First call list_characters / list_locations / list_props to inspect the registered entities (you may query only the categories you judge relevant).',
     '- Select only entities explicitly mentioned in the prompt or timeline, or referents that map uniquely to one entity; when unsure, leave them out.',
     '- Never invent entities that do not exist; if an entity has no image, still submit — the system records the missing reference.',
-    '- Do not rewrite the prompt, timeline, first frame, last frame, or keyframes; call submit_video_job exactly once per task.',
+    '- Normalize the user prompt into one coherent creative prompt: keep character names, appearance/styling, camera movement and timeline order; never add events outside the script.',
+    '- State a purpose and scope for each referenced material; submit entity ids, look intent and material usages.',
+    '- Do not rewrite the timeline, first frame, last frame, or keyframes; never output provider JSON or model settings; call submit_video_job exactly once per task.',
   ].join('\n'),
 }
 
 const SUBMIT_DESCRIPTION: LocalizedText = {
-  'zh-CN': '提交视频任务。只需选择相关实体 id;adaptive 请求另选画幅。其他参数由系统按原请求注入。',
-  en: 'Submit the video job. Only select the ids of relevant entities; for adaptive requests also choose the aspect ratio. All other parameters are injected by the system from the original request.',
+  'zh-CN': '提交视频任务:选择相关实体、给出规范化创作提示词、造型意图与素材用途;adaptive 请求另选画幅。其他参数由系统注入。',
+  en: 'Submit the video job: select entities, provide the normalized creative prompt, look intent and material usages; for adaptive requests also choose the aspect ratio. Other parameters are injected by the system.',
 }
 
 const READ_TOOL_DESCRIPTIONS = {
@@ -86,6 +91,10 @@ const SUBMIT_INPUT_DESCRIPTIONS = {
   note: {
     'zh-CN': '本次选择说明(≤200字)',
     en: 'A brief note on your selection (≤200 characters).',
+  },
+  prompt: {
+    'zh-CN': '规范化创作提示词(≤1500字,不写模型参数)',
+    en: 'Normalized creative prompt (≤1500 chars, no model settings).',
   },
 } satisfies Record<string, LocalizedText>
 
@@ -160,7 +169,16 @@ function hasFrames(body: Body): boolean {
 /** brief 在视频接口有必填结构;规划 note/labels 不能留下非法的半截 brief。 */
 function withBrief(
   body: Body,
-  update: { references?: string[]; note?: string },
+  update: {
+    references?: string[]
+    note?: string
+    materialUsages?: {
+      assetId?: string | undefined
+      characterId?: string | undefined
+      purpose: string
+      scope: string
+    }[]
+  },
 ): Body {
   const prior = (typeof body['brief'] === 'object' && body['brief'] !== null ? body['brief'] : {}) as Body
   const priorNote = typeof prior['note'] === 'string' ? prior['note'] : undefined
@@ -176,6 +194,14 @@ function withBrief(
       location: prior['location'] ?? null,
       ...prior,
       ...(update.references ? { references: update.references } : {}),
+      ...(update.materialUsages
+        ? {
+            materialUsages: [
+              ...(Array.isArray(prior['materialUsages']) ? (prior['materialUsages'] as unknown[]) : []),
+              ...update.materialUsages,
+            ].slice(0, 16),
+          }
+        : {}),
       ...(note ? { note } : {}),
     },
   }
@@ -312,6 +338,27 @@ export class AgentVideoPlanner {
         characterIds: z.array(z.string().min(1).max(100)).max(8).optional(),
         locationIds: z.array(z.string().min(1).max(100)).max(4).optional(),
         propIds: z.array(z.string().min(1).max(100)).max(8).optional(),
+        prompt: z.string().min(1).max(1500).optional().describe(pick(SUBMIT_INPUT_DESCRIPTIONS.prompt, locale)),
+        characterLooks: z
+          .array(
+            z.object({
+              characterId: z.string().min(1).max(100),
+              lookName: z.string().min(1).max(40).optional(),
+            }),
+          )
+          .max(8)
+          .optional(),
+        materials: z
+          .array(
+            z.object({
+              assetId: z.string().min(1).max(100).optional(),
+              characterId: z.string().min(1).max(100).optional(),
+              purpose: z.string().min(1).max(100),
+              scope: z.string().min(1).max(100),
+            }),
+          )
+          .max(16)
+          .optional(),
         aspectRatio: z.enum(ASPECT_RATIOS).optional().describe(pick(SUBMIT_INPUT_DESCRIPTIONS.aspectRatio, locale)),
         note: z.string().max(NOTE_MAX).optional().describe(pick(SUBMIT_INPUT_DESCRIPTIONS.note, locale)),
       }),
@@ -319,15 +366,32 @@ export class AgentVideoPlanner {
         if (submission) throw new Error(toolErrors.submitOnce(locale))
         const collected: CollectedReference[] = []
         const missing: string[] = []
+        const selectedCharacters = new Map<string, Body>()
         if (referenceMode === 'agent') {
+          const looks = await readDefaultLooks(db, dramaId, input.characterIds ?? [])
           for (const id of input.characterIds ?? []) {
             const row = (
               await db.select().from(characters).where(and(eq(characters.id, id), eq(characters.dramaId, dramaId)))
             )[0]
             if (!row) throw new Error(toolErrors.entityNotFound('character', id, locale))
+            selectedCharacters.set(id, {
+              characterId: id,
+              name: row.name,
+              ...(row.avatarAssetId ? { avatarAssetId: row.avatarAssetId } : {}),
+            })
+            const look = looks.get(id)
+            const lookReferences = look?.assets.filter((asset) => asset.role === 'reference') ?? []
+            const threeView = look?.assets.find((asset) => asset.role === 'three_view')
             if (row.avatarAssetId) collected.push({ assetId: row.avatarAssetId, label: `角色「${row.name}」形象图` })
-            if (row.stylingAssetId) collected.push({ assetId: row.stylingAssetId, label: `角色「${row.name}」定妆照` })
-            if (!row.avatarAssetId && !row.stylingAssetId) missing.push(missingEntityLabel('character', row.name, locale))
+            for (const asset of lookReferences) {
+              collected.push({ assetId: asset.assetId, label: `角色「${row.name}」定妆照` })
+            }
+            if (threeView) {
+              collected.push({ assetId: threeView.assetId, label: `角色「${row.name}」三视图` })
+            }
+            if (!row.avatarAssetId && lookReferences.length === 0 && !threeView) {
+              missing.push(missingEntityLabel('character', row.name, locale))
+            }
           }
           for (const id of input.locationIds ?? []) {
             const row = (
@@ -362,11 +426,38 @@ export class AgentVideoPlanner {
           ...(missing.length > 0 ? [planNotes.missingReferences(locale, missing)] : []),
           capabilityNote,
         ].filter(Boolean).join(';') || undefined
+        const preparedBody = withBrief(b, {
+          references: merged.referenceLabels,
+          ...(input.materials ? { materialUsages: input.materials } : {}),
+          ...(selectionNote ? { note: selectionNote } : {}),
+        })
+        const preparedBrief = (preparedBody['brief'] as Body | undefined) ?? {}
+        const characterById = new Map<string, Body>()
+        for (const character of (preparedBrief['characters'] as Body[] | undefined) ?? []) {
+          if (typeof character['characterId'] === 'string') {
+            characterById.set(character['characterId'], character)
+          }
+        }
+        // Agent-selected characters may be absent from the original brief
+        // (e.g. prompt-only requests). Add their authoritative ids before the
+        // service resolves subjects; otherwise they would never be registered.
+        for (const [characterId, character] of selectedCharacters) {
+          const existing = characterById.get(characterId)
+          characterById.set(characterId, { ...existing, ...character })
+        }
+        if (input.characterLooks) {
+          for (const look of input.characterLooks) {
+            const character = characterById.get(look.characterId)
+            if (character && look.lookName) {
+              characterById.set(look.characterId, { ...character, lookName: look.lookName })
+            }
+          }
+        }
+        const charactersWithLooks = characterById.size > 0 ? [...characterById.values()] : undefined
         submission = this.videoService.createJob(dramaId, {
-          ...withBrief(b, {
-            references: merged.referenceLabels,
-            ...(selectionNote ? { note: selectionNote } : {}),
-          }),
+          ...preparedBody,
+          brief: { ...preparedBrief, ...(charactersWithLooks ? { characters: charactersWithLooks } : {}) },
+          ...(input.prompt ? { normalizedPrompt: input.prompt } : {}),
           ...(adaptiveAspectRatio
             ? { aspectRatio: this.supportedConcreteAspectRatio(b, input.aspectRatio) ?? 'adaptive' }
             : {}),

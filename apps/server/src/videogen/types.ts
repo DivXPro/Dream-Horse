@@ -94,6 +94,8 @@ export interface VideoGenRequest {
   referenceImages?: VideoGenFrameRef[]
   referenceImageUrls?: string[]
   referenceImageLabels?: string[]
+  /** Purpose/scope parallel to reference images (Agent- or template-derived). */
+  referenceImageUsages?: { purpose: string; scope: string }[]
   /** feature_video / base_video references (URL-only). */
   referenceVideos?: { url: string; label?: string; role: 'feature' | 'edit' }[]
   /** Reference audio (Seedance 2.5); URL and/or raw bytes. */
@@ -101,9 +103,22 @@ export interface VideoGenRequest {
   /** Video task intent; adapters map it to their own task-type switches. */
   videoOperation?: VideoGenOperation
   /** Provider-managed subjects (Kling element ids). */
-  subjects?: { id: string; label?: string }[]
+  subjects?: { id: string; label?: string; purpose?: string; scope?: string }[]
   /** Provider-managed voices (Kling voice ids). */
   voices?: { id: string; label?: string }[]
+  /**
+   * Optional deterministic prompt compilation result. Adapters that support a
+   * compiler use the pre-assigned reference ids instead of renumbering.
+   */
+  compiled?: VideoGenCompiledPrompt
+}
+
+export type VideoGenCompiledPrompt = {
+  prompt: string
+  elements: { index: number; id: string; label: string; purpose: string; scope: string }[]
+  images: { index: number; id: string; label: string; purpose: string; scope: string }[]
+  videos: { index: number; id: string; label: string; role: 'feature' | 'edit' }[]
+  voices: { slot: string; id: string; label: string }[]
 }
 
 export interface GeneratedVideo {
@@ -120,7 +135,7 @@ export type VideoGenOperation = 'generate' | 'edit' | 'extend'
 export const VIDEO_GEN_OPERATIONS: VideoGenOperation[] = ['generate', 'edit', 'extend']
 
 export type VideoGenResourceKind = 'subject' | 'voice'
-export type VideoGenResourceStatus = 'processing' | 'succeeded' | 'failed'
+export type VideoGenResourceStatus = 'queued' | 'processing' | 'succeeded' | 'failed'
 
 export interface VideoGenSubjectInput {
   name: string
@@ -169,7 +184,14 @@ export interface VideoGenProvider {
   id: string // one of VIDEO_GEN_PROVIDER_IDS
   /** Provider 默认模型 ID,供拍摄界面展示 Standard 的实际模型。 */
   defaultModel?: string
+  /**
+   * 不可逆的配置指纹(区域/端点 + 凭据派生值)。主体注册用它识别换 Key
+   * 或换区域后失效的历史主体;缺失时按 provider.id 视为稳定配置。
+   */
+  configHash?: string
   capabilities: VideoGenCapabilities
+  /** Pure prompt compilation (reference numbering + legend), when supported. */
+  compilePrompt?(request: VideoGenRequest): VideoGenCompiledPrompt
   /** Submit a generation; all v1 providers are async and resolve 'pending'. */
   generate(request: VideoGenRequest): Promise<VideoGenResult>
   /** Poll one submitted task once; downloads result URLs on success. */

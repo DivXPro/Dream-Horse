@@ -388,7 +388,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     expect(res.json().error.message).toContain('at most 10 reference audios')
   })
 
-  test('succeeded subject/voice resources auto-bind and suppress duplicate avatar refs', async () => {
+  test('legacy succeeded subject without a fingerprint is stale: voices still bind, avatar stays a reference', async () => {
     const avatar = await uploadAsset(app, 'w-ref', 'character_avatar', TINY_PNG, 'image/png', 'auto-avatar.png')
     const location = await uploadAsset(app, 'w-ref', 'location_image', TINY_PNG, 'image/png', 'auto-loc.png')
     const now = Date.now()
@@ -434,9 +434,12 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     })
     expect(res.statusCode).toBe(200)
     const request = recorder.requests[0]!
-    expect(request.subjects).toEqual([{ id: 'element_auto', label: '主体「林萧」' }])
+    expect(request.subjects).toBeUndefined()
     expect(request.voices).toEqual([{ id: 'voice_auto', label: '音色「林萧」' }])
-    expect(request.referenceImageUrls).toEqual([`https://my.host/api/dramas/w-ref/assets/${location}`])
+    expect(request.referenceImageUrls).toEqual([
+      `https://my.host/api/dramas/w-ref/assets/${location}`,
+      `https://my.host/api/dramas/w-ref/assets/${avatar}`,
+    ])
   })
 
   test('too many explicit keyframes are rejected', async () => {

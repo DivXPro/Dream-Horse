@@ -4,7 +4,7 @@
  */
 
 export type VideoResourceKind = 'subject' | 'voice'
-export type VideoResourceStatus = 'processing' | 'succeeded' | 'failed'
+export type VideoResourceStatus = 'queued' | 'processing' | 'succeeded' | 'failed'
 export type VideoResourceOrigin = 'custom' | 'provider_preset'
 
 export type VideoPresetVoiceDto = {
@@ -27,10 +27,26 @@ export type VideoResourceDto = {
   sampleAssetId: string | null
   isDefault: boolean
   characterId: string | null
+  lookId: string | null
+  sourceRevision: string | null
+  attemptCount: number
+  nextAttemptAt: number | null
   sourceAssetIds: string[]
   error: { code: string; message: string } | null
   createdAt: number
   updatedAt: number
+}
+
+export type CharacterSubjectState = {
+  state: 'not_registered' | 'ready' | 'stale' | 'registering' | 'failed'
+  provider: string | null
+  lookId: string | null
+  sourceRevision: string | null
+  resourceId: string | null
+  externalId: string | null
+  nextAttemptAt: number | null
+  error: { code: string; message: string } | null
+  reason?: string
 }
 
 export type CreateSubjectBody = {
@@ -210,4 +226,36 @@ export async function deleteVideoResource(
   fetchFn: typeof fetch = fetch,
 ): Promise<void> {
   await request(fetchFn, 'DELETE', `${base(baseUrl, dramaId)}/${encodeURIComponent(id)}`)
+}
+
+export async function getCharacterSubjectStatus(
+  baseUrl: string,
+  dramaId: string,
+  characterId: string,
+  provider?: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<CharacterSubjectState> {
+  const query = new URLSearchParams({ characterId })
+  if (provider) query.set('provider', provider)
+  const root = baseUrl.replace(/\/+$/, '')
+  const payload = await request<{ status: CharacterSubjectState }>(
+    fetchFn,
+    'GET',
+    `${root}/dramas/${encodeURIComponent(dramaId)}/video-gen/subjects/status?${query.toString()}`,
+  )
+  return payload.status
+}
+
+export async function retryVideoResource(
+  baseUrl: string,
+  dramaId: string,
+  id: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<VideoResourceDto> {
+  const payload = await request<{ resource: VideoResourceDto }>(
+    fetchFn,
+    'POST',
+    `${base(baseUrl, dramaId)}/${encodeURIComponent(id)}/retry`,
+  )
+  return payload.resource
 }

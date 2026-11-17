@@ -1,6 +1,7 @@
-import { and, count, eq, or } from 'drizzle-orm'
+import { and, count, eq, notInArray, or } from 'drizzle-orm'
 import type { Db } from '../db/index.js'
-import { assets, characters, locations, props } from '../db/schema.js'
+import { assets, characterLookAssets, characters, locations, props } from '../db/schema.js'
+import { characterLooks } from '../db/schema.js'
 import type { ObjectStorage } from './types.js'
 
 /**
@@ -9,14 +10,29 @@ import type { ObjectStorage } from './types.js'
  * a cross-drama reference is still a live reference we must respect.
  */
 export async function assetIsReferenced(db: Db, assetId: string): Promise<boolean> {
+  const migratedCharacterIds = (
+    await db.selectDistinct({ characterId: characterLooks.characterId }).from(characterLooks)
+  ).map((row) => row.characterId)
+  // Once a character has looks, its legacy styling columns are read-only
+  // history and must not keep replaced assets alive.
   const characterHits = await db
     .select({ n: count() })
     .from(characters)
     .where(
       or(
         eq(characters.avatarAssetId, assetId),
-        eq(characters.stylingAssetId, assetId),
-        eq(characters.stylingThreeViewAssetId, assetId),
+        migratedCharacterIds.length > 0
+          ? and(
+              notInArray(characters.id, migratedCharacterIds),
+              or(
+                eq(characters.stylingAssetId, assetId),
+                eq(characters.stylingThreeViewAssetId, assetId),
+              ),
+            )
+          : or(
+              eq(characters.stylingAssetId, assetId),
+              eq(characters.stylingThreeViewAssetId, assetId),
+            ),
       ),
     )
   const locationHits = await db
@@ -33,7 +49,16 @@ export async function assetIsReferenced(db: Db, assetId: string): Promise<boolea
     .select({ n: count() })
     .from(props)
     .where(eq(props.imageAssetId, assetId))
-  return (characterHits[0]?.n ?? 0) + (locationHits[0]?.n ?? 0) + (propHits[0]?.n ?? 0) > 0
+  const lookHits = await db
+    .select({ n: count() })
+    .from(characterLookAssets)
+    .where(eq(characterLookAssets.assetId, assetId))
+  return (
+    (characterHits[0]?.n ?? 0) +
+    (locationHits[0]?.n ?? 0) +
+    (propHits[0]?.n ?? 0) +
+    (lookHits[0]?.n ?? 0)
+  ) > 0
 }
 
 /**

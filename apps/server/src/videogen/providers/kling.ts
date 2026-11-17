@@ -1,5 +1,7 @@
 import { VideoGenError } from '../errors.js'
 import { clampDuration, KLING_VIDEO_RESOLUTIONS, mapResolution, nearestAspectRatio } from '../map.js'
+import { compileKlingPrompt } from '../prompt/klingCompiler.js'
+import { computeProviderConfigHash } from '../subjects.js'
 import { createKlingResources } from './klingResources.js'
 import type {
   VideoGenCapabilities,
@@ -153,6 +155,7 @@ export function createKlingVideoProvider(config: KlingVideoProviderConfig): Vide
   }
 
   function buildPrompt(request: VideoGenRequest): string {
+    if (request.compiled) return request.compiled.prompt
     let prompt = request.prompt
     const negative = request.options.negativePrompt?.trim()
     if (negative) prompt += `\n\nAvoid: ${negative}`
@@ -174,7 +177,7 @@ export function createKlingVideoProvider(config: KlingVideoProviderConfig): Vide
       legend.push(`@element_${index + 1}=${subject.label ?? `主体 ${index + 1}`}`)
     })
     ;(request.voices ?? []).forEach((voice, index) => {
-      legend.push(`@voice_${index + 1}=${voice.label ?? `音色 ${index + 1}`}`)
+      legend.push(`@${index + 1}=${voice.label ?? `音色 ${index + 1}`}`)
     })
     if (legend.length > 0) prompt += `\n\n参考素材：${legend.join('；')}。`
     return prompt
@@ -211,10 +214,15 @@ export function createKlingVideoProvider(config: KlingVideoProviderConfig): Vide
     }
 
     ;(request.subjects ?? []).forEach((subject, index) => {
-      contents.push({ type: 'element', element_id: subject.id, id: `element_${index + 1}` })
+      const id = request.compiled?.elements[index]?.index ?? index + 1
+      contents.push({ type: 'element', element_id: subject.id, id: `element_${id}` })
     })
     ;(request.voices ?? []).forEach((voice, index) => {
-      contents.push({ type: 'voice', voice_id: voice.id, id: `voice_${index + 1}` })
+      contents.push({
+        type: 'voice',
+        voice_id: voice.id,
+        id: request.compiled?.voices[index]?.slot ?? String(index + 1),
+      })
     })
 
     return contents
@@ -223,6 +231,11 @@ export function createKlingVideoProvider(config: KlingVideoProviderConfig): Vide
   return {
     id: 'kling-video',
     defaultModel: DEFAULT_MODEL,
+    configHash: computeProviderConfigHash({
+      providerId: 'kling-video',
+      baseUrl: base,
+      credential: config.apiKey,
+    }),
     capabilities: CAPABILITIES,
     resources: createKlingResources({
       apiKey: config.apiKey,
@@ -230,6 +243,51 @@ export function createKlingVideoProvider(config: KlingVideoProviderConfig): Vide
       ...(config.voicePreviewHosts ? { voicePreviewHosts: config.voicePreviewHosts } : {}),
       fetchFn,
     }),
+
+    compilePrompt(request) {
+      const labelName = (label: string | undefined, fallback: string) =>
+        label?.match(/「([^」]+)」/)?.[1] ?? label ?? fallback
+      const negative = request.options.negativePrompt?.trim()
+      const prompt = negative ? `${request.prompt}\n\nAvoid: ${negative}` : request.prompt
+      return compileKlingPrompt({
+        prompt,
+        elements: (request.subjects ?? []).map((subject, index) => ({
+          id: subject.id,
+          name: labelName(subject.label, `主体 ${index + 1}`),
+          ...(subject.label ? { label: subject.label } : {}),
+          ...(subject.purpose ? { purpose: subject.purpose } : {}),
+          ...(subject.scope ? { scope: subject.scope } : {}),
+        })),
+        images: referenceImageInputs(request).map((_, index) => ({
+          id: `image_${index + 1}`,
+          label: request.referenceImageLabels?.[index] ?? `参考图 ${index + 1}`,
+          purpose: request.referenceImageUsages?.[index]?.purpose ?? '外观参考',
+          scope: request.referenceImageUsages?.[index]?.scope ?? '全片',
+        })),
+        videos: (request.referenceVideos ?? []).map((video, index) => ({
+          id: `video_${index + 1}`,
+          label: video.label ?? `参考视频 ${index + 1}`,
+          role: video.role,
+        })),
+        voices: (request.voices ?? []).map((voice, index) => ({
+          id: voice.id,
+          label: voice.label ?? `音色 ${index + 1}`,
+        })),
+        limits: {
+          ...(CAPABILITIES.maxSubjects !== undefined ? { maxElements: CAPABILITIES.maxSubjects } : {}),
+          ...(CAPABILITIES.maxVoices !== undefined ? { maxVoices: CAPABILITIES.maxVoices } : {}),
+          ...(CAPABILITIES.maxReferenceImages !== undefined
+            ? { maxImages: CAPABILITIES.maxReferenceImages }
+            : {}),
+          ...(CAPABILITIES.maxReferenceVideos !== undefined
+            ? { maxVideos: CAPABILITIES.maxReferenceVideos }
+            : {}),
+          ...(CAPABILITIES.maxTotalReferences !== undefined
+            ? { maxTotal: CAPABILITIES.maxTotalReferences }
+            : {}),
+        },
+      })
+    },
 
     async generate(request): Promise<VideoGenResult> {
       const model = encodeURIComponent(request.model ?? DEFAULT_MODEL)
