@@ -1716,7 +1716,7 @@ export function ImageFlowNode({
                       disabled={busy}
                       aria-label={t('production.nodes.inpaintPrompt')}
                       placeholder={t('production.nodes.inpaintPromptPlaceholder')}
-                      className="mt-1 max-h-24 min-h-14 resize-none overflow-y-auto border-0 bg-transparent px-2 py-1.5 text-[13px] leading-5 text-white shadow-none placeholder:text-white/45 focus-visible:border-0 focus-visible:ring-0 disabled:opacity-70"
+                      className="nowheel mt-1 max-h-24 min-h-14 resize-none overflow-y-auto border-0 bg-transparent px-2 py-1.5 text-[13px] leading-5 text-white shadow-none placeholder:text-white/45 focus-visible:border-0 focus-visible:ring-0 disabled:opacity-70"
                       rows={2}
                       onChange={(event) => setInpaintPrompt(event.target.value)}
                     />
@@ -1795,7 +1795,7 @@ export function ImageFlowNode({
                       disabled={busy}
                       aria-label={t('production.nodes.imagePrompt')}
                       placeholder={t('production.nodes.imagePromptPlaceholder')}
-                      className="nodrag max-h-20 min-h-8 resize-none overflow-y-auto border-0 bg-transparent px-2.5 py-1.5 text-[13px] leading-5 text-white shadow-none placeholder:text-white/45 focus-visible:border-0 focus-visible:ring-0 disabled:opacity-70"
+                      className="nodrag nowheel max-h-20 min-h-8 resize-none overflow-y-auto border-0 bg-transparent px-2.5 py-1.5 text-[13px] leading-5 text-white shadow-none placeholder:text-white/45 focus-visible:border-0 focus-visible:ring-0 disabled:opacity-70"
                       rows={1}
                       onChange={(event) => {
                         draftDirty.current = true

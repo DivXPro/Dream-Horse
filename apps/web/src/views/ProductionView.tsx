@@ -843,6 +843,14 @@ export function ProductionView() {
   }, [])
 
   const onPaneContextMenu = useCallback((event: React.MouseEvent | MouseEvent) => {
+    if (
+      event.target instanceof Element &&
+      event.target.closest(
+        '.react-flow__controls, [data-testid="production-toolbar"], [data-testid="production-selection-status"]',
+      ) !== null
+    ) {
+      return
+    }
     event.preventDefault()
     const flowPosition = flowInstanceRef.current?.screenToFlowPosition({
       x: event.clientX,
@@ -900,6 +908,19 @@ export function ProductionView() {
 
     if (contextMenu.kind === 'pane') {
       return [
+        ...(selectedNodes.length > 0
+          ? [
+              {
+                type: 'item' as const,
+                key: 'delete-selection',
+                label: t('production.canvas.deleteSelection', { count: selectedNodes.length }),
+                icon: <Trash2 />,
+                shortcut: deleteShortcut,
+                destructive: true,
+                onSelect: () => deleteFlowNodes(selectedNodes),
+              },
+            ]
+          : []),
         {
           type: 'item',
           key: 'add-text',
@@ -1180,7 +1201,7 @@ export function ProductionView() {
           ) : (
             flowContext && (
               <div
-                className="relative min-h-0 flex-1"
+                className="production-flow relative min-h-0 flex-1"
                 data-testid="production-flow"
                 ref={setFlowContainerRef}
                 onPointerMove={updateNearbyNode}
@@ -1209,12 +1230,15 @@ export function ProductionView() {
                     onSelectionContextMenu={onSelectionContextMenu}
                     onEdgesDelete={onEdgesDelete}
                     isValidConnection={isValidConnection}
-                    // Flora / Figma 式画布:左键拖空白 = 框选,按住空格或中键
-                    // 拖动 = 平移;右键留给上下文菜单,不参与平移。
+                    // Flora / Figma 式画布:左键拖空白 = 框选,空格 + 左键或中键
+                    // 拖动 = 平移;滚轮平移,触控板捏合 / Ctrl/Cmd + 滚轮 = 缩放。
                     selectionOnDrag
                     selectionMode={SelectionMode.Partial}
                     panOnDrag={[1]}
+                    panOnScroll
                     panActivationKeyCode="Space"
+                    zoomOnPinch
+                    zoomOnScroll
                     deleteKeyCode={['Delete', 'Backspace']}
                     nodesConnectable
                     connectionLineStyle={{
@@ -1242,7 +1266,7 @@ export function ProductionView() {
                   {selectedNodes.length > 0 && (
                     <div
                       data-testid="production-selection-status"
-                      className="nodrag nopan absolute bottom-5 left-4 z-10 flex items-center gap-2 rounded-full border border-border/60 bg-background/75 py-1 pr-1 pl-3 text-xs text-muted-foreground shadow-[0_12px_35px_-20px_rgba(0,0,0,0.9)] backdrop-blur-xl"
+                      className="nodrag nopan absolute bottom-5 left-16 z-10 flex items-center gap-2 rounded-full border border-border/60 bg-background/75 py-1 pr-1 pl-3 text-xs text-muted-foreground shadow-[0_12px_35px_-20px_rgba(0,0,0,0.9)] backdrop-blur-xl"
                     >
                       <span>
                         {t('production.canvas.selected', { count: selectedNodes.length })}

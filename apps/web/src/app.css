@@ -333,6 +333,43 @@
     var(--shadow-flow-card);
 }
 
+/* Flora 光标语义:空白画布保持普通箭头,按下拖动时切换为抓取;卡片本身
+ * 可拖动,因此显示抓手;按钮和连线端点统一使用手型。 */
+.production-flow .react-flow__pane,
+.production-flow .react-flow__pane.draggable,
+.production-flow .react-flow__pane.selection {
+  cursor: default;
+}
+
+.production-flow .react-flow__pane.dragging {
+  cursor: grabbing;
+}
+
+.production-flow .react-flow__node.draggable {
+  cursor: grab;
+}
+
+.production-flow .react-flow__node.draggable.dragging {
+  cursor: grabbing;
+}
+
+.production-flow .react-flow__handle.connectionindicator {
+  cursor: pointer;
+}
+
+.production-flow button:not(:disabled):not([class*='cursor-']),
+.production-flow [role='button']:not([aria-disabled='true']):not([class*='cursor-']),
+.production-flow [role='checkbox']:not([aria-disabled='true']):not([class*='cursor-']),
+.production-flow [role='switch']:not([aria-disabled='true']):not([class*='cursor-']) {
+  cursor: pointer;
+}
+
+/* 框选使用主题前景色的黑白灰色阶,不用 React Flow 默认的蓝色虚线。 */
+.production-flow .react-flow {
+  --xy-selection-background-color: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --xy-selection-border: 1px solid color-mix(in oklab, var(--foreground) 52%, transparent);
+}
+
 /* React Flow 自带缩放控件:改半透明浮动面板(Flora 式),细边框 + 轻背景 +
  * backdrop blur;仅制片画布使用 Controls,不影响自绘分镜画布。 */
 .react-flow__controls {

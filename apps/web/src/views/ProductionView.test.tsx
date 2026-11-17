@@ -67,8 +67,12 @@ vi.mock('@xyflow/react', async () => {
     nodesConnectable,
     selectionOnDrag,
     selectionMode,
+    selectionKeyCode,
     panOnDrag,
+    panOnScroll,
     panActivationKeyCode,
+    zoomOnPinch,
+    zoomOnScroll,
     deleteKeyCode,
   }: {
     nodes: MockFlowNode[]
@@ -111,8 +115,12 @@ vi.mock('@xyflow/react', async () => {
     nodesConnectable?: boolean
     selectionOnDrag?: boolean
     selectionMode?: string
-    panOnDrag?: number[]
+    selectionKeyCode?: string | null
+    panOnDrag?: boolean | number[]
+    panOnScroll?: boolean
     panActivationKeyCode?: string | null
+    zoomOnPinch?: boolean
+    zoomOnScroll?: boolean
     deleteKeyCode?: string | string[] | null
   }) => {
     React.useEffect(() => {
@@ -160,8 +168,12 @@ vi.mock('@xyflow/react', async () => {
         data-nodes-connectable={nodesConnectable}
         data-selection-on-drag={selectionOnDrag}
         data-selection-mode={selectionMode}
+        data-selection-key={selectionKeyCode}
         data-pan-on-drag={JSON.stringify(panOnDrag)}
+        data-pan-on-scroll={panOnScroll}
         data-pan-activation-key={panActivationKeyCode}
+        data-zoom-on-pinch={zoomOnPinch}
+        data-zoom-on-scroll={zoomOnScroll}
         data-delete-key={JSON.stringify(deleteKeyCode)}
       >
         <button
@@ -4415,7 +4427,7 @@ describe('ProductionView 画布交互', () => {
     return { session, entityStore, roll }
   }
 
-  test('启用 Flora 式框选、空格/中键平移与双删除键', async () => {
+  test('左键拖拽框选、空格/中键平移,滚轮平移,捏合或 Ctrl/Cmd 滚轮缩放', async () => {
     const { session, entityStore } = readyCanvas()
     renderView(session, entityStore)
 
@@ -4423,7 +4435,10 @@ describe('ProductionView 画布交互', () => {
     expect(flow).toHaveAttribute('data-selection-on-drag', 'true')
     expect(flow).toHaveAttribute('data-selection-mode', 'partial')
     expect(JSON.parse(flow.dataset.panOnDrag ?? 'null')).toEqual([1])
+    expect(flow).toHaveAttribute('data-pan-on-scroll', 'true')
     expect(flow).toHaveAttribute('data-pan-activation-key', 'Space')
+    expect(flow).toHaveAttribute('data-zoom-on-pinch', 'true')
+    expect(flow).toHaveAttribute('data-zoom-on-scroll', 'true')
     expect(JSON.parse(flow.dataset.deleteKey ?? 'null')).toEqual(['Delete', 'Backspace'])
   })
 
@@ -4535,5 +4550,20 @@ describe('ProductionView 画布交互', () => {
     await waitFor(() => {
       expect(session.getProductionRoll(roll.id)?.imageNodes).toHaveLength(0)
     })
+  })
+
+  test('右键连线可断开当前卷的可编辑引用', async () => {
+    const { session, entityStore, roll } = readyCanvas()
+    renderView(session, entityStore)
+
+    fireEvent.click(await screen.findByTestId('rf-context-edge-location:location_001->shoot'))
+    const menu = await screen.findByTestId('production-context-menu')
+    fireEvent.click(within(menu).getByTestId('production-context-delete-edge'))
+
+    await waitFor(() =>
+      expect(session.getProductionRoll(roll.id)?.shootExcludedNodeIds).toContain(
+        'location:location_001',
+      ),
+    )
   })
 })
