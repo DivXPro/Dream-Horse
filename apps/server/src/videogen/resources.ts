@@ -468,6 +468,17 @@ export class VideoGenResourceService {
     const characterId = optionalString(b['characterId'], 'characterId', ID_MAX)
     const audioAssetId = requireString(b['audioAssetId'], 'audioAssetId', ID_MAX)
     await this.loadAsset(dramaId, audioAssetId, 'audio')
+    const maxSampleBytes = provider.capabilities.voiceSampleMaxBytes
+    if (maxSampleBytes !== undefined) {
+      const sample = await this.deps.storage.get(audioAssetId)
+      if (sample === null) throw new VideoGenError('INVALID_REQUEST', `audio asset file missing: ${audioAssetId}`)
+      if (sample.length > maxSampleBytes) {
+        throw new VideoGenError(
+          'INVALID_REQUEST',
+          `provider "${provider.id}" voice samples must not exceed ${Math.floor(maxSampleBytes / 1024 / 1024)} MB`,
+        )
+      }
+    }
     const audioUrl = this.assetUrl(dramaId, audioAssetId)
 
     const { providerTaskId } = await resources.createVoice({ name, audioUrl })

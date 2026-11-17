@@ -32,6 +32,8 @@ const CAPABILITIES: VideoGenCapabilities = {
     mixedReferences: true,
   },
   execution: 'async',
+  // Kling custom-voice samples keep the original 3 MB ceiling.
+  voiceSampleMaxBytes: 3 * 1024 * 1024,
   // Kling 4.0 limits (official docs, 2026-10).
   maxKeyframes: 10,
   maxReferenceImages: 10,

@@ -23,6 +23,7 @@ const CAPABILITIES: VideoGenCapabilities = {
   frameInput: 'url',
   supports: { seed: false, negativePrompt: false, watermark: false, audio: false, cameraFixed: false, lastFrame: false, keyframes: false },
   execution: 'async',
+  voiceSampleMaxBytes: 3 * 1024 * 1024,
 }
 
 function resourceProvider(id = 'kres') {
@@ -324,6 +325,24 @@ describe('video-gen resources routes', () => {
       expect(listed.json().resources.some((row: { id: string; isDefault: boolean }) => row.id === voiceId && row.isDefault))
         .toBe(false)
     }
+  })
+
+  test('rejects a voice sample above the provider limit', async () => {
+    const audio = await upload(
+      app,
+      'w-res',
+      'reference_audio',
+      Buffer.alloc(3 * 1024 * 1024 + 1),
+      'audio/mpeg',
+      'oversize.mp3',
+    )
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/dramas/w-res/video-gen/resources/voices',
+      payload: { name: '过大音色', description: '超过上限', audioAssetId: audio },
+    })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error.message).toContain('must not exceed 3 MB')
   })
 
   test('delete removes the row and calls the provider', async () => {

@@ -39,6 +39,8 @@ export interface VideoGenCapabilities {
   referenceAudioMaxBytes?: number
   /** Accepted MIME types for reference audio; omitted means no local check. */
   referenceAudioMimeTypes?: string[]
+  /** Per-file limit for provider-managed voice samples (Kling custom voices). */
+  voiceSampleMaxBytes?: number
   /** Maximum serialized submit payload; adapters enforce it before fetching. */
   maxRequestBytes?: number
   /**
