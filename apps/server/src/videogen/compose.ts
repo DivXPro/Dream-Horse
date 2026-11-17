@@ -53,6 +53,8 @@ export type VideoBrief = {
 }
 
 export type ComposeInput = {
+  /** Provider id, used to select a provider-specific prompt contract. */
+  provider?: string
   brief?: VideoBrief | undefined
   /** The user's (possibly edited) prompt text — the 内容 line. */
   prompt: string
@@ -135,6 +137,9 @@ const CHAT_TIMEOUT_MS = 30_000
 const SYSTEM_PROMPT =
   '你是影视摄影指导。把给定的分镜材料(美术风格、场景、角色、镜头参数或镜头时间轴、内容草稿)统合成一段连贯、具象、适合视频生成模型的中文提示词。要求:保留全部角色姓名与外观要点,保留运镜/景别/机位/焦距信息;有镜头时间轴时按顺序铺陈各镜头并带时长,不新增角色或事件;输出纯文本一段,不超过400字,不要任何解释。'
 
+const SEEDANCE_SYSTEM_PROMPT =
+  '你是 Seedance 2.5 视频提示词的叙事段作者。只输出可直接提交的提示词正文,不要标题、代码围栏或解释。要求:以"主体+场景+事件+风格"开头;按镜头顺序写时间轴(可用"0-3秒"或"镜头1"),逐段写画面、动作、表情、景别、机位、运镜和声音;保留全部角色姓名、外观与造型要点,不新增角色或事件;多角色按首次出场顺序描述;有台词时写清说话人和台词,并说明音色、环境音、音效与BGM策略;默认明确"不要字幕";不写画幅、分辨率、时长、seed等参数;不要自行编写"图片N/视频N/音频N"编号,参考素材映射由系统统一追加;若必须引用素材,只能引用系统提供的编号,不得新增。中文不超过500字。'
+
 export type MiniMaxChatComposerConfig = {
   apiKey: string
   baseUrl?: string
@@ -156,6 +161,7 @@ export function createMiniMaxChatComposer(config: MiniMaxChatComposerConfig): Pr
     id: 'minimax-chat',
     async compose(input) {
       const draft = templateCompose(input)
+      const systemPrompt = input.provider === 'seedance' ? SEEDANCE_SYSTEM_PROMPT : SYSTEM_PROMPT
       try {
         const response = await fetchFn(`${base}${CHAT_PATH}`, {
           method: 'POST',
@@ -166,7 +172,7 @@ export function createMiniMaxChatComposer(config: MiniMaxChatComposerConfig): Pr
           body: JSON.stringify({
             model,
             messages: [
-              { role: 'system', content: SYSTEM_PROMPT },
+              { role: 'system', content: systemPrompt },
               {
                 role: 'user',
                 content: JSON.stringify({

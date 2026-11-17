@@ -1547,7 +1547,7 @@ export const ja: typeof zhCN = {
       recordingFailed: '録音に失敗しました。もう一度お試しください。',
       processingAudio: '録音を処理しています…',
       chooseAudio: '音声を選択またはドロップ',
-      audioFormats: 'MP3 / WAV · 5〜30 秒 · 最大 3 MB · 単一話者のクリーンな音声',
+      audioFormats: 'MP3 / WAV · 5〜30 秒 · 最大 15 MB · 単一話者のクリーンな音声',
       audioReady: '保存できます',
       audioInvalid: '再生可能な MP3 または WAV ファイルを選択してください。',
       audioDurationInvalid: '音声の長さは 5〜30 秒にしてください。',

@@ -3,9 +3,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import type { FastifyInstance } from 'fastify'
+import { eq } from 'drizzle-orm'
 import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
-import { videoProviderResources } from '../src/db/schema.js'
+import { characters, videoProviderResources } from '../src/db/schema.js'
 import type { VideoGenCapabilities, VideoGenProvider, VideoGenRequest } from '../src/videogen/types.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
 
@@ -320,9 +321,64 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
     })
     expect(res.statusCode).toBe(200)
     expect(recorder.requests[0]!.referenceAudios).toEqual([
-      { url: `https://my.host/api/dramas/w-meta/assets/${audio}`, label: '参考音频 1' },
+      { assetId: audio, url: `https://my.host/api/dramas/w-meta/assets/${audio}`, label: '参考音频 1' },
     ])
     expect(res.json().job.request.referenceAudioAssetIds).toEqual([audio])
+  })
+
+  test('a shared character voice is uploaded once and keeps every owner in the label', async () => {
+    const charA = 'character_shared_a'
+    const charB = 'character_shared_b'
+    for (const [id, name] of [[charA, '林萧'], [charB, '顾里']] as const) {
+      const res = await app.inject({
+        method: 'PUT',
+        url: `/api/dramas/w-meta/characters/${id}`,
+        payload: { id, name, color: '#fff', createdAt: Date.now() },
+      })
+      expect(res.statusCode).toBe(204)
+    }
+    const audio = await uploadAsset(app, 'w-meta', 'reference_audio', Buffer.from('ID3'), 'audio/mpeg', 'shared.mp3')
+    const now = Date.now()
+    await app.db.insert(videoProviderResources).values({
+      id: 'vres_shared_voice',
+      dramaId: 'w-meta',
+      provider: 'kprobe',
+      kind: 'voice',
+      name: '共享音色',
+      status: 'succeeded',
+      sampleAssetId: audio,
+      characterId: charA,
+      createdAt: now,
+      updatedAt: now,
+    })
+    await app.db.update(characters).set({ voiceResourceId: 'vres_shared_voice' }).where(eq(characters.id, charA))
+    await app.db.update(characters).set({ voiceResourceId: 'vres_shared_voice' }).where(eq(characters.id, charB))
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/dramas/w-meta/video-gen/jobs',
+      payload: {
+        ...jobBody,
+        brief: {
+          shotDescription: '码头',
+          camera: {},
+          characters: [
+            { characterId: charA, name: '林萧' },
+            { characterId: charB, name: '顾里' },
+          ],
+          location: null,
+        },
+      },
+    })
+    expect(res.statusCode).toBe(200)
+    const audios = recorder.requests[0]!.referenceAudios ?? []
+    expect(audios).toHaveLength(1)
+    expect(audios[0]).toMatchObject({
+      assetId: audio,
+      url: `https://my.host/api/dramas/w-meta/assets/${audio}`,
+    })
+    expect(audios[0]!.label).toContain('角色「林萧」')
+    expect(audios[0]!.label).toContain('角色「顾里」')
   })
 
   test('base video infers videoOperation=edit', async () => {
@@ -378,11 +434,15 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
   })
 
   test('reference audios are capped by the provider', async () => {
-    const audio = await uploadAsset(app, 'w-limit', 'reference_audio', Buffer.from('ID3'), 'audio/mpeg', 'cap.mp3')
+    const audios = await Promise.all(
+      Array.from({ length: 11 }, (_, index) =>
+        uploadAsset(app, 'w-limit', 'reference_audio', Buffer.from(`ID3${index}`), 'audio/mpeg', `cap-${index}.mp3`),
+      ),
+    )
     const res = await app.inject({
       method: 'POST',
       url: '/api/dramas/w-limit/video-gen/jobs',
-      payload: { ...jobBody, referenceAudioAssetIds: Array.from({ length: 11 }, () => audio) },
+      payload: { ...jobBody, referenceAudioAssetIds: audios },
     })
     expect(res.statusCode).toBe(400)
     expect(res.json().error.message).toContain('at most 10 reference audios')

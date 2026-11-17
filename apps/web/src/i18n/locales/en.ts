@@ -1600,7 +1600,7 @@ export const en: typeof zhCN = {
       recordingFailed: 'Recording failed. Please try again.',
       processingAudio: 'Processing recording…',
       chooseAudio: 'Choose or drop an audio file',
-      audioFormats: 'MP3 / WAV · 5–30 seconds · max 3 MB · clean single-speaker audio',
+      audioFormats: 'MP3 / WAV · 5–30 seconds · max 15 MB · clean single-speaker audio',
       audioReady: 'ready to save',
       audioInvalid: 'Choose a readable MP3 or WAV audio file.',
       audioDurationInvalid: 'Audio must be between 5 and 30 seconds long.',

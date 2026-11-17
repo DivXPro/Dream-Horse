@@ -1,5 +1,6 @@
 import { VideoGenError } from '../errors.js'
 import { clampDuration, mapResolution, nearestAspectRatio, SEEDANCE_RESOLUTIONS } from '../map.js'
+import { compileSeedancePrompt } from '../prompt/seedanceCompiler.js'
 import type {
   VideoGenCapabilities,
   VideoGenFrameRef,
@@ -33,6 +34,9 @@ const CAPABILITIES: VideoGenCapabilities = {
   },
   execution: 'async',
   referenceAudioInput: 'bytes',
+  referenceAudioMaxBytes: 15 * 1024 * 1024,
+  referenceAudioMimeTypes: ['audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/x-wav'],
+  maxRequestBytes: 64 * 1024 * 1024,
   maxKeyframes: 2,
   maxReferenceImages: 30,
   maxReferenceVideos: 10,
@@ -50,6 +54,11 @@ export type SeedanceProviderConfig = {
 
 const DEFAULT_BASE = 'https://ark.cn-beijing.volces.com'
 const DEFAULT_MODEL = 'doubao-seedance-2-5-260628'
+const FLASH_MODEL = 'doubao-seedance-2-5-flash'
+
+function isFlashModel(model: string | undefined): boolean {
+  return (model ?? '').includes(FLASH_MODEL)
+}
 
 type TaskCreateResponse = {
   id?: string
@@ -135,21 +144,39 @@ export function createSeedanceVideoProvider(config: SeedanceProviderConfig): Vid
   }
 
   function buildPrompt(request: VideoGenRequest): string {
+    if (request.compiled) return request.compiled.prompt
     let prompt = request.prompt
     const legend: string[] = []
     referenceImageInputs(request).forEach((_, index) => {
-      legend.push(`@image${index + 1}=${request.referenceImageLabels?.[index] ?? `参考图 ${index + 1}`}`)
+      legend.push(`@图片${index + 1}=${request.referenceImageLabels?.[index] ?? `参考图 ${index + 1}`}`)
     })
     ;(request.referenceVideos ?? []).forEach((video, index) => {
-      legend.push(`@video${index + 1}=${video.label ?? `参考视频 ${index + 1}`}`)
+      legend.push(`@视频${index + 1}=${video.label ?? `参考视频 ${index + 1}`}`)
     })
     ;(request.referenceAudios ?? []).forEach((audio, index) => {
-      legend.push(`@audio${index + 1}=${audio.label ?? `参考音频 ${index + 1}`}`)
+      legend.push(`@音频${index + 1}=${audio.label ?? `参考音频 ${index + 1}`}`)
     })
     if (legend.length > 0) prompt += `\n\n参考素材：${legend.join('；')}。`
     const negative = request.options.negativePrompt?.trim()
     if (negative) prompt += `\n\nAvoid: ${negative}`
     return prompt
+  }
+
+  function compilePrompt(request: VideoGenRequest) {
+    return compileSeedancePrompt({
+      prompt: request.prompt,
+      imageLabels: referenceImageInputs(request).map(
+        (_, index) => request.referenceImageLabels?.[index] ?? `参考图 ${index + 1}`,
+      ),
+      videoLabels: (request.referenceVideos ?? []).map(
+        (video, index) => video.label ?? (video.role === 'edit' ? '待编辑视频' : `参考视频 ${index + 1}`),
+      ),
+      videoRoles: (request.referenceVideos ?? []).map((video) => video.role),
+      audioLabels: (request.referenceAudios ?? []).map(
+        (audio, index) => audio.label ?? `参考音频 ${index + 1}`,
+      ),
+      ...(request.options.negativePrompt ? { negativePrompt: request.options.negativePrompt } : {}),
+    })
   }
 
   function buildContent(
@@ -199,8 +226,24 @@ export function createSeedanceVideoProvider(config: SeedanceProviderConfig): Vid
     id: 'seedance',
     defaultModel,
     capabilities: CAPABILITIES,
+    capabilitiesFor: (model) => {
+      if (!isFlashModel(model)) return CAPABILITIES
+      return {
+        ...CAPABILITIES,
+        maxReferenceImages: 10,
+        maxReferenceVideos: 5,
+        maxReferenceAudios: 5,
+        maxTotalImages: 10,
+        maxTotalReferences: 20,
+      }
+    },
+    compilePrompt,
 
     async generate(request): Promise<VideoGenResult> {
+      if (!request.compiled) {
+        const compiled = compilePrompt(request)
+        request = { ...request, compiled, prompt: compiled.prompt }
+      }
       const keyframes = keyframeInputs(request)
       const hasReferences =
         (request.referenceImageUrls?.length ?? 0) > 0 ||
@@ -236,14 +279,23 @@ export function createSeedanceVideoProvider(config: SeedanceProviderConfig): Vid
       if (request.seed !== undefined) body['seed'] = request.seed
       if (operation === 'edit' || operation === 'extend') {
         body['omni_reference_task_type'] = operation
+        body['output_format'] = 'mov'
       } else if (hasReferences) {
         body['omni_reference_task_type'] = 'reference'
       }
 
+      const payload = JSON.stringify(body)
+      const maxRequestBytes = CAPABILITIES.maxRequestBytes ?? 64 * 1024 * 1024
+      if (Buffer.byteLength(payload) > maxRequestBytes) {
+        throw new VideoGenError(
+          'PROVIDER_ERROR',
+          `seedance request body exceeds ${Math.floor(maxRequestBytes / 1024 / 1024)} MB; use public URLs or shorter reference audio`,
+        )
+      }
       const res = await fetchFn(`${base}/api/v3/contents/generations/tasks`, {
         method: 'POST',
         headers: headers(),
-        body: JSON.stringify(body),
+        body: payload,
       })
       const json = (await res.json().catch(() => ({}))) as TaskCreateResponse
       if (!res.ok || !json.id) {

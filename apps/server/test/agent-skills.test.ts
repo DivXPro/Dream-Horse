@@ -130,17 +130,26 @@ describe('load_agent_skill', () => {
     expect(operations.content).toContain('Rack Focus')
   })
 
-  test('discovers and loads the video-generation and kling-video skill packages', async () => {
+  test('discovers and loads the video-generation, kling-video and seedance-video skill packages', async () => {
     const realDir = new URL('../agent-skills/', import.meta.url)
     expect(discoverAgentSkills(realDir).map((skill) => skill.id)).toEqual(
-      expect.arrayContaining(['video-generation', 'kling-video']),
+      expect.arrayContaining(['video-generation', 'kling-video', 'seedance-video']),
     )
     const general = await callSkillTool(realDir, { skillId: 'video-generation' })
     const kling = await callSkillTool(realDir, { skillId: 'kling-video' })
+    const seedance = await callSkillTool(realDir, { skillId: 'seedance-video' })
     expect(general).toMatchObject({ skillId: 'video-generation', path: 'SKILL.md' })
     expect(general.content).toContain('submit_video_job')
     expect(kling).toMatchObject({ skillId: 'kling-video', path: 'SKILL.md' })
     expect(kling.content).toContain('@element_1')
     expect(kling.content).toContain('2.0.3')
+    expect(seedance).toMatchObject({ skillId: 'seedance-video', path: 'SKILL.md' })
+    expect(seedance.content).toContain('@图片1')
+    const contract = await callSkillTool(realDir, {
+      skillId: 'seedance-video',
+      path: 'references/prompt-contract.md',
+    })
+    expect(contract).toMatchObject({ path: 'references/prompt-contract.md' })
+    expect(String(contract.content)).toContain('【参考素材映射】')
   })
 })

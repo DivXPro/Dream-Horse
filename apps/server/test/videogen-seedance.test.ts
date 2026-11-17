@@ -49,6 +49,7 @@ describe('seedance 2.5 video provider (ark tasks)', () => {
       camera_fixed: false,
     })
     expect(body.omni_reference_task_type).toBeUndefined()
+    expect(body.output_format).toBeUndefined()
     expect(body.content).toEqual([{ type: 'text', text: '海鸥掠过黄昏的海面' }])
   })
 
@@ -94,8 +95,8 @@ describe('seedance 2.5 video provider (ark tasks)', () => {
       baseRequest({
         referenceImageUrls: ['https://my.host/i1', 'https://my.host/i2'],
         referenceImageLabels: ['角色「林萧」形象图', '场地「码头」堪景图'],
-        referenceVideos: [{ url: 'https://my.host/v1', label: '参考视频 1', role: 'feature' }],
-        referenceAudios: [{ url: 'https://my.host/a1', label: '参考音频 1' }],
+        referenceVideos: [{ url: 'https://my.host/v1', label: '角色「林萧」动作参考', role: 'feature' }],
+        referenceAudios: [{ url: 'https://my.host/a1', label: '角色「林萧」音色参考' }],
       }),
     )
     const body = JSON.parse(String(calls[0]!.init.body))
@@ -108,10 +109,9 @@ describe('seedance 2.5 video provider (ark tasks)', () => {
       { type: 'audio_url', audio_url: { url: 'https://my.host/a1' }, role: 'reference_audio' },
     ])
     const prompt = body.content[0].text as string
-    expect(prompt).toContain('@image1=角色「林萧」形象图')
-    expect(prompt).toContain('@image2=场地「码头」堪景图')
-    expect(prompt).toContain('@video1=参考视频 1')
-    expect(prompt).toContain('@audio1=参考音频 1')
+    expect(prompt).toContain('【参考素材映射】')
+    expect(prompt).toContain('角色「林萧」：@图片1 为外观；@视频1 为动作/运镜；@音频1 为音色。')
+    expect(prompt).toContain('场地「码头」：@图片2 为场景。')
   })
 
   test('edit uses omni task type edit, adaptive ratio and duration -1', async () => {
@@ -128,6 +128,7 @@ describe('seedance 2.5 video provider (ark tasks)', () => {
     expect(body.omni_reference_task_type).toBe('edit')
     expect(body.ratio).toBe('adaptive')
     expect(body.duration).toBe(-1)
+    expect(body.output_format).toBe('mov')
   })
 
   test('extend uses omni task type extend and keeps a real duration', async () => {
@@ -144,6 +145,7 @@ describe('seedance 2.5 video provider (ark tasks)', () => {
     expect(body.omni_reference_task_type).toBe('extend')
     expect(body.ratio).toBe('adaptive')
     expect(body.duration).toBe(12)
+    expect(body.output_format).toBe('mov')
   })
 
   test('edit without a reference video is rejected', async () => {
@@ -202,7 +204,7 @@ describe('seedance 2.5 video provider (ark tasks)', () => {
       baseRequest({
         referenceImages: [{ mimeType: 'image/png', data: Buffer.from('img') }],
         referenceImageLabels: ['角色「林萧」形象图'],
-        referenceAudios: [{ mimeType: 'audio/mpeg', data: Buffer.from('aud'), label: '参考音频 1' }],
+        referenceAudios: [{ mimeType: 'audio/mpeg', data: Buffer.from('aud'), label: '角色「林萧」音色参考' }],
       }),
     )
     const body = JSON.parse(String(calls[0]!.init.body))
@@ -217,7 +219,57 @@ describe('seedance 2.5 video provider (ark tasks)', () => {
       audio_url: { url: `data:audio/mpeg;base64,${Buffer.from('aud').toString('base64')}` },
       role: 'reference_audio',
     })
-    expect(body.content[0].text).toContain('@image1=角色「林萧」形象图')
+    expect(body.content[0].text).toContain('角色「林萧」：@图片1 为外观；@音频1 为音色。')
+  })
+
+  test('groups multiple characters and keeps a shared audio mapped to both', async () => {
+    const { fetchFn } = fakeFetch(() => okJson({ id: 'x' }))
+    const p = createSeedanceVideoProvider({ apiKey: 'k', fetchFn })
+    const compiled = p.compilePrompt?.({
+      ...baseRequest({
+        referenceImageUrls: ['https://my.host/a1', 'https://my.host/a2', 'https://my.host/b1'],
+        referenceImageLabels: [
+          '角色「林萧」形象图',
+          '角色「林萧」定妆照',
+          '角色「顾里」形象图',
+        ],
+        referenceAudios: [
+          { url: 'https://my.host/voice', label: '角色「林萧」；角色「顾里」共用音色参考' },
+        ],
+      }),
+    })
+    expect(compiled?.prompt).toContain('角色「林萧」：@图片1-2 为外观；@音频1 为音色。')
+    expect(compiled?.prompt).toContain('角色「顾里」：@图片3 为外观；@音频1 为音色。')
+    expect(compiled?.prompt).toContain('共用素材：@音频1 同时用于角色「林萧」、角色「顾里」。')
+  })
+
+  test('flash model exposes the 10/5/5 material caps', () => {
+    const p = createSeedanceVideoProvider({ apiKey: 'k', fetchFn: fakeFetch(() => okJson({ id: 'x' })).fetchFn })
+    const caps = p.capabilitiesFor?.('doubao-seedance-2-5-flash-261115')
+    expect(caps).toMatchObject({
+      maxReferenceImages: 10,
+      maxReferenceVideos: 5,
+      maxReferenceAudios: 5,
+      maxTotalImages: 10,
+      maxTotalReferences: 20,
+    })
+  })
+
+  test('rejects prompt references that do not exist in the content array', async () => {
+    const { fetchFn } = fakeFetch(() => okJson({ id: 'x' }))
+    const p = createSeedanceVideoProvider({ apiKey: 'k', fetchFn })
+    await expect(
+      p.generate(
+        baseRequest({
+          prompt: '参考@图片2',
+          referenceImageUrls: ['https://my.host/only-one'],
+          referenceImageLabels: ['角色「林萧」形象图'],
+        }),
+      ),
+    ).rejects.toMatchObject({
+      code: 'PROVIDER_ERROR',
+      message: expect.stringContaining('@图片2'),
+    })
   })
 
   test('duration clamps to 4..30', async () => {

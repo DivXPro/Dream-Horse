@@ -1544,7 +1544,7 @@ export const zhCN = {
       recordingFailed: '录音失败，请重试。',
       processingAudio: '正在处理录音…',
       chooseAudio: '选择或拖入音频',
-      audioFormats: 'MP3 / WAV · 5–30 秒 · 最大 3 MB · 单人干净人声',
+      audioFormats: 'MP3 / WAV · 5–30 秒 · 最大 15 MB · 单人干净人声',
       audioReady: '已就绪，可保存',
       audioInvalid: '请选择可读取的 MP3 或 WAV 音频文件。',
       audioDurationInvalid: '音频时长需在 5–30 秒之间。',

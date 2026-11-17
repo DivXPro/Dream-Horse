@@ -163,8 +163,8 @@ test('POST over the multipart limit returns 413 with the standard error envelope
   }
 })
 
-test('POST rejects reference audio larger than 3 MB before storing it', async () => {
-  const oversize = Buffer.alloc(3 * 1024 * 1024 + 1, 0xab)
+test('POST rejects reference audio larger than 15 MB before storing it', async () => {
+  const oversize = Buffer.alloc(15 * 1024 * 1024 + 1, 0xab)
   const { body, contentType } = multipartPayload('voice.mp3', 'audio/mpeg', oversize)
   const res = await app.inject({
     method: 'POST',

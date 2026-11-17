@@ -58,6 +58,31 @@ function toDto(row: JobRow): JobDto {
   }
 }
 
+/**
+ * A voice asset can be shared by several characters. Upload it once, but keep
+ * every owner in the label so the prompt compiler can map the same @音频N to
+ * multiple characters.
+ */
+function dedupeAudioBindings(
+  bindings: { assetId: string; label: string }[],
+): { assetId: string; label: string }[] {
+  const byId = new Map<string, { assetId: string; label: string }>()
+  const ordered: { assetId: string; label: string }[] = []
+  for (const binding of bindings) {
+    const existing = byId.get(binding.assetId)
+    if (!existing) {
+      const created = { assetId: binding.assetId, label: binding.label }
+      byId.set(binding.assetId, created)
+      ordered.push(created)
+      continue
+    }
+    if (!existing.label.includes(binding.label)) {
+      existing.label = `${existing.label}；${binding.label}`
+    }
+  }
+  return ordered
+}
+
 export type PersistedSubjectBinding = {
   characterId: string
   lookId: string | null
@@ -571,7 +596,14 @@ export class VideoGenService implements GenJobAdvancer {
     const referenceVideoAssetIds = persisted.referenceVideoAssetIds ?? []
     const referenceAudioAssetIds = persisted.referenceAudioAssetIds ?? []
     const autoAudioBindings = persisted.autoAudioBindings ?? []
-    const autoAudioAssetIds = autoAudioBindings.map((binding) => binding.assetId)
+    const audioBindings = dedupeAudioBindings([
+      ...referenceAudioAssetIds.map((assetId, index) => ({
+        assetId,
+        label: `参考音频 ${index + 1}`,
+      })),
+      ...autoAudioBindings.map((binding) => ({ assetId: binding.assetId, label: binding.label })),
+    ])
+    const audioAssetIds = audioBindings.map((binding) => binding.assetId)
     const baseVideoAssetId = persisted.baseVideoAssetId
     const referenceImageLabels = persisted.referenceImageLabels ?? []
     const videoCount = referenceVideoAssetIds.length + (baseVideoAssetId ? 1 : 0)
@@ -606,7 +638,7 @@ export class VideoGenService implements GenJobAdvancer {
     for (const assetId of keyframeAssetIds) await loadAssetRow(assetId, 'image')
     for (const assetId of referenceImageAssetIds) await loadAssetRow(assetId, 'image')
     for (const assetId of referenceVideoAssetIds) await loadAssetRow(assetId, 'video')
-    for (const assetId of [...referenceAudioAssetIds, ...autoAudioAssetIds]) await loadAssetRow(assetId, 'audio')
+    for (const assetId of audioAssetIds) await loadAssetRow(assetId, 'audio')
     if (baseVideoAssetId) await loadAssetRow(baseVideoAssetId, 'video')
 
     const publicBaseUrl = this.deps.config.publicBaseUrl
@@ -622,7 +654,7 @@ export class VideoGenService implements GenJobAdvancer {
     const totalImages = keyframeAssetIds.length + referenceImageAssetIds.length
     const needsRemoteUrls =
       videoCount > 0 ||
-      (referenceAudioAssetIds.length + autoAudioAssetIds.length > 0 && caps.referenceAudioInput !== 'bytes') ||
+      (audioAssetIds.length > 0 && caps.referenceAudioInput !== 'bytes') ||
       (totalImages > 0 && caps.frameInput !== 'bytes')
     if (publicBaseUrl === undefined && needsRemoteUrls) {
       throw new VideoGenError(
@@ -648,9 +680,12 @@ export class VideoGenService implements GenJobAdvancer {
       return { mimeType: row.mimeType, data }
     }
     const referenceAudioData =
-      caps.referenceAudioInput === 'bytes' && referenceAudioAssetIds.length > 0
-        ? await Promise.all(referenceAudioAssetIds.map((assetId) => loadAudio(assetId)))
+      caps.referenceAudioInput === 'bytes' && audioAssetIds.length > 0
+        ? await Promise.all(audioAssetIds.map((assetId) => loadAudio(assetId)))
         : undefined
+    const audioDataById = new Map(
+      audioAssetIds.map((assetId, index) => [assetId, referenceAudioData?.[index]] as const),
+    )
 
     const frameUrls = publicBaseUrl
       ? {
@@ -671,22 +706,15 @@ export class VideoGenService implements GenJobAdvancer {
         ? [{ url: assetUrl(baseVideoAssetId), label: '待编辑视频', role: 'edit' as const }]
         : []),
     ]
-    const referenceAudios = referenceAudioAssetIds.map((assetId, index) => ({
-      ...(publicBaseUrl ? { url: assetUrl(assetId) } : {}),
-      ...(referenceAudioData?.[index]
-        ? { mimeType: referenceAudioData[index]!.mimeType, data: referenceAudioData[index]!.data }
-        : {}),
-      label: `参考音频 ${index + 1}`,
-    }))
-    for (const binding of autoAudioBindings) {
-      const data = await loadAudio(binding.assetId)
-      referenceAudios.push({
+    const referenceAudios = audioBindings.map((binding) => {
+      const data = audioDataById.get(binding.assetId)
+      return {
+        assetId: binding.assetId,
         ...(publicBaseUrl ? { url: assetUrl(binding.assetId) } : {}),
-        mimeType: data.mimeType,
-        data: data.data,
+        ...(data ? { mimeType: data.mimeType, data: data.data } : {}),
         label: binding.label,
-      })
-    }
+      }
+    })
     const referenceImageUsages = referenceImageAssetIds.map((assetId) => {
       const usage = persisted.brief?.materialUsages?.find((item) => item.assetId === assetId)
       return usage
@@ -855,7 +883,7 @@ export class VideoGenService implements GenJobAdvancer {
     try {
       request = await this.resolveProviderRequest({
         dramaId: row.dramaId,
-        caps: provider.capabilities,
+        caps: provider.capabilitiesFor?.(persisted.model) ?? provider.capabilities,
         persisted,
         subjectRefs,
         voiceRefs,
@@ -1012,12 +1040,12 @@ export class VideoGenService implements GenJobAdvancer {
     }
 
     const provider = this.providerFor(typeof b['provider'] === 'string' ? b['provider'] : undefined)
-    const caps = provider.capabilities
     // 制作水平: ultra swaps in the provider's tier model unless the caller
     // passed an explicit model; unknown tiers fall back to the default.
     const explicitModel = typeof b['model'] === 'string' ? b['model'] : undefined
     const ultraModel = productionLevel === 'ultra' ? proModelForProvider(provider.id) : undefined
     const model = explicitModel ?? ultraModel
+    const caps = provider.capabilitiesFor?.(model) ?? provider.capabilities
 
     if (!caps.modes.includes(mode)) {
       throw new VideoGenError('INVALID_REQUEST', `provider "${provider.id}" does not support mode "${mode}"`)
@@ -1327,8 +1355,10 @@ export class VideoGenService implements GenJobAdvancer {
       throw new VideoGenError('INVALID_REQUEST', `provider "${provider.id}" accepts at most ${caps.maxVoices ?? 0} voices`)
     }
     const allAudioAssetIds = [
-      ...referenceAudioAssetIds,
-      ...autoAudioAssetIds.map((ref) => ref.assetId),
+      ...new Set([
+        ...referenceAudioAssetIds,
+        ...autoAudioAssetIds.map((ref) => ref.assetId),
+      ]),
     ]
     if (allAudioAssetIds.length > (caps.maxReferenceAudios ?? 0)) {
       throw new VideoGenError(
@@ -1336,22 +1366,27 @@ export class VideoGenService implements GenJobAdvancer {
         `provider "${provider.id}" accepts at most ${caps.maxReferenceAudios ?? 0} reference audios`,
       )
     }
-    if (allAudioAssetIds.length > 0 && provider.id === 'seedance') {
+    if (allAudioAssetIds.length > 0 && caps.referenceAudioMaxBytes !== undefined) {
       const audioRows = await this.deps.db.select({ mimeType: assets.mimeType }).from(assets)
         .where(and(eq(assets.dramaId, dramaId), inArray(assets.id, allAudioAssetIds)))
       if (audioRows.length !== allAudioAssetIds.length) {
         throw new VideoGenError('INVALID_REQUEST', 'one or more reference audio assets were not found')
       }
-      if (audioRows.some((row) => !['audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/x-wav'].includes(row.mimeType))) {
-        throw new VideoGenError('INVALID_REQUEST', 'Seedance reference audio must be MP3 or WAV')
+      const accepted = caps.referenceAudioMimeTypes ?? []
+      if (accepted.length > 0 && audioRows.some((row) => !accepted.includes(row.mimeType))) {
+        throw new VideoGenError('INVALID_REQUEST', `provider "${provider.id}" reference audio must be ${accepted.join(' or ')}`)
       }
       const audioBytes = await Promise.all(allAudioAssetIds.map(async (assetId) => {
         const data = await this.deps.storage.get(assetId)
         if (!data) throw new VideoGenError('INVALID_REQUEST', `audio asset file missing: ${assetId}`)
         return data.length
       }))
-      if (audioBytes.some((bytes) => bytes > REFERENCE_AUDIO_MAX_BYTES)) {
-        throw new VideoGenError('INVALID_REQUEST', 'Seedance reference audio files must not exceed 3 MB each')
+      const maxAudioBytes = caps.referenceAudioMaxBytes ?? REFERENCE_AUDIO_MAX_BYTES
+      if (audioBytes.some((bytes) => bytes > maxAudioBytes)) {
+        throw new VideoGenError(
+          'INVALID_REQUEST',
+          `provider "${provider.id}" reference audio files must not exceed ${Math.floor(maxAudioBytes / 1024 / 1024)} MB each`,
+        )
       }
     }
     const totalImages = keyframeAssetIds.length + referenceImageAssetIds.length
@@ -1415,7 +1450,13 @@ export class VideoGenService implements GenJobAdvancer {
       composerEngine = 'agent'
     } else if (effectiveBrief) {
       const composer = this.deps.config.composer ?? templateComposer
-      const composed = await composer.compose({ brief: effectiveBrief, prompt: rawPrompt, durationSec, aspectRatio })
+      const composed = await composer.compose({
+        provider: provider.id,
+        brief: effectiveBrief,
+        prompt: rawPrompt,
+        durationSec,
+        aspectRatio,
+      })
       composedPrompt = composed.prompt
       composerEngine = composed.engine
     }

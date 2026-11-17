@@ -34,3 +34,4 @@ metadata:
 ## 参考
 
 - [完整工作流与素材规则](references/workflow.md)
+- 具体模型规则见各 Provider Skill：`kling-video`、`seedance-video`。

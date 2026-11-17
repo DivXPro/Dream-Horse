@@ -35,6 +35,12 @@ export interface VideoGenCapabilities {
   execution: 'async'
   /** Reference audio transport; omitted means URL-only. */
   referenceAudioInput?: 'url' | 'bytes'
+  /** Per-file audio limit for providers that accept reference audio. */
+  referenceAudioMaxBytes?: number
+  /** Accepted MIME types for reference audio; omitted means no local check. */
+  referenceAudioMimeTypes?: string[]
+  /** Maximum serialized submit payload; adapters enforce it before fetching. */
+  maxRequestBytes?: number
   /**
    * Advanced, capability-gated limits. Omitted means 0 (unsupported), so
    * existing providers keep their behaviour without declaring these.
@@ -99,7 +105,7 @@ export interface VideoGenRequest {
   /** feature_video / base_video references (URL-only). */
   referenceVideos?: { url: string; label?: string; role: 'feature' | 'edit' }[]
   /** Reference audio (Seedance 2.5); URL and/or raw bytes. */
-  referenceAudios?: { url?: string; mimeType?: string; data?: Buffer; label?: string }[]
+  referenceAudios?: { assetId?: string; url?: string; mimeType?: string; data?: Buffer; label?: string }[]
   /** Video task intent; adapters map it to their own task-type switches. */
   videoOperation?: VideoGenOperation
   /** Provider-managed subjects (Kling element ids). */
@@ -119,6 +125,7 @@ export type VideoGenCompiledPrompt = {
   images: { index: number; id: string; label: string; purpose: string; scope: string }[]
   videos: { index: number; id: string; label: string; role: 'feature' | 'edit' }[]
   voices: { slot: string; id: string; label: string }[]
+  audios?: { index: number; label: string }[]
 }
 
 export interface GeneratedVideo {
@@ -190,6 +197,8 @@ export interface VideoGenProvider {
    */
   configHash?: string
   capabilities: VideoGenCapabilities
+  /** Model-specific limits (e.g. Seedance 2.5 vs 2.5 flash). */
+  capabilitiesFor?(model?: string): VideoGenCapabilities
   /** Pure prompt compilation (reference numbering + legend), when supported. */
   compilePrompt?(request: VideoGenRequest): VideoGenCompiledPrompt
   /** Submit a generation; all v1 providers are async and resolve 'pending'. */
