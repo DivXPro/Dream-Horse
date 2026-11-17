@@ -48,7 +48,7 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import { useTranslation } from '../i18n/index.js'
 import { useAppRuntime } from '../runtime.js'
-import { CharacterVideoResources } from './CharacterVideoResources.js'
+import { CharacterVoice } from './CharacterVoice.js'
 
 export type EntityEditDrawerProps = {
   kind: 'character' | 'location' | 'prop'
@@ -557,6 +557,14 @@ export function EntityEditDrawer({
               </CardContent>
             </Card>
 
+            {/* 服化道:音色紧跟基本信息,不混入主体/视频资源等其他能力。 */}
+            {kind === 'character' && !isNew && entityId !== undefined && (
+              <CharacterVoice
+                characterId={entityId}
+                characterName={characterEntity?.name ?? name}
+              />
+            )}
+
             {/* ── 人物小传 / 描述区块 ── */}
             <Card>
               <CardHeader>
@@ -591,17 +599,6 @@ export function EntityEditDrawer({
                   />
                 </CardContent>
               </Card>
-            )}
-
-            {kind === 'character' && !isNew && entityId !== undefined && (
-              <CharacterVideoResources
-                characterId={entityId}
-                characterName={characterEntity?.name ?? name}
-                {...(characterDescription ? { characterDescription } : {})}
-                {...(characterAvatarAssetId ? { avatarAssetId: characterAvatarAssetId } : {})}
-                {...(characterStylingAssetId ? { stylingAssetId: characterStylingAssetId } : {})}
-                {...(characterThreeViewAssetId ? { stylingThreeViewAssetId: characterThreeViewAssetId } : {})}
-              />
             )}
 
             {/* ── 关系区块（仅角色） ── */}

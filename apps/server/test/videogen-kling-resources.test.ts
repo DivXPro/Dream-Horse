@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { createKlingResources } from '../src/videogen/providers/klingResources.js'
+import { createKlingResources, validateKlingVoicePreviewUrl } from '../src/videogen/providers/klingResources.js'
 
 type Call = { url: string; init: RequestInit }
 
@@ -17,6 +17,53 @@ const okJson = (body: unknown) =>
   new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
 
 describe('kling resources (elements / voices)', () => {
+  test('lists preset voices with pagination and preview URLs', async () => {
+    const { fetchFn, calls } = fakeFetch(() => okJson({
+      code: 0,
+      data: [{
+        task_id: 'task_1',
+        task_status: 'succeed',
+        task_result: {
+          voices: [{
+            voice_id: 'voice_1',
+            voice_name: '清亮女声',
+            trial_url: 'https://cdn.klingai.com/voice.mp3',
+            owned_by: 'kling',
+          }],
+        },
+      }],
+    }))
+    const resources = createKlingResources({ apiKey: 'k', fetchFn })
+    expect(await resources.listPresetVoices!({ pageNum: 2, pageSize: 50 })).toEqual({
+      voices: [{
+        id: 'voice_1',
+        name: '清亮女声',
+        previewUrl: 'https://cdn.klingai.com/voice.mp3',
+        ownedBy: 'kling',
+      }],
+    })
+    expect(calls[0]!.url).toBe('https://api-beijing.klingai.com/v1/general/presets-voices?pageNum=2&pageSize=50')
+  })
+
+  test('downloads only MP3/WAV previews from Kling hosts', async () => {
+    const { fetchFn } = fakeFetch(() => new Response(Buffer.from('ID3'), {
+      status: 200,
+      headers: { 'content-type': 'audio/mpeg' },
+    }))
+    const resources = createKlingResources({ apiKey: 'k', fetchFn })
+    const result = await resources.downloadPresetVoice!('https://cdn.klingai.com/voice.mp3')
+    expect(result.mimeType).toBe('audio/mpeg')
+    expect(result.data.toString()).toBe('ID3')
+    expect(validateKlingVoicePreviewUrl('https://cdn.example.com/voice.mp3', 'https://api-beijing.klingai.com'))
+      .toBeInstanceOf(URL)
+    expect(() => validateKlingVoicePreviewUrl('http://127.0.0.1/voice.mp3', 'https://api-beijing.klingai.com'))
+      .toThrow('private address')
+    expect(() => validateKlingVoicePreviewUrl('https://cdn.example.com/voice.mp3', 'https://api-beijing.klingai.com', ['kling-cdn.com']))
+      .toThrow('KLING_VOICE_PREVIEW_HOSTS')
+    expect(() => validateKlingVoicePreviewUrl('file:///etc/passwd', 'https://api-beijing.klingai.com'))
+      .toThrow('HTTP(S)')
+  })
+
   test('createSubject posts the image element payload and returns task_id', async () => {
     const { fetchFn, calls } = fakeFetch(() => okJson({ code: 0, data: { task_id: 'task_el' } }))
     const resources = createKlingResources({ apiKey: 'k', fetchFn })

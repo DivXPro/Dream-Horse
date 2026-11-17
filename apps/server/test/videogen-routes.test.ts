@@ -8,6 +8,7 @@ import { createLocalObjectStorage } from '../src/storage/local.js'
 import { isAssetType } from '../src/storage/assets.js'
 import type { VideoGenProvider, VideoGenRequest } from '../src/videogen/types.js'
 import { VideoGenError } from '../src/videogen/errors.js'
+import { createKlingVideoProvider } from '../src/videogen/providers/kling.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
 
 const DRAMA_IDS = ['w-degrade', 'w-list', 'w-nothing', 'w-roll', 'w-tier', 'w1', 'wf', 'wp', 'wr']
@@ -382,7 +383,20 @@ describe('video-gen routes', () => {
     const bytesApp = await buildServer({
       dbPath: ':memory:',
       assetStorage: createLocalObjectStorage(dir),
-      videoGen: { providers: new Map([['bytes-refs', bytesProvider]]), defaultProvider: 'bytes-refs', frameExtractor: async () => null },
+      videoGen: {
+        providers: new Map([
+          ['bytes-refs', bytesProvider],
+          ['kling-video', createKlingVideoProvider({
+            apiKey: 'test',
+            fetchFn: async () => new Response(Buffer.from('ID3'), {
+              status: 200,
+              headers: { 'content-type': 'audio/mpeg' },
+            }),
+          })],
+        ]),
+        defaultProvider: 'bytes-refs',
+        frameExtractor: async () => null,
+      },
     })
     await registerTestDramas(bytesApp, DRAMA_IDS)
     try {
@@ -409,6 +423,40 @@ describe('video-gen routes', () => {
       expect(seen!.referenceAudios?.[0]?.data).toBeDefined()
       expect(seen!.referenceAudios?.[0]?.url).toBeUndefined()
       expect(res.json().job.request.brief).toMatchObject({ references: ['角色甲', '角色乙'], note: '显性选择' })
+
+      await bytesApp.inject({
+        method: 'PUT',
+        url: '/api/dramas/wp/characters/character_voice',
+        payload: { id: 'character_voice', name: '林萧', color: '#fff', createdAt: Date.now() },
+      })
+      const selected = await bytesApp.inject({
+        method: 'POST',
+        url: '/api/dramas/wp/video-gen/providers/kling-video/preset-voices/select',
+        payload: {
+          voiceId: 'kling_voice',
+          name: '清亮女声',
+          previewUrl: 'https://cdn.klingai.com/voice.mp3',
+          characterId: 'character_voice',
+        },
+      })
+      expect(selected.statusCode).toBe(201)
+      const autoVoice = await bytesApp.inject({
+        method: 'POST',
+        url: '/api/dramas/wp/video-gen/jobs',
+        payload: {
+          ...jobBody,
+          brief: {
+            shotDescription: '跨引擎音色参考', camera: {},
+            characters: [{ characterId: 'character_voice', name: '林萧' }], location: null, references: [],
+          },
+        },
+      })
+      expect(autoVoice.statusCode).toBe(200)
+      expect(seen!.referenceAudios?.at(-1)).toMatchObject({
+        mimeType: 'audio/mpeg',
+        label: '角色「林萧」音色参考',
+      })
+      expect(seen!.referenceAudios?.at(-1)?.data?.toString()).toBe('ID3')
 
       const skipped = await bytesApp.inject({
         method: 'POST',

@@ -135,6 +135,19 @@ export interface VideoGenVoiceInput {
   audioUrl: string
 }
 
+export interface VideoGenPresetVoice {
+  id: string
+  name: string
+  previewUrl?: string
+  /** Kling: "kling" for the official library, creator ids for user voices. */
+  ownedBy?: string
+}
+
+export interface VideoGenPresetVoicePage {
+  voices: VideoGenPresetVoice[]
+  total?: number
+}
+
 export type VideoGenResourceCheck = {
   status: VideoGenResourceStatus
   externalId?: string
@@ -143,6 +156,8 @@ export type VideoGenResourceCheck = {
 
 /** Optional per-provider subject/voice lifecycle (Kling elements/voices). */
 export interface VideoGenResourceProvider {
+  listPresetVoices?(input: { pageNum: number; pageSize: number }): Promise<VideoGenPresetVoicePage>
+  downloadPresetVoice?(previewUrl: string): Promise<{ data: Buffer; mimeType: string }>
   createSubject(input: VideoGenSubjectInput): Promise<{ providerTaskId: string }>
   checkSubject(providerTaskId: string): Promise<VideoGenResourceCheck>
   createVoice(input: VideoGenVoiceInput): Promise<{ providerTaskId: string }>

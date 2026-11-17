@@ -1,5 +1,6 @@
 import { VideoGenError } from '../errors.js'
 import type {
+  VideoGenPresetVoicePage,
   VideoGenResourceCheck,
   VideoGenResourceKind,
   VideoGenResourceProvider,
@@ -10,6 +11,12 @@ import type {
 type KlingResourcesConfig = {
   apiKey: string
   baseUrl?: string
+  /**
+   * Extra hosts allowed to serve `trial_url` previews, for relay/CDN setups.
+   * Public HTTPS hosts are allowed by default; private/loopback targets are
+   * always rejected to avoid SSRF.
+   */
+  voicePreviewHosts?: string[]
   fetchFn?: typeof fetch
 }
 
@@ -29,6 +36,93 @@ type TaskEnvelope = {
 }
 
 const DEFAULT_BASE = 'https://api-beijing.klingai.com'
+const PREVIEW_DOWNLOAD_MAX_BYTES = 3 * 1024 * 1024
+const PREVIEW_DOWNLOAD_TIMEOUT_MS = 20_000
+
+type PresetVoiceEnvelope = {
+  code?: number
+  message?: string
+  request_id?: string
+  data?:
+    | {
+        voices?: PresetVoice[]
+        total?: number
+        total_count?: number
+      }
+    | {
+        task_result?: { voices?: PresetVoice[] }
+      }[]
+}
+
+type PresetVoice = {
+  voice_id?: string | number
+  voice_name?: string
+  trial_url?: string
+  owned_by?: string
+}
+
+function isPrivateHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '')
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) {
+    return true
+  }
+  if (host.includes(':')) {
+    // IPv6 loopback, link-local and unique-local ranges.
+    return host === '::1' || host === '::' || /^f[cd][0-9a-f]{2}:/i.test(host) || /^fe[89ab][0-9a-f]:/i.test(host)
+  }
+  const parts = host.split('.')
+  if (parts.length !== 4 || parts.some((part) => !/^\d{1,3}$/.test(part))) return false
+  const a = Number(parts[0])
+  const b = Number(parts[1])
+  return (
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 100 && b >= 64 && b <= 127)
+  )
+}
+
+export function validateKlingVoicePreviewUrl(
+  value: string,
+  baseUrl: string,
+  allowedHosts: string[] = [],
+): URL {
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    throw new VideoGenError('INVALID_REQUEST', 'voice preview URL must be an absolute HTTP(S) URL')
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    throw new VideoGenError('INVALID_REQUEST', 'voice preview URL must use HTTP(S)')
+  }
+  if (url.username || url.password) {
+    throw new VideoGenError('INVALID_REQUEST', 'voice preview URL must not contain credentials')
+  }
+  if (isPrivateHost(url.hostname)) {
+    throw new VideoGenError('INVALID_REQUEST', 'voice preview URL points to a private address')
+  }
+  const apiHost = new URL(baseUrl).hostname
+  const explicitlyAllowed =
+    url.hostname === apiHost ||
+    url.hostname === 'klingai.com' ||
+    url.hostname.endsWith('.klingai.com') ||
+    allowedHosts.some((allowed) => {
+      const host = allowed.trim().toLowerCase()
+      if (host === '') return false
+      return url.hostname === host || url.hostname.endsWith(`.${host}`)
+    })
+  if (!explicitlyAllowed && allowedHosts.length > 0) {
+    throw new VideoGenError(
+      'INVALID_REQUEST',
+      `voice preview URL host "${url.hostname}" is not in KLING_VOICE_PREVIEW_HOSTS`,
+    )
+  }
+  return url
+}
 
 function isOk(code: number | undefined): boolean {
   return code === undefined || code === 0
@@ -94,6 +188,68 @@ export function createKlingResources(config: KlingResourcesConfig): VideoGenReso
   }
 
   return {
+    async listPresetVoices({ pageNum, pageSize }): Promise<VideoGenPresetVoicePage> {
+      const res = await fetchFn(
+        `${base}/v1/general/presets-voices?pageNum=${pageNum}&pageSize=${pageSize}`,
+        { headers: headers() },
+      )
+      const json = (await res.json().catch(() => ({}))) as PresetVoiceEnvelope
+      if (!res.ok || !isOk(json.code)) {
+        throw new VideoGenError(
+          'PROVIDER_ERROR',
+          `kling preset voices ${res.status}: ${json.code ?? ''} ${json.message ?? res.statusText}${json.request_id ? ` (request_id ${json.request_id})` : ''}`.trim(),
+        )
+      }
+      // Kling returns a task array: data[].task_result.voices[]. Older
+      // deployments returned { voices } directly, so accept both shapes.
+      const rawVoices = Array.isArray(json.data)
+        ? json.data.flatMap((task) => task.task_result?.voices ?? [])
+        : json.data?.voices ?? []
+      const voices = rawVoices.flatMap((voice) => {
+        if (voice.voice_id === undefined || !voice.voice_name) return []
+        return [{
+          id: String(voice.voice_id),
+          name: voice.voice_name,
+          ...(voice.trial_url ? { previewUrl: voice.trial_url } : {}),
+          ...(voice.owned_by ? { ownedBy: voice.owned_by } : {}),
+        }]
+      })
+      return { voices, ...(!Array.isArray(json.data) && (json.data?.total !== undefined || json.data?.total_count !== undefined)
+        ? { total: json.data.total ?? json.data.total_count }
+        : {}) }
+    },
+
+    async downloadPresetVoice(previewUrl: string): Promise<{ data: Buffer; mimeType: string }> {
+      const url = validateKlingVoicePreviewUrl(previewUrl, base, config.voicePreviewHosts)
+      const response = await fetchFn(url, { signal: AbortSignal.timeout(PREVIEW_DOWNLOAD_TIMEOUT_MS) })
+      if (!response.ok) {
+        throw new VideoGenError('PROVIDER_ERROR', `kling voice preview download failed (${response.status})`)
+      }
+      const contentType = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? ''
+      const pathname = url.pathname.toLowerCase()
+      const mimeType = contentType === 'audio/mpeg' || contentType === 'audio/mp3'
+        ? 'audio/mpeg'
+        : contentType === 'audio/wav' || contentType === 'audio/x-wav'
+          ? 'audio/wav'
+          : pathname.endsWith('.mp3')
+            ? 'audio/mpeg'
+            : pathname.endsWith('.wav')
+              ? 'audio/wav'
+              : ''
+      if (!mimeType) {
+        throw new VideoGenError('INVALID_REQUEST', 'Kling voice preview must be an MP3 or WAV audio file')
+      }
+      const length = Number(response.headers.get('content-length'))
+      if (Number.isFinite(length) && length > PREVIEW_DOWNLOAD_MAX_BYTES) {
+        throw new VideoGenError('INVALID_REQUEST', 'Kling voice preview exceeds the 3 MB limit')
+      }
+      const data = Buffer.from(await response.arrayBuffer())
+      if (data.length > PREVIEW_DOWNLOAD_MAX_BYTES) {
+        throw new VideoGenError('INVALID_REQUEST', 'Kling voice preview exceeds the 3 MB limit')
+      }
+      return { data, mimeType }
+    },
+
     async createSubject(input: VideoGenSubjectInput): Promise<{ providerTaskId: string }> {
       const body: Record<string, unknown> = {
         element_name: input.name,

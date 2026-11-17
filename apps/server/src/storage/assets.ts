@@ -6,6 +6,7 @@ import type { ObjectStorage } from './types.js'
 
 export const ASSET_TYPES = ['character_avatar', 'character_styling', 'location_image', 'prop_image', 'storyboard_shot', 'production_shot', 'production_image', 'shot_video', 'video_last_frame', 'reference_audio'] as const
 export type AssetType = (typeof ASSET_TYPES)[number]
+export const REFERENCE_AUDIO_MAX_BYTES = 3 * 1024 * 1024
 
 export function isAssetType(value: unknown): value is AssetType {
   return typeof value === 'string' && (ASSET_TYPES as readonly string[]).includes(value)

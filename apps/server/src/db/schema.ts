@@ -106,6 +106,7 @@ export const characters = sqliteTable('characters', {
   stylingNote: text('stylingNote'),
   stylingAssetId: text('stylingAssetId'),
   stylingThreeViewAssetId: text('stylingThreeViewAssetId'),
+  voiceResourceId: text('voiceResourceId'),
   createdAt: integer('createdAt').notNull(),
   updatedAt: integer('updatedAt').notNull(),
 })
@@ -214,6 +215,8 @@ export const videoProviderResources = sqliteTable(
     status: text('status', { enum: VIDEO_PROVIDER_RESOURCE_STATUSES }).notNull(),
     providerTaskId: text('providerTaskId'),
     externalId: text('externalId'),
+    origin: text('origin', { enum: ['custom', 'provider_preset'] }).notNull().default('custom'),
+    sampleAssetId: text('sampleAssetId'),
     characterId: text('characterId'),
     sourceAssetIdsJson: text('sourceAssetIdsJson', { mode: 'json' }),
     errorCode: text('errorCode'),

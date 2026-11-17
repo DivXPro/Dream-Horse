@@ -41,6 +41,8 @@ export type VideoGenEnvConfig = {
  *   KLING_API_KEY      (+ KLING_VIDEO_BASE_URL)   — 官方 Kling 4.0
  *                                                  (默认 api-beijing；
  *                                                   海外用 api-singapore)
+ *   KLING_VOICE_PREVIEW_HOSTS — 可选,逗号分隔的试听音频 CDN 白名单;
+ *                                                  设置后只允许 Kling 域名和这些域名
  *   GOOGLE_API_KEY     (+ GOOGLE_VIDEO_BASE_URL)  — Gemini API (Veo 3.1)
  *   MINIMAX_API_KEY    (+ MINIMAX_BASE_URL)       — MiniMax Hailuo H3
  *
@@ -66,6 +68,9 @@ export function createVideoGenProvidersFromEnv(
     providers.set('kling-video', createKlingVideoProvider({
       apiKey: env['KLING_API_KEY'],
       ...(env['KLING_VIDEO_BASE_URL'] ? { baseUrl: env['KLING_VIDEO_BASE_URL'] } : {}),
+      ...(env['KLING_VOICE_PREVIEW_HOSTS']
+        ? { voicePreviewHosts: env['KLING_VOICE_PREVIEW_HOSTS'].split(',').map((host) => host.trim()).filter(Boolean) }
+        : {}),
     }))
   }
   if (env['GOOGLE_API_KEY']) {

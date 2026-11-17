@@ -1,8 +1,8 @@
 import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm'
 import { createId } from '@dreamloom/script-core'
 import type { Db } from '../db/index.js'
-import { assets, videoGenJobs, videoProviderResources } from '../db/schema.js'
-import { storeAsset } from '../storage/assets.js'
+import { assets, characters, videoGenJobs, videoProviderResources } from '../db/schema.js'
+import { REFERENCE_AUDIO_MAX_BYTES, storeAsset } from '../storage/assets.js'
 import type { ObjectStorage } from '../storage/types.js'
 import type { GenJobAdvancer } from '../genjobs.js'
 import { templateComposer, type VideoBrief, type VideoBriefCharacter } from './compose.js'
@@ -518,29 +518,56 @@ export class VideoGenService implements GenJobAdvancer {
     const briefCharacterIds = [...new Set(briefCharacters.map((character) => character.characterId))]
     const autoSubjectRefs: { id: string; label: string; characterId: string }[] = []
     const autoVoiceRefs: { id: string; label: string; characterId: string }[] = []
-    if (
-      briefCharacterIds.length > 0 &&
-      ((caps.maxSubjects ?? 0) > 0 || (caps.maxVoices ?? 0) > 0)
-    ) {
+    const autoAudioAssetIds: { assetId: string; label: string; characterId: string }[] = []
+    if (briefCharacterIds.length > 0) {
+      const defaults = await this.deps.db.select({
+        characterId: characters.id,
+        resource: videoProviderResources,
+      }).from(characters).innerJoin(
+        videoProviderResources,
+        eq(characters.voiceResourceId, videoProviderResources.id),
+      ).where(and(eq(characters.dramaId, dramaId), inArray(characters.id, briefCharacterIds)))
+      const defaultIds = defaults.map((row) => row.resource.id)
+      const defaultByCharacter = new Map(defaults.map((row) => [row.characterId, row.resource]))
       const rows = await this.deps.db
         .select()
         .from(videoProviderResources)
         .where(
           and(
             eq(videoProviderResources.dramaId, dramaId),
-            eq(videoProviderResources.provider, provider.id),
             eq(videoProviderResources.status, 'succeeded'),
             inArray(videoProviderResources.characterId, briefCharacterIds),
           ),
         )
+      rows.sort((left, right) => {
+        const leftDefault = defaultIds.includes(left.id) ? 0 : 1
+        const rightDefault = defaultIds.includes(right.id) ? 0 : 1
+        return leftDefault - rightDefault || right.createdAt - left.createdAt
+      })
       const names = new Map(briefCharacters.map((character) => [character.characterId, character.name]))
+      const boundCharacters = new Set<string>()
+      for (const character of briefCharacters) {
+        const row = defaultByCharacter.get(character.characterId)
+        if (!row || row.kind !== 'voice' || row.status !== 'succeeded') continue
+        boundCharacters.add(character.characterId)
+        if (row.provider === provider.id && row.externalId && (caps.maxVoices ?? 0) > 0) {
+          autoVoiceRefs.push({ id: row.externalId, label: `音色「${character.name}」`, characterId: character.characterId })
+        } else if (row.sampleAssetId && (caps.maxReferenceAudios ?? 0) > 0) {
+          autoAudioAssetIds.push({ assetId: row.sampleAssetId, label: `角色「${character.name}」音色参考`, characterId: character.characterId })
+        }
+      }
       for (const row of rows) {
-        if (!row.externalId || !row.characterId) continue
+        if (!row.characterId) continue
         const characterName = names.get(row.characterId) ?? row.characterId
-        if (row.kind === 'subject' && (caps.maxSubjects ?? 0) > 0) {
+        if (row.kind === 'subject' && row.provider === provider.id && row.externalId && (caps.maxSubjects ?? 0) > 0) {
           autoSubjectRefs.push({ id: row.externalId, label: `主体「${characterName}」`, characterId: row.characterId })
-        } else if (row.kind === 'voice' && (caps.maxVoices ?? 0) > 0) {
+        } else if (row.kind === 'voice' && !boundCharacters.has(row.characterId)) {
+          boundCharacters.add(row.characterId)
+          if (row.provider === provider.id && row.externalId && (caps.maxVoices ?? 0) > 0) {
           autoVoiceRefs.push({ id: row.externalId, label: `音色「${characterName}」`, characterId: row.characterId })
+          } else if (row.sampleAssetId && (caps.maxReferenceAudios ?? 0) > 0) {
+            autoAudioAssetIds.push({ assetId: row.sampleAssetId, label: `角色「${characterName}」音色参考`, characterId: row.characterId })
+          }
         }
       }
     }
@@ -662,18 +689,40 @@ export class VideoGenService implements GenJobAdvancer {
     if (voiceRefs.length > (caps.maxVoices ?? 0)) {
       throw new VideoGenError('INVALID_REQUEST', `provider "${provider.id}" accepts at most ${caps.maxVoices ?? 0} voices`)
     }
-    if (referenceAudioAssetIds.length > (caps.maxReferenceAudios ?? 0)) {
+    const allAudioAssetIds = [
+      ...referenceAudioAssetIds,
+      ...autoAudioAssetIds.map((ref) => ref.assetId),
+    ]
+    if (allAudioAssetIds.length > (caps.maxReferenceAudios ?? 0)) {
       throw new VideoGenError(
         'INVALID_REQUEST',
         `provider "${provider.id}" accepts at most ${caps.maxReferenceAudios ?? 0} reference audios`,
       )
+    }
+    if (allAudioAssetIds.length > 0 && provider.id === 'seedance') {
+      const audioRows = await this.deps.db.select({ mimeType: assets.mimeType }).from(assets)
+        .where(and(eq(assets.dramaId, dramaId), inArray(assets.id, allAudioAssetIds)))
+      if (audioRows.length !== allAudioAssetIds.length) {
+        throw new VideoGenError('INVALID_REQUEST', 'one or more reference audio assets were not found')
+      }
+      if (audioRows.some((row) => !['audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/x-wav'].includes(row.mimeType))) {
+        throw new VideoGenError('INVALID_REQUEST', 'Seedance reference audio must be MP3 or WAV')
+      }
+      const audioBytes = await Promise.all(allAudioAssetIds.map(async (assetId) => {
+        const data = await this.deps.storage.get(assetId)
+        if (!data) throw new VideoGenError('INVALID_REQUEST', `audio asset file missing: ${assetId}`)
+        return data.length
+      }))
+      if (audioBytes.some((bytes) => bytes > REFERENCE_AUDIO_MAX_BYTES)) {
+        throw new VideoGenError('INVALID_REQUEST', 'Seedance reference audio files must not exceed 3 MB each')
+      }
     }
     const totalImages = keyframeAssetIds.length + referenceImageAssetIds.length
     if (caps.maxTotalImages !== undefined && totalImages > caps.maxTotalImages) {
       throw new VideoGenError('INVALID_REQUEST', `provider "${provider.id}" accepts at most ${caps.maxTotalImages} images`)
     }
     const totalReferences =
-      totalImages + videoCount + subjectRefs.length + voiceRefs.length + referenceAudioAssetIds.length
+      totalImages + videoCount + subjectRefs.length + voiceRefs.length + allAudioAssetIds.length
     if (caps.maxTotalReferences !== undefined && totalReferences > caps.maxTotalReferences) {
       throw new VideoGenError(
         'INVALID_REQUEST',
@@ -681,7 +730,7 @@ export class VideoGenService implements GenJobAdvancer {
       )
     }
     const nonFrameReferences =
-      referenceImageAssetIds.length + videoCount + subjectRefs.length + voiceRefs.length + referenceAudioAssetIds.length
+      referenceImageAssetIds.length + videoCount + subjectRefs.length + voiceRefs.length + allAudioAssetIds.length
     if (hasFrames && nonFrameReferences > 0 && caps.supports.mixedReferences !== true) {
       throw new VideoGenError(
         'INVALID_REQUEST',
@@ -738,7 +787,7 @@ export class VideoGenService implements GenJobAdvancer {
     // videos/audios always need URLs.
     const needsRemoteUrls =
       videoCount > 0 ||
-      (referenceAudioAssetIds.length > 0 && caps.referenceAudioInput !== 'bytes') ||
+      (allAudioAssetIds.length > 0 && caps.referenceAudioInput !== 'bytes') ||
       (totalImages > 0 && caps.frameInput !== 'bytes')
     if (publicBaseUrl === undefined && needsRemoteUrls) {
       throw new VideoGenError(
@@ -794,6 +843,15 @@ export class VideoGenService implements GenJobAdvancer {
         : {}),
       label: `参考音频 ${index + 1}`,
     }))
+    for (const ref of autoAudioAssetIds) {
+      const data = await loadAudio(ref.assetId)
+      referenceAudios.push({
+        ...(publicBaseUrl ? { url: assetUrl(ref.assetId) } : {}),
+        mimeType: data.mimeType,
+        data: data.data,
+        label: ref.label,
+      })
+    }
     const subjects = subjectRefs
     const voices = voiceRefs
 

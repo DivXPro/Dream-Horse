@@ -1,11 +1,13 @@
-import { and, desc, eq } from 'drizzle-orm'
+import { and, desc, eq, or } from 'drizzle-orm'
 import { createId } from '@dreamloom/script-core'
 import type { Db } from '../db/index.js'
-import { assets, videoProviderResources } from '../db/schema.js'
+import { assets, characters, videoProviderResources } from '../db/schema.js'
+import { storeAsset } from '../storage/assets.js'
+import type { ObjectStorage } from '../storage/types.js'
 import type { VideoGenEnvConfig } from './index.js'
 import { VideoGenError, isVideoGenError } from './errors.js'
 import { VIDEO_GEN_PROVIDER_IDS } from './types.js'
-import type { VideoGenResourceKind, VideoGenResourceStatus } from './types.js'
+import type { VideoGenPresetVoicePage, VideoGenResourceKind, VideoGenResourceStatus } from './types.js'
 
 type ResourceRow = typeof videoProviderResources.$inferSelect
 
@@ -18,6 +20,9 @@ export type VideoResourceDto = {
   description: string | null
   status: VideoGenResourceStatus
   externalId: string | null
+  origin: 'custom' | 'provider_preset'
+  sampleAssetId: string | null
+  isDefault: boolean
   characterId: string | null
   sourceAssetIds: string[]
   error: { code: string; message: string } | null
@@ -25,7 +30,7 @@ export type VideoResourceDto = {
   updatedAt: number
 }
 
-function toDto(row: ResourceRow): VideoResourceDto {
+function toDto(row: ResourceRow, defaultVoiceResourceId: string | null = null): VideoResourceDto {
   return {
     id: row.id,
     dramaId: row.dramaId,
@@ -35,6 +40,9 @@ function toDto(row: ResourceRow): VideoResourceDto {
     description: row.description ?? null,
     status: row.status,
     externalId: row.externalId ?? null,
+    origin: row.origin,
+    sampleAssetId: row.sampleAssetId ?? null,
+    isDefault: row.kind === 'voice' && row.id === defaultVoiceResourceId,
     characterId: row.characterId ?? null,
     sourceAssetIds: (row.sourceAssetIdsJson as string[] | null) ?? [],
     error: row.errorCode ? { code: row.errorCode, message: row.errorMessage ?? '' } : null,
@@ -44,6 +52,7 @@ function toDto(row: ResourceRow): VideoResourceDto {
 }
 
 const NAME_MAX = 20
+const PRESET_VOICE_NAME_MAX = 100
 const DESCRIPTION_MAX = 100
 const ID_MAX = 100
 const IMAGES_MAX = 4
@@ -81,7 +90,7 @@ function idArray(value: unknown, field: string, min: number, max: number): strin
  * enforces generic shape, drama ownership and mime types.
  */
 export class VideoGenResourceService {
-  constructor(private deps: { db: Db; config: VideoGenEnvConfig }) {}
+  constructor(private deps: { db: Db; storage: ObjectStorage; config: VideoGenEnvConfig }) {}
 
   private providerFor(name: string | undefined) {
     const id = name ?? this.deps.config.defaultProvider
@@ -191,6 +200,7 @@ export class VideoGenResourceService {
     if (typeof b !== 'object' || b === null) throw new VideoGenError('INVALID_REQUEST', 'body must be an object')
     const { provider, resources } = this.providerFor(typeof b['provider'] === 'string' ? b['provider'] : undefined)
     const name = requireString(b['name'], 'name', NAME_MAX)
+    const description = requireString(b['description'], 'description', DESCRIPTION_MAX)
     const characterId = optionalString(b['characterId'], 'characterId', ID_MAX)
     const audioAssetId = requireString(b['audioAssetId'], 'audioAssetId', ID_MAX)
     await this.loadAsset(dramaId, audioAssetId, 'audio')
@@ -205,14 +215,146 @@ export class VideoGenResourceService {
       provider: provider.id,
       kind: 'voice',
       name,
+      description,
       status: 'processing',
       providerTaskId,
+      origin: 'custom',
+      sampleAssetId: audioAssetId,
       ...(characterId ? { characterId } : {}),
       sourceAssetIdsJson: [audioAssetId],
       createdAt: now,
       updatedAt: now,
     })
     return toDto((await this.getRow(dramaId, id))!)
+  }
+
+  async listPresetVoices(
+    providerName: string,
+    input: { pageNum?: number; pageSize?: number },
+  ): Promise<VideoGenPresetVoicePage> {
+    const { resources } = this.providerFor(providerName)
+    if (!resources.listPresetVoices) {
+      throw new VideoGenError('INVALID_REQUEST', `provider "${providerName}" does not expose a preset voice library`)
+    }
+    return resources.listPresetVoices({
+      pageNum: input.pageNum ?? 1,
+      pageSize: input.pageSize ?? 20,
+    })
+  }
+
+  async selectPresetVoice(dramaId: string, providerName: string, body: unknown): Promise<VideoResourceDto> {
+    const { provider, resources } = this.providerFor(providerName)
+    if (!resources.downloadPresetVoice) {
+      throw new VideoGenError('INVALID_REQUEST', `provider "${providerName}" does not support preset voice caching`)
+    }
+    const b = (body ?? {}) as Record<string, unknown>
+    const externalId = requireString(b['voiceId'], 'voiceId', ID_MAX)
+    // Kling preset names are not limited to the 20-char custom-voice limit.
+    const name = requireString(b['name'], 'name', PRESET_VOICE_NAME_MAX)
+    const previewUrl = optionalString(b['previewUrl'], 'previewUrl', 4096)
+    const characterId = requireString(b['characterId'], 'characterId', ID_MAX)
+    const character = (
+      await this.deps.db.select().from(characters).where(
+        and(eq(characters.id, characterId), eq(characters.dramaId, dramaId)),
+      )
+    )[0]
+    if (!character) throw new VideoGenError('INVALID_REQUEST', `character not found: ${characterId}`)
+
+    const existing = (
+      await this.deps.db.select().from(videoProviderResources).where(
+        and(
+          eq(videoProviderResources.dramaId, dramaId),
+          eq(videoProviderResources.provider, provider.id),
+          eq(videoProviderResources.kind, 'voice'),
+          eq(videoProviderResources.origin, 'provider_preset'),
+          eq(videoProviderResources.externalId, externalId),
+        ),
+      )
+    )[0]
+    if (existing?.sampleAssetId && existing.status === 'succeeded') {
+      const cachedSample = await this.deps.storage.get(existing.sampleAssetId)
+      if (cachedSample) {
+        await this.bindVoice(dramaId, characterId, existing.id)
+        return toDto((await this.getRow(dramaId, existing.id))!, existing.id)
+      }
+    }
+
+    // A preset without a preview can still be used natively by Kling; it just
+    // has no local sample for Seedance until one is generated later.
+    let assetId: string | null = null
+    if (previewUrl) {
+      const { data, mimeType } = await resources.downloadPresetVoice(previewUrl)
+      assetId = (await storeAsset(
+        { db: this.deps.db, storage: this.deps.storage },
+        { dramaId, type: 'reference_audio', buffer: data, mimeType },
+      )).assetId
+    }
+    const now = Date.now()
+    const id = existing?.id ?? createId('vres')
+    await this.deps.db.insert(videoProviderResources).values({
+      id,
+      dramaId,
+      provider: provider.id,
+      kind: 'voice',
+      origin: 'provider_preset',
+      name,
+      status: 'succeeded',
+      externalId,
+      sampleAssetId: assetId,
+      sourceAssetIdsJson: assetId ? [assetId] : [],
+      createdAt: now,
+      updatedAt: now,
+    }).onConflictDoUpdate({
+      target: videoProviderResources.id,
+      set: {
+        name,
+        status: 'succeeded',
+        externalId,
+        sampleAssetId: assetId,
+        sourceAssetIdsJson: assetId ? [assetId] : [],
+        errorCode: null,
+        errorMessage: null,
+        updatedAt: now,
+      },
+    })
+    if (existing?.sampleAssetId) {
+      await this.deps.db.update(videoProviderResources).set({ sampleAssetId: null })
+        .where(eq(videoProviderResources.id, existing.id))
+      await this.deps.db.delete(assets).where(and(eq(assets.id, existing.sampleAssetId), eq(assets.dramaId, dramaId)))
+      await this.deps.storage.delete(existing.sampleAssetId).catch(() => undefined)
+    }
+    await this.bindVoice(dramaId, characterId, id)
+    return toDto((await this.getRow(dramaId, id))!, id)
+  }
+
+  async bindVoice(dramaId: string, characterId: string, resourceId: string): Promise<void> {
+    const row = await this.getRow(dramaId, resourceId)
+    if (!row || row.kind !== 'voice' || !row.externalId || row.status !== 'succeeded') {
+      throw new VideoGenError('INVALID_REQUEST', 'only a ready voice resource can be bound to a character')
+    }
+    const updated = await this.deps.db.update(characters).set({
+      voiceResourceId: resourceId,
+      updatedAt: Date.now(),
+    }).where(and(eq(characters.id, characterId), eq(characters.dramaId, dramaId))).returning({ id: characters.id })
+    if (updated.length === 0) throw new VideoGenError('INVALID_REQUEST', `character not found: ${characterId}`)
+  }
+
+  async unbindVoice(dramaId: string, characterId: string, resourceId: string): Promise<void> {
+    const updated = await this.deps.db.update(characters).set({
+      voiceResourceId: null,
+      updatedAt: Date.now(),
+    }).where(and(
+      eq(characters.id, characterId),
+      eq(characters.dramaId, dramaId),
+      eq(characters.voiceResourceId, resourceId),
+    )).returning({ id: characters.id })
+    if (updated.length > 0) return
+
+    const character = (await this.deps.db
+      .select({ id: characters.id })
+      .from(characters)
+      .where(and(eq(characters.id, characterId), eq(characters.dramaId, dramaId))))[0]
+    if (!character) throw new VideoGenError('INVALID_REQUEST', `character not found: ${characterId}`)
   }
 
   async list(
@@ -223,6 +365,10 @@ export class VideoGenResourceService {
     if (kind !== undefined && kind !== 'subject' && kind !== 'voice') {
       throw new VideoGenError('INVALID_REQUEST', 'kind must be "subject" or "voice"')
     }
+    const character = filters.characterId
+      ? (await this.deps.db.select({ voiceResourceId: characters.voiceResourceId }).from(characters)
+          .where(and(eq(characters.id, filters.characterId), eq(characters.dramaId, dramaId))))[0]
+      : undefined
     const rows = await this.deps.db
       .select()
       .from(videoProviderResources)
@@ -230,21 +376,64 @@ export class VideoGenResourceService {
         and(
           eq(videoProviderResources.dramaId, dramaId),
           ...(kind ? [eq(videoProviderResources.kind, kind)] : []),
-          ...(filters.characterId ? [eq(videoProviderResources.characterId, filters.characterId)] : []),
+          ...(filters.characterId
+            ? [or(
+                eq(videoProviderResources.characterId, filters.characterId),
+                ...(character?.voiceResourceId
+                  ? [eq(videoProviderResources.id, character.voiceResourceId)]
+                  : []),
+              )!]
+            : []),
         ),
       )
       .orderBy(desc(videoProviderResources.createdAt))
-    return Promise.all(rows.map(async (row) => toDto(await this.sync(row))))
+    const defaultVoiceIds = new Map(
+      (await this.deps.db.select({ id: characters.id, voiceResourceId: characters.voiceResourceId })
+        .from(characters).where(eq(characters.dramaId, dramaId)))
+        .map((character) => [character.id, character.voiceResourceId]),
+    )
+    return Promise.all(rows.map(async (row) => {
+      const synced = await this.sync(row)
+      if (
+        synced.kind === 'voice' && synced.origin === 'custom' && synced.characterId &&
+        row.status === 'processing' && synced.status === 'succeeded' && synced.externalId &&
+        defaultVoiceIds.get(synced.characterId) !== synced.id
+      ) {
+        await this.bindVoice(dramaId, synced.characterId, synced.id)
+        defaultVoiceIds.set(synced.characterId, synced.id)
+      }
+      return toDto(
+        synced,
+        synced.characterId
+          ? defaultVoiceIds.get(synced.characterId) ?? null
+          : character?.voiceResourceId === synced.id
+            ? synced.id
+            : null,
+      )
+    }))
   }
 
   async get(dramaId: string, id: string): Promise<VideoResourceDto | null> {
     const row = await this.getRow(dramaId, id)
-    return row ? toDto(await this.sync(row)) : null
+    if (!row) return null
+    const bound = row.kind === 'voice'
+      ? (await this.deps.db.select({ id: characters.id }).from(characters)
+          .where(and(eq(characters.voiceResourceId, row.id), eq(characters.dramaId, dramaId))))[0]
+      : undefined
+    return toDto(await this.sync(row), bound ? row.id : null)
   }
 
   async delete(dramaId: string, id: string): Promise<boolean> {
     const row = await this.getRow(dramaId, id)
     if (!row) return false
+    if (row.kind === 'voice') {
+      const referenced = (await this.deps.db.select({ id: characters.id }).from(characters)
+        .where(and(eq(characters.voiceResourceId, row.id), eq(characters.dramaId, dramaId)))).length > 0
+      if (referenced) {
+        await this.deps.db.update(characters).set({ voiceResourceId: null, updatedAt: Date.now() })
+          .where(and(eq(characters.voiceResourceId, row.id), eq(characters.dramaId, dramaId)))
+      }
+    }
     const provider = this.deps.config.providers.get(row.provider)
     if (row.externalId && provider?.resources?.deleteResource) {
       // best-effort: a provider-side failure must not block local cleanup.

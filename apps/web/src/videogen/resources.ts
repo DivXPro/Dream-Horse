@@ -5,6 +5,14 @@
 
 export type VideoResourceKind = 'subject' | 'voice'
 export type VideoResourceStatus = 'processing' | 'succeeded' | 'failed'
+export type VideoResourceOrigin = 'custom' | 'provider_preset'
+
+export type VideoPresetVoiceDto = {
+  id: string
+  name: string
+  previewUrl?: string
+  ownedBy?: string
+}
 
 export type VideoResourceDto = {
   id: string
@@ -15,6 +23,9 @@ export type VideoResourceDto = {
   description: string | null
   status: VideoResourceStatus
   externalId: string | null
+  origin: VideoResourceOrigin
+  sampleAssetId: string | null
+  isDefault: boolean
   characterId: string | null
   sourceAssetIds: string[]
   error: { code: string; message: string } | null
@@ -35,6 +46,7 @@ export type CreateSubjectBody = {
 export type CreateVoiceBody = {
   provider?: string
   name: string
+  description: string
   characterId?: string
   audioAssetId: string
 }
@@ -125,6 +137,70 @@ export async function createVideoVoice(
     body,
   )
   return payload.resource
+}
+
+export async function listPresetVoices(
+  baseUrl: string,
+  dramaId: string,
+  provider: string,
+  pageNum = 1,
+  pageSize = 20,
+  fetchFn: typeof fetch = fetch,
+): Promise<{ voices: VideoPresetVoiceDto[]; total?: number }> {
+  const root = baseUrl.replace(/\/+$/, '')
+  return request(
+    fetchFn,
+    'GET',
+    `${root}/dramas/${encodeURIComponent(dramaId)}/video-gen/providers/${encodeURIComponent(provider)}/preset-voices?pageNum=${pageNum}&pageSize=${pageSize}`,
+  )
+}
+
+export async function selectPresetVoice(
+  baseUrl: string,
+  dramaId: string,
+  provider: string,
+  body: { voiceId: string; name: string; previewUrl?: string; characterId: string },
+  fetchFn: typeof fetch = fetch,
+): Promise<VideoResourceDto> {
+  const root = baseUrl.replace(/\/+$/, '')
+  const payload = await request<{ resource: VideoResourceDto }>(
+    fetchFn,
+    'POST',
+    `${root}/dramas/${encodeURIComponent(dramaId)}/video-gen/providers/${encodeURIComponent(provider)}/preset-voices/select`,
+    body,
+  )
+  return payload.resource
+}
+
+export async function bindVideoVoice(
+  baseUrl: string,
+  dramaId: string,
+  id: string,
+  characterId: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<VideoResourceDto> {
+  const payload = await request<{ resource: VideoResourceDto }>(
+    fetchFn,
+    'POST',
+    `${base(baseUrl, dramaId)}/${encodeURIComponent(id)}/bind`,
+    { characterId },
+  )
+  return payload.resource
+}
+
+export async function unbindVideoVoice(
+  baseUrl: string,
+  dramaId: string,
+  id: string,
+  characterId: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<void> {
+  const query = new URLSearchParams({ characterId })
+  await request(
+    fetchFn,
+    'DELETE',
+    `${base(baseUrl, dramaId)}/${encodeURIComponent(id)}/bind?${query.toString()}`,
+  )
 }
 
 export async function deleteVideoResource(

@@ -2,7 +2,12 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { and, eq } from 'drizzle-orm'
 import { assets } from '../db/schema.js'
 import { assetIsReferenced } from '../storage/reap.js'
-import { ASSET_TYPES, isAssetType, storeAsset } from '../storage/assets.js'
+import {
+  ASSET_TYPES,
+  isAssetType,
+  REFERENCE_AUDIO_MAX_BYTES,
+  storeAsset,
+} from '../storage/assets.js'
 import { requireTenant } from '../tenancy.js'
 
 function badRequest(reply: FastifyReply, code: string, message: string) {
@@ -53,6 +58,11 @@ export function assetRoutes(app: FastifyInstance) {
           .send({ error: { code: 'FILE_TOO_LARGE', message: 'upload exceeds the file size limit' } })
       }
       throw error
+    }
+    if (type === 'reference_audio' && buffer.length > REFERENCE_AUDIO_MAX_BYTES) {
+      return reply
+        .code(413)
+        .send({ error: { code: 'FILE_TOO_LARGE', message: 'reference audio exceeds 3 MB' } })
     }
 
     const { assetId } = await storeAsset({ db, storage }, {

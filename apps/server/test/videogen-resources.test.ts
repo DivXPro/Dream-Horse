@@ -29,6 +29,7 @@ function resourceProvider(id = 'kres') {
   const subjects: VideoGenSubjectInput[] = []
   const voices: VideoGenVoiceInput[] = []
   const deleted: { kind: string; externalId: string }[] = []
+  let downloads = 0
   const provider: VideoGenProvider = {
     id,
     capabilities: CAPABILITIES,
@@ -39,6 +40,15 @@ function resourceProvider(id = 'kres') {
       return { kind: 'pending', providerTaskId: taskId }
     },
     resources: {
+      async listPresetVoices({ pageNum, pageSize }) {
+        expect({ pageNum, pageSize }).toEqual({ pageNum: 2, pageSize: 20 })
+        return { voices: [{ id: 'preset_1', name: '清亮女声', previewUrl: 'https://cdn.klingai.com/voice.mp3' }], total: 1 }
+      },
+      async downloadPresetVoice(previewUrl) {
+        downloads += 1
+        expect(previewUrl).toBe('https://cdn.klingai.com/voice.mp3')
+        return { data: Buffer.from('ID3'), mimeType: 'audio/mpeg' }
+      },
       async createSubject(input) {
         subjects.push(input)
         return { providerTaskId: 'task_el' }
@@ -58,7 +68,7 @@ function resourceProvider(id = 'kres') {
       },
     },
   }
-  return { provider, subjects, voices, deleted }
+  return { provider, subjects, voices, deleted, get downloads() { return downloads } }
 }
 
 function noResourceProvider(): VideoGenProvider {
@@ -114,6 +124,11 @@ describe('video-gen resources routes', () => {
       },
     })
     await registerTestDramas(app, DRAMAS)
+  await app.inject({
+    method: 'PUT',
+    url: '/api/dramas/w-res/characters/character_1',
+    payload: { id: 'character_1', name: '林萧', color: '#fff', createdAt: Date.now() },
+  })
   })
 
   afterAll(async () => {
@@ -172,10 +187,19 @@ describe('video-gen resources routes', () => {
     const created = await app.inject({
       method: 'POST',
       url: '/api/dramas/w-res/video-gen/resources/voices',
-      payload: { name: '林萧音色', characterId: 'character_1', audioAssetId: audio },
+      payload: {
+        name: '林萧音色',
+        description: '低沉克制，适合成熟角色',
+        characterId: 'character_1',
+        audioAssetId: audio,
+      },
     })
-    expect(created.statusCode).toBe(201)
-    expect(created.json().resource).toMatchObject({ kind: 'voice', status: 'processing' })
+    expect(created.statusCode, JSON.stringify(created.json())).toBe(201)
+    expect(created.json().resource).toMatchObject({
+      kind: 'voice',
+      status: 'processing',
+      description: '低沉克制，适合成熟角色',
+    })
     expect(recorder.voices[0]).toEqual({
       name: '林萧音色',
       audioUrl: `https://my.host/api/dramas/w-res/assets/${audio}`,
@@ -186,6 +210,25 @@ describe('video-gen resources routes', () => {
       url: '/api/dramas/w-res/video-gen/resources?kind=voice&characterId=character_1',
     })
     expect(listed.json().resources[0]).toMatchObject({ status: 'succeeded', externalId: 'voice_1' })
+    const resourceId = listed.json().resources[0].id as string
+    expect(listed.json().resources[0].isDefault).toBe(true)
+
+    const unbound = await app.inject({
+      method: 'DELETE',
+      url: `/api/dramas/w-res/video-gen/resources/${resourceId}/bind?characterId=character_1`,
+    })
+    expect(unbound.statusCode).toBe(204)
+    const afterUnbind = await app.inject({
+      method: 'GET',
+      url: '/api/dramas/w-res/video-gen/resources?kind=voice&characterId=character_1',
+    })
+    expect(afterUnbind.json().resources[0].isDefault).toBe(false)
+
+    const afterAnotherRead = await app.inject({
+      method: 'GET',
+      url: '/api/dramas/w-res/video-gen/resources?kind=voice&characterId=character_1',
+    })
+    expect(afterAnotherRead.json().resources[0].isDefault).toBe(false)
   })
 
   test('delete removes the row and calls the provider', async () => {
@@ -196,6 +239,74 @@ describe('video-gen resources routes', () => {
     expect(recorder.deleted).toEqual([{ kind: 'subject', externalId: 'element_1' }])
     const after = await app.inject({ method: 'GET', url: `/api/dramas/w-res/video-gen/resources/${id}` })
     expect(after.statusCode).toBe(404)
+  })
+
+  test('selects, caches and reuses a preset voice as the character default', async () => {
+    const characterId = 'character_preset'
+    const character = {
+      id: characterId,
+      name: '林萧',
+      color: '#fff',
+      createdAt: Date.now(),
+    }
+    const createdCharacter = await app.inject({ method: 'PUT', url: `/api/dramas/w-res/characters/${characterId}`, payload: character })
+    expect(createdCharacter.statusCode).toBe(204)
+    const payload = {
+      voiceId: 'preset_1',
+      name: '清亮女声',
+      previewUrl: 'https://cdn.klingai.com/voice.mp3',
+      characterId,
+    }
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/dramas/w-res/video-gen/providers/kres/preset-voices/select',
+      payload,
+    })
+    expect(created.statusCode).toBe(201)
+    expect(created.json().resource).toMatchObject({
+      kind: 'voice', origin: 'provider_preset', status: 'succeeded', externalId: 'preset_1', isDefault: true,
+    })
+    const sampleAssetId = created.json().resource.sampleAssetId as string
+    expect(sampleAssetId).toBeTruthy()
+    const asset = await app.inject({ method: 'GET', url: `/api/dramas/w-res/assets/${sampleAssetId}` })
+    expect(asset.statusCode).toBe(200)
+    expect(asset.rawPayload.toString()).toBe('ID3')
+
+    const again = await app.inject({
+      method: 'POST',
+      url: '/api/dramas/w-res/video-gen/providers/kres/preset-voices/select',
+      payload,
+    })
+    expect(again.json().resource.id).toBe(created.json().resource.id)
+    expect(recorder.downloads).toBe(1)
+
+    const savedCharacter = await app.inject({ method: 'PUT', url: `/api/dramas/w-res/characters/${characterId}`, payload: { ...character, bio: 'updated' } })
+    expect(savedCharacter.statusCode).toBe(204)
+    const listed = await app.inject({ method: 'GET', url: `/api/dramas/w-res/video-gen/resources?kind=voice&characterId=${characterId}` })
+    expect(listed.json().resources[0].isDefault).toBe(true)
+  })
+
+  test('a preset without a preview is still selectable for Kling', async () => {
+    const characterId = 'character_preset_no_preview'
+    await app.inject({
+      method: 'PUT',
+      url: `/api/dramas/w-res/characters/${characterId}`,
+      payload: { id: characterId, name: '顾里', color: '#fff', createdAt: Date.now() },
+    })
+    const downloadsBefore = recorder.downloads
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/dramas/w-res/video-gen/providers/kres/preset-voices/select',
+      payload: { voiceId: 'preset_no_preview', name: '无试听官方音色', characterId },
+    })
+    expect(created.statusCode).toBe(201)
+    expect(created.json().resource).toMatchObject({
+      origin: 'provider_preset',
+      externalId: 'preset_no_preview',
+      sampleAssetId: null,
+      isDefault: true,
+    })
+    expect(recorder.downloads).toBe(downloadsBefore)
   })
 
   test('cross-drama assets are rejected', async () => {
@@ -226,7 +337,7 @@ describe('video-gen resources routes', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/api/dramas/w-other/video-gen/resources/voices',
-      payload: { name: 'x', audioAssetId: img },
+      payload: { name: 'x', description: 'y', audioAssetId: img },
     })
     expect(res.statusCode).toBe(400)
     expect(res.json().error.message).toContain('not an audio')

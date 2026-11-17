@@ -163,6 +163,19 @@ test('POST over the multipart limit returns 413 with the standard error envelope
   }
 })
 
+test('POST rejects reference audio larger than 3 MB before storing it', async () => {
+  const oversize = Buffer.alloc(3 * 1024 * 1024 + 1, 0xab)
+  const { body, contentType } = multipartPayload('voice.mp3', 'audio/mpeg', oversize)
+  const res = await app.inject({
+    method: 'POST',
+    url: '/api/dramas/w1/assets?type=reference_audio',
+    headers: { 'content-type': contentType },
+    payload: body,
+  })
+  expect(res.statusCode).toBe(413)
+  expect(res.json().error.code).toBe('FILE_TOO_LARGE')
+})
+
 test('POST accepts storyboard_shot type', async () => {
   const res = await upload('w1', 'storyboard_shot')
   expect(res.statusCode).toBe(201)

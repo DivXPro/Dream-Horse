@@ -229,6 +229,7 @@ export function entityRoutes(app: FastifyInstance) {
       stylingNote: c.stylingNote ?? null,
       stylingAssetId: c.stylingAssetId ?? null,
       stylingThreeViewAssetId: c.stylingThreeViewAssetId ?? null,
+    voiceResourceId: prior?.voiceResourceId ?? null,
       createdAt: c.createdAt,
       updatedAt: c.createdAt,
     }

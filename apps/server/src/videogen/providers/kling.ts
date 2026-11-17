@@ -48,6 +48,8 @@ export type KlingVideoProviderConfig = {
    * Overseas: https://api-singapore.klingai.com
    */
   baseUrl?: string
+  /** Optional restriction for `trial_url` download hosts (comma-separated env). */
+  voicePreviewHosts?: string[]
   fetchFn?: typeof fetch
 }
 
@@ -222,7 +224,12 @@ export function createKlingVideoProvider(config: KlingVideoProviderConfig): Vide
     id: 'kling-video',
     defaultModel: DEFAULT_MODEL,
     capabilities: CAPABILITIES,
-    resources: createKlingResources({ apiKey: config.apiKey, baseUrl: base, fetchFn }),
+    resources: createKlingResources({
+      apiKey: config.apiKey,
+      baseUrl: base,
+      ...(config.voicePreviewHosts ? { voicePreviewHosts: config.voicePreviewHosts } : {}),
+      fetchFn,
+    }),
 
     async generate(request): Promise<VideoGenResult> {
       const model = encodeURIComponent(request.model ?? DEFAULT_MODEL)
