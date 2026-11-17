@@ -484,6 +484,8 @@ export const ProductionImageNodeSchema = z.object({
   id: ProductionImageNodeIdSchema,
   /** 用户可编辑的参考图名称;旧节点缺省时按创建顺序显示「图片 N」。 */
   name: z.string().optional(),
+  /** 卡片来源:生图或上传;旧节点缺省按生图卡片处理。 */
+  kind: z.enum(['generate', 'upload']).optional(),
   prompt: z.string(),
   /** 该节点后续生成图片时使用的输出画幅;不控制卡片按原图比例显示。 */
   aspectRatio: z.enum(['16:9', '9:16', '1:1', '4:3', '3:4']).optional(),

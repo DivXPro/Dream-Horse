@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   applyNodeChanges,
   Background,
@@ -340,6 +340,11 @@ export function ProductionView() {
   }, [currentInput, currentRollModel, currentProps])
 
   const [rfNodes, setRfNodes] = useState<Node[]>([])
+  const [nearNodeId, setNearNodeId] = useState<string | null>(null)
+  const [connecting, setConnecting] = useState(false)
+  const nearbyFrame = useRef<number | null>(null)
+  const nearbyPointer = useRef({ x: 0, y: 0 })
+  const flowContainerRef = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
     const nodes: Node[] = flow.nodes.map((node) => ({
       id: node.id,
@@ -369,6 +374,48 @@ export function ProductionView() {
       return nodes.map((node) => ({ ...node, selected: selectedById.get(node.id) ?? false }))
     })
   }, [flow])
+
+  const updateNearbyNode = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      if (connecting) return
+      nearbyPointer.current = { x: event.clientX, y: event.clientY }
+      flowContainerRef.current = event.currentTarget
+      if (nearbyFrame.current !== null) return
+      nearbyFrame.current = window.requestAnimationFrame(() => {
+        nearbyFrame.current = null
+        const container = flowContainerRef.current
+        if (!container) return
+        const { x, y } = nearbyPointer.current
+        let nearest: { id: string; distance: number } | null = null
+        for (const element of container.querySelectorAll<HTMLElement>('[data-id]')) {
+          const id = element.dataset.id
+          if (!id || !rfNodes.some((node) => node.id === id && node.connectable === true)) continue
+          const rect = element.getBoundingClientRect()
+          const distance = Math.hypot(
+            Math.max(rect.left - x, 0, x - rect.right),
+            Math.max(rect.top - y, 0, y - rect.bottom),
+          )
+          if (nearest === null || distance < nearest.distance) nearest = { id, distance }
+        }
+        const threshold = nearest?.id === nearNodeId ? 44 : 28
+        const next = nearest !== null && nearest.distance <= threshold ? nearest.id : null
+        setNearNodeId((current) => (current === next ? current : next))
+      })
+    },
+    [connecting, nearNodeId, rfNodes],
+  )
+
+  const clearNearbyNode = useCallback(() => {
+    if (!connecting) setNearNodeId(null)
+  }, [connecting])
+
+  useEffect(
+    () => () => {
+      if (nearbyFrame.current !== null) window.cancelAnimationFrame(nearbyFrame.current)
+      flowContainerRef.current = null
+    },
+    [],
+  )
 
   const rfEdges = useMemo<Edge[]>(
     () =>
@@ -583,6 +630,8 @@ export function ProductionView() {
       currentRoll: currentRollModel,
       scriptShots: currentInput.scriptShots,
       production: currentInput.production,
+      nearNodeId,
+      connecting,
       removeNode,
       addNode,
       references: rollReferences,
@@ -606,6 +655,8 @@ export function ProductionView() {
   }, [
     currentInput,
     currentRollModel,
+    nearNodeId,
+    connecting,
     removeNode,
     addNode,
     rollReferences,
@@ -741,7 +792,13 @@ export function ProductionView() {
             <ProductionEmptyState onAdd={addRoll} />
           ) : (
             flowContext && (
-              <div className="relative min-h-0 flex-1" data-testid="production-flow">
+              <div
+                className="relative min-h-0 flex-1"
+                data-testid="production-flow"
+                ref={flowContainerRef}
+                onPointerMove={updateNearbyNode}
+                onPointerLeave={clearNearbyNode}
+              >
                 <ProductionFlowContext.Provider value={flowContext}>
                   <ReactFlow
                     nodes={rfNodes}
@@ -750,6 +807,11 @@ export function ProductionView() {
                     onNodesChange={onNodesChange}
                     onNodeDragStop={onNodeDragStop}
                     onConnect={onConnect}
+                    onConnectStart={() => {
+                      setConnecting(true)
+                      setNearNodeId(null)
+                    }}
+                    onConnectEnd={() => setConnecting(false)}
                     onEdgesDelete={onEdgesDelete}
                     isValidConnection={isValidConnection}
                     nodesConnectable

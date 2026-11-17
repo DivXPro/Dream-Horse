@@ -125,6 +125,9 @@ function FlowNodeFrame({
   const mountedRef = useRef(false)
   const boundsSyncFrame = useRef<number | null>(null)
   const expanded = hovered || selected || chatOpen
+  const { nearNodeId, connecting } = useProductionFlow()
+  const near = connecting || (nodeId !== null && nearNodeId === nodeId)
+  const portsExpanded = expanded || near
 
   useEffect(() => {
     if (nodeId === null) return
@@ -211,7 +214,8 @@ function FlowNodeFrame({
     <div
       ref={rootRef}
       data-testid={testId}
-      data-flow-expanded={expanded}
+      data-flow-expanded={portsExpanded}
+      data-flow-near={near}
       className={cn('group/flow relative', className)}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => {
@@ -358,18 +362,24 @@ function FlowNodeFrame({
 
 function NodeShell({
   title,
+  titleMeta,
   tone,
   children,
   testId,
   header,
+  contentClassName,
+  toolbarActions,
   selected,
   agentReference,
 }: {
   title: string
+  titleMeta?: string
   tone: 'roll' | 'location' | 'character' | 'shoot'
   children: React.ReactNode
   testId: string
   header?: React.ReactNode
+  contentClassName?: string
+  toolbarActions?: React.ReactNode
   selected?: boolean | undefined
   agentReference: AgentNodeReference
 }) {
@@ -381,7 +391,9 @@ function NodeShell({
       selected={selected}
       agentReference={agentReference}
       title={title}
+      titleMeta={titleMeta}
       titleIcon={titleIcon}
+      toolbarActions={toolbarActions}
       className={cn(
         'w-80',
         tone === 'roll' && 'w-[47.5rem]',
@@ -391,7 +403,9 @@ function NodeShell({
       {header !== undefined && (
         <div className="border-b border-border/60 px-3 py-2">{header}</div>
       )}
-      <div className="flex flex-col gap-2 px-3 py-2.5">{children}</div>
+      <div className={cn('flex flex-col gap-2 px-3 py-2.5', contentClassName)}>
+        {children}
+      </div>
     </FlowNodeFrame>
   )
 }
@@ -399,19 +413,23 @@ function NodeShell({
 function MagneticHandleVisual({
   side,
   connected = false,
+  revealed = false,
 }: {
   side: 'left' | 'right'
   connected?: boolean
+  revealed?: boolean
 }) {
   return (
     <span
       data-testid={`handle-visual-${side}`}
       className={cn(
-        'pointer-events-none absolute inset-0 flex items-center justify-center opacity-0 transition-[opacity,translate,scale] duration-200 ease-out',
+        'pointer-events-none absolute inset-0 flex items-center justify-center transition-[opacity,translate,scale] duration-200 ease-out',
         side === 'left'
-          ? 'translate-x-1 group-hover/flow:translate-x-0'
-          : '-translate-x-1 group-hover/flow:translate-x-0',
-        'scale-50 group-hover/flow:scale-100 group-hover/flow:opacity-100',
+          ? 'translate-x-1 group-hover/flow:translate-x-0 group-data-[flow-near=true]/flow:translate-x-0'
+          : '-translate-x-1 group-hover/flow:translate-x-0 group-data-[flow-near=true]/flow:translate-x-0',
+        revealed
+          ? 'translate-x-0! scale-100 opacity-100'
+          : 'scale-50 opacity-0 group-hover/flow:scale-100 group-hover/flow:opacity-100 group-data-[flow-near=true]/flow:scale-100 group-data-[flow-near=true]/flow:opacity-100',
       )}
     >
       {side === 'left' ? (
@@ -464,6 +482,9 @@ type ConnectedImageReference = {
 }
 
 function FlowSourceHandle({ className }: { className?: string }) {
+  const { nearNodeId, connecting } = useProductionFlow()
+  const nodeId = useNodeId()
+  const revealed = connecting || (nodeId !== null && nearNodeId === nodeId)
   return (
     <Handle
       type="source"
@@ -478,7 +499,7 @@ function FlowSourceHandle({ className }: { className?: string }) {
         className,
       )}
     >
-      <MagneticHandleVisual side="right" />
+      <MagneticHandleVisual side="right" revealed={revealed} />
     </Handle>
   )
 }
@@ -493,6 +514,7 @@ function NodeInputPort({
   total,
   selected,
   connected,
+  revealed,
 }: {
   testIdPrefix: 'image' | 'text'
   nodeId: string
@@ -503,6 +525,7 @@ function NodeInputPort({
   total: number
   selected: boolean
   connected: boolean
+  revealed: boolean
 }) {
   return (
     <div
@@ -514,9 +537,9 @@ function NodeInputPort({
         data-testid={`${testIdPrefix}-input-label-${kind}-${nodeId}`}
         className={cn(
           'pointer-events-none flex items-center gap-1.5 whitespace-nowrap text-[11px] leading-4 font-medium text-muted-foreground/90 transition-[opacity,translate] duration-200 ease-out',
-          selected
+          selected || revealed
             ? 'translate-x-0 opacity-100'
-            : 'translate-x-1 opacity-0 group-hover/flow:translate-x-0 group-hover/flow:opacity-100 group-focus-within/flow:translate-x-0 group-focus-within/flow:opacity-100',
+            : 'translate-x-1 opacity-0 group-hover/flow:translate-x-0 group-hover/flow:opacity-100 group-focus-within/flow:translate-x-0 group-focus-within/flow:opacity-100 group-data-[flow-near=true]/flow:translate-x-0 group-data-[flow-near=true]/flow:opacity-100',
         )}
         style={{
           transform: 'translate(var(--handle-pull-x, 0px), var(--handle-pull-y, 0px))',
@@ -537,9 +560,9 @@ function NodeInputPort({
           style={{
             translate: 'var(--handle-pull-x, 0px) var(--handle-pull-y, 0px)',
           }}
-          className="absolute! top-0! left-1/2! -ml-px! h-[22px]! w-0.5! min-w-0! transform-none! border-0! bg-transparent!"
+          className="absolute! top-0! left-1/2! -ml-px! h-[22px]! w-0.5! min-w-0! transform-none! border-0! bg-transparent! transition-transform duration-200 ease-out"
         >
-          <MagneticHandleVisual side="left" connected={connected} />
+          <MagneticHandleVisual side="left" connected={connected} revealed={revealed} />
         </Handle>
       </span>
     </div>
@@ -554,6 +577,7 @@ function ImageInputPort({
   total,
   selected,
   connected,
+  revealed,
 }: {
   nodeId: ProductionImageNodeId
   kind: FlowInputKind
@@ -562,6 +586,7 @@ function ImageInputPort({
   total: number
   selected: boolean
   connected: boolean
+  revealed: boolean
 }) {
   const input = IMAGE_INPUT_TYPES.find((item) => item.kind === kind)!
   return (
@@ -575,6 +600,7 @@ function ImageInputPort({
       total={total}
       selected={selected}
       connected={connected}
+      revealed={revealed}
     />
   )
 }
@@ -772,6 +798,7 @@ export function ImageFlowNode({
     [currentRoll.roll.textNodes],
   )
   const node = imageNodes.find((item) => item.id === data.nodeId)
+  const isUploadNode = node?.kind === 'upload'
   const nodeIndex = imageNodes.findIndex((item) => item.id === data.nodeId)
   const defaultName = t('production.imageDefaultName', { index: Math.max(0, nodeIndex) + 1 })
   const [nameDraft, setNameDraft] = useState(node?.name || defaultName)
@@ -784,13 +811,13 @@ export function ImageFlowNode({
   const draftNodeId = useRef(data.nodeId)
   const [uploading, setUploading] = useState(false)
   const uploadInput = useRef<HTMLInputElement>(null)
+  const uploadRef = useRef<(file: File) => void>(() => {})
   const [inpaintOpen, setInpaintOpen] = useState(false)
   const [inpaintPrompt, setInpaintPrompt] = useState('')
   const [inpaintSubmitting, setInpaintSubmitting] = useState(false)
   const [hasMask, setHasMask] = useState(false)
   const [brushPercent, setBrushPercent] = useState(6)
   const [imageCardRatio, setImageCardRatio] = useState<string | null>(null)
-  const [referencePickerOpen, setReferencePickerOpen] = useState(false)
   const maskEditor = useRef<ImageInpaintCanvasHandle>(null)
   const imageState = imageGen?.stateForRef(data.nodeId)
   const busy = uploading || inpaintSubmitting || imageState?.activeJob != null
@@ -884,7 +911,6 @@ export function ImageFlowNode({
   ]
     .filter(Boolean)
     .join('\n\n')
-  const connectedNodeIds = new Set(node?.referenceNodeIds ?? [])
   const countForInput = (kind: FlowInputKind) => ({
     current: (node?.referenceNodeIds ?? []).filter((sourceId) =>
       sourceId.startsWith(`${kind}:`),
@@ -937,23 +963,6 @@ export function ImageFlowNode({
     })),
     ...manualReferences,
   ]
-  const referenceAssetCount = new Set([...connectedAssetIds, ...referenceAssetIds]).size
-  const referencesAtLimit = referenceAssetCount >= maxReferences
-  const canAddReference =
-    imageGen?.capabilitiesReady === true &&
-    referenceCandidates.length > 0 &&
-    maxReferences > 0 &&
-    !referencesAtLimit
-  const referenceButtonTitle =
-    imageGen?.capabilitiesReady !== true
-      ? t('production.nodes.referencesLoading')
-      : maxReferences <= 0
-        ? t('production.nodes.referenceUnsupported')
-        : referencesAtLimit
-          ? t('production.nodes.referenceLimit', { count: maxReferences })
-          : referenceCandidates.length === 0
-            ? t('production.nodes.noReferenceImages')
-            : t('production.nodes.addReference')
 
   useEffect(() => {
     if (nameNodeId.current !== data.nodeId) {
@@ -976,12 +985,38 @@ export function ImageFlowNode({
     setInpaintOpen(false)
     setInpaintPrompt('')
     setHasMask(false)
-    setReferencePickerOpen(false)
   }, [data.nodeId, node?.imageAssetId])
 
   useEffect(() => {
     setImageCardRatio(null)
   }, [node?.imageAssetId])
+
+  useEffect(() => {
+    if (!isUploadNode || selected !== true) return
+    const handlePaste = (event: ClipboardEvent) => {
+      const target = event.target
+      if (
+        target instanceof Element &&
+        target.closest('input, textarea, [contenteditable="true"]')
+      ) {
+        return
+      }
+      const files = [
+        ...Array.from(event.clipboardData?.files ?? []),
+        ...Array.from(event.clipboardData?.items ?? []).flatMap((item) => {
+          if (item.kind !== 'file' || !item.type.startsWith('image/')) return []
+          const file = item.getAsFile()
+          return file ? [file] : []
+        }),
+      ]
+      const image = files.find((file) => file.type.startsWith('image/'))
+      if (!image) return
+      event.preventDefault()
+      uploadRef.current(image)
+    }
+    window.addEventListener('paste', handlePaste)
+    return () => window.removeEventListener('paste', handlePaste)
+  }, [isUploadNode, selected])
 
   if (!node) return null
 
@@ -1095,6 +1130,7 @@ export function ImageFlowNode({
       setUploading(false)
     }
   }
+  uploadRef.current = (file) => void upload(file)
 
   const commitGeneratedAsset = (
     targetNodeId: ProductionImageNodeId,
@@ -1195,6 +1231,7 @@ export function ImageFlowNode({
         name: t('production.nodes.inpaintResultName', {
           index: (latest.imageNodes?.length ?? 0) + 1,
         }),
+        kind: 'generate',
         prompt,
         aspectRatio,
         createdAt: now,
@@ -1244,68 +1281,6 @@ export function ImageFlowNode({
       setInpaintSubmitting(false)
     }
   }
-
-  const renderReferencePicker = (glass: boolean) => (
-    <Popover open={referencePickerOpen} onOpenChange={setReferencePickerOpen}>
-      <PopoverTrigger
-        render={
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            disabled={busy || !canAddReference}
-            aria-label={t('production.nodes.addReference')}
-            title={referenceButtonTitle}
-            data-testid={`image-reference-picker-${node.id}`}
-            className={cn(
-              'nodrag size-8 rounded-full [&_svg]:size-4',
-              glass
-                ? 'text-white/70 hover:bg-white/12! hover:text-white!'
-                : 'text-muted-foreground hover:bg-muted! hover:text-foreground!',
-            )}
-          />
-        }
-      >
-        <ImageIcon />
-      </PopoverTrigger>
-      <PopoverContent side="top" align="start" sideOffset={8} className="w-64 p-2">
-        <PopoverTitle className="px-1 text-xs">{t('production.nodes.referenceImages')}</PopoverTitle>
-        <p className="mt-0.5 px-1 text-[10px] text-muted-foreground">
-          {t('production.nodes.referenceLimit', { count: maxReferences })}
-        </p>
-        <div className="mt-2 flex max-h-60 flex-col gap-0.5 overflow-y-auto">
-          {referenceCandidates.length === 0 ? (
-            <p className="px-2 py-4 text-center text-xs text-muted-foreground">
-              {t('production.nodes.noReferenceImages')}
-            </p>
-          ) : (
-            referenceCandidates.map((candidate) => {
-              const connectedNodeId = `image:${candidate.nodeId}`
-              const connected = connectedNodeIds.has(connectedNodeId)
-              const selected = connected || referenceAssetIds.includes(candidate.assetId)
-              return (
-                <button
-                  key={`${candidate.nodeId}:${candidate.assetId}`}
-                  type="button"
-                  data-testid={`image-reference-option-${candidate.nodeId}`}
-                  aria-pressed={selected}
-                  disabled={!selected && referencesAtLimit}
-                  className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs hover:bg-muted disabled:cursor-not-allowed disabled:opacity-45"
-                  onClick={() =>
-                    connected ? removeReferenceNode(connectedNodeId) : toggleReference(candidate.assetId)
-                  }
-                >
-                  <img src={candidate.imageUrl} alt="" className="size-7 shrink-0 rounded-md object-cover" />
-                  <span className="min-w-0 flex-1 truncate">{candidate.label}</span>
-                  {selected ? <Check className="size-3.5 shrink-0" /> : <Plus className="size-3.5 shrink-0" />}
-                </button>
-              )
-            })
-          )}
-        </div>
-      </PopoverContent>
-    </Popover>
-  )
 
   const renderReferenceChips = (glass: boolean) =>
     activeReferences.length > 0 ? (
@@ -1364,70 +1339,55 @@ export function ImageFlowNode({
     </DropdownMenu>
   )
 
-  const toolbarActions = (
-    <>
-      {renderAspectRatioPicker()}
-      {node.imageAssetId !== undefined && (
-        <>
-          <span
-            role="separator"
-            aria-orientation="vertical"
-            className="h-4 w-px shrink-0 bg-border/80"
-          />
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label={t('production.nodes.inpaint')}
-            aria-pressed={inpaintOpen}
-            title={supportsInpaint
-              ? t('production.nodes.inpaint')
-              : t('production.nodes.inpaintUnsupported')}
-            disabled={busy || !supportsInpaint}
-            className={cn(
-              'size-6 rounded-full [&_svg]:size-4',
-              'text-muted-foreground hover:bg-muted! hover:text-foreground!',
-              inpaintOpen && 'bg-[#ff7a59]/20! text-[#ff8a65]! hover:bg-[#ff7a59]/25!',
+  const toolbarActions =
+    !isUploadNode || node.imageAssetId !== undefined ? (
+      <>
+        {!isUploadNode && renderAspectRatioPicker()}
+        {node.imageAssetId !== undefined && (
+          <>
+            {!isUploadNode && (
+              <span
+                role="separator"
+                aria-orientation="vertical"
+                className="h-4 w-px shrink-0 bg-border/80"
+              />
             )}
-            onClick={(event) => {
-              event.stopPropagation()
-              if (inpaintOpen) {
-                exitInpaint()
-              } else {
-                maskEditor.current?.clear()
-                setHasMask(false)
-                setInpaintPrompt('')
-                setInpaintOpen(true)
-              }
-            }}
-          >
-            <PaintBrush />
-          </Button>
-        </>
-      )}
-    </>
-  )
-
-  const renderControls = (glass: boolean) => (
-    <div className="mt-0.5 flex h-9 items-center gap-0.5 px-0.5">
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        disabled={busy}
-        aria-label={node.imageAssetId ? t('production.nodes.replaceImage') : t('production.nodes.uploadImage')}
-        title={node.imageAssetId ? t('production.nodes.replaceImage') : t('production.nodes.uploadImage')}
-        className={cn(
-          'size-8 rounded-full [&_svg]:size-4',
-          glass
-            ? 'text-white/70 hover:bg-white/12! hover:text-white!'
-            : 'text-muted-foreground hover:bg-muted! hover:text-foreground!',
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-label={t('production.nodes.inpaint')}
+              aria-pressed={inpaintOpen}
+              title={supportsInpaint
+                ? t('production.nodes.inpaint')
+                : t('production.nodes.inpaintUnsupported')}
+              disabled={busy || !supportsInpaint}
+              className={cn(
+                'size-6 rounded-full [&_svg]:size-4',
+                'text-muted-foreground hover:bg-muted! hover:text-foreground!',
+                inpaintOpen && 'bg-[#ff7a59]/20! text-[#ff8a65]! hover:bg-[#ff7a59]/25!',
+              )}
+              onClick={(event) => {
+                event.stopPropagation()
+                if (inpaintOpen) {
+                  exitInpaint()
+                } else {
+                  maskEditor.current?.clear()
+                  setHasMask(false)
+                  setInpaintPrompt('')
+                  setInpaintOpen(true)
+                }
+              }}
+            >
+              <PaintBrush />
+            </Button>
+          </>
         )}
-        onClick={() => uploadInput.current?.click()}
-      >
-        <Upload />
-      </Button>
-      {renderReferencePicker(glass)}
+      </>
+    ) : undefined
+
+  const renderGenerateControls = (glass: boolean) => (
+    <div className="mt-0.5 flex h-9 items-center gap-0.5 px-0.5">
       <Button
         type="button"
         size="icon-sm"
@@ -1450,6 +1410,33 @@ export function ImageFlowNode({
       </Button>
     </div>
   )
+
+  const renderUploadButton = (glass: boolean) => {
+    const label = node.imageAssetId
+      ? t('production.nodes.replaceImage')
+      : t('production.nodes.uploadImage')
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        disabled={busy}
+        aria-label={label}
+        title={label}
+        data-testid={`image-upload-trigger-${node.id}`}
+        className={cn(
+          'nodrag h-8 gap-1.5 rounded-full px-2.5 text-[11px]',
+          glass
+            ? 'border border-white/15 bg-white/8 text-white hover:bg-white/14! hover:text-white!'
+            : 'border border-border/70 bg-background/75 text-foreground hover:bg-muted! hover:text-foreground!',
+        )}
+        onClick={() => uploadInput.current?.click()}
+      >
+        <Upload className="size-3.5" />
+        {label}
+      </Button>
+    )
+  }
 
   const handleImageLoad = (event: React.SyntheticEvent<HTMLImageElement>) => {
     const image = event.currentTarget
@@ -1517,26 +1504,31 @@ export function ImageFlowNode({
           </button>
         )
       }
-      titleIcon={<ImageIcon className="size-3.5" />}
+      titleIcon={isUploadNode
+        ? <Upload className="size-3.5" />
+        : <ImageIcon className="size-3.5" />}
       className="group/image w-80"
     >
-      <div className="absolute top-1/2 right-full z-30 flex translate-x-[calc(1rem+11px)] -translate-y-1/2 flex-col items-end gap-3 pr-4 transition-transform duration-200 ease-out group-data-[flow-expanded=true]/flow:translate-x-0">
-        {IMAGE_INPUT_TYPES.map((input) => {
-          const count = countForInput(input.kind)
-          return (
-            <ImageInputPort
-              key={input.kind}
-              nodeId={node.id}
-              kind={input.kind}
-              label={t(input.labelKey)}
-              current={count.current}
-              total={count.total}
-              selected={selected === true}
-              connected={count.current > 0}
-            />
-          )
-        })}
-      </div>
+      {!isUploadNode && (
+        <div className="absolute top-1/2 right-full z-30 flex translate-x-[calc(1rem+11px)] -translate-y-1/2 flex-col items-end gap-3 pr-4 transition-transform duration-200 ease-out group-data-[flow-expanded=true]/flow:translate-x-0">
+          {IMAGE_INPUT_TYPES.map((input) => {
+            const count = countForInput(input.kind)
+            return (
+              <ImageInputPort
+                key={input.kind}
+                nodeId={node.id}
+                kind={input.kind}
+                label={t(input.labelKey)}
+                current={count.current}
+                total={count.total}
+                selected={selected === true}
+                connected={count.current > 0}
+                revealed={flow.nearNodeId === `image:${node.id}` || flow.connecting}
+              />
+            )
+          })}
+        </div>
+      )}
       <div className="flex flex-col gap-2">
         <div
           data-testid={`image-card-frame-${node.id}`}
@@ -1661,12 +1653,12 @@ export function ImageFlowNode({
                   </div>
                 </div>
               )}
-              {!inpaintOpen && (
+              {!isUploadNode && !inpaintOpen && (
                 <div
                   data-testid={`image-prompt-surface-${node.id}`}
                   className={cn(
                     'nodrag absolute inset-x-2 bottom-2 z-10 transition-[opacity,transform] duration-150 ease-out',
-                    busy || referencePickerOpen
+                    busy
                       ? 'pointer-events-auto translate-y-0 opacity-100'
                       : 'pointer-events-none translate-y-1 opacity-0 group-hover/image:pointer-events-auto group-hover/image:translate-y-0 group-hover/image:opacity-100 group-focus-within/image:pointer-events-auto group-focus-within/image:translate-y-0 group-focus-within/image:opacity-100',
                   )}
@@ -1692,7 +1684,23 @@ export function ImageFlowNode({
                         void generate()
                       }}
                     />
-                    {renderControls(true)}
+                    {renderGenerateControls(true)}
+                  </div>
+                </div>
+              )}
+              {isUploadNode && !inpaintOpen && (
+                <div
+                  data-testid={`image-upload-surface-${node.id}`}
+                  className={cn(
+                    'nodrag absolute inset-x-2 bottom-2 z-10 transition-[opacity,transform] duration-150 ease-out',
+                    busy
+                      ? 'pointer-events-auto translate-y-0 opacity-100'
+                      : 'pointer-events-none translate-y-1 opacity-0 group-hover/image:pointer-events-auto group-hover/image:translate-y-0 group-hover/image:opacity-100 group-focus-within/image:pointer-events-auto group-focus-within/image:translate-y-0 group-focus-within/image:opacity-100',
+                  )}
+                  onMouseDown={(event) => event.stopPropagation()}
+                >
+                  <div className="flex items-center justify-center rounded-2xl border border-white/10 bg-neutral-950/45 p-1.5 text-white shadow-[0_12px_40px_-12px_rgba(0,0,0,0.75)] backdrop-blur-xl">
+                    {renderUploadButton(true)}
                   </div>
                 </div>
               )}
@@ -1762,57 +1770,78 @@ export function ImageFlowNode({
               className="relative flex h-full flex-col overflow-hidden bg-transparent"
             >
               <div className="relative z-10 flex min-h-0 flex-1 flex-col">
-                <Textarea
-                  data-testid={`image-empty-prompt-${node.id}`}
-                  value={draft}
-                  disabled={busy}
-                  aria-label={t('production.nodes.imagePrompt')}
-                  placeholder={t('production.nodes.imagePromptPlaceholder')}
-                  className="min-h-24 flex-1 resize-none rounded-none border-0 bg-transparent! px-3 pt-3 pb-4 text-sm leading-6 shadow-none placeholder:text-muted-foreground/55 focus-visible:border-0 focus-visible:ring-0"
-                  onChange={(event) => {
-                    draftDirty.current = true
-                    setDraft(event.target.value)
-                  }}
-                  onBlur={commitPrompt}
-                  onKeyDown={(event) => {
-                    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
-                    event.preventDefault()
-                    void generate()
-                  }}
-                />
-                <div
-                  data-testid={`image-empty-footer-${node.id}`}
-                  className="relative z-10 shrink-0 px-2 pb-2"
-                >
-                  {renderReferenceChips(false)}
-                  <div
-                    data-testid={`image-empty-controls-${node.id}`}
-                    className={cn(
-                      'transition-[opacity,transform] duration-150',
-                      referencePickerOpen
-                        ? 'translate-y-0 opacity-100'
-                        : 'pointer-events-none translate-y-1 opacity-0 group-hover/image:pointer-events-auto group-hover/image:translate-y-0 group-hover/image:opacity-100 group-focus-within/image:pointer-events-auto group-focus-within/image:translate-y-0 group-focus-within/image:opacity-100',
-                    )}
-                  >
-                    {renderControls(false)}
-                  </div>
-                </div>
+                {!isUploadNode ? (
+                  <>
+                    <Textarea
+                      data-testid={`image-empty-prompt-${node.id}`}
+                      value={draft}
+                      disabled={busy}
+                      aria-label={t('production.nodes.imagePrompt')}
+                      placeholder={t('production.nodes.imagePromptPlaceholder')}
+                      className="min-h-24 flex-1 resize-none rounded-none border-0 bg-transparent! px-3 pt-3 pb-4 text-sm leading-6 shadow-none placeholder:text-muted-foreground/55 focus-visible:border-0 focus-visible:ring-0"
+                      onChange={(event) => {
+                        draftDirty.current = true
+                        setDraft(event.target.value)
+                      }}
+                      onBlur={commitPrompt}
+                      onKeyDown={(event) => {
+                        if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+                        event.preventDefault()
+                        void generate()
+                      }}
+                    />
+                    <div
+                      data-testid={`image-empty-footer-${node.id}`}
+                      className="relative z-10 shrink-0 px-2 pb-2"
+                    >
+                      {renderReferenceChips(false)}
+                      <div
+                        data-testid={`image-empty-controls-${node.id}`}
+                        className="pointer-events-none translate-y-1 opacity-0 transition-[opacity,transform] duration-150 group-hover/image:pointer-events-auto group-hover/image:translate-y-0 group-hover/image:opacity-100 group-focus-within/image:pointer-events-auto group-focus-within/image:translate-y-0 group-focus-within/image:opacity-100"
+                      >
+                        {renderGenerateControls(false)}
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex min-h-24 flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
+                      <span className="flex size-10 items-center justify-center rounded-full border border-border/60 bg-muted/45 text-muted-foreground">
+                        <Upload className="size-4" />
+                      </span>
+                      <p className="text-xs font-medium text-foreground">
+                        {t('production.nodes.uploadImageCard')}
+                      </p>
+                      <p className="max-w-56 text-[11px] leading-4 text-muted-foreground/75">
+                        {t('production.nodes.uploadImageHint')}
+                      </p>
+                    </div>
+                    <div
+                      data-testid={`image-upload-footer-${node.id}`}
+                      className="relative z-10 flex shrink-0 items-center justify-center px-2 pb-2"
+                    >
+                      {renderUploadButton(false)}
+                    </div>
+                  </>
+                )}
               </div>
             </div>
           )}
-          <input
-            ref={uploadInput}
-            type="file"
-            accept="image/*"
-            disabled={busy}
-            data-testid={`image-upload-input-${node.id}`}
-            className="hidden"
-            onChange={(event) => {
-              const file = event.target.files?.[0]
-              event.target.value = ''
-              if (file) void upload(file)
-            }}
-          />
+          {isUploadNode && (
+            <input
+              ref={uploadInput}
+              type="file"
+              accept="image/*"
+              disabled={busy}
+              data-testid={`image-upload-input-${node.id}`}
+              className="hidden"
+              onChange={(event) => {
+                const file = event.target.files?.[0]
+                event.target.value = ''
+                if (file) void upload(file)
+              }}
+            />
+          )}
         </div>
         {imageState?.failedJob && !imageState.activeJob && (
           <InlineGenError
@@ -2132,6 +2161,7 @@ export function TextFlowNode({
               total={count.total}
               selected={selected === true}
               connected={count.current > 0}
+              revealed={flow.nearNodeId === `text:${node.id}` || flow.connecting}
             />
           )
         })}
@@ -2905,6 +2935,14 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
         video.versions.findIndex((version) => version.videoAssetId === selectedVersion.videoAssetId)
   const versionsExpanded = expandedVersionRoll === roll.id
   const rollNameLabel = rollDisplayName(roll, model.index)
+  const firstShot = firstFrameShot(shots)
+  const previewAssetId =
+    prevLastFrameAssetId ?? firstShot?.imageAssetId ?? location?.imageAssetId
+  const previewAspectRatio =
+    effectiveAspectRatio !== undefined && effectiveAspectRatio !== 'adaptive'
+      ? effectiveAspectRatio
+      : (shootSettings.aspectRatio ?? '16:9')
+  const previewSize = imageSizeForAspectRatio(previewAspectRatio)
 
   const patchRoll = (patch: Partial<Omit<typeof roll, 'id' | 'episodeId' | 'sceneId'>>) => {
     const latest = session.getProductionRoll(roll.id)
@@ -2913,8 +2951,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
 
   const shoot = async () => {
     if (!videoGen || !canShoot || !capabilitiesReady || video.activeJob !== null) return
-    const first = firstFrameShot(shots)
-    const firstFrameAssetId = prevLastFrameAssetId ?? first?.imageAssetId
+    const firstFrameAssetId = prevLastFrameAssetId ?? firstShot?.imageAssetId
     if (firstFrameAssetId === undefined) return
     setShootError(null)
     setShooting(true)

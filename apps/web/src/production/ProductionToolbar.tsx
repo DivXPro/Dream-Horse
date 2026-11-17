@@ -1,7 +1,8 @@
-import { useState } from 'react'
-import { MapPin, Package, User, Image as ImageIcon, Sparkle, TextT } from '@phosphor-icons/react'
+import { useRef, useState } from 'react'
+import { MapPin, Package, User, Image as ImageIcon, CircleNotch as Loader2, Sparkle, TextT, Upload } from '@phosphor-icons/react'
 import { createId } from '@dreamloom/script-core'
 import type { ProductionImageNodeId, ProductionTextNodeId } from '@dreamloom/script-core'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { InputClear } from '@/components/ui/input-clear'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -30,6 +31,8 @@ export function ProductionToolbar() {
   } = useProductionFlow()
   const { roll } = currentRoll
   const mode = rollReferenceMode(roll)
+  const [uploadingImage, setUploadingImage] = useState(false)
+  const uploadImageInput = useRef<HTMLInputElement>(null)
 
   const visibleNodeIds = new Set([
     ...references.characters.map((entity) => `character:${entity.id}`),
@@ -77,6 +80,65 @@ export function ProductionToolbar() {
     },
   ]
 
+  const addGenerateImageNode = () => {
+    const latest = session.getProductionRoll(roll.id)
+    if (!latest) return
+    const now = Date.now()
+    const rollAspectRatio = rollShootSettings(latest, settings).aspectRatio
+    const aspectRatio =
+      rollAspectRatio !== undefined && rollAspectRatio !== 'adaptive'
+        ? rollAspectRatio
+        : '1:1'
+    session.upsertProductionRoll({
+      ...latest,
+      imageNodes: [
+        ...(latest.imageNodes ?? []),
+        {
+          id: createId('pimage') as ProductionImageNodeId,
+          name: t('production.imageDefaultName', { index: (latest.imageNodes?.length ?? 0) + 1 }),
+          kind: 'generate',
+          prompt: '',
+          aspectRatio,
+          createdAt: now,
+          updatedAt: now,
+        },
+      ],
+    })
+  }
+
+  const uploadImageNode = async (file: File) => {
+    if (uploadingImage) return
+    setUploadingImage(true)
+    try {
+      const { assetId } = await assetStore.upload(file, 'production_image')
+      const latest = session.getProductionRoll(roll.id)
+      if (!latest) return
+      const now = Date.now()
+      session.upsertProductionRoll({
+        ...latest,
+        imageNodes: [
+          ...(latest.imageNodes ?? []),
+          {
+            id: createId('pimage') as ProductionImageNodeId,
+            name: t('production.imageDefaultName', { index: (latest.imageNodes?.length ?? 0) + 1 }),
+            kind: 'upload',
+            prompt: '',
+            imageAssetId: assetId,
+            imageVersionAssetIds: [assetId],
+            createdAt: now,
+            updatedAt: now,
+          },
+        ],
+      })
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : t('production.nodes.imageUploadFailed'),
+      )
+    } finally {
+      setUploadingImage(false)
+    }
+  }
+
   return (
     <div
       role="toolbar"
@@ -100,33 +162,26 @@ export function ProductionToolbar() {
         title={t('production.toolbar.addImage')}
         data-testid="production-add-image"
         className="size-8 rounded-full text-muted-foreground hover:bg-muted/70 hover:text-foreground"
-        onClick={() => {
-          const latest = session.getProductionRoll(roll.id)
-          if (!latest) return
-          const now = Date.now()
-          const rollAspectRatio = rollShootSettings(latest, settings).aspectRatio
-          const aspectRatio =
-            rollAspectRatio !== undefined && rollAspectRatio !== 'adaptive'
-              ? rollAspectRatio
-              : '1:1'
-          session.upsertProductionRoll({
-            ...latest,
-            imageNodes: [
-              ...(latest.imageNodes ?? []),
-              {
-                id: createId('pimage') as ProductionImageNodeId,
-                name: t('production.imageDefaultName', { index: (latest.imageNodes?.length ?? 0) + 1 }),
-                prompt: '',
-                aspectRatio,
-                createdAt: now,
-                updatedAt: now,
-              },
-            ],
-          })
-        }}
+        onClick={addGenerateImageNode}
       >
         <ImageIcon className="size-4" />
-        <span className="sr-only">{t('production.toolbar.image')}</span>
+        <span className="sr-only">{t('production.toolbar.addImage')}</span>
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label={t('production.toolbar.addUploadImage')}
+        title={t('production.toolbar.addUploadImage')}
+        data-testid="production-add-upload-image"
+        disabled={uploadingImage}
+        aria-busy={uploadingImage}
+        className="size-8 rounded-full text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+        onClick={() => uploadImageInput.current?.click()}
+      >
+        {uploadingImage
+          ? <Loader2 className="size-4 animate-spin" />
+          : <Upload className="size-4" />}
+        <span className="sr-only">{t('production.toolbar.addUploadImage')}</span>
       </Button>
       <Button
         variant="ghost"
@@ -192,6 +247,18 @@ export function ProductionToolbar() {
             : t('production.toolbar.smartTooltipManual')}
         </TooltipContent>
       </Tooltip>
+      <input
+        ref={uploadImageInput}
+        type="file"
+        accept="image/*"
+        data-testid="production-upload-image-input"
+        className="hidden"
+        onChange={(event) => {
+          const file = event.currentTarget.files?.[0]
+          event.currentTarget.value = ''
+          if (file) void uploadImageNode(file)
+        }}
+      />
     </div>
   )
 }

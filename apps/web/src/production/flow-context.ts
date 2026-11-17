@@ -50,6 +50,8 @@ export type ProductionFlowContextValue = {
   /** 本场剧本分镜(添加制片分镜时引用,仅溯源)。 */
   scriptShots: Shot[]
   production: SceneProduction
+  nearNodeId: string | null
+  connecting: boolean
   /** 仅从当前胶片画布隐藏素材节点,不删除实体或剧本引用。 */
   removeNode(nodeId: string): void
   /** 通过底部工具条把素材节点加入当前胶片(隐藏的同名节点会被恢复)。 */

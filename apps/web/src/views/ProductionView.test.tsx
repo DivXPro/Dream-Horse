@@ -32,7 +32,11 @@ vi.mock('sonner', () => ({
 
 // jsdom 里 React Flow 真身无法布局(需要 ResizeObserver/DOM 测量),
 // 用渲染节点组件的桩替代;节点组件本身仍走完整逻辑。
-vi.mock('@xyflow/react', () => ({
+vi.mock('@xyflow/react', async () => {
+  const React = await import('react')
+  const NodeIdContext = React.createContext<string | null>(null)
+
+  return {
   ReactFlow: ({
     nodes,
     nodeTypes,
@@ -43,6 +47,8 @@ vi.mock('@xyflow/react', () => ({
     onConnect,
     onEdgesDelete,
     isValidConnection,
+    onConnectStart,
+    onConnectEnd,
     nodesConnectable,
   }: {
     nodes: {
@@ -75,6 +81,8 @@ vi.mock('@xyflow/react', () => ({
       target: string
       targetHandle: string
     }) => boolean
+    onConnectStart?: () => void
+    onConnectEnd?: () => void
     nodesConnectable?: boolean
   }) => {
     const imageTargets = nodes.filter((node) => node.type === 'image')
@@ -105,6 +113,20 @@ vi.mock('@xyflow/react', () => ({
         data-colormode={colorMode ?? 'system'}
         data-nodes-connectable={nodesConnectable}
       >
+        <button
+          type="button"
+          data-testid="rf-connect-start"
+          onClick={() => onConnectStart?.()}
+        >
+          开始连线
+        </button>
+        <button
+          type="button"
+          data-testid="rf-connect-end"
+          onClick={() => onConnectEnd?.()}
+        >
+          结束连线
+        </button>
         {edges.map((edge) => (
           <div
             key={edge.id}
@@ -153,12 +175,16 @@ vi.mock('@xyflow/react', () => ({
           return (
             <div
               key={node.id}
+              className="react-flow__node"
               data-testid={`rf-node-${node.id}`}
+              data-id={node.id}
               data-x={node.position.x}
               data-y={node.position.y}
               data-connectable={node.connectable}
             >
-              <NodeComponent data={node.data} selected={node.selected} />
+              <NodeIdContext.Provider value={node.id}>
+                <NodeComponent data={node.data} selected={node.selected} />
+              </NodeIdContext.Provider>
               <button
                 type="button"
                 data-testid={`rf-select-${node.id}`}
@@ -188,7 +214,7 @@ vi.mock('@xyflow/react', () => ({
   },
   Background: () => null,
   Controls: () => null,
-  useNodeId: () => null,
+  useNodeId: () => React.useContext(NodeIdContext),
   useUpdateNodeInternals: () => () => undefined,
   Handle: ({
     id,
@@ -221,7 +247,8 @@ vi.mock('@xyflow/react', () => ({
       const change = changes.find((item) => item.id === node.id && item.type === 'select')
       return change ? { ...node, selected: change.selected } : node
     }),
-}))
+  }
+})
 
 afterEach(cleanup)
 
@@ -2686,8 +2713,12 @@ describe('ProductionView 底部工具条(添加素材节点 + 智能补全)', ()
 })
 
 describe('ProductionView 图片节点', () => {
-  const imageNode = (id = 'pimage_1', over: Record<string, unknown> = {}) => ({
+  const imageNode = (
+    id = 'pimage_1',
+    over: Partial<ProductionImageNode> = {},
+  ): ProductionImageNode => ({
     id: id as ProductionImageNode['id'],
+    kind: 'generate',
     prompt: '',
     createdAt: 1,
     updatedAt: 20,
@@ -2700,13 +2731,15 @@ describe('ProductionView 图片节点', () => {
     const rollB = addRoll(session, { sceneId: 'scene_001' as SceneId, order: 1 })
     renderView(session, entityStore)
 
-    fireEvent.click(await screen.findByRole('button', { name: '添加图片' }))
+    fireEvent.click(await screen.findByRole('button', { name: '添加生图卡片' }))
     const nodeId = session.getProductionRoll(rollA.id)?.imageNodes?.[0]?.id
     expect(nodeId).toBeDefined()
+    expect(session.getProductionRoll(rollA.id)?.imageNodes?.[0]?.kind).toBe('generate')
     expect(session.getProductionRoll(rollA.id)?.imageNodes?.[0]?.name).toBe('图片 1')
     expect(session.getProductionRoll(rollB.id)?.imageNodes).toBeUndefined()
     expect(await screen.findByTestId(`rf-node-image:${nodeId}`)).toBeInTheDocument()
     expect(screen.queryByTestId(`rf-edge-image:${nodeId}->shoot`)).not.toBeInTheDocument()
+    expect(screen.queryByTestId(`image-upload-input-${nodeId}`)).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByTestId(`rf-drag-stop-image:${nodeId}`))
     expect(session.getProductionRoll(rollA.id)?.nodePositions?.[`image:${nodeId}`]).toEqual({ x: 460, y: 140 })
@@ -2721,6 +2754,66 @@ describe('ProductionView 图片节点', () => {
     expect(session.getProductionRoll(rollA.id)?.imageNodes).toEqual([])
     expect(session.getProductionRoll(rollA.id)?.nodePositions?.[`image:${nodeId}`]).toBeUndefined()
     expect(screen.queryByTestId(`rf-node-image:${nodeId}`)).not.toBeInTheDocument()
+  })
+
+  test('工具栏分开创建生图卡片,上传按钮选图后才创建带图卡片', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    const upload = vi.fn(async () => ({ assetId: 'asset_toolbar_upload' }))
+    renderView(session, entityStore, { fetchFn: fakeApi(() => []).fetchFn, upload })
+
+    const toolbar = await screen.findByTestId('production-toolbar')
+    fireEvent.click(within(toolbar).getByTestId('production-add-image'))
+    fireEvent.click(within(toolbar).getByTestId('production-add-upload-image'))
+    expect(session.getProductionRoll(roll.id)?.imageNodes).toHaveLength(1)
+
+    const file = new File(['toolbar-upload'], 'toolbar-upload.png', { type: 'image/png' })
+    fireEvent.change(within(toolbar).getByTestId('production-upload-image-input'), {
+      target: { files: [file] },
+    })
+    await waitFor(() => expect(upload).toHaveBeenCalledWith(file, 'production_image'))
+    await waitFor(() =>
+      expect(session.getProductionRoll(roll.id)?.imageNodes).toHaveLength(2),
+    )
+
+    const [generateNode, uploadNode] = session.getProductionRoll(roll.id)?.imageNodes ?? []
+    expect(generateNode?.kind).toBe('generate')
+    expect(uploadNode?.kind).toBe('upload')
+    expect(uploadNode?.imageAssetId).toBe('asset_toolbar_upload')
+
+    const generateCard = await screen.findByTestId(`flow-image-node-${generateNode!.id}`)
+    expect(within(generateCard).getByTestId(`image-empty-prompt-${generateNode!.id}`)).toBeInTheDocument()
+    expect(within(generateCard).queryByTestId(`image-upload-input-${generateNode!.id}`)).not.toBeInTheDocument()
+    expect(within(generateCard).queryByTestId(`image-reference-picker-${generateNode!.id}`)).not.toBeInTheDocument()
+
+    const uploadCard = await screen.findByTestId(`flow-image-node-${uploadNode!.id}`)
+    expect(within(uploadCard).getByRole('img', { name: '图片节点参考图' })).toHaveAttribute(
+      'src',
+      '/api/assets/asset_toolbar_upload',
+    )
+    expect(within(uploadCard).getByTestId(`image-upload-input-${uploadNode!.id}`)).toBeInTheDocument()
+    expect(within(uploadCard).getByTestId(`image-upload-trigger-${uploadNode!.id}`)).toHaveTextContent('替换图片')
+    expect(within(uploadCard).queryByTestId(`image-empty-prompt-${uploadNode!.id}`)).not.toBeInTheDocument()
+    expect(within(uploadCard).queryByRole('button', { name: '生成图片' })).not.toBeInTheDocument()
+    expect(within(uploadCard).queryByRole('button', { name: '图片生成画幅' })).not.toBeInTheDocument()
+  })
+
+  test('工具栏上传失败不留下空图片卡片', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    const upload = vi.fn(async () => {
+      throw new Error('upload failed')
+    })
+    renderView(session, entityStore, { fetchFn: fakeApi(() => []).fetchFn, upload })
+
+    const toolbar = await screen.findByTestId('production-toolbar')
+    fireEvent.change(within(toolbar).getByTestId('production-upload-image-input'), {
+      target: { files: [new File(['broken'], 'broken.png', { type: 'image/png' })] },
+    })
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+    expect(session.getProductionRoll(roll.id)?.imageNodes).toBeUndefined()
+    expect(screen.queryByTestId(/^flow-image-node-/)).not.toBeInTheDocument()
   })
 
   test('图片名称 hover 高亮,双击后才进入编辑并持久化', async () => {
@@ -2760,7 +2853,7 @@ describe('ProductionView 图片节点', () => {
     const { session, entityStore } = makeWorld()
     const roll = addRoll(session, {
       sceneId: 'scene_001' as SceneId,
-      imageNodes: [imageNode()],
+      imageNodes: [imageNode('pimage_1', { kind: 'upload' })],
     })
     const upload = vi.fn(async () => ({ assetId: 'asset_uploaded' }))
     renderView(session, entityStore, { fetchFn: fakeApi(() => []).fetchFn, upload })
@@ -2777,6 +2870,31 @@ describe('ProductionView 图片节点', () => {
     })
     await waitFor(() => expect(toast.error).toHaveBeenCalled())
     expect(session.getProductionRoll(roll.id)?.imageNodes?.[0]?.imageAssetId).toBe('asset_uploaded')
+  })
+
+  test('上传图片卡片选中后可直接粘贴图片', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [imageNode('pimage_1', { kind: 'upload' })],
+    })
+    const upload = vi.fn(async () => ({ assetId: 'asset_pasted' }))
+    renderView(session, entityStore, { fetchFn: fakeApi(() => []).fetchFn, upload })
+
+    await screen.findByTestId('flow-image-node-pimage_1')
+    fireEvent.click(screen.getByTestId('rf-select-image:pimage_1'))
+    const file = new File(['pasted-image'], 'pasted.png', { type: 'image/png' })
+    fireEvent.paste(document.body, {
+      clipboardData: {
+        files: [file],
+        items: [{ kind: 'file', type: 'image/png', getAsFile: () => file }],
+      },
+    })
+
+    await waitFor(() => expect(upload).toHaveBeenCalledWith(file, 'production_image'))
+    await waitFor(() =>
+      expect(session.getProductionRoll(roll.id)?.imageNodes?.[0]?.imageAssetId).toBe('asset_pasted'),
+    )
   })
 
   test('空图提示词从顶部录入,有图时才挂载底部悬浮输入栏', async () => {
@@ -2801,7 +2919,7 @@ describe('ProductionView 图片节点', () => {
     expect(surface).toHaveClass('group-focus-within/image:opacity-100')
   })
 
-  test('可从同卷其他图片添加参考图,并以 image-to-image 生成', async () => {
+  test('生图卡片不提供上传和参考图选择器,可通过端口引用图片生成', async () => {
     const { session, entityStore } = makeWorld()
     const roll = addRoll(session, {
       sceneId: 'scene_001' as SceneId,
@@ -2813,13 +2931,12 @@ describe('ProductionView 图片节点', () => {
     const api = fakeApi(() => [])
     renderView(session, entityStore, api)
     const target = await screen.findByTestId('flow-image-node-pimage_1')
-    const picker = within(target).getByTestId('image-reference-picker-pimage_1')
-    await waitFor(() => expect(picker).toBeEnabled())
-    fireEvent.click(picker)
-    fireEvent.click(await screen.findByTestId('image-reference-option-pimage_2'))
+    expect(within(target).queryByTestId('image-reference-picker-pimage_1')).not.toBeInTheDocument()
+    expect(within(target).queryByTestId('image-upload-input-pimage_1')).not.toBeInTheDocument()
+    fireEvent.click(await screen.findByTestId('rf-connect-image:pimage_2->image:pimage_1'))
     await waitFor(() =>
-      expect(session.getProductionRoll(roll.id)?.imageNodes?.[0]?.referenceAssetIds).toEqual([
-        'asset_ref',
+      expect(session.getProductionRoll(roll.id)?.imageNodes?.[0]?.referenceNodeIds).toEqual([
+        'image:pimage_2',
       ]),
     )
     expect(within(target).getByTestId('image-reference-chips-pimage_1')).toBeInTheDocument()
@@ -3004,7 +3121,7 @@ describe('ProductionView 图片节点', () => {
     const api = fakeApi(() => [], VIDEO_PROVIDERS, 3, () => [running])
     renderView(session, entityStore, api)
     expect(await screen.findByRole('button', { name: '重新生成图片' })).toBeDisabled()
-    expect(screen.getByTestId('image-upload-input-pimage_1')).toBeDisabled()
+    expect(screen.queryByTestId('image-upload-input-pimage_1')).not.toBeInTheDocument()
     expect(screen.getByRole('img', { name: '图片节点参考图' })).toHaveAttribute('src', '/api/assets/asset_old')
   })
 
@@ -3419,6 +3536,7 @@ describe('ProductionView 图片节点自动参考', () => {
 
     const sourceHandle = within(node).getByTestId('rf-handle-source')
     const sourceVisual = within(sourceHandle).getByTestId('handle-visual-right')
+    expect(sourceHandle).toHaveClass('[--flow-port-base-x:-28px]')
     expect(sourceVisual).toHaveClass(
       'opacity-0',
       'group-hover/flow:opacity-100',
@@ -3476,6 +3594,142 @@ describe('ProductionView 图片节点自动参考', () => {
 
     const location = screen.getByTestId('flow-location-location_001')
     expect(within(location).getByTestId('rf-handle-source')).toBeInTheDocument()
+  })
+
+  test('靠近卡片 28px 内显示连线点,离开 44px 才隐藏', async () => {
+    const { session, entityStore } = readyImageWorld()
+    renderView(session, entityStore)
+    const canvas = await screen.findByTestId('production-flow')
+    await screen.findByTestId('flow-image-node-pimage_2')
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      callback(performance.now() + 1000)
+      return 1
+    })
+    const image = screen.getByTestId('rf-node-image:pimage_2')
+    const character = screen.getByTestId('rf-node-character:character_001')
+    const rect = {
+      x: 100,
+      y: 100,
+      left: 100,
+      top: 100,
+      right: 420,
+      bottom: 420,
+      width: 320,
+      height: 320,
+      toJSON: () => ({}),
+    } as DOMRect
+    vi.spyOn(image, 'getBoundingClientRect').mockReturnValue(rect)
+    vi.spyOn(character, 'getBoundingClientRect').mockReturnValue({
+      ...rect,
+      left: 800,
+      right: 1120,
+      x: 800,
+    })
+    for (const element of canvas.querySelectorAll<HTMLElement>('.react-flow__node[data-id]')) {
+      if (element === image || element === character) continue
+      vi.spyOn(element, 'getBoundingClientRect').mockReturnValue({
+        x: 2000,
+        y: 2000,
+        left: 2000,
+        top: 2000,
+        right: 2200,
+        bottom: 2200,
+        width: 200,
+        height: 200,
+        toJSON: () => ({}),
+      } as DOMRect)
+    }
+    expect(screen.getByTestId('flow-image-node-pimage_2')).toHaveAttribute(
+      'data-flow-expanded',
+      'false',
+    )
+    act(() => {
+      fireEvent.pointerMove(canvas, { clientX: 72, clientY: 200, pointerType: 'mouse' })
+    })
+    await waitFor(() =>
+      expect(screen.getByTestId('flow-image-node-pimage_2')).toHaveAttribute(
+        'data-flow-near',
+        'true',
+      ),
+    )
+    expect(screen.getByTestId('flow-image-node-pimage_2')).toHaveAttribute(
+      'data-flow-expanded',
+      'true',
+    )
+    const visual = within(screen.getByTestId('image-input-character-pimage_2')).getByTestId(
+      'handle-visual-left',
+    )
+    expect(visual).toHaveClass('opacity-100', 'scale-100')
+    expect(screen.getByTestId('flow-character-character_001')).toHaveAttribute(
+      'data-flow-near',
+      'false',
+    )
+
+    act(() => {
+      fireEvent.pointerMove(canvas, { clientX: 55, clientY: 200, pointerType: 'mouse' })
+    })
+    await waitFor(() =>
+      expect(screen.getByTestId('flow-image-node-pimage_2')).toHaveAttribute(
+        'data-flow-near',
+        'true',
+      ),
+    )
+    fireEvent.pointerLeave(canvas)
+    await waitFor(() =>
+      expect(screen.getByTestId('flow-image-node-pimage_2')).toHaveAttribute(
+        'data-flow-near',
+        'false',
+      ),
+    )
+    expect(screen.getByTestId('flow-image-node-pimage_2')).toHaveAttribute(
+      'data-flow-expanded',
+      'false',
+    )
+    expect(screen.getByTestId('flow-roll-node-' + session.getProductionRollsByScene('scene_001' as SceneId)[0]!.id)).toHaveAttribute(
+      'data-flow-near',
+      'false',
+    )
+  })
+
+  test('拖拽连线期间保持连接端口可见,结束后恢复距离检测', async () => {
+    const { session, entityStore } = readyImageWorld()
+    renderView(session, entityStore)
+    const canvas = await screen.findByTestId('production-flow')
+    const image = screen.getByTestId('rf-node-image:pimage_2')
+    vi.spyOn(image, 'getBoundingClientRect').mockReturnValue({
+      x: 100,
+      y: 100,
+      left: 100,
+      top: 100,
+      right: 420,
+      bottom: 420,
+      width: 320,
+      height: 320,
+      toJSON: () => ({}),
+    } as DOMRect)
+    fireEvent.click(screen.getByTestId('rf-connect-start'))
+    await waitFor(() =>
+      expect(screen.getByTestId('flow-image-node-pimage_2')).toHaveAttribute(
+        'data-flow-near',
+        'true',
+      ),
+    )
+    expect(screen.getByTestId('flow-character-character_001')).toHaveAttribute(
+      'data-flow-near',
+      'true',
+    )
+    fireEvent.pointerLeave(canvas)
+    expect(screen.getByTestId('flow-image-node-pimage_2')).toHaveAttribute(
+      'data-flow-near',
+      'true',
+    )
+    fireEvent.click(screen.getByTestId('rf-connect-end'))
+    await waitFor(() =>
+      expect(screen.getByTestId('flow-image-node-pimage_2')).toHaveAttribute(
+        'data-flow-near',
+        'false',
+      ),
+    )
   })
 
   test('拖拽人物到图片端口会写入参考来源,并可删除该连线', async () => {
@@ -3546,7 +3800,7 @@ describe('ProductionView 图片节点自动参考', () => {
     ).toEqual(['character:character_001'])
   })
 
-  test('已连线的图片在选择器中保持选中,再次点击只移除连线', async () => {
+  test('已连线的图片参考显示在生图卡片上', async () => {
     const { session, entityStore, roll } = readyImageWorld()
     session.upsertProductionRoll({
       ...roll,
@@ -3559,29 +3813,14 @@ describe('ProductionView 图片节点自动参考', () => {
     renderView(session, entityStore, fakeApi(() => []))
 
     const target = await screen.findByTestId('flow-image-node-pimage_2')
-    const picker = within(target).getByTestId('image-reference-picker-pimage_2')
-    await waitFor(() => expect(picker).toBeEnabled())
-    fireEvent.click(picker)
-    const option = await screen.findByTestId('image-reference-option-pimage_1')
-    expect(option).toHaveAttribute('aria-pressed', 'true')
+    expect(within(target).queryByTestId('image-reference-picker-pimage_2')).not.toBeInTheDocument()
     expect(within(target).getByTestId('image-reference-chips-pimage_2')).toHaveTextContent(
       '红色雨伞',
     )
-
-    fireEvent.click(option)
-    await waitFor(() =>
-      expect(
-        session.getProductionRoll(roll.id)?.imageNodes?.find((node) => node.id === 'pimage_2')
-          ?.referenceNodeIds,
-      ).toEqual([]),
-    )
     expect(
       session.getProductionRoll(roll.id)?.imageNodes?.find((node) => node.id === 'pimage_2')
-        ?.referenceAssetIds,
-    ).toBeUndefined()
-    expect(
-      within(target).queryByTestId('image-reference-chips-pimage_2'),
-    ).not.toBeInTheDocument()
+        ?.referenceNodeIds,
+    ).toEqual(['image:pimage_1'])
   })
 
   test('分镜生图与视频开拍追加去重图片,首帧仍来自分镜', async () => {
