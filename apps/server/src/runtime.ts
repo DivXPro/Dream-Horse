@@ -101,7 +101,11 @@ export async function createServerRuntime(
       },
       {
         advanceRunningJobs: () =>
-          new VideoGenResourceService({ db: app.db, config: app.videoGen }).advancePendingResources(),
+          new VideoGenResourceService({
+            db: app.db,
+            storage: app.storage,
+            config: app.videoGen,
+          }).advancePendingResources(),
       },
       {
         advanceRunningJobs: () =>

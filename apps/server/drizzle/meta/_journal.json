@@ -253,6 +253,13 @@
       "when": 1794789600000,
       "tag": "0035_character_voice_presets",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1794931371305,
+      "tag": "0036_cloudy_shadow_king",
+      "breakpoints": true
     }
   ]
 }

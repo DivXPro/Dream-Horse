@@ -301,6 +301,13 @@ export const videoProviderResources = sqliteTable(
   (t) => [
     index('video_provider_resources_ws_kind_idx').on(t.dramaId, t.kind, t.createdAt),
     index('video_provider_resources_ws_character_idx').on(t.dramaId, t.characterId),
+    uniqueIndex('video_provider_resources_preset_idx').on(
+      t.dramaId,
+      t.provider,
+      t.kind,
+      t.origin,
+      t.externalId,
+    ),
     uniqueIndex('video_provider_resources_subject_version_uidx').on(
       t.dramaId,
       t.provider,

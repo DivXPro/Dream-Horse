@@ -446,7 +446,11 @@ export class VideoGenService implements GenJobAdvancer {
   }
 
   private resources(): VideoGenResourceService {
-    return new VideoGenResourceService({ db: this.deps.db, config: this.deps.config })
+    return new VideoGenResourceService({
+      db: this.deps.db,
+      storage: this.deps.storage,
+      config: this.deps.config,
+    })
   }
 
   /**
