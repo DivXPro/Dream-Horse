@@ -18,6 +18,18 @@ function Harness() {
 }
 
 describe('InputClear', () => {
+  it('带装饰搜索图标,文字与假占位层为图标预留内边距', () => {
+    render(<Harness />)
+    const input = screen.getByTestId('search-input')
+    const wrap = input.closest('.t-clear')!
+    expect(wrap).toHaveClass('ps-9')
+    expect(wrap).toHaveClass('rounded-full', 'border-border/50', 'bg-muted/45')
+    expect(wrap).toHaveClass('focus-within:border-foreground/15')
+    expect(wrap).not.toHaveClass('focus-within:border-ring')
+    expect(wrap.querySelector('.t-clear-search')).not.toBeNull()
+    expect(wrap.querySelector('.t-clear-search')).toHaveAttribute('aria-hidden', 'true')
+  })
+
   it('有值时挂 has-value、镜像层渲染文字并显示清空按钮', () => {
     render(<Harness />)
     const wrap = screen.getByTestId('search-input').closest('.t-clear')

@@ -2954,17 +2954,24 @@ describe('ProductionView 底部工具条(添加素材节点 + 智能补全)', ()
     ])
   })
 
-  test('搜索结果带实体缩略图,无图实体回退类型图标', async () => {
+  test('搜索结果展示大缩略图和简介,无图实体回退类型图标', async () => {
     const { session, entityStore } = makeWorld()
     const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
     // 不动共享 seed(characters-view 等测试依赖老周无头像),在本地世界补图。
     entityStore.upsertCharacter({
       ...entityStore.getCharacter('character_002')!,
       avatarAssetId: 'asset_avatar_zhou',
+      bio: '在码头看了三十年货箱的老门房。',
     })
     entityStore.upsertProp({
       ...entityStore.getProp('prop_001')!,
       imageAssetId: 'asset_prop_watch',
+      description: '停在三点十七分的黄铜怀表。',
+    })
+    entityStore.upsertLocation({
+      ...entityStore.getLocation('location_002')!,
+      imageAssetId: 'asset_teahouse',
+      description: '雨棚下那扇总也关不严的木门。',
     })
     renderView(session, entityStore)
     await screen.findByTestId(`flow-roll-node-${roll.id}`)
@@ -2972,7 +2979,12 @@ describe('ProductionView 底部工具条(添加素材节点 + 智能补全)', ()
 
     fireEvent.click(within(toolbar).getByTestId('production-add-character'))
     const withAvatar = await screen.findByTestId('production-add-option-character:character_002')
-    expect(withAvatar.querySelector('img')).toHaveAttribute('src', '/api/assets/asset_avatar_zhou')
+    expect(withAvatar.querySelector('img')).toHaveAttribute(
+      'src',
+      '/api/assets/asset_avatar_zhou',
+    )
+    expect(withAvatar.querySelector('img')).toHaveClass('size-12', 'object-cover')
+    expect(withAvatar).toHaveTextContent('在码头看了三十年货箱的老门房。')
     // 林萧没有头像,回退为人物类型图标。
     const withoutAvatar = screen.getByTestId('production-add-option-character:character_001')
     expect(withoutAvatar.querySelector('img')).toBeNull()
@@ -2981,6 +2993,17 @@ describe('ProductionView 底部工具条(添加素材节点 + 智能补全)', ()
     fireEvent.click(within(toolbar).getByTestId('production-add-prop'))
     const withImage = await screen.findByTestId('production-add-option-prop:prop_001')
     expect(withImage.querySelector('img')).toHaveAttribute('src', '/api/assets/asset_prop_watch')
+    expect(withImage).toHaveTextContent('停在三点十七分的黄铜怀表。')
+
+    fireEvent.click(within(toolbar).getByTestId('production-add-location'))
+    const locationWithImage = await screen.findByTestId(
+      'production-add-option-location:location_002',
+    )
+    expect(locationWithImage.querySelector('img')).toHaveAttribute(
+      'src',
+      '/api/assets/asset_teahouse',
+    )
+    expect(locationWithImage).toHaveTextContent('雨棚下那扇总也关不严的木门。')
   })
 
   test('添加的卡片只属于当前卷,切卷后不再出现', async () => {
@@ -3019,14 +3042,21 @@ describe('ProductionView 底部工具条(添加素材节点 + 智能补全)', ()
     expect(session.getProductionRoll(roll.id)?.hiddenNodeIds).toEqual([])
   })
 
-  test('实体选择器支持按名字搜索', async () => {
+  test('实体选择器支持按名字和简介搜索', async () => {
     const { session, entityStore } = makeWorld()
+    entityStore.upsertCharacter({
+      ...entityStore.getCharacter('character_002')!,
+      bio: '在码头看了三十年货箱的老门房。',
+    })
     addRoll(session, { sceneId: 'scene_001' as SceneId })
     renderView(session, entityStore)
 
     const toolbar = await screen.findByTestId('production-toolbar')
     fireEvent.click(within(toolbar).getByTestId('production-add-character'))
     fireEvent.change(await screen.findByLabelText('搜索人物'), { target: { value: '老周' } })
+    expect(screen.getByTestId('production-add-option-character:character_002')).toBeInTheDocument()
+    expect(screen.queryByTestId('production-add-option-character:character_001')).not.toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('搜索人物'), { target: { value: '三十年' } })
     expect(screen.getByTestId('production-add-option-character:character_002')).toBeInTheDocument()
     expect(screen.queryByTestId('production-add-option-character:character_001')).not.toBeInTheDocument()
   })
@@ -4487,6 +4517,58 @@ describe('ProductionView 画布交互', () => {
       const text = latest?.textNodes?.[0]!
       expect(latest?.nodePositions?.[`text:${text.id}`]).toEqual({ x: 100, y: 50 })
     })
+  })
+
+  test('右键菜单可选择人物、道具和场地,并把卡片放到指针位置', async () => {
+    const { session, entityStore, roll } = readyCanvas()
+    renderView(session, entityStore)
+
+    fireEvent.click(await screen.findByTestId('rf-pane-context'))
+    const menu = await screen.findByTestId('production-context-menu')
+    expect(within(menu).getByTestId('production-context-add-character')).toHaveTextContent(
+      '添加人物卡片',
+    )
+    expect(within(menu).getByTestId('production-context-add-prop')).toHaveTextContent(
+      '添加道具卡片',
+    )
+    expect(within(menu).getByTestId('production-context-add-location')).toHaveTextContent(
+      '添加场地卡片',
+    )
+
+    fireEvent.click(within(menu).getByTestId('production-context-add-character'))
+    const characterPicker = await screen.findByTestId('production-entity-picker')
+    expect(characterPicker).toHaveTextContent('人物')
+    fireEvent.change(within(characterPicker).getByLabelText('搜索人物'), {
+      target: { value: '老周' },
+    })
+    fireEvent.click(
+      within(characterPicker).getByTestId('production-add-option-character:character_002'),
+    )
+    await screen.findByTestId('rf-node-character:character_002')
+
+    fireEvent.click(screen.getByTestId('rf-pane-context'))
+    fireEvent.click(await screen.findByTestId('production-context-add-prop'))
+    const propPicker = await screen.findByTestId('production-entity-picker')
+    fireEvent.click(within(propPicker).getByTestId('production-add-option-prop:prop_001'))
+    await screen.findByTestId('rf-node-prop:prop_001')
+
+    fireEvent.click(screen.getByTestId('rf-pane-context'))
+    fireEvent.click(await screen.findByTestId('production-context-add-location'))
+    const locationPicker = await screen.findByTestId('production-entity-picker')
+    fireEvent.click(
+      within(locationPicker).getByTestId('production-add-option-location:location_002'),
+    )
+    await screen.findByTestId('rf-node-location:location_002')
+
+    const latest = session.getProductionRoll(roll.id)
+    expect(latest?.addedNodeIds).toEqual([
+      'character:character_002',
+      'prop:prop_001',
+      'location:location_002',
+    ])
+    expect(latest?.nodePositions?.['character:character_002']).toEqual({ x: 100, y: 50 })
+    expect(latest?.nodePositions?.['prop:prop_001']).toEqual({ x: 100, y: 50 })
+    expect(latest?.nodePositions?.['location:location_002']).toEqual({ x: 100, y: 50 })
   })
 
   test('Cmd/Ctrl+A 全选,Escape 取消选择', async () => {

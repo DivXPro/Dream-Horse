@@ -19,9 +19,12 @@ import {
   Eye,
   EyeSlash as EyeOff,
   ImageSquare,
+  MapPin,
+  Package,
   SelectionAll,
   TextT,
   Trash as Trash2,
+  User,
   X,
 } from '@phosphor-icons/react'
 import { useTheme } from 'next-themes'
@@ -38,6 +41,7 @@ import type {
   SceneId,
 } from '@dreamloom/script-core'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { Popover, PopoverContent } from '@/components/ui/popover'
 import { useTranslation } from '@/i18n'
 import {
   Select,
@@ -66,6 +70,7 @@ import {
   ProductionFlowContext,
   type ProductionFlowContextValue,
   type RollFlowModel,
+  useProductionFlow,
 } from '../production/flow-context.js'
 import {
   CharacterFlowNode,
@@ -77,6 +82,11 @@ import {
   TextFlowNode,
 } from '../production/nodes.js'
 import { ProductionEmptyState } from '../production/ProductionEmptyState.js'
+import {
+  EntityPickerContent,
+  useProductionEntityGroups,
+  type ProductionEntityKind,
+} from '../production/ProductionEntityPicker.js'
 import { ProductionToolbar } from '../production/ProductionToolbar.js'
 import { RollStrip } from '../production/RollStrip.js'
 import { SceneRail, type SceneRailItem } from '../production/SceneRail.js'
@@ -91,6 +101,14 @@ type CanvasMenuState =
   | { kind: 'node'; x: number; y: number; nodeId: string }
   | { kind: 'edge'; x: number; y: number; edgeId: string }
   | { kind: 'selection'; x: number; y: number }
+
+type EntityPickerState = {
+  kind: ProductionEntityKind
+  x: number
+  y: number
+  flowX: number
+  flowY: number
+}
 
 const isDeletableFlowNode = (node: Node): boolean =>
   node.type !== 'roll' && node.type !== 'shoot' && node.deletable !== false
@@ -379,6 +397,7 @@ export function ProductionView() {
 
   const [rfNodes, setRfNodes] = useState<Node[]>([])
   const [contextMenu, setContextMenu] = useState<CanvasMenuState | null>(null)
+  const [entityPicker, setEntityPicker] = useState<EntityPickerState | null>(null)
   const [nearNodeId, setNearNodeId] = useState<string | null>(null)
   const [connecting, setConnecting] = useState(false)
   const flowInstanceRef = useRef<ReactFlowInstance | null>(null)
@@ -713,7 +732,7 @@ export function ProductionView() {
 
   // 工具条添加节点:写入当前卷 addedNodeIds;若卡片此前被隐藏则一并恢复。
   const addNode = useCallback(
-    (nodeId: string) => {
+    (nodeId: string, position?: { x: number; y: number }) => {
       if (!currentRollModel) return
       const latest = session.getProductionRoll(currentRollModel.roll.id)
       if (!latest) return
@@ -728,6 +747,14 @@ export function ProductionView() {
               shootExcludedNodeIds: latest.shootExcludedNodeIds.filter(
                 (sourceId) => sourceId !== nodeId,
               ),
+            }
+          : {}),
+        ...(position
+          ? {
+              nodePositions: {
+                ...(latest.nodePositions ?? {}),
+                [nodeId]: position,
+              },
             }
           : {}),
       })
@@ -819,6 +846,7 @@ export function ProductionView() {
   const onNodeContextMenu = useCallback((event: React.MouseEvent, node: Node) => {
     event.preventDefault()
     event.stopPropagation()
+    setEntityPicker(null)
     if (node.selected !== true) {
       setRfNodes((nodes) =>
         nodes.map((item) => ({
@@ -833,12 +861,14 @@ export function ProductionView() {
   const onEdgeContextMenu = useCallback((event: React.MouseEvent, edge: Edge) => {
     event.preventDefault()
     event.stopPropagation()
+    setEntityPicker(null)
     setContextMenu({ kind: 'edge', x: event.clientX, y: event.clientY, edgeId: edge.id })
   }, [])
 
   const onSelectionContextMenu = useCallback((event: React.MouseEvent) => {
     event.preventDefault()
     event.stopPropagation()
+    setEntityPicker(null)
     setContextMenu({ kind: 'selection', x: event.clientX, y: event.clientY })
   }, [])
 
@@ -852,6 +882,7 @@ export function ProductionView() {
       return
     }
     event.preventDefault()
+    setEntityPicker(null)
     const flowPosition = flowInstanceRef.current?.screenToFlowPosition({
       x: event.clientX,
       y: event.clientY,
@@ -876,6 +907,7 @@ export function ProductionView() {
       }
       if (event.key === 'Escape') {
         setContextMenu(null)
+        setEntityPicker(null)
         clearNodeSelection()
       }
     }
@@ -921,6 +953,55 @@ export function ProductionView() {
               },
             ]
           : []),
+        {
+          type: 'item',
+          key: 'add-character',
+          label: t('production.toolbar.addCardAria', {
+            kind: t('production.toolbar.kind.character'),
+          }),
+          icon: <User />,
+          onSelect: () =>
+            setEntityPicker({
+              kind: 'character',
+              x: contextMenu.x,
+              y: contextMenu.y,
+              flowX: contextMenu.flowX,
+              flowY: contextMenu.flowY,
+            }),
+        },
+        {
+          type: 'item',
+          key: 'add-prop',
+          label: t('production.toolbar.addCardAria', {
+            kind: t('production.toolbar.kind.prop'),
+          }),
+          icon: <Package />,
+          onSelect: () =>
+            setEntityPicker({
+              kind: 'prop',
+              x: contextMenu.x,
+              y: contextMenu.y,
+              flowX: contextMenu.flowX,
+              flowY: contextMenu.flowY,
+            }),
+        },
+        {
+          type: 'item',
+          key: 'add-location',
+          label: t('production.toolbar.addCardAria', {
+            kind: t('production.toolbar.kind.location'),
+          }),
+          icon: <MapPin />,
+          onSelect: () =>
+            setEntityPicker({
+              kind: 'location',
+              x: contextMenu.x,
+              y: contextMenu.y,
+              flowX: contextMenu.flowX,
+              flowY: contextMenu.flowY,
+            }),
+        },
+        { type: 'separator', key: 'resource-separator' },
         {
           type: 'item',
           key: 'add-text',
@@ -1298,6 +1379,10 @@ export function ProductionView() {
                       if (!open) setContextMenu(null)
                     }}
                   />
+                  <EntityPickerMenu
+                    picker={entityPicker}
+                    onClose={() => setEntityPicker(null)}
+                  />
                 </ProductionFlowContext.Provider>
               </div>
             )
@@ -1305,5 +1390,75 @@ export function ProductionView() {
         </div>
       )}
     </div>
+  )
+}
+
+function EntityPickerMenu({
+  picker,
+  onClose,
+}: {
+  picker: EntityPickerState | null
+  onClose(): void
+}) {
+  const { t } = useTranslation()
+  const groups = useProductionEntityGroups()
+  const { addNode, references } = useProductionFlow()
+  const anchor = useMemo(() => {
+    if (!picker) return null
+    return {
+      getBoundingClientRect: () =>
+        ({
+          x: picker.x,
+          y: picker.y,
+          left: picker.x,
+          top: picker.y,
+          right: picker.x,
+          bottom: picker.y,
+          width: 0,
+          height: 0,
+          toJSON: () => ({}),
+        }) as DOMRect,
+    }
+  }, [picker])
+
+  const group = picker
+    ? groups.find((candidate) => candidate.kind === picker.kind)
+    : undefined
+  if (!picker || !group || !anchor) return null
+
+  const Icon = group.icon
+  const visibleNodeIds = new Set([
+    ...references.characters.map((entity) => `character:${entity.id}`),
+    ...references.props.map((entity) => `prop:${entity.id}`),
+    ...references.locations.map((entity) => `location:${entity.id}`),
+  ])
+
+  return (
+    <Popover open onOpenChange={(open) => !open && onClose()}>
+      <PopoverContent
+        anchor={anchor}
+        positionMethod="fixed"
+        side="bottom"
+        align="start"
+        sideOffset={4}
+        aria-label={t('production.toolbar.addCardAria', { kind: group.label })}
+        data-testid="production-entity-picker"
+        className="w-80 p-2"
+      >
+        <div className="flex items-center gap-1.5 px-1 pb-1.5 text-[11px] font-medium text-muted-foreground">
+          <Icon className="size-3.5" />
+          <span>{group.label}</span>
+        </div>
+        <EntityPickerContent
+          group={group}
+          isVisible={(nodeId) => visibleNodeIds.has(nodeId)}
+          autoFocus
+          onAdd={(nodeId) => {
+            addNode(nodeId, { x: picker.flowX, y: picker.flowY })
+            onClose()
+          }}
+        />
+      </PopoverContent>
+    </Popover>
   )
 }

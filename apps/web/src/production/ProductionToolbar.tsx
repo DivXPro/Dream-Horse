@@ -1,18 +1,20 @@
 import { useRef, useState } from 'react'
-import { MapPin, Package, User, Image as ImageIcon, CircleNotch as Loader2, Sparkle, TextT, Upload } from '@phosphor-icons/react'
+import { Image as ImageIcon, CircleNotch as Loader2, Sparkle, TextT, Upload } from '@phosphor-icons/react'
 import { createId } from '@dreamloom/script-core'
 import type { ProductionImageNodeId, ProductionTextNodeId } from '@dreamloom/script-core'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import { InputClear } from '@/components/ui/input-clear'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useTranslation } from '@/i18n'
 import { useProductionFlow } from './flow-context.js'
+import {
+  EntityPickerContent,
+  type ProductionEntityGroup,
+  useProductionEntityGroups,
+} from './ProductionEntityPicker.js'
 import { rollReferenceMode, rollShootSettings } from './reference-config.js'
-
-type EntityKind = 'character' | 'prop' | 'location'
 
 /**
  * 画布底部工具条:向当前卷添加素材节点(人物/道具/场地) + 智能补全开关。
@@ -21,7 +23,6 @@ type EntityKind = 'character' | 'prop' | 'location'
 export function ProductionToolbar() {
   const { t } = useTranslation()
   const {
-    entityStore,
     assetStore,
     session,
     settings,
@@ -33,52 +34,13 @@ export function ProductionToolbar() {
   const mode = rollReferenceMode(roll)
   const [uploadingImage, setUploadingImage] = useState(false)
   const uploadImageInput = useRef<HTMLInputElement>(null)
+  const groups = useProductionEntityGroups()
 
   const visibleNodeIds = new Set([
     ...references.characters.map((entity) => `character:${entity.id}`),
     ...references.props.map((entity) => `prop:${entity.id}`),
     ...references.locations.map((entity) => `location:${entity.id}`),
   ])
-
-  const groups: {
-    kind: EntityKind
-    label: string
-    icon: typeof User
-    entities: readonly { id: string; name: string; imageUrl?: string | undefined }[]
-  }[] = [
-    // 人物用头像(avatarAssetId),道具/场地用参考图(imageAssetId);
-    // 无图实体回退为类型图标。
-    {
-      kind: 'character',
-      label: t('production.toolbar.kind.character'),
-      icon: User,
-      entities: entityStore.getCharacters().map((entity) => ({
-        id: entity.id,
-        name: entity.name,
-        imageUrl: entity.avatarAssetId ? assetStore.url(entity.avatarAssetId) : undefined,
-      })),
-    },
-    {
-      kind: 'prop',
-      label: t('production.toolbar.kind.prop'),
-      icon: Package,
-      entities: entityStore.getProps().map((entity) => ({
-        id: entity.id,
-        name: entity.name,
-        imageUrl: entity.imageAssetId ? assetStore.url(entity.imageAssetId) : undefined,
-      })),
-    },
-    {
-      kind: 'location',
-      label: t('production.toolbar.kind.location'),
-      icon: MapPin,
-      entities: entityStore.getLocations().map((entity) => ({
-        id: entity.id,
-        name: entity.name,
-        imageUrl: entity.imageAssetId ? assetStore.url(entity.imageAssetId) : undefined,
-      })),
-    },
-  ]
 
   const addGenerateImageNode = () => {
     const latest = session.getProductionRoll(roll.id)
@@ -268,24 +230,18 @@ function EntityPicker({
   isVisible,
   onAdd,
 }: {
-  group: { kind: EntityKind; label: string; icon: typeof User; entities: readonly { id: string; name: string; imageUrl?: string | undefined }[] }
+  group: ProductionEntityGroup
   isVisible(nodeId: string): boolean
   onAdd(nodeId: string): void
 }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
-  const [query, setQuery] = useState('')
   const Icon = group.icon
-  const keyword = query.trim().toLowerCase()
-  const filtered = group.entities.filter((entity) => entity.name.toLowerCase().includes(keyword))
 
   return (
     <Popover
       open={open}
-      onOpenChange={(next) => {
-        setOpen(next)
-        if (!next) setQuery('')
-      }}
+      onOpenChange={setOpen}
     >
       <PopoverTrigger
         render={
@@ -302,50 +258,15 @@ function EntityPicker({
         <Icon className="size-4" />
         <span className="sr-only">{group.label}</span>
       </PopoverTrigger>
-      <PopoverContent side="top" align="center" sideOffset={12} className="w-56 p-2">
-        <InputClear
-          value={query}
-          onChange={setQuery}
-          aria-label={t('production.toolbar.searchAria', { kind: group.label })}
-          placeholder={t('production.toolbar.searchPlaceholder', { kind: group.label })}
-          className="h-7 text-xs"
+      <PopoverContent side="top" align="center" sideOffset={12} className="w-80 p-2">
+        <EntityPickerContent
+          group={group}
+          isVisible={isVisible}
+          onAdd={(nodeId) => {
+            onAdd(nodeId)
+            setOpen(false)
+          }}
         />
-        <div className="mt-1.5 flex max-h-56 flex-col gap-0.5 overflow-y-auto">
-          {filtered.length === 0 ? (
-            <p className="px-2 py-4 text-center text-xs text-muted-foreground">
-              {group.entities.length === 0
-                ? t('production.toolbar.emptyDict', { kind: group.label })
-                : t('production.toolbar.noMatch')}
-            </p>
-          ) : (
-            filtered.map((entity) => {
-              const nodeId = `${group.kind}:${entity.id}`
-              const visible = isVisible(nodeId)
-              return (
-                <button
-                  key={entity.id}
-                  type="button"
-                  disabled={visible}
-                  data-testid={`production-add-option-${nodeId}`}
-                  className="flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-                  onClick={() => {
-                    onAdd(nodeId)
-                    setOpen(false)
-                    setQuery('')
-                  }}
-                >
-                  {entity.imageUrl ? (
-                    <img src={entity.imageUrl} alt="" className="size-4 shrink-0 rounded object-cover" />
-                  ) : (
-                    <Icon className="size-3.5 shrink-0 text-muted-foreground" />
-                  )}
-                  <span className="min-w-0 flex-1 truncate">{entity.name}</span>
-                  {visible && <span className="shrink-0 text-[10px] text-muted-foreground">{t('production.toolbar.added')}</span>}
-                </button>
-              )
-            })
-          )}
-        </div>
       </PopoverContent>
     </Popover>
   )

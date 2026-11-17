@@ -54,8 +54,8 @@ export type ProductionFlowContextValue = {
   connecting: boolean
   /** 仅从当前胶片画布隐藏素材节点,不删除实体或剧本引用。 */
   removeNode(nodeId: string): void
-  /** 通过底部工具条把素材节点加入当前胶片(隐藏的同名节点会被恢复)。 */
-  addNode(nodeId: string): void
+  /** 把素材节点加入当前胶片(隐藏的同名节点会被恢复),可指定画布坐标。 */
+  addNode(nodeId: string, position?: { x: number; y: number }): void
   /** 当前卷可见素材实体 = 显性参考;智能补全只在此集合之外补充。 */
   references: RollReferenceEntities
   /** 制片画布容器;工具栏弹层以此为碰撞边界,越过画布边缘时自动翻转。 */

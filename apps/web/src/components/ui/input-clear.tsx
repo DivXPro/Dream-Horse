@@ -1,5 +1,5 @@
 import * as React from "react"
-import { X } from '@phosphor-icons/react'
+import { MagnifyingGlass, X } from '@phosphor-icons/react'
 import { Input as InputPrimitive } from "@base-ui/react/input"
 
 import { useTranslation } from "@/i18n/index.js"
@@ -225,12 +225,13 @@ function InputClear({
       ref={wrapRef}
       data-slot="input-clear"
       className={cn(
-        "t-clear h-8 w-full min-w-0 rounded-lg border border-input bg-transparent py-1 ps-2.5 pe-7 text-base transition-colors outline-none focus-within:border-ring has-[:disabled]:pointer-events-none has-[:disabled]:opacity-50 md:text-sm dark:bg-input/30",
+        "t-clear h-8 w-full min-w-0 rounded-full border border-border/50 bg-muted/45 py-1 ps-9 pe-7 text-base transition-colors duration-150 outline-none hover:bg-muted/60 focus-within:border-foreground/15 focus-within:bg-muted/65 has-[:disabled]:pointer-events-none has-[:disabled]:opacity-50 md:text-sm dark:bg-muted/25 dark:hover:bg-muted/35 dark:focus-within:bg-muted/40",
         hasValue && "has-value",
         isClearing && "is-clearing",
         className
       )}
     >
+      <MagnifyingGlass className="t-clear-search size-3.5" aria-hidden="true" />
       <InputPrimitive
         type={type}
         value={value}
