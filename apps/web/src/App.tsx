@@ -204,7 +204,6 @@ export function App() {
         imageGen: boot.imageGen,
         agent: boot.agent,
         history: boot.history,
-        characterLooks: boot.characterLooks,
       }}
     >
       <EntityEventsBridge />

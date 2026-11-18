@@ -48,8 +48,6 @@ export interface EntityStore extends EntityDictionary {
    * 内存实现无服务端可拉,为 resolved no-op。
    */
   refresh(kinds?: readonly EntityRefreshKind[]): Promise<void>
-  /** Wait for writes already submitted to a persistent store; a no-op in memory. */
-  flushWrites(): Promise<void>
   /** 异步写回失败时回调（write-through 模式）；内存实现永不触发 */
   onWriteError(listener: (error: unknown) => void): () => void
 }
@@ -90,7 +88,6 @@ export function createMemoryEntityStore(seed?: Partial<EntitySeed>): EntityStore
     upsertLocationRelation: (relation) => { locationRelations.set(relation.id, relation); notify() },
     deleteLocationRelation: (id) => { if (locationRelations.delete(id)) notify() },
     refresh: async () => {},
-    flushWrites: async () => {},
     subscribe: (listener) => {
       listeners.add(listener)
       return () => listeners.delete(listener)

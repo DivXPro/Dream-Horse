@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from 'vitest'
 import { createMemoryEntityStore } from '../src/entity-store.js'
-import type { Character, Prop } from '../src/schema.js'
+import type { Prop } from '../src/schema.js'
 import { createHttpAssetStore, createHttpEntityStore } from '../src/storage/http-entity-store.js'
 
 const pocketWatch: Prop = {
@@ -53,33 +53,6 @@ function createResponseRouter() {
   }
   return { state, requests, fetchFn }
 }
-
-describe('HttpEntityStore write draining', () => {
-  test('flushWrites waits for the latest character write before look persistence', async () => {
-    let release!: () => void
-    const gate = new Promise<void>((resolve) => { release = resolve })
-    const character: Character = { id: 'character_1', name: '林萧', color: 'slate', createdAt: 1 }
-    const fetchFn: typeof fetch = async (input, init) => {
-      if (init?.method === 'PUT' && String(input).endsWith('/characters/character_1')) {
-        await gate
-        return new Response(null, { status: 204 })
-      }
-      return new Response(JSON.stringify({
-        characters: [character], locations: [], props: [], relations: [], worldSettings: [],
-      }), { status: 200, headers: { 'content-type': 'application/json' } })
-    }
-    const store = createHttpEntityStore('/api', 'w1', fetchFn)
-    await store.ready
-    store.upsertCharacter({ ...character, bio: '新的小传' })
-    let flushed = false
-    const draining = store.flushWrites().then(() => { flushed = true })
-    await Promise.resolve()
-    expect(flushed).toBe(false)
-    release()
-    await draining
-    expect(store.getCharacter('character_1')?.bio).toBe('新的小传')
-  })
-})
 
 describe('HttpEntityStore props', () => {
   test('loads, upserts, refreshes and deletes props through HTTP', async () => {

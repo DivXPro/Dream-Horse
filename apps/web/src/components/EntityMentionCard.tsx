@@ -22,7 +22,6 @@ import { UiError, errorText } from '../i18n/ui-error.js'
 import { EntityCard } from './EntityCardGrid.js'
 import type { EntityCardItem } from './EntityCardGrid.js'
 import { EntityEditDrawer } from './EntityEditDrawer.js'
-import { CharacterEditorDialog } from './CharacterEditorDialog.js'
 import {
   avatarPrompt,
   locationPrompt,
@@ -584,15 +583,7 @@ export function EntityCardById(props: EntityCardByIdProps) {
             ? { onDeleteImage: deleteMainImage }
             : {})}
       />
-      {editing && (kind === 'character' ? (
-        <CharacterEditorDialog
-          entityId={id as CharacterId}
-          open
-          onOpenChange={(open) => {
-            if (!open) setEditing(false)
-          }}
-        />
-      ) : (
+      {editing && (
         <EntityEditDrawer
           kind={kind}
           entityId={id}
@@ -601,7 +592,7 @@ export function EntityCardById(props: EntityCardByIdProps) {
             if (!open) setEditing(false)
           }}
         />
-      ))}
+      )}
     </div>
   )
 }

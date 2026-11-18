@@ -1,11 +1,11 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { closeDb, createDb } from '../src/db/index.js'
 import type { Db } from '../src/db/index.js'
-import { and, eq } from 'drizzle-orm'
-import { assets, characterLookAssets, characterLooks, characters, locations, props } from '../src/db/schema.js'
+import { assets, characters, locations, props } from '../src/db/schema.js'
 import { createEventBus } from '../src/realtime/event-bus.js'
 import { parseEntityImageBinding } from '../src/imagegen/binding.js'
 import { ImageGenError } from '../src/imagegen/errors.js'
@@ -122,14 +122,6 @@ describe('parseEntityImageBinding', () => {
     })
   })
 
-  test('accepts a character look id for direct look-asset backfill', () => {
-    expect(parseEntityImageBinding({
-      entity: 'character', entityId: 'c1', field: 'stylingAssetId', lookId: 'look_night',
-    })).toEqual({
-      entity: 'character', entityId: 'c1', field: 'stylingAssetId', lookId: 'look_night',
-    })
-  })
-
   test('accepts the prop shape (imageAssetId only)', () => {
     expect(parseEntityImageBinding({ entity: 'prop', entityId: 'prop_1', field: 'imageAssetId' })).toEqual({
       entity: 'prop',
@@ -230,38 +222,6 @@ describe('ImageGenService prompt composition', () => {
 })
 
 describe('ImageGenService binding application', () => {
-  test('a generated look image updates only the selected look and replaces its previous asset', async () => {
-    const old = await storeAsset(
-      { db, storage },
-      { dramaId: WS, type: 'character_styling', buffer: TINY_PNG, mimeType: 'image/png' },
-    )
-    await insertCharacter('character_look_binding')
-    await db.insert(characterLooks).values([
-      { id: 'look_binding_default', dramaId: WS, characterId: 'character_look_binding', name: '默认造型', isDefault: true, createdAt: 1, updatedAt: 1 },
-      { id: 'look_binding_night', dramaId: WS, characterId: 'character_look_binding', name: '夜行', isDefault: false, createdAt: 2, updatedAt: 2 },
-    ])
-    await db.insert(characterLookAssets).values({
-      id: 'lookasset_binding_old', dramaId: WS, lookId: 'look_binding_night',
-      assetId: old.assetId, role: 'reference', sortOrder: 0, createdAt: 1,
-    })
-
-    const job = await service.createJob(WS, {
-      prompt: '夜行服化道', targetAssetType: 'character_styling',
-      binding: {
-        entity: 'character', entityId: 'character_look_binding',
-        field: 'stylingAssetId', lookId: 'look_binding_night',
-      },
-    })
-    const rows = await db.select().from(characterLookAssets).where(and(
-      eq(characterLookAssets.dramaId, WS),
-      eq(characterLookAssets.lookId, 'look_binding_night'),
-    ))
-    expect(rows).toHaveLength(1)
-    expect(rows[0]?.assetId).toBe(job.assetIds?.[0])
-    expect(rows[0]?.role).toBe('reference')
-    expect((await db.select().from(assets).where(eq(assets.id, old.assetId)))[0]).toBeUndefined()
-  })
-
   test('replacing an avatar reaps the orphaned old asset', async () => {
     const { assetId: oldAssetId } = await storeAsset(
       { db, storage },

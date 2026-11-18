@@ -409,7 +409,7 @@ test('总览展示角色卡片与统计徽章，新建角色保存后出现在�
   expect(screen.getAllByText('暂无人物小传…').length).toBeGreaterThan(0)
 
   fireEvent.click(screen.getByRole('button', { name: '新建角色' }))
-  await screen.findByTestId('character-editor-dialog')
+  await screen.findByTestId('entity-edit-drawer')
   // 新建时不应直接写入 store
   expect(runtime.entityStore.getCharacters()).toHaveLength(2)
 
@@ -568,7 +568,7 @@ test('卡片服化道描述直接输入:停顿自动保存,清空后删除字段
   })
 })
 
-test('关系图谱 tab 渲染图谱,编辑按钮打开角色编辑大 Modal', async () => {
+test('关系图谱 tab 渲染图谱,编辑按钮打开编辑抽屉', async () => {
   renderWithRuntime(<CharactersView />)
   await screen.findByText('林萧')
   fireEvent.click(screen.getByRole('tab', { name: '关系图谱' }))
@@ -579,9 +579,9 @@ test('关系图谱 tab 渲染图谱,编辑按钮打开角色编辑大 Modal', as
 
   fireEvent.click(screen.getByRole('tab', { name: '总览' }))
   const card = await screen.findByTestId('entity-card-character_001')
-  expect(screen.queryByTestId('character-editor-dialog')).not.toBeInTheDocument()
+  expect(screen.queryByTestId('entity-edit-drawer')).not.toBeInTheDocument()
   fireEvent.click(within(card).getByRole('button', { name: '编辑' }))
-  expect(await screen.findByTestId('character-editor-dialog')).toBeInTheDocument()
+  expect(await screen.findByTestId('entity-edit-drawer')).toBeInTheDocument()
   expect(screen.getByLabelText('角色名称')).toHaveValue('林萧')
 })
 
@@ -603,7 +603,7 @@ test('关系图谱节点卡:有形象图的角色显示形象图,无图角色显
   expect(withoutAvatar.querySelector('image')).toBeNull()
 })
 
-test('关系图谱过滤孤儿关系；点击节点打开对应角色编辑大 Modal', async () => {
+test('关系图谱过滤孤儿关系；点击节点打开对应编辑抽屉', async () => {
   const { runtime } = renderWithRuntime(<CharactersView />)
   await screen.findByText('林萧')
   // 一条正常关系 + 一条孤儿关系（指向已删除/不存在的角色，不级联删除）
@@ -629,7 +629,7 @@ test('关系图谱过滤孤儿关系；点击节点打开对应角色编辑大 M
   expect(within(graph).queryByText('幽灵')).not.toBeInTheDocument()
 
   fireEvent.click(within(graph).getByText('老周'))
-  expect(await screen.findByTestId('character-editor-dialog')).toBeInTheDocument()
+  expect(await screen.findByTestId('entity-edit-drawer')).toBeInTheDocument()
   expect(screen.getByLabelText('角色名称')).toHaveValue('老周')
 })
 

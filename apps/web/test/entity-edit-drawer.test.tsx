@@ -39,7 +39,7 @@ test('编辑抽屉改名保存、删除有出场角色需确认', async () => {
   fireEvent.click(screen.getByRole('button', { name: '保存' }))
 
   // 保存后抽屉关闭，卡片同步新名字
-  await waitFor(() => expect(screen.queryByTestId('character-editor-dialog')).not.toBeInTheDocument())
+  await waitFor(() => expect(screen.queryByTestId('entity-edit-drawer')).not.toBeInTheDocument())
   const renamedCard = await screen.findByTestId('entity-card-character_001')
   expect(within(renamedCard).getByText('林萧改')).toBeInTheDocument()
   expect(runtime.entityStore.getCharacters()[0]?.name).toBe('林萧改')
@@ -78,7 +78,7 @@ test('抽屉内添加关系后显示在关系列表', async () => {
 
   const row = await screen.findByTestId(/^relation-row-/)
   expect(within(row).getByText('老周')).toBeInTheDocument()
-  expect(within(row).getByText(/师徒/)).toBeInTheDocument()
+  expect(within(row).getByText('师徒')).toBeInTheDocument()
 
   const relations = runtime.entityStore.getCharacterRelations()
   expect(relations).toHaveLength(1)
@@ -128,7 +128,7 @@ test('档案字段与颜色保存；无出场角色删除退化为普通确认',
   })
 
   // 保存后抽屉关闭；重新打开删除。
-  await waitFor(() => expect(screen.queryByTestId('character-editor-dialog')).not.toBeInTheDocument())
+  await waitFor(() => expect(screen.queryByTestId('entity-edit-drawer')).not.toBeInTheDocument())
   fireEvent.click(within(laozhouCard).getByRole('button', { name: '编辑' }))
   await screen.findByLabelText('角色名称')
 
@@ -140,7 +140,7 @@ test('档案字段与颜色保存；无出场角色删除退化为普通确认',
   expect(runtime.entityStore.getCharacters()).toHaveLength(1)
 })
 
-test('角色大 Modal 直接显示服化道,保存角色资料不覆盖默认套服化道', async () => {
+test('抽屉已分离服化道:不再渲染服化道区,保存不覆盖卡片编辑的服化道字段', async () => {
   const { runtime } = renderWithRuntime(<CharactersView />)
   await screen.findByText('林萧')
   // 模拟卡片直接编辑的服化道数据(描述 + 定妆照)。
@@ -154,9 +154,13 @@ test('角色大 Modal 直接显示服化道,保存角色资料不覆盖默认套
   })
 
   fireEvent.click(within(screen.getByTestId('entity-card-character_001')).getByRole('button', { name: '编辑' }))
-  const drawer = await screen.findByTestId('character-editor-dialog')
+  const drawer = await screen.findByTestId('entity-edit-drawer')
   await screen.findByLabelText('角色名称')
-  expect(within(drawer).getByLabelText('服化道描述')).toHaveValue('墨绿旗袍、珍珠耳坠、复古波浪发')
+  // 抽屉中没有任何服化道编辑入口(卡片自身的「服化道」tab 不受影响)。
+  expect(within(drawer).queryByLabelText('服化道描述')).not.toBeInTheDocument()
+  expect(within(drawer).queryByTestId('styling-drawer-input')).not.toBeInTheDocument()
+  expect(within(drawer).queryByTestId('styling-preview')).not.toBeInTheDocument()
+  expect(within(drawer).queryByText('服化道')).not.toBeInTheDocument()
 
   // 改名字并保存:服化道字段原样保留(不被表单清空/覆盖)。
   fireEvent.change(screen.getByLabelText('角色名称'), { target: { value: '林萧(改)' } })
@@ -169,16 +173,17 @@ test('角色大 Modal 直接显示服化道,保存角色资料不覆盖默认套
   })
 })
 
-test('点击角色大 Modal 遮罩区可关闭（取消编辑）', async () => {
+test('点击抽屉遮罩区可关闭抽屉（取消编辑）', async () => {
   renderWithRuntime(<CharactersView />)
   fireEvent.click((await screen.findAllByRole('button', { name: '编辑' }))[0]!)
-  await screen.findByTestId('character-editor-dialog')
+  await screen.findByTestId('entity-edit-drawer')
 
-  const overlay = document.querySelector('[data-slot="dialog-overlay"]')
+  // Base UI Sheet 的遮罩是 data-slot="sheet-overlay" 的 backdrop
+  const overlay = document.querySelector('[data-slot="sheet-overlay"]')
   expect(overlay).toBeInTheDocument()
   fireEvent.click(overlay!)
 
-  await waitFor(() => expect(screen.queryByTestId('character-editor-dialog')).not.toBeInTheDocument())
+  await waitFor(() => expect(screen.queryByTestId('entity-edit-drawer')).not.toBeInTheDocument())
 })
 
 // ── 道具抽屉（kind="prop"） ───────────────────────────────────────────────────
