@@ -239,8 +239,14 @@ export const ScriptTabCycleExtension = () =>
         // in one transaction (undo restores it via LoroUndoPlugin) — the
         // structured fields are the editing path, so char-level backspace is
         // deliberately not offered inside these blocks. A legacy transition
-        // (kind null) keeps char-level editing. Range selections and other
-        // blocks fall through to default.
+        // (kind null) keeps char-level editing.
+        //
+        // An empty prose block is also removed whole. In particular, at the
+        // start of the document Tiptap's default Backspace reaches
+        // `clearNodes()` (the empty first block is not a paragraph), which
+        // replaces the node and drops its `blockId` instead of deleting it.
+        // The remaining single empty block is kept as the schema's required
+        // placeholder. Range selections and non-empty prose fall through.
         deleteStructuredBlockAtCaret:
           () =>
           ({ state, tr, dispatch }: CommandProps) => {
@@ -254,7 +260,9 @@ export const ScriptTabCycleExtension = () =>
               name === 'sceneHeading' ||
               name === 'characterCue' ||
               (name === 'transition' && block.attrs.kind !== null)
-            if (!structured) return false
+            const emptyProse = !structured && block.isTextblock && block.content.size === 0
+            if (!structured && !emptyProse) return false
+            if (emptyProse && state.doc.childCount === 1) return true
             if (dispatch) {
               const actionType = state.schema.nodes.action
               if (state.doc.childCount === 1 && actionType) {
@@ -265,7 +273,10 @@ export const ScriptTabCycleExtension = () =>
                 )
                 tr.setSelection(TextSelection.create(tr.doc, 1))
               } else {
-                tr.delete($from.before(1), $from.after(1))
+                const from = $from.before(1)
+                tr.delete(from, $from.after(1))
+                const caret = from === 0 ? 1 : from - 1
+                tr.setSelection(TextSelection.create(tr.doc, caret))
               }
             }
             return true

@@ -278,7 +278,59 @@ describe('Tab 切换剧本元素类型', () => {
   })
 })
 
-describe('Backspace 删除结构化块整块', () => {
+describe('Backspace 删除整块', () => {
+  it('deletes an empty leading prose block and puts the caret in the next block', async () => {
+    const editor = createEditor()
+    await nextTick()
+
+    editor.commands.insertContentAt(0, {
+      type: 'action',
+      attrs: { blockId: 'block_leading_empty' },
+    })
+    await nextTick()
+    expect(editor.state.doc.firstChild?.attrs.blockId).toBe('block_leading_empty')
+
+    setCursorInBlock(editor, 'block_leading_empty')
+    editor.view.dom.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true }),
+    )
+    await nextTick()
+
+    expect(blockById(editor, 'block_leading_empty')).toBeNull()
+    expect(editor.state.doc.firstChild?.type.name).toBe('sceneHeading')
+    expect(editor.state.selection.$from.before(1)).toBe(0)
+    editor.destroy()
+  })
+
+  it('keeps the single required empty block and its blockId on Backspace', async () => {
+    const session = createDramaSession()
+    const episodeId = createEpisode(session, { title: '空剧本' })
+    const editor = createScriptEditor({
+      session,
+      episodeId,
+      format: 'hollywood',
+      element: document.createElement('div'),
+    })
+    await nextTick()
+
+    editor.commands.selectAll()
+    editor.commands.deleteSelection()
+    await nextTick()
+    const fallback = editor.state.doc.firstChild!
+    expect(fallback.type.name).toBe('action')
+    expect(editor.state.doc.childCount).toBe(1)
+
+    setCursorInBlock(editor, fallback.attrs.blockId as string)
+    editor.view.dom.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true }),
+    )
+    await nextTick()
+
+    expect(editor.state.doc.childCount).toBe(1)
+    expect(editor.state.doc.firstChild?.attrs.blockId).toBe(fallback.attrs.blockId)
+    editor.destroy()
+  })
+
   it('deletes the whole heading block when the caret is inside it, and undo restores it', async () => {
     const editor = createEditor()
     await nextTick()
