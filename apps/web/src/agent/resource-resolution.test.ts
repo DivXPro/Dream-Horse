@@ -425,7 +425,78 @@ describe('resolveDramaResourceRef', () => {
     expect(resolveDramaResourceRef(ref, runtime, { entitiesReady: true, t })).toMatchObject({
       status: 'invalid',
       reason: 'unsupported',
-      label: '旧剧目',
+      label: '暗河',
+    })
+  })
+
+  test('drama refs show the live drama name even when the snapshot is stale', () => {
+    const runtime = createTestRuntime()
+    const ref = {
+      v: 1 as const,
+      kind: 'drama' as const,
+      id: 'dreamloom',
+      dramaId: 'dreamloom',
+      snapshot: { label: '旧剧目' },
+    }
+
+    expect(resolveDramaResourceRef(ref, runtime, { entitiesReady: true, t })).toMatchObject({
+      status: 'invalid',
+      reason: 'unsupported',
+      label: '暗河',
+    })
+  })
+
+  test('unknown kind falls back to invalid unsupported instead of undefined', () => {
+    const runtime = createTestRuntime()
+    const ref = {
+      v: 1,
+      kind: 'unsupported-kind',
+      id: 'x',
+      snapshot: { label: '旧资源' },
+    } as unknown as import('@dreamloom/script-core').DramaResourceRef
+
+    expect(resolveDramaResourceRef(ref, runtime, { entitiesReady: true, t })).toMatchObject({
+      status: 'invalid',
+      reason: 'unsupported',
+      label: '旧资源',
+    })
+  })
+
+  test('production shot whose live roll lives in another scene is invalid wrong-parent', () => {
+    const runtime = createTestRuntime()
+    const { episodeId, scene } = firstScene(runtime)
+    runtime.session.upsertProductionRoll({
+      id: 'roll_a',
+      episodeId,
+      sceneId: scene.sceneId,
+      order: 0,
+      createdAt: 1,
+    })
+    // Shot claims scene_002 while its roll belongs to scene_001.
+    runtime.session.upsertProductionShot({
+      id: 'pshot_x',
+      episodeId,
+      sceneId: 'scene_002',
+      rollId: 'roll_a',
+      order: 0,
+      text: 'x',
+      createdAt: 1,
+    })
+
+    const ref = {
+      v: 1 as const,
+      kind: 'production-shot' as const,
+      id: 'pshot_x',
+      episodeId,
+      sceneId: 'scene_002',
+      rollId: 'roll_a',
+      snapshot: { label: '旧制片镜头' },
+    }
+
+    expect(resolveDramaResourceRef(ref, runtime, { entitiesReady: true, t })).toMatchObject({
+      status: 'invalid',
+      reason: 'wrong-parent',
+      label: '旧制片镜头',
     })
   })
 

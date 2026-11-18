@@ -108,7 +108,12 @@ export function resolveDramaResourceRef(
     case 'drama': {
       // There is no navigation descriptor for a whole drama in the current
       // target union; keep it non-navigating rather than inventing a view.
-      return { status: 'invalid', ref, label: snapshotLabel, reason: 'unsupported' }
+      return {
+        status: 'invalid',
+        ref,
+        label: runtime.dramaName ?? snapshotLabel,
+        reason: 'unsupported',
+      }
     }
     case 'episode': {
       const title = runtime.session.getEpisodeTitle(ref.id)
@@ -184,7 +189,10 @@ export function resolveDramaResourceRef(
       if (!rollId) return { status: 'invalid', ref, label: snapshotLabel, reason: 'wrong-parent' }
       const roll = runtime.session.getProductionRoll(rollId)
       if (!roll) return { status: 'invalid', ref, label: snapshotLabel, reason: 'wrong-parent' }
-      const scene = runtime.session.getSceneProjection(runtime.entityStore, shot.sceneId)
+      if (roll.sceneId !== shot.sceneId) {
+        return { status: 'invalid', ref, label: snapshotLabel, reason: 'wrong-parent' }
+      }
+      const scene = runtime.session.getSceneProjection(runtime.entityStore, roll.sceneId)
       if (!scene) return { status: 'invalid', ref, label: snapshotLabel, reason: 'wrong-parent' }
       const shotSiblings = runtime.session.getProductionShotsByRoll(rollId)
       const order = shotSiblings.findIndex((item) => item.id === shot.id)
@@ -193,7 +201,7 @@ export function resolveDramaResourceRef(
       const target: DramaResourceTarget = {
         view: 'production',
         episodeId: scene.episodeId,
-        sceneId: shot.sceneId,
+        sceneId: roll.sceneId,
         focusId: shot.id,
       }
       return {
@@ -230,6 +238,11 @@ export function resolveDramaResourceRef(
       if (!setting) return { status: 'missing', ref, label: snapshotLabel }
       const target: DramaResourceTarget = { view: 'worldview', focusId: setting.id }
       return { status: 'ready', ref, label: setting.name, breadcrumbs: [], target }
+    }
+    default: {
+      // Defensive: a future kind (or a test-only cast) must never fall through
+      // and leave the caller with `undefined`.
+      return { status: 'invalid', ref, label: snapshotLabel, reason: 'unsupported' }
     }
   }
 }
