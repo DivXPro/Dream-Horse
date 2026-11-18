@@ -1105,7 +1105,7 @@ export function ScriptView() {
         {(subView === 'script' || subView === 'storyboard') && (
           <div className="flex min-h-0 flex-1 flex-col px-2 py-2" data-testid="script-outline-sidebar">
             <h2 className="px-0.5 pb-3 text-sm font-medium text-muted-foreground">{t('script.view.scenesHeading')}</h2>
-            <div className="min-h-0 flex-1 overflow-auto">
+            <div className="min-h-0 flex-1 overflow-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {(editor || subView === 'storyboard') && (
                 <ScriptOutline
                   session={session}

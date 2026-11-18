@@ -106,8 +106,11 @@ export function EpisodeSwitcher({
   }
 
   return (
-    <div className="border-b border-border px-2 pt-2 pb-2" data-testid="episode-switcher">
-      <div className="flex h-8 items-start justify-between pl-0.5">
+    <div
+      className="flex max-h-[45%] min-h-0 shrink-0 flex-col border-b border-border px-2 pt-2 pb-2"
+      data-testid="episode-switcher"
+    >
+      <div className="flex h-8 shrink-0 items-start justify-between pl-0.5">
         <h1 className="text-sm font-medium text-muted-foreground">{t('script.episode.heading')}</h1>
         <Button
           type="button"
@@ -127,11 +130,16 @@ export function EpisodeSwitcher({
           <Plus />
         </Button>
       </div>
-      <HookSidebar
-        activeIndex={episodeIds.indexOf(episodeId)}
-        data-testid="episode-hook-sidebar"
+      {/* 集数多时只滚动集列表本身,给下方场次列表留出空间;滚动条隐藏。 */}
+      <div
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        data-testid="episode-list-scroll"
       >
-        <ul className="flex flex-col gap-0.5" aria-label={t('script.episode.list')}>
+        <HookSidebar
+          activeIndex={episodeIds.indexOf(episodeId)}
+          data-testid="episode-hook-sidebar"
+        >
+          <ul className="flex flex-col gap-0.5" aria-label={t('script.episode.list')}>
         {episodeIds.map((id) => {
           const current = id === episodeId
           return (
@@ -221,8 +229,9 @@ export function EpisodeSwitcher({
             </li>
           )
         })}
-        </ul>
-      </HookSidebar>
+          </ul>
+        </HookSidebar>
+      </div>
       <AlertDialog open={deletingId !== null} onOpenChange={(open) => { if (!open) setDeletingId(null) }}>
         <AlertDialogContent data-testid="episode-delete-dialog">
           <AlertDialogHeader>
