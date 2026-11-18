@@ -185,6 +185,7 @@ function ChatSurface({
       .filter((a) => !referenced.has(new URL(a.downloadUrl, 'http://x').pathname))
       .map((a) => ({ key: a.id, attachment: a, status: 'ready' as const }))
   })
+  const [knownAttachments, setKnownAttachments] = useState<AgentAttachmentDto[]>(initialAttachments)
   const fileInputRef = useRef<HTMLInputElement>(null)
   // Tool calls we dispatched locally during this chat's lifetime. ai v7's
   // onToolCall fires for server-executed tools too, so membership in this set
@@ -520,6 +521,9 @@ function ChatSurface({
       try {
         const { attachment } = await uploadAgentAttachment(agent, sid, file)
         setDrafts((prev) => prev.map((d) => (d.key === key ? { key, attachment, status: 'ready' as const } : d)))
+        setKnownAttachments((prev) =>
+          prev.some((existing) => existing.id === attachment.id) ? prev : [...prev, attachment],
+        )
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err)
         setDrafts((prev) => prev.map((d) => (d.key === key ? { key, file, status: 'error' as const, error: message } : d)))
@@ -680,21 +684,11 @@ function ChatSurface({
     [chat],
   )
 
-  // 输入条随内容自动长高,封顶 6 行。短文本与按钮同排;换行或测宽超限时,
-  // 输入区抬到控制行上方,保持 Beautiful UI Prompt Bar 的紧凑布局。
+  // 文本输入固定在附件/发送按钮上方,随内容自动长高,封顶 6 行。
   const textareaRef = useRef<HTMLTextAreaElement>(null)
-  const controlsRef = useRef<HTMLDivElement>(null)
-  const draftMeasureRef = useRef<HTMLSpanElement>(null)
-  const [composerExpanded, setComposerExpanded] = useState(false)
   useLayoutEffect(() => {
     const el = textareaRef.current
     if (!el) return
-    const controls = controlsRef.current
-    const measure = draftMeasureRef.current
-    const inlineInputWidth = controls ? controls.clientWidth - 28 * 2 - 8 * 2 : 0
-    const needsFullWidth =
-      input.includes('\n') || (inlineInputWidth > 0 && measure !== null && measure.offsetWidth + 8 > inlineInputWidth)
-    if (needsFullWidth !== composerExpanded) setComposerExpanded(needsFullWidth)
     const style = getComputedStyle(el)
     const line = parseFloat(style.lineHeight) || 24
     if (input === '') {
@@ -704,12 +698,13 @@ function ChatSurface({
     }
     el.style.height = '0px'
     el.style.height = `${Math.min(el.scrollHeight, line * 6)}px`
-  }, [composerExpanded, input])
+  }, [input])
 
   return (
     <>
       <MessageList
         messages={chat.messages}
+        attachments={knownAttachments}
         status={chat.status}
         onRetry={() => void chat.regenerate()}
         onEditMessage={editMessage}
@@ -721,13 +716,11 @@ function ChatSurface({
           changeFeeds.tail.length > 0 ? renderChangeFeed(changeFeeds.tail) : undefined
         }
       />
-      {/* Beautiful UI Prompt Bar:紧凑圆角卡片,短文本与按钮同排,
-          换行后输入区抬到控制行上方。 */}
+      {/* Beautiful UI Prompt Bar:输入区在上,附件/发送控制行在下。 */}
       <div className="p-2">
         <div
           data-testid="pi-composer"
           data-dragging={dragActive ? 'true' : undefined}
-          data-expanded={composerExpanded ? 'true' : undefined}
           onDragEnter={handleDragEnter}
           onDragLeave={handleDragLeave}
           onDragOver={handleDragOver}
@@ -749,17 +742,7 @@ function ChatSurface({
               )}
             </AttachmentChips>
           )}
-          <div
-            ref={controlsRef}
-            className="grid grid-cols-[28px_minmax(0,1fr)_28px] items-end gap-x-1 gap-y-1.5"
-          >
-            <span
-              ref={draftMeasureRef}
-              aria-hidden="true"
-              className="pointer-events-none invisible absolute whitespace-pre text-[13px] leading-[18px]"
-            >
-              {input}
-            </span>
+          <div className="grid grid-cols-[28px_minmax(0,1fr)_28px] items-end gap-x-1 gap-y-1.5">
             <input
               ref={fileInputRef}
               type="file"
@@ -776,10 +759,7 @@ function ChatSurface({
               type="button"
               aria-label={t('agent.chat.attachments')}
               onClick={() => fileInputRef.current?.click()}
-              className={cn(
-                'col-start-1 flex size-7 items-center justify-center justify-self-start rounded-lg text-muted-foreground transition-[background-color,color,transform] duration-150 hover:bg-muted hover:text-foreground active:scale-[0.94]',
-                composerExpanded ? 'row-start-2' : 'row-start-1',
-              )}
+              className="col-start-1 row-start-2 flex size-7 items-center justify-center justify-self-start rounded-lg text-muted-foreground transition-[background-color,color,transform] duration-150 hover:bg-muted hover:text-foreground active:scale-[0.94]"
             >
               <Plus className="size-4" />
             </button>
@@ -795,12 +775,7 @@ function ChatSurface({
               }}
               rows={1}
               placeholder={t('agent.chat.placeholder')}
-              className={cn(
-                'min-h-7 min-w-0 resize-none bg-transparent text-foreground outline-none [overflow-wrap:anywhere] placeholder:text-muted-foreground/50',
-                composerExpanded
-                  ? 'col-span-full col-start-1 row-start-1 px-1.5 py-1.5 text-[14px] leading-5'
-                  : 'col-start-2 row-start-1 px-1 py-[5px] text-[13px] leading-[18px]',
-              )}
+              className="col-span-full col-start-1 row-start-1 min-h-7 min-w-0 resize-none bg-transparent px-1.5 py-[5px] text-[13px] leading-[18px] text-foreground outline-none [overflow-wrap:anywhere] placeholder:text-muted-foreground/50"
             />
             <button
               type="button"
@@ -808,10 +783,7 @@ function ChatSurface({
               aria-label={busy ? t('agent.chat.stop') : t('agent.chat.send')}
               disabled={!busy && (draftsBlocking || deletingKeys.size > 0 || (!input.trim() && readyDrafts.length === 0))}
               onClick={busy ? () => void chat.stop() : send}
-              className={cn(
-                'flex size-7 shrink-0 items-center justify-center rounded-lg bg-foreground text-background transition-[background-color,color,transform] duration-200 enabled:active:scale-[0.94] disabled:bg-muted disabled:text-muted-foreground',
-                composerExpanded ? 'col-start-3 row-start-2' : 'col-start-3 row-start-1',
-              )}
+              className="col-start-3 row-start-2 flex size-7 shrink-0 items-center justify-center rounded-lg bg-foreground text-background transition-[background-color,color,transform] duration-200 enabled:active:scale-[0.94] disabled:bg-muted disabled:text-muted-foreground"
             >
               <span className="grid size-4 place-items-center">
                 <ArrowUp

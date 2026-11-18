@@ -1,6 +1,6 @@
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { ArrowDown, CaretDown as ChevronDown, CaretUp as ChevronUp, Paperclip, Pencil, ArrowCounterClockwise as RotateCcw, Warning as TriangleAlert } from '@phosphor-icons/react'
+import { ArrowDown, CaretDown as ChevronDown, CaretUp as ChevronUp, Pencil, ArrowCounterClockwise as RotateCcw, Warning as TriangleAlert } from '@phosphor-icons/react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { UIMessage } from 'ai'
@@ -15,8 +15,10 @@ import { groupAssistantParts } from './message-activity.js'
 import { ThinkingActivity } from './activity/ThinkingActivity.js'
 import { ReadToolGroup } from './activity/ReadToolGroup.js'
 import { ResourceChangeCard } from './activity/ResourceChangeCard.js'
+import { FileAttachmentCard } from './FileAttachmentCard.js'
 import { SelectionCard } from './SelectionCard.js'
 import type { SelectionContext } from './selection-context.js'
+import type { AgentAttachmentDto } from './attachment-api.js'
 import { requestSelectionRange } from '../views/selection-request.js'
 import { useSmoothedText } from './smoothed-text.js'
 
@@ -223,6 +225,7 @@ function UserMessageEditor({
 /** The scrollable transcript: user right / Dream Loom left, tool calls inline. */
 export function MessageList({
   messages,
+  attachments,
   status,
   onRetry,
   onEditMessage,
@@ -230,6 +233,8 @@ export function MessageList({
   afterMessages,
 }: {
   messages: UIMessage[]
+  /** Uploaded metadata keyed by content URL, used to show each file's real size. */
+  attachments?: readonly AgentAttachmentDto[] | undefined
   status: ChatStatus
   /** 失败轮次末尾的重试入口(ChatGPT 式,附着在消息流而非输入条)。 */
   onRetry?: () => void
@@ -366,6 +371,21 @@ export function MessageList({
         part.type === 'dynamic-tool',
     )
   const showThinkingDots = status === 'submitted' || (status === 'streaming' && !hasVisibleActivity)
+  const attachmentByPath = new Map<string, AgentAttachmentDto>()
+  for (const attachment of attachments ?? []) {
+    try {
+      attachmentByPath.set(new URL(attachment.downloadUrl, 'http://attachment.invalid').pathname, attachment)
+    } catch {
+      // A malformed download URL simply has no metadata entry.
+    }
+  }
+  const attachmentMetadata = (url: string) => {
+    try {
+      return attachmentByPath.get(new URL(url, 'http://attachment.invalid').pathname)
+    } catch {
+      return undefined
+    }
+  }
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
@@ -381,32 +401,18 @@ export function MessageList({
           )}
           {messages.map((m, index) => {
             const isUser = m.role === 'user'
-            const attachmentLink = (part: Extract<UIMessage['parts'][number], { type: 'file' }>, key: string) => (
-              <a
-                key={key}
-                href={part.url}
-                target="_blank"
-                rel="noreferrer"
-                className="flex items-center gap-2 rounded-lg border border-border/40 px-3 py-2 text-sm hover:bg-muted"
-              >
-                <Paperclip className="size-4 shrink-0" />
-                <span className="min-w-0 truncate">{part.filename ?? t('agent.chat.attachmentFallback')}</span>
-                <span className="text-xs opacity-70">{part.mediaType}</span>
-              </a>
-            )
-            const userFileChip = (part: Extract<UIMessage['parts'][number], { type: 'file' }>, key: string) => (
-              <a
-                key={key}
-                href={part.url}
-                target="_blank"
-                rel="noreferrer"
-                className="flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-md bg-muted/70 py-1 pr-1.5 pl-1.5 text-[11.5px] text-muted-foreground transition-colors hover:bg-muted"
-              >
-                <Paperclip className="size-3 shrink-0 opacity-70" />
-                <span className="min-w-0 truncate">{part.filename ?? t('agent.chat.attachmentFallback')}</span>
-                <span className="shrink-0 opacity-60">{part.mediaType}</span>
-              </a>
-            )
+            const fileCard = (part: Extract<UIMessage['parts'][number], { type: 'file' }>, key: string) => {
+              const known = attachmentMetadata(part.url)
+              return (
+                <FileAttachmentCard
+                  key={key}
+                  href={part.url}
+                  name={part.filename ?? known?.originalName ?? t('agent.chat.attachmentFallback')}
+                  mediaType={known?.mimeType ?? part.mediaType}
+                  sizeBytes={known?.sizeBytes}
+                />
+              )
+            }
             const userTextParts = m.parts.filter((part) => part.type === 'text')
             const body = isUser ? (
               <>
@@ -416,7 +422,7 @@ export function MessageList({
                     className="mb-1.5 flex max-w-[85%] flex-wrap justify-end gap-2"
                   >
                     {m.parts.map((part, i) => {
-                      if (part.type === 'file') return userFileChip(part, String(i))
+                      if (part.type === 'file') return fileCard(part, String(i))
                       const selection = selectionOfPart(part)
                       if (selection) {
                         return (
@@ -458,7 +464,7 @@ export function MessageList({
                         />
                       )
                     case 'file':
-                      return attachmentLink(node.part, node.key)
+                      return fileCard(node.part, node.key)
                     case 'reasoning':
                       return (
                         <ThinkingActivity

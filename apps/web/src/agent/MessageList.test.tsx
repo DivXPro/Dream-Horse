@@ -91,11 +91,27 @@ describe('MessageList error & edit interactions', () => {
       role: 'user',
       parts: [{ type: 'file', url: 'http://localhost/api/a1/content', mediaType: 'text/plain', filename: 'note.txt' }],
     }
-    render(<MessageList messages={[message]} status="ready" onEditMessage={onEdit} />)
+    render(
+      <MessageList
+        messages={[message]}
+        attachments={[{
+          id: 'a1',
+          originalName: 'note.txt',
+          mimeType: 'text/plain',
+          sizeBytes: 5,
+          createdAt: 1,
+          downloadUrl: 'http://localhost/api/a1/content',
+        }]}
+        status="ready"
+        onEditMessage={onEdit}
+      />,
+    )
     const link = screen.getByRole('link', { name: /note.txt/ })
     expect(link).toHaveAttribute('href', 'http://localhost/api/a1/content')
     expect(link).toHaveAttribute('target', '_blank')
     expect(link).toHaveAttribute('rel', 'noreferrer')
+    expect(link).toHaveTextContent('TXT')
+    expect(link).toHaveTextContent('5B')
     expect(link.closest('[data-testid="dl-message-chips"]')).not.toBeNull()
     expect(screen.queryByTestId('dl-user-text')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '编辑消息' }))

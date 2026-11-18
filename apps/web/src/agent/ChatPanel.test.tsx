@@ -323,8 +323,12 @@ describe('ChatPanel', () => {
     // 左侧:加号用于添加附件,点击唤起隐藏的文件选择 input;
     // 它在 DOM 上先于发送按钮(左→右顺序)。
     const attach = screen.getByRole('button', { name: '附件' })
+    const textarea = screen.getByPlaceholderText(/让 Dream Loom 帮你/)
     expect(attach.compareDocumentPosition(screen.getByRole('button', { name: '发送' })) &
       Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // 文本输入独占上排;附件与发送按钮在它下方。
+    expect(textarea).toHaveClass('col-span-full', 'row-start-1')
+    expect(attach).toHaveClass('row-start-2')
     const fileInput = screen.getByLabelText('选择附件')
     const clickSpy = vi.spyOn(fileInput, 'click')
     fireEvent.click(attach)
@@ -338,7 +342,7 @@ describe('ChatPanel', () => {
     expect(send).toBeDisabled()
   })
 
-  test('输入换行后 Prompt Bar 把输入区抬到控制行上方', async () => {
+  test('文本输入始终位于附件按钮上方', async () => {
     const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url.includes('/messages')) return jsonResponse({ messages: [] })
@@ -347,11 +351,11 @@ describe('ChatPanel', () => {
     renderPanel(fetchFn)
     await screen.findByText(/我是 Dream Loom（织梦机）/)
 
-    const composer = screen.getByTestId('pi-composer')
     const textarea = screen.getByPlaceholderText(/让 Dream Loom 帮你/)
-    expect(composer).not.toHaveAttribute('data-expanded')
+    const attach = screen.getByRole('button', { name: '附件' })
+    expect(textarea).toHaveClass('col-span-full', 'row-start-1')
+    expect(attach).toHaveClass('row-start-2')
     fireEvent.change(textarea, { target: { value: '第一行\n第二行' } })
-    expect(composer).toHaveAttribute('data-expanded', 'true')
     expect(textarea).toHaveClass('col-span-full', 'row-start-1')
   })
 
