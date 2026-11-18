@@ -4,6 +4,13 @@ import {
   useScriptLanguage,
 } from '@dreamloom/script-react'
 import type { FormatPanelProps } from '@dreamloom/script-react'
+import {
+  ArrowsClockwise as RewriteIcon,
+  Copy as CopyIcon,
+  PencilLine as PencilLineIcon,
+  TextAa as TextAaIcon,
+  Trash as TrashIcon,
+} from '@phosphor-icons/react'
 import { requestAgentPrompt } from '@/agent/prompt-request.js'
 import {
   DropdownMenu,
@@ -45,7 +52,10 @@ export function ScriptFormatPanel({
       />
       <DropdownMenuContent align="start" className="w-48" finalFocus={false}>
         <DropdownMenuSub>
-          <DropdownMenuSubTrigger>更改块类型</DropdownMenuSubTrigger>
+          <DropdownMenuSubTrigger className="gap-2.5">
+            <TextAaIcon aria-hidden="true" />
+            更改块类型
+          </DropdownMenuSubTrigger>
           <DropdownMenuSubContent>
             <DropdownMenuRadioGroup value={current ?? ''}>
               {CONVERTIBLE_BLOCK_TYPES.map((type) => {
@@ -68,25 +78,49 @@ export function ScriptFormatPanel({
             </DropdownMenuRadioGroup>
           </DropdownMenuSubContent>
         </DropdownMenuSub>
-        <DropdownMenuItem onClick={() => {
-          void navigator.clipboard?.writeText(blockText)
-          onOpenChange(false)
-        }}>复制</DropdownMenuItem>
-        <DropdownMenuItem onClick={remove}>删除</DropdownMenuItem>
-        <DropdownMenuItem onClick={() => {
-          requestAgentPrompt({
-            text: `请改写以下剧本块，保留其核心信息，并直接给出改写版本：\n\n${blockText}`,
-            data: { blockType: current, blockId },
-          })
-          onOpenChange(false)
-        }}>改写</DropdownMenuItem>
-        <DropdownMenuItem onClick={() => {
-          requestAgentPrompt({
-            text: `请在剧本中编辑以下选中的块。先理解上下文，再按我的后续指示修改：\n\n${blockText}`,
-            data: { blockType: current, blockId },
-          })
-          onOpenChange(false)
-        }}>用 AI 编辑</DropdownMenuItem>
+        <DropdownMenuItem
+          className="gap-2.5"
+          onClick={() => {
+            void navigator.clipboard?.writeText(blockText)
+            onOpenChange(false)
+          }}
+        >
+          <CopyIcon aria-hidden="true" />
+          复制
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          className="gap-2.5"
+          onClick={() => {
+            requestAgentPrompt({
+              text: `请改写以下剧本块，保留其核心信息，并直接给出改写版本：\n\n${blockText}`,
+              data: { blockType: current, blockId },
+            })
+            onOpenChange(false)
+          }}
+        >
+          <RewriteIcon aria-hidden="true" />
+          改写
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          className="gap-2.5"
+          onClick={() => {
+            requestAgentPrompt({
+              text: `请在剧本中编辑以下选中的块。先理解上下文，再按我的后续指示修改：\n\n${blockText}`,
+              data: { blockType: current, blockId },
+            })
+            onOpenChange(false)
+          }}
+        >
+          <PencilLineIcon aria-hidden="true" />
+          用 AI 编辑
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          className="gap-2.5 focus:bg-destructive/10! focus:text-destructive! focus:**:text-destructive! data-highlighted:bg-destructive/10! data-highlighted:text-destructive! data-highlighted:**:text-destructive!"
+          onClick={remove}
+        >
+          <TrashIcon aria-hidden="true" />
+          删除
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )

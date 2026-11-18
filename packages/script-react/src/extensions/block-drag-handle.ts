@@ -187,6 +187,10 @@ class BlockDragHandleView {
   private container: HTMLElement | null = null
   private readonly handle: HTMLButtonElement
   private readonly typeHandle: HTMLButtonElement
+  private readonly dragIcon: HTMLSpanElement
+  private readonly dragTooltip: HTMLSpanElement
+  private readonly typeIcon: HTMLSpanElement
+  private readonly typeTooltip: HTMLSpanElement
   private readonly dropLine: HTMLDivElement
   private readonly shades: HTMLDivElement[] = []
   private hoveredPos: number | null = null
@@ -218,14 +222,32 @@ class BlockDragHandleView {
     this.typeHandle.tabIndex = -1
     this.typeHandle.setAttribute('aria-hidden', 'true')
 
+    this.typeIcon = document.createElement('span')
+    this.typeIcon.className = 'dl-block-type-icon'
+    this.typeIcon.setAttribute('aria-hidden', 'true')
+
+    this.typeTooltip = document.createElement('span')
+    this.typeTooltip.className = 'dl-block-type-tooltip'
+    this.typeTooltip.setAttribute('role', 'tooltip')
+    this.typeHandle.append(this.typeIcon, this.typeTooltip)
+
     this.handle = document.createElement('button')
     this.handle.type = 'button'
     this.handle.className = 'dl-block-drag-handle'
-    this.handle.setAttribute('aria-label', 'Drag to reorder')
+    this.handle.setAttribute('aria-label', tEditor('dragHandle.reorder'))
     this.handle.setAttribute('data-testid', 'dl-block-drag-handle')
     this.handle.draggable = true
     this.handle.contentEditable = 'false'
-    this.handle.innerHTML = GRIP_SVG
+
+    this.dragIcon = document.createElement('span')
+    this.dragIcon.className = 'dl-block-drag-icon'
+    this.dragIcon.setAttribute('aria-hidden', 'true')
+    this.dragIcon.innerHTML = GRIP_SVG
+
+    this.dragTooltip = document.createElement('span')
+    this.dragTooltip.className = 'dl-block-drag-tooltip'
+    this.dragTooltip.setAttribute('role', 'tooltip')
+    this.handle.append(this.dragIcon, this.dragTooltip)
 
     this.dropLine = document.createElement('div')
     this.dropLine.className = 'dl-block-drop-line'
@@ -341,7 +363,7 @@ class BlockDragHandleView {
     applyChromeStyle(this.typeHandle, 'dl-block-type-handle', getScriptComponents().blockDrag?.typeHandle)
     const handleStyle = getScriptComponents().blockDrag?.handle
     applyChromeStyle(this.handle, 'dl-block-drag-handle', handleStyle)
-    this.handle.innerHTML = handleStyle?.icon ?? GRIP_SVG
+    this.dragIcon.innerHTML = handleStyle?.icon ?? GRIP_SVG
     const pane = this.editor.dom.closest('.dl-editor-pane')
     this.hoverScope = pane instanceof HTMLElement ? pane : parent
     this.hoverScope.addEventListener('mousemove', this.onMouseMove)
@@ -366,20 +388,42 @@ class BlockDragHandleView {
     const type = node?.type.name as ScriptBlockType
     if (this.hoveredType !== type) {
       this.hoveredIconHtml = getScriptComponents().blockDrag?.typeIcon?.(type) ?? null
-      if (this.hoveredIconHtml) this.typeHandle.innerHTML = this.hoveredIconHtml
+      if (this.hoveredIconHtml) this.typeIcon.innerHTML = this.hoveredIconHtml
       this.hoveredType = type
     }
-    // Label/title/aria refresh on EVERY pass: chrome resolves through the
+    // Label/tooltip/aria refresh on EVERY pass: chrome resolves through the
     // label registry, so a language switch must show on the next hover of
     // any block — including another block of the same type while the handle
     // stays visible (no waiting for hideHandle to reset the type cache).
     const label = blockTypeLabel(type)
-    if (!this.hoveredIconHtml) this.typeHandle.textContent = label.slice(0, 1)
-    this.typeHandle.title = label
+    if (!this.hoveredIconHtml) this.typeIcon.textContent = label.slice(0, 1)
+    this.typeTooltip.textContent = label
     this.typeHandle.setAttribute('aria-label', tEditor('dragHandle.chooseType')(label))
+    const reorderLabel = tEditor('dragHandle.reorder')
+    this.dragTooltip.textContent = reorderLabel
+    this.handle.setAttribute('aria-label', reorderLabel)
     this.hoveredPos = blockPos
     this.typeHandle.dataset.visible = 'true'
     this.handle.dataset.visible = 'true'
+  }
+
+  /**
+   * Horizontal bounds of the text column inside ProseMirror's padding.
+   * `posAtCoords` uses `elementFromPoint`; probing the gutter can therefore
+   * hit our own handle (a sibling of the editor content) and fall back to the
+   * document boundary — which used to alternate the handle with block 0.
+   */
+  private contentColumnBounds(): { left: number; right: number } {
+    const dom = this.editor.dom
+    const rect = dom.getBoundingClientRect()
+    const style = getComputedStyle(dom)
+    const paddingLeft = Number.parseFloat(style.paddingLeft) || 0
+    const paddingRight = Number.parseFloat(style.paddingRight) || 0
+    const left = rect.left + dom.clientLeft + paddingLeft
+    return {
+      left,
+      right: left + dom.clientWidth - paddingLeft - paddingRight,
+    }
   }
 
   private hideHandle = () => {
@@ -416,12 +460,13 @@ class BlockDragHandleView {
       this.scheduleHide()
       return
     }
-    // In the gutter (or any horizontal overshoot), probe just inside the
-    // text column so the block at the mouse's height is found.
-    const left = Math.min(
-      Math.max(event.clientX, editorRect.left + 4),
-      editorRect.right - 4,
-    )
+    // In the gutter (or over the gutter chrome), probe just inside the text
+    // column so the block at the mouse's height is found. Never probe the
+    // editor padding: `posAtCoords` resolves that to the document boundary.
+    const column = this.contentColumnBounds()
+    const columnLeft = column.left + 4
+    const columnRight = Math.max(columnLeft, column.right - 4)
+    const left = Math.min(Math.max(event.clientX, columnLeft), columnRight)
     const block = blockAtCoords(this.editor, { left, top: event.clientY })
     if (!block) {
       this.scheduleHide()
@@ -438,9 +483,9 @@ class BlockDragHandleView {
   private onHandleEnter = (event: MouseEvent) => {
     this.cancelHide()
     if (this.dragged || this.hoveredPos !== null) return
-    const editorRect = this.editor.dom.getBoundingClientRect()
+    const column = this.contentColumnBounds()
     const block = blockAtCoords(this.editor, {
-      left: editorRect.left + 4,
+      left: column.left + 4,
       top: event.clientY,
     })
     if (block) this.positionHandle(block.pos, block.dom)
@@ -459,8 +504,9 @@ class BlockDragHandleView {
     let blockPos = this.hoveredPos
     if (blockPos === null) {
       const handleRect = this.handle.getBoundingClientRect()
+      const column = this.contentColumnBounds()
       const block = blockAtCoords(this.editor, {
-        left: handleRect.right + 4,
+        left: column.left + 4,
         top: handleRect.top + handleRect.height / 2,
       })
       if (!block) return

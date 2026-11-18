@@ -863,6 +863,85 @@
   cursor: pointer;
   color: var(--muted-foreground, #6b7370);
 }
+.dl-block-drag-handle[data-visible]:hover,
+.dl-block-type-handle[data-visible]:hover {
+  /* The tooltips are children of the buttons, so the button's hover opacity
+     cannot leave the bubbles translucent. */
+  opacity: 1;
+}
+.dl-block-drag-icon,
+.dl-block-type-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+/* Hover labels for the gutter chrome sit above their respective controls. */
+.dl-block-type-tooltip,
+.dl-block-drag-tooltip {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  z-index: 1;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--foreground, #171a19);
+  color: var(--background, #fafaf8);
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.3;
+  letter-spacing: normal;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.18);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 150ms ease,
+    transform 150ms ease,
+    visibility 0s linear 150ms;
+}
+.dl-block-type-tooltip {
+  transform: translate(-50%, 2px) scale(0.98);
+  transform-origin: center bottom;
+}
+.dl-block-drag-tooltip {
+  transform: translate(-50%, 2px) scale(0.98);
+  transform-origin: center bottom;
+}
+.dl-block-type-tooltip::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 5px solid transparent;
+  border-top-color: var(--foreground, #171a19);
+}
+.dl-block-drag-tooltip::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 5px solid transparent;
+  border-top-color: var(--foreground, #171a19);
+}
+.dl-block-type-handle[data-visible]:hover .dl-block-type-tooltip,
+.dl-block-type-handle[data-visible]:focus-visible .dl-block-type-tooltip,
+.dl-block-drag-handle[data-visible]:not([data-menu-open]):hover .dl-block-drag-tooltip {
+  transform: translate(-50%, 0) scale(1);
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dl-block-type-tooltip,
+  .dl-block-drag-tooltip {
+    transition: none;
+  }
+}
 .dl-block-drag-handle:active {
   cursor: grabbing;
 }

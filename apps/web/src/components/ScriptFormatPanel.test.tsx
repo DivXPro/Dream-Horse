@@ -82,6 +82,33 @@ describe('ScriptFormatPanel', () => {
     expect(convert).toHaveBeenCalledWith('note')
   })
 
+  it('renders every top-level handler action with delete last and destructive on hover', () => {
+    render(
+      <ScriptFormatPanel
+        editor={editor}
+        blockId="block_001"
+        blockText="雨夜，林萧提着灯穿过码头。"
+        blockTypes={['dialogue']}
+        current="dialogue"
+        convert={vi.fn()}
+        remove={vi.fn()}
+        open
+        anchor={anchor}
+        onOpenChange={vi.fn()}
+      />,
+    )
+    const order = ['更改块类型', '复制', '改写', '用 AI 编辑', '删除']
+    expect(
+      screen.getAllByRole('menuitem').map((item) => item.textContent?.trim()),
+    ).toEqual(order)
+    for (const name of order) {
+      expect(screen.getByRole('menuitem', { name }).querySelector('svg')).not.toBeNull()
+    }
+    const deleteItem = screen.getByRole('menuitem', { name: '删除' })
+    expect(deleteItem).toHaveClass('data-highlighted:text-destructive!')
+    expect(deleteItem).toHaveClass('data-highlighted:bg-destructive/10!')
+  })
+
   it('re-renders block labels in English after a language switch', async () => {
     setScriptLanguage('en')
     const user = userEvent.setup()

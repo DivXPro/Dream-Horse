@@ -103,6 +103,7 @@ export const en: typeof zhCN = {
     appearance: 'Appearance',
   },
   dragHandle: {
+    reorder: 'Drag to reorder',
     chooseType: (label: string) => `Choose format: ${label}`,
   },
   selection: {

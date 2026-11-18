@@ -103,6 +103,7 @@ export const ja: typeof zhCN = {
     appearance: 'ビジュアル',
   },
   dragHandle: {
+    reorder: 'ドラッグして並べ替え',
     chooseType: (label: string) => `${label}の書式を選択`,
   },
   selection: {

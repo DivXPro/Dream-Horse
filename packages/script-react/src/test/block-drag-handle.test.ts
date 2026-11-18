@@ -375,6 +375,9 @@ describe('drag ghost customization', () => {
     expect(handle.dataset.visible).toBe('true')
     expect(typeHandle.classList.contains('my-type-handle')).toBe(true)
     expect(typeHandle.querySelector('svg')?.getAttribute('data-type')).toBe('sceneHeading')
+    expect(typeHandle.querySelector('.dl-block-type-tooltip')?.textContent).toBe('场次')
+    expect(handle.querySelector('.dl-block-drag-tooltip')?.textContent).toBe('拖动以调整顺序')
+    expect(handle.getAttribute('aria-label')).toBe('拖动以调整顺序')
 
     editor.view.dom.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }))
     editor.view.dom.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }))
@@ -416,6 +419,80 @@ describe('drag ghost customization', () => {
   })
 })
 
+describe('block handle hit testing', () => {
+  async function setupEditor() {
+    const session = createDramaSession(seedFeatureFilm())
+    const element = document.createElement('div')
+    document.body.appendChild(element)
+    const editor = createScriptEditor({
+      session,
+      episodeId: 'episode_001',
+      format: 'hollywood',
+      element,
+    })
+    await nextTick()
+    Object.defineProperty(editor.view.dom, 'clientWidth', {
+      configurable: true,
+      value: 816,
+    })
+    editor.view.dom.style.paddingLeft = '144px'
+    editor.view.dom.style.paddingRight = '96px'
+    vi.spyOn(editor.view.dom, 'getBoundingClientRect').mockReturnValue({
+      x: 273,
+      y: 0,
+      left: 273,
+      right: 1089,
+      top: 0,
+      bottom: 600,
+      width: 816,
+      height: 600,
+      toJSON: () => ({}),
+    } as DOMRect)
+    return { editor, element }
+  }
+
+  it('probes inside the text column when the pointer is over the gutter handle', async () => {
+    const { editor, element } = await setupEditor()
+    const posAtCoords = vi.spyOn(editor.view, 'posAtCoords').mockReturnValue({
+      pos: 1,
+      inside: 0,
+    })
+    const handle = element.querySelector<HTMLButtonElement>('.dl-block-drag-handle')!
+
+    // The handle spans x=391..415; the text column starts at 417. Probing the
+    // pointer position itself hits the handle, which ProseMirror resolves to
+    // the document boundary (block 0) instead of the block under the cursor.
+    handle.dispatchEvent(
+      new MouseEvent('mousemove', {
+        bubbles: true,
+        clientX: 403,
+        clientY: 100,
+      }),
+    )
+
+    expect(posAtCoords).toHaveBeenLastCalledWith({ left: 421, top: 100 })
+    expect(handle.dataset.visible).toBe('true')
+    editor.destroy()
+    element.remove()
+  })
+
+  it('uses the same text-column probe when entering the type handle directly', async () => {
+    const { editor, element } = await setupEditor()
+    const posAtCoords = vi.spyOn(editor.view, 'posAtCoords').mockReturnValue({
+      pos: 1,
+      inside: 0,
+    })
+    const typeHandle = element.querySelector<HTMLButtonElement>('.dl-block-type-handle')!
+
+    typeHandle.dispatchEvent(new MouseEvent('mouseenter', { clientY: 100 }))
+
+    expect(posAtCoords).toHaveBeenLastCalledWith({ left: 421, top: 100 })
+    expect(typeHandle.dataset.visible).toBe('true')
+    editor.destroy()
+    element.remove()
+  })
+})
+
 describe('block drag handle i18n', () => {
   it('refreshes the type-handle chrome on the next hover after a language switch, even across same-type blocks', async () => {
     const session = createDramaSession(seedFeatureFilm())
@@ -442,15 +519,19 @@ describe('block drag handle i18n', () => {
     const typeHandle = element.querySelector<HTMLButtonElement>('.dl-block-type-handle')!
 
     editor.view.dom.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }))
-    expect(typeHandle.title).toBe('场次')
+    expect(typeHandle.querySelector('.dl-block-type-tooltip')?.textContent).toBe('场次')
     expect(typeHandle.getAttribute('aria-label')).toBe('选择场次格式')
+    const handle = element.querySelector<HTMLButtonElement>('.dl-block-drag-handle')!
+    expect(handle.querySelector('.dl-block-drag-tooltip')?.textContent).toBe('拖动以调整顺序')
 
     // Language switch without hiding the handle; hover ANOTHER sceneHeading.
     setScriptLanguage('en')
     posAtCoords.mockReturnValue({ pos: headingPositions[1]!, inside: 1 })
     editor.view.dom.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }))
-    expect(typeHandle.title).toBe('Scene heading')
+    expect(typeHandle.querySelector('.dl-block-type-tooltip')?.textContent).toBe('Scene heading')
     expect(typeHandle.getAttribute('aria-label')).toBe('Choose format: Scene heading')
+    expect(handle.querySelector('.dl-block-drag-tooltip')?.textContent).toBe('Drag to reorder')
+    expect(handle.getAttribute('aria-label')).toBe('Drag to reorder')
 
     setScriptLanguage('zh-CN')
     editor.destroy()

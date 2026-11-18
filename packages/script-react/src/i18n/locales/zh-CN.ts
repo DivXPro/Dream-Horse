@@ -111,6 +111,7 @@ export const zhCN = {
   },
   /** Block drag-handle gutter chrome. */
   dragHandle: {
+    reorder: '拖动以调整顺序',
     chooseType: (label: string) => `选择${label}格式`,
   },
   /** Selection action bar: rewrite menu, AI edit, close. */
