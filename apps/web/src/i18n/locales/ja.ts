@@ -385,6 +385,18 @@ export const ja: typeof zhCN = {
       rollBudgetExceeded: 'create_production_shots failed: カットの合計尺 {{totalSec}}s がフィルムの上限 {{budgetSec}}s を超えています',
       shotNotFound: '{{tool}} failed: shot not found（先に get_shots_by_scene で shotId を確認してください）',
     },
+    resources: {
+      storyboardLabel: '絵コンテ · {{order}}. {{heading}}',
+      sceneLabel: '{{order}}．{{heading}}',
+      shotLabel: 'カット {{order}}',
+      productionShotLabel: '制作カット {{order}}',
+      rollLabel: 'フィルム {{order}}',
+      expandMore: '残り {{count}} 件のリソースタグを展開',
+      expandMoreShort: '＋{{count}}',
+      collapse: 'リソースタグを折りたたむ',
+      unavailable: 'リソースは利用できません',
+      loading: 'リソースを読み込み中…',
+    },
   },
   script: {
     /** 選択範囲の AI 書き換え。`instruction` はそのままモデルへ送られます。 */

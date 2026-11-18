@@ -1,3 +1,4 @@
+import { parseDramaResourceRefPart } from '@dreamloom/script-core'
 import type { DramaResourceRef, DramaResourceRefPart } from '@dreamloom/script-core'
 import type { ProductionRoll, Shot } from '@dreamloom/script-core'
 import type { TFunction } from 'i18next'
@@ -170,4 +171,36 @@ export function withToolResourceRefParts(
     }
   }
   return { ...message, parts }
+}
+
+export type DramaResourceRefGroup = {
+  groupId: string
+  role: DramaResourceRefPart['data']['role']
+  parts: DramaResourceRefPart[]
+}
+
+/**
+ * Split a mixed part list into runs of adjacent parsed `data-resource-ref`
+ * parts that share the same `groupId + role`. Non-ref parts close the current
+ * run and are not represented in the result. Groups keep first-occurrence
+ * order; this helper never deduplicates within a run (rendering does that).
+ */
+export function groupDramaResourceRefParts(parts: readonly unknown[]): DramaResourceRefGroup[] {
+  const groups: DramaResourceRefGroup[] = []
+  let current: DramaResourceRefGroup | null = null
+  for (const part of parts) {
+    const parsed = parseDramaResourceRefPart(part)
+    if (!parsed) {
+      current = null
+      continue
+    }
+    const { groupId, role } = parsed.data
+    if (current && current.groupId === groupId && current.role === role) {
+      current.parts.push(parsed)
+    } else {
+      current = { groupId, role, parts: [parsed] }
+      groups.push(current)
+    }
+  }
+  return groups
 }

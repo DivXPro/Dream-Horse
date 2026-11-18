@@ -378,6 +378,18 @@ export const zhCN = {
       rollBudgetExceeded: 'create_production_shots failed: 分镜总时长 {{totalSec}}s 超过胶片预算 {{budgetSec}}s',
       shotNotFound: '{{tool}} failed: shot not found(先用 get_shots_by_scene 确认 shotId)',
     },
+    resources: {
+      storyboardLabel: '分镜板 · {{order}}. {{heading}}',
+      sceneLabel: '{{order}}. {{heading}}',
+      shotLabel: '镜头 {{order}}',
+      productionShotLabel: '制片镜头 {{order}}',
+      rollLabel: '胶片 {{order}}',
+      expandMore: '展开其余 {{count}} 个资源标签',
+      expandMoreShort: '+{{count}}',
+      collapse: '收起资源标签',
+      unavailable: '资源已不可用',
+      loading: '加载资源…',
+    },
   },
   script: {
     /**

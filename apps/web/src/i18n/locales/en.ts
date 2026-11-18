@@ -384,6 +384,18 @@ export const en: typeof zhCN = {
       rollBudgetExceeded: 'create_production_shots failed: total shot duration {{totalSec}}s exceeds roll budget {{budgetSec}}s',
       shotNotFound: '{{tool}} failed: shot not found (use get_shots_by_scene to confirm shotId)',
     },
+    resources: {
+      storyboardLabel: 'Storyboard · {{order}}. {{heading}}',
+      sceneLabel: '{{order}}. {{heading}}',
+      shotLabel: 'Shot {{order}}',
+      productionShotLabel: 'Production shot {{order}}',
+      rollLabel: 'Roll {{order}}',
+      expandMore: 'Expand {{count}} more resource tags',
+      expandMoreShort: '+{{count}}',
+      collapse: 'Collapse resource tags',
+      unavailable: 'Resource unavailable',
+      loading: 'Loading resource…',
+    },
   },
   script: {
     /** Quick rewrites; `instruction` is sent to the model verbatim. */
