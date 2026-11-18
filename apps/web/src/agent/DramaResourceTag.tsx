@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import {
   Globe as Earth,
   FilmScript,
@@ -74,6 +74,7 @@ export function DramaResourceTag({ resolved, onNavigate }: DramaResourceTagProps
         className={chipClassName}
       >
         {content}
+        <span className="sr-only">{title}</span>
       </div>
     )
   }
@@ -124,6 +125,7 @@ export function DramaResourceTagGroup({ messageId, parts, onNavigate }: DramaRes
 
   const resolvedByKey = useDramaResources(deduped)
   const [expanded, setExpanded] = useState(false)
+  const listId = useId()
 
   const first = deduped[0]
   if (!first) return null
@@ -136,17 +138,18 @@ export function DramaResourceTagGroup({ messageId, parts, onNavigate }: DramaRes
   const groupKey = `${messageId}:${groupId}:${role}`
 
   return (
-    <div className="flex max-w-full flex-wrap items-center gap-1.5" data-group-key={groupKey}>
+    <div id={listId} className="flex max-w-full flex-wrap items-center gap-1.5" data-group-key={groupKey}>
       {visible.map((part) => {
         const key = `${part.data.groupId}:${part.data.role}:${resourceRefKey(part.data.ref)}`
-        const resolved = resolvedByKey.get(key)
-        if (!resolved) return null
+        const resolved = resolvedByKey.get(key)!
         return <DramaResourceTag key={key} resolved={resolved} onNavigate={onNavigate} />
       })}
       {deduped.length > 3 &&
         (expanded ? (
           <button
             type="button"
+            aria-expanded={expanded}
+            aria-controls={listId}
             onClick={() => setExpanded(false)}
             className="flex h-7 cursor-pointer items-center rounded-md bg-muted/55 px-1.5 text-[11.5px] text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-current/40"
           >
@@ -156,6 +159,8 @@ export function DramaResourceTagGroup({ messageId, parts, onNavigate }: DramaRes
           <button
             type="button"
             aria-label={t('agent.resources.expandMore', { count: hiddenCount })}
+            aria-expanded={expanded}
+            aria-controls={listId}
             onClick={() => setExpanded(true)}
             className="flex h-7 cursor-pointer items-center rounded-md bg-muted/55 px-1.5 text-[11.5px] text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-current/40"
           >

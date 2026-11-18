@@ -1,9 +1,12 @@
 import type { ReactElement, ReactNode } from 'react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import i18next from 'i18next'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { DramaResourceRefPart, SceneProjection, Shot } from '@dreamloom/script-core'
 import { initI18n } from '../i18n/index.js'
+import { en } from '../i18n/locales/en.js'
+import { ru } from '../i18n/locales/ru.js'
 import { AppRuntimeContext } from '../runtime.js'
 import type { AppRuntime } from '../runtime.js'
 import { createTestRuntime } from '../../test/helpers.js'
@@ -85,9 +88,19 @@ describe('DramaResourceTagGroup', () => {
     expect(screen.getAllByTestId('dl-resource-tag')).toHaveLength(3)
     expect(screen.queryByText('镜头 4')).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: '展开其余 1 个资源标签' }))
+    const expand = screen.getByRole('button', { name: '展开其余 1 个资源标签' })
+    expect(expand).toHaveAttribute('aria-expanded', 'false')
+    const listId = expand.getAttribute('aria-controls')
+    expect(listId).toBeTruthy()
+    expect(document.getElementById(listId!)).not.toBeNull()
+
+    fireEvent.click(expand)
     expect(screen.getAllByTestId('dl-resource-tag')).toHaveLength(4)
-    fireEvent.click(screen.getByRole('button', { name: '收起资源标签' }))
+    const collapse = screen.getByRole('button', { name: '收起资源标签' })
+    expect(collapse).toHaveAttribute('aria-expanded', 'true')
+    expect(collapse).toHaveAttribute('aria-controls', listId!)
+
+    fireEvent.click(collapse)
     expect(screen.getAllByTestId('dl-resource-tag')).toHaveLength(3)
   })
 
@@ -125,6 +138,7 @@ describe('DramaResourceTagGroup', () => {
     expect(tag).toHaveTextContent('旧镜头')
     expect(tag).toHaveAttribute('data-status', 'missing')
     expect(tag).toHaveAttribute('title', '资源已不可用')
+    expect(screen.getByText('资源已不可用')).toBeInTheDocument()
 
     fireEvent.click(tag)
     expect(onNavigate).not.toHaveBeenCalled()
@@ -211,11 +225,48 @@ describe('DramaResourceTagGroup', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '展开其余 1 个资源标签' }))
     expect(screen.getAllByTestId('dl-resource-tag')).toHaveLength(7)
-    expect(screen.getByRole('button', { name: '展开其余 2 个资源标签' })).toBeDefined()
+    expect(screen.getByRole('button', { name: '展开其余 2 个资源标签' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
 
     fireEvent.click(screen.getByRole('button', { name: '展开其余 2 个资源标签' }))
     expect(screen.getAllByTestId('dl-resource-tag')).toHaveLength(9)
     expect(screen.getAllByRole('button', { name: '收起资源标签' })).toHaveLength(2)
+  })
+})
+
+describe('locale pluralization', () => {
+  test('Russian expandMore uses the correct plural form for 1, 2-4, 5+, 0 and 11-14', async () => {
+    const i18n = i18next.createInstance()
+    await i18n.init({
+      lng: 'ru',
+      fallbackLng: 'ru',
+      interpolation: { escapeValue: false },
+      resources: { ru: { translation: ru } },
+    })
+
+    expect(i18n.t('agent.resources.expandMore', { count: 1 })).toBe('Показать ещё 1 тег ресурса')
+    expect(i18n.t('agent.resources.expandMore', { count: 2 })).toBe('Показать ещё 2 тега ресурса')
+    expect(i18n.t('agent.resources.expandMore', { count: 4 })).toBe('Показать ещё 4 тега ресурса')
+    expect(i18n.t('agent.resources.expandMore', { count: 5 })).toBe('Показать ещё 5 тегов ресурса')
+    expect(i18n.t('agent.resources.expandMore', { count: 0 })).toBe('Показать ещё 0 тегов ресурса')
+    expect(i18n.t('agent.resources.expandMore', { count: 11 })).toBe('Показать ещё 11 тегов ресурса')
+    expect(i18n.t('agent.resources.expandMore', { count: 14 })).toBe('Показать ещё 14 тегов ресурса')
+    expect(i18n.t('agent.resources.expandMore', { count: 21 })).toBe('Показать ещё 21 тег ресурса')
+  })
+
+  test('English expandMore is singular at count 1 and plural above it', async () => {
+    const i18n = i18next.createInstance()
+    await i18n.init({
+      lng: 'en',
+      fallbackLng: 'en',
+      interpolation: { escapeValue: false },
+      resources: { en: { translation: en } },
+    })
+
+    expect(i18n.t('agent.resources.expandMore', { count: 1 })).toBe('Expand 1 more resource tag')
+    expect(i18n.t('agent.resources.expandMore', { count: 2 })).toBe('Expand 2 more resource tags')
   })
 })
 
