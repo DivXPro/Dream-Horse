@@ -78,7 +78,7 @@ export function StoryboardView({
                       area to its right. */}
                   <div
                     data-testid={`scene-head-${scene.sceneId}`}
-                    className="w-72 shrink-0 bg-card"
+                    className="w-80 shrink-0 bg-card"
                   >
                     <div
                       aria-hidden
@@ -93,17 +93,17 @@ export function StoryboardView({
                         content is vertically centered in the zone. */}
                     <div className="flex h-36 flex-col justify-center gap-3 border-r border-border px-3">
                       <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
-                        <div>
+                        <div className="min-w-0">
                           <dt className="text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
                             SCENE
                           </dt>
-                          <dd className="text-sm font-semibold">{pad(scene.order + 1)}</dd>
+                          <dd className="truncate text-sm font-semibold">{pad(scene.order + 1)}</dd>
                         </div>
-                        <div>
+                        <div className="min-w-0">
                           <dt className="text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
                             I/E
                           </dt>
-                          <dd className="text-sm font-semibold">
+                          <dd className="truncate text-sm font-semibold">
                             {scene.intExt === 'EXT'
                               ? t('storyboard.intExt.ext')
                               : scene.intExt === 'INT_EXT'
@@ -113,19 +113,22 @@ export function StoryboardView({
                                   : t('storyboard.intExt.int')}
                           </dd>
                         </div>
-                        <div>
+                        <div className="min-w-0">
                           <dt className="text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
                             LOCATION
                           </dt>
-                          <dd className="text-sm font-semibold">
+                          <dd
+                            className="truncate text-sm font-semibold"
+                            title={scene.locationName ?? scene.headingText}
+                          >
                             {scene.locationName ?? scene.headingText}
                           </dd>
                         </div>
-                        <div>
+                        <div className="min-w-0">
                           <dt className="text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
                             D/N
                           </dt>
-                          <dd className="text-sm font-semibold">{timeOfDayLabel(scene.timeOfDay)}</dd>
+                          <dd className="truncate text-sm font-semibold">{timeOfDayLabel(scene.timeOfDay)}</dd>
                         </div>
                       </dl>
                       <div className="mb-0 flex items-center gap-2">

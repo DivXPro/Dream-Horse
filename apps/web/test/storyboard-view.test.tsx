@@ -61,6 +61,8 @@ test('scene header block leads the horizontal shot row (Laper column rotated)', 
   expect(within(head).getByText('旧货码头')).toBeInTheDocument()
   expect(within(head).getByText('D/N')).toBeInTheDocument()
   expect(within(head).getByText('夜')).toBeInTheDocument()
+  expect(head).toHaveClass('w-80')
+  expect(within(head).getByText('旧货码头')).toHaveClass('truncate')
 
   // 打开 jumps to the canvas for the scene; 自动分镜 is available for PI.
   fireEvent.click(within(head).getByRole('button', { name: '打开' }))

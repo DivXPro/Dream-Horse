@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useContext, useEffect, useSyncExternalStore, useState } from 'react'
-import { ArrowLeft, Cube as Box, BookOpenText, Check, FilmReel, FilmScript, FilmSlate as Clapperboard, Globe as Earth, FolderOpen, Images, MapPin, Package, Plus, UsersThree } from '@phosphor-icons/react'
+import { ArrowLeft, Cube as Box, BookOpenText, Check, FilmReel, FilmScript, FilmStrip, Globe as Earth, FolderOpen, Images, MapPin, MaskHappy, Package, Plus } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -41,11 +41,11 @@ const StageEditorView = lazy(() => import('../views/StageEditorView.js').then((m
 
 const modules = [
   { route: { name: 'script' }, labelKey: 'shell.nav.script', icon: FilmScript },
-  { route: { name: 'characters' }, labelKey: 'shell.nav.characters', icon: UsersThree },
+  { route: { name: 'characters' }, labelKey: 'shell.nav.characters', icon: MaskHappy },
   { route: { name: 'locations' }, labelKey: 'shell.nav.locations', icon: MapPin },
   { route: { name: 'props' }, labelKey: 'shell.nav.props', icon: Package },
   { route: { name: 'worldview' }, labelKey: 'shell.nav.worldview', icon: Earth },
-  { route: { name: 'production' }, labelKey: 'shell.nav.production', icon: Clapperboard },
+  { route: { name: 'production' }, labelKey: 'shell.nav.production', icon: FilmStrip },
   { route: { name: 'stageDrama' }, labelKey: 'shell.nav.stage', icon: Box },
 ] as const
 

@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react'
+import type { IconWeight } from '@phosphor-icons/react'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
 
@@ -12,7 +13,7 @@ export function SegmentedTabs<T extends string>(props: {
   options: readonly {
     key: T
     label: string
-    icon?: ComponentType<{ className?: string }>
+    icon?: ComponentType<{ className?: string; weight?: IconWeight }>
   }[]
   value: T
   onChange: (key: T) => void
@@ -40,12 +41,14 @@ export function SegmentedTabs<T extends string>(props: {
               className={cn(
                 'rounded-md py-1',
                 props.compact
-                  ? 'min-w-0 flex-1 basis-0 flex-col gap-0.5 overflow-hidden px-1.5 py-1 text-[11px] leading-none'
+                  ? 'min-w-0 flex-1 basis-0 flex-col gap-1.5 overflow-hidden px-1.5 py-1 text-[11px] leading-none'
                   : 'px-5 text-sm',
                 props.triggerClassName,
               )}
             >
-              {Icon && (props.compact ? <Icon className="size-3.5" /> : <Icon />)}
+              {Icon && (props.compact
+                ? <Icon className="size-4" weight={item.key === props.value ? 'fill' : 'light'} />
+                : <Icon />)}
               <span className={props.compact ? 'min-w-0 truncate' : undefined}>
                 {item.label}
               </span>
