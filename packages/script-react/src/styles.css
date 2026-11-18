@@ -245,6 +245,11 @@
 }
 
 /* Asian */
+.dl-format-asian {
+  /* Shared by the action/dialogue text indent and their empty-block
+     placeholder, which renders on the (unpadded) flow-root wrapper. */
+  --dl-asian-prose-indent: 2em;
+}
 .dl-format-asian [data-block-type='scene-heading'] {
   margin: 1.5em 0 0.67em;
   font-weight: 700;
@@ -272,7 +277,7 @@
 .dl-format-asian [data-block-type='action'],
 .dl-format-asian [data-block-type='dialogue'] {
   position: relative;
-  padding-left: 2em;
+  padding-left: var(--dl-asian-prose-indent);
 }
 /* Asian line-start markers (measured on laper.ai; hollywood has none): action
    blocks carry a hollow triangle, dialogue blocks an elbow line, both in the
@@ -578,6 +583,13 @@
 }
 .dl-format-asian .dl-block-empty:has(> [data-block-type='parenthetical'])::before {
   content: '（' attr(data-placeholder);
+}
+/* The placeholder lives on the flow-root wrapper, outside the action and
+   dialogue blocks' 2em text indent. Match that indent so the hint starts
+   where the real text would and clears the line-start triangle/elbow. */
+.dl-format-asian .dl-block-empty:has(> [data-block-type='action'])::before,
+.dl-format-asian .dl-block-empty:has(> [data-block-type='dialogue'])::before {
+  margin-left: var(--dl-asian-prose-indent);
 }
 /* Placeholder segments: fields with no value yet keep the focused-style
    background always on, so a blank block reads as editable slots. */

@@ -60,3 +60,45 @@ test('placeholder follows focus and stays close to the paper color in both theme
   await page.evaluate(() => document.documentElement.classList.add('dark'))
   expect((await placeholderStyle()).color).toBe('color(srgb 0.374902 0.374902 0.372549)')
 })
+
+test('asian action/dialogue placeholders start after their line-start markers', async ({
+  page,
+}) => {
+  await page.goto('/?scenario=feature-film')
+  await page.getByRole('button', { name: '切换为亚洲格式' }).click()
+  await insertBlock(page, 'insertAction')
+
+  for (const type of ['action', 'dialogue'] as const) {
+    // Inserting into the focused empty block converts it in place (the
+    // screenplay Tab-cycle behaviour), so this covers both marker types on
+    // one block without leaving a second empty block behind.
+    if (type === 'dialogue') await insertBlock(page, 'insertDialogue')
+    const block = page.locator(`[data-block-type="${type}"]`).last()
+    await block.click()
+    // The placeholder decoration lands on the flow-root wrapper, not the
+    // inner block element.
+    await expect(block.locator('..')).toHaveClass(/dl-block-empty/)
+
+    const layout = await block.evaluate((el) => {
+      const wrapper = el.parentElement
+      if (!wrapper) throw new Error('missing block wrapper')
+      const marker = getComputedStyle(el, '::before')
+      const placeholder = getComputedStyle(wrapper, '::before')
+      const blockRect = el.getBoundingClientRect()
+      const wrapperRect = wrapper.getBoundingClientRect()
+      const markerRight = parseFloat(marker.left) + parseFloat(marker.width)
+      const placeholderLeft =
+        wrapperRect.left - blockRect.left + parseFloat(placeholder.marginLeft)
+      return {
+        // The hint must start where the block's real text starts…
+        paddingLeft: parseFloat(getComputedStyle(el).paddingLeft),
+        // …and must not cover the decorative marker in the gutter.
+        markerRight,
+        placeholderLeft,
+      }
+    })
+
+    expect(layout.placeholderLeft).toBeCloseTo(layout.paddingLeft, 0)
+    expect(layout.placeholderLeft).toBeGreaterThan(layout.markerRight)
+  }
+})
