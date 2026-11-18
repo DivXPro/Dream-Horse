@@ -234,7 +234,10 @@ describe('rewrite prompt', () => {
     expect(zh).toContain('只输出改写后的片段')
     expect(zh).toContain('不要复述、包含或改写选区前后文')
     expect(zh).toContain('不得新增情节')
-    expect(buildRewriteSystemPrompt('en')).toContain('Output only the rewritten fragment')
+    expect(zh).toContain('与选区内原文使用同一种语言')
+    const en = buildRewriteSystemPrompt('en')
+    expect(en).toContain('Output only the rewritten fragment')
+    expect(en).toContain('same language as the selected text')
   })
 
   test('every locale has its own system prompt carrying the mention rule', () => {

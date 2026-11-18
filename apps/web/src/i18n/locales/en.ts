@@ -1306,6 +1306,10 @@ export const en: typeof zhCN = {
       autoStoryboardTitle: 'Let Dream Loom storyboard this scene automatically',
       addShot: 'Add shot',
     },
+    agent: {
+      autoStoryboard:
+        'Storyboard episode "{{episodeTitle}}", scene "{{sceneHeading}}" (episodeId: {{episodeId}}, sceneId: {{sceneId}}). For every shot description, make the main characters’ positions and actions clear according to the plot, location, and time; where the visible environment calls for it, add background characters with a plausible count, placement, and action. Do not force characters into shots that are explicitly empty.',
+    },
     canvas: {
       prevScene: 'Previous scene',
       nextScene: 'Next scene',

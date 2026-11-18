@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import type { AgentLocale } from '../i18n/locale.js'
+import type { DramaContentLanguage } from '@dreamloom/script-core'
 import { defaultAgentSkillsDir, discoverAgentSkills } from './skills.js'
 import * as en from './prompts/en.js'
 import * as ja from './prompts/ja.js'
@@ -12,6 +13,75 @@ const PROMPTS = {
   ja,
   ru,
 } as const
+
+const CONTENT_LANGUAGE_NAMES: Record<
+  AgentLocale,
+  Record<DramaContentLanguage, string>
+> = {
+  'zh-CN': {
+    'zh-CN': '中文',
+    en: '英文（English）',
+    ja: '日文（日本語）',
+    ru: '俄文（Русский）',
+    ko: '韩文（한국어）',
+    latin: '拉丁字母语言（如英文、法文、西班牙文）',
+  },
+  en: {
+    'zh-CN': 'Chinese (Simplified)',
+    en: 'English',
+    ja: 'Japanese',
+    ru: 'Russian',
+    ko: 'Korean',
+    latin: 'a Latin-script language (such as English, French, or Spanish)',
+  },
+  ja: {
+    'zh-CN': '中国語',
+    en: '英語',
+    ja: '日本語',
+    ru: 'ロシア語',
+    ko: '韓国語',
+    latin: 'ラテン文字の言語（英語・フランス語・スペイン語など）',
+  },
+  ru: {
+    'zh-CN': 'китайский',
+    en: 'английский',
+    ja: 'японский',
+    ru: 'русский',
+    ko: 'корейский',
+    latin: 'язык с латинской письменностью (например, английский, французский или испанский)',
+  },
+}
+
+const CONTENT_LANGUAGE_RULES: Record<AgentLocale, (language: string) => string> = {
+  'zh-CN': (language) => `## 创作内容语言
+
+本剧目的剧本主要语言是${language}。本剧目所有创作产物——包括剧本正文、分镜描述、制片分镜文本、角色/场地/道具描述，以及由此编写的生图/生视频提示词——都必须统一使用${language}，并在全剧保持一致。用户的操作指令、对话语言或界面语言不得改变创作内容的语言。对话与结果回执仍使用界面语言，只有创作产物跟随剧本语言。
+
+只有当用户明确要求某一部分改用另一种语言生成时（无论在本条消息还是本轮创作要求中），才按用户指定的语言处理该部分。`,
+  en: (language) => `## Creative content language
+
+The drama's screenplay is written primarily in ${language}. All creative output for this drama — including screenplay text, storyboard shot descriptions, production shot text, character/location/prop descriptions, and any image/video prompts derived from them — must be written in ${language} and stay consistent across the whole drama. The language of the user's instruction, the chat reply, or the UI must not change the language of creative content. Conversation and result receipts stay in the UI language; only creative artifacts follow the screenplay language.
+
+Only when the user explicitly asks for a specific part to be generated in another language — in this message or as an ongoing instruction for the work — should that part use the requested language.`,
+  ja: (language) => `## 創作内容の言語
+
+この作品の脚本の主要言語は${language}です。脚本本文、絵コンテのカット説明、制作カットのテキスト、人物・ロケーション・小道具の説明、およびそれらから作る画像生成・動画生成のプロンプトを含む、この作品のすべての創作物は${language}で統一してください。ユーザーの指示、会話の返答、UI の言語によって創作物の言語を変えてはいけません。会話と結果報告は UI の言語のままにし、創作物だけが脚本の言語に従います。
+
+ユーザーが、特定の部分だけ別の言語で生成するよう明示した場合（現在のメッセージでも、この作業についての継続的な指示でも）に限り、その部分だけ指定された言語を使います。`,
+  ru: (language) => `## Язык творческого содержания
+
+Основной язык сценария этого проекта — ${language}. Все творческие результаты по этому проекту — текст сценария, описания кадров раскадровки, текст производственных кадров, описания персонажей, локаций и реквизита, а также промпты для генерации изображений и видео на их основе — должны быть написаны на языке ${language} и оставаться единообразными во всём проекте. Язык инструкции пользователя, ответа в чате или интерфейса не должен менять язык творческого содержания. Общение и короткие отчёты остаются на языке интерфейса; язык сценария применяется только к творческим результатам.
+
+Только если пользователь явно попросил создать определённую часть на другом языке — в текущем сообщении или как постоянное указание для этой работы, — эта часть должна быть на запрошенном языке.`,
+}
+
+/** A hard, request-scoped rule that keeps every creative artifact in the drama's language. */
+export function buildContentLanguageDirective(
+  locale: AgentLocale,
+  language: DramaContentLanguage,
+): string {
+  return CONTENT_LANGUAGE_RULES[locale](CONTENT_LANGUAGE_NAMES[locale][language])
+}
 
 /**
  * Read a guide file, falling back by language: a locale-specific file, then the

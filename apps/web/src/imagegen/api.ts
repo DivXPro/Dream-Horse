@@ -5,6 +5,8 @@
  * dramaId is path-encoded.
  */
 
+import type { DramaContentLanguage } from '@dreamloom/script-core'
+
 export type ImageGenJobStatus = 'queued' | 'running' | 'finalizing' | 'succeeded' | 'failed'
 
 /** Image job targets (the asset types an image job can produce). */
@@ -77,6 +79,8 @@ export type ImageGenJobRequest = {
   refId?: string
   /** Structured materials submitted with the job. */
   brief?: ImageBrief
+  /** Language of the drama's creative content; localizes the composed prompt. */
+  contentLanguage?: DramaContentLanguage
   /** The final prompt the server composed and the provider received. */
   composedPrompt?: string
   /** 完成时服务端回填的实体图片字段(若有)。 */
@@ -118,6 +122,8 @@ export type CreateImageJobBody = {
   provider?: string
   model?: string
   prompt: string
+  /** Language of the drama's creative content; localizes the composed prompt. */
+  contentLanguage?: DramaContentLanguage
   mode?: 'text_to_image' | 'image_to_image' | 'edit'
   size?: { width: number; height: number }
   targetAssetType: ImageGenTargetType

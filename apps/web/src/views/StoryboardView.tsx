@@ -39,9 +39,22 @@ export function StoryboardView({
   onOpenScene?: (sceneId: SceneId) => void
 }) {
   const { session, entityStore, assetStore } = useAppRuntime()
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   useScriptLanguage()
   const projection = useScriptProjection(session, entityStore, episodeId)
+
+  // Auto-storyboard instructions follow the drama's script language, not the
+  // UI language. Latin-script/other detected languages use the English copy;
+  // the server-side content-language rule still pins the actual output to the
+  // screenplay's own language.
+  const contentLanguage = session.getContentLanguage?.()
+  const promptLanguage =
+    contentLanguage === 'zh-CN' || contentLanguage === 'ja' || contentLanguage === 'ru'
+      ? contentLanguage
+      : contentLanguage
+        ? 'en'
+        : i18n.language
+  const promptT = i18n.getFixedT(promptLanguage)
 
   // Re-derive shots whenever the session changes.
   const [version, setVersion] = useState(0)
@@ -149,12 +162,15 @@ export function StoryboardView({
                           title={t('storyboard.board.autoStoryboardTitle')}
                           onClick={() =>
                             requestAgentPrompt(
-                              buildAutoStoryboardPrompt({
-                                episodeId,
-                                episodeTitle: session.getEpisodeTitle(episodeId) ?? episodeId,
-                                sceneId: scene.sceneId,
-                                sceneHeading: scene.headingText,
-                              }),
+                              buildAutoStoryboardPrompt(
+                                {
+                                  episodeId,
+                                  episodeTitle: session.getEpisodeTitle(episodeId) ?? episodeId,
+                                  sceneId: scene.sceneId,
+                                  sceneHeading: scene.headingText,
+                                },
+                                promptT,
+                              ),
                             )
                           }
                         >

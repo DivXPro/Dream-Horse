@@ -8,6 +8,11 @@ import { VideoGenService } from '../../videogen/service.js'
 import type { AgentLocale } from '../../i18n/locale.js'
 import { pick } from '../../i18n/localized.js'
 import type { LocalizedText } from '../../i18n/localized.js'
+import {
+  CHARACTER_PROFILE_LABELS,
+  STORYBOARD_PROMPT_TEXT,
+  composePromptLanguage,
+} from '../../i18n/content-prompt.js'
 import { readDefaultLook, readDefaultLooks } from '../../entities/looks.js'
 import type { AgentToolContext } from './registry.js'
 
@@ -78,6 +83,9 @@ const sizeInput = {
 
 export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
   const locale = ctx.locale
+  const contentLanguage = ctx.contentLanguage
+  const promptLanguage = composePromptLanguage(contentLanguage)
+  const storyboardText = STORYBOARD_PROMPT_TEXT[promptLanguage]
   // 抛回给模型的校验/状态文案(双语;zh-CN 为迁移前原文,逐字保留)。
   const msg = {
     characterNotFound: (id: string) =>
@@ -189,8 +197,8 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
         const prompt = isAvatar
           ? input.prompt
           : [
-              ...(appearance ? [`形象描述:${appearance}`] : []),
-              ...(stylingNote ? [`服化道描述:${stylingNote}`] : []),
+              ...(appearance ? [`${CHARACTER_PROFILE_LABELS[promptLanguage].appearance}:${appearance}`] : []),
+              ...(stylingNote ? [`${CHARACTER_PROFILE_LABELS[promptLanguage].styling}:${stylingNote}`] : []),
               input.prompt,
             ].join('\n')
         if (prompt.length > 4000) {
@@ -198,6 +206,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
         }
         const job = await imageService.createJob(ctx.dramaId, {
           prompt,
+          ...(contentLanguage ? { contentLanguage } : {}),
           targetAssetType: isAvatar ? 'character_avatar' : 'character_styling',
           mode: isAvatar ? 'text_to_image' : 'image_to_image',
           ...(isAvatar ? {} : { referenceAssetIds: [row.avatarAssetId] }),
@@ -241,6 +250,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
         if (!row) throw new Error(msg.locationNotFound(input.locationId))
         const job = await imageService.createJob(ctx.dramaId, {
           prompt: input.prompt,
+          ...(contentLanguage ? { contentLanguage } : {}),
           targetAssetType: 'location_image',
           ...(input.provider ? { provider: input.provider } : {}),
           ...(input.model ? { model: input.model } : {}),
@@ -276,6 +286,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
         if (!row) throw new Error(msg.propNotFound(input.propId))
         const job = await imageService.createJob(ctx.dramaId, {
           prompt: input.prompt,
+          ...(contentLanguage ? { contentLanguage } : {}),
           targetAssetType: 'prop_image',
           ...(input.provider ? { provider: input.provider } : {}),
           ...(input.model ? { model: input.model } : {}),
@@ -349,23 +360,24 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
           referenceAssetIds.push(assetId)
           labels.push(label)
         }
-        if (location) push(location.imageAssetId, `场地「${location.name}」堪景图`)
+        if (location) push(location.imageAssetId, storyboardText.location(location.name))
         let hasMultiViewReference = false
         if (location) {
           const previousCount = referenceAssetIds.length
-          push(location.multiViewAssetId, `场地「${location.name}」多视角图(空间结构与机位关系参考)`)
+          push(location.multiViewAssetId, storyboardText.multiView(location.name))
           hasMultiViewReference = referenceAssetIds.length > previousCount
         }
-        if (location) push(location.topViewAssetId, `场地「${location.name}」俯视布局图(平面结构与动线参考)`)
+        if (location) push(location.topViewAssetId, storyboardText.topView(location.name))
         for (const character of cast) {
-          push(character.avatarAssetId, `角色「${character.name}」形象图`)
+          push(character.avatarAssetId, storyboardText.avatar(character.name))
           push(
             defaultLooks.get(character.id)?.assets.find((asset) => asset.role === 'reference')?.assetId,
-            `角色「${character.name}」定妆照`,
+            storyboardText.styling(character.name),
           )
         }
         const job = await imageService.createJob(ctx.dramaId, {
           prompt: input.prompt,
+          ...(contentLanguage ? { contentLanguage } : {}),
           targetAssetType: 'storyboard_shot',
           ...(referenceAssetIds.length > 0 ? { mode: 'image_to_image' as const, referenceAssetIds } : {}),
           ...(input.provider ? { provider: input.provider } : {}),
@@ -377,7 +389,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
             ...(cast.length > 0 ? { characters: cast.map((c) => c.name) } : {}),
             ...(labels.length > 0 ? { references: labels } : {}),
             ...(hasMultiViewReference
-              ? { note: '场地多视角图仅作空间参考；输出一个单一镜头画面，不要生成多宫格或多视角拼图。' }
+              ? { note: storyboardText.multiViewNote }
               : {}),
           },
           size: { width: input.width ?? 1920, height: input.height ?? 1080 },
@@ -432,6 +444,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
         const keyframes = input.keyframeAssetIds ?? []
         const job = await videoService.createJob(ctx.dramaId, {
           prompt: input.prompt,
+          ...(contentLanguage ? { contentLanguage } : {}),
           ...(input.provider ? { provider: input.provider } : {}),
           ...(input.model ? { model: input.model } : {}),
           ...(input.refId ? { sceneId: input.refId } : {}),

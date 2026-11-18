@@ -40,6 +40,8 @@ import type {
   SceneProjection,
   DramaStats,
 } from './projection.js'
+import { detectDramaContentLanguage } from './language.js'
+import type { DramaContentLanguage } from './language.js'
 import type { EntityDictionary } from './entity-dictionary.js'
 
 /**
@@ -811,6 +813,24 @@ export class DramaSession {
     const episodes = drama.get('episodes') as LoroMap | undefined
     const meta = episodes?.get(episodeId) as EpisodeMeta | undefined
     return meta?.title
+  }
+
+  /**
+   * The dominant language of the drama's screenplay, derived from every
+   * episode so all creative output can stay in one language across the drama.
+   * Transition blocks and character cues are excluded: transition labels are
+   * English by convention and character names are not prose.
+   */
+  getContentLanguage(): DramaContentLanguage | undefined {
+    const parts: string[] = []
+    for (const episodeId of this.getEpisodeIds()) {
+      parts.push(this.getEpisodeTitle(episodeId) ?? '')
+      for (const node of this.getEpisodeBlocks(episodeId)) {
+        if (node.type === 'characterCue' || node.type === 'transition') continue
+        parts.push(node.text)
+      }
+    }
+    return detectDramaContentLanguage(parts.join('\n'))
   }
 
   getPreferredFormat(): ScriptFormat {

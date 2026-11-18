@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, isNotNull, isNull, lte, or } from 'drizzle-orm'
-import { createId } from '@dreamloom/script-core'
+import { createId, isDramaContentLanguage } from '@dreamloom/script-core'
+import type { DramaContentLanguage } from '@dreamloom/script-core'
 import type { Db } from '../db/index.js'
 import { assets, characters, videoGenJobs, videoProviderResources } from '../db/schema.js'
 import { derivedAssetId, storeAsset } from '../storage/assets.js'
@@ -167,6 +168,8 @@ type PersistedRequest = Omit<
   keyframesKept?: number
   /** Structured materials the web client assembled from the drama. */
   brief?: VideoBrief
+  /** 剧目创作内容语言,决定 composer 字段标签与视频提示词的语言。 */
+  contentLanguage?: DramaContentLanguage
   /** Roll-level shot timeline (mirrored into the composed prompt). */
   timeline?: { text: string; durationSec: number; shotId?: string; keyframeAssetId?: string }[]
   /** 手动关键帧降级:provider 不支持多关键帧拼接,只按首帧 + 文本时间轴生成。 */
@@ -1200,6 +1203,10 @@ export class VideoGenService implements GenJobAdvancer {
     if (typeof b['prompt'] !== 'string' || b['prompt'].length < 1 || b['prompt'].length > 2500) {
       throw new VideoGenError('INVALID_REQUEST', 'prompt is required (1..2500 chars)')
     }
+    if (b['contentLanguage'] !== undefined && !isDramaContentLanguage(b['contentLanguage'])) {
+      throw new VideoGenError('INVALID_REQUEST', 'contentLanguage must be a supported language')
+    }
+    const contentLanguage = b['contentLanguage'] as DramaContentLanguage | undefined
 
     const mode = (b['mode'] ?? 'text_to_video') as VideoGenMode
     if (!MODES.includes(mode)) throw new VideoGenError('INVALID_REQUEST', `mode must be one of ${MODES.join(', ')}`)
@@ -1713,6 +1720,7 @@ export class VideoGenService implements GenJobAdvancer {
       const composed = await composer.compose({
         provider: provider.id,
         brief: effectiveBrief,
+        ...(contentLanguage ? { contentLanguage } : {}),
         prompt: rawPrompt,
         durationSec,
         aspectRatio,
@@ -1732,6 +1740,7 @@ export class VideoGenService implements GenJobAdvancer {
     const persisted: PersistedRequest = {
       ...(model ? { model } : {}),
       prompt: rawPrompt,
+      ...(contentLanguage ? { contentLanguage } : {}),
       mode,
       aspectRatio,
       aspectRatioExplicit: typeof b['aspectRatio'] === 'string',

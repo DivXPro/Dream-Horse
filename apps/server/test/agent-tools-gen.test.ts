@@ -302,10 +302,10 @@ describe('generation / assets / preferences tools', () => {
     expect(request.refId).toBe('shot_sb_1')
     expect(request.referenceAssetIds).toEqual([locImg.assetId, multiView.assetId, avatar.assetId, styling.assetId])
     expect(request.binding).toEqual({ entity: 'shot', entityId: 'shot_sb_1', sceneId: 'scene_sb_1' })
-    expect(request.composedPrompt).toContain('参考图1:场地「旧货码头」堪景图')
-    expect(request.composedPrompt).toContain('参考图2:场地「旧货码头」多视角图(空间结构与机位关系参考)')
-    expect(request.composedPrompt).toContain('参考图3:角色「老周」形象图')
-    expect(request.composedPrompt).toContain('参考图4:角色「老周」定妆照')
+    expect(request.composedPrompt).toContain('参考图 1:场地「旧货码头」堪景图')
+    expect(request.composedPrompt).toContain('参考图 2:场地「旧货码头」多视角图(空间结构与机位关系参考)')
+    expect(request.composedPrompt).toContain('参考图 3:角色「老周」形象图')
+    expect(request.composedPrompt).toContain('参考图 4:角色「老周」定妆照')
     expect(request.composedPrompt).toContain('规划说明:场地多视角图仅作空间参考；输出一个单一镜头画面，不要生成多宫格或多视角拼图。')
     // shot 在客户端 CRDT,服务端只广播 assets 事件(回填由客户端监听完成)。
     expect(publishedKinds).toContainEqual(['assets'])
@@ -329,7 +329,7 @@ describe('generation / assets / preferences tools', () => {
     const job = (await ctx.db.select().from(imageGenJobs)).find((row) => row.id === out.jobId)
     const request = job?.requestJson as { referenceAssetIds: string[]; composedPrompt: string }
     expect(request.referenceAssetIds).toEqual([locImg.assetId, multiView.assetId, topView.assetId])
-    expect(request.composedPrompt).toContain('参考图3:场地「旧货码头」俯视布局图(平面结构与动线参考)')
+    expect(request.composedPrompt).toContain('参考图 3:场地「旧货码头」俯视布局图(平面结构与动线参考)')
   })
 
   test('generate_storyboard_image rejects an unknown character', async () => {
@@ -338,6 +338,39 @@ describe('generation / assets / preferences tools', () => {
         shotId: 'shot_x', sceneId: 'scene_x', prompt: 'x', characterIds: ['character_nope'],
       }),
     ).rejects.toThrow(/not found/)
+  })
+
+  test('generation tools inherit the drama content language', async () => {
+    const previousLanguage = ctx.contentLanguage
+    ctx.contentLanguage = 'en'
+    try {
+      await insertLocation('location_gen_language')
+      const locationResult = (await callTool('generate_location_image', {
+        locationId: 'location_gen_language',
+        prompt: 'An empty harbor office',
+      })) as { jobId: string }
+      const locationJob = (await ctx.db.select().from(imageGenJobs)).find((row) => row.id === locationResult.jobId)
+      expect((locationJob?.requestJson as { contentLanguage?: string }).contentLanguage).toBe('en')
+
+      await insertCharacter('character_gen_language')
+      await ctx.db.update(characters).set({ appearance: 'short hair' }).where(eq(characters.id, 'character_gen_language'))
+      const portraitResult = (await callTool('generate_character_image', {
+        characterId: 'character_gen_language', slot: 'avatar', prompt: 'A shoulders-up portrait',
+      })) as { jobId: string }
+      await advanceImages()
+      const portraitJob = (await ctx.db.select().from(imageGenJobs)).find((row) => row.id === portraitResult.jobId)
+      expect((portraitJob?.requestJson as { composedPrompt: string }).composedPrompt).toContain('Composition: a shoulders-up')
+
+      await insertDefaultLook('character_gen_language', undefined, 'black suit')
+      const stylingResult = (await callTool('generate_character_image', {
+        characterId: 'character_gen_language', slot: 'styling', prompt: 'Costume reference sheet',
+      })) as { jobId: string }
+      const stylingJob = (await ctx.db.select().from(imageGenJobs)).find((row) => row.id === stylingResult.jobId)
+      expect((stylingJob?.requestJson as { prompt: string }).prompt).toContain('Appearance:short hair\nCostume and styling:black suit')
+    } finally {
+      if (previousLanguage === undefined) delete ctx.contentLanguage
+      else ctx.contentLanguage = previousLanguage
+    }
   })
 
   test('generate_storyboard_image truncates references to the provider cap, legend stays aligned', async () => {
@@ -363,7 +396,7 @@ describe('generation / assets / preferences tools', () => {
     const request = job?.requestJson as { referenceAssetIds: string[]; composedPrompt: string }
     // fake provider 上限 4:场地主图 + 多视角 + 俯视 + 甲形象,其余参考被截断。
     expect(request.referenceAssetIds).toEqual([locImg.assetId, multiView.assetId, topView.assetId, a1.assetId])
-    expect(request.composedPrompt).toContain('参考图4:角色「甲」形象图')
+    expect(request.composedPrompt).toContain('参考图 4:角色「甲」形象图')
     expect(request.composedPrompt).not.toContain('参考图5')
   })
 

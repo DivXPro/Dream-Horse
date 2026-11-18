@@ -1,3 +1,12 @@
+import type { DramaContentLanguage } from '@dreamloom/script-core'
+import {
+  PROMPT_LANGUAGE_NAMES,
+  VIDEO_BRIEF_LABELS,
+  VIDEO_CAMERA_MOVEMENT,
+  VIDEO_TIMELINE_SUMMARY,
+  composePromptLanguage,
+} from '../i18n/content-prompt.js'
+
 /**
  * Prompt composition — the agent layer of video generation (Laper-style: the
  * client ships structured materials, the server synthesizes the final prompt).
@@ -59,6 +68,8 @@ export type ComposeInput = {
   /** Provider id, used to select a provider-specific prompt contract. */
   provider?: string
   brief?: VideoBrief | undefined
+  /** Language of the drama's creative content, not the UI/chat language. */
+  contentLanguage?: DramaContentLanguage | undefined
   /** The user's (possibly edited) prompt text — the 内容 line. */
   prompt: string
   durationSec: number
@@ -88,42 +99,49 @@ function clampPrompt(text: string): string {
 
 /** Deterministic material assembly: 风格 → 场景 → 角色 → 镜头语言/时间轴 → 内容 → 画幅/时长. */
 export function templateCompose(input: ComposeInput): ComposeResult {
-  const { brief, prompt, durationSec, aspectRatio } = input
+  const { brief, contentLanguage, prompt, durationSec, aspectRatio } = input
+  const language = composePromptLanguage(contentLanguage)
+  const labels = VIDEO_BRIEF_LABELS[language]
+  const zh = language === 'zh-CN'
   const lines: string[] = []
-  if (brief?.artStyle) lines.push(`美术风格:${brief.artStyle}`)
+  if (brief?.artStyle) lines.push(`${labels.artStyle}:${brief.artStyle}`)
   if (brief?.location) {
     const { name, description } = brief.location
-    lines.push(`场景:${name}${description ? `,${description}` : ''}`)
+    lines.push(`${labels.location}:${name}${description ? `,${description}` : ''}`)
   }
   for (const character of brief?.characters ?? []) {
     const parts = [
       character.name,
       character.appearance,
-      character.look?.stylingNote ? `造型:${character.look.stylingNote}` : '',
+      character.look?.stylingNote ? `${labels.styling}:${character.look.stylingNote}` : '',
       character.occupation,
     ].filter((part): part is string => typeof part === 'string' && part !== '')
-    lines.push(`角色:${parts.join(',')}`)
+    lines.push(`${labels.characters}:${parts.join(',')}`)
   }
-  brief?.references?.forEach((label, index) => lines.push(`参考图${index + 1}:${label}`))
+  brief?.references?.forEach((label, index) => lines.push(`${labels.reference} ${index + 1}:${label}`))
   const camera = brief?.camera
   const cameraTerms = [
-    camera?.movement ? `${camera.movement}镜头` : '',
+    camera?.movement ? VIDEO_CAMERA_MOVEMENT[language](camera.movement) : '',
     camera?.framing,
     camera?.angle,
     camera?.lens,
   ].filter((term): term is string => typeof term === 'string' && term !== '')
-  if (cameraTerms.length > 0) lines.push(`镜头:${cameraTerms.join(',')}`)
+  if (cameraTerms.length > 0) lines.push(`${labels.camera}:${cameraTerms.join(',')}`)
   // Roll-level timeline: 镜头表 with per-shot beats (胶片级整条视频).
   if (brief?.shots && brief.shots.length > 0) {
     const total = brief.shots.reduce((sum, shot) => sum + shot.durationSec, 0)
-    lines.push(`镜头表:${brief.shots.length} 个镜头,共 ${total} 秒。`)
+    lines.push(VIDEO_TIMELINE_SUMMARY[language](labels.timeline, brief.shots.length, total))
     brief.shots.forEach((shot, index) => {
       lines.push(`${index + 1}. ${shot.durationSec}s ${shot.text}`)
     })
   }
-  if (brief?.note) lines.push(`规划说明:${brief.note}`)
-  lines.push(`内容:${prompt.trim()}`)
-  lines.push(`画幅 ${aspectRatio},时长约 ${durationSec} 秒。`)
+  if (brief?.note) lines.push(`${labels.note}:${brief.note}`)
+  lines.push(`${labels.content}:${prompt.trim()}`)
+  lines.push(
+    zh
+      ? `${labels.aspect} ${aspectRatio},${labels.duration} ${durationSec} 秒。`
+      : `${labels.aspect} ${aspectRatio}, ${labels.duration} ${durationSec}s.`,
+  )
   return { prompt: clampPrompt(lines.join('\n')), engine: 'template' }
 }
 
@@ -142,6 +160,14 @@ const SYSTEM_PROMPT =
 
 const SEEDANCE_SYSTEM_PROMPT =
   '你是 Seedance 2.5 视频提示词的叙事段作者。只输出可直接提交的提示词正文,不要标题、代码围栏或解释。要求:以"主体+场景+事件+风格"开头;按镜头顺序写时间轴(可用"0-3秒"或"镜头1"),逐段写画面、动作、表情、景别、机位、运镜和声音;保留全部角色姓名、外观与造型要点,不新增角色或事件;多角色按首次出场顺序描述;有台词时写清说话人和台词,并说明音色、环境音、音效与BGM策略;默认明确"不要字幕";不写画幅、分辨率、时长、seed等参数;不要自行编写"图片N/视频N/音频N"编号,参考素材映射由系统统一追加;若必须引用素材,只能引用系统提供的编号,不得新增。中文不超过500字。'
+
+/** The Chinese provider-facing contract plus one language override per drama. */
+function composerSystemPrompt(provider: string | undefined, language: DramaContentLanguage | undefined): string {
+  const base = provider === 'seedance' ? SEEDANCE_SYSTEM_PROMPT : SYSTEM_PROMPT
+  if (!language || language === 'zh-CN') return base
+  const name = PROMPT_LANGUAGE_NAMES[language]
+  return `${base}\n\nLanguage override (takes precedence over any Chinese-output requirement above): the final prompt must be written entirely in ${name}. Keep character and entity names verbatim. The materials may use Chinese field labels; those are scaffolding only. Do not translate dialogue into another language; preserve its meaning in ${name}.`
+}
 
 export type MiniMaxChatComposerConfig = {
   apiKey: string
@@ -164,7 +190,7 @@ export function createMiniMaxChatComposer(config: MiniMaxChatComposerConfig): Pr
     id: 'minimax-chat',
     async compose(input) {
       const draft = templateCompose(input)
-      const systemPrompt = input.provider === 'seedance' ? SEEDANCE_SYSTEM_PROMPT : SYSTEM_PROMPT
+      const systemPrompt = composerSystemPrompt(input.provider, input.contentLanguage)
       try {
         const response = await fetchFn(`${base}${CHAT_PATH}`, {
           method: 'POST',
@@ -183,6 +209,7 @@ export function createMiniMaxChatComposer(config: MiniMaxChatComposerConfig): Pr
                   画幅: input.aspectRatio,
                   时长秒: input.durationSec,
                   草稿: draft.prompt,
+                  ...(input.contentLanguage ? { 输出语言: PROMPT_LANGUAGE_NAMES[input.contentLanguage] } : {}),
                 }),
               },
             ],

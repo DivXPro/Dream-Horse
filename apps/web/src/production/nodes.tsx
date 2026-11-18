@@ -2881,7 +2881,7 @@ function RollBudgetControl({
 /** 胶片节点(当前选中卷):分镜卡列表 + 总时长预算 + 时间轴 + 添加分镜。 */
 export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
   const flow = useProductionFlow()
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const { session, scene, scriptShots, currentRoll } = flow
   const { roll, shots } = currentRoll
   const [batchSubmitting, setBatchSubmitting] = useState(false)
@@ -2940,8 +2940,15 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
   }
 
   const requestSmartShots = () => {
+    const contentLanguage = session.getContentLanguage?.()
+    const promptLanguage =
+      contentLanguage === 'zh-CN' || contentLanguage === 'ja' || contentLanguage === 'ru'
+        ? contentLanguage
+        : contentLanguage
+          ? 'en'
+          : i18n.language
     requestAgentPrompt(
-      t('production.agent.smartShots', {
+      i18n.getFixedT(promptLanguage)('production.agent.smartShots', {
         episodeId: scene.episodeId,
         sceneId: scene.sceneId,
         rollId: roll.id,

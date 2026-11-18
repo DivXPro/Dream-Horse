@@ -18,6 +18,8 @@ import type { JobDto } from './service.js'
 import { mergeAgentReferences } from './agent-references.js'
 import type { CollectedReference } from './agent-references.js'
 import { readDefaultLooks } from '../entities/looks.js'
+import { isDramaContentLanguage } from '@dreamloom/script-core'
+import { STORYBOARD_PROMPT_TEXT, composePromptLanguage } from '../i18n/content-prompt.js'
 
 const ASPECT_RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4'] as const
 
@@ -238,6 +240,8 @@ export class AgentImagePlanner {
     if (typeof prompt !== 'string' || prompt.length < 1 || prompt.length > 4000) {
       throw new ImageGenError('INVALID_REQUEST', 'prompt is required (1..4000 chars)')
     }
+    const contentLanguage = isDramaContentLanguage(b['contentLanguage']) ? b['contentLanguage'] : undefined
+    const referenceText = STORYBOARD_PROMPT_TEXT[composePromptLanguage(contentLanguage)]
     if (!isAssetType(b['targetAssetType'])) {
       throw new ImageGenError('INVALID_REQUEST', 'targetAssetType must be a valid asset type')
     }
@@ -296,8 +300,8 @@ export class AgentImagePlanner {
           const referenceAssetId = defaultLooks
             .get(id)
             ?.assets.find((asset) => asset.role === 'reference')?.assetId
-          if (row.avatarAssetId) collected.push({ assetId: row.avatarAssetId, label: `角色「${row.name}」形象图` })
-          if (referenceAssetId) collected.push({ assetId: referenceAssetId, label: `角色「${row.name}」定妆照` })
+          if (row.avatarAssetId) collected.push({ assetId: row.avatarAssetId, label: referenceText.avatar(row.name) })
+          if (referenceAssetId) collected.push({ assetId: referenceAssetId, label: referenceText.styling(row.name) })
           if (!row.avatarAssetId && !referenceAssetId) missing.push(missingEntityLabel('character', row.name, locale))
         }
         for (const id of input.locationIds ?? []) {
@@ -305,14 +309,14 @@ export class AgentImagePlanner {
             await db.select().from(locations).where(and(eq(locations.id, id), eq(locations.dramaId, dramaId)))
           )[0]
           if (!row) throw new Error(toolErrors.entityNotFound('location', id, locale))
-          if (row.imageAssetId) collected.push({ assetId: row.imageAssetId, label: `场地「${row.name}」堪景图` })
-          if (row.topViewAssetId) collected.push({ assetId: row.topViewAssetId, label: `场地「${row.name}」俯视布局图` })
+          if (row.imageAssetId) collected.push({ assetId: row.imageAssetId, label: referenceText.location(row.name) })
+          if (row.topViewAssetId) collected.push({ assetId: row.topViewAssetId, label: referenceText.topViewSimple(row.name) })
           if (!row.imageAssetId) missing.push(missingEntityLabel('location', row.name, locale))
         }
         for (const id of input.propIds ?? []) {
           const row = (await db.select().from(props).where(and(eq(props.id, id), eq(props.dramaId, dramaId))))[0]
           if (!row) throw new Error(toolErrors.entityNotFound('prop', id, locale))
-          if (row.imageAssetId) collected.push({ assetId: row.imageAssetId, label: `道具「${row.name}」设定图` })
+          if (row.imageAssetId) collected.push({ assetId: row.imageAssetId, label: referenceText.prop(row.name) })
           if (!row.imageAssetId) missing.push(missingEntityLabel('prop', row.name, locale))
         }
         }

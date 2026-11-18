@@ -16,6 +16,12 @@ import { VideoGenError } from './errors.js'
 import type { VideoGenEnvConfig } from './index.js'
 import { VideoGenService } from './service.js'
 import type { JobDto } from './service.js'
+import { isDramaContentLanguage } from '@dreamloom/script-core'
+import {
+  PROMPT_LANGUAGE_NAMES,
+  STORYBOARD_PROMPT_TEXT,
+  composePromptLanguage,
+} from '../i18n/content-prompt.js'
 
 const ASPECT_RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4'] as const
 const NOTE_MAX = 200
@@ -311,6 +317,8 @@ export class AgentVideoPlanner {
     if (typeof prompt !== 'string' || prompt.length < 1 || prompt.length > 2500) {
       throw new VideoGenError('INVALID_REQUEST', 'prompt is required (1..2500 chars)')
     }
+    const contentLanguage = isDramaContentLanguage(b['contentLanguage']) ? b['contentLanguage'] : undefined
+    const referenceText = STORYBOARD_PROMPT_TEXT[composePromptLanguage(contentLanguage)]
 
     const provider = this.resolveVideoProvider(b)
     if (!provider) return this.directCreate(dramaId, b, undefined, locale)
@@ -382,12 +390,12 @@ export class AgentVideoPlanner {
             const look = looks.get(id)
             const lookReferences = look?.assets.filter((asset) => asset.role === 'reference') ?? []
             const threeView = look?.assets.find((asset) => asset.role === 'three_view')
-            if (row.avatarAssetId) collected.push({ assetId: row.avatarAssetId, label: `角色「${row.name}」形象图` })
+            if (row.avatarAssetId) collected.push({ assetId: row.avatarAssetId, label: referenceText.avatar(row.name) })
             for (const asset of lookReferences) {
-              collected.push({ assetId: asset.assetId, label: `角色「${row.name}」定妆照` })
+              collected.push({ assetId: asset.assetId, label: referenceText.styling(row.name) })
             }
             if (threeView) {
-              collected.push({ assetId: threeView.assetId, label: `角色「${row.name}」三视图` })
+              collected.push({ assetId: threeView.assetId, label: referenceText.threeView(row.name) })
             }
             if (!row.avatarAssetId && lookReferences.length === 0 && !threeView) {
               missing.push(missingEntityLabel('character', row.name, locale))
@@ -398,13 +406,13 @@ export class AgentVideoPlanner {
               await db.select().from(locations).where(and(eq(locations.id, id), eq(locations.dramaId, dramaId)))
             )[0]
             if (!row) throw new Error(toolErrors.entityNotFound('location', id, locale))
-            if (row.imageAssetId) collected.push({ assetId: row.imageAssetId, label: `场地「${row.name}」堪景图` })
+            if (row.imageAssetId) collected.push({ assetId: row.imageAssetId, label: referenceText.location(row.name) })
             if (!row.imageAssetId) missing.push(missingEntityLabel('location', row.name, locale))
           }
           for (const id of input.propIds ?? []) {
             const row = (await db.select().from(props).where(and(eq(props.id, id), eq(props.dramaId, dramaId))))[0]
             if (!row) throw new Error(toolErrors.entityNotFound('prop', id, locale))
-            if (row.imageAssetId) collected.push({ assetId: row.imageAssetId, label: `道具「${row.name}」设定图` })
+            if (row.imageAssetId) collected.push({ assetId: row.imageAssetId, label: referenceText.prop(row.name) })
             if (!row.imageAssetId) missing.push(missingEntityLabel('prop', row.name, locale))
           }
         }
@@ -517,6 +525,11 @@ export class AgentVideoPlanner {
       model: llmProvider.model(),
       system: [
         PLANNER_SYSTEM[locale],
+        ...(contentLanguage && contentLanguage !== 'zh-CN'
+          ? [locale !== 'zh-CN'
+            ? `Write submit_video_job.prompt entirely in ${PROMPT_LANGUAGE_NAMES[contentLanguage]}, following the source screenplay. Keep registered entity names verbatim; preserve dialogue and do not translate the prompt into another language.`
+            : `submit_video_job.prompt 必须完全使用${PROMPT_LANGUAGE_NAMES[contentLanguage]}并遵循原剧本语言；登记实体名保持原文，不得把创作提示词或对白翻译成其他语言。`]
+          : []),
         ...(adaptiveAspectRatio ? [plannerLines.adaptive(supportedAspectRatios.join('/'), locale)] : []),
         ...(referenceMode === 'manual' ? [plannerLines.manual(locale)] : []),
         // 显性参考已作为锚点注入:Agent 只补充画布/手动资源未覆盖的实体。

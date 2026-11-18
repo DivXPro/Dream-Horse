@@ -1,7 +1,12 @@
 import { convertToModelMessages, pipeUIMessageStreamToResponse, stepCountIs, streamText, toUIMessageStream } from 'ai'
 import type { UIMessage } from 'ai'
 import type { FastifyInstance, FastifyReply } from 'fastify'
-import { buildAgentSystemPrompt, contextSectionHeader } from '../agent/prompt.js'
+import { isDramaContentLanguage } from '@dreamloom/script-core'
+import {
+  buildAgentSystemPrompt,
+  buildContentLanguageDirective,
+  contextSectionHeader,
+} from '../agent/prompt.js'
 import { resolveAgentLocale } from '../i18n/locale.js'
 import { resolveAgentAttachmentMessages } from '../agent/attachments/message-conversion.js'
 import { AgentAttachmentError } from '../agent/attachments/types.js'
@@ -141,7 +146,12 @@ export function agentRoutes(app: FastifyInstance) {
   // (正在编辑哪个剧目/场景/视图),拼入 system prompt 的「用户当前状态」节。
   app.post('/api/dramas/:dramaId/agent/chat', async (request, reply) => {
     const { dramaId, userId } = requireTenant(request)
-    const body = request.body as { sessionId?: string; messages?: UIMessage[]; context?: unknown }
+    const body = request.body as {
+      sessionId?: string
+      messages?: UIMessage[]
+      context?: unknown
+      contentLanguage?: unknown
+    }
     if (!body || typeof body.sessionId !== 'string' || !Array.isArray(body.messages)) {
       return invalidBody(reply, 'sessionId and messages are required')
     }
@@ -151,6 +161,10 @@ export function agentRoutes(app: FastifyInstance) {
       const trimmed = body.context.trim()
       context = trimmed ? trimmed.slice(0, 2000) : undefined
     }
+    if (body.contentLanguage !== undefined && !isDramaContentLanguage(body.contentLanguage)) {
+      return invalidBody(reply, 'contentLanguage must be a supported language')
+    }
+    const contentLanguage = body.contentLanguage
     // Session ownership holds even for text-only chats: attachment references
     // resolve through the same scope, so an invisible session must fail here —
     // before tools run and before the SSE below hijacks the reply.
@@ -195,6 +209,7 @@ export function agentRoutes(app: FastifyInstance) {
       events: app.events,
       agentApi,
       locale,
+      ...(contentLanguage ? { contentLanguage } : {}),
       agentSkillsDir: app.agentSkillsDir,
       attachmentContext: {
         service: app.agentAttachments,
@@ -205,9 +220,11 @@ export function agentRoutes(app: FastifyInstance) {
     const result = streamText({
       model: provider.model(),
       ...(provider.providerOptions ? { providerOptions: provider.providerOptions } : {}),
-      system: context
-        ? `${buildAgentSystemPrompt(app.agentSkillsDir, locale)}\n\n## ${contextSectionHeader(locale)}\n\n${context}`
-        : buildAgentSystemPrompt(app.agentSkillsDir, locale),
+      system: [
+        buildAgentSystemPrompt(app.agentSkillsDir, locale),
+        ...(context ? [`## ${contextSectionHeader(locale)}\n\n${context}`] : []),
+        ...(contentLanguage ? [buildContentLanguageDirective(locale, contentLanguage)] : []),
+      ].join('\n\n'),
       messages,
       tools,
       stopWhen: stepCountIs(10),

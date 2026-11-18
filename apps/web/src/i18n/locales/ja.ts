@@ -1271,6 +1271,10 @@ export const ja: typeof zhCN = {
       autoStoryboardTitle: 'Dream Loom にこのシーンの絵コンテを作らせる',
       addShot: 'カットを追加',
     },
+    agent: {
+      autoStoryboard:
+        'エピソード「{{episodeTitle}}」のシーン「{{sceneHeading}}」を自動で絵コンテ化してください（episodeId: {{episodeId}}、sceneId: {{sceneId}}）。各カットの説明では、物語・場所・時間に沿って主要人物の位置と動作を明確にし、画面に見える環境に応じて背景人物の人数・配置・動作を無理なく補ってください。人物が明確にいないカットには人物を追加しないでください。',
+    },
     canvas: {
       prevScene: '前のシーン',
       nextScene: '次のシーン',

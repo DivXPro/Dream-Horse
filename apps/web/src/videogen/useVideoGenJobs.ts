@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { DramaContentLanguage } from '@dreamloom/script-core'
 import {
   createAgentVideoJob,
   createVideoJob,
@@ -76,6 +77,8 @@ export type VideoGenClientConfig = {
   baseUrl: string
   dramaId: string
   fetchFn?: typeof fetch
+  /** Reads the current drama language at submission time. */
+  contentLanguage?: () => DramaContentLanguage | undefined
 }
 
 /**
@@ -146,7 +149,13 @@ export function useVideoGenJobs(config: VideoGenClientConfig | null) {
     const c = configRef.current
     if (!c) throw new Error('video generation is not configured')
     const create = options?.agent === true ? createAgentVideoJob : createVideoJob
-    const job = await create(c.baseUrl, c.dramaId, body, c.fetchFn ?? fetch)
+    const contentLanguage = c.contentLanguage?.()
+    const job = await create(
+      c.baseUrl,
+      c.dramaId,
+      contentLanguage ? { ...body, contentLanguage } : body,
+      c.fetchFn ?? fetch,
+    )
     setJobs((prev) => [job, ...prev.filter((item) => item.id !== job.id)])
     return job
   }, [])

@@ -1,6 +1,12 @@
 import { and, desc, eq, isNotNull, isNull, lte, or } from 'drizzle-orm'
-import { createId } from '@dreamloom/script-core'
+import { createId, isDramaContentLanguage } from '@dreamloom/script-core'
+import type { DramaContentLanguage } from '@dreamloom/script-core'
 import type { Db } from '../db/index.js'
+import {
+  AVATAR_COMPOSITION_NOTE,
+  IMAGE_BRIEF_LABELS,
+  composePromptLanguage,
+} from '../i18n/content-prompt.js'
 import { imageGenJobs, assets } from '../db/schema.js'
 import type { EventBus } from '../realtime/event-bus.js'
 import type { AssetType } from '../storage/assets.js'
@@ -65,6 +71,8 @@ type PersistedRequest = Omit<ImageGenRequest, 'references' | 'mask' | 'reference
   refId?: string
   /** Structured materials for the 分镜定稿/堪景 chains (audit + composition). */
   brief?: ImageBrief
+  /** 剧目创作内容语言,决定 composer 字段标签与头像构图说明的语言。 */
+  contentLanguage?: DramaContentLanguage
   /** The final prompt actually sent to the provider (after composition). */
   composedPrompt?: string
   /** 完成时由服务端回填的实体图片字段(见 binding.ts);分镜图等无绑定。 */
@@ -159,19 +167,26 @@ function parseImageBrief(value: unknown): ImageBrief {
 }
 
 /** Deterministic image-brief assembly: 风格 → 场景 → 角色 → 参考图说明 → 各镜一行 → 规划说明 → 内容. */
-export function composeImageBrief(brief: ImageBrief, prompt: string): string {
+export function composeImageBrief(
+  brief: ImageBrief,
+  prompt: string,
+  contentLanguage?: DramaContentLanguage,
+): string {
+  const labels = IMAGE_BRIEF_LABELS[composePromptLanguage(contentLanguage)]
   const lines: string[] = []
-  if (brief.artStyle) lines.push(`美术风格:${brief.artStyle}`)
-  if (brief.location) lines.push(`场景:${brief.location}`)
-  if (brief.characters && brief.characters.length > 0) lines.push(`角色:${brief.characters.join('、')}`)
+  if (brief.artStyle) lines.push(`${labels.artStyle}:${brief.artStyle}`)
+  if (brief.location) lines.push(`${labels.location}:${brief.location}`)
+  if (brief.characters && brief.characters.length > 0) {
+    lines.push(`${labels.characters}:${brief.characters.join(composePromptLanguage(contentLanguage) === 'zh-CN' ? '、' : ', ')}`)
+  }
   brief.references?.forEach((label, index) => {
-    lines.push(`参考图${index + 1}:${label}`)
+    lines.push(`${labels.reference} ${index + 1}:${label}`)
   })
   brief.shots?.forEach((shot, index) => {
-    lines.push(`镜头${index + 1}:${shot}`)
+    lines.push(`${labels.shot} ${index + 1}:${shot}`)
   })
-  if (brief.note) lines.push(`规划说明:${brief.note}`)
-  lines.push(`内容:${prompt.trim()}`)
+  if (brief.note) lines.push(`${labels.note}:${brief.note}`)
+  lines.push(`${labels.content}:${prompt.trim()}`)
   return lines.join('\n')
 }
 
@@ -253,6 +268,10 @@ export class ImageGenService implements GenJobAdvancer {
     }
     let brief = b['brief'] !== undefined && b['brief'] !== null ? parseImageBrief(b['brief']) : undefined
     const binding = parseEntityImageBinding(b['binding'])
+    if (b['contentLanguage'] !== undefined && !isDramaContentLanguage(b['contentLanguage'])) {
+      throw new ImageGenError('INVALID_REQUEST', 'contentLanguage must be a supported language')
+    }
+    const contentLanguage = b['contentLanguage'] as DramaContentLanguage | undefined
     const rawPrompt = b['prompt'] as string
 
     const provider = this.providerFor(typeof b['provider'] === 'string' ? b['provider'] : undefined)
@@ -303,9 +322,9 @@ export class ImageGenService implements GenJobAdvancer {
       throw new ImageGenError('INVALID_REQUEST', `provider "${provider.id}" does not support masks`)
     }
 
-    const briefPrompt = brief ? composeImageBrief(brief, rawPrompt) : undefined
+    const briefPrompt = brief ? composeImageBrief(brief, rawPrompt, contentLanguage) : undefined
     const composedPrompt = targetAssetType === 'character_avatar'
-      ? `${briefPrompt ?? rawPrompt.trim()}\n构图:肩部以上的角色头像,面部占据画面主体,清晰呈现五官、脸型、发型与辨识特征,不要生成全身像。避免前景道具、装饰物或大面积发饰遮挡面部，五官与辨识特征须完整可见。`
+      ? `${briefPrompt ?? rawPrompt.trim()}\n${AVATAR_COMPOSITION_NOTE[composePromptLanguage(contentLanguage)]}`
       : briefPrompt
     let mask: { mimeType: string; data: Buffer } | undefined
     if (maskAssetId) {
@@ -334,6 +353,7 @@ export class ImageGenService implements GenJobAdvancer {
       options,
       ...(refId ? { refId } : {}),
       ...(brief ? { brief } : {}),
+      ...(contentLanguage ? { contentLanguage } : {}),
       ...(composedPrompt !== undefined ? { composedPrompt } : {}),
       ...(binding ? { binding } : {}),
     }

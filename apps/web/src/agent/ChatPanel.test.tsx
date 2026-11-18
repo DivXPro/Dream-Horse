@@ -48,7 +48,7 @@ beforeEach(async () => {
 function makeRuntime(fetchFn: typeof fetch): AppRuntime {
   return {
     dramaId: 'dreamloom',
-    session: { getEpisodeIds: () => [] } as never,
+    session: { getEpisodeIds: () => [], getContentLanguage: () => 'en' } as never,
     entityStore: undefined as never,
     assetStore: undefined as never,
     persistence: undefined as never,
@@ -119,6 +119,25 @@ function typeAndSend(text: string) {
 }
 
 describe('ChatPanel', () => {
+  test('chat 请求携带从剧本推导出的内容语言', async () => {
+    let chatBody: Record<string, unknown> | null = null
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/agent/chat')) {
+        chatBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+        return sseChatResponse()
+      }
+      if (url.includes('/messages')) return jsonResponse({ messages: [] })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+    renderPanel(fetchFn)
+    await screen.findByPlaceholderText(/梳理故事与分镜/)
+    typeAndSend('自动分镜')
+    await findAssistantText('你好')
+    expect((chatBody as Record<string, unknown> | null)?.contentLanguage).toBe('en')
+  })
+
   test('composer invites creative work instead of document operations', async () => {
     const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)

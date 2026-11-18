@@ -5,6 +5,7 @@
  * browser, absolute in tests), dramaId is path-encoded.
  */
 
+import type { DramaContentLanguage } from '@dreamloom/script-core'
 import type { VideoBrief } from './brief'
 
 export type VideoGenJobStatus =
@@ -30,6 +31,8 @@ export type VideoGenJobRequest = {
   seed?: number
   /** Structured materials submitted with the job (v2). */
   brief?: VideoBrief
+  /** Language of the drama's creative content; localizes the composed prompt. */
+  contentLanguage?: DramaContentLanguage
   /** The final prompt the composer produced and the provider received. */
   composedPrompt?: string
   /** Which composer produced composedPrompt ('template' | 'minimax-chat'). */
@@ -159,6 +162,8 @@ export type CreateVideoJobBody = {
   provider?: string
   model?: string
   prompt: string
+  /** Language of the drama's creative content; localizes the composed prompt. */
+  contentLanguage?: DramaContentLanguage
   mode?: 'text_to_video' | 'image_to_video'
   shotId?: string
   aspectRatio?: string

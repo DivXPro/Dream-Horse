@@ -407,8 +407,8 @@ describe('image-gen routes', () => {
       expect(seenPrompt).toContain('美术风格:黑色电影')
       expect(seenPrompt).toContain('场景:旧货码头')
       expect(seenPrompt).toContain('角色:林萧、周正')
-      expect(seenPrompt).toContain('镜头1:海浪拍打码头')
-      expect(seenPrompt).toContain('镜头2:灯塔亮起')
+      expect(seenPrompt).toContain('镜头 1:海浪拍打码头')
+      expect(seenPrompt).toContain('镜头 2:灯塔亮起')
       expect(seenPrompt).toContain('内容:整卷分镜定稿')
     } finally {
       await recApp.close()
@@ -428,6 +428,30 @@ describe('image-gen routes', () => {
     expect(request.refId).toBeUndefined()
     expect(request.brief).toBeUndefined()
     expect(request.composedPrompt).toBeUndefined()
+  })
+
+  test('contentLanguage selects English image-composer scaffolding', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/dramas/w1/image-gen/jobs',
+      payload: {
+        ...jobBody,
+        targetAssetType: 'storyboard_shot',
+        prompt: 'Lin enters the harbor office',
+        contentLanguage: 'en',
+        brief: { artStyle: 'Noir', location: 'Harbor', characters: ['Lin'], shots: ['Wide shot'] },
+      },
+    })
+    expect(res.statusCode).toBe(200)
+    const { request } = res.json().job
+    expect(request.contentLanguage).toBe('en')
+    expect(request.composedPrompt).toBe([
+      'Art style:Noir',
+      'Location:Harbor',
+      'Characters:Lin',
+      'Shot 1:Wide shot',
+      'Content:Lin enters the harbor office',
+    ].join('\n'))
   })
 
   test('invalid refId / brief → INVALID_BODY', async () => {

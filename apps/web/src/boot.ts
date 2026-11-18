@@ -12,6 +12,7 @@ import type {
   EntityStore,
   PersistenceHandle,
   DramaSession,
+  DramaContentLanguage,
   DramaMedium,
 } from '@dreamloom/script-core'
 import type { TFunction } from 'i18next'
@@ -30,8 +31,8 @@ export type AppBoot = {
   entityStore: EntityStore
   assetStore: AssetStore
   persistence: PersistenceHandle
-  videoGen: { baseUrl: string; dramaId: string; fetchFn: typeof fetch }
-  imageGen: { baseUrl: string; dramaId: string; fetchFn: typeof fetch }
+  videoGen: { baseUrl: string; dramaId: string; fetchFn: typeof fetch; contentLanguage: () => DramaContentLanguage | undefined }
+  imageGen: { baseUrl: string; dramaId: string; fetchFn: typeof fetch; contentLanguage: () => DramaContentLanguage | undefined }
   agent: { baseUrl: string; dramaId: string; fetchFn: typeof fetch }
   /** Script-history capture, subscribed to this boot's session by the time boot returns. */
   history: HistoryRecorder
@@ -157,8 +158,8 @@ export async function bootApp(
     entityStore,
     assetStore,
     persistence,
-    videoGen: { baseUrl: API_BASE, dramaId, fetchFn },
-    imageGen: { baseUrl: API_BASE, dramaId, fetchFn },
+    videoGen: { baseUrl: API_BASE, dramaId, fetchFn, contentLanguage: () => session.getContentLanguage() },
+    imageGen: { baseUrl: API_BASE, dramaId, fetchFn, contentLanguage: () => session.getContentLanguage() },
     agent,
     history,
     dispose,

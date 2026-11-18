@@ -219,12 +219,19 @@ describe('agent routes', () => {
       const withCtx = await local.inject({
         method: 'POST',
         url: `/api/dramas/${WS}/agent/chat`,
-        payload: { sessionId: session.id, messages, context: '用户正在「写作」视图,编辑剧本《暗河》' },
+        payload: {
+          sessionId: session.id,
+          messages,
+          context: '用户正在「写作」视图,编辑剧本《暗河》',
+          contentLanguage: 'en',
+        },
       })
       expect(withCtx.statusCode).toBe(200)
       expect(capturedSystem).toContain('用户当前状态')
       expect(capturedSystem).toContain('《暗河》')
       expect(capturedSystem).toContain('系统操作指南') // 技能文档仍在
+      expect(capturedSystem).toContain('创作内容语言')
+      expect(capturedSystem).toContain('英文（English）')
 
       const withoutCtx = await local.inject({
         method: 'POST',
@@ -233,6 +240,7 @@ describe('agent routes', () => {
       })
       expect(withoutCtx.statusCode).toBe(200)
       expect(capturedSystem).not.toContain('用户当前状态')
+      expect(capturedSystem).not.toContain('创作内容语言')
 
       const badCtx = await local.inject({
         method: 'POST',
@@ -240,6 +248,13 @@ describe('agent routes', () => {
         payload: { sessionId: session.id, messages, context: 123 },
       })
       expect(badCtx.statusCode).toBe(400)
+
+      const badLanguage = await local.inject({
+        method: 'POST',
+        url: `/api/dramas/${WS}/agent/chat`,
+        payload: { sessionId: session.id, messages, contentLanguage: 'fr' },
+      })
+      expect(badLanguage.statusCode).toBe(400)
     } finally {
       await local.close()
     }

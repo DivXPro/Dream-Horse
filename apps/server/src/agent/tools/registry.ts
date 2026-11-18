@@ -1,4 +1,5 @@
 import type { Tool } from 'ai'
+import type { DramaContentLanguage } from '@dreamloom/script-core'
 import type { Db } from '../../db/index.js'
 import type { EventBus } from '../../realtime/event-bus.js'
 import type { ObjectStorage } from '../../storage/types.js'
@@ -27,6 +28,8 @@ export type AgentToolContext = {
   videoGen: VideoGenEnvConfig
   /** 当前请求的语言环境:决定工具 description 与错误文案的语言。 */
   locale: AgentLocale
+  /** 剧目创作内容的语言:与界面/聊天语言分开,传给生成类工具。 */
+  contentLanguage?: DramaContentLanguage
   /** 实体变更广播总线:生成类工具构造的 service 经它在回填后通知客户端。
    *  可选——不触碰生成链路的工具测试可省略;生产装配点(agent.ts)必传。 */
   events?: EventBus

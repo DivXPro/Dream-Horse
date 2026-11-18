@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { DramaContentLanguage } from '@dreamloom/script-core'
 import {
   createAgentJob,
   createImageJob,
@@ -40,6 +41,8 @@ export type ImageGenClientConfig = {
   baseUrl: string
   dramaId: string
   fetchFn?: typeof fetch
+  /** Reads the current drama language at submission time. */
+  contentLanguage?: () => DramaContentLanguage | undefined
 }
 
 /**
@@ -134,7 +137,13 @@ export function useImageGenJobs(config: ImageGenClientConfig | null) {
     setJobs((prev) => [optimistic, ...prev])
     try {
       const submit = options?.agent === false ? createImageJob : createAgentJob
-      const job = await submit(c.baseUrl, c.dramaId, body, c.fetchFn ?? fetch)
+      const contentLanguage = c.contentLanguage?.()
+      const job = await submit(
+        c.baseUrl,
+        c.dramaId,
+        contentLanguage ? { ...body, contentLanguage } : body,
+        c.fetchFn ?? fetch,
+      )
       setJobs((prev) => [job, ...prev.filter((item) => item.id !== optimistic.id && item.id !== job.id)])
       return job
     } catch (err) {

@@ -209,15 +209,21 @@ function ChatSurface({
       // ai v7: the return type is `{ body, headers?, credentials?, api? }` and
       // this repo enables exactOptionalPropertyTypes, so spreading the input
       // `...rest` (headers: HeadersInit | undefined) fails tsc — body alone suffices.
-      prepareSendMessagesRequest: async ({ body, messages }) => ({
-        body: {
-          ...body,
-          sessionId: await getSessionId(),
-          messages,
-          // 用户当前操作状态(编辑哪个剧目/场景/视图),服务端拼入 system prompt。
-          ...(contextText ? { context: contextText } : {}),
-        },
-      }),
+      prepareSendMessagesRequest: async ({ body, messages }) => {
+        // 剧本语言是剧目的创作语言基准:每次发送都从当前 CRDT 现算,
+        // 不缓存,避免剧本改语言后还沿用旧值。
+        const contentLanguage = runtime.session?.getContentLanguage?.()
+        return {
+          body: {
+            ...body,
+            sessionId: await getSessionId(),
+            messages,
+            // 用户当前操作状态(编辑哪个剧目/场景/视图),服务端拼入 system prompt。
+            ...(contextText ? { context: contextText } : {}),
+            ...(contentLanguage ? { contentLanguage } : {}),
+          },
+        }
+      },
     }),
     onToolCall: async ({ toolCall }) => {
       // ai v7 invokes onToolCall for server-executed tools as well (there is

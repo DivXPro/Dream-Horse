@@ -59,6 +59,31 @@ describe('templateCompose', () => {
     expect(prompt).toBe('内容:raw\n画幅 16:9,时长约 5 秒。')
   })
 
+  it('uses English scaffolding for an English screenplay without translating its creative text', () => {
+    const { prompt } = templateCompose({
+      contentLanguage: 'en',
+      brief: {
+        ...fullBrief,
+        artStyle: 'Noir',
+        shots: [{ text: 'Waves strike the pier', durationSec: 5 }],
+        references: ['Location scouting image'],
+      },
+      prompt: 'She throws the file onto the table',
+      durationSec: 5,
+      aspectRatio: '16:9',
+    })
+    expect(prompt).toContain('Art style:Noir')
+    expect(prompt).toContain('Location:会议室,落地玻璃窗,长桌')
+    expect(prompt).toContain('Characters:林晚,短发,黑色西装,Styling:冷色调妆容,CEO')
+    expect(prompt).toContain('Reference image 1:Location scouting image')
+    expect(prompt).toContain('Camera:推 camera movement,中景,平视,35mm')
+    expect(prompt).toContain('Shot list:1 shot, 5s total.')
+    expect(prompt).toContain('Content:She throws the file onto the table')
+    expect(prompt).toContain('Aspect ratio 16:9, Duration approx. 5s.')
+    expect(prompt).not.toContain('美术风格:')
+    expect(prompt).not.toContain('内容:')
+  })
+
   it('clamps over-long prompts to the cap', () => {
     const huge = '长'.repeat(5000)
     const { prompt } = templateCompose({
@@ -120,7 +145,7 @@ describe('templateCompose', () => {
       },
       prompt: '生成一整卷', durationSec: 5, aspectRatio: '16:9',
     })
-    expect(prompt).toContain('参考图1:场地「码头」堪景图\n参考图2:角色「林晚」形象图')
+    expect(prompt).toContain('参考图 1:场地「码头」堪景图\n参考图 2:角色「林晚」形象图')
     expect(prompt).toContain('规划说明:缺少参考图:道具未配置')
     expect(prompt).not.toContain('关键帧')
   })
@@ -179,6 +204,23 @@ describe('createMiniMaxChatComposer', () => {
     })
     await composer.compose(input)
     expect(seenUrl).toBe('https://api.minimax.io/v1/chat/completions')
+  })
+
+  it('overrides the Chinese LLM-composer contract for English creative content', async () => {
+    let seenBody: { messages: { role: string; content: string }[] } | undefined
+    const composer = createMiniMaxChatComposer({
+      apiKey: 'k',
+      fetchFn: (async (_url: unknown, init?: RequestInit) => {
+        seenBody = JSON.parse(String(init?.body))
+        return new Response(JSON.stringify({ choices: [{ message: { content: 'A continuous English prompt' } }] }), { status: 200 })
+      }) as unknown as typeof fetch,
+    })
+    await composer.compose({ ...input, contentLanguage: 'en' })
+    expect(seenBody?.messages[0]?.content).toContain('Language override')
+    expect(seenBody?.messages[0]?.content).toContain('entirely in English')
+    const userPayload = JSON.parse(seenBody?.messages[1]?.content ?? '{}') as Record<string, unknown>
+    expect(userPayload['输出语言']).toBe('English')
+    expect(userPayload['草稿']).toContain('Content:林晚摔文件')
   })
 
   it('falls back to the template draft on non-2xx', async () => {

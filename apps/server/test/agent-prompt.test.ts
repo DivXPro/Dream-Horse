@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, test, vi } from 'vitest'
-import { buildAgentSystemPrompt } from '../src/agent/prompt.js'
+import { buildAgentSystemPrompt, buildContentLanguageDirective } from '../src/agent/prompt.js'
 
 describe('buildAgentSystemPrompt', () => {
   test('real skills dir: persona + two guides + storyboarding metadata only', () => {
@@ -178,5 +178,23 @@ describe('localized agent prompts', () => {
     } finally {
       warn.mockRestore()
     }
+  })
+})
+
+describe('content language directive', () => {
+  test('zh-CN names the script language and lets only an explicit user request override it', () => {
+    const directive = buildContentLanguageDirective('zh-CN', 'en')
+    expect(directive).toContain('创作内容语言')
+    expect(directive).toContain('英文（English）')
+    expect(directive).toContain('分镜描述')
+    expect(directive).toContain('用户的操作指令、对话语言或界面语言不得改变')
+    expect(directive).toContain('用户明确要求')
+  })
+
+  test('en describes an unidentified Latin-script screenplay without naming it English', () => {
+    const directive = buildContentLanguageDirective('en', 'latin')
+    expect(directive).toContain('a Latin-script language')
+    expect(directive).toContain('the language of creative content')
+    expect(directive).not.toContain('written primarily in English')
   })
 })

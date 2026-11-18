@@ -644,3 +644,21 @@ test('locale=en joins two planner anchor labels with English punctuation', async
   )
   expect(system).not.toContain('、')
 })
+
+test('contentLanguage constrains the normalized creative prompt independently of UI locale', async () => {
+  const { model, calls } = captureModel([toolCallStep({ prompt: 'Lin Xiao runs across the pier.' }), textStep('ok')])
+  const plan = new AgentVideoPlanner({
+    db,
+    storage: storage(),
+    videoGen: fakeVideoGen(),
+    llm: {
+      providers: new Map([['mock', { id: 'mock', capabilities: { models: ['mock'], toolCalling: true }, model: () => model }]]),
+      defaultProvider: 'mock',
+    },
+    planTimeoutMs: 2000,
+  })
+  const job = await plan.createAgentJob(WS, rollBody({ contentLanguage: 'en' }), 'zh-CN')
+  expect(messageTexts(calls[0]!.prompt, 'system')).toContain('submit_video_job.prompt 必须完全使用English')
+  expect((job.request as { contentLanguage?: string }).contentLanguage).toBe('en')
+  expect((job.request as { composedPrompt?: string }).composedPrompt).toBe('Lin Xiao runs across the pier.')
+})

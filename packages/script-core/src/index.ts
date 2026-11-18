@@ -44,6 +44,12 @@ export type {
   EntityStats,
   LocationStats,
 } from './entity-stats.js'
+export {
+  DRAMA_CONTENT_LANGUAGES,
+  detectDramaContentLanguage,
+  isDramaContentLanguage,
+} from './language.js'
+export type { DramaContentLanguage } from './language.js'
 export { COMPACTION_UPDATE_BYTES, COMPACTION_UPDATE_COUNT, shouldCompact } from './storage/compactor.js'
 export { DramaNotFoundError, DramaSnapshotInvalidError } from './errors.js'
 export {

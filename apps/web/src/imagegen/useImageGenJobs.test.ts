@@ -145,6 +145,24 @@ describe('useImageGenJobs optimistic createJob', () => {
     expect(result.current.stateForRef('character_001').assetId).toBe('asset_1')
   })
 
+  test('reads the drama content language at submission time', async () => {
+    const { fetchFn, calls } = mockFetch((url) => {
+      if (url.includes('/providers')) return Promise.resolve({ status: 200, json: { providers: [], defaultProvider: null } })
+      if (url.includes('/jobs?')) return Promise.resolve({ status: 200, json: { jobs: [] } })
+      if (url.endsWith('/image-gen/agent-jobs')) return Promise.resolve({ status: 200, json: { job: succeededJob } })
+      return Promise.reject(new Error(`unexpected request: ${url}`))
+    })
+    const contentLanguage = vi.fn(() => 'en' as const)
+    const { result } = renderHook(() => useImageGenJobs({ ...CONFIG, fetchFn, contentLanguage }))
+    await waitFor(() => expect(result.current.stateForRef('character_001').activeJob).toBeNull())
+    await act(async () => {
+      await result.current.createJob(BODY)
+    })
+    const post = calls.find((call) => call.url.endsWith('/image-gen/agent-jobs'))
+    expect(JSON.parse(String(post?.init?.body))).toMatchObject({ ...BODY, contentLanguage: 'en' })
+    expect(contentLanguage).toHaveBeenCalledOnce()
+  })
+
   test('failed POST removes the optimistic entry and rethrows', async () => {
     const { fetchFn } = mockFetch((url) => {
       if (url.includes('/providers')) return Promise.resolve({ status: 200, json: { providers: [], defaultProvider: null } })

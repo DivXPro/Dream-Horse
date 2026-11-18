@@ -787,6 +787,54 @@ describe('video-gen routes', () => {
     expect(request.brief).toBeUndefined()
   })
 
+  test('contentLanguage reaches the video composer and is persisted for audit', async () => {
+    let seenPrompt = ''
+    const recording: VideoGenProvider = {
+      ...fakeAsyncProvider('rec-language'),
+      async generate(request) {
+        seenPrompt = request.prompt
+        return { kind: 'pending', providerTaskId: 'language_task' }
+      },
+    }
+    const languageDir = mkdtempSync(join(tmpdir(), 'dreamloom-videogen-language-'))
+    const languageApp = await buildServer({
+      dbPath: ':memory:',
+      assetStorage: createLocalObjectStorage(languageDir),
+      videoGen: {
+        providers: new Map([['rec-language', recording]]),
+        defaultProvider: 'rec-language',
+        frameExtractor: async () => null,
+      },
+    })
+    await registerTestDramas(languageApp, ['w-language'])
+    try {
+      const res = await languageApp.inject({
+        method: 'POST',
+        url: '/api/dramas/w-language/video-gen/jobs',
+        payload: {
+          ...jobBody,
+          prompt: 'She throws the file onto the table',
+          contentLanguage: 'en',
+          brief: {
+            shotDescription: 'She throws the file onto the table',
+            camera: { movement: 'push in', framing: 'medium shot' },
+            characters: [{ name: 'Lin', appearance: 'short hair, black suit' }],
+            location: { name: 'Meeting room', description: 'glass wall' },
+          },
+        },
+      })
+      expect(res.statusCode).toBe(200)
+      expect(seenPrompt).toContain('Location:Meeting room,glass wall')
+      expect(seenPrompt).toContain('Camera:push in camera movement,medium shot')
+      expect(seenPrompt).toContain('Content:She throws the file onto the table')
+      expect(seenPrompt).not.toContain('场景:')
+      expect(res.json().job.request.contentLanguage).toBe('en')
+    } finally {
+      await languageApp.close()
+      rmSync(languageDir, { recursive: true, force: true })
+    }
+  })
+
   test('invalid brief → INVALID_BODY', async () => {
     const tooMany = {
       shotDescription: 'x',
