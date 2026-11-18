@@ -82,10 +82,10 @@ export const dramaResourceRefPartSchema = z
         if (data.anchor !== undefined && data.role !== 'mention') {
           ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'anchor is only allowed on mention parts' })
         }
-        if (data.role === 'mention' && data.anchor === undefined) {
+        if (data.role === 'mention' && (data.anchor === undefined || data.anchor.trim() === '')) {
           ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'mention requires a matching anchor' })
         }
-        if ((data.role === 'context' || data.role === 'mention') && data.ref.snapshot.label === '') {
+        if ((data.role === 'context' || data.role === 'mention') && data.ref.snapshot.label.trim() === '') {
           ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'context and mention parts require a nonempty snapshot label' })
         }
       }),
@@ -128,7 +128,6 @@ const productionNodeSchema = z
     sceneId: z.string().min(1).max(200),
     rollId: z.string().min(1).max(200),
   })
-  .strict()
 
 const PRODUCTION_NODE_KIND: Partial<Record<string, DramaResourceRefKind>> = {
   location: 'location',
@@ -141,23 +140,25 @@ export function resourceRefFromProductionNode(input: unknown): DramaResourceRefP
   const parsed = productionNodeSchema.safeParse(input)
   if (!parsed.success) return null
   const { nodeType, label, entityId, episodeId, sceneId, rollId } = parsed.data
-  if (!entityId) return null
   const kind = PRODUCTION_NODE_KIND[nodeType]
   if (!kind) return null
+  if (label === undefined || label.trim() === '') return null
+  const id = kind === 'production-roll' ? (entityId ?? rollId) : entityId
+  if (!id) return null
 
   const ref: DramaResourceRef = {
     v: 1,
     kind,
-    id: entityId,
+    id,
     ...(kind === 'production-roll' ? { episodeId, sceneId, rollId } : {}),
-    snapshot: { label: label ?? '' },
+    snapshot: { label },
   }
 
   return {
     type: 'data-resource-ref',
     data: {
       role: 'context',
-      groupId: `production-node:${entityId}`,
+      groupId: `production-node:${id}`,
       ref,
     },
   }

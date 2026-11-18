@@ -69,17 +69,32 @@ describe('drama resource reference protocol', () => {
     }).success).toBe(false)
   })
 
-  test('legacy production roll metadata becomes a context part', () => {
-    expect(resourceRefFromProductionNode({
-      type: 'production-node', nodeType: 'roll', entityId: 'proll_001',
+  test('legacy production roll metadata becomes a valid context part', () => {
+    const viaEntity = resourceRefFromProductionNode({
+      type: 'production-node', nodeType: 'roll', entityId: 'proll_001', label: '第一卷',
       episodeId: 'episode_001', sceneId: 'scene_001', rollId: 'proll_001',
-    })).toMatchObject({
+    })
+    expect(viaEntity).toMatchObject({
       type: 'data-resource-ref',
       data: {
         role: 'context', groupId: 'production-node:proll_001',
-        ref: { kind: 'production-roll', id: 'proll_001', snapshot: { label: '' } },
+        ref: { kind: 'production-roll', id: 'proll_001', snapshot: { label: '第一卷' } },
       },
     })
+    expect(parseDramaResourceRefPart(viaEntity)).toEqual(viaEntity)
+
+    const viaRollId = resourceRefFromProductionNode({
+      type: 'production-node', nodeType: 'roll', label: '第一卷',
+      episodeId: 'episode_001', sceneId: 'scene_001', rollId: 'proll_001',
+    })
+    expect(viaRollId).toMatchObject({
+      type: 'data-resource-ref',
+      data: {
+        role: 'context', groupId: 'production-node:proll_001',
+        ref: { kind: 'production-roll', id: 'proll_001', snapshot: { label: '第一卷' } },
+      },
+    })
+    expect(parseDramaResourceRefPart(viaRollId)).toEqual(viaRollId)
   })
 
   test.each<[string, DramaResourceRef]>([
@@ -148,6 +163,41 @@ describe('drama resource reference protocol', () => {
     }).success).toBe(false)
   })
 
+  test('context and mention labels reject whitespace-only values', () => {
+    const ref = (label: string): DramaResourceRef => ({
+      v: 1, kind: 'scene', id: 'scene_001', episodeId: 'episode_001', snapshot: { label },
+    })
+    expect(dramaResourceRefPartSchema.safeParse({
+      type: 'data-resource-ref', data: { role: 'context', groupId: 'g', ref: ref('   ') },
+    }).success).toBe(false)
+    expect(dramaResourceRefPartSchema.safeParse({
+      type: 'data-resource-ref', data: { role: 'mention', groupId: 'g', anchor: 'abc', ref: ref('   ') },
+    }).success).toBe(false)
+  })
+
+  test('mention anchor rejects empty and whitespace-only values', () => {
+    const ref: DramaResourceRef = {
+      v: 1, kind: 'scene', id: 'scene_001', episodeId: 'episode_001', snapshot: { label: 'ok' },
+    }
+    expect(dramaResourceRefPartSchema.safeParse({
+      type: 'data-resource-ref', data: { role: 'mention', groupId: 'g', anchor: '', ref },
+    }).success).toBe(false)
+    expect(dramaResourceRefPartSchema.safeParse({
+      type: 'data-resource-ref', data: { role: 'mention', groupId: 'g', anchor: '   ', ref },
+    }).success).toBe(false)
+  })
+
+  test('labels preserve surrounding whitespace', () => {
+    const part = {
+      type: 'data-resource-ref',
+      data: {
+        role: 'context', groupId: 'g',
+        ref: { v: 1, kind: 'scene', id: 'scene_001', episodeId: 'episode_001', snapshot: { label: '  码头  ' } },
+      },
+    }
+    expect(dramaResourceRefPartSchema.parse(part).data.ref.snapshot.label).toBe('  码头  ')
+  })
+
   test('result parts may start with an empty label for live resolution', () => {
     const ref: DramaResourceRef = {
       v: 1, kind: 'scene', id: 'scene_001', episodeId: 'episode_001', snapshot: { label: '' },
@@ -184,6 +234,23 @@ describe('drama resource reference protocol', () => {
         ref: { kind: nodeType, id: entityId, snapshot: { label } },
       },
     })
+  })
+
+  test('legacy converter returns null without a usable label', () => {
+    const node = {
+      type: 'production-node', nodeType: 'location', entityId: 'location_001',
+      episodeId: 'episode_001', sceneId: 'scene_001', rollId: 'proll_001',
+    }
+    expect(resourceRefFromProductionNode({ ...node })).toBeNull()
+    expect(resourceRefFromProductionNode({ ...node, label: '' })).toBeNull()
+    expect(resourceRefFromProductionNode({ ...node, label: '   ' })).toBeNull()
+  })
+
+  test('legacy converter tolerates extra fields like the server schema', () => {
+    expect(resourceRefFromProductionNode({
+      type: 'production-node', nodeType: 'location', label: '旧货码头', entityId: 'location_001',
+      episodeId: 'episode_001', sceneId: 'scene_001', rollId: 'proll_001', blockType: 'heading', extra: true,
+    })).not.toBeNull()
   })
 
   test('legacy converter leaves non-resource nodes and malformed input alone', () => {
