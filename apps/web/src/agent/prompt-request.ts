@@ -12,6 +12,11 @@ export type AgentNodeReference = {
 
 export type AgentPromptRequest = {
   text: string
+  /**
+   * Migration bridge: character/prop/location/roll nodes also become visible,
+   * persistent `data-resource-ref` user context parts. Image/text/shoot stay
+   * legacy hidden metadata; this array remains for the existing read path.
+   */
   references?: AgentNodeReference[] | undefined
   /**
    * Structured context the transcript does not render. Each entry becomes a

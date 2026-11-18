@@ -21,6 +21,21 @@ import type { HistoryBatchSummary } from './history/api.js'
 import { AppRuntimeContext } from '../runtime.js'
 import type { AppRuntime } from '../runtime.js'
 import { createTestRuntime } from '../../test/helpers.js'
+import { AGENT_PROMPT_EVENT } from './prompt-request.js'
+import type { AgentPromptRequest } from './prompt-request.js'
+import { ProductionFlowContext } from '../production/flow-context.js'
+import type { ProductionFlowContextValue } from '../production/flow-context.js'
+import { RollFlowNode } from '../production/nodes.js'
+import { ReactFlow } from '@xyflow/react'
+
+vi.mock('@xyflow/system', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>()
+  return {
+    ...actual,
+    getNodeDimensions: () => ({ width: 760, height: 300 }),
+    getViewportForBounds: () => ({ x: 0, y: 0, zoom: 1 }),
+  }
+})
 
 vi.mock('sonner', () => ({
   toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
@@ -756,14 +771,14 @@ describe('ChatPanel', () => {
     )
   })
 
-  test('隐性节点引用只进入消息 metadata,聊天文本与界面不显示节点 ID', async () => {
+  test('胶片节点引用同时进入持久化资源 part 与兼容 metadata', async () => {
     let chatBody: Record<string, unknown> | null = null
     let savedBody: Record<string, unknown> | null = null
     const reference = {
       type: 'production-node',
-      nodeType: 'location',
-      label: '旧货码头',
-      entityId: 'location_001',
+      nodeType: 'roll',
+      label: '胶片 2',
+      entityId: 'roll_001',
       episodeId: 'episode_001',
       sceneId: 'scene_001',
       rollId: 'roll_001',
@@ -797,12 +812,120 @@ describe('ChatPanel', () => {
     await findAssistantText('已调整')
     await waitFor(() => expect(chatBody).not.toBeNull())
     const messages = (chatBody as unknown as Record<string, unknown>).messages as UIMessage[]
-    expect(messages.at(-1)?.parts).toEqual([{ type: 'text', text: '调整氛围' }])
+    const resourcePart = {
+      type: 'data-resource-ref',
+      data: {
+        role: 'context',
+        groupId: 'production-node:roll_001',
+        ref: {
+          v: 1,
+          kind: 'production-roll',
+          id: 'roll_001',
+          episodeId: 'episode_001',
+          sceneId: 'scene_001',
+          rollId: 'roll_001',
+          snapshot: { label: '胶片 2' },
+        },
+      },
+    }
+    expect(messages.at(-1)?.parts).toEqual([{ type: 'text', text: '调整氛围' }, resourcePart])
     expect(messages.at(-1)?.metadata).toEqual({ references: [reference] })
-    expect(screen.queryByText(/location_001/)).toBeNull()
+    expect(screen.queryByText(/roll_001/)).toBeNull()
     await waitFor(() => expect(savedBody).not.toBeNull())
     const savedMessages = (savedBody as unknown as Record<string, unknown>).messages as UIMessage[]
     expect(savedMessages[0]?.metadata).toEqual({ references: [reference] })
+    expect(savedMessages[0]?.parts).toContainEqual(resourcePart)
+  })
+
+  test('图片文本与拍摄节点保留 legacy metadata,不生成空资源上下文', async () => {
+    const references = (['image', 'text', 'shoot'] as const).map((nodeType) => ({
+      type: 'production-node' as const,
+      nodeType,
+      entityId: `${nodeType}_001`,
+      episodeId: 'episode_001',
+      sceneId: 'scene_001',
+      rollId: 'roll_001',
+    }))
+    let chatBody: Record<string, unknown> | null = null
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/agent/chat')) {
+        chatBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+        return sseChatResponse('已调整')
+      }
+      if (url.includes('/messages') && init?.method === 'PUT') return new Response(null, { status: 204 })
+      if (url.includes('/messages')) return jsonResponse({ messages: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+    render(
+      <AppRuntimeContext.Provider value={makeRuntime(fetchFn)}>
+        <ChatPanel
+          agent={{ baseUrl: '/api', dramaId: 'dreamloom', fetchFn }}
+          sessionId="s1"
+          ensureSession={vi.fn(async () => ({ id: 's1' }))}
+          activateSession={vi.fn()}
+          pendingPrompt={{ text: '调整氛围', references }}
+        />
+      </AppRuntimeContext.Provider>,
+    )
+    await findAssistantText('已调整')
+    await waitFor(() => expect(chatBody).not.toBeNull())
+    const messages = (chatBody as unknown as Record<string, unknown>).messages as UIMessage[]
+    expect(messages.at(-1)?.parts).toEqual([{ type: 'text', text: '调整氛围' }])
+    expect(messages.at(-1)?.metadata).toEqual({ references })
+  })
+
+  test('真实胶片节点用当前序号名称与 roll.id 发起资源上下文', async () => {
+    const prompts: AgentPromptRequest[] = []
+    const onPrompt = (event: Event) => prompts.push((event as CustomEvent<AgentPromptRequest>).detail)
+    window.addEventListener(AGENT_PROMPT_EVENT, onPrompt)
+    const roll = {
+      id: 'proll_001',
+      episodeId: 'episode_001',
+      sceneId: 'scene_001',
+      order: 1,
+      shots: [],
+      createdAt: 1,
+    }
+    const flow = {
+      currentRoll: {
+        roll,
+        index: 2,
+        shots: [],
+        video: { versions: [], activeJob: null },
+        prevLastFrameAssetId: null,
+        isFirstRoll: false,
+      },
+      scene: { episodeId: 'episode_001', sceneId: 'scene_001' },
+      scriptShots: [],
+      session: {},
+      nearNodeId: null,
+      connecting: false,
+    } as unknown as ProductionFlowContextValue
+    try {
+      render(
+        <ProductionFlowContext.Provider value={flow}>
+          <ReactFlow nodes={[{ id: 'roll-node', type: 'roll', position: { x: 0, y: 0 }, width: 760, height: 300, selected: true, data: {} }]} nodeTypes={{ roll: RollFlowNode }} />
+        </ProductionFlowContext.Provider>,
+      )
+      fireEvent.click(screen.getByRole('button', { name: '与 Agent 讨论' }))
+      fireEvent.change(screen.getByLabelText('发送给 Agent 的消息'), { target: { value: '调整这一卷' } })
+      fireEvent.click(screen.getByRole('button', { name: '发送到 Agent' }))
+      expect(prompts).toEqual([{
+        text: '调整这一卷',
+        references: [{
+          type: 'production-node',
+          nodeType: 'roll',
+          label: '胶片 2',
+          entityId: 'proll_001',
+          episodeId: 'episode_001',
+          sceneId: 'scene_001',
+          rollId: 'proll_001',
+        }],
+      }])
+    } finally {
+      window.removeEventListener(AGENT_PROMPT_EVENT, onPrompt)
+    }
   })
 
   test('待发消息的 data 负载作为 data part 发给服务端,但不渲染', async () => {

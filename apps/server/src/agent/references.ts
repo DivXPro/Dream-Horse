@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { UIMessage } from 'ai'
+import { parseDramaResourceRefPart } from '@dreamloom/script-core'
 
 const productionNodeReferenceSchema = z.object({
   type: z.literal('production-node'),
@@ -57,6 +58,33 @@ function pastedTextBlocks(parts: UIMessage['parts']): string[] {
   })
 }
 
+function resourceContextLines(parts: UIMessage['parts']): string[] {
+  const lines: string[] = []
+  for (const part of parts) {
+    if (lines.length === 8) break
+    const parsed = parseDramaResourceRefPart(part)
+    if (parsed === null || parsed.data.role !== 'context') continue
+    const ref = parsed.data.ref
+    const compact = (value: string) => value.replace(/\s+/g, ' ').trim()
+    const idLabel = ref.kind === 'scene'
+      ? 'sceneId'
+      : ref.kind === 'episode'
+        ? 'episodeId'
+        : ref.kind === 'production-roll'
+          ? 'rollId'
+          : 'id'
+    const ids = [
+      `type=${ref.kind}`,
+      `${idLabel}=${compact(ref.id)}`,
+      ...(ref.episodeId === undefined || idLabel === 'episodeId' ? [] : [`episodeId=${compact(ref.episodeId)}`]),
+      ...(ref.sceneId === undefined || idLabel === 'sceneId' ? [] : [`sceneId=${compact(ref.sceneId)}`]),
+      ...(ref.rollId === undefined || idLabel === 'rollId' ? [] : [`rollId=${compact(ref.rollId)}`]),
+    ]
+    lines.push(`- ${ids.join(', ')}, 名称=${compact(ref.snapshot.label)}`)
+  }
+  return lines
+}
+
 /** 一行一个锚点；预览压成单行，免得把「一行一条」的格式撑破。 */
 function selectionLines(parts: UIMessage['parts']): string[] {
   const lines: string[] = []
@@ -91,6 +119,13 @@ export function injectAgentReferences(messages: UIMessage[]): UIMessage[] {
       injected.push({
         type: 'text',
         text: `[本条消息引用的制片画布节点;仅供理解上下文,不要复述内部 ID]\n${JSON.stringify(parsed.data)}`,
+      })
+    }
+    const resources = resourceContextLines(message.parts)
+    if (resources.length > 0) {
+      injected.push({
+        type: 'text',
+        text: `[本条消息引用的剧作资源;仅供理解上下文,不要复述内部 ID]\n${resources.join('\n')}`,
       })
     }
     const selection = selectionLines(message.parts)
