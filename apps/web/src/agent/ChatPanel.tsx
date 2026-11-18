@@ -575,8 +575,8 @@ function ChatSurface({
     if (busy || sentPendingPrompt.current === pendingPrompt) return
     sentPendingPrompt.current = pendingPrompt
     const request = typeof pendingPrompt === 'string' ? { text: pendingPrompt } : pendingPrompt
-    // 隐性结构化上下文(如选区引用)按 `data-<key>` part 随消息发出:转录里不渲染
-    // (MessageList 只画 text/file),但会进请求体与落库的会话记录。
+    // 结构化上下文按 `data-<key>` part 随消息发出:选区等保留隐性展示,
+    // 有效资源引用显示为标签;全部进入请求体与落库的会话记录。
     const dataParts: UIMessage['parts'] = Object.entries(request.data ?? {}).map(([name, value]) => ({
       type: `data-${name}` as `data-${string}`,
       data: value,

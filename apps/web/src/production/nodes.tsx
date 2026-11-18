@@ -3658,6 +3658,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
         agentReference={{
           type: 'production-node',
           nodeType: 'shoot',
+          entityId: roll.id,
           episodeId: scene.episodeId,
           sceneId: scene.sceneId,
           rollId: roll.id,

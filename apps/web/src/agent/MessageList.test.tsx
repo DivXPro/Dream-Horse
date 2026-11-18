@@ -9,6 +9,7 @@ import {
 } from '../views/selection-request.js'
 import { AppRuntimeContext } from '../runtime.js'
 import { createTestRuntime } from '../../test/helpers.js'
+import { groupDramaResourceRefParts } from './resource-ref.js'
 
 afterEach(() => {
   cleanup()
@@ -763,6 +764,105 @@ describe('activity feed', () => {
 })
 
 describe('resource refs', () => {
+  const userContextRef = (id: string, label = id) => ({
+    type: 'data-resource-ref',
+    data: {
+      role: 'context',
+      groupId: 'canvas:user-roll',
+      ref: {
+        v: 1,
+        kind: 'production-roll',
+        id,
+        episodeId: 'episode_001',
+        sceneId: 'scene_001',
+        rollId: id,
+        snapshot: { label },
+      },
+    },
+  }) as const
+
+  test('renders user context in original part order, navigates, and ignores malformed refs', async () => {
+    const runtime = createTestRuntime()
+    const episodeId = runtime.session.getEpisodeIds()[0]!
+    const scene = runtime.session.getSceneProjection(runtime.entityStore, 'scene_001' as never)!
+    runtime.session.upsertProductionRoll({ id: 'proll_001', episodeId, sceneId: scene.sceneId, order: 0, createdAt: 1 })
+    const onNavigate = vi.fn()
+    const malformed = {
+      type: 'data-resource-ref',
+      data: { role: 'context', groupId: 'bad', ref: { kind: 'production-roll' } },
+    }
+    const messages: UIMessage[] = [{
+      id: 'user-context',
+      role: 'user',
+      parts: [
+        { type: 'text', text: '调整这一卷' },
+        userContextRef('proll_001', '胶片 1'),
+        malformed,
+        { type: 'text', text: '保留原来的节奏' },
+      ] as never,
+    }]
+    const originalParts = [...messages[0]!.parts]
+    render(
+      <AppRuntimeContext.Provider value={runtime}>
+        <MessageList messages={messages} status="ready" onResourceNavigate={onNavigate} />
+      </AppRuntimeContext.Provider>,
+    )
+
+    const tag = await screen.findByRole('button', { name: /胶片 1/ })
+    expect(tag.closest('[data-role="user"]')).not.toBeNull()
+    expect(screen.getAllByTestId('dl-resource-tag')).toHaveLength(1)
+    expect(groupDramaResourceRefParts(messages[0]!.parts)).toHaveLength(1)
+    expect(messages[0]!.parts).toEqual(originalParts)
+    const user = tag.closest('[data-role="user"]')!
+    const renderedParts = [...user.querySelectorAll('[data-testid="dl-user-text"], [data-testid="dl-resource-tag"]')]
+    expect(renderedParts[0]).toHaveTextContent('调整这一卷')
+    expect(renderedParts[1]).toBe(tag)
+    expect(renderedParts[2]).toHaveTextContent('保留原来的节奏')
+    fireEvent.click(tag)
+    expect(onNavigate).toHaveBeenCalledWith({
+      view: 'production', episodeId, sceneId: scene.sceneId, focusId: 'proll_001',
+    })
+  })
+
+  test('nonadjacent user context runs keep independent folding without key collisions', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const runtime = createTestRuntime()
+    const firstRun = [1, 2, 3, 4].map((index) => userContextRef(`missing_${index}`))
+    const secondRun = [5, 6, 7, 8].map((index) => userContextRef(`missing_${index}`))
+    render(
+      <AppRuntimeContext.Provider value={runtime}>
+        <MessageList messages={[{
+          id: 'user-context-runs', role: 'user',
+          parts: [...firstRun, { type: 'text', text: '两组引用' }, ...secondRun] as never,
+        }]} status="ready" />
+      </AppRuntimeContext.Provider>,
+    )
+    await screen.findAllByRole('button', { name: '展开其余 1 个资源标签' })
+    fireEvent.click(screen.getAllByRole('button', { name: '展开其余 1 个资源标签' })[0]!)
+    expect(screen.queryByText('missing_8')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '展开其余 1 个资源标签' }))
+    expect(screen.getAllByRole('button', { name: '收起资源标签' })).toHaveLength(2)
+    expect(consoleError).not.toHaveBeenCalled()
+  })
+
+  test('keeps an attachment between text parts in its original position', () => {
+    const messages: UIMessage[] = [{
+      id: 'ordered-file', role: 'user',
+      parts: [
+        { type: 'text', text: '前文' },
+        { type: 'file', url: 'http://localhost/api/a1/content', mediaType: 'text/plain', filename: 'note.txt' },
+        { type: 'text', text: '后文' },
+      ],
+    }]
+    render(<MessageList messages={messages} status="ready" />)
+    const user = document.querySelector('[data-role="user"]')!
+    const rendered = [...user.querySelectorAll('[data-testid="dl-user-text"], [data-testid="dl-message-chips"]')]
+    expect(rendered).toHaveLength(3)
+    expect(rendered[0]).toHaveTextContent('前文')
+    expect(rendered[1]).toHaveTextContent('note.txt')
+    expect(rendered[2]).toHaveTextContent('后文')
+  })
+
   const storyboardToolPart = (over: Record<string, unknown> = {}) => ({
     type: 'tool-create_storyboard_shots',
     toolCallId: 'story-1',

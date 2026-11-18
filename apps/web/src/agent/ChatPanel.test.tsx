@@ -65,12 +65,10 @@ beforeEach(async () => {
 })
 
 function makeRuntime(fetchFn: typeof fetch): AppRuntime {
+  const runtime = createTestRuntime()
+  Object.assign(runtime.session, { getContentLanguage: () => 'en' })
   return {
-    dramaId: 'dreamloom',
-    session: { getEpisodeIds: () => [], getContentLanguage: () => 'en' } as never,
-    entityStore: undefined as never,
-    assetStore: undefined as never,
-    persistence: undefined as never,
+    ...runtime,
     agent: { baseUrl: '/api', dramaId: 'dreamloom', fetchFn },
   }
 }
@@ -774,6 +772,7 @@ describe('ChatPanel', () => {
   test('胶片节点引用同时进入持久化资源 part 与兼容 metadata', async () => {
     let chatBody: Record<string, unknown> | null = null
     let savedBody: Record<string, unknown> | null = null
+    let savedMessagesForReload: UIMessage[] = []
     const reference = {
       type: 'production-node',
       nodeType: 'roll',
@@ -810,6 +809,7 @@ describe('ChatPanel', () => {
       </AppRuntimeContext.Provider>,
     )
     await findAssistantText('已调整')
+    expect(await screen.findByTestId('dl-resource-tag')).toHaveTextContent('胶片 2')
     await waitFor(() => expect(chatBody).not.toBeNull())
     const messages = (chatBody as unknown as Record<string, unknown>).messages as UIMessage[]
     const resourcePart = {
@@ -835,6 +835,27 @@ describe('ChatPanel', () => {
     const savedMessages = (savedBody as unknown as Record<string, unknown>).messages as UIMessage[]
     expect(savedMessages[0]?.metadata).toEqual({ references: [reference] })
     expect(savedMessages[0]?.parts).toContainEqual(resourcePart)
+    savedMessagesForReload = savedMessages
+
+    cleanup()
+    const reloadFetchFn = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/messages')) return jsonResponse({ messages: savedMessagesForReload })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+    render(
+      <AppRuntimeContext.Provider value={makeRuntime(reloadFetchFn)}>
+        <ChatPanel
+          agent={{ baseUrl: '/api', dramaId: 'dreamloom', fetchFn: reloadFetchFn }}
+          sessionId="s1"
+          ensureSession={vi.fn(async () => ({ id: 's1' }))}
+          activateSession={vi.fn()}
+        />
+      </AppRuntimeContext.Provider>,
+    )
+    expect(await screen.findByTestId('dl-resource-tag')).toHaveTextContent('胶片 2')
+    expect(screen.getByText('调整氛围')).toBeInTheDocument()
   })
 
   test('图片文本与拍摄节点保留 legacy metadata,不生成空资源上下文', async () => {

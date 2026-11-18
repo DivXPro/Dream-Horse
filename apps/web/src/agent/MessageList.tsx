@@ -27,6 +27,9 @@ import type { PastedTextData } from './pasted-text.js'
 import type { DramaResourceTarget } from '@dreamloom/script-core'
 import { requestSelectionRange } from '../views/selection-request.js'
 import { useSmoothedText } from './smoothed-text.js'
+import { groupDramaResourceRefParts } from './resource-ref.js'
+import type { DramaResourceRefGroup } from './resource-ref.js'
+import { parseDramaResourceRefPart } from '@dreamloom/script-core'
 
 type ChatStatus = 'submitted' | 'streaming' | 'ready' | 'error'
 
@@ -156,6 +159,115 @@ function UserText({ text }: { text: string }) {
       </button>
     </>
   )
+}
+
+function UserMessageBody({
+  message,
+  fileCard,
+  onResourceNavigate,
+}: {
+  message: UIMessage
+  fileCard: (part: Extract<UIMessage['parts'][number], { type: 'file' }>, key: string) => ReactNode
+  onResourceNavigate: (target: DramaResourceTarget) => void
+}) {
+  const resourceGroups = useMemo(() => groupDramaResourceRefParts(message.parts), [message.parts])
+  const groupsByStart = useMemo(() => {
+    const result = new Map<number, DramaResourceRefGroup>()
+    let partIndex = 0
+    let groupIndex = 0
+    for (const part of message.parts) {
+      const group = resourceGroups[groupIndex]
+      if (group && parseDramaResourceRefPart(part)) {
+        result.set(partIndex, group)
+        partIndex += group.parts.length
+        groupIndex += 1
+      } else {
+        partIndex += 1
+      }
+    }
+    return result
+  }, [message.parts, resourceGroups])
+  const body: ReactNode[] = []
+  const trailingChips: ReactNode[] = []
+  let chips: ReactNode[] = []
+  let texts: ReactNode[] = []
+  let hoistTrailingChips = false
+  const flush = (partIndex: number) => {
+    if (chips.length > 0) {
+      const chipRow = (
+        <div key={`chips:${partIndex}`} data-testid="dl-message-chips" className="mb-1.5 flex max-w-[85%] flex-wrap justify-end gap-2">
+          {chips}
+        </div>
+      )
+      if (hoistTrailingChips) trailingChips.push(chipRow)
+      else body.push(chipRow)
+      chips = []
+    }
+    if (texts.length > 0) {
+      body.push(
+        <div key={`text:${partIndex}`} data-testid="dl-user-text" className="max-w-[85%] rounded-xl bg-muted/55 px-3 py-2 text-sm text-foreground">
+          {texts}
+        </div>,
+      )
+      texts = []
+    }
+  }
+  const flushTexts = (partIndex: number) => {
+    if (texts.length === 0) return
+    body.push(
+      <div key={`text:${partIndex}`} data-testid="dl-user-text" className="max-w-[85%] rounded-xl bg-muted/55 px-3 py-2 text-sm text-foreground">
+        {texts}
+      </div>,
+    )
+    texts = []
+  }
+  for (let index = 0; index < message.parts.length;) {
+    const part = message.parts[index]!
+    const resourceGroup = groupsByStart.get(index)
+    if (resourceGroup) {
+      hoistTrailingChips = false
+      flush(index)
+      body.push(
+        <DramaResourceTagGroup
+          key={`resource:${message.id}:${resourceGroup.groupId}:${resourceGroup.role}:${index}`}
+          messageId={message.id}
+          parts={resourceGroup.parts}
+          onNavigate={onResourceNavigate}
+        />,
+      )
+      index += resourceGroup.parts.length
+      continue
+    }
+    if (part.type === 'text') {
+      hoistTrailingChips = false
+      flush(index)
+      texts.push(<UserText key={index} text={part.text} />)
+    } else if (part.type === 'file') {
+      flushTexts(index)
+      chips.push(fileCard(part, String(index)))
+    } else {
+      const pastedText = pastedTextOfPart(part)
+      const selection = selectionOfPart(part)
+      if (pastedText || selection) {
+        flushTexts(index)
+      }
+      if (pastedText) {
+        chips.push(<PastedTextCard key={index} data={pastedText} />)
+      }
+      if (selection) {
+        chips.push(
+          <SelectionCard key={index} selection={selection} variant="sent" onSelect={requestSelectionRange} />,
+        )
+      }
+    }
+    index += 1
+  }
+  const remaining = message.parts.slice(-2)
+  hoistTrailingChips = remaining.length > 0 && remaining.every((part) =>
+    part.type === 'file' || pastedTextOfPart(part) !== null || selectionOfPart(part) !== null,
+  )
+  flush(message.parts.length)
+  return <>{trailingChips}{body}</>
 }
 
 /**
@@ -514,46 +626,7 @@ export function MessageList({
             const isUser = m.role === 'user'
             const userTextParts = m.parts.filter((part) => part.type === 'text')
             const body = isUser ? (
-              <>
-                {m.parts.some((part) => part.type === 'file' || selectionOfPart(part) !== null || pastedTextOfPart(part) !== null) && (
-                  <div
-                    data-testid="dl-message-chips"
-                    className="mb-1.5 flex max-w-[85%] flex-wrap justify-end gap-2"
-                  >
-                    {m.parts.map((part, i) => {
-                      if (part.type === 'file') return fileCard(part, String(i))
-                      const pastedText = pastedTextOfPart(part)
-                      if (pastedText) {
-                        return (
-                          <PastedTextCard key={i} data={pastedText} />
-                        )
-                      }
-                      const selection = selectionOfPart(part)
-                      if (selection) {
-                        return (
-                          <SelectionCard
-                            key={i}
-                            selection={selection}
-                            variant="sent"
-                            onSelect={requestSelectionRange}
-                          />
-                        )
-                      }
-                      return null
-                    })}
-                  </div>
-                )}
-                {userTextParts.length > 0 && (
-                  <div
-                    data-testid="dl-user-text"
-                    className="max-w-[85%] rounded-xl bg-muted/55 px-3 py-2 text-sm text-foreground"
-                  >
-                    {userTextParts.map((part, i) => (
-                      <UserText key={i} text={part.text} />
-                    ))}
-                  </div>
-                )}
-              </>
+              <UserMessageBody message={m} fileCard={fileCard} onResourceNavigate={handleResourceNavigate} />
             ) : (
               <AssistantActivity
                 message={m}
