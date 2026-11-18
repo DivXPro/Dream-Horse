@@ -12,6 +12,8 @@ describe('buildAgentSystemPrompt', () => {
     expect(prompt).toContain('必须先调用 list_world_settings')
     expect(prompt).toContain('同一创作任务只需读取一次')
     expect(prompt).toContain('道具')
+    expect(prompt).toContain('没有任何一处值得拍照')
+    expect(prompt).toContain('只写可被镜头直接呈现的客观信息')
     expect(prompt).toContain('系统操作指南')
     expect(prompt).toContain('剧本创作原则')
     expect(prompt).toContain('storyboarding')
@@ -169,6 +171,8 @@ describe('localized agent prompts', () => {
       expect(prompt).toContain('# Screenwriting Principles')
       expect(prompt).toContain('subtext')
       expect(prompt).toContain('blocking')
+      expect(prompt).toContain('nothing here is worth photographing')
+      expect(prompt).toContain('only objective information that can be rendered visually')
       expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('localized guide file unavailable'))
       expect(warn).toHaveBeenCalledWith(expect.stringContaining('storyboarding/SKILL.md'))
     } finally {

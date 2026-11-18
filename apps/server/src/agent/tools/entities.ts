@@ -34,8 +34,8 @@ const DESCRIPTIONS = {
     en: 'List all locations of the drama, including their relation-graph edges.',
   },
   upsert_location: {
-    'zh-CN': '新建或更新场地。新建时不传 id;更新时传 id 与要覆盖的字段。',
-    en: 'Create or update a location. Omit id to create; pass id plus the fields to overwrite when updating.',
+    'zh-CN': '新建或更新场地。新建时不传 id;更新时传 id 与要覆盖的字段。description 只写可直接转成画面的客观空间信息,不要写主观评价或不可视判断。',
+    en: 'Create or update a location. Omit id to create; pass id plus the fields to overwrite when updating. description must contain only objective spatial information that can be translated directly into an image; do not add subjective evaluations or non-visual judgments.',
   },
   delete_location: {
     'zh-CN': '删除场地并清理其孤儿图片资产',
