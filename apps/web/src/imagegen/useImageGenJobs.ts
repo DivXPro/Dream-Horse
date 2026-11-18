@@ -9,12 +9,13 @@ import {
   type ImageGenProviderDto,
 } from './api.js'
 
-/** How often running jobs are re-fetched (the server lazy-polls on read). */
+/** Active jobs are also advanced by the server-side background sweep. */
 const POLL_MS = 2000
 /** Jobs fetched per refresh; the list endpoint clamps to 100 server-side. */
 const LIST_LIMIT = 100
 /** 本地乐观占位任务 id 前缀:createJob 提交期间代表「正在生成」。 */
 const OPTIMISTIC_PREFIX = 'optimistic-'
+const ACTIVE_STATUSES = new Set<ImageGenJobDto['status']>(['queued', 'running', 'finalizing'])
 
 /** Per-refId view of the job list (what an entity card / roll step renders). */
 export type RefImageState = {
@@ -45,7 +46,7 @@ export type ImageGenClientConfig = {
  * Drama image-gen jobs indexed by request.refId (characterId, locationId
  * or sceneId depending on the chain). Same lifecycle as useVideoGenJobs: one
  * hook per view, jobs load once on mount, then re-list every 2s only while any
- * job is running — the server advances async jobs on read (lazy poll), so
+ * job is active — the server advances jobs on read and in its sweep, so
  * client polling is what actually moves them. `null` config disables the hook
  * entirely (tests, runtimes without the image-gen client): no fetches, every
  * ref reports EMPTY_STATE, and createJob throws.
@@ -101,12 +102,12 @@ export function useImageGenJobs(config: ImageGenClientConfig | null) {
   }, [baseUrl, dramaId, refresh])
 
   // Poll only while something can still advance.
-  const hasRunning = jobs.some((job) => job.status === 'running')
+  const hasActive = jobs.some((job) => ACTIVE_STATUSES.has(job.status))
   useEffect(() => {
-    if (!hasRunning) return
+    if (!hasActive) return
     const timer = setInterval(() => void refresh(), POLL_MS)
     return () => clearInterval(timer)
-  }, [hasRunning, refresh])
+  }, [hasActive, refresh])
 
   const createJob = useCallback(async (
     body: CreateImageJobBody,
@@ -154,7 +155,7 @@ export function useImageGenJobs(config: ImageGenClientConfig | null) {
     }
     const map = new Map<string, RefImageState>()
     for (const [refId, list] of grouped) {
-      const activeJob = list.find((job) => job.status === 'running') ?? null
+      const activeJob = list.find((job) => ACTIVE_STATUSES.has(job.status)) ?? null
       const succeeded = list.find((job) => job.status === 'succeeded' && job.assetIds?.length)
       const latestFailed = list.find((job) => job.status === 'failed') ?? null
       // A failure older than the latest success is stale — don't surface it.

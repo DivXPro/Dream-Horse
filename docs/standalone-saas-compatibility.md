@@ -20,7 +20,7 @@
 | 对象存储 | 本地目录 | S3 | ✅ 已完成,env 切换 |
 | 身份 | 隐式单用户(固定 user) | 认证 + userId 归属 | ❌ 全缺,现在动手最便宜 |
 | 文档同步 | HTTP 推拉 Loro update | HTTP + WS 实时枢纽 | ✅ 接口兼容,WS 日后加 |
-| 生成任务 | 进程内执行 + 读时懒轮询 | 外置 worker 消费同一张 jobs 表 | ✅ 表即队列记录,差执行器接口 |
+| 生成任务 | 持久化任务 + DB lease + 默认后台 sweep | 外置 worker 消费同一张 jobs 表 | ✅ 执行器已落地,SaaS 差独立 worker 入口 |
 | Dream Loom agent | 进程内 inject | agent 服务 HTTP 调 app | ✅ AgentApi 端口已就位 |
 | LLM 配置 | 本机 env key | 按租户配额/自带 key | ✅ env 机制两态通用 |
 | 前端 | 打进单机包 | 托管 | ⚠️ dramaId 写死,需登录态 |
@@ -50,13 +50,13 @@
 2. **Dream Loom session 归属**:`agent_sessions` 只有 dramaId 没有 userId——共享工作区里所有人看到所有人的聊天。工具经 `AgentApi` 调路由时传身份头(端口已预留)
 3. **前端单工作区写死**:`apps/web/src/boot.ts` 的 `WEB_WORKSPACE_ID` 常量;需登录态 + 工作区列表/切换
 4. **文档协作无实时通道**:无 WebSocket,同步靠 HTTP 推拉;多人同编一集靠轮询收敛能用,光标 presence/即时性需 WS 枢纽
-5. **生成任务**:状态在 DB、读时懒轮询(`imagegen/service.ts` 注释自述无后台 poller)——多实例兼容,但"没人读就永远 running",SaaS 需外置 worker
+5. **生成任务**:状态、attempt 与 lease 在 DB;CLI/桌面默认启动后台 sweep,生图同步调用也已移到请求外执行。条件 UPDATE 抢占与 `finalizing` 幂等落资产支持并发 worker;SaaS 多实例仍需独立 worker 入口与跨实例限流
 6. **运维面**:限流/配额/计量/审计全无;LLM key 为全租户共用 env 配置
 
 ## 演进路径
 
 - **Phase 1(单体多用户)**:认证 + 各表/会话挂 userId + 前端登录与工作区切换。sqlite 也能扛,先解锁"多人各自用"
-- **Phase 2(多实例)**:Postgres 移植与双方言 CI、生成任务外置 worker(**接缝已落地**:两个 gen service 实现 `GenJobAdvancer.advanceRunningJobs()` 请求外推进,`createGenJobSweep`(src/genjobs.ts)即 worker 的定时驱动,届时只剩写 worker 入口进程)、WS 实时同步
+- **Phase 2(多实例)**:Postgres 移植与双方言 CI、生成任务外置 worker(**执行器已落地**:两个 gen service 实现 `GenJobAdvancer.advanceRunningJobs()` 请求外推进,`createGenJobSweep`(src/genjobs.ts)默认驱动,届时只剩独立 worker 入口与多实例配额)、WS 实时同步
 - **Phase 3(商业化)**:配额/计费/审计
 
 以上 Phase 内容现在一律不做——接口已留好,届时是"实现另一个适配器"而不是"重构"。

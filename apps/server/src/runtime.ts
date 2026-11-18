@@ -28,10 +28,10 @@ export type CreateServerRuntimeOptions = {
   localApiToken?: string
   /**
    * 后台任务推进:定时驱动 advanceRunningJobs,兜住「无人读取的任务」。
-   * 单机 CLI 默认不启用(保持懒轮询语义);桌面宿主按需打开。
+   * 默认启用;测试或显式不需要后台推进时传 false。
    */
   enableJobSweep?: boolean
-  /** sweep 轮询间隔;默认 15000,测试可缩短。 */
+  /** sweep 轮询间隔;默认 2000,测试可缩短。 */
   jobSweepIntervalMs?: number
   /**
    * 启动时预热 OCR 原生资产下载(桌面宿主开启);
@@ -116,9 +116,9 @@ export async function createServerRuntime(
           }).advanceRunningJobs(),
       },
     ],
-    { intervalMs: opts.jobSweepIntervalMs ?? 15_000 },
+    { intervalMs: opts.jobSweepIntervalMs ?? 2_000 },
   )
-  if (opts.enableJobSweep) sweep.start()
+  if (opts.enableJobSweep !== false) sweep.start()
 
   let closed = false
   return {

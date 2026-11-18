@@ -9,7 +9,7 @@ export async function waitForImageJob(
   pollMs = 2000,
 ): Promise<ImageGenJobDto> {
   let job = initialJob
-  while (job.status === 'queued' || job.status === 'running') {
+  while (job.status === 'queued' || job.status === 'running' || job.status === 'finalizing') {
     await new Promise((resolve) => setTimeout(resolve, pollMs))
     job = await getImageJob(config.baseUrl, config.dramaId, job.id, config.fetchFn ?? fetch)
   }

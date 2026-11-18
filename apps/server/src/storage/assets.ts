@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { imageSize } from 'image-size'
 import { createId } from '@dreamloom/script-core'
 import type { Db } from '../db/index.js'
@@ -20,10 +21,11 @@ export function isAssetType(value: unknown): value is AssetType {
  */
 export async function storeAsset(
   deps: { db: Db; storage: ObjectStorage },
-  input: { dramaId: string; type: AssetType; buffer: Buffer; mimeType: string },
+  input: { dramaId: string; type: AssetType; buffer: Buffer; mimeType: string; assetId?: string },
 ): Promise<{ assetId: string; width: number | null; height: number | null }> {
   const { db, storage } = deps
   const { dramaId, type, buffer, mimeType } = input
+  const assetId = input.assetId ?? createId('asset')
 
   let width: number | null = null
   let height: number | null = null
@@ -35,9 +37,8 @@ export async function storeAsset(
     // Not a decodable image; store without dimensions.
   }
 
-  const assetId = createId('asset')
   await storage.put(assetId, buffer, mimeType)
-  await db.insert(assets).values({
+  const insert = db.insert(assets).values({
     id: assetId,
     dramaId,
     type,
@@ -46,5 +47,11 @@ export async function storeAsset(
     height,
     createdAt: Date.now(),
   })
+  if (input.assetId) await insert.onConflictDoNothing()
+  else await insert
   return { assetId, width, height }
+}
+
+export function derivedAssetId(jobId: string, slot: string): string {
+  return `asset_${createHash('sha256').update(`${jobId}:${slot}`).digest('hex').slice(0, 12)}`
 }

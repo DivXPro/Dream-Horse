@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { buildServer } from '../src/server.js'
+import { parseVideoBrief } from '../src/videogen/service.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { isAssetType } from '../src/storage/assets.js'
 import type { VideoGenProvider, VideoGenRequest } from '../src/videogen/types.js'
@@ -72,6 +73,41 @@ function fakeFailingProvider(id = 'fake-vid-fail'): VideoGenProvider {
   }
 }
 
+function fakeReferenceProvider(id = 'fake-refs') {
+  const requests: VideoGenRequest[] = []
+  const provider: VideoGenProvider = {
+    id,
+    capabilities: {
+      modes: ['text_to_video', 'image_to_video'],
+      aspectRatios: ['16:9'],
+      durationRange: [4, 15],
+      resolutions: ['720p'],
+      maxFrames: 2,
+      maxReferenceImages: 4,
+      frameInput: 'bytes',
+      supports: {
+        seed: false,
+        negativePrompt: false,
+        watermark: false,
+        audio: false,
+        cameraFixed: false,
+        lastFrame: false,
+        keyframes: false,
+        mixedReferences: true,
+      },
+      execution: 'async',
+    },
+    async generate(request) {
+      requests.push(request)
+      return { kind: 'pending', providerTaskId: 'refs_task' }
+    },
+    async checkTask(taskId) {
+      return { kind: 'pending', providerTaskId: taskId }
+    },
+  }
+  return { provider, requests }
+}
+
 async function seedAudioAsset(app: FastifyInstance, dramaId: string): Promise<string> {
   const boundary = '----dreamloom-audio-boundary'
   const body = Buffer.concat([
@@ -120,11 +156,13 @@ describe('video-gen routes', () => {
   let app: FastifyInstance
   let dir: string
   const asyncProvider = fakeAsyncProvider()
+  const referenceProvider = fakeReferenceProvider()
 
   beforeAll(async () => {
     const providers = new Map<string, VideoGenProvider>([
       ['fake-vid', asyncProvider],
       ['fake-vid-fail', fakeFailingProvider()],
+      [referenceProvider.provider.id, referenceProvider.provider],
     ])
     dir = mkdtempSync(join(tmpdir(), 'dreamloom-videogen-test-'))
     app = await buildServer({
@@ -144,7 +182,11 @@ describe('video-gen routes', () => {
     expect(res.statusCode).toBe(200)
     const { providers, defaultProvider } = res.json()
     expect(defaultProvider).toBe('fake-vid')
-    expect(providers.map((p: { id: string }) => p.id)).toEqual(['fake-vid', 'fake-vid-fail'])
+    expect(providers.map((p: { id: string }) => p.id)).toEqual([
+      'fake-vid',
+      'fake-vid-fail',
+      'fake-refs',
+    ])
     expect(providers[0].capabilities).toMatchObject({
       modes: ['text_to_video', 'image_to_video'],
       aspectRatios: ['16:9', '9:16'],
@@ -169,6 +211,76 @@ describe('video-gen routes', () => {
         capabilities: providers[0].capabilities,
       },
     ])
+  })
+
+  test('ordinary references use the current avatar and default look, not cached brief ids', async () => {
+    const avatar = await seedFrameAsset(app, 'w1')
+    const styling = await seedFrameAsset(app, 'w1')
+    const saved = await app.inject({
+      method: 'PUT',
+      url: '/api/dramas/w1/characters/character_reference_authority',
+      payload: {
+        id: 'character_reference_authority',
+        name: '林萧',
+        color: 'slate',
+        createdAt: 1,
+        avatarAssetId: avatar,
+        look: {
+          id: 'look_default_character_reference_authority', name: '默认造型', stylingNote: '当前默认造型', isDefault: true,
+          assets: [{ assetId: styling, role: 'reference', sortOrder: 0 }],
+        },
+      },
+    })
+    expect(saved.statusCode).toBe(204)
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/dramas/w1/video-gen/jobs',
+      payload: {
+        ...jobBody,
+        provider: 'fake-refs',
+        brief: {
+          shotDescription: '林萧走过码头',
+          camera: {},
+          characters: [
+            {
+              characterId: 'character_reference_authority',
+              name: '林萧',
+              avatarAssetId: 'asset_stale_avatar',
+              look: {
+                stylingNote: '旧造型',
+                assets: [{ assetId: 'asset_stale_styling', role: 'reference', sortOrder: 0 }],
+              },
+            },
+          ],
+          location: null,
+        },
+      },
+    })
+    expect(res.statusCode).toBe(200)
+    const request = res.json().job.request as {
+      referenceImageAssetIds: string[]
+      brief: { characters: Record<string, unknown>[] }
+    }
+    expect(request.brief.characters[0]).toMatchObject({
+      avatarAssetId: avatar,
+      look: { stylingNote: '当前默认造型', assets: [{ assetId: styling, role: 'reference', sortOrder: 0 }] },
+    })
+    expect(request.referenceImageAssetIds).toEqual([avatar, styling])
+    expect(request.referenceImageAssetIds).not.toContain('asset_stale_avatar')
+    expect(request.referenceImageAssetIds).not.toContain('asset_stale_styling')
+  })
+
+  test('legacy top-level brief styling fields normalize into look', () => {
+    const character = parseVideoBrief({
+      shotDescription: '林萧走过码头', camera: {}, location: null,
+      characters: [{ name: '林萧', stylingAssetId: 'asset_legacy_look', stylingNote: '旧造型' }],
+    }).characters[0]!
+    expect(character.look).toEqual({
+      stylingNote: '旧造型', assets: [{ assetId: 'asset_legacy_look', role: 'reference', sortOrder: 0 }],
+    })
+    expect(character).not.toHaveProperty('stylingAssetId')
+    expect(character).not.toHaveProperty('stylingNote')
   })
 
   test('async provider: POST → running, first GET pending, second GET finalized', async () => {

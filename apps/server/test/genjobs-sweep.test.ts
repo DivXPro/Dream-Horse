@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { closeDb, createDb } from '../src/db/index.js'
 import type { Db } from '../src/db/index.js'
-import { imageGenJobs, videoGenJobs } from '../src/db/schema.js'
+import { assets, imageGenJobs, videoGenJobs } from '../src/db/schema.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { ImageGenService } from '../src/imagegen/service.js'
 import type { ImageGenProvider } from '../src/imagegen/types.js'
@@ -50,6 +50,23 @@ function fakeAsyncImageProvider(): ImageGenProvider {
   }
 }
 
+function fakeSyncImageProvider(onGenerate?: () => void): ImageGenProvider {
+  return {
+    id: 'fake-sync',
+    capabilities: {
+      modes: ['text_to_image'],
+      sizeHandling: 'arbitrary',
+      maxReferences: 0,
+      supports: { seed: false, negativePrompt: false, watermark: false, mask: false, series: false },
+      execution: 'sync',
+    },
+    async generate() {
+      onGenerate?.()
+      return { kind: 'completed', images: [{ data: TINY_PNG, mimeType: 'image/png' }] }
+    },
+  }
+}
+
 function fakeAsyncVideoProvider(): VideoGenProvider {
   let polls = 0
   return {
@@ -85,7 +102,104 @@ afterAll(() => {
 })
 
 describe('advanceRunningJobs:不经任何读取把任务推到终态', () => {
-  test('image job: running → succeeded,资产入库', async () => {
+  test('同步生图创建时只入队,provider 由后台推进器调用', async () => {
+    let calls = 0
+    const service = new ImageGenService({
+      db,
+      storage: createLocalObjectStorage(join(tmp, 'sync-assets')),
+      config: {
+        providers: new Map([['fake-sync', fakeSyncImageProvider(() => { calls += 1 })]]),
+        defaultProvider: 'fake-sync',
+      },
+    })
+    const job = await service.createJob('w-sweep', {
+      prompt: '同步生图',
+      targetAssetType: 'storyboard_shot',
+    })
+    expect(job.status).toBe('queued')
+    expect(calls).toBe(0)
+
+    await service.advanceRunningJobs()
+    expect(calls).toBe(1)
+    expect((await db.select().from(imageGenJobs).where(eq(imageGenJobs.id, job.id)))[0]?.status).toBe('succeeded')
+  })
+
+  test('并发轮询完成时仅一个 worker 能收尾落资产', async () => {
+    const releasePolls: (() => void)[] = []
+    const provider: ImageGenProvider = {
+      ...fakeAsyncImageProvider(),
+      id: 'fake-concurrent',
+      async checkTask(taskId: string) {
+        await new Promise<void>((resolve) => releasePolls.push(resolve))
+        return { kind: 'completed', images: [{ data: TINY_PNG, mimeType: 'image/png' }] }
+      },
+    }
+    const config = { providers: new Map([['fake-concurrent', provider]]), defaultProvider: 'fake-concurrent' }
+    const storage = createLocalObjectStorage(join(tmp, 'concurrent-assets'))
+    const first = new ImageGenService({ db, storage, config })
+    const second = new ImageGenService({ db, storage, config })
+    const job = await first.createJob('w-sweep', {
+      prompt: '并发收尾',
+      targetAssetType: 'storyboard_shot',
+    })
+    await first.advanceRunningJobs()
+
+    const firstAdvance = first.advanceRunningJobs()
+    await vi.waitFor(() => expect(releasePolls).toHaveLength(1))
+    // 模拟 poll lease 到期后另一个 worker 接管;两个 provider 结果同时返回。
+    await db.update(imageGenJobs).set({ leaseUntil: null }).where(eq(imageGenJobs.id, job.id))
+    const secondAdvance = second.advanceRunningJobs()
+    await vi.waitFor(() => expect(releasePolls).toHaveLength(2))
+    releasePolls.forEach((release) => release())
+    await Promise.all([firstAdvance, secondAdvance])
+
+    const done = (await db.select().from(imageGenJobs).where(eq(imageGenJobs.id, job.id)))[0]!
+    expect(done.status).toBe('succeeded')
+    const assetId = (done.assetIdsJson as string[])[0]!
+    expect((await db.select().from(assets).where(eq(assets.id, assetId)))).toHaveLength(1)
+  })
+
+  test('同步僵尸任务重排队,异步提交结果未知时明确失败', async () => {
+    const sync = new ImageGenService({
+      db,
+      storage: createLocalObjectStorage(join(tmp, 'stale-sync-assets')),
+      config: { providers: new Map([['fake-sync', fakeSyncImageProvider()]]), defaultProvider: 'fake-sync' },
+    })
+    const syncJob = await sync.createJob('w-sweep', {
+      prompt: '恢复同步任务',
+      targetAssetType: 'storyboard_shot',
+    })
+    await db
+      .update(imageGenJobs)
+      .set({ status: 'running', attempt: 1, leaseUntil: null, updatedAt: Date.now() - 11 * 60_000 })
+      .where(eq(imageGenJobs.id, syncJob.id))
+    await sync.advanceRunningJobs()
+    expect((await db.select().from(imageGenJobs).where(eq(imageGenJobs.id, syncJob.id)))[0]).toMatchObject({
+      status: 'queued',
+      errorCode: 'JOB_RETRY',
+    })
+
+    const asyncService = new ImageGenService({
+      db,
+      storage: createLocalObjectStorage(join(tmp, 'stale-async-assets')),
+      config: { providers: new Map([['fake-async', fakeAsyncImageProvider()]]), defaultProvider: 'fake-async' },
+    })
+    const asyncJob = await asyncService.createJob('w-sweep', {
+      prompt: '恢复异步任务',
+      targetAssetType: 'storyboard_shot',
+    })
+    await db
+      .update(imageGenJobs)
+      .set({ status: 'running', attempt: 1, leaseUntil: null, updatedAt: Date.now() - 11 * 60_000 })
+      .where(eq(imageGenJobs.id, asyncJob.id))
+    await asyncService.advanceRunningJobs()
+    expect((await db.select().from(imageGenJobs).where(eq(imageGenJobs.id, asyncJob.id)))[0]).toMatchObject({
+      status: 'failed',
+      errorCode: 'SUBMIT_UNKNOWN',
+    })
+  })
+
+  test('image job: queued → succeeded,资产入库', async () => {
     const service = new ImageGenService({
       db,
       storage: createLocalObjectStorage(join(tmp, 'img-assets')),
@@ -95,16 +209,20 @@ describe('advanceRunningJobs:不经任何读取把任务推到终态', () => {
       prompt: '码头夜景',
       targetAssetType: 'storyboard_shot',
     })
-    expect(job.status).toBe('running')
+    expect(job.status).toBe('queued')
 
     const row = async () =>
       (await db.select().from(imageGenJobs).where(eq(imageGenJobs.id, job.id)))[0]
 
-    // 第一步:provider 仍 pending,任务保持 running。
+    // 第一步:提交 provider,任务进入 running。
     expect(await service.advanceRunningJobs()).toBe(1)
     expect((await row())?.status).toBe('running')
 
-    // 第二步:provider 完成 → finalize 落资产。
+    // 第二步:provider 仍 pending。
+    expect(await service.advanceRunningJobs()).toBe(1)
+    expect((await row())?.status).toBe('running')
+
+    // 第三步:provider 完成 → finalize 落资产。
     expect(await service.advanceRunningJobs()).toBe(1)
     const done = await row()
     expect(done?.status).toBe('succeeded')
@@ -133,6 +251,28 @@ describe('advanceRunningJobs:不经任何读取把任务推到终态', () => {
     const done = (await db.select().from(videoGenJobs).where(eq(videoGenJobs.id, job.id)))[0]
     expect(done?.status).toBe('succeeded')
     expect((done?.assetIdsJson as string[]).length).toBe(1)
+  })
+
+  test('视频提交失败直接进入 failed,不留无 task id 的 running', async () => {
+    const provider: VideoGenProvider = {
+      ...fakeAsyncVideoProvider(),
+      id: 'fake-submit-fail',
+      async generate() {
+        throw new Error('submit failed')
+      },
+    }
+    const service = new VideoGenService({
+      db,
+      storage: createLocalObjectStorage(join(tmp, 'failed-video-assets')),
+      config: {
+        providers: new Map([['fake-submit-fail', provider]]),
+        defaultProvider: 'fake-submit-fail',
+        frameExtractor: async () => null,
+      },
+    })
+    const job = await service.createJob('w-sweep', { prompt: '提交失败' })
+    expect(job.status).toBe('failed')
+    expect(job.error?.code).toBe('PROVIDER_ERROR')
   })
 })
 

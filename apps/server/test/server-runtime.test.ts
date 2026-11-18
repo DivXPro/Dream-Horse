@@ -64,10 +64,10 @@ describe('createServerRuntime:后台任务推进(job sweep)', () => {
     expect(imageSpy.mock.calls.length).toBe(imageCallsAtClose)
   })
 
-  test('默认不启用 sweep:推进器不被调用', async () => {
+  test('显式关闭 sweep:推进器不被调用', async () => {
     tmp = mkdtempSync(join(tmpdir(), 'dreamloom-runtime-'))
     const imageSpy = vi.spyOn(ImageGenService.prototype, 'advanceRunningJobs').mockResolvedValue(0)
-    await runtime({ dataDir: join(tmp, 'data'), env: {}, jobSweepIntervalMs: 25 })
+    await runtime({ dataDir: join(tmp, 'data'), env: {}, enableJobSweep: false, jobSweepIntervalMs: 25 })
     await sleep(60)
     expect(imageSpy).not.toHaveBeenCalled()
   })

@@ -13,14 +13,17 @@ export type VideoBriefCharacter = {
   /** Drama character id, used to auto-bind subject/voice resources. */
   characterId?: string
   name: string
+  /** @deprecated Compatibility input only; parsed jobs are normalized to look. */
+  stylingNote?: string
+  /** @deprecated Compatibility input only; parsed jobs are normalized to look. */
+  stylingAssetId?: string
   appearance?: string
   bio?: string
-  stylingNote?: string
+  look?: { stylingNote?: string; assets?: { assetId: string; role: string; sortOrder: number }[] }
   gender?: string
   age?: number
   occupation?: string
   avatarAssetId?: string
-  stylingAssetId?: string
   /** 造型意图(本期只有默认造型参与生成;记录以保留未来语义)。 */
   lookName?: string
 }
@@ -96,7 +99,7 @@ export function templateCompose(input: ComposeInput): ComposeResult {
     const parts = [
       character.name,
       character.appearance,
-      character.stylingNote ? `造型:${character.stylingNote}` : '',
+      character.look?.stylingNote ? `造型:${character.look.stylingNote}` : '',
       character.occupation,
     ].filter((part): part is string => typeof part === 'string' && part !== '')
     lines.push(`角色:${parts.join(',')}`)

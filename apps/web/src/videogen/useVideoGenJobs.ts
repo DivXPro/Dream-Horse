@@ -9,7 +9,7 @@ import {
   type VideoGenProviderDto,
 } from './api.js'
 
-/** How often active jobs are re-fetched (the server lazy-polls on read). */
+/** Active jobs are also advanced by the server-side background sweep. */
 const POLL_MS = 2000
 /** Jobs fetched per refresh; the list endpoint clamps to 100 server-side. */
 const LIST_LIMIT = 100
@@ -19,6 +19,7 @@ const ACTIVE_JOB_STATUSES = new Set<VideoGenJobDto['status']>([
   'preparing_subject',
   'submitting_video',
   'running',
+  'finalizing',
 ])
 
 function isActiveJob(job: VideoGenJobDto): boolean {
@@ -81,7 +82,7 @@ export type VideoGenClientConfig = {
  * Drama video-gen jobs indexed by shotId, for the storyboard canvas. One
  * hook instance per view (not per card) so a scene of cards costs one list
  * fetch: jobs load once on mount, then re-list every 2s only while any job is
- * running — the server advances async jobs on read (lazy poll), so client
+ * active — the server advances jobs on read and in its sweep, so client
  * polling is what actually moves them. `null` config disables the hook
  * entirely (tests, runtimes without the video-gen client): no fetches, every
  * shot reports EMPTY_STATE, and createJob throws.

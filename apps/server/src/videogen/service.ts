@@ -1,12 +1,25 @@
-import { and, desc, eq, inArray, isNotNull, or } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNotNull, isNull, lte, or } from 'drizzle-orm'
 import { createId } from '@dreamloom/script-core'
 import type { Db } from '../db/index.js'
 import { assets, characters, videoGenJobs, videoProviderResources } from '../db/schema.js'
-import { storeAsset } from '../storage/assets.js'
+import { derivedAssetId, storeAsset } from '../storage/assets.js'
 import type { ObjectStorage } from '../storage/types.js'
 import type { GenJobAdvancer } from '../genjobs.js'
+import {
+  JOB_FINALIZE_LEASE_MS,
+  JOB_MAX_ATTEMPTS,
+  JOB_POLL_TIMEOUT_MS,
+  JOB_STALE_RUNNING_MS,
+  JOB_SUBMIT_LEASE_MS,
+  JOB_SUBMIT_TIMEOUT_MS,
+  JobTimeoutError,
+  isTransientJobError,
+  retryDelayMs,
+  runWithConcurrency,
+  withTimeout,
+} from '../job-execution.js'
 import { templateComposer, type VideoBrief, type VideoBriefCharacter } from './compose.js'
-import { readDefaultLook } from '../entities/looks.js'
+import { readDefaultLook, readDefaultLooks } from '../entities/looks.js'
 import { isVideoGenError, VideoGenError } from './errors.js'
 import { extractLastFrame } from './frames.js'
 import type { VideoGenEnvConfig } from './index.js'
@@ -250,7 +263,7 @@ function addDegradedReferences(
   } else if (character) {
     // Compatibility for jobs persisted before sourceAssets was introduced.
     push(character.avatarAssetId, `角色「${character.name}」形象图`)
-    push(character.stylingAssetId, `角色「${character.name}」定妆照(降级)`)
+    push(character.look?.assets?.find((asset) => asset.role === 'reference')?.assetId, `角色「${character.name}」定妆照(降级)`)
   }
   persisted.referenceImageAssetIds = assetIds
   persisted.referenceImageLabels = labels
@@ -307,19 +320,53 @@ export function parseVideoBrief(value: unknown): VideoBrief {
     const character: VideoBriefCharacter = { name, ...(characterId !== undefined ? { characterId } : {}) }
     const appearance = briefString(c['appearance'], `characters[${index}].appearance`, BRIEF_LONG_MAX)
     const bio = briefString(c['bio'], `characters[${index}].bio`, BRIEF_LONG_MAX)
-    const stylingNote = briefString(c['stylingNote'], `characters[${index}].stylingNote`, BRIEF_LONG_MAX)
+    const rawLook = c['look']
+    if (rawLook !== undefined && (typeof rawLook !== 'object' || rawLook === null)) {
+      throw new VideoGenError('INVALID_REQUEST', `brief.characters[${index}].look must be an object`)
+    }
+    const look = rawLook as Record<string, unknown> | undefined
+    // Legacy job requests carry top-level styling fields; keep that input at
+    // this normalization boundary instead of exposing it in current DTOs.
+    const stylingNote = briefString(
+      look?.['stylingNote'] ?? c['stylingNote'],
+      `characters[${index}].look.stylingNote`,
+      BRIEF_LONG_MAX,
+    )
     const gender = briefString(c['gender'], `characters[${index}].gender`, BRIEF_NAME_MAX)
     const occupation = briefString(c['occupation'], `characters[${index}].occupation`, BRIEF_NAME_MAX)
     const avatarAssetId = briefString(c['avatarAssetId'], `characters[${index}].avatarAssetId`, BRIEF_NAME_MAX)
-    const stylingAssetId = briefString(c['stylingAssetId'], `characters[${index}].stylingAssetId`, BRIEF_NAME_MAX)
+    const rawLookAssets = look?.['assets']
+    if (rawLookAssets !== undefined && !Array.isArray(rawLookAssets)) {
+      throw new VideoGenError('INVALID_REQUEST', `brief.characters[${index}].look.assets must be an array`)
+    }
+    const lookAssets = (rawLookAssets ?? []).map((entry, assetIndex) => {
+      if (typeof entry !== 'object' || entry === null) {
+        throw new VideoGenError('INVALID_REQUEST', `brief.characters[${index}].look.assets[${assetIndex}] must be an object`)
+      }
+      const asset = entry as Record<string, unknown>
+      const assetId = briefString(asset['assetId'], `characters[${index}].look.assets[${assetIndex}].assetId`, BRIEF_NAME_MAX)
+      const role = briefString(asset['role'], `characters[${index}].look.assets[${assetIndex}].role`, BRIEF_NAME_MAX)
+      if (!assetId || (role !== 'frontal' && role !== 'reference' && role !== 'three_view')) {
+        throw new VideoGenError('INVALID_REQUEST', `brief.characters[${index}].look.assets[${assetIndex}] is invalid`)
+      }
+      return { assetId, role, sortOrder: typeof asset['sortOrder'] === 'number' ? asset['sortOrder'] : assetIndex }
+    })
+    const legacyStylingAssetId = briefString(c['stylingAssetId'], `characters[${index}].stylingAssetId`, BRIEF_NAME_MAX)
+    if (legacyStylingAssetId && !lookAssets.some((asset) => asset.role === 'reference')) {
+      lookAssets.push({ assetId: legacyStylingAssetId, role: 'reference', sortOrder: 0 })
+    }
     const lookName = briefString(c['lookName'], `characters[${index}].lookName`, BRIEF_NAME_MAX)
     if (appearance !== undefined) character.appearance = appearance
     if (bio !== undefined) character.bio = bio
-    if (stylingNote !== undefined) character.stylingNote = stylingNote
     if (gender !== undefined) character.gender = gender
     if (occupation !== undefined) character.occupation = occupation
     if (avatarAssetId !== undefined) character.avatarAssetId = avatarAssetId
-    if (stylingAssetId !== undefined) character.stylingAssetId = stylingAssetId
+    if (stylingNote !== undefined || lookAssets.length > 0) {
+      character.look = {
+        ...(stylingNote !== undefined ? { stylingNote } : {}),
+        ...(lookAssets.length > 0 ? { assets: lookAssets } : {}),
+      }
+    }
     if (lookName !== undefined) character.lookName = lookName
     if (c['age'] !== undefined && c['age'] !== null) {
       if (typeof c['age'] !== 'number' || !Number.isFinite(c['age'])) {
@@ -451,12 +498,9 @@ function parseAssetIdArray(value: unknown, field: string): string[] | undefined 
 /**
  * Video-generation job lifecycle.
  *
- * v1 has NO background poller (same trade-off as the image-gen service):
- * async jobs only advance when read (lazy poll inside {@link syncJobIfNeeded}).
- * Video tasks run 1–5 minutes at providers, so a job nobody reads stays
- * `running` — acceptable for a desktop-adjacent local server. The request-free
- * path is {@link advanceRunningJobs}(GenJobAdvancer 接缝):SaaS 多实例时由
- * 外置 worker 经 createGenJobSweep 定时驱动(见 src/genjobs.ts)。
+ * Submissions and polls are guarded by DB leases, and finalization claims the
+ * job before writing assets. Stale submits/polls are reconciled by
+ * {@link advanceRunningJobs}; they no longer stay `running` forever.
  */
 export class VideoGenService implements GenJobAdvancer {
   constructor(
@@ -611,6 +655,48 @@ export class VideoGenService implements GenJobAdvancer {
         )} MB`,
       )
     }
+  }
+
+  /** Replace client-cached character images with the current dictionary/default look. */
+  private async hydrateBriefCharacters(dramaId: string, brief: VideoBrief): Promise<VideoBrief> {
+    const characterIds = [
+      ...new Set(
+        brief.characters
+          .map((character) => character.characterId)
+          .filter((id): id is string => typeof id === 'string' && id.length > 0),
+      ),
+    ]
+    if (characterIds.length === 0) return brief
+
+    const [rows, looks] = await Promise.all([
+      this.deps.db
+        .select({ id: characters.id, avatarAssetId: characters.avatarAssetId })
+        .from(characters)
+        .where(and(eq(characters.dramaId, dramaId), inArray(characters.id, characterIds))),
+      readDefaultLooks(this.deps.db, dramaId, characterIds),
+    ])
+    const rowById = new Map(rows.map((row) => [row.id, row]))
+
+    let changed = false
+    const hydrated = brief.characters.map((character) => {
+      if (!character.characterId) return character
+      const row = rowById.get(character.characterId)
+      const look = looks.get(character.characterId)
+      const referenceAssetId = look?.assets.find((asset) => asset.role === 'reference')?.assetId
+      const next = { ...character }
+      delete next.avatarAssetId
+      delete next.look
+      if (row?.avatarAssetId) next.avatarAssetId = row.avatarAssetId
+      if (look) {
+        next.look = {
+          ...(look.stylingNote !== null ? { stylingNote: look.stylingNote } : {}),
+          assets: referenceAssetId ? [{ assetId: referenceAssetId, role: 'reference', sortOrder: 0 }] : [],
+        }
+      }
+      changed = true
+      return next
+    })
+    return changed ? { ...brief, characters: hydrated } : brief
   }
 
   /**
@@ -987,7 +1073,12 @@ export class VideoGenService implements GenJobAdvancer {
     }
     const claimed = await this.deps.db
       .update(videoGenJobs)
-      .set({ status: 'running', updatedAt: Date.now() })
+      .set({
+        status: 'running',
+        attempt: row.attempt + 1,
+        leaseUntil: Date.now() + JOB_SUBMIT_LEASE_MS,
+        updatedAt: Date.now(),
+      })
       .where(and(eq(videoGenJobs.id, row.id), eq(videoGenJobs.status, 'submitting_video')))
       .returning({ id: videoGenJobs.id })
     if (claimed.length === 0) return (await this.getRow(row.dramaId, row.id)) ?? row
@@ -1053,26 +1144,30 @@ export class VideoGenService implements GenJobAdvancer {
         .update(videoGenJobs)
         .set({ providerPrompt: request.prompt, updatedAt: Date.now() })
         .where(and(eq(videoGenJobs.id, row.id), eq(videoGenJobs.status, 'running')))
-      const result = await provider.generate(request)
+      const result = await withTimeout(
+        provider.generate(request),
+        JOB_SUBMIT_TIMEOUT_MS,
+        `video provider "${row.provider}" submit timed out`,
+      )
       if (result.kind === 'pending') {
         await this.deps.db
           .update(videoGenJobs)
-          .set({ providerTaskId: result.providerTaskId, updatedAt: Date.now() })
+          .set({
+            providerTaskId: result.providerTaskId,
+            leaseUntil: null,
+            updatedAt: Date.now(),
+          })
           .where(and(eq(videoGenJobs.id, row.id), eq(videoGenJobs.status, 'running')))
       } else {
         await this.finalizeJob(row.id, result)
       }
     } catch (err) {
-      const code = isVideoGenError(err) ? err.code : 'PROVIDER_ERROR'
-      await this.deps.db
-        .update(videoGenJobs)
-        .set({
-          status: 'failed',
-          errorCode: code,
-          errorMessage: err instanceof Error ? err.message : String(err),
-          updatedAt: Date.now(),
-        })
-        .where(and(eq(videoGenJobs.id, row.id), eq(videoGenJobs.status, 'running')))
+      const code = err instanceof JobTimeoutError
+        ? 'PROVIDER_TIMEOUT'
+        : isVideoGenError(err)
+          ? err.code
+          : 'PROVIDER_ERROR'
+      await this.failRunningJob(row.id, code, err instanceof Error ? err.message : String(err))
     }
     return (await this.getRow(row.dramaId, row.id)) ?? row
   }
@@ -1094,6 +1189,8 @@ export class VideoGenService implements GenJobAdvancer {
     if (!row) return undefined
     if (row.status === 'preparing_subject') return this.advancePreparingJob(row)
     if (row.status === 'submitting_video') return this.submitJob(row, opts)
+    if (row.status === 'finalizing') return this.recoverFinalizingJob(row)
+    if (row.status === 'running' && !row.providerTaskId) return this.recoverRunningWithoutTask(row)
     return this.syncJobIfNeeded(row)
   }
 
@@ -1277,6 +1374,9 @@ export class VideoGenService implements GenJobAdvancer {
         typeof character.characterId === 'string' && character.characterId.length > 0,
     )
     const briefCharacterIds = [...new Set(briefCharacters.map((character) => character.characterId))]
+    if (brief && briefCharacters.length > 0) {
+      brief = await this.hydrateBriefCharacters(dramaId, brief)
+    }
     const subjectPlan = await this.planSubjects(dramaId, provider, briefCharacters)
     if (subjectPlan.degraded.length > 0 && brief) {
       const note = subjectPlan.degraded.join(';')
@@ -1431,7 +1531,7 @@ export class VideoGenService implements GenJobAdvancer {
       for (const character of brief.characters) {
         if (character.characterId && subjectCharacterIds.has(character.characterId)) continue
         push(character.avatarAssetId, `角色「${character.name}」形象图`)
-        push(character.stylingAssetId, `角色「${character.name}」定妆照`)
+        push(character.look?.assets?.find((asset) => asset.role === 'reference')?.assetId, `角色「${character.name}」定妆照`)
       }
     }
     // A usable subject already carries the character's identity/look images.
@@ -1712,7 +1812,7 @@ export class VideoGenService implements GenJobAdvancer {
     return toDto((await this.advanceJob(dramaId, jobId)) ?? row)
   }
 
-  /** Recent jobs for a drama; running jobs get a lazy poll each. */
+  /** Recent jobs for a drama; active jobs get one guarded advance each. */
   async listJobs(dramaId: string, limit: number): Promise<JobDto[]> {
     const rows = await this.deps.db
       .select()
@@ -1720,16 +1820,23 @@ export class VideoGenService implements GenJobAdvancer {
       .where(eq(videoGenJobs.dramaId, dramaId))
       .orderBy(desc(videoGenJobs.createdAt))
       .limit(limit)
-    const synced: JobRow[] = []
-    for (const row of rows) synced.push((await this.advanceJob(dramaId, row.id)) ?? row)
+    const synced = [...rows]
+    await runWithConcurrency(
+      rows.map((row, index) => ({ row, index })),
+      2,
+      async ({ row, index }) => {
+        try {
+          synced[index] = (await this.advanceJob(row.dramaId, row.id)) ?? row
+        } catch (err) {
+          console.error('[videogen] job advance failed:', err)
+        }
+      },
+    )
     return synced.map(toDto)
   }
 
-  /**
-   * GenJobAdvancer:推进全部 running 任务一步(请求外路径,worker/定时器驱动)。
-   * 与懒轮询共用 syncJobIfNeeded 的单步语义与并发守卫;返回本轮推进数。
-   */
   async advanceRunningJobs(): Promise<number> {
+    const now = Date.now()
     const rows = await this.deps.db
       .select()
       .from(videoGenJobs)
@@ -1737,79 +1844,225 @@ export class VideoGenService implements GenJobAdvancer {
         or(
           eq(videoGenJobs.status, 'preparing_subject'),
           eq(videoGenJobs.status, 'submitting_video'),
-          and(eq(videoGenJobs.status, 'running'), isNotNull(videoGenJobs.providerTaskId)),
+          and(
+            eq(videoGenJobs.status, 'running'),
+            isNotNull(videoGenJobs.providerTaskId),
+            or(isNull(videoGenJobs.leaseUntil), lte(videoGenJobs.leaseUntil, now)),
+          ),
+          and(
+            eq(videoGenJobs.status, 'running'),
+            isNull(videoGenJobs.providerTaskId),
+            lte(videoGenJobs.updatedAt, now - JOB_STALE_RUNNING_MS),
+          ),
+          and(eq(videoGenJobs.status, 'finalizing'), or(isNull(videoGenJobs.leaseUntil), lte(videoGenJobs.leaseUntil, now))),
         ),
       )
-    for (const row of rows) await this.advanceJob(row.dramaId, row.id)
+      .limit(50)
+    await runWithConcurrency(rows, 2, async (row) => {
+      try {
+        await this.advanceJob(row.dramaId, row.id)
+      } catch (err) {
+        console.error('[videogen] job advance failed:', err)
+      }
+    })
     return rows.length
   }
 
-  /**
-   * Poll the provider once for a running job. Transitions are guarded by
-   * UPDATE … WHERE status='running' so concurrent reads cannot finalize
-   * twice (better-sqlite3 writes are synchronous, but an await on the
-   * provider poll interleaves requests).
-   */
   private async syncJobIfNeeded(row: JobRow): Promise<JobRow> {
     if (row.status !== 'running' || !row.providerTaskId) return row
+    const now = Date.now()
+    if (row.leaseUntil !== null && row.leaseUntil > now) return row
+    const claimed = await this.deps.db
+      .update(videoGenJobs)
+      .set({ leaseUntil: now + JOB_POLL_TIMEOUT_MS, updatedAt: now })
+      .where(
+        and(
+          eq(videoGenJobs.id, row.id),
+          eq(videoGenJobs.status, 'running'),
+          eq(videoGenJobs.providerTaskId, row.providerTaskId),
+          or(isNull(videoGenJobs.leaseUntil), lte(videoGenJobs.leaseUntil, now)),
+        ),
+      )
+      .returning({ id: videoGenJobs.id })
+    if (claimed.length === 0) return (await this.getRow(row.dramaId, row.id)) ?? row
+
     const provider = this.deps.config.providers.get(row.provider)
-    if (!provider) return row
-    let result: VideoGenResult
+    if (!provider) {
+      await this.failRunningJob(row.id, 'PROVIDER_NOT_CONFIGURED', `provider "${row.provider}" is not configured`)
+      return (await this.getRow(row.dramaId, row.id)) ?? row
+    }
+
     try {
-      result = await provider.checkTask(row.providerTaskId)
+      const result: VideoGenResult = await withTimeout(
+        provider.checkTask(row.providerTaskId),
+        JOB_POLL_TIMEOUT_MS,
+        `video provider "${row.provider}" poll timed out`,
+      )
+      if (result.kind === 'completed') {
+        await this.finalizeJob(row.id, result)
+      } else {
+        await this.deps.db
+          .update(videoGenJobs)
+          .set({
+            leaseUntil: null,
+            errorCode: null,
+            errorMessage: null,
+            updatedAt: Date.now(),
+          })
+          .where(and(eq(videoGenJobs.id, row.id), eq(videoGenJobs.status, 'running')))
+      }
     } catch (err) {
-      const code = isVideoGenError(err) ? err.code : 'PROVIDER_ERROR'
-      await this.deps.db
-        .update(videoGenJobs)
-        .set({ status: 'failed', errorCode: code, errorMessage: err instanceof Error ? err.message : String(err), updatedAt: Date.now() })
-        .where(and(eq(videoGenJobs.id, row.id), eq(videoGenJobs.status, 'running')))
-      return (await this.getRow(row.dramaId, row.id)) ?? row
+      await this.handlePollFailure(row.id, row.attempt, err)
     }
-    if (result.kind === 'completed') {
-      await this.finalizeJob(row.id, result)
-      return (await this.getRow(row.dramaId, row.id)) ?? row
-    }
-    return row
+    return (await this.getRow(row.dramaId, row.id)) ?? row
   }
 
-  /** Terminal path: provider videos → object storage + assets rows → job succeeded. */
-  private async finalizeJob(jobId: string, result: { kind: 'completed'; videos: { data: Buffer; mimeType: string }[] }): Promise<void> {
-    const row = (await this.deps.db.select().from(videoGenJobs).where(eq(videoGenJobs.id, jobId)))[0]
-    if (!row || row.status !== 'running') return
-    const assetIds: string[] = []
-    for (const video of result.videos) {
-      // mp4 bytes aren't decodable by image-size; storeAsset records null dims.
-      const { assetId } = await storeAsset(
-        { db: this.deps.db, storage: this.deps.storage },
-        { dramaId: row.dramaId, type: 'shot_video', buffer: video.data, mimeType: video.mimeType },
-      )
-      assetIds.push(assetId)
+  private async recoverRunningWithoutTask(row: JobRow): Promise<JobRow> {
+    const now = Date.now()
+    if (row.updatedAt > now - JOB_STALE_RUNNING_MS) return row
+    await this.failRunningJob(
+      row.id,
+      'SUBMIT_UNKNOWN',
+      `provider "${row.provider}" may have accepted the job but no task id was recorded`,
+    )
+    return (await this.getRow(row.dramaId, row.id)) ?? row
+  }
+
+  private async recoverFinalizingJob(row: JobRow): Promise<JobRow> {
+    const now = Date.now()
+    if (row.leaseUntil !== null && row.leaseUntil > now) return row
+    if (row.providerTaskId) {
+      await this.deps.db
+        .update(videoGenJobs)
+        .set({ status: 'running', leaseUntil: now, updatedAt: now })
+        .where(and(eq(videoGenJobs.id, row.id), eq(videoGenJobs.status, 'finalizing')))
+    } else {
+      await this.deps.db
+        .update(videoGenJobs)
+        .set({
+          status: 'failed',
+          leaseUntil: null,
+          errorCode: 'FINALIZE_INTERRUPTED',
+          errorMessage: 'finalization was interrupted; rerun the job',
+          updatedAt: now,
+        })
+        .where(and(eq(videoGenJobs.id, row.id), eq(videoGenJobs.status, 'finalizing')))
     }
-    // 尾帧接力: pull the last frame of the first video so the next roll can
-    // chain from it. Any extractor failure (ffmpeg missing, corrupt bytes)
-    // degrades to no frame — the video itself is already stored.
-    let lastFrameAssetId: string | undefined
-    const firstVideo = result.videos[0]
-    if (firstVideo) {
-      const extractor = this.deps.config.frameExtractor ?? extractLastFrame
-      const frame = await extractor(firstVideo.data).catch(() => null)
-      if (frame) {
-        const stored = await storeAsset(
-          { db: this.deps.db, storage: this.deps.storage },
-          { dramaId: row.dramaId, type: 'video_last_frame', buffer: frame, mimeType: 'image/jpeg' },
-        )
-        lastFrameAssetId = stored.assetId
-      }
+    return (await this.getRow(row.dramaId, row.id)) ?? row
+  }
+
+  private async handlePollFailure(jobId: string, attempt: number, err: unknown): Promise<void> {
+    const code = err instanceof JobTimeoutError
+      ? 'PROVIDER_TIMEOUT'
+      : isVideoGenError(err)
+        ? err.code
+        : 'PROVIDER_ERROR'
+    const message = err instanceof Error ? err.message : String(err)
+    const now = Date.now()
+    if (isTransientJobError(err) && attempt + 1 < JOB_MAX_ATTEMPTS) {
+      await this.deps.db
+        .update(videoGenJobs)
+        .set({
+          attempt: attempt + 1,
+          leaseUntil: now + retryDelayMs(attempt + 1),
+          errorCode: code,
+          errorMessage: message,
+          updatedAt: now,
+        })
+        .where(and(eq(videoGenJobs.id, jobId), eq(videoGenJobs.status, 'running')))
+    } else {
+      await this.failRunningJob(jobId, code, message)
     }
+  }
+
+  private async failRunningJob(jobId: string, code: string, message: string): Promise<void> {
     await this.deps.db
       .update(videoGenJobs)
       .set({
-        status: 'succeeded',
-        assetIdsJson: assetIds,
-        ...(lastFrameAssetId ? { lastFrameAssetId } : {}),
+        status: 'failed',
+        leaseUntil: null,
+        errorCode: code,
+        errorMessage: message,
         updatedAt: Date.now(),
       })
       .where(and(eq(videoGenJobs.id, jobId), eq(videoGenJobs.status, 'running')))
+  }
+
+  private async finalizeJob(
+    jobId: string,
+    result: { kind: 'completed'; videos: { data: Buffer; mimeType: string }[] },
+  ): Promise<void> {
+    const now = Date.now()
+    const claimed = await this.deps.db
+      .update(videoGenJobs)
+      .set({ status: 'finalizing', leaseUntil: now + JOB_FINALIZE_LEASE_MS, updatedAt: now })
+      .where(and(eq(videoGenJobs.id, jobId), eq(videoGenJobs.status, 'running')))
+      .returning({ id: videoGenJobs.id })
+    if (claimed.length === 0) return
+
+    const row = (await this.deps.db.select().from(videoGenJobs).where(eq(videoGenJobs.id, jobId)))[0]
+    if (!row) return
+
+    try {
+      const assetIds: string[] = []
+      for (const [index, video] of result.videos.entries()) {
+        const { assetId } = await storeAsset(
+          { db: this.deps.db, storage: this.deps.storage },
+          {
+            dramaId: row.dramaId,
+            type: 'shot_video',
+            buffer: video.data,
+            mimeType: video.mimeType,
+            assetId: derivedAssetId(jobId, `video:${index}`),
+          },
+        )
+        assetIds.push(assetId)
+      }
+
+      let lastFrameAssetId: string | undefined
+      const firstVideo = result.videos[0]
+      if (firstVideo) {
+        const extractor = this.deps.config.frameExtractor ?? extractLastFrame
+        const frame = await extractor(firstVideo.data).catch(() => null)
+        if (frame) {
+          const stored = await storeAsset(
+            { db: this.deps.db, storage: this.deps.storage },
+            {
+              dramaId: row.dramaId,
+              type: 'video_last_frame',
+              buffer: frame,
+              mimeType: 'image/jpeg',
+              assetId: derivedAssetId(jobId, 'last-frame'),
+            },
+          )
+          lastFrameAssetId = stored.assetId
+        }
+      }
+
+      await this.deps.db
+        .update(videoGenJobs)
+        .set({
+          status: 'succeeded',
+          assetIdsJson: assetIds,
+          ...(lastFrameAssetId ? { lastFrameAssetId } : {}),
+          leaseUntil: null,
+          errorCode: null,
+          errorMessage: null,
+          updatedAt: Date.now(),
+        })
+        .where(and(eq(videoGenJobs.id, jobId), eq(videoGenJobs.status, 'finalizing')))
+    } catch (err) {
+      await this.deps.db
+        .update(videoGenJobs)
+        .set({
+          status: 'failed',
+          leaseUntil: null,
+          errorCode: 'FINALIZE_ERROR',
+          errorMessage: err instanceof Error ? err.message : String(err),
+          updatedAt: Date.now(),
+        })
+        .where(and(eq(videoGenJobs.id, jobId), eq(videoGenJobs.status, 'finalizing')))
+    }
   }
 
   private async getRow(dramaId: string, jobId: string): Promise<JobRow | undefined> {

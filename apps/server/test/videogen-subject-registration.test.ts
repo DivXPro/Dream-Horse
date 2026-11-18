@@ -114,7 +114,7 @@ async function uploadAsset(app: FastifyInstance, type: string, filename: string)
 async function putCharacter(app: FastifyInstance, input: {
   id: string
   avatarAssetId?: string
-  stylingAssetId?: string
+  referenceAssetId?: string
   stylingNote?: string
 }): Promise<LightMyRequestResponse> {
   return (await app.inject({
@@ -126,8 +126,13 @@ async function putCharacter(app: FastifyInstance, input: {
       color: 'slate',
       createdAt: 1,
       ...(input.avatarAssetId ? { avatarAssetId: input.avatarAssetId } : {}),
-      ...(input.stylingAssetId ? { stylingAssetId: input.stylingAssetId } : {}),
-      ...(input.stylingNote ? { stylingNote: input.stylingNote } : {}),
+      ...(input.referenceAssetId || input.stylingNote ? {
+        look: {
+          id: `look_default_${input.id}`, name: '默认造型', isDefault: true,
+          ...(input.stylingNote ? { stylingNote: input.stylingNote } : {}),
+          assets: input.referenceAssetId ? [{ assetId: input.referenceAssetId, role: 'reference', sortOrder: 0 }] : [],
+        },
+      } : {}),
     },
   })) as LightMyRequestResponse
 }
@@ -197,7 +202,7 @@ describe('on-demand Kling subject registration', () => {
     expect((await putCharacter(app, {
       id: 'character_1',
       avatarAssetId: avatar,
-      stylingAssetId: styling,
+      referenceAssetId: styling,
       stylingNote: '黑色风衣',
     })).statusCode).toBe(204)
     // Saving must not touch the provider.
@@ -260,7 +265,7 @@ describe('on-demand Kling subject registration', () => {
     await putCharacter(app, {
       id: 'character_1',
       avatarAssetId: avatar,
-      stylingAssetId: styling2,
+      referenceAssetId: styling2,
       stylingNote: '红色礼服',
     })
     const third = await postJob(app, jobBody('character_1', avatar))
@@ -276,7 +281,7 @@ describe('on-demand Kling subject registration', () => {
   test('two concurrent jobs for one version create a single registration', async () => {
     const avatar = await uploadAsset(app, 'character_avatar', 'avatar-c.png')
     const styling = await uploadAsset(app, 'character_styling', 'styling-c.png')
-    await putCharacter(app, { id: 'character_c', avatarAssetId: avatar, stylingAssetId: styling })
+    await putCharacter(app, { id: 'character_c', avatarAssetId: avatar, referenceAssetId: styling })
     const [a, b] = await Promise.all([
       postJob(app, jobBody('character_c', avatar)),
       postJob(app, jobBody('character_c', avatar)),
@@ -294,7 +299,7 @@ describe('on-demand Kling subject registration', () => {
   test('resolves the current avatar/look from the database and avoids duplicate ordinary refs', async () => {
     const avatar = await uploadAsset(app, 'character_avatar', 'avatar-db.png')
     const styling = await uploadAsset(app, 'character_styling', 'styling-db.png')
-    await putCharacter(app, { id: 'character_db', avatarAssetId: avatar, stylingAssetId: styling })
+    await putCharacter(app, { id: 'character_db', avatarAssetId: avatar, referenceAssetId: styling })
     const res = await postJob(app, {
       ...jobBody('character_db', avatar),
       brief: {
@@ -330,7 +335,7 @@ describe('on-demand Kling subject registration', () => {
   test('a provider config change invalidates the old subject and registers a new one', async () => {
     const avatar = await uploadAsset(app, 'character_avatar', 'avatar-k.png')
     const styling = await uploadAsset(app, 'character_styling', 'styling-k.png')
-    await putCharacter(app, { id: 'character_k', avatarAssetId: avatar, stylingAssetId: styling })
+    await putCharacter(app, { id: 'character_k', avatarAssetId: avatar, referenceAssetId: styling })
     const first = await postJob(app, jobBody('character_k', avatar))
     await getJob(app, first.json().job.id)
     fake.checks.push({ status: 'succeeded', externalId: 'element_k' })
@@ -365,7 +370,7 @@ describe('on-demand Kling subject registration', () => {
   test('failed registration degrades the job; manual retry re-enqueues', async () => {
     const avatar = await uploadAsset(app, 'character_avatar', 'avatar-f.png')
     const styling = await uploadAsset(app, 'character_styling', 'styling-f.png')
-    await putCharacter(app, { id: 'character_f', avatarAssetId: avatar, stylingAssetId: styling })
+    await putCharacter(app, { id: 'character_f', avatarAssetId: avatar, referenceAssetId: styling })
     const res = await postJob(app, jobBody('character_f', avatar))
     await getJob(app, res.json().job.id)
     fake.checks.push({ status: 'failed', message: 'bad images' })
@@ -391,7 +396,7 @@ describe('on-demand Kling subject registration', () => {
   test('a failed registration is retried by the next generation after cooldown', async () => {
     const avatar = await uploadAsset(app, 'character_avatar', 'avatar-r.png')
     const styling = await uploadAsset(app, 'character_styling', 'styling-r.png')
-    await putCharacter(app, { id: 'character_r', avatarAssetId: avatar, stylingAssetId: styling })
+    await putCharacter(app, { id: 'character_r', avatarAssetId: avatar, referenceAssetId: styling })
     const first = await postJob(app, jobBody('character_r', avatar))
     await getJob(app, first.json().job.id)
     fake.checks.push({ status: 'failed', message: 'temporary failure' })

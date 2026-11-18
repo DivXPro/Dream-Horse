@@ -2,13 +2,12 @@
  * 生成任务推进器(executor 接缝):把「没人读的任务也能走到终态」从请求
  * 路径里拆出来。ImageGenService / VideoGenService 实现 GenJobAdvancer。
  *
- * 单机形态:保持懒轮询(读任务时推进),不起后台 sweep——行为与 v1 一致。
+ * 单机 CLI / 桌面宿主默认启动后台 sweep;读路径仍可推进任务。
  * SaaS 多实例:独立 worker 进程构造同一批 service,以 createGenJobSweep
- * 定时驱动;状态推进的并发安全由 service 内部 UPDATE … WHERE status='running'
- * 守卫保证(懒轮询路径本就多实例安全),worker 只是补上「无人读」的空档。
+ * 定时驱动;状态推进的并发安全由 service 内部条件 UPDATE + lease 保证。
  */
 export interface GenJobAdvancer {
-  /** 扫描全部 running 任务并各推进一步;返回本轮推进(尝试)的任务数。 */
+  /** 扫描待执行、运行中与收尾中的任务并各推进一步;返回本轮选中数。 */
   advanceRunningJobs(): Promise<number>
 }
 
@@ -23,7 +22,7 @@ export function createGenJobSweep(
   advancers: GenJobAdvancer[],
   opts: { intervalMs?: number; onError?: (err: unknown) => void } = {},
 ): GenJobSweep {
-  const intervalMs = opts.intervalMs ?? 15_000
+  const intervalMs = opts.intervalMs ?? 2_000
   const onError = opts.onError ?? ((err: unknown) => console.error('[genjobs] sweep round failed:', err))
   let timer: ReturnType<typeof setInterval> | undefined
   let inFlight = false

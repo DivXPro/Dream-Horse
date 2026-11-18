@@ -129,7 +129,7 @@ export async function startDesktopRuntime(
     agentSkillsDir: pathToFileURL(join(opts.resourcesDir, 'agent-skills') + '/'),
     localApiToken: token,
     enableJobSweep: true,
-    jobSweepIntervalMs: 15_000,
+    jobSweepIntervalMs: 2_000,
     // 桌面启动即预热 OCR 原生资产:首次导入附件时无需等待下载。
     enableOcrPrefetch: true,
   })

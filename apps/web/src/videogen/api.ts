@@ -12,6 +12,7 @@ export type VideoGenJobStatus =
   | 'preparing_subject'
   | 'submitting_video'
   | 'running'
+  | 'finalizing'
   | 'succeeded'
   | 'failed'
 
