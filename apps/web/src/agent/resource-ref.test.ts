@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import type { TFunction } from 'i18next'
 import type { UIMessage } from 'ai'
 import { createId } from '@dreamloom/script-core'
@@ -352,5 +352,24 @@ describe('withToolResourceRefParts', () => {
     const userMessage: UIMessage = { id: 'u1', role: 'user', parts: [{ type: 'text', text: '帮我分镜' }] }
 
     expect(withToolResourceRefParts(userMessage, runtime, t)).toBe(userMessage)
+  })
+
+  test('caches derived refs for an unchanged streaming-history message', () => {
+    const runtime = createTestRuntime()
+    const { episodeId, scene } = firstScene(runtime)
+    const input = message([{
+      type: 'tool-create_storyboard_shots',
+      toolCallId: 'call-cache',
+      state: 'output-available',
+      input: { episodeId, sceneId: scene.sceneId, shots: [{ description: 'a' }] },
+      output: { shotIds: ['shot_1'] },
+    } as UIMessage['parts'][number]])
+    const sceneDisplay = vi.spyOn(runtime.session, 'getSceneDisplay')
+
+    const once = withToolResourceRefParts(input, runtime, t)
+    const twice = withToolResourceRefParts(input, runtime, t)
+
+    expect(twice).toBe(once)
+    expect(sceneDisplay).toHaveBeenCalledTimes(1)
   })
 })

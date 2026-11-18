@@ -386,7 +386,7 @@ export const ja: typeof zhCN = {
       shotNotFound: '{{tool}} failed: shot not found（先に get_shots_by_scene で shotId を確認してください）',
     },
     resources: {
-      storyboardLabel: '絵コンテ · {{order}}. {{heading}}',
+      storyboardLabel: '絵コンテ {{order}}',
       sceneLabel: '{{order}}. {{heading}}',
       shotLabel: 'カット {{order}}',
       productionShotLabel: '制作カット {{order}}',
@@ -1287,8 +1287,9 @@ export const ja: typeof zhCN = {
       addShot: 'カットを追加',
     },
     agent: {
-      autoStoryboard:
-        'エピソード「{{episodeTitle}}」のシーン「{{sceneHeading}}」を自動で絵コンテ化してください（episodeId: {{episodeId}}、sceneId: {{sceneId}}）。各カットの説明では、物語・場所・時間に沿って主要人物の位置と動作を明確にし、画面に見える環境に応じて背景人物の人数・配置・動作を無理なく補ってください。人物が明確にいないカットには人物を追加しないでください。',
+      autoStoryboardAction: '自動絵コンテ ',
+      autoStoryboardInstructions:
+        '。各カットの説明では、物語・場所・時間に沿って主要人物の位置と動作を明確にし、画面に見える環境に応じて背景人物の人数・配置・動作を無理なく補ってください。人物が明確にいないカットには人物を追加しないでください。',
     },
     canvas: {
       prevScene: '前のシーン',

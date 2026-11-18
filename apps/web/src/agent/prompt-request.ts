@@ -26,6 +26,8 @@ export type AgentPromptRequest = {
    * persistent tags and are validated again before sending.
    */
   resourceParts?: DramaResourceRefPart[] | undefined
+  /** Text rendered after inline resource context tags. */
+  textAfterResources?: string | undefined
   /**
    * Structured context the transcript does not render. Each entry becomes a
    * `data-<key>` part of the user message, so it travels to the server (and

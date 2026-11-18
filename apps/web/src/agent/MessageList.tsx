@@ -28,7 +28,6 @@ import type { DramaResourceTarget } from '@dreamloom/script-core'
 import { requestSelectionRange } from '../views/selection-request.js'
 import { useSmoothedText } from './smoothed-text.js'
 import { groupDramaResourceRefParts } from './resource-ref.js'
-import type { DramaResourceRefGroup } from './resource-ref.js'
 import { parseDramaResourceRefPart } from '@dreamloom/script-core'
 
 type ChatStatus = 'submitted' | 'streaming' | 'ready' | 'error'
@@ -133,30 +132,33 @@ const AssistantActivity = memo(function AssistantActivity({
   })
 })
 
-/** 用户文本:短文本原样渲染;长文本默认 line-clamp-5 折叠,箭头开关在末行之下。 */
-function UserText({ text }: { text: string }) {
+type UserInlineNode = { key: string; text?: string; element?: ReactNode }
+
+function UserInlineContent({ nodes, textLength }: { nodes: UserInlineNode[]; textLength: number }) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
-  const foldable = text.length > FOLD_TEXT_THRESHOLD
-  if (!foldable) return <p className="whitespace-pre-wrap">{text}</p>
+  const foldable = textLength > FOLD_TEXT_THRESHOLD
   return (
     <>
-      <p className={cn('whitespace-pre-wrap', !expanded && 'line-clamp-5')}>
-        {expanded ? text : previewText(text)}
-      </p>
-      {/* 上下箭头开关在最后一行文字下面独占一行:文本列满宽,不为按钮留白。 */}
-      <button
-        type="button"
-        aria-label={expanded ? t('agent.message.collapse') : t('agent.message.expand')}
-        aria-expanded={expanded}
-        onClick={(event) => {
-          event.stopPropagation()
-          setExpanded((value) => !value)
-        }}
-        className="mt-0.5 flex h-5 w-5 items-center justify-center opacity-70 hover:opacity-100"
-      >
-        <IconSwap state={expanded ? 'a' : 'b'} iconA={<ChevronUp size={14} />} iconB={<ChevronDown size={14} />} />
-      </button>
+      <div className={cn('break-words', foldable && !expanded && 'line-clamp-5')}>
+        {nodes.map((node) => node.text !== undefined
+          ? <span key={node.key} className="whitespace-pre-wrap">{foldable && !expanded ? previewText(node.text) : node.text}</span>
+          : <Fragment key={node.key}>{node.element}</Fragment>)}
+      </div>
+      {foldable && (
+        <button
+          type="button"
+          aria-label={expanded ? t('agent.message.collapse') : t('agent.message.expand')}
+          aria-expanded={expanded}
+          onClick={(event) => {
+            event.stopPropagation()
+            setExpanded((value) => !value)
+          }}
+          className="mt-0.5 flex h-5 w-5 items-center justify-center opacity-70 hover:opacity-100"
+        >
+          <IconSwap state={expanded ? 'a' : 'b'} iconA={<ChevronUp size={14} />} iconB={<ChevronDown size={14} />} />
+        </button>
+      )}
     </>
   )
 }
@@ -170,26 +172,10 @@ function UserMessageBody({
   fileCard: (part: Extract<UIMessage['parts'][number], { type: 'file' }>, key: string) => ReactNode
   onResourceNavigate: (target: DramaResourceTarget) => void
 }) {
-  const resourceGroups = useMemo(() => groupDramaResourceRefParts(message.parts), [message.parts])
-  const groupsByStart = useMemo(() => {
-    const result = new Map<number, DramaResourceRefGroup>()
-    let partIndex = 0
-    let groupIndex = 0
-    for (const part of message.parts) {
-      const group = resourceGroups[groupIndex]
-      if (group && parseDramaResourceRefPart(part)) {
-        result.set(partIndex, group)
-        partIndex += group.parts.length
-        groupIndex += 1
-      } else {
-        partIndex += 1
-      }
-    }
-    return result
-  }, [message.parts, resourceGroups])
   const body: ReactNode[] = []
   let chips: ReactNode[] = []
-  let texts: ReactNode[] = []
+  let inline: UserInlineNode[] = []
+  let inlineTextLength = 0
   const flush = (partIndex: number) => {
     if (chips.length > 0) {
       body.push(
@@ -199,43 +185,50 @@ function UserMessageBody({
       )
       chips = []
     }
-    if (texts.length > 0) {
+    if (inline.length > 0) {
       body.push(
         <div key={`text:${partIndex}`} data-testid="dl-user-text" className="max-w-[85%] rounded-xl bg-muted/55 px-3 py-2 text-sm text-foreground">
-          {texts}
+          <UserInlineContent nodes={inline} textLength={inlineTextLength} />
         </div>,
       )
-      texts = []
+      inline = []
+      inlineTextLength = 0
     }
   }
   const flushTexts = (partIndex: number) => {
-    if (texts.length === 0) return
+    if (inline.length === 0) return
     body.push(
       <div key={`text:${partIndex}`} data-testid="dl-user-text" className="max-w-[85%] rounded-xl bg-muted/55 px-3 py-2 text-sm text-foreground">
-        {texts}
+        <UserInlineContent nodes={inline} textLength={inlineTextLength} />
       </div>,
     )
-    texts = []
+    inline = []
+    inlineTextLength = 0
   }
+  const resourceGroups = groupDramaResourceRefParts(message.parts)
+  let groupIndex = 0
   for (let index = 0; index < message.parts.length;) {
     const part = message.parts[index]!
-    const resourceGroup = groupsByStart.get(index)
+    const resourceGroup = parseDramaResourceRefPart(part) ? resourceGroups[groupIndex++] : undefined
     if (resourceGroup) {
-      flush(index)
-      body.push(
-        <DramaResourceTagGroup
-          key={`resource:${message.id}:${resourceGroup.groupId}:${resourceGroup.role}:${index}`}
-          messageId={message.id}
-          parts={resourceGroup.parts}
-          onNavigate={onResourceNavigate}
-        />,
+      inline.push(
+        {
+          key: `resource:${message.id}:${resourceGroup.groupId}:${resourceGroup.role}:${index}`,
+          element: (
+            <DramaResourceTagGroup
+              messageId={message.id}
+              parts={resourceGroup.parts}
+              onNavigate={onResourceNavigate}
+            />
+          ),
+        },
       )
       index += resourceGroup.parts.length
       continue
     }
     if (part.type === 'text') {
-      flush(index)
-      texts.push(<UserText key={index} text={part.text} />)
+      inline.push({ key: `text:${index}`, text: part.text })
+      inlineTextLength += part.text.length
     } else if (part.type === 'file') {
       flushTexts(index)
       chips.push(fileCard(part, String(index)))

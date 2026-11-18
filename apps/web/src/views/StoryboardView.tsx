@@ -8,7 +8,7 @@ import { useTranslation } from '@/i18n/index.js'
 import { requestAgentPrompt } from '../agent/prompt-request.js'
 import { useAppRuntime } from '../runtime.js'
 import { ShotCard } from '../components/ShotCard.js'
-import { buildAutoStoryboardPrompt } from './storyboard-prompt.js'
+import { buildAutoStoryboardRequestText } from './storyboard-prompt.js'
 
 const pad = (value: number) => String(value).padStart(2, '0')
 
@@ -161,21 +161,11 @@ export function StoryboardView({
                           className="flex-1"
                           title={t('storyboard.board.autoStoryboardTitle')}
                           onClick={() => {
-                            const storyboardLabel = t('agent.resources.storyboardLabel', {
-                              order: scene.order + 1,
-                              heading: scene.headingText,
-                            })
+                            const storyboardLabel = t('agent.resources.storyboardLabel', { order: scene.order + 1 })
+                            const requestText = buildAutoStoryboardRequestText(promptT)
                             requestAgentPrompt(
                               {
-                                text: buildAutoStoryboardPrompt(
-                                  {
-                                    episodeId,
-                                    episodeTitle: session.getEpisodeTitle(episodeId) ?? episodeId,
-                                    sceneId: scene.sceneId,
-                                    sceneHeading: scene.headingText,
-                                  },
-                                  promptT,
-                                ),
+                                ...requestText,
                                 resourceParts: [
                                   {
                                     type: 'data-resource-ref',

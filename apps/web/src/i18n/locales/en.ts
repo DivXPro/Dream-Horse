@@ -385,7 +385,7 @@ export const en: typeof zhCN = {
       shotNotFound: '{{tool}} failed: shot not found (use get_shots_by_scene to confirm shotId)',
     },
     resources: {
-      storyboardLabel: 'Storyboard · {{order}}. {{heading}}',
+      storyboardLabel: 'Storyboard {{order}}',
       sceneLabel: '{{order}}. {{heading}}',
       shotLabel: 'Shot {{order}}',
       productionShotLabel: 'Production shot {{order}}',
@@ -1322,8 +1322,9 @@ export const en: typeof zhCN = {
       addShot: 'Add shot',
     },
     agent: {
-      autoStoryboard:
-        'Storyboard episode "{{episodeTitle}}", scene "{{sceneHeading}}" (episodeId: {{episodeId}}, sceneId: {{sceneId}}). For every shot description, make the main characters’ positions and actions clear according to the plot, location, and time; where the visible environment calls for it, add background characters with a plausible count, placement, and action. Do not force characters into shots that are explicitly empty.',
+      autoStoryboardAction: 'Auto storyboard ',
+      autoStoryboardInstructions:
+        '. For every shot description, make the main characters’ positions and actions clear according to the plot, location, and time; where the visible environment calls for it, add background characters with a plausible count, placement, and action. Do not force characters into shots that are explicitly empty.',
     },
     canvas: {
       prevScene: 'Previous scene',

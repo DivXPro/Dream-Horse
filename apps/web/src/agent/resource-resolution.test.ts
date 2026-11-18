@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import type { TFunction } from 'i18next'
 import { renameEpisode } from '@dreamloom/script-core'
 import type { ProductionRoll, ProductionShot, Shot } from '@dreamloom/script-core'
@@ -55,7 +55,7 @@ describe('resolveDramaResourceRef', () => {
     expect(resolveDramaResourceRef(ref, runtime, { entitiesReady: true, t })).toMatchObject({
       status: 'ready',
       label: `分镜板 · ${scene.order + 1}. ${scene.headingText}`,
-      breadcrumbs: [],
+      breadcrumbs: [`${scene.order + 1}. ${scene.headingText}`],
       target: { view: 'storyboard', episodeId, sceneId: scene.sceneId, tab: 'canvas' },
     })
   })
@@ -85,6 +85,19 @@ describe('resolveDramaResourceRef', () => {
     expect(resolveDramaResourceRef(storyboardRef(runtime), runtime, { entitiesReady: true, t })).toMatchObject({
       status: 'ready',
     })
+  })
+
+  test('storyboard labels avoid full scene and episode projections', () => {
+    const runtime = createTestRuntime()
+    const ref = storyboardRef(runtime)
+    const sceneProjection = vi.spyOn(runtime.session, 'getSceneProjection')
+    const episodeBlocks = vi.spyOn(runtime.session, 'getEpisodeBlocks')
+
+    expect(resolveDramaResourceRef(ref, runtime, { entitiesReady: true, t })).toMatchObject({
+      status: 'ready',
+    })
+    expect(sceneProjection).not.toHaveBeenCalled()
+    expect(episodeBlocks).not.toHaveBeenCalled()
   })
 
   test('scene resolves order/heading label and script target', () => {

@@ -588,6 +588,8 @@ export type Scene = {
   omitted: boolean
 }
 
+export type SceneDisplay = Scene & { headingText: string }
+
 // ─── Drama snapshot ──────────────────────────────────────────────────────
 
 /**

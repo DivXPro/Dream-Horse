@@ -1,23 +1,11 @@
 import type { TFunction } from 'i18next'
 
-export function buildAutoStoryboardPrompt(
-  {
-    episodeId,
-    episodeTitle,
-    sceneId,
-    sceneHeading,
-  }: {
-    episodeId: string
-    episodeTitle: string
-    sceneId: string
-    sceneHeading: string
-  },
-  t: TFunction,
-): string {
-  return t('storyboard.agent.autoStoryboard', {
-    episodeId,
-    episodeTitle,
-    sceneId,
-    sceneHeading,
-  })
+export function buildAutoStoryboardRequestText(t: TFunction): {
+  text: string
+  textAfterResources: string
+} {
+  return {
+    text: t('storyboard.agent.autoStoryboardAction'),
+    textAfterResources: t('storyboard.agent.autoStoryboardInstructions'),
+  }
 }

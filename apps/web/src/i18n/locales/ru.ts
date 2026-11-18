@@ -386,7 +386,7 @@ export const ru: typeof zhCN = {
       shotNotFound: '{{tool}} failed: shot not found (сначала уточните shotId через get_shots_by_scene)',
     },
     resources: {
-      storyboardLabel: 'Раскадровка · {{order}}. {{heading}}',
+      storyboardLabel: 'Раскадровка {{order}}',
       sceneLabel: '{{order}}. {{heading}}',
       shotLabel: 'Кадр {{order}}',
       productionShotLabel: 'Производственный кадр {{order}}',
@@ -1291,8 +1291,9 @@ export const ru: typeof zhCN = {
       addShot: 'Добавить кадр',
     },
     agent: {
-      autoStoryboard:
-        'Разбейте сцену «{{sceneHeading}}» эпизода «{{episodeTitle}}» на раскадровку (episodeId: {{episodeId}}, sceneId: {{sceneId}}). В описании каждого кадра укажите положение и действия основных персонажей согласно сюжету, локации и времени; если этого требует видимое окружение, добавьте фоновых персонажей с правдоподобным количеством, расположением и действиями. Не добавляйте персонажей в кадры, где их явно нет.',
+      autoStoryboardAction: 'Автораскадровка ',
+      autoStoryboardInstructions:
+        '. В описании каждого кадра укажите положение и действия основных персонажей согласно сюжету, локации и времени; если этого требует видимое окружение, добавьте фоновых персонажей с правдоподобным количеством, расположением и действиями. Не добавляйте персонажей в кадры, где их явно нет.',
     },
     canvas: {
       prevScene: 'Предыдущая сцена',

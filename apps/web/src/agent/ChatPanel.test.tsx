@@ -1670,7 +1670,11 @@ describe('ChatPanel 资源结果标签', () => {
           sessionId="s1"
           ensureSession={vi.fn(async () => ({ id: 's1' }))}
           activateSession={vi.fn()}
-          pendingPrompt={{ text: '为这个场景自动分镜', resourceParts: [resourcePart] }}
+          pendingPrompt={{
+            text: '自动分镜',
+            textAfterResources: '。写清每个镜头的主要动作。',
+            resourceParts: [resourcePart],
+          }}
         />
       </AppRuntimeContext.Provider>,
     )
@@ -1681,7 +1685,12 @@ describe('ChatPanel 资源结果标签', () => {
     await waitFor(() => expect(chatBody).not.toBeNull())
     const sentMessages = (chatBody as unknown as Record<string, unknown>).messages as UIMessage[]
     const user = sentMessages.find((message) => message.role === 'user')!
-    expect(user.parts).toEqual([{ type: 'text', text: '为这个场景自动分镜' }, resourcePart])
+    expect(user.parts).toEqual([
+      { type: 'text', text: '自动分镜' },
+      resourcePart,
+      { type: 'text', text: '。写清每个镜头的主要动作。' },
+    ])
+    expect(screen.getByTestId('dl-resource-tag').closest('[data-testid="dl-user-text"]')).not.toBeNull()
 
     await waitFor(() => expect(savedBody).not.toBeNull())
     const savedMessages = (savedBody as unknown as Record<string, unknown>).messages as UIMessage[]

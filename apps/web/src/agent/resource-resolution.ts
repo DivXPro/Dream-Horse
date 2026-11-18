@@ -128,21 +128,27 @@ export function resolveDramaResourceRef(
     }
     case 'scene':
     case 'storyboard': {
-      const scene = runtime.session.getSceneProjection(runtime.entityStore, ref.id)
+      const scene = runtime.session.getSceneDisplay(ref.id)
       if (!scene) return { status: 'missing', ref, label: snapshotLabel }
       const storyboard = ref.kind === 'storyboard'
       const label = storyboard
         ? display.storyboard(scene.order, scene.headingText)
         : display.scene(scene.order, scene.headingText)
       const target: DramaResourceTarget = storyboard
-        ? { view: 'storyboard', episodeId: scene.episodeId, sceneId: scene.sceneId, tab: 'canvas' }
-        : { view: 'script', episodeId: scene.episodeId, sceneId: scene.sceneId }
-      return { status: 'ready', ref, label, breadcrumbs: [], target }
+        ? { view: 'storyboard', episodeId: scene.episodeId, sceneId: scene.id, tab: 'canvas' }
+        : { view: 'script', episodeId: scene.episodeId, sceneId: scene.id }
+      return {
+        status: 'ready',
+        ref,
+        label,
+        breadcrumbs: storyboard ? [display.scene(scene.order, scene.headingText)] : [],
+        target,
+      }
     }
     case 'shot': {
       const shot = runtime.session.getShot(ref.id)
       if (!shot) return { status: 'missing', ref, label: snapshotLabel }
-      const scene = runtime.session.getSceneProjection(runtime.entityStore, shot.sceneId)
+      const scene = runtime.session.getSceneDisplay(shot.sceneId)
       if (!scene) return { status: 'invalid', ref, label: snapshotLabel, reason: 'wrong-parent' }
       const siblings = runtime.session.getShotsByScene(shot.sceneId)
       const order = siblings.findIndex((item) => item.id === shot.id)
@@ -164,7 +170,7 @@ export function resolveDramaResourceRef(
     case 'production-roll': {
       const roll = runtime.session.getProductionRoll(ref.id)
       if (!roll) return { status: 'missing', ref, label: snapshotLabel }
-      const scene = runtime.session.getSceneProjection(runtime.entityStore, roll.sceneId)
+      const scene = runtime.session.getSceneDisplay(roll.sceneId)
       if (!scene) return { status: 'invalid', ref, label: snapshotLabel, reason: 'wrong-parent' }
       const siblings = runtime.session.getProductionRollsByScene(roll.sceneId)
       const order = siblings.findIndex((item) => item.id === roll.id)
@@ -192,7 +198,7 @@ export function resolveDramaResourceRef(
       if (roll.sceneId !== shot.sceneId) {
         return { status: 'invalid', ref, label: snapshotLabel, reason: 'wrong-parent' }
       }
-      const scene = runtime.session.getSceneProjection(runtime.entityStore, roll.sceneId)
+      const scene = runtime.session.getSceneDisplay(roll.sceneId)
       if (!scene) return { status: 'invalid', ref, label: snapshotLabel, reason: 'wrong-parent' }
       const shotSiblings = runtime.session.getProductionShotsByRoll(rollId)
       const order = shotSiblings.findIndex((item) => item.id === shot.id)

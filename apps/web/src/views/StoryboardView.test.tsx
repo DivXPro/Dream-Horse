@@ -57,15 +57,17 @@ test('点击自动分镜后向 Agent 提交当前场次的创作意图,不指定
     expect(button).toBeEnabled()
     fireEvent.click(button)
 
-    expect(submittedPrompt?.text).toContain('自动分镜')
-    expect(submittedPrompt?.text).toContain('episode_dark_river')
-    expect(submittedPrompt?.text).toContain('scene_warehouse')
-    expect(submittedPrompt?.text).toContain('暗河')
-    expect(submittedPrompt?.text).toContain('内景 旧仓库 夜')
-    expect(submittedPrompt?.text).toContain('主要角色')
-    expect(submittedPrompt?.text).toContain('背景角色')
-    expect(submittedPrompt?.text).toContain('剧情、场地和时间')
-    expect(submittedPrompt?.text).toContain('明确无人的镜头不强行添加角色')
+    expect(submittedPrompt?.text).toBe('自动分镜')
+    expect(submittedPrompt?.text).not.toContain('episode_dark_river')
+    expect(submittedPrompt?.text).not.toContain('scene_warehouse')
+    expect(submittedPrompt?.text).not.toContain('暗河')
+    expect(submittedPrompt?.text).not.toContain('内景 旧仓库 夜')
+    expect(submittedPrompt?.textAfterResources).toContain('主要角色')
+    expect(submittedPrompt?.textAfterResources).toContain('背景角色')
+    expect(submittedPrompt?.textAfterResources).toContain('剧情、场地和时间')
+    expect(submittedPrompt?.textAfterResources).toContain('明确无人的镜头不强行添加角色')
+    expect(submittedPrompt?.textAfterResources).not.toContain('episode_dark_river')
+    expect(submittedPrompt?.textAfterResources).not.toContain('scene_warehouse')
     expect(submittedPrompt?.text).not.toContain('storyboarding')
     expect(submittedPrompt?.text).not.toContain('read_script')
     expect(submittedPrompt?.text).not.toContain('保留已有实质镜头')
@@ -82,7 +84,7 @@ test('点击自动分镜后向 Agent 提交当前场次的创作意图,不指定
             id: 'scene_warehouse',
             episodeId: 'episode_dark_river',
             sceneId: 'scene_warehouse',
-            snapshot: { label: '分镜板 · 1. 内景 旧仓库 夜' },
+            snapshot: { label: '分镜板 1' },
           },
         },
       },
@@ -121,11 +123,10 @@ test('自动分镜提示词跟随剧本语言,而不是 UI 语言', () => {
     // UI 仍是中文,按钮名是中文;只有发给 Agent 的创作指令应切到英文。
     fireEvent.click(screen.getByRole('button', { name: '自动分镜' }))
 
-    expect(submittedPrompt?.text).toContain('Storyboard episode "Dark River"')
-    expect(submittedPrompt?.text).toContain('For every shot description')
-    expect(submittedPrompt?.text).toContain('episode_dark_river')
-    expect(submittedPrompt?.text).toContain('scene_warehouse')
-    expect(submittedPrompt?.text).not.toContain('请为剧集')
+    expect(submittedPrompt?.text).toBe('Auto storyboard ')
+    expect(submittedPrompt?.textAfterResources).toContain('For every shot description')
+    expect(submittedPrompt?.textAfterResources).not.toContain('episode_dark_river')
+    expect(submittedPrompt?.textAfterResources).not.toContain('scene_warehouse')
     expect(submittedPrompt?.resourceParts?.[0]?.data.ref).toMatchObject({
       kind: 'storyboard',
       id: 'scene_warehouse',

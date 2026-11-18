@@ -127,4 +127,54 @@ describe('useDramaResources', () => {
     await act(async () => {})
     expect(screen.getByTestId('probe').textContent).toBe('ready:林萧|ready:林萧')
   })
+
+  test('does not rerender a storyboard tag when only its shots change', async () => {
+    const runtime = createTestRuntime()
+    const episodeId = runtime.session.getEpisodeIds()[0]!
+    const scene = runtime.session.getSceneProjection(runtime.entityStore, 'scene_001')!
+    const part: DramaResourceRefPart = {
+      type: 'data-resource-ref',
+      data: {
+        role: 'context',
+        groupId: 'board',
+        ref: {
+          v: 1,
+          kind: 'storyboard',
+          id: scene.sceneId,
+          episodeId,
+          sceneId: scene.sceneId,
+          snapshot: { label: '旧分镜板' },
+        },
+      },
+    }
+    let renderCount = 0
+    function RenderProbe() {
+      renderCount += 1
+      useDramaResources([part])
+      return null
+    }
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <AppRuntimeContext.Provider value={runtime}>
+          <RenderProbe />
+        </AppRuntimeContext.Provider>
+      </I18nextProvider>,
+    )
+    await act(async () => {})
+    const settledRenderCount = renderCount
+
+    act(() => {
+      runtime.session.upsertShot({
+        id: 'shot_new',
+        episodeId,
+        sceneId: scene.sceneId,
+        order: 0,
+        description: '新镜头',
+        createdAt: 1,
+      })
+    })
+
+    expect(renderCount).toBe(settledRenderCount)
+  })
 })

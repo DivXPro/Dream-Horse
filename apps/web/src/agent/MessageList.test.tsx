@@ -298,29 +298,29 @@ describe('MessageList', () => {
     // 长文本默认折叠为 5 行:开关是箭头图标,在最后一行文字下面独立一行,
     // 不绝对定位、文本列不留白
     const longP = screen.getByText(longText)
-    expect(longP.closest('p')).toHaveClass('line-clamp-5')
-    expect(longP.closest('p')).not.toHaveClass('pr-6')
+    expect(longP.parentElement).toHaveClass('line-clamp-5')
+    expect(longP.parentElement).not.toHaveClass('pr-6')
     const toggle = screen.getByRole('button', { name: '展开' })
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     expect(toggle.textContent).toBe('')
     expect(toggle.querySelector('svg')).not.toBeNull()
     expect(toggle).not.toHaveClass('absolute')
     // 按钮紧跟在文本块之后 = 独占一行,位于最后一行文字下面
-    expect(toggle.previousElementSibling?.tagName).toBe('P')
+    expect(toggle.previousElementSibling?.tagName).toBe('DIV')
 
     // 短文本保持原有渲染,无折叠、无切换按钮
     const shortP = screen.getByText(shortText)
-    expect(shortP.closest('p')).not.toHaveClass('line-clamp-5')
+    expect(shortP.parentElement).not.toHaveClass('line-clamp-5')
     expect(shortP.closest('[data-role="user"]')?.querySelector('button')).toBeNull()
 
     // 点击展开 → 去掉 clamp、开关变「收起」;再点收起 → 恢复折叠
     fireEvent.click(toggle)
-    expect(screen.getByText(longText).closest('p')).not.toHaveClass('line-clamp-5')
+    expect(screen.getByText(longText).parentElement).not.toHaveClass('line-clamp-5')
     const collapse = screen.getByRole('button', { name: '收起' })
     expect(collapse).toHaveAttribute('aria-expanded', 'true')
     expect(collapse.querySelector('svg')).not.toBeNull()
     fireEvent.click(collapse)
-    expect(container.querySelector('p.line-clamp-5')).not.toBeNull()
+    expect(container.querySelector('div.line-clamp-5')).not.toBeNull()
     expect(screen.getByRole('button', { name: '展开' })).toHaveAttribute('aria-expanded', 'false')
   })
 
@@ -332,7 +332,7 @@ describe('MessageList', () => {
       { id: 'm1', role: 'user', parts: [{ type: 'text', text: paragraphy }] },
     ]
     const { container } = render(<MessageList messages={messages} status="ready" />)
-    const clamped = container.querySelector('p.line-clamp-5')
+    const clamped = container.querySelector('div.line-clamp-5')
     expect(clamped).not.toBeNull()
     // 折叠预览合并硬换行:每行都是真实文字
     expect(clamped!.textContent).not.toContain('\n')
@@ -820,16 +820,18 @@ describe('resource refs', () => {
 
     const tag = await screen.findByRole('button', { name: /胶片 1/ })
     expect(tag.closest('[data-role="user"]')).not.toBeNull()
+    expect(tag.closest('[data-testid="dl-user-text"]')).not.toBeNull()
     expect(screen.getAllByTestId('dl-resource-tag')).toHaveLength(1)
     expect(groupDramaResourceRefParts(messages[0]!.parts)).toHaveLength(1)
     expect(messages[0]!.parts).toEqual(originalParts)
     const user = tag.closest('[data-role="user"]')!
-    const renderedParts = [...user.querySelectorAll('[data-testid="dl-user-text"], [data-testid="dl-resource-tag"], [data-testid="dl-message-chips"]')]
+    const renderedParts = [...user.querySelectorAll('[data-testid="dl-user-text"], [data-testid="dl-message-chips"]')]
       .filter((element) => !element.parentElement?.closest('[data-testid="dl-message-chips"]'))
     expect(renderedParts[0]).toHaveTextContent('文本 A')
-    expect(renderedParts[1]).toBe(tag)
-    expect(renderedParts[2]).toHaveTextContent('文本 B')
-    expect(renderedParts[3]).toHaveTextContent('她轻轻推开窗。')
+    expect(renderedParts[0]).toContainElement(tag)
+    expect(renderedParts[0]).toHaveTextContent('文本 B')
+    expect(renderedParts[1]).toHaveTextContent('note.txt')
+    expect(renderedParts[1]).toHaveTextContent('她轻轻推开窗。')
     fireEvent.click(tag)
     expect(onNavigate).toHaveBeenCalledWith({
       view: 'production', episodeId, sceneId: scene.sceneId, focusId: 'proll_001',

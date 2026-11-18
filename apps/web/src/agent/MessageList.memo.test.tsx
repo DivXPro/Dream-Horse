@@ -1,8 +1,10 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { UIMessage } from 'ai'
 import { initI18n } from '../i18n/index.js'
 import { MessageList } from './MessageList.js'
+import { AppRuntimeContext } from '../runtime.js'
+import { createTestRuntime } from '../../test/helpers.js'
 
 /**
  * 回归:流式期间 messages 每个 delta 都会换新数组,如果历史消息的 markdown
@@ -107,4 +109,45 @@ test('streaming a new delta does not regroup unchanged history activities', () =
   )
 
   expect(groupedMessageIds).toEqual(['a3'])
+})
+
+test('streaming does not rerender a historical storyboard tag', async () => {
+  const runtime = createTestRuntime()
+  const episodeId = runtime.session.getEpisodeIds()[0]!
+  const scene = runtime.session.getSceneDisplay('scene_001')!
+  const history: UIMessage[] = [{
+    id: 'board-history',
+    role: 'assistant',
+    parts: [{
+      type: 'data-resource-ref',
+      data: {
+        role: 'result',
+        groupId: 'board-result',
+        ref: {
+          v: 1,
+          kind: 'storyboard',
+          id: scene.id,
+          episodeId,
+          sceneId: scene.id,
+          snapshot: { label: '旧分镜板' },
+        },
+      },
+    } as UIMessage['parts'][number]],
+  }]
+  const sceneDisplay = vi.spyOn(runtime.session, 'getSceneDisplay')
+  const view = render(
+    <AppRuntimeContext.Provider value={runtime}>
+      <MessageList messages={[...history, textMessage('a3', 'assistant', '正在输出')]} status="streaming" />
+    </AppRuntimeContext.Provider>,
+  )
+  await act(async () => {})
+  const initialReads = sceneDisplay.mock.calls.length
+
+  view.rerender(
+    <AppRuntimeContext.Provider value={runtime}>
+      <MessageList messages={[...history, textMessage('a3', 'assistant', '正在输出下一段')]} status="streaming" />
+    </AppRuntimeContext.Provider>,
+  )
+
+  expect(sceneDisplay).toHaveBeenCalledTimes(initialReads)
 })

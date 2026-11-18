@@ -100,6 +100,8 @@ function entityRef(
 
 type ResultRefBuilder = (part: ToolPart, runtime: AppRuntime) => DramaResourceRef | null
 
+const derivedMessageCache = new WeakMap<UIMessage, { runtime: AppRuntime; t: TFunction; value: UIMessage }>()
+
 const RESULT_REF_BUILDERS: Record<string, ResultRefBuilder> = {
   create_storyboard_shots: (part) => storyboardRef(part),
   create_production_shots: productionRollRef,
@@ -153,6 +155,8 @@ export function withToolResourceRefParts(
   t: TFunction,
 ): UIMessage {
   if (message.role !== 'assistant') return message
+  const cached = derivedMessageCache.get(message)
+  if (cached?.runtime === runtime && cached.t === t) return cached.value
   const existing = new Set<string>()
   for (const part of message.parts) {
     const groupId = resourceRefGroupIdOf(part)
@@ -170,7 +174,9 @@ export function withToolResourceRefParts(
       }
     }
   }
-  return { ...message, parts }
+  const value = parts.length === message.parts.length ? message : { ...message, parts }
+  derivedMessageCache.set(message, { runtime, t, value })
+  return value
 }
 
 export type DramaResourceRefGroup = {

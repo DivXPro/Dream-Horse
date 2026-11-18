@@ -592,7 +592,12 @@ function ChatSurface({
       }),
     ].slice(0, 8)
     void chat.sendMessage({
-      parts: [{ type: 'text', text: request.text }, ...dataParts, ...resourceParts],
+      parts: [
+        { type: 'text', text: request.text },
+        ...dataParts,
+        ...resourceParts,
+        ...(request.textAfterResources ? [{ type: 'text' as const, text: request.textAfterResources }] : []),
+      ],
       ...(request.references?.length ? { metadata: { references: request.references } } : {}),
     })
     // 选区已经作为 message part 发出,待发卡片到此为止。

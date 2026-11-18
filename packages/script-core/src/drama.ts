@@ -18,6 +18,7 @@ import type {
   ProductionShotId,
   PropId,
   Scene,
+  SceneDisplay,
   SceneId,
   SceneProduction,
   ScriptBlockType,
@@ -487,6 +488,31 @@ export class DramaSession {
             locationId: (attrs.get('locationId') as LocationId | undefined) ?? null,
             order,
             omitted: readSceneOmitted(attrs),
+          }
+        }
+        order += 1
+      }
+    }
+    return undefined
+  }
+
+  getSceneDisplay(sceneId: SceneId): SceneDisplay | undefined {
+    for (const episodeId of this.getEpisodeIds()) {
+      const children = getScriptChildren(getScriptMap(this.doc, episodeId))
+      let order = 0
+      for (let index = 0; index < children.length; index += 1) {
+        const child = children.get(index)
+        if (!(child instanceof LoroMap) || child.get('nodeName') !== 'sceneHeading') continue
+        const attrs = getNodeAttrs(child)
+        if (attrs.get('sceneId') === sceneId) {
+          return {
+            id: sceneId,
+            episodeId,
+            headingBlockId: attrs.get('blockId') as BlockId,
+            locationId: (attrs.get('locationId') as LocationId | undefined) ?? null,
+            order,
+            omitted: readSceneOmitted(attrs),
+            headingText: getNodeText(child),
           }
         }
         order += 1

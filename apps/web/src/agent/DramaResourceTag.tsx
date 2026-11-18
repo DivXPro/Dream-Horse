@@ -46,20 +46,20 @@ export function DramaResourceTag({ resolved, onNavigate }: DramaResourceTagProps
   const KindIcon = KIND_ICONS[resolved.ref.kind]
   const title =
     resolved.status === 'ready'
-      ? [...resolved.breadcrumbs, resolved.label].join(' · ')
+      ? resolved.breadcrumbs.join(' · ') || resolved.label
       : resolved.status === 'loading'
         ? t('agent.resources.loading')
         : t('agent.resources.unavailable')
 
   const content = (
     <>
-      <KindIcon className="size-3.5 shrink-0 opacity-70" />
+      <KindIcon className="size-3 shrink-0 opacity-70" />
       <span className="min-w-0 truncate">{resolved.label}</span>
     </>
   )
 
   const chipClassName = cn(
-    'flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-md py-1 pr-1 pl-1.5 text-[11.5px]',
+    'inline-flex h-5 max-w-40 min-w-0 items-center gap-1 rounded px-1 align-[-0.2em] text-[11px] leading-none',
     resolved.status === 'ready'
       ? 'bg-muted/70 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground'
       : 'bg-muted/55 text-muted-foreground opacity-60',
@@ -138,7 +138,7 @@ export function DramaResourceTagGroup({ messageId, parts, onNavigate }: DramaRes
   const groupKey = `${messageId}:${groupId}:${role}`
 
   return (
-    <div id={listId} className="flex max-w-full flex-wrap items-center gap-1.5" data-group-key={groupKey}>
+    <span id={listId} className="inline-flex max-w-full flex-wrap items-center gap-1" data-group-key={groupKey}>
       {visible.map((part) => {
         const key = `${part.data.groupId}:${part.data.role}:${resourceRefKey(part.data.ref)}`
         const resolved = resolvedByKey.get(key)!
@@ -151,7 +151,7 @@ export function DramaResourceTagGroup({ messageId, parts, onNavigate }: DramaRes
             aria-expanded={expanded}
             aria-controls={listId}
             onClick={() => setExpanded(false)}
-            className="flex h-7 cursor-pointer items-center rounded-md bg-muted/55 px-1.5 text-[11.5px] text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-current/40"
+            className="inline-flex h-5 cursor-pointer items-center rounded px-1 align-[-0.2em] text-[11px] text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-current/40"
           >
             {t('agent.resources.collapse')}
           </button>
@@ -162,11 +162,11 @@ export function DramaResourceTagGroup({ messageId, parts, onNavigate }: DramaRes
             aria-expanded={expanded}
             aria-controls={listId}
             onClick={() => setExpanded(true)}
-            className="flex h-7 cursor-pointer items-center rounded-md bg-muted/55 px-1.5 text-[11.5px] text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-current/40"
+            className="inline-flex h-5 cursor-pointer items-center rounded px-1 align-[-0.2em] text-[11px] text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-current/40"
           >
             {t('agent.resources.expandMoreShort', { count: hiddenCount })}
           </button>
         ))}
-    </div>
+    </span>
   )
 }
