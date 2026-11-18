@@ -17,6 +17,7 @@ import { ImageGenService } from './service.js'
 import type { JobDto } from './service.js'
 import { mergeAgentReferences } from './agent-references.js'
 import type { CollectedReference } from './agent-references.js'
+import { readDefaultLooks } from '../entities/looks.js'
 
 const ASPECT_RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4'] as const
 
@@ -282,7 +283,9 @@ export class AgentImagePlanner {
         const collected: CollectedReference[] = []
         const missing: string[] = []
         if (referenceMode === 'agent') {
-        for (const id of input.characterIds ?? []) {
+        const characterIds = input.characterIds ?? []
+        const defaultLooks = await readDefaultLooks(db, dramaId, characterIds)
+        for (const id of characterIds) {
           const row = (
             await db
               .select()
@@ -290,9 +293,12 @@ export class AgentImagePlanner {
               .where(and(eq(characters.id, id), eq(characters.dramaId, dramaId)))
           )[0]
           if (!row) throw new Error(toolErrors.entityNotFound('character', id, locale))
+          const referenceAssetId = defaultLooks
+            .get(id)
+            ?.assets.find((asset) => asset.role === 'reference')?.assetId
           if (row.avatarAssetId) collected.push({ assetId: row.avatarAssetId, label: `角色「${row.name}」形象图` })
-          if (row.stylingAssetId) collected.push({ assetId: row.stylingAssetId, label: `角色「${row.name}」定妆照` })
-          if (!row.avatarAssetId && !row.stylingAssetId) missing.push(missingEntityLabel('character', row.name, locale))
+          if (referenceAssetId) collected.push({ assetId: referenceAssetId, label: `角色「${row.name}」定妆照` })
+          if (!row.avatarAssetId && !referenceAssetId) missing.push(missingEntityLabel('character', row.name, locale))
         }
         for (const id of input.locationIds ?? []) {
           const row = (

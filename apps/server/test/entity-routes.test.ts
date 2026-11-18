@@ -5,7 +5,13 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { eq } from 'drizzle-orm'
 import type { FastifyInstance } from 'fastify'
 import { buildServer } from '../src/server.js'
-import { assets, worldSettings } from '../src/db/schema.js'
+import {
+  assets,
+  characterLookAssets,
+  characterLooks,
+  characters,
+  worldSettings,
+} from '../src/db/schema.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
 
@@ -216,16 +222,21 @@ test('character round-trip via HTTP', async () => {
   ).toBe(204)
   const res = await app.inject({ method: 'GET', url: '/api/dramas/w1/characters' })
   expect(res.statusCode).toBe(200)
-  expect(res.json()).toEqual({ characters: [character] })
+  expect(res.json()).toEqual({ characters: [{
+    ...character,
+    look: { id: 'look_default_char_1', name: '默认造型', isDefault: true, assets: [] },
+  }] })
 })
 
-test('character 服化道字段 round-trip via HTTP', async () => {
+test('character default look round-trips via HTTP without retired aliases', async () => {
   // 独立 drama,避免影响其他用例对 characters 列表的断言。
   const withStyling = {
     ...character,
     id: 'char_styling',
-    stylingNote: '旧风衣、圆顶礼帽、皮质手套',
-    stylingAssetId: 'asset_styling_1',
+    look: {
+      id: 'look_default_char_styling', name: '默认造型', stylingNote: '旧风衣、圆顶礼帽、皮质手套', isDefault: true,
+      assets: [{ assetId: 'asset_styling_1', role: 'reference', sortOrder: 0 }],
+    },
   }
   expect(
     (
@@ -241,15 +252,56 @@ test('character 服化道字段 round-trip via HTTP', async () => {
   expect(res.json()).toEqual({ characters: [withStyling] })
 })
 
-test('character looks keep one default and legacy styling saves update the current default', async () => {
+test('character list embeds the default look', async () => {
+  await app.db.insert(characters).values({
+    id: 'char_look_styling',
+    dramaId: 'w-styling',
+    name: '默认造型角色',
+    color: 'slate',
+    createdAt: 20,
+    updatedAt: 20,
+  })
+  await app.db.insert(characterLooks).values({
+    id: 'look_default_char_look_styling',
+    dramaId: 'w-styling',
+    characterId: 'char_look_styling',
+    name: '默认造型',
+    stylingNote: '黑色风衣',
+    isDefault: true,
+    createdAt: 20,
+    updatedAt: 20,
+  })
+  await app.db.insert(characterLookAssets).values({
+    id: 'lookasset_ref_char_look_styling',
+    dramaId: 'w-styling',
+    lookId: 'look_default_char_look_styling',
+    assetId: 'asset_look_styling',
+    role: 'reference',
+    sortOrder: 0,
+    createdAt: 20,
+  })
+
+  const res = await app.inject({ method: 'GET', url: '/api/dramas/w-styling/characters' })
+  const dto = res.json().characters.find((item: { id: string }) => item.id === 'char_look_styling')
+  expect(dto.look).toMatchObject({
+    stylingNote: '黑色风衣',
+    assets: [{ assetId: 'asset_look_styling', role: 'reference' }],
+  })
+  expect(dto).not.toHaveProperty('stylingAssetId')
+  expect(dto).not.toHaveProperty('stylingNote')
+})
+
+test('character looks keep one default and nested look saves update the current default', async () => {
   for (const id of ['look_asset_a', 'look_asset_b', 'look_asset_c']) {
     await seedAsset(id, 'character_styling', 'w-styling')
   }
   const base = { id: 'char_looks', name: '林晚', color: 'slate', createdAt: 10 }
   expect((await putCharacter('w-styling', {
     ...base,
-    stylingAssetId: 'look_asset_a',
-    stylingNote: '初始造型',
+    look: {
+      id: 'look_default_char_looks', name: '默认造型', stylingNote: '初始造型', isDefault: true,
+      assets: [{ assetId: 'look_asset_a', role: 'reference', sortOrder: 0 }],
+    },
   })).statusCode).toBe(204)
 
   let looks = (await app.inject({
@@ -281,12 +333,14 @@ test('character looks keep one default and legacy styling saves update the curre
   expect(looks.filter((look) => look.isDefault)).toHaveLength(1)
   expect(looks.find((look) => look.isDefault)?.id).toBe('look_alt')
 
-  // Saving the legacy character fields must update the current default look,
+  // Saving the nested look must update the current default look,
   // not create a second default or fail the partial unique index.
   expect((await putCharacter('w-styling', {
     ...base,
-    stylingAssetId: 'look_asset_c',
-    stylingNote: '最终造型',
+    look: {
+      id: 'look_alt', name: '雨夜造型', stylingNote: '最终造型', isDefault: true,
+      assets: [{ assetId: 'look_asset_c', role: 'reference', sortOrder: 0 }],
+    },
   })).statusCode).toBe(204)
   looks = (await app.inject({
     method: 'GET',
@@ -536,14 +590,14 @@ test('updating a character styling asset reaps the old one', async () => {
     id: 'c_style',
     name: 'X',
     color: 'slate',
-    stylingAssetId: 'reap_style_a',
+    look: { id: 'look_default_c_style', name: '默认造型', isDefault: true, assets: [{ assetId: 'reap_style_a', role: 'reference', sortOrder: 0 }] },
     createdAt: 1,
   })
   await putCharacter('w-reap', {
     id: 'c_style',
     name: 'X',
     color: 'slate',
-    stylingAssetId: 'reap_style_b',
+    look: { id: 'look_default_c_style', name: '默认造型', isDefault: true, assets: [{ assetId: 'reap_style_b', role: 'reference', sortOrder: 0 }] },
     createdAt: 1,
   })
   expect(await assetRow('reap_style_a')).toBeUndefined()

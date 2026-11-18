@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n'
 import { ImageArea } from '../components/ImageArea.js'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js'
+import { characterLookAssetId } from '../entities/character-look.js'
 
 export type ProductionEntityKind = 'character' | 'location' | 'prop'
 
@@ -84,12 +85,12 @@ export function ProductionEntityCard(props: ProductionEntityCardProps) {
   if (character !== undefined) {
     addImage(character.avatarAssetId, t('entity.cardGrid.mainImage.portrait'), character.name)
     addImage(
-      character.stylingAssetId,
+      characterLookAssetId(character, 'reference'),
       t('entity.cardGrid.stylingTab'),
       t('script.mentionCard.stylingAlt', { name: character.name }),
     )
     addImage(
-      character.stylingThreeViewAssetId,
+      characterLookAssetId(character, 'three_view'),
       t('entity.cardGrid.threeViewTab'),
       t('script.mentionCard.threeViewAlt', { name: character.name }),
     )

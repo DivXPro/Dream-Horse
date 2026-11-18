@@ -1,5 +1,6 @@
 import { resolveInlineMentionText } from '@dreamloom/script-core'
 import type { Character, EntityDictionary, Location, Prop, Shot } from '@dreamloom/script-core'
+import { characterLookAssetId } from '../entities/character-look.js'
 
 /**
  * 分镜类生图的参考图收集:场地主图 → 多视角图 → 俯视布局图,其后按出场顺序每角色形象图 → 定妆照;
@@ -49,7 +50,7 @@ export function collectStoryboardReferences(
   }
   for (const character of characters) {
     push(character.avatarAssetId, `角色「${character.name}」形象图`)
-    push(character.stylingAssetId, `角色「${character.name}」定妆照`)
+    push(characterLookAssetId(character, 'reference'), `角色「${character.name}」定妆照`)
   }
   return { ids, labels, ...(locationRefs.note !== undefined ? { note: locationRefs.note } : {}) }
 }
@@ -89,7 +90,7 @@ export function collectRollReferences(args: {
   }
   for (const character of args.references.characters) {
     push(character.avatarAssetId, `角色「${character.name}」形象图`)
-    push(character.stylingAssetId, `角色「${character.name}」定妆照`)
+    push(characterLookAssetId(character, 'reference'), `角色「${character.name}」定妆照`)
   }
   for (const prop of args.references.props) {
     push(prop.imageAssetId, `道具「${prop.name}」设定图`)

@@ -104,7 +104,7 @@ const insertLocation = (id: string) =>
   ctx.db.insert(locations).values({ id, dramaId: WS, name: '旧货码头', createdAt: 1, updatedAt: 1 })
 const insertProp = (id: string) =>
   ctx.db.insert(props).values({ id, dramaId: WS, name: '青铜罗经', createdAt: 1, updatedAt: 1 })
-async function insertDefaultLook(characterId: string, stylingAssetId?: string, stylingNote?: string) {
+async function insertDefaultLook(characterId: string, referenceAssetId?: string, stylingNote?: string) {
   const lookId = defaultLookId(characterId)
   await ctx.db.insert(characterLooks).values({
     id: lookId,
@@ -116,12 +116,12 @@ async function insertDefaultLook(characterId: string, stylingAssetId?: string, s
     createdAt: 1,
     updatedAt: 1,
   })
-  if (stylingAssetId) {
+  if (referenceAssetId) {
     await ctx.db.insert(characterLookAssets).values({
       id: defaultReferenceAssetRowId(characterId),
       dramaId: WS,
       lookId,
-      assetId: stylingAssetId,
+      assetId: referenceAssetId,
       role: 'reference',
       sortOrder: 0,
       createdAt: 1,
@@ -169,7 +169,7 @@ describe('generation / assets / preferences tools', () => {
     expect(request.prompt).toBe('码头边的少女,晨雾')
   })
 
-  test('generate_character_image(styling) uses the avatar as reference, carries appearance and styling text, and fills stylingAssetId', async () => {
+  test('generate_character_image(styling) uses the avatar as reference, carries appearance and styling text, and fills the default look', async () => {
     // character_gen_1 got its avatar from the previous test; 服化道生成以
     // 形象图为参考图 + 形象与服化道描述为文本参考(定妆换造型不换脸)。
     await ctx.db

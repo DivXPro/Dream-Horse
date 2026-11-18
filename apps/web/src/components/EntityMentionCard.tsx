@@ -35,6 +35,8 @@ import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 import { waitForImageJob } from '../imagegen/waitForImageJob.js'
 import type { RefImageState } from '../imagegen/useImageGenJobs.js'
 import type { CreateImageJobBody, ImageGenJobDto } from '../imagegen/api.js'
+import { isThreeViewImageBinding } from '../imagegen/api.js'
+import { characterLookAssetId, updateCharacterLook } from '../entities/character-look.js'
 
 const FALLBACK_HEX = '#64748b'
 
@@ -151,21 +153,22 @@ export function EntityCardById(props: EntityCardByIdProps) {
       targetAssetType: 'character_styling',
       refId,
       referenceAssetIds: [target.avatarAssetId],
-      binding: { entity: 'character', entityId: target.id, field: 'stylingAssetId' },
+      binding: { entity: 'character', entityId: target.id, field: 'lookAsset', lookAssetRole: 'reference' },
       size: { width: 1024, height: 1024 },
     })
   }
 
   const generateThreeView = async (target: Character) => {
-    if (imageGen === undefined || target.stylingAssetId === undefined) return
+    const referenceAssetId = characterLookAssetId(target, 'reference')
+    if (imageGen === undefined || referenceAssetId === undefined) return
     const refId = stylingRefId(target.id)
     await imageGenJobs.createJob({
       prompt: stylingPrompt(target, true),
       mode: 'image_to_image',
       targetAssetType: 'character_styling',
       refId,
-      referenceAssetIds: [target.stylingAssetId],
-      binding: { entity: 'character', entityId: target.id, field: 'stylingThreeViewAssetId' },
+      referenceAssetIds: [referenceAssetId],
+      binding: { entity: 'character', entityId: target.id, field: 'lookAsset', lookAssetRole: 'three_view' },
       size: { width: 1536, height: 1024 },
     })
   }
@@ -291,17 +294,19 @@ export function EntityCardById(props: EntityCardByIdProps) {
       if (character === undefined) return null
       const characterStats = stats.characters.get(character.id)
       const meta = profileMeta(character, t)
+      const referenceAssetId = characterLookAssetId(character, 'reference')
+      const threeViewAssetId = characterLookAssetId(character, 'three_view')
       const previewImages = [
         ...(character.avatarAssetId !== undefined
           ? [{ url: assetStore.url(character.avatarAssetId), alt: character.name }]
           : []),
-        ...(character.stylingAssetId !== undefined
-          ? [{ url: assetStore.url(character.stylingAssetId), alt: t('script.mentionCard.stylingAlt', { name: character.name }) }]
+        ...(referenceAssetId !== undefined
+          ? [{ url: assetStore.url(referenceAssetId), alt: t('script.mentionCard.stylingAlt', { name: character.name }) }]
           : []),
-        ...(character.stylingThreeViewAssetId !== undefined
+        ...(threeViewAssetId !== undefined
           ? [
               {
-                url: assetStore.url(character.stylingThreeViewAssetId),
+                url: assetStore.url(threeViewAssetId),
                 alt: t('script.mentionCard.threeViewAlt', { name: character.name }),
               },
             ]
@@ -320,20 +325,17 @@ export function EntityCardById(props: EntityCardByIdProps) {
         placeholderColor: characterColorHex(character.color) ?? FALLBACK_HEX,
         previewImages,
         look: {
-          ...(character.stylingNote !== undefined ? { note: character.stylingNote } : {}),
+          ...(character.look?.stylingNote !== undefined ? { note: character.look.stylingNote } : {}),
           onNoteChange: (note) => {
             const current = entityStore.getCharacter(character.id)
             if (!current) return
-            const next = { ...current }
-            if (note.trim() === '') delete next.stylingNote
-            else next.stylingNote = note
-            entityStore.upsertCharacter(next)
+            entityStore.upsertCharacter(updateCharacterLook(current, { stylingNote: note.trim() || null }))
           },
-          ...(character.stylingAssetId !== undefined
-            ? { imageUrl: assetStore.url(character.stylingAssetId) }
+          ...(referenceAssetId !== undefined
+            ? { imageUrl: assetStore.url(referenceAssetId) }
             : {}),
-          ...(character.stylingThreeViewAssetId !== undefined
-            ? { threeViewImageUrl: assetStore.url(character.stylingThreeViewAssetId) }
+          ...(threeViewAssetId !== undefined
+            ? { threeViewImageUrl: assetStore.url(threeViewAssetId) }
             : {}),
           // 定妆照链:需要先形象图作为参考图。
           ...(imageGen !== undefined
@@ -343,10 +345,7 @@ export function EntityCardById(props: EntityCardByIdProps) {
                   onGenerate: () => void generateStyling(character).catch(() => {}),
                   onRetry: () => {
                     const failedJob = stateForRef(stylingRefId(character.id)).failedJob
-                    if (
-                      failedJob?.request.binding?.entity === 'character' &&
-                      failedJob.request.binding.field === 'stylingThreeViewAssetId'
-                    ) {
+                    if (isThreeViewImageBinding(failedJob?.request.binding)) {
                       void generateThreeView(character).catch(() => {})
                     } else {
                       void generateStyling(character).catch(() => {})
@@ -359,7 +358,7 @@ export function EntityCardById(props: EntityCardByIdProps) {
               }
             : {}),
           // 三视图追加生成:已有定妆照后以它为参考图派生。
-          ...(imageGen !== undefined && character.stylingAssetId !== undefined
+          ...(imageGen !== undefined && referenceAssetId !== undefined
             ? {
                 threeViewGen: {
                   state: stateForRef(stylingRefId(character.id)),
@@ -367,7 +366,7 @@ export function EntityCardById(props: EntityCardByIdProps) {
                 },
               }
             : {}),
-          ...(character.stylingThreeViewAssetId !== undefined
+          ...(threeViewAssetId !== undefined
             ? { onThreeViewDelete: () => deleteThreeView(character.id) }
             : {}),
         },
@@ -533,16 +532,16 @@ export function EntityCardById(props: EntityCardByIdProps) {
     const { assetId } = await assetStore.upload(file, 'character_styling')
     const current = entityStore.getCharacter(id as CharacterId)
     if (!current) return
-    entityStore.upsertCharacter({ ...current, stylingAssetId: assetId })
+    entityStore.upsertCharacter(updateCharacterLook(current, {
+      asset: { assetId, role: 'reference' },
+      removeAssetRoles: ['three_view'],
+    }))
   }
 
   const deleteLook = () => {
     const current = entityStore.getCharacter(id as CharacterId)
     if (!current) return
-    const next = { ...current }
-    delete next.stylingAssetId
-    delete next.stylingThreeViewAssetId
-    entityStore.upsertCharacter(next)
+    entityStore.upsertCharacter(updateCharacterLook(current, { removeAssetRoles: ['reference', 'three_view'] }))
   }
 
   const deleteMainImage = () => {
@@ -566,9 +565,7 @@ export function EntityCardById(props: EntityCardByIdProps) {
   function deleteThreeView(characterId: CharacterId) {
     const current = entityStore.getCharacter(characterId)
     if (!current) return
-    const next = { ...current }
-    delete next.stylingThreeViewAssetId
-    entityStore.upsertCharacter(next)
+    entityStore.upsertCharacter(updateCharacterLook(current, { removeAssetRoles: ['three_view'] }))
   }
 
   return (

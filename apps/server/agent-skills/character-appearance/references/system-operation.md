@@ -3,8 +3,8 @@
 ## 三套文本，永不混用
 
 - **appearance**：形象描述主体——性别呈现、年龄感、骨相、五官、肤色、发型发色、辨识标记、视觉气质。以面部容貌和稳定可辨识特征为主，体型只作简要补充。
-- **stylingNote**：服化道描述——妆容、发型造型与发饰、服装、配饰、整体造型，可包含默认姿态。它是当前默认造型的服化道描述，通过 Agent 的角色 DTO 读写，持久化在默认造型表而非 characters 旧列。它是定妆照生图的默认提示词组成部分，不是角色档案。
-- **bio**：角色小传——经历、性格、职业叙事。不写入 appearance 或 stylingNote。
+- **look.stylingNote**：服化道描述——妆容、发型造型与发饰、服装、配饰、整体造型，可包含默认姿态。它是当前默认造型的服化道描述，通过 Agent 的角色 DTO 嵌套 `look` 读写，持久化在默认造型表而非 characters 旧列。它是定妆照生图的默认提示词组成部分，不是角色档案。
+- **bio**：角色小传——经历、性格、职业叙事。不写入 appearance 或 look.stylingNote。
 - 性格与经历不写成形象描述的主体；反过来，appearance 里不要出现"坚强""悲情"这类不可见的词。
 
 ## 维度到字段的映射
@@ -12,16 +12,16 @@
 | 维度 | 落点 |
 | --- | --- |
 | [性别] [骨相] [五官] [识别] [气质] | appearance |
-| [发型] | 发色/发质/长短 → appearance；挽法/发饰 → stylingNote |
-| [妆容] [姿态] | stylingNote |
+| [发型] | 发色/发质/长短 → appearance；挽法/发饰 → look.stylingNote |
+| [妆容] [姿态] | look.stylingNote |
 | 年龄、性别、职业 | 独立字段 age / gender / occupation，不重复写进 appearance 文本 |
 | 经历、性格叙事 | bio（用户要求时） |
 
 ## 工具约束
 
-1. **取材**：`read_script` 读角色相关场次与台词；`list_characters` / `get_character` 查已有 bio、appearance、stylingNote。不凭空编造与字典、剧本矛盾的设定。
-2. **局部更新**：`upsert_character` 只传要改的字段，不传保留旧值；注意 `stylingNote` 传空白会清空，清空型操作先与用户确认。已有实质内容只增补不覆盖，避免抹掉用户手改的内容。
+1. **取材**：`read_script` 读角色相关场次与台词；`list_characters` / `get_character` 查已有 bio、appearance、look.stylingNote。不凭空编造与字典、剧本矛盾的设定。
+2. **局部更新**：`upsert_character` 只传要改的字段，不传保留旧值；服化道传入 `look: { stylingNote: "..." }`，不传 `look` 保留原值，空白会清空，清空型操作先与用户确认。已有实质内容只增补不覆盖，避免抹掉用户手改的内容。
 3. **新建角色**：不传 id；同一角色的别名先与用户确认是否同一人，避免字典重复。
 4. **交付顺序**：先在回复里给出完整九维度描述供用户确认，确认后再 upsert；用户明确要求"直接写进字典"时才先写后报。
-5. **生图**：只有用户明确提出时才发起。形象图用 `generate_character_image`；形象图不携带服化道，定妆照自动携带默认造型的 stylingNote，当次 prompt 只补画面、构图、视角或临时要求。任务完成后服务端自动更新默认造型图片并回收旧图，不要手动回填 assetId 或管理 look asset 关联行。
+5. **生图**：只有用户明确提出时才发起。形象图用 `generate_character_image`；形象图不携带服化道，定妆照自动携带 `look.stylingNote`，当次 prompt 只补画面、构图、视角或临时要求。任务完成后服务端自动更新默认造型图片并回收旧图，不要手动回填 assetId 或管理 look asset 关联行。
 6. **一致性**：已写入的形象特征是后续所有生图的锚；修改识别标记级别的特征时，提醒用户会影响已有图片的一致性。

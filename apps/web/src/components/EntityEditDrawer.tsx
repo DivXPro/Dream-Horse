@@ -47,6 +47,7 @@ import {
 } from '@/components/ui/sheet'
 import { Textarea } from '@/components/ui/textarea'
 import { useTranslation } from '../i18n/index.js'
+import { characterLookAssetId } from '../entities/character-look.js'
 import { useAppRuntime } from '../runtime.js'
 import { CharacterVoice } from './CharacterVoice.js'
 
@@ -169,8 +170,8 @@ export function EntityEditDrawer({
       : undefined
   const characterDescription = characterEntity?.appearance ?? characterEntity?.bio
   const characterAvatarAssetId = characterEntity?.avatarAssetId
-  const characterStylingAssetId = characterEntity?.stylingAssetId
-  const characterThreeViewAssetId = characterEntity?.stylingThreeViewAssetId
+  const characterStylingAssetId = characterEntity ? characterLookAssetId(characterEntity, 'reference') : undefined
+  const characterThreeViewAssetId = characterEntity ? characterLookAssetId(characterEntity, 'three_view') : undefined
   const newIdRef = useRef(
     entityId ?? createId(kind === 'character' ? 'character' : kind === 'prop' ? 'prop' : 'location'),
   )

@@ -1,5 +1,6 @@
 import { resolveInlineMentionText } from '@dreamloom/script-core'
 import type { Character, EntityStore, Location, ProductionSettings, SceneProjection, Shot } from '@dreamloom/script-core'
+import { characterLookAssetId } from '../entities/character-look.js'
 
 /**
  * Structured video-generation materials, assembled from the CRDT drama
@@ -12,12 +13,11 @@ export type VideoBriefCharacter = {
   name: string
   appearance?: string
   bio?: string
-  stylingNote?: string
+  look?: { stylingNote?: string; assets?: { assetId: string; role: string; sortOrder: number }[] }
   gender?: string
   age?: number
   occupation?: string
   avatarAssetId?: string
-  stylingAssetId?: string
 }
 
 /** One entry of the roll's shot timeline (文字分镜). */
@@ -48,12 +48,16 @@ function briefCharacter(character: Character): VideoBriefCharacter {
     name: character.name,
     ...(character.appearance ? { appearance: character.appearance } : {}),
     ...(character.bio ? { bio: character.bio } : {}),
-    ...(character.stylingNote ? { stylingNote: character.stylingNote } : {}),
     ...(character.gender ? { gender: character.gender } : {}),
     ...(character.age !== undefined ? { age: character.age } : {}),
     ...(character.occupation ? { occupation: character.occupation } : {}),
     ...(character.avatarAssetId ? { avatarAssetId: character.avatarAssetId } : {}),
-    ...(character.stylingAssetId ? { stylingAssetId: character.stylingAssetId } : {}),
+    ...(characterLookAssetId(character, 'reference') ? {
+      look: {
+        ...(character.look?.stylingNote ? { stylingNote: character.look.stylingNote } : {}),
+        assets: [{ assetId: characterLookAssetId(character, 'reference')!, role: 'reference', sortOrder: 0 }],
+      },
+    } : character.look?.stylingNote ? { look: { stylingNote: character.look.stylingNote } } : {}),
   }
 }
 

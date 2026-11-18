@@ -958,8 +958,10 @@ describe('ProductionView 场次导航与泳道', () => {
     entityStore.upsertCharacter({
       ...character,
       avatarAssetId: 'asset_character',
-      stylingAssetId: 'asset_character_styling',
-      stylingThreeViewAssetId: 'asset_character_three',
+      look: { id: 'look_1', name: '默认造型', isDefault: true, assets: [
+        { assetId: 'asset_character_styling', role: 'reference', sortOrder: 0 },
+        { assetId: 'asset_character_three', role: 'three_view', sortOrder: 1 },
+      ] },
     })
     const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
     upsertProductionShot(session, { rollId: roll.id })
@@ -1497,7 +1499,7 @@ describe('ProductionView 场次导航与泳道', () => {
     entityStore.upsertCharacter({
       ...character,
       avatarAssetId: 'asset_avatar',
-      stylingAssetId: 'asset_styling',
+      look: { id: 'look_1', name: '默认造型', isDefault: true, assets: [{ assetId: 'asset_styling', role: 'reference', sortOrder: 0 }] },
     })
     const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
     const shot = upsertProductionShot(session, { rollId: roll.id })

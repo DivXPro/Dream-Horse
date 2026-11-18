@@ -98,7 +98,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
         : `character ${id} 还没有形象图,请先生成或设置 avatar 再生成定妆照`,
     promptTooLong: (length: number) =>
       locale !== 'zh-CN'
-        ? `appearance + stylingNote + prompt exceeds the 4000-character limit (currently ${length}); shorten the prompt or the character profile`
+        ? `appearance + look.stylingNote + prompt exceeds the 4000-character limit (currently ${length}); shorten the prompt or the character profile`
         : `形象描述 + 服化道描述 + prompt 超过 4000 字上限(当前 ${length}),请精简 prompt 或角色资料`,
     imageApplied: pick({
       'zh-CN': '图片已生成并自动替换到角色字段',

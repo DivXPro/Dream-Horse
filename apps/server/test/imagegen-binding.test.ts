@@ -142,6 +142,15 @@ describe('parseEntityImageBinding', () => {
     })
   })
 
+  test('accepts default-look image bindings', () => {
+    expect(parseEntityImageBinding({
+      entity: 'character', entityId: 'character_1', field: 'lookAsset', lookAssetRole: 'reference',
+    })).toEqual({ entity: 'character', entityId: 'character_1', field: 'lookAsset', lookAssetRole: 'reference' })
+    expect(() => parseEntityImageBinding({
+      entity: 'character', entityId: 'character_1', field: 'lookAsset', lookAssetRole: 'frontal',
+    })).toThrow(ImageGenError)
+  })
+
   test('accepts the prop shape (imageAssetId only)', () => {
     expect(parseEntityImageBinding({ entity: 'prop', entityId: 'prop_1', field: 'imageAssetId' })).toEqual({
       entity: 'prop',

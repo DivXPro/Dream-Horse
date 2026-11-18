@@ -119,7 +119,7 @@ async function seedEntityImage(
   kind: 'character' | 'location' | 'prop',
   id: string,
   name: string,
-  field: 'avatarAssetId' | 'stylingAssetId' | 'imageAssetId' | 'topViewAssetId',
+  field: 'avatarAssetId' | 'lookAsset' | 'imageAssetId' | 'topViewAssetId',
 ) {
   const base = { id, dramaId: WS, name, createdAt: 1, updatedAt: 1 }
   if (kind === 'character') {
@@ -138,7 +138,7 @@ async function seedEntityImage(
       dramaId: WS,
       type:
         kind === 'character'
-          ? field === 'stylingAssetId'
+          ? field === 'lookAsset'
             ? 'character_styling'
             : 'character_avatar'
           : kind === 'location'
@@ -148,7 +148,7 @@ async function seedEntityImage(
       mimeType: 'image/png',
     },
   )
-  if (kind === 'character' && field === 'stylingAssetId') {
+  if (kind === 'character' && field === 'lookAsset') {
     const lookId = defaultLookId(id)
     await db
       .insert(characterLooks)
@@ -189,7 +189,7 @@ const storage = () => createLocalObjectStorage(join(tmp, 'assets'))
 
 test('Agent 选中实体:参考图含角色/场地/道具绑定图,mode=image_to_image,brief 标签同序', async () => {
   const charAsset = await seedEntityImage('character', 'character_p1', '阿黎', 'avatarAssetId')
-  const charStylingAsset = await seedEntityImage('character', 'character_p1', '阿黎', 'stylingAssetId')
+  const charStylingAsset = await seedEntityImage('character', 'character_p1', '阿黎', 'lookAsset')
   const locAsset = await seedEntityImage('location', 'location_p1', '旧货码头', 'imageAssetId')
   const locTopAsset = await seedEntityImage('location', 'location_p1', '旧货码头', 'topViewAssetId')
   const propAsset = await seedEntityImage('prop', 'prop_p1', '青铜罗经', 'imageAssetId')
@@ -648,7 +648,7 @@ test('入口锚定与 Agent 选择合并去重,超上限按优先级截断', asy
     mode: 'image_to_image',
     referenceAssetIds: [charA],
     brief: { references: ['角色「老周」形象图'] },
-    binding: { entity: 'character', entityId: 'character_p3', field: 'stylingAssetId' },
+    binding: { entity: 'character', entityId: 'character_p3', field: 'lookAsset', lookAssetRole: 'reference' },
   })
   const row = (await db.select().from(imageGenJobs).where(eq(imageGenJobs.id, job.id)))[0]
   const req = row!.requestJson as { referenceAssetIds: string[]; brief?: { references?: string[] } }

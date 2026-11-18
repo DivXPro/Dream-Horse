@@ -134,7 +134,7 @@ async function seedEntityImage(
   kind: 'character' | 'location' | 'prop',
   id: string,
   name: string,
-  field: 'avatarAssetId' | 'stylingAssetId' | 'imageAssetId' = kind === 'character' ? 'avatarAssetId' : 'imageAssetId',
+  field: 'avatarAssetId' | 'imageAssetId' = kind === 'character' ? 'avatarAssetId' : 'imageAssetId',
 ) {
   const base = { id, dramaId: WS, name, createdAt: 1, updatedAt: 1 }
   if (kind === 'character') await db.insert(characters).values({ ...base, color: 'slate' })

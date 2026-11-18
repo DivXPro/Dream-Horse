@@ -29,8 +29,8 @@ export function stylingPrompt(character: Character, threeView: boolean): string 
       ? `${character.name}三视图定妆照,同一画面中恰好呈现同一角色的三个完整全身像,从左到右依次为正面、侧面、背面,每个视角独立分区且无重叠,身体完整无裁切,纯色背景,禁止只生成两人或缺失视角`
       : `${character.name}单人定妆照,全身立绘,正面,纯色背景`,
     character.appearance,
-    character.stylingNote !== undefined && character.stylingNote !== ''
-      ? `服化道:${character.stylingNote}`
+    character.look?.stylingNote !== undefined && character.look.stylingNote !== ''
+      ? `服化道:${character.look.stylingNote}`
       : undefined,
   ]
     .filter((part) => part !== undefined)

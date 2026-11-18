@@ -27,12 +27,12 @@ export type CharacterLookDto = {
   updatedAt: number
 }
 
-/** Legacy character columns map to stable look-asset rows so sync is idempotent. */
-export function legacyReferenceAssetRowId(characterId: string): string {
+/** Stable look-asset row ids make default-look syncs idempotent. */
+export function defaultReferenceAssetRowId(characterId: string): string {
   return `lookasset_ref_${characterId}`
 }
 
-export function legacyThreeViewAssetRowId(characterId: string): string {
+export function defaultThreeViewAssetRowId(characterId: string): string {
   return `lookasset_3v_${characterId}`
 }
 
@@ -119,7 +119,7 @@ export async function readDefaultLook(
 }
 
 /**
- * Create/refresh a character's default look. Only the legacy-mapped rows are
+ * Create/refresh a character's default look. Only the stable mapped rows are
  * touched, so explicitly-added frontal/multi-reference assets survive normal
  * character saves.
  */
@@ -129,8 +129,8 @@ export async function syncDefaultLook(
     dramaId: string
     characterId: string
     stylingNote: string | null
-    stylingAssetId: string | null
-    stylingThreeViewAssetId: string | null
+    referenceAssetId: string | null
+    threeViewAssetId: string | null
     createdAt: number
   },
 ): Promise<void> {
@@ -225,8 +225,8 @@ export async function syncDefaultLook(
     }
   }
 
-  await syncAsset(legacyReferenceAssetRowId(input.characterId), input.stylingAssetId, 'reference', 0)
-  await syncAsset(legacyThreeViewAssetRowId(input.characterId), input.stylingThreeViewAssetId, 'three_view', 1)
+  await syncAsset(defaultReferenceAssetRowId(input.characterId), input.referenceAssetId, 'reference', 0)
+  await syncAsset(defaultThreeViewAssetRowId(input.characterId), input.threeViewAssetId, 'three_view', 1)
 }
 
 export function isLookAssetRole(value: unknown): value is CharacterLookAssetRole {

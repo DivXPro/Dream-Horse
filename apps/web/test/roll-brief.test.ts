@@ -22,7 +22,10 @@ const zhouZheng: Character = {
   id: 'char_zhou',
   name: '周正',
   color: '#0f0',
-  stylingAssetId: 'asset_look_zhou',
+  look: {
+    id: 'look_default_char_zhou', name: '默认造型', isDefault: true,
+    assets: [{ assetId: 'asset_look_zhou', role: 'reference', sortOrder: 0 }],
+  },
   createdAt: 0,
 }
 
@@ -94,7 +97,7 @@ describe('assembleRollBrief', () => {
     const brief = assembleRollBrief(scene, shots, store, settings)
     expect(brief.characters).toEqual([
       { characterId: 'char_lin', name: '林晚', appearance: '短发,黑色西装', avatarAssetId: 'asset_avatar_1' },
-      { characterId: 'char_zhou', name: '周正', stylingAssetId: 'asset_look_zhou' },
+      { characterId: 'char_zhou', name: '周正', look: { assets: [{ assetId: 'asset_look_zhou', role: 'reference', sortOrder: 0 }] } },
     ])
   })
 

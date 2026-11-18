@@ -17,6 +17,7 @@ import type {
   Shot,
 } from '@dreamloom/script-core'
 import { toast } from 'sonner'
+import { characterLookAssetId } from '../entities/character-look.js'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n'
 import {
@@ -972,7 +973,7 @@ export function ImageFlowNode({
       }
       if (kind === 'character') {
         const character = entityStore.getCharacter(id as CharacterId)
-        const assetIds = [character?.avatarAssetId, character?.stylingAssetId].filter(
+        const assetIds = [character?.avatarAssetId, character ? characterLookAssetId(character, 'reference') : undefined].filter(
           (assetId): assetId is string => assetId !== undefined,
         )
         if (!character || assetIds.length === 0) return []

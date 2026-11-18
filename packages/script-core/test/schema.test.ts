@@ -35,6 +35,22 @@ describe('script schema', () => {
     expect(ok.success).toBe(true)
   })
 
+  it('character uses the default look DTO and rejects retired styling aliases', () => {
+    const look = {
+      id: 'look_default_c1',
+      name: '默认造型',
+      stylingNote: '青色长衫',
+      isDefault: true,
+      assets: [{ assetId: 'asset_look_1', role: 'reference', sortOrder: 0 }],
+    }
+    expect(CharacterSchema.parse({ id: 'c1', name: '甲', color: 'amber', look, createdAt: 0 })).toMatchObject({ look })
+    for (const field of ['stylingNote', 'stylingAssetId', 'stylingThreeViewAssetId']) {
+      expect(CharacterSchema.safeParse({
+        id: 'c1', name: '甲', color: 'amber', [field]: field === 'stylingNote' ? '旧字段' : 'asset_old', createdAt: 0,
+      }).success).toBe(false)
+    }
+  })
+
   it('location accepts image, top-view and multi-view asset ids, rejects groupId', () => {
     const value = {
       id: 'l1', name: '码头', imageAssetId: 'a1', topViewAssetId: 'a2', multiViewAssetId: 'a3',

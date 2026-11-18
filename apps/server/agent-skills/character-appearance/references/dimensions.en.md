@@ -29,7 +29,7 @@ Describe the style (minimalist cool-toned / heavy / bare-faced). "What is not ap
 
 ### [Hair] Hair color, texture, and styling
 
-Hair color and texture are stable features (written into appearance); the updo and hair accessories are styling design (written into stylingNote). The two stay consistent and are maintained separately.
+Hair color and texture are stable features (written into appearance); the updo and hair accessories are styling design (written into look.stylingNote). The two stay consistent and are maintained separately.
 
 ### [Identification] Stable identifying marks
 

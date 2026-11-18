@@ -8,7 +8,12 @@ const character = (id: string, name: string, assets: { avatar?: string; styling?
   name,
   color: 'slate',
   ...(assets.avatar ? { avatarAssetId: assets.avatar } : {}),
-  ...(assets.styling ? { stylingAssetId: assets.styling } : {}),
+  ...(assets.styling ? {
+    look: {
+      id: `look_default_${id}`, name: '默认造型', isDefault: true,
+      assets: [{ assetId: assets.styling, role: 'reference' as const, sortOrder: 0 }],
+    },
+  } : {}),
   createdAt: 1,
 })
 

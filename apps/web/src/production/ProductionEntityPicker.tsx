@@ -4,6 +4,7 @@ import type { AssetStore } from '@dreamloom/script-core'
 import { InputClear } from '@/components/ui/input-clear'
 import { useTranslation } from '@/i18n'
 import { useProductionFlow } from './flow-context.js'
+import { characterLookAssetId } from '../entities/character-look.js'
 
 export type ProductionEntityKind = 'character' | 'prop' | 'location'
 
@@ -36,12 +37,12 @@ export function useProductionEntityGroups(): ProductionEntityGroup[] {
       entities: entityStore.getCharacters().map((entity) => ({
         id: entity.id,
         name: entity.name,
-        description: entity.bio || entity.appearance || entity.stylingNote || undefined,
+        description: entity.bio || entity.appearance || entity.look?.stylingNote || undefined,
         imageUrl: firstAssetUrl(
           assetStore,
           entity.avatarAssetId,
-          entity.stylingAssetId,
-          entity.stylingThreeViewAssetId,
+          characterLookAssetId(entity, 'reference'),
+          characterLookAssetId(entity, 'three_view'),
         ),
       })),
     },

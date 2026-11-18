@@ -6,6 +6,7 @@ import type { FastifyInstance } from 'fastify'
 import { CHARACTER_COLOR_PRESETS } from '@dreamloom/script-core'
 import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
+import { storeAsset } from '../src/storage/assets.js'
 import { buildAgentTools } from '../src/agent/tools/registry.js'
 import type { AgentToolContext } from '../src/agent/tools/registry.js'
 import { createInjectAgentApi } from '../src/agent/tools/api.js'
@@ -61,40 +62,58 @@ describe('entity tools', () => {
     expect(got.character?.name).toBe('老周')
   })
 
-  test('upsert_character writes, preserves, and clears stylingNote', async () => {
+  test('upsert_character writes, preserves, and clears look.stylingNote without losing look images', async () => {
+    const stored = await storeAsset(
+      { db: app.db, storage: app.storage },
+      { dramaId: WS, type: 'character_styling', buffer: Buffer.from('look'), mimeType: 'image/png' },
+    )
     const created = (await callTool('upsert_character', {
       name: '林晓',
       appearance: '鹅蛋脸,杏眼,黑色长发',
-      stylingNote: '青色长衫,袖口绣云纹',
-    })) as { character: { id: string; stylingNote?: string } }
-    expect(created.character.stylingNote).toBe('青色长衫,袖口绣云纹')
+      look: { stylingNote: '青色长衫,袖口绣云纹' },
+    })) as { character: { id: string; look?: { stylingNote?: string } } }
+    expect(created.character.look?.stylingNote).toBe('青色长衫,袖口绣云纹')
+    expect(created.character).not.toHaveProperty('stylingNote')
+
+    const image = await app.inject({
+      method: 'PUT',
+      url: `/api/dramas/${WS}/characters/${created.character.id}/looks/look_default_${created.character.id}`,
+      payload: {
+        name: '默认造型', stylingNote: '青色长衫,袖口绣云纹', isDefault: true,
+        assets: [{ assetId: stored.assetId, role: 'reference', sortOrder: 0 }],
+      },
+    })
+    expect(image.statusCode).toBe(200)
 
     const updated = (await callTool('upsert_character', {
       id: created.character.id,
       name: '林晓',
       bio: '药铺掌柜',
-    })) as { character: { bio?: string; stylingNote?: string } }
+    })) as { character: { bio?: string; look?: { stylingNote?: string; assets: { assetId: string }[] } } }
     expect(updated.character.bio).toBe('药铺掌柜')
-    expect(updated.character.stylingNote).toBe('青色长衫,袖口绣云纹')
+    expect(updated.character.look?.stylingNote).toBe('青色长衫,袖口绣云纹')
+    expect(updated.character.look?.assets[0]?.assetId).toBe(stored.assetId)
 
     const restyled = (await callTool('upsert_character', {
       id: created.character.id,
       name: '林晓',
-      stylingNote: '青色长衫,袖口绣云纹,腰悬玉佩',
-    })) as { character: { stylingNote?: string } }
-    expect(restyled.character.stylingNote).toBe('青色长衫,袖口绣云纹,腰悬玉佩')
+      look: { stylingNote: '青色长衫,袖口绣云纹,腰悬玉佩' },
+    })) as { character: { look?: { stylingNote?: string } } }
+    expect(restyled.character.look?.stylingNote).toBe('青色长衫,袖口绣云纹,腰悬玉佩')
 
     const cleared = (await callTool('upsert_character', {
       id: created.character.id,
       name: '林晓',
-      stylingNote: '   ',
-    })) as { character: { stylingNote?: string } }
-    expect(cleared.character.stylingNote).toBeUndefined()
+      look: { stylingNote: '   ' },
+    })) as { character: { look?: { stylingNote?: string; assets: { assetId: string }[] } } }
+    expect(cleared.character.look?.stylingNote).toBeUndefined()
+    expect(cleared.character.look?.assets[0]?.assetId).toBe(stored.assetId)
 
     const got = (await callTool('get_character', { id: created.character.id })) as {
-      character: { stylingNote?: string } | null
+      character: { look?: { stylingNote?: string } } | null
     }
-    expect(got.character?.stylingNote).toBeUndefined()
+    expect(got.character?.look?.stylingNote).toBeUndefined()
+    expect(got.character).not.toHaveProperty('stylingNote')
   })
 
   test('upsert_character auto-assigns a valid preset color when omitted, keeps it on update', async () => {

@@ -113,7 +113,7 @@ test('服化道定妆照与三视图 tabs 常驻但 hover 显现,三视图缺失
     runtime.entityStore.upsertCharacter({
       ...linxiao,
       avatarAssetId: 'asset_test',
-      stylingAssetId: 'asset_styling',
+      look: { id: 'look_1', name: '默认造型', isDefault: true, assets: [{ assetId: 'asset_styling', role: 'reference', sortOrder: 0 }] },
     }),
   )
   const card = screen.getByTestId('entity-card-character_001')
@@ -143,8 +143,10 @@ test('服化道 hover 重抽按当前显示图切换目标:定妆照视图重抽
     runtime.entityStore.upsertCharacter({
       ...linxiao,
       avatarAssetId: 'asset_test',
-      stylingAssetId: 'asset_styling',
-      stylingThreeViewAssetId: 'asset_three_view',
+      look: { id: 'look_1', name: '默认造型', isDefault: true, assets: [
+        { assetId: 'asset_styling', role: 'reference', sortOrder: 0 },
+        { assetId: 'asset_three_view', role: 'three_view', sortOrder: 1 },
+      ] },
     }),
   )
   const card = screen.getByTestId('entity-card-character_001')
@@ -166,7 +168,7 @@ test('服化道 hover 重抽按当前显示图切换目标:定妆照视图重抽
     mode: 'image_to_image',
     targetAssetType: 'character_styling',
     referenceAssetIds: ['asset_test'],
-    binding: { entity: 'character', entityId: 'character_001', field: 'stylingAssetId' },
+    binding: { entity: 'character', entityId: 'character_001', field: 'lookAsset', lookAssetRole: 'reference' },
   })
   expect(String(posted[0].prompt)).toContain('林萧单人定妆照')
   expect(String(posted[0].prompt)).not.toContain('三视图')
@@ -180,8 +182,10 @@ test('服化道定妆照 hover 删除:清掉定妆照与配对三视图', async 
     runtime.entityStore.upsertCharacter({
       ...linxiao,
       avatarAssetId: 'asset_test',
-      stylingAssetId: 'asset_styling',
-      stylingThreeViewAssetId: 'asset_three_view',
+      look: { id: 'look_1', name: '默认造型', isDefault: true, assets: [
+        { assetId: 'asset_styling', role: 'reference', sortOrder: 0 },
+        { assetId: 'asset_three_view', role: 'three_view', sortOrder: 1 },
+      ] },
     }),
   )
   const card = screen.getByTestId('entity-card-character_001')
@@ -193,8 +197,7 @@ test('服化道定妆照 hover 删除:清掉定妆照与配对三视图', async 
   fireEvent.click(within(card).getByTestId('delete-styling-character_001'))
   await waitFor(() => {
     const next = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')
-    expect(next?.stylingAssetId).toBeUndefined()
-    expect(next?.stylingThreeViewAssetId).toBeUndefined()
+    expect(next?.look?.assets).toEqual([])
   })
   expect(await within(card).findByText('尚无定妆照')).toBeInTheDocument()
 })
@@ -214,7 +217,7 @@ test('服化道三视图:有定妆照后 hover 浮层追加生成,以定妆照�
     target: { files: [new File(['x'], 'look.png', { type: 'image/png' })] },
   })
   await waitFor(() => {
-    expect(runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')?.stylingAssetId).toBe(
+    expect(runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')?.look?.assets[0]?.assetId).toBe(
       'asset_test',
     )
   })
@@ -241,7 +244,7 @@ test('服化道三视图:有定妆照后 hover 浮层追加生成,以定妆照�
     targetAssetType: 'character_styling',
     // 以当前定妆照为参考图,回填独立字段(与单人定妆照配对,不顶替)。
     referenceAssetIds: ['asset_test'],
-    binding: { entity: 'character', entityId: 'character_001', field: 'stylingThreeViewAssetId' },
+    binding: { entity: 'character', entityId: 'character_001', field: 'lookAsset', lookAssetRole: 'three_view' },
     size: { width: 1536, height: 1024 },
   })
   expect(String(posted[0].prompt)).toContain('林萧三视图定妆照')
@@ -289,7 +292,7 @@ test('三视图任务失败后重试仍走三视图生成链，不覆盖单人�
     runtime.entityStore.upsertCharacter({
       ...character,
       avatarAssetId: 'asset_avatar',
-      stylingAssetId: 'asset_styling',
+      look: { id: 'look_1', name: '默认造型', isDefault: true, assets: [{ assetId: 'asset_styling', role: 'reference', sortOrder: 0 }] },
     })
   })
   const card = screen.getByTestId('entity-card-character_001')
@@ -304,12 +307,13 @@ test('三视图任务失败后重试仍走三视图生成链，不覆盖单人�
     binding: {
       entity: 'character',
       entityId: 'character_001',
-      field: 'stylingThreeViewAssetId',
+      field: 'lookAsset',
+      lookAssetRole: 'three_view',
     },
     size: { width: 1536, height: 1024 },
   })
   expect(String(posted[0].prompt)).toContain('林萧三视图定妆照')
-  expect(runtime.entityStore.getCharacter('character_001')?.stylingAssetId).toBe('asset_styling')
+  expect(runtime.entityStore.getCharacter('character_001')?.look?.assets[0]?.assetId).toBe('asset_styling')
 })
 
 test('服化道配对:三视图与单人定妆照并存切换,删除定妆照时配对清除', async () => {
@@ -321,8 +325,10 @@ test('服化道配对:三视图与单人定妆照并存切换,删除定妆照时
     runtime.entityStore.upsertCharacter({
       ...linxiao,
       avatarAssetId: 'asset_test',
-      stylingAssetId: 'asset_styling',
-      stylingThreeViewAssetId: 'asset_three_view',
+      look: { id: 'look_1', name: '默认造型', isDefault: true, assets: [
+        { assetId: 'asset_styling', role: 'reference', sortOrder: 0 },
+        { assetId: 'asset_three_view', role: 'three_view', sortOrder: 1 },
+      ] },
     }),
   )
   const card = screen.getByTestId('entity-card-character_001')
@@ -376,8 +382,7 @@ test('服化道配对:三视图与单人定妆照并存切换,删除定妆照时
   fireEvent.click(within(card).getByRole('button', { name: '删除林萧定妆照' }))
   await waitFor(() => {
     const next = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')
-    expect(next?.stylingAssetId).toBeUndefined()
-    expect(next?.stylingThreeViewAssetId).toBeUndefined()
+    expect(next?.look?.assets).toEqual([])
   })
 })
 
@@ -389,8 +394,10 @@ test('服化道三视图 hover 操作:重抽走生成链,删除只清三视图�
   act(() =>
     runtime.entityStore.upsertCharacter({
       ...linxiao,
-      stylingAssetId: 'asset_styling',
-      stylingThreeViewAssetId: 'asset_three_view',
+      look: { id: 'look_1', name: '默认造型', isDefault: true, assets: [
+        { assetId: 'asset_styling', role: 'reference', sortOrder: 0 },
+        { assetId: 'asset_three_view', role: 'three_view', sortOrder: 1 },
+      ] },
     }),
   )
   const card = screen.getByTestId('entity-card-character_001')
@@ -401,8 +408,7 @@ test('服化道三视图 hover 操作:重抽走生成链,删除只清三视图�
   await waitFor(() => {
     const next = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')
     // 只清三视图,单人定妆照保留。
-    expect(next?.stylingThreeViewAssetId).toBeUndefined()
-    expect(next?.stylingAssetId).toBe('asset_styling')
+    expect(next?.look?.assets).toEqual([{ assetId: 'asset_styling', role: 'reference', sortOrder: 0 }])
   })
   // 视图自动退回定妆照;hover 浮层变回「生成三视图」。
   expect(await within(card).findByRole('img', { name: '林萧定妆照' })).toBeInTheDocument()
@@ -410,7 +416,10 @@ test('服化道三视图 hover 操作:重抽走生成链,删除只清三视图�
   // 重建三视图后,重抽走同一条生成链(以当前定妆照为参考图)。
   const current = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')!
   act(() =>
-    runtime.entityStore.upsertCharacter({ ...current, stylingThreeViewAssetId: 'asset_three_view' }),
+    runtime.entityStore.upsertCharacter({
+      ...current,
+      look: { ...current.look!, assets: [...current.look!.assets, { assetId: 'asset_three_view', role: 'three_view', sortOrder: 1 }] },
+    }),
   )
   await within(card).findByRole('img', { name: '林萧三视图' })
   fireEvent.click(within(card).getByRole('button', { name: '重抽三视图' }))
@@ -421,7 +430,7 @@ test('服化道三视图 hover 操作:重抽走生成链,删除只清三视图�
   await waitFor(() => expect(posted).toHaveLength(1))
   expect(posted[0]).toMatchObject({
     referenceAssetIds: ['asset_styling'],
-    binding: { entity: 'character', entityId: 'character_001', field: 'stylingThreeViewAssetId' },
+    binding: { entity: 'character', entityId: 'character_001', field: 'lookAsset', lookAssetRole: 'three_view' },
   })
 })
 
@@ -506,7 +515,7 @@ test('服化道 tab 定妆照也可全屏预览', async () => {
   expect(screen.getByRole('dialog', { name: '林萧定妆照预览' })).toBeInTheDocument()
 })
 
-test('卡片服化道 tab:切换展示描述,上传定妆照更新 stylingAssetId', async () => {
+test('卡片服化道 tab:切换展示描述,上传定妆照更新默认造型图片', async () => {
   const { runtime } = renderWithRuntime(<CharactersView />)
   await screen.findByText('林萧')
 
@@ -535,7 +544,7 @@ test('卡片服化道 tab:切换展示描述,上传定妆照更新 stylingAssetI
   })
   await waitFor(() => {
     const linxiao = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')
-    expect(linxiao?.stylingAssetId).toBe('asset_test')
+    expect(linxiao?.look?.assets).toEqual([{ assetId: 'asset_test', role: 'reference', sortOrder: 0 }])
   })
   expect(uploadSpy).toHaveBeenCalledWith(file, 'character_styling')
   // 定妆照立即出现在服化道 tab 的媒体区,操作变为「上传/删除」
@@ -549,11 +558,11 @@ test('卡片服化道 tab:切换展示描述,上传定妆照更新 stylingAssetI
   expect(within(lookRowWithImage as HTMLElement).getByRole('button', { name: '上传林萧定妆照' })).toBeInTheDocument()
   expect(within(lookRowWithImage as HTMLElement).getByRole('button', { name: '删除林萧定妆照' })).toBeInTheDocument()
 
-  // 删除定妆照:清掉 stylingAssetId,回到「上传」
+  // 删除定妆照:清掉默认造型图片,回到「上传」
   fireEvent.click(within(card).getByRole('button', { name: '删除林萧定妆照' }))
   await waitFor(() => {
     const linxiao = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')
-    expect(linxiao?.stylingAssetId).toBeUndefined()
+    expect(linxiao?.look?.assets).toEqual([])
   })
   expect(within(card).getByRole('button', { name: '上传林萧定妆照' })).toBeInTheDocument()
 
@@ -577,7 +586,7 @@ test('卡片服化道描述直接输入:停顿自动保存,清空后删除字段
   fireEvent.change(noteInput, { target: { value: '青色长衫,袖口绣云纹' } })
   await waitFor(() => {
     const linxiao = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')
-    expect(linxiao?.stylingNote).toBe('青色长衫,袖口绣云纹')
+    expect(linxiao?.look?.stylingNote).toBe('青色长衫,袖口绣云纹')
   })
   expect(upsertSpy).toHaveBeenCalled()
 
@@ -586,14 +595,14 @@ test('卡片服化道描述直接输入:停顿自动保存,清空后删除字段
   fireEvent.change(noteInput, { target: { value: '青色长衫,袖口绣云纹,腰悬玉佩' } })
   await waitFor(() => {
     const linxiao = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')
-    expect(linxiao?.stylingNote).toBe('青色长衫,袖口绣云纹,腰悬玉佩')
+    expect(linxiao?.look?.stylingNote).toBe('青色长衫,袖口绣云纹,腰悬玉佩')
   })
 
   // 清空 → 字段删除(与抽屉保存语义一致)。
   fireEvent.change(noteInput, { target: { value: '' } })
   await waitFor(() => {
     const linxiao = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')
-    expect(linxiao?.stylingNote).toBeUndefined()
+    expect(linxiao?.look?.stylingNote).toBeUndefined()
   })
 })
 

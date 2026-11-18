@@ -5,6 +5,7 @@ import { LOCAL_USER_ID } from '../identity.js'
 import type { EventBus } from '../realtime/event-bus.js'
 import { createAssetReaper } from '../storage/reap.js'
 import type { ObjectStorage } from '../storage/types.js'
+import { readDefaultLook, syncDefaultLook } from '../entities/looks.js'
 import { ImageGenError } from './errors.js'
 
 /**
@@ -17,11 +18,8 @@ import { ImageGenError } from './errors.js'
  * productionShot 同理(制片分镜也在客户端 CRDT,回填 imageAssetId)。
  */
 export type EntityImageBinding =
-  | {
-      entity: 'character'
-      entityId: string
-      field: 'avatarAssetId' | 'stylingAssetId' | 'stylingThreeViewAssetId'
-    }
+  | { entity: 'character'; entityId: string; field: 'avatarAssetId' }
+  | { entity: 'character'; entityId: string; field: 'lookAsset'; lookAssetRole: 'reference' | 'three_view' }
   | { entity: 'location'; entityId: string; field: 'imageAssetId' | 'topViewAssetId' | 'multiViewAssetId' }
   | { entity: 'prop'; entityId: string; field: 'imageAssetId' }
   | { entity: 'shot'; entityId: string; sceneId: string }
@@ -34,7 +32,6 @@ export type EntityImageBinding =
       expectedOperationId: string
     }
 
-const CHARACTER_FIELDS = new Set(['avatarAssetId', 'stylingAssetId', 'stylingThreeViewAssetId'])
 const LOCATION_FIELDS = new Set(['imageAssetId', 'topViewAssetId', 'multiViewAssetId'])
 const PROP_FIELDS = new Set(['imageAssetId'])
 
@@ -52,11 +49,17 @@ export function parseEntityImageBinding(value: unknown): EntityImageBinding | un
   if (typeof entityId !== 'string' || entityId.length < 1 || entityId.length > 100) {
     throw new ImageGenError('INVALID_REQUEST', 'binding.entityId must be a string of 1..100 chars')
   }
-  if (b['entity'] === 'character' && typeof b['field'] === 'string' && CHARACTER_FIELDS.has(b['field'])) {
-    return {
-      entity: 'character',
-      entityId,
-      field: b['field'] as 'avatarAssetId' | 'stylingAssetId' | 'stylingThreeViewAssetId',
+  if (b['entity'] === 'character') {
+    if (b['field'] === 'avatarAssetId') return { entity: 'character', entityId, field: 'avatarAssetId' }
+    if (b['field'] === 'lookAsset' && (b['lookAssetRole'] === 'reference' || b['lookAssetRole'] === 'three_view')) {
+      return { entity: 'character', entityId, field: 'lookAsset', lookAssetRole: b['lookAssetRole'] }
+    }
+    // Only old persisted jobs may carry the retired aliases; all callers now use lookAsset.
+    if (b['field'] === 'stylingAssetId' || b['field'] === 'stylingThreeViewAssetId') {
+      return {
+        entity: 'character', entityId, field: 'lookAsset',
+        lookAssetRole: b['field'] === 'stylingAssetId' ? 'reference' : 'three_view',
+      }
     }
   }
   if (b['entity'] === 'location' && typeof b['field'] === 'string' && LOCATION_FIELDS.has(b['field'])) {
@@ -136,9 +139,43 @@ export function createEntityImageBindingApplier(deps: {
       const where = and(eq(characters.id, binding.entityId), eq(characters.dramaId, dramaId))
       const row = (await db.select().from(characters).where(where))[0]
       if (!row) return
-      const previous = row[binding.field]
-      await db.update(characters).set({ [binding.field]: assetId, updatedAt: Date.now() }).where(where)
-      await reaper(previous)
+      if (binding.field === 'lookAsset') {
+        // 定妆照/三视图的权威存储是默认造型表,不再回写 characters 旧列。
+        const look = await readDefaultLook(db, dramaId, binding.entityId)
+        const referenceAssetId = look?.assets.find((asset) => asset.role === 'reference')?.assetId
+        const threeViewAssetId = look?.assets.find((asset) => asset.role === 'three_view')?.assetId
+        const currentLookAssetId = binding.lookAssetRole === 'reference' ? referenceAssetId : threeViewAssetId
+        if (currentLookAssetId !== assetId) {
+          const priorLookAssetIds = [referenceAssetId, threeViewAssetId].filter(
+            (id): id is string => id !== undefined && id !== assetId,
+          )
+          await syncDefaultLook(db, {
+            dramaId,
+            characterId: binding.entityId,
+            stylingNote: look?.stylingNote ?? null,
+            referenceAssetId: binding.lookAssetRole === 'reference' ? assetId : (referenceAssetId ?? null),
+            threeViewAssetId: binding.lookAssetRole === 'three_view' ? assetId : (threeViewAssetId ?? null),
+            createdAt: row.createdAt,
+          })
+          for (const oldLookAssetId of new Set(priorLookAssetIds)) {
+            await reaper(oldLookAssetId)
+          }
+        }
+        events.publish({
+          type: 'entities.changed',
+          dramaId,
+          kinds: ['characters'],
+          sourceUserId: LOCAL_USER_ID,
+        })
+        return
+      }
+      if (row.avatarAssetId !== assetId) {
+        await db
+          .update(characters)
+          .set({ avatarAssetId: assetId, updatedAt: Date.now() })
+          .where(where)
+        await reaper(row.avatarAssetId)
+      }
       events.publish({
         type: 'entities.changed',
         dramaId,
@@ -151,6 +188,15 @@ export function createEntityImageBindingApplier(deps: {
       const where = and(eq(props.id, binding.entityId), eq(props.dramaId, dramaId))
       const row = (await db.select().from(props).where(where))[0]
       if (!row) return
+      if (row[binding.field] === assetId) {
+        events.publish({
+          type: 'entities.changed',
+          dramaId,
+          kinds: ['props'],
+          sourceUserId: LOCAL_USER_ID,
+        })
+        return
+      }
       const previous = row[binding.field]
       await db.update(props).set({ [binding.field]: assetId, updatedAt: Date.now() }).where(where)
       await reaper(previous)
@@ -166,6 +212,15 @@ export function createEntityImageBindingApplier(deps: {
       const where = and(eq(locations.id, binding.entityId), eq(locations.dramaId, dramaId))
       const row = (await db.select().from(locations).where(where))[0]
       if (!row) return
+      if (row[binding.field] === assetId) {
+        events.publish({
+          type: 'entities.changed',
+          dramaId,
+          kinds: ['locations'],
+          sourceUserId: LOCAL_USER_ID,
+        })
+        return
+      }
       const previous = row[binding.field]
       const replacingMain = binding.field === 'imageAssetId'
       const replacingTop = binding.field === 'topViewAssetId' && row.topViewAssetId !== null

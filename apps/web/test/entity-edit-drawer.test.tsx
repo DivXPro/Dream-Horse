@@ -148,8 +148,10 @@ test('抽屉已分离服化道:不再渲染服化道区,保存不覆盖卡片编
     const linxiao = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')!
     runtime.entityStore.upsertCharacter({
       ...linxiao,
-      stylingNote: '墨绿旗袍、珍珠耳坠、复古波浪发',
-      stylingAssetId: 'asset_test',
+      look: {
+        id: 'look_1', name: '默认造型', stylingNote: '墨绿旗袍、珍珠耳坠、复古波浪发', isDefault: true,
+        assets: [{ assetId: 'asset_test', role: 'reference', sortOrder: 0 }],
+      },
     })
   })
 
@@ -168,8 +170,8 @@ test('抽屉已分离服化道:不再渲染服化道区,保存不覆盖卡片编
   await waitFor(() => {
     const linxiao = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')
     expect(linxiao?.name).toBe('林萧(改)')
-    expect(linxiao?.stylingNote).toBe('墨绿旗袍、珍珠耳坠、复古波浪发')
-    expect(linxiao?.stylingAssetId).toBe('asset_test')
+    expect(linxiao?.look?.stylingNote).toBe('墨绿旗袍、珍珠耳坠、复古波浪发')
+    expect(linxiao?.look?.assets[0]?.assetId).toBe('asset_test')
   })
 })
 

@@ -5,7 +5,7 @@
  * dramaId is path-encoded.
  */
 
-export type ImageGenJobStatus = 'queued' | 'running' | 'succeeded' | 'failed'
+export type ImageGenJobStatus = 'queued' | 'running' | 'finalizing' | 'succeeded' | 'failed'
 
 /** Image job targets (the asset types an image job can produce). */
 export type ImageGenTargetType =
@@ -24,11 +24,8 @@ export type ImageGenTargetType =
  * productionShot 同理(写入 productionShot.imageAssetId)。
  */
 export type EntityImageBinding =
-  | {
-      entity: 'character'
-      entityId: string
-      field: 'avatarAssetId' | 'stylingAssetId' | 'stylingThreeViewAssetId'
-    }
+  | { entity: 'character'; entityId: string; field: 'avatarAssetId' }
+  | { entity: 'character'; entityId: string; field: 'lookAsset'; lookAssetRole: 'reference' | 'three_view' }
   | { entity: 'location'; entityId: string; field: 'imageAssetId' | 'topViewAssetId' | 'multiViewAssetId' }
   | { entity: 'prop'; entityId: string; field: 'imageAssetId' }
   | { entity: 'shot'; entityId: string; sceneId: string }
@@ -40,6 +37,13 @@ export type EntityImageBinding =
       sceneId: string
       expectedOperationId: string
     }
+
+/** Retried historical jobs may still contain the retired three-view field. */
+export function isThreeViewImageBinding(binding: EntityImageBinding | undefined): boolean {
+  if (binding?.entity !== 'character') return false
+  if (binding.field === 'lookAsset') return binding.lookAssetRole === 'three_view'
+  return (binding as unknown as { field?: unknown }).field === 'stylingThreeViewAssetId'
+}
 
 /**
  * Structured materials for the 分镜定稿/堪景 chains — assembled web-side, the

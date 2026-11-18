@@ -57,7 +57,7 @@ test('分镜生图按 provider 上限截断场地与角色参考，并保留单�
   runtime.entityStore.upsertCharacter({
     ...character,
     avatarAssetId: 'asset_avatar',
-    stylingAssetId: 'asset_styling',
+    look: { id: 'look_1', name: '默认造型', isDefault: true, assets: [{ assetId: 'asset_styling', role: 'reference', sortOrder: 0 }] },
   })
   const posted: Record<string, unknown>[] = []
   const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
