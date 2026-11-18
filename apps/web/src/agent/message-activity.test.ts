@@ -164,6 +164,35 @@ describe('groupAssistantParts', () => {
     expect(after[0]?.key).toBe(before[0]?.key)
   })
 
+  test('keeps one script import group across tool steps and intermediate reasoning', () => {
+    const parts = Array.from({ length: 20 }, (_, index) => [
+      { type: 'step-start' },
+      reasoning(`第 ${index + 1} 场`),
+      writePart(`blocks-${index}`, 'append_blocks'),
+      writePart(`scene-${index}`, 'create_scene'),
+    ]).flat()
+    const nodes = groupAssistantParts(message(parts as never))
+    const groups = nodes.filter((node) => node.kind === 'script-write-tools')
+    expect(groups).toHaveLength(1)
+    expect(groups[0]?.key).toBe('m1:script-write:blocks-0')
+    if (groups[0]?.kind !== 'script-write-tools') throw new Error('expected one script write group')
+    expect(groups[0].parts).toHaveLength(40)
+  })
+
+  test('keeps the script group when reasoning arrives between import calls', () => {
+    const nodes = groupAssistantParts(
+      message([
+        writePart('scene-1', 'create_scene') as never,
+        { type: 'step-start' },
+        reasoning('继续写入'),
+        writePart('blocks-1', 'append_blocks') as never,
+      ]),
+    )
+    const group = nodes.find((node) => node.kind === 'script-write-tools')
+    if (group?.kind !== 'script-write-tools') throw new Error('expected a script write group')
+    expect(group.parts.map((part) => part.toolCallId)).toEqual(['scene-1', 'blocks-1'])
+  })
+
   test('step-start produces no node; data parts become unrendered other nodes that break groups', () => {
     const nodes = groupAssistantParts(
       message([

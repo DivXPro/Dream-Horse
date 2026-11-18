@@ -16,6 +16,7 @@ import { deleteAgentAttachment, listAgentAttachments, uploadAgentAttachment } fr
 import type { AgentAttachmentDto, DraftAttachment } from './attachment-api.js'
 import { AttachmentChips } from './AttachmentChips.js'
 import { ChangeCard } from './activity/ChangeCard.js'
+import { ChangeCardGroup } from './activity/ChangeCardGroup.js'
 import { CLIENT_TOOL_NAMES, dispatchClientToolCall, toolErrorText } from './client-tools.js'
 import {
   requestDiff,
@@ -470,11 +471,9 @@ function ChatSurface({
   const renderChangeFeed = (
     batches: readonly HistoryBatchSummary[],
     messageId?: string,
-  ) => (
-    <div data-testid="dl-change-feed" data-message-id={messageId} className="space-y-1.5 pt-1">
-      {batches.map((batch) => (
+  ) => {
+    const renderCard = (batch: HistoryBatchSummary) => (
         <ChangeCard
-          key={batch.id}
           batch={batch}
           onShowInScript={() => showInScript(batch)}
           onHideInScript={() => hideInScript(batch)}
@@ -489,9 +488,20 @@ function ChatSurface({
           // themselves merely mark the previous change undone.
           revertDisabled={batch.id !== latestRevertibleBatchId || history === null}
         />
-      ))}
+    )
+    const groups = new Map<string, HistoryBatchSummary[]>()
+    for (const batch of batches) {
+      const key = messageId === undefined ? batch.id : `${batch.episodeId}:${batch.source === 'revert' ? 'revert' : 'agent'}`
+      const group = groups.get(key)
+      if (group) group.push(batch)
+      else groups.set(key, [batch])
+    }
+    return <div data-testid="dl-change-feed" data-message-id={messageId} className="space-y-1.5 pt-1">
+      {[...groups.values()].map((group) => group.length === 1
+        ? <div key={group[0]!.id}>{renderCard(group[0]!)}</div>
+        : <ChangeCardGroup key={`${messageId}:${group[0]!.episodeId}:${group[0]!.source}`} batches={group} renderCard={renderCard} />)}
     </div>
-  )
+  }
   const sentPendingPrompt = useRef<AgentPromptRequest | string | null>(null)
   useEffect(() => {
     if (!pendingPrompt) {

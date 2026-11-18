@@ -23,9 +23,9 @@ function isScriptWriteTool(part: ToolPart): boolean {
 
 /**
  * Turn one assistant message's parts into activity nodes without reordering.
- * Only adjacent parts of the same display category merge; text, files,
- * step-start, writes, unknown tools and unhandled data parts all end the
- * current reasoning/read group. `step-start` is a boundary, not a node.
+ * Adjacent reasoning/read parts merge. Script import writes additionally merge
+ * across step boundaries and intermediate reasoning; text, files, reads and
+ * other tools end that import group. `step-start` is a boundary, not a node.
  */
 export function groupAssistantParts(message: UIMessage): ActivityNode[] {
   const nodes: ActivityNode[] = []
@@ -33,7 +33,7 @@ export function groupAssistantParts(message: UIMessage): ActivityNode[] {
   let reasoningStart = -1
   let reads: ToolPart[] = []
   let readsStart = -1
-  let scriptWrites: ToolPart[] = []
+  let scriptGroupIndex = -1
 
   const flushReasoning = () => {
     if (reasoning.length === 0) return
@@ -47,32 +47,30 @@ export function groupAssistantParts(message: UIMessage): ActivityNode[] {
     reads = []
     readsStart = -1
   }
-  const flushScriptWrites = () => {
-    if (scriptWrites.length === 0) return
-    const first = scriptWrites[0]!
-    if (scriptWrites.length === 1) {
-      nodes.push({ kind: 'write-tool', key: `${message.id}:tool:${first.toolCallId}`, part: first })
-    } else {
-      nodes.push({ kind: 'script-write-tools', key: `${message.id}:script-write:${first.toolCallId}`, parts: scriptWrites })
+  const closeScriptGroup = () => {
+    if (scriptGroupIndex < 0) return
+    const group = nodes[scriptGroupIndex]
+    if (group?.kind === 'script-write-tools' && group.parts.length === 1) {
+      const part = group.parts[0]!
+      nodes[scriptGroupIndex] = { kind: 'write-tool', key: `${message.id}:tool:${part.toolCallId}`, part }
     }
-    scriptWrites = []
+    scriptGroupIndex = -1
   }
   const flushAll = () => {
     flushReasoning()
     flushReads()
-    flushScriptWrites()
+    closeScriptGroup()
   }
 
   message.parts.forEach((part, index) => {
     if (part.type === 'reasoning') {
       flushReads()
-      flushScriptWrites()
       if (reasoning.length === 0) reasoningStart = index
       reasoning.push(part as ReasoningUIPart)
       return
     }
     if (part.type === 'step-start') {
-      flushAll()
+      if (scriptGroupIndex < 0) flushAll()
       return
     }
     if (part.type === 'text') {
@@ -88,15 +86,21 @@ export function groupAssistantParts(message: UIMessage): ActivityNode[] {
     if (isToolPart(part)) {
       const tool = part as unknown as ToolPart
       if (isScriptWriteTool(tool)) {
-        flushReasoning()
-        flushReads()
-        scriptWrites.push(tool)
+        const existing = nodes[scriptGroupIndex]
+        if (existing?.kind === 'script-write-tools') {
+          existing.parts.push(tool)
+        } else {
+          if (scriptGroupIndex < 0) flushReasoning()
+          flushReads()
+          scriptGroupIndex = nodes.length
+          nodes.push({ kind: 'script-write-tools', key: `${message.id}:script-write:${tool.toolCallId}`, parts: [tool] })
+        }
         return
       }
       const impact = toolImpactOf(tool)
       if (impact === 'read') {
         flushReasoning()
-        flushScriptWrites()
+        closeScriptGroup()
         if (reads.length === 0) readsStart = index
         reads.push(tool)
         return

@@ -20,7 +20,7 @@ export function ScriptWriteToolGroup({ parts }: { parts: ToolPart[] }) {
   const failures = parts.filter(toolHasFailed).length
   const scenes = parts.filter((part) => toolNameOf(part) === 'create_scene' && part.state === 'output-available' && !toolHasFailed(part)).length
   const blocks = parts.filter((part) => toolNameOf(part) === 'append_blocks').reduce((sum, part) => sum + successfulBlockCount(part), 0)
-  const expanded = userExpanded ?? failures > 0
+  const expanded = userExpanded ?? false
 
   return (
     <div className="my-1 text-xs text-muted-foreground">

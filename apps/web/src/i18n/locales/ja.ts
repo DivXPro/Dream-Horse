@@ -247,6 +247,7 @@ export const ja: typeof zhCN = {
       failed: '{{count}} 件失敗',
     },
     change: {
+      groupSummary: 'AI がこのテキストを編集しました · {{count}} 件の変更',
       title: 'AI がこのテキストを編集しました',
       revertTitle: 'AI がこの編集を取り消しました',
       showChanges: '変更を表示',

@@ -11,6 +11,8 @@ import {
 afterEach(() => {
   cleanup()
   clearSelectionRequest()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 /** Reads the module-level selection request the sent card asks for. */
@@ -379,6 +381,45 @@ describe('MessageList', () => {
       expect(el.scrollTop).toBe(1400)
     })
 
+    test('coalesces content-growth pins into one animation frame', () => {
+      const frameCallbacks = new Map<number, FrameRequestCallback>()
+      let nextFrameId = 0
+      vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+        const id = ++nextFrameId
+        frameCallbacks.set(id, callback)
+        return id
+      })
+      vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+        frameCallbacks.delete(id)
+      })
+      let observerCallback: ResizeObserverCallback | undefined
+      vi.stubGlobal('ResizeObserver', class {
+        constructor(callback: ResizeObserverCallback) {
+          observerCallback = callback
+        }
+        observe() {}
+        disconnect() {}
+      })
+
+      const { container } = render(<MessageList messages={chat(3)} status="ready" />)
+      const el = scrollEl(container)
+      setMetrics(el, 1000, 400)
+      const scrollWrites: number[] = []
+      Object.defineProperty(el, 'scrollTop', {
+        configurable: true,
+        get: () => scrollWrites.at(-1) ?? 0,
+        set: (value: number) => scrollWrites.push(value),
+      })
+
+      observerCallback?.([], {} as ResizeObserver)
+      observerCallback?.([], {} as ResizeObserver)
+      observerCallback?.([], {} as ResizeObserver)
+      expect(scrollWrites).toHaveLength(0)
+
+      frameCallbacks.forEach((callback) => callback(performance.now()))
+      expect(scrollWrites).toEqual([1000])
+    })
+
     test('fractional viewport heights do not detach a programmatically pinned view', () => {
       const { container, rerender } = render(<MessageList messages={chat(3)} status="ready" />)
       const el = scrollEl(container)
@@ -435,7 +476,7 @@ describe('MessageList', () => {
       })
       // jsdom 不会把 scrollTop 钳制到 scrollHeight - clientHeight;与上方
       // 滚动测试一致,断言 pin 写入的值,真实浏览器会自行钳制到最大位置。
-      expect(el.scrollTop).toBe(el.scrollHeight)
+      await waitFor(() => expect(el.scrollTop).toBe(el.scrollHeight))
     })
 
     test('wheeling up detaches at once, so the next chunk leaves the view alone', () => {

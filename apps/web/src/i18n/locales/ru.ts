@@ -247,6 +247,7 @@ export const ru: typeof zhCN = {
       failed: 'Ошибок: {{count}}',
     },
     change: {
+      groupSummary: 'ИИ изменил этот текст · изменений: {{count}}',
       title: 'ИИ изменил этот текст',
       revertTitle: 'ИИ отменил это изменение',
       showChanges: 'Показать изменения',

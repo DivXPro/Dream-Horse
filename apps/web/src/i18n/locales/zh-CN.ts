@@ -240,6 +240,7 @@ export const zhCN = {
       failed: '{{count}} 个失败',
     },
     change: {
+      groupSummary: 'AI 修改了这段文字 · {{count}} 项变更',
       title: 'AI 修改了这段文字',
       revertTitle: 'AI 回退了这次修改',
       showChanges: '显示变更',

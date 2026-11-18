@@ -1021,6 +1021,87 @@ describe('ChatPanel 剧本变更卡', () => {
     expect(within(feed).getAllByTestId('dl-change-card')).toHaveLength(1)
   })
 
+  test('同一回复的多个变更批次默认折叠,展开后保留逐批操作', async () => {
+    const first = changeBatch
+    const second = {
+      ...changeBatch,
+      id: 'b2',
+      toolName: 'append_blocks',
+      startedAt: changeBatch.startedAt + 1_000,
+    }
+    const messages: UIMessage[] = [
+      { id: 'u1', role: 'user', parts: [{ type: 'text', text: '导入剧本' }] },
+      { id: 'm1', role: 'assistant', parts: [{ type: 'text', text: '导入完成' }] },
+    ]
+    renderWithHistory(stubHistory([second, first]), timelineFetch(messages))
+
+    const feed = await screen.findByTestId('dl-change-feed')
+    const toggle = within(feed).getByRole('button', { name: 'AI 修改了这段文字 · 2 项变更' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(within(feed).queryAllByTestId('dl-change-card')).toHaveLength(0)
+    fireEvent.click(toggle)
+    const cards = within(feed).getAllByTestId('dl-change-card')
+    expect(cards).toHaveLength(2)
+    const buttons = within(feed).getAllByTestId('dl-change-revert')
+    expect(buttons[0]).toBeDisabled()
+    expect(buttons[1]).toBeEnabled()
+    fireEvent.click(within(feed).getAllByTestId('dl-change-show')[0]!)
+    expect(screen.getByTestId('dl-diff-probe')).toHaveTextContent('show:b1')
+  })
+
+  test('同一回复跨剧集的变更批次不会混为一组', async () => {
+    const second = {
+      ...changeBatch,
+      id: 'b2',
+      episodeId: 'ep2',
+      startedAt: changeBatch.startedAt + 1_000,
+    }
+    const messages: UIMessage[] = [
+      { id: 'u1', role: 'user', parts: [{ type: 'text', text: '改两集' }] },
+      { id: 'm1', role: 'assistant', parts: [{ type: 'text', text: '改好了' }] },
+    ]
+    renderWithHistory(stubHistory([second, changeBatch]), timelineFetch(messages))
+    const feed = await screen.findByTestId('dl-change-feed')
+    expect(within(feed).getAllByTestId('dl-change-card')).toHaveLength(2)
+    expect(within(feed).queryByRole('button', { name: /项变更/ })).toBeNull()
+  })
+
+  test('变更组默认折叠且展开后仍可对最新批次回退', async () => {
+    const first = changeBatch
+    const second = {
+      ...changeBatch,
+      id: 'b2',
+      startedAt: changeBatch.startedAt + 1_000,
+    }
+    const messages: UIMessage[] = [
+      { id: 'u1', role: 'user', parts: [{ type: 'text', text: '导入剧本' }] },
+      { id: 'm1', role: 'assistant', parts: [{ type: 'text', text: '导入完成' }] },
+    ]
+    const timeline = timelineFetch(messages)
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes('/history/batches/b2/events')) {
+        return jsonResponse({
+          batch: { ...second, blockCount: 0 },
+          events: [],
+        })
+      }
+      return timeline(input, init)
+    }) as unknown as typeof fetch
+    renderWithHistory(stubHistory([second, first]), fetchFn)
+    const toggle = await screen.findByRole('button', { name: 'AI 修改了这段文字 · 2 项变更' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryAllByTestId('dl-change-revert')).toHaveLength(0)
+    fireEvent.click(toggle)
+    const buttons = screen.getAllByTestId('dl-change-revert')
+    expect(buttons[0]).toBeDisabled()
+    expect(buttons[1]).toBeEnabled()
+    fireEvent.click(buttons[1]!)
+    await waitFor(() => expect(fetchFn).toHaveBeenCalledWith(
+      expect.stringContaining('/history/batches/b2/events'),
+      expect.anything(),
+    ))
+  })
+
   test('回退的最新判断不会串到另一个 chat session', async () => {
     const current = {
       ...changeBatch,

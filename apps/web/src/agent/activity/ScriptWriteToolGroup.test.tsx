@@ -63,22 +63,27 @@ describe('ScriptWriteToolGroup', () => {
     expect(screen.queryByText('创建场景')).not.toBeInTheDocument()
   })
 
-  test('failures start expanded and the user can keep them collapsed across updates', () => {
+  test('failures stay collapsed by default and can be expanded on demand', () => {
     const failed = write('b1', 'append_blocks', { state: 'output-error', errorText: '写入失败' })
     const { rerender } = render(
       <ScriptWriteToolGroup parts={[write('s1', 'create_scene'), failed]} />,
     )
     const toggle = screen.getByRole('button', { name: /已录入剧本/ })
-    expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    expect(toggle).toHaveTextContent('1 个失败')
-    expect(screen.getByText('写入失败')).toBeInTheDocument()
-    fireEvent.click(toggle)
+    // 大批次导入里失败很常见；默认展开会把上百行变更卡一起挂进 DOM，
+    // 让信息流滚动卡死。失败数保留在摘要里，详情由用户主动展开。
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(toggle).toHaveTextContent('1 个失败')
+    expect(screen.queryByText('写入失败')).not.toBeInTheDocument()
+
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText('写入失败')).toBeInTheDocument()
+
     rerender(
       <ScriptWriteToolGroup
         parts={[write('s1', 'create_scene'), failed, write('s2', 'create_scene')]}
       />,
     )
-    expect(screen.getByRole('button', { name: /已录入剧本/ })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByRole('button', { name: /已录入剧本/ })).toHaveAttribute('aria-expanded', 'true')
   })
 })

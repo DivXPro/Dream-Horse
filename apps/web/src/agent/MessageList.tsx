@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { ArrowDown, CaretDown as ChevronDown, CaretUp as ChevronUp, Pencil, ArrowCounterClockwise as RotateCcw, Warning as TriangleAlert } from '@phosphor-icons/react'
 import Markdown from 'react-markdown'
@@ -12,6 +12,7 @@ import { ToolCard } from './ToolCard.js'
 import type { ToolPart } from './ToolCard.js'
 import { ThinkingDots } from './ThinkingDots.js'
 import { groupAssistantParts } from './message-activity.js'
+import type { ActivityNode } from './message-activity.js'
 import { ThinkingActivity } from './activity/ThinkingActivity.js'
 import { ReadToolGroup } from './activity/ReadToolGroup.js'
 import { ResourceChangeCard } from './activity/ResourceChangeCard.js'
@@ -69,6 +70,51 @@ function latestUserMessageId(messages: readonly UIMessage[]): string | null {
  */
 const MarkdownBlock = memo(function MarkdownBlock({ text }: { text: string }) {
   return <Markdown remarkPlugins={[remarkGfm]}>{text}</Markdown>
+})
+
+/** Assistant activity is expensive to regroup: a large script import contains
+    hundreds of parts. Keep both the grouping and the historical subtree stable
+    while unrelated messages stream, so tool cards and reasoning do not rerender. */
+const AssistantActivity = memo(function AssistantActivity({
+  message,
+  streaming,
+  fileCard,
+  onContentChange,
+}: {
+  message: UIMessage
+  streaming: boolean
+  fileCard: (part: Extract<UIMessage['parts'][number], { type: 'file' }>, key: string) => ReactNode
+  onContentChange: () => void
+}) {
+  const nodes: ActivityNode[] = useMemo(() => groupAssistantParts(message), [message])
+  return nodes.map((node, nodeIndex) => {
+    const tailGroup = streaming && nodeIndex === nodes.length - 1
+    switch (node.kind) {
+      case 'text':
+        return (
+          <AssistantText
+            key={node.key}
+            text={node.part.text}
+            streaming={streaming}
+            onContentChange={onContentChange}
+          />
+        )
+      case 'file':
+        return fileCard(node.part, node.key)
+      case 'reasoning':
+        return <ThinkingActivity key={node.key} parts={node.parts} streaming={tailGroup} />
+      case 'read-tools':
+        return <ReadToolGroup key={node.key} parts={node.parts} />
+      case 'script-write-tools':
+        return <ScriptWriteToolGroup key={node.key} parts={node.parts} />
+      case 'write-tool':
+        return <ResourceChangeCard key={node.key} part={node.part} />
+      case 'unknown-tool':
+        return <ToolCard key={node.key} part={node.part as ToolPart} />
+      case 'other':
+        return null
+    }
+  })
 })
 
 /** 用户文本:短文本原样渲染;长文本默认 line-clamp-5 折叠,箭头开关在末行之下。 */
@@ -293,9 +339,18 @@ export function MessageList({
     lastScrollTopRef.current = el.scrollTop
   }, [])
 
+  const pinFrameRef = useRef<number | null>(null)
   const pinIfStuck = useCallback(() => {
-    if (stickRef.current) pin()
+    if (!stickRef.current || pinFrameRef.current !== null) return
+    pinFrameRef.current = requestAnimationFrame(() => {
+      pinFrameRef.current = null
+      if (stickRef.current) pin()
+    })
   }, [pin])
+
+  useEffect(() => () => {
+    if (pinFrameRef.current !== null) cancelAnimationFrame(pinFrameRef.current)
+  }, [])
 
   useLayoutEffect(() => {
     const lastUserId = latestUserMessageId(messages)
@@ -392,21 +447,36 @@ export function MessageList({
         part.type === 'dynamic-tool',
     )
   const showThinkingDots = status === 'submitted' || (status === 'streaming' && !hasVisibleActivity)
-  const attachmentByPath = new Map<string, AgentAttachmentDto>()
-  for (const attachment of attachments ?? []) {
-    try {
-      attachmentByPath.set(new URL(attachment.downloadUrl, 'http://attachment.invalid').pathname, attachment)
-    } catch {
-      // A malformed download URL simply has no metadata entry.
+  const attachmentByPath = useMemo(() => {
+    const byPath = new Map<string, AgentAttachmentDto>()
+    for (const attachment of attachments ?? []) {
+      try {
+        byPath.set(new URL(attachment.downloadUrl, 'http://attachment.invalid').pathname, attachment)
+      } catch {
+        // A malformed download URL simply has no metadata entry.
+      }
     }
-  }
-  const attachmentMetadata = (url: string) => {
+    return byPath
+  }, [attachments])
+  const attachmentMetadata = useCallback((url: string) => {
     try {
       return attachmentByPath.get(new URL(url, 'http://attachment.invalid').pathname)
     } catch {
       return undefined
     }
-  }
+  }, [attachmentByPath])
+  const fileCard = useCallback((part: Extract<UIMessage['parts'][number], { type: 'file' }>, key: string) => {
+    const known = attachmentMetadata(part.url)
+    return (
+      <FileAttachmentCard
+        key={key}
+        href={part.url}
+        name={part.filename ?? known?.originalName ?? t('agent.chat.attachmentFallback')}
+        mediaType={known?.mimeType ?? part.mediaType}
+        sizeBytes={known?.sizeBytes}
+      />
+    )
+  }, [attachmentMetadata, t])
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
@@ -422,18 +492,6 @@ export function MessageList({
           )}
           {messages.map((m, index) => {
             const isUser = m.role === 'user'
-            const fileCard = (part: Extract<UIMessage['parts'][number], { type: 'file' }>, key: string) => {
-              const known = attachmentMetadata(part.url)
-              return (
-                <FileAttachmentCard
-                  key={key}
-                  href={part.url}
-                  name={part.filename ?? known?.originalName ?? t('agent.chat.attachmentFallback')}
-                  mediaType={known?.mimeType ?? part.mediaType}
-                  sizeBytes={known?.sizeBytes}
-                />
-              )
-            }
             const userTextParts = m.parts.filter((part) => part.type === 'text')
             const body = isUser ? (
               <>
@@ -477,42 +535,12 @@ export function MessageList({
                 )}
               </>
             ) : (
-              <>
-                {groupAssistantParts(m).map((node, nodeIndex, nodes) => {
-                  const tailGroup = m.id === streamingTailId && nodeIndex === nodes.length - 1
-                  switch (node.kind) {
-                    case 'text':
-                      return (
-                        <AssistantText
-                          key={node.key}
-                          text={node.part.text}
-                          streaming={m.id === streamingTailId}
-                          onContentChange={pinIfStuck}
-                        />
-                      )
-                    case 'file':
-                      return fileCard(node.part, node.key)
-                    case 'reasoning':
-                      return (
-                        <ThinkingActivity
-                          key={node.key}
-                          parts={node.parts}
-                          streaming={tailGroup}
-                        />
-                      )
-                    case 'read-tools':
-                      return <ReadToolGroup key={node.key} parts={node.parts} />
-                    case 'script-write-tools':
-                      return <ScriptWriteToolGroup key={node.key} parts={node.parts} />
-                    case 'write-tool':
-                      return <ResourceChangeCard key={node.key} part={node.part} />
-                    case 'unknown-tool':
-                      return <ToolCard key={node.key} part={node.part as ToolPart} />
-                    case 'other':
-                      return null
-                  }
-                })}
-              </>
+              <AssistantActivity
+                message={m}
+                streaming={m.id === streamingTailId}
+                fileCard={fileCard}
+                onContentChange={pinIfStuck}
+              />
             )
             // assistant 回复全宽、无气泡;user 保持右侧气泡。
             return (

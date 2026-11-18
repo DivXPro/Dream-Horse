@@ -246,6 +246,7 @@ export const en: typeof zhCN = {
       failed: '{{count}} failed',
     },
     change: {
+      groupSummary: 'AI edited this text · {{count}} changes',
       title: 'AI edited this text',
       revertTitle: 'AI reverted this edit',
       showChanges: 'Show changes',
