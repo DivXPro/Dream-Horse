@@ -15,6 +15,8 @@ import {
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { IconTooltipButton } from '@/components/ui/icon-tooltip'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { ImageArea } from './ImageArea.js'
 import type { ImagePreviewItem } from './ImageArea.js'
 import { EntityMultiViewImage } from './EntityMultiViewImage.js'
@@ -350,7 +352,7 @@ export function EntityCard({
     setLookView(hasThreeView ? 'threeView' : 'styling')
   }, [hasThreeView])
   const lookImageUrl =
-    lookView === 'threeView' && hasThreeView ? item.look?.threeViewImageUrl : item.look?.imageUrl
+    lookView === 'threeView' ? item.look?.threeViewImageUrl : item.look?.imageUrl
   const lookImageAlt = t(
     lookView === 'threeView' && hasThreeView
       ? 'script.mentionCard.threeViewAlt'
@@ -361,17 +363,17 @@ export function EntityCard({
   // 三视图生成/重抽需二次确认(重抽会替换现有三视图)。
   const [threeViewConfirm, setThreeViewConfirm] = useState(false)
   // 配对切换 pill(左上,hover 显现):与总览/关系图谱同一 Tabs 组件(自带
-  // 滑动高亮 pill),样式维持黑底半透;经 ImageArea 的 badge 槽渲染,与预
-  // 览钮/三视图操作组共用 group-hover 显隐;focus-within 兜底键盘可达。
+  // 滑动高亮 pill),样式维持黑底半透;经 ImageArea 的 badge 槽渲染。服化道
+  // 内两个视图常驻显示,三视图未生成时也可切入查看占位与生成入口。
   const lookViewSwitcher =
-    lookActive && hasThreeView ? (
+    lookActive && (item.look?.imageUrl !== undefined || hasThreeView) ? (
       <Tabs
         value={lookView}
         onValueChange={(value) => setLookView(value as 'styling' | 'threeView')}
       >
         <TabsList
           aria-label={t('entity.cardGrid.lookViewTabs', { name: item.name })}
-          className="nodrag absolute top-2 left-2 z-10 rounded-full bg-black/45 p-0.5 text-white opacity-0 backdrop-blur-sm transition-opacity focus-within:opacity-100 group-hover:opacity-100"
+          className="nodrag absolute top-2 left-2 z-10 rounded-full bg-black/45 p-0.5 text-white backdrop-blur-sm group-data-horizontal/tabs:h-6"
         >
           {(
             [
@@ -379,14 +381,21 @@ export function EntityCard({
               ['threeView', t('entity.cardGrid.threeViewTab')],
             ] as const
           ).map(([value, label]) => (
-            <TabsTrigger
-              key={value}
-              value={value}
-              data-testid={`look-view-${value}-${item.id}`}
-              className="rounded-full px-2 py-0.5 text-[11px] text-white/80 hover:text-white data-active:text-black"
-            >
-              {label}
-            </TabsTrigger>
+            <Tooltip key={value} delay={150}>
+              <TooltipTrigger
+                render={
+                  <TabsTrigger
+                    value={value}
+                    aria-label={label}
+                    data-testid={`look-view-${value}-${item.id}`}
+                    className="rounded-full px-1.5 py-0 text-[10px] leading-none text-white/80 hover:text-white data-active:text-black"
+                  >
+                    {label}
+                  </TabsTrigger>
+                }
+              />
+              <TooltipContent>{label}</TooltipContent>
+            </Tooltip>
           ))}
         </TabsList>
       </Tabs>
@@ -397,89 +406,82 @@ export function EntityCard({
   // 进行中不渲染——busy 遮罩盖住媒体区,操作无意义。z-10 叠在底部名字层
   // 之上,否则名字层(整行 inset-x-0)会挡住点击;right/bottom-2 与左上
   // 切换 pill 及右上预览钮保持相同的 8px 内距。
-  const viewingThreeView = lookView === 'threeView' && hasThreeView
+  const viewingThreeView = lookView === 'threeView'
   const lookHoverActions = (() => {
-    if (!lookActive || item.look?.imageUrl === undefined) return undefined
+    const look = item.look
+    if (!lookActive || look === undefined || (look.imageUrl === undefined && !hasThreeView)) {
+      return undefined
+    }
     if (genRunning || uploadRunning) return undefined
-    const stylingGen = item.look.gen
-    const threeViewGen = item.look.threeViewGen
+    const stylingGen = look.gen
+    const threeViewGen = look.threeViewGen
     const canReRollStyling = stylingGen !== undefined && stylingGen.disabledHint === undefined
     const canThreeView = threeViewGen !== undefined
     const showThreeViewDelete =
-      viewingThreeView && item.look.onThreeViewDelete !== undefined
-    const showStylingDelete = !viewingThreeView && onDeleteLook !== undefined
+      viewingThreeView && hasThreeView && look.onThreeViewDelete !== undefined
+    const showStylingDelete =
+      !viewingThreeView && look.imageUrl !== undefined && onDeleteLook !== undefined
     if (!showThreeViewDelete && !showStylingDelete && !canReRollStyling && !canThreeView) {
       return undefined
     }
     return (
       <div className="nodrag absolute right-2 bottom-2 z-10 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
         {showThreeViewDelete && (
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label={t('entity.cardGrid.deleteThreeView')}
-            title={t('entity.cardGrid.deleteThreeViewTitle')}
+          <IconTooltipButton
+            label={t('entity.cardGrid.deleteThreeView')}
             className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
             data-testid={`delete-three-view-${item.id}`}
-            onClick={item.look.onThreeViewDelete}
+            onClick={look.onThreeViewDelete}
           >
             <Trash2 />
-          </Button>
+          </IconTooltipButton>
         )}
         {showStylingDelete && (
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label={t('entity.cardGrid.deleteStyling')}
-            title={t('entity.cardGrid.deleteStylingTitle')}
+          <IconTooltipButton
+            label={t('entity.cardGrid.deleteStyling')}
             className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
             data-testid={`delete-styling-${item.id}`}
             onClick={() => onDeleteLook?.(item)}
           >
             <Trash2 />
-          </Button>
+          </IconTooltipButton>
         )}
         {viewingThreeView ? (
           canThreeView && (
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              aria-label={t('entity.cardGrid.rerollThreeView')}
-              title={t('entity.cardGrid.rerollThreeViewTitle')}
+            <IconTooltipButton
+              label={t(
+                hasThreeView
+                  ? 'entity.cardGrid.rerollThreeView'
+                  : 'entity.cardGrid.generateThreeView',
+              )}
               className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
               data-testid={`gen-three-view-${item.id}`}
               onClick={() => setThreeViewConfirm(true)}
             >
-              <RefreshCw />
-            </Button>
+              {hasThreeView ? <RefreshCw /> : <Users />}
+            </IconTooltipButton>
           )
         ) : (
           <>
             {canReRollStyling && (
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                aria-label={t('entity.cardGrid.rerollStyling')}
-                title={t('entity.cardGrid.rerollStylingTitle')}
+              <IconTooltipButton
+                label={t('entity.cardGrid.rerollStyling')}
                 className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
                 data-testid={`regen-styling-${item.id}`}
                 onClick={() => stylingGen.onGenerate()}
               >
                 <RefreshCw />
-              </Button>
+              </IconTooltipButton>
             )}
             {!hasThreeView && canThreeView && (
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                aria-label={t('entity.cardGrid.generateThreeView')}
-                title={t('entity.cardGrid.generateThreeViewTitle')}
+              <IconTooltipButton
+                label={t('entity.cardGrid.generateThreeView')}
                 className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
                 data-testid={`gen-three-view-${item.id}`}
                 onClick={() => setThreeViewConfirm(true)}
               >
                 <Users />
-              </Button>
+              </IconTooltipButton>
             )}
           </>
         )}
@@ -500,38 +502,24 @@ export function EntityCard({
     return (
       <>
         {onDeleteImage !== undefined && (
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label={t('entity.cardGrid.deleteMainImage', { label: mainImageLabel })}
-            title={t(
-              isLocationCard
-                ? 'entity.cardGrid.deleteScoutTitle'
-                : 'entity.cardGrid.deletePortraitTitle',
-            )}
+          <IconTooltipButton
+            label={t('entity.cardGrid.deleteMainImage', { label: mainImageLabel })}
             className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
             data-testid={`delete-image-${item.id}`}
             onClick={() => onDeleteImage(item)}
           >
             <Trash2 />
-          </Button>
+          </IconTooltipButton>
         )}
         {canReRoll && (
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label={t('entity.cardGrid.rerollMainImage', { label: mainImageLabel })}
-            title={t(
-              isLocationCard
-                ? 'entity.cardGrid.rerollScoutTitle'
-                : 'entity.cardGrid.rerollPortraitTitle',
-            )}
+          <IconTooltipButton
+            label={t('entity.cardGrid.rerollMainImage', { label: mainImageLabel })}
             className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
             data-testid={`regen-image-${item.id}`}
             onClick={() => mainGen!.onGenerate()}
           >
             <RefreshCw />
-          </Button>
+          </IconTooltipButton>
         )}
       </>
     )
@@ -616,13 +604,16 @@ export function EntityCard({
         <div className="p-2">
           <div className="relative aspect-square w-full overflow-hidden rounded-2xl">
             {lookActive ? (
-              lookImageUrl !== undefined ? (
+              lookView === 'threeView' || lookImageUrl !== undefined ? (
                 /* 与分镜卡片同一 ImageArea:hover 出现预览钮,FLIP 全屏 lightbox;
-                   配对切换 pill(badge 槽)与三视图操作组(actions 槽)同在 hover 浮层。 */
+                   配对切换 pill 常驻(badge 槽),三视图未生成时显示占位。 */
                 <ImageArea
-                  imageUrl={lookImageUrl}
+                  imageUrl={lookImageUrl ?? null}
                   alt={lookImageAlt}
                   className="absolute inset-0"
+                  {...(lookView === 'threeView'
+                    ? { placeholder: t('entity.cardGrid.threeViewEmpty') }
+                    : {})}
                   {...(item.previewImages !== undefined
                     ? { previewImages: item.previewImages }
                     : {})}

@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { expect, test, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { ImageArea } from '../src/components/ImageArea.js'
 
 const renderArea = (over: Partial<Parameters<typeof ImageArea>[0]> = {}) =>
@@ -62,6 +63,14 @@ test('preview button is hover-only: hidden until the area is hovered', () => {
     'opacity-0',
     'group-hover:opacity-100',
   )
+})
+
+test('preview button shows its action-name tooltip on hover', async () => {
+  const user = userEvent.setup()
+  renderArea({ imageUrl: '/api/assets/asset_1' })
+  await user.hover(screen.getByRole('button', { name: '预览图片' }))
+
+  expect(await screen.findByRole('tooltip')).toHaveTextContent('预览图片')
 })
 
 test('preview download link does not emit a native button warning', () => {

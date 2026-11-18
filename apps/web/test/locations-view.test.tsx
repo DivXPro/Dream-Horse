@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { expect, test, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { createEpisode, type LocationId } from '@dreamloom/script-core'
 import { LocationsView } from '../src/views/LocationsView.js'
 import { Toaster } from '../src/components/ui/sonner.js'
@@ -216,6 +217,53 @@ test('挂载时只有主图，派生图出现后自动切到多视角', async ()
     'src',
     '/api/assets/asset_multi',
   )
+})
+
+test('切换到尚未生成的派生视图时显示该视图的空占位，而不是复用主图', async () => {
+  const { runtime } = renderLocationsWithImageGen(makeImageGenFetch([]))
+  await screen.findByText('旧货码头')
+  const location = runtime.entityStore.getLocation('location_001')!
+  act(() => {
+    runtime.entityStore.upsertLocation({ ...location, imageAssetId: 'asset_main' })
+  })
+  const card = screen.getByTestId('entity-card-location_001')
+  expect(await within(card).findByRole('img', { name: '旧货码头' })).toHaveAttribute(
+    'src',
+    '/api/assets/asset_main',
+  )
+
+  const tablist = within(card).getByRole('tablist', { name: '旧货码头堪景图视图' })
+  expect(tablist).toHaveClass('group-data-horizontal/tabs:h-6')
+
+  fireEvent.click(within(card).getByTestId('top-view-derived-location_001'))
+  expect(within(card).queryByRole('img')).toBeNull()
+  expect(within(card).getByText('俯视图尚未生成')).toBeInTheDocument()
+
+  fireEvent.click(within(card).getByTestId('multi-view-derived-location_001'))
+  expect(within(card).queryByRole('img')).toBeNull()
+  expect(within(card).getByText('多视角尚未生成')).toBeInTheDocument()
+
+  fireEvent.click(within(card).getByTestId('multi-view-main-location_001'))
+  expect(within(card).getByRole('img', { name: '旧货码头' })).toHaveAttribute(
+    'src',
+    '/api/assets/asset_main',
+  )
+})
+
+test('资源卡片图标按钮悬停时显示功能名称 tooltip', async () => {
+  const user = userEvent.setup()
+  const { runtime } = renderLocationsWithImageGen(makeImageGenFetch([]))
+  await screen.findByText('旧货码头')
+  const location = runtime.entityStore.getLocation('location_001')!
+  act(() => {
+    runtime.entityStore.upsertLocation({ ...location, imageAssetId: 'asset_main' })
+  })
+  const card = screen.getByTestId('entity-card-location_001')
+  const generate = await within(card).findByRole('button', { name: '生成多视角' })
+
+  await user.hover(generate)
+
+  expect(await screen.findByRole('tooltip')).toHaveTextContent('生成多视角')
 })
 
 test('多视角任务失败后重试直接重发派生链，不打开主图弹窗或改写主图', async () => {

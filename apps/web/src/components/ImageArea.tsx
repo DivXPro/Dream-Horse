@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { CaretLeft as ChevronLeft, CaretRight as ChevronRight, DownloadSimple as Download, ArrowsOut as Expand, ImageBroken as ImageOff, X } from '@phosphor-icons/react'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button'
+import { IconTooltipButton, IconTooltipLink } from '@/components/ui/icon-tooltip'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n/index.js'
 
@@ -248,10 +249,8 @@ export function ImageArea({
       )}
       {actions}
       {imageUrl && (
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label={t('media.imageArea.preview')}
+        <IconTooltipButton
+          label={t('media.imageArea.preview')}
           className="nodrag absolute right-2 top-2 bg-black/50! text-white opacity-0 transition-opacity hover:bg-black/50! hover:text-white/60! group-hover:opacity-100 focus-visible:opacity-100"
           onClick={(event) => {
             event.stopPropagation()
@@ -259,7 +258,7 @@ export function ImageArea({
           }}
         >
           <Expand />
-        </Button>
+        </IconTooltipButton>
       )}
 
       {previewOpen &&
@@ -294,8 +293,8 @@ export function ImageArea({
                 className="max-h-[calc(100vh-4rem)] max-w-[calc(100vw-8rem)] rounded-md object-contain"
               />
               <div className="flex shrink-0 flex-col gap-2">
-                <a
-                  aria-label={t('media.imageArea.download')}
+                <IconTooltipLink
+                  label={t('media.imageArea.download')}
                   className={cn(
                     buttonVariants({ variant: 'ghost', size: 'icon-sm' }),
                     previewControlClass,
@@ -304,24 +303,22 @@ export function ImageArea({
                   download
                 >
                   <Download />
-                </a>
-                <Button
-                  variant="ghost"
+                </IconTooltipLink>
+                <IconTooltipButton
                   size="icon-sm"
-                  aria-label={t('media.imageArea.close')}
+                  label={t('media.imageArea.close')}
                   className={previewControlClass}
                   onClick={requestClose}
                 >
                   <X />
-                </Button>
+                </IconTooltipButton>
               </div>
             </div>
             {gallery.length > 1 && (
               <>
-                <Button
-                  variant="ghost"
+                <IconTooltipButton
                   size="icon-lg"
-                  aria-label={t('media.imageArea.previous')}
+                  label={t('media.imageArea.previous')}
                   disabled={!canGoPrevious}
                   className={navButtonClass('left')}
                   onClick={(event) => {
@@ -330,11 +327,10 @@ export function ImageArea({
                   }}
                 >
                   <ChevronLeft />
-                </Button>
-                <Button
-                  variant="ghost"
+                </IconTooltipButton>
+                <IconTooltipButton
                   size="icon-lg"
-                  aria-label={t('media.imageArea.next')}
+                  label={t('media.imageArea.next')}
                   disabled={!canGoNext}
                   className={navButtonClass('right')}
                   onClick={(event) => {
@@ -343,7 +339,7 @@ export function ImageArea({
                   }}
                 >
                   <ChevronRight />
-                </Button>
+                </IconTooltipButton>
               </>
             )}
           </div>,

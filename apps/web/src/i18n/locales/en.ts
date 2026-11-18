@@ -614,6 +614,7 @@ export const en: typeof zhCN = {
       stylingTab: 'Styling photo',
       threeViewTab: 'Three-view',
       lookViewTabs: '{{name}} styling view',
+      threeViewEmpty: 'Three-view not generated yet',
       mainImage: {
         portrait: 'portrait image',
         scout: 'scout image',
@@ -658,6 +659,7 @@ export const en: typeof zhCN = {
       multiViewTab: 'Multi-view',
       altTopView: '{{name}} top view',
       altMultiView: '{{name}} multi-view',
+      emptyView: '{{label}} not generated yet',
       deleteView: 'Delete {{label}}',
       deleteTopViewTitle: 'Delete top view (scout and multi-view kept)',
       deleteMultiViewTitle: 'Delete multi-view (scout and top view kept)',

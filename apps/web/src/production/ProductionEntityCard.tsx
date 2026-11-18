@@ -9,6 +9,7 @@ import type { AssetStore, Character, Location, Prop } from '@dreamloom/script-co
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n'
 import { ImageArea } from '../components/ImageArea.js'
+import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js'
 
 export type ProductionEntityKind = 'character' | 'location' | 'prop'
 
@@ -185,26 +186,31 @@ export function ProductionEntityCard(props: ProductionEntityCardProps) {
               {images.length > 1 && (
                 <div className="mt-2 flex items-center gap-1 border-t border-white/10 pt-2">
                   {images.map((image, index) => (
-                    <button
-                      key={image.assetId}
-                      type="button"
-                      aria-label={image.label}
-                      aria-pressed={index === activeIndex}
-                      title={image.label}
-                      data-testid={`production-entity-image-${entityId}-${index}`}
-                      className={cn(
-                        'size-7 shrink-0 overflow-hidden rounded-[9px] border transition-[opacity,border-color,transform] duration-150 hover:scale-105',
-                        index === activeIndex
-                          ? 'border-white/90 opacity-100 ring-2 ring-white/20'
-                          : 'border-white/20 opacity-55 hover:opacity-100',
-                      )}
-                      onClick={(event) => {
-                        event.stopPropagation()
-                        setActiveIndex(index)
-                      }}
-                    >
-                      <img src={image.url} alt="" className="size-full object-cover" />
-                    </button>
+                    <Tooltip key={image.assetId} delay={150}>
+                      <TooltipTrigger
+                        render={
+                          <button
+                            type="button"
+                            aria-label={image.label}
+                            aria-pressed={index === activeIndex}
+                            data-testid={`production-entity-image-${entityId}-${index}`}
+                            className={cn(
+                              'size-7 shrink-0 overflow-hidden rounded-[9px] border transition-[opacity,border-color,transform] duration-150 hover:scale-105',
+                              index === activeIndex
+                                ? 'border-white/90 opacity-100 ring-2 ring-white/20'
+                                : 'border-white/20 opacity-55 hover:opacity-100',
+                            )}
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              setActiveIndex(index)
+                            }}
+                          >
+                            <img src={image.url} alt="" className="size-full object-cover" />
+                          </button>
+                        }
+                      />
+                      <TooltipContent>{image.label}</TooltipContent>
+                    </Tooltip>
                   ))}
                   <span className="ml-auto pl-1 text-[9px] tabular-nums text-white/50">
                     {activeIndex + 1}/{images.length}

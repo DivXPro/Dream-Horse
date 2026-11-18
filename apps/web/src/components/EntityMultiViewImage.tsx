@@ -10,9 +10,10 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
 import { IconSwap } from '@/components/ui/icon-swap'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { IconTooltipButton } from '@/components/ui/icon-tooltip'
 import { ImageArea } from './ImageArea.js'
 import type { EntityCardMultiView } from './EntityCardGrid.js'
 import { useTranslation } from '../i18n/index.js'
@@ -49,12 +50,11 @@ export function EntityMultiViewImage({
     () => setView(hasMultiView ? 'multi' : hasTopView ? 'top' : 'main'),
     [hasMultiView, hasTopView],
   )
-  const viewingTop = view === 'top' && hasTopView
-  const viewingMulti = view === 'multi' && hasMultiView
-  const imageUrl = viewingMulti ? multiView.imageUrl! : viewingTop ? topView.imageUrl! : mainImageUrl
-  const imageAlt = viewingMulti
+  const imageUrl =
+    view === 'main' ? mainImageUrl : view === 'top' ? (topView.imageUrl ?? null) : (multiView.imageUrl ?? null)
+  const imageAlt = view === 'multi'
     ? t('entity.multiView.altMultiView', { name })
-    : viewingTop
+    : view === 'top'
       ? t('entity.multiView.altTopView', { name })
       : name
   const previewImages = [
@@ -70,34 +70,35 @@ export function EntityMultiViewImage({
     else if (kind === 'top') topView.onGenerate()
     else multiView.onGenerate()
   }
+  const viewTabs = [
+    ['main', t('entity.multiView.scoutTab'), `multi-view-main-${entityId}`],
+    ['top', t('entity.multiView.topViewTab'), `top-view-derived-${entityId}`],
+    ['multi', t('entity.multiView.multiViewTab'), `multi-view-derived-${entityId}`],
+  ] as const
 
   const badge = (
     <Tabs value={view} onValueChange={(value) => setView(value as 'main' | 'top' | 'multi')}>
       <TabsList
         aria-label={t('entity.multiView.viewTabs', { name })}
-        className="nodrag absolute top-2 left-2 z-10 rounded-full bg-black/45 p-0.5 text-white opacity-0 backdrop-blur-sm transition-opacity focus-within:opacity-100 group-hover:opacity-100"
+        className="nodrag absolute top-2 left-2 z-10 rounded-full bg-black/45 p-0.5 text-white opacity-0 backdrop-blur-sm transition-opacity group-data-horizontal/tabs:h-6 focus-within:opacity-100 group-hover:opacity-100"
       >
-        <TabsTrigger
-          value="main"
-          data-testid={`multi-view-main-${entityId}`}
-          className="rounded-full px-2 py-0.5 text-[11px] text-white/80 hover:text-white data-active:text-black"
-        >
-          {t('entity.multiView.scoutTab')}
-        </TabsTrigger>
-        <TabsTrigger
-          value="top"
-          data-testid={`top-view-derived-${entityId}`}
-          className="rounded-full px-2 py-0.5 text-[11px] text-white/80 hover:text-white data-active:text-black"
-        >
-          {t('entity.multiView.topViewTab')}
-        </TabsTrigger>
-        <TabsTrigger
-          value="multi"
-          data-testid={`multi-view-derived-${entityId}`}
-          className="rounded-full px-2 py-0.5 text-[11px] text-white/80 hover:text-white data-active:text-black"
-        >
-          {t('entity.multiView.multiViewTab')}
-        </TabsTrigger>
+        {viewTabs.map(([value, label, testId]) => (
+          <Tooltip key={value} delay={150}>
+            <TooltipTrigger
+              render={
+                <TabsTrigger
+                  value={value}
+                  aria-label={label}
+                  data-testid={testId}
+                  className="rounded-full px-1.5 py-0 text-[10px] leading-none text-white/80 hover:text-white data-active:text-black"
+                >
+                  {label}
+                </TabsTrigger>
+              }
+            />
+            <TooltipContent>{label}</TooltipContent>
+          </Tooltip>
+        ))}
       </TabsList>
     </Tabs>
   )
@@ -108,62 +109,50 @@ export function EntityMultiViewImage({
   const activeHasImage = activeKind === 'top' ? hasTopView : activeKind === 'multi' ? hasMultiView : false
   const activeUpload = activeKind === 'top' ? onUploadTop : activeKind === 'multi' ? onUploadMulti : undefined
   const activeLabel = t(activeKind === 'top' ? 'entity.multiView.topViewTab' : 'entity.multiView.multiViewTab')
+  const viewLabel = t(
+    view === 'main'
+      ? 'entity.multiView.scoutTab'
+      : view === 'top'
+        ? 'entity.multiView.topViewTab'
+        : 'entity.multiView.multiViewTab',
+  )
 
   const actions = busy ? undefined : (
     <div className="nodrag absolute right-2 bottom-2 z-10 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
       {view === 'main' && mainActions}
       {activeFacet !== undefined && activeHasImage && activeFacet.onDelete !== undefined && (
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label={t('entity.multiView.deleteView', { label: activeLabel })}
-          title={t(
-            activeKind === 'top'
-              ? 'entity.multiView.deleteTopViewTitle'
-              : 'entity.multiView.deleteMultiViewTitle',
-          )}
+        <IconTooltipButton
+          label={t('entity.multiView.deleteView', { label: activeLabel })}
           className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
           data-testid={`delete-${activeKind}-view-${entityId}`}
           onClick={activeFacet.onDelete}
         >
           <Trash2 />
-        </Button>
+        </IconTooltipButton>
       )}
       {activeFacet !== undefined && activeUpload !== undefined && (
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label={t('entity.multiView.uploadView', { label: activeLabel })}
-          title={t(
-            activeKind === 'top'
-              ? 'entity.multiView.uploadTopViewTitle'
-              : 'entity.multiView.uploadMultiViewTitle',
-          )}
+        <IconTooltipButton
+          label={t('entity.multiView.uploadView', { label: activeLabel })}
           className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
           data-testid={`upload-${activeKind}-view-${entityId}`}
           onClick={activeUpload}
         >
           <ImageUp />
-        </Button>
+        </IconTooltipButton>
       )}
       {activeFacet !== undefined && (
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label={
+        <IconTooltipButton
+          label={
             activeHasImage
               ? t('entity.multiView.ariaRegenView', { label: activeLabel })
               : t('entity.multiView.ariaGenerateView', { label: activeLabel })
           }
-          title={t(
-            activeKind === 'top' ? 'entity.multiView.genTopViewTitle' : 'entity.multiView.genMultiViewTitle',
-          )}
           className="bg-black/50! text-white hover:bg-black/50! hover:text-white/60!"
           data-testid={`gen-${activeKind}-view-${entityId}`}
           onClick={() => requestGenerate(activeKind!)}
         >
           <IconSwap state={activeHasImage ? 'a' : 'b'} iconA={<RefreshCw />} iconB={<Images />} />
-        </Button>
+        </IconTooltipButton>
       )}
     </div>
   )
@@ -173,6 +162,7 @@ export function EntityMultiViewImage({
       <ImageArea
         imageUrl={imageUrl}
         alt={imageAlt}
+        placeholder={t('entity.multiView.emptyView', { label: viewLabel })}
         className="absolute inset-0"
         previewImages={previewImages}
         badge={badge}

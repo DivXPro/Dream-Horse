@@ -610,6 +610,7 @@ export const zhCN = {
       stylingTab: '定妆照',
       threeViewTab: '三视图',
       lookViewTabs: '{{name}}定妆照视图',
+      threeViewEmpty: '三视图尚未生成',
       mainImage: {
         portrait: '形象图',
         scout: '堪景图',
@@ -652,6 +653,7 @@ export const zhCN = {
       multiViewTab: '多视角',
       altTopView: '{{name}}俯视图',
       altMultiView: '{{name}}多视角',
+      emptyView: '{{label}}尚未生成',
       deleteView: '删除{{label}}',
       deleteTopViewTitle: '删除俯视图(堪景图与多视角保留)',
       deleteMultiViewTitle: '删除多视角(堪景图与俯视图保留)',

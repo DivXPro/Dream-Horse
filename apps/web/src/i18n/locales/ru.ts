@@ -617,6 +617,7 @@ export const ru: typeof zhCN = {
       stylingTab: 'Стилизация',
       threeViewTab: 'Три ракурса',
       lookViewTabs: 'Стилизация {{name}}',
+      threeViewEmpty: 'Три ракурса ещё не сгенерированы',
       mainImage: {
         portrait: 'Образ',
         scout: 'Фото локации',
@@ -659,6 +660,7 @@ export const ru: typeof zhCN = {
       multiViewTab: 'Мультиракурс',
       altTopView: 'Вид сверху {{name}}',
       altMultiView: 'Мультиракурс {{name}}',
+      emptyView: 'Пока не сгенерировано: {{label}}',
       deleteView: 'Удалить {{label}}',
       deleteTopViewTitle: 'Удалить вид сверху (фото локации и мультиракурс останутся)',
       deleteMultiViewTitle: 'Удалить мультиракурс (фото локации и вид сверху останутся)',

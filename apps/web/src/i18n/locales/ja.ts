@@ -613,6 +613,7 @@ export const ja: typeof zhCN = {
       stylingTab: '衣装・メイク写真',
       threeViewTab: '三面図',
       lookViewTabs: '{{name}}の衣装・メイク写真',
+      threeViewEmpty: '三面図はまだ生成されていません',
       mainImage: {
         portrait: 'ビジュアル画像',
         scout: 'ロケハン写真',
@@ -655,6 +656,7 @@ export const ja: typeof zhCN = {
       multiViewTab: 'マルチビュー',
       altTopView: '{{name}}の上面図',
       altMultiView: '{{name}}のマルチビュー',
+      emptyView: '{{label}}はまだ生成されていません',
       deleteView: '{{label}}を削除',
       deleteTopViewTitle: '上面図を削除（ロケハン写真とマルチビューは残します）',
       deleteMultiViewTitle: 'マルチビューを削除（ロケハン写真と上面図は残します）',

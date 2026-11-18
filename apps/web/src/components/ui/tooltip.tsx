@@ -43,6 +43,7 @@ function TooltipContent({
       >
         {/* 动效对齐 motion tokens:150ms 淡入 + 0.98 微缩放,关闭零延迟淡出。 */}
         <TooltipPrimitive.Popup
+          role="tooltip"
           data-slot="tooltip-content"
           className={cn(
             "z-[100] w-fit origin-(--transform-origin) rounded-md bg-foreground px-2 py-1 text-xs whitespace-nowrap text-background shadow-md duration-150 outline-none",
