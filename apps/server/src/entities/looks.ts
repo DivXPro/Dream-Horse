@@ -161,7 +161,7 @@ export async function syncDefaultLook(
     id,
     dramaId: input.dramaId,
     characterId: input.characterId,
-    name: DEFAULT_LOOK_NAME,
+    name: currentDefault?.name ?? DEFAULT_LOOK_NAME,
     stylingNote: input.stylingNote,
     isDefault: true,
     createdAt: prior?.createdAt ?? input.createdAt,

@@ -18,6 +18,7 @@ import {
   type EpisodeFilterValue,
 } from '../components/EpisodeFilter.js'
 import { EntityEditDrawer } from '../components/EntityEditDrawer.js'
+import { CharacterEditorDialog } from '../components/CharacterEditorDialog.js'
 import { RelationGraph } from '../components/RelationGraph.js'
 import { avatarPrompt, stylingPrompt, stylingRefId } from '../components/entityPrompts.js'
 import { useAppRuntime } from '../runtime.js'
@@ -406,9 +407,8 @@ export function CharactersView() {
         <RelationGraph nodes={graphNodes} edges={graphEdges} onNodeClick={setEditingId} />
       </TabsContent>
       {editingId !== null && (
-        <EntityEditDrawer
-          kind="character"
-          entityId={editingId}
+        <CharacterEditorDialog
+          entityId={editingId as CharacterId}
           open
           onOpenChange={(open) => {
             if (!open) handleDrawerClose()
@@ -416,8 +416,7 @@ export function CharactersView() {
         />
       )}
       {creating && (
-        <EntityEditDrawer
-          kind="character"
+        <CharacterEditorDialog
           isNew
           open
           onOpenChange={(open) => {

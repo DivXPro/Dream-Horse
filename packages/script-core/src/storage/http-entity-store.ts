@@ -66,6 +66,7 @@ export function createHttpEntityStore(
   const pendingWorldSettingWrites = new Map<string, number>()
   const worldSettingWriteChains = new Map<string, Promise<void>>()
   const listeners = new Set<() => void>()
+  const pendingWrites = new Set<Promise<void>>()
   const errorListeners = new Set<(error: unknown) => void>()
   const notify = () => {
     for (const listener of listeners) listener()
@@ -193,12 +194,14 @@ export function createHttpEntityStore(
       map.set(id, next)
     }
     notify()
-    void persist().catch((error: unknown) => {
+    const write = persist().catch((error: unknown) => {
       if (previous === undefined) map.delete(id)
       else map.set(id, previous)
       notify()
       notifyWriteError(error)
     })
+    pendingWrites.add(write)
+    void write.finally(() => pendingWrites.delete(write))
   }
 
   function writeWorldSetting(
@@ -345,6 +348,9 @@ export function createHttpEntityStore(
         send('DELETE', relationPath('locations', id)),
       ),
     refresh,
+    flushWrites: async () => {
+      while (pendingWrites.size > 0) await Promise.all([...pendingWrites])
+    },
     subscribe: (listener) => {
       listeners.add(listener)
       return () => listeners.delete(listener)

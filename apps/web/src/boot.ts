@@ -19,6 +19,8 @@ import { postHistoryBatches } from './agent/history/api.js'
 import { HistoryRecorder } from './agent/history/recorder.js'
 import { appConfig } from './config.js'
 import { getDrama } from './dramas/api.js'
+import { createCharacterLookClient } from './entities/looks.js'
+import type { CharacterLookClient } from './entities/looks.js'
 
 export type AppBoot = {
   dramaId: string
@@ -33,6 +35,7 @@ export type AppBoot = {
   agent: { baseUrl: string; dramaId: string; fetchFn: typeof fetch }
   /** Script-history capture, subscribed to this boot's session by the time boot returns. */
   history: HistoryRecorder
+  characterLooks: CharacterLookClient
   /**
    * Tear this boot down: flush the history recorder's pending batches, then
    * unsubscribe it from the session and drop its page-lifecycle listeners.
@@ -154,6 +157,7 @@ export async function bootApp(
     imageGen: { baseUrl: API_BASE, dramaId, fetchFn },
     agent,
     history,
+    characterLooks: createCharacterLookClient(API_BASE, dramaId, fetchFn),
     dispose,
   }
 }
