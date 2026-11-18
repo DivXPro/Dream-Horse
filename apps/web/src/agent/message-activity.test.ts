@@ -252,7 +252,7 @@ describe('groupAssistantParts', () => {
     const refs = nodes[1]
     if (refs?.kind !== 'resource-refs') throw new Error('expected a resource-refs node')
     expect(refs.parts).toHaveLength(1)
-    expect(refs.key).toBe('m1:resource-refs:tool-result:w1:result')
+    expect(refs.key).toBe('m1:resource-refs:tool-result:w1:result:1')
   })
 
   test('adjacent ref parts with the same group combine into one node', () => {
@@ -276,7 +276,13 @@ describe('groupAssistantParts', () => {
     const group = nodes[0]
     if (group?.kind !== 'resource-refs') throw new Error('expected a resource-refs node')
     expect(group.parts).toHaveLength(2)
-    expect(group.key).toBe('m1:resource-refs:g1:result')
+    expect(group.key).toBe('m1:resource-refs:g1:result:0')
+    expect(
+      groupAssistantParts(message([ref('g1') as never, ref('g1') as never, ref('g1') as never]))[0]?.key,
+    ).toBe(group.key)
+    expect(groupAssistantParts({ ...message([]), parts: [{ type: 'text', text: '普通消息' }] })[0]?.key).toBe(
+      'm1:text:0',
+    )
   })
 
   test('text, file and unknown parts break ref groups; refs break read groups', () => {
@@ -321,6 +327,14 @@ describe('groupAssistantParts', () => {
     expect(nodes[1]?.kind === 'resource-refs' && nodes[1].parts).toHaveLength(2)
     expect(nodes[3]?.kind === 'resource-refs' && nodes[3].parts).toHaveLength(1)
     expect(nodes[5]?.kind === 'resource-refs' && nodes[5].parts).toHaveLength(1)
+    const refKeys = nodes.flatMap((node) => (node.kind === 'resource-refs' ? [node.key] : []))
+    expect(new Set(refKeys).size).toBe(refKeys.length)
+    expect(refKeys).toEqual([
+      'm1:resource-refs:g1:result:1',
+      'm1:resource-refs:g1:result:4',
+      'm1:resource-refs:g1:result:6',
+      'm1:resource-refs:g2:result:8',
+    ])
   })
 
   test('an invalid data-resource-ref stays other and is not rendered', () => {

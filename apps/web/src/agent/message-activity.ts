@@ -40,6 +40,7 @@ export function groupAssistantParts(message: UIMessage): ActivityNode[] {
   let refs: DramaResourceRefPart[] = []
   let refsGroupId: string | null = null
   let refsRole: DramaResourceRefPart['data']['role'] | null = null
+  let refsStart = -1
 
   const flushReasoning = () => {
     if (reasoning.length === 0) return
@@ -57,12 +58,13 @@ export function groupAssistantParts(message: UIMessage): ActivityNode[] {
     if (refs.length === 0) return
     nodes.push({
       kind: 'resource-refs',
-      key: `${message.id}:resource-refs:${refsGroupId}:${refsRole}`,
+      key: `${message.id}:resource-refs:${refsGroupId}:${refsRole}:${refsStart}`,
       parts: refs,
     })
     refs = []
     refsGroupId = null
     refsRole = null
+    refsStart = -1
   }
   const closeScriptGroup = () => {
     if (scriptGroupIndex < 0) return
@@ -115,6 +117,7 @@ export function groupAssistantParts(message: UIMessage): ActivityNode[] {
           flushRefs()
           refsGroupId = groupId
           refsRole = role
+          refsStart = index
           refs = [parsed]
         }
         return

@@ -818,4 +818,68 @@ describe('resource refs', () => {
     expect(messages[0]!.parts).toContainEqual(storyboardRefPart)
     expect(messages[0]!.parts[0]).toMatchObject({ type: 'tool-create_storyboard_shots' })
   })
+
+  test('nonadjacent runs of the same group keep independent expansion state', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const runtime = createTestRuntime()
+    const episodeId = runtime.session.getEpisodeIds()[0]!
+    const shotRef = (id: string) => ({
+      type: 'data-resource-ref',
+      data: {
+        role: 'result',
+        groupId: 'tool-result:story-1',
+        ref: {
+          v: 1,
+          kind: 'shot',
+          id,
+          episodeId,
+          sceneId: 'scene_001',
+          snapshot: { label: id },
+        },
+      },
+    }) as const
+    const firstRun = [1, 2, 3, 4].map((index) => shotRef(`shot_${index}`))
+    const secondRun = [5, 6, 7, 8].map((index) => shotRef(`shot_${index}`))
+    const view = render(
+      <AppRuntimeContext.Provider value={runtime}>
+        <MessageList
+          messages={[{
+            id: 'm1',
+            role: 'assistant',
+            parts: [...firstRun, { type: 'text', text: '两轮结果' }, ...secondRun] as never,
+          }]}
+          status="ready"
+          onResourceNavigate={vi.fn()}
+        />
+      </AppRuntimeContext.Provider>,
+    )
+    await screen.findAllByRole('button', { name: '展开其余 1 个资源标签' })
+    const expandFirst = screen.getAllByRole('button', { name: '展开其余 1 个资源标签' })[0]!
+    fireEvent.click(expandFirst)
+    expect(screen.queryByText('shot_8')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '展开其余 1 个资源标签' }))
+    expect(screen.getAllByRole('button', { name: '收起资源标签' })).toHaveLength(2)
+    fireEvent.click(screen.getAllByRole('button', { name: '收起资源标签' })[0]!)
+    expect(screen.getAllByRole('button', { name: '展开其余 1 个资源标签' })).toHaveLength(1)
+    expect(screen.getByRole('button', { name: '收起资源标签' })).toHaveAttribute('aria-expanded', 'true')
+
+    view.rerender(
+      <AppRuntimeContext.Provider value={runtime}>
+        <MessageList
+          messages={[{
+            id: 'm1',
+            role: 'assistant',
+            parts: [...firstRun, shotRef('shot_9'), { type: 'text', text: '两轮结果' }, ...secondRun] as never,
+          }]}
+          status="ready"
+          onResourceNavigate={vi.fn()}
+        />
+      </AppRuntimeContext.Provider>,
+    )
+    expect(screen.getByRole('button', { name: '展开其余 2 个资源标签' })).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(screen.getByRole('button', { name: '展开其余 1 个资源标签' }))
+    expect(screen.getByText('shot_8')).toBeInTheDocument()
+    expect(screen.queryByText('shot_9')).not.toBeInTheDocument()
+    expect(consoleError).not.toHaveBeenCalled()
+  })
 })
