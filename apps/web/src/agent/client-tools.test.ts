@@ -135,6 +135,22 @@ describe('client script tools', () => {
     ).rejects.toThrow(UiError)
   })
 
+  test('update_storyboard_shot 返回被编辑的 shotId 供资源标签引用', async () => {
+    const runtime = makeRuntime()
+    const read = (await dispatchClientToolCall(runtime, 'read_script', {})) as { episodes: { episodeId: string; scenes: { sceneId: string }[] }[] }
+    const { episodeId } = read.episodes[0]!
+    const { sceneId } = read.episodes[0]!.scenes[0]!
+    const created = (await dispatchClientToolCall(runtime, 'create_storyboard_shots', {
+      episodeId,
+      sceneId,
+      shots: [{ description: '码头全景' }],
+    })) as { shotIds: string[] }
+    const shotId = created.shotIds[0]!
+
+    const updated = await dispatchClientToolCall(runtime, 'update_storyboard_shot', { shotId, framing: '特写' })
+    expect(updated).toEqual({ updated: true, shotId })
+  })
+
   test('delete_storyboard_shot 删除后同场景序号重排', async () => {
     const runtime = makeRuntime()
     const read = (await dispatchClientToolCall(runtime, 'read_script', {})) as { episodes: { episodeId: string; scenes: { sceneId: string }[] }[] }

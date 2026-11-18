@@ -228,4 +228,131 @@ describe('groupAssistantParts', () => {
     const nodes = groupAssistantParts(message([legacyRead as never, legacyWrite as never]))
     expect(nodes.map((n) => n.kind)).toEqual(['read-tools', 'unknown-tool'])
   })
+
+  test('a result ref after its tool becomes a resource-refs node, not other', () => {
+    const ref = {
+      type: 'data-resource-ref',
+      data: {
+        role: 'result',
+        groupId: 'tool-result:w1',
+        ref: {
+          v: 1,
+          kind: 'storyboard',
+          id: 'scene_001',
+          episodeId: 'episode_001',
+          sceneId: 'scene_001',
+          snapshot: { label: '分镜板' },
+        },
+      },
+    } as const
+    const nodes = groupAssistantParts(
+      message([writePart('w1', 'create_storyboard_shots') as never, ref as never]),
+    )
+    expect(nodes.map((n) => n.kind)).toEqual(['write-tool', 'resource-refs'])
+    const refs = nodes[1]
+    if (refs?.kind !== 'resource-refs') throw new Error('expected a resource-refs node')
+    expect(refs.parts).toHaveLength(1)
+    expect(refs.key).toBe('m1:resource-refs:tool-result:w1:result:1')
+  })
+
+  test('adjacent ref parts with the same group combine into one node', () => {
+    const ref = (groupId: string) => ({
+      type: 'data-resource-ref',
+      data: {
+        role: 'result',
+        groupId,
+        ref: {
+          v: 1,
+          kind: 'storyboard',
+          id: 'scene_001',
+          episodeId: 'episode_001',
+          sceneId: 'scene_001',
+          snapshot: { label: '分镜板' },
+        },
+      },
+    }) as const
+    const nodes = groupAssistantParts(message([ref('g1') as never, ref('g1') as never]))
+    expect(nodes.map((n) => n.kind)).toEqual(['resource-refs'])
+    const group = nodes[0]
+    if (group?.kind !== 'resource-refs') throw new Error('expected a resource-refs node')
+    expect(group.parts).toHaveLength(2)
+    expect(group.key).toBe('m1:resource-refs:g1:result:0')
+    expect(
+      groupAssistantParts(message([ref('g1') as never, ref('g1') as never, ref('g1') as never]))[0]?.key,
+    ).toBe(group.key)
+    expect(groupAssistantParts({ ...message([]), parts: [{ type: 'text', text: '普通消息' }] })[0]?.key).toBe(
+      'm1:text:0',
+    )
+  })
+
+  test('text, file and unknown parts break ref groups; refs break read groups', () => {
+    const ref = (groupId: string) => ({
+      type: 'data-resource-ref',
+      data: {
+        role: 'result',
+        groupId,
+        ref: {
+          v: 1,
+          kind: 'storyboard',
+          id: 'scene_001',
+          episodeId: 'episode_001',
+          sceneId: 'scene_001',
+          snapshot: { label: '分镜板' },
+        },
+      },
+    }) as const
+    const nodes = groupAssistantParts(
+      message([
+        readPart('r1') as never,
+        ref('g1') as never,
+        ref('g1') as never,
+        { type: 'text', text: '中间' },
+        ref('g1') as never,
+        { type: 'file', mediaType: 'text/plain', url: 'blob:x' } as never,
+        ref('g1') as never,
+        writePart('w1') as never,
+        ref('g2') as never,
+      ]),
+    )
+    expect(nodes.map((n) => n.kind)).toEqual([
+      'read-tools',
+      'resource-refs',
+      'text',
+      'resource-refs',
+      'file',
+      'resource-refs',
+      'write-tool',
+      'resource-refs',
+    ])
+    expect(nodes[1]?.kind === 'resource-refs' && nodes[1].parts).toHaveLength(2)
+    expect(nodes[3]?.kind === 'resource-refs' && nodes[3].parts).toHaveLength(1)
+    expect(nodes[5]?.kind === 'resource-refs' && nodes[5].parts).toHaveLength(1)
+    const refKeys = nodes.flatMap((node) => (node.kind === 'resource-refs' ? [node.key] : []))
+    expect(new Set(refKeys).size).toBe(refKeys.length)
+    expect(refKeys).toEqual([
+      'm1:resource-refs:g1:result:1',
+      'm1:resource-refs:g1:result:4',
+      'm1:resource-refs:g1:result:6',
+      'm1:resource-refs:g2:result:8',
+    ])
+  })
+
+  test('an invalid data-resource-ref stays other and is not rendered', () => {
+    const invalid = {
+      type: 'data-resource-ref',
+      data: {
+        role: 'result',
+        groupId: 'g1',
+        ref: {
+          v: 1,
+          kind: 'storyboard',
+          id: 'scene_001',
+          episodeId: 'episode_001',
+          snapshot: { label: '分镜板' },
+        },
+      },
+    } as const
+    const nodes = groupAssistantParts(message([invalid as never]))
+    expect(nodes.map((n) => n.kind)).toEqual(['other'])
+  })
 })

@@ -293,7 +293,7 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
       ...(input.lens !== undefined ? { lens: canonicalShotSetting('lens', input.lens) } : {}),
       ...(input.durationMs !== undefined ? { durationMs: input.durationMs } : {}),
     })
-    return { updated: true }
+    return { updated: true, shotId: input.shotId }
   },
 
   delete_storyboard_shot: (ctx, input: { shotId: string }) => {

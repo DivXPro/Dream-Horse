@@ -1230,7 +1230,7 @@ describe('ProductionView 场次导航与泳道', () => {
         },
       ])
       expect(prompts[1]?.references[0]).toMatchObject({ nodeType: 'roll' })
-      expect(prompts[2]?.references[0]).toMatchObject({ nodeType: 'shoot' })
+      expect(prompts[2]?.references[0]).toMatchObject({ nodeType: 'shoot', entityId: roll.id })
       for (const prompt of prompts) {
         expect(prompt.text).not.toContain('location_001')
         expect(prompt.references[0]).toMatchObject({

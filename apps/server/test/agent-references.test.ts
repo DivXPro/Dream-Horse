@@ -2,7 +2,105 @@ import { describe, expect, test } from 'vitest'
 import type { UIMessage } from 'ai'
 import { injectAgentReferences } from '../src/agent/references.js'
 
+function resourceParts(count: number, role = 'context') {
+  return Array.from({ length: count }, (_, index) => ({
+    type: 'data-resource-ref' as const,
+    data: {
+      role,
+      groupId: `canvas:scene_${String(index + 1).padStart(3, '0')}`,
+      ref: {
+        v: 1 as const,
+        kind: 'scene' as const,
+        id: `scene_${String(index + 1).padStart(3, '0')}`,
+        episodeId: 'episode_001',
+        snapshot: { label: `场景 ${index + 1}` },
+      },
+    },
+  }))
+}
+
 describe('injectAgentReferences', () => {
+  test('injects a scene context resource with stable ids and only its label', () => {
+    const message = {
+      id: 'm1', role: 'user' as const,
+      parts: [
+        { type: 'text' as const, text: '调整这一场' },
+        { type: 'data-resource-ref' as const, data: {
+          role: 'context', groupId: 'canvas:scene_001',
+          ref: { v: 1 as const, kind: 'scene' as const, id: 'scene_001', episodeId: 'episode_001', snapshot: { label: '旧码头' } },
+        } },
+      ],
+    } as unknown as UIMessage
+    const [resolved] = injectAgentReferences([message])
+    const text = resolved?.parts.flatMap((part) => part.type === 'text' ? [part.text] : []).join('\n')
+    expect(text).toContain('type=scene')
+    expect(text).toContain('sceneId=scene_001')
+    expect(text).toContain('episodeId=episode_001')
+    expect(text).toContain('名称=旧码头')
+    expect(text).toContain('- type=scene, sceneId=scene_001, episodeId=episode_001, 名称=旧码头')
+  })
+
+  test('ignores malformed resource context and assistant result parts', () => {
+    const malformed = {
+      id: 'm-malformed', role: 'user' as const,
+      parts: [{ type: 'data-resource-ref', data: { role: 'context', groupId: 'g', ref: { kind: 'scene' } } }],
+    } as unknown as UIMessage
+    expect(injectAgentReferences([malformed])[0]?.parts).toEqual(malformed.parts)
+
+    const assistant = {
+      id: 'm-assistant', role: 'assistant' as const,
+      parts: resourceParts(1, 'result'),
+    } as unknown as UIMessage
+    expect(injectAgentReferences([assistant])[0]?.parts).toEqual(assistant.parts)
+
+    const userResult = {
+      id: 'm-user-result', role: 'user' as const,
+      parts: resourceParts(1, 'result'),
+    } as unknown as UIMessage
+    expect(injectAgentReferences([userResult])[0]?.parts).toEqual(userResult.parts)
+  })
+
+  test('injects at most eight valid user context resources and never trusts dramaId', () => {
+    const message = {
+      id: 'm-cap', role: 'user' as const,
+      parts: resourceParts(9),
+    } as unknown as UIMessage
+    const [resolved] = injectAgentReferences([message])
+    const text = resolved?.parts.flatMap((part) => part.type === 'text' ? [part.text] : []).join('\n')
+    expect(text).toContain('sceneId=scene_008')
+    expect(text).not.toContain('sceneId=scene_009')
+
+    const crossTenant = {
+      id: 'm-cross-tenant', role: 'user' as const,
+      parts: [{ type: 'data-resource-ref', data: {
+        role: 'context', groupId: 'canvas:other',
+        ref: { v: 1, kind: 'drama', id: 'another-drama', dramaId: 'another-drama', snapshot: { label: '其他剧目' } },
+      } }],
+    } as unknown as UIMessage
+    const [tenantResolved] = injectAgentReferences([crossTenant])
+    const tenantText = tenantResolved?.parts.flatMap((part) => part.type === 'text' ? [part.text] : []).join('\n')
+    expect(tenantText).not.toContain('dramaId=another-drama')
+    expect(tenantText).toContain('type=drama')
+    expect(tenantText).toContain('名称=其他剧目')
+  })
+
+  test('injects production-roll ids and label without duplicating rollId', () => {
+    const message = {
+      id: 'm-roll', role: 'user' as const,
+      parts: [{ type: 'data-resource-ref', data: {
+        role: 'context', groupId: 'production-node:proll_001',
+        ref: {
+          v: 1, kind: 'production-roll', id: 'proll_001', rollId: 'proll_001',
+          episodeId: 'episode_001', sceneId: 'scene_001', snapshot: { label: '胶片 2' },
+        },
+      } }],
+    } as unknown as UIMessage
+    const [resolved] = injectAgentReferences([message])
+    const text = resolved?.parts.flatMap((part) => part.type === 'text' ? [part.text] : []).join('\n')
+    expect(text).toContain('- type=production-roll, rollId=proll_001, episodeId=episode_001, sceneId=scene_001, 名称=胶片 2')
+    expect(text?.match(/rollId=proll_001/g)).toHaveLength(1)
+  })
+
   test('keeps pasted text attached to its user turn for the model', () => {
     const message: UIMessage = {
       id: 'm-pasted',

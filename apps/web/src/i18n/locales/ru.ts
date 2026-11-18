@@ -385,6 +385,21 @@ export const ru: typeof zhCN = {
       rollBudgetExceeded: 'create_production_shots failed: суммарная длительность кадров {{totalSec}}с превышает бюджет плёнки {{budgetSec}}с',
       shotNotFound: '{{tool}} failed: shot not found (сначала уточните shotId через get_shots_by_scene)',
     },
+    resources: {
+      storyboardLabel: 'Раскадровка · {{order}}. {{heading}}',
+      sceneLabel: '{{order}}. {{heading}}',
+      shotLabel: 'Кадр {{order}}',
+      productionShotLabel: 'Производственный кадр {{order}}',
+      rollLabel: 'Плёнка {{order}}',
+      expandMore_one: 'Показать ещё {{count}} тег ресурса',
+      expandMore_few: 'Показать ещё {{count}} тега ресурса',
+      expandMore_many: 'Показать ещё {{count}} тегов ресурса',
+      expandMore_other: 'Показать ещё {{count}} тегов ресурса',
+      expandMoreShort: '+{{count}}',
+      collapse: 'Свернуть теги ресурсов',
+      unavailable: 'Ресурс недоступен',
+      loading: 'Загрузка ресурса…',
+    },
   },
   script: {
     /** Быстрые переписывания: `instruction` уходит в модель как есть. */

@@ -2889,6 +2889,7 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
 
   const budgetSec = rollBudgetSec(roll)
   const totalSec = rollTotalSec(shots)
+  const rollNameLabel = rollDisplayName(roll, currentRoll.index)
   // 新分镜至少占 SEGMENT_MIN_SEC:剩余装不下一段时不能再新增(时长按整秒
   // 吸附,即现有分镜加总占满预算)。
   const rollFull = budgetSec - totalSec < SEGMENT_MIN_SEC - 1e-6
@@ -2967,6 +2968,8 @@ export function RollFlowNode({ selected }: { selected?: boolean | undefined }) {
         agentReference={{
           type: 'production-node',
           nodeType: 'roll',
+          label: t(rollNameLabel.key, rollNameLabel.params),
+          entityId: roll.id,
           episodeId: scene.episodeId,
           sceneId: scene.sceneId,
           rollId: roll.id,
@@ -3655,6 +3658,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
         agentReference={{
           type: 'production-node',
           nodeType: 'shoot',
+          entityId: roll.id,
           episodeId: scene.episodeId,
           sceneId: scene.sceneId,
           rollId: roll.id,

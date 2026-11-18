@@ -100,3 +100,10 @@ Drama 天然表示「要拍出来的一部东西」，比 Work / Project 更具�
 | 禁用 | 不要再用「工作区」指剧目——代码与文案里都已改为 drama / 剧目 |
 
 Agent 的 system prompt 在首次构建后缓存，改完 `agent-skills/*.md` 需要重启 server 才生效。
+
+## 六、Agent 资源引用
+
+- Resource tag 的共享身份为 `DramaResourceRef`，消息载体为 `data-resource-ref`。
+- `storyboard` 是 scene-scoped 视图；`shot` 与 `production-shot` 不混用；`production-roll` 是胶片。
+- 标签名称和序号实时解析，`snapshot.label` 只作失效/加载兜底。
+- 自动分镜结果标签指向场级分镜板，不把每个镜头都列成标签；同组超过 3 个用 `+N` 折叠。

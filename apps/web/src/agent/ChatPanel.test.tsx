@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createUIMessageStreamResponse } from 'ai'
 import type { UIMessage, UIMessageChunk } from 'ai'
+import type { DramaResourceRefPart } from '@dreamloom/script-core'
 import { toast } from 'sonner'
 import { initI18n } from '../i18n/index.js'
 import { ChatPanel } from './ChatPanel.js'
@@ -21,6 +22,21 @@ import type { HistoryBatchSummary } from './history/api.js'
 import { AppRuntimeContext } from '../runtime.js'
 import type { AppRuntime } from '../runtime.js'
 import { createTestRuntime } from '../../test/helpers.js'
+import { AGENT_PROMPT_EVENT } from './prompt-request.js'
+import type { AgentPromptRequest } from './prompt-request.js'
+import { ProductionFlowContext } from '../production/flow-context.js'
+import type { ProductionFlowContextValue } from '../production/flow-context.js'
+import { RollFlowNode } from '../production/nodes.js'
+import { ReactFlow } from '@xyflow/react'
+
+vi.mock('@xyflow/system', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>()
+  return {
+    ...actual,
+    getNodeDimensions: () => ({ width: 760, height: 300 }),
+    getViewportForBounds: () => ({ x: 0, y: 0, zoom: 1 }),
+  }
+})
 
 vi.mock('sonner', () => ({
   toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
@@ -39,6 +55,10 @@ afterEach(() => {
   setActiveDiffBatch(null)
 })
 
+afterEach(() => {
+  window.location.hash = ''
+})
+
 beforeEach(async () => {
   localStorage.clear()
   localStorage.setItem('dreamloom-language', 'zh-CN')
@@ -46,12 +66,10 @@ beforeEach(async () => {
 })
 
 function makeRuntime(fetchFn: typeof fetch): AppRuntime {
+  const runtime = createTestRuntime()
+  Object.assign(runtime.session, { getContentLanguage: () => 'en' })
   return {
-    dramaId: 'dreamloom',
-    session: { getEpisodeIds: () => [], getContentLanguage: () => 'en' } as never,
-    entityStore: undefined as never,
-    assetStore: undefined as never,
-    persistence: undefined as never,
+    ...runtime,
     agent: { baseUrl: '/api', dramaId: 'dreamloom', fetchFn },
   }
 }
@@ -752,14 +770,15 @@ describe('ChatPanel', () => {
     )
   })
 
-  test('隐性节点引用只进入消息 metadata,聊天文本与界面不显示节点 ID', async () => {
+  test('胶片节点引用同时进入持久化资源 part 与兼容 metadata', async () => {
     let chatBody: Record<string, unknown> | null = null
     let savedBody: Record<string, unknown> | null = null
+    let savedMessagesForReload: UIMessage[] = []
     const reference = {
       type: 'production-node',
-      nodeType: 'location',
-      label: '旧货码头',
-      entityId: 'location_001',
+      nodeType: 'roll',
+      label: '胶片 2',
+      entityId: 'roll_001',
       episodeId: 'episode_001',
       sceneId: 'scene_001',
       rollId: 'roll_001',
@@ -791,14 +810,144 @@ describe('ChatPanel', () => {
       </AppRuntimeContext.Provider>,
     )
     await findAssistantText('已调整')
+    expect(await screen.findByTestId('dl-resource-tag')).toHaveTextContent('胶片 2')
     await waitFor(() => expect(chatBody).not.toBeNull())
     const messages = (chatBody as unknown as Record<string, unknown>).messages as UIMessage[]
-    expect(messages.at(-1)?.parts).toEqual([{ type: 'text', text: '调整氛围' }])
+    const resourcePart: DramaResourceRefPart = {
+      type: 'data-resource-ref',
+      data: {
+        role: 'context',
+        groupId: 'production-node:roll_001',
+        ref: {
+          v: 1,
+          kind: 'production-roll',
+          id: 'roll_001',
+          episodeId: 'episode_001',
+          sceneId: 'scene_001',
+          rollId: 'roll_001',
+          snapshot: { label: '胶片 2' },
+        },
+      },
+    }
+    expect(messages.at(-1)?.parts).toEqual([{ type: 'text', text: '调整氛围' }, resourcePart])
     expect(messages.at(-1)?.metadata).toEqual({ references: [reference] })
-    expect(screen.queryByText(/location_001/)).toBeNull()
+    expect(screen.queryByText(/roll_001/)).toBeNull()
     await waitFor(() => expect(savedBody).not.toBeNull())
     const savedMessages = (savedBody as unknown as Record<string, unknown>).messages as UIMessage[]
     expect(savedMessages[0]?.metadata).toEqual({ references: [reference] })
+    expect(savedMessages[0]?.parts).toContainEqual(resourcePart)
+    savedMessagesForReload = savedMessages
+
+    cleanup()
+    const reloadFetchFn = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/messages')) return jsonResponse({ messages: savedMessagesForReload })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+    render(
+      <AppRuntimeContext.Provider value={makeRuntime(reloadFetchFn)}>
+        <ChatPanel
+          agent={{ baseUrl: '/api', dramaId: 'dreamloom', fetchFn: reloadFetchFn }}
+          sessionId="s1"
+          ensureSession={vi.fn(async () => ({ id: 's1' }))}
+          activateSession={vi.fn()}
+        />
+      </AppRuntimeContext.Provider>,
+    )
+    expect(await screen.findByTestId('dl-resource-tag')).toHaveTextContent('胶片 2')
+    expect(screen.getByText('调整氛围')).toBeInTheDocument()
+  })
+
+  test('图片文本与拍摄节点保留 legacy metadata,不生成空资源上下文', async () => {
+    const references = (['image', 'text', 'shoot'] as const).map((nodeType) => ({
+      type: 'production-node' as const,
+      nodeType,
+      entityId: `${nodeType}_001`,
+      episodeId: 'episode_001',
+      sceneId: 'scene_001',
+      rollId: 'roll_001',
+    }))
+    let chatBody: Record<string, unknown> | null = null
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/agent/chat')) {
+        chatBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+        return sseChatResponse('已调整')
+      }
+      if (url.includes('/messages') && init?.method === 'PUT') return new Response(null, { status: 204 })
+      if (url.includes('/messages')) return jsonResponse({ messages: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+    render(
+      <AppRuntimeContext.Provider value={makeRuntime(fetchFn)}>
+        <ChatPanel
+          agent={{ baseUrl: '/api', dramaId: 'dreamloom', fetchFn }}
+          sessionId="s1"
+          ensureSession={vi.fn(async () => ({ id: 's1' }))}
+          activateSession={vi.fn()}
+          pendingPrompt={{ text: '调整氛围', references }}
+        />
+      </AppRuntimeContext.Provider>,
+    )
+    await findAssistantText('已调整')
+    await waitFor(() => expect(chatBody).not.toBeNull())
+    const messages = (chatBody as unknown as Record<string, unknown>).messages as UIMessage[]
+    expect(messages.at(-1)?.parts).toEqual([{ type: 'text', text: '调整氛围' }])
+    expect(messages.at(-1)?.metadata).toEqual({ references })
+  })
+
+  test('真实胶片节点用当前序号名称与 roll.id 发起资源上下文', async () => {
+    const prompts: AgentPromptRequest[] = []
+    const onPrompt = (event: Event) => prompts.push((event as CustomEvent<AgentPromptRequest>).detail)
+    window.addEventListener(AGENT_PROMPT_EVENT, onPrompt)
+    const roll = {
+      id: 'proll_001',
+      episodeId: 'episode_001',
+      sceneId: 'scene_001',
+      order: 1,
+      shots: [],
+      createdAt: 1,
+    }
+    const flow = {
+      currentRoll: {
+        roll,
+        index: 2,
+        shots: [],
+        video: { versions: [], activeJob: null },
+        prevLastFrameAssetId: null,
+        isFirstRoll: false,
+      },
+      scene: { episodeId: 'episode_001', sceneId: 'scene_001' },
+      scriptShots: [],
+      session: {},
+      nearNodeId: null,
+      connecting: false,
+    } as unknown as ProductionFlowContextValue
+    try {
+      render(
+        <ProductionFlowContext.Provider value={flow}>
+          <ReactFlow nodes={[{ id: 'roll-node', type: 'roll', position: { x: 0, y: 0 }, width: 760, height: 300, selected: true, data: {} }]} nodeTypes={{ roll: RollFlowNode }} />
+        </ProductionFlowContext.Provider>,
+      )
+      fireEvent.click(screen.getByRole('button', { name: '与 Agent 讨论' }))
+      fireEvent.change(screen.getByLabelText('发送给 Agent 的消息'), { target: { value: '调整这一卷' } })
+      fireEvent.click(screen.getByRole('button', { name: '发送到 Agent' }))
+      expect(prompts).toEqual([{
+        text: '调整这一卷',
+        references: [{
+          type: 'production-node',
+          nodeType: 'roll',
+          label: '胶片 2',
+          entityId: 'proll_001',
+          episodeId: 'episode_001',
+          sceneId: 'scene_001',
+          rollId: 'proll_001',
+        }],
+      }])
+    } finally {
+      window.removeEventListener(AGENT_PROMPT_EVENT, onPrompt)
+    }
   })
 
   test('待发消息的 data 负载作为 data part 发给服务端,但不渲染', async () => {
@@ -1474,5 +1623,218 @@ describe('ChatPanel 剧本选区待发卡', () => {
     expect(cards).toHaveLength(1)
     expect(cards[0]).toHaveAttribute('data-variant', 'sent')
     expect(cards[0]).toHaveTextContent('雨水顺着铁皮屋顶滴落…')
+  })
+})
+
+describe('ChatPanel 资源结果标签', () => {
+  type PutBodyCapture = { body: Record<string, unknown> | null }
+
+  test('自动分镜入口的 storyboard 上下文随用户消息显示、发送并持久化', async () => {
+    const runtime = createTestRuntime()
+    let chatBody: Record<string, unknown> | null = null
+    let savedBody: Record<string, unknown> | null = null
+    const resourcePart: DramaResourceRefPart = {
+      type: 'data-resource-ref',
+      data: {
+        role: 'context',
+        groupId: 'auto-storyboard:scene_001',
+        ref: {
+          v: 1,
+          kind: 'storyboard',
+          id: 'scene_001',
+          episodeId: 'episode_001',
+          sceneId: 'scene_001',
+          snapshot: { label: '旧分镜板' },
+        },
+      },
+    }
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/agent/chat')) {
+        chatBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+        return sseChatResponse('开始分镜')
+      }
+      if (url.endsWith('/messages') && init?.method === 'PUT') {
+        savedBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+        return new Response(null, { status: 204 })
+      }
+      if (url.includes('/messages')) return jsonResponse({ messages: [] })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+
+    render(
+      <AppRuntimeContext.Provider value={runtime}>
+        <ChatPanel
+          agent={{ baseUrl: '/api', dramaId: 'dreamloom', fetchFn }}
+          sessionId="s1"
+          ensureSession={vi.fn(async () => ({ id: 's1' }))}
+          activateSession={vi.fn()}
+          pendingPrompt={{ text: '为这个场景自动分镜', resourceParts: [resourcePart] }}
+        />
+      </AppRuntimeContext.Provider>,
+    )
+
+    await findAssistantText('开始分镜')
+    expect(await screen.findByTestId('dl-resource-tag')).toHaveTextContent('分镜板')
+
+    await waitFor(() => expect(chatBody).not.toBeNull())
+    const sentMessages = (chatBody as unknown as Record<string, unknown>).messages as UIMessage[]
+    const user = sentMessages.find((message) => message.role === 'user')!
+    expect(user.parts).toEqual([{ type: 'text', text: '为这个场景自动分镜' }, resourcePart])
+
+    await waitFor(() => expect(savedBody).not.toBeNull())
+    const savedMessages = (savedBody as unknown as Record<string, unknown>).messages as UIMessage[]
+    expect(savedMessages.find((message) => message.role === 'user')?.parts).toContainEqual(resourcePart)
+  })
+
+  function storyboardToolStream(input: Record<string, unknown>): Response {
+    return sseResponse([
+      { type: 'start', messageId: 'a1' },
+      { type: 'start-step' },
+      { type: 'tool-input-available', toolCallId: 'story-1', toolName: 'create_storyboard_shots', input },
+      { type: 'finish-step' },
+      { type: 'finish', finishReason: 'tool-calls' },
+    ])
+  }
+
+  function renderResourcePanel(fetchFn: typeof fetch) {
+    const runtime = createTestRuntime()
+    const activateSession = vi.fn()
+    render(
+      <AppRuntimeContext.Provider value={runtime}>
+        <ChatPanel
+          agent={{ baseUrl: '/api', dramaId: 'dreamloom', fetchFn }}
+          sessionId="s1"
+          ensureSession={vi.fn(async () => ({ id: 's1' }))}
+          activateSession={activateSession}
+        />
+      </AppRuntimeContext.Provider>,
+    )
+    return { runtime, activateSession }
+  }
+
+  function storyboardResourceFetch(options?: {
+    initialMessages?: UIMessage[]
+    failTool?: boolean
+  }) {
+    const capture: PutBodyCapture = { body: null }
+    let chatCalls = 0
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/agent/chat')) {
+        chatCalls += 1
+        if (chatCalls === 1) {
+          return storyboardToolStream({
+            episodeId: 'episode_001',
+            sceneId: options?.failTool ? 'scene_missing' : 'scene_001',
+            shots: [{ description: '码头全景' }, { description: '老周提灯' }],
+          })
+        }
+        return sseChatResponse('分镜已生成')
+      }
+      if (url.endsWith('/messages') && init?.method === 'PUT') {
+        capture.body = JSON.parse(String(init?.body)) as Record<string, unknown>
+        return new Response(null, { status: 204 })
+      }
+      if (url.includes('/messages')) return jsonResponse({ messages: options?.initialMessages ?? [] })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+    return { fetchFn, capture }
+  }
+
+  test('成功 create_storyboard_shots:一个 storyboard 标签、回写结果 ref 与原始 tool、点击导航到画布', async () => {
+    const { fetchFn, capture } = storyboardResourceFetch()
+    location.hash = '#/dramas/dreamloom/script'
+    renderResourcePanel(fetchFn)
+    await screen.findByText(/我是 Dream Loom（织梦机）/)
+    typeAndSend('自动分镜')
+    await findAssistantText('分镜已生成')
+
+    const tags = await screen.findAllByTestId('dl-resource-tag')
+    expect(tags).toHaveLength(1)
+    expect(tags[0]).toHaveTextContent('分镜板')
+
+    await waitFor(() => expect(capture.body).not.toBeNull())
+    const savedMessages = capture.body!.messages as UIMessage[]
+    const assistant = savedMessages.find((message) => message.role === 'assistant')!
+    const resultRefs = assistant.parts.filter((part) => {
+      if (part.type !== 'data-resource-ref') return false
+      return (part as { data?: { role?: unknown } }).data?.role === 'result'
+    })
+    expect(resultRefs).toHaveLength(1)
+    expect(assistant.parts.some((part) => part.type === 'tool-create_storyboard_shots')).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: /分镜板/ }))
+    expect(location.hash).toBe('#/dramas/dreamloom/storyboard/episode_001/canvas/scene_001')
+  })
+
+  test('失败的 create_storyboard_shots 不产生资源标签', async () => {
+    const { fetchFn, capture } = storyboardResourceFetch({ failTool: true })
+    renderResourcePanel(fetchFn)
+    await screen.findByText(/我是 Dream Loom（织梦机）/)
+    typeAndSend('自动分镜')
+    await findAssistantText('分镜已生成')
+
+    expect(screen.queryByTestId('dl-resource-tag')).toBeNull()
+
+    await waitFor(() => expect(capture.body).not.toBeNull())
+    const savedMessages = capture.body!.messages as UIMessage[]
+    const assistant = savedMessages.find((message) => message.role === 'assistant')!
+    expect(assistant.parts.some((part) => part.type === 'data-resource-ref')).toBe(false)
+  })
+
+  test('历史资源 part 不会重复', async () => {
+    const toolPart = {
+      type: 'tool-create_storyboard_shots',
+      toolCallId: 'story-hist',
+      state: 'output-available',
+      input: { episodeId: 'episode_001', sceneId: 'scene_001', shots: [{ description: '旧镜头' }] },
+      output: { shotIds: ['shot_hist'] },
+    }
+    const refPart = {
+      type: 'data-resource-ref',
+      data: {
+        role: 'result',
+        groupId: 'tool-result:story-hist',
+        ref: {
+          v: 1,
+          kind: 'storyboard',
+          id: 'scene_001',
+          episodeId: 'episode_001',
+          sceneId: 'scene_001',
+          snapshot: { label: '分镜板' },
+        },
+      },
+    }
+    const history: UIMessage[] = [
+      { id: 'u-hist', role: 'user', parts: [{ type: 'text', text: '之前分镜' }] },
+      { id: 'a-hist', role: 'assistant', parts: [toolPart as never, refPart as never] },
+    ]
+    const capture: PutBodyCapture = { body: null }
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/agent/chat')) return sseChatResponse('整理好了')
+      if (url.endsWith('/messages') && init?.method === 'PUT') {
+        capture.body = JSON.parse(String(init?.body)) as Record<string, unknown>
+        return new Response(null, { status: 204 })
+      }
+      if (url.includes('/messages')) return jsonResponse({ messages: history })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+
+    location.hash = '#/dramas/dreamloom/script'
+    renderResourcePanel(fetchFn)
+    const tags = await screen.findAllByTestId('dl-resource-tag')
+    expect(tags).toHaveLength(1)
+
+    typeAndSend('再整理一下')
+    await findAssistantText('整理好了')
+    await waitFor(() => expect(capture.body).not.toBeNull())
+    const savedMessages = capture.body!.messages as UIMessage[]
+    const firstAssistant = savedMessages.find((message) => message.role === 'assistant')!
+    expect(firstAssistant.parts.filter((part) => part.type === 'data-resource-ref')).toHaveLength(1)
   })
 })

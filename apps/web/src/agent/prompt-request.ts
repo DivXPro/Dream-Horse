@@ -1,3 +1,5 @@
+import type { DramaResourceRefPart } from '@dreamloom/script-core'
+
 export const AGENT_PROMPT_EVENT = 'dreamloom:agent-prompt'
 
 export type AgentNodeReference = {
@@ -12,7 +14,18 @@ export type AgentNodeReference = {
 
 export type AgentPromptRequest = {
   text: string
+  /**
+   * Migration bridge: character/prop/location/roll nodes also become visible,
+   * persistent `data-resource-ref` user context parts. Image/text/shoot stay
+   * legacy hidden metadata; this array remains for the existing read path.
+   */
   references?: AgentNodeReference[] | undefined
+  /**
+   * Already-shaped user context refs for non-production-node entry points,
+   * such as the scene-scoped auto-storyboard action. They become visible,
+   * persistent tags and are validated again before sending.
+   */
+  resourceParts?: DramaResourceRefPart[] | undefined
   /**
    * Structured context the transcript does not render. Each entry becomes a
    * `data-<key>` part of the user message, so it travels to the server (and

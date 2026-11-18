@@ -160,19 +160,42 @@ export function StoryboardView({
                           size="sm"
                           className="flex-1"
                           title={t('storyboard.board.autoStoryboardTitle')}
-                          onClick={() =>
+                          onClick={() => {
+                            const storyboardLabel = t('agent.resources.storyboardLabel', {
+                              order: scene.order + 1,
+                              heading: scene.headingText,
+                            })
                             requestAgentPrompt(
-                              buildAutoStoryboardPrompt(
-                                {
-                                  episodeId,
-                                  episodeTitle: session.getEpisodeTitle(episodeId) ?? episodeId,
-                                  sceneId: scene.sceneId,
-                                  sceneHeading: scene.headingText,
-                                },
-                                promptT,
-                              ),
+                              {
+                                text: buildAutoStoryboardPrompt(
+                                  {
+                                    episodeId,
+                                    episodeTitle: session.getEpisodeTitle(episodeId) ?? episodeId,
+                                    sceneId: scene.sceneId,
+                                    sceneHeading: scene.headingText,
+                                  },
+                                  promptT,
+                                ),
+                                resourceParts: [
+                                  {
+                                    type: 'data-resource-ref',
+                                    data: {
+                                      role: 'context',
+                                      groupId: `auto-storyboard:${scene.sceneId}`,
+                                      ref: {
+                                        v: 1,
+                                        kind: 'storyboard',
+                                        id: scene.sceneId,
+                                        episodeId,
+                                        sceneId: scene.sceneId,
+                                        snapshot: { label: storyboardLabel },
+                                      },
+                                    },
+                                  },
+                                ],
+                              },
                             )
-                          }
+                          }}
                         >
                           <Sparkles data-icon="inline-start" />
                           {t('storyboard.board.autoStoryboard')}

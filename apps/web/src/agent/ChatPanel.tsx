@@ -7,7 +7,8 @@ import { ArrowUp, Plus, Square } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { useTranslation } from '@/i18n/index.js'
 import { cn } from '@/lib/utils'
-import type { EpisodeId } from '@dreamloom/script-core'
+import { parseDramaResourceRefPart, resourceRefFromProductionNode } from '@dreamloom/script-core'
+import type { DramaResourceTarget, EpisodeId } from '@dreamloom/script-core'
 import { useHashRoute } from '../router.js'
 import { useAppRuntime } from '../runtime.js'
 import { generateAgentSessionTitle, getAgentMessages, putAgentMessages } from './api.js'
@@ -33,6 +34,7 @@ import { clearSelectionContext, useSelectionContext } from './selection-context.
 import { requestSelectionRange } from '../views/selection-request.js'
 import { agentTurnContext } from './turn-context.js'
 import { pastedTextData, shouldConvertPastedText } from './pasted-text.js'
+import { withToolResourceRefParts } from './resource-ref.js'
 
 /** Stable empty snapshot: the strip renders nothing while no batch exists. */
 const NO_RECENT_BATCHES: readonly HistoryBatchSummary[] = []
@@ -259,7 +261,11 @@ function ChatSurface({
       )
       // spec §7: 回写失败要可见——静默丢失会让用户以为已保存,下次成功回写覆盖。
       if (sid) {
-        const saved = await putAgentMessages(agent, sid, messages).then(
+        const saved = await putAgentMessages(
+          agent,
+          sid,
+          messages.map((message) => withToolResourceRefParts(message, runtime, t)),
+        ).then(
           () => true,
           () => {
             toast.error(t('agent.chat.saveFailed'))
@@ -303,6 +309,12 @@ function ChatSurface({
 
   const busy = chat.status === 'submitted' || chat.status === 'streaming'
   messagesRef.current = chat.messages
+  // 展示与回写都经过同一个纯适配器:成功工具调用后派生结果 ref(幂等),
+  // 不在渲染期 setMessages、也不会随每个 delta 递归追加。
+  const displayedMessages = useMemo(
+    () => chat.messages.map((message) => withToolResourceRefParts(message, runtime, t)),
+    [chat.messages, runtime, t],
+  )
 
   // ---- 剧本变更卡 ----
   // 变更批次不随消息 part 落库:当前会话先读服务端按 agentMessageId 关联出的
@@ -433,6 +445,52 @@ function ChatSurface({
   const hideInScript = useCallback((batch: HistoryBatchSummary) => {
     requestHideDiff(batch.id)
   }, [])
+  // 资源标签点击跳转到对应宿主视图;dramaId 显式给,与 showInScript 同理:
+  // 悬浮面板可能开在非剧目路由上,不能靠当前路由推断。
+  const onResourceNavigate = useCallback(
+    (target: DramaResourceTarget) => {
+      switch (target.view) {
+        case 'script':
+          navigate({
+            name: 'script',
+            dramaId: runtime.dramaId,
+            episodeId: target.episodeId,
+            ...(target.sceneId ? { sceneId: target.sceneId } : {}),
+          })
+          break
+        case 'storyboard':
+          navigate({
+            name: 'storyboard',
+            dramaId: runtime.dramaId,
+            episodeId: target.episodeId,
+            sceneId: target.sceneId,
+            tab: target.tab,
+          })
+          break
+        case 'production':
+          navigate({
+            name: 'production',
+            dramaId: runtime.dramaId,
+            episodeId: target.episodeId,
+            sceneId: target.sceneId,
+          })
+          break
+        case 'characters':
+          navigate({ name: 'characters', dramaId: runtime.dramaId })
+          break
+        case 'locations':
+          navigate({ name: 'locations', dramaId: runtime.dramaId })
+          break
+        case 'props':
+          navigate({ name: 'props', dramaId: runtime.dramaId })
+          break
+        case 'worldview':
+          navigate({ name: 'worldview', dramaId: runtime.dramaId })
+          break
+      }
+    },
+    [navigate, runtime.dramaId],
+  )
   const revert = useCallback(
     async (batch: HistoryBatchSummary): Promise<boolean> => {
       setRevertingBatchIds((ids) => new Set(ids).add(batch.id))
@@ -517,14 +575,24 @@ function ChatSurface({
     if (busy || sentPendingPrompt.current === pendingPrompt) return
     sentPendingPrompt.current = pendingPrompt
     const request = typeof pendingPrompt === 'string' ? { text: pendingPrompt } : pendingPrompt
-    // 隐性结构化上下文(如选区引用)按 `data-<key>` part 随消息发出:转录里不渲染
-    // (MessageList 只画 text/file),但会进请求体与落库的会话记录。
+    // 结构化上下文按 `data-<key>` part 随消息发出:选区等保留隐性展示,
+    // 有效资源引用显示为标签;全部进入请求体与落库的会话记录。
     const dataParts: UIMessage['parts'] = Object.entries(request.data ?? {}).map(([name, value]) => ({
       type: `data-${name}` as `data-${string}`,
       data: value,
     }))
+    const resourceParts = [
+      ...(request.resourceParts ?? []).flatMap((part) => {
+        const parsed = parseDramaResourceRefPart(part)
+        return parsed === null ? [] : [parsed]
+      }),
+      ...(request.references ?? []).flatMap((reference) => {
+        const part = resourceRefFromProductionNode(reference)
+        return part === null ? [] : [part]
+      }),
+    ].slice(0, 8)
     void chat.sendMessage({
-      parts: [{ type: 'text', text: request.text }, ...dataParts],
+      parts: [{ type: 'text', text: request.text }, ...dataParts, ...resourceParts],
       ...(request.references?.length ? { metadata: { references: request.references } } : {}),
     })
     // 选区已经作为 message part 发出,待发卡片到此为止。
@@ -744,11 +812,12 @@ function ChatSurface({
   return (
     <>
       <MessageList
-        messages={chat.messages}
+        messages={displayedMessages}
         attachments={knownAttachments}
         status={chat.status}
         onRetry={() => void chat.regenerate()}
         onEditMessage={editMessage}
+        onResourceNavigate={onResourceNavigate}
         renderAfterMessage={(message) => {
           const batches = changeFeeds.byMessageId.get(message.id)
           return batches ? renderChangeFeed(batches, message.id) : null
