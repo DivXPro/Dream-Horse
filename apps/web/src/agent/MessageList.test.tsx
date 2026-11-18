@@ -156,7 +156,7 @@ describe('MessageList', () => {
   test('empty conversation introduces creative collaboration', () => {
     render(<MessageList messages={[]} status="ready" />)
     expect(screen.getByText(/你的创作搭档/)).toBeDefined()
-    expect(screen.getByText(/梳理故事、打磨人物/)).toBeDefined()
+    expect(screen.getByText(/梳理故事、打磨角色/)).toBeDefined()
     expect(screen.getByText(/设计分镜和镜头/)).toBeDefined()
   })
 
@@ -339,14 +339,14 @@ describe('MessageList', () => {
         id: 'm1',
         role: 'assistant',
         parts: [
-          { type: 'text', text: '| 人物 | 备注 |\n| --- | --- |\n| 林萧 | 复古风 |' },
+          { type: 'text', text: '| 角色 | 备注 |\n| --- | --- |\n| 林萧 | 复古风 |' },
         ],
       },
     ]
     const { container } = render(<MessageList messages={messages} status="ready" />)
     const table = container.querySelector('table')
     expect(table).not.toBeNull()
-    expect(table?.querySelector('th')?.textContent).toBe('人物')
+    expect(table?.querySelector('th')?.textContent).toBe('角色')
     expect(table?.querySelector('td')?.textContent).toBe('林萧')
   })
 
@@ -639,9 +639,9 @@ describe('activity feed', () => {
       />,
     )
     expect(screen.getByText('读取了 2 项资源')).toBeInTheDocument()
-    expect(screen.queryByText('查询人物')).not.toBeInTheDocument()
+    expect(screen.queryByText('查询角色')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button'))
-    expect(screen.getByText('查询人物')).toBeInTheDocument()
+    expect(screen.getByText('查询角色')).toBeInTheDocument()
     expect(screen.getByText('查询道具')).toBeInTheDocument()
   })
 
@@ -656,21 +656,21 @@ describe('activity feed', () => {
         status="ready"
       />,
     )
-    expect(screen.getByText('已保存人物')).toBeInTheDocument()
+    expect(screen.getByText('已保存角色')).toBeInTheDocument()
     expect(screen.getByText('老周')).toBeInTheDocument()
   })
 
   test('reasoning renders as a single line and expands on demand', () => {
     render(
       <MessageList
-        messages={[assistant([{ type: 'reasoning', text: '先梳理人物动机', state: 'done' }])]}
+        messages={[assistant([{ type: 'reasoning', text: '先梳理角色动机', state: 'done' }])]}
         status="ready"
       />,
     )
     expect(screen.getByText('思考过程')).toBeInTheDocument()
-    expect(screen.queryByText('先梳理人物动机')).not.toBeInTheDocument()
+    expect(screen.queryByText('先梳理角色动机')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button'))
-    expect(screen.getByText('先梳理人物动机')).toBeInTheDocument()
+    expect(screen.getByText('先梳理角色动机')).toBeInTheDocument()
   })
 
   test('text between read calls breaks the fold group', () => {
@@ -679,7 +679,7 @@ describe('activity feed', () => {
         messages={[
           assistant([
             readTool('t1', 'list_characters') as never,
-            { type: 'text', text: '先查人物,再查道具。' },
+            { type: 'text', text: '先查角色,再查道具。' },
             readTool('t2', 'list_props') as never,
           ]),
         ]}
@@ -702,7 +702,7 @@ describe('activity feed', () => {
       />,
     )
     expect(screen.getByText('读取了 1 项资源')).toBeInTheDocument()
-    expect(screen.getByText('删除人物')).toBeInTheDocument()
+    expect(screen.getByText('删除角色')).toBeInTheDocument()
   })
 
   test('the dots loader only appears before any visible activity', () => {

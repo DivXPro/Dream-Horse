@@ -8,6 +8,7 @@ import { VideoGenService } from '../../videogen/service.js'
 import type { AgentLocale } from '../../i18n/locale.js'
 import { pick } from '../../i18n/localized.js'
 import type { LocalizedText } from '../../i18n/localized.js'
+import { readDefaultLook, readDefaultLooks } from '../../entities/looks.js'
 import type { AgentToolContext } from './registry.js'
 
 
@@ -29,7 +30,7 @@ const DESCRIPTIONS = {
   },
   generate_location_image: {
     'zh-CN':
-      '为场地生成或重新生成场景图。prompt 必须使用无人物空镜，完整展示场地空间，布局简洁清晰，避免人物遮挡与复杂陈设。' +
+      '为场地生成或重新生成场景图。prompt 必须使用无角色空镜，完整展示场地空间，布局简洁清晰，避免角色遮挡与复杂陈设。' +
       '任务完成后服务端自动替换场地的 imageAssetId 并回收旧图,无需再调用任何回填/更新工具。',
     en:
       'Generate or regenerate a location image. The prompt must describe an empty scene with no people, fully showing the space with a clean, simple layout, avoiding figure occlusion and cluttered set dressing. ' +
@@ -43,9 +44,9 @@ const DESCRIPTIONS = {
   },
   generate_storyboard_image: {
     'zh-CN':
-      '为一个分镜镜头生成画面图:以场地堪景主图/多视角图/俯视布局图与出场人物形象/定妆照为参考(image_to_image),不是纯文本生成。' +
-      'characterIds 取自镜头描述的 @人物 引用(get_shots_by_scene 回执的 mentions),locationId 取自场景绑定;' +
-      'prompt 按剧情、场地和时间完整保留主要人物及背景人物，背景路人只写入画面描述、不加入 characterIds；明确无人的镜头不强行加人。' +
+      '为一个分镜镜头生成画面图:以场地堪景主图/多视角图/俯视布局图与出场角色形象/定妆照为参考(image_to_image),不是纯文本生成。' +
+      'characterIds 取自镜头描述的 @角色 引用(get_shots_by_scene 回执的 mentions),locationId 取自场景绑定;' +
+      'prompt 按剧情、场地和时间完整保留主要角色及背景角色，背景路人只写入画面描述、不加入 characterIds；明确无人的镜头不强行加人。' +
       '完成后自动回填该镜头的图片,无需再调用任何回填工具。',
     en:
       'Generate the frame image for a storyboard shot: it runs image_to_image against the location scouting image/multi-view/top-view layout and the cast portraits/styling sheets as references, not pure text-to-image. ' +
@@ -172,7 +173,6 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
               id: characters.id,
               avatarAssetId: characters.avatarAssetId,
               appearance: characters.appearance,
-              stylingNote: characters.stylingNote,
             })
             .from(characters)
             .where(and(eq(characters.id, input.characterId), eq(characters.dramaId, ctx.dramaId)))
@@ -184,7 +184,8 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
         }
         // 定妆照以形象图锚定容貌,并携带形象与服化道文本;形象图不拼接这些资料。
         const appearance = row.appearance?.trim()
-        const stylingNote = row.stylingNote?.trim()
+        const look = isAvatar ? undefined : await readDefaultLook(ctx.db, ctx.dramaId, input.characterId)
+        const stylingNote = look?.stylingNote?.trim()
         const prompt = isAvatar
           ? input.prompt
           : [
@@ -206,7 +207,9 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
           binding: {
             entity: 'character',
             entityId: input.characterId,
-            field: isAvatar ? 'avatarAssetId' : 'stylingAssetId',
+            ...(isAvatar
+              ? { field: 'avatarAssetId' as const }
+              : { field: 'lookAsset' as const, lookAssetRole: 'reference' as const }),
           },
           size: { width: input.width ?? 1024, height: input.height ?? 1024 },
         })
@@ -289,7 +292,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
       },
     }),
 
-    // 分镜镜头图:参考图(场地 + 出场人物形象/定妆)由服务端按实体 id 解析,
+    // 分镜镜头图:参考图(场地 + 出场角色形象/定妆)由服务端按实体 id 解析,
     // 不是纯文本提交;参考说明写进 brief,让模型把参考图和名字对上号。
     generate_storyboard_image: tool({
       description: desc('generate_storyboard_image', locale),
@@ -297,11 +300,11 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
         shotId: z.string().min(1).max(100),
         sceneId: z.string().min(1).max(100),
         prompt: z.string().min(1).max(4000).describe(pick({
-          'zh-CN': '画面描述:把镜头描述里的人物真名写全(mentions 是零宽引用,文本里可能缺主语)',
+          'zh-CN': '画面描述:把镜头描述里的角色真名写全(mentions 是零宽引用,文本里可能缺主语)',
           en: 'Visual description: write out the full real names of the people mentioned (mentions are zero-width references, so the text may lack subjects).',
         }, locale)),
         characterIds: z.array(z.string().min(1).max(100)).max(8).describe(pick({
-          'zh-CN': '出场人物 id,按 mentions 顺序',
+          'zh-CN': '出场角色 id,按 mentions 顺序',
           en: 'Ids of the appearing characters, in mentions order.',
         }, locale)),
         locationId: z.string().min(1).max(100).optional(),
@@ -332,6 +335,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
           if (!row) throw new Error(msg.characterNotFound(characterId))
           cast.push(row)
         }
+        const defaultLooks = await readDefaultLooks(ctx.db, ctx.dramaId, input.characterIds)
         // 参考收集与 web 同优先级:场地主图 → 多视角 → 俯视布局 → 各角色形象 → 定妆;超出 provider
         // 参考上限的按优先级截断(说明标签同步截断,保持同序)。
         const providerId = input.provider ?? ctx.imageGen.defaultProvider
@@ -340,7 +344,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
           : Number.POSITIVE_INFINITY
         const referenceAssetIds: string[] = []
         const labels: string[] = []
-        const push = (assetId: string | null, label: string) => {
+        const push = (assetId: string | null | undefined, label: string) => {
           if (!assetId || referenceAssetIds.length >= maxRefs) return
           referenceAssetIds.push(assetId)
           labels.push(label)
@@ -355,7 +359,10 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
         if (location) push(location.topViewAssetId, `场地「${location.name}」俯视布局图(平面结构与动线参考)`)
         for (const character of cast) {
           push(character.avatarAssetId, `角色「${character.name}」形象图`)
-          push(character.stylingAssetId, `角色「${character.name}」定妆照`)
+          push(
+            defaultLooks.get(character.id)?.assets.find((asset) => asset.role === 'reference')?.assetId,
+            `角色「${character.name}」定妆照`,
+          )
         }
         const job = await imageService.createJob(ctx.dramaId, {
           prompt: input.prompt,

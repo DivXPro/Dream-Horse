@@ -17,7 +17,7 @@ registerScriptComponents({
   formatPanel: ScriptFormatPanel,
   blockDrag: { typeIcon: renderFormatIcon },
   // @mention tag hover/click cards: the full interactive entity card shared
-  // with the 人物/道具 overview pages.
+  // with the 角色/道具 overview pages.
   characterCard: (props) => createElement(EntityMentionCard, props),
   propCard: (props) => createElement(EntityMentionCard, { kind: 'prop', ...props }),
 })

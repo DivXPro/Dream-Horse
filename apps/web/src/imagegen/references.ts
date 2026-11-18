@@ -56,7 +56,7 @@ export function collectStoryboardReferences(
 
 /**
  * 制片一卷的显性参考集合 = 画布可见实体,按画布顺序
- * 场地(堪景/多视角/俯视) → 人物(形象/定妆) → 道具(设定图)。
+ * 场地(堪景/多视角/俯视) → 角色(形象/定妆) → 道具(设定图)。
  * 两种模式共用:智能补全只在此集合之外由 Agent 补充,显性部分始终锚定。
  * 超过 maxReferences 按顺序截断并标记 truncated;labels 与 ids 严格同序。
  */
@@ -107,7 +107,7 @@ export function collectRollReferences(args: {
   }
 }
 
-/** 镜头的出场人物:按 mention 在描述里的出现顺序去重。 */export function shotMentionedCharacters(shot: Shot, dictionary: EntityDictionary): Character[] {
+/** 镜头的出场角色:按 mention 在描述里的出现顺序去重。 */export function shotMentionedCharacters(shot: Shot, dictionary: EntityDictionary): Character[] {
   const seen = new Set<string>()
   const ordered = [...(shot.mentions ?? [])].sort((a, b) => a.index - b.index)
   const characters: Character[] = []
@@ -122,9 +122,9 @@ export function collectRollReferences(args: {
 }
 
 /**
- * 镜头的生图 prompt 文本:description 里的 @人物 是零宽 mention(名字不在
+ * 镜头的生图 prompt 文本:description 里的 @角色 是零宽 mention(名字不在
  * 文本中),直接把 description 提交给生图模型会「缺主语」——按 mention 偏移
- * 把人物真名插回去。已删除的人物跳过(名字由参考图说明兜底)。
+ * 把角色真名插回去。已删除的角色跳过(名字由参考图说明兜底)。
  */
 export function shotPromptText(shot: Shot, dictionary: EntityDictionary): string {
   return resolveInlineMentionText(shot.description, shot.mentions, dictionary, {

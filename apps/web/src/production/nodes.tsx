@@ -97,7 +97,7 @@ function InlineGenError({ title, message, onRetry }: { title: string; message: s
   return <GenErrorAlert title={title} message={message} onRetry={onRetry} />
 }
 
-/** 每条开拍前置项的颜色语义:地点、人物、分镜、图片、时长、预算。 */
+/** 每条开拍前置项的颜色语义:地点、角色、分镜、图片、时长、预算。 */
 const MISSING_PREREQ_DOT_CLASS: Record<string, string> = {
   'production.prereq.locationBound': 'bg-sky-400',
   'production.prereq.characterAvatars': 'bg-violet-400',
@@ -2728,7 +2728,7 @@ export function LocationFlowNode({
   )
 }
 
-/** 人物参考节点:画布内只读阅览卡,可查看形象、定妆照与三视图。 */
+/** 角色参考节点:画布内只读阅览卡,可查看形象、定妆照与三视图。 */
 export function CharacterFlowNode({
   data,
   selected,

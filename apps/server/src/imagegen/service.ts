@@ -1,12 +1,24 @@
-import { and, desc, eq, isNotNull } from 'drizzle-orm'
+import { and, desc, eq, isNotNull, isNull, lte, or } from 'drizzle-orm'
 import { createId } from '@dreamloom/script-core'
 import type { Db } from '../db/index.js'
 import { imageGenJobs, assets } from '../db/schema.js'
 import type { EventBus } from '../realtime/event-bus.js'
 import type { AssetType } from '../storage/assets.js'
-import { ASSET_TYPES, isAssetType, storeAsset } from '../storage/assets.js'
+import { ASSET_TYPES, derivedAssetId, isAssetType, storeAsset } from '../storage/assets.js'
 import type { ObjectStorage } from '../storage/types.js'
 import type { GenJobAdvancer } from '../genjobs.js'
+import {
+  JOB_FINALIZE_LEASE_MS,
+  JOB_MAX_ATTEMPTS,
+  JOB_POLL_TIMEOUT_MS,
+  JOB_PROVIDER_TIMEOUT_MS,
+  JOB_STALE_RUNNING_MS,
+  JobTimeoutError,
+  isTransientJobError,
+  retryDelayMs,
+  runWithConcurrency,
+  withTimeout,
+} from '../job-execution.js'
 import { createEntityImageBindingApplier, parseEntityImageBinding } from './binding.js'
 import type { EntityImageBinding } from './binding.js'
 import { ImageGenError, isImageGenError } from './errors.js'
@@ -168,11 +180,9 @@ const MODES: ImageGenMode[] = ['text_to_image', 'image_to_image', 'edit']
 /**
  * Image-generation job lifecycle.
  *
- * v1 has NO background poller: async jobs (Kling) only advance when a job is
- * read (lazy poll inside {@link syncJobIfNeeded}). A job nobody reads stays
- * `running` — acceptable for a desktop-adjacent local server. The request-free
- * path is {@link advanceRunningJobs}(GenJobAdvancer 接缝):SaaS 多实例时由
- * 外置 worker 经 createGenJobSweep 定时驱动(见 src/genjobs.ts)。
+ * Jobs are persisted as `queued` and only reach a provider from the worker
+ * path ({@link advanceRunningJobs}). Leases make concurrent workers/reads safe;
+ * stale rows are requeued or failed instead of staying `running` forever.
  */
 export class ImageGenService implements GenJobAdvancer {
   private applyBinding: ReturnType<typeof createEntityImageBindingApplier> | null
@@ -295,7 +305,7 @@ export class ImageGenService implements GenJobAdvancer {
 
     const briefPrompt = brief ? composeImageBrief(brief, rawPrompt) : undefined
     const composedPrompt = targetAssetType === 'character_avatar'
-      ? `${briefPrompt ?? rawPrompt.trim()}\n构图:肩部以上的人物头像,面部占据画面主体,清晰呈现五官、脸型、发型与辨识特征,不要生成全身像。避免前景道具、装饰物或大面积发饰遮挡面部，五官与辨识特征须完整可见。`
+      ? `${briefPrompt ?? rawPrompt.trim()}\n构图:肩部以上的角色头像,面部占据画面主体,清晰呈现五官、脸型、发型与辨识特征,不要生成全身像。避免前景道具、装饰物或大面积发饰遮挡面部，五官与辨识特征须完整可见。`
       : briefPrompt
     let mask: { mimeType: string; data: Buffer } | undefined
     if (maskAssetId) {
@@ -328,21 +338,6 @@ export class ImageGenService implements GenJobAdvancer {
       ...(binding ? { binding } : {}),
     }
 
-    const request: ImageGenRequest = {
-      ...(model ? { model } : {}),
-      prompt: composedPrompt ?? rawPrompt,
-      ...(negativePrompt ? { negativePrompt } : {}),
-      mode,
-      size: { width, height },
-      references,
-      ...(mask ? { mask } : {}),
-      ...(seed !== undefined ? { seed } : {}),
-      ...(quality ? { quality } : {}),
-      n,
-      options,
-      ...(referenceUrls ? { referenceUrls } : {}),
-    }
-
     const now = Date.now()
     const jobId = createId('imgjob')
     await this.deps.db.insert(imageGenJobs).values({
@@ -350,40 +345,27 @@ export class ImageGenService implements GenJobAdvancer {
       dramaId,
       provider: provider.id,
       model: model ?? null,
-      status: 'running',
+      status: 'queued',
+      attempt: 0,
+      leaseUntil: now,
       requestJson: persisted,
       createdAt: now,
       updatedAt: now,
     })
-
-    try {
-      const result = await provider.generate(request)
-      if (result.kind === 'pending') {
-        await this.deps.db
-          .update(imageGenJobs)
-          .set({ providerTaskId: result.providerTaskId, updatedAt: Date.now() })
-          .where(eq(imageGenJobs.id, jobId))
-      } else {
-        await this.finalizeJob(jobId, result)
-      }
-    } catch (err) {
-      const code = isImageGenError(err) ? err.code : 'PROVIDER_ERROR'
-      await this.deps.db
-        .update(imageGenJobs)
-        .set({ status: 'failed', errorCode: code, errorMessage: err instanceof Error ? err.message : String(err), updatedAt: Date.now() })
-        .where(and(eq(imageGenJobs.id, jobId), eq(imageGenJobs.status, 'running')))
-    }
     return toDto((await this.getRow(dramaId, jobId))!)
   }
 
-  /** Read one job, advancing an async job one poll step if still running. */
+  /** Read one job. Running/finalizing jobs may advance one guarded step. */
   async getJob(dramaId: string, jobId: string): Promise<JobDto | null> {
     const row = await this.getRow(dramaId, jobId)
     if (!row) return null
-    return toDto(await this.syncJobIfNeeded(row))
+    if (row.status === 'running' || row.status === 'finalizing') {
+      return toDto(await this.advanceJob(row))
+    }
+    return toDto(row)
   }
 
-  /** Recent jobs for a drama; running async jobs get a lazy poll each. */
+  /** Recent jobs for a drama; active jobs get one guarded advance each. */
   async listJobs(dramaId: string, limit: number): Promise<JobDto[]> {
     const rows = await this.deps.db
       .select()
@@ -391,78 +373,398 @@ export class ImageGenService implements GenJobAdvancer {
       .where(eq(imageGenJobs.dramaId, dramaId))
       .orderBy(desc(imageGenJobs.createdAt))
       .limit(limit)
-    const synced = await Promise.all(rows.map((row) => this.syncJobIfNeeded(row)))
+    const synced = [...rows]
+    await runWithConcurrency(
+      rows.map((row, index) => ({ row, index })),
+      2,
+      async ({ row, index }) => {
+        try {
+          synced[index] = await this.advanceJob(row)
+        } catch (err) {
+          console.error('[imagegen] job advance failed:', err)
+        }
+      },
+    )
     return synced.map(toDto)
   }
 
-  /**
-   * GenJobAdvancer:推进全部 running 任务一步(请求外路径,worker/定时器驱动)。
-   * 与懒轮询共用 syncJobIfNeeded 的单步语义与并发守卫;返回本轮推进数。
-   */
   async advanceRunningJobs(): Promise<number> {
+    const now = Date.now()
     const rows = await this.deps.db
       .select()
       .from(imageGenJobs)
-      .where(and(eq(imageGenJobs.status, 'running'), isNotNull(imageGenJobs.providerTaskId)))
-    await Promise.all(rows.map((row) => this.syncJobIfNeeded(row)))
+      .where(
+        or(
+          and(eq(imageGenJobs.status, 'queued'), or(isNull(imageGenJobs.leaseUntil), lte(imageGenJobs.leaseUntil, now))),
+          and(
+            eq(imageGenJobs.status, 'running'),
+            isNotNull(imageGenJobs.providerTaskId),
+            or(isNull(imageGenJobs.leaseUntil), lte(imageGenJobs.leaseUntil, now)),
+          ),
+          and(
+            eq(imageGenJobs.status, 'running'),
+            isNull(imageGenJobs.providerTaskId),
+            lte(imageGenJobs.updatedAt, now - JOB_STALE_RUNNING_MS),
+          ),
+          and(eq(imageGenJobs.status, 'finalizing'), or(isNull(imageGenJobs.leaseUntil), lte(imageGenJobs.leaseUntil, now))),
+        ),
+      )
+      .limit(50)
+    await runWithConcurrency(rows, 2, async (row) => {
+      try {
+        await this.advanceJob(row)
+      } catch (err) {
+        console.error('[imagegen] job advance failed:', err)
+      }
+    })
     return rows.length
   }
 
-  /**
-   * Poll the provider once for a running async job. Transitions are guarded
-   * by UPDATE … WHERE status='running' so concurrent reads cannot finalize
-   * twice (better-sqlite3 writes are synchronous, but an await on the
-   * provider poll interleaves requests).
-   */
-  private async syncJobIfNeeded(row: JobRow): Promise<JobRow> {
-    if (row.status !== 'running' || !row.providerTaskId) return row
-    const provider = this.deps.config.providers.get(row.provider)
-    if (!provider?.checkTask) return row
-    let result: ImageGenResult
-    try {
-      result = await provider.checkTask(row.providerTaskId)
-    } catch (err) {
-      const code = isImageGenError(err) ? err.code : 'PROVIDER_ERROR'
-      await this.deps.db
-        .update(imageGenJobs)
-        .set({ status: 'failed', errorCode: code, errorMessage: err instanceof Error ? err.message : String(err), updatedAt: Date.now() })
-        .where(and(eq(imageGenJobs.id, row.id), eq(imageGenJobs.status, 'running')))
-      return (await this.getRow(row.dramaId, row.id)) ?? row
-    }
-    if (result.kind === 'completed') {
-      await this.finalizeJob(row.id, result)
-      return (await this.getRow(row.dramaId, row.id)) ?? row
-    }
+  private async advanceJob(row: JobRow): Promise<JobRow> {
+    if (row.status === 'queued') return this.startQueuedJob(row)
+    if (row.status === 'running' && row.providerTaskId) return this.pollRunningJob(row)
+    if (row.status === 'running') return this.recoverRunningWithoutTask(row)
+    if (row.status === 'finalizing') return this.recoverFinalizingJob(row)
     return row
   }
 
-  /** Terminal path: provider images → object storage + assets rows → job succeeded. */
-  private async finalizeJob(jobId: string, result: { kind: 'completed'; images: { data: Buffer; mimeType: string }[] }): Promise<void> {
-    const row = (await this.deps.db.select().from(imageGenJobs).where(eq(imageGenJobs.id, jobId)))[0]
-    if (!row || row.status !== 'running') return
-    const targetType = (row.requestJson as PersistedRequest).targetAssetType as AssetType
-    const assetIds: string[] = []
-    for (const image of result.images) {
-      const { assetId } = await storeAsset(
-        { db: this.deps.db, storage: this.deps.storage },
-        { dramaId: row.dramaId, type: targetType, buffer: image.data, mimeType: image.mimeType },
+  private async startQueuedJob(row: JobRow): Promise<JobRow> {
+    const now = Date.now()
+    const claimed = await this.deps.db
+      .update(imageGenJobs)
+      .set({
+        status: 'running',
+        attempt: row.attempt + 1,
+        leaseUntil: now + JOB_PROVIDER_TIMEOUT_MS,
+        errorCode: null,
+        errorMessage: null,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(imageGenJobs.id, row.id),
+          eq(imageGenJobs.status, 'queued'),
+          or(isNull(imageGenJobs.leaseUntil), lte(imageGenJobs.leaseUntil, now)),
+        ),
       )
-      assetIds.push(assetId)
+      .returning({ id: imageGenJobs.id })
+    if (claimed.length === 0) return (await this.getRow(row.dramaId, row.id)) ?? row
+
+    const provider = this.deps.config.providers.get(row.provider)
+    if (!provider) {
+      await this.failRunningJob(row.id, 'PROVIDER_NOT_CONFIGURED', `provider "${row.provider}" is not configured`)
+      return (await this.getRow(row.dramaId, row.id)) ?? row
     }
+
+    let request: ImageGenRequest
+    try {
+      request = await this.restoreRequest(row.dramaId, row.requestJson as PersistedRequest)
+    } catch (err) {
+      await this.failRunningJob(
+        row.id,
+        isImageGenError(err) ? err.code : 'INVALID_REQUEST',
+        err instanceof Error ? err.message : String(err),
+      )
+      return (await this.getRow(row.dramaId, row.id)) ?? row
+    }
+
+    try {
+      const result = await withTimeout(
+        provider.generate(request),
+        JOB_PROVIDER_TIMEOUT_MS,
+        `image provider "${row.provider}" timed out`,
+      )
+      if (result.kind === 'pending') {
+        await this.deps.db
+          .update(imageGenJobs)
+          .set({
+            providerTaskId: result.providerTaskId,
+            leaseUntil: null,
+            updatedAt: Date.now(),
+          })
+          .where(and(eq(imageGenJobs.id, row.id), eq(imageGenJobs.status, 'running')))
+      } else {
+        await this.finalizeJob(row.id, result)
+      }
+    } catch (err) {
+      await this.handleStartFailure(row.id, row.attempt + 1, err)
+    }
+    return (await this.getRow(row.dramaId, row.id)) ?? row
+  }
+
+  private async pollRunningJob(row: JobRow): Promise<JobRow> {
+    const now = Date.now()
+    if (row.leaseUntil !== null && row.leaseUntil > now) return row
+    const claimed = await this.deps.db
+      .update(imageGenJobs)
+      .set({ leaseUntil: now + JOB_POLL_TIMEOUT_MS, updatedAt: now })
+      .where(
+        and(
+          eq(imageGenJobs.id, row.id),
+          eq(imageGenJobs.status, 'running'),
+          eq(imageGenJobs.providerTaskId, row.providerTaskId!),
+          or(isNull(imageGenJobs.leaseUntil), lte(imageGenJobs.leaseUntil, now)),
+        ),
+      )
+      .returning({ id: imageGenJobs.id })
+    if (claimed.length === 0) return (await this.getRow(row.dramaId, row.id)) ?? row
+
+    const provider = this.deps.config.providers.get(row.provider)
+    if (!provider?.checkTask) {
+      await this.failRunningJob(row.id, 'PROVIDER_ERROR', `provider "${row.provider}" cannot poll async tasks`)
+      return (await this.getRow(row.dramaId, row.id)) ?? row
+    }
+
+    try {
+      const result: ImageGenResult = await withTimeout(
+        provider.checkTask(row.providerTaskId!),
+        JOB_POLL_TIMEOUT_MS,
+        `image provider "${row.provider}" poll timed out`,
+      )
+      if (result.kind === 'completed') {
+        await this.finalizeJob(row.id, result)
+      } else {
+        await this.deps.db
+          .update(imageGenJobs)
+          .set({
+            leaseUntil: null,
+            errorCode: null,
+            errorMessage: null,
+            updatedAt: Date.now(),
+          })
+          .where(and(eq(imageGenJobs.id, row.id), eq(imageGenJobs.status, 'running')))
+      }
+    } catch (err) {
+      await this.handlePollFailure(row.id, row.attempt, err)
+    }
+    return (await this.getRow(row.dramaId, row.id)) ?? row
+  }
+
+  private async recoverRunningWithoutTask(row: JobRow): Promise<JobRow> {
+    const now = Date.now()
+    if (row.updatedAt > now - JOB_STALE_RUNNING_MS) return row
+    const provider = this.deps.config.providers.get(row.provider)
+    if (provider?.capabilities.execution === 'async') {
+      await this.failRunningJob(
+        row.id,
+        'SUBMIT_UNKNOWN',
+        `provider "${row.provider}" may have accepted the job but no task id was recorded`,
+      )
+    } else if (row.attempt >= JOB_MAX_ATTEMPTS) {
+      await this.failRunningJob(row.id, 'JOB_STALLED', 'generation stopped before producing a result')
+    } else {
+      await this.deps.db
+        .update(imageGenJobs)
+        .set({
+          status: 'queued',
+          leaseUntil: now + retryDelayMs(row.attempt),
+          errorCode: 'JOB_RETRY',
+          errorMessage: 'generation was interrupted; requeued',
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(imageGenJobs.id, row.id),
+            eq(imageGenJobs.status, 'running'),
+            isNull(imageGenJobs.providerTaskId),
+          ),
+        )
+    }
+    return (await this.getRow(row.dramaId, row.id)) ?? row
+  }
+
+  private async recoverFinalizingJob(row: JobRow): Promise<JobRow> {
+    const now = Date.now()
+    if (row.leaseUntil !== null && row.leaseUntil > now) return row
+    if (row.providerTaskId) {
+      await this.deps.db
+        .update(imageGenJobs)
+        .set({ status: 'running', leaseUntil: now, updatedAt: now })
+        .where(and(eq(imageGenJobs.id, row.id), eq(imageGenJobs.status, 'finalizing')))
+    } else {
+      await this.deps.db
+        .update(imageGenJobs)
+        .set({
+          status: 'failed',
+          leaseUntil: null,
+          errorCode: 'FINALIZE_INTERRUPTED',
+          errorMessage: 'finalization was interrupted; rerun the job',
+          updatedAt: now,
+        })
+        .where(and(eq(imageGenJobs.id, row.id), eq(imageGenJobs.status, 'finalizing')))
+    }
+    return (await this.getRow(row.dramaId, row.id)) ?? row
+  }
+
+  private async handleStartFailure(jobId: string, attempt: number, err: unknown): Promise<void> {
+    const code = err instanceof JobTimeoutError
+      ? 'PROVIDER_TIMEOUT'
+      : isImageGenError(err)
+        ? err.code
+        : 'PROVIDER_ERROR'
+    const message = err instanceof Error ? err.message : String(err)
+    const now = Date.now()
+    if (isTransientJobError(err) && attempt < JOB_MAX_ATTEMPTS) {
+      await this.deps.db
+        .update(imageGenJobs)
+        .set({
+          status: 'queued',
+          leaseUntil: now + retryDelayMs(attempt),
+          errorCode: code,
+          errorMessage: message,
+          updatedAt: now,
+        })
+        .where(and(eq(imageGenJobs.id, jobId), eq(imageGenJobs.status, 'running')))
+    } else {
+      await this.failRunningJob(jobId, code, message)
+    }
+  }
+
+  private async handlePollFailure(jobId: string, attempt: number, err: unknown): Promise<void> {
+    const code = err instanceof JobTimeoutError
+      ? 'PROVIDER_TIMEOUT'
+      : isImageGenError(err)
+        ? err.code
+        : 'PROVIDER_ERROR'
+    const message = err instanceof Error ? err.message : String(err)
+    const now = Date.now()
+    if (isTransientJobError(err) && attempt + 1 < JOB_MAX_ATTEMPTS) {
+      await this.deps.db
+        .update(imageGenJobs)
+        .set({
+          attempt: attempt + 1,
+          leaseUntil: now + retryDelayMs(attempt + 1),
+          errorCode: code,
+          errorMessage: message,
+          updatedAt: now,
+        })
+        .where(and(eq(imageGenJobs.id, jobId), eq(imageGenJobs.status, 'running')))
+    } else {
+      await this.failRunningJob(jobId, code, message)
+    }
+  }
+
+  private async failRunningJob(jobId: string, code: string, message: string): Promise<void> {
     await this.deps.db
       .update(imageGenJobs)
-      .set({ status: 'succeeded', assetIdsJson: assetIds, updatedAt: Date.now() })
+      .set({
+        status: 'failed',
+        leaseUntil: null,
+        errorCode: code,
+        errorMessage: message,
+        updatedAt: Date.now(),
+      })
       .where(and(eq(imageGenJobs.id, jobId), eq(imageGenJobs.status, 'running')))
-    // 实体图片绑定:完成即回填(更新字段 + 回收旧图 + SSE 广播),与谁发起、
-    // 谁推进本 job 无关。回填失败不拖垮已成功的 job——资产已在库,可重试绑定。
-    const binding = (row.requestJson as PersistedRequest).binding
-    const firstAsset = assetIds[0]
-    if (binding && firstAsset && this.applyBinding) {
-      try {
-        await this.applyBinding(row.dramaId, binding, firstAsset)
-      } catch (err) {
-        console.error('[imagegen] binding apply failed:', err)
+  }
+
+  private async restoreRequest(dramaId: string, persisted: PersistedRequest): Promise<ImageGenRequest> {
+    const references: { mimeType: string; data: Buffer }[] = []
+    for (const assetId of persisted.referenceAssetIds) {
+      const row = (await this.deps.db.select().from(assets).where(eq(assets.id, assetId)))[0]
+      const data = row ? await this.deps.storage.get(assetId) : null
+      if (!row || data === null) {
+        throw new ImageGenError('INVALID_REQUEST', `reference asset unavailable: ${assetId}`)
       }
+      references.push({ mimeType: row.mimeType, data })
+    }
+
+    let mask: { mimeType: string; data: Buffer } | undefined
+    if (persisted.maskAssetId) {
+      const row = (await this.deps.db.select().from(assets).where(eq(assets.id, persisted.maskAssetId)))[0]
+      const data = row ? await this.deps.storage.get(persisted.maskAssetId) : null
+      if (!row || data === null) {
+        throw new ImageGenError('INVALID_REQUEST', `mask asset unavailable: ${persisted.maskAssetId}`)
+      }
+      mask = { mimeType: row.mimeType, data }
+    }
+
+    const referenceUrls = this.deps.config.publicBaseUrl
+      ? persisted.referenceAssetIds.map(
+          (id) => `${this.deps.config.publicBaseUrl}/api/dramas/${encodeURIComponent(dramaId)}/assets/${id}`,
+        )
+      : undefined
+
+    return {
+      ...(persisted.model ? { model: persisted.model } : {}),
+      prompt: persisted.composedPrompt ?? persisted.prompt,
+      ...(persisted.negativePrompt ? { negativePrompt: persisted.negativePrompt } : {}),
+      mode: persisted.mode,
+      size: persisted.size,
+      references,
+      ...(mask ? { mask } : {}),
+      ...(persisted.seed !== undefined ? { seed: persisted.seed } : {}),
+      ...(persisted.quality ? { quality: persisted.quality } : {}),
+      n: persisted.n,
+      options: persisted.options,
+      ...(referenceUrls ? { referenceUrls } : {}),
+    }
+  }
+
+  private async finalizeJob(
+    jobId: string,
+    result: { kind: 'completed'; images: { data: Buffer; mimeType: string }[] },
+  ): Promise<void> {
+    const now = Date.now()
+    const claimed = await this.deps.db
+      .update(imageGenJobs)
+      .set({ status: 'finalizing', leaseUntil: now + JOB_FINALIZE_LEASE_MS, updatedAt: now })
+      .where(and(eq(imageGenJobs.id, jobId), eq(imageGenJobs.status, 'running')))
+      .returning({ id: imageGenJobs.id })
+    if (claimed.length === 0) return
+
+    const row = (await this.deps.db.select().from(imageGenJobs).where(eq(imageGenJobs.id, jobId)))[0]
+    if (!row) return
+    const targetType = (row.requestJson as PersistedRequest).targetAssetType as AssetType
+
+    try {
+      const assetIds: string[] = []
+      for (const [index, image] of result.images.entries()) {
+        const { assetId } = await storeAsset(
+          { db: this.deps.db, storage: this.deps.storage },
+          {
+            dramaId: row.dramaId,
+            type: targetType,
+            buffer: image.data,
+            mimeType: image.mimeType,
+            assetId: derivedAssetId(jobId, `image:${index}`),
+          },
+        )
+        assetIds.push(assetId)
+      }
+      const finished = await this.deps.db
+        .update(imageGenJobs)
+        .set({
+          status: 'succeeded',
+          assetIdsJson: assetIds,
+          leaseUntil: null,
+          errorCode: null,
+          errorMessage: null,
+          updatedAt: Date.now(),
+        })
+        .where(and(eq(imageGenJobs.id, jobId), eq(imageGenJobs.status, 'finalizing')))
+        .returning({ id: imageGenJobs.id })
+      if (finished.length === 0) return
+
+      const binding = (row.requestJson as PersistedRequest).binding
+      const firstAsset = assetIds[0]
+      if (binding && firstAsset && this.applyBinding) {
+        try {
+          await this.applyBinding(row.dramaId, binding, firstAsset)
+        } catch (err) {
+          console.error('[imagegen] binding apply failed:', err)
+        }
+      }
+    } catch (err) {
+      await this.deps.db
+        .update(imageGenJobs)
+        .set({
+          status: 'failed',
+          leaseUntil: null,
+          errorCode: 'FINALIZE_ERROR',
+          errorMessage: err instanceof Error ? err.message : String(err),
+          updatedAt: Date.now(),
+        })
+        .where(and(eq(imageGenJobs.id, jobId), eq(imageGenJobs.status, 'finalizing')))
     }
   }
 

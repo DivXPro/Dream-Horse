@@ -10,7 +10,7 @@ describe('EntityEmptyState', () => {
       <EntityEmptyState
         kind="character"
         title="角色，从这里登场"
-        description="创建角色，记录形象与人物小传。"
+        description="创建角色，记录形象与角色小传。"
         actionLabel="新建角色"
         onAction={onAction}
       />,

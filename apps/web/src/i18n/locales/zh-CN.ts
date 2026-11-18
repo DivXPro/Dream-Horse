@@ -20,7 +20,7 @@ export const zhCN = {
       modules: '剧目模块导航',
       backToDramas: '返回所有剧目',
       script: '写作',
-      characters: '人物',
+      characters: '角色',
       locations: '场地',
       props: '道具',
       worldview: '世界观',
@@ -159,7 +159,7 @@ export const zhCN = {
   agent: {
     openChat: 'Dream Loom（织梦机）',
     chat: {
-      greeting: '我是 Dream Loom（织梦机）,你的创作搭档。可以一起梳理故事、打磨人物、修改场景和对白,也能设计分镜和镜头。',
+      greeting: '我是 Dream Loom（织梦机）,你的创作搭档。可以一起梳理故事、打磨角色、修改场景和对白,也能设计分镜和镜头。',
       connectionError: '连接中断,请重试。',
       attachmentFallback: '附件',
       loadSession: '加载会话…',
@@ -272,7 +272,7 @@ export const zhCN = {
       failed: '{{resource}}操作失败',
       targetName: '{{name}}',
       resource: {
-        character: '人物',
+        character: '角色',
         location: '场地',
         prop: '道具',
         worldSetting: '世界观',
@@ -291,10 +291,10 @@ export const zhCN = {
     },
     toolRunning: '执行中…',
     tool: {
-      listCharacters: '查询人物',
-      getCharacter: '查看人物',
-      upsertCharacter: '保存人物',
-      deleteCharacter: '删除人物',
+      listCharacters: '查询角色',
+      getCharacter: '查看角色',
+      upsertCharacter: '保存角色',
+      deleteCharacter: '删除角色',
       listLocations: '查询场地',
       upsertLocation: '保存场地',
       deleteLocation: '删除场地',
@@ -323,7 +323,7 @@ export const zhCN = {
       updateBlock: '改写剧本块',
       updateBlockRange: '改写选中片段',
       deleteBlock: '删除剧本块',
-      createCharacterCue: '创建人物台词',
+      createCharacterCue: '创建角色台词',
       setSceneOmitted: '更新 OMITTED 标记',
       moveBlock: '移动剧本块',
       getShotsByScene: '查看分镜',
@@ -332,8 +332,8 @@ export const zhCN = {
       updateStoryboardShot: '更新分镜',
       deleteStoryboardShot: '删除分镜',
       deleteStoryboardShots: '清空分镜',
-      upsertCharacterRelation: '保存人物关系',
-      deleteCharacterRelation: '删除人物关系',
+      upsertCharacterRelation: '保存角色关系',
+      deleteCharacterRelation: '删除角色关系',
       upsertLocationRelation: '保存场地关系',
       deleteLocationRelation: '删除场地关系',
       listSessionAttachments: '查询附件',
@@ -343,8 +343,8 @@ export const zhCN = {
     toolSummary: {
       done: '完成',
       failedWithMessage: '失败:{{message}}',
-      characterCount: '共 {{count}} 个人物',
-      characterList: '共 {{count}} 个人物:{{firstName}} 等',
+      characterCount: '共 {{count}} 个角色',
+      characterList: '共 {{count}} 个角色:{{firstName}} 等',
       locations: '共 {{count}} 个场地',
       props: '共 {{count}} 个道具',
       worldSettings: '共 {{count}} 条世界观',
@@ -371,7 +371,7 @@ export const zhCN = {
       remove: '移除 {{name}}',
     },
     toolError: {
-      unknownMention: '分镜描述里 @{{names}} 不在人物字典中——先用 append_blocks / create_character_cue 或 upsert_character 建好人物再写(先建后用)',
+      unknownMention: '分镜描述里 @{{names}} 不在角色字典中——先用 append_blocks / create_character_cue 或 upsert_character 建好角色再写(先建后用)',
       /** 渲染侧连接多名 {{names}} 名单用(i18next 数组插值只给默认逗号)。 */
       nameJoiner: '、@',
       rollBudgetExceeded: 'create_production_shots failed: 分镜总时长 {{totalSec}}s 超过胶片预算 {{budgetSec}}s',
@@ -412,7 +412,7 @@ export const zhCN = {
     },
     mentionCard: {
       ageUnit: '{{age}}岁',
-      bioFallback: '暂无人物小传…',
+      bioFallback: '暂无角色小传…',
       descriptionFallback: '暂无描述…',
       locationDescriptionFallback: '暂无场地描述…',
       uncategorized: '未分类',
@@ -427,7 +427,7 @@ export const zhCN = {
       multiViewSubmitFailed: '多视角生成任务提交失败',
       retryLater: '请稍后重试',
       propUploadFailed: '道具图片上传失败，请重试',
-      deletedCharacter: '该人物已被删除',
+      deletedCharacter: '该角色已被删除',
       deletedLocation: '该场景已被删除',
       deletedProp: '该道具已被删除',
     },
@@ -442,7 +442,7 @@ export const zhCN = {
       scenes: '场次数',
       shots: '分镜数',
       chars: '字数',
-      characters: '人物',
+      characters: '角色',
       locations: '场地',
       configTitle: '格式配置',
       sceneNumber: '场号',
@@ -516,7 +516,7 @@ export const zhCN = {
       rename: '重命名',
       deleteThis: '删除本集',
       deleteTitle: '删除剧集',
-      deleteDetail: '该集的全部场次与内容将被删除,且不可恢复。人物与场地不受影响。',
+      deleteDetail: '该集的全部场次与内容将被删除,且不可恢复。角色与场地不受影响。',
     },
   },
   entity: {
@@ -539,7 +539,7 @@ export const zhCN = {
         prop: '删除道具',
       },
       subtitle: {
-        character: '修改角色信息和人物设定',
+        character: '修改角色信息和角色设定',
         location: '修改场地信息和描述',
         prop: '修改道具信息和描述',
       },
@@ -549,7 +549,7 @@ export const zhCN = {
         prop: '道具名称',
       },
       bioLabel: {
-        character: '人物小传',
+        character: '角色小传',
         location: '场地描述',
         prop: '道具描述',
       },
@@ -563,7 +563,7 @@ export const zhCN = {
       ageLabel: '年龄',
       occupationLabel: '职业/身份',
       appearanceLabel: '形象描述',
-      appearanceHint: '外貌、气质等外形设定,与人物小传相互独立',
+      appearanceHint: '外貌、气质等外形设定,与角色小传相互独立',
       relationsHeading: '关系',
       relationTargetLabel: {
         character: '对方角色',
@@ -619,7 +619,7 @@ export const zhCN = {
       rerollMainImage: '重抽{{label}}',
       deletePortraitTitle: '删除形象图(定妆照保留)',
       deleteScoutTitle: '删除堪景图(多视角一并删除)',
-      rerollPortraitTitle: '以人物形象提示词重抽形象图',
+      rerollPortraitTitle: '以角色形象提示词重抽形象图',
       rerollScoutTitle: '重新生成堪景图(多视角保留)',
       deleteThreeView: '删除三视图',
       deleteThreeViewTitle: '删除三视图(定妆照保留)',
@@ -702,7 +702,7 @@ export const zhCN = {
         },
         character: {
           title: '角色，从这里登场',
-          description: '创建角色，记录形象、小传与服化道，让故事中的人物逐渐清晰。',
+          description: '创建角色，记录形象、小传与服化道，让故事中的角色逐渐清晰。',
         },
         prop: {
           title: '让小物件也有故事',
@@ -742,8 +742,8 @@ export const zhCN = {
             content: '这个世界区别于现实的关键规则与边界。',
           },
           relationOrder: {
-            name: '人物关系秩序',
-            content: '身份、权力、家族或利益关系如何约束人物。',
+            name: '角色关系秩序',
+            content: '身份、权力、家族或利益关系如何约束角色。',
           },
           eraConstraints: {
             name: '时代与场景约束',
@@ -810,7 +810,7 @@ export const zhCN = {
   production: {
     prereq: {
       locationBound: '绑定场景地点',
-      characterAvatars: '出场人物缺形象图:{{names}}',
+      characterAvatars: '出场角色缺形象图:{{names}}',
       needShot: '至少一个制片分镜',
       needShotImage: '至少一个分镜有分镜图',
       segmentTooShort: '存在不足 {{sec}}s 的分镜段',
@@ -878,7 +878,7 @@ export const zhCN = {
     toolbar: {
       label: '制片工具',
       kind: {
-        character: '人物',
+        character: '角色',
         prop: '道具',
         location: '场地',
       },
@@ -950,7 +950,7 @@ export const zhCN = {
       imageAspectRatio: '图片生成画幅',
       imageInput: '图片',
       textInput: '文本',
-      characterInput: '人物',
+      characterInput: '角色',
       locationInput: '场地',
       propInput: '道具',
       addReference: '添加参考图',
@@ -1038,7 +1038,7 @@ export const zhCN = {
     },
     agent: {
       smartShots:
-        '请阅读当前场景剧本与该场已有剧本分镜（若有），参考两者自动拆分画面分镜并追加到当前制片胶片（episodeId: {{episodeId}}，sceneId: {{sceneId}}，rollId: {{rollId}}）。已有分镜优先作为拆分基准；本卷总时长 {{budgetSec}} 秒，每段至少 1 秒，追加分镜后总时长不得超过预算；同一人物的对白尽量完整保留在本卷内，不在边界切断，超长对白在本卷内拆成两段；人物使用字典中已有的 @真名。',
+        '请阅读当前场景剧本与该场已有剧本分镜（若有），参考两者自动拆分画面分镜并追加到当前制片胶片（episodeId: {{episodeId}}，sceneId: {{sceneId}}，rollId: {{rollId}}）。已有分镜优先作为拆分基准；本卷总时长 {{budgetSec}} 秒，每段至少 1 秒，追加分镜后总时长不得超过预算；同一角色的对白尽量完整保留在本卷内，不在边界切断，超长对白在本卷内拆成两段；角色使用字典中已有的 @真名。',
     },
     shootPrompt: {
       withStyle: '{{heading}},{{duration}}s,{{style}}风格',
@@ -1294,7 +1294,7 @@ export const zhCN = {
       uploadImage: '上传图片',
       imageFailed: '画面生成失败',
       videoFailed: '视频生成失败',
-      genWithRefs: '以场地与出场人物图片为参考生成镜头画面',
+      genWithRefs: '以场地与出场角色图片为参考生成镜头画面',
       genComing: 'AI 生成即将上线',
       generating: '生成中…',
       generate: '生成',
@@ -1340,7 +1340,7 @@ export const zhCN = {
     buildFilmBlueprint: '先搭全片蓝图',
     buildSeriesOutline: '先搭分集大纲',
     blueprintHint: '把整部电影的起承转合拆成若干叙事节拍。时间码只作节奏参考，不会提前生成场次卡。',
-    outlineHint: '先把每一集要讲的故事写成大纲：本集发生什么、人物关系怎么变、最后停在哪里。',
+    outlineHint: '先把每一集要讲的故事写成大纲：本集发生什么、角色关系怎么变、最后停在哪里。',
     openFilmBlueprint: '打开全片蓝图',
     openSeriesOutline: '打开分集大纲',
     filmNote: '蓝图不是关卡。从剧本开始，也可以随时回来补全片节拍；从蓝图开始，也可以直接写。',
@@ -1368,7 +1368,7 @@ export const zhCN = {
       durationUnit: '分钟',
       openScript: '进入剧本',
       synopsis: '本集故事',
-      synopsisPlaceholder: '## 本集开端\n\n写清本集发生什么、人物关系如何变化…\n\n- 关键转折\n- 结尾悬念',
+      synopsisPlaceholder: '## 本集开端\n\n写清本集发生什么、角色关系如何变化…\n\n- 关键转折\n- 结尾悬念',
       read: '阅读',
       editContent: '编辑本集大纲',
       empty: '还没有写下本集大纲，点击这里开始。',
@@ -1405,7 +1405,7 @@ export const zhCN = {
       logline: '故事承诺 · 一句话',
       loglinePlaceholder: '用一句话说清这部电影的钩子…',
       synopsis: '全片概述（可选）',
-      synopsisPlaceholder: '补充整片的起承转合与人物弧光…',
+      synopsisPlaceholder: '补充整片的起承转合与角色弧光…',
       runtime: '目标时长（分钟）',
       beats: '幕与节拍',
       beatCount: '{{count}} 个节拍',
@@ -1421,7 +1421,7 @@ export const zhCN = {
       moveDown: '下移节拍',
       deleteBeat: '删除节拍',
       beatSummary: '节拍概述',
-      beatSummaryPlaceholder: '这个节拍发生了什么，人物做出了什么选择…',
+      beatSummaryPlaceholder: '这个节拍发生了什么，角色做出了什么选择…',
       beatType: '节拍类型',
       beatTypePlaceholder: '开场 / 催化 / 中点',
       approxMinute: '约第几分钟',
@@ -1469,7 +1469,7 @@ export const zhCN = {
       deleteEntry: '删除剧目',
       deleteTitle: '删除剧目',
       deleteDescription:
-        '该剧目的全部剧集、场次、人物、场地、分镜与素材将被删除，且不可恢复。请输入剧目名称以确认。',
+        '该剧目的全部剧集、场次、角色、场地、分镜与素材将被删除，且不可恢复。请输入剧目名称以确认。',
       nameLabel: '剧目名称',
       namePlaceholder: '请输入剧目名称',
       nameMismatch: '名称不一致,请重新输入。',
@@ -1507,7 +1507,7 @@ export const zhCN = {
     resources: {
       title: '视频资源',
       description:
-        '人物主体在首次开拍时按需注册；保存人物/造型不会调用 Provider。上传 5–30 秒干净人声可创建音色。',
+        '角色主体在首次开拍时按需注册；保存角色/造型不会调用 Provider。上传 5–30 秒干净人声可创建音色。',
       subject: '主体',
       subjectNeedsImages: '需要形象图 + 定妆图（或三视图）',
       subjectHint: '需要至少 2 张角色图（形象图 + 定妆图/三视图）。',
@@ -1598,7 +1598,7 @@ export const zhCN = {
         registering: '注册中',
         failed: '注册失败',
         retry: '重试注册',
-        providerUnavailable: '当前 Provider 不支持人物主体，开拍将使用普通参考图。',
+        providerUnavailable: '当前 Provider 不支持角色主体，开拍将使用普通参考图。',
         noLook: '尚无默认造型。',
         needsImages: '至少需要两张图片才能注册主体，开拍将使用普通参考图。',
       },

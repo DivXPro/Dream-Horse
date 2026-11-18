@@ -175,7 +175,7 @@ function rollBody(overrides: Record<string, unknown> = {}) {
   }
 }
 
-test('Agent 按整卷提示词动态选人物道具,保留场地锚点且 IDs/labels 同序', async () => {
+test('Agent 按整卷提示词动态选角色道具,保留场地锚点且 IDs/labels 同序', async () => {
   const locationAsset = await seedEntityImage('location', 'video_location_dynamic', '旧码头')
   const characterAsset = await seedEntityImage('character', 'video_character_dynamic', '阿黎')
   const propAsset = await seedEntityImage('prop', 'video_prop_dynamic', '青铜罗经')
@@ -184,7 +184,7 @@ test('Agent 按整卷提示词动态选人物道具,保留场地锚点且 IDs/la
       characterIds: ['video_character_dynamic'],
       locationIds: ['video_location_dynamic'],
       propIds: ['video_prop_dynamic'],
-      note: '整卷提示词包含人物与道具',
+      note: '整卷提示词包含角色与道具',
     }),
     textStep('已提交'),
   ]).createAgentJob(WS, rollBody({
@@ -205,7 +205,7 @@ test('Agent 按整卷提示词动态选人物道具,保留场地锚点且 IDs/la
     '角色「阿黎」形象图',
     '道具「青铜罗经」设定图',
   ])
-  expect(request.brief.note).toBe('整卷提示词包含人物与道具')
+  expect(request.brief.note).toBe('整卷提示词包含角色与道具')
   expect(request.brief.characters).toEqual([
     { characterId: 'video_character_dynamic', name: '阿黎', avatarAssetId: characterAsset },
   ])
@@ -530,7 +530,7 @@ const VIDEO_PLANNER_SYSTEM_ZH = [
   '- 先调用 list_characters / list_locations / list_props 查看实体(可只查相关类别)。',
   '- 只选提示词或时间轴明确出现、或指代能唯一对应的实体;没有把握就不选。',
   '- 不存在的实体不要编造;实体缺少图片时仍提交,由系统记录缺少参考图。',
-  '- 把用户提示词规范化为一段连贯的创作提示词:保留人物姓名、外观/造型要点、运镜与时间轴顺序;不新增剧本外事件。',
+  '- 把用户提示词规范化为一段连贯的创作提示词:保留角色姓名、外观/造型要点、运镜与时间轴顺序;不新增剧本外事件。',
   '- 为引用的素材写明用途与作用范围;提交相关实体 id、造型意图和素材用途。',
   '- 不要改写时间轴、首帧、尾帧或关键帧;不要输出 Provider JSON 或模型参数;一次任务只调用一次 submit_video_job。',
 ].join('\n')

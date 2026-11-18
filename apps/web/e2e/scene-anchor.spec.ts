@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 /**
- * 场景锚点深链(真实 server + web):人物抽屉「出场场次」→ 跳到对应集对应场,
+ * 场景锚点深链(真实 server + web):角色抽屉「出场场次」→ 跳到对应集对应场,
  * 编辑器滚动到该场、光标落进场标题(大纲跟随标记当前场),hash 保留 sceneId,
  * 刷新后深链重新定位。
  *

@@ -106,7 +106,7 @@ export function scriptRewriteRoutes(app: FastifyInstance) {
       `指令:${clip(body.instruction, MAX_INSTRUCTION_CHARS)}`,
       `剧集:${contextText(context['episodeTitle'])}`,
       `场景:${contextText(context['sceneHeading'])}`,
-      `出场人物:${characterLines(context['characters']).join(';')}`,
+      `出场角色:${characterLines(context['characters']).join(';')}`,
       `前文:\n${stringList(context['prevBlocks']).join('\n')}`,
       `后文:\n${stringList(context['nextBlocks']).join('\n')}`,
       `块类型:${contextText(selection.blockType)}`,

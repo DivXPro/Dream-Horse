@@ -1,6 +1,6 @@
 ---
 name: character-appearance
-description: Use when 用户要求生成、完善或重写人物形象描述/外貌设定（捏脸），或依据剧本、故事为人物定妆。从剧作取材，按九维度展开为具体、有辨识度、可稳定复现的视觉描述，并正确写入 appearance / stylingNote 等字段。 / Use when the user asks to generate, refine, or rewrite a character appearance description (facial design), or to establish a character's look from a screenplay or story. Draw from the drama, expand across nine dimensions into concrete, distinctive, reproducible visual descriptions, and write them correctly into fields such as appearance / stylingNote.
+description: Use when 用户要求生成、完善或重写角色形象描述/外貌设定（捏脸），或依据剧本、故事为角色定妆。从剧作取材，按九维度展开为具体、有辨识度、可稳定复现的视觉描述，并正确写入 appearance / stylingNote 等字段。 / Use when the user asks to generate, refine, or rewrite a character appearance description (facial design), or to establish a character's look from a screenplay or story. Draw from the drama, expand across nine dimensions into concrete, distinctive, reproducible visual descriptions, and write them correctly into fields such as appearance / stylingNote.
 metadata:
   version: "1.0.0"
 ---
@@ -18,7 +18,7 @@ Turn the characters in a drama into concrete, filmable, reproducible visual imag
 3. Translate narrative information into visual decisions: personality and fate set the base of bone structure and presence; identity and occupation determine makeup and posture; era and region set the baseline for the face and hairstyle. Expand dimension by dimension; the quality bar is in dimensions.en.md.
 4. Before writing, read the [Fields and Tools Guide](references/system-operation.en.md) and map each dimension onto appearance / stylingNote / standalone fields according to the mapping.
 5. Write with `upsert_character`; when substantive content already exists, only add to it — never overwrite — and pass only the fields being changed.
-6. Use `generate_character_image` only when the user explicitly asks for an image. The base character image does not carry styling; the character reference sheet automatically incorporates stylingNote. Do not manually write back the assetId after completion.
+6. Use `generate_character_image` only when the user explicitly asks for an image. The base character image does not carry styling; the character reference sheet automatically incorporates the default look's stylingNote. Do not manually write back the assetId or manage look-asset links after completion.
 
 ## Quick Reference
 

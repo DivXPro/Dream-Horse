@@ -355,26 +355,38 @@ const CHARACTER_GENDER_LABELS: Record<CharacterGender, string> = {
 export const characterGenderLabel = (gender: CharacterGender): string =>
   CHARACTER_GENDER_LABELS[gender] ?? gender
 
+export const CharacterLookAssetSchema = z.object({
+  assetId: z.string(),
+  role: z.enum(['frontal', 'reference', 'three_view']),
+  sortOrder: z.number().int().min(0),
+}).strict()
+
+export const CharacterLookSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  stylingNote: z.string().optional(),
+  isDefault: z.boolean(),
+  assets: z.array(CharacterLookAssetSchema),
+}).strict()
+export type CharacterLook = z.infer<typeof CharacterLookSchema>
+export type CharacterLookAsset = z.infer<typeof CharacterLookAssetSchema>
+
 export const CharacterSchema = z.object({
   id: CharacterIdSchema,
   name: z.string(),
   color: z.string(),
   avatarAssetId: z.string().optional(),
   bio: z.string().optional(),
-  /** 形象描述 — physical appearance, as opposed to bio (人物小传). */
+  /** 形象描述 — physical appearance, as opposed to bio (角色小传). */
   appearance: z.string().optional(),
-  /** 服化道描述 — 妆造/服装/配饰/整体造型风格(Laper「服化道提示词」). */
-  stylingNote: z.string().optional(),
-  /** 定妆照/服化道参考图 asset id. */
-  stylingAssetId: z.string().optional(),
-  /** 三视图 asset id — 以定妆照为参考图派生,与 stylingAssetId 配对保留。 */
-  stylingThreeViewAssetId: z.string().optional(),
+  /** 当前默认造型；服化道描述与造型图片只在造型数据中维护。 */
+  look: CharacterLookSchema.optional(),
   age: z.number().optional(),
   gender: z.enum(['male', 'female', 'other']).optional(),
   /** 职业/身份. */
   occupation: z.string().optional(),
   createdAt: z.number(),
-})
+}).strict()
 export type Character = z.infer<typeof CharacterSchema>
 
 export const LocationSchema = z
@@ -446,8 +458,8 @@ export type Shot = z.infer<typeof ShotSchema>
  * script-side `Shot` — a different role's view of the scene. Created blank or
  * referencing a script shot (`sourceShotId` is provenance only, never synced).
  * Each production shot's text yields its own storyboard image
- * (`imageAssetId`); canvas coordinates are optional and fall back to the
- * flow's auto layout.
+ * (`imageAssetId`); canvas node positions live on the owning
+ * `ProductionRoll.nodePositions`, never on the shot.
  */
 export const ProductionShotSchema = z.object({
   id: ProductionShotIdSchema,
@@ -465,8 +477,6 @@ export const ProductionShotSchema = z.object({
   durationMs: z.number().optional(),
   /** 该分镜的分镜图。 */
   imageAssetId: z.string().optional(),
-  canvasX: z.number().optional(),
-  canvasY: z.number().optional(),
   /** 创建时引用的剧本分镜,仅溯源,不联动。 */
   sourceShotId: ShotIdSchema.optional(),
   createdAt: z.number(),
@@ -494,7 +504,7 @@ export const ProductionImageNodeSchema = z.object({
   imageVersionAssetIds: z.array(z.string()).optional(),
   /** 显式引用的其他图片节点产物;生成时作为 image-to-image 参考。 */
   referenceAssetIds: z.array(z.string()).optional(),
-  /** 画布连线接入的源节点 id(图片/人物/场地/道具);生成时解析为实际参考图。 */
+  /** 画布连线接入的源节点 id(图片/角色/场地/道具);生成时解析为实际参考图。 */
   referenceNodeIds: z.array(z.string()).optional(),
   createdAt: z.number(),
   /** Legacy display/edit timestamp; not an async operation guard. */
@@ -512,7 +522,7 @@ export const ProductionTextNodeSchema = z.object({
   text: z.string(),
   /** TXT/MD 两种编辑与展示模式。 */
   format: z.enum(['plain', 'markdown']).optional(),
-  /** 画布连线接入的源节点 id(文本/图片/人物/场地/道具)。 */
+  /** 画布连线接入的源节点 id(文本/图片/角色/场地/道具)。 */
   referenceNodeIds: z.array(z.string()).optional(),
   createdAt: z.number(),
   updatedAt: z.number(),
@@ -543,10 +553,6 @@ export const ProductionRollSchema = z.object({
   /** 本卷显式选择的视频模型;缺省时由拍摄 Provider 的默认档位决定。 */
   model: z.string().min(1).max(200).optional(),
   productionLevel: z.enum(['classic', 'ultra']).optional(),
-  /** 首帧模式:firstShot = 首镜图作首帧(默认);manual = 手动关键帧拼接。 */
-  keyframeMode: z.enum(['firstShot', 'manual']).optional(),
-  /** 接力设置:尾帧接力 = previous roll's last frame as this roll's first frame. */
-  continuity: z.enum(['natural', 'lastFrame']).optional(),
   /** 历史版本里选中的成片 asset id. */
   videoSelectedAssetId: z.string().optional(),
   /** 本卷独立的 flow 节点坐标;未拖动的节点可继承 SceneProduction 旧场级坐标。 */
@@ -587,21 +593,17 @@ export type Scene = {
 /**
  * Per-scene production state: nodePositions 仅作旧数据的布局兼容基线,
  * 新拖动写入 ProductionRoll.nodePositions。
- * keyframeMode/continuity/videoSelectedAssetId 已下沉到 ProductionRoll——
- * 字段保留仅为解析旧快照,加载迁移会把旧值带到合成的那一卷并从这里清除;
- * storyboardAssetId 封存不读。
+ * continuity/keyframeMode/videoSelectedAssetId 是旧快照中的场级字段;
+ * 前者已废弃,加载迁移只保留读取兼容并从场级记录清除;videoSelectedAssetId
+ * 会迁移到合成卷。storyboardAssetId/excludedFromProduction 已停止解析。
  */
 export const SceneProductionSchema = z.object({
   sceneId: SceneIdSchema,
-  /** 封存:旧胶片级分镜图,不再读取。 */
-  storyboardAssetId: z.string().optional(),
   /** 旧字段,读取见 ProductionRoll.videoSelectedAssetId。 */
   videoSelectedAssetId: z.string().optional(),
-  /** 旧字段,读取见 ProductionRoll.continuity。 */
+  /** 已废弃:仅用于解析旧快照,加载时清除。 */
   continuity: z.enum(['natural', 'lastFrame']).optional(),
-  /** 旧字段:软删除标记已废弃,制片页改为按剧本 OMITTED 状态过滤显示。 */
-  excludedFromProduction: z.boolean().optional(),
-  /** 旧字段,读取见 ProductionRoll.keyframeMode。 */
+  /** 已废弃:仅用于解析旧快照,加载时清除。 */
   keyframeMode: z.enum(['firstShot', 'manual']).optional(),
   /** 旧场级画布坐标:仅作各卷未覆盖节点的兼容基线。 */
   nodePositions: z

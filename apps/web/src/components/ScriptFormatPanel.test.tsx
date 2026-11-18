@@ -13,7 +13,7 @@ const anchor = { left: 20, top: 30, width: 24, height: 24 }
 /** Verbatim copy of the zh block-type table (pre-i18n script-core copy). */
 const ZH_BLOCK_TYPE_LABELS: Record<ConvertibleBlockType, string> = {
   sceneHeading: '场次',
-  characterCue: '人物',
+  characterCue: '角色',
   action: '动作',
   dialogue: '台词',
   parenthetical: '括注',

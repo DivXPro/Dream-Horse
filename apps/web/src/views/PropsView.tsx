@@ -45,7 +45,7 @@ export function PropsView() {
   // 生成结果的字段回填在服务端完成(job binding),SSE 刷新后新图自然出现;
   // 本视图只渲染字段。
 
-  /** 设定图链:点击直接以道具提示词生图(text-to-image),无弹窗(与人物
+  /** 设定图链:点击直接以道具提示词生图(text-to-image),无弹窗(与角色
    *  形象图/场地堪景图一致)。binding 完成时服务端自动回填 imageAssetId。 */
   const generateProp = async (propId: PropId) => {
     if (imageGen === undefined) return

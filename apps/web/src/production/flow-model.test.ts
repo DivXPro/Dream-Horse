@@ -368,7 +368,7 @@ describe('resolveRollReferences (显性参考实体)', () => {
 })
 
 describe('buildSceneFlow 手动添加的素材节点', () => {
-  it('添加的场地/人物/道具进入素材列并汇入拍摄节点', () => {
+  it('添加的场地/角色/道具进入素材列并汇入拍摄节点', () => {
     const { nodes, edges } = buildSceneFlow({
       location: location('loc_1'),
       characters: [character('char_1')],
@@ -400,7 +400,7 @@ describe('buildSceneFlow 手动添加的素材节点', () => {
     expect(nodes.some((node) => node.id === 'character:char_2')).toBe(false)
   })
 
-  it('多个场地纵向排列不重叠,人物跟在场地之后', () => {
+  it('多个场地纵向排列不重叠,角色跟在场地之后', () => {
     const { nodes } = buildSceneFlow({
       location: location('loc_1'),
       characters: [character('char_1')],

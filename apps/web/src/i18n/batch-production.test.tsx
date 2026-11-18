@@ -149,7 +149,7 @@ describe('batch B5a production i18n', () => {
       />,
     )
     expect(screen.getByText('绑定场景地点')).toBeInTheDocument()
-    expect(screen.getByText('出场人物缺形象图:char_1')).toBeInTheDocument()
+    expect(screen.getByText('出场角色缺形象图:char_1')).toBeInTheDocument()
     expect(screen.getByText('至少一个制片分镜')).toBeInTheDocument()
     expect(screen.getByText('至少一个分镜有分镜图')).toBeInTheDocument()
   })

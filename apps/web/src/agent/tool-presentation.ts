@@ -233,7 +233,7 @@ export function summarizeTool(part: ToolPart): LocalizedText | null {
     return { key: 'agent.toolSummary.blocksWritten', params: { count: o['blockIds'].length } }
   if (o['deleted'] === true) return { key: 'agent.toolSummary.deleted' }
   if (o['deleted'] === false) return { key: 'agent.toolSummary.notDeleted' }
-  // 单个实体(人物/场地/道具/偏好条目等):尽量带出名称,否则只确认完成——
+  // 单个实体(角色/场地/道具/偏好条目等):尽量带出名称,否则只确认完成——
   // 刻意不展示原始 JSON,工具返回数据面向模型而非用户。
   const entity = o['character'] ?? o['location'] ?? o['prop'] ?? o['worldSetting']
   if (entity && typeof entity === 'object') {

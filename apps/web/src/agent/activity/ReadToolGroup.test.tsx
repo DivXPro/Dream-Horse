@@ -32,7 +32,7 @@ describe('ReadToolGroup', () => {
       />,
     )
     expect(screen.getByText('读取了 2 项资源')).toBeInTheDocument()
-    expect(screen.queryByText('查询人物')).not.toBeInTheDocument()
+    expect(screen.queryByText('查询角色')).not.toBeInTheDocument()
     expect(screen.getByRole('button')).toHaveAttribute('aria-expanded', 'false')
   })
 
@@ -51,7 +51,7 @@ describe('ReadToolGroup', () => {
       />,
     )
     fireEvent.click(screen.getByRole('button'))
-    expect(screen.getByText('查询人物')).toBeInTheDocument()
+    expect(screen.getByText('查询角色')).toBeInTheDocument()
     expect(screen.getByText('查询道具')).toBeInTheDocument()
     expect(screen.getByText(/老周/)).toBeInTheDocument()
     expect(screen.getByText('共 1 个道具')).toBeInTheDocument()

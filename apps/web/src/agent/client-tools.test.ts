@@ -156,7 +156,7 @@ describe('client script tools', () => {
     ).rejects.toThrow(UiError)
   })
 
-  test('分镜描述里的 @真名 转成人物 mention,未知名字报错(先建后用)', async () => {
+  test('分镜描述里的 @真名 转成角色 mention,未知名字报错(先建后用)', async () => {
     const runtime = makeRuntime(true)
     const read = (await dispatchClientToolCall(runtime, 'read_script', {})) as { episodes: { episodeId: string; scenes: { sceneId: string }[] }[] }
     const { episodeId } = read.episodes[0]!
@@ -359,7 +359,7 @@ describe('client script tools', () => {
     expect(runtime.session.getScene('scene_001' as never)).toBeDefined()
   })
 
-  test('create_production_shots 向指定胶片追加并解析 @人物', async () => {
+  test('create_production_shots 向指定胶片追加并解析 @角色', async () => {
     const runtime = makeRuntime(true)
     const roll = addProductionRoll(runtime)
     const existing: ProductionShot = {
@@ -395,7 +395,7 @@ describe('client script tools', () => {
     expect(shots[2]?.text).toBe('手提灯在雾中摇晃')
   })
 
-  test('create_production_shots 拒绝未知人物且不写入悬空 mention', async () => {
+  test('create_production_shots 拒绝未知角色且不写入悬空 mention', async () => {
     const runtime = makeRuntime(true)
     const roll = addProductionRoll(runtime)
     await expect(
@@ -493,7 +493,7 @@ describe('client script tools', () => {
 
     const t = getI18n().t
     expect(errorText(unknownMention, t)).toBe(
-      '分镜描述里 @Nobody 不在人物字典中——先用 append_blocks / create_character_cue 或 upsert_character 建好人物再写(先建后用)',
+      '分镜描述里 @Nobody 不在角色字典中——先用 append_blocks / create_character_cue 或 upsert_character 建好角色再写(先建后用)',
     )
     expect(errorText(shotNotFound, t)).toBe(
       'update_storyboard_shot failed: shot not found(先用 get_shots_by_scene 确认 shotId)',

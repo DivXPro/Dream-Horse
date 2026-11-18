@@ -565,7 +565,7 @@ export function EntityEditDrawer({
               />
             )}
 
-            {/* ── 人物小传 / 描述区块 ── */}
+            {/* ── 角色小传 / 描述区块 ── */}
             <Card>
               <CardHeader>
                 <CardTitle className="text-sm">{config.bioLabel}</CardTitle>

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-test('人物卡片满排布时首尾卡片与网格左右边缘对齐', async ({ page }) => {
+test('角色卡片满排布时首尾卡片与网格左右边缘对齐', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 })
   await page.goto('/#/dramas/dreamloom/characters')
 

@@ -110,7 +110,7 @@ export function videoGenResourceRoutes(app: FastifyInstance) {
   })
 
   // GET /api/dramas/:dramaId/video-gen/subjects/status?characterId=&provider=
-  // 人物界面按需派生主体状态(不创建持久化记录)。
+  // 角色界面按需派生主体状态(不创建持久化记录)。
   app.get('/api/dramas/:dramaId/video-gen/subjects/status', async (request, reply) => {
     const { dramaId } = request.params as { dramaId: string }
     const { characterId, provider } = request.query as { characterId?: string; provider?: string }

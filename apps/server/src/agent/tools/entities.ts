@@ -13,20 +13,20 @@ import type { AgentToolContext } from './registry.js'
 /** 每个实体工具的双语 description(zh-CN 为迁移前原文,逐字保留)。 */
 const DESCRIPTIONS = {
   list_characters: {
-    'zh-CN': '列出剧目全部人物(含关系图谱边)',
+    'zh-CN': '列出剧目全部角色(含关系图谱边)',
     en: 'List all characters of the drama, including their relation-graph edges.',
   },
   get_character: {
-    'zh-CN': '按 id 查询单个人物详情',
+    'zh-CN': '按 id 查询单个角色详情',
     en: 'Get the details of a single character by id.',
   },
   upsert_character: {
     'zh-CN':
-      '新建或更新人物。新建时不传 id;更新时传 id 与要覆盖的字段。stylingNote 是服化道描述(妆造/服装/配饰/整体造型),不传保留旧值,传空白清空。颜色用预设色名(amber/gold/tangerine/copper/clay/brown/crimson/cherry/rose/pink/magenta/plum/violet/purple/indigo/azure/ocean/cerulean/sky/cyan/teal/emerald/forest/moss/sage/olive/slate/charcoal);省略时自动随机分配一个未占用的颜色。',
-    en: 'Create or update a character. Omit id to create; pass id plus the fields to overwrite when updating. stylingNote is the styling description (makeup/costume/accessories/overall look); omit it to keep the old value, pass an empty string to clear it. Colors use preset names (amber/gold/tangerine/copper/clay/brown/crimson/cherry/rose/pink/magenta/plum/violet/purple/indigo/azure/ocean/cerulean/sky/cyan/teal/emerald/forest/moss/sage/olive/slate/charcoal); when omitted, a free color is assigned automatically.',
+      '新建或更新角色。新建时不传 id;更新时传 id 与要覆盖的字段。look.stylingNote 是默认造型的服化道描述(妆造/服装/配饰/整体造型),不传 look 保留旧值,传空白清空。颜色用预设色名(amber/gold/tangerine/copper/clay/brown/crimson/cherry/rose/pink/magenta/plum/violet/purple/indigo/azure/ocean/cerulean/sky/cyan/teal/emerald/forest/moss/sage/olive/slate/charcoal);省略时自动随机分配一个未占用的颜色。',
+    en: 'Create or update a character. Omit id to create; pass id plus the fields to overwrite when updating. look.stylingNote is the default look styling description (makeup/costume/accessories/overall look); omit look to keep the old value, pass an empty string to clear it. Colors use preset names (amber/gold/tangerine/copper/clay/brown/crimson/cherry/rose/pink/magenta/plum/violet/purple/indigo/azure/ocean/cerulean/sky/cyan/teal/emerald/forest/moss/sage/olive/slate/charcoal); when omitted, a free color is assigned automatically.',
   },
   delete_character: {
-    'zh-CN': '删除人物并清理其孤儿形象资产',
+    'zh-CN': '删除角色并清理其孤儿形象资产',
     en: 'Delete a character and clean up its orphan portrait assets.',
   },
   list_locations: {
@@ -85,7 +85,7 @@ const characterInputSchema = z.object({
   color: z.string().optional(),
   bio: z.string().optional(),
   appearance: z.string().optional(),
-  stylingNote: z.string().optional(),
+  look: z.object({ stylingNote: z.string().optional() }).strict().optional(),
   age: z.number().int().optional(),
   gender: genderEnum.optional(),
   occupation: z.string().optional(),
@@ -153,7 +153,7 @@ export function entityTools(ctx: AgentToolContext): Record<string, Tool> {
         if (!characters.ok) return { error: errText(characters, ctx.locale) }
         const id = input.id ?? createId('character')
         const prior = characters.value.find((c) => c.id === id)
-        // 新建且未给色:随机分配一个未被剧目占用的预设色,人物卡颜色可区分。
+        // 新建且未给色:随机分配一个未被剧目占用的预设色,角色卡颜色可区分。
         const color =
           input.color ??
           prior?.color ??
@@ -168,16 +168,22 @@ export function entityTools(ctx: AgentToolContext): Record<string, Tool> {
           ...(input.gender !== undefined ? { gender: input.gender } : prior?.gender != null ? { gender: prior.gender } : {}),
           ...(input.occupation !== undefined ? { occupation: input.occupation } : prior?.occupation != null ? { occupation: prior.occupation } : {}),
           ...(prior?.avatarAssetId != null ? { avatarAssetId: prior.avatarAssetId } : {}),
-          ...(input.stylingNote !== undefined
-            ? input.stylingNote.trim() === ''
-              ? {}
-              : { stylingNote: input.stylingNote }
-            : prior?.stylingNote != null
-              ? { stylingNote: prior.stylingNote }
-              : {}),
-          ...(prior?.stylingAssetId != null ? { stylingAssetId: prior.stylingAssetId } : {}),
-          ...(prior?.stylingThreeViewAssetId != null
-            ? { stylingThreeViewAssetId: prior.stylingThreeViewAssetId }
+          ...(prior?.look || input.look
+            ? {
+                look: {
+                  id: prior?.look?.id ?? `look_default_${id}`,
+                  name: prior?.look?.name ?? '默认造型',
+                  isDefault: true,
+                  assets: prior?.look?.assets ?? [],
+                  ...(input.look?.stylingNote !== undefined
+                    ? input.look.stylingNote.trim() === ''
+                      ? {}
+                      : { stylingNote: input.look.stylingNote }
+                    : prior?.look?.stylingNote != null
+                      ? { stylingNote: prior.look.stylingNote }
+                      : {}),
+                },
+              }
             : {}),
           createdAt: prior?.createdAt ?? Date.now(),
         })

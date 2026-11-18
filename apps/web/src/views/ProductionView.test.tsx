@@ -419,7 +419,7 @@ const SCENE_HEADINGS = ['内景. 旧货码头 - 夜', '外景. 茶馆后门 - �
 function makeWorld() {
   const session = createDramaSession({ ...seedFeatureFilm(), dramaId: 'drama_test' })
   const entityStore = createMemoryEntityStore(seedFeatureFilmEntities())
-  // scene_001 的剧本分镜:@林萧,出场人物推导与「引用剧本分镜」都要它。
+  // scene_001 的剧本分镜:@林萧,出场角色推导与「引用剧本分镜」都要它。
   session.upsertShot({
     id: createId('shot') as Shot['id'],
     episodeId: 'episode_001' as Shot['episodeId'],
@@ -769,7 +769,7 @@ describe('ProductionView 场次导航与泳道', () => {
 
     fireEvent.click(await screen.findByTestId('scene-rail-item-scene_002'))
     await waitFor(() => expect(location.hash).toBe('#/dramas/drama_test/production/episode_001/scene_002'))
-    // scene_002 有空卷(无制片分镜、无出场人物);有地点(茶馆后门)。
+    // scene_002 有空卷(无制片分镜、无出场角色);有地点(茶馆后门)。
     expect(await screen.findByTestId('flow-location-location_002')).toBeInTheDocument()
     expect(screen.queryByTestId(/rf-node-shot:/)).not.toBeInTheDocument()
     expect(screen.queryByTestId(/rf-node-roll:/)).not.toBeInTheDocument()
@@ -945,7 +945,7 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(within(node).getByTestId(`flow-timeline-${roll.id}`)).toBeInTheDocument()
   })
 
-  test('场景与人物节点渲染只读阅览卡并可切换已有视图', async () => {
+  test('场景与角色节点渲染只读阅览卡并可切换已有视图', async () => {
     const { session, entityStore } = makeWorld()
     const location = entityStore.getLocation('location_001')!
     entityStore.upsertLocation({
@@ -1002,7 +1002,7 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(within(locationNode).getByTestId('production-entity-card-location_001')).toBeInTheDocument()
     const characterNode = screen.getByTestId('flow-character-character_001')
     const characterTitle = within(characterNode).getByTestId('flow-character-character_001-title-row')
-    expect(within(characterNode).queryByText('出场人物')).not.toBeInTheDocument()
+    expect(within(characterNode).queryByText('出场角色')).not.toBeInTheDocument()
     expect(within(characterTitle).getByText('林萧')).toBeInTheDocument()
     expect(within(characterNode).getByTestId('production-entity-card-character_001')).toBeInTheDocument()
   })
@@ -1354,7 +1354,7 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(within(card).queryByText('时长 5s')).not.toBeInTheDocument()
     expect(within(card).queryByText('分镜提示词')).not.toBeInTheDocument()
     expect(within(card).getByText('引用')).toBeInTheDocument()
-    expect(within(card).queryByText('支持 @ 引用人物、地点与道具')).not.toBeInTheDocument()
+    expect(within(card).queryByText('支持 @ 引用角色、地点与道具')).not.toBeInTheDocument()
     expect(within(card).getByText('暂无图片')).toHaveClass('text-muted-foreground/40')
     expect(within(card).queryByTestId(`flow-shot-menu-${shot.id}`)).not.toBeInTheDocument()
 
@@ -1484,7 +1484,7 @@ describe('ProductionView 场次导航与泳道', () => {
     expect(session.getProductionRoll(rollA.id)).toMatchObject({ referenceMode: 'manual' })
   })
 
-  test('智能分镜生图锚定画布全部可见卡片(场地 + 出场人物),Agent 只补充画布外实体', async () => {
+  test('智能分镜生图锚定画布全部可见卡片(场地 + 出场角色),Agent 只补充画布外实体', async () => {
     const { session, entityStore } = makeWorld()
     const location = entityStore.getLocation('location_001')!
     entityStore.upsertLocation({
@@ -1601,7 +1601,7 @@ describe('ProductionView 场次导航与泳道', () => {
       sceneId: 'scene_001' as SceneId,
       referenceMode: 'manual',
     })
-    const shot = upsertProductionShot(session, { rollId: roll.id, text: '竖向人物特写' })
+    const shot = upsertProductionShot(session, { rollId: roll.id, text: '竖向角色特写' })
     const api = fakeApi(() => [], VIDEO_PROVIDERS)
     renderView(session, entityStore, api)
 
@@ -2209,7 +2209,7 @@ describe('ProductionView 开拍链路(按卷)', () => {
     })
   })
 
-  test('拍摄智能模式锚定画布全部卡片(场地 + 人物)并走 agent-jobs', async () => {
+  test('拍摄智能模式锚定画布全部卡片(场地 + 角色)并走 agent-jobs', async () => {
     const { session, entityStore, roll } = shootableWorld()
     upsertProductionShot(session, {
       rollId: roll.id, durationMs: 5000, imageAssetId: 'asset_sb_agent', text: '林萧穿过码头',
@@ -2752,7 +2752,7 @@ describe('ProductionView 开拍链路(按卷)', () => {
       durationMs: 5000,
       imageAssetId: 'asset_sb_1',
     })
-    // scene_002 也可拍:地点已绑定,无出场人物,一卷一个有图分镜。
+    // scene_002 也可拍:地点已绑定,无出场角色,一卷一个有图分镜。
     const rollB = addRoll(session, { sceneId: 'scene_002' as SceneId })
     upsertProductionShot(session, {
       rollId: rollB.id,
@@ -2926,7 +2926,7 @@ describe('ProductionView 主题与 OMITTED 过滤', () => {
 })
 
 describe('ProductionView 底部工具条(添加素材节点 + 智能补全)', () => {
-  test('添加人物/道具/场地卡片到当前卷并持久化 addedNodeIds', async () => {
+  test('添加角色/道具/场地卡片到当前卷并持久化 addedNodeIds', async () => {
     const { session, entityStore } = makeWorld()
     const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
     renderView(session, entityStore)
@@ -2990,7 +2990,7 @@ describe('ProductionView 底部工具条(添加素材节点 + 智能补全)', ()
     )
     expect(withAvatar.querySelector('img')).toHaveClass('size-12', 'object-cover')
     expect(withAvatar).toHaveTextContent('在码头看了三十年货箱的老门房。')
-    // 林萧没有头像,回退为人物类型图标。
+    // 林萧没有头像,回退为角色类型图标。
     const withoutAvatar = screen.getByTestId('production-add-option-character:character_001')
     expect(withoutAvatar.querySelector('img')).toBeNull()
     expect(withoutAvatar.querySelector('svg')).not.toBeNull()
@@ -3058,10 +3058,10 @@ describe('ProductionView 底部工具条(添加素材节点 + 智能补全)', ()
 
     const toolbar = await screen.findByTestId('production-toolbar')
     fireEvent.click(within(toolbar).getByTestId('production-add-character'))
-    fireEvent.change(await screen.findByLabelText('搜索人物'), { target: { value: '老周' } })
+    fireEvent.change(await screen.findByLabelText('搜索角色'), { target: { value: '老周' } })
     expect(screen.getByTestId('production-add-option-character:character_002')).toBeInTheDocument()
     expect(screen.queryByTestId('production-add-option-character:character_001')).not.toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('搜索人物'), { target: { value: '三十年' } })
+    fireEvent.change(screen.getByLabelText('搜索角色'), { target: { value: '三十年' } })
     expect(screen.getByTestId('production-add-option-character:character_002')).toBeInTheDocument()
     expect(screen.queryByTestId('production-add-option-character:character_001')).not.toBeInTheDocument()
   })
@@ -4025,7 +4025,7 @@ describe('ProductionView 图片节点自动参考', () => {
     const inputHandle = within(inputPort).getByTestId('rf-handle-character')
     const inputVisual = within(inputHandle).getByTestId('handle-visual-left')
     const inputLabel = within(inputPort).getByTestId('image-input-label-character-pimage_2')
-    expect(inputPort).toHaveTextContent('人物')
+    expect(inputPort).toHaveTextContent('角色')
     expect(inputPort).toHaveTextContent('0/')
     expect(inputVisual).toHaveClass(
       'opacity-0',
@@ -4270,7 +4270,7 @@ describe('ProductionView 图片节点自动参考', () => {
     )
   })
 
-  test('拖拽人物到图片端口会写入参考来源,并可删除该连线', async () => {
+  test('拖拽角色到图片端口会写入参考来源,并可删除该连线', async () => {
     const { session, entityStore, roll } = readyImageWorld()
     renderView(session, entityStore)
 
@@ -4524,14 +4524,14 @@ describe('ProductionView 画布交互', () => {
     })
   })
 
-  test('右键菜单可选择人物、道具和场地,并把卡片放到指针位置', async () => {
+  test('右键菜单可选择角色、道具和场地,并把卡片放到指针位置', async () => {
     const { session, entityStore, roll } = readyCanvas()
     renderView(session, entityStore)
 
     fireEvent.click(await screen.findByTestId('rf-pane-context'))
     const menu = await screen.findByTestId('production-context-menu')
     expect(within(menu).getByTestId('production-context-add-character')).toHaveTextContent(
-      '添加人物卡片',
+      '添加角色卡片',
     )
     expect(within(menu).getByTestId('production-context-add-prop')).toHaveTextContent(
       '添加道具卡片',
@@ -4542,8 +4542,8 @@ describe('ProductionView 画布交互', () => {
 
     fireEvent.click(within(menu).getByTestId('production-context-add-character'))
     const characterPicker = await screen.findByTestId('production-entity-picker')
-    expect(characterPicker).toHaveTextContent('人物')
-    fireEvent.change(within(characterPicker).getByLabelText('搜索人物'), {
+    expect(characterPicker).toHaveTextContent('角色')
+    fireEvent.change(within(characterPicker).getByLabelText('搜索角色'), {
       target: { value: '老周' },
     })
     fireEvent.click(

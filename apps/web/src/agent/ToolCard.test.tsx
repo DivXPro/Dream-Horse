@@ -16,7 +16,7 @@ const base = { toolCallId: 'tc1' }
 describe('ToolCard', () => {
   test('running state shows spinner label with friendly name', () => {
     render(<ToolCard part={{ ...base, type: 'tool-list_characters', state: 'input-available', input: {} }} />)
-    expect(screen.getByText('查询人物')).toBeDefined()
+    expect(screen.getByText('查询角色')).toBeDefined()
     expect(screen.getByText(/执行中/)).toBeDefined()
   })
 

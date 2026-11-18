@@ -19,7 +19,7 @@ export const stylingRefId = (characterId: string) => `${characterId}:styling`
 export function avatarPrompt(character: Character): string {
   return character.appearance !== undefined && character.appearance.trim() !== ''
     ? character.appearance
-    : `${character.name}的人物形象照`
+    : `${character.name}的角色形象照`
 }
 
 /** 定妆照提示词预填:单人(锁定造型)/ 三视图(追加转绘)两种句式,再拼外貌 + 服化道描述。 */
@@ -47,7 +47,7 @@ export function locationPrompt(
     multiView
       ? `${location.name}场景多视角堪景空镜(全景、正面、侧面、俯视),保持同一场景的空间布局、建筑风格、材质、光照与关键道具一致`
       : `${location.name}场景堪景空镜`,
-    '画面中不出现任何人物，完整展示场地空间与关键环境，布局简洁清晰，避免繁复陈设和遮挡',
+    '画面中不出现任何角色，完整展示场地空间与关键环境，布局简洁清晰，避免繁复陈设和遮挡',
     location.description !== undefined && location.description !== ''
       ? location.description
       : undefined,
@@ -61,7 +61,7 @@ export function locationPrompt(
 export function locationTopViewPrompt(location: Location, artStyle: string | undefined): string {
   return [
     `${location.name}场景俯视布局图，正俯视完整展示场地平面结构、出入口、动线与关键陈设位置，室内使用无顶俯视避免屋顶遮挡`,
-    '画面中不出现任何人物，保持堪景主图的空间布局、建筑风格、材质与光照一致，布局简洁清晰，避免繁复陈设和遮挡',
+    '画面中不出现任何角色，保持堪景主图的空间布局、建筑风格、材质与光照一致，布局简洁清晰，避免繁复陈设和遮挡',
     location.description !== undefined && location.description !== ''
       ? location.description
       : undefined,

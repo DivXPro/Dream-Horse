@@ -23,6 +23,8 @@ import { avatarPrompt, stylingPrompt, stylingRefId } from '../components/entityP
 import { useAppRuntime } from '../runtime.js'
 import { useTranslation } from '../i18n/index.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
+import { isThreeViewImageBinding } from '../imagegen/api.js'
+import { characterLookAssetId, updateCharacterLook } from '../entities/character-look.js'
 
 const FALLBACK_HEX = '#64748b'
 
@@ -127,15 +129,17 @@ export function CharactersView() {
       visibleCharacters.map((character) => {
         const characterStats = stats.characters.get(character.id)
         const meta = profileMeta(character, t)
+        const referenceAssetId = characterLookAssetId(character, 'reference')
+        const threeViewAssetId = characterLookAssetId(character, 'three_view')
         const previewImages = [
           ...(character.avatarAssetId !== undefined
             ? [{ url: assetStore.url(character.avatarAssetId), alt: character.name }]
             : []),
-          ...(character.stylingAssetId !== undefined
-            ? [{ url: assetStore.url(character.stylingAssetId), alt: t('script.mentionCard.stylingAlt', { name: character.name }) }]
+          ...(referenceAssetId !== undefined
+            ? [{ url: assetStore.url(referenceAssetId), alt: t('script.mentionCard.stylingAlt', { name: character.name }) }]
             : []),
-          ...(character.stylingThreeViewAssetId !== undefined
-            ? [{ url: assetStore.url(character.stylingThreeViewAssetId), alt: t('script.mentionCard.threeViewAlt', { name: character.name }) }]
+          ...(threeViewAssetId !== undefined
+            ? [{ url: assetStore.url(threeViewAssetId), alt: t('script.mentionCard.threeViewAlt', { name: character.name }) }]
             : []),
         ]
         return {
@@ -154,19 +158,16 @@ export function CharactersView() {
           placeholderColor: presetHex(character.color),
           previewImages,
           look: {
-            ...(character.stylingNote !== undefined ? { note: character.stylingNote } : {}),
+            ...(character.look?.stylingNote !== undefined ? { note: character.look.stylingNote } : {}),
             // 卡片上直接编辑服化道描述:停顿自动保存,语义与抽屉一致(空串删字段)。
             onNoteChange: (note) => {
-              const next = { ...character }
-              if (note.trim() === '') delete next.stylingNote
-              else next.stylingNote = note
-              entityStore.upsertCharacter(next)
+              entityStore.upsertCharacter(updateCharacterLook(character, { stylingNote: note.trim() || null }))
             },
-            ...(character.stylingAssetId !== undefined
-              ? { imageUrl: assetStore.url(character.stylingAssetId) }
+            ...(referenceAssetId !== undefined
+              ? { imageUrl: assetStore.url(referenceAssetId) }
               : {}),
-            ...(character.stylingThreeViewAssetId !== undefined
-              ? { threeViewImageUrl: assetStore.url(character.stylingThreeViewAssetId) }
+            ...(threeViewAssetId !== undefined
+              ? { threeViewImageUrl: assetStore.url(threeViewAssetId) }
               : {}),
             // 定妆照链:需要先形象图作为参考图。点击直接生成单人定妆照,不弹窗。
             ...(imageGen !== undefined
@@ -177,10 +178,7 @@ export function CharactersView() {
                     onGenerate: () => void generateStyling(character).catch(() => {}),
                     onRetry: () => {
                       const failedJob = stateForRef(stylingRefId(character.id)).failedJob
-                      if (
-                        failedJob?.request.binding?.entity === 'character' &&
-                        failedJob.request.binding.field === 'stylingThreeViewAssetId'
-                      ) {
+                      if (isThreeViewImageBinding(failedJob?.request.binding)) {
                         void generateThreeView(character).catch(() => {})
                       } else {
                         void generateStyling(character).catch(() => {})
@@ -193,7 +191,7 @@ export function CharactersView() {
                 }
               : {}),
             // 三视图追加生成:已有定妆照后以它为参考图派生,配对保留。
-            ...(imageGen !== undefined && character.stylingAssetId !== undefined
+            ...(imageGen !== undefined && referenceAssetId !== undefined
               ? {
                   threeViewGen: {
                     state: stateForRef(stylingRefId(character.id)),
@@ -201,14 +199,14 @@ export function CharactersView() {
                   },
                 }
               : {}),
-            ...(character.stylingThreeViewAssetId !== undefined
+            ...(threeViewAssetId !== undefined
               ? { onThreeViewDelete: () => deleteThreeView(character) }
               : {}),
           },
           ...(character.avatarAssetId !== undefined
             ? { imageUrl: assetStore.url(character.avatarAssetId) }
             : {}),
-          // 形象图链:点击直接以人物形象提示词生成,不弹窗。
+          // 形象图链:点击直接以角色形象提示词生成,不弹窗。
           ...(imageGen !== undefined
             ? {
                 gen: {
@@ -228,7 +226,7 @@ export function CharactersView() {
         id: character.id,
         name: character.name,
         color: presetHex(character.color),
-        // 节点卡有形象图铺图,无图回落人物色(组件侧兜底)。
+        // 节点卡有形象图铺图,无图回落角色色(组件侧兜底)。
         ...(character.avatarAssetId !== undefined
           ? { imageUrl: assetStore.url(character.avatarAssetId) }
           : {}),
@@ -266,26 +264,24 @@ export function CharactersView() {
     const { assetId } = await assetStore.upload(file, 'character_styling')
     const character = entityStore.getCharacter(item.id as CharacterId)
     if (!character) return
-    entityStore.upsertCharacter({ ...character, stylingAssetId: assetId })
+    entityStore.upsertCharacter(updateCharacterLook(character, {
+      asset: { assetId, role: 'reference' },
+      removeAssetRoles: ['three_view'],
+    }))
   }
 
   /** 删除定妆照:配对的三视图一并删除(母图没了,派生图失去依据)。 */
   const deleteStyling = (item: EntityCardItem) => {
     const character = entityStore.getCharacter(item.id as CharacterId)
     if (!character) return
-    const next = { ...character }
-    delete next.stylingAssetId
-    delete next.stylingThreeViewAssetId
-    entityStore.upsertCharacter(next)
+    entityStore.upsertCharacter(updateCharacterLook(character, { removeAssetRoles: ['reference', 'three_view'] }))
   }
 
   /** 删除三视图:只清派生图,单人定妆照(母图)保留,可随时重抽。 */
   const deleteThreeView = (character: Character) => {
     const current = entityStore.getCharacter(character.id)
     if (!current) return
-    const next = { ...current }
-    delete next.stylingThreeViewAssetId
-    entityStore.upsertCharacter(next)
+    entityStore.upsertCharacter(updateCharacterLook(current, { removeAssetRoles: ['three_view'] }))
   }
 
   /** 删除形象图:只清形象图,定妆照/三视图保留(生图参考换图后仍可重抽)。 */
@@ -302,7 +298,7 @@ export function CharactersView() {
     setCreating(false)
   }
 
-  /** 形象图链:点击直接以人物形象提示词生图(text-to-image),无弹窗。
+  /** 形象图链:点击直接以角色形象提示词生图(text-to-image),无弹窗。
    *  binding 声明完成时服务端自动回填 avatarAssetId(并回收旧图)。 */
   const generateAvatar = async (character: Character) => {
     if (imageGen === undefined) return
@@ -317,7 +313,7 @@ export function CharactersView() {
 
   /** 定妆照链:以形象图为参考图生成单人定妆照(image-to-image),无弹窗。
    *  先锁定服装造型,用户确认后可再追加生成三视图(见 generateThreeView)。
-   *  binding 声明完成时服务端自动回填 stylingAssetId。 */
+   *  binding 声明完成时服务端自动回填默认造型定妆照。 */
   const generateStyling = async (character: Character) => {
     if (imageGen === undefined || character.avatarAssetId === undefined) return
     const refId = stylingRefId(character.id)
@@ -327,24 +323,25 @@ export function CharactersView() {
       targetAssetType: 'character_styling',
       refId,
       referenceAssetIds: [character.avatarAssetId],
-      binding: { entity: 'character', entityId: character.id, field: 'stylingAssetId' },
+      binding: { entity: 'character', entityId: character.id, field: 'lookAsset', lookAssetRole: 'reference' },
       size: { width: 1024, height: 1024 },
     })
   }
 
   /** 三视图追加生成:以当前定妆照为参考图派生三视图(正面/侧面/背面),
-   *  回填独立的 stylingThreeViewAssetId —— 与单人定妆照配对保留,不顶替。
+   *  回填默认造型三视图 —— 与单人定妆照配对保留,不顶替。
    *  造型已在单人定妆照里锁定,模型只需转绘视角,一致性优于直接发明。 */
   const generateThreeView = async (character: Character) => {
-    if (imageGen === undefined || character.stylingAssetId === undefined) return
+    const referenceAssetId = characterLookAssetId(character, 'reference')
+    if (imageGen === undefined || referenceAssetId === undefined) return
     const refId = stylingRefId(character.id)
     await imageGenJobs.createJob({
       prompt: stylingPrompt(character, true),
       mode: 'image_to_image',
       targetAssetType: 'character_styling',
       refId,
-      referenceAssetIds: [character.stylingAssetId],
-      binding: { entity: 'character', entityId: character.id, field: 'stylingThreeViewAssetId' },
+      referenceAssetIds: [referenceAssetId],
+      binding: { entity: 'character', entityId: character.id, field: 'lookAsset', lookAssetRole: 'three_view' },
       size: { width: 1536, height: 1024 },
     })
   }

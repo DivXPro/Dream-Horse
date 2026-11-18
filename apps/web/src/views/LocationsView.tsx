@@ -208,7 +208,7 @@ export function LocationsView() {
             location.description !== undefined && location.description !== ''
               ? location.description
               : t('script.mentionCard.locationDescriptionFallback'),
-          // 纯数字统计:场/人的单位由图标(场记板/人物)表达,不再带单位词。
+          // 纯数字统计:场/人的单位由图标(场记板/角色)表达,不再带单位词。
           stats: [
             { icon: Clapperboard, text: `${locationStats?.sceneCount ?? 0}` },
             { icon: Users, text: `${locationStats?.characterCount ?? 0}` },
@@ -241,7 +241,7 @@ export function LocationsView() {
                 },
               }
             : {}),
-          // 堪景图链(refId = locationId):点击直接生成,无弹窗(与人物形象图一致)。
+          // 堪景图链(refId = locationId):点击直接生成,无弹窗(与角色形象图一致)。
           ...(imageGen !== undefined
             ? {
                 gen: {

@@ -727,7 +727,7 @@ test('编辑按钮打开场地抽屉，分组字段可编辑并保存', async ()
 test('场地清单 tab 渲染语义表格，编辑动作打开场地抽屉', async () => {
   const { runtime } = renderWithRuntime(<LocationsView />)
   await screen.findByText('旧货码头')
-  // 场地页的关系图谱已被清单取代（关系图谱仍保留在人物页）。
+  // 场地页的关系图谱已被清单取代（关系图谱仍保留在角色页）。
   expect(screen.queryByRole('tab', { name: '关系图谱' })).toBeNull()
 
   // 给茶馆后门补一条真实描述，清单应展示它而不是兜底文案。

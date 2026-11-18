@@ -2,7 +2,7 @@ import { resolveCharacterName, resolveInlineMentionText } from '@dreamloom/scrip
 import type { EntityDictionary, ScriptNode } from '@dreamloom/script-core'
 
 /**
- * 剧本块展示文本的唯一口径:链接了人物的 characterCue 走字典里的最新名字,
+ * 剧本块展示文本的唯一口径:链接了角色的 characterCue 走字典里的最新名字,
  * 其余块(含未链接的 cue)保留自身文本——绝不把 cue 的旧文本当作名字。
  * `!= null` 同时兜住缺字段的旧文档/脏数据,与未链接同样回退到块文本。
  */

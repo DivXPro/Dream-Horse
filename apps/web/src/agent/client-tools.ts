@@ -139,7 +139,7 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
     const result = createCharacterAndAssignCue(ctx.session, ctx.dictionary, {
       blockId: input.blockId as BlockId,
       name: input.name,
-      // 未指定时随机分配一个未被占用的预设色,保证人物卡颜色可区分。
+      // 未指定时随机分配一个未被占用的预设色,保证角色卡颜色可区分。
       color: input.color ?? pickCharacterColor(ctx.dictionary.getCharacters().map((c) => c.color)),
     })
     if (!result.ok) throw new Error(`create_character_cue failed: ${result.code}`)
@@ -237,7 +237,7 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
     const rollId = input.rollId as NonNullable<ProductionShot['rollId']>
     const roll = ctx.session.getProductionRoll(rollId)
     if (!roll) throw new Error('create_production_shots failed: roll not found')
-    // 先完整解析再写入:任一未知 @人物 都不得留下半批分镜或悬空引用。
+    // 先完整解析再写入:任一未知 @角色 都不得留下半批分镜或悬空引用。
     const parsedShots = input.shots.map((shot) => parseShotDescription(ctx, shot.description))
     const existingShots = ctx.session.getProductionShotsByRoll(rollId)
     const budgetMs = (roll.budgetSec ?? ROLL_MAX_SEC) * 1000
@@ -278,7 +278,7 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
       throw new UiError('agent.toolError.shotNotFound', { tool: 'update_storyboard_shot' })
     }
     // 局部更新:assetId/canvas 坐标等未传字段原样保留——重建会丢镜头图。
-    // 传了 description 就重解析 @人物 标记并整体替换 mentions。
+    // 传了 description 就重解析 @角色 标记并整体替换 mentions。
     const parsed = input.description !== undefined ? parseShotDescription(ctx, input.description) : undefined
     ctx.session.upsertShot({
       ...shot,

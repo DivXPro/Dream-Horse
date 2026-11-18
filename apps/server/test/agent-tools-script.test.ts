@@ -47,8 +47,8 @@ describe('script tool declarations', () => {
       locale: 'zh-CN',
     })
     for (const name of ['create_storyboard_shots', 'create_production_shots', 'update_storyboard_shot']) {
-      expect(tools[name]?.description, name).toContain('主要人物')
-      expect(tools[name]?.description, name).toContain('背景人物')
+      expect(tools[name]?.description, name).toContain('主要角色')
+      expect(tools[name]?.description, name).toContain('背景角色')
       expect(tools[name]?.description, name).toContain('剧情、场地和时间')
       expect(tools[name]?.description, name).toContain('无人')
     }
@@ -112,7 +112,7 @@ describe('chat tool orchestration', () => {
     const res = await app.inject({
       method: 'POST',
       url: `/api/dramas/${WS}/agent/chat`,
-      payload: { sessionId: session.id, messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: '有哪些人物?' }] }] },
+      payload: { sessionId: session.id, messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: '有哪些角色?' }] }] },
     })
     expect(res.statusCode).toBe(200)
     expect(res.body).toContain('list_characters')

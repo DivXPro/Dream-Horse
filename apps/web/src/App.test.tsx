@@ -119,7 +119,7 @@ test('boot 在 effect 清理后才返回时立即拆掉,不交给 state', async 
 test('渲染图标轨道三项并默认进入写作区', async () => {
   render(<App />)
   expect(await screen.findByRole('button', { name: '写作' })).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: /^人物/ })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /^角色/ })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: /^场地/ })).toBeInTheDocument()
   expect(within(screen.getByRole('navigation', { name: '剧目模块导航' })).getByRole('button', { name: '3D 场景' })).toBeInTheDocument()
 })
@@ -156,9 +156,9 @@ test('从工作区点击媒体集后停留在对应门户', async () => {
   expect(screen.queryByRole('heading', { name: '所有剧目', level: 1 })).not.toBeInTheDocument()
 })
 
-test('点击人物切换到人物区', async () => {
+test('点击角色切换到角色区', async () => {
   render(<App />)
-  fireEvent.click(await screen.findByRole('button', { name: /^人物/ }))
+  fireEvent.click(await screen.findByRole('button', { name: /^角色/ }))
   expect(await screen.findByTestId('characters-view')).toBeInTheDocument()
   expect(await screen.findByText('林萧')).toBeInTheDocument()
   expect(location.hash).toBe('#/dramas/dreamloom/characters')
@@ -173,11 +173,11 @@ test('点击世界观切换到设定页并显示导航计数', async () => {
   expect(location.hash).toBe('#/dramas/dreamloom/worldview')
 })
 
-test('人物、场地、道具和世界观面板不重复显示导航标题与计数', async () => {
+test('角色、场地、道具和世界观面板不重复显示导航标题与计数', async () => {
   render(<App />)
 
   for (const [label, viewId] of [
-    ['人物', 'characters-view'],
+    ['角色', 'characters-view'],
     ['场地', 'locations-view'],
     ['道具', 'props-view'],
     ['世界观', 'worldview-view'],
@@ -287,9 +287,9 @@ test('集切换器:新建集并切换,删除后回退第一集,最后一集删�
   )
 })
 
-test('人物徽章按全剧汇总(跨集合计)', async () => {
+test('角色徽章按全剧汇总(跨集合计)', async () => {
   render(<App />)
-  fireEvent.click(await screen.findByRole('button', { name: /^人物/ }))
+  fireEvent.click(await screen.findByRole('button', { name: /^角色/ }))
   const card = (await screen.findAllByText('林萧'))[0]!.closest('[data-testid^="entity-card-"]')!
   // fixture 基线:林萧 2 场 2 句(全部在第 1 集),徽章为纯数字。此用例锁定汇总口径入口已被
   // 切换——具体跨集增量由 core 的 computeDramaEntityStats 测试保证。

@@ -88,7 +88,7 @@ describe('batch B2 agent chat i18n', () => {
   test('zh-CN:ToolCard 回验原中文工具名与状态标签', async () => {
     await getI18n().changeLanguage('zh-CN')
     render(<ToolCard part={{ toolCallId: 'tc1', type: 'tool-list_characters', state: 'input-available', input: {} }} />)
-    expect(screen.getByText('查询人物')).toBeInTheDocument()
+    expect(screen.getByText('查询角色')).toBeInTheDocument()
     expect(screen.getByText('执行中…')).toBeInTheDocument()
   })
 

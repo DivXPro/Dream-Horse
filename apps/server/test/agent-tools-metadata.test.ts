@@ -114,7 +114,7 @@ describe('tool metadata propagation', () => {
       url: `/api/dramas/${WS}/agent/chat`,
       payload: {
         sessionId: session.id,
-        messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: '有哪些人物?' }] }],
+        messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: '有哪些角色?' }] }],
       },
     })
     expect(res.statusCode).toBe(200)

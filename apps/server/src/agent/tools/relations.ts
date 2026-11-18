@@ -17,9 +17,9 @@ const relationInputSchema = z.object({
   label: z.string().min(1),
 })
 
-/** 人物/场地关系边的写路径完全同构,只有 API 方法与名词不同——收拢成一份。 */
+/** 角色/场地关系边的写路径完全同构,只有 API 方法与名词不同——收拢成一份。 */
 type RelationChannel = {
-  /** 文案里的实体名词(人物/场地),双语。 */
+  /** 文案里的实体名词(角色/场地),双语。 */
   noun: LocalizedText
   listEntities: () => Promise<ApiResult<readonly { id: string }[]>>
   listRelations: () => Promise<ApiResult<EntityRelation[]>>
@@ -83,7 +83,7 @@ function relationWriteTools(channel: RelationChannel, locale: AgentLocale): { up
 export function relationTools(ctx: AgentToolContext): Record<string, Tool> {
   const api = ctx.agentApi
   const character = relationWriteTools({
-    noun: { 'zh-CN': '人物', en: 'character' },
+    noun: { 'zh-CN': '角色', en: 'character' },
     listEntities: () => api.listCharacters(),
     listRelations: () => api.listCharacterRelations(),
     upsert: (r) => api.upsertCharacterRelation(r),

@@ -9,7 +9,7 @@
 Drama（剧目）
 └── Episode（剧集）
     ├── Script（剧本）── Scene（场次）
-    ├── Character / Location / Prop / World setting（人物 / 场地 / 道具 / 世界观）
+    ├── Character / Location / Prop / World setting（角色 / 场地 / 道具 / 世界观）
     └── Storyboard → Shot（分镜 → 镜头）
         └── Production → Film roll → Cut（制片 → 胶片 → 成片）
 ```
@@ -31,7 +31,7 @@ Drama（剧目）
 | 胶片 | Film roll | `ProductionRoll`、`rollId` |
 | 制片 | Production | `ProductionView`、`production` 路由 |
 | 成片 | Cut | videogen 产出，落 `assets` |
-| 人物 | Character | `characters` |
+| 角色 | Character | `characters` |
 | 场地 | Location | `locations` |
 | 道具 | Prop | `props` |
 | 世界观 | World setting | `world_settings` |
@@ -94,7 +94,7 @@ Drama 天然表示「要拍出来的一部东西」，比 Work / Project 更具�
 | 位置 | 规则 |
 | --- | --- |
 | 工具名 | `read_script` / `create_scene` / `move_block` 等保持不动，它们操作的是正文 |
-| 工具描述 | 涉及容器的说「剧目」，如「列出剧目全部人物」「不是本剧目的…」；涉及正文的说「剧本文档」 |
+| 工具描述 | 涉及容器的说「剧目」，如「列出剧目全部角色」「不是本剧目的…」；涉及正文的说「剧本文档」 |
 | `system-operation.md` | 定位句「剧目是容器，剧本是其中的正文」；实体字典是「剧目级字典」 |
 | `screenwriting.md`、`storyboarding/*` | 里面的「剧本」都指正文，保留；不要改成「剧目」 |
 | 禁用 | 不要再用「工作区」指剧目——代码与文案里都已改为 drama / 剧目 |

@@ -45,7 +45,7 @@ test('renders current scene shots at grid positions, toolbar shows scene heading
   expect(screen.getByText(/1\./)).toBeInTheDocument()
 })
 
-test('分镜生图按 provider 上限截断场地与人物参考，并保留单画面说明', async () => {
+test('分镜生图按 provider 上限截断场地与角色参考，并保留单画面说明', async () => {
   const runtime = createTestRuntime()
   const location = runtime.entityStore.getLocation('location_001')!
   runtime.entityStore.upsertLocation({

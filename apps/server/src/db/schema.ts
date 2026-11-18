@@ -104,9 +104,6 @@ export const characters = sqliteTable('characters', {
   occupation: text('occupation'),
   color: text('color').notNull(),
   avatarAssetId: text('avatarAssetId'),
-  stylingNote: text('stylingNote'),
-  stylingAssetId: text('stylingAssetId'),
-  stylingThreeViewAssetId: text('stylingThreeViewAssetId'),
   voiceResourceId: text('voiceResourceId'),
   createdAt: integer('createdAt').notNull(),
   updatedAt: integer('updatedAt').notNull(),
@@ -116,7 +113,7 @@ export const CHARACTER_LOOK_ASSET_ROLES = ['frontal', 'reference', 'three_view']
 export type CharacterLookAssetRole = (typeof CHARACTER_LOOK_ASSET_ROLES)[number]
 
 /**
- * 人物定妆造型。一个人物可有多套;`isDefault` 造型是本期唯一参与生成的造型。
+ * 角色定妆造型。一个角色可有多套;`isDefault` 造型是本期唯一参与生成的造型。
  * 默认造型的唯一性由部分唯一索引保证(仅约束 is_default 为真的行)。
  */
 export const characterLooks = sqliteTable(
@@ -228,6 +225,7 @@ export const VIDEO_GEN_JOB_STATUSES = [
   'preparing_subject',
   'submitting_video',
   'running',
+  'finalizing',
   'succeeded',
   'failed',
 ] as const
@@ -243,6 +241,8 @@ export const videoGenJobs = sqliteTable(
     status: text('status', { enum: VIDEO_GEN_JOB_STATUSES }).notNull(),
     requestJson: text('requestJson', { mode: 'json' }).notNull(),
     assetIdsJson: text('assetIdsJson', { mode: 'json' }),
+    attempt: integer('attempt').default(0).notNull(),
+    leaseUntil: integer('leaseUntil'),
     /** 尾帧接力: last frame extracted from the first finalized video asset. */
     lastFrameAssetId: text('lastFrameAssetId'),
     providerTaskId: text('providerTaskId'),
@@ -290,8 +290,6 @@ export const videoProviderResources = sqliteTable(
     /** 异步调度与重试信息。 */
     attemptCount: integer('attemptCount').notNull().default(0),
     nextAttemptAt: integer('nextAttemptAt'),
-    /** 可选:指向替代当前版本的新主体。 */
-    supersededById: text('supersededById'),
     sourceAssetIdsJson: text('sourceAssetIdsJson', { mode: 'json' }),
     errorCode: text('errorCode'),
     errorMessage: text('errorMessage'),
@@ -333,7 +331,7 @@ export const providerSettings = sqliteTable(
   (t) => [index('provider_settings_drama_idx').on(t.dramaId)],
 )
 
-export const IMAGE_GEN_JOB_STATUSES = ['queued', 'running', 'succeeded', 'failed'] as const
+export const IMAGE_GEN_JOB_STATUSES = ['queued', 'running', 'finalizing', 'succeeded', 'failed'] as const
 export type ImageGenJobStatus = (typeof IMAGE_GEN_JOB_STATUSES)[number]
 
 export const imageGenJobs = sqliteTable(
@@ -346,6 +344,8 @@ export const imageGenJobs = sqliteTable(
     status: text('status', { enum: IMAGE_GEN_JOB_STATUSES }).notNull(),
     requestJson: text('requestJson', { mode: 'json' }).notNull(),
     assetIdsJson: text('assetIdsJson', { mode: 'json' }),
+    attempt: integer('attempt').default(0).notNull(),
+    leaseUntil: integer('leaseUntil'),
     providerTaskId: text('providerTaskId'),
     errorCode: text('errorCode'),
     errorMessage: text('errorMessage'),

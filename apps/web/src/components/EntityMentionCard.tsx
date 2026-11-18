@@ -40,7 +40,7 @@ const FALLBACK_HEX = '#64748b'
 
 /**
  * The full interactive entity card shown when hovering/clicking an @mention
- * tag in the script editor — the SAME card the 人物/道具 overview pages use
+ * tag in the script editor — the SAME card the 角色/道具 overview pages use
  * (upload, 生图 chains, look tabs, three-view), plus the edit drawer. The
  * script-react registry hands over {characterId|propId, name, dictionary,
  * close}; everything else comes from AppRuntimeContext, mirroring
@@ -374,7 +374,7 @@ export function EntityCardById(props: EntityCardByIdProps) {
         ...(character.avatarAssetId !== undefined
           ? { imageUrl: assetStore.url(character.avatarAssetId) }
           : {}),
-        // 形象图链:点击直接以人物形象提示词生成。
+        // 形象图链:点击直接以角色形象提示词生成。
         ...(imageGen !== undefined
           ? {
               gen: {

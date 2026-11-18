@@ -9,6 +9,7 @@ import { createLocalObjectStorage } from '../src/storage/local.js'
 import { isAssetType } from '../src/storage/assets.js'
 import type { ImageGenProvider } from '../src/imagegen/types.js'
 import { ImageGenError } from '../src/imagegen/errors.js'
+import { ImageGenService } from '../src/imagegen/service.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
 
 const DRAMA_IDS = ['w-list', 'w-nothing', 'w1', 'wp', 'wr']
@@ -82,6 +83,15 @@ function fakeFailingProvider(id = 'fake-fail'): ImageGenProvider {
   }
 }
 
+async function drainImageJobs(app: FastifyInstance): Promise<void> {
+  await new ImageGenService({
+    db: app.db,
+    storage: app.storage,
+    config: app.imageGen,
+    events: app.events,
+  }).advanceRunningJobs()
+}
+
 async function seedReferenceAsset(app: FastifyInstance, dramaId: string): Promise<string> {
   const boundary = '----dreamloom-ref-boundary'
   const body = Buffer.concat([
@@ -134,15 +144,19 @@ describe('image-gen routes', () => {
     const res = await app.inject({ method: 'POST', url: '/api/dramas/w1/image-gen/jobs', payload: jobBody })
     expect(res.statusCode).toBe(200)
     const { job } = res.json()
-    expect(job).toMatchObject({ provider: 'fake', status: 'succeeded', error: null })
-    expect(job.assetIds).toHaveLength(2)
+    expect(job).toMatchObject({ provider: 'fake', status: 'queued', error: null })
+    await drainImageJobs(app)
+    const done = await app.inject({ method: 'GET', url: `/api/dramas/w1/image-gen/jobs/${job.id}` })
+    const finished = done.json().job
+    expect(finished).toMatchObject({ provider: 'fake', status: 'succeeded', error: null })
+    expect(finished.assetIds).toHaveLength(2)
     // Bytes round-trip through the existing asset GET route.
-    const img = await app.inject({ method: 'GET', url: `/api/dramas/w1/assets/${job.assetIds[0]}` })
+    const img = await app.inject({ method: 'GET', url: `/api/dramas/w1/assets/${finished.assetIds[0]}` })
     expect(img.statusCode).toBe(200)
     expect(img.headers['content-type']).toBe('image/png')
     expect(img.rawPayload.equals(TINY_PNG)).toBe(true)
     // And the object is on disk (local backend).
-    expect(existsSync(join(dir, job.assetIds[0]))).toBe(true)
+    expect(existsSync(join(dir, finished.assetIds[0]))).toBe(true)
   })
 
   test('async provider: POST → running, first GET pending, second GET finalized', async () => {
@@ -153,8 +167,9 @@ describe('image-gen routes', () => {
     })
     expect(res.statusCode).toBe(200)
     const { job } = res.json()
-    expect(job.status).toBe('running')
+    expect(job.status).toBe('queued')
     expect(job.assetIds).toBeNull()
+    await drainImageJobs(app)
 
     const g1 = await app.inject({ method: 'GET', url: `/api/dramas/w1/image-gen/jobs/${job.id}` })
     expect(g1.json().job.status).toBe('running')
@@ -174,7 +189,10 @@ describe('image-gen routes', () => {
       payload: { ...jobBody, provider: 'fake-fail' },
     })
     expect(res.statusCode).toBe(200)
-    expect(res.json().job).toMatchObject({
+    expect(res.json().job.status).toBe('queued')
+    await drainImageJobs(app)
+    const done = await app.inject({ method: 'GET', url: `/api/dramas/w1/image-gen/jobs/${res.json().job.id}` })
+    expect(done.json().job).toMatchObject({
       status: 'failed',
       error: { code: 'PROVIDER_ERROR', message: 'provider exploded' },
     })
@@ -234,6 +252,7 @@ describe('image-gen routes', () => {
         payload: { ...jobBody, mode: 'image_to_image', referenceAssetIds: [refId] },
       })
       expect(res.statusCode).toBe(200)
+      await drainImageJobs(probeApp)
       expect(seenRefs).toBe(1)
     } finally {
       await probeApp.close()
@@ -247,7 +266,7 @@ describe('image-gen routes', () => {
       method: 'POST',
       url: '/api/dramas/w1/image-gen/jobs',
       payload: {
-        prompt: '雨夜中的人物',
+        prompt: '雨夜中的角色',
         targetAssetType: 'production_shot',
         mode: 'image_to_image',
         referenceAssetIds: ['asset_missing', valid],
@@ -380,6 +399,7 @@ describe('image-gen routes', () => {
       })
       expect(res.statusCode).toBe(200)
       const { job } = res.json()
+      await drainImageJobs(recApp)
       expect(job.request.refId).toBe('scene_1')
       expect(job.request.brief).toEqual(brief)
       expect(job.request.prompt).toBe('整卷分镜定稿')
@@ -498,8 +518,11 @@ describe('POST /image-gen/agent-jobs', () => {
     })
     expect(res.statusCode).toBe(200)
     const job = res.json().job
-    expect(job.status).toBe('succeeded')
+    expect(job.status).toBe('queued')
     expect(job.request.mode).toBe('text_to_image')
+    await drainImageJobs(app)
+    const done = await app.inject({ method: 'GET', url: `/api/dramas/w-agent/image-gen/jobs/${job.id}` })
+    expect(done.json().job.status).toBe('succeeded')
   })
 
   test('缺 prompt 返回 400 INVALID_BODY', async () => {

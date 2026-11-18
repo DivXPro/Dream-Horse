@@ -60,16 +60,16 @@ function makeImageGenFetch(
   }) as unknown as typeof fetch
 }
 
-test('形象生图点击直接生成:人物形象提示词、不弹窗、按钮渲染进行中的进度', async () => {
+test('形象生图点击直接生成:角色形象提示词、不弹窗、按钮渲染进行中的进度', async () => {
   const posted: Record<string, unknown>[] = []
   renderCharactersWithImageGen(makeImageGenFetch(posted))
   await screen.findByText('林萧')
   const card = screen.getByTestId('entity-card-character_001')
   fireEvent.click(within(card).getByRole('button', { name: '生图' }))
-  // 直接以人物形象提示词创建任务,没有任何弹窗。
+  // 直接以角色形象提示词创建任务,没有任何弹窗。
   await waitFor(() => expect(posted).toHaveLength(1))
   expect(posted[0]).toMatchObject({
-    prompt: '林萧的人物形象照',
+    prompt: '林萧的角色形象照',
     targetAssetType: 'character_avatar',
     refId: 'character_001',
   })
@@ -435,7 +435,7 @@ test('总览展示角色卡片与统计徽章，新建角色保存后出现在�
   const laozhouCard = screen.getByTestId('entity-card-character_002')
   expect(within(laozhouCard).getAllByText('0')).toHaveLength(2)
   // 简介兜底文案
-  expect(screen.getAllByText('暂无人物小传…').length).toBeGreaterThan(0)
+  expect(screen.getAllByText('暂无角色小传…').length).toBeGreaterThan(0)
 
   fireEvent.click(screen.getByRole('button', { name: '新建角色' }))
   await screen.findByTestId('entity-edit-drawer')
@@ -684,7 +684,7 @@ function seedEpisodeWithCues(
   return episodeId
 }
 
-test('按剧集筛选出场人物，统计徽章保持全剧口径', async () => {
+test('按剧集筛选出场角色，统计徽章保持全剧口径', async () => {
   const runtime = createTestRuntime()
   // 第二集：林萧 + 老周都出场；第一集只有林萧。
   seedEpisodeWithCues(runtime, '第二集', ['林萧', '老周'])
@@ -719,7 +719,7 @@ test('按剧集筛选出场人物，统计徽章保持全剧口径', async () =>
   expect(within(linxiaoCard).getAllByText('3')).toHaveLength(2)
 })
 
-test('筛选到没有出场人物的剧集时显示空状态', async () => {
+test('筛选到没有出场角色的剧集时显示空状态', async () => {
   const runtime = createTestRuntime()
   createEpisode(runtime.session, { title: '空集' })
   render(

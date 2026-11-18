@@ -172,7 +172,7 @@ export function compileKlingPrompt(input: KlingCompilerInput): KlingCompiledProm
     index: index + 1,
     id: element.id,
     label: element.label ?? `主体 ${index + 1}`,
-    purpose: element.purpose ?? '人物身份与外观',
+    purpose: element.purpose ?? '角色身份与外观',
     scope: element.scope ?? '全片',
   }))
   const images = input.images.map((image, index) => ({

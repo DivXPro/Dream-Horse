@@ -285,7 +285,7 @@ export function appendBlocks(
           character = {
             id: createId('character') as CharacterId,
             name,
-            // 导入/写入路径批量建人:随机分配未占用的预设色,人物卡可区分。
+            // 导入/写入路径批量建人:随机分配未占用的预设色,角色卡可区分。
             color: pickCharacterColor(dictionary.getCharacters().map((c) => c.color)),
             createdAt: Date.now(),
           }

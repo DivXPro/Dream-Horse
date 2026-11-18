@@ -132,7 +132,7 @@ const nodeTypes: NodeTypes = {
 
 /**
  * 制片主页(三层结构):顶部场次 tabs → 胶片卡条(每卷一卡,点击选中) →
- * 当前选中卷的 flow 画布(素材参考列在左:场地/人物/道具;胶片节点居中:
+ * 当前选中卷的 flow 画布(素材参考列在左:场地/角色/道具;胶片节点居中:
  * 分镜卡 + 时间轴;拍摄节点在右:拍摄设置 + 开拍 + 成片,全部输入汇入它)。
  * 胶片手动管理(卡条末尾「+ 添加胶片」),一卷 = 一次视频生成
  * (Σ 分镜时长 ≤ 15s)。节点可拖动,位置随 CRDT 持久化。
@@ -179,7 +179,7 @@ export function ProductionView() {
 
   const settings = useMemo(() => session.getProductionSettings(), [session, version])
 
-  // 每场的派生输入:制片胶片 / 制片分镜 / 剧本分镜 / 制片状态 / 地点 / 出场人物
+  // 每场的派生输入:制片胶片 / 制片分镜 / 剧本分镜 / 制片状态 / 地点 / 出场角色
   // (剧本分镜 mentions 并集,按出场顺序去重)。
   const sceneInputs = useMemo(
     () =>

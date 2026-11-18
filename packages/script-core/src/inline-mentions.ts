@@ -5,7 +5,7 @@ import type { InlineMention } from './schema.js'
 /**
  * 把零宽 mention 按偏移插回纯文本,得到带实体名的展示文本。
  *
- * - 人物名始终经 `EntityDictionary` 解析;查不到时按 `missingCharacter`
+ * - 角色名始终经 `EntityDictionary` 解析;查不到时按 `missingCharacter`
  *   渲染「未知角色」(默认)或空串(`'skip'`)。
  * - 道具名优先取字典里的最新名;道具已删除或字典缺失时回退到 mention
  *   里存的 `name` 快照,保证文本始终可读。

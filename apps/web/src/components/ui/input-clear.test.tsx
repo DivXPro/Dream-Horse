@@ -10,8 +10,8 @@ function Harness() {
     <InputClear
       value={value}
       onChange={setValue}
-      aria-label="搜索人物"
-      placeholder="搜索人物…"
+      aria-label="搜索角色"
+      placeholder="搜索角色…"
       data-testid="search-input"
     />
   )
@@ -43,7 +43,7 @@ describe('InputClear', () => {
     const input = screen.getByTestId('search-input')
     expect(input).not.toHaveAttribute('placeholder')
     const wrap = input.closest('.t-clear')
-    expect(wrap?.querySelector('.t-clear-placeholder')).toHaveTextContent('搜索人物…')
+    expect(wrap?.querySelector('.t-clear-placeholder')).toHaveTextContent('搜索角色…')
   })
 
   it('点击清空:镜像层接过旧值做飞出动画,input 值立即清空', () => {

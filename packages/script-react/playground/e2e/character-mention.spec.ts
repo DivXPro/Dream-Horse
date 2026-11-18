@@ -76,7 +76,7 @@ test('@ mention stays plain text for email-like input and no-match Enter', async
   await page.keyboard.type('@没人')
   const popup = page.locator('.dl-mention-popup')
   await expect(popup).toBeVisible()
-  await expect(popup).toContainText('无匹配人物')
+  await expect(popup).toContainText('无匹配角色')
   await page.keyboard.press('Enter')
   await expect(popup).toBeHidden()
   await expect(secondAction).toContainText('@没人')

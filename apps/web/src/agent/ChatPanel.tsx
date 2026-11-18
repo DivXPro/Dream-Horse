@@ -171,7 +171,7 @@ function ChatSurface({
   // 编辑器里选中的剧本片段:由 ScriptView 发布,在发出去之前挂在输入框内。
   const selectionContext = useSelectionContext()
   // 「显示变更」跳转到变更所属剧集:聊天面板悬浮在所有视图之上,当前路由
-  // 可能停在分镜、人物甚至另一个剧集。
+  // 可能停在分镜、角色甚至另一个剧集。
   const { navigate } = useHashRoute()
   const [input, setInput] = useState('')
   // 发送区草稿(uploading/ready/error)。初始态 = 附件列表里未被任何消息 file

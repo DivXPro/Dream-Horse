@@ -172,7 +172,7 @@ describe('computeDramaEntityStats', () => {
     // 集内 0 基 order:第 2 集的场 order 从 0 重新计。
     expect(linxiao.scenes[2]!.order).toBe(0)
 
-    // 旧货码头:两集共 3 场;出场人物并集仍只有 林萧 1 人(不是 1+1=2)。
+    // 旧货码头:两集共 3 场;出场角色并集仍只有 林萧 1 人(不是 1+1=2)。
     const dock = stats.locations.get('location_001' as LocationId)!
     expect(dock.sceneCount).toBe(3)
     expect(dock.characterCount).toBe(1)

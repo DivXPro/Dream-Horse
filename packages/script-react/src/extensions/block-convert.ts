@@ -59,7 +59,7 @@ export function blockTypeLabel(type: ConvertibleBlockType): string {
  */
 export const BLOCK_TYPE_LABELS: Record<ConvertibleBlockType, string> = {
   sceneHeading: '场次',
-  characterCue: '人物',
+  characterCue: '角色',
   action: '动作',
   dialogue: '台词',
   parenthetical: '括注',

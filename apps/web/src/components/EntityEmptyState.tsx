@@ -207,7 +207,7 @@ function EmptyIllustration({ kind }: { kind: EntityEmptyKind }) {
   )
 }
 
-/** 人物、场地、道具共用的整页空状态；插画仅作装饰，语义由标题和说明承担。 */
+/** 角色、场地、道具共用的整页空状态；插画仅作装饰，语义由标题和说明承担。 */
 export function EntityEmptyState({
   kind,
   title,

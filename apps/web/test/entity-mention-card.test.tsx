@@ -5,7 +5,7 @@ import type { CharacterId, LocationId, PropId } from '@dreamloom/script-core'
 import { EntityCardById, EntityMentionCard } from '../src/components/EntityMentionCard.js'
 import { createTestRuntime, renderWithRuntime } from './helpers.js'
 
-test('人物 tag 卡片渲染总览同款实体卡(名字/统计),编辑打开抽屉', async () => {
+test('角色 tag 卡片渲染总览同款实体卡(名字/统计),编辑打开抽屉', async () => {
   renderWithRuntime(
     <EntityMentionCard characterId={'character_001' as CharacterId} name="林萧" close={() => {}} />,
   )

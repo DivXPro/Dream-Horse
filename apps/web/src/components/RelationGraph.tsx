@@ -14,7 +14,7 @@ export type RelationGraphProps = {
 
 const VIEW_WIDTH = 800
 const VIEW_HEIGHT = 600
-// 竖版小卡片(高:宽 = 4:3):有形象图铺图,无图铺人物色;底部渐变遮罩上压人名。
+// 竖版小卡片(高:宽 = 4:3):有形象图铺图,无图铺角色色;底部渐变遮罩上压人名。
 const NODE_WIDTH = 72
 const NODE_HEIGHT = 96
 const NODE_SIZE = { width: NODE_WIDTH, height: NODE_HEIGHT }
@@ -371,7 +371,7 @@ export function RelationGraph({ nodes, edges, onNodeClick }: RelationGraphProps)
               onPointerDown={(event) => onNodePointerDown(event, node.id)}
               onClick={() => onNodeClickGuard(node.id)}
             >
-              {/* 底色:人物色;有形象图时也作为图片加载前的垫底。 */}
+              {/* 底色:角色色;有形象图时也作为图片加载前的垫底。 */}
               <path d={cardPath} fill={node.color ?? DEFAULT_NODE_COLOR} />
               {node.imageUrl !== undefined && (
                 <>

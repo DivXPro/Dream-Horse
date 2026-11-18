@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 
 /**
  * 应用级主流程（真实 server + 真实 web dev server）：
- * 新建角色 → 编辑改名 → 写作区写一场该角色的戏 → 人物区徽章 1场 →
+ * 新建角色 → 编辑改名 → 写作区写一场该角色的戏 → 角色区徽章 1场 →
  * 加关系「师徒」→ 图谱见边标签。
  *
  * 首启状态由 Playwright global setup 播种（空 DATA_DIR → seedFeatureFilm 文档 + 实体表），
@@ -21,7 +21,7 @@ test('实体主流程：建角色→写戏→统计→关系→图谱', async ({
     return ((await res.json()) as { count: number }).count
   }
 
-  // ── 人物区：新建角色并改名 ──────────────────────────────────────────────
+  // ── 角色区：新建角色并改名 ──────────────────────────────────────────────
   await page.goto('/#/dramas/dreamloom/characters')
   await expect(page.getByTestId('characters-view')).toBeVisible()
   // 播种基线：林萧、老周两张卡。
@@ -92,8 +92,8 @@ test('实体主流程：建角色→写戏→统计→关系→图谱', async ({
   await page.keyboard.type('测试台词。')
   await expect(page.locator('[data-block-type="dialogue"]').last()).toHaveText('测试台词。')
 
-  // ── 人物区：出场徽章 1场 1句 ────────────────────────────────────────────
-  await page.getByRole('button', { name: /人物/ }).click()
+  // ── 角色区：出场徽章 1场 1句 ────────────────────────────────────────────
+  await page.getByRole('button', { name: /角色/ }).click()
   await expect(testCard.getByText('1', { exact: true })).toHaveCount(2)
 
   // ── 加关系「师徒」（对方：林萧） ────────────────────────────────────────

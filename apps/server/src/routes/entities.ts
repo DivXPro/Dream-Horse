@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { and, asc, eq, inArray } from 'drizzle-orm'
-import { CharacterSchema, LocationSchema, PropSchema, WorldSettingSchema } from '@dreamloom/script-core'
+import { CharacterLookSchema, CharacterSchema, LocationSchema, PropSchema, WorldSettingSchema } from '@dreamloom/script-core'
 import type { Character, EntityRelation, Location, Prop, WorldSetting } from '@dreamloom/script-core'
 import {
   assets,
@@ -33,26 +33,21 @@ function invalidBody(reply: FastifyReply, message: string) {
 
 type CharacterRow = typeof characters.$inferSelect
 
-/**
- * Prefer the default look (new write path). Legacy columns stay as a read-only
- * fallback for rows created before the look tables existed.
- */
 function characterToDto(row: CharacterRow, look?: CharacterLookDto): Character {
-  const references = look?.assets.filter((asset) => asset.role === 'reference') ?? []
-  const threeView = look?.assets.find((asset) => asset.role === 'three_view')
-  const stylingNote = look ? look.stylingNote : row.stylingNote
-  const stylingAssetId = look ? references[0]?.assetId : (row.stylingAssetId ?? undefined)
-  const stylingThreeViewAssetId = look
-    ? threeView?.assetId
-    : (row.stylingThreeViewAssetId ?? undefined)
   return {
     id: row.id as Character['id'],
     name: row.name,
     color: row.color,
     ...(row.avatarAssetId != null ? { avatarAssetId: row.avatarAssetId } : {}),
-    ...(stylingNote != null ? { stylingNote } : {}),
-    ...(stylingAssetId != null ? { stylingAssetId } : {}),
-    ...(stylingThreeViewAssetId != null ? { stylingThreeViewAssetId } : {}),
+    ...(look ? {
+      look: CharacterLookSchema.parse({
+        id: look.id,
+        name: look.name,
+        ...(look.stylingNote != null ? { stylingNote: look.stylingNote } : {}),
+        isDefault: look.isDefault,
+        assets: look.assets,
+      }),
+    } : {}),
     ...(row.bio != null ? { bio: row.bio } : {}),
     ...(row.appearance != null ? { appearance: row.appearance } : {}),
     ...(row.age != null ? { age: row.age } : {}),
@@ -368,21 +363,19 @@ export function entityRoutes(app: FastifyInstance) {
         target: characters.id,
         set: { ...values, updatedAt: Date.now() },
       })
-    // 新写入路径只维护默认造型;人物上的 styling* 旧字段保持只读兼容。
+    // 角色更新只同步默认造型的说明与标准图片，保留额外卖点图。
     await syncDefaultLook(db, {
       dramaId,
       characterId: id,
-      stylingNote: c.stylingNote ?? null,
-      stylingAssetId: c.stylingAssetId ?? null,
-      stylingThreeViewAssetId: c.stylingThreeViewAssetId ?? null,
+      stylingNote: c.look?.stylingNote ?? null,
+      referenceAssetId: c.look?.assets.find((asset) => asset.role === 'reference')?.assetId ?? null,
+      threeViewAssetId: c.look?.assets.find((asset) => asset.role === 'three_view')?.assetId ?? null,
       createdAt: c.createdAt,
     })
     // Reap is a no-op when the row still references the same asset (or when
     // the id was never uploaded). New entities have no prior row.
     if (prior) {
       await reaper(prior.avatarAssetId)
-      await reaper(prior.stylingAssetId)
-      await reaper(prior.stylingThreeViewAssetId)
       for (const asset of priorLook?.assets ?? []) await reaper(asset.assetId)
     }
     publishChanged(request, ['characters'])
@@ -425,8 +418,6 @@ export function entityRoutes(app: FastifyInstance) {
       .where(and(eq(characters.dramaId, dramaId), eq(characters.id, id)))
     if (prior) {
       await reaper(prior.avatarAssetId)
-      await reaper(prior.stylingAssetId)
-      await reaper(prior.stylingThreeViewAssetId)
       for (const assetId of lookAssetIds) await reaper(assetId)
     }
     publishChanged(request, ['characters'])

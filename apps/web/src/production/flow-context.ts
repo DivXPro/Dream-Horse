@@ -41,7 +41,7 @@ export type ProductionFlowContextValue = {
   settings: ProductionSettings
   scene: SceneProjection
   location: Location | null
-  /** 出场人物(本场剧本分镜 mentions 并集,按出场顺序去重)。 */
+  /** 出场角色(本场剧本分镜 mentions 并集,按出场顺序去重)。 */
   characters: Character[]
   /** 本场所有胶片(场内 order 排序),供分镜「移动到胶片」菜单枚举。 */
   allRolls: { roll: ProductionRoll; index: number }[]

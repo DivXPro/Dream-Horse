@@ -7,7 +7,7 @@ import type { Character, EntityDictionary, Location, ProductionImageNode, Produc
  * of React Flow types so it is unit-testable without a DOM.
  *
  * 布局(输出方向左→右):一个画布只画**当前选中胶片**——素材参考列在最左
- * (场地/人物/道具),胶片节点居中(分镜卡列表 + 时间轴 + 添加分镜),
+ * (场地/角色/道具),胶片节点居中(分镜卡列表 + 时间轴 + 添加分镜),
  * 拍摄节点在最右(就绪清单 + 拍摄设置 + 开拍 + 成片)。素材与胶片节点全部
  * 汇入拍摄节点;胶片的选择与管理在画布上方的胶片卡条(RollStrip)。
  */
@@ -129,7 +129,7 @@ export function buildSceneFlow(input: SceneFlowInput): {
   const edges: FlowEdgeModel[] = []
   const overrides = input.overrides ?? {}
 
-  // 素材列:场地(场景主场地 + 手动添加) + 出场人物 + 道具,固定最左;
+  // 素材列:场地(场景主场地 + 手动添加) + 出场角色 + 道具,固定最左;
   // 隐藏与去重由 resolveRollReferences 统一处理,与显性参考集合保持一致。
   const references = resolveRollReferences(input)
   const refNodes: FlowNodeModel[] = []

@@ -83,7 +83,7 @@ test('节点卡为 4:3(高:宽)超椭圆小卡片:有形象图渲染 image,无�
   const clip = card1.querySelector('clipPath#relation-clip-n1 path')
   expect(clip?.getAttribute('d')).toBe(base1.getAttribute('d'))
 
-  // 无形象图:不渲染 image,底色用人物颜色。
+  // 无形象图:不渲染 image,底色用角色颜色。
   const card2 = screen.getByTestId('relation-node-n2')
   expect(card2.querySelector('image')).toBeNull()
   expect(card2.querySelector('path')!.getAttribute('fill')).toBe('#3b82f6')

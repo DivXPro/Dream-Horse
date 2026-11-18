@@ -157,9 +157,9 @@ describe('locale=en tool surface', () => {
 describe('locale=zh-CN keeps pre-migration strings', () => {
   test('zh-CN descriptions match the migrated strings verbatim', () => {
     const tools = buildAgentTools(zhCtx)
-    expect(tools['list_characters']?.description).toBe('列出剧目全部人物(含关系图谱边)')
+    expect(tools['list_characters']?.description).toBe('列出剧目全部角色(含关系图谱边)')
     expect(tools['read_script']?.description).toBe(
-      '读取剧本文档结构:剧集、场景(标题/状态)、各块(动作行/台词)的文本。创作顾问与自动分镜前必调。',
+      '读取剧本文档结构:剧集、场景(标题/OMITTED 标记)、各块(动作行/台词)的文本。创作顾问与自动分镜前必调。',
     )
   })
 

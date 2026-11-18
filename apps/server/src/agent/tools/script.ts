@@ -7,10 +7,10 @@ import type { LocalizedText } from '../../i18n/localized.js'
 
 
 
-/** 分镜人物策略(双语):zh-CN 为迁移前原文,逐字保留。 */
+/** 分镜角色策略(双语):zh-CN 为迁移前原文,逐字保留。 */
 const STORYBOARD_PEOPLE_POLICY: LocalizedText = {
   'zh-CN':
-    'description 须按剧情、场地和时间写清主要人物与背景人物；背景人物写清大致数量、位置和动作，明确无人的镜头不强行添加人物。',
+    'description 须按剧情、场地和时间写清主要角色与背景角色；背景角色写清大致数量、位置和动作，明确无人的镜头不强行添加角色。',
   en: 'The description must name the main and background characters per the plot, location, and time of day; for background people give the approximate count, position, and action, and do not force people into shots that are explicitly empty.',
 }
 
@@ -26,7 +26,7 @@ const DESCRIPTIONS = {
   },
   append_blocks: {
     'zh-CN':
-      '向场景批量追加正文块(动作行/角色cue/括号提示/台词/转场),缺省追加到场景末尾。导入纯文本剧本或续写场景内容时使用;characterCue 给人物名即可,字典中不存在的人物会自动创建并关联。',
+      '向场景批量追加正文块(动作行/角色cue/括号提示/台词/转场),缺省追加到场景末尾。导入纯文本剧本或续写场景内容时使用;characterCue 给角色名即可,字典中不存在的角色会自动创建并关联。',
     en: 'Append content blocks (action/characterCue/parenthetical/dialogue/transition) to a scene in batch, appending at the end by default. Use for importing plain-text scripts or continuing a scene; pass a plain character name for characterCue — unknown characters are created and linked automatically.',
   },
   update_block: {
@@ -36,7 +36,7 @@ const DESCRIPTIONS = {
   },
   update_block_range: {
     'zh-CN':
-      '只替换正文块中一段字符区间 [from, to),区间外文本与人物提及保持原样。改写用户选区时必须使用选区引用给出的精确 from/to,text 只放选中范围的替换文本。支持动作行/括号提示/台词/转场等普通正文块。',
+      '只替换正文块中一段字符区间 [from, to),区间外文本与角色提及保持原样。改写用户选区时必须使用选区引用给出的精确 from/to,text 只放选中范围的替换文本。支持动作行/括号提示/台词/转场等普通正文块。',
     en: 'Replace only the character range [from, to) inside an existing block; text and inline mentions outside the range stay unchanged. For a selected passage, use the exact from/to from the selection reference and put only the replacement for that range in text. Supports ordinary content blocks such as action/parenthetical/dialogue/transition.',
   },
   delete_block: {
@@ -44,7 +44,7 @@ const DESCRIPTIONS = {
     en: 'Delete a regular content block by blockId; scene headings are not allowed, to avoid deleting scene-related data along with them.',
   },
   create_character_cue: {
-    'zh-CN': '新建人物并指派到指定的角色 cue 块(台词归属)',
+    'zh-CN': '新建角色并指派到指定的角色 cue 块(台词归属)',
     en: 'Create a new character and assign it to the given character cue block (dialogue attribution).',
   },
   set_scene_omitted: {
@@ -67,7 +67,7 @@ const DESCRIPTIONS = {
   },
   create_production_shots: {
     'zh-CN':
-      '智能分镜:向指定制片胶片追加画面分镜。先读取剧本、该场已有剧本分镜与目标胶片,已有分镜作为拆分基准,按用户给定的总时长拆分;只写制片分镜,不写剧本分镜;同一人物的对白尽量落在同一卷内,超长对白在同卷内拆为两段,不跨卷切断。',
+      '智能分镜:向指定制片胶片追加画面分镜。先读取剧本、该场已有剧本分镜与目标胶片,已有分镜作为拆分基准,按用户给定的总时长拆分;只写制片分镜,不写剧本分镜;同一角色的对白尽量落在同一卷内,超长对白在同卷内拆为两段,不跨卷切断。',
     en: 'Smart production storyboard: append visual shots to the given production roll. Read the script, the scene\'s existing script shots, and the target roll first; use the existing shots as the splitting basis and split by the total duration the user gave. Only write production shots, never script shots; keep one character\'s dialogue in the same roll when possible, split overlong dialogue into two segments within the same roll, and never cut across rolls.',
   },
   update_storyboard_shot: {
@@ -155,7 +155,7 @@ export function clientScriptToolDeclarations(locale: AgentLocale = 'zh-CN') {
               z.object({
                 type: z.literal('characterCue'),
                 character: z.string().min(1).describe(pick({
-                  'zh-CN': '人物名;不存在则自动创建人物并关联',
+                  'zh-CN': '角色名;不存在则自动创建角色并关联',
                   en: 'Character name; an unknown name is created and linked automatically.',
                 }, locale)),
               }),
@@ -247,7 +247,7 @@ export function clientScriptToolDeclarations(locale: AgentLocale = 'zh-CN') {
           .string()
           .optional()
           .describe(pick({
-            'zh-CN': '人物卡颜色(预设色名);省略时自动随机分配一个未占用的颜色',
+            'zh-CN': '角色卡颜色(预设色名);省略时自动随机分配一个未占用的颜色',
             en: 'Character card color (preset color name); a free color is assigned automatically when omitted.',
           }, locale)),
       }),
@@ -284,7 +284,7 @@ export function clientScriptToolDeclarations(locale: AgentLocale = 'zh-CN') {
         sceneId: z.string(),
         shots: z.array(z.object({
           description: z.string().min(1).describe(pick({
-            'zh-CN': '可拍的画面描述;人物用 @真名 标记(人物须已在字典中),引用台词用弯引号',
+            'zh-CN': '可拍的画面描述;角色用 @真名 标记(角色须已在字典中),引用台词用弯引号',
             en: 'Shootable visual description; tag people with @RealName (must exist in the dictionary) and quote dialogue with curly quotes.',
           }, locale)),
           framing: z.string().optional().describe(pick({
@@ -318,7 +318,7 @@ export function clientScriptToolDeclarations(locale: AgentLocale = 'zh-CN') {
         }, locale)),
         shots: z.array(z.object({
           description: z.string().min(1).describe(pick({
-            'zh-CN': '可拍的画面描述;人物用 @真名 标记,人物须已在字典中',
+            'zh-CN': '可拍的画面描述;角色用 @真名 标记,角色须已在字典中',
             en: 'Shootable visual description; tag people with @RealName (must exist in the dictionary).',
           }, locale)),
           durationMs: z.number().int().min(1000).max(15000),
@@ -332,7 +332,7 @@ export function clientScriptToolDeclarations(locale: AgentLocale = 'zh-CN') {
       inputSchema: z.object({
         shotId: z.string(),
         description: z.string().min(1).optional().describe(pick({
-          'zh-CN': '可拍的画面描述;人物用 @真名 标记,引用台词用弯引号',
+          'zh-CN': '可拍的画面描述;角色用 @真名 标记,引用台词用弯引号',
           en: 'Shootable visual description; tag people with @RealName and quote dialogue with curly quotes.',
         }, locale)),
         framing: z.string().optional().describe(pick({

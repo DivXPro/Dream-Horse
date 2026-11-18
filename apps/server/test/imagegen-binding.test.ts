@@ -5,7 +5,15 @@ import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { closeDb, createDb } from '../src/db/index.js'
 import type { Db } from '../src/db/index.js'
-import { assets, characters, locations, props } from '../src/db/schema.js'
+import {
+  assets,
+  characterLookAssets,
+  characterLooks,
+  characters,
+  locations,
+  props,
+} from '../src/db/schema.js'
+import { defaultLookId, readDefaultLook } from '../src/entities/looks.js'
 import { createEventBus } from '../src/realtime/event-bus.js'
 import { parseEntityImageBinding } from '../src/imagegen/binding.js'
 import { ImageGenError } from '../src/imagegen/errors.js'
@@ -44,17 +52,29 @@ let service: ImageGenService
 let bus: ReturnType<typeof createEventBus>
 let tmp: string
 
+function autoRunService(svc: ImageGenService): ImageGenService {
+  const createJob = svc.createJob.bind(svc)
+  svc.createJob = async (dramaId, body) => {
+    const created = await createJob(dramaId, body)
+    await svc.advanceRunningJobs()
+    return (await svc.getJob(dramaId, created.id))!
+  }
+  return svc
+}
+
 beforeAll(() => {
   tmp = mkdtempSync(join(tmpdir(), 'imagegen-binding-'))
   db = createDb(join(tmp, 'app.db'), migrationsFolder)
   storage = createLocalObjectStorage(join(tmp, 'assets'))
   bus = createEventBus()
-  service = new ImageGenService({
-    db,
-    storage,
-    config: { providers: new Map([['fake', fakeProvider()]]), defaultProvider: 'fake' },
-    events: bus,
-  })
+  service = autoRunService(
+    new ImageGenService({
+      db,
+      storage,
+      config: { providers: new Map([['fake', fakeProvider()]]), defaultProvider: 'fake' },
+      events: bus,
+    }),
+  )
 })
 afterAll(() => {
   closeDb(db)
@@ -205,11 +225,13 @@ describe('ImageGenService prompt composition', () => {
       prompts.push(request.prompt)
       return delegate.generate(request)
     }
-    const capturingService = new ImageGenService({
-      db,
-      storage,
-      config: { providers: new Map([['fake', provider]]), defaultProvider: 'fake' },
-    })
+    const capturingService = autoRunService(
+      new ImageGenService({
+        db,
+        storage,
+        config: { providers: new Map([['fake', provider]]), defaultProvider: 'fake' },
+      }),
+    )
 
     await capturingService.createJob(WS, { prompt: '林萧,短黑发', targetAssetType: 'character_avatar' })
     await capturingService.createJob(WS, {
@@ -218,7 +240,7 @@ describe('ImageGenService prompt composition', () => {
     })
 
     expect(prompts).toEqual([
-      '林萧,短黑发\n构图:肩部以上的人物头像,面部占据画面主体,清晰呈现五官、脸型、发型与辨识特征,不要生成全身像。避免前景道具、装饰物或大面积发饰遮挡面部，五官与辨识特征须完整可见。',
+      '林萧,短黑发\n构图:肩部以上的角色头像,面部占据画面主体,清晰呈现五官、脸型、发型与辨识特征,不要生成全身像。避免前景道具、装饰物或大面积发饰遮挡面部，五官与辨识特征须完整可见。',
       '林萧戴宽檐帽与披风的定妆照,正面/侧面/背面三视图',
     ])
   })
@@ -245,6 +267,68 @@ describe('ImageGenService binding application', () => {
     // 旧图不再被任何实体引用 → 资产行被回收。
     const oldRow = (await db.select().from(assets).where(eq(assets.id, oldAssetId)))[0]
     expect(oldRow).toBeUndefined()
+  })
+
+  test('a lookAsset binding fills the default look without touching character columns', async () => {
+    const old = await storeAsset(
+      { db, storage },
+      { dramaId: WS, type: 'character_styling', buffer: TINY_PNG, mimeType: 'image/png' },
+    )
+    await db.insert(characters).values({
+      id: 'character_bind_styling',
+      dramaId: WS,
+      name: '阿黎',
+      color: 'slate',
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    // 复现线上状态:已有默认造型行,但图片关联为空,legacy 列有图。
+    await db.insert(characterLooks).values({
+      id: defaultLookId('character_bind_styling'),
+      dramaId: WS,
+      characterId: 'character_bind_styling',
+      name: '默认造型',
+      stylingNote: '旧造型',
+      isDefault: true,
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    await db.insert(characterLookAssets).values({
+      id: 'lookasset_ref_character_bind_styling',
+      dramaId: WS,
+      lookId: defaultLookId('character_bind_styling'),
+      assetId: old.assetId,
+      role: 'reference',
+      sortOrder: 0,
+      createdAt: 1,
+    })
+
+    const job = await service.createJob(WS, {
+      prompt: '新定妆照',
+      targetAssetType: 'character_styling',
+      binding: { entity: 'character', entityId: 'character_bind_styling', field: 'lookAsset', lookAssetRole: 'reference' },
+    })
+    const assetId = job.assetIds?.[0]
+    expect(assetId).toBeDefined()
+
+    const look = await readDefaultLook(db, WS, 'character_bind_styling')
+    expect(look?.stylingNote).toBe('旧造型')
+    expect(look?.assets.find((asset) => asset.role === 'reference')?.assetId).toBe(assetId)
+    expect((await db.select().from(assets).where(eq(assets.id, old.assetId)))[0]).toBeUndefined()
+  })
+
+  test('legacy styling bindings normalize only at the job parser boundary', async () => {
+    const { parseEntityImageBinding } = await import('../src/imagegen/binding.js')
+    expect(parseEntityImageBinding({
+      entity: 'character', entityId: 'character_bind_styling', field: 'stylingAssetId',
+    })).toEqual({
+      entity: 'character', entityId: 'character_bind_styling', field: 'lookAsset', lookAssetRole: 'reference',
+    })
+    expect(parseEntityImageBinding({
+      entity: 'character', entityId: 'character_bind_styling', field: 'stylingThreeViewAssetId',
+    })).toEqual({
+      entity: 'character', entityId: 'character_bind_styling', field: 'lookAsset', lookAssetRole: 'three_view',
+    })
   })
 
   test('replacing a location multi-view keeps its main image and reaps only the old derived asset', async () => {

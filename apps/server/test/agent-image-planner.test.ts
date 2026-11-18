@@ -5,10 +5,19 @@ import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { MockLanguageModelV4 } from 'ai/test'
 import { closeDb, createDb } from '../src/db/index.js'
-import { characters, imageGenJobs, locations, props } from '../src/db/schema.js'
+import {
+  characterLookAssets,
+  characterLooks,
+  characters,
+  imageGenJobs,
+  locations,
+  props,
+} from '../src/db/schema.js'
 import { storeAsset } from '../src/storage/assets.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { AgentImagePlanner } from '../src/imagegen/agent-planner.js'
+import { ImageGenService } from '../src/imagegen/service.js'
+import { defaultLookId, defaultReferenceAssetRowId } from '../src/entities/looks.js'
 import type { AgentLlmProvider } from '../src/agent/llm/types.js'
 import type { ImageGenProvider } from '../src/imagegen/types.js'
 
@@ -87,13 +96,20 @@ function fakeLlm(steps: GenerateResult[]): AgentLlmProvider {
 
 let tmp: string
 let db: ReturnType<typeof createDb>
+const originalCreateJob = ImageGenService.prototype.createJob
 
 beforeAll(() => {
   tmp = mkdtempSync(join(tmpdir(), 'pi-agent-img-'))
   db = createDb(join(tmp, 'app.db'), migrationsFolder)
+  ImageGenService.prototype.createJob = async function (dramaId, body) {
+    const created = await originalCreateJob.call(this, dramaId, body)
+    await this.advanceRunningJobs()
+    return (await this.getJob(dramaId, created.id))!
+  }
 })
 
 afterAll(() => {
+  ImageGenService.prototype.createJob = originalCreateJob
   closeDb(db)
   rmSync(tmp, { recursive: true, force: true })
 })
@@ -107,7 +123,7 @@ async function seedEntityImage(
 ) {
   const base = { id, dramaId: WS, name, createdAt: 1, updatedAt: 1 }
   if (kind === 'character') {
-    await db.insert(characters).values({ ...base, color: 'slate' })
+    await db.insert(characters).values({ ...base, color: 'slate' }).onConflictDoNothing()
   } else if (kind === 'location') {
     const existing = field === 'topViewAssetId'
       ? (await db.select().from(locations).where(eq(locations.id, id)))[0]
@@ -120,12 +136,50 @@ async function seedEntityImage(
     { db, storage: createLocalObjectStorage(join(tmp, 'assets')) },
     {
       dramaId: WS,
-      type: kind === 'character' ? 'character_avatar' : kind === 'location' ? 'location_image' : 'prop_image',
+      type:
+        kind === 'character'
+          ? field === 'stylingAssetId'
+            ? 'character_styling'
+            : 'character_avatar'
+          : kind === 'location'
+            ? 'location_image'
+            : 'prop_image',
       buffer: TINY_PNG,
       mimeType: 'image/png',
     },
   )
-  if (kind === 'character') await db.update(characters).set({ [field]: assetId }).where(eq(characters.id, id))
+  if (kind === 'character' && field === 'stylingAssetId') {
+    const lookId = defaultLookId(id)
+    await db
+      .insert(characterLooks)
+      .values({
+        id: lookId,
+        dramaId: WS,
+        characterId: id,
+        name: '默认造型',
+        isDefault: true,
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      .onConflictDoNothing()
+    await db
+      .insert(characterLookAssets)
+      .values({
+        id: defaultReferenceAssetRowId(id),
+        dramaId: WS,
+        lookId,
+        assetId,
+        role: 'reference',
+        sortOrder: 0,
+        createdAt: 1,
+      })
+      .onConflictDoUpdate({
+        target: characterLookAssets.id,
+        set: { lookId, assetId },
+      })
+  } else if (kind === 'character') {
+    await db.update(characters).set({ avatarAssetId: assetId }).where(eq(characters.id, id))
+  }
   else if (kind === 'location') await db.update(locations).set({ [field]: assetId }).where(eq(locations.id, id))
   else await db.update(props).set({ [field]: assetId }).where(eq(props.id, id))
   return assetId
@@ -135,13 +189,14 @@ const storage = () => createLocalObjectStorage(join(tmp, 'assets'))
 
 test('Agent 选中实体:参考图含角色/场地/道具绑定图,mode=image_to_image,brief 标签同序', async () => {
   const charAsset = await seedEntityImage('character', 'character_p1', '阿黎', 'avatarAssetId')
+  const charStylingAsset = await seedEntityImage('character', 'character_p1', '阿黎', 'stylingAssetId')
   const locAsset = await seedEntityImage('location', 'location_p1', '旧货码头', 'imageAssetId')
   const locTopAsset = await seedEntityImage('location', 'location_p1', '旧货码头', 'topViewAssetId')
   const propAsset = await seedEntityImage('prop', 'prop_p1', '青铜罗经', 'imageAssetId')
   const plan = new AgentImagePlanner({
     db,
     storage: storage(),
-    imageGen: fakeImageGen(),
+    imageGen: fakeImageGen(5),
     llm: {
       providers: new Map([
         [
@@ -169,9 +224,16 @@ test('Agent 选中实体:参考图含角色/场地/道具绑定图,mode=image_to
     brief?: { references?: string[]; note?: string }
   }
   expect(req.mode).toBe('image_to_image')
-  expect(req.referenceAssetIds).toEqual([charAsset, locAsset, locTopAsset, propAsset])
+  expect(req.referenceAssetIds).toEqual([
+    charAsset,
+    charStylingAsset,
+    locAsset,
+    locTopAsset,
+    propAsset,
+  ])
   expect(req.brief?.references).toEqual([
     '角色「阿黎」形象图',
+    '角色「阿黎」定妆照',
     '场地「旧货码头」堪景图',
     '场地「旧货码头」俯视布局图',
     '道具「青铜罗经」设定图',
@@ -508,7 +570,7 @@ test('adaptive 显性模式只规划画幅,参考集合锁定为入口手动卡�
     planTimeoutMs: 2000,
   })
   const job = await plan.createAgentJob(WS, {
-    prompt: '人物特写',
+    prompt: '角色特写',
     targetAssetType: 'production_shot',
     referenceMode: 'manual',
     aspectRatio: 'adaptive',

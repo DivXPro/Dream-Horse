@@ -35,8 +35,8 @@ describe('buildAgentContext (zh-CN)', () => {
     expect(buildAgentContext(rt, route, 'zh-CN')).toContain('尚未选择剧集')
   })
 
-  test('人物/场地视图:说明可维护的内容', () => {
-    expect(buildAgentContext(rt, { name: 'characters' }, 'zh-CN')).toContain('「人物」视图')
+  test('角色/场地视图:说明可维护的内容', () => {
+    expect(buildAgentContext(rt, { name: 'characters' }, 'zh-CN')).toContain('「角色」视图')
     expect(buildAgentContext(rt, { name: 'locations' }, 'zh-CN')).toContain('「场地」视图')
   })
 

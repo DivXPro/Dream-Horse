@@ -8,7 +8,7 @@ export const zhCN = {
   /** Block-type names: the drag-handle gutter, the "turn into" format panel. */
   blockType: {
     sceneHeading: '场次',
-    characterCue: '人物',
+    characterCue: '角色',
     action: '动作',
     dialogue: '台词',
     parenthetical: '括注',

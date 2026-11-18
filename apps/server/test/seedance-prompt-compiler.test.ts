@@ -74,7 +74,7 @@ describe('seedance prompt compiler', () => {
 
   test('edit videos use the edit role in the compiled manifest', () => {
     const compiled = compileSeedancePrompt({
-      prompt: '把@视频1中的人物改成@图片1',
+      prompt: '把@视频1中的角色改成@图片1',
       imageLabels: ['角色「顾里」形象图'],
       videoLabels: ['待编辑视频'],
       videoRoles: ['edit'],

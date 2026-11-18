@@ -16,7 +16,7 @@ describe('compileKlingPrompt', () => {
     expect(compiled.prompt).toContain('@element_1走进码头')
     expect(compiled.prompt.split('\n\n参考素材:')[0]).toContain('@1')
     expect(compiled.prompt).toContain(
-      '@element_1=主体「林晚」(用途:人物身份与外观;作用范围:全片)',
+      '@element_1=主体「林晚」(用途:角色身份与外观;作用范围:全片)',
     )
     expect(compiled.prompt).toContain('@image_1=角色「林晚」造型图(用途:服装;作用范围:全片)')
     expect(compiled.prompt).toContain('@video_1=参考视频 1')
@@ -26,7 +26,7 @@ describe('compileKlingPrompt', () => {
         index: 1,
         id: 'el_1',
         label: '主体「林晚」',
-        purpose: '人物身份与外观',
+        purpose: '角色身份与外观',
         scope: '全片',
       },
     ])

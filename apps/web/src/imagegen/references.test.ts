@@ -125,7 +125,7 @@ describe('shotMentionedCharacters', () => {
     expect(shotMentionedCharacters(s, dictionary).map((c) => c.name)).toEqual(['老周', '阿黎'])
   })
 
-  test('字典里已删除的人物跳过', () => {
+  test('字典里已删除的角色跳过', () => {
     const dictionary = createMemoryEntityDictionary({ characters: {} })
     const s = shot('甲', [{ characterId: 'char_gone' as CharacterId, index: 0 }])
     expect(shotMentionedCharacters(s, dictionary)).toEqual([])
@@ -145,7 +145,7 @@ describe('shotMentionedCharacters', () => {
 })
 
 describe('shotPromptText', () => {
-  test('按 mention 偏移把人物真名插回文本(零宽 mention 不占字符)', () => {
+  test('按 mention 偏移把角色真名插回文本(零宽 mention 不占字符)', () => {
     const dictionary = createMemoryEntityDictionary({
       characters: { char_1: character('char_1', '老周') },
     })
@@ -186,7 +186,7 @@ describe('shotPromptText', () => {
     expect(shotPromptText(s, dictionary)).toBe('旧怀表落在桌上。')
   })
 
-  test('已删除的人物插入空串(名字由参考图说明兜底)', () => {
+  test('已删除的角色插入空串(名字由参考图说明兜底)', () => {
     const dictionary = createMemoryEntityDictionary({ characters: {} })
     const s = shot('推门而入。', [{ characterId: 'char_gone' as CharacterId, index: 0 }])
     expect(shotPromptText(s, dictionary)).toBe('推门而入。')
@@ -194,7 +194,7 @@ describe('shotPromptText', () => {
 })
 
 describe('collectRollReferences (制片显性参考)', () => {
-  test('画布可见实体按 场地 → 人物 → 道具 顺序,按 assetId 去重', () => {
+  test('画布可见实体按 场地 → 角色 → 道具 顺序,按 assetId 去重', () => {
     const result = collectRollReferences({
       references: {
         locations: [location('loc_1', '旧货码头', 'asset_loc', 'asset_multi', 'asset_top')],

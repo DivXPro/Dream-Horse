@@ -27,7 +27,7 @@ describe('ResourceChangeCard', () => {
         part={write('upsert_character', { state: 'input-available', output: undefined, toolMetadata: { impact: 'write', resource: 'character' } })}
       />,
     )
-    expect(screen.getByText('正在处理人物…')).toBeInTheDocument()
+    expect(screen.getByText('正在处理角色…')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /批准|拒绝|approve|reject/i })).not.toBeInTheDocument()
   })
 
@@ -40,7 +40,7 @@ describe('ResourceChangeCard', () => {
         })}
       />,
     )
-    expect(screen.getByText('已保存人物')).toBeInTheDocument()
+    expect(screen.getByText('已保存角色')).toBeInTheDocument()
     expect(screen.getByText('老周')).toBeInTheDocument()
     expect(screen.queryByText(/\{/)).not.toBeInTheDocument()
   })
@@ -54,7 +54,7 @@ describe('ResourceChangeCard', () => {
         })}
       />,
     )
-    expect(screen.getByText('已删除人物')).toBeInTheDocument()
+    expect(screen.getByText('已删除角色')).toBeInTheDocument()
 
     rerender(
       <ResourceChangeCard
@@ -65,7 +65,7 @@ describe('ResourceChangeCard', () => {
         })}
       />,
     )
-    expect(screen.getByText('未找到人物,未删除')).toBeInTheDocument()
+    expect(screen.getByText('未找到角色,未删除')).toBeInTheDocument()
   })
 
   test('batch shot writes report the affected count', () => {
@@ -104,7 +104,7 @@ describe('ResourceChangeCard', () => {
         })}
       />,
     )
-    expect(screen.getByText('人物操作失败')).toBeInTheDocument()
+    expect(screen.getByText('角色操作失败')).toBeInTheDocument()
     expect(screen.getByText('provider down')).toBeInTheDocument()
     expect(screen.getByRole('button')).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByRole('button').className).toContain('text-destructive')
@@ -153,8 +153,8 @@ describe('ResourceChangeCard', () => {
         })}
       />,
     )
-    expect(screen.getByText('人物操作失败')).toBeInTheDocument()
-    expect(screen.queryByText('已删除人物')).not.toBeInTheDocument()
+    expect(screen.getByText('角色操作失败')).toBeInTheDocument()
+    expect(screen.queryByText('已删除角色')).not.toBeInTheDocument()
 
     rerender(
       <ResourceChangeCard
@@ -165,8 +165,8 @@ describe('ResourceChangeCard', () => {
         })}
       />,
     )
-    expect(screen.getByText('未能确认人物已删除')).toBeInTheDocument()
-    expect(screen.queryByText('已删除人物')).not.toBeInTheDocument()
+    expect(screen.getByText('未能确认角色已删除')).toBeInTheDocument()
+    expect(screen.queryByText('已删除角色')).not.toBeInTheDocument()
   })
 
   test('clearing storyboard shots reports the confirmed count and the empty case', () => {
