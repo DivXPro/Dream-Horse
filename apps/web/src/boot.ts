@@ -14,11 +14,13 @@ import type {
   DramaSession,
   DramaMedium,
 } from '@dreamloom/script-core'
+import type { TFunction } from 'i18next'
 import type { AgentClientConfig } from './agent/api.js'
 import { postHistoryBatches } from './agent/history/api.js'
 import { HistoryRecorder } from './agent/history/recorder.js'
 import { appConfig } from './config.js'
 import { getDrama } from './dramas/api.js'
+import { getI18n } from './i18n/index.js'
 
 export type AppBoot = {
   dramaId: string
@@ -57,11 +59,13 @@ const FLUSH_DEBOUNCE_MS = 500
  * Boots the explicitly selected DreamLoom drama against the server.
  *
  * `fetchFn` is injectable for integration tests (node fetch needs absolute
- * URLs); the browser default is the ambient fetch.
+ * URLs); the browser default is the ambient fetch. `translate` is injectable
+ * for boot tests that run without the browser i18n singleton.
  */
 export async function bootApp(
   dramaId: string,
   fetchFn: typeof fetch = fetch,
+  translate?: TFunction,
 ): Promise<AppBoot> {
   if (typeof indexedDB !== 'undefined') {
     try {
@@ -77,7 +81,10 @@ export async function bootApp(
   const session = snapshot
     ? await restoreDrama(store, dramaId)
     : createDramaSession({ dramaId, episodes: {} })
-  if (!snapshot) createEpisode(session, { title: '第 1 集' })
+  if (!snapshot) {
+    const t = translate ?? getI18n().t.bind(getI18n())
+    createEpisode(session, { title: t('script.episode.newTitle', { n: 1 }) })
+  }
   const persistence = attachPersistence(session, store)
   if (!snapshot) {
     // First boot: persist the initial document as the baseline snapshot.

@@ -4,9 +4,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { FastifyInstance } from 'fastify'
+import i18next from 'i18next'
+import type { TFunction } from 'i18next'
 import { buildServer } from '@dreamloom/server/src/server.js'
 import { createLocalObjectStorage } from '@dreamloom/server/src/storage/local.js'
 import { bootApp } from '../src/boot.js'
+import { en } from '../src/i18n/locales/en.js'
+import { ja } from '../src/i18n/locales/ja.js'
+import { ru } from '../src/i18n/locales/ru.js'
+import { zhCN } from '../src/i18n/locales/zh-CN.js'
 
 /** Boots an explicitly registered, empty script without applying any fixture data. */
 
@@ -51,19 +57,39 @@ async function serverCharacters(): Promise<{ characters: { name: string }[] }> {
   return (await res.json()) as { characters: { name: string }[] }
 }
 
-beforeAll(async () => {
+async function createDrama(name: string): Promise<string> {
   const created = await apiFetch('/api/dramas', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ name: 'Boot 测试剧本' }),
+    body: JSON.stringify({ name }),
   })
   expect(created.status).toBe(201)
   const body = (await created.json()) as { id: string }
-  dramaId = body.id
+  return body.id
+}
+
+async function translator(language: 'zh-CN' | 'en' | 'ja' | 'ru'): Promise<TFunction> {
+  const i18n = i18next.createInstance()
+  await i18n.init({
+    resources: {
+      'zh-CN': { translation: zhCN },
+      en: { translation: en },
+      ja: { translation: ja },
+      ru: { translation: ru },
+    },
+    lng: language,
+    fallbackLng: 'zh-CN',
+    interpolation: { escapeValue: false },
+  })
+  return i18n.getFixedT(language)
+}
+
+beforeAll(async () => {
+  dramaId = await createDrama('Boot 测试剧本')
 })
 
 test('新建工作区启动后为空白剧本，不播种默认示例内容', async () => {
-  const boot = await bootApp(dramaId, entityKillingFetch)
+  const boot = await bootApp(dramaId, entityKillingFetch, await translator('zh-CN'))
   expect(boot.dramaId).toBe(dramaId)
   expect(boot.session.getEpisodeIds()).toHaveLength(1)
   expect(boot.entityStore.getCharacters()).toHaveLength(0)
@@ -73,4 +99,19 @@ test('新建工作区启动后为空白剧本，不播种默认示例内容', as
   const restored = await bootApp(dramaId, apiFetch)
   expect(restored.dramaId).toBe(dramaId)
   expect(restored.entityStore.getCharacters()).toHaveLength(0)
+})
+
+test.each([
+  ['zh-CN', '第 1 集'],
+  ['en', 'Episode 1'],
+  ['ja', '第 1 話'],
+  ['ru', 'Эпизод 1'],
+] as const)('首次进入剧目时按界面语言命名第一集: %s', async (language, expectedTitle) => {
+  const firstEpisodeDramaId = await createDrama(`Boot 测试剧本 ${language}`)
+
+  const boot = await bootApp(firstEpisodeDramaId, apiFetch, await translator(language))
+  const [firstEpisodeId] = boot.session.getEpisodeIds()
+
+  expect(boot.session.getEpisodeTitle(firstEpisodeId!)).toBe(expectedTitle)
+  boot.dispose()
 })
