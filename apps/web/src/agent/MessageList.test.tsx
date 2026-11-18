@@ -320,6 +320,7 @@ describe('MessageList', () => {
     const setMetrics = (el: HTMLElement, scrollHeight: number, clientHeight: number) => {
       Object.defineProperty(el, 'scrollHeight', { configurable: true, value: scrollHeight })
       Object.defineProperty(el, 'clientHeight', { configurable: true, value: clientHeight })
+      el.getBoundingClientRect = () => ({ height: clientHeight }) as DOMRect
     }
 
     const chat = (n: number): UIMessage[] =>
@@ -337,6 +338,22 @@ describe('MessageList', () => {
       expect(el.scrollTop).toBe(1000)
       setMetrics(el, 1400, 400)
       rerender(<MessageList messages={chat(5)} status="streaming" />)
+      expect(el.scrollTop).toBe(1400)
+    })
+
+    test('fractional viewport heights do not detach a programmatically pinned view', () => {
+      const { container, rerender } = render(<MessageList messages={chat(3)} status="ready" />)
+      const el = scrollEl(container)
+      setMetrics(el, 1000, 343)
+      el.getBoundingClientRect = () => ({ height: 343.3984375 }) as DOMRect
+      // 分数 CSS 视口下浏览器把 scrollTop 钳到 656.5;整数 clientHeight 算出
+      // 0.5px 的虚假离底,曾让 detached=true、下一轮停止跟随。
+      el.scrollTop = 656.5
+      fireEvent.scroll(el)
+
+      expect(screen.queryByRole('button', { name: '回到底部' })).toBeNull()
+      setMetrics(el, 1400, 343)
+      rerender(<MessageList messages={chat(4)} status="streaming" />)
       expect(el.scrollTop).toBe(1400)
     })
 

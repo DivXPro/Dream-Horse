@@ -263,8 +263,12 @@ export function MessageList({
     setDetached(!next)
   }, [])
 
-  /** 贴底:直接写 scrollTop。不用 scrollIntoView —— 平滑动画会和下一批
-      token 的贴底互相打断,表现为抖动。 */
+  /** 浏览器在分数 CSS 视口(如 60vh)下把最大 scrollTop 钳到带 0.5px
+      的位置,而 clientHeight 是整数。判断贴底必须使用同一个坐标系,否则
+      第二轮开始时的暂时离底会被误判成用户上翻,关闭整轮跟随。 */
+  const distanceFromBottom = (el: HTMLDivElement) =>
+    Math.max(0, el.scrollHeight - el.getBoundingClientRect().height - el.scrollTop)
+
   const pin = useCallback(() => {
     const el = scrollRef.current
     if (!el) return
@@ -337,7 +341,7 @@ export function MessageList({
   const handleScroll = () => {
     const el = scrollRef.current
     if (!el) return
-    setStick(el.scrollHeight - el.scrollTop - el.clientHeight <= BOTTOM_EPS)
+    setStick(distanceFromBottom(el) <= BOTTOM_EPS)
   }
 
   const jumpToBottom = () => {
