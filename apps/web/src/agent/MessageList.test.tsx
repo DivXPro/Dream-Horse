@@ -7,6 +7,8 @@ import {
   clearSelectionRequest,
   useSelectionRequest,
 } from '../views/selection-request.js'
+import { AppRuntimeContext } from '../runtime.js'
+import { createTestRuntime } from '../../test/helpers.js'
 
 afterEach(() => {
   cleanup()
@@ -757,5 +759,63 @@ describe('activity feed', () => {
 
     rerender(<MessageList messages={[assistant([readTool('t1', 'list_characters') as never])]} status="streaming" />)
     expect(screen.queryByRole('status', { name: 'Dream Loom（织梦机）正在思考' })).not.toBeInTheDocument()
+  })
+})
+
+describe('resource refs', () => {
+  const storyboardToolPart = (over: Record<string, unknown> = {}) => ({
+    type: 'tool-create_storyboard_shots',
+    toolCallId: 'story-1',
+    state: 'output-available',
+    input: {
+      episodeId: 'episode_001',
+      sceneId: 'scene_001',
+      shots: [{ description: 'a' }, { description: 'b' }],
+    },
+    output: { shotIds: ['shot_1', 'shot_2'] },
+    ...over,
+  })
+  const storyboardRefPart = {
+    type: 'data-resource-ref',
+    data: {
+      role: 'result',
+      groupId: 'tool-result:story-1',
+      ref: {
+        v: 1,
+        kind: 'storyboard',
+        id: 'scene_001',
+        episodeId: 'episode_001',
+        sceneId: 'scene_001',
+        snapshot: { label: '分镜板' },
+      },
+    },
+  } as const
+
+  test('renders a resource tag after its tool and navigates on click', async () => {
+    const runtime = createTestRuntime()
+    const onNavigate = vi.fn()
+    const messages: UIMessage[] = [
+      {
+        id: 'm1',
+        role: 'assistant',
+        parts: [storyboardToolPart() as never, storyboardRefPart as never],
+      },
+    ]
+    render(
+      <AppRuntimeContext.Provider value={runtime}>
+        <MessageList messages={messages} status="ready" onResourceNavigate={onNavigate} />
+      </AppRuntimeContext.Provider>,
+    )
+
+    const tag = await screen.findByRole('button', { name: /分镜板/ })
+    expect(tag).toHaveTextContent('分镜板')
+    fireEvent.click(tag)
+    expect(onNavigate).toHaveBeenCalledWith(
+      expect.objectContaining({ view: 'storyboard', sceneId: 'scene_001' }),
+    )
+    // The component renders the tag without stripping the ref part or
+    // reordering the tool/text parts it was given.
+    expect(messages[0]!.parts).toContainEqual(storyboardRefPart)
+    expect(messages[0]!.parts[0]).toMatchObject({ type: 'tool-create_storyboard_shots' })
   })
 })

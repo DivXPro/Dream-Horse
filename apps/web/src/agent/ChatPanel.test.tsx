@@ -39,6 +39,10 @@ afterEach(() => {
   setActiveDiffBatch(null)
 })
 
+afterEach(() => {
+  window.location.hash = ''
+})
+
 beforeEach(async () => {
   localStorage.clear()
   localStorage.setItem('dreamloom-language', 'zh-CN')
@@ -1474,5 +1478,159 @@ describe('ChatPanel 剧本选区待发卡', () => {
     expect(cards).toHaveLength(1)
     expect(cards[0]).toHaveAttribute('data-variant', 'sent')
     expect(cards[0]).toHaveTextContent('雨水顺着铁皮屋顶滴落…')
+  })
+})
+
+describe('ChatPanel 资源结果标签', () => {
+  type PutBodyCapture = { body: Record<string, unknown> | null }
+
+  function storyboardToolStream(input: Record<string, unknown>): Response {
+    return sseResponse([
+      { type: 'start', messageId: 'a1' },
+      { type: 'start-step' },
+      { type: 'tool-input-available', toolCallId: 'story-1', toolName: 'create_storyboard_shots', input },
+      { type: 'finish-step' },
+      { type: 'finish', finishReason: 'tool-calls' },
+    ])
+  }
+
+  function renderResourcePanel(fetchFn: typeof fetch) {
+    const runtime = createTestRuntime()
+    const activateSession = vi.fn()
+    render(
+      <AppRuntimeContext.Provider value={runtime}>
+        <ChatPanel
+          agent={{ baseUrl: '/api', dramaId: 'dreamloom', fetchFn }}
+          sessionId="s1"
+          ensureSession={vi.fn(async () => ({ id: 's1' }))}
+          activateSession={activateSession}
+        />
+      </AppRuntimeContext.Provider>,
+    )
+    return { runtime, activateSession }
+  }
+
+  function storyboardResourceFetch(options?: {
+    initialMessages?: UIMessage[]
+    failTool?: boolean
+  }) {
+    const capture: PutBodyCapture = { body: null }
+    let chatCalls = 0
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/agent/chat')) {
+        chatCalls += 1
+        if (chatCalls === 1) {
+          return storyboardToolStream({
+            episodeId: 'episode_001',
+            sceneId: options?.failTool ? 'scene_missing' : 'scene_001',
+            shots: [{ description: '码头全景' }, { description: '老周提灯' }],
+          })
+        }
+        return sseChatResponse('分镜已生成')
+      }
+      if (url.endsWith('/messages') && init?.method === 'PUT') {
+        capture.body = JSON.parse(String(init?.body)) as Record<string, unknown>
+        return new Response(null, { status: 204 })
+      }
+      if (url.includes('/messages')) return jsonResponse({ messages: options?.initialMessages ?? [] })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+    return { fetchFn, capture }
+  }
+
+  test('成功 create_storyboard_shots:一个 storyboard 标签、回写结果 ref 与原始 tool、点击导航到画布', async () => {
+    const { fetchFn, capture } = storyboardResourceFetch()
+    location.hash = '#/dramas/dreamloom/script'
+    renderResourcePanel(fetchFn)
+    await screen.findByText(/我是 Dream Loom（织梦机）/)
+    typeAndSend('自动分镜')
+    await findAssistantText('分镜已生成')
+
+    const tags = await screen.findAllByTestId('dl-resource-tag')
+    expect(tags).toHaveLength(1)
+    expect(tags[0]).toHaveTextContent('分镜板')
+
+    await waitFor(() => expect(capture.body).not.toBeNull())
+    const savedMessages = capture.body!.messages as UIMessage[]
+    const assistant = savedMessages.find((message) => message.role === 'assistant')!
+    const resultRefs = assistant.parts.filter((part) => {
+      if (part.type !== 'data-resource-ref') return false
+      return (part as { data?: { role?: unknown } }).data?.role === 'result'
+    })
+    expect(resultRefs).toHaveLength(1)
+    expect(assistant.parts.some((part) => part.type === 'tool-create_storyboard_shots')).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: /分镜板/ }))
+    expect(location.hash).toBe('#/dramas/dreamloom/storyboard/episode_001/canvas/scene_001')
+  })
+
+  test('失败的 create_storyboard_shots 不产生资源标签', async () => {
+    const { fetchFn, capture } = storyboardResourceFetch({ failTool: true })
+    renderResourcePanel(fetchFn)
+    await screen.findByText(/我是 Dream Loom（织梦机）/)
+    typeAndSend('自动分镜')
+    await findAssistantText('分镜已生成')
+
+    expect(screen.queryByTestId('dl-resource-tag')).toBeNull()
+
+    await waitFor(() => expect(capture.body).not.toBeNull())
+    const savedMessages = capture.body!.messages as UIMessage[]
+    const assistant = savedMessages.find((message) => message.role === 'assistant')!
+    expect(assistant.parts.some((part) => part.type === 'data-resource-ref')).toBe(false)
+  })
+
+  test('历史资源 part 不会重复', async () => {
+    const toolPart = {
+      type: 'tool-create_storyboard_shots',
+      toolCallId: 'story-hist',
+      state: 'output-available',
+      input: { episodeId: 'episode_001', sceneId: 'scene_001', shots: [{ description: '旧镜头' }] },
+      output: { shotIds: ['shot_hist'] },
+    }
+    const refPart = {
+      type: 'data-resource-ref',
+      data: {
+        role: 'result',
+        groupId: 'tool-result:story-hist',
+        ref: {
+          v: 1,
+          kind: 'storyboard',
+          id: 'scene_001',
+          episodeId: 'episode_001',
+          sceneId: 'scene_001',
+          snapshot: { label: '分镜板' },
+        },
+      },
+    }
+    const history: UIMessage[] = [
+      { id: 'u-hist', role: 'user', parts: [{ type: 'text', text: '之前分镜' }] },
+      { id: 'a-hist', role: 'assistant', parts: [toolPart as never, refPart as never] },
+    ]
+    const capture: PutBodyCapture = { body: null }
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/agent/chat')) return sseChatResponse('整理好了')
+      if (url.endsWith('/messages') && init?.method === 'PUT') {
+        capture.body = JSON.parse(String(init?.body)) as Record<string, unknown>
+        return new Response(null, { status: 204 })
+      }
+      if (url.includes('/messages')) return jsonResponse({ messages: history })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+
+    location.hash = '#/dramas/dreamloom/script'
+    renderResourcePanel(fetchFn)
+    const tags = await screen.findAllByTestId('dl-resource-tag')
+    expect(tags).toHaveLength(1)
+
+    typeAndSend('再整理一下')
+    await findAssistantText('整理好了')
+    await waitFor(() => expect(capture.body).not.toBeNull())
+    const savedMessages = capture.body!.messages as UIMessage[]
+    const firstAssistant = savedMessages.find((message) => message.role === 'assistant')!
+    expect(firstAssistant.parts.filter((part) => part.type === 'data-resource-ref')).toHaveLength(1)
   })
 })

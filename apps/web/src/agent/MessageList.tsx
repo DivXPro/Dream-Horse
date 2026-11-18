@@ -17,12 +17,14 @@ import { ThinkingActivity } from './activity/ThinkingActivity.js'
 import { ReadToolGroup } from './activity/ReadToolGroup.js'
 import { ResourceChangeCard } from './activity/ResourceChangeCard.js'
 import { ScriptWriteToolGroup } from './activity/ScriptWriteToolGroup.js'
+import { DramaResourceTagGroup } from './DramaResourceTag.js'
 import { FileAttachmentCard } from './FileAttachmentCard.js'
 import { PastedTextCard } from './PastedTextCard.js'
 import { SelectionCard } from './SelectionCard.js'
 import type { SelectionContext } from './selection-context.js'
 import type { AgentAttachmentDto } from './attachment-api.js'
 import type { PastedTextData } from './pasted-text.js'
+import type { DramaResourceTarget } from '@dreamloom/script-core'
 import { requestSelectionRange } from '../views/selection-request.js'
 import { useSmoothedText } from './smoothed-text.js'
 
@@ -80,11 +82,13 @@ const AssistantActivity = memo(function AssistantActivity({
   streaming,
   fileCard,
   onContentChange,
+  onResourceNavigate,
 }: {
   message: UIMessage
   streaming: boolean
   fileCard: (part: Extract<UIMessage['parts'][number], { type: 'file' }>, key: string) => ReactNode
   onContentChange: () => void
+  onResourceNavigate: (target: DramaResourceTarget) => void
 }) {
   const nodes: ActivityNode[] = useMemo(() => groupAssistantParts(message), [message])
   return nodes.map((node, nodeIndex) => {
@@ -111,6 +115,15 @@ const AssistantActivity = memo(function AssistantActivity({
         return <ResourceChangeCard key={node.key} part={node.part} />
       case 'unknown-tool':
         return <ToolCard key={node.key} part={node.part as ToolPart} />
+      case 'resource-refs':
+        return (
+          <DramaResourceTagGroup
+            key={node.key}
+            messageId={message.id}
+            parts={node.parts}
+            onNavigate={onResourceNavigate}
+          />
+        )
       case 'other':
         return null
     }
@@ -288,6 +301,7 @@ export function MessageList({
   onEditMessage,
   renderAfterMessage,
   afterMessages,
+  onResourceNavigate,
 }: {
   messages: UIMessage[]
   /** Uploaded metadata keyed by content URL, used to show each file's real size. */
@@ -301,6 +315,8 @@ export function MessageList({
   renderAfterMessage?: (message: UIMessage, index: number) => ReactNode
   /** Activity that belongs to the transcript, rendered after its messages. */
   afterMessages?: ReactNode
+  /** Navigates a rendered resource tag to its host view. */
+  onResourceNavigate?: (target: DramaResourceTarget) => void
 }) {
   const { t } = useTranslation()
   const busy = status === 'submitted' || status === 'streaming'
@@ -477,6 +493,10 @@ export function MessageList({
       />
     )
   }, [attachmentMetadata, t])
+  const handleResourceNavigate = useCallback(
+    (target: DramaResourceTarget) => onResourceNavigate?.(target),
+    [onResourceNavigate],
+  )
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
@@ -540,6 +560,7 @@ export function MessageList({
                 streaming={m.id === streamingTailId}
                 fileCard={fileCard}
                 onContentChange={pinIfStuck}
+                onResourceNavigate={handleResourceNavigate}
               />
             )
             // assistant 回复全宽、无气泡;user 保持右侧气泡。

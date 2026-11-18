@@ -1,5 +1,7 @@
 import type { FileUIPart, ReasoningUIPart, TextUIPart, UIMessage } from 'ai'
 import type { UIMessagePart } from 'ai'
+import { parseDramaResourceRefPart } from '@dreamloom/script-core'
+import type { DramaResourceRefPart } from '@dreamloom/script-core'
 import { toolImpactOf, toolNameOf, type ToolPart } from './tool-presentation.js'
 
 export type ActivityNode =
@@ -10,6 +12,7 @@ export type ActivityNode =
   | { kind: 'script-write-tools'; key: string; parts: ToolPart[] }
   | { kind: 'write-tool'; key: string; part: ToolPart }
   | { kind: 'unknown-tool'; key: string; part: ToolPart }
+  | { kind: 'resource-refs'; key: string; parts: DramaResourceRefPart[] }
   | { kind: 'other'; part: UIMessage['parts'][number]; index: number; key: string }
 
 function isToolPart(part: UIMessage['parts'][number]): boolean {
@@ -34,6 +37,9 @@ export function groupAssistantParts(message: UIMessage): ActivityNode[] {
   let reads: ToolPart[] = []
   let readsStart = -1
   let scriptGroupIndex = -1
+  let refs: DramaResourceRefPart[] = []
+  let refsGroupId: string | null = null
+  let refsRole: DramaResourceRefPart['data']['role'] | null = null
 
   const flushReasoning = () => {
     if (reasoning.length === 0) return
@@ -46,6 +52,17 @@ export function groupAssistantParts(message: UIMessage): ActivityNode[] {
     nodes.push({ kind: 'read-tools', key: `${message.id}:read:${readsStart}`, parts: reads })
     reads = []
     readsStart = -1
+  }
+  const flushRefs = () => {
+    if (refs.length === 0) return
+    nodes.push({
+      kind: 'resource-refs',
+      key: `${message.id}:resource-refs:${refsGroupId}:${refsRole}`,
+      parts: refs,
+    })
+    refs = []
+    refsGroupId = null
+    refsRole = null
   }
   const closeScriptGroup = () => {
     if (scriptGroupIndex < 0) return
@@ -60,11 +77,13 @@ export function groupAssistantParts(message: UIMessage): ActivityNode[] {
     flushReasoning()
     flushReads()
     closeScriptGroup()
+    flushRefs()
   }
 
   message.parts.forEach((part, index) => {
     if (part.type === 'reasoning') {
       flushReads()
+      flushRefs()
       if (reasoning.length === 0) reasoningStart = index
       reasoning.push(part as ReasoningUIPart)
       return
@@ -83,6 +102,24 @@ export function groupAssistantParts(message: UIMessage): ActivityNode[] {
       nodes.push({ kind: 'file', part: part as FileUIPart, index, key: `${message.id}:file:${index}` })
       return
     }
+    if (part.type === 'data-resource-ref') {
+      const parsed = parseDramaResourceRefPart(part)
+      if (parsed) {
+        flushReasoning()
+        flushReads()
+        closeScriptGroup()
+        const { groupId, role } = parsed.data
+        if (refs.length > 0 && refsGroupId === groupId && refsRole === role) {
+          refs.push(parsed)
+        } else {
+          flushRefs()
+          refsGroupId = groupId
+          refsRole = role
+          refs = [parsed]
+        }
+        return
+      }
+    }
     if (isToolPart(part)) {
       const tool = part as unknown as ToolPart
       if (isScriptWriteTool(tool)) {
@@ -92,6 +129,7 @@ export function groupAssistantParts(message: UIMessage): ActivityNode[] {
         } else {
           if (scriptGroupIndex < 0) flushReasoning()
           flushReads()
+          flushRefs()
           scriptGroupIndex = nodes.length
           nodes.push({ kind: 'script-write-tools', key: `${message.id}:script-write:${tool.toolCallId}`, parts: [tool] })
         }
@@ -101,6 +139,7 @@ export function groupAssistantParts(message: UIMessage): ActivityNode[] {
       if (impact === 'read') {
         flushReasoning()
         closeScriptGroup()
+        flushRefs()
         if (reads.length === 0) readsStart = index
         reads.push(tool)
         return
