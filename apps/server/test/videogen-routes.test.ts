@@ -260,13 +260,18 @@ describe('video-gen routes', () => {
     expect(res.statusCode).toBe(200)
     const request = res.json().job.request as {
       referenceImageAssetIds: string[]
+      referenceImageLabels: string[]
       brief: { characters: Record<string, unknown>[] }
     }
     expect(request.brief.characters[0]).toMatchObject({
       avatarAssetId: avatar,
       look: { stylingNote: '当前默认造型', assets: [{ assetId: styling, role: 'reference', sortOrder: 0 }] },
     })
-    expect(request.referenceImageAssetIds).toEqual([avatar, styling])
+    expect(request.referenceImageAssetIds).toHaveLength(1)
+    expect(request.referenceImageAssetIds[0]).toMatch(/^asset_look_/)
+    expect(request.referenceImageAssetIds[0]).not.toBe(avatar)
+    expect(request.referenceImageAssetIds[0]).not.toBe(styling)
+    expect(request.referenceImageLabels).toEqual(['角色「林萧」形象与造型参考'])
     expect(request.referenceImageAssetIds).not.toContain('asset_stale_avatar')
     expect(request.referenceImageAssetIds).not.toContain('asset_stale_styling')
   })

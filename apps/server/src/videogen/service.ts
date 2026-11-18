@@ -26,6 +26,7 @@ import { extractLastFrame } from './frames.js'
 import type { VideoGenEnvConfig } from './index.js'
 import { mediaConstraintViolation, probeMediaMetadata } from './media.js'
 import { VideoGenResourceService } from './resources.js'
+import { compositeCharacterLookReference } from './referenceComposites.js'
 import { selectSubjectImages } from './subjects.js'
 import { VIDEO_GEN_OPERATIONS, VIDEO_GEN_PROVIDER_IDS } from './types.js'
 import type {
@@ -244,20 +245,10 @@ function addDegradedReferences(
   if (!caps) return
   const maxReferenceImages = caps.maxReferenceImages ?? 0
   if (maxReferenceImages === 0) return
-  const maxTotalImages = caps.maxTotalImages
-  const cap = Math.max(
-    0,
-    Math.min(
-      maxReferenceImages,
-      maxTotalImages !== undefined
-        ? maxTotalImages - (persisted.keyframeAssetIds?.length ?? 0)
-        : maxReferenceImages,
-    ),
-  )
   const assetIds = [...(persisted.referenceImageAssetIds ?? [])]
   const labels = [...(persisted.referenceImageLabels ?? [])]
   const push = (assetId: string | undefined, label: string) => {
-    if (!assetId || assetIds.includes(assetId) || assetIds.length >= cap) return
+    if (!assetId || assetIds.includes(assetId)) return
     assetIds.push(assetId)
     labels.push(label)
   }
@@ -266,7 +257,14 @@ function addDegradedReferences(
   } else if (character) {
     // Compatibility for jobs persisted before sourceAssets was introduced.
     push(character.avatarAssetId, `角色「${character.name}」形象图`)
-    push(character.look?.assets?.find((asset) => asset.role === 'reference')?.assetId, `角色「${character.name}」定妆照(降级)`)
+    for (const asset of [...(character.look?.assets ?? [])].sort((a, b) => a.sortOrder - b.sortOrder)) {
+      const label = asset.role === 'three_view'
+        ? `角色「${character.name}」三视图`
+        : asset.role === 'frontal'
+          ? `角色「${character.name}」正面图`
+          : `角色「${character.name}」定妆照(降级)`
+      push(asset.assetId, label)
+    }
   }
   persisted.referenceImageAssetIds = assetIds
   persisted.referenceImageLabels = labels
@@ -531,6 +529,41 @@ export class VideoGenService implements GenJobAdvancer {
     })
   }
 
+  private async compositeLookReferences(
+    dramaId: string,
+    brief: VideoBrief | undefined,
+    lookIds: Map<string, string | null>,
+    ids: string[],
+    labels: string[],
+  ): Promise<{ ids: string[]; labels: string[] }> {
+    if (!brief) return { ids, labels }
+    let result = ids.map((assetId, index) => ({ assetId, label: labels[index] ?? `参考图 ${index + 1}` }))
+    for (const character of brief.characters) {
+      if (!character.characterId) continue
+      const sources = [
+        ...(character.avatarAssetId ? [{ assetId: character.avatarAssetId, role: 'avatar' as const }] : []),
+        ...(character.look?.assets ?? [])
+          .filter((asset) => asset.role === 'frontal' || asset.role === 'reference' || asset.role === 'three_view')
+          .sort((a, b) => a.sortOrder - b.sortOrder)
+          .map((asset) => ({ assetId: asset.assetId, role: asset.role as 'frontal' | 'reference' | 'three_view' })),
+      ].filter((source) => ids.includes(source.assetId))
+      const unique = sources.filter((source, index) => sources.findIndex((item) => item.assetId === source.assetId) === index)
+      if (unique.length < 2) continue
+      const sourceIds = new Set(unique.map((source) => source.assetId))
+      const firstIndex = result.findIndex((item) => sourceIds.has(item.assetId))
+      if (firstIndex < 0) continue
+      const composite = await compositeCharacterLookReference(this.deps, {
+        dramaId,
+        characterId: character.characterId,
+        lookId: lookIds.get(character.characterId) ?? null,
+        sources: unique,
+      })
+      result = result.filter((item) => !sourceIds.has(item.assetId))
+      result.splice(firstIndex, 0, { assetId: composite.assetId, label: `角色「${character.name}」形象与造型参考` })
+    }
+    return { ids: result.map((item) => item.assetId), labels: result.map((item) => item.label) }
+  }
+
   /**
    * Enforce provider-declared reference-media limits before a job is persisted
    * or submitted. Capabilities decide which checks run; providers without a
@@ -685,15 +718,15 @@ export class VideoGenService implements GenJobAdvancer {
       if (!character.characterId) return character
       const row = rowById.get(character.characterId)
       const look = looks.get(character.characterId)
-      const referenceAssetId = look?.assets.find((asset) => asset.role === 'reference')?.assetId
       const next = { ...character }
       delete next.avatarAssetId
       delete next.look
       if (row?.avatarAssetId) next.avatarAssetId = row.avatarAssetId
+      else if (!row && character.avatarAssetId) next.avatarAssetId = character.avatarAssetId
       if (look) {
         next.look = {
           ...(look.stylingNote !== null ? { stylingNote: look.stylingNote } : {}),
-          assets: referenceAssetId ? [{ assetId: referenceAssetId, role: 'reference', sortOrder: 0 }] : [],
+          assets: look.assets,
         }
       }
       changed = true
@@ -1021,13 +1054,30 @@ export class VideoGenService implements GenJobAdvancer {
     }
 
     let degraded = false
+    const caps = provider?.capabilitiesFor?.(persisted.model) ?? provider?.capabilities
     for (const binding of bindings) {
       if (!binding.degradedReason) continue
       degraded = true
       const character = persisted.brief?.characters.find((item) => item.characterId === binding.characterId)
-      addDegradedReferences(persisted, binding, character, binding.degradedReason, provider?.capabilities)
+      addDegradedReferences(persisted, binding, character, binding.degradedReason, caps)
     }
     if (degraded) {
+      const cap = Math.max(0, Math.min(
+        caps?.maxReferenceImages ?? 0,
+        caps?.maxTotalImages !== undefined
+          ? caps.maxTotalImages - (persisted.keyframeAssetIds?.length ?? 0)
+          : caps?.maxReferenceImages ?? 0,
+      ))
+      const composited = await this.compositeLookReferences(
+        row.dramaId,
+        persisted.brief,
+        new Map(bindings.map((binding) => [binding.characterId, binding.lookId])),
+        persisted.referenceImageAssetIds ?? [],
+        persisted.referenceImageLabels ?? [],
+      )
+      persisted.referenceImageAssetIds = composited.ids.slice(0, cap)
+      persisted.referenceImageLabels = composited.labels.slice(0, cap)
+      if (persisted.brief) persisted.brief.references = persisted.referenceImageLabels
       const note = bindings
         .filter((binding) => binding.degradedReason)
         .map((binding) => {
@@ -1451,6 +1501,10 @@ export class VideoGenService implements GenJobAdvancer {
         autoSubjectRefs.push({ id: binding.externalId, label: `主体「${name}」`, characterId: binding.characterId })
       }
     }
+    const characterLookIds = new Map<string, string | null>()
+    for (const character of briefCharacters) {
+      characterLookIds.set(character.characterId, (await readDefaultLook(this.deps.db, dramaId, character.characterId))?.id ?? null)
+    }
     // Characters with a ready/pending subject must not also become plain
     // reference images; degraded ones fall back to their images.
     const subjectCharacterIds = new Set(
@@ -1503,12 +1557,6 @@ export class VideoGenService implements GenJobAdvancer {
           }
         }
       }
-      if (kept.length > maxReferenceImages) {
-        throw new VideoGenError(
-          'INVALID_REQUEST',
-          `provider "${provider.id}" accepts at most ${maxReferenceImages} reference images`,
-        )
-      }
       referenceImageAssetIds = kept
       referenceImageLabels = brief?.references
         ? referenceImageAssetIds.map((_, index) => brief?.references?.[index] ?? `参考图 ${index + 1}`)
@@ -1524,12 +1572,8 @@ export class VideoGenService implements GenJobAdvancer {
         ...(firstFrameAssetId ? [firstFrameAssetId] : []),
         ...(lastFrameAssetId ? [lastFrameAssetId] : []),
       ])
-      const autoReferenceCap =
-        caps.maxTotalImages !== undefined
-          ? Math.max(0, Math.min(maxReferenceImages, caps.maxTotalImages - keyframeAssetIds.length))
-          : maxReferenceImages
       const push = (assetId: string | undefined, label: string) => {
-        if (!assetId || used.has(assetId) || referenceImageAssetIds.length >= autoReferenceCap) return
+        if (!assetId || used.has(assetId)) return
         used.add(assetId)
         referenceImageAssetIds.push(assetId)
         referenceImageLabels.push(label)
@@ -1538,7 +1582,14 @@ export class VideoGenService implements GenJobAdvancer {
       for (const character of brief.characters) {
         if (character.characterId && subjectCharacterIds.has(character.characterId)) continue
         push(character.avatarAssetId, `角色「${character.name}」形象图`)
-        push(character.look?.assets?.find((asset) => asset.role === 'reference')?.assetId, `角色「${character.name}」定妆照`)
+        for (const asset of [...(character.look?.assets ?? [])].sort((a, b) => a.sortOrder - b.sortOrder)) {
+          const label = asset.role === 'three_view'
+            ? `角色「${character.name}」三视图`
+            : asset.role === 'frontal'
+              ? `角色「${character.name}」正面图`
+              : `角色「${character.name}」定妆照`
+          push(asset.assetId, label)
+        }
       }
     }
     // A usable subject already carries the character's identity/look images.
@@ -1562,6 +1613,28 @@ export class VideoGenService implements GenJobAdvancer {
       referenceImageLabels = kept.map((item) => item.label)
       if (brief?.references) brief = { ...brief, references: referenceImageLabels }
     }
+    const referenceCap = Math.max(0, Math.min(
+      maxReferenceImages,
+      caps.maxTotalImages !== undefined
+        ? caps.maxTotalImages - keyframeAssetIds.length
+        : maxReferenceImages,
+    ))
+    const composited = await this.compositeLookReferences(
+      dramaId, brief, characterLookIds, referenceImageAssetIds, referenceImageLabels,
+    )
+    referenceImageAssetIds = composited.ids
+    referenceImageLabels = composited.labels
+    if (explicitReferenceImageIds !== undefined && referenceImageAssetIds.length > maxReferenceImages) {
+      throw new VideoGenError(
+        'INVALID_REQUEST',
+        `provider "${provider.id}" accepts at most ${maxReferenceImages} reference images`,
+      )
+    }
+    if (referenceImageAssetIds.length > referenceCap) {
+      referenceImageAssetIds = referenceImageAssetIds.slice(0, referenceCap)
+      referenceImageLabels = referenceImageLabels.slice(0, referenceCap)
+    }
+    if (brief?.references) brief = { ...brief, references: referenceImageLabels }
 
     const videoCount = referenceVideoAssetIds.length + (baseVideoAssetId ? 1 : 0)
     if (baseVideoAssetId && videoOperation === 'generate') videoOperation = 'edit'

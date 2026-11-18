@@ -15,12 +15,19 @@ import type {
   VideoGenVoiceInput,
 } from '../src/videogen/types.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
+import { createCanvas } from '@napi-rs/canvas'
 
 const DRAMA = 'w-subj'
 const TINY_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
   'base64',
 )
+const COMPOSITE_PNG = (() => {
+  const canvas = createCanvas(2, 2)
+  canvas.getContext('2d').fillStyle = '#345678'
+  canvas.getContext('2d').fillRect(0, 0, 2, 2)
+  return canvas.toBuffer('image/png')
+})()
 
 const CAPABILITIES: VideoGenCapabilities = {
   modes: ['text_to_video', 'image_to_video'],
@@ -92,13 +99,13 @@ function subjectProvider() {
   }
 }
 
-async function uploadAsset(app: FastifyInstance, type: string, filename: string): Promise<string> {
+async function uploadAsset(app: FastifyInstance, type: string, filename: string, bytes: Buffer = TINY_PNG): Promise<string> {
   const boundary = '----dreamloom-subject-boundary'
   const body = Buffer.concat([
     Buffer.from(
       `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${filename}"\r\nContent-Type: image/png\r\n\r\n`,
     ),
-    TINY_PNG,
+    bytes,
     Buffer.from(`\r\n--${boundary}--\r\n`),
   ])
   const res = await app.inject({
@@ -368,16 +375,20 @@ describe('on-demand Kling subject registration', () => {
   })
 
   test('failed registration degrades the job; manual retry re-enqueues', async () => {
-    const avatar = await uploadAsset(app, 'character_avatar', 'avatar-f.png')
-    const styling = await uploadAsset(app, 'character_styling', 'styling-f.png')
+    const avatar = await uploadAsset(app, 'character_avatar', 'avatar-f.png', COMPOSITE_PNG)
+    const styling = await uploadAsset(app, 'character_styling', 'styling-f.png', COMPOSITE_PNG)
     await putCharacter(app, { id: 'character_f', avatarAssetId: avatar, referenceAssetId: styling })
     const res = await postJob(app, jobBody('character_f', avatar))
     await getJob(app, res.json().job.id)
     fake.checks.push({ status: 'failed', message: 'bad images' })
     const degraded = await getJob(app, res.json().job.id)
     expect(degraded.json().job.status).toBe('running')
-    expect(fake.requests.at(-1)!.referenceImageUrls?.some((url) => url.includes(avatar))).toBe(true)
-    expect(fake.requests.at(-1)!.referenceImageUrls?.some((url) => url.includes(styling))).toBe(true)
+    const compositeId = degraded.json().job.request.referenceImageAssetIds[0] as string
+    expect(compositeId).toMatch(/^asset_look_/)
+    expect(compositeId).not.toBe(avatar)
+    expect(compositeId).not.toBe(styling)
+    expect(fake.requests.at(-1)!.referenceImageUrls).toHaveLength(1)
+    expect(fake.requests.at(-1)!.referenceImageUrls?.[0]).toContain(compositeId)
     const row = (await app.db.select().from(videoProviderResources)).find(
       (item) => item.characterId === 'character_f',
     )!
@@ -394,8 +405,8 @@ describe('on-demand Kling subject registration', () => {
   })
 
   test('a failed registration is retried by the next generation after cooldown', async () => {
-    const avatar = await uploadAsset(app, 'character_avatar', 'avatar-r.png')
-    const styling = await uploadAsset(app, 'character_styling', 'styling-r.png')
+    const avatar = await uploadAsset(app, 'character_avatar', 'avatar-r.png', COMPOSITE_PNG)
+    const styling = await uploadAsset(app, 'character_styling', 'styling-r.png', COMPOSITE_PNG)
     await putCharacter(app, { id: 'character_r', avatarAssetId: avatar, referenceAssetId: styling })
     const first = await postJob(app, jobBody('character_r', avatar))
     await getJob(app, first.json().job.id)

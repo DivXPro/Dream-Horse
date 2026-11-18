@@ -5,7 +5,7 @@ import type { Db } from '../db/index.js'
 import { assets } from '../db/schema.js'
 import type { ObjectStorage } from './types.js'
 
-export const ASSET_TYPES = ['character_avatar', 'character_styling', 'location_image', 'prop_image', 'storyboard_shot', 'production_shot', 'production_image', 'shot_video', 'video_last_frame', 'reference_audio'] as const
+export const ASSET_TYPES = ['character_avatar', 'character_styling', 'character_look_composite', 'location_image', 'prop_image', 'storyboard_shot', 'production_shot', 'production_image', 'shot_video', 'video_last_frame', 'reference_audio'] as const
 export type AssetType = (typeof ASSET_TYPES)[number]
 /** Seedance 2.5 accepts up to 15 MB per reference audio. */
 export const REFERENCE_AUDIO_MAX_BYTES = 15 * 1024 * 1024

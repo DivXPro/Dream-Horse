@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { eq } from 'drizzle-orm'
+import { createCanvas } from '@napi-rs/canvas'
 import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { characters, videoProviderResources } from '../src/db/schema.js'
@@ -60,6 +61,19 @@ function recordingProvider() {
     },
   }
   return { provider, requests }
+}
+
+const compactRequests: VideoGenRequest[] = []
+const compactProvider: VideoGenProvider = {
+  id: 'kcompact',
+  capabilities: { ...CAPABILITIES, maxReferenceImages: 2, maxTotalImages: 2 },
+  async generate(request) {
+    compactRequests.push(request)
+    return { kind: 'pending', providerTaskId: 'compact_task' }
+  },
+  async checkTask(taskId) {
+    return { kind: 'pending', providerTaskId: taskId }
+  },
 }
 
 async function uploadAsset(
@@ -121,6 +135,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
         providers: new Map([
           [recorder.provider.id, recorder.provider],
           [mixedProvider.id, mixedProvider],
+          [compactProvider.id, compactProvider],
         ]),
         defaultProvider: recorder.provider.id,
         publicBaseUrl: 'https://my.host',
@@ -132,6 +147,7 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
 
   beforeEach(() => {
     recorder.requests.length = 0
+    compactRequests.length = 0
   })
 
   afterAll(async () => {
@@ -257,6 +273,76 @@ describe('video-gen advanced inputs (keyframes / omni refs)', () => {
       `https://my.host/api/dramas/w-omni/assets/${explicit}`,
     ])
     expect(recorder.requests[0]!.referenceImageLabels).toEqual(['参考图 1'])
+  })
+
+  test('look references are composited by default, with byte-based reuse by character look', async () => {
+    const avatar = await uploadAsset(app, 'w-omni', 'character_avatar', TINY_PNG, 'image/png', 'look-avatar.png')
+    const styling = await uploadAsset(app, 'w-omni', 'character_styling', TINY_PNG, 'image/png', 'look-styling.png')
+    const threeView = await uploadAsset(app, 'w-omni', 'character_styling', TINY_PNG, 'image/png', 'look-three-view.png')
+    await app.inject({
+      method: 'PUT',
+      url: '/api/dramas/w-omni/characters/character_composite',
+      payload: {
+        id: 'character_composite', name: '林萧', color: 'slate', createdAt: 1, avatarAssetId: avatar,
+        look: {
+          id: 'look_default_character_composite', name: '默认造型', isDefault: true,
+          assets: [
+            { assetId: styling, role: 'reference', sortOrder: 0 },
+            { assetId: threeView, role: 'three_view', sortOrder: 1 },
+          ],
+        },
+      },
+    })
+    const body = {
+      ...jobBody,
+      provider: 'kcompact',
+      brief: {
+        shotDescription: '码头', camera: {}, location: null,
+        characters: [{ characterId: 'character_composite', name: '林萧' }],
+      },
+    }
+    const first = await app.inject({ method: 'POST', url: '/api/dramas/w-omni/video-gen/jobs', payload: body })
+    expect(first.statusCode).toBe(200)
+    const compositeIds = first.json().job.request.referenceImageAssetIds as string[]
+    expect(compositeIds).toHaveLength(1)
+    expect(compositeIds[0]).not.toBe(avatar)
+    expect(compactRequests[0]!.referenceImageLabels).toEqual(['角色「林萧」形象与造型参考'])
+    expect(compactRequests[0]!.referenceImageUrls?.[0]).toContain(compositeIds[0])
+    const second = await app.inject({ method: 'POST', url: '/api/dramas/w-omni/video-gen/jobs', payload: body })
+    expect(second.json().job.request.referenceImageAssetIds).toEqual(compositeIds)
+    const changedCanvas = createCanvas(2, 2)
+    changedCanvas.getContext('2d').fillStyle = '#123456'
+    changedCanvas.getContext('2d').fillRect(0, 0, 2, 2)
+    const changedThreeView = await uploadAsset(
+      app, 'w-omni', 'character_styling', changedCanvas.toBuffer('image/png'), 'image/png', 'changed-three-view.png',
+    )
+    await app.inject({
+      method: 'PUT', url: '/api/dramas/w-omni/characters/character_composite',
+      payload: {
+        id: 'character_composite', name: '林萧', color: 'slate', createdAt: 1, avatarAssetId: avatar,
+        look: {
+          id: 'look_default_character_composite', name: '默认造型', isDefault: true,
+          assets: [
+            { assetId: styling, role: 'reference', sortOrder: 0 },
+            { assetId: changedThreeView, role: 'three_view', sortOrder: 1 },
+          ],
+        },
+      },
+    })
+    const changed = await app.inject({ method: 'POST', url: '/api/dramas/w-omni/video-gen/jobs', payload: body })
+    expect(changed.json().job.request.referenceImageAssetIds[0]).not.toBe(compositeIds[0])
+
+    const underLimit = await app.inject({
+      method: 'POST', url: '/api/dramas/w-omni/video-gen/jobs',
+      payload: {
+        ...body,
+        brief: { ...body.brief, characters: [{ characterId: 'character_composite', name: '林萧' }] },
+        referenceImageAssetIds: [avatar, styling],
+      },
+    })
+    expect(underLimit.json().job.request.referenceImageAssetIds).toHaveLength(1)
+    expect(underLimit.json().job.request.referenceImageAssetIds[0]).not.toBe(avatar)
+    expect(underLimit.json().job.request.referenceImageAssetIds[0]).not.toBe(styling)
   })
 
   test('reference videos and base video keep their roles', async () => {
