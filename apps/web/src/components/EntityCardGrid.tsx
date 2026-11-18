@@ -16,7 +16,6 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { IconTooltipButton } from '@/components/ui/icon-tooltip'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { ImageArea } from './ImageArea.js'
 import type { ImagePreviewItem } from './ImageArea.js'
 import { EntityMultiViewImage } from './EntityMultiViewImage.js'
@@ -381,21 +380,15 @@ export function EntityCard({
               ['threeView', t('entity.cardGrid.threeViewTab')],
             ] as const
           ).map(([value, label]) => (
-            <Tooltip key={value} delay={150}>
-              <TooltipTrigger
-                render={
-                  <TabsTrigger
-                    value={value}
-                    aria-label={label}
-                    data-testid={`look-view-${value}-${item.id}`}
-                    className="rounded-full px-1.5 py-0 text-[10px] leading-none text-white/80 hover:text-white data-active:text-black"
-                  >
-                    {label}
-                  </TabsTrigger>
-                }
-              />
-              <TooltipContent>{label}</TooltipContent>
-            </Tooltip>
+            <TabsTrigger
+              key={value}
+              value={value}
+              aria-label={label}
+              data-testid={`look-view-${value}-${item.id}`}
+              className="rounded-full px-1.5 py-0 text-[10px] leading-none text-white/80 hover:text-white data-active:text-black"
+            >
+              {label}
+            </TabsTrigger>
           ))}
         </TabsList>
       </Tabs>

@@ -12,7 +12,6 @@ import {
 } from '@/components/ui/alert-dialog'
 import { IconSwap } from '@/components/ui/icon-swap'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { IconTooltipButton } from '@/components/ui/icon-tooltip'
 import { ImageArea } from './ImageArea.js'
 import type { EntityCardMultiView } from './EntityCardGrid.js'
@@ -83,21 +82,15 @@ export function EntityMultiViewImage({
         className="nodrag absolute top-2 left-2 z-10 rounded-full bg-black/45 p-0.5 text-white opacity-0 backdrop-blur-sm transition-opacity group-data-horizontal/tabs:h-6 focus-within:opacity-100 group-hover:opacity-100"
       >
         {viewTabs.map(([value, label, testId]) => (
-          <Tooltip key={value} delay={150}>
-            <TooltipTrigger
-              render={
-                <TabsTrigger
-                  value={value}
-                  aria-label={label}
-                  data-testid={testId}
-                  className="rounded-full px-1.5 py-0 text-[10px] leading-none text-white/80 hover:text-white data-active:text-black"
-                >
-                  {label}
-                </TabsTrigger>
-              }
-            />
-            <TooltipContent>{label}</TooltipContent>
-          </Tooltip>
+          <TabsTrigger
+            key={value}
+            value={value}
+            aria-label={label}
+            data-testid={testId}
+            className="rounded-full px-1.5 py-0 text-[10px] leading-none text-white/80 hover:text-white data-active:text-black"
+          >
+            {label}
+          </TabsTrigger>
         ))}
       </TabsList>
     </Tabs>
