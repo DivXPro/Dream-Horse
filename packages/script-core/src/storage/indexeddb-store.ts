@@ -278,6 +278,9 @@ export async function restoreDrama(
       })
     }
   }
+  // A snapshot seeds before increments replay; old keys reintroduced by an
+  // increment must be removed once more before this session can flush again.
+  session.migrateLegacyProductionData()
   session.restoreWarnings = warnings
   return session
 }

@@ -218,19 +218,21 @@ describe('drama production rolls', () => {
 
   it('schema accepts the roll-level generation fields', () => {
     const parsed = ProductionRollSchema.parse(
-      makeRoll({
-        id: 'proll_a',
-        sceneId: 'scene_001',
-        order: 0,
+      {
+        ...makeRoll({
+          id: 'proll_a',
+          sceneId: 'scene_001',
+          order: 0,
+          videoSelectedAssetId: 'asset_1',
+          nodePositions: { roll: { x: 420, y: 80 } },
+          hiddenNodeIds: ['character:character_001'],
+        }),
         keyframeMode: 'manual',
         continuity: 'lastFrame',
-        videoSelectedAssetId: 'asset_1',
-        nodePositions: { roll: { x: 420, y: 80 } },
-        hiddenNodeIds: ['character:character_001'],
-      }),
+      },
     )
-    expect(parsed.keyframeMode).toBe('manual')
-    expect(parsed.continuity).toBe('lastFrame')
+    expect(parsed).not.toHaveProperty('keyframeMode')
+    expect(parsed).not.toHaveProperty('continuity')
     expect(parsed.videoSelectedAssetId).toBe('asset_1')
     expect(parsed.nodePositions).toEqual({ roll: { x: 420, y: 80 } })
     expect(parsed.hiddenNodeIds).toEqual(['character:character_001'])
@@ -463,9 +465,10 @@ describe('drama production rolls', () => {
             continuity: 'lastFrame',
             videoSelectedAssetId: 'asset_9',
             excludedFromProduction: true,
+            storyboardAssetId: 'asset_sb_legacy',
           },
         },
-      }
+      } as unknown as DramaSnapshot
     }
 
     it('synthesizes one roll per scene and assigns the legacy shots to it', () => {
@@ -485,19 +488,40 @@ describe('drama production rolls', () => {
       ])
     })
 
-    it('carries SceneProduction generation fields onto the synthesized roll', () => {
+    it('carries the selected video and clears obsolete scene-level fields', () => {
       const session = createDramaSession(legacySnapshot())
       const roll = session.getProductionRollsByScene('scene_001' as SceneId)[0]!
-      expect(roll.keyframeMode).toBe('manual')
-      expect(roll.continuity).toBe('lastFrame')
+      expect(roll).not.toHaveProperty('keyframeMode')
+      expect(roll).not.toHaveProperty('continuity')
       expect(roll.videoSelectedAssetId).toBe('asset_9')
 
-      // 场级保留字段不受影响,已下沉字段从 SceneProduction 清除。
+      // 场级报废字段与已迁移字段都必须从 SceneProduction 清除。
       const production = session.getSceneProduction('scene_001' as SceneId)
-      expect(production.excludedFromProduction).toBe(true)
+      expect(production).not.toHaveProperty('excludedFromProduction')
+      expect(production).not.toHaveProperty('storyboardAssetId')
       expect(production.keyframeMode).toBeUndefined()
       expect(production.continuity).toBeUndefined()
       expect(production.videoSelectedAssetId).toBeUndefined()
+    })
+
+    it('removes obsolete keys from an existing raw roll', () => {
+      const raw = {
+        ...seedFeatureFilm(),
+        productionRolls: {
+          proll_old: {
+            ...makeRoll({ id: 'proll_old', sceneId: 'scene_001', order: 0 }),
+            keyframeMode: 'manual',
+            continuity: 'lastFrame',
+          },
+        },
+      } as unknown as DramaSnapshot
+      const session = createDramaSession(raw)
+      const roll = session.getProductionRoll('proll_old' as ProductionRollId)
+      expect(roll).not.toHaveProperty('keyframeMode')
+      expect(roll).not.toHaveProperty('continuity')
+      expect(exportDramaSnapshot(session).productionRolls?.['proll_old']).not.toHaveProperty(
+        'keyframeMode',
+      )
     })
 
     it('reads and exports legacy rolls without creating image-node update bytes', () => {

@@ -5,7 +5,13 @@ import {
   ProductionShotSchema,
   seedFeatureFilm,
 } from '../src/index.js'
-import type { ProductionShot, ProductionShotId, SceneId, ShotId } from '../src/index.js'
+import type {
+  DramaSnapshot,
+  ProductionShot,
+  ProductionShotId,
+  SceneId,
+  ShotId,
+} from '../src/index.js'
 
 const makeProductionShot = (
   over: Partial<ProductionShot> & Pick<ProductionShot, 'id' | 'sceneId' | 'order'>,
@@ -77,39 +83,50 @@ describe('drama production shots', () => {
     ])
   })
 
-  it('schema accepts optional canvas coordinates, image, duration and sourceShotId', () => {
+  it('drops legacy canvas coordinates while keeping image, duration and sourceShotId', () => {
     const parsed = ProductionShotSchema.parse(
-      makeProductionShot({
+      {
+        ...makeProductionShot({
+          id: 'pshot_a',
+          sceneId: 'scene_001',
+          order: 0,
+          imageAssetId: 'asset_1',
+          durationMs: 3000,
+          sourceShotId: 'shot_9' as ShotId,
+        }),
         id: 'pshot_a',
-        sceneId: 'scene_001',
-        order: 0,
         canvasX: 10,
         canvasY: 20,
-        imageAssetId: 'asset_1',
-        durationMs: 3000,
-        sourceShotId: 'shot_9' as ShotId,
-      }),
+      },
     )
-    expect(parsed.canvasX).toBe(10)
+    expect(parsed).not.toHaveProperty('canvasX')
+    expect(parsed).not.toHaveProperty('canvasY')
     expect(parsed.imageAssetId).toBe('asset_1')
     expect(parsed.durationMs).toBe(3000)
     expect(parsed.sourceShotId).toBe('shot_9')
-    const bare = ProductionShotSchema.parse(
-      makeProductionShot({ id: 'pshot_a', sceneId: 'scene_001', order: 0 }),
-    )
-    expect(bare.canvasX).toBeUndefined()
-    expect(bare.imageAssetId).toBeUndefined()
+
+    // 旧快照可能绕过 schema 直接进入 seed;加载迁移必须从 Loro 原始值里清除。
+    const legacy = {
+      ...seedFeatureFilm(),
+      productionShots: {
+        pshot_a: {
+          ...makeProductionShot({ id: 'pshot_a', sceneId: 'scene_001', order: 0 }),
+          canvasX: 10,
+          canvasY: 20,
+        },
+      },
+    } as unknown as DramaSnapshot
+    const reloaded = createDramaSession(legacy)
+    expect(reloaded.getProductionShot('pshot_a' as ProductionShotId)).not.toHaveProperty('canvasX')
+    expect(exportDramaSnapshot(reloaded).productionShots?.['pshot_a']).not.toHaveProperty('canvasX')
   })
 
-  it('scene production accepts an optional keyframeMode', () => {
+  it('removes the obsolete scene-level keyframeMode without synthesizing a roll', () => {
     const session = createDramaSession(seedFeatureFilm())
     session.patchSceneProduction('scene_001' as SceneId, { keyframeMode: 'manual' })
     expect(session.getSceneProduction('scene_001' as SceneId).keyframeMode).toBe('manual')
-    // 加载迁移把已下沉字段带到按场合成的那一卷,并从场级记录清除。
     const reloaded = createDramaSession(exportDramaSnapshot(session))
     expect(reloaded.getSceneProduction('scene_001' as SceneId).keyframeMode).toBeUndefined()
-    expect(reloaded.getProductionRollsByScene('scene_001' as SceneId)[0]?.keyframeMode).toBe(
-      'manual',
-    )
+    expect(reloaded.getProductionRollsByScene('scene_001' as SceneId)).toEqual([])
   })
 })

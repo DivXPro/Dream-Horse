@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process'
 
 /**
  * Last-frame extraction for 尾帧接力: the final frame of a finished roll video
- * becomes the next roll's first frame when continuity = lastFrame.
+ * becomes the next roll's first frame when the previous roll has a last frame.
  *
  * Uses the system ffmpeg via spawn (no new deps). Any failure — ffmpeg not on
  * PATH, corrupt bytes, zero-byte output — degrades to null; finalizing the

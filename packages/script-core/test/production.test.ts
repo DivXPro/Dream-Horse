@@ -4,48 +4,62 @@ import {
   exportDramaSnapshot,
   seedFeatureFilm,
 } from '../src/index.js'
+import type { DramaSnapshot } from '../src/index.js'
 
 describe('drama production (制片)', () => {
   it('scene production starts empty and patches merge', () => {
     const session = createDramaSession(seedFeatureFilm())
     expect(session.getSceneProduction('scene_001')).toEqual({ sceneId: 'scene_001' })
 
-    session.patchSceneProduction('scene_001', { storyboardAssetId: 'asset_sb_1' })
-    session.patchSceneProduction('scene_001', { continuity: 'lastFrame' })
+    session.patchSceneProduction('scene_001', { videoSelectedAssetId: 'asset_v_1' })
+    session.patchSceneProduction('scene_001', {
+      nodePositions: { character: { x: 10, y: 20 } },
+    })
     expect(session.getSceneProduction('scene_001')).toEqual({
       sceneId: 'scene_001',
-      storyboardAssetId: 'asset_sb_1',
-      continuity: 'lastFrame',
+      videoSelectedAssetId: 'asset_v_1',
+      nodePositions: { character: { x: 10, y: 20 } },
     })
   })
 
-  it('production records round-trip through the snapshot', () => {
+  it('migrates the selected video and removes deprecated production fields', () => {
     const session = createDramaSession(seedFeatureFilm())
-    session.patchSceneProduction('scene_001', {
-      storyboardAssetId: 'asset_sb_1',
-      videoSelectedAssetId: 'asset_v_2',
-      continuity: 'lastFrame',
-    })
-    session.patchSceneProduction('scene_002', {})
+    session.patchSceneProduction('scene_001', { nodePositions: { character: { x: 10, y: 20 } } })
 
     const snapshot = exportDramaSnapshot(session)
-    expect(snapshot.production?.['scene_001']).toMatchObject({
-      storyboardAssetId: 'asset_sb_1',
-      videoSelectedAssetId: 'asset_v_2',
-      continuity: 'lastFrame',
-    })
+    const legacy = {
+      ...snapshot,
+      production: {
+        ...snapshot.production,
+        scene_001: {
+          ...snapshot.production?.['scene_001'],
+          sceneId: 'scene_001',
+          storyboardAssetId: 'asset_sb_1',
+          excludedFromProduction: true,
+          videoSelectedAssetId: 'asset_v_2',
+          continuity: 'lastFrame',
+          keyframeMode: 'manual',
+        },
+      },
+    } as unknown as DramaSnapshot
 
-    const reloaded = createDramaSession(snapshot)
-    // 加载迁移:已下沉字段从场级记录清除,带到按场合成的那一卷。
+    const reloaded = createDramaSession(legacy)
+    // 加载迁移:选中成片带到按场合成的那一卷,其余报废字段全部清除。
     const cleaned = reloaded.getSceneProduction('scene_001')
     expect(cleaned.videoSelectedAssetId).toBeUndefined()
     expect(cleaned.continuity).toBeUndefined()
-    expect(cleaned.storyboardAssetId).toBe('asset_sb_1')
+    expect(cleaned.keyframeMode).toBeUndefined()
+    expect(cleaned.nodePositions).toEqual({ character: { x: 10, y: 20 } })
     const roll = reloaded.getProductionRollsByScene('scene_001')[0]!
     expect(roll.videoSelectedAssetId).toBe('asset_v_2')
-    expect(roll.continuity).toBe('lastFrame')
+    expect(roll).not.toHaveProperty('continuity')
+    expect(roll).not.toHaveProperty('keyframeMode')
+    const exported = exportDramaSnapshot(reloaded).production?.['scene_001']
+    expect(exported).not.toHaveProperty('storyboardAssetId')
+    expect(exported).not.toHaveProperty('excludedFromProduction')
+    expect(exported).not.toHaveProperty('videoSelectedAssetId')
     // An untouched scene stays implicit (no record).
-    expect(snapshot.production?.['scene_003']).toBeUndefined()
+    expect(exportDramaSnapshot(reloaded).production?.['scene_003']).toBeUndefined()
     expect(reloaded.getSceneProduction('scene_003')).toEqual({ sceneId: 'scene_003' })
   })
 

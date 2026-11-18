@@ -129,6 +129,9 @@ function readProductionTextNodesMap(doc: LoroDoc): LoroMap | undefined {
 }
 
 function projectProductionRoll(doc: LoroDoc, raw: ProductionRoll): ProductionRoll {
+  const value: Record<string, unknown> = { ...raw }
+  delete value['keyframeMode']
+  delete value['continuity']
   const imageKeyed = readProductionImageNodesMap(doc)?.get(raw.id)
   const textKeyed = readProductionTextNodesMap(doc)?.get(raw.id)
   const imageNodes =
@@ -144,7 +147,7 @@ function projectProductionRoll(doc: LoroDoc, raw: ProductionRoll): ProductionRol
         )
       : undefined
   return {
-    ...raw,
+    ...(value as ProductionRoll),
     ...(imageNodes !== undefined ? { imageNodes } : {}),
     ...(textNodes !== undefined ? { textNodes } : {}),
   }
@@ -1251,68 +1254,131 @@ export class DramaSession {
 
   /**
    * 旧快照没有 productionRolls:按场景合成单卷,归入缺 rollId 的既有分镜,
-   * 并把 SceneProduction 已下沉的生成字段(keyframeMode/continuity/
-   * videoSelectedAssetId)带到合成卷后从场级记录清除。卷 id 由 sceneId
-   * 确定性推导,保证从同一快照种出的两个副本得到同一 Loro 图。
+   * 并把仍有效的场级 videoSelectedAssetId 带到卷级。已废弃的场级/卷级
+   * 首帧与接力字段、制片分镜画布坐标、旧分镜图与排除标记在这里统一清除。
+   * 卷 id 由 sceneId 确定性推导,保证从同一快照种出的两个副本得到同一 Loro 图。
    */
-  private migrateLegacyProductionRolls(): void {
+  private migrateLegacyProductionRolls(): boolean {
     const drama = this.doc.getMap(DRAMA_KEY)
     const shotsRaw = drama.get('productionShots') as LoroMap | undefined
     const productionRaw = drama.get('production') as LoroMap | undefined
     const shotsJson = (shotsRaw?.toJSON() ?? {}) as Record<string, ProductionShot>
     const productionJson = (productionRaw?.toJSON() ?? {}) as Record<string, SceneProduction>
     const rollsJson = getProductionRollsMap(this.doc).toJSON() as Record<string, ProductionRoll>
+    let changed = false
 
-    // 需要迁移的场景:有缺 rollId 的分镜,或场级记录里还留着已下沉的字段。
+    const shotsMap = getProductionShotsMap(this.doc)
+    for (const [shotId, shot] of Object.entries(shotsJson)) {
+      const next: Record<string, unknown> = { ...shot }
+      let shotChanged = false
+      for (const key of ['canvasX', 'canvasY']) {
+        if (key in next) {
+          delete next[key]
+          shotChanged = true
+        }
+      }
+      if (shotChanged) {
+        shotsMap.set(shotId, next as ProductionShot)
+        shotsJson[shotId] = next as ProductionShot
+        changed = true
+      }
+    }
+
+    const rollsMap = getProductionRollsMap(this.doc)
+    for (const [rollId, roll] of Object.entries(rollsJson)) {
+      const next: Record<string, unknown> = { ...roll }
+      let rollChanged = false
+      for (const key of ['keyframeMode', 'continuity']) {
+        if (key in next) {
+          delete next[key]
+          rollChanged = true
+        }
+      }
+      if (rollChanged) {
+        rollsMap.set(rollId, next as ProductionRoll)
+        rollsJson[rollId] = next as ProductionRoll
+        changed = true
+      }
+    }
+
+    // 需要迁移的场景:有缺 rollId 的分镜,或场级还留着选中成片。
     const legacyScenes = new Set<SceneId>()
     for (const shot of Object.values(shotsJson)) {
       if (shot.rollId === undefined) legacyScenes.add(shot.sceneId)
     }
     for (const record of Object.values(productionJson)) {
-      if (
-        record.keyframeMode !== undefined ||
-        record.continuity !== undefined ||
-        record.videoSelectedAssetId !== undefined
-      ) {
-        legacyScenes.add(record.sceneId)
-      }
+      if (record.videoSelectedAssetId !== undefined) legacyScenes.add(record.sceneId)
     }
-    if (legacyScenes.size === 0) return
-
-    const rollsMap = getProductionRollsMap(this.doc)
     const scenesWithRoll = new Set(Object.values(rollsJson).map((roll) => roll.sceneId))
     for (const sceneId of [...legacyScenes].sort()) {
       const record = productionJson[sceneId]
-      // 已下沉字段无论是否合成新卷都要从场级清除,避免双数据源漂移。
-      if (record && productionRaw) {
-        const cleaned = { ...record }
-        delete cleaned.keyframeMode
-        delete cleaned.continuity
-        delete cleaned.videoSelectedAssetId
-        productionRaw.set(sceneId, cleaned)
+      if (scenesWithRoll.has(sceneId)) {
+        if (record?.videoSelectedAssetId !== undefined) {
+          const existing = Object.values(rollsJson).find((roll) => roll.sceneId === sceneId)
+          if (existing && existing.videoSelectedAssetId === undefined) {
+            const next = { ...existing, videoSelectedAssetId: record.videoSelectedAssetId }
+            rollsMap.set(existing.id, next)
+            rollsJson[existing.id] = next
+            changed = true
+          }
+        }
+        continue
       }
-      if (scenesWithRoll.has(sceneId)) continue
       const sceneShots = Object.values(shotsJson).filter((shot) => shot.sceneId === sceneId)
       const episodeId = sceneShots[0]?.episodeId ?? this.getScene(sceneId)?.episodeId
       if (!episodeId) continue
       const rollId = `proll_mig_${sceneId}` as ProductionRollId
-      rollsMap.set(rollId, {
+      const roll = {
         id: rollId,
         episodeId,
         sceneId,
         order: 0,
-        ...(record?.keyframeMode ? { keyframeMode: record.keyframeMode } : {}),
-        ...(record?.continuity ? { continuity: record.continuity } : {}),
         ...(record?.videoSelectedAssetId
           ? { videoSelectedAssetId: record.videoSelectedAssetId }
           : {}),
         createdAt: 0,
-      })
-      const shotsMap = getProductionShotsMap(this.doc)
+      }
+      rollsMap.set(rollId, roll)
+      rollsJson[rollId] = roll
+      scenesWithRoll.add(sceneId)
+      changed = true
       for (const shot of sceneShots) {
-        if (shot.rollId === undefined) shotsMap.set(shot.id, { ...shot, rollId })
+        if (shot.rollId === undefined) {
+          shotsMap.set(shot.id, { ...shot, rollId })
+          changed = true
+        }
       }
     }
+
+    // 所有场级报废字段都从 Loro 原始值里删掉,避免 exportSnapshot 再次写回。
+    for (const [sceneId, record] of Object.entries(productionJson)) {
+      if (!productionRaw) break
+      const next: Record<string, unknown> = { ...record }
+      let recordChanged = false
+      for (const key of [
+        'storyboardAssetId',
+        'excludedFromProduction',
+        'keyframeMode',
+        'continuity',
+        'videoSelectedAssetId',
+      ]) {
+        if (key in next) {
+          delete next[key]
+          recordChanged = true
+        }
+      }
+      if (recordChanged) {
+        productionRaw.set(sceneId, next as SceneProduction)
+        changed = true
+      }
+    }
+    return changed
+  }
+
+  /** Run the production-data cleanup again after replaying updates. */
+  migrateLegacyProductionData(): void {
+    if (!this.migrateLegacyProductionRolls()) return
+    this.doc.commit({ message: 'migrate-legacy-production', origin: SEED_ORIGIN })
   }
 }
 
