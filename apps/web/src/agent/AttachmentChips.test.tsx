@@ -66,13 +66,13 @@ describe('AttachmentChips', () => {
     const onRemove = vi.fn()
     const item: DraftAttachment = {
       key: 'pasted-1',
-      pastedText: { name: 'pasted-text.txt', text: '中文' },
+      pastedText: { name: '外. 城郊河滩 - 日 天', text: '中文' },
       status: 'ready',
     }
     render(<AttachmentChips items={[item]} onRemove={onRemove} onRetry={vi.fn()} />)
-    expect(screen.getByTestId('pi-attachments')).toHaveTextContent('6B')
+    expect(screen.getByTestId('pi-attachments')).toHaveTextContent('在文本框中显示')
     expect(screen.queryByText('上传中')).toBeNull()
-    screen.getByRole('button', { name: '移除 pasted-text.txt' }).click()
+    screen.getByRole('button', { name: '移除 外. 城郊河滩 - 日 天' }).click()
     expect(onRemove).toHaveBeenCalledWith(item)
   })
 })

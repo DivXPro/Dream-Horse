@@ -195,6 +195,9 @@ export const ja: typeof zhCN = {
       charCount_other: '{{count}} 文字',
       selectInScript: '脚本内で選択',
     },
+    pastedText: {
+      showInComposer: 'テキストボックスに表示',
+    },
     thinking: {
       label: 'Dream Loom が考えています',
       sr: 'Dream Loom が考えています…',

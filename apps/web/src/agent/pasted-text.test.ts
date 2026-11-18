@@ -8,12 +8,11 @@ describe('pasted text attachments', () => {
     expect(shouldConvertPastedText('')).toBe(false)
   })
 
-  test('creates local text data and avoids reusing a draft filename', () => {
-    const pasted = pastedTextData('一段很长的文本', [])
-    expect(pasted).toEqual({ name: 'pasted-text.txt', text: '一段很长的文本' })
+  test('creates a local text card named from its first line', () => {
+    const pasted = pastedTextData('\n 外. 城郊河滩 - 日 天\n第二行')
+    expect(pasted).toEqual({ name: '外. 城郊河滩 - 日 天', text: '\n 外. 城郊河滩 - 日 天\n第二行' })
     expect(pasted).not.toBeInstanceOf(File)
 
-    const second = pastedTextData('第二段', [pasted.name, 'pasted-text-2.txt'])
-    expect(second.name).toBe('pasted-text-3.txt')
+    expect(pastedTextData('x'.repeat(100)).name).toBe('x'.repeat(80))
   })
 })

@@ -194,6 +194,9 @@ export const en: typeof zhCN = {
       charCount_other: '{{count}} characters',
       selectInScript: 'Select in script',
     },
+    pastedText: {
+      showInComposer: 'Show in text box',
+    },
     thinking: {
       label: 'Dream Loom is thinking',
       sr: 'Dream Loom is thinking…',

@@ -127,13 +127,14 @@ describe('MessageList error & edit interactions', () => {
       role: 'user',
       parts: [{
         type: 'data-pasted-text',
-        data: { name: 'pasted-text.txt', text: '很长的正文'.repeat(500) },
+        data: { name: '外. 城郊河滩 - 日 天', text: '很长的正文'.repeat(500) },
       }],
     }
     render(<MessageList messages={[message]} status="ready" onEditMessage={onEdit} />)
-    expect(screen.getByTestId('dl-message-chips')).toHaveTextContent('pasted-text.txt')
-    expect(screen.getByTestId('dl-message-chips')).toHaveTextContent('7.32KB')
-    expect(screen.queryByRole('link', { name: /pasted-text.txt/ })).toBeNull()
+    expect(screen.getByTestId('dl-message-chips')).toHaveTextContent('外. 城郊河滩 - 日 天')
+    expect(screen.getByTestId('dl-message-chips')).toHaveTextContent('在文本框中显示')
+    expect(screen.queryByText('TXT')).toBeNull()
+    expect(screen.queryByRole('link')).toBeNull()
     expect(screen.queryByTestId('dl-user-text')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '编辑消息' }))
     expect(screen.getByRole('button', { name: '发送' })).toBeEnabled()
@@ -391,6 +392,25 @@ describe('MessageList', () => {
       expect(screen.queryByRole('button', { name: '回到底部' })).toBeNull()
       setMetrics(el, 1400, 343)
       rerender(<MessageList messages={chat(4)} status="streaming" />)
+      expect(el.scrollTop).toBe(1400)
+    })
+
+    test('a delayed scroll event after content growth does not detach the view', () => {
+      const { container, rerender } = render(<MessageList messages={chat(3)} status="streaming" />)
+      const el = scrollEl(container)
+      setMetrics(el, 1000, 400)
+      rerender(<MessageList messages={chat(4)} status="streaming" />)
+
+      // 真实浏览器会把 pin 写入的 1000 钳到最大值 600。
+      el.scrollTop = 600
+      fireEvent.scroll(el)
+      // 内容随后长高,但延迟到达的 scroll 事件仍带着旧的 scrollTop。
+      // 这不是用户上翻,不能关闭跟随。
+      setMetrics(el, 1400, 400)
+      fireEvent.scroll(el)
+
+      expect(screen.queryByRole('button', { name: '回到底部' })).toBeNull()
+      rerender(<MessageList messages={chat(5)} status="streaming" />)
       expect(el.scrollTop).toBe(1400)
     })
 

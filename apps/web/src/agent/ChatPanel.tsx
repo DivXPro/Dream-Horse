@@ -602,14 +602,9 @@ function ChatSurface({
     if (!shouldConvertPastedText(text)) return
     event.preventDefault()
     setDrafts((prev) => {
-      const names = prev.flatMap((draft) => [
-        ...(draft.attachment ? [draft.attachment.originalName] : []),
-        ...(draft.file ? [draft.file.name] : []),
-        ...(draft.pastedText ? [draft.pastedText.name] : []),
-      ])
       return [...prev, {
         key: crypto.randomUUID(),
-        pastedText: pastedTextData(text, names),
+        pastedText: pastedTextData(text),
         status: 'ready' as const,
       }]
     })
@@ -660,6 +655,13 @@ function ChatSurface({
     },
     [getSessionId, postDraft],
   )
+
+  const showPastedText = useCallback((item: DraftAttachment) => {
+    if (!item.pastedText) return
+    setInput(item.pastedText.text)
+    setDrafts((prev) => prev.filter((draft) => draft.key !== item.key))
+    textareaRef.current?.focus()
+  }, [])
 
   // uploading/error 草稿与删除中的附件都阻塞发送;文本为空时允许仅附件发送。
   const readyDrafts = drafts.filter((d) => d.status === 'ready' && (d.attachment || d.pastedText))
@@ -754,7 +756,7 @@ function ChatSurface({
           )}
         >
           {(selectionContext !== null || drafts.length > 0) && (
-            <AttachmentChips items={drafts} onRemove={removeDraft} onRetry={retryDraft}>
+            <AttachmentChips items={drafts} onRemove={removeDraft} onRetry={retryDraft} onShowPastedText={showPastedText}>
               {selectionContext !== null && (
                 <SelectionCard
                   selection={selectionContext}

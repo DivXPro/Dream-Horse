@@ -16,6 +16,7 @@ import { ThinkingActivity } from './activity/ThinkingActivity.js'
 import { ReadToolGroup } from './activity/ReadToolGroup.js'
 import { ResourceChangeCard } from './activity/ResourceChangeCard.js'
 import { FileAttachmentCard } from './FileAttachmentCard.js'
+import { PastedTextCard } from './PastedTextCard.js'
 import { SelectionCard } from './SelectionCard.js'
 import type { SelectionContext } from './selection-context.js'
 import type { AgentAttachmentDto } from './attachment-api.js'
@@ -269,6 +270,7 @@ export function MessageList({
   const stickRef = useRef(true)
   const [detached, setDetached] = useState(false)
   const lastUserMessageIdRef = useRef<string | null>(latestUserMessageId(messages))
+  const lastScrollTopRef = useRef(0)
   const touchYRef = useRef<number | null>(null)
 
   const setStick = useCallback((next: boolean) => {
@@ -287,6 +289,7 @@ export function MessageList({
     const el = scrollRef.current
     if (!el) return
     el.scrollTop = el.scrollHeight
+    lastScrollTopRef.current = el.scrollTop
   }, [])
 
   const pinIfStuck = useCallback(() => {
@@ -350,12 +353,20 @@ export function MessageList({
     }
   }, [setStick])
 
-  // 兜底:拖动滚动条、点击内部锚点、⌘F 高亮都没有 wheel 事件,按位置补齐。
-  // 滚轮 / 触摸已经先行解锁,所以这里的竞态窗口只有一帧。
+  // 兜底:拖动滚动条、点击内部锚点、⌘F 高亮都没有 wheel 事件。
+  // 不能只看「当前是否离底」:内容长高时布局/贴底会产生延迟 scroll 事件,
+  // 此时 scrollTop 尚未跟上新的 scrollHeight,用户其实没有上翻。只有
+  // scrollTop 真正往回走,才说明用户主动离开了底部;否则一次长高就会
+  // 永久关掉本轮跟随。
   const handleScroll = () => {
     const el = scrollRef.current
     if (!el) return
-    setStick(distanceFromBottom(el) <= BOTTOM_EPS)
+    if (distanceFromBottom(el) <= BOTTOM_EPS) {
+      setStick(true)
+    } else if (el.scrollTop < lastScrollTopRef.current - 1) {
+      setStick(false)
+    }
+    lastScrollTopRef.current = el.scrollTop
   }
 
   const jumpToBottom = () => {
@@ -435,12 +446,7 @@ export function MessageList({
                       const pastedText = pastedTextOfPart(part)
                       if (pastedText) {
                         return (
-                          <FileAttachmentCard
-                            key={i}
-                            name={pastedText.name}
-                            mediaType="text/plain"
-                            sizeBytes={new TextEncoder().encode(pastedText.text).byteLength}
-                          />
+                          <PastedTextCard key={i} data={pastedText} />
                         )
                       }
                       const selection = selectionOfPart(part)

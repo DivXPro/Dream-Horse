@@ -188,6 +188,9 @@ export const zhCN = {
       charCount_other: '{{count}} 字',
       selectInScript: '在剧本中选中',
     },
+    pastedText: {
+      showInComposer: '在文本框中显示',
+    },
     thinking: {
       label: 'Dream Loom（织梦机）正在思考',
       sr: 'Dream Loom（织梦机）正在思考…',

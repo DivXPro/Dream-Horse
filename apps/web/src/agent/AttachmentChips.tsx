@@ -8,23 +8,31 @@ import { CircleNotch, X } from '@phosphor-icons/react'
 import { useTranslation } from '@/i18n/index.js'
 import type { DraftAttachment } from './attachment-api.js'
 import { FileAttachmentCard } from './FileAttachmentCard.js'
+import { PastedTextCard } from './PastedTextCard.js'
 
-export function AttachmentChips({ items, onRemove, onRetry, children }: {
+export function AttachmentChips({ items, onRemove, onRetry, onShowPastedText, children }: {
   items: DraftAttachment[]
   onRemove: (item: DraftAttachment) => void
   onRetry: (item: DraftAttachment) => void
+  onShowPastedText?: (item: DraftAttachment) => void
   /** Chips that share the row with the attachments, rendered first. */
   children?: ReactNode
 }) {
   const { t } = useTranslation()
-  return <div data-testid="pi-attachments" className="flex flex-wrap items-center gap-1.5">
+  return <div data-testid="pi-attachments" className="flex flex-wrap items-start gap-1.5">
     {children}
     {items.map((item) => {
-      const name = item.attachment?.originalName ?? item.file?.name ?? item.pastedText?.name ?? t('agent.attachment.fallbackName')
-      const size = item.attachment?.sizeBytes ?? item.file?.size ?? (
-        item.pastedText ? new TextEncoder().encode(item.pastedText.text).byteLength : undefined
-      )
-      const mediaType = item.attachment?.mimeType ?? item.file?.type ?? (item.pastedText ? 'text/plain' : '')
+      if (item.pastedText) {
+        return <PastedTextCard
+          key={item.key}
+          data={item.pastedText}
+          onShow={() => onShowPastedText?.(item)}
+          onRemove={() => onRemove(item)}
+        />
+      }
+      const name = item.attachment?.originalName ?? item.file?.name ?? t('agent.attachment.fallbackName')
+      const size = item.attachment?.sizeBytes ?? item.file?.size
+      const mediaType = item.attachment?.mimeType ?? item.file?.type ?? ''
       const error = item.error && item.error.length > 160 ? `${item.error.slice(0, 157)}…` : item.error
       return <FileAttachmentCard
         key={item.key}

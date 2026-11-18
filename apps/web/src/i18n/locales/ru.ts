@@ -195,6 +195,9 @@ export const ru: typeof zhCN = {
       charCount_other: 'Символов: {{count}}',
       selectInScript: 'Выделить в сценарии',
     },
+    pastedText: {
+      showInComposer: 'Показать в текстовом поле',
+    },
     thinking: {
       label: 'Dream Loom думает',
       sr: 'Dream Loom думает…',

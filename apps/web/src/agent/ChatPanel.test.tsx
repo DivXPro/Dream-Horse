@@ -5,6 +5,7 @@ import type { UIMessage, UIMessageChunk } from 'ai'
 import { toast } from 'sonner'
 import { initI18n } from '../i18n/index.js'
 import { ChatPanel } from './ChatPanel.js'
+import { pastedTextData } from './pasted-text.js'
 import { clearSelectionContext, publishSelectionContext } from './selection-context.js'
 import {
   clearDiffRequest,
@@ -424,6 +425,7 @@ describe('ChatPanel', () => {
       return jsonResponse({}, 404)
     }) as unknown as typeof fetch
     renderPanel(fetchFn)
+    const title = pastedTextData(pasted).name
     const textarea = await screen.findByPlaceholderText(/让 Dream Loom 帮你/)
     fireEvent.change(textarea, { target: { value: '请总结这份材料' } })
     const pasteEvent = new Event('paste', { bubbles: true, cancelable: true })
@@ -432,19 +434,24 @@ describe('ChatPanel', () => {
     })
     fireEvent(textarea, pasteEvent)
 
-    expect(await screen.findByText('pasted-text.txt')).toBeDefined()
+    expect(await screen.findByTitle(title)).toBeDefined()
     expect(attachmentPosts).toBe(0)
-    expect(screen.queryByRole('link', { name: /pasted-text.txt/ })).toBeNull()
     expect(textarea).toHaveValue('请总结这份材料')
+    fireEvent.click(screen.getByRole('button', { name: '在文本框中显示' }))
+    expect(textarea).toHaveValue(pasted)
+    expect(screen.queryByTestId('pi-attachments')).toBeNull()
+    fireEvent.change(textarea, { target: { value: '请总结这份材料' } })
+    fireEvent(textarea, pasteEvent)
+    await screen.findByRole('button', { name: '在文本框中显示' })
     fireEvent.click(screen.getByRole('button', { name: '发送' }))
     await findAssistantText('你好')
     const body = chatBody as Record<string, unknown> | null
     const messages = body?.messages as UIMessage[]
     expect(messages.at(-1)?.parts).toEqual([
       { type: 'text', text: '请总结这份材料' },
-      { type: 'data-pasted-text', data: { name: 'pasted-text.txt', text: pasted } },
+      { type: 'data-pasted-text', data: { name: title, text: pasted } },
     ])
-    expect(screen.getByTestId('dl-message-chips')).toHaveTextContent('pasted-text.txt')
+    expect(screen.getByTestId('dl-message-chips')).toHaveTextContent('长文本')
   })
 
   test('短文本与含文件的粘贴保持原生行为', async () => {
@@ -477,6 +484,7 @@ describe('ChatPanel', () => {
       return jsonResponse({}, 404)
     }) as unknown as typeof fetch
     renderPanel(fetchFn, null)
+    const title = pastedTextData(pasted).name
     const textarea = await screen.findByPlaceholderText(/让 Dream Loom 帮你/)
     const paste = () => {
       const event = new Event('paste', { bubbles: true, cancelable: true })
@@ -486,19 +494,19 @@ describe('ChatPanel', () => {
       fireEvent(textarea, event)
     }
     paste()
-    await screen.findByText('pasted-text.txt')
+    await screen.findByRole('button', { name: '在文本框中显示' })
     const requestsBeforeRemove = vi.mocked(fetchFn).mock.calls.length
-    fireEvent.click(screen.getByRole('button', { name: '移除 pasted-text.txt' }))
+    fireEvent.click(screen.getByRole('button', { name: `移除 ${title}` }))
     expect(screen.queryByTestId('pi-attachments')).toBeNull()
     expect(vi.mocked(fetchFn)).toHaveBeenCalledTimes(requestsBeforeRemove)
     paste()
-    await screen.findByText('pasted-text.txt')
+    await screen.findByRole('button', { name: '在文本框中显示' })
     fireEvent.click(screen.getByRole('button', { name: '发送' }))
     await findAssistantText('你好')
     const body = chatBody as Record<string, unknown> | null
     const messages = body?.messages as UIMessage[]
     expect(messages.at(-1)?.parts).toEqual([
-      { type: 'data-pasted-text', data: { name: 'pasted-text.txt', text: pasted } },
+      { type: 'data-pasted-text', data: { name: title, text: pasted } },
     ])
   })
 

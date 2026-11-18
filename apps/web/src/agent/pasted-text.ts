@@ -8,13 +8,7 @@ export function shouldConvertPastedText(text: string): boolean {
   return text.length >= PASTED_TEXT_ATTACHMENT_MIN_LENGTH
 }
 
-export function pastedTextData(text: string, existingNames: readonly string[]): PastedTextData {
-  const names = new Set(existingNames)
-  let index = 1
-  let name = 'pasted-text.txt'
-  while (names.has(name)) {
-    index += 1
-    name = `pasted-text-${index}.txt`
-  }
+export function pastedTextData(text: string): PastedTextData {
+  const name = text.split('\n').find((line) => line.trim())?.trim().slice(0, 80) || 'Pasted text'
   return { name, text }
 }
