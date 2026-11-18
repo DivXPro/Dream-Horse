@@ -260,6 +260,20 @@
       "when": 1794931371305,
       "tag": "0036_cloudy_shadow_king",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "6",
+      "when": 1794987161849,
+      "tag": "0037_nasty_marvel_zombies",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "6",
+      "when": 1794990881114,
+      "tag": "0038_lean_rogue",
+      "breakpoints": true
     }
   ]
 }

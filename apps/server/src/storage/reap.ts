@@ -1,7 +1,6 @@
-import { and, count, eq, notInArray, or } from 'drizzle-orm'
+import { and, count, eq, or } from 'drizzle-orm'
 import type { Db } from '../db/index.js'
 import { assets, characterLookAssets, characters, locations, props } from '../db/schema.js'
-import { characterLooks } from '../db/schema.js'
 import type { ObjectStorage } from './types.js'
 
 /**
@@ -10,31 +9,10 @@ import type { ObjectStorage } from './types.js'
  * a cross-drama reference is still a live reference we must respect.
  */
 export async function assetIsReferenced(db: Db, assetId: string): Promise<boolean> {
-  const migratedCharacterIds = (
-    await db.selectDistinct({ characterId: characterLooks.characterId }).from(characterLooks)
-  ).map((row) => row.characterId)
-  // Once a character has looks, its legacy styling columns are read-only
-  // history and must not keep replaced assets alive.
   const characterHits = await db
     .select({ n: count() })
     .from(characters)
-    .where(
-      or(
-        eq(characters.avatarAssetId, assetId),
-        migratedCharacterIds.length > 0
-          ? and(
-              notInArray(characters.id, migratedCharacterIds),
-              or(
-                eq(characters.stylingAssetId, assetId),
-                eq(characters.stylingThreeViewAssetId, assetId),
-              ),
-            )
-          : or(
-              eq(characters.stylingAssetId, assetId),
-              eq(characters.stylingThreeViewAssetId, assetId),
-            ),
-      ),
-    )
+    .where(eq(characters.avatarAssetId, assetId))
   const locationHits = await db
     .select({ n: count() })
     .from(locations)
