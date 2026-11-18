@@ -6,7 +6,7 @@ import { AppRuntimeContext } from '../runtime.js'
 import type { AppRuntime } from '../runtime.js'
 import { CharacterVoice } from './CharacterVoice.js'
 import type { VideoResourceDto } from '../videogen/resources.js'
-import type { CharacterSubjectState, VideoPresetVoiceDto } from '../videogen/resources.js'
+import type { VideoPresetVoiceDto } from '../videogen/resources.js'
 
 vi.mock('./VoiceCaptureDialog.audio.js', async (importOriginal) => ({
   ...await importOriginal<typeof import('./VoiceCaptureDialog.audio.js')>(),
@@ -44,41 +44,19 @@ function resource(over: Partial<VideoResourceDto>): VideoResourceDto {
   }
 }
 
-function subjectState(over: Partial<CharacterSubjectState> = {}): CharacterSubjectState {
-  return {
-    state: 'not_registered',
-    provider: 'kling-video',
-    lookId: null,
-    sourceRevision: null,
-    resourceId: null,
-    externalId: null,
-    nextAttemptAt: null,
-    error: null,
-    ...over,
-  }
-}
-
 function harness(
   initial: VideoResourceDto[] = [],
   presets: VideoPresetVoiceDto[] = [
     { id: 'voice-preset-1', name: '清亮女声', previewUrl: 'https://cdn.klingai.com/voice.mp3', ownedBy: 'kling' },
   ],
-  options: { subject?: CharacterSubjectState } = {},
 ) {
   const calls: { url: string; method: string; body?: unknown }[] = []
   let rows = [...initial]
   let presetRows = [...presets]
-  let subject = options.subject ?? subjectState()
   const fetchFn = (async (url: unknown, init?: RequestInit) => {
     const u = String(url)
     const body = init?.body ? JSON.parse(String(init.body)) : undefined
     calls.push({ url: u, method: init?.method ?? 'GET', ...(body !== undefined ? { body } : {}) })
-    if (u.includes('/video-gen/subjects/status')) {
-      return new Response(JSON.stringify({ status: subject }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      })
-    }
     if (u.includes('/preset-voices?')) {
       return new Response(JSON.stringify({ voices: presetRows }), {
         status: 200,
@@ -142,13 +120,6 @@ function harness(
         : row)
       return new Response(null, { status: 204 })
     }
-    if (u.endsWith('/retry') && init?.method === 'POST') {
-      subject = subjectState({ state: 'registering', resourceId: 'vres_failed' })
-      return new Response(JSON.stringify({ resource: resource({ id: 'vres_failed', kind: 'subject' }) }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      })
-    }
     throw new Error(`unexpected request: ${u}`)
   }) as unknown as typeof fetch
 
@@ -177,7 +148,7 @@ describe('CharacterVoice', () => {
 
     await waitFor(() => expect(calls.some((call) => call.url.includes('/preset-voices?'))).toBe(true))
     expect(screen.queryByText('清亮女声')).not.toBeInTheDocument()
-    fireEvent.click(await screen.findByRole('button', { name: '音色：尚未选择音色' }))
+    fireEvent.click(await screen.findByRole('button', { name: '展开音色选择' }))
     fireEvent.click(await screen.findByRole('button', { name: /^清亮女声/ }))
 
     await waitFor(() => expect(calls.some((call) => call.url.endsWith('/preset-voices/select'))).toBe(true))
@@ -187,14 +158,16 @@ describe('CharacterVoice', () => {
       previewUrl: 'https://cdn.klingai.com/voice.mp3',
       characterId: 'character_1',
     })
-    expect((await screen.findAllByText('官方')).length).toBeGreaterThan(0)
+    expect(await screen.findByText('清亮女声')).toBeInTheDocument()
+    expect(screen.queryByText('当前音色')).not.toBeInTheDocument()
+    expect(screen.queryByText('官方')).not.toBeInTheDocument()
     expect(screen.queryByText(/Seedance/)).not.toBeInTheDocument()
   })
 
   test('allows selecting a preset without preview', async () => {
     const { wrapper, calls } = harness([], [{ id: 'voice-no-preview', name: '无试听音色' }])
     render(<CharacterVoice characterId="character_1" characterName="林萧" />, { wrapper })
-    const trigger = await screen.findByRole('button', { name: '音色：尚未选择音色' })
+    const trigger = await screen.findByRole('button', { name: '展开音色选择' })
     await waitFor(() => expect(trigger).toBeEnabled())
     fireEvent.click(trigger)
     fireEvent.click(await screen.findByRole('button', { name: /^无试听音色/ }))
@@ -212,13 +185,13 @@ describe('CharacterVoice', () => {
     const { wrapper, calls } = harness()
     const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
     render(<CharacterVoice characterId="character_1" characterName="林萧" />, { wrapper })
-    const trigger = await screen.findByRole('button', { name: '音色：尚未选择音色' })
+    const trigger = await screen.findByRole('button', { name: '展开音色选择' })
     await waitFor(() => expect(trigger).toBeEnabled())
     fireEvent.click(trigger)
     fireEvent.click(await screen.findByRole('button', { name: '试听音色 清亮女声' }))
 
     await waitFor(() => expect(play).toHaveBeenCalledOnce())
-    expect(screen.getByRole('button', { name: '音色：尚未选择音色' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '收起音色选择' })).toBeInTheDocument()
     expect(calls.some((call) => call.url.endsWith('/preset-voices/select'))).toBe(false)
     play.mockRestore()
   })
@@ -239,13 +212,17 @@ describe('CharacterVoice', () => {
     play.mockRestore()
   })
 
-  test('opens the voice library by clicking the field', async () => {
+  test('opens the voice library only from the caret', async () => {
     const { wrapper } = harness([
       resource({ id: 'vres_current', name: '林萧音色', isDefault: true }),
     ])
     render(<CharacterVoice characterId="character_1" characterName="林萧" />, { wrapper })
 
-    fireEvent.click(await screen.findByRole('button', { name: '音色：林萧音色' }))
+    const field = await screen.findByTestId('voice-picker')
+    fireEvent.click(field)
+    expect(screen.queryByRole('tab', { name: /系统内置/ })).not.toBeInTheDocument()
+
+    fireEvent.click(within(field).getByRole('button', { name: '展开音色选择' }))
     expect(await screen.findByRole('tab', { name: /系统内置/ })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: /自定义音色/ })).toBeInTheDocument()
   })
@@ -256,13 +233,13 @@ describe('CharacterVoice', () => {
     ])
     render(<CharacterVoice characterId="character_1" characterName="林萧" />, { wrapper })
 
-    fireEvent.click(await screen.findByRole('button', { name: '音色：林萧音色' }))
+    fireEvent.click(await screen.findByRole('button', { name: '展开音色选择' }))
     fireEvent.click(await screen.findByRole('button', { name: /不使用音色/ }))
 
     await waitFor(() => expect(
       calls.some((call) => call.method === 'DELETE' && call.url.includes('/bind?characterId=character_1')),
     ).toBe(true))
-    expect(await screen.findByRole('button', { name: '音色：尚未选择音色' })).toBeInTheDocument()
+    expect(await screen.findByText('尚未选择音色')).toBeInTheDocument()
   })
 
   test('binds an existing custom voice from the custom list', async () => {
@@ -271,7 +248,7 @@ describe('CharacterVoice', () => {
     ])
     render(<CharacterVoice characterId="character_1" characterName="林萧" />, { wrapper })
 
-    fireEvent.click(await screen.findByRole('button', { name: '音色：尚未选择音色' }))
+    fireEvent.click(await screen.findByRole('button', { name: '展开音色选择' }))
     fireEvent.click(await screen.findByRole('tab', { name: /自定义音色/ }))
     fireEvent.click(await screen.findByRole('button', { name: /^林萧音色/ }))
 
@@ -287,7 +264,7 @@ describe('CharacterVoice', () => {
     const { wrapper, calls } = harness()
     render(<CharacterVoice characterId="character_1" characterName="林萧" />, { wrapper })
 
-    fireEvent.click(await screen.findByRole('button', { name: '音色：尚未选择音色' }))
+    fireEvent.click(await screen.findByRole('button', { name: '展开音色选择' }))
     fireEvent.click(await screen.findByRole('tab', { name: /自定义音色/ }))
     fireEvent.click(await screen.findByRole('button', { name: /添加自定义音色/ }))
 
@@ -318,38 +295,5 @@ describe('CharacterVoice', () => {
     })
     expect(await screen.findByText('林萧旁白')).toBeInTheDocument()
     expect(screen.getByText('低沉克制，适合成熟角色')).toBeInTheDocument()
-  })
-
-  test('shows the derived subject state without a manual create button', async () => {
-    const { wrapper } = harness([], undefined, {
-      subject: subjectState({ state: 'not_registered' }),
-    })
-    render(<CharacterVoice characterId="character_1" characterName="林萧" />, { wrapper })
-    expect(await screen.findByTestId('character-subject-status')).toHaveTextContent('未注册')
-    expect(screen.queryByTestId('create-video-subject')).not.toBeInTheDocument()
-    expect(screen.getByText(/按默认造型/)).toBeInTheDocument()
-  })
-
-  test('shows registering and polls the derived subject status', async () => {
-    const { wrapper, calls } = harness([], undefined, {
-      subject: subjectState({ state: 'registering', resourceId: 'vres_q' }),
-    })
-    render(<CharacterVoice characterId="character_1" characterName="林萧" />, { wrapper })
-    expect(await screen.findByTestId('character-subject-status')).toHaveTextContent('注册中')
-    expect(calls.some((call) => call.url.includes('/subjects/status'))).toBe(true)
-  })
-
-  test('failed subject registration offers a manual retry', async () => {
-    const { wrapper, calls } = harness([], undefined, {
-      subject: subjectState({
-        state: 'failed',
-        resourceId: 'vres_failed',
-        error: { code: 'PROVIDER_ERROR', message: 'boom' },
-      }),
-    })
-    render(<CharacterVoice characterId="character_1" characterName="林萧" />, { wrapper })
-    expect(await screen.findByTestId('character-subject-status')).toHaveTextContent('注册失败')
-    fireEvent.click(screen.getByTestId('retry-video-subject'))
-    await waitFor(() => expect(calls.some((call) => call.url.endsWith('/retry'))).toBe(true))
   })
 })
