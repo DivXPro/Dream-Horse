@@ -7,7 +7,7 @@ import { ArrowUp, Plus, Square } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { useTranslation } from '@/i18n/index.js'
 import { cn } from '@/lib/utils'
-import { resourceRefFromProductionNode } from '@dreamloom/script-core'
+import { parseDramaResourceRefPart, resourceRefFromProductionNode } from '@dreamloom/script-core'
 import type { DramaResourceTarget, EpisodeId } from '@dreamloom/script-core'
 import { useHashRoute } from '../router.js'
 import { useAppRuntime } from '../runtime.js'
@@ -581,10 +581,16 @@ function ChatSurface({
       type: `data-${name}` as `data-${string}`,
       data: value,
     }))
-    const resourceParts = (request.references ?? []).flatMap((reference) => {
-      const part = resourceRefFromProductionNode(reference)
-      return part === null ? [] : [part]
-    }).slice(0, 8)
+    const resourceParts = [
+      ...(request.resourceParts ?? []).flatMap((part) => {
+        const parsed = parseDramaResourceRefPart(part)
+        return parsed === null ? [] : [parsed]
+      }),
+      ...(request.references ?? []).flatMap((reference) => {
+        const part = resourceRefFromProductionNode(reference)
+        return part === null ? [] : [part]
+      }),
+    ].slice(0, 8)
     void chat.sendMessage({
       parts: [{ type: 'text', text: request.text }, ...dataParts, ...resourceParts],
       ...(request.references?.length ? { metadata: { references: request.references } } : {}),

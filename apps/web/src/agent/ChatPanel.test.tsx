@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createUIMessageStreamResponse } from 'ai'
 import type { UIMessage, UIMessageChunk } from 'ai'
+import type { DramaResourceRefPart } from '@dreamloom/script-core'
 import { toast } from 'sonner'
 import { initI18n } from '../i18n/index.js'
 import { ChatPanel } from './ChatPanel.js'
@@ -812,7 +813,7 @@ describe('ChatPanel', () => {
     expect(await screen.findByTestId('dl-resource-tag')).toHaveTextContent('胶片 2')
     await waitFor(() => expect(chatBody).not.toBeNull())
     const messages = (chatBody as unknown as Record<string, unknown>).messages as UIMessage[]
-    const resourcePart = {
+    const resourcePart: DramaResourceRefPart = {
       type: 'data-resource-ref',
       data: {
         role: 'context',
@@ -1627,6 +1628,65 @@ describe('ChatPanel 剧本选区待发卡', () => {
 
 describe('ChatPanel 资源结果标签', () => {
   type PutBodyCapture = { body: Record<string, unknown> | null }
+
+  test('自动分镜入口的 storyboard 上下文随用户消息显示、发送并持久化', async () => {
+    const runtime = createTestRuntime()
+    let chatBody: Record<string, unknown> | null = null
+    let savedBody: Record<string, unknown> | null = null
+    const resourcePart: DramaResourceRefPart = {
+      type: 'data-resource-ref',
+      data: {
+        role: 'context',
+        groupId: 'auto-storyboard:scene_001',
+        ref: {
+          v: 1,
+          kind: 'storyboard',
+          id: 'scene_001',
+          episodeId: 'episode_001',
+          sceneId: 'scene_001',
+          snapshot: { label: '旧分镜板' },
+        },
+      },
+    }
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/agent/chat')) {
+        chatBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+        return sseChatResponse('开始分镜')
+      }
+      if (url.endsWith('/messages') && init?.method === 'PUT') {
+        savedBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+        return new Response(null, { status: 204 })
+      }
+      if (url.includes('/messages')) return jsonResponse({ messages: [] })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+
+    render(
+      <AppRuntimeContext.Provider value={runtime}>
+        <ChatPanel
+          agent={{ baseUrl: '/api', dramaId: 'dreamloom', fetchFn }}
+          sessionId="s1"
+          ensureSession={vi.fn(async () => ({ id: 's1' }))}
+          activateSession={vi.fn()}
+          pendingPrompt={{ text: '为这个场景自动分镜', resourceParts: [resourcePart] }}
+        />
+      </AppRuntimeContext.Provider>,
+    )
+
+    await findAssistantText('开始分镜')
+    expect(await screen.findByTestId('dl-resource-tag')).toHaveTextContent('分镜板')
+
+    await waitFor(() => expect(chatBody).not.toBeNull())
+    const sentMessages = (chatBody as unknown as Record<string, unknown>).messages as UIMessage[]
+    const user = sentMessages.find((message) => message.role === 'user')!
+    expect(user.parts).toEqual([{ type: 'text', text: '为这个场景自动分镜' }, resourcePart])
+
+    await waitFor(() => expect(savedBody).not.toBeNull())
+    const savedMessages = (savedBody as unknown as Record<string, unknown>).messages as UIMessage[]
+    expect(savedMessages.find((message) => message.role === 'user')?.parts).toContainEqual(resourcePart)
+  })
 
   function storyboardToolStream(input: Record<string, unknown>): Response {
     return sseResponse([
