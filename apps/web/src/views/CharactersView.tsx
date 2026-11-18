@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Atom, FilmSlate as Clapperboard, ChatText as MessageSquare, Plus, UserCircle as UserRound } from '@phosphor-icons/react'
+import { Atom, FilmSlate as Clapperboard, ChatText as MessageSquare, Plus, UsersThree } from '@phosphor-icons/react'
 import {
   CHARACTER_GENDER_OPTIONS,
   characterColorHex,
@@ -351,7 +351,7 @@ export function CharactersView() {
       <div className="relative flex items-center justify-between border-b border-border bg-sidebar px-6 py-3 backdrop-blur-xl">
         <TabsList className="absolute left-1/2 h-11 -translate-x-1/2 rounded-lg border border-border/60 p-0.5">
           <TabsTrigger value="overview" className="rounded-md px-5 text-xs has-data-[icon=inline-start]:pl-5">
-            <UserRound data-icon="inline-start" />
+            <UsersThree data-icon="inline-start" />
             {t('entity.views.tabs.overview')}
           </TabsTrigger>
           <TabsTrigger value="relations" className="rounded-md px-5 text-xs has-data-[icon=inline-start]:pl-5">

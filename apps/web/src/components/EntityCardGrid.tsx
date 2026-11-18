@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Icon as LucideIcon } from '@phosphor-icons/react'
-import { UploadSimple as ImageUp, CircleNotch as Loader2, ArrowsClockwise as RefreshCw, TShirt as Shirt, Sparkle as Sparkles, Trash as Trash2, User, Users } from '@phosphor-icons/react'
+import { UploadSimple as ImageUp, CircleNotch as Loader2, ArrowsClockwise as RefreshCw, TShirt as Shirt, Sparkle as Sparkles, Trash as Trash2, UserCircleDashed, Users } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
 import {
   AlertDialog,
@@ -664,7 +664,7 @@ export function EntityCard({
                 className="flex h-full w-full items-center justify-center"
                 style={{ background: gradient }}
               >
-                <User className="size-12 text-white/50" />
+                <UserCircleDashed className="size-12 text-white/50" />
               </div>
             )}
             {/* 名字叠在色块/图片上(角色);虚线占位(场地)的名字在卡身 */}
