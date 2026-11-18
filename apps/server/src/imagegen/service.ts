@@ -295,7 +295,7 @@ export class ImageGenService implements GenJobAdvancer {
 
     const briefPrompt = brief ? composeImageBrief(brief, rawPrompt) : undefined
     const composedPrompt = targetAssetType === 'character_avatar'
-      ? `${briefPrompt ?? rawPrompt.trim()}\n构图:肩部以上的人物头像,面部占据画面主体,清晰呈现五官、脸型、发型与辨识特征,不要生成全身像。`
+      ? `${briefPrompt ?? rawPrompt.trim()}\n构图:肩部以上的人物头像,面部占据画面主体,清晰呈现五官、脸型、发型与辨识特征,不要生成全身像。避免前景道具、装饰物或大面积发饰遮挡面部，五官与辨识特征须完整可见。`
       : briefPrompt
     let mask: { mimeType: string; data: Buffer } | undefined
     if (maskAssetId) {
