@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm'
 import type { Db } from '../db/index.js'
-import { characters, locations, props } from '../db/schema.js'
+import { characterLookAssets, characterLooks, characters, locations, props } from '../db/schema.js'
 import { LOCAL_USER_ID } from '../identity.js'
 import type { EventBus } from '../realtime/event-bus.js'
 import { createAssetReaper } from '../storage/reap.js'
@@ -21,6 +21,7 @@ export type EntityImageBinding =
       entity: 'character'
       entityId: string
       field: 'avatarAssetId' | 'stylingAssetId' | 'stylingThreeViewAssetId'
+      lookId?: string
     }
   | { entity: 'location'; entityId: string; field: 'imageAssetId' | 'topViewAssetId' | 'multiViewAssetId' }
   | { entity: 'prop'; entityId: string; field: 'imageAssetId' }
@@ -53,10 +54,15 @@ export function parseEntityImageBinding(value: unknown): EntityImageBinding | un
     throw new ImageGenError('INVALID_REQUEST', 'binding.entityId must be a string of 1..100 chars')
   }
   if (b['entity'] === 'character' && typeof b['field'] === 'string' && CHARACTER_FIELDS.has(b['field'])) {
+    const lookId = b['lookId']
+    if (lookId !== undefined && (typeof lookId !== 'string' || lookId.length < 1 || lookId.length > 100)) {
+      throw new ImageGenError('INVALID_REQUEST', 'binding.lookId must be a string of 1..100 chars')
+    }
     return {
       entity: 'character',
       entityId,
       field: b['field'] as 'avatarAssetId' | 'stylingAssetId' | 'stylingThreeViewAssetId',
+      ...(lookId !== undefined ? { lookId } : {}),
     }
   }
   if (b['entity'] === 'location' && typeof b['field'] === 'string' && LOCATION_FIELDS.has(b['field'])) {
@@ -133,6 +139,50 @@ export function createEntityImageBindingApplier(deps: {
       return
     }
     if (binding.entity === 'character') {
+      if (binding.lookId !== undefined && binding.field !== 'avatarAssetId') {
+        const look = (await db.select().from(characterLooks).where(and(
+          eq(characterLooks.id, binding.lookId),
+          eq(characterLooks.dramaId, dramaId),
+          eq(characterLooks.characterId, binding.entityId),
+        )))[0]
+        if (!look) return
+        const role = binding.field === 'stylingThreeViewAssetId' ? 'three_view' : 'reference'
+        const previousRows = await db.select().from(characterLookAssets).where(and(
+          eq(characterLookAssets.lookId, look.id),
+          eq(characterLookAssets.dramaId, dramaId),
+        ))
+        const nextAssets = previousRows
+          .filter((asset) => asset.role !== role)
+          .sort((left, right) => left.sortOrder - right.sortOrder)
+        const replaced = previousRows.filter((asset) => asset.role === role)
+        await db.delete(characterLookAssets).where(and(
+          eq(characterLookAssets.lookId, look.id), eq(characterLookAssets.dramaId, dramaId)))
+        const now = Date.now()
+        const rows: (typeof characterLookAssets.$inferInsert)[] = [
+          ...nextAssets.map((asset, index) => ({
+            id: asset.id,
+            dramaId,
+            lookId: look.id,
+            assetId: asset.assetId,
+            role: asset.role,
+            sortOrder: index,
+            createdAt: asset.createdAt,
+          })),
+          {
+            id: `lookasset_${look.id}_${role}_${now}`, dramaId, lookId: look.id,
+            assetId, role, sortOrder: nextAssets.length, createdAt: now,
+          },
+        ]
+        await db.insert(characterLookAssets).values(rows)
+        await db.update(characterLooks).set({ updatedAt: now }).where(and(
+          eq(characterLooks.id, look.id), eq(characterLooks.dramaId, dramaId)))
+        for (const old of replaced) await reaper(old.assetId)
+        events.publish({
+          type: 'entities.changed', dramaId, kinds: ['characters'], sourceUserId: LOCAL_USER_ID,
+        })
+        return
+      }
+      if (binding.lookId !== undefined) return
       const where = and(eq(characters.id, binding.entityId), eq(characters.dramaId, dramaId))
       const row = (await db.select().from(characters).where(where))[0]
       if (!row) return

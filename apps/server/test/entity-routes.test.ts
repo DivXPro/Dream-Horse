@@ -300,6 +300,58 @@ test('character looks keep one default and legacy styling saves update the curre
   expect(looks.find((look) => look.isDefault)?.assets.some((asset) => asset.assetId === 'look_asset_c')).toBe(true)
 })
 
+test('deleting the current look promotes another look and does not delete its siblings', async () => {
+  expect((await putCharacter('w-styling', {
+    id: 'char_look_delete', name: '许言', color: 'slate', createdAt: 10,
+  })).statusCode).toBe(204)
+  for (const id of ['look_delete_alt', 'look_delete_second']) {
+    expect((await app.inject({
+      method: 'PUT',
+      url: `/api/dramas/w-styling/characters/char_look_delete/looks/${id}`,
+      payload: { name: id, stylingNote: null, isDefault: false, assets: [] },
+    })).statusCode).toBe(200)
+  }
+
+  const removed = await app.inject({
+    method: 'DELETE',
+    url: '/api/dramas/w-styling/characters/char_look_delete/looks/look_default_char_look_delete',
+  })
+  expect(removed.statusCode).toBe(204)
+  const listed = (await app.inject({
+    method: 'GET', url: '/api/dramas/w-styling/characters/char_look_delete/looks',
+  })).json().looks as { id: string; isDefault: boolean }[]
+  expect(listed.map((look) => look.id)).toEqual(['look_delete_alt', 'look_delete_second'])
+  expect(listed.filter((look) => look.isDefault)).toHaveLength(1)
+  expect((await app.inject({
+    method: 'PUT',
+    url: '/api/dramas/w-styling/characters/char_look_delete',
+    payload: { id: 'char_look_delete', name: '许言', color: 'slate', createdAt: 10 },
+  })).statusCode).toBe(204)
+  const saved = (await app.inject({
+    method: 'GET', url: '/api/dramas/w-styling/characters/char_look_delete/looks',
+  })).json().looks as { name: string }[]
+  expect(saved.map((look) => look.name)).toEqual(['look_delete_alt', 'look_delete_second'])
+
+  expect((await app.inject({
+    method: 'DELETE',
+    url: '/api/dramas/w-other/characters/char_look_delete/looks/look_delete_second',
+  })).statusCode).toBe(404)
+})
+
+test('the final character look cannot be deleted', async () => {
+  expect((await putCharacter('w-styling', {
+    id: 'char_last_look', name: '顾安', color: 'slate', createdAt: 10,
+  })).statusCode).toBe(204)
+  const removed = await app.inject({
+    method: 'DELETE',
+    url: '/api/dramas/w-styling/characters/char_last_look/looks/look_default_char_last_look',
+  })
+  expect(removed.statusCode).toBe(400)
+  expect((await app.inject({
+    method: 'GET', url: '/api/dramas/w-styling/characters/char_last_look/looks',
+  })).json().looks).toHaveLength(1)
+})
+
 test('PUT /characters/:id upserts (overwrites existing row)', async () => {
   const put = await app.inject({
     method: 'PUT',

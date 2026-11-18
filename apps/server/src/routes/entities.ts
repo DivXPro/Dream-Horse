@@ -332,6 +332,38 @@ export function entityRoutes(app: FastifyInstance) {
     return { look: (await listCharacterLooks(db, dramaId, id)).find((look) => look.id === lookId) ?? null }
   })
 
+  app.delete('/api/dramas/:dramaId/characters/:id/looks/:lookId', async (request, reply) => {
+    const { dramaId, id, lookId } = request.params as { dramaId: string; id: string; lookId: string }
+    const prior = (await db.select().from(characterLooks).where(and(
+      eq(characterLooks.id, lookId), eq(characterLooks.dramaId, dramaId),
+      eq(characterLooks.characterId, id),
+    )))[0]
+    if (!prior) return reply.code(404).send({ error: { code: 'LOOK_NOT_FOUND', message: 'look not found' } })
+    const remaining = await db.select({ id: characterLooks.id }).from(characterLooks).where(and(
+      eq(characterLooks.characterId, id), eq(characterLooks.dramaId, dramaId)))
+    if (remaining.length <= 1) {
+      return reply.code(400).send({ error: { code: 'LAST_LOOK', message: 'a character must keep one look' } })
+    }
+    const oldAssets = await db.select().from(characterLookAssets).where(and(
+      eq(characterLookAssets.lookId, lookId), eq(characterLookAssets.dramaId, dramaId)))
+    await db.delete(characterLookAssets).where(and(
+      eq(characterLookAssets.lookId, lookId), eq(characterLookAssets.dramaId, dramaId)))
+    await db.delete(characterLooks).where(and(
+      eq(characterLooks.id, lookId), eq(characterLooks.dramaId, dramaId)))
+    if (prior.isDefault) {
+      const replacement = (await db.select().from(characterLooks).where(and(
+        eq(characterLooks.characterId, id), eq(characterLooks.dramaId, dramaId)))
+        .orderBy(asc(characterLooks.createdAt)).limit(1))[0]
+      if (replacement) {
+        await db.update(characterLooks).set({ isDefault: true, updatedAt: Date.now() }).where(and(
+          eq(characterLooks.id, replacement.id), eq(characterLooks.dramaId, dramaId)))
+      }
+    }
+    for (const asset of oldAssets) await reaper(asset.assetId)
+    publishChanged(request, ['characters'])
+    return reply.code(204).send()
+  })
+
   // PUT /api/dramas/:dramaId/characters/:id (upsert, body is full Character)
   app.put('/api/dramas/:dramaId/characters/:id', async (request, reply) => {
     const { dramaId, id } = request.params as { dramaId: string; id: string }
