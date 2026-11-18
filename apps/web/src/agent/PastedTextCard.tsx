@@ -9,8 +9,8 @@ export function PastedTextCard({ data, onShow, onRemove }: {
 }) {
   const { t } = useTranslation()
   return (
-    <div className="flex h-14 w-full min-w-0 max-w-[300px] items-center gap-2.5 rounded-xl border border-border/70 bg-muted/25 px-2 py-1.5">
-      <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+    <div className="flex h-16 w-full min-w-0 max-w-[300px] items-center gap-3 rounded-2xl border border-border/70 bg-muted/25 px-3 py-2">
+      <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground">
         <Textbox className="size-5" />
       </span>
       <span className="min-w-0 flex-1">
