@@ -577,18 +577,19 @@
 }
 /* Empty parenthetical: merge the hint INTO the opening bracket so the
    brackets hug the full placeholder text. 节点装饰落在 flow-root wrapper
-   上(.dl-block-empty),块元素在里面一层,用 :has(>) 关联。 */
-.dl-format-hollywood .dl-block-empty:has(> [data-block-type='parenthetical'])::before {
+   上(.dl-block-empty),同时带上块类型(data-empty-block-type),避免使用
+   依赖后代的 :has()。 */
+.dl-format-hollywood .dl-block-empty[data-empty-block-type='parenthetical']::before {
   content: '(' attr(data-placeholder);
 }
-.dl-format-asian .dl-block-empty:has(> [data-block-type='parenthetical'])::before {
+.dl-format-asian .dl-block-empty[data-empty-block-type='parenthetical']::before {
   content: '（' attr(data-placeholder);
 }
 /* The placeholder lives on the flow-root wrapper, outside the action and
    dialogue blocks' 2em text indent. Match that indent so the hint starts
    where the real text would and clears the line-start triangle/elbow. */
-.dl-format-asian .dl-block-empty:has(> [data-block-type='action'])::before,
-.dl-format-asian .dl-block-empty:has(> [data-block-type='dialogue'])::before {
+.dl-format-asian .dl-block-empty[data-empty-block-type='action']::before,
+.dl-format-asian .dl-block-empty[data-empty-block-type='dialogue']::before {
   margin-left: var(--dl-asian-prose-indent);
 }
 /* Placeholder segments: fields with no value yet keep the focused-style
@@ -662,7 +663,7 @@
   animation-delay: 0s;
 }
 
-.ProseMirror:has([data-picker-open]) .prosemirror-virtual-cursor,
+.ProseMirror.dl-picker-open .prosemirror-virtual-cursor,
 .ProseMirror:not(:focus) .prosemirror-virtual-cursor {
   visibility: hidden;
 }
@@ -674,7 +675,7 @@
    package cursor's raw selection geometry can land on a lower wrapped line.
    The inline caret below sits at the visible end of the last rendered line;
    the block's node decoration marks when it owns the caret. */
-.ProseMirror:has(.dl-structured-block-caret) .prosemirror-virtual-cursor {
+.ProseMirror.dl-structured-caret-active .prosemirror-virtual-cursor {
   visibility: hidden;
 }
 
@@ -688,14 +689,17 @@
   pointer-events: none;
   user-select: none;
   visibility: hidden;
-  animation: dlEditorCaretBlink 1s step-end infinite;
 }
 
 .dl-structured-block-caret .dl-structured-caret {
   visibility: visible;
+  /* Only the caret that is actually shown animates: every structured block
+     renders a caret element, and hundreds of invisible infinite animations
+     keep the style engine busy. */
+  animation: dlEditorCaretBlink 1s step-end infinite;
 }
 
-.ProseMirror:has([data-picker-open]) .dl-structured-caret,
+.ProseMirror.dl-picker-open .dl-structured-caret,
 .ProseMirror:not(:focus) .dl-structured-caret {
   visibility: hidden;
 }

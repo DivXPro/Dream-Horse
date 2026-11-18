@@ -1,6 +1,8 @@
 import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
+import type { EditorState } from '@tiptap/pm/state'
 import type { Node as PMNode } from '@tiptap/pm/model'
+import type { EditorView } from '@tiptap/pm/view'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 
 /**
@@ -15,6 +17,14 @@ function isStructuredCaretBlock(node: PMNode): boolean {
   return (
     node.type.name === 'transition' && (node.attrs.kind !== null || node.content.size === 0)
   )
+}
+
+const STRUCTURED_CARET_ACTIVE_CLASS = 'dl-structured-caret-active'
+
+function structuredCaretAt(state: EditorState): boolean {
+  const { selection } = state
+  if (!selection.empty || selection.$from.depth !== 1) return false
+  return isStructuredCaretBlock(selection.$from.parent)
 }
 
 /**
@@ -33,12 +43,24 @@ export const StructuredCaretExtension = Extension.create({
     return [
       new Plugin({
         key: new PluginKey('structuredCaret'),
+        view(view) {
+          const sync = (current: EditorView) => {
+            current.dom.classList.toggle(
+              STRUCTURED_CARET_ACTIVE_CLASS,
+              structuredCaretAt(current.state),
+            )
+          }
+          sync(view)
+          return {
+            update: sync,
+            destroy: () => view.dom.classList.remove(STRUCTURED_CARET_ACTIVE_CLASS),
+          }
+        },
         props: {
           decorations(state) {
+            if (!structuredCaretAt(state)) return null
             const { selection } = state
-            if (!selection.empty || selection.$from.depth !== 1) return null
             const node = selection.$from.parent
-            if (!isStructuredCaretBlock(node)) return null
             const from = selection.$from.before(1)
             return DecorationSet.create(state.doc, [
               Decoration.node(from, from + node.nodeSize, {

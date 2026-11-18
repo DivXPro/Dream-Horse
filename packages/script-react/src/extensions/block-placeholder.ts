@@ -56,6 +56,10 @@ export const BlockPlaceholderExtension = Extension.create({
               Decoration.node(offset, offset + node.nodeSize, {
                 class: 'dl-block-empty',
                 'data-placeholder': text,
+                // The flow-root wrapper has no block-type attribute of its
+                // own; CSS needs it to style the placeholder without a
+                // descendant-dependent `:has()` selector.
+                'data-empty-block-type': node.type.name,
               }),
             ])
           },

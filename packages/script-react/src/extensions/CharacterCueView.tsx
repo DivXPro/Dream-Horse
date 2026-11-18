@@ -9,6 +9,7 @@ import { autoEditBlockKey, tagAutoEditBlock } from './auto-edit.js'
 import { resolveCharacterName } from './character-name.js'
 import { StructuredBlockCaret } from './structured-caret.js'
 import { useStructuredTextSelection } from './structured-selection.js'
+import { useEditorPickerOpen } from '../editor/picker-open.js'
 import { tEditor, useScriptLanguage } from '../i18n/index.js'
 
 type SessionBridge = {
@@ -45,6 +46,7 @@ export function CharacterCueView({ node, getPos, editor }: NodeViewProps) {
   const wrapperRef = useRef<HTMLDivElement | null>(null)
   const overlayPressRef = useRef<{ x: number; y: number } | null>(null)
   const [editing, setEditing] = useState(false)
+  useEditorPickerOpen(editor, editing)
 
   // Native drag selection over the rendered name (the raw text is
   // transparent). See structured-selection.

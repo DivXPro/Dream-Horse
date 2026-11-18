@@ -31,6 +31,7 @@ import { tEditor, useScriptLanguage } from '../i18n/index.js'
 import { isInternalFocusTarget } from './heading-editor/popup-focus.js'
 import { autoEditBlockKey, tagAutoEditBlock } from './auto-edit.js'
 import { StructuredBlockCaret } from './structured-caret.js'
+import { useEditorPickerOpen } from '../editor/picker-open.js'
 import { useStructuredTextSelection } from './structured-selection.js'
 
 type SessionBridge = {
@@ -129,6 +130,7 @@ export function SceneHeadingView({ node, getPos, editor }: NodeViewProps) {
   const wrapperRef = useRef<HTMLDivElement | null>(null)
   const overlayPressRef = useRef<{ x: number; y: number } | null>(null)
   const [editingField, setEditingField] = useState<HeadingField | null>(null)
+  useEditorPickerOpen(editor, editingField !== null)
 
   // Native drag selection over the rendered heading (scene heading text is a
   // formatted overlay; the raw text is transparent). See structured-selection.

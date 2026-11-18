@@ -11,6 +11,7 @@ import { isInternalFocusTarget } from './heading-editor/popup-focus.js'
 import { autoEditBlockKey, tagAutoEditBlock } from './auto-edit.js'
 import { StructuredBlockCaret } from './structured-caret.js'
 import { useStructuredTextSelection } from './structured-selection.js'
+import { useEditorPickerOpen } from '../editor/picker-open.js'
 
 /**
  * Movement (px) beyond which a press-release counts as a drag-selection, not
@@ -37,6 +38,7 @@ export function TransitionView({ node, getPos, editor }: NodeViewProps) {
   const wrapperRef = useRef<HTMLDivElement | null>(null)
   const overlayPressRef = useRef<{ x: number; y: number } | null>(null)
   const [editing, setEditing] = useState(false)
+  useEditorPickerOpen(editor, editing)
 
   // Leaving the editor (or this node view) ends the editing session; focus
   // moving into an open option popup (portaled to document.body) counts as

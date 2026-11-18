@@ -103,6 +103,7 @@ describe('structured caret ownership', () => {
     expect(blockDom(editor, blockId).classList.contains('dl-structured-block-caret')).toBe(
       expected,
     )
+    expect(editor.view.dom.classList.contains('dl-structured-caret-active')).toBe(expected)
     editor.destroy()
     element.remove()
   })
@@ -161,9 +162,11 @@ describe('structured block picker state', () => {
       fireEvent.click(dom.querySelector('.dl-heading-segment')!)
       await nextTick()
       expect(dom).toHaveAttribute('data-picker-open', '')
+      expect(editor.view.dom.classList.contains('dl-picker-open')).toBe(true)
       fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
       await nextTick()
       expect(dom).not.toHaveAttribute('data-picker-open')
+      expect(editor.view.dom.classList.contains('dl-picker-open')).toBe(false)
       editor.destroy()
       element.remove()
     },

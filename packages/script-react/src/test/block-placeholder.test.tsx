@@ -75,6 +75,14 @@ describe('empty prose block placeholders', () => {
       [before + 4, null],
       [before + 5, '补一句语气，按 Tab 可以切换格式'],
     ]
+    const decoratedTypes = [
+      'action',
+      'dialogue',
+      'subtitle',
+      'note',
+      'transition',
+      'parenthetical',
+    ]
     const positions: number[] = []
     editor.state.doc.forEach((node, offset) => positions.push(offset + 1))
     for (const [index, placeholder] of cases) {
@@ -85,6 +93,9 @@ describe('empty prose block placeholders', () => {
         const expected = otherIndex === index ? placeholder : null
         expect(dom.classList.contains('dl-block-empty')).toBe(expected !== null)
         expect(dom.getAttribute('data-placeholder')).toBe(expected)
+        expect(dom.getAttribute('data-empty-block-type')).toBe(
+          expected === null ? null : decoratedTypes[otherIndex - before],
+        )
       }
     }
     editor.destroy()
@@ -99,7 +110,9 @@ describe('empty prose block placeholders', () => {
     }
     for (const format of ['hollywood', 'asian']) {
       expect(
-        declarations(`.dl-format-${format} .dl-block-empty:has(> [data-block-type='parenthetical'])::before`),
+        declarations(
+          `.dl-format-${format} .dl-block-empty[data-empty-block-type='parenthetical']::before`,
+        ),
       ).toContain('attr(data-placeholder)')
     }
     for (const pseudo of ['::before', '::after']) {
