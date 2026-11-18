@@ -188,19 +188,15 @@ function UserMessageBody({
     return result
   }, [message.parts, resourceGroups])
   const body: ReactNode[] = []
-  const trailingChips: ReactNode[] = []
   let chips: ReactNode[] = []
   let texts: ReactNode[] = []
-  let hoistTrailingChips = false
   const flush = (partIndex: number) => {
     if (chips.length > 0) {
-      const chipRow = (
+      body.push(
         <div key={`chips:${partIndex}`} data-testid="dl-message-chips" className="mb-1.5 flex max-w-[85%] flex-wrap justify-end gap-2">
           {chips}
-        </div>
+        </div>,
       )
-      if (hoistTrailingChips) trailingChips.push(chipRow)
-      else body.push(chipRow)
       chips = []
     }
     if (texts.length > 0) {
@@ -225,7 +221,6 @@ function UserMessageBody({
     const part = message.parts[index]!
     const resourceGroup = groupsByStart.get(index)
     if (resourceGroup) {
-      hoistTrailingChips = false
       flush(index)
       body.push(
         <DramaResourceTagGroup
@@ -239,7 +234,6 @@ function UserMessageBody({
       continue
     }
     if (part.type === 'text') {
-      hoistTrailingChips = false
       flush(index)
       texts.push(<UserText key={index} text={part.text} />)
     } else if (part.type === 'file') {
@@ -262,12 +256,8 @@ function UserMessageBody({
     }
     index += 1
   }
-  const remaining = message.parts.slice(-2)
-  hoistTrailingChips = remaining.length > 0 && remaining.every((part) =>
-    part.type === 'file' || pastedTextOfPart(part) !== null || selectionOfPart(part) !== null,
-  )
   flush(message.parts.length)
-  return <>{trailingChips}{body}</>
+  return <>{body}</>
 }
 
 /**

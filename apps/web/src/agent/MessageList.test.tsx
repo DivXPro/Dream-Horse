@@ -199,7 +199,7 @@ describe('MessageList', () => {
     expect(activity.compareDocumentPosition(nextQuestion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  test('selection and attachment chips render above the text bubble, outside it', () => {
+  test('selection and attachment chips render outside the text bubble in original part order', () => {
     const messages: UIMessage[] = [
       {
         id: 'm1',
@@ -236,14 +236,14 @@ describe('MessageList', () => {
     expect(card).toHaveTextContent('她轻轻推开窗。')
     // 标签只保留摘要,不显示块类型。
     expect(card).not.toHaveTextContent('台词')
-    // 附件与选区标签在文本气泡外,且标签行排在正文之前。
+    // 附件与选区标签在文本气泡外,且按消息 part 顺序排在正文之后。
     const chips = screen.getByTestId('dl-message-chips')
     const textBubble = screen.getByTestId('dl-user-text')
     expect(textBubble).toHaveClass('bg-muted/55', 'text-foreground')
     expect(textBubble).not.toHaveClass('bg-primary')
     expect(chips.contains(card)).toBe(true)
     expect(chips.contains(screen.getByRole('link', { name: /note.txt/ }))).toBe(true)
-    expect(chips.compareDocumentPosition(textBubble) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(textBubble.compareDocumentPosition(chips) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(textBubble.contains(screen.getByText('精简一下'))).toBe(true)
     expect(textBubble.contains(card)).toBe(false)
     expect(card.closest('[data-role="user"]')).not.toBeNull()
@@ -795,10 +795,20 @@ describe('resource refs', () => {
       id: 'user-context',
       role: 'user',
       parts: [
-        { type: 'text', text: '调整这一卷' },
+        { type: 'text', text: '文本 A' },
         userContextRef('proll_001', '胶片 1'),
+        { type: 'text', text: '文本 B' },
         malformed,
-        { type: 'text', text: '保留原来的节奏' },
+        { type: 'file', url: 'http://localhost/api/a1/content', mediaType: 'text/plain', filename: 'note.txt' },
+        {
+          type: 'data-selection',
+          data: {
+            episodeId: 'episode_001',
+            blockType: 'dialogue',
+            anchors: [{ blockId: 'block_004', from: 0, to: 5 }],
+            preview: '她轻轻推开窗。',
+          },
+        },
       ] as never,
     }]
     const originalParts = [...messages[0]!.parts]
@@ -814,10 +824,12 @@ describe('resource refs', () => {
     expect(groupDramaResourceRefParts(messages[0]!.parts)).toHaveLength(1)
     expect(messages[0]!.parts).toEqual(originalParts)
     const user = tag.closest('[data-role="user"]')!
-    const renderedParts = [...user.querySelectorAll('[data-testid="dl-user-text"], [data-testid="dl-resource-tag"]')]
-    expect(renderedParts[0]).toHaveTextContent('调整这一卷')
+    const renderedParts = [...user.querySelectorAll('[data-testid="dl-user-text"], [data-testid="dl-resource-tag"], [data-testid="dl-message-chips"]')]
+      .filter((element) => !element.parentElement?.closest('[data-testid="dl-message-chips"]'))
+    expect(renderedParts[0]).toHaveTextContent('文本 A')
     expect(renderedParts[1]).toBe(tag)
-    expect(renderedParts[2]).toHaveTextContent('保留原来的节奏')
+    expect(renderedParts[2]).toHaveTextContent('文本 B')
+    expect(renderedParts[3]).toHaveTextContent('她轻轻推开窗。')
     fireEvent.click(tag)
     expect(onNavigate).toHaveBeenCalledWith({
       view: 'production', episodeId, sceneId: scene.sceneId, focusId: 'proll_001',
