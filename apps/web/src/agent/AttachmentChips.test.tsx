@@ -61,4 +61,18 @@ describe('AttachmentChips', () => {
     expect(screen.getByRole('button', { name: '重试 bad.txt' })).toBeDefined()
     expect(screen.getByRole('button', { name: '移除 bad.txt' })).toBeDefined()
   })
+
+  test('renders pasted text locally with its UTF-8 size and a remove action', () => {
+    const onRemove = vi.fn()
+    const item: DraftAttachment = {
+      key: 'pasted-1',
+      pastedText: { name: 'pasted-text.txt', text: '中文' },
+      status: 'ready',
+    }
+    render(<AttachmentChips items={[item]} onRemove={onRemove} onRetry={vi.fn()} />)
+    expect(screen.getByTestId('pi-attachments')).toHaveTextContent('6B')
+    expect(screen.queryByText('上传中')).toBeNull()
+    screen.getByRole('button', { name: '移除 pasted-text.txt' }).click()
+    expect(onRemove).toHaveBeenCalledWith(item)
+  })
 })

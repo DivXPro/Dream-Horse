@@ -20,9 +20,11 @@ export function AttachmentChips({ items, onRemove, onRetry, children }: {
   return <div data-testid="pi-attachments" className="flex flex-wrap items-center gap-1.5">
     {children}
     {items.map((item) => {
-      const name = item.attachment?.originalName ?? item.file?.name ?? t('agent.attachment.fallbackName')
-      const size = item.attachment?.sizeBytes ?? item.file?.size
-      const mediaType = item.attachment?.mimeType ?? item.file?.type ?? ''
+      const name = item.attachment?.originalName ?? item.file?.name ?? item.pastedText?.name ?? t('agent.attachment.fallbackName')
+      const size = item.attachment?.sizeBytes ?? item.file?.size ?? (
+        item.pastedText ? new TextEncoder().encode(item.pastedText.text).byteLength : undefined
+      )
+      const mediaType = item.attachment?.mimeType ?? item.file?.type ?? (item.pastedText ? 'text/plain' : '')
       const error = item.error && item.error.length > 160 ? `${item.error.slice(0, 157)}…` : item.error
       return <FileAttachmentCard
         key={item.key}

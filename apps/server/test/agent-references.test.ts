@@ -3,6 +3,33 @@ import type { UIMessage } from 'ai'
 import { injectAgentReferences } from '../src/agent/references.js'
 
 describe('injectAgentReferences', () => {
+  test('keeps pasted text attached to its user turn for the model', () => {
+    const message: UIMessage = {
+      id: 'm-pasted',
+      role: 'user',
+      parts: [
+        { type: 'text', text: '请总结这份材料' },
+        { type: 'data-pasted-text', data: { name: 'pasted-text.txt', text: '第一章\n雨落下来。' } },
+      ],
+    }
+
+    const [resolved] = injectAgentReferences([message])
+    const text = resolved?.parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n')
+
+    expect(text).toContain('[本条消息附带的粘贴文本: pasted-text.txt]')
+    expect(text).toContain('第一章\n雨落下来。')
+    expect(resolved?.parts).toContainEqual(message.parts[1])
+  })
+
+  test('ignores malformed pasted text data', () => {
+    const message: UIMessage = {
+      id: 'm-invalid-pasted',
+      role: 'user',
+      parts: [{ type: 'data-pasted-text', data: { name: 'pasted-text.txt', text: 42 } }],
+    }
+    expect(injectAgentReferences([message])[0]?.parts).toEqual(message.parts)
+  })
+
   test('preserves production image-node references in model context', () => {
     const message: UIMessage = {
       id: 'm1',

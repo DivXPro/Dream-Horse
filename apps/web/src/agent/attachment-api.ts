@@ -6,6 +6,7 @@
  */
 import { request } from './api.js'
 import type { AgentClientConfig } from './api.js'
+import type { PastedTextData } from './pasted-text.js'
 
 /** API shape: everything except the internal storage key, plus absolute download URL. */
 export type AgentAttachmentDto = {
@@ -17,11 +18,13 @@ export type AgentAttachmentDto = {
   downloadUrl: string
 }
 
-/** One entry of the send-box draft list: either an uploaded dto or a local file. */
+/** One entry of the send-box draft list: an upload, a local file, or pasted text. */
 export type DraftAttachment = {
   key: string
   file?: File
   attachment?: AgentAttachmentDto
+  /** Attachment-style presentation only; this data never goes to the file API. */
+  pastedText?: PastedTextData
   status: 'uploading' | 'ready' | 'error'
   error?: string
 }

@@ -120,6 +120,27 @@ describe('MessageList error & edit interactions', () => {
     expect(onEdit).toHaveBeenCalledWith('m1', '')
   })
 
+  test('renders pasted text as a local card without exposing the full text or a link', () => {
+    const onEdit = vi.fn()
+    const message: UIMessage = {
+      id: 'm1',
+      role: 'user',
+      parts: [{
+        type: 'data-pasted-text',
+        data: { name: 'pasted-text.txt', text: '很长的正文'.repeat(500) },
+      }],
+    }
+    render(<MessageList messages={[message]} status="ready" onEditMessage={onEdit} />)
+    expect(screen.getByTestId('dl-message-chips')).toHaveTextContent('pasted-text.txt')
+    expect(screen.getByTestId('dl-message-chips')).toHaveTextContent('7.32KB')
+    expect(screen.queryByRole('link', { name: /pasted-text.txt/ })).toBeNull()
+    expect(screen.queryByTestId('dl-user-text')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '编辑消息' }))
+    expect(screen.getByRole('button', { name: '发送' })).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: '发送' }))
+    expect(onEdit).toHaveBeenCalledWith('m1', '')
+  })
+
   test('blank edit cannot be submitted', () => {
     const onEdit = vi.fn()
     render(<MessageList messages={[userMsg('m1', '原文')]} status="ready" onEditMessage={onEdit} />)

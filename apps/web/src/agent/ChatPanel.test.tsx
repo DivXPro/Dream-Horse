@@ -408,6 +408,100 @@ describe('ChatPanel', () => {
     expect(messages.at(-1)?.parts).toEqual([expect.objectContaining({ type: 'file', filename: 'note.txt', mediaType: 'text/plain' })])
   })
 
+  test('粘贴大段纯文本封装为本地卡片,不上传且保留输入框中的已有内容', async () => {
+    const pasted = '长文本'.repeat(1000)
+    let chatBody: Record<string, unknown> | null = null
+    let attachmentPosts = 0
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/attachments') && init?.method === 'POST') {
+        attachmentPosts += 1
+        return jsonResponse({}, 500)
+      }
+      if (url.includes('/agent/chat')) { chatBody = JSON.parse(String(init?.body)); return sseChatResponse() }
+      if (url.includes('/messages')) return jsonResponse({ messages: [] })
+      if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+    renderPanel(fetchFn)
+    const textarea = await screen.findByPlaceholderText(/让 Dream Loom 帮你/)
+    fireEvent.change(textarea, { target: { value: '请总结这份材料' } })
+    const pasteEvent = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(pasteEvent, 'clipboardData', {
+      value: { files: [], getData: (type: string) => type === 'text/plain' ? pasted : '' },
+    })
+    fireEvent(textarea, pasteEvent)
+
+    expect(await screen.findByText('pasted-text.txt')).toBeDefined()
+    expect(attachmentPosts).toBe(0)
+    expect(screen.queryByRole('link', { name: /pasted-text.txt/ })).toBeNull()
+    expect(textarea).toHaveValue('请总结这份材料')
+    fireEvent.click(screen.getByRole('button', { name: '发送' }))
+    await findAssistantText('你好')
+    const body = chatBody as Record<string, unknown> | null
+    const messages = body?.messages as UIMessage[]
+    expect(messages.at(-1)?.parts).toEqual([
+      { type: 'text', text: '请总结这份材料' },
+      { type: 'data-pasted-text', data: { name: 'pasted-text.txt', text: pasted } },
+    ])
+    expect(screen.getByTestId('dl-message-chips')).toHaveTextContent('pasted-text.txt')
+  })
+
+  test('短文本与含文件的粘贴保持原生行为', async () => {
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/messages')) return jsonResponse({ messages: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+    renderPanel(fetchFn)
+    const textarea = await screen.findByPlaceholderText(/让 Dream Loom 帮你/)
+    const paste = (text: string, files: File[] = []) => {
+      const event = new Event('paste', { bubbles: true, cancelable: true })
+      Object.defineProperty(event, 'clipboardData', {
+        value: { files, getData: (type: string) => type === 'text/plain' ? text : '' },
+      })
+      return fireEvent(textarea, event)
+    }
+
+    expect(paste('短文本')).toBe(true)
+    expect(paste('a'.repeat(2000), [new File(['hello'], 'note.txt')])).toBe(true)
+    expect(screen.queryByTestId('pi-attachments')).toBeNull()
+  })
+
+  test('仅粘贴文本包可发送,移除本地包不调用附件接口', async () => {
+    const pasted = '长文本'.repeat(1000)
+    let chatBody: Record<string, unknown> | null = null
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/agent/chat')) { chatBody = JSON.parse(String(init?.body)); return sseChatResponse() }
+      if (url.includes('/messages')) return jsonResponse({ messages: [] })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+    renderPanel(fetchFn, null)
+    const textarea = await screen.findByPlaceholderText(/让 Dream Loom 帮你/)
+    const paste = () => {
+      const event = new Event('paste', { bubbles: true, cancelable: true })
+      Object.defineProperty(event, 'clipboardData', {
+        value: { files: [], getData: (type: string) => type === 'text/plain' ? pasted : '' },
+      })
+      fireEvent(textarea, event)
+    }
+    paste()
+    await screen.findByText('pasted-text.txt')
+    const requestsBeforeRemove = vi.mocked(fetchFn).mock.calls.length
+    fireEvent.click(screen.getByRole('button', { name: '移除 pasted-text.txt' }))
+    expect(screen.queryByTestId('pi-attachments')).toBeNull()
+    expect(vi.mocked(fetchFn)).toHaveBeenCalledTimes(requestsBeforeRemove)
+    paste()
+    await screen.findByText('pasted-text.txt')
+    fireEvent.click(screen.getByRole('button', { name: '发送' }))
+    await findAssistantText('你好')
+    const body = chatBody as Record<string, unknown> | null
+    const messages = body?.messages as UIMessage[]
+    expect(messages.at(-1)?.parts).toEqual([
+      { type: 'data-pasted-text', data: { name: 'pasted-text.txt', text: pasted } },
+    ])
+  })
+
   test('拖拽文件到输入框会注册草稿并上传', async () => {
     const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)

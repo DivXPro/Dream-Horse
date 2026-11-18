@@ -19,6 +19,7 @@ import { FileAttachmentCard } from './FileAttachmentCard.js'
 import { SelectionCard } from './SelectionCard.js'
 import type { SelectionContext } from './selection-context.js'
 import type { AgentAttachmentDto } from './attachment-api.js'
+import type { PastedTextData } from './pasted-text.js'
 import { requestSelectionRange } from '../views/selection-request.js'
 import { useSmoothedText } from './smoothed-text.js'
 
@@ -119,6 +120,14 @@ function selectionOfPart(part: UIMessage['parts'][number]): SelectionContext | n
     preview: data.preview,
     anchors: data.anchors,
   }
+}
+
+function pastedTextOfPart(part: UIMessage['parts'][number]): PastedTextData | null {
+  if (part.type !== 'data-pasted-text') return null
+  const data = part.data as Partial<PastedTextData> | null | undefined
+  return typeof data?.name === 'string' && typeof data.text === 'string'
+    ? { name: data.name, text: data.text }
+    : null
 }
 
 /** 提取用户消息的全部文本(编辑器的初始内容)。 */
@@ -416,13 +425,24 @@ export function MessageList({
             const userTextParts = m.parts.filter((part) => part.type === 'text')
             const body = isUser ? (
               <>
-                {m.parts.some((part) => part.type === 'file' || selectionOfPart(part) !== null) && (
+                {m.parts.some((part) => part.type === 'file' || selectionOfPart(part) !== null || pastedTextOfPart(part) !== null) && (
                   <div
                     data-testid="dl-message-chips"
                     className="mb-1.5 flex max-w-[85%] flex-wrap justify-end gap-2"
                   >
                     {m.parts.map((part, i) => {
                       if (part.type === 'file') return fileCard(part, String(i))
+                      const pastedText = pastedTextOfPart(part)
+                      if (pastedText) {
+                        return (
+                          <FileAttachmentCard
+                            key={i}
+                            name={pastedText.name}
+                            mediaType="text/plain"
+                            sizeBytes={new TextEncoder().encode(pastedText.text).byteLength}
+                          />
+                        )
+                      }
                       const selection = selectionOfPart(part)
                       if (selection) {
                         return (
@@ -493,7 +513,7 @@ export function MessageList({
                     {editingId === m.id ? (
                       <UserMessageEditor
                         initialText={userTextOf(m)}
-                        allowEmpty={m.parts.some((p) => p.type === 'file')}
+                        allowEmpty={m.parts.some((p) => p.type === 'file' || pastedTextOfPart(p) !== null)}
                         onSubmit={(text) => {
                           setEditingId(null)
                           onEditMessage?.(m.id, text)

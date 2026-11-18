@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import type { DragEvent } from 'react'
+import type { ClipboardEvent, DragEvent } from 'react'
 import { useChat } from '@ai-sdk/react'
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from 'ai'
 import type { UIMessage } from 'ai'
@@ -31,6 +31,7 @@ import { SelectionCard } from './SelectionCard.js'
 import { clearSelectionContext, useSelectionContext } from './selection-context.js'
 import { requestSelectionRange } from '../views/selection-request.js'
 import { agentTurnContext } from './turn-context.js'
+import { pastedTextData, shouldConvertPastedText } from './pasted-text.js'
 
 /** Stable empty snapshot: the strip renders nothing while no batch exists. */
 const NO_RECENT_BATCHES: readonly HistoryBatchSummary[] = []
@@ -593,6 +594,26 @@ function ChatSurface({
     const files = Array.from(event.dataTransfer.files)
     if (files.length > 0) void uploadFiles(files)
   }
+  const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    // A file paste keeps the existing file-picker/upload path's semantics: do
+    // not also turn its textual representation into a synthetic attachment.
+    if (event.clipboardData.files.length > 0) return
+    const text = event.clipboardData.getData('text/plain')
+    if (!shouldConvertPastedText(text)) return
+    event.preventDefault()
+    setDrafts((prev) => {
+      const names = prev.flatMap((draft) => [
+        ...(draft.attachment ? [draft.attachment.originalName] : []),
+        ...(draft.file ? [draft.file.name] : []),
+        ...(draft.pastedText ? [draft.pastedText.name] : []),
+      ])
+      return [...prev, {
+        key: crypto.randomUUID(),
+        pastedText: pastedTextData(text, names),
+        status: 'ready' as const,
+      }]
+    })
+  }
 
   // 删除进行中的附件 key:DELETE 未 settle 前阻塞发送,且忽略重复移除点击。
   const [deletingKeys, setDeletingKeys] = useState<Set<string>>(new Set())
@@ -641,13 +662,14 @@ function ChatSurface({
   )
 
   // uploading/error 草稿与删除中的附件都阻塞发送;文本为空时允许仅附件发送。
-  const readyDrafts = drafts.filter((d) => d.status === 'ready' && d.attachment)
+  const readyDrafts = drafts.filter((d) => d.status === 'ready' && (d.attachment || d.pastedText))
   const draftsBlocking = drafts.some((d) => d.status !== 'ready')
   const send = useCallback(() => {
     const text = input.trim()
     const ready = drafts.filter((d) => d.status === 'ready' && d.attachment)
+    const pasted = drafts.flatMap((d) => d.pastedText ? [d.pastedText] : [])
     const blocked = busy || drafts.some((d) => d.status !== 'ready') || deletingKeys.size > 0
-    if (blocked || (!text && ready.length === 0)) return
+    if (blocked || (!text && ready.length === 0 && pasted.length === 0)) return
     const parts: UIMessage['parts'] = [
       ...(text ? [{ type: 'text' as const, text }] : []),
       // The pending card is not just decoration: it must travel with the user
@@ -656,6 +678,7 @@ function ChatSurface({
       ...(selectionContext
         ? [{ type: 'data-selection' as const, data: selectionContext }]
         : []),
+      ...pasted.map((data) => ({ type: 'data-pasted-text' as const, data })),
       ...ready.map((d) => ({
         type: 'file' as const,
         filename: d.attachment!.originalName,
@@ -767,6 +790,7 @@ function ChatSurface({
               ref={textareaRef}
               value={input}
               onChange={(e) => setInput(e.target.value)}
+              onPaste={handlePaste}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault()

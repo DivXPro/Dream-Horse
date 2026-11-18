@@ -43,6 +43,20 @@ const selectionSchema = z.object({
   }),
 })
 
+const pastedTextSchema = z.object({
+  type: z.literal('data-pasted-text'),
+  data: z.object({ name: z.string().min(1).max(200), text: z.string() }),
+})
+
+function pastedTextBlocks(parts: UIMessage['parts']): string[] {
+  return parts.flatMap((part) => {
+    const parsed = pastedTextSchema.safeParse(part)
+    if (!parsed.success) return []
+    const { name, text } = parsed.data.data
+    return [`[本条消息附带的粘贴文本: ${name}]\n${text}\n[/本条消息附带的粘贴文本]`]
+  })
+}
+
 /** 一行一个锚点；预览压成单行，免得把「一行一条」的格式撑破。 */
 function selectionLines(parts: UIMessage['parts']): string[] {
   const lines: string[] = []
@@ -81,6 +95,8 @@ export function injectAgentReferences(messages: UIMessage[]): UIMessage[] {
     }
     const selection = selectionLines(message.parts)
     if (selection.length > 0) injected.push({ type: 'text', text: selection.join('\n') })
+    const pastedText = pastedTextBlocks(message.parts)
+    if (pastedText.length > 0) injected.push({ type: 'text', text: pastedText.join('\n') })
     if (injected.length === 0) return message
     return { ...message, parts: [...injected, ...message.parts] }
   })
