@@ -105,7 +105,7 @@ test('服化道生图:有形象图后直接以单人定妆照提示词生成,不
   expect(screen.queryByRole('dialog')).toBeNull()
 })
 
-test('服化道定妆照与三视图 tabs 常驻,三视图缺失时显示占位', async () => {
+test('服化道定妆照与三视图 tabs 常驻但 hover 显现,三视图缺失时显示占位', async () => {
   const { runtime } = renderCharactersWithImageGen(makeImageGenFetch([]))
   await screen.findByText('林萧')
   const linxiao = runtime.entityStore.getCharacters().find((c) => c.id === 'character_001')!
@@ -120,7 +120,7 @@ test('服化道定妆照与三视图 tabs 常驻,三视图缺失时显示占位'
   fireEvent.click(within(card).getByRole('tab', { name: '服化道' }))
 
   const tablist = within(card).getByRole('tablist', { name: '林萧定妆照视图' })
-  expect(tablist).not.toHaveClass('opacity-0')
+  expect(tablist).toHaveClass('opacity-0', 'group-hover:opacity-100')
   expect(within(tablist).getByRole('tab', { name: '定妆照' })).toBeInTheDocument()
   expect(within(tablist).getByRole('tab', { name: '三视图' })).toBeInTheDocument()
   expect(await within(card).findByRole('img', { name: '林萧定妆照' })).toBeInTheDocument()

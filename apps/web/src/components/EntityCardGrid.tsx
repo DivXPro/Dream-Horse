@@ -363,7 +363,7 @@ export function EntityCard({
   const [threeViewConfirm, setThreeViewConfirm] = useState(false)
   // 配对切换 pill(左上,hover 显现):与总览/关系图谱同一 Tabs 组件(自带
   // 滑动高亮 pill),样式维持黑底半透;经 ImageArea 的 badge 槽渲染。服化道
-  // 内两个视图常驻显示,三视图未生成时也可切入查看占位与生成入口。
+  // 内两个视图常驻渲染但仅 hover 显现,三视图未生成时也可切入查看占位与生成入口。
   const lookViewSwitcher =
     lookActive && (item.look?.imageUrl !== undefined || hasThreeView) ? (
       <Tabs
@@ -372,7 +372,7 @@ export function EntityCard({
       >
         <TabsList
           aria-label={t('entity.cardGrid.lookViewTabs', { name: item.name })}
-          className="nodrag absolute top-2 left-2 z-10 rounded-full bg-black/45 p-0.5 text-white backdrop-blur-sm group-data-horizontal/tabs:h-6"
+          className="nodrag absolute top-2 left-2 z-10 rounded-full bg-black/45 p-0.5 text-white opacity-0 backdrop-blur-sm transition-opacity group-data-horizontal/tabs:h-6 focus-within:opacity-100 group-hover:opacity-100"
         >
           {(
             [
