@@ -1,18 +1,24 @@
 import type { FileUIPart, ReasoningUIPart, TextUIPart, UIMessage } from 'ai'
 import type { UIMessagePart } from 'ai'
-import { toolImpactOf, type ToolPart } from './tool-presentation.js'
+import { toolImpactOf, toolNameOf, type ToolPart } from './tool-presentation.js'
 
 export type ActivityNode =
   | { kind: 'text'; part: TextUIPart; index: number; key: string }
   | { kind: 'file'; part: FileUIPart; index: number; key: string }
   | { kind: 'reasoning'; key: string; parts: ReasoningUIPart[] }
   | { kind: 'read-tools'; key: string; parts: ToolPart[] }
+  | { kind: 'script-write-tools'; key: string; parts: ToolPart[] }
   | { kind: 'write-tool'; key: string; part: ToolPart }
   | { kind: 'unknown-tool'; key: string; part: ToolPart }
   | { kind: 'other'; part: UIMessage['parts'][number]; index: number; key: string }
 
 function isToolPart(part: UIMessage['parts'][number]): boolean {
   return part.type.startsWith('tool-') || part.type === 'dynamic-tool'
+}
+
+function isScriptWriteTool(part: ToolPart): boolean {
+  const name = toolNameOf(part)
+  return name === 'create_scene' || name === 'append_blocks'
 }
 
 /**
@@ -27,6 +33,7 @@ export function groupAssistantParts(message: UIMessage): ActivityNode[] {
   let reasoningStart = -1
   let reads: ToolPart[] = []
   let readsStart = -1
+  let scriptWrites: ToolPart[] = []
 
   const flushReasoning = () => {
     if (reasoning.length === 0) return
@@ -40,14 +47,26 @@ export function groupAssistantParts(message: UIMessage): ActivityNode[] {
     reads = []
     readsStart = -1
   }
+  const flushScriptWrites = () => {
+    if (scriptWrites.length === 0) return
+    const first = scriptWrites[0]!
+    if (scriptWrites.length === 1) {
+      nodes.push({ kind: 'write-tool', key: `${message.id}:tool:${first.toolCallId}`, part: first })
+    } else {
+      nodes.push({ kind: 'script-write-tools', key: `${message.id}:script-write:${first.toolCallId}`, parts: scriptWrites })
+    }
+    scriptWrites = []
+  }
   const flushAll = () => {
     flushReasoning()
     flushReads()
+    flushScriptWrites()
   }
 
   message.parts.forEach((part, index) => {
     if (part.type === 'reasoning') {
       flushReads()
+      flushScriptWrites()
       if (reasoning.length === 0) reasoningStart = index
       reasoning.push(part as ReasoningUIPart)
       return
@@ -68,9 +87,16 @@ export function groupAssistantParts(message: UIMessage): ActivityNode[] {
     }
     if (isToolPart(part)) {
       const tool = part as unknown as ToolPart
+      if (isScriptWriteTool(tool)) {
+        flushReasoning()
+        flushReads()
+        scriptWrites.push(tool)
+        return
+      }
       const impact = toolImpactOf(tool)
       if (impact === 'read') {
         flushReasoning()
+        flushScriptWrites()
         if (reads.length === 0) readsStart = index
         reads.push(tool)
         return

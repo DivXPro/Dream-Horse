@@ -240,6 +240,11 @@ export const en: typeof zhCN = {
       calls: '{{count}} tool calls',
       failed: '{{count}} failed',
     },
+    scriptWriteGroup: {
+      running: 'Writing script · {{completed}}/{{total}} calls completed',
+      summary: 'Script written · {{scenes}} scenes · {{blocks}} blocks',
+      failed: '{{count}} failed',
+    },
     change: {
       title: 'AI edited this text',
       revertTitle: 'AI reverted this edit',

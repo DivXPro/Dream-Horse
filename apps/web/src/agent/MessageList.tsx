@@ -15,6 +15,7 @@ import { groupAssistantParts } from './message-activity.js'
 import { ThinkingActivity } from './activity/ThinkingActivity.js'
 import { ReadToolGroup } from './activity/ReadToolGroup.js'
 import { ResourceChangeCard } from './activity/ResourceChangeCard.js'
+import { ScriptWriteToolGroup } from './activity/ScriptWriteToolGroup.js'
 import { FileAttachmentCard } from './FileAttachmentCard.js'
 import { PastedTextCard } from './PastedTextCard.js'
 import { SelectionCard } from './SelectionCard.js'
@@ -501,6 +502,8 @@ export function MessageList({
                       )
                     case 'read-tools':
                       return <ReadToolGroup key={node.key} parts={node.parts} />
+                    case 'script-write-tools':
+                      return <ScriptWriteToolGroup key={node.key} parts={node.parts} />
                     case 'write-tool':
                       return <ResourceChangeCard key={node.key} part={node.part} />
                     case 'unknown-tool':

@@ -241,6 +241,11 @@ export const ru: typeof zhCN = {
       calls: 'Вызовов инструментов: {{count}}',
       failed: 'Ошибок: {{count}}',
     },
+    scriptWriteGroup: {
+      running: 'Запись сценария · завершено {{completed}}/{{total}}',
+      summary: 'Сценарий записан · сцен: {{scenes}} · блоков: {{blocks}}',
+      failed: 'Ошибок: {{count}}',
+    },
     change: {
       title: 'ИИ изменил этот текст',
       revertTitle: 'ИИ отменил это изменение',

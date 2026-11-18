@@ -241,6 +241,11 @@ export const ja: typeof zhCN = {
       calls: '{{count}} 件のツール呼び出し',
       failed: '{{count}} 件失敗',
     },
+    scriptWriteGroup: {
+      running: '脚本を入力中 · {{completed}}/{{total}} 件完了',
+      summary: '脚本を入力しました · {{scenes}} 場 · {{blocks}} ブロック',
+      failed: '{{count}} 件失敗',
+    },
     change: {
       title: 'AI がこのテキストを編集しました',
       revertTitle: 'AI がこの編集を取り消しました',

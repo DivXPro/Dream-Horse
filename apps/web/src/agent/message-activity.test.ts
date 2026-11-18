@@ -76,6 +76,48 @@ describe('groupAssistantParts', () => {
     expect(nodes.map((n) => n.kind)).toEqual(['write-tool', 'write-tool', 'unknown-tool', 'read-tools'])
   })
 
+  test('merges adjacent script import writes including legacy calls without metadata', () => {
+    const parts = [
+      writePart('scene-1', 'create_scene'),
+      writePart('blocks-1', 'append_blocks'),
+      writePart('scene-2', 'create_scene'),
+      writePart('blocks-2', 'append_blocks'),
+    ].map(({ toolMetadata: _metadata, ...part }) => part)
+    const nodes = groupAssistantParts(message(parts as never))
+    expect(nodes.map((node) => node.kind)).toEqual(['script-write-tools'])
+    expect(nodes[0]?.key).toBe('m1:script-write:scene-1')
+    if (nodes[0]?.kind !== 'script-write-tools') throw new Error('expected a script write group')
+    expect(nodes[0].parts.map((part) => part.toolCallId)).toEqual(['scene-1', 'blocks-1', 'scene-2', 'blocks-2'])
+  })
+
+  test('text, other writes and read tools split script import groups', () => {
+    const nodes = groupAssistantParts(
+      message([
+        writePart('scene-1', 'create_scene') as never,
+        writePart('blocks-1', 'append_blocks') as never,
+        { type: 'text', text: '继续录入' },
+        writePart('scene-2', 'create_scene') as never,
+        writePart('blocks-2', 'append_blocks') as never,
+        writePart('other', 'update_block') as never,
+        writePart('scene-3', 'create_scene') as never,
+        readPart('read', 'read_script') as never,
+      ]),
+    )
+    expect(nodes.map((node) => node.kind)).toEqual([
+      'script-write-tools',
+      'text',
+      'script-write-tools',
+      'write-tool',
+      'write-tool',
+      'read-tools',
+    ])
+  })
+
+  test('a lone script import call keeps its normal change row', () => {
+    const nodes = groupAssistantParts(message([writePart('scene-1', 'create_scene') as never]))
+    expect(nodes.map((node) => node.kind)).toEqual(['write-tool'])
+  })
+
   test('preserves the original relative order of nodes', () => {
     const nodes = groupAssistantParts(
       message([
@@ -103,6 +145,23 @@ describe('groupAssistantParts', () => {
       ]),
     )
     expect(after.map((n) => n.key)).toEqual(before.map((n) => n.key))
+  })
+
+  test('script write group keys remain stable as calls finish and more arrive', () => {
+    const before = groupAssistantParts(
+      message([
+        writePart('scene-1', 'create_scene') as never,
+        writePart('blocks-1', 'append_blocks') as never,
+      ]),
+    )
+    const after = groupAssistantParts(
+      message([
+        { ...writePart('scene-1', 'create_scene'), output: { sceneId: 's1' } } as never,
+        { ...writePart('blocks-1', 'append_blocks'), output: { blockIds: ['b1'] } } as never,
+        writePart('scene-2', 'create_scene') as never,
+      ]),
+    )
+    expect(after[0]?.key).toBe(before[0]?.key)
   })
 
   test('step-start produces no node; data parts become unrendered other nodes that break groups', () => {
