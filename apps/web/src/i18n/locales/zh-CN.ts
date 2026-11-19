@@ -178,7 +178,8 @@ export const zhCN = {
       attachmentFallback: '附件',
       loadSession: '加载会话…',
       newConversation: '新会话',
-      saveFailed: '会话保存失败,下次成功回写将覆盖',
+      saveFailed: '本轮对话保存失败，请重试',
+      scriptSyncFailed: '剧本同步失败，请重试',
       attachmentDeleteFailed: '附件删除失败,请重试',
       attachmentUploadFailed: '附件上传失败，请重试',
       placeholder: '让 Dream Loom 帮你梳理故事与分镜…',
@@ -385,13 +386,6 @@ export const zhCN = {
       uploading: '上传中',
       retry: '重试 {{name}}',
       remove: '移除 {{name}}',
-    },
-    toolError: {
-      unknownMention: '分镜描述里 @{{names}} 不在角色字典中——先用 append_blocks / create_character_cue 或 upsert_character 建好角色再写(先建后用)',
-      /** 渲染侧连接多名 {{names}} 名单用(i18next 数组插值只给默认逗号)。 */
-      nameJoiner: '、@',
-      rollBudgetExceeded: 'create_production_shots failed: 分镜总时长 {{totalSec}}s 超过胶片预算 {{budgetSec}}s',
-      shotNotFound: '{{tool}} failed: shot not found(先用 get_shots_by_scene 确认 shotId)',
     },
     resources: {
       storyboardLabel: '分镜板 {{order}}',

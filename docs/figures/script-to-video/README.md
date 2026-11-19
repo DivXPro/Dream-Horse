@@ -41,7 +41,7 @@ node /path/to/anatomy/scripts/lines.mjs script-to-video-light.html --reduced
 
 ## 流程依据
 
-- 剧本文档与稳定实体引用：`packages/script-core/src/schema.ts`、`apps/server/src/agent/tools/script.ts`。
+- 剧本文档与稳定实体引用：`packages/script-core/src/schema.ts`、`packages/agent-runtime/src/agent/tools/script.ts`。
 - 角色形象/定妆照/三视图：`apps/web/src/views/CharactersView.tsx`。
 - 布景堪景图与多视图：`apps/web/src/views/SetsView.tsx`。
 - 道具设定图：`apps/web/src/views/PropsView.tsx`；三类生成结果分别通过 binding 回填实体档案：`apps/server/src/imagegen/binding.ts`。

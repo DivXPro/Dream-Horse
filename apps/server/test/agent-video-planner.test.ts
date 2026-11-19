@@ -9,7 +9,7 @@ import { characters, sets, props, videoGenJobs } from '../src/db/schema.js'
 import { storeAsset } from '../src/storage/assets.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { AgentVideoPlanner } from '../src/videogen/agent-planner.js'
-import type { AgentLlmProvider } from '../src/agent/llm/types.js'
+import type { AgentLlmProvider } from '@dreamloom/agent-runtime'
 import type { VideoGenProvider } from '../src/videogen/types.js'
 
 const WS = 'drama_agent_video'

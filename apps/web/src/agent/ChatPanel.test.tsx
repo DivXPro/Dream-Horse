@@ -107,8 +107,24 @@ function sseReadScriptResponse(): Response {
     { type: 'start', messageId: 'a1' },
     { type: 'start-step' },
     { type: 'tool-input-available', toolCallId: 'read-1', toolName: 'read_script', input: {} },
+    { type: 'tool-output-available', toolCallId: 'read-1', output: { episodes: [] } },
     { type: 'finish-step' },
-    { type: 'finish', finishReason: 'tool-calls' },
+    { type: 'start-step' },
+    { type: 'text-start', id: 't1' },
+    { type: 'text-delta', id: 't1', delta: '分镜完成' },
+    { type: 'text-end', id: 't1' },
+    { type: 'finish-step' },
+    { type: 'finish', finishReason: 'stop' },
+  ])
+}
+
+function transcriptSaveErrorResponse(): Response {
+  return sseResponse([
+    { type: 'start', messageId: 'a1' },
+    { type: 'text-start', id: 't1' },
+    { type: 'text-delta', id: 't1', delta: '你好' },
+    { type: 'text-end', id: 't1' },
+    { type: 'error', errorText: 'AGENT_TRANSCRIPT_SAVE_FAILED' },
   ])
 }
 
@@ -189,17 +205,15 @@ describe('ChatPanel', () => {
     expect(chatCalls).toBe(2)
   })
 
-  test('最终文本后不因历史客户端工具结果重复续发', async () => {
+  test('服务端工具和最终文本在同一次请求完成', async () => {
     let chatCalls = 0
-    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url.includes('/agent/chat')) {
         chatCalls += 1
         if (chatCalls === 1) return sseReadScriptResponse()
-        if (chatCalls === 2) return sseChatResponse('分镜完成')
         return new Response('unexpected resubmit', { status: 500 })
       }
-      if (url.includes('/messages') && init?.method === 'PUT') return new Response(null, { status: 204 })
       if (url.includes('/messages')) return jsonResponse({ messages: [] })
       return jsonResponse({}, 404)
     }) as unknown as typeof fetch
@@ -208,7 +222,7 @@ describe('ChatPanel', () => {
     typeAndSend('自动分镜')
     await findAssistantText('分镜完成')
     await new Promise((resolve) => setTimeout(resolve, 100))
-    expect(chatCalls).toBe(2)
+    expect(chatCalls).toBe(1)
     expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
   })
 
@@ -238,62 +252,46 @@ describe('ChatPanel', () => {
 
     await waitFor(() => expect(chatBodies).toHaveLength(2))
     const messages = chatBodies[1]?.messages as UIMessage[]
-    // 该消息之后的 assistant 回复被截断,只带编辑后的用户消息重发。
+    expect(chatBodies[1]?.trigger).toBe('regenerate-message')
     expect(messages).toHaveLength(1)
     expect(messages[0]?.role).toBe('user')
+    expect(messages[0]?.id).toBe((chatBodies[0]?.messages as UIMessage[])[0]?.id)
     expect(messages[0]?.parts[0]).toEqual({ type: 'text', text: 'hello' })
     // 消息流里旧文本被替换
     await waitFor(() => expect(screen.queryByText('hi')).toBeNull())
   })
 
-  test('onFinish 回写失败时 toast 提示', async () => {
-    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+  test('收到服务端保存失败时提示重试并保留当前面板', async () => {
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
-      if (url.includes('/agent/chat')) return sseChatResponse()
-      if (url.includes('/messages') && init?.method === 'PUT') return new Response('nope', { status: 500 })
+      if (url.includes('/agent/chat')) return transcriptSaveErrorResponse()
       if (url.includes('/messages')) return jsonResponse({ messages: [] })
       return jsonResponse({}, 404)
-    }) as unknown as typeof fetch
-    renderPanel(fetchFn)
+    })
+    const { activateSession } = renderPanel(fetchFn as unknown as typeof fetch, null)
     await screen.findByText(/我是 Dream Loom（织梦机）/)
     typeAndSend('hi')
-    await findAssistantText('你好')
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith('会话保存失败,下次成功回写将覆盖'),
-    )
+    await screen.findByRole('button', { name: '重试' })
+    expect(toast.error).toHaveBeenCalledWith('本轮对话保存失败，请重试')
+    expect(activateSession).not.toHaveBeenCalled()
   })
 
-  test('首回合保存成功后激活物化的会话,回写失败则不激活', async () => {
-    // 成功路径:流式回合结束且 PUT 204 → activateSession('s1')。
-    const okFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+  test('首回合收到服务端完成事件后激活会话，无需回写消息', async () => {
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
       const url = String(input)
       if (url.includes('/agent/chat')) return sseChatResponse()
-      if (url.includes('/messages') && init?.method === 'PUT') return new Response(null, { status: 204 })
       if (url.includes('/messages')) return jsonResponse({ messages: [] })
       return jsonResponse({}, 404)
-    }) as unknown as typeof fetch
-    const ok = renderPanel(okFetch, null)
+    })
+    const { activateSession } = renderPanel(fetchFn as unknown as typeof fetch, null)
     await screen.findByText(/我是 Dream Loom（织梦机）/)
     typeAndSend('hi')
     await findAssistantText('你好')
-    await waitFor(() => expect(ok.activateSession).toHaveBeenCalledWith('s1'))
-
-    cleanup()
-
-    // 失败路径:PUT 500 → toast + 不激活(留在当前面板,下回合重试回写)。
-    const failFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input)
-      if (url.includes('/agent/chat')) return sseChatResponse()
-      if (url.includes('/messages') && init?.method === 'PUT') return new Response('nope', { status: 500 })
-      if (url.includes('/messages')) return jsonResponse({ messages: [] })
-      return jsonResponse({}, 404)
-    }) as unknown as typeof fetch
-    const fail = renderPanel(failFetch, null)
-    await screen.findByText(/我是 Dream Loom（织梦机）/)
-    typeAndSend('hi')
-    await findAssistantText('你好')
-    await waitFor(() => expect(toast.error).toHaveBeenCalled())
-    expect(fail.activateSession).not.toHaveBeenCalled()
+    await waitFor(() => expect(activateSession).toHaveBeenCalledWith('s1'))
+    expect(fetchFn).not.toHaveBeenCalledWith(
+      expect.stringContaining('/messages'),
+      expect.objectContaining({ method: 'PUT' }),
+    )
   })
 
   test('新会话首轮结束后请求 AI 标题并回传更新', async () => {
@@ -318,7 +316,6 @@ describe('ChatPanel', () => {
           },
         })
       }
-      if (url.includes('/messages') && init?.method === 'PUT') return new Response(null, { status: 204 })
       if (url.includes('/messages')) return jsonResponse({ messages: [] })
       if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
       return jsonResponse({}, 404)
@@ -772,8 +769,6 @@ describe('ChatPanel', () => {
 
   test('胶片节点引用同时进入持久化资源 part 与兼容 metadata', async () => {
     let chatBody: Record<string, unknown> | null = null
-    let savedBody: Record<string, unknown> | null = null
-    let savedMessagesForReload: UIMessage[] = []
     const reference = {
       type: 'production-node',
       nodeType: 'roll',
@@ -788,10 +783,6 @@ describe('ChatPanel', () => {
       if (url.includes('/agent/chat')) {
         chatBody = JSON.parse(String(init?.body)) as Record<string, unknown>
         return sseChatResponse('已调整')
-      }
-      if (url.endsWith('/messages') && init?.method === 'PUT') {
-        savedBody = JSON.parse(String(init?.body)) as Record<string, unknown>
-        return new Response(null, { status: 204 })
       }
       if (url.includes('/messages')) return jsonResponse({ messages: [] })
       if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
@@ -832,16 +823,10 @@ describe('ChatPanel', () => {
     expect(messages.at(-1)?.parts).toEqual([{ type: 'text', text: '调整氛围' }, resourcePart])
     expect(messages.at(-1)?.metadata).toEqual({ references: [reference] })
     expect(screen.queryByText(/roll_001/)).toBeNull()
-    await waitFor(() => expect(savedBody).not.toBeNull())
-    const savedMessages = (savedBody as unknown as Record<string, unknown>).messages as UIMessage[]
-    expect(savedMessages[0]?.metadata).toEqual({ references: [reference] })
-    expect(savedMessages[0]?.parts).toContainEqual(resourcePart)
-    savedMessagesForReload = savedMessages
-
     cleanup()
     const reloadFetchFn = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
-      if (url.includes('/messages')) return jsonResponse({ messages: savedMessagesForReload })
+      if (url.includes('/messages')) return jsonResponse({ messages })
       if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
       return jsonResponse({}, 404)
     }) as unknown as typeof fetch
@@ -875,7 +860,6 @@ describe('ChatPanel', () => {
         chatBody = JSON.parse(String(init?.body)) as Record<string, unknown>
         return sseChatResponse('已调整')
       }
-      if (url.includes('/messages') && init?.method === 'PUT') return new Response(null, { status: 204 })
       if (url.includes('/messages')) return jsonResponse({ messages: [] })
       return jsonResponse({}, 404)
     }) as unknown as typeof fetch
@@ -1025,7 +1009,6 @@ describe('ChatPanel', () => {
           { type: 'finish', finishReason: 'stop' },
         ])
       }
-      if (url.endsWith('/messages') && init?.method === 'PUT') return new Response(null, { status: 204 })
       if (url.includes('/messages')) return jsonResponse({ messages: [] })
       if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
       return jsonResponse({}, 404)
@@ -1600,7 +1583,6 @@ describe('ChatPanel 剧本选区待发卡', () => {
         chatBody = JSON.parse(String(init?.body)) as Record<string, unknown>
         return sseChatResponse()
       }
-      if (url.endsWith('/messages') && init?.method === 'PUT') return new Response(null, { status: 204 })
       if (url.includes('/messages')) return jsonResponse({ messages: [] })
       if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
       return jsonResponse({}, 404)
@@ -1627,12 +1609,9 @@ describe('ChatPanel 剧本选区待发卡', () => {
 })
 
 describe('ChatPanel 资源结果标签', () => {
-  type PutBodyCapture = { body: Record<string, unknown> | null }
-
-  test('自动分镜入口的 storyboard 上下文随用户消息显示、发送并持久化', async () => {
+  test('自动分镜入口的 storyboard 上下文随用户消息显示并发送', async () => {
     const runtime = createTestRuntime()
     let chatBody: Record<string, unknown> | null = null
-    let savedBody: Record<string, unknown> | null = null
     const resourcePart: DramaResourceRefPart = {
       type: 'data-resource-ref',
       data: {
@@ -1653,10 +1632,6 @@ describe('ChatPanel 资源结果标签', () => {
       if (url.includes('/agent/chat')) {
         chatBody = JSON.parse(String(init?.body)) as Record<string, unknown>
         return sseChatResponse('开始分镜')
-      }
-      if (url.endsWith('/messages') && init?.method === 'PUT') {
-        savedBody = JSON.parse(String(init?.body)) as Record<string, unknown>
-        return new Response(null, { status: 204 })
       }
       if (url.includes('/messages')) return jsonResponse({ messages: [] })
       if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
@@ -1692,18 +1667,23 @@ describe('ChatPanel 资源结果标签', () => {
     ])
     expect(screen.getByTestId('dl-resource-tag').closest('[data-testid="dl-user-text"]')).not.toBeNull()
 
-    await waitFor(() => expect(savedBody).not.toBeNull())
-    const savedMessages = (savedBody as unknown as Record<string, unknown>).messages as UIMessage[]
-    expect(savedMessages.find((message) => message.role === 'user')?.parts).toContainEqual(resourcePart)
   })
 
-  function storyboardToolStream(input: Record<string, unknown>): Response {
+  function storyboardToolStream(input: Record<string, unknown>, failTool?: boolean): Response {
     return sseResponse([
       { type: 'start', messageId: 'a1' },
       { type: 'start-step' },
       { type: 'tool-input-available', toolCallId: 'story-1', toolName: 'create_storyboard_shots', input },
+      failTool
+        ? { type: 'tool-output-error', toolCallId: 'story-1', errorText: 'scene not found' }
+        : { type: 'tool-output-available', toolCallId: 'story-1', output: { shotIds: ['shot_1', 'shot_2'] } },
       { type: 'finish-step' },
-      { type: 'finish', finishReason: 'tool-calls' },
+      { type: 'start-step' },
+      { type: 'text-start', id: 't1' },
+      { type: 'text-delta', id: 't1', delta: '分镜已生成' },
+      { type: 'text-end', id: 't1' },
+      { type: 'finish-step' },
+      { type: 'finish', finishReason: 'stop' },
     ])
   }
 
@@ -1727,34 +1707,24 @@ describe('ChatPanel 资源结果标签', () => {
     initialMessages?: UIMessage[]
     failTool?: boolean
   }) {
-    const capture: PutBodyCapture = { body: null }
-    let chatCalls = 0
-    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url.includes('/agent/chat')) {
-        chatCalls += 1
-        if (chatCalls === 1) {
-          return storyboardToolStream({
-            episodeId: 'episode_001',
-            sceneId: options?.failTool ? 'scene_missing' : 'scene_001',
-            shots: [{ description: '码头全景' }, { description: '老周提灯' }],
-          })
-        }
-        return sseChatResponse('分镜已生成')
-      }
-      if (url.endsWith('/messages') && init?.method === 'PUT') {
-        capture.body = JSON.parse(String(init?.body)) as Record<string, unknown>
-        return new Response(null, { status: 204 })
+        return storyboardToolStream({
+          episodeId: 'episode_001',
+          sceneId: options?.failTool ? 'scene_missing' : 'scene_001',
+          shots: [{ description: '码头全景' }, { description: '老周提灯' }],
+        }, options?.failTool)
       }
       if (url.includes('/messages')) return jsonResponse({ messages: options?.initialMessages ?? [] })
       if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
       return jsonResponse({}, 404)
     }) as unknown as typeof fetch
-    return { fetchFn, capture }
+    return fetchFn
   }
 
-  test('成功 create_storyboard_shots:一个 storyboard 标签、回写结果 ref 与原始 tool、点击导航到画布', async () => {
-    const { fetchFn, capture } = storyboardResourceFetch()
+  test('create_storyboard_shots 成功后显示一个标签并可导航到画布', async () => {
+    const fetchFn = storyboardResourceFetch()
     location.hash = '#/dramas/dreamloom/script'
     renderResourcePanel(fetchFn)
     await screen.findByText(/我是 Dream Loom（织梦机）/)
@@ -1765,22 +1735,12 @@ describe('ChatPanel 资源结果标签', () => {
     expect(tags).toHaveLength(1)
     expect(tags[0]).toHaveTextContent('分镜板')
 
-    await waitFor(() => expect(capture.body).not.toBeNull())
-    const savedMessages = capture.body!.messages as UIMessage[]
-    const assistant = savedMessages.find((message) => message.role === 'assistant')!
-    const resultRefs = assistant.parts.filter((part) => {
-      if (part.type !== 'data-resource-ref') return false
-      return (part as { data?: { role?: unknown } }).data?.role === 'result'
-    })
-    expect(resultRefs).toHaveLength(1)
-    expect(assistant.parts.some((part) => part.type === 'tool-create_storyboard_shots')).toBe(true)
-
     fireEvent.click(screen.getByRole('button', { name: /分镜板/ }))
     expect(location.hash).toBe('#/dramas/dreamloom/storyboard/episode_001/canvas/scene_001')
   })
 
   test('失败的 create_storyboard_shots 不产生资源标签', async () => {
-    const { fetchFn, capture } = storyboardResourceFetch({ failTool: true })
+    const fetchFn = storyboardResourceFetch({ failTool: true })
     renderResourcePanel(fetchFn)
     await screen.findByText(/我是 Dream Loom（织梦机）/)
     typeAndSend('自动分镜')
@@ -1788,10 +1748,6 @@ describe('ChatPanel 资源结果标签', () => {
 
     expect(screen.queryByTestId('dl-resource-tag')).toBeNull()
 
-    await waitFor(() => expect(capture.body).not.toBeNull())
-    const savedMessages = capture.body!.messages as UIMessage[]
-    const assistant = savedMessages.find((message) => message.role === 'assistant')!
-    expect(assistant.parts.some((part) => part.type === 'data-resource-ref')).toBe(false)
   })
 
   test('历史资源 part 不会重复', async () => {
@@ -1821,14 +1777,9 @@ describe('ChatPanel 资源结果标签', () => {
       { id: 'u-hist', role: 'user', parts: [{ type: 'text', text: '之前分镜' }] },
       { id: 'a-hist', role: 'assistant', parts: [toolPart as never, refPart as never] },
     ]
-    const capture: PutBodyCapture = { body: null }
-    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url.includes('/agent/chat')) return sseChatResponse('整理好了')
-      if (url.endsWith('/messages') && init?.method === 'PUT') {
-        capture.body = JSON.parse(String(init?.body)) as Record<string, unknown>
-        return new Response(null, { status: 204 })
-      }
       if (url.includes('/messages')) return jsonResponse({ messages: history })
       if (url.endsWith('/attachments')) return jsonResponse({ attachments: [] })
       return jsonResponse({}, 404)
@@ -1841,9 +1792,6 @@ describe('ChatPanel 资源结果标签', () => {
 
     typeAndSend('再整理一下')
     await findAssistantText('整理好了')
-    await waitFor(() => expect(capture.body).not.toBeNull())
-    const savedMessages = capture.body!.messages as UIMessage[]
-    const firstAssistant = savedMessages.find((message) => message.role === 'assistant')!
-    expect(firstAssistant.parts.filter((part) => part.type === 'data-resource-ref')).toHaveLength(1)
+    expect(screen.getAllByTestId('dl-resource-tag')).toHaveLength(1)
   })
 })

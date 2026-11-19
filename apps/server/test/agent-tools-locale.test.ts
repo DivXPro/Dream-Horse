@@ -11,10 +11,11 @@ import { asSchema, tool } from 'ai'
 import { z } from 'zod'
 import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
-import { buildAgentTools } from '../src/agent/tools/registry.js'
-import type { AgentToolContext } from '../src/agent/tools/registry.js'
-import { createInjectAgentApi, errText } from '../src/agent/tools/api.js'
-import { attachmentTools } from '../src/agent/tools/attachments.js'
+import { buildAgentTools } from '@dreamloom/agent-runtime/agent/tools/registry'
+import type { AgentToolContext } from '@dreamloom/agent-runtime/agent/tools/registry'
+import { errText } from '@dreamloom/agent-runtime/agent/tools/api'
+import { createInjectAgentApi } from '../src/agent/tools/api.js'
+import { attachmentTools } from '@dreamloom/agent-runtime/agent/tools/attachments'
 import { registerTestDramas } from './fixtures/register-dramas.js'
 
 const WS = 'dreamloom'
@@ -60,12 +61,9 @@ beforeAll(async () => {
   app = await buildServer({ dbPath: ':memory:', assetStorage: createLocalObjectStorage(join(tmp, 'assets')) })
   await registerTestDramas(app, [WS])
   const base = {
-    dramaId: WS,
-    db: app.db,
-    storage: app.storage,
-    imageGen: { providers: new Map() },
-    videoGen: { providers: new Map() },
     agentApi: createInjectAgentApi(app, WS),
+    listAssets: async () => [],
+    executeScript: async () => undefined,
   }
   zhCtx = { ...base, locale: 'zh-CN' }
   enCtx = { ...base, locale: 'en' }
@@ -110,11 +108,11 @@ describe('locale=en tool surface', () => {
 
   test('attachment tool descriptions and schemas are free of Chinese', () => {
     const tools = attachmentTools({
-      service: { list: async () => [], read: async () => { throw new Error('unused') } },
-      scope: { dramaId: WS, userId: 'u', sessionId: 's' },
-      ocr: { engines: async () => [] },
+      agentApi: enCtx.agentApi,
+      sessionId: 's',
+      ocr: app.ocr,
       locale: 'en',
-    } as never)
+    })
     for (const [name, t] of Object.entries(tools)) {
       expect(t.description ?? '', `${name} description`).not.toMatch(CHINESE)
       expect(chineseLeaksInSchema(name, t), `${name} schema`).toEqual([])

@@ -6,7 +6,7 @@ import { MockLanguageModelV3 } from 'ai/test'
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { buildServer } from '../src/server.js'
-import type { AgentLlmProvider } from '../src/agent/llm/index.js'
+import type { AgentLlmProvider } from '@dreamloom/agent-runtime'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
 

@@ -9,6 +9,8 @@ import { createLocalObjectStorage } from '../src/storage/local.js'
 import { storeAsset } from '../src/storage/assets.js'
 import { storeStageBlob } from '../src/stage/blobs.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
+import { dramaMembers } from '../src/db/schema.js'
+import { eq } from 'drizzle-orm'
 
 let app: FastifyInstance
 let assetsDir: string
@@ -331,6 +333,7 @@ test('DELETE /api/dramas/:dramaId removes the script and its data', async () => 
 
   const del = await app.inject({ method: 'DELETE', url: `/api/dramas/${dramaId}` })
   expect(del.statusCode).toBe(204)
+  expect(await app.db.select().from(dramaMembers).where(eq(dramaMembers.dramaId, dramaId))).toEqual([])
 
   const list = await app.inject({ method: 'GET', url: '/api/dramas' })
   expect(list.json().dramas.some((item: { id: string }) => item.id === dramaId)).toBe(false)

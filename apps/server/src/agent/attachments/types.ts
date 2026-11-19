@@ -1,26 +1,7 @@
-import { agentAttachments } from '../../db/schema.js'
+import type { agentAttachments } from '../../db/schema.js'
 
-/** Tenant + owner + session the attachment belongs to. */
-export type AttachmentScope = { dramaId: string; userId: string; sessionId: string }
-
-export type AgentAttachmentLimits = {
-  maxBytes: number
-  maxPerMessage: number
-  maxSessionBytes: number
-  textInlineMaxBytes: number
-}
-
-/** Business error with an HTTP status and a stable machine-readable code. */
-export class AgentAttachmentError extends Error {
-  constructor(
-    public statusCode: number,
-    public code: string,
-    message: string,
-  ) {
-    super(message)
-    this.name = 'AgentAttachmentError'
-  }
-}
+export { AgentAttachmentError } from '@dreamloom/agent-runtime/agent/attachments/types'
+export type { AgentAttachmentLimits, AttachmentScope } from '@dreamloom/agent-runtime/agent/attachments/types'
 
 export type AgentAttachment = typeof agentAttachments.$inferSelect
 

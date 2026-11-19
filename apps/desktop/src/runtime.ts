@@ -82,8 +82,9 @@ export function desktopOcrEnv(
 export type StartDesktopRuntimeOptions = {
   /** 数据目录:sqlite db 与 local assets 落在其下(自动创建)。 */
   userDataDir: string
-  /** 打包资源目录:包含 drizzle/ 与 agent-skills/ 子目录。 */
+  /** 资源目录，包含 drizzle/ 子目录。 */
   resourcesDir: string
+  agentSkillsDir?: string
   /** web 构建产物目录:包含 index.html。 */
   webDistDir: string
   /** 额外环境变量(覆盖 process.env;如存储/Provider 配置)。 */
@@ -127,7 +128,7 @@ export async function startDesktopRuntime(
       ASSET_DIR: join(userDataDir, 'assets'),
     },
     migrationsFolder: join(opts.resourcesDir, 'drizzle'),
-    agentSkillsDir: pathToFileURL(join(opts.resourcesDir, 'agent-skills') + '/'),
+    agentSkillsDir: pathToFileURL((opts.agentSkillsDir ?? join(opts.resourcesDir, 'agent-skills')) + '/'),
     localApiToken: token,
     enableJobSweep: true,
     jobSweepIntervalMs: 2_000,

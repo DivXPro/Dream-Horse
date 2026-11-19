@@ -14,7 +14,7 @@ const STORYBOARD_PEOPLE_POLICY: LocalizedText = {
   en: 'The description must name the main and background characters per the plot, set, and time of day; for background people give the approximate count, position, and action, and do not force people into shots that are explicitly empty.',
 }
 
-/** 各客户端剧本工具的双语 description(zh-CN 为迁移前原文,逐字保留)。 */
+/** 各剧本工具的双语说明。 */
 const DESCRIPTIONS = {
   read_script: {
     'zh-CN': '读取剧本文档结构:剧集、场景(标题/OMITTED 标记)、各块(动作行/台词)的文本。创作顾问与自动分镜前必调。',
@@ -84,33 +84,20 @@ const DESCRIPTIONS = {
   },
 } satisfies Record<string, LocalizedText>
 
+export type ScriptToolName = keyof typeof DESCRIPTIONS
+export type ScriptToolExecutor = (name: ScriptToolName, input: unknown) => Promise<unknown>
+
 const desc = (name: keyof typeof DESCRIPTIONS, locale: AgentLocale) => pick(DESCRIPTIONS[name], locale)
 
-/**
- * Schema-only client tool. OUTPUT is pinned to `any` (instead of the inferred
- * `never`) so the declaration stays assignable to the SDK's `ToolSet` under
- * `exactOptionalPropertyTypes`: a `never`-output tool declares
- * `outputSchema?: undefined`, which is not assignable to the
- * `outputSchema?: FlexibleSchema<any>` of `Tool<any, any>`. Runtime behavior
- * is identical — there is still no `execute`, so the AI SDK passes the
- * tool-call through to the client.
- */
-function clientTool<INPUT>(options: { description: string; inputSchema: z.ZodType<INPUT> }): Tool<INPUT, any> {
-  // three explicit type args: with only <INPUT, any>, TS matches the
-  // <INPUT, CONTEXT> overload and silently pins OUTPUT back to `never`
-  return tool<INPUT, any, any>(options)
-}
-
-/**
- * Script-document tools are CLIENT-executed: the Loro CRDT lives in the web
- * client's memory, so these declarations carry schemas only (no `execute`).
- * The web runtime performs them via DramaSession / commands and returns
- * the output through the AI SDK client-tool mechanism (apps/web/src/agent/
- * client-tools.ts — the input schemas there must match these).
- */
-export function clientScriptToolDeclarations(locale: AgentLocale = 'zh-CN') {
+export function scriptTools(execute: ScriptToolExecutor, locale: AgentLocale): Record<ScriptToolName, Tool> {
+  function scriptTool<Input>(name: ScriptToolName, options: { description: string; inputSchema: z.ZodType<Input> }) {
+    return tool<Input, unknown, any>({
+      ...options,
+      execute: (input) => execute(name, input),
+    })
+  }
   return {
-    read_script: clientTool({
+    read_script: scriptTool('read_script', {
       description: desc('read_script', locale),
       inputSchema: z.object({
         episodeId: z.string().optional().describe(pick({
@@ -120,7 +107,7 @@ export function clientScriptToolDeclarations(locale: AgentLocale = 'zh-CN') {
       }),
     }),
 
-    create_scene: clientTool({
+    create_scene: scriptTool('create_scene', {
       description: desc('create_scene', locale),
       inputSchema: z.object({
         episodeId: z.string(),
@@ -140,7 +127,7 @@ export function clientScriptToolDeclarations(locale: AgentLocale = 'zh-CN') {
       }),
     }),
 
-    append_blocks: clientTool({
+    append_blocks: scriptTool('append_blocks', {
       description: desc('append_blocks', locale),
       inputSchema: z.object({
         sceneId: z.string(),
@@ -189,7 +176,7 @@ export function clientScriptToolDeclarations(locale: AgentLocale = 'zh-CN') {
       }),
     }),
 
-    update_block: clientTool({
+    update_block: scriptTool('update_block', {
       description: desc('update_block', locale),
       inputSchema: z.object({
         blockId: z.string().describe(pick({
@@ -203,7 +190,7 @@ export function clientScriptToolDeclarations(locale: AgentLocale = 'zh-CN') {
       }),
     }),
 
-    update_block_range: clientTool({
+    update_block_range: scriptTool('update_block_range', {
       description: desc('update_block_range', locale),
       inputSchema: z.object({
         blockId: z.string().describe(pick({
@@ -225,7 +212,7 @@ export function clientScriptToolDeclarations(locale: AgentLocale = 'zh-CN') {
       }),
     }),
 
-    delete_block: clientTool({
+    delete_block: scriptTool('delete_block', {
       description: desc('delete_block', locale),
       inputSchema: z.object({
         blockId: z.string().describe(pick({
@@ -235,7 +222,7 @@ export function clientScriptToolDeclarations(locale: AgentLocale = 'zh-CN') {
       }),
     }),
 
-    create_character_cue: clientTool({
+    create_character_cue: scriptTool('create_character_cue', {
       description: desc('create_character_cue', locale),
       inputSchema: z.object({
         blockId: z.string().describe(pick({
@@ -253,7 +240,7 @@ export function clientScriptToolDeclarations(locale: AgentLocale = 'zh-CN') {
       }),
     }),
 
-    set_scene_omitted: clientTool({
+    set_scene_omitted: scriptTool('set_scene_omitted', {
       description: desc('set_scene_omitted', locale),
       inputSchema: z.object({
         sceneId: z.string(),
@@ -261,7 +248,7 @@ export function clientScriptToolDeclarations(locale: AgentLocale = 'zh-CN') {
       }),
     }),
 
-    move_block: clientTool({
+    move_block: scriptTool('move_block', {
       description: desc('move_block', locale),
       inputSchema: z.object({
         blockId: z.string(),
@@ -271,12 +258,12 @@ export function clientScriptToolDeclarations(locale: AgentLocale = 'zh-CN') {
       }),
     }),
 
-    get_shots_by_scene: clientTool({
+    get_shots_by_scene: scriptTool('get_shots_by_scene', {
       description: desc('get_shots_by_scene', locale),
       inputSchema: z.object({ sceneId: z.string() }),
     }),
 
-    create_storyboard_shots: clientTool({
+    create_storyboard_shots: scriptTool('create_storyboard_shots', {
       description:
         desc('create_storyboard_shots', locale) + pick(STORYBOARD_PEOPLE_POLICY, locale),
       inputSchema: z.object({
@@ -308,7 +295,7 @@ export function clientScriptToolDeclarations(locale: AgentLocale = 'zh-CN') {
       }),
     }),
 
-    create_production_shots: clientTool({
+    create_production_shots: scriptTool('create_production_shots', {
       description:
         desc('create_production_shots', locale) + pick(STORYBOARD_PEOPLE_POLICY, locale),
       inputSchema: z.object({
@@ -326,7 +313,7 @@ export function clientScriptToolDeclarations(locale: AgentLocale = 'zh-CN') {
       }),
     }),
 
-    update_storyboard_shot: clientTool({
+    update_storyboard_shot: scriptTool('update_storyboard_shot', {
       description:
         desc('update_storyboard_shot', locale) + pick(STORYBOARD_PEOPLE_POLICY, locale),
       inputSchema: z.object({
@@ -355,12 +342,12 @@ export function clientScriptToolDeclarations(locale: AgentLocale = 'zh-CN') {
       }),
     }),
 
-    delete_storyboard_shot: clientTool({
+    delete_storyboard_shot: scriptTool('delete_storyboard_shot', {
       description: desc('delete_storyboard_shot', locale),
       inputSchema: z.object({ shotId: z.string() }),
     }),
 
-    delete_storyboard_shots: clientTool({
+    delete_storyboard_shots: scriptTool('delete_storyboard_shots', {
       description: desc('delete_storyboard_shots', locale),
       inputSchema: z.object({ sceneId: z.string() }),
     }),

@@ -71,10 +71,7 @@ export function useAgentSessions(cfg: AgentClientConfig) {
   // 历史列表高亮的会话。activate 只改它,不重建面板。
   const [activeId, setActiveId] = useState<string | null>(null)
   // 面板实际挂载的会话 + 挂载版本。只有显式导航(选历史会话 / 新会话 / 归档
-  // 当前会话)才切换或重建面板。activate 把 materialize 出来的会话设为 active
-  // 时绝不能再动它:首回合常以客户端工具(read_script 等)收尾,useChat 会在流
-  // 结束后自动续发一轮请求;此时 remount 会把续跑的流式输出丢进已卸载的
-  // useChat 实例,用户只看到「我先读一下…」就结束了。
+  // 当前会话)才切换或重建面板。activate 只更新高亮，保留当前消息流和输入状态。
   const [panel, setPanel] = useState<{ id: string | null; version: number }>({ id: null, version: 0 })
   const panelInitialized = useRef(false)
 

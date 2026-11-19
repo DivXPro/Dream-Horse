@@ -184,7 +184,8 @@ export const en: typeof zhCN = {
       attachmentFallback: 'Attachment',
       loadSession: 'Loading conversation…',
       newConversation: 'New conversation',
-      saveFailed: 'Failed to save the conversation; the next successful write will overwrite it',
+      saveFailed: 'Could not save this turn. Please retry.',
+      scriptSyncFailed: 'Could not sync the script. Please retry.',
       attachmentDeleteFailed: 'Failed to delete the attachment, please retry',
       placeholder: 'Ask Dream Loom to shape your story…',
       pickAttachment: 'Choose attachments',
@@ -391,13 +392,6 @@ export const en: typeof zhCN = {
       uploading: 'Uploading',
       retry: 'Retry {{name}}',
       remove: 'Remove {{name}}',
-    },
-    toolError: {
-      unknownMention: 'Shot description mentions @{{names}}, which is not in the character dictionary — create the character first with append_blocks / create_character_cue or upsert_character (create before use)',
-      /** Render side joins the multi-name {{names}} list with this (i18next array interpolation only gives a default comma). */
-      nameJoiner: ', @',
-      rollBudgetExceeded: 'create_production_shots failed: total shot duration {{totalSec}}s exceeds roll budget {{budgetSec}}s',
-      shotNotFound: '{{tool}} failed: shot not found (use get_shots_by_scene to confirm shotId)',
     },
     resources: {
       storyboardLabel: 'Storyboard {{order}}',

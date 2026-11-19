@@ -1,12 +1,11 @@
 import { imageSize } from 'image-size'
-import type { AgentAttachment } from './types.js'
 
 /**
  * Decodes the bytes as UTF-8 text when the MIME or the original extension
  * says text (code, markup, data formats included). NUL bytes or invalid
  * UTF-8 mean binary → null. DB metadata is authoritative, not the part.
  */
-export function decodeUtf8Attachment(attachment: AgentAttachment, data: Buffer): string | null {
+export function decodeUtf8Attachment(attachment: { mimeType: string; originalName: string }, data: Buffer): string | null {
   const textMime = attachment.mimeType.startsWith('text/') || /json|xml|javascript|csv|yaml|x-yaml/.test(attachment.mimeType)
   const textExtension = /\.(txt|md|json|csv|ya?ml|xml|tsx?|jsx?|css|html|py|java|go|rs|sql)$/i.test(attachment.originalName)
   if ((!textMime && !textExtension) || data.includes(0)) return null

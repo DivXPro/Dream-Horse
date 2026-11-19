@@ -21,7 +21,9 @@ test('renames worldbuilding settings storage without losing existing entries', a
   const journal = JSON.parse(readFileSync(journalPath, 'utf8')) as {
     entries: { tag: string }[]
   }
-  journal.entries = journal.entries.filter((entry) => !entry.tag.startsWith('0040_'))
+  const cutoff = journal.entries.findIndex((entry) => entry.tag.startsWith('0040_'))
+  expect(cutoff).toBeGreaterThanOrEqual(0)
+  journal.entries = journal.entries.slice(0, cutoff)
   writeFileSync(journalPath, JSON.stringify(journal, null, 2))
   rmSync(join(legacyFolder, '0040_worldbuilding_settings.sql'))
   rmSync(join(legacyFolder, 'meta', '0040_snapshot.json'))

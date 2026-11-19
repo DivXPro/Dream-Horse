@@ -1,13 +1,44 @@
 import { eq } from 'drizzle-orm'
+import type { FastifyRequest } from 'fastify'
+import { randomUUID } from 'node:crypto'
 import type { Db } from './db/index.js'
 import { users } from './db/schema.js'
+import { LOCAL_USER_ID } from './local-user.js'
 
-/**
- * 单机形态的隐式身份:固定本地用户。所有归属写入(userId 列)在单机版
- * 全部落这个用户;SaaS 形态下由认证中间件替换为真实用户,数据模型无需回填。
- * (见 docs/standalone-saas-compatibility.md Phase 1。)
- */
-export const LOCAL_USER_ID = 'user_local'
+export { LOCAL_USER_ID } from './local-user.js'
+
+export type ActorType = 'user' | 'agent' | 'service'
+
+/** 可信调用身份。由入口适配器解析，不能由工具或客户端请求体自行指定。 */
+export type Principal = {
+  userId: string
+  actorType: ActorType
+  scopes: string[]
+}
+
+export interface PrincipalProvider {
+  resolve(request: FastifyRequest): Promise<Principal>
+}
+
+export type RequestContext = {
+  principal: Principal
+  dramaId: string
+  role: 'owner' | 'editor' | 'viewer'
+  requestId: string
+}
+
+export const createLocalPrincipalProvider = (): PrincipalProvider => ({
+  resolve: async () => ({
+    userId: LOCAL_USER_ID,
+    actorType: 'user',
+    scopes: ['drama:read', 'drama:write'],
+  }),
+})
+
+export function requestIdFrom(request: FastifyRequest): string {
+  const provided = request.headers['x-request-id']
+  return typeof provided === 'string' && provided.trim() ? provided.slice(0, 200) : randomUUID()
+}
 
 /** 播种本地用户(幂等);buildServer 启动时调用。 */
 export async function ensureLocalUser(db: Db): Promise<void> {

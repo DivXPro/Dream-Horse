@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
-import { createAgentLlmProvidersFromEnv } from '../src/agent/llm/index.js'
-import { normalizeKimiBaseUrl } from '../src/agent/llm/kimi.js'
+import { createAgentLlmProvidersFromEnv } from '@dreamloom/agent-runtime'
+import { normalizeKimiBaseUrl } from '@dreamloom/agent-runtime/agent/llm/kimi'
 
 describe('createAgentLlmProvidersFromEnv', () => {
   test('no keys → empty registry, no default', () => {

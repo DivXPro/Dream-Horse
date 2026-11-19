@@ -24,13 +24,17 @@ type EntitiesChangedPayload = { type?: unknown; kinds?: unknown }
  * 实体 store——Agent 工具(或其他客户端、其他标签页)的服务端写入由此
  * 同步到本页视图。EventSource 断线自动重连;卸载时关闭连接。
  */
-export function useEntityEvents(entityStore: EntityStore, eventsUrl: string): void {
+export function useEntityEvents(entityStore: EntityStore, eventsUrl: string, syncScript?: () => Promise<void>): void {
   useEffect(() => {
     // 测试环境(jsdom)无 EventSource,保持静默关闭。
     if (typeof EventSource === 'undefined') return
     const source = new EventSource(eventsUrl)
     let timer: ReturnType<typeof setTimeout> | null = null
     const pending = new Set<EntityRefreshKind>()
+    const pullScript = () => {
+      void syncScript?.().catch((error: unknown) => console.error('[script-sync] pull failed:', error))
+    }
+    source.onopen = pullScript
 
     source.onmessage = (message: MessageEvent<string>) => {
       let payload: EntitiesChangedPayload
@@ -40,6 +44,7 @@ export function useEntityEvents(entityStore: EntityStore, eventsUrl: string): vo
         return
       }
       if (payload.type !== 'entities.changed' || !Array.isArray(payload.kinds)) return
+      if (payload.kinds.includes('script')) pullScript()
       for (const kind of payload.kinds) {
         if (KNOWN_KINDS.has(kind as EntityRefreshKind)) pending.add(kind as EntityRefreshKind)
       }
@@ -60,5 +65,5 @@ export function useEntityEvents(entityStore: EntityStore, eventsUrl: string): vo
       if (timer !== null) clearTimeout(timer)
       source.close()
     }
-  }, [entityStore, eventsUrl])
+  }, [entityStore, eventsUrl, syncScript])
 }

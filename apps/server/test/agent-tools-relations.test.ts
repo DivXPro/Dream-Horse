@@ -5,9 +5,9 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
-import { buildAgentTools } from '../src/agent/tools/registry.js'
-import type { AgentToolContext } from '../src/agent/tools/registry.js'
-import type { AgentApi } from '../src/agent/tools/api.js'
+import { buildAgentTools } from '@dreamloom/agent-runtime/agent/tools/registry'
+import type { AgentToolContext } from '@dreamloom/agent-runtime/agent/tools/registry'
+import type { AgentApi } from '@dreamloom/agent-runtime'
 import { createInjectAgentApi } from '../src/agent/tools/api.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
 
@@ -53,12 +53,8 @@ beforeAll(async () => {
   app = await buildServer({ dbPath: ':memory:', assetStorage: createLocalObjectStorage(join(tmp, 'assets')) })
   await registerTestDramas(app, [WS])
   ctx = {
-    dramaId: WS,
-    db: app.db,
-    storage: app.storage,
-    imageGen: { providers: new Map() },
-    videoGen: { providers: new Map() },
     agentApi: createInjectAgentApi(app, WS),
+    listAssets: async () => [],
     locale: 'zh-CN',
   }
   await putCharacter('char_a', '林萧')

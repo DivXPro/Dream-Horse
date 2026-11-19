@@ -20,7 +20,6 @@ import { VideoGenDialog } from '../components/VideoGenDialog.js'
 import { ShotSettingsPopover, FIELDS } from '../components/ShotSettingsPopover.js'
 import { StageInspector } from '../stage/components/StageInspector.js'
 import type { CameraStudioSnapshot } from '../stage/useCameraStudioSnapshot.js'
-import { toolErrorText } from '../agent/client-tools.js'
 import { waitForImageJob } from '../imagegen/waitForImageJob.js'
 import type { ImageGenJobDto } from '../imagegen/api.js'
 import type { VideoBrief } from '../videogen/brief.js'
@@ -274,16 +273,6 @@ describe('batch B6 misc i18n', () => {
     expect(err).toBeInstanceOf(Error)
     expect(err).not.toBeInstanceOf(UiError)
     expect((err as Error).message).toBe('provider exploded')
-  })
-
-  test('多名 @mention 连接符:zh 用 、@,en 用 , @(parked minor 修复)', async () => {
-    const err = new UiError('agent.toolError.unknownMention', { names: ['甲', '乙'] })
-    await getI18n().changeLanguage('zh-CN')
-    expect(toolErrorText(err, getI18n().t)).toContain('@甲、@乙')
-    await getI18n().changeLanguage('en')
-    expect(toolErrorText(err, getI18n().t)).toContain('@甲, @乙')
-    const single = new UiError('agent.toolError.unknownMention', { names: ['Nobody'] })
-    expect(toolErrorText(single, getI18n().t)).toContain('@Nobody')
   })
 
   test('PortalView 创建日期跟随界面语言(parked minor 修复)', async () => {

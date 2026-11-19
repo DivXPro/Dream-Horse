@@ -3,25 +3,28 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
-import { closeDb, createDb } from '../src/db/index.js'
+import type { FastifyInstance } from 'fastify'
 import {
   characterLookAssets,
   characterLooks,
   characters,
+  dramaMembers,
   imageGenJobs,
   sets,
   props,
 } from '../src/db/schema.js'
-import { createEventBus } from '../src/realtime/event-bus.js'
-import type { EventBus } from '../src/realtime/event-bus.js'
+import { buildServer } from '../src/server.js'
+import { registerTestDramas } from './fixtures/register-dramas.js'
+import { createInjectAgentApi } from '../src/agent/tools/api.js'
+import { createAssetCatalog } from '../src/agent/asset-catalog.js'
+import { LOCAL_USER_ID } from '../src/identity.js'
 import { storeAsset } from '../src/storage/assets.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
-import { buildAgentTools } from '../src/agent/tools/registry.js'
-import type { AgentToolContext } from '../src/agent/tools/registry.js'
+import { buildAgentTools } from '@dreamloom/agent-runtime/agent/tools/registry'
+import type { AgentToolContext } from '@dreamloom/agent-runtime/agent/tools/registry'
 import type { ImageGenProvider } from '../src/imagegen/types.js'
 import { ImageGenService } from '../src/imagegen/service.js'
 import type { VideoGenProvider, VideoGenRequest } from '../src/videogen/types.js'
-import { unusedAgentApi } from './fixtures/unused-agent-api.js'
 import {
   defaultLookId,
   defaultReferenceAssetRowId,
@@ -29,7 +32,6 @@ import {
 } from '../src/entities/looks.js'
 
 const WS = 'dreamloom'
-const migrationsFolder = new URL('../drizzle', import.meta.url).pathname
 const TINY_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
   'base64',
@@ -52,12 +54,12 @@ function fakeImageProvider(): ImageGenProvider {
 }
 
 let ctx: AgentToolContext
-let bus: EventBus
+let app: FastifyInstance
 let publishedKinds: string[][]
 let tmp: string
 
-async function callTool(name: string, input: unknown) {
-  const tools = buildAgentTools(ctx)
+async function callTool(name: string, input: unknown, context = ctx) {
+  const tools = buildAgentTools(context)
   const tool = tools[name]
   if (!tool?.execute) throw new Error(`tool ${name} has no execute`)
   // ai v7: ToolExecutionOptions carries a required `context` field.
@@ -66,10 +68,10 @@ async function callTool(name: string, input: unknown) {
 
 function imageService() {
   return new ImageGenService({
-    db: ctx.db,
-    storage: ctx.storage,
-    config: ctx.imageGen,
-    ...(ctx.events ? { events: ctx.events } : {}),
+    db: app.db,
+    storage: app.storage,
+    config: app.imageGen,
+    events: app.events,
   })
 }
 
@@ -77,36 +79,36 @@ async function advanceImages(): Promise<void> {
   await imageService().advanceRunningJobs()
 }
 
-beforeAll(() => {
+beforeAll(async () => {
   tmp = mkdtempSync(join(tmpdir(), 'pi-gen-'))
-  bus = createEventBus()
-  publishedKinds = []
-  bus.subscribe(WS, (event) => publishedKinds.push(event.kinds))
-  ctx = {
-    dramaId: WS,
-    db: createDb(join(tmp, 'app.db'), migrationsFolder),
-    storage: createLocalObjectStorage(join(tmp, 'assets')),
+  app = await buildServer({
+    dbPath: join(tmp, 'app.db'),
+    assetStorage: createLocalObjectStorage(join(tmp, 'assets')),
     imageGen: { providers: new Map([['fake', fakeImageProvider()]]), defaultProvider: 'fake' },
-    videoGen: { providers: new Map() },
-    events: bus,
-    agentApi: unusedAgentApi,
+  })
+  await registerTestDramas(app, [WS])
+  publishedKinds = []
+  app.events.subscribe(WS, (event) => publishedKinds.push(event.kinds))
+  ctx = {
+    agentApi: createInjectAgentApi(app, WS),
+    listAssets: createAssetCatalog(app.db, WS, LOCAL_USER_ID),
     locale: 'zh-CN',
   }
 })
-afterAll(() => {
-  closeDb(ctx.db)
+afterAll(async () => {
+  await app.close()
   rmSync(tmp, { recursive: true, force: true })
 })
 
 const insertCharacter = (id: string) =>
-  ctx.db.insert(characters).values({ id, dramaId: WS, name: '阿黎', color: 'slate', createdAt: 1, updatedAt: 1 })
+  app.db.insert(characters).values({ id, dramaId: WS, name: '阿黎', color: 'slate', createdAt: 1, updatedAt: 1 })
 const insertSet = (id: string) =>
-  ctx.db.insert(sets).values({ id, dramaId: WS, name: '旧货码头', createdAt: 1, updatedAt: 1 })
+  app.db.insert(sets).values({ id, dramaId: WS, name: '旧货码头', createdAt: 1, updatedAt: 1 })
 const insertProp = (id: string) =>
-  ctx.db.insert(props).values({ id, dramaId: WS, name: '青铜罗经', createdAt: 1, updatedAt: 1 })
+  app.db.insert(props).values({ id, dramaId: WS, name: '青铜罗经', createdAt: 1, updatedAt: 1 })
 async function insertDefaultLook(characterId: string, referenceAssetId?: string, stylingNote?: string) {
   const lookId = defaultLookId(characterId)
-  await ctx.db.insert(characterLooks).values({
+  await app.db.insert(characterLooks).values({
     id: lookId,
     dramaId: WS,
     characterId,
@@ -117,7 +119,7 @@ async function insertDefaultLook(characterId: string, referenceAssetId?: string,
     updatedAt: 1,
   })
   if (referenceAssetId) {
-    await ctx.db.insert(characterLookAssets).values({
+    await app.db.insert(characterLookAssets).values({
       id: defaultReferenceAssetRowId(characterId),
       dramaId: WS,
       lookId,
@@ -130,6 +132,50 @@ async function insertDefaultLook(characterId: string, referenceAssetId?: string,
 }
 
 describe('generation / assets / preferences tools', () => {
+  test('generation and preference writes honor the delegated drama role', async () => {
+    await insertSet('set_readonly')
+    await app.db.insert(dramaMembers).values({
+      dramaId: WS, userId: 'reader', role: 'viewer', createdAt: 1,
+    })
+    const viewer = {
+      ...ctx,
+      agentApi: createInjectAgentApi(app, WS, {
+        principal: { userId: 'reader', actorType: 'user', scopes: ['drama:read'] },
+      }),
+    }
+    await expect(callTool('generate_set_image', { setId: 'set_readonly', prompt: 'empty set' }, viewer))
+      .rejects.toThrow(/403/)
+    await expect(callTool('set_preference', { key: 'readonly', value: true }, viewer))
+      .rejects.toThrow(/403/)
+  })
+
+  test('list_assets scopes an unfiltered list to the current drama and its members', async () => {
+    const otherDrama = 'other-drama'
+    await registerTestDramas(app, [otherDrama])
+    const own = await storeAsset(
+      { db: app.db, storage: app.storage },
+      { dramaId: WS, type: 'set_image', mimeType: 'image/png', buffer: TINY_PNG },
+    )
+    const other = await storeAsset(
+      { db: app.db, storage: app.storage },
+      { dramaId: otherDrama, type: 'set_image', mimeType: 'image/png', buffer: TINY_PNG },
+    )
+
+    const viewer = { ...ctx, listAssets: createAssetCatalog(app.db, WS, 'asset-viewer') }
+    await expect(callTool('list_assets', {}, viewer)).rejects.toThrow(/drama not found/)
+    await app.db.insert(dramaMembers).values({
+      dramaId: WS, userId: 'asset-viewer', role: 'viewer', createdAt: 1,
+    })
+    const listed = await callTool('list_assets', {}, viewer) as { assets: { id: string }[] }
+    const ids = listed.assets.map(({ id }) => id)
+    expect(ids).toContain(own.assetId)
+    expect(ids).not.toContain(other.assetId)
+  })
+
+  test.each(['image', 'video'])('get_job_status reports a missing %s job', async (kind) => {
+    await expect(callTool('get_job_status', { kind, jobId: 'missing_job' })).resolves.toEqual({ found: false })
+  })
+
   test('list_image_providers advertises capabilities', async () => {
     const out = (await callTool('list_image_providers', {})) as { providers: { id: string }[]; defaultProvider: string }
     expect(out.providers.map((p) => p.id)).toEqual(['fake'])
@@ -161,10 +207,10 @@ describe('generation / assets / preferences tools', () => {
     expect(out.applied).toBe(false)
     await advanceImages()
 
-    const row = (await ctx.db.select().from(characters).where(eq(characters.id, 'character_gen_1')))[0]
+    const row = (await app.db.select().from(characters).where(eq(characters.id, 'character_gen_1')))[0]
     expect(row?.avatarAssetId).toMatch(/^asset_/)
     expect(publishedKinds).toContainEqual(['characters'])
-    const job = (await ctx.db.select().from(imageGenJobs)).find((r) => r.id === out.jobId)
+    const job = (await app.db.select().from(imageGenJobs)).find((r) => r.id === out.jobId)
     const request = job?.requestJson as { prompt: string }
     expect(request.prompt).toBe('码头边的少女,晨雾')
   })
@@ -172,11 +218,11 @@ describe('generation / assets / preferences tools', () => {
   test('generate_character_image(styling) uses the avatar as reference, carries appearance and styling text, and fills the default look', async () => {
     // character_gen_1 got its avatar from the previous test; 服化道生成以
     // 形象图为参考图 + 形象与服化道描述为文本参考(定妆换造型不换脸)。
-    await ctx.db
+    await app.db
       .update(characters)
       .set({ appearance: '清瘦少年,眉眼锋利,短寸黑发' })
       .where(eq(characters.id, 'character_gen_1'))
-    await ctx.db
+    await app.db
       .update(characterLooks)
       .set({ stylingNote: '窄袖劲装,皮质护腕,银灰腰封' })
       .where(eq(characterLooks.characterId, 'character_gen_1'))
@@ -188,11 +234,11 @@ describe('generation / assets / preferences tools', () => {
     expect(out.status).toBe('queued')
     expect(out.applied).toBe(false)
     await advanceImages()
-    const row = (await ctx.db.select().from(characters).where(eq(characters.id, 'character_gen_1')))[0]
-    const look = await readDefaultLook(ctx.db, WS, 'character_gen_1')
+    const row = (await app.db.select().from(characters).where(eq(characters.id, 'character_gen_1')))[0]
+    const look = await readDefaultLook(app.db, WS, 'character_gen_1')
     expect(look?.assets.find((asset) => asset.role === 'reference')?.assetId).toMatch(/^asset_/)
 
-    const job = (await ctx.db.select().from(imageGenJobs)).find((r) => r.id === out.jobId)
+    const job = (await app.db.select().from(imageGenJobs)).find((r) => r.id === out.jobId)
     const request = job?.requestJson as { prompt: string; referenceAssetIds: string[] }
     expect(request.prompt).toBe(
       '形象描述:清瘦少年,眉眼锋利,短寸黑发\n服化道描述:窄袖劲装,皮质护腕,银灰腰封\n三视图定妆照,纯色背景',
@@ -223,7 +269,7 @@ describe('generation / assets / preferences tools', () => {
     expect(out.applied).toBe(false)
     await advanceImages()
 
-    const row = (await ctx.db.select().from(sets).where(eq(sets.id, 'set_gen_1')))[0]
+    const row = (await app.db.select().from(sets).where(eq(sets.id, 'set_gen_1')))[0]
     expect(row?.imageAssetId).toMatch(/^asset_/)
     expect(publishedKinds).toContainEqual(['sets'])
 
@@ -251,7 +297,7 @@ describe('generation / assets / preferences tools', () => {
     expect(out.applied).toBe(false)
     await advanceImages()
 
-    const row = (await ctx.db.select().from(props).where(eq(props.id, 'prop_gen_1')))[0]
+    const row = (await app.db.select().from(props).where(eq(props.id, 'prop_gen_1')))[0]
     expect(row?.imageAssetId).toMatch(/^asset_/)
     expect(publishedKinds).toContainEqual(['props'])
 
@@ -267,13 +313,13 @@ describe('generation / assets / preferences tools', () => {
 
   test('generate_storyboard_image resolves reference images with a legend and binds the shot', async () => {
     // 参考资产必须真实存在(createJob 校验):布景堪景图 + 角色形象/定妆。
-    const storage = { db: ctx.db, storage: ctx.storage }
+    const storage = { db: app.db, storage: app.storage }
     const locImg = await storeAsset(storage, { dramaId: WS, type: 'set_image', buffer: TINY_PNG, mimeType: 'image/png' })
     const multiView = await storeAsset(storage, { dramaId: WS, type: 'set_image', buffer: TINY_PNG, mimeType: 'image/png' })
     const avatar = await storeAsset(storage, { dramaId: WS, type: 'character_avatar', buffer: TINY_PNG, mimeType: 'image/png' })
     const styling = await storeAsset(storage, { dramaId: WS, type: 'character_styling', buffer: TINY_PNG, mimeType: 'image/png' })
-    await ctx.db.insert(sets).values({ id: 'set_sb_1', dramaId: WS, name: '旧货码头', imageAssetId: locImg.assetId, multiViewAssetId: multiView.assetId, createdAt: 1, updatedAt: 1 })
-    await ctx.db.insert(characters).values({
+    await app.db.insert(sets).values({ id: 'set_sb_1', dramaId: WS, name: '旧货码头', imageAssetId: locImg.assetId, multiViewAssetId: multiView.assetId, createdAt: 1, updatedAt: 1 })
+    await app.db.insert(characters).values({
       id: 'character_sb_1', dramaId: WS, name: '老周', color: 'sage',
       avatarAssetId: avatar.assetId, createdAt: 1, updatedAt: 1,
     })
@@ -291,7 +337,7 @@ describe('generation / assets / preferences tools', () => {
 
     const status = (await callTool('get_job_status', { kind: 'image', jobId: out.jobId })) as { status: string }
     expect(status.status).toBe('succeeded')
-    const job = (await ctx.db.select().from(imageGenJobs)).find((row) => row.id === out.jobId)
+    const job = (await app.db.select().from(imageGenJobs)).find((row) => row.id === out.jobId)
     const request = job?.requestJson as {
       refId: string
       referenceAssetIds: string[]
@@ -312,11 +358,11 @@ describe('generation / assets / preferences tools', () => {
   })
 
   test('generate_storyboard_image includes a set top view after the multi-view reference', async () => {
-    const storage = { db: ctx.db, storage: ctx.storage }
+    const storage = { db: app.db, storage: app.storage }
     const locImg = await storeAsset(storage, { dramaId: WS, type: 'set_image', buffer: TINY_PNG, mimeType: 'image/png' })
     const multiView = await storeAsset(storage, { dramaId: WS, type: 'set_image', buffer: TINY_PNG, mimeType: 'image/png' })
     const topView = await storeAsset(storage, { dramaId: WS, type: 'set_image', buffer: TINY_PNG, mimeType: 'image/png' })
-    await ctx.db.insert(sets).values({
+    await app.db.insert(sets).values({
       id: 'set_sb_top', dramaId: WS, name: '旧货码头',
       imageAssetId: locImg.assetId, multiViewAssetId: multiView.assetId, topViewAssetId: topView.assetId,
       createdAt: 1, updatedAt: 1,
@@ -326,7 +372,7 @@ describe('generation / assets / preferences tools', () => {
       shotId: 'shot_sb_top', sceneId: 'scene_sb_top', prompt: '码头全景',
       characterIds: [], setId: 'set_sb_top',
     })) as { jobId: string }
-    const job = (await ctx.db.select().from(imageGenJobs)).find((row) => row.id === out.jobId)
+    const job = (await app.db.select().from(imageGenJobs)).find((row) => row.id === out.jobId)
     const request = job?.requestJson as { referenceAssetIds: string[]; composedPrompt: string }
     expect(request.referenceAssetIds).toEqual([locImg.assetId, multiView.assetId, topView.assetId])
     expect(request.composedPrompt).toContain('参考图 3:布景「旧货码头」俯视布局图(平面结构与动线参考)')
@@ -349,23 +395,23 @@ describe('generation / assets / preferences tools', () => {
         setId: 'set_gen_language',
         prompt: 'An empty harbor office',
       })) as { jobId: string }
-      const setJob = (await ctx.db.select().from(imageGenJobs)).find((row) => row.id === setResult.jobId)
+      const setJob = (await app.db.select().from(imageGenJobs)).find((row) => row.id === setResult.jobId)
       expect((setJob?.requestJson as { contentLanguage?: string }).contentLanguage).toBe('en')
 
       await insertCharacter('character_gen_language')
-      await ctx.db.update(characters).set({ appearance: 'short hair' }).where(eq(characters.id, 'character_gen_language'))
+      await app.db.update(characters).set({ appearance: 'short hair' }).where(eq(characters.id, 'character_gen_language'))
       const portraitResult = (await callTool('generate_character_image', {
         characterId: 'character_gen_language', slot: 'avatar', prompt: 'A shoulders-up portrait',
       })) as { jobId: string }
       await advanceImages()
-      const portraitJob = (await ctx.db.select().from(imageGenJobs)).find((row) => row.id === portraitResult.jobId)
+      const portraitJob = (await app.db.select().from(imageGenJobs)).find((row) => row.id === portraitResult.jobId)
       expect((portraitJob?.requestJson as { composedPrompt: string }).composedPrompt).toContain('Composition: a shoulders-up')
 
       await insertDefaultLook('character_gen_language', undefined, 'black suit')
       const stylingResult = (await callTool('generate_character_image', {
         characterId: 'character_gen_language', slot: 'styling', prompt: 'Costume reference sheet',
       })) as { jobId: string }
-      const stylingJob = (await ctx.db.select().from(imageGenJobs)).find((row) => row.id === stylingResult.jobId)
+      const stylingJob = (await app.db.select().from(imageGenJobs)).find((row) => row.id === stylingResult.jobId)
       expect((stylingJob?.requestJson as { prompt: string }).prompt).toContain('Appearance:short hair\nCostume and styling:black suit')
     } finally {
       if (previousLanguage === undefined) delete ctx.contentLanguage
@@ -374,7 +420,7 @@ describe('generation / assets / preferences tools', () => {
   })
 
   test('generate_storyboard_image truncates references to the provider cap, legend stays aligned', async () => {
-    const storage = { db: ctx.db, storage: ctx.storage }
+    const storage = { db: app.db, storage: app.storage }
     const locImg = await storeAsset(storage, { dramaId: WS, type: 'set_image', buffer: TINY_PNG, mimeType: 'image/png' })
     const multiView = await storeAsset(storage, { dramaId: WS, type: 'set_image', buffer: TINY_PNG, mimeType: 'image/png' })
     const topView = await storeAsset(storage, { dramaId: WS, type: 'set_image', buffer: TINY_PNG, mimeType: 'image/png' })
@@ -382,9 +428,9 @@ describe('generation / assets / preferences tools', () => {
     const s1 = await storeAsset(storage, { dramaId: WS, type: 'character_styling', buffer: TINY_PNG, mimeType: 'image/png' })
     const a2 = await storeAsset(storage, { dramaId: WS, type: 'character_avatar', buffer: TINY_PNG, mimeType: 'image/png' })
     const s2 = await storeAsset(storage, { dramaId: WS, type: 'character_styling', buffer: TINY_PNG, mimeType: 'image/png' })
-    await ctx.db.insert(sets).values({ id: 'set_sb_2', dramaId: WS, name: '茶馆', imageAssetId: locImg.assetId, multiViewAssetId: multiView.assetId, topViewAssetId: topView.assetId, createdAt: 1, updatedAt: 1 })
-    await ctx.db.insert(characters).values({ id: 'character_sb_2', dramaId: WS, name: '甲', color: 'amber', avatarAssetId: a1.assetId, createdAt: 1, updatedAt: 1 })
-    await ctx.db.insert(characters).values({ id: 'character_sb_3', dramaId: WS, name: '乙', color: 'teal', avatarAssetId: a2.assetId, createdAt: 1, updatedAt: 1 })
+    await app.db.insert(sets).values({ id: 'set_sb_2', dramaId: WS, name: '茶馆', imageAssetId: locImg.assetId, multiViewAssetId: multiView.assetId, topViewAssetId: topView.assetId, createdAt: 1, updatedAt: 1 })
+    await app.db.insert(characters).values({ id: 'character_sb_2', dramaId: WS, name: '甲', color: 'amber', avatarAssetId: a1.assetId, createdAt: 1, updatedAt: 1 })
+    await app.db.insert(characters).values({ id: 'character_sb_3', dramaId: WS, name: '乙', color: 'teal', avatarAssetId: a2.assetId, createdAt: 1, updatedAt: 1 })
     await insertDefaultLook('character_sb_2', s1.assetId)
     await insertDefaultLook('character_sb_3', s2.assetId)
 
@@ -392,7 +438,7 @@ describe('generation / assets / preferences tools', () => {
       shotId: 'shot_sb_2', sceneId: 'scene_sb_2', prompt: '甲乙对坐',
       characterIds: ['character_sb_2', 'character_sb_3'], setId: 'set_sb_2',
     })) as { jobId: string }
-    const job = (await ctx.db.select().from(imageGenJobs)).find((row) => row.id === out.jobId)
+    const job = (await app.db.select().from(imageGenJobs)).find((row) => row.id === out.jobId)
     const request = job?.requestJson as { referenceAssetIds: string[]; composedPrompt: string }
     // fake provider 上限 4:布景主图 + 多视角 + 俯视 + 甲形象,其余参考被截断。
     expect(request.referenceAssetIds).toEqual([locImg.assetId, multiView.assetId, topView.assetId, a1.assetId])
@@ -429,8 +475,8 @@ describe('generation / assets / preferences tools', () => {
         return { kind: 'pending', providerTaskId: taskId }
       },
     }
-    ctx.videoGen.providers.set('probe', probe)
-    ctx.videoGen.defaultProvider = 'probe'
+    app.videoGen.providers.set('probe', probe)
+    app.videoGen.defaultProvider = 'probe'
     const out = (await callTool('create_video_job', {
       prompt: '夜戏',
       subjectIds: ['element_1'],

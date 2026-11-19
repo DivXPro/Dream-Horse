@@ -7,10 +7,14 @@ import { simulateReadableStream } from 'ai'
 import { MockLanguageModelV3 } from 'ai/test'
 import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
-import type { AgentLlmProvider } from '../src/agent/llm/index.js'
+import type { AgentLlmProvider } from '@dreamloom/agent-runtime'
 import { registerTestDramas } from './fixtures/register-dramas.js'
+import type { PrincipalProvider } from '../src/identity.js'
+import type { UIMessage } from 'ai'
+import { dramaMembers } from '../src/db/schema.js'
 
 const WS = 'dreamloom'
+type V3StreamPart = Awaited<ReturnType<MockLanguageModelV3['doStream']>>['stream'] extends ReadableStream<infer Part> ? Part : never
 let app: FastifyInstance
 let tmp: string
 
@@ -162,12 +166,87 @@ describe('agent routes', () => {
     const res = await app.inject({
       method: 'POST',
       url: `/api/dramas/${WS}/agent/chat`,
-      payload: { sessionId: session.id, messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: 'hi' }] }] },
+      payload: { sessionId: session.id, messages: [{ id: 'stream-user', role: 'user', parts: [{ type: 'text', text: 'hi' }] }] },
     })
     expect(res.statusCode).toBe(200)
     expect(res.headers['content-type']).toContain('text/event-stream')
     expect(res.body).toContain('data:')
     expect(res.body).toContain('你好,我是 Dream Loom（织梦机）')
+    const saved = await app.inject({ url: `/api/dramas/${WS}/agent/sessions/${session.id}/messages` })
+    const assistantId = /"type":"start","messageId":"([^"]+)"/.exec(res.body)?.[1]
+    expect(assistantId).toBeTruthy()
+    expect(saved.json().messages).toEqual([
+      { id: 'stream-user', role: 'user', parts: [{ type: 'text', text: 'hi' }] },
+      expect.objectContaining({
+        id: assistantId,
+        role: 'assistant',
+        parts: expect.arrayContaining([expect.objectContaining({ type: 'text', text: '你好,我是 Dream Loom（织梦机）' })]),
+      }),
+    ])
+    const sessions = (await app.inject({ url: `/api/dramas/${WS}/agent/sessions` })).json().sessions
+    expect(sessions.find((item: { id: string }) => item.id === session.id)).toMatchObject({ title: 'hi' })
+  })
+
+  test('a failed transcript commit reports a stream error and preserves the previous messages', async () => {
+    const base = `/api/dramas/${WS}/agent`
+    const create = async () => (await app.inject({ method: 'POST', url: `${base}/sessions`, payload: {} })).json().session
+    const session = await create()
+    const other = await create()
+    const send = (sessionId: string, id: string) => app.inject({
+      method: 'POST',
+      url: `${base}/chat`,
+      payload: { sessionId, messages: [{ id, role: 'user', parts: [{ type: 'text', text: id }] }] },
+    })
+    const read = async () => (await app.inject({ url: `${base}/sessions/${session.id}/messages` })).json().messages
+    expect((await send(session.id, 'commit-original')).body).toContain('"type":"finish"')
+    const stored = await read()
+    expect((await send(other.id, 'commit-collision')).body).toContain('"type":"finish"')
+    const failed = await send(session.id, 'commit-collision')
+    expect(failed.body).toContain('"type":"error"')
+    expect(failed.body).not.toContain('"type":"finish"')
+    expect(await read()).toEqual(stored)
+  })
+
+  test('editing a prior user message replaces only that branch in the stored transcript', async () => {
+    const base = `/api/dramas/${WS}/agent`
+    const { session } = (await app.inject({ method: 'POST', url: `${base}/sessions`, payload: {} })).json()
+    const send = (id: string, text: string, trigger = 'submit-message') => app.inject({
+      method: 'POST',
+      url: `${base}/chat`,
+      payload: { sessionId: session.id, trigger, messages: [{ id, role: 'user', parts: [{ type: 'text', text }] }] },
+    })
+    for (const id of ['branch-first', 'branch-edit', 'branch-tail']) {
+      expect((await send(id, id)).statusCode).toBe(200)
+    }
+    const read = async (): Promise<UIMessage[]> =>
+      (await app.inject({ url: `${base}/sessions/${session.id}/messages` })).json().messages
+    const original = await read()
+    expect(original).toHaveLength(6)
+    expect((await send('branch-edit', '改写后的指令', 'regenerate-message')).statusCode).toBe(200)
+    const revised = await read()
+    expect(revised).toEqual([
+      ...original.slice(0, 2),
+      { id: 'branch-edit', role: 'user', parts: [{ type: 'text', text: '改写后的指令' }] },
+      expect.objectContaining({ role: 'assistant' }),
+    ])
+    expect(revised[3]?.id).not.toBe(original[3]?.id)
+  })
+
+  test('concurrent requests append both turns to the same session', async () => {
+    const base = `/api/dramas/${WS}/agent`
+    const { session } = (await app.inject({ method: 'POST', url: `${base}/sessions`, payload: {} })).json()
+    const turns = await Promise.all(['parallel-one', 'parallel-two'].map((id) => app.inject({
+      method: 'POST',
+      url: `${base}/chat`,
+      payload: {
+        sessionId: session.id,
+        messages: [{ id, role: 'user', parts: [{ type: 'text', text: id }] }],
+      },
+    })))
+    for (const turn of turns) expect(turn.body).toContain('"type":"finish"')
+    const { messages } = (await app.inject({ url: `${base}/sessions/${session.id}/messages` })).json() as { messages: UIMessage[] }
+    expect(messages.map(({ role }) => role)).toEqual(['user', 'assistant', 'user', 'assistant'])
+    expect(messages.filter(({ role }) => role === 'user').map(({ id }) => id).sort()).toEqual(['parallel-one', 'parallel-two'])
   })
 
   test('chat merges the client-sent context into the system prompt', async () => {
@@ -367,31 +446,46 @@ describe('agent routes', () => {
     try {
       const created = await local.inject({ method: 'POST', url: `/api/dramas/${WS}/agent/sessions`, payload: {} })
       const { session } = created.json()
+      const existingMessages = [
+        {
+          id: 'm1',
+          role: 'user',
+          parts: [{ type: 'text', text: '调整氛围' }],
+          metadata: {
+            references: [{
+              type: 'production-node',
+              nodeType: 'set',
+              label: '旧货码头',
+              entityId: 'set_001',
+              episodeId: 'episode_001',
+              sceneId: 'scene_001',
+              rollId: 'roll_001',
+            }],
+          },
+        },
+        { id: 'a1', role: 'assistant', parts: [{ type: 'text', text: '已调整' }] },
+      ]
+      const messagesUrl = `/api/dramas/${WS}/agent/sessions/${session.id}/messages`
+      expect((await local.inject({
+        method: 'PUT',
+        url: messagesUrl,
+        payload: { messages: existingMessages },
+      })).statusCode).toBe(204)
+      const current = {
+        id: 'm2',
+        role: 'user',
+        parts: [
+          { type: 'text', text: '再暗一点' },
+          { type: 'data-context', data: { label: '灯光' } },
+        ],
+        metadata: { edited: false },
+      }
       const res = await local.inject({
         method: 'POST',
         url: `/api/dramas/${WS}/agent/chat`,
         payload: {
           sessionId: session.id,
-          messages: [
-            {
-              id: 'm1',
-              role: 'user',
-              parts: [{ type: 'text', text: '调整氛围' }],
-              metadata: {
-                references: [{
-                  type: 'production-node',
-                  nodeType: 'set',
-                  label: '旧货码头',
-                  entityId: 'set_001',
-                  episodeId: 'episode_001',
-                  sceneId: 'scene_001',
-                  rollId: 'roll_001',
-                }],
-              },
-            },
-            { id: 'a1', role: 'assistant', parts: [{ type: 'text', text: '已调整' }] },
-            { id: 'm2', role: 'user', parts: [{ type: 'text', text: '再暗一点' }] },
-          ],
+          messages: [{ id: 'a1', role: 'assistant', parts: [{ type: 'text', text: '客户端改写的旧消息' }] }, current],
         },
       })
       expect(res.statusCode).toBe(200)
@@ -399,9 +493,15 @@ describe('agent routes', () => {
       expect(serialized).toContain('旧货码头')
       expect(serialized).toContain('set_001')
       expect(serialized).toContain('roll_001')
+      expect(serialized).toContain('已调整')
+      expect(serialized).not.toContain('客户端改写的旧消息')
       const users = capturedPrompt.filter((message) => (message as { role?: string }).role === 'user')
       expect(JSON.stringify(users.at(-1))).toContain('再暗一点')
       expect(JSON.stringify(users.at(-1))).not.toContain('set_001')
+      expect((await local.inject({ url: messagesUrl })).json().messages.slice(0, 3)).toEqual([
+        ...existingMessages,
+        current,
+      ])
     } finally {
       await local.close()
     }
@@ -496,27 +596,24 @@ describe('agent routes', () => {
     await bare.close()
   })
 
-  test('client script tool call streams as tool-input-available without server execution', async () => {
-    // The LLM asks for read_script: it has no `execute`, so the server must
-    // pass the tool call through to the client as an input-available part —
-    // no tool output may be produced server-side.
-    const clientToolProvider = (): AgentLlmProvider => ({
+  test('read_script streams an empty document for a drama with no snapshot', async () => {
+    const scriptToolProvider = (): AgentLlmProvider => ({
       id: 'mock',
       capabilities: { models: ['mock-1'], toolCalling: true },
       model: () =>
         new MockLanguageModelV3({
-          doStream: async () => ({
+          doStream: async ({ prompt }) => ({
             stream: simulateReadableStream({
               chunks: [
-                {
+                ...(prompt.some(({ role }) => role === 'tool') ? [] : [{
                   type: 'tool-call',
                   toolCallId: 'tc-read-1',
                   toolName: 'read_script',
                   input: '{"episodeId":"episode_001"}',
-                },
+                } as const]),
                 {
                   type: 'finish',
-                  finishReason: { unified: 'tool-calls' as const, raw: 'tool-calls' },
+                  finishReason: { unified: 'stop' as const, raw: 'stop' },
                   usage: {
                     inputTokens: { total: 3, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
                     outputTokens: { total: 3, text: undefined, reasoning: undefined },
@@ -528,9 +625,9 @@ describe('agent routes', () => {
         }),
     })
     const app2 = await buildServer({
-      dbPath: join(tmp, 'client-tool.db'),
+      dbPath: join(tmp, 'script-tool.db'),
       assetStorage: createLocalObjectStorage(join(tmp, 'assets3')),
-      agentLlm: { providers: new Map([['mock', clientToolProvider()]]), defaultProvider: 'mock' },
+      agentLlm: { providers: new Map([['mock', scriptToolProvider()]]), defaultProvider: 'mock' },
     })
     await registerTestDramas(app2, [WS])
     const created = await app2.inject({ method: 'POST', url: `/api/dramas/${WS}/agent/sessions`, payload: {} })
@@ -544,8 +641,7 @@ describe('agent routes', () => {
     expect(res.headers['content-type']).toContain('text/event-stream')
     expect(res.body).toContain('tool-input-available')
     expect(res.body).toContain('read_script')
-    expect(res.body).not.toContain('tool-output')
-    expect(res.body).not.toContain('output-available')
+    expect(res.body).toContain('"type":"tool-output-available","toolCallId":"tc-read-1","output":{"episodes":[]}')
     await app2.close()
   })
 
@@ -653,5 +749,85 @@ describe('agent routes', () => {
     expect(res.statusCode).toBe(400)
     expect(res.json().error.code).toBe('INVALID_ATTACHMENT_URL')
     expect(res.headers['content-type']).not.toContain('text/event-stream')
+  })
+
+  test('工具调用继承当前 principal，不回退为固定本地用户', async () => {
+    let caller = 'alice'
+    let sourceUserId = ''
+    let toolCalls = 0
+    let identityResolutions = 0
+    const resolvedRequests: string[] = []
+    const principalProvider: PrincipalProvider = {
+      resolve: async (request) => {
+        identityResolutions++
+        resolvedRequests.push(request.url)
+        return { userId: caller, actorType: 'user', scopes: ['drama:read', 'drama:write'] }
+      },
+    }
+    const provider: AgentLlmProvider = {
+      id: 'mock',
+      capabilities: { models: ['mock-1'], toolCalling: true },
+      model: () => new MockLanguageModelV3({
+        doStream: async () => ({
+          stream: simulateReadableStream({
+            chunks: (toolCalls++ === 0 ? [
+              { type: 'tool-call', toolCallId: 'tc-upsert', toolName: 'upsert_character', input: '{"name":"身份角色"}' },
+              { type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool-calls' }, usage: { inputTokens: { total: 1, noCache: undefined, cacheRead: undefined, cacheWrite: undefined }, outputTokens: { total: 1, text: undefined, reasoning: undefined } } },
+            ] : [
+              { type: 'text-start', id: 'done' },
+              { type: 'text-delta', id: 'done', delta: '已创建' },
+              { type: 'text-end', id: 'done' },
+              { type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage: { inputTokens: { total: 1, noCache: undefined, cacheRead: undefined, cacheWrite: undefined }, outputTokens: { total: 1, text: undefined, reasoning: undefined } } },
+            ]) as V3StreamPart[],
+          }),
+        }),
+      }),
+    }
+    const local = await buildServer({
+      dbPath: join(tmp, 'principal.db'),
+      assetStorage: createLocalObjectStorage(join(tmp, 'assets-principal')),
+      agentLlm: { providers: new Map([['mock', provider]]), defaultProvider: 'mock' },
+      principalProvider,
+    })
+    try {
+      const created = await local.inject({ method: 'POST', url: '/api/dramas', payload: { name: '身份剧目' } })
+      expect(created.statusCode).toBe(201)
+      const dramaId = created.json().id
+      const session = await local.inject({ method: 'POST', url: `/api/dramas/${dramaId}/agent/sessions`, payload: {} })
+      expect(session.statusCode).toBe(200)
+      local.events.subscribe(dramaId, (event) => { sourceUserId = event.sourceUserId })
+      expect(identityResolutions).toBe(2)
+      const res = await local.inject({
+        method: 'POST', url: `/api/dramas/${dramaId}/agent/chat`,
+        payload: { sessionId: session.json().session.id, messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: '创建角色' }] }] },
+      })
+      expect(res.statusCode).toBe(200)
+      expect(sourceUserId).toBe('alice')
+      expect({ identityResolutions, resolvedRequests }).toEqual({
+        identityResolutions: 3,
+        resolvedRequests: [
+          '/api/dramas',
+          `/api/dramas/${dramaId}/agent/sessions`,
+          `/api/dramas/${dramaId}/agent/chat`,
+        ],
+      })
+      expect((await local.inject({ method: 'GET', url: `/api/dramas/${dramaId}/characters` })).json().characters[0].name).toBe('身份角色')
+      const sessionId = session.json().session.id
+      const messagesUrl = `/api/dramas/${dramaId}/agent/sessions/${sessionId}/messages`
+      const transcript = (await local.inject({ url: messagesUrl })).json().messages
+      expect(transcript).toHaveLength(2)
+      await local.db.insert(dramaMembers).values({ dramaId, userId: 'bob', role: 'editor', createdAt: Date.now() })
+      caller = 'bob'
+      expect((await local.inject({ url: messagesUrl })).statusCode).toBe(404)
+      expect((await local.inject({
+        method: 'POST',
+        url: `/api/dramas/${dramaId}/agent/chat`,
+        payload: { sessionId, messages: [{ id: 'bob-1', role: 'user', parts: [{ type: 'text', text: '继续' }] }] },
+      })).statusCode).toBe(404)
+      caller = 'alice'
+      expect((await local.inject({ url: messagesUrl })).json().messages).toEqual(transcript)
+    } finally {
+      await local.close()
+    }
   })
 })

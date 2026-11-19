@@ -86,14 +86,6 @@ export async function getAgentMessages(cfg: AgentClientConfig, sessionId: string
   return request<{ messages: UIMessage[] }>(cfg, `/sessions/${encodeURIComponent(sessionId)}/messages`)
 }
 
-export async function putAgentMessages(cfg: AgentClientConfig, sessionId: string, messages: UIMessage[]) {
-  return request<void>(cfg, `/sessions/${encodeURIComponent(sessionId)}/messages`, {
-    method: 'PUT',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ messages }),
-  })
-}
-
 /** Ask the server to summarize the stored transcript into a short AI title. */
 export async function generateAgentSessionTitle(cfg: AgentClientConfig, sessionId: string) {
   return request<{ session: AgentSessionDto }>(

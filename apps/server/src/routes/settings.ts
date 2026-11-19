@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply } from 'fastify'
-import { resolveAgentLocale } from '../i18n/locale.js'
+import { resolveAgentLocale } from '@dreamloom/agent-runtime/i18n/locale'
 import { ProviderSettingsError } from '../settings/service.js'
 
 function errorEnvelope(reply: FastifyReply, err: unknown) {

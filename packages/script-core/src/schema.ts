@@ -60,6 +60,15 @@ export function createId(prefix: string): string {
   return `${prefix}_${out}`
 }
 
+export function recoveredId(prefix: string, key: string): string {
+  let hash = 14695981039346656037n
+  for (const character of key) {
+    hash = BigInt.asUintN(64, (hash ^ BigInt(character.codePointAt(0)!)) * 1099511628211n)
+  }
+  const suffix = hash.toString(36).slice(-ID_SUFFIX_LENGTH).padStart(ID_SUFFIX_LENGTH, '0')
+  return `${prefix}_${suffix}`
+}
+
 // ─── Presentation formats ────────────────────────────────────────────────────
 
 /** 作品形态。与剧本排版格式（hollywood / asian）无关。 */

@@ -6,7 +6,7 @@ import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { createImageGenProvidersFromEnv } from '../src/imagegen/index.js'
 import { createVideoGenProvidersFromEnv } from '../src/videogen/index.js'
-import { createAgentLlmProvidersFromEnv } from '../src/agent/llm/index.js'
+import { createAgentLlmProvidersFromEnv } from '@dreamloom/agent-runtime'
 import { providerSettings } from '../src/db/schema.js'
 import { decryptSettings } from '../src/settings/crypto.js'
 

@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { isVideoGenError, VideoGenError } from '../videogen/errors.js'
 import { AgentVideoPlanner } from '../videogen/agent-planner.js'
-import { resolveAgentLocale } from '../i18n/locale.js'
+import { resolveAgentLocale } from '@dreamloom/agent-runtime/i18n/locale'
 import { proModelForProvider, VideoGenService } from '../videogen/service.js'
 
 function errorEnvelope(reply: FastifyReply, err: VideoGenError) {

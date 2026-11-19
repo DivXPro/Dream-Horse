@@ -1,9 +1,9 @@
 import { and, asc, desc, eq } from 'drizzle-orm'
 import { createId } from '@dreamloom/script-core'
 import type { UIMessage } from 'ai'
-import type { Db } from '../db/index.js'
+import { writeDbBatch, type Db } from '../db/index.js'
 import { agentMessages, agentSessions } from '../db/schema.js'
-import { SESSION_TITLE_MAX } from './session-title.js'
+import { SESSION_TITLE_MAX } from '@dreamloom/agent-runtime/agent/session-title'
 
 export type AgentSessionDto = {
   id: string
@@ -139,70 +139,81 @@ export class AgentSessionsStore {
     sessionId: string,
     patch: AgentSessionPatch,
   ): Promise<AgentSessionDto | null> {
-    const session = await this.getRow(dramaId, userId, sessionId)
-    if (!session) return null
-    const now = this.now()
-    const next = {
-      ...(patch.title !== undefined ? { title: patch.title.slice(0, SESSION_TITLE_MAX) } : {}),
-      ...(patch.pinned !== undefined ? { pinnedAt: patch.pinned ? now : null } : {}),
-      ...(patch.archived !== undefined ? { archivedAt: patch.archived ? now : null } : {}),
+    const scope = this.sessionScope(dramaId, userId, sessionId)
+    for (;;) {
+      const session = await this.getRow(dramaId, userId, sessionId)
+      if (!session) return null
+      const now = Math.max(this.now(), session.updatedAt + 1)
+      const next = {
+        ...(patch.title !== undefined ? { title: patch.title.slice(0, SESSION_TITLE_MAX) } : {}),
+        ...(patch.pinned !== undefined ? { pinnedAt: patch.pinned ? now : null } : {}),
+        ...(patch.archived !== undefined ? { archivedAt: patch.archived ? now : null } : {}),
+      }
+      if (Object.keys(next).length === 0) return toDto(session)
+      const [updated] = await this.db.update(agentSessions).set(next)
+        .where(and(scope, eq(agentSessions.updatedAt, session.updatedAt))).returning()
+      if (updated) return toDto(updated)
     }
-    if (Object.keys(next).length === 0) return toDto(session)
-    await this.db.update(agentSessions).set(next).where(eq(agentSessions.id, sessionId))
-    return { ...toDto(session), ...next }
   }
 
   /** null when the session does not exist for this user in this drama. */
   async getMessages(dramaId: string, userId: string, sessionId: string): Promise<UIMessage[] | null> {
-    const session = await this.getRow(dramaId, userId, sessionId)
-    if (!session) return null
+    return (await this.readTranscript(dramaId, userId, sessionId))?.messages ?? null
+  }
+
+  async readTranscript(dramaId: string, userId: string, sessionId: string) {
     const rows = await this.db
-      .select()
-      .from(agentMessages)
-      .where(eq(agentMessages.sessionId, sessionId))
+      .select({ version: agentSessions.updatedAt, message: agentMessages })
+      .from(agentSessions)
+      .leftJoin(agentMessages, eq(agentMessages.sessionId, agentSessions.id))
+      .where(this.sessionScope(dramaId, userId, sessionId))
       .orderBy(asc(agentMessages.createdAt))
-    return rows.map((r) => ({
+    const first = rows[0]
+    if (!first) return null
+    const messages: UIMessage[] = rows.flatMap(({ message: r }) => r ? [{
       id: r.id,
       role: r.role,
       parts: r.partsJson as UIMessage['parts'],
       ...(r.metadataJson !== null ? { metadata: r.metadataJson as UIMessage['metadata'] } : {}),
-    }))
+    }] : [])
+    return { version: first.version, messages }
   }
 
   /**
-   * Overwrite-style write-back: the web client is the source of truth for a
-   * session's messages (AI SDK `onFinish`). Returns false when the session
-   * does not exist. Auto-titles an untitled session from the first user text.
+   * Atomically replace the transcript and update session metadata.
+   * Returns false when the session does not exist in the given scope.
    */
-  async putMessages(dramaId: string, userId: string, sessionId: string, messages: UIMessage[]): Promise<boolean> {
-    const session = await this.getRow(dramaId, userId, sessionId)
-    if (!session) return false
-    const now = this.now()
-    // 顺序写(无显式事务):drizzle 的事务回调在 better-sqlite3 下必须同步、
-    // 在 Postgres 下必须异步,无可移植形态,故摊平为逐条 await + 单语句批量插入。
-    // 崩溃窗口自愈:客户端持有全量 transcript,下次 onFinish 写回即覆盖修复;
-    // SaaS 落地时如需强原子性,在 Postgres 适配层包回异步事务。
-    await this.db.delete(agentMessages).where(eq(agentMessages.sessionId, sessionId))
-    if (messages.length > 0) {
-      await this.db.insert(agentMessages).values(
-        messages.map((m, i) => ({
-          id: m.id,
-          sessionId,
-          role: m.role as 'user' | 'assistant' | 'system',
-          partsJson: m.parts,
-          metadataJson: m.metadata ?? null,
-          createdAt: now + i, // preserve order on identical-ms writes
-        })),
-      )
+  async putMessages(dramaId: string, userId: string, sessionId: string, messages: UIMessage[], version?: number): Promise<boolean> {
+    const scope = this.sessionScope(dramaId, userId, sessionId)
+    for (;;) {
+      const session = await this.getRow(dramaId, userId, sessionId)
+      if (!session || (version !== undefined && session.updatedAt !== version)) return false
+      const now = Math.max(this.now(), session.updatedAt + 1)
+      const updateVersion = this.db.update(agentSessions).set({ updatedAt: now })
+        .where(and(scope, eq(agentSessions.updatedAt, session.updatedAt)))
+        .returning({ id: agentSessions.id })
+      const saved = await writeDbBatch(this.db, updateVersion, [
+        this.db.delete(agentMessages).where(eq(agentMessages.sessionId, sessionId)),
+        ...(messages.length ? [this.db.insert(agentMessages).values(
+          messages.map((message, index) => ({
+            id: message.id,
+            sessionId,
+            role: message.role,
+            partsJson: message.parts,
+            metadataJson: message.metadata ?? null,
+            createdAt: now + index,
+          })),
+        )] : []),
+        ...(session.title === '' ? [
+          this.db.update(agentSessions).set({ title: deriveTitle(messages) }).where(and(scope, eq(agentSessions.title, ''))),
+        ] : []),
+      ])
+      if (saved || version !== undefined) return saved
     }
-    await this.db
-      .update(agentSessions)
-      .set({
-        ...(session.title === '' ? { title: deriveTitle(messages) } : {}),
-        updatedAt: now,
-      })
-      .where(eq(agentSessions.id, sessionId))
-    return true
+  }
+
+  private sessionScope(dramaId: string, userId: string, sessionId: string) {
+    return and(eq(agentSessions.dramaId, dramaId), eq(agentSessions.userId, userId), eq(agentSessions.id, sessionId))
   }
 
   private async getRow(dramaId: string, userId: string, sessionId: string): Promise<SessionRow | undefined> {
@@ -210,13 +221,7 @@ export class AgentSessionsStore {
       await this.db
         .select()
         .from(agentSessions)
-        .where(
-          and(
-            eq(agentSessions.dramaId, dramaId),
-            eq(agentSessions.userId, userId),
-            eq(agentSessions.id, sessionId),
-          ),
-        )
+        .where(this.sessionScope(dramaId, userId, sessionId))
     )[0]
   }
 }

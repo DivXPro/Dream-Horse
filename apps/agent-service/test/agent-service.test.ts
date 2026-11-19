@@ -1,0 +1,373 @@
+import { execFileSync } from 'node:child_process'
+import { generateKeyPairSync } from 'node:crypto'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { simulateReadableStream } from 'ai'
+import { MockLanguageModelV3 } from 'ai/test'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js'
+import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import type { OAuthClientInformationMixed, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js'
+import { AGENT_DELEGATION_HEADER, createAgentDelegationSigner } from '@dreamloom/agent-runtime/delegation'
+import { createMcpCredentialFetch, issueMcpCredentials } from '@dreamloom/agent-runtime/mcp-credentials'
+import type { McpCredentials } from '@dreamloom/agent-runtime/mcp-credentials'
+import { AgentSessionsStore } from '@dreamloom/server/src/agent/sessions.js'
+import { dramaMembers } from '@dreamloom/server/src/db/schema.js'
+import { buildServer } from '@dreamloom/server/src/server.js'
+import { createLocalObjectStorage } from '@dreamloom/server/src/storage/local.js'
+import { registerDrama } from '@dreamloom/server/src/tenancy.js'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
+import type { FastifyInstance } from 'fastify'
+import { buildAgentService } from '../src/runtime.js'
+
+const keys = generateKeyPairSync('ed25519')
+const sign = createAgentDelegationSigner(keys.privateKey)
+const drama = '/api/dramas/shared'
+const publicOrigin = 'https://dreamloom.example'
+const alice = { 'x-test-user': 'alice' }
+const bob = { 'x-test-user': 'bob' }
+const usage = {
+  inputTokens: { total: 1, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+  outputTokens: { total: 1, text: undefined, reasoning: undefined },
+}
+type StreamPart = Awaited<ReturnType<MockLanguageModelV3['doStream']>>['stream'] extends ReadableStream<infer Part> ? Part : never
+let directory: string
+let system: FastifyInstance
+let worker: FastifyInstance
+let systemOrigin: string
+let workerOrigin: string
+
+const model = new MockLanguageModelV3({
+  doGenerate: async () => ({
+    content: [{ type: 'text', text: '远程标题' }],
+    finishReason: { unified: 'stop', raw: 'stop' },
+    usage,
+    warnings: [],
+  }),
+  doStream: async ({ prompt }) => ({
+    stream: simulateReadableStream<StreamPart>({
+      chunks: prompt.some(({ role }) => role === 'tool') ? [
+        { type: 'text-start', id: 'text' },
+        { type: 'text-delta', id: 'text', delta: '远程回复' },
+        { type: 'text-end', id: 'text' },
+        { type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage },
+      ] : [
+        { type: 'tool-call', toolCallId: 'catalog', toolName: 'list_assets', input: '{}' },
+        { type: 'tool-call', toolCallId: 'characters', toolName: 'list_characters', input: '{}' },
+        { type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool_calls' }, usage },
+      ],
+    }),
+  }),
+})
+
+beforeAll(async () => {
+  directory = await mkdtemp(join(tmpdir(), 'dreamloom-agent-service-'))
+  worker = buildAgentService({
+    systemOrigin: () => new URL(systemOrigin),
+    delegationPublicKey: keys.publicKey,
+    providers: () => ({
+      defaultProvider: 'remote-test',
+      providers: new Map([['remote-test', {
+        id: 'remote-test', capabilities: { models: ['remote-model'], toolCalling: true }, model: () => model,
+      }]]),
+    }),
+  })
+  workerOrigin = await worker.listen({ port: 0, host: '127.0.0.1' })
+  system = await buildServer({
+    dbPath: ':memory:',
+    assetStorage: createLocalObjectStorage(directory),
+    remoteAgent: { origin: new URL(workerOrigin), privateKey: keys.privateKey },
+    mcpOAuthOrigin: publicOrigin,
+    principalProvider: {
+      resolve: async (request) => {
+        const id = request.headers['x-test-user']
+        if (typeof id !== 'string') throw Object.assign(new Error('test identity required'), { statusCode: 401 })
+        return { userId: id, actorType: 'user', scopes: ['drama:read', 'drama:write'] }
+      },
+    },
+  })
+  await registerDrama(system.db, 'shared', 'Shared', 'alice')
+  await registerDrama(system.db, 'other', 'Other', 'alice')
+  await system.db.insert(dramaMembers).values({ dramaId: 'shared', userId: 'bob', role: 'editor', createdAt: 1 })
+  await system.db.insert(dramaMembers).values({ dramaId: 'shared', userId: 'viewer', role: 'viewer', createdAt: 1 })
+  systemOrigin = await system.listen({ port: 0, host: '127.0.0.1' })
+})
+
+afterAll(async () => {
+  await Promise.all([system?.close(), worker?.close()])
+  if (directory) await rm(directory, { recursive: true, force: true })
+})
+
+async function createSession() {
+  const response = await system.inject({ method: 'POST', url: `${drama}/agent/sessions`, headers: alice })
+  expect(response.statusCode).toBe(200)
+  return response.json().session as { id: string; provider: string; model: string }
+}
+
+function userMessage(id: string) {
+  return { id, role: 'user', parts: [{ type: 'text', text: '读取资产和角色' }] }
+}
+
+test('proxies remote providers, executes existing tools over HTTP and persists before SSE completes', async () => {
+  const providers = await system.inject({ url: `${drama}/agent/providers`, headers: alice })
+  expect(providers.json().defaultProvider).toBe('remote-test')
+  const session = await createSession()
+  expect(session).toMatchObject({ provider: 'remote-test', model: 'remote-model' })
+  const response = await fetch(`${systemOrigin}${drama}/agent/chat`, {
+    method: 'POST',
+    headers: { ...alice, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      sessionId: session.id, userId: 'bob', messages: [userMessage('remote-turn')],
+    }),
+  })
+  expect(response.status).toBe(200)
+  expect(response.headers.get('content-type')).toContain('text/event-stream')
+  const stream = await response.text()
+  expect(stream).toContain('tool-output-available')
+  expect(stream).toContain('远程回复')
+  expect(stream).toContain('"type":"finish"')
+  expect(stream).toContain('"assets":[]')
+  expect(stream).toContain('"characters":[]')
+  const messagesUrl = `${drama}/agent/sessions/${session.id}/messages`
+  const saved = await system.inject({ url: messagesUrl, headers: alice })
+  expect(saved.json().messages).toMatchObject([userMessage('remote-turn'), { role: 'assistant' }])
+  expect((await system.inject({ url: messagesUrl, headers: bob })).statusCode).toBe(404)
+  expect((await system.inject({
+    method: 'POST', url: `${drama}/agent/chat`, headers: bob,
+    payload: { sessionId: session.id, messages: [userMessage('foreign-turn')] },
+  })).statusCode).toBe(404)
+  expect((await system.inject({ url: `${drama}/agent/asset-catalog`, headers: alice })).statusCode).toBe(404)
+  const title = await system.inject({ method: 'POST', url: `${drama}/agent/sessions/${session.id}/title`, headers: alice })
+  expect(title.json().session.title).toBe('远程标题')
+})
+
+test('rejects missing, expired and out-of-scope delegation and prevents stale transcript replacement', async () => {
+  const session = await createSession()
+  const messagesUrl = `${drama}/agent/sessions/${session.id}/messages`
+  const scope = { dramaId: 'shared', userId: 'alice', sessionId: session.id }
+  const get = (url: string, token: string) => system.inject({ url, headers: { [AGENT_DELEGATION_HEADER]: token } })
+  const untrusted = await fetch(`${workerOrigin}/internal/agent/chat`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+  })
+  expect(untrusted.status).toBe(401)
+  const token = sign('app-api', scope)
+  const tampered = token.replace(/^./, (first) => first === 'A' ? 'B' : 'A')
+  expect((await get(`${drama}/characters`, tampered)).statusCode).toBe(401)
+  expect((await get(`${drama}/characters`, sign('app-api', scope, Date.now() - 3_600_000))).statusCode).toBe(401)
+  expect((await get(`${drama}/characters`, sign('chat', scope))).statusCode).toBe(401)
+  expect((await get('/api/dramas/other/characters', token)).statusCode).toBe(403)
+  expect((await get(`${drama}/agent/sessions/another/messages`, token)).statusCode).toBe(403)
+  expect((await get(`${drama}/agent/sessions`, token)).statusCode).toBe(403)
+  expect((await get(messagesUrl, sign('app-api', { ...scope, userId: 'bob' }))).statusCode).toBe(404)
+  const revokedWrite = await system.inject({
+    method: 'PUT', url: `${drama}/preferences/blocked`,
+    headers: { [AGENT_DELEGATION_HEADER]: sign('app-api', { ...scope, userId: 'viewer' }) },
+    payload: { value: 'blocked' },
+  })
+  expect(revokedWrite.statusCode).toBe(403)
+  expect(revokedWrite.json().error.code).toBe('DRAMA_WRITE_FORBIDDEN')
+  const before = await get(messagesUrl, token)
+  const update = (messageId: string, version?: string) => system.inject({
+    method: 'PUT', url: messagesUrl,
+    headers: { [AGENT_DELEGATION_HEADER]: token, ...(version ? { 'if-match': version } : {}) },
+    payload: { messages: [userMessage(messageId)] },
+  })
+  expect(typeof before.headers.etag).toBe('string')
+  expect((await update('no-condition')).statusCode).toBe(428)
+  expect((await update('first-condition', before.headers.etag as string)).statusCode).toBe(204)
+  expect((await update('stale-condition', before.headers.etag as string)).statusCode).toBe(412)
+  expect((await get(messagesUrl, token)).json().messages).toEqual([userMessage('first-condition')])
+})
+
+function mcpRequest(path: string, method: string, params?: object, token?: string, headers?: HeadersInit) {
+  return fetch(`${systemOrigin}${path}`, {
+    method: 'POST',
+    headers: {
+      accept: 'application/json, text/event-stream',
+      'content-type': 'application/json',
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...headers,
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+  })
+}
+
+test('MCP lists registered tools and executes validated writes through the existing HTTP routes', async () => {
+  const { id: sessionId } = await createSession()
+  const path = `${drama}/agent/sessions/${sessionId}/mcp`
+  const keyFile = join(directory, 'private.pem')
+  await writeFile(keyFile, keys.privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 })
+  const token = execFileSync('pnpm', ['--silent', 'agent:mcp-token', 'shared', sessionId, 'alice'], {
+    cwd: fileURLToPath(new URL('../../server', import.meta.url)),
+    env: { ...process.env, AGENT_DELEGATION_PRIVATE_KEY_FILE: keyFile },
+    encoding: 'utf8',
+  }).trim()
+  const initialize = await mcpRequest(path, 'initialize', {
+    protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'integration-test', version: '1' },
+  }, token)
+  expect(initialize.status).toBe(200)
+  expect(initialize.headers.get('mcp-session-id')).toBeNull()
+  expect((await initialize.json()).result.capabilities).toHaveProperty('tools')
+  const client = new Client({ name: 'integration-test', version: '1' })
+  const transport = new StreamableHTTPClientTransport(new URL(path, systemOrigin), {
+    requestInit: { headers: { authorization: `Bearer ${token}` } },
+  })
+  await client.connect(transport)
+  try {
+    expect((await client.listTools()).tools).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: 'list_props', annotations: { readOnlyHint: true } }),
+      expect.objectContaining({ name: 'upsert_prop', inputSchema: expect.objectContaining({ type: 'object' }) }),
+      expect.objectContaining({ name: 'read_script' }),
+    ]))
+    expect(await client.callTool({ name: 'upsert_prop', arguments: { name: 42 } })).toMatchObject({ isError: true })
+    expect(await client.callTool({ name: 'upsert_prop', arguments: { name: 'MCP lantern' } }))
+      .toMatchObject({ structuredContent: { prop: { name: 'MCP lantern' } } })
+  } finally {
+    await client.close()
+  }
+  const props = await system.inject({ url: `${drama}/props`, headers: alice })
+  expect(props.json().props).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'MCP lantern' })]))
+  const messages = await system.inject({ url: `${drama}/agent/sessions/${sessionId}/messages`, headers: alice })
+  expect(messages.json().messages).toEqual([])
+})
+
+test('MCP requires a purpose-bound grant and enforces session ownership and viewer permissions', async () => {
+  const { id: sessionId } = await createSession()
+  const scope = { dramaId: 'shared', userId: 'alice', sessionId }
+  const path = `${drama}/agent/sessions/${sessionId}/mcp`
+  const token = sign('mcp-client', scope)
+  expect((await mcpRequest(path, 'tools/list')).status).toBe(401)
+  expect((await mcpRequest(path, 'tools/list', {}, sign('app-api', scope))).status).toBe(401)
+  expect((await mcpRequest(path, 'tools/list', {}, sign('mcp-client', scope, Date.now() - 3_600_000))).status).toBe(401)
+  expect((await mcpRequest(path.replace('/shared/', '/other/'), 'tools/list', {}, token)).status).toBe(403)
+  expect((await mcpRequest(path.replace(sessionId, 'other-session'), 'tools/list', {}, token)).status).toBe(403)
+  expect((await mcpRequest(path, 'tools/list', {}, sign('mcp-client', { ...scope, userId: 'bob' }))).status).toBe(404)
+  expect((await mcpRequest(path, 'tools/list', {}, token, { origin: 'https://external.example' })).status).toBe(403)
+  expect((await system.inject({
+    url: `${drama}/props`, headers: { [AGENT_DELEGATION_HEADER]: token },
+  })).statusCode).toBe(401)
+  expect((await system.inject({
+    url: `${drama}/agent/sessions/${sessionId}/messages`,
+    headers: { [AGENT_DELEGATION_HEADER]: sign('mcp-app-api', scope) },
+  })).statusCode).toBe(403)
+  const internal = await fetch(`${workerOrigin}/internal/agent/mcp`, {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: '{}',
+  })
+  expect(internal.status).toBe(401)
+
+  const { id: viewerSessionId } = await new AgentSessionsStore(system.db).create('shared', 'viewer')
+  const viewerPath = `${drama}/agent/sessions/${viewerSessionId}/mcp`
+  const viewerToken = sign('mcp-client', { dramaId: 'shared', userId: 'viewer', sessionId: viewerSessionId })
+  const read = await mcpRequest(viewerPath, 'tools/call', { name: 'list_props' }, viewerToken)
+  expect((await read.json()).result.structuredContent).toMatchObject({ props: expect.any(Array) })
+  const write = await mcpRequest(viewerPath, 'tools/call', { name: 'upsert_prop', arguments: { name: 'Blocked' } }, viewerToken)
+  expect((await write.json()).result.isError).toBe(true)
+})
+
+test('an MCP SDK client shares one automatic refresh across concurrent calls', async () => {
+  const { id: sessionId } = await createSession()
+  const mcpUrl = new URL(`${drama}/agent/sessions/${sessionId}/mcp`, systemOrigin)
+  const issued = await issueMcpCredentials(mcpUrl, async (input, init) => {
+    const headers = new Headers(init?.headers)
+    headers.set('x-test-user', 'alice')
+    return fetch(input, { ...init, headers })
+  })
+  const rotations: McpCredentials[] = []
+  const authorizedFetch = createMcpCredentialFetch({
+    mcpUrl,
+    credentials: issued,
+    onCredentialsChanged: async credentials => { rotations.push(credentials) },
+  })
+  const client = new Client({ name: 'automatic-refresh-test', version: '1' })
+  const transport = new StreamableHTTPClientTransport(mcpUrl, { fetch: authorizedFetch })
+  const clock = vi.spyOn(Date, 'now')
+  await client.connect(transport)
+  try {
+    expect(rotations).toHaveLength(0)
+    clock.mockReturnValue(issued.accessTokenExpiresAt + 1)
+    const [tools, result] = await Promise.all([
+      client.listTools(),
+      client.callTool({ name: 'list_props' }),
+    ])
+    expect(tools.tools).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'list_props' })]))
+    expect(result).toMatchObject({ structuredContent: { props: expect.any(Array) } })
+    expect(rotations).toHaveLength(1)
+    expect(rotations[0]?.refreshToken).not.toBe(issued.refreshToken)
+    await expect(authorizedFetch(new URL('/api/health', mcpUrl))).rejects.toThrow('configured MCP endpoint')
+  } finally {
+    clock.mockRestore()
+    await client.close()
+  }
+})
+
+test('an MCP SDK client discovers OAuth, confirms a session, and refreshes before continuing tool calls', async () => {
+  const { id: sessionId } = await new AgentSessionsStore(system.db).create('shared', 'viewer')
+  const resource = new URL(`${drama}/agent/sessions/${sessionId}/mcp`, publicOrigin)
+  const redirectUrl = 'http://127.0.0.1:49152/callback'
+  const identity = { 'x-test-user': 'viewer' }
+  const sdkFetch: typeof fetch = (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input)
+    expect(url.origin).toBe(publicOrigin)
+    return fetch(new URL(url.pathname + url.search, systemOrigin), init)
+  }
+  let registration: OAuthClientInformationMixed | undefined
+  let tokens: OAuthTokens | undefined
+  let authorizationUrl: URL | undefined
+  let verifier = ''
+  const authProvider: OAuthClientProvider = {
+    redirectUrl,
+    clientMetadata: {
+      client_name: 'DreamLoom integration test',
+      redirect_uris: [redirectUrl],
+      grant_types: ['authorization_code', 'refresh_token'],
+      token_endpoint_auth_method: 'none',
+    },
+    state: () => 'sdk-client-state',
+    clientInformation: () => registration,
+    saveClientInformation: (value) => { registration = value },
+    tokens: () => tokens,
+    saveTokens: (value) => { tokens = value },
+    redirectToAuthorization: (url) => { authorizationUrl = url },
+    saveCodeVerifier: (value) => { verifier = value },
+    codeVerifier: () => verifier,
+  }
+  const initial = new StreamableHTTPClientTransport(resource, { authProvider, fetch: sdkFetch })
+  const firstClient = new Client({ name: 'oauth-test', version: '1' })
+  await expect(firstClient.connect(initial)).rejects.toBeInstanceOf(UnauthorizedError)
+  expect(authorizationUrl?.searchParams.get('resource')).toBe(resource.href)
+
+  const approval = await sdkFetch(authorizationUrl!, { headers: identity })
+  expect(approval.status).toBe(200)
+  const ticket = /name="ticket" value="([^"]+)"/.exec(await approval.text())?.[1]
+  expect(ticket).toBeTruthy()
+  const confirmation = await sdkFetch(new URL('/oauth/authorize', publicOrigin), {
+    method: 'POST', redirect: 'manual', headers: { ...identity, origin: publicOrigin },
+    body: new URLSearchParams({ ticket: ticket!, decision: 'allow' }),
+  })
+  expect(confirmation.status).toBe(303)
+  const callback = new URL(confirmation.headers.get('location')!)
+  expect(callback.searchParams.get('state')).toBe('sdk-client-state')
+  await initial.finishAuth(callback.searchParams.get('code')!)
+  const refreshToken = tokens?.refresh_token
+  expect(refreshToken).toBeTruthy()
+
+  const client = new Client({ name: 'oauth-test', version: '1' })
+  const transport = new StreamableHTTPClientTransport(resource, { authProvider, fetch: sdkFetch })
+  await client.connect(transport)
+  const clock = vi.spyOn(Date, 'now')
+  try {
+    expect((await client.listTools()).tools).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'list_props' })]))
+    expect(await client.callTool({ name: 'upsert_prop', arguments: { name: 'Blocked OAuth write' } }))
+      .toMatchObject({ isError: true })
+    clock.mockReturnValue(Date.now() + 16 * 60_000)
+    expect(await client.callTool({ name: 'list_props' })).toMatchObject({ structuredContent: { props: expect.any(Array) } })
+    expect(tokens?.refresh_token).toBeTruthy()
+    expect(tokens?.refresh_token).not.toBe(refreshToken)
+  } finally {
+    clock.mockRestore()
+    await client.close()
+  }
+})

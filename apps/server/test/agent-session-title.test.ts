@@ -4,7 +4,7 @@ import {
   conversationExcerpt,
   normalizeSessionTitle,
   SESSION_TITLE_MAX,
-} from '../src/agent/session-title.js'
+} from '@dreamloom/agent-runtime/agent/session-title'
 
 function message(role: 'user' | 'assistant', text: string, id = text): UIMessage {
   return { id, role, parts: [{ type: 'text', text }] }

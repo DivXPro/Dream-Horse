@@ -1,0 +1,35 @@
+const read = new Set([
+  '/snapshot', '/updates', '/preferences',
+  '/image-gen/providers', '/video-gen/providers',
+  '/image-gen/jobs/:id', '/video-gen/jobs/:id',
+  '/agent/asset-catalog',
+  '/agent/sessions/:sessionId/messages',
+  '/agent/sessions/:sessionId/attachments',
+  '/agent/sessions/:sessionId/attachments/:attachmentId/content',
+])
+const put = new Set(['/preferences/:key', '/agent/sessions/:sessionId/messages'])
+const remove = new Set<string>()
+
+for (const collection of ['/characters', '/characters/relations', '/sets', '/sets/relations', '/props', '/worldbuilding-settings']) {
+  read.add(collection)
+  put.add(`${collection}/:id`)
+  remove.add(`${collection}/:id`)
+}
+
+const methods: Record<string, ReadonlySet<string>> = {
+  GET: read,
+  PUT: put,
+  DELETE: remove,
+  POST: new Set(['/updates', '/history/batches', '/image-gen/jobs', '/video-gen/jobs']),
+}
+
+export const agentMcpRoute = '/api/dramas/:dramaId/agent/sessions/:sessionId/mcp'
+export const agentMcpCredentialsRoute = `${agentMcpRoute}/credentials`
+export const agentMcpRefreshRoute = `${agentMcpCredentialsRoute}/refresh`
+
+export function isDelegatedAgentRoute(method: string, route: string | undefined, mcp = false): boolean {
+  const prefix = '/api/dramas/:dramaId'
+  return !!route?.startsWith(`${prefix}/`)
+    && (!mcp || route !== `${prefix}/agent/sessions/:sessionId/messages`)
+    && (methods[method]?.has(route.slice(prefix.length)) ?? false)
+}

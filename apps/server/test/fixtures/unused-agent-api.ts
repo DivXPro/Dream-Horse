@@ -1,9 +1,7 @@
-import type { AgentApi } from '../../src/agent/tools/api.js'
+import type { AgentApi } from '@dreamloom/agent-runtime'
 
 /**
- * Stub for tests of tools that never touch the AgentApi port (the legacy
- * drizzle-direct tools). Required by AgentToolContext typing; any actual
- * call fails loudly instead of silently passing.
+ * Stub for tests of tools that do not call the AgentApi port.
  */
 export const unusedAgentApi: AgentApi = new Proxy({} as AgentApi, {
   get: () => () => {

@@ -1,15 +1,14 @@
 import { tool } from 'ai'
 import type { Tool } from 'ai'
 import { z } from 'zod'
-import { decodeUtf8Attachment } from '../attachments/content.js'
-import { hasValidImageSignature } from '../attachments/content.js'
+import { decodeUtf8Attachment, hasValidImageSignature } from '../attachments/content.js'
 import type { OcrManager } from '../attachments/ocr/manager.js'
 import { extractPdfText } from '../attachments/pdf.js'
-import type { AgentAttachmentService } from '../attachments/service.js'
-import type { AgentAttachment, AttachmentScope } from '../attachments/types.js'
 import type { AgentLocale } from '../../i18n/locale.js'
 import { pick } from '../../i18n/localized.js'
 import type { LocalizedText } from '../../i18n/localized.js'
+import { apiValue } from './api.js'
+import type { AgentApi } from './api.js'
 
 
 /**
@@ -46,20 +45,13 @@ function ocrErrorResult(error: unknown, locale: AgentLocale): { code: string; me
   return error instanceof Error ? ocrErrorResults(locale)[error.name] : undefined
 }
 
-/** Metadata DTO only — storageKey stays server-internal, never exposed to the model. */
-function toToolDto(attachment: AgentAttachment) {
-  const { id, originalName, mimeType, sizeBytes, createdAt } = attachment
-  return { id, originalName, mimeType, sizeBytes, createdAt }
-}
-
 /**
  * Read-only session attachment tools: metadata listing and decoded text reads
- * scoped to the current chat session. All access goes through the attachment
- * service (ownership enforced there); nothing writes DB or objects.
+ * scoped to the current chat session.
  */
 export function attachmentTools(ctx: {
-  service: AgentAttachmentService
-  scope: AttachmentScope
+  agentApi: Pick<AgentApi, 'listAttachments' | 'readAttachmentContent'>
+  sessionId: string
   ocr: OcrManager
   /** 工具文案语言;缺省 zh-CN(测试直连本工厂时省略)。 */
   locale?: AgentLocale
@@ -83,7 +75,13 @@ export function attachmentTools(ctx: {
     list_session_attachments: tool({
       description: pick(descriptions.list_session_attachments!, locale),
       inputSchema: z.object({}),
-      execute: async () => ({ attachments: (await ctx.service.list(ctx.scope)).map(toToolDto) }),
+      execute: async () => {
+        const attachments = apiValue(await ctx.agentApi.listAttachments(ctx.sessionId), locale)
+        return {
+          attachments: attachments.map(({ id, originalName, mimeType, sizeBytes, createdAt }) =>
+            ({ id, originalName, mimeType, sizeBytes, createdAt })),
+        }
+      },
     }),
     read_attachment: tool({
       description: pick(descriptions.read_attachment!, locale),
@@ -93,7 +91,8 @@ export function attachmentTools(ctx: {
         length: z.number().int().min(1).max(32000).default(12000),
       }),
       execute: async ({ attachmentId, offset, length }) => {
-        const { attachment, data } = await ctx.service.read(ctx.scope, attachmentId)
+        const attachment = apiValue(await ctx.agentApi.readAttachmentContent(ctx.sessionId, attachmentId), locale)
+        const { data } = attachment
         let decoded = decodeUtf8Attachment(attachment, data)
         let failedPages: number[] | undefined
         if (decoded === null && attachment.mimeType === 'application/pdf') {
@@ -125,8 +124,8 @@ export function attachmentTools(ctx: {
         attachmentId: z.string(),
       }),
       execute: async ({ attachmentId }) => {
-        const { attachment, data } = await ctx.service.read(ctx.scope, attachmentId)
-        if (!attachment.mimeType.startsWith('image/') || !hasValidImageSignature(data)) {
+        const { mimeType, data } = apiValue(await ctx.agentApi.readAttachmentContent(ctx.sessionId, attachmentId), locale)
+        if (!mimeType.startsWith('image/') || !hasValidImageSignature(data)) {
           return { code: 'ATTACHMENT_IMAGE_UNSUPPORTED', attachmentId }
         }
         try {

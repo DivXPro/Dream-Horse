@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import http from 'node:http'
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
-import { provisionTesseract, tempArchiveName } from '../src/agent/attachments/ocr/provision.js'
-import type { OcrConfig } from '../src/agent/attachments/ocr/types.js'
+import { provisionTesseract, tempArchiveName } from '@dreamloom/agent-runtime/agent/attachments/ocr/provision'
+import type { OcrConfig } from '@dreamloom/agent-runtime/agent/attachments/ocr/types'
 
 let server: http.Server
 let baseUrl: string

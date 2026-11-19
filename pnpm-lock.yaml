@@ -71,6 +71,34 @@ importers:
         specifier: ^3.0.0
         version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.1)(jiti@2.7.0)(jsdom@26.1.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1)
 
+  apps/agent-service:
+    dependencies:
+      '@dreamloom/agent-runtime':
+        specifier: workspace:*
+        version: link:../../packages/agent-runtime
+      '@modelcontextprotocol/sdk':
+        specifier: 1.30.0
+        version: 1.30.0(zod@3.25.76)
+      ai:
+        specifier: ^7.0.99
+        version: 7.0.99(zod@3.25.76)
+      fastify:
+        specifier: ^5.0.0
+        version: 5.12.1
+      tsx:
+        specifier: ^4.0.0
+        version: 4.23.12
+    devDependencies:
+      '@dreamloom/server':
+        specifier: workspace:*
+        version: link:../server
+      typescript:
+        specifier: ^5.8.0
+        version: 5.9.3
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.1)(jiti@2.7.0)(jsdom@26.1.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1)
+
   apps/desktop:
     dependencies:
       '@dreamloom/server':
@@ -134,18 +162,15 @@ importers:
 
   apps/server:
     dependencies:
-      '@ai-sdk/anthropic':
-        specifier: ^4.0.53
-        version: 4.0.53(zod@3.25.76)
-      '@ai-sdk/openai-compatible':
-        specifier: ^3.0.48
-        version: 3.0.48(zod@3.25.76)
       '@aws-sdk/client-s3':
         specifier: ^3.1127.0
         version: 3.1127.0
       '@aws-sdk/s3-request-presigner':
         specifier: ^3.1127.0
         version: 3.1127.0
+      '@dreamloom/agent-runtime':
+        specifier: workspace:*
+        version: link:../../packages/agent-runtime
       '@dreamloom/script-core':
         specifier: workspace:*
         version: link:../../packages/script-core
@@ -170,12 +195,6 @@ importers:
       image-size:
         specifier: ^2.0.0
         version: 2.0.2
-      pdfjs-dist:
-        specifier: ^6.4.299
-        version: 6.4.299
-      yaml:
-        specifier: ^2.4.2
-        version: 2.9.1
       zod:
         specifier: ^3.24.0
         version: 3.25.76
@@ -367,6 +386,9 @@ importers:
         specifier: ^1.4.0
         version: 1.4.0
     devDependencies:
+      '@dreamloom/agent-runtime':
+        specifier: workspace:*
+        version: link:../../packages/agent-runtime
       '@dreamloom/server':
         specifier: workspace:*
         version: link:../server
@@ -397,6 +419,43 @@ importers:
       vite:
         specifier: ^7.0.0
         version: 7.3.6(@types/node@22.20.1)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1)
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.1)(jiti@2.7.0)(jsdom@26.1.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1)
+
+  packages/agent-runtime:
+    dependencies:
+      '@ai-sdk/anthropic':
+        specifier: ^4.0.53
+        version: 4.0.53(zod@3.25.76)
+      '@ai-sdk/openai-compatible':
+        specifier: ^3.0.48
+        version: 3.0.48(zod@3.25.76)
+      '@dreamloom/script-core':
+        specifier: workspace:*
+        version: link:../script-core
+      '@napi-rs/canvas':
+        specifier: ^1.0.13
+        version: 1.0.13
+      ai:
+        specifier: ^7.0.99
+        version: 7.0.99(zod@3.25.76)
+      image-size:
+        specifier: ^2.0.0
+        version: 2.0.2
+      pdfjs-dist:
+        specifier: ^6.4.299
+        version: 6.4.299
+      yaml:
+        specifier: ^2.4.2
+        version: 2.9.1
+      zod:
+        specifier: ^3.24.0
+        version: 3.25.76
+    devDependencies:
+      typescript:
+        specifier: ^5.8.0
+        version: 5.9.3
       vitest:
         specifier: ^3.0.0
         version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.1)(jiti@2.7.0)(jsdom@26.1.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1)

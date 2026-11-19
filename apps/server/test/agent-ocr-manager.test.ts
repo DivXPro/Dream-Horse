@@ -4,9 +4,9 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { OcrManager } from '../src/agent/attachments/ocr/manager.js'
-import type { OcrConfig } from '../src/agent/attachments/ocr/types.js'
-import { extractPdfText } from '../src/agent/attachments/pdf.js'
+import { OcrManager } from '@dreamloom/agent-runtime/agent/attachments/ocr/manager'
+import type { OcrConfig } from '@dreamloom/agent-runtime/agent/attachments/ocr/types'
+import { extractPdfText } from '@dreamloom/agent-runtime/agent/attachments/pdf'
 import { pdfPages } from './fixtures/pdf.js'
 
 const dirs: string[] = []

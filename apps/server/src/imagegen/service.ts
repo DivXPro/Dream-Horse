@@ -6,7 +6,7 @@ import {
   AVATAR_COMPOSITION_NOTE,
   IMAGE_BRIEF_LABELS,
   composePromptLanguage,
-} from '../i18n/content-prompt.js'
+} from '@dreamloom/agent-runtime/i18n/content-prompt'
 import { imageGenJobs, assets } from '../db/schema.js'
 import type { EventBus } from '../realtime/event-bus.js'
 import type { AssetType } from '../storage/assets.js'

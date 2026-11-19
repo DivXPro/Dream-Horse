@@ -6,8 +6,8 @@ import {
   commonTesseractCandidates,
   findExecutable,
   resolveTesseractLang,
-} from '../src/agent/attachments/ocr/discovery.js'
-import { createTesseractEngine, tesseractEnv, tesseractLanguages } from '../src/agent/attachments/ocr/tesseract.js'
+} from '@dreamloom/agent-runtime/agent/attachments/ocr/discovery'
+import { createTesseractEngine, tesseractEnv, tesseractLanguages } from '@dreamloom/agent-runtime/agent/attachments/ocr/tesseract'
 
 const dirs: string[] = []
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })

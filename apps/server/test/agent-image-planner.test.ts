@@ -18,7 +18,7 @@ import { createLocalObjectStorage } from '../src/storage/local.js'
 import { AgentImagePlanner } from '../src/imagegen/agent-planner.js'
 import { ImageGenService } from '../src/imagegen/service.js'
 import { defaultLookId, defaultReferenceAssetRowId } from '../src/entities/looks.js'
-import type { AgentLlmProvider } from '../src/agent/llm/types.js'
+import type { AgentLlmProvider } from '@dreamloom/agent-runtime'
 import type { ImageGenProvider } from '../src/imagegen/types.js'
 
 const WS = 'drama_agent_img'

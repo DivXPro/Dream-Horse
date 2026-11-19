@@ -1,11 +1,11 @@
 import {
-  attachPersistence,
   createEpisode,
   createHttpAssetStore,
   createHttpEntityStore,
   createHttpDramaStore,
   createDramaSession,
   restoreDrama,
+  snapshotRowFromSession,
 } from '@dreamloom/script-core'
 import type {
   AssetStore,
@@ -22,6 +22,7 @@ import { HistoryRecorder } from './agent/history/recorder.js'
 import { appConfig } from './config.js'
 import { getDrama } from './dramas/api.js'
 import { getI18n } from './i18n/index.js'
+import { attachScriptSync } from './script-sync.js'
 
 export type AppBoot = {
   dramaId: string
@@ -31,6 +32,7 @@ export type AppBoot = {
   entityStore: EntityStore
   assetStore: AssetStore
   persistence: PersistenceHandle
+  syncScript: () => Promise<void>
   videoGen: { baseUrl: string; dramaId: string; fetchFn: typeof fetch; contentLanguage: () => DramaContentLanguage | undefined }
   imageGen: { baseUrl: string; dramaId: string; fetchFn: typeof fetch; contentLanguage: () => DramaContentLanguage | undefined }
   agent: { baseUrl: string; dramaId: string; fetchFn: typeof fetch }
@@ -48,14 +50,6 @@ export type AppBoot = {
 const API_BASE = appConfig.apiBase
 // Dexie database used by the pre-HTTP app; dropped once on boot.
 const LEGACY_DB = 'dreamloom-web'
-/**
- * Edit→flush debounce. Each HTTP flush is up to 4 requests (snapshot read,
- * update append, meta reads for the compaction policy), so flushing per
- * keystroke would hammer the server; 500ms of idle time batches a typing
- * burst into one flush while keeping the reload-loss window sub-second.
- */
-const FLUSH_DEBOUNCE_MS = 500
-
 /**
  * Boots the explicitly selected DreamLoom drama against the server.
  *
@@ -78,34 +72,24 @@ export async function bootApp(
 
   const store = createHttpDramaStore(API_BASE, dramaId, fetchFn)
   const drama = await getDrama(dramaId, fetchFn)
-  const snapshot = await store.readSnapshot(dramaId)
-  const session = snapshot
-    ? await restoreDrama(store, dramaId)
-    : createDramaSession({ dramaId, episodes: {} })
+  let snapshot = await store.readSnapshot(dramaId)
   if (!snapshot) {
     const t = translate ?? getI18n().t.bind(getI18n())
-    createEpisode(session, { title: t('script.episode.newTitle', { n: 1 }) })
+    const draft = createDramaSession({ dramaId, episodes: {} })
+    createEpisode(draft, { title: t('script.episode.newTitle', { n: 1 }) })
+    await store.initializeSnapshot(snapshotRowFromSession(createDramaSession(draft.exportSnapshot())))
+    snapshot = await store.readSnapshot(dramaId)
   }
-  const persistence = attachPersistence(session, store)
-  if (!snapshot) {
-    // First boot: persist the initial document as the baseline snapshot.
-    await persistence.flush()
-  }
-
-  // Flush edits back to the server, debounced and serialized: every session
-  // change rearms the timer, and flushes chain so a slow flush never overlaps
-  // the next one (an overlapping append would race the sequence assignment).
-  // attachPersistence's own subscribe callback is a deliberate no-op — the
-  // app owns the flush policy (same split as the pre-HTTP App).
-  let flushTimer: ReturnType<typeof setTimeout> | null = null
-  let flushChain: Promise<void> = Promise.resolve()
-  session.subscribe(() => {
-    if (flushTimer !== null) clearTimeout(flushTimer)
-    flushTimer = setTimeout(() => {
-      flushTimer = null
-      flushChain = flushChain.then(() => persistence.flush())
-    }, FLUSH_DEBOUNCE_MS)
-  })
+  let lastSequence = 0
+  let recoveryUpdate: Uint8Array | undefined
+  const session = await restoreDrama({
+    readSnapshot: async () => snapshot,
+    readUpdates: async (id) => {
+      const updates = await store.readUpdates(id)
+      lastSequence = updates.at(-1)?.sequence ?? 0
+      return updates
+    },
+  }, dramaId, (bytes) => { recoveryUpdate = bytes })
 
   const entityStore = createHttpEntityStore(API_BASE, dramaId, fetchFn)
   await entityStore.ready
@@ -120,12 +104,14 @@ export async function bootApp(
     post: (batches) => postHistoryBatches(agent, dramaId, batches),
   })
   const stopHistory = history.start()
+  const persistence = attachScriptSync(session, store, lastSequence, () => history.refreshBaseline(), recoveryUpdate)
   // 关页/切后台时把未发出的批次冲出去——待发批次只存在内存里。
   const flushPending = () => {
     void history.flush()
+    void persistence.flush()
   }
   const flushWhenHidden = () => {
-    if (document.visibilityState === 'hidden') void history.flush()
+    if (document.visibilityState === 'hidden') flushPending()
   }
   if (typeof window !== 'undefined') {
     window.addEventListener('pagehide', flushPending)
@@ -138,6 +124,7 @@ export async function bootApp(
   const dispose = () => {
     if (disposed) return
     disposed = true
+    persistence.dispose()
     if (typeof window !== 'undefined') {
       window.removeEventListener('pagehide', flushPending)
       document.removeEventListener('visibilitychange', flushWhenHidden)
@@ -158,6 +145,7 @@ export async function bootApp(
     entityStore,
     assetStore,
     persistence,
+    syncScript: persistence.pull,
     videoGen: { baseUrl: API_BASE, dramaId, fetchFn, contentLanguage: () => session.getContentLanguage() },
     imageGen: { baseUrl: API_BASE, dramaId, fetchFn, contentLanguage: () => session.getContentLanguage() },
     agent,

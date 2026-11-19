@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { UIMessage } from 'ai'
-import { injectAgentReferences } from '../src/agent/references.js'
+import { injectAgentReferences } from '@dreamloom/agent-runtime/agent/references'
 
 function resourceParts(count: number, role = 'context') {
   return Array.from({ length: count }, (_, index) => ({

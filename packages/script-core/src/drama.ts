@@ -1,6 +1,6 @@
 import { LoroDoc, LoroList, LoroMap, LoroText, UndoManager, VersionVector } from 'loro-crdt'
 import type { ContainerID } from 'loro-crdt'
-import { DEFAULT_FORMAT_CONFIG, DEFAULT_PRODUCTION_SETTINGS, ScriptFormatConfigSchema, ProductionSettingsSchema, createId } from './schema.js'
+import { DEFAULT_FORMAT_CONFIG, DEFAULT_PRODUCTION_SETTINGS, ScriptFormatConfigSchema, ProductionSettingsSchema, createId, recoveredId } from './schema.js'
 import type {
   BlockId,
   CharacterId,
@@ -102,10 +102,6 @@ export type RestoreWarning =
 // produce the identical Loro container graph. Subsequent session ops switch to
 // a unique peer, so concurrent edits still merge cleanly.
 const SEED_PEER = 42424242
-
-function generatePeerId(): number {
-  return Math.floor(Math.random() * 0x7fffffff) + 1
-}
 
 const scriptKey = (episodeId: EpisodeId): string => `script:${episodeId}`
 
@@ -330,10 +326,11 @@ export class DramaSession {
     this.dramaId = (dramaId ?? snapshot?.dramaId ?? 'local') as DramaId
     this.doc = new LoroDoc()
     if (snapshot) {
+      const peerId = this.doc.peerIdStr
       this.doc.setPeerId(SEED_PEER)
       this.seed(snapshot)
+      this.doc.setPeerId(peerId)
     }
-    this.doc.setPeerId(generatePeerId())
     this.undoManager = new UndoManager(this.doc, { mergeInterval: 0 })
     // Never record seeding or remote import commits in the undo stack.
     this.undoManager.addExcludeOriginPrefix('sys:')
@@ -377,8 +374,9 @@ export class DramaSession {
     return this.doc.export({ mode: 'update', from: VersionVector.decode(versionBytes) })
   }
 
-  importUpdate(update: Uint8Array): string[] {
+  importUpdate(update: Uint8Array, options?: { repair: boolean }): string[] {
     this.doc.import(update)
+    if (options?.repair === false) return []
     return this.repairMissingSceneHeadingIds()
   }
 
@@ -393,7 +391,7 @@ export class DramaSession {
    * 自愈:只补缺失字段——已有 sceneId 必须原样保留,重铸会让挂在它下面的
    * shots/制片数据变孤儿。返回每条修复的人类可读记录,供恢复流程留痕。
    */
-  private repairMissingSceneHeadingIds(): string[] {
+  repairMissingSceneHeadingIds(): string[] {
     const notes: string[] = []
     for (const episodeId of this.getEpisodeIds()) {
       const script = getScriptMap(this.doc, episodeId)
@@ -410,8 +408,8 @@ export class DramaSession {
         if (typeof sceneId !== 'string' || sceneId === '') missing.push('sceneId')
         if (missing.length === 0) continue
         const target = attrs ?? getNodeAttrs(child)
-        if (missing.includes('blockId')) target.set('blockId', createId('block'))
-        if (missing.includes('sceneId')) target.set('sceneId', createId('scene'))
+        if (missing.includes('blockId')) target.set('blockId', recoveredId('block', child.id))
+        if (missing.includes('sceneId')) target.set('sceneId', recoveredId('scene', child.id))
         notes.push(
           `第 ${i + 1} 块(${episodeId})sceneHeading 缺 ${missing.join(' 与 ')},已补发新 id`,
         )
@@ -1498,9 +1496,10 @@ export class DramaSession {
   }
 
   /** Run the production-data cleanup again after replaying updates. */
-  migrateLegacyProductionData(): void {
-    if (!this.migrateLegacyProductionRolls()) return
+  migrateLegacyProductionData(): boolean {
+    if (!this.migrateLegacyProductionRolls()) return false
     this.doc.commit({ message: 'migrate-legacy-production', origin: SEED_ORIGIN })
+    return true
   }
 }
 

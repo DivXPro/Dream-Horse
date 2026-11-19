@@ -36,6 +36,17 @@ export function createDb(dbPath: string, migrationsFolder: string) {
 }
 export type Db = ReturnType<typeof createDb>
 
+type WriteStatement = { prepare(): { execute(): { sync(): unknown } } }
+type WriteGuard = { prepare(): { execute(): { sync(): readonly unknown[] } } }
+
+export async function writeDbBatch(db: Db, guard: WriteGuard, statements: WriteStatement[]): Promise<boolean> {
+  return db.transaction(() => {
+    if (guard.prepare().execute().sync().length === 0) return false
+    for (const statement of statements) statement.prepare().execute().sync()
+    return true
+  })
+}
+
 export function closeDb(db: Db): void {
   const client = (db as { $client?: { open: boolean; close: () => void } }).$client
   if (client?.open) client.close()

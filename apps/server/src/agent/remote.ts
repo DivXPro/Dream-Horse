@@ -1,0 +1,121 @@
+import { createPrivateKey } from 'node:crypto'
+import type { KeyObject } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { AgentRequestError } from '@dreamloom/agent-runtime'
+import type { parseAgentChatBody } from '@dreamloom/agent-runtime/chat-body'
+import {
+  AGENT_API_DELEGATION_HEADER,
+  createAgentDelegationSigner,
+} from '@dreamloom/agent-runtime/delegation'
+import type { AgentDelegationScope } from '@dreamloom/agent-runtime/delegation'
+import { createDelegatedFetch, parseAgentOrigin } from '@dreamloom/agent-runtime/http'
+import type { agentProviderCatalog } from '@dreamloom/agent-runtime/http'
+import type { Tenant } from '../tenancy.js'
+
+export type RemoteAgentOptions = { origin: URL; privateKey: KeyObject; mcpOnly?: boolean }
+
+export function remoteAgentFromEnv(env: Record<string, string | undefined>): RemoteAgentOptions | undefined {
+  const origin = env['AGENT_SERVICE_URL'] || env['AGENT_MCP_SERVICE_URL']
+  if (!origin) return undefined
+  const keyFile = env['AGENT_DELEGATION_PRIVATE_KEY_FILE']
+  if (!keyFile) throw new Error('AGENT_DELEGATION_PRIVATE_KEY_FILE is required for the remote Agent or MCP')
+  const privateKey = createPrivateKey(readFileSync(keyFile))
+  createAgentDelegationSigner(privateKey)
+  return { origin: parseAgentOrigin(origin), privateKey, mcpOnly: !env['AGENT_SERVICE_URL'] }
+}
+
+export function createRemoteAgent(options: RemoteAgentOptions) {
+  const origin = parseAgentOrigin(options.origin.href)
+  const sign = createAgentDelegationSigner(options.privateKey)
+  const unavailable = () => new AgentRequestError(502, 'AGENT_SERVICE_UNAVAILABLE', 'Agent service is unavailable')
+
+  async function send(
+    purpose: 'providers' | 'chat' | 'title' | 'mcp',
+    tenant: Tenant,
+    input?: { sessionId: string; body: unknown; headers?: Headers },
+    signal?: AbortSignal,
+  ) {
+    const scope: AgentDelegationScope = {
+      dramaId: tenant.dramaId,
+      userId: tenant.userId,
+      scopes: tenant.principal.scopes,
+      ...(input ? { sessionId: input.sessionId } : {}),
+    }
+    const timeout = AbortSignal.timeout(purpose === 'chat' ? 10 * 60 * 1000 : 30_000)
+    const authorizedFetch = createDelegatedFetch(origin, sign(purpose, scope), signal ? AbortSignal.any([signal, timeout]) : timeout)
+    const headers = new Headers(input?.headers)
+    if (input) {
+      headers.set('content-type', 'application/json')
+      headers.set(AGENT_API_DELEGATION_HEADER, sign(purpose === 'mcp' ? 'mcp-app-api' : 'app-api', scope))
+    }
+    try {
+      return await authorizedFetch(new URL(`/internal/agent/${purpose}`, origin), input ? {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(input.body),
+      } : undefined)
+    } catch {
+      throw unavailable()
+    }
+  }
+
+  return {
+    async providers(tenant: Tenant): Promise<ReturnType<typeof agentProviderCatalog>> {
+      const response = await send('providers', tenant)
+      if (!response.ok) {
+        await response.body?.cancel()
+        throw unavailable()
+      }
+      try {
+        return await response.json() as ReturnType<typeof agentProviderCatalog>
+      } catch {
+        throw unavailable()
+      }
+    },
+    async title(tenant: Tenant, sessionId: string, language?: string): Promise<string | null> {
+      const response = await send('title', tenant, {
+        sessionId, body: { sessionId }, ...(language ? { headers: new Headers({ 'accept-language': language }) } : {}),
+      })
+      if (!response.ok) {
+        await response.body?.cancel()
+        throw unavailable()
+      }
+      return (await response.json() as { title: string | null }).title
+    },
+    async chat(tenant: Tenant, chat: ReturnType<typeof parseAgentChatBody>, language: string | undefined, signal: AbortSignal) {
+      const { sessionId, message, regenerate, context, contentLanguage } = chat
+      const response = await send('chat', tenant, {
+        sessionId,
+        body: {
+          sessionId,
+          messages: [message],
+          ...(regenerate ? { trigger: 'regenerate-message' } : {}),
+          ...(context ? { context } : {}),
+          ...(contentLanguage ? { contentLanguage } : {}),
+        },
+        ...(language ? { headers: new Headers({ 'accept-language': language }) } : {}),
+      }, signal)
+      if (response.status === 401 || response.status >= 500 || (!response.ok && !response.headers.get('content-type')?.startsWith('application/json'))) {
+        await response.body?.cancel()
+        throw unavailable()
+      }
+      return response
+    },
+    async mcp(tenant: Tenant, sessionId: string, body: unknown, headers: Headers, signal: AbortSignal) {
+      try {
+        const response = await send('mcp', tenant, { sessionId, body, headers }, signal)
+        if (response.status === 401 || response.status >= 500) {
+          await response.body?.cancel()
+          throw unavailable()
+        }
+        return {
+          status: response.status,
+          contentType: response.headers.get('content-type'),
+          body: await response.text(),
+        }
+      } catch {
+        throw unavailable()
+      }
+    },
+  }
+}

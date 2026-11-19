@@ -57,6 +57,7 @@ export {
   attachPersistence,
   openDramaStore,
   restoreDrama,
+  snapshotRowFromSession,
 } from './storage/indexeddb-store.js'
 export { createHttpDramaStore } from './storage/http-store.js'
 export { createHttpAssetStore, createHttpEntityStore } from './storage/http-entity-store.js'
@@ -97,6 +98,9 @@ export type {
   WriteLease,
 } from './sync/lease.js'
 export { UNKNOWN_CHARACTER_NAME, resolveCharacterName } from './character-name.js'
+export { displayBlockText } from './script-block-text.js'
+export { canonicalShotSetting, SHOT_SETTING_FIELDS, SHOT_SETTING_KEYS } from './shot-settings.js'
+export type { ShotSettingKey } from './shot-settings.js'
 export {
   createMemoryEntityDictionary,
 } from './entity-dictionary.js'

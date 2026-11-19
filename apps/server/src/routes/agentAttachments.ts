@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
-import { attachmentPath } from '../agent/attachments/references.js'
+import { attachmentPath } from '@dreamloom/agent-runtime/agent/attachments/references'
 import {
   AgentAttachmentError,
   type AgentAttachment,

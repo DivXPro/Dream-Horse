@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
-import { extractPdfText, OCR_PAGE_CHUNK_SIZE } from '../src/agent/attachments/pdf.js'
-import type { OcrManager } from '../src/agent/attachments/ocr/manager.js'
-import type { OcrEngine, OcrPage } from '../src/agent/attachments/ocr/types.js'
+import { extractPdfText, OCR_PAGE_CHUNK_SIZE } from '@dreamloom/agent-runtime/agent/attachments/pdf'
+import type { OcrManager } from '@dreamloom/agent-runtime/agent/attachments/ocr/manager'
+import type { OcrEngine, OcrPage } from '@dreamloom/agent-runtime/agent/attachments/ocr/types'
 import { pdfPages, pdfWithText, scannedPdf } from './fixtures/pdf.js'
 
 function echoEngine(id: OcrEngine['id'], text: (page: number) => string | null): OcrEngine {

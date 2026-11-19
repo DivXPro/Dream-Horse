@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { expect, test, vi } from 'vitest'
-import { createVisionEngine } from '../src/agent/attachments/ocr/vision.js'
+import { createVisionEngine } from '@dreamloom/agent-runtime/agent/attachments/ocr/vision'
 
 function fakeSpawn(output: string, code = 0) {
   return vi.fn(() => {

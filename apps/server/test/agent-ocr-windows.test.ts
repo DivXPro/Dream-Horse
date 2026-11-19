@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { afterEach, expect, test, vi } from 'vitest'
 import { rmSync } from 'node:fs'
-import { createWindowsOcrEngine } from '../src/agent/attachments/ocr/windows.js'
+import { createWindowsOcrEngine } from '@dreamloom/agent-runtime/agent/attachments/ocr/windows'
 
 const tempDirs: string[] = []
 afterEach(() => { for (const d of tempDirs.splice(0)) rmSync(d, { recursive: true, force: true }) })

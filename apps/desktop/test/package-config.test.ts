@@ -2,7 +2,9 @@ import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import type { App } from 'electron'
 import { parse } from 'yaml'
+import { resolveDesktopPaths } from '../src/paths.js'
 
 // 打包配置契约:electron-builder 资源布局 + esbuild external 白名单。
 // 防回归:改 externals / extraResources / asarUnpack 时必须先更新本测试。
@@ -19,13 +21,21 @@ const builder = parse(
 ) as Record<string, unknown>
 
 describe('electron-builder config', () => {
+  it('resolves the bundled Agent skills source for local embedded runs', () => {
+    const paths = resolveDesktopPaths({ isPackaged: false, getPath: () => '/tmp/dreamloom' } as unknown as App)
+    const resources = builder.extraResources as { from: string; to: string }[]
+    const skills = resources.find(({ to }) => to === 'server-resources/agent-skills')
+    expect(paths.agentSkillsDir).toBe(join(desktopDir, skills!.from))
+    expect(existsSync(join(paths.agentSkillsDir, 'storyboarding', 'SKILL.md'))).toBe(true)
+  })
+
   it('ships web dist, drizzle migrations and agent skills as extraResources', () => {
     const extraResources = builder.extraResources as { from: string; to: string }[]
     expect(extraResources).toEqual(
       expect.arrayContaining([
         { from: '../web/dist', to: 'web' },
         { from: '../server/drizzle', to: 'server-resources/drizzle' },
-        { from: '../server/agent-skills', to: 'server-resources/agent-skills' },
+        { from: '../../packages/agent-runtime/agent-skills', to: 'server-resources/agent-skills' },
       ]),
     )
     // electron-builder 对不存在的 source 只告警不打断:仓库内资源(常量在库)

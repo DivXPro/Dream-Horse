@@ -1,5 +1,5 @@
-import type { AgentLocale } from '../i18n/locale.js'
-import type { LocalizedText } from '../i18n/localized.js'
+import type { AgentLocale } from '@dreamloom/agent-runtime/i18n/locale'
+import type { LocalizedText } from '@dreamloom/agent-runtime/i18n/localized'
 
 export type ProviderModuleKey = 'agentLlm' | 'imageGen' | 'videoGen'
 

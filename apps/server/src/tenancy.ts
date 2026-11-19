@@ -1,9 +1,16 @@
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
+import type { AsyncLocalStorage } from 'node:async_hooks'
 import type { DramaMedium } from '@dreamloom/script-core'
+import { AGENT_DELEGATION_HEADER } from '@dreamloom/agent-runtime/delegation'
+import type { createAgentDelegationVerifier } from '@dreamloom/agent-runtime/delegation'
+import { agentMcpCredentialsRoute, agentMcpRefreshRoute, agentMcpRoute, isDelegatedAgentRoute } from './agent/delegated-routes.js'
+import type { McpCredentialStore } from './agent/mcp-credentials.js'
+import { mcpOAuthScope, mcpResourceMetadataPrefix, mcpResourcePath } from './agent/mcp-oauth.js'
 import type { Db } from './db/index.js'
-import { dramas } from './db/schema.js'
-import { LOCAL_USER_ID } from './identity.js'
+import { dramaMembers, dramas } from './db/schema.js'
+import { createLocalPrincipalProvider, LOCAL_USER_ID, requestIdFrom } from './identity.js'
+import type { Principal, PrincipalProvider, RequestContext } from './identity.js'
 
 /** 注册一个剧目(幂等)。SaaS 形态下由建剧目路由/开通流程调用。 */
 export async function registerDrama(
@@ -13,19 +20,45 @@ export async function registerDrama(
   userId = LOCAL_USER_ID,
   medium: DramaMedium = 'series',
 ): Promise<void> {
-  const existing = await db.select({ id: dramas.id }).from(dramas).where(eq(dramas.id, id))
-  if (existing.length > 0) return
-  await db.insert(dramas).values({ id, userId, name, medium, createdAt: Date.now() })
+  const [created] = await db.insert(dramas).values({ id, userId, name, medium, createdAt: Date.now() })
+    .onConflictDoNothing({ target: dramas.id })
+    .returning({ id: dramas.id })
+  if (!created) return
+  try {
+    await db.insert(dramaMembers).values({ dramaId: id, userId, role: 'owner', createdAt: Date.now() })
+  } catch (error) {
+    await db.delete(dramas).where(eq(dramas.id, id))
+    throw error
+  }
 }
 
 /** 当前请求的租户上下文:已校验的剧目 + 当前身份(单机=固定本地用户)。 */
-export type Tenant = { dramaId: string; userId: string }
+export type Tenant = RequestContext & { userId: string }
 
 declare module 'fastify' {
+  interface FastifyInstance {
+    principalDelegation: AsyncLocalStorage<Principal>
+  }
   interface FastifyRequest {
+    principal: Principal | null
+    agentDelegated: boolean
+    mcpRefreshGrant: Awaited<ReturnType<McpCredentialStore['findRefreshGrant']>>
     /** 由 tenancy 钩子挂载;不带 :dramaId 的路由(如 /api/health)为 null。 */
     tenant: Tenant | null
   }
+}
+
+export function requirePrincipal(request: FastifyRequest): Principal {
+  if (request.principal === null) throw new Error('principal has not been resolved')
+  return request.principal
+}
+
+export async function dramaRoleFor(db: Db, dramaId: string, userId: string): Promise<Tenant['role'] | null> {
+  const [member] = await db.select({ role: dramaMembers.role }).from(dramaMembers)
+    .innerJoin(dramas, eq(dramaMembers.dramaId, dramas.id))
+    .where(and(eq(dramaMembers.dramaId, dramaId), eq(dramaMembers.userId, userId)))
+  const role = member?.role
+  return role === 'owner' || role === 'editor' || role === 'viewer' ? role : null
 }
 
 /** 读取当前请求的租户;/api/dramas/:dramaId/** 路由以外调用是程序错误。 */
@@ -42,27 +75,97 @@ export function requireTenant(request: FastifyRequest): Tenant {
  * 唯一例外是 global Stage 资源的只读 GET;全局写入仍只走显式发布/导入路由。
  * 路由经 requireTenant 取用——SaaS 形态的认证、成员校验、配额、审计都挂这里。
  */
-export function registerTenancyHook(app: FastifyInstance, db: Db): void {
+export function registerTenancyHook(
+  app: FastifyInstance,
+  db: Db,
+  principalProvider: PrincipalProvider = createLocalPrincipalProvider(),
+  verifyAgent?: ReturnType<typeof createAgentDelegationVerifier>,
+  mcpCredentials?: McpCredentialStore,
+  oauthOrigin?: string,
+): void {
+  app.decorateRequest('principal', null)
   app.decorateRequest('tenant', null)
+  app.decorateRequest('agentDelegated', false)
+  app.decorateRequest('mcpRefreshGrant', null)
   app.addHook('preHandler', async (request, reply) => {
-    const dramaId = (request.params as { dramaId?: string }).dramaId
-    if (dramaId === undefined) return
-    const isGlobalStageRead = dramaId === 'global'
-      && request.method === 'GET'
-      && /^\/api\/dramas\/global\/(?:scenes3d|stage-library)(?:\/|$)/.test(request.url)
-    if (isGlobalStageRead) {
-      request.tenant = { dramaId, userId: LOCAL_USER_ID }
-      return
+    if (request.routeOptions.config.mcpOAuth) return
+    const { dramaId, sessionId } = request.params as { dramaId?: string; sessionId?: string }
+    const route = request.routeOptions.url
+    const token = request.headers[AGENT_DELEGATION_HEADER]
+    const isMcpCredentials = route === agentMcpCredentialsRoute || route === agentMcpRefreshRoute
+    if (isMcpCredentials) reply.header('cache-control', 'no-store')
+    let principal: Principal
+    if (route === agentMcpRefreshRoute) {
+      const bearer = /^Bearer (\S+)$/i.exec(request.headers.authorization ?? '')?.[1]
+      const grant = await mcpCredentials?.findRefreshGrant(bearer, dramaId, sessionId)
+      if (!grant) return invalidMcpRefresh(reply)
+      request.mcpRefreshGrant = grant
+      principal = { userId: grant.userId, actorType: 'agent', scopes: grant.scopes }
+    } else if (route === agentMcpRoute) {
+      if (request.headers.origin !== undefined) return reply.code(403).send()
+      const bearer = /^Bearer (\S+)$/i.exec(request.headers.authorization ?? '')?.[1]
+      const grant = verifyAgent?.(bearer, 'mcp-client')
+      const path = dramaId && sessionId ? mcpResourcePath(dramaId, sessionId) : undefined
+      if (!grant || (grant.resource !== undefined && (!oauthOrigin || !path || grant.resource !== oauthOrigin + path))) {
+        const authenticate = oauthOrigin && path
+          ? `Bearer resource_metadata="${oauthOrigin}${mcpResourceMetadataPrefix}${path}", scope="${mcpOAuthScope}"${bearer ? ', error="invalid_token"' : ''}`
+          : 'Bearer'
+        return reply.header('www-authenticate', authenticate).code(401)
+          .send({ error: { code: 'INVALID_MCP_DELEGATION', message: 'valid MCP bearer token is required' } })
+      }
+      if (grant.dramaId !== dramaId || grant.sessionId !== sessionId) {
+        return reply.code(403).send({ error: { code: 'AGENT_SCOPE_FORBIDDEN', message: 'request is outside the delegated Agent scope' } })
+      }
+      principal = { userId: grant.userId, actorType: 'agent', scopes: grant.scopes ?? [] }
+    } else if (token !== undefined) {
+      const chatGrant = verifyAgent?.(token, 'app-api')
+      const mcpGrant = chatGrant ? null : verifyAgent?.(token, 'mcp-app-api')
+      const grant = chatGrant ?? mcpGrant
+      if (!grant) {
+        return reply.code(401).send({ error: { code: 'INVALID_AGENT_DELEGATION', message: 'valid Agent delegation is required' } })
+      }
+      if (grant.dramaId !== dramaId || (sessionId !== undefined && grant.sessionId !== sessionId)
+        || !isDelegatedAgentRoute(request.method, route, !!mcpGrant)) {
+        return reply.code(403).send({ error: { code: 'AGENT_SCOPE_FORBIDDEN', message: 'request is outside the delegated Agent scope' } })
+      }
+      request.agentDelegated = true
+      principal = { userId: grant.userId, actorType: 'agent', scopes: grant.scopes ?? [] }
+    } else {
+      principal = app.principalDelegation.getStore() ?? await principalProvider.resolve(request)
     }
-    const found = await db
-      .select({ id: dramas.id })
-      .from(dramas)
-      .where(eq(dramas.id, dramaId))
-    if (found.length === 0) {
+    request.principal = principal
+    if (dramaId === undefined) return
+    const isRead = request.method === 'GET' || request.method === 'HEAD'
+    const isGlobalStageRead = dramaId === 'global'
+      && isRead
+      && /^\/api\/dramas\/:dramaId\/(?:scenes3d|stage-library)(?:\/|$)/.test(route ?? '')
+    const role = isGlobalStageRead ? 'viewer' : await dramaRoleFor(db, dramaId, principal.userId)
+    if (!role) {
       return reply.code(404).send({
         error: { code: 'DRAMA_NOT_FOUND', message: `drama not found: ${dramaId}` },
       })
     }
-    request.tenant = { dramaId, userId: LOCAL_USER_ID }
+    if (!isRead && role === 'viewer' && route !== agentMcpRoute && !isMcpCredentials) {
+      return reply.code(403).send({
+        error: { code: 'DRAMA_WRITE_FORBIDDEN', message: 'drama editor role is required' },
+      })
+    }
+    if (route === '/api/dramas/:dramaId' && !isRead && role !== 'owner') {
+      return reply.code(403).send({
+        error: { code: 'DRAMA_OWNER_REQUIRED', message: 'drama owner role is required' },
+      })
+    }
+    request.tenant = {
+      principal,
+      dramaId,
+      userId: principal.userId,
+      role,
+      requestId: requestIdFrom(request),
+    }
   })
+}
+
+export function invalidMcpRefresh(reply: import('fastify').FastifyReply) {
+  return reply.header('www-authenticate', 'Bearer').code(401)
+    .send({ error: { code: 'INVALID_MCP_REFRESH', message: 'valid MCP refresh token is required' } })
 }

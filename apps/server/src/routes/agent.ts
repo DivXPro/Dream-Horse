@@ -1,38 +1,127 @@
-import { convertToModelMessages, pipeUIMessageStreamToResponse, stepCountIs, streamText, toUIMessageStream } from 'ai'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+import { JsonToSseTransformStream, UI_MESSAGE_STREAM_HEADERS } from 'ai'
 import type { UIMessage } from 'ai'
 import type { FastifyInstance, FastifyReply } from 'fastify'
-import { isDramaContentLanguage } from '@dreamloom/script-core'
-import {
-  buildAgentSystemPrompt,
-  buildContentLanguageDirective,
-  contextSectionHeader,
-} from '../agent/prompt.js'
-import { resolveAgentLocale } from '../i18n/locale.js'
-import { resolveAgentAttachmentMessages } from '../agent/attachments/message-conversion.js'
-import { AgentAttachmentError } from '../agent/attachments/types.js'
+import { AgentRequestError, createAgentRuntime } from '@dreamloom/agent-runtime'
+import { parseAgentChatBody } from '@dreamloom/agent-runtime/chat-body'
+import { agentProviderCatalog } from '@dreamloom/agent-runtime/http'
+import { resolveAgentLocale } from '@dreamloom/agent-runtime/i18n/locale'
 import { AgentSessionsStore } from '../agent/sessions.js'
 import type { AgentSessionPatch } from '../agent/sessions.js'
-import { generateSessionTitle } from '../agent/session-title.js'
-import { buildAgentTools } from '../agent/tools/registry.js'
-import { requireTenant } from '../tenancy.js'
+import { generateSessionTitle } from '@dreamloom/agent-runtime/agent/session-title'
+import { invalidMcpRefresh, requireTenant } from '../tenancy.js'
 import { createInjectAgentApi } from '../agent/tools/api.js'
-import { injectAgentReferences } from '../agent/references.js'
+import { createAssetCatalog } from '../agent/asset-catalog.js'
+import { isAssetType } from '../storage/assets.js'
+import type { createRemoteAgent } from '../agent/remote.js'
+import { agentMcpCredentialsRoute, agentMcpRefreshRoute, agentMcpRoute } from '../agent/delegated-routes.js'
+import type { McpCredentialStore } from '../agent/mcp-credentials.js'
 
 function invalidBody(reply: FastifyReply, message: string) {
   return reply.code(400).send({ error: { code: 'INVALID_BODY', message } })
 }
 
-export function agentRoutes(app: FastifyInstance) {
+function agentRequestError(reply: FastifyReply, error: unknown) {
+  if (!(error instanceof AgentRequestError)) throw error
+  return reply.code(error.statusCode).send({ error: { code: error.code, message: error.message } })
+}
+
+const sessionNotFound = () => new AgentRequestError(404, 'SESSION_NOT_FOUND', 'agent session not found')
+
+export function agentRoutes(
+  app: FastifyInstance,
+  remote?: ReturnType<typeof createRemoteAgent>,
+  mcp?: ReturnType<typeof createRemoteAgent>,
+  mcpCredentials?: McpCredentialStore,
+) {
   const sessions = new AgentSessionsStore(app.db)
+  const runtime = createAgentRuntime({
+    providers: () => app.agentLlm,
+    skillsDir: app.agentSkillsDir,
+    attachmentLimits: app.agentAttachments.limits,
+    ocr: app.ocr,
+  })
 
   // GET /api/dramas/:dramaId/agent/providers
-  app.get('/api/dramas/:dramaId/agent/providers', async () => ({
-    providers: [...app.agentLlm.providers.values()].map((p) => ({
-      id: p.id,
-      capabilities: p.capabilities,
-    })),
-    defaultProvider: app.agentLlm.defaultProvider ?? null,
-  }))
+  app.get('/api/dramas/:dramaId/agent/providers', async (request, reply) => {
+    try {
+      return remote ? await remote.providers(requireTenant(request)) : agentProviderCatalog(app.agentLlm)
+    } catch (error) {
+      return agentRequestError(reply, error)
+    }
+  })
+
+  if (mcpCredentials) {
+    app.post<{ Params: { sessionId: string } }>(agentMcpCredentialsRoute, { bodyLimit: 4096 }, async (request, reply) => {
+      const { dramaId, userId, principal } = requireTenant(request)
+      if (principal.actorType !== 'user') {
+        return reply.code(403).send({ error: { code: 'MCP_USER_REQUIRED', message: 'authenticated user is required' } })
+      }
+      if (request.headers['content-type']?.split(';', 1)[0]?.trim().toLowerCase() !== 'application/json') {
+        return reply.code(415).send()
+      }
+      const { sessionId } = request.params
+      if (!await sessions.get(dramaId, userId, sessionId)) return agentRequestError(reply, sessionNotFound())
+      return mcpCredentials.issue({ dramaId, userId, sessionId, scopes: principal.scopes })
+    })
+
+    app.post<{ Params: { sessionId: string } }>(agentMcpRefreshRoute, { bodyLimit: 4096 }, async (request, reply) => {
+      const { dramaId, userId } = requireTenant(request)
+      const { sessionId } = request.params
+      const grant = request.mcpRefreshGrant
+      if (!grant) return invalidMcpRefresh(reply)
+      if (!await sessions.get(dramaId, userId, sessionId)) return agentRequestError(reply, sessionNotFound())
+      return await mcpCredentials.rotate(grant) ?? invalidMcpRefresh(reply)
+    })
+  }
+
+  if (mcp) {
+    app.route({
+      method: ['GET', 'POST', 'DELETE'],
+      url: agentMcpRoute,
+      async handler(request, reply) {
+        const tenant = requireTenant(request)
+        const { sessionId } = request.params as { sessionId: string }
+        reply.header('cache-control', 'no-store')
+        if (!await sessions.get(tenant.dramaId, tenant.userId, sessionId)) return agentRequestError(reply, sessionNotFound())
+        if (request.method !== 'POST') return reply.header('allow', 'POST').code(405).send()
+        if (request.headers['content-type']?.split(';', 1)[0]?.trim().toLowerCase() !== 'application/json') {
+          return reply.code(415).send()
+        }
+        const headers = new Headers()
+        for (const name of ['accept', 'mcp-protocol-version', 'accept-language']) {
+          const value = request.headers[name]
+          if (typeof value === 'string') headers.set(name, value)
+        }
+        const abort = new AbortController()
+        if (reply.raw.destroyed) return
+        const onClose = () => abort.abort()
+        reply.raw.once('close', onClose)
+        try {
+          const response = await mcp.mcp(tenant, sessionId, request.body, headers, abort.signal)
+          if (response.contentType) reply.type(response.contentType)
+          return reply.code(response.status).send(response.body || undefined)
+        } catch (error) {
+          if (!abort.signal.aborted) return agentRequestError(reply, error)
+        } finally {
+          reply.raw.off('close', onClose)
+        }
+      },
+    })
+
+    app.get('/api/dramas/:dramaId/agent/asset-catalog', async (request, reply) => {
+      if (!request.agentDelegated) return reply.code(404).send()
+      const { dramaId, userId } = requireTenant(request)
+      const { type, limit: rawLimit } = request.query as { type?: unknown; limit?: unknown }
+      const limit = rawLimit === undefined ? 20 : typeof rawLimit === 'string' ? Number(rawLimit) : NaN
+      if ((type !== undefined && (typeof type !== 'string' || !isAssetType(type))) ||
+        !Number.isInteger(limit) || limit < 1 || limit > 100) {
+        return invalidBody(reply, 'valid asset type and limit are required')
+      }
+      return { assets: await createAssetCatalog(app.db, dramaId, userId)({ type, limit }) }
+    })
+  }
 
   // GET /api/dramas/:dramaId/agent/sessions
   app.get('/api/dramas/:dramaId/agent/sessions', async (request) => {
@@ -41,10 +130,16 @@ export function agentRoutes(app: FastifyInstance) {
   })
 
   // POST /api/dramas/:dramaId/agent/sessions
-  app.post('/api/dramas/:dramaId/agent/sessions', async (request) => {
+  app.post('/api/dramas/:dramaId/agent/sessions', async (request, reply) => {
     const tenant = requireTenant(request)
-    const providerId = app.agentLlm.defaultProvider
-    const provider = providerId ? app.agentLlm.providers.get(providerId) : undefined
+    let catalog
+    try {
+      catalog = remote ? await remote.providers(tenant) : agentProviderCatalog(app.agentLlm)
+    } catch (error) {
+      return agentRequestError(reply, error)
+    }
+    const providerId = catalog.defaultProvider
+    const provider = catalog.providers.find(({ id }) => id === providerId)
     return {
       session: await sessions.create(tenant.dramaId, tenant.userId, {
         ...(providerId ? { provider: providerId } : {}),
@@ -94,6 +189,15 @@ export function agentRoutes(app: FastifyInstance) {
     if (!session) {
       return reply.code(404).send({ error: { code: 'SESSION_NOT_FOUND', message: 'agent session not found' } })
     }
+    if (remote) {
+      try {
+        const title = await remote.title(tenant, sessionId, request.headers['accept-language'])
+        return { session: title ? (await sessions.setTitle(tenant.dramaId, tenant.userId, sessionId, title)) ?? session : session }
+      } catch (error) {
+        request.log.error({ err: error }, 'Remote Agent title generation failed')
+        return { session }
+      }
+    }
     const messages = await sessions.getMessages(tenant.dramaId, tenant.userId, sessionId)
     if (!messages) {
       return reply.code(404).send({ error: { code: 'SESSION_NOT_FOUND', message: 'agent session not found' } })
@@ -119,23 +223,37 @@ export function agentRoutes(app: FastifyInstance) {
   app.get('/api/dramas/:dramaId/agent/sessions/:sessionId/messages', async (request, reply) => {
     const tenant = requireTenant(request)
     const { sessionId } = request.params as { sessionId: string }
-    const messages = await sessions.getMessages(tenant.dramaId, tenant.userId, sessionId)
-    if (messages === null) {
+    const transcript = await sessions.readTranscript(tenant.dramaId, tenant.userId, sessionId)
+    if (!transcript) {
       return reply.code(404).send({ error: { code: 'SESSION_NOT_FOUND', message: 'agent session not found' } })
     }
-    return { messages }
+    return reply.header('etag', `"${transcript.version}"`).header('cache-control', 'no-store')
+      .send({ messages: transcript.messages })
   })
 
   // PUT /api/dramas/:dramaId/agent/sessions/:sessionId/messages
-  // Overwrite-style write-back from the web client (it owns the live transcript).
+  // Compatibility endpoint for clients that explicitly replace a transcript.
   app.put('/api/dramas/:dramaId/agent/sessions/:sessionId/messages', async (request, reply) => {
     const tenant = requireTenant(request)
     const { sessionId } = request.params as { sessionId: string }
     const body = request.body as { messages?: UIMessage[] }
     if (!body || !Array.isArray(body.messages)) return invalidBody(reply, 'messages array is required')
-    const ok = await sessions.putMessages(tenant.dramaId, tenant.userId, sessionId, body.messages)
+    const condition = request.headers['if-match']
+    if (request.agentDelegated && condition === undefined) {
+      return reply.code(428).send({ error: { code: 'TRANSCRIPT_VERSION_REQUIRED', message: 'a transcript version is required' } })
+    }
+    const version = typeof condition === 'string' && /^"\d+"$/.test(condition) ? Number(condition.slice(1, -1)) : undefined
+    if (condition !== undefined && (version === undefined || !Number.isSafeInteger(version))) {
+      return invalidBody(reply, 'If-Match must contain the transcript version')
+    }
+    const { messages } = body
+    const scope = { dramaId: tenant.dramaId, userId: tenant.userId, sessionId }
+    const ok = await runtime.withSessionWrite(scope, () => sessions.putMessages(scope.dramaId, scope.userId, sessionId, messages, version))
     if (!ok) {
-      return reply.code(404).send({ error: { code: 'SESSION_NOT_FOUND', message: 'agent session not found' } })
+      if (version !== undefined && await sessions.get(scope.dramaId, scope.userId, sessionId)) {
+        return reply.code(412).send({ error: { code: 'TRANSCRIPT_CONFLICT', message: 'the Agent transcript has changed' } })
+      }
+      return agentRequestError(reply, sessionNotFound())
     }
     return reply.code(204).send()
   })
@@ -145,111 +263,60 @@ export function agentRoutes(app: FastifyInstance) {
   // body.context (optional, ≤2000 chars): 前端上报的用户当前操作状态
   // (正在编辑哪个剧目/场景/视图),拼入 system prompt 的「用户当前状态」节。
   app.post('/api/dramas/:dramaId/agent/chat', async (request, reply) => {
-    const { dramaId, userId } = requireTenant(request)
-    const body = request.body as {
-      sessionId?: string
-      messages?: UIMessage[]
-      context?: unknown
-      contentLanguage?: unknown
-    }
-    if (!body || typeof body.sessionId !== 'string' || !Array.isArray(body.messages)) {
-      return invalidBody(reply, 'sessionId and messages are required')
-    }
-    let context: string | undefined
-    if (body.context !== undefined) {
-      if (typeof body.context !== 'string') return invalidBody(reply, 'context must be a string')
-      const trimmed = body.context.trim()
-      context = trimmed ? trimmed.slice(0, 2000) : undefined
-    }
-    if (body.contentLanguage !== undefined && !isDramaContentLanguage(body.contentLanguage)) {
-      return invalidBody(reply, 'contentLanguage must be a supported language')
-    }
-    const contentLanguage = body.contentLanguage
-    // Session ownership holds even for text-only chats: attachment references
-    // resolve through the same scope, so an invisible session must fail here —
-    // before tools run and before the SSE below hijacks the reply.
-    const transcript = await sessions.getMessages(dramaId, userId, body.sessionId)
-    if (transcript === null) {
-      return reply.code(404).send({ error: { code: 'SESSION_NOT_FOUND', message: 'agent session not found' } })
-    }
-    const providerId = app.agentLlm.defaultProvider
-    const provider = providerId ? app.agentLlm.providers.get(providerId) : undefined
-    if (!provider) {
-      return reply.code(400).send({
-        error: { code: 'PROVIDER_NOT_CONFIGURED', message: 'no agent LLM provider is configured (set DEEPSEEK_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY or KIMI_API_KEY)' },
-      })
-    }
-    let messages
+    const tenant = requireTenant(request)
+    const { dramaId, userId, principal } = tenant
+    const abort = new AbortController()
+    if (reply.raw.destroyed) return
+    const onClose = () => abort.abort()
+    reply.raw.once('close', onClose)
+    let started = false
     try {
-      const resolved = await resolveAgentAttachmentMessages(injectAgentReferences(body.messages), {
-        service: app.agentAttachments,
-        scope: { dramaId, userId, sessionId: body.sessionId },
-        maxPerMessage: app.agentAttachments.limits.maxPerMessage,
-        nativeFileMediaTypes: provider.capabilities.nativeFileMediaTypes ?? [],
-      })
-      messages = await convertToModelMessages(resolved)
-    } catch (err) {
-      if (err instanceof AgentAttachmentError) {
-        return reply.code(err.statusCode).send({ error: { code: err.code, message: err.message } })
+      const chat = parseAgentChatBody(request.body)
+      const { sessionId } = chat
+      const language = request.headers['accept-language']
+      if (remote) {
+        if (!await sessions.get(dramaId, userId, sessionId)) throw sessionNotFound()
+        const response = await remote.chat(tenant, chat, language, abort.signal)
+        if (!response.ok) return reply.code(response.status).send(await response.json())
+        if (!response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')) {
+          await response.body?.cancel()
+          throw new AgentRequestError(502, 'INVALID_AGENT_STREAM', 'Agent service did not return an event stream')
+        }
+        reply.hijack()
+        reply.raw.writeHead(200, UI_MESSAGE_STREAM_HEADERS)
+        started = true
+        await pipeline(Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0]), reply.raw)
+        return
       }
-      return invalidBody(reply, err instanceof Error ? err.message : 'invalid messages')
-    }
-    const localApiToken = request.headers['x-dreamloom-local-token']
-    const agentApi = createInjectAgentApi(app, dramaId, {
-      ...(request.headers.host !== undefined ? { host: request.headers.host } : {}),
-      ...(typeof localApiToken === 'string' ? { localApiToken } : {}),
-    })
-    const locale = resolveAgentLocale(request.headers['accept-language'])
-    const tools = buildAgentTools({
-      dramaId,
-      db: app.db,
-      storage: app.storage,
-      imageGen: app.imageGen,
-      videoGen: app.videoGen,
-      events: app.events,
-      agentApi,
-      locale,
-      ...(contentLanguage ? { contentLanguage } : {}),
-      agentSkillsDir: app.agentSkillsDir,
-      attachmentContext: {
-        service: app.agentAttachments,
-        scope: { dramaId, userId, sessionId: body.sessionId },
-        ocr: app.ocr,
-      },
-    })
-    const result = streamText({
-      model: provider.model(),
-      ...(provider.providerOptions ? { providerOptions: provider.providerOptions } : {}),
-      system: [
-        buildAgentSystemPrompt(app.agentSkillsDir, locale),
-        ...(context ? [`## ${contextSectionHeader(locale)}\n\n${context}`] : []),
-        ...(contentLanguage ? [buildContentLanguageDirective(locale, contentLanguage)] : []),
-      ].join('\n\n'),
-      messages,
-      tools,
-      stopWhen: stepCountIs(10),
-      // DeepSeek 等 thinking 模型偶发流式中断(连接被重置/5xx):
-      // 初始请求失败后重试,流已开始后的 provider 错误自动续传重试,
-      // 避免前端频繁出现「连接中断,请重试」。
-      maxRetries: 2,
-      streamRetries: 2,
-      onError: (event) => {
-        console.error('[agent] chat stream error (will retry if attempts remain):', event.error)
-      },
-    })
-    reply.hijack()
-    try {
-      await pipeUIMessageStreamToResponse({
-        response: reply.raw,
-        // Passing `tools` lets the UI stream emit per-tool input deltas and
-        // keeps the door open for dynamic (client-streamed) tools.
-        stream: toUIMessageStream({ stream: result.stream, tools }),
+      const localApiToken = request.headers['x-dreamloom-local-token']
+      const agentApi = createInjectAgentApi(app, dramaId, {
+        principal,
+        ...(request.headers.host !== undefined ? { host: request.headers.host } : {}),
+        ...(typeof localApiToken === 'string' ? { localApiToken } : {}),
       })
-    } catch (err) {
-      // 重试耗尽后仍失败:记录真实原因(便于排查 provider 问题)再断开,
-      // 前端 useChat 因流无 finish 块而进入 error 态,显示重试按钮。
-      console.error('[agent] chat stream failed after retries:', err)
-      reply.raw.destroy(err instanceof Error ? err : undefined)
+      await runtime.runChat({
+        ...chat,
+        scope: { dramaId, userId, sessionId },
+        sessions,
+        agentApi,
+        listAssets: createAssetCatalog(app.db, dramaId, userId),
+        locale: resolveAgentLocale(language),
+        signal: abort.signal,
+        onHistoryError: (error) => request.log.error({ err: error }, 'Failed to record Agent script history'),
+      }, async (stream) => {
+        reply.hijack()
+        reply.raw.writeHead(200, UI_MESSAGE_STREAM_HEADERS)
+        started = true
+        const sse = stream.pipeThrough(new JsonToSseTransformStream())
+        await pipeline(Readable.fromWeb(sse as Parameters<typeof Readable.fromWeb>[0]), reply.raw)
+      })
+    } catch (error) {
+      if (abort.signal.aborted) return
+      if (!started) return agentRequestError(reply, error)
+      request.log.error({ err: error }, 'Agent chat stream failed')
+      reply.raw.destroy()
+    } finally {
+      reply.raw.off('close', onClose)
     }
   })
 }

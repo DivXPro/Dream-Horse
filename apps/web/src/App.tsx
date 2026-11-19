@@ -14,15 +14,14 @@ import { useTranslation } from './i18n/index.js'
 
 /**
  * 订阅服务端实体变更广播(SSE):Agent/其他客户端的实体写入触发 entityStore
- * 按类别 refresh;带 shot 绑定的生图任务完成时回填 shot.assetId(CRDT 只有
- * 客户端能写)。挂在 provider 内以便复用 runtime。
+ * 按类别刷新实体或拉取剧本增量。生图任务完成时回填对应镜头的资产。
  */
 function EntityEventsBridge() {
-  const { entityStore, session, imageGen, dramaId } = useAppRuntime()
+  const { entityStore, session, imageGen, dramaId, syncScript } = useAppRuntime()
   const eventsUrl = dramaId
     ? `${appConfig.apiBase}/dramas/${encodeURIComponent(dramaId)}/events`
     : ''
-  useEntityEvents(entityStore, eventsUrl)
+  useEntityEvents(entityStore, eventsUrl, syncScript)
   useShotBindingBackfill(session, imageGen, eventsUrl)
   return null
 }
@@ -200,6 +199,7 @@ export function App() {
         entityStore: boot.entityStore,
         assetStore: boot.assetStore,
         persistence: boot.persistence,
+        syncScript: boot.syncScript,
         videoGen: boot.videoGen,
         imageGen: boot.imageGen,
         agent: boot.agent,

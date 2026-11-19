@@ -1,7 +1,7 @@
 import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 import { sql } from 'drizzle-orm'
 import type { DramaMedium, StageBlobRef } from '@dreamloom/script-core'
-import { LOCAL_USER_ID } from '../identity.js'
+import { LOCAL_USER_ID } from '../local-user.js'
 
 /** 用户表:单机版只有一行固定本地用户(种子见 src/identity.ts)。 */
 export const users = sqliteTable('users', {
@@ -18,6 +18,17 @@ export const dramas = sqliteTable('dramas', {
   medium: text('medium', { enum: ['film', 'series'] }).$type<DramaMedium>().notNull().default('series'),
   createdAt: integer('createdAt').notNull(),
 }, (t) => [index('dramas_user_idx').on(t.userId)])
+
+/** 剧目访问控制。创建者列不代表共享权限，所有访问都检查此成员关系。 */
+export const dramaMembers = sqliteTable('drama_members', {
+  dramaId: text('dramaId').notNull(),
+  userId: text('userId').notNull(),
+  role: text('role', { enum: ['owner', 'editor', 'viewer'] }).notNull(),
+  createdAt: integer('createdAt').notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.dramaId, t.userId] }),
+  index('drama_members_user_idx').on(t.userId, t.dramaId),
+])
 
 /** 剧集大纲的旁路数据。集名/顺序仍以 Loro 会话中的 episode 元数据为准。 */
 export const seriesEpisodeOutlines = sqliteTable(
@@ -391,6 +402,47 @@ export const agentMessages = sqliteTable(
     createdAt: integer('createdAt').notNull(),
   },
   (t) => [index('agent_messages_session_idx').on(t.sessionId, t.createdAt)],
+)
+
+export const agentMcpCredentials = sqliteTable(
+  'agent_mcp_credentials',
+  {
+    refreshTokenHash: text('refreshTokenHash').primaryKey(),
+    dramaId: text('dramaId').notNull(),
+    userId: text('userId').notNull(),
+    sessionId: text('sessionId').notNull().references(() => agentSessions.id, { onDelete: 'cascade' }),
+    scopes: text('scopes', { mode: 'json' }).$type<string[]>().notNull(),
+    expiresAt: integer('expiresAt').notNull(),
+    oauthBinding: text('oauthBinding'),
+    oauthFamilyId: text('oauthFamilyId'),
+    rotatedAt: integer('rotatedAt'),
+  },
+  (table) => [
+    index('agent_mcp_credentials_session_idx').on(table.sessionId),
+    index('agent_mcp_credentials_expiry_idx').on(table.expiresAt),
+    index('agent_mcp_credentials_oauth_family_idx').on(table.oauthFamilyId),
+  ],
+)
+
+export const agentMcpOAuthRequests = sqliteTable(
+  'agent_mcp_oauth_requests',
+  {
+    requestHash: text('requestHash').primaryKey(),
+    dramaId: text('dramaId').notNull(),
+    userId: text('userId').notNull(),
+    sessionId: text('sessionId').notNull().references(() => agentSessions.id, { onDelete: 'cascade' }),
+    scopes: text('scopes', { mode: 'json' }).$type<string[]>().notNull(),
+    binding: text('binding').notNull(),
+    redirectUri: text('redirectUri').notNull(),
+    challenge: text('challenge').notNull(),
+    state: text('state'),
+    approved: integer('approved', { mode: 'boolean' }).notNull(),
+    expiresAt: integer('expiresAt').notNull(),
+  },
+  (table) => [
+    index('agent_mcp_oauth_requests_session_idx').on(table.sessionId),
+    index('agent_mcp_oauth_requests_expiry_idx').on(table.expiresAt),
+  ],
 )
 
 export const agentAttachments = sqliteTable(

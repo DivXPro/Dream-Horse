@@ -92,7 +92,6 @@ describe('语言包漏翻走查', () => {
       // `+N` 徽标与 `{{order}}. {{heading}}` 是纯模板,四语同形。
       'agent.resources.expandMoreShort',
       'agent.resources.sceneLabel',
-      'agent.toolError.nameJoiner',
       'common.save',
       'dialogs.renameDrama.saving',
       'entity.cardGrid.generate',

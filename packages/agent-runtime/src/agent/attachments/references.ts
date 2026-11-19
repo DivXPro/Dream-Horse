@@ -20,7 +20,7 @@ export function attachmentPath(
  * malformed URLs or percent-encoding — callers map that to 400
  * `INVALID_ATTACHMENT_URL`.
  */
-export function attachmentIdFromUrl(url: string, scope: AttachmentScope) {
+export function attachmentIdFromUrl(url: string, scope: Pick<AttachmentScope, 'dramaId' | 'sessionId'>) {
   const pathname = new URL(url, 'http://attachment.invalid').pathname
   const prefix = `/api/dramas/${encodeURIComponent(scope.dramaId)}/agent/sessions/${encodeURIComponent(scope.sessionId)}/attachments/`
   if (!pathname.startsWith(prefix) || !pathname.endsWith('/content')) return null

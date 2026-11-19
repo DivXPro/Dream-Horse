@@ -1,9 +1,9 @@
 import Dexie from 'dexie'
 import type { Table } from 'dexie'
-import { DramaSnapshotSchema } from '../schema.js'
-import { createId } from '../schema.js'
+import { DramaSnapshotSchema, recoveredId } from '../schema.js'
 import { createDramaSession, DramaSession } from '../drama.js'
 import type { RestoreWarning } from '../drama.js'
+import type { DramaId } from '../schema.js'
 import { shouldCompact } from './compactor.js'
 import { DramaSnapshotInvalidError } from '../errors.js'
 
@@ -49,7 +49,7 @@ export type DramaStore = {
   writeSnapshot(row: SnapshotRow): Promise<void>
   readSnapshot(dramaId: string): Promise<SnapshotRow | undefined>
   appendUpdates(dramaId: string, updates: UpdateRow[]): Promise<void>
-  readUpdates(dramaId: string): Promise<UpdateRow[]>
+  readUpdates(dramaId: string, since?: number): Promise<UpdateRow[]>
   deleteAllUpdates(dramaId: string): Promise<void>
   updateCount(dramaId: string): Promise<number>
   updateBytes(dramaId: string): Promise<number>
@@ -96,10 +96,10 @@ export async function openDramaStore(dbName: string): Promise<DramaStore> {
       await updates().bulkPut(rows.map((row) => ({ ...row, dramaId })))
     },
 
-    async readUpdates(dramaId: string): Promise<UpdateRow[]> {
+    async readUpdates(dramaId: string, since?: number): Promise<UpdateRow[]> {
       return (await updates()
         .where('[dramaId+sequence]')
-        .between([dramaId, Dexie.minKey], [dramaId, Dexie.maxKey])
+        .between([dramaId, since ?? Dexie.minKey], [dramaId, Dexie.maxKey], since === undefined)
         .toArray()) as UpdateRow[]
     },
 
@@ -165,6 +165,16 @@ export type PersistenceHandle = {
   dispose(): void
 }
 
+export function snapshotRowFromSession(session: DramaSession): SnapshotRow {
+  return {
+    dramaId: session.dramaId,
+    snapshotBytes: new TextEncoder().encode(JSON.stringify(session.exportSnapshot())),
+    frontier: JSON.stringify(session.getFrontier()),
+    version: session.getVersionBytes(),
+    createdAt: Date.now(),
+  }
+}
+
 /**
  * Subscribes to local Loro updates so the app knows when to persist. Each
  * `flush()` writes a baseline snapshot on first run, then appends the updates
@@ -183,25 +193,13 @@ export function attachPersistence(
     // A change happened; the next flush() persists it.
   })
 
-  async function writeSnapshotRow(): Promise<SnapshotRow> {
-    const row: SnapshotRow = {
-      dramaId,
-      snapshotBytes: new TextEncoder().encode(JSON.stringify(session.exportSnapshot())),
-      frontier: JSON.stringify(session.getFrontier()),
-      version: session.getVersionBytes(),
-      createdAt: Date.now(),
-    }
-    await store.writeSnapshot(row)
-    return row
-  }
-
   async function compactIfNeeded(): Promise<void> {
     const [count, bytes] = await Promise.all([
       store.updateCount(dramaId),
       store.updateBytes(dramaId),
     ])
     if (!shouldCompact(count, bytes)) return
-    await writeSnapshotRow()
+    await store.writeSnapshot(snapshotRowFromSession(session))
     await store.deleteAllUpdates(dramaId)
   }
 
@@ -209,7 +207,7 @@ export function attachPersistence(
     try {
       const existing = await store.readSnapshot(dramaId)
       if (!existing) {
-        await writeSnapshotRow()
+        await store.writeSnapshot(snapshotRowFromSession(session))
       } else {
         // Export the changes that happened since the persisted snapshot.
         const update = session.exportUpdateFrom(existing.version)
@@ -248,8 +246,9 @@ export function attachPersistence(
  * the last valid snapshot still opens.
  */
 export async function restoreDrama(
-  store: DramaStore,
+  store: Pick<DramaStore, 'readSnapshot' | 'readUpdates'>,
   dramaId: string,
+  onRecoveryUpdate?: (bytes: Uint8Array) => void,
 ): Promise<DramaSession> {
   const snapshot = await store.readSnapshot(dramaId)
   const updates = await store.readUpdates(dramaId)
@@ -257,7 +256,7 @@ export async function restoreDrama(
   const parsed = snapshot ? parseSnapshot(snapshot.snapshotBytes) : undefined
   const session = parsed
     ? createDramaSession(parsed.snapshot)
-    : createDramaSession()
+    : new DramaSession(undefined, dramaId as DramaId)
 
   const warnings: RestoreWarning[] = (parsed?.repairs ?? []).map((message) => ({
     code: 'SNAPSHOT_REPAIRED',
@@ -265,11 +264,7 @@ export async function restoreDrama(
   }))
   for (const update of updates) {
     try {
-      // 导入自愈的坏块(历史写入路径产出的缺 id sceneHeading 活在 CRDT
-      // 历史里)同样留痕:与快照修复同一类警告。
-      for (const message of session.importUpdate(update.bytes)) {
-        warnings.push({ code: 'SNAPSHOT_REPAIRED', message })
-      }
+      session.importUpdate(update.bytes, { repair: false })
     } catch (error) {
       warnings.push({
         code: 'INVALID_UPDATE',
@@ -278,9 +273,15 @@ export async function restoreDrama(
       })
     }
   }
-  // A snapshot seeds before increments replay; old keys reintroduced by an
-  // increment must be removed once more before this session can flush again.
-  session.migrateLegacyProductionData()
+  const restoredVersion = session.getVersionBytes()
+  const repairs = session.repairMissingSceneHeadingIds()
+  for (const message of repairs) {
+    warnings.push({ code: 'SNAPSHOT_REPAIRED', message })
+  }
+  const migrated = session.migrateLegacyProductionData()
+  if (migrated || repairs.length > 0) {
+    onRecoveryUpdate?.(session.exportUpdateFrom(restoredVersion))
+  }
   session.restoreWarnings = warnings
   return session
 }
@@ -343,13 +344,14 @@ function repairSceneHeadingIds(parsed: unknown, repairs: string[]): void {
       if (typeof block !== 'object' || block === null) return
       const node = block as Record<string, unknown>
       if (node['type'] !== 'sceneHeading') return
+      const key = JSON.stringify([episodeId, index])
       const missing: string[] = []
       if (typeof node['blockId'] !== 'string' || node['blockId'] === '') {
-        node['blockId'] = createId('block')
+        node['blockId'] = recoveredId('block', key)
         missing.push('blockId')
       }
-      if (typeof node['sceneId'] !== 'string') {
-        node['sceneId'] = createId('scene')
+      if (typeof node['sceneId'] !== 'string' || node['sceneId'] === '') {
+        node['sceneId'] = recoveredId('scene', key)
         missing.push('sceneId')
       }
       if (missing.length > 0) {

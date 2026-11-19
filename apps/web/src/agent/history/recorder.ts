@@ -188,13 +188,17 @@ export class HistoryRecorder {
 
   /** Subscribe to local writes. Returns the unsubscribe function. */
   start(): () => void {
-    this.indexes = indexDramaBlocks(this.session)
-    this.previousVersion = bytesToBase64(this.session.getVersionBytes())
+    this.refreshBaseline()
     const unsubscribe = this.session.subscribeLocalUpdates(() => this.capture())
     return () => {
       unsubscribe()
       this.clearRetryTimer()
     }
+  }
+
+  refreshBaseline(): void {
+    this.indexes = indexDramaBlocks(this.session)
+    this.previousVersion = bytesToBase64(this.session.getVersionBytes())
   }
 
   beginAgentTurn(info: AgentTurnInfo): void {

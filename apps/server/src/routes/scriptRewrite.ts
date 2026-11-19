@@ -1,7 +1,7 @@
 import { streamText } from 'ai'
 import type { FastifyInstance, FastifyReply } from 'fastify'
-import { actionInstruction, buildRewriteSystemPrompt } from '../agent/prompts/rewrite.js'
-import { isAgentLocale, resolveAgentLocale } from '../i18n/locale.js'
+import { actionInstruction, buildRewriteSystemPrompt } from '@dreamloom/agent-runtime/agent/prompts/rewrite'
+import { isAgentLocale, resolveAgentLocale } from '@dreamloom/agent-runtime/i18n/locale'
 
 /**
  * 请求体上限是 10 MiB,而 prompt 只能容纳一个小片段:所有标量字段都要截断,

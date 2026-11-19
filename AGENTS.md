@@ -34,9 +34,24 @@
 - **DB 只走 drizzle 可移植子集**:不新增裸 SQL;不用 `.run()`(sqlite 专属终结符);
   冲突写入保持 Postgres 兼容——SaaS 目标库定为 Postgres(MySQL 方言不支持 `onConflictDoUpdate`)。
   调用点全量 `await`,不依赖 better-sqlite3 的同步语义;`createDb` 演进为按连接串前缀分流驱动。
-- **写操作收口在路由层**:server 侧 agent 工具一律经 `AgentApi` 端口
-  (`apps/server/src/agent/tools/api.ts`,当前为 inject 适配器)调用业务路由,禁止 drizzle 直写库。
-  `tools/entities.ts` 的既有工具是待迁移的旧模式,不要仿照。
+- **写操作收口在路由层**。Agent 运行时位于 `packages/agent-runtime`。系统 Server 默认内嵌运行，
+  设置 `AGENT_SERVICE_URL` 后将聊天流转发给 `apps/agent-service`。工具通过 `AgentApi` 的 inject 或
+  HTTP 适配器复用现有业务路由，`list_assets` 复用系统侧只读资产目录。
+- **服务间委托由系统 Server 签发**。独立 Agent 使用短期凭证调用系统，系统在各业务请求上校验
+  剧目、会话和成员权限。签名私钥留在系统 Server。
+- **MCP 复用 Agent 工具注册和 HTTP AgentApi**。外部客户端以短期 Bearer 凭证连接系统的剧目／会话
+  MCP 入口，系统完成身份和会话归属校验后转发给独立 Agent。MCP 的内部委托仅用于工具路由。
+  `AGENT_MCP_SERVICE_URL` 可单独启用 MCP，同时保留内嵌聊天。
+- **MCP 自动签发复用宿主认证**。配置可信 `PrincipalProvider` 后可为当前用户拥有的会话签发凭证。
+  刷新凭证保存摘要，按 `dramaId + userId + sessionId` 轮换并重新校验成员资格。单机沿用 CLI 签发。
+- **MCP OAuth 由系统 Server 提供**。通过 `MCP_OAUTH_ORIGIN` 启用 OAuth 发现和浏览器确认，
+  使用同一身份解析器、成员校验与凭证存储。OAuth 凭证还绑定完整的 MCP 会话资源。
+- **Agent 剧本命令在服务端执行**。复用 `script-core` 命令和 `AgentApi` 的文档同步、
+  实体、变更历史路由。浏览器收到 SSE 变更通知后拉取并合并 Loro 增量。
+- **Agent 会话消息在服务端提交**。聊天流正常结束时以已存 transcript 为基线保存本轮
+  user + assistant 消息，编辑/重试按用户消息 ID 替换旧分支。浏览器只读取会话消息，
+  不再回写整段对话；所有读写按 `dramaId + userId + sessionId` 校验。独立 Agent 复用消息
+  GET/PUT 路由，以 `ETag` 和 `If-Match` 进行条件提交。
 - **新表/新列必带 `dramaId`**(用户体系落地后同样带 `userId`);单机版落固定
   tenant/user,不为单机省掉隔离列。
 - **环境差异只走 env + 适配器**:存储(`ObjectStorage` local/S3)、DB、LLM key 全部由

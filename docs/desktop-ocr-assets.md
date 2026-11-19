@@ -3,7 +3,7 @@
 桌面安装包**不捆绑** tesseract。按 spec 决策,**macOS 不发布 tesseract 资产**:
 系统 Vision helper 随包编译分发,就是 macOS 的兜底。Windows 在系统
 Windows.Media.Ocr 不可用(或语言包不符)时,server 端 provisioner
-(`apps/server/src/agent/attachments/ocr/provision.ts`)按 `win32-x64` 从
+(`packages/agent-runtime/src/agent/attachments/ocr/provision.ts`)按 `win32-x64` 从
 GitHub Release 下载原生 tesseract 归档,校验 sha256 后解压到
 `<dataDir>/ocr/tesseract/<assetVersion>/<key>/`。
 
@@ -22,7 +22,7 @@ CI 工作流:`/.github/workflows/ocr-assets.yml`;构建脚本:
 ## 清单与默认地址
 
 默认清单地址定义在
-`apps/server/src/agent/attachments/ocr/config.ts` 的 `DEFAULT_OCR_MANIFEST_URL`:
+`packages/agent-runtime/src/agent/attachments/ocr/config.ts` 的 `DEFAULT_OCR_MANIFEST_URL`:
 
 ```
 https://github.com/DivXPro/Dream-Loom/releases/download/ocr-runtime-v1/manifest.json
@@ -122,7 +122,7 @@ curl -fsSL https://github.com/DivXPro/Dream-Loom/releases/download/ocr-runtime-v
 1. 修改构建脚本/工作流后,在 `main` 上打出新 tag,例如 `ocr-runtime-v2`。
    tag push 会自动构建并发布 `ocr-runtime-v2` Release,清单里的
    `version` 与资产 URL 都指向 v2。
-2. 把 `apps/server/src/agent/attachments/ocr/config.ts` 的
+2. 把 `packages/agent-runtime/src/agent/attachments/ocr/config.ts` 的
    `DEFAULT_OCR_MANIFEST_URL` 改为:
    `https://github.com/DivXPro/Dream-Loom/releases/download/ocr-runtime-v2/manifest.json`
 3. 同时把 `ocrConfigFromEnv` 里 `OCR_ASSET_VERSION` 的默认值从 `'1'`

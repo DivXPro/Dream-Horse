@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveAgentLocale } from '../src/i18n/locale.js';
+import { resolveAgentLocale } from '@dreamloom/agent-runtime/i18n/locale';
 
 describe('resolveAgentLocale', () => {
   it("maps 'en' to 'en'", () => {

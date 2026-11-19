@@ -1,0 +1,142 @@
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+import { randomUUID } from 'node:crypto'
+import type { KeyObject } from 'node:crypto'
+import Fastify from 'fastify'
+import type { FastifyRequest } from 'fastify'
+import { JsonToSseTransformStream, UI_MESSAGE_STREAM_HEADERS } from 'ai'
+import { AgentRequestError, createAgentRuntime, createHttpAgentApi } from '@dreamloom/agent-runtime'
+import type { AgentRuntimeOptions, AgentSessionScope } from '@dreamloom/agent-runtime'
+import { parseAgentChatBody } from '@dreamloom/agent-runtime/chat-body'
+import {
+  AGENT_API_DELEGATION_HEADER,
+  AGENT_DELEGATION_HEADER,
+  createAgentDelegationVerifier,
+} from '@dreamloom/agent-runtime/delegation'
+import { agentProviderCatalog, createDelegatedFetch } from '@dreamloom/agent-runtime/http'
+import { createRemoteAgentStores } from '@dreamloom/agent-runtime/remote-store'
+import { generateSessionTitle } from '@dreamloom/agent-runtime/agent/session-title'
+import { resolveAgentLocale } from '@dreamloom/agent-runtime/i18n/locale'
+import { handleMcp } from './mcp.js'
+
+type AgentServiceOptions = AgentRuntimeOptions & {
+  systemOrigin: () => URL
+  delegationPublicKey: KeyObject
+}
+
+export function buildAgentService(options: AgentServiceOptions) {
+  const verify = createAgentDelegationVerifier(options.delegationPublicKey)
+  const runtime = createAgentRuntime(options)
+  const app = Fastify({ logger: false, bodyLimit: 10 * 1024 * 1024 })
+  app.setErrorHandler((error, request, reply) => {
+    if (error instanceof AgentRequestError) {
+      return reply.code(error.statusCode).send({ error: { code: error.code, message: error.message } })
+    }
+    request.log.error({ err: error }, 'Agent service request failed')
+    const statusCode = (error as { statusCode?: unknown } | null)?.statusCode
+    const status = typeof statusCode === 'number' && statusCode >= 400 && statusCode < 500 ? statusCode : 500
+    return reply.code(status).send({ error: { code: 'AGENT_SERVICE_REQUEST_FAILED', message: 'Agent service request failed' } })
+  })
+
+  function authorize(request: FastifyRequest, purpose: 'chat' | 'title' | 'mcp', sessionId?: string) {
+    const grant = verify(request.headers[AGENT_DELEGATION_HEADER], purpose)
+    const apiToken = request.headers[AGENT_API_DELEGATION_HEADER]
+    const apiGrant = verify(apiToken, purpose === 'mcp' ? 'mcp-app-api' : 'app-api')
+    if (!grant?.sessionId || !apiGrant || typeof apiToken !== 'string'
+      || (sessionId !== undefined && grant.sessionId !== sessionId) || apiGrant.sessionId !== grant.sessionId
+      || apiGrant.dramaId !== grant.dramaId || apiGrant.userId !== grant.userId) {
+      throw new AgentRequestError(401, 'INVALID_AGENT_DELEGATION', 'valid Agent delegation is required')
+    }
+    return { scope: { dramaId: grant.dramaId, userId: grant.userId, sessionId: grant.sessionId }, apiToken }
+  }
+
+  function connect(scope: AgentSessionScope, token: string, signal?: AbortSignal) {
+    const origin = options.systemOrigin()
+    const authorizedFetch = createDelegatedFetch(origin, token, signal)
+    return {
+      ...createRemoteAgentStores(scope, origin, authorizedFetch),
+      agentApi: createHttpAgentApi(scope.dramaId, origin, authorizedFetch),
+    }
+  }
+
+  app.get('/health', async () => ({ ok: true }))
+  app.get('/internal/agent/providers', async (request) => {
+    if (!verify(request.headers[AGENT_DELEGATION_HEADER], 'providers')) {
+      throw new AgentRequestError(401, 'INVALID_AGENT_DELEGATION', 'valid Agent delegation is required')
+    }
+    return agentProviderCatalog(options.providers())
+  })
+
+  app.post('/internal/agent/mcp', async (request, reply) => {
+    const { scope, apiToken } = authorize(request, 'mcp')
+    const abort = new AbortController()
+    if (reply.raw.destroyed) return
+    const onClose = () => abort.abort()
+    reply.raw.once('close', onClose)
+    const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(30_000)])
+    try {
+      const { agentApi, listAssets } = connect(scope, apiToken, signal)
+      const locale = resolveAgentLocale(request.headers['accept-language'])
+      const headers = new Headers({ 'content-type': 'application/json' })
+      for (const name of ['accept', 'mcp-protocol-version']) {
+        const value = request.headers[name]
+        if (typeof value === 'string') headers.set(name, value)
+      }
+      const response = await handleMcp(
+        new Request('http://agent.internal/internal/agent/mcp', { method: 'POST', headers, signal }),
+        request.body,
+        runtime.createTools({ scope, agentApi, listAssets, locale }, `mcp_${randomUUID()}`),
+        signal,
+      )
+      reply.header('cache-control', 'no-store')
+      const contentType = response.headers.get('content-type')
+      if (contentType) reply.type(contentType)
+      return reply.code(response.status).send(await response.text() || undefined)
+    } finally {
+      reply.raw.off('close', onClose)
+    }
+  })
+
+  app.post('/internal/agent/title', async (request) => {
+    const { sessionId } = (request.body ?? {}) as { sessionId?: unknown }
+    const { scope, apiToken } = authorize(request, 'title', typeof sessionId === 'string' ? sessionId : '')
+    const { sessions } = connect(scope, apiToken, AbortSignal.timeout(30_000))
+    const messages = await sessions.getMessages(scope.dramaId, scope.userId, scope.sessionId)
+    if (messages === null) throw new AgentRequestError(404, 'SESSION_NOT_FOUND', 'agent session not found')
+    const { defaultProvider, providers } = options.providers()
+    const provider = defaultProvider ? providers.get(defaultProvider) : undefined
+    const locale = resolveAgentLocale(request.headers['accept-language'])
+    return { title: provider ? await generateSessionTitle({ model: provider.model(), messages, locale }) : null }
+  })
+
+  app.post('/internal/agent/chat', async (request, reply) => {
+    const sessionId = (request.body as { sessionId?: unknown } | null)?.sessionId
+    const { scope, apiToken } = authorize(request, 'chat', typeof sessionId === 'string' ? sessionId : '')
+    const chat = parseAgentChatBody(request.body)
+    const abort = new AbortController()
+    if (reply.raw.destroyed) return
+    const onClose = () => abort.abort()
+    reply.raw.once('close', onClose)
+    try {
+      await runtime.runChat({
+        ...chat,
+        scope,
+        ...connect(scope, apiToken, abort.signal),
+        locale: resolveAgentLocale(request.headers['accept-language']),
+        signal: abort.signal,
+      }, async (stream) => {
+        reply.hijack()
+        reply.raw.writeHead(200, UI_MESSAGE_STREAM_HEADERS)
+        const sse = stream.pipeThrough(new JsonToSseTransformStream())
+        await pipeline(Readable.fromWeb(sse as Parameters<typeof Readable.fromWeb>[0]), reply.raw)
+      })
+    } catch (error) {
+      if (!reply.sent) throw error
+      if (!abort.signal.aborted) request.log.error({ err: error }, 'Agent chat stream failed')
+      reply.raw.destroy()
+    } finally {
+      reply.raw.off('close', onClose)
+    }
+  })
+  return app
+}

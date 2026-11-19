@@ -1,9 +1,9 @@
 import { createId } from '@dreamloom/script-core'
 import type { Db } from '../../db/index.js'
 import type { ObjectStorage } from '../../storage/types.js'
-import { DEFAULT_AGENT_ATTACHMENT_LIMITS } from './config.js'
+import { DEFAULT_AGENT_ATTACHMENT_LIMITS } from '@dreamloom/agent-runtime/agent/attachments/config'
 import { AgentAttachmentRepository } from './repository.js'
-import { messageReferencesAttachment } from './references.js'
+import { messageReferencesAttachment } from '@dreamloom/agent-runtime/agent/attachments/references'
 import {
   AgentAttachmentError,
   type AgentAttachment,

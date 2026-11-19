@@ -4,10 +4,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { FastifyInstance } from 'fastify'
+import { createEpisode, updateBlockText } from '@dreamloom/script-core'
 import i18next from 'i18next'
 import type { TFunction } from 'i18next'
 import { buildServer } from '@dreamloom/server/src/server.js'
 import { createLocalObjectStorage } from '@dreamloom/server/src/storage/local.js'
+import { createScriptRunner } from '@dreamloom/agent-runtime/agent/script-runner'
+import { createInjectAgentApi } from '@dreamloom/server/src/agent/tools/api.js'
 import { bootApp } from '../src/boot.js'
 import { en } from '../src/i18n/locales/en.js'
 import { ja } from '../src/i18n/locales/ja.js'
@@ -99,6 +102,8 @@ test('新建工作区启动后为空白剧本，不播种默认示例内容', as
   const restored = await bootApp(dramaId, apiFetch)
   expect(restored.dramaId).toBe(dramaId)
   expect(restored.entityStore.getCharacters()).toHaveLength(0)
+  boot.dispose()
+  restored.dispose()
 })
 
 test.each([
@@ -114,4 +119,62 @@ test.each([
 
   expect(boot.session.getEpisodeTitle(firstEpisodeId!)).toBe(expectedTitle)
   boot.dispose()
+})
+
+test('concurrent boots use one baseline and merge edits from both open documents', async () => {
+  const id = await createDrama('Concurrent script sync')
+  const translate = await translator('en')
+  const [first, second] = await Promise.all([bootApp(id, apiFetch, translate), bootApp(id, apiFetch, translate)])
+  try {
+    const baselineIds = first.session.getEpisodeIds()
+    expect(second.session.getEpisodeIds()).toEqual(baselineIds)
+    const firstEdit = createEpisode(first.session, { title: 'First edit' })
+    const secondEdit = createEpisode(second.session, { title: 'Second edit' })
+    await Promise.all([first.persistence.flush(), second.persistence.flush()])
+    await Promise.all([first.syncScript(), second.syncScript()])
+    expect(first.session.getEpisodeIds()).toEqual(second.session.getEpisodeIds())
+    expect(first.session.getEpisodeIds()).toEqual(expect.arrayContaining([...baselineIds, firstEdit, secondEdit]))
+    await Promise.all([first.persistence.flush(), second.persistence.flush()])
+    const { count } = await (await apiFetch(`/api/dramas/${id}/updates/meta`)).json()
+    expect(count).toBe(2)
+  } finally {
+    first.dispose()
+    second.dispose()
+  }
+})
+
+test('merges Agent updates without discarding or reattributing browser edits', async () => {
+  const id = await createDrama('Agent script sync')
+  const boot = await bootApp(id, apiFetch, await translator('en'))
+  try {
+    const [episodeId] = boot.session.getEpisodeIds()
+    const block = boot.session.getEpisodeBlocks(episodeId!).find(({ type }) => type === 'action')!
+    const execute = createScriptRunner()({
+      dramaId: id,
+      agentApi: createInjectAgentApi(app, id),
+      locale: 'en',
+      agentMessageId: 'agent_update',
+      onHistoryError: (error) => { throw error },
+    })
+    const browserEdit = createEpisode(boot.session, { title: 'Unsaved browser edit' })
+    await execute('update_block', { blockId: block.blockId, text: 'Agent edit' })
+    expect(boot.session.getBlockText(block.blockId)).toBe('')
+    await boot.syncScript()
+    expect(boot.session.getBlockText(block.blockId)).toBe('Agent edit')
+    expect(boot.session.getEpisodeTitle(browserEdit)).toBe('Unsaved browser edit')
+    const manualBlock = boot.session.getEpisodeBlocks(browserEdit).find(({ type }) => type === 'action')!
+    updateBlockText(boot.session, { blockId: manualBlock.blockId, text: 'Browser edit' })
+    await Promise.all([boot.persistence.flush(), boot.history.flush()])
+    const { batches } = await (await apiFetch(`/api/dramas/${id}/history/batches?episodeId=${episodeId}`)).json()
+    expect(batches).toEqual([expect.objectContaining({ source: 'agent', agentMessageId: 'agent_update' })])
+    const restored = await bootApp(id, apiFetch)
+    try {
+      expect(restored.session.getBlockText(block.blockId)).toBe('Agent edit')
+      expect(restored.session.getBlockText(manualBlock.blockId)).toBe('Browser edit')
+    } finally {
+      restored.dispose()
+    }
+  } finally {
+    boot.dispose()
+  }
 })

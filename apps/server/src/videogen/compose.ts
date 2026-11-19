@@ -5,7 +5,7 @@ import {
   VIDEO_CAMERA_MOVEMENT,
   VIDEO_TIMELINE_SUMMARY,
   composePromptLanguage,
-} from '../i18n/content-prompt.js'
+} from '@dreamloom/agent-runtime/i18n/content-prompt'
 
 /**
  * Prompt composition — the agent layer of video generation (Laper-style: the

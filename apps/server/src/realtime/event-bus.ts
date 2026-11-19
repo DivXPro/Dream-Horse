@@ -19,6 +19,7 @@ export type EntityChangeKind =
   | 'setRelations'
   | 'worldbuildingSettings'
   | 'assets'
+  | 'script'
 
 export type EntitiesChangedEvent = {
   type: 'entities.changed'

@@ -20,6 +20,7 @@ import {
   stageCloneVisible,
 } from '../stage/blobs.js'
 import { importStageScene, publishStageScene } from '../stage/publishing.js'
+import { dramaRoleFor, requirePrincipal } from '../tenancy.js'
 
 function badRequest(reply: FastifyReply, message: string) {
   return reply.code(400).send({ error: { code: 'BAD_REQUEST', message } })
@@ -171,7 +172,9 @@ export function stageRoutes(app: FastifyInstance) {
         stageCloneVisible(db, scene3dScenes.cloneGroupId),
       ))
     )[0]
-    if (!row) return notFound(reply, 'scene not found')
+    if (!row || (row.scope !== 'global' && !await dramaRoleFor(db, row.dramaId, requirePrincipal(request).userId))) {
+      return notFound(reply, 'scene not found')
+    }
     return { scene: sceneToSummary(row) }
   })
 

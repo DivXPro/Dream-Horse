@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { AgentImagePlanner } from '../imagegen/agent-planner.js'
 import { ImageGenError, isImageGenError } from '../imagegen/errors.js'
-import { resolveAgentLocale } from '../i18n/locale.js'
+import { resolveAgentLocale } from '@dreamloom/agent-runtime/i18n/locale'
 import { ImageGenService } from '../imagegen/service.js'
 
 function errorEnvelope(reply: FastifyReply, err: ImageGenError) {

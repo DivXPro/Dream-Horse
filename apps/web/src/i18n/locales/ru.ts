@@ -185,7 +185,8 @@ export const ru: typeof zhCN = {
       attachmentFallback: 'Вложение',
       loadSession: 'Загрузка диалога…',
       newConversation: 'Новый диалог',
-      saveFailed: 'Не удалось сохранить диалог; следующая успешная запись его перезапишет',
+      saveFailed: 'Не удалось сохранить этот обмен сообщениями. Повторите попытку.',
+      scriptSyncFailed: 'Не удалось синхронизировать сценарий. Повторите попытку.',
       attachmentDeleteFailed: 'Не удалось удалить вложение. Повторите попытку',
       placeholder: 'Попросите Dream Loom о сюжете…',
       pickAttachment: 'Выбрать вложение',
@@ -392,13 +393,6 @@ export const ru: typeof zhCN = {
       uploading: 'Загрузка',
       retry: 'Повторить {{name}}',
       remove: 'Удалить {{name}}',
-    },
-    toolError: {
-      unknownMention: 'В описании кадра @{{names}} отсутствует в словаре персонажей — сначала создайте персонажа через append_blocks / create_character_cue или upsert_character, затем пишите (сначала создать, потом использовать)',
-      /** 渲染侧连接多名 {{names}} 名单用(i18next 数组插值只给默认逗号)。 */
-      nameJoiner: ', @',
-      rollBudgetExceeded: 'create_production_shots failed: суммарная длительность кадров {{totalSec}}с превышает бюджет плёнки {{budgetSec}}с',
-      shotNotFound: '{{tool}} failed: shot not found (сначала уточните shotId через get_shots_by_scene)',
     },
     resources: {
       storyboardLabel: 'Раскадровка {{order}}',

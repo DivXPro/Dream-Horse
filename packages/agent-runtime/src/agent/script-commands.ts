@@ -1,9 +1,11 @@
 import {
   appendBlocks,
+  canonicalShotSetting,
   createCharacterAndAssignCue,
   createId,
   createScene,
   deleteBlock,
+  displayBlockText,
   moveBlock,
   parseMentionMarkers,
   pickCharacterColor,
@@ -15,6 +17,7 @@ import {
 import type {
   AppendBlockInput,
   BlockId,
+  DramaSession,
   EpisodeId,
   EntityDictionary,
   InlineMention,
@@ -24,52 +27,35 @@ import type {
   Shot,
   ShotId,
 } from '@dreamloom/script-core'
-import type { AppRuntime } from '../runtime.js'
-import type { TFunction } from 'i18next'
-import { errorText, UiError } from '@/i18n/ui-error.js'
-import { displayBlockText } from '../lib/script-block-text.js'
-import { canonicalShotSetting } from '../components/shot-settings-labels.js'
+import type { AgentLocale } from '../i18n/locale.js'
+import { pick } from '../i18n/localized.js'
+import type { ScriptToolName } from './tools/script.js'
 
-type Ctx = { session: AppRuntime['session']; dictionary: EntityDictionary }
+type Ctx = { session: DramaSession; dictionary: EntityDictionary; locale: AgentLocale }
 
-/**
- * Names of the client-executed script tools (declared schema-only on the
- * server in apps/server/src/agent/tools/script.ts). ChatPanel uses this set
- * to tell client tools apart from server-executed ones: ai v7's onToolCall
- * fires for BOTH, and only these names may be dispatched locally.
- */
-export const CLIENT_TOOL_NAMES: ReadonlySet<string> = new Set([
-  'read_script',
-  'create_scene',
-  'append_blocks',
-  'update_block',
-  'update_block_range',
-  'delete_block',
-  'create_character_cue',
-  'set_scene_omitted',
-  'move_block',
-  'get_shots_by_scene',
-  'create_storyboard_shots',
-  'create_production_shots',
-  'update_storyboard_shot',
-  'delete_storyboard_shot',
-  'delete_storyboard_shots',
-])
+export class ScriptCommandError extends Error {}
 
-/**
- * Shot descriptions carry `@真名` markers for character mentions. Parse them
- * into zero-width mention atoms; unknown names are rejected (先建后用) so the
- * agent creates the character first instead of writing a dangling reference.
- * The message is a UiError: it lands in the chat transcript (ToolCard renders
- * the tool error), so the copy resolves at render time in the active UI
- * language via errorText().
- */
 function parseShotDescription(ctx: Ctx, description: string): { text: string; mentions: InlineMention[] } {
   const parsed = parseMentionMarkers(description, ctx.dictionary.getCharacters())
   if (parsed.unknownNames.length > 0) {
-    throw new UiError('agent.toolError.unknownMention', { names: parsed.unknownNames })
+    const names = parsed.unknownNames
+    throw new ScriptCommandError(pick({
+      'zh-CN': `分镜描述里 @${names.join('、@')} 不在角色字典中——先用 append_blocks / create_character_cue 或 upsert_character 建好角色再写(先建后用)`,
+      en: `Shot description mentions @${names.join(', @')}, which is not in the character dictionary — create the character first with append_blocks / create_character_cue or upsert_character (create before use)`,
+      ja: `カット説明の @${names.join('、@')} がキャラクター辞書にありません。先に append_blocks / create_character_cue か upsert_character でキャラクターを作成してから書いてください（先に作成、あとで使用）`,
+      ru: `В описании кадра @${names.join(', @')} отсутствует в словаре персонажей — сначала создайте персонажа через append_blocks / create_character_cue или upsert_character, затем пишите (сначала создать, потом использовать)`,
+    }, ctx.locale))
   }
   return { text: parsed.text, mentions: parsed.mentions }
+}
+
+function shotNotFound(toolName: string, locale: AgentLocale): Error {
+  return new ScriptCommandError(pick({
+    'zh-CN': `${toolName} failed: shot not found(先用 get_shots_by_scene 确认 shotId)`,
+    en: `${toolName} failed: shot not found (use get_shots_by_scene to confirm shotId)`,
+    ja: `${toolName} failed: shot not found（先に get_shots_by_scene で shotId を確認してください）`,
+    ru: `${toolName} failed: shot not found (сначала уточните shotId через get_shots_by_scene)`,
+  }, locale))
 }
 
 /** Structured projection of the script for the LLM (read_script output). */
@@ -122,7 +108,7 @@ type StoryboardShotInput = {
   durationMs?: number
 }
 
-const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
+const executors: Record<ScriptToolName, (ctx: Ctx, input: never) => unknown> = {
   read_script: (ctx, input: { episodeId?: string }) => readScript(ctx, input.episodeId),
 
   create_scene: (ctx, input: { episodeId: string; afterSceneId?: string; intExt: IntExt; timeOfDay: string; set?: string }) => {
@@ -131,7 +117,7 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
       ...(input.afterSceneId ? { afterSceneId: input.afterSceneId as SceneId } : {}),
       heading: { intExt: input.intExt, timeOfDay: input.timeOfDay, ...(input.set ? { set: input.set } : {}) },
     }, ctx.dictionary)
-    if (!result.ok) throw new Error(`create_scene failed: ${result.code}`)
+    if (!result.ok) throw new ScriptCommandError(`create_scene failed: ${result.code}`)
     return { sceneId: result.value }
   },
 
@@ -142,7 +128,7 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
       // 未指定时随机分配一个未被占用的预设色,保证角色卡颜色可区分。
       color: input.color ?? pickCharacterColor(ctx.dictionary.getCharacters().map((c) => c.color)),
     })
-    if (!result.ok) throw new Error(`create_character_cue failed: ${result.code}`)
+    if (!result.ok) throw new ScriptCommandError(`create_character_cue failed: ${result.code}`)
     return { characterId: result.value }
   },
 
@@ -152,13 +138,13 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
       ...(input.afterBlockId ? { afterBlockId: input.afterBlockId as BlockId } : {}),
       blocks: input.blocks,
     })
-    if (!result.ok) throw new Error(`append_blocks failed: ${result.code}`)
+    if (!result.ok) throw new ScriptCommandError(`append_blocks failed: ${result.code}`)
     return result.value
   },
 
   update_block: (ctx, input: { blockId: string; text: string }) => {
     const result = updateBlockText(ctx.session, { blockId: input.blockId as BlockId, text: input.text })
-    if (!result.ok) throw new Error(`update_block failed: ${result.code}`)
+    if (!result.ok) throw new ScriptCommandError(`update_block failed: ${result.code}`)
     return { blockId: input.blockId, updated: true }
   },
 
@@ -169,19 +155,19 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
       to: input.to,
       text: input.text,
     })
-    if (!result.ok) throw new Error(`update_block_range failed: ${result.code}`)
+    if (!result.ok) throw new ScriptCommandError(`update_block_range failed: ${result.code}`)
     return { blockId: input.blockId, from: input.from, to: input.to, updated: true }
   },
 
   delete_block: (ctx, input: { blockId: string }) => {
     const result = deleteBlock(ctx.session, input.blockId as BlockId)
-    if (!result.ok) throw new Error(`delete_block failed: ${result.code}`)
+    if (!result.ok) throw new ScriptCommandError(`delete_block failed: ${result.code}`)
     return { blockId: input.blockId, deleted: true }
   },
 
   set_scene_omitted: (ctx, input: { sceneId: string; omitted: boolean }) => {
     const result = setSceneOmitted(ctx.session, { sceneId: input.sceneId as SceneId, omitted: input.omitted })
-    if (!result.ok) throw new Error(`set_scene_omitted failed: ${result.code}`)
+    if (!result.ok) throw new ScriptCommandError(`set_scene_omitted failed: ${result.code}`)
     return { sceneId: input.sceneId, omitted: input.omitted }
   },
 
@@ -192,7 +178,7 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
       toSceneId: input.toSceneId as SceneId,
       ...(input.afterBlockId ? { afterBlockId: input.afterBlockId as BlockId } : {}),
     })
-    if (!result.ok) throw new Error(`move_block failed: ${result.code}`)
+    if (!result.ok) throw new ScriptCommandError(`move_block failed: ${result.code}`)
     return { moved: true }
   },
 
@@ -202,11 +188,12 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
 
   create_storyboard_shots: (ctx, input: { episodeId: string; sceneId: string; shots: StoryboardShotInput[] }) => {
     const sceneId = input.sceneId as SceneId
-    if (!ctx.session.getScene(sceneId)) throw new Error(`create_storyboard_shots failed: scene not found`)
+    const scene = ctx.session.getScene(sceneId)
+    if (scene?.episodeId !== input.episodeId) throw new ScriptCommandError('create_storyboard_shots failed: scene not found in episode')
+    const parsedShots = input.shots.map((shot) => ({ ...shot, parsed: parseShotDescription(ctx, shot.description) }))
     let order = ctx.session.getShotsByScene(sceneId).length
     const shotIds: string[] = []
-    for (const s of input.shots) {
-      const parsed = parseShotDescription(ctx, s.description)
+    for (const { parsed, ...s } of parsedShots) {
       const shot: Shot = {
         id: createId('shot') as ShotId,
         episodeId: input.episodeId as EpisodeId,
@@ -236,7 +223,7 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
   ) => {
     const rollId = input.rollId as NonNullable<ProductionShot['rollId']>
     const roll = ctx.session.getProductionRoll(rollId)
-    if (!roll) throw new Error('create_production_shots failed: roll not found')
+    if (!roll) throw new ScriptCommandError('create_production_shots failed: roll not found')
     // 先完整解析再写入:任一未知 @角色 都不得留下半批分镜或悬空引用。
     const parsedShots = input.shots.map((shot) => parseShotDescription(ctx, shot.description))
     const existingShots = ctx.session.getProductionShotsByRoll(rollId)
@@ -246,7 +233,12 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
     if (existingMs + incomingMs > budgetMs) {
       const totalSec = (existingMs + incomingMs) / 1000
       const budgetSec = budgetMs / 1000
-      throw new UiError('agent.toolError.rollBudgetExceeded', { totalSec, budgetSec })
+      throw new ScriptCommandError(pick({
+        'zh-CN': `create_production_shots failed: 分镜总时长 ${totalSec}s 超过胶片预算 ${budgetSec}s`,
+        en: `create_production_shots failed: total shot duration ${totalSec}s exceeds roll budget ${budgetSec}s`,
+        ja: `create_production_shots failed: カットの合計尺 ${totalSec}s がフィルムの上限 ${budgetSec}s を超えています`,
+        ru: `create_production_shots failed: суммарная длительность кадров ${totalSec}с превышает бюджет плёнки ${budgetSec}с`,
+      }, ctx.locale))
     }
     let order = existingShots.length
     const shotIds: string[] = []
@@ -275,7 +267,7 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
   ) => {
     const shot = ctx.session.getShot(input.shotId as ShotId)
     if (!shot) {
-      throw new UiError('agent.toolError.shotNotFound', { tool: 'update_storyboard_shot' })
+      throw shotNotFound('update_storyboard_shot', ctx.locale)
     }
     // 局部更新:assetId/canvas 坐标等未传字段原样保留——重建会丢镜头图。
     // 传了 description 就重解析 @角色 标记并整体替换 mentions。
@@ -299,7 +291,7 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
   delete_storyboard_shot: (ctx, input: { shotId: string }) => {
     const shot = ctx.session.getShot(input.shotId as ShotId)
     if (!shot) {
-      throw new UiError('agent.toolError.shotNotFound', { tool: 'delete_storyboard_shot' })
+      throw shotNotFound('delete_storyboard_shot', ctx.locale)
     }
     // session.deleteShot 会重排同场景剩余镜头的 order。
     ctx.session.deleteShot(shot.id)
@@ -308,7 +300,7 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
 
   delete_storyboard_shots: (ctx, input: { sceneId: string }) => {
     const sceneId = input.sceneId as SceneId
-    if (!ctx.session.getScene(sceneId)) throw new Error(`delete_storyboard_shots failed: scene not found`)
+    if (!ctx.session.getScene(sceneId)) throw new ScriptCommandError('delete_storyboard_shots failed: scene not found')
     // 批量清空:一次工具调用删整场,报数以本回执的 deleted 为准。
     const shots = ctx.session.getShotsByScene(sceneId)
     for (const shot of shots) ctx.session.deleteShot(shot.id)
@@ -316,64 +308,6 @@ const executors: Record<string, (ctx: Ctx, input: never) => unknown> = {
   },
 }
 
-/**
- * Execute a client-side (script document) tool against the live drama.
- * All document writes go through DramaSession/commands (session-side Loro
- * writes, not PM transactions). The editor's session-write bridge
- * (script-react script-commands.ts) picks these up by commit origin and
- * rebuilds the mounted editor, so they appear instantly and join the Loro
- * undo stack. User-facing failures throw UiError; the chat surface resolves
- * them with errorText(err, t) so the transcript follows the UI language.
- *
- * `turn` marks the call as agent-authored: the history recorder then tags the
- * batch it produces with the assistant message that asked for it. The turn is
- * closed in `finally` so a failing tool cannot leave it open for the next
- * (manual) write.
- */
-export async function dispatchClientToolCall(
-  runtime: AppRuntime,
-  toolName: string,
-  input: unknown,
-  turn?: { agentMessageId?: string; instruction?: string },
-): Promise<unknown> {
-  if (!CLIENT_TOOL_NAMES.has(toolName)) throw new Error(`unknown client tool: ${toolName}`)
-  const executor = executors[toolName]
-  if (!executor) throw new Error(`unknown client tool: ${toolName}`)
-  const history = runtime.history
-  const tracked = history && turn ? history : null
-  tracked?.beginAgentTurn({
-    source: 'agent',
-    toolName,
-    ...(turn?.agentMessageId ? { agentMessageId: turn.agentMessageId } : {}),
-    ...(turn?.instruction ? { instruction: turn.instruction } : {}),
-  })
-  try {
-    return await (executor as (ctx: Ctx, input: never) => Promise<unknown> | unknown)(
-      { session: runtime.session, dictionary: runtime.entityStore },
-      input as never,
-    )
-  } finally {
-    await tracked?.endAgentTurn()
-  }
-}
-
-/**
- * Tool-error transcript text for the chat surface: UiError resolves via t(),
- * other errors pass through untouched. Array params (the unknownMention names
- * list) are joined explicitly with the locale separator — i18next array
- * interpolation only joins with a default comma, which lost the zh「、@」/
- * en「, @」semantics.
- */
-export function toolErrorText(err: unknown, t: TFunction): string {
-  if (err instanceof UiError && err.params && Object.values(err.params).some(Array.isArray)) {
-    const joiner = t('agent.toolError.nameJoiner')
-    const joined = Object.fromEntries(
-      Object.entries(err.params).map(([key, value]) => [
-        key,
-        Array.isArray(value) ? value.join(joiner) : value,
-      ]),
-    )
-    return t(err.i18nKey, joined)
-  }
-  return errorText(err, t)
+export function executeScriptCommand(ctx: Ctx, name: ScriptToolName, input: unknown): unknown {
+  return executors[name](ctx, input as never)
 }

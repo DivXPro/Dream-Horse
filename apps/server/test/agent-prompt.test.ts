@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, test, vi } from 'vitest'
-import { buildAgentSystemPrompt, buildContentLanguageDirective } from '../src/agent/prompt.js'
+import { buildAgentSystemPrompt, buildContentLanguageDirective } from '@dreamloom/agent-runtime/agent/prompt'
 
 describe('buildAgentSystemPrompt', () => {
   test('real skills dir: persona + two guides + storyboarding metadata only', () => {

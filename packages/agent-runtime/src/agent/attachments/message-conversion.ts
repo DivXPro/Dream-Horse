@@ -1,13 +1,15 @@
 import type { FileUIPart, TextUIPart, UIMessage } from 'ai'
 import { decodeUtf8Attachment, hasNativeFileSignature, supportsNativeFile } from './content.js'
 import { attachmentIdFromUrl } from './references.js'
-import type { AgentAttachmentService } from './service.js'
-import { AgentAttachmentError, type AgentAttachment, type AttachmentScope } from './types.js'
+import type { AgentApi } from '../tools/api.js'
+import { AgentAttachmentError, type AgentAttachmentLimits, type AttachmentScope } from './types.js'
+
+type PromptAttachment = { id: string; originalName: string; mimeType: string; sizeBytes: number }
 
 export type ResolveAgentAttachmentMessagesOptions = {
-  service: AgentAttachmentService
-  scope: AttachmentScope
-  maxPerMessage: number
+  agentApi: Pick<AgentApi, 'readAttachmentContent'>
+  scope: Pick<AttachmentScope, 'dramaId' | 'sessionId'>
+  limits: Pick<AgentAttachmentLimits, 'maxPerMessage' | 'textInlineMaxBytes'>
   /** Provider-declared native file media types; empty = text/metadata only. */
   nativeFileMediaTypes: string[]
 }
@@ -15,9 +17,9 @@ export type ResolveAgentAttachmentMessagesOptions = {
 /**
  * Resolves persisted attachment references into model-ready parts. The input
  * messages are never mutated — the client transcript keeps its lightweight
- * file URLs — and no network fetch ever happens: URLs are matched by
- * pathname against this scope's attachment endpoint and bytes come from the
- * scoped service only. File parts are enforced on every role: an attachment
+ * file URLs. URLs are matched by pathname against this scope's attachment
+ * endpoint and bytes are requested by ID through AgentApi. File parts are
+ * enforced on every role: an attachment
  * URL quoted on an assistant/system message resolves exactly like a user
  * message's, and anything that is not this session's attachment endpoint is
  * rejected rather than passed through to the model as a URL.
@@ -33,8 +35,8 @@ export async function resolveAgentAttachmentMessages(
       resolved.push(message)
       continue
     }
-    if (fileCount > opts.maxPerMessage) {
-      throw new AgentAttachmentError(400, 'ATTACHMENT_LIMIT_EXCEEDED', `message has ${fileCount} attachments (max ${opts.maxPerMessage})`)
+    if (fileCount > opts.limits.maxPerMessage) {
+      throw new AgentAttachmentError(400, 'ATTACHMENT_LIMIT_EXCEEDED', `message has ${fileCount} attachments (max ${opts.limits.maxPerMessage})`)
     }
     const parts: UIMessage['parts'] = []
     for (const part of message.parts) {
@@ -58,9 +60,12 @@ async function resolveFilePart(
   if (id === null) {
     throw new AgentAttachmentError(400, 'INVALID_ATTACHMENT_URL', 'attachment URL does not point at this session')
   }
-  const { attachment, data } = await opts.service.read(opts.scope, id)
+  const result = await opts.agentApi.readAttachmentContent(opts.scope.sessionId, id)
+  if (!result.ok) throw new AgentAttachmentError(result.status, result.code ?? 'ATTACHMENT_READ_FAILED', result.message)
+  const { data, originalName, mimeType } = result.value
+  const attachment = { id, originalName, mimeType, sizeBytes: data.byteLength }
   const text = decodeUtf8Attachment(attachment, data)
-  if (text !== null && data.byteLength <= opts.service.limits.textInlineMaxBytes) {
+  if (text !== null && data.byteLength <= opts.limits.textInlineMaxBytes) {
     return inlineTextPart(attachment.originalName, text)
   }
   if (supportsNativeFile(attachment.mimeType, opts.nativeFileMediaTypes)) {
@@ -74,9 +79,6 @@ async function resolveFilePart(
       mediaType: attachment.mimeType,
     }
   }
-  if (attachment.mimeType.startsWith('image/')) {
-    return metadataTextPart(attachment)
-  }
   return metadataTextPart(attachment)
 }
 
@@ -85,7 +87,7 @@ function inlineTextPart(name: string, text: string): TextUIPart {
 }
 
 /** Manifest for content the model does not natively read: id, name, MIME, size. */
-function metadataTextPart(attachment: AgentAttachment): TextUIPart {
+function metadataTextPart(attachment: PromptAttachment): TextUIPart {
   const text = [
     '',
     `[附件: ${attachment.originalName}]`,

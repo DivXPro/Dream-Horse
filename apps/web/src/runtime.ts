@@ -23,6 +23,7 @@ export type AppRuntime = {
   entityStore: EntityStore
   assetStore: AssetStore
   persistence: PersistenceHandle
+  syncScript?: () => Promise<void>
   /** Video-gen API coordinates; absent in tests (the hook stays inert). */
   videoGen?: VideoGenClientConfig
   /** Image-gen API coordinates; absent in tests (the hook stays inert). */
@@ -30,8 +31,7 @@ export type AppRuntime = {
   /** Agent (Dream Loom) API coordinates; absent in tests (the chat stays inert). */
   agent?: AgentClientConfig
   /**
-   * Script-history change capture. Absent in tests, and writes then carry no
-   * agent-turn tag: client tools only open a turn when a recorder is wired.
+   * Script-history capture for edits made in the browser.
    */
   history?: HistoryRecorder | null
 }

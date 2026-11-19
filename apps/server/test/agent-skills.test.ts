@@ -2,9 +2,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
-import { buildAgentTools } from '../src/agent/tools/registry.js'
-import type { AgentToolContext } from '../src/agent/tools/registry.js'
-import { discoverAgentSkills } from '../src/agent/skills.js'
+import { buildAgentTools } from '@dreamloom/agent-runtime/agent/tools/registry'
+import type { AgentToolContext } from '@dreamloom/agent-runtime/agent/tools/registry'
+import { defaultAgentSkillsDir, discoverAgentSkills } from '@dreamloom/agent-runtime/agent/skills'
 import { unusedAgentApi } from './fixtures/unused-agent-api.js'
 
 const toolOptions = { toolCallId: 'skill-test', messages: [], context: {} }
@@ -18,17 +18,12 @@ type SkillResult = {
 }
 
 function toolsFor(skillsDir?: URL, locale: AgentToolContext['locale'] = 'zh-CN') {
-  const ctx = {
-    dramaId: 'dreamloom',
-    db: undefined as never,
-    storage: undefined as never,
-    imageGen: { providers: new Map() },
-    videoGen: { providers: new Map() },
+  return buildAgentTools({
     agentApi: unusedAgentApi,
+    listAssets: async () => [],
     locale,
     ...(skillsDir ? { agentSkillsDir: skillsDir } : {}),
-  } as AgentToolContext & { agentSkillsDir?: URL }
-  return buildAgentTools(ctx)
+  })
 }
 
 async function callSkillTool(
@@ -114,7 +109,7 @@ describe('load_agent_skill', () => {
   })
 
   test('ships a versioned storyboarding package with theory and system operation references', async () => {
-    const realDir = new URL('../agent-skills/', import.meta.url)
+    const realDir = defaultAgentSkillsDir()
     const main = await callSkillTool(realDir, { skillId: 'storyboarding' })
     const theory = await callSkillTool(realDir, { skillId: 'storyboarding', path: 'references/theory.md' })
     const operations = await callSkillTool(realDir, { skillId: 'storyboarding', path: 'references/system-operation.md' })
@@ -131,7 +126,7 @@ describe('load_agent_skill', () => {
   })
 
   test('discovers and loads the video-generation, kling-video and seedance-video skill packages', async () => {
-    const realDir = new URL('../agent-skills/', import.meta.url)
+    const realDir = defaultAgentSkillsDir()
     expect(discoverAgentSkills(realDir).map((skill) => skill.id)).toEqual(
       expect.arrayContaining(['video-generation', 'kling-video', 'seedance-video']),
     )

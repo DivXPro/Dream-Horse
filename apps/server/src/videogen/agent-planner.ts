@@ -2,10 +2,10 @@ import { generateText, stepCountIs, tool } from 'ai'
 import type { Tool } from 'ai'
 import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
-import type { AgentLlmEnvConfig } from '../agent/llm/types.js'
-import type { AgentLocale } from '../i18n/locale.js'
-import { pick } from '../i18n/localized.js'
-import type { LocalizedText } from '../i18n/localized.js'
+import type { AgentLlmEnvConfig } from '@dreamloom/agent-runtime'
+import type { AgentLocale } from '@dreamloom/agent-runtime/i18n/locale'
+import { pick } from '@dreamloom/agent-runtime/i18n/localized'
+import type { LocalizedText } from '@dreamloom/agent-runtime/i18n/localized'
 import type { Db } from '../db/index.js'
 import { characters, sets, props } from '../db/schema.js'
 import { readDefaultLooks } from '../entities/looks.js'
@@ -21,7 +21,7 @@ import {
   PROMPT_LANGUAGE_NAMES,
   STORYBOARD_PROMPT_TEXT,
   composePromptLanguage,
-} from '../i18n/content-prompt.js'
+} from '@dreamloom/agent-runtime/i18n/content-prompt'
 
 const ASPECT_RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4'] as const
 const NOTE_MAX = 200

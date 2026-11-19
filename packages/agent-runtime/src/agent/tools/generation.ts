@@ -1,10 +1,6 @@
 import { tool } from 'ai'
 import type { Tool } from 'ai'
-import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
-import { characters, sets, props } from '../../db/schema.js'
-import { ImageGenService } from '../../imagegen/service.js'
-import { VideoGenService } from '../../videogen/service.js'
 import type { AgentLocale } from '../../i18n/locale.js'
 import { pick } from '../../i18n/localized.js'
 import type { LocalizedText } from '../../i18n/localized.js'
@@ -13,8 +9,8 @@ import {
   STORYBOARD_PROMPT_TEXT,
   composePromptLanguage,
 } from '../../i18n/content-prompt.js'
-import { readDefaultLook, readDefaultLooks } from '../../entities/looks.js'
 import type { AgentToolContext } from './registry.js'
+import { apiValue } from './api.js'
 
 
 /** 各生成工具的双语 description(zh-CN 为迁移前原文,逐字保留)。 */
@@ -83,6 +79,7 @@ const sizeInput = {
 
 export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
   const locale = ctx.locale
+  const api = ctx.agentApi
   const contentLanguage = ctx.contentLanguage
   const promptLanguage = composePromptLanguage(contentLanguage)
   const storyboardText = STORYBOARD_PROMPT_TEXT[promptLanguage]
@@ -141,22 +138,11 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
       en: 'Job submitted; the shot image is backfilled automatically when done (visible in the storyboard view) — no further action needed.',
     }, locale),
   }
-  const imageService = new ImageGenService({
-    db: ctx.db,
-    storage: ctx.storage,
-    config: ctx.imageGen,
-    ...(ctx.events ? { events: ctx.events } : {}),
-  })
-  const videoService = new VideoGenService({ db: ctx.db, storage: ctx.storage, config: ctx.videoGen })
-
   return {
     list_image_providers: tool({
       description: desc('list_image_providers', locale),
       inputSchema: z.object({}),
-      execute: async () => ({
-        providers: [...ctx.imageGen.providers.values()].map((p) => ({ id: p.id, capabilities: p.capabilities })),
-        defaultProvider: ctx.imageGen.defaultProvider ?? null,
-      }),
+      execute: async () => apiValue(await api.listImageProviders(), locale),
     }),
 
     // 实体形象图只许走业务工具(生图 + 服务端自动回填字段);裸 create_image_job
@@ -175,25 +161,15 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
         ...sizeInput,
       }),
       execute: async (input) => {
-        const row = (
-          await ctx.db
-            .select({
-              id: characters.id,
-              avatarAssetId: characters.avatarAssetId,
-              appearance: characters.appearance,
-            })
-            .from(characters)
-            .where(and(eq(characters.id, input.characterId), eq(characters.dramaId, ctx.dramaId)))
-        )[0]
-        if (!row) throw new Error(msg.characterNotFound(input.characterId))
+        const character = apiValue(await api.listCharacters(), locale).find(({ id }) => id === input.characterId)
+        if (!character) throw new Error(msg.characterNotFound(input.characterId))
         const isAvatar = input.slot === 'avatar'
-        if (!isAvatar && !row.avatarAssetId) {
+        if (!isAvatar && !character.avatarAssetId) {
           throw new Error(msg.stylingNeedsAvatar(input.characterId))
         }
         // 定妆照以形象图锚定容貌,并携带形象与服化道文本;形象图不拼接这些资料。
-        const appearance = row.appearance?.trim()
-        const look = isAvatar ? undefined : await readDefaultLook(ctx.db, ctx.dramaId, input.characterId)
-        const stylingNote = look?.stylingNote?.trim()
+        const appearance = character.appearance?.trim()
+        const stylingNote = character.look?.stylingNote?.trim()
         const prompt = isAvatar
           ? input.prompt
           : [
@@ -204,12 +180,12 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
         if (prompt.length > 4000) {
           throw new Error(msg.promptTooLong(prompt.length))
         }
-        const job = await imageService.createJob(ctx.dramaId, {
+        const job = apiValue(await api.createImageJob({
           prompt,
           ...(contentLanguage ? { contentLanguage } : {}),
           targetAssetType: isAvatar ? 'character_avatar' : 'character_styling',
           mode: isAvatar ? 'text_to_image' : 'image_to_image',
-          ...(isAvatar ? {} : { referenceAssetIds: [row.avatarAssetId] }),
+          ...(isAvatar ? {} : { referenceAssetIds: [character.avatarAssetId] }),
           ...(input.provider ? { provider: input.provider } : {}),
           ...(input.model ? { model: input.model } : {}),
           refId: isAvatar ? input.characterId : `${input.characterId}:styling`,
@@ -221,7 +197,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
               : { field: 'lookAsset' as const, lookAssetRole: 'reference' as const }),
           },
           size: { width: input.width ?? 1024, height: input.height ?? 1024 },
-        })
+        }), locale)
         return {
           jobId: job.id,
           status: job.status,
@@ -241,14 +217,9 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
         ...sizeInput,
       }),
       execute: async (input) => {
-        const row = (
-          await ctx.db
-            .select({ id: sets.id })
-            .from(sets)
-            .where(and(eq(sets.id, input.setId), eq(sets.dramaId, ctx.dramaId)))
-        )[0]
-        if (!row) throw new Error(msg.setNotFound(input.setId))
-        const job = await imageService.createJob(ctx.dramaId, {
+        const sets = apiValue(await api.listSets(), locale)
+        if (!sets.some(({ id }) => id === input.setId)) throw new Error(msg.setNotFound(input.setId))
+        const job = apiValue(await api.createImageJob({
           prompt: input.prompt,
           ...(contentLanguage ? { contentLanguage } : {}),
           targetAssetType: 'set_image',
@@ -257,7 +228,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
           refId: input.setId,
           binding: { entity: 'set', entityId: input.setId, field: 'imageAssetId' },
           size: { width: input.width ?? 1024, height: input.height ?? 1024 },
-        })
+        }), locale)
         return {
           jobId: job.id,
           status: job.status,
@@ -277,14 +248,9 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
         ...sizeInput,
       }),
       execute: async (input) => {
-        const row = (
-          await ctx.db
-            .select({ id: props.id })
-            .from(props)
-            .where(and(eq(props.id, input.propId), eq(props.dramaId, ctx.dramaId)))
-        )[0]
-        if (!row) throw new Error(msg.propNotFound(input.propId))
-        const job = await imageService.createJob(ctx.dramaId, {
+        const props = apiValue(await api.listProps(), locale)
+        if (!props.some(({ id }) => id === input.propId)) throw new Error(msg.propNotFound(input.propId))
+        const job = apiValue(await api.createImageJob({
           prompt: input.prompt,
           ...(contentLanguage ? { contentLanguage } : {}),
           targetAssetType: 'prop_image',
@@ -293,7 +259,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
           refId: input.propId,
           binding: { entity: 'prop', entityId: input.propId, field: 'imageAssetId' },
           size: { width: input.width ?? 1024, height: input.height ?? 1024 },
-        })
+        }), locale)
         return {
           jobId: job.id,
           status: job.status,
@@ -325,34 +291,23 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
       }),
       execute: async (input) => {
         const set = input.setId
-          ? ((
-              await ctx.db
-                .select()
-                .from(sets)
-                .where(and(eq(sets.id, input.setId), eq(sets.dramaId, ctx.dramaId)))
-            )[0] ?? null)
-          : null
+          ? apiValue(await api.listSets(), locale).find(({ id }) => id === input.setId)
+          : undefined
         if (input.setId && !set) {
           throw new Error(msg.setNotFound(input.setId))
         }
-        const cast: (typeof characters.$inferSelect)[] = []
-        for (const characterId of input.characterIds) {
-          const row = (
-            await ctx.db
-              .select()
-              .from(characters)
-              .where(and(eq(characters.id, characterId), eq(characters.dramaId, ctx.dramaId)))
-          )[0]
-          if (!row) throw new Error(msg.characterNotFound(characterId))
-          cast.push(row)
-        }
-        const defaultLooks = await readDefaultLooks(ctx.db, ctx.dramaId, input.characterIds)
+        const characters = input.characterIds.length > 0 ? apiValue(await api.listCharacters(), locale) : []
+        const cast = input.characterIds.map((characterId) => {
+          const character = characters.find(({ id }) => id === characterId)
+          if (!character) throw new Error(msg.characterNotFound(characterId))
+          return character
+        })
         // 参考收集与 web 同优先级:布景主图 → 多视角 → 俯视布局 → 各角色形象 → 定妆;超出 provider
         // 参考上限的按优先级截断(说明标签同步截断,保持同序)。
-        const providerId = input.provider ?? ctx.imageGen.defaultProvider
-        const maxRefs = providerId
-          ? (ctx.imageGen.providers.get(providerId)?.capabilities.maxReferences ?? Number.POSITIVE_INFINITY)
-          : Number.POSITIVE_INFINITY
+        const catalog = apiValue(await api.listImageProviders(), locale)
+        const providerId = input.provider ?? catalog.defaultProvider
+        const maxRefs = catalog.providers.find(({ id }) => id === providerId)?.capabilities.maxReferences
+          ?? Number.POSITIVE_INFINITY
         const referenceAssetIds: string[] = []
         const labels: string[] = []
         const push = (assetId: string | null | undefined, label: string) => {
@@ -371,11 +326,11 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
         for (const character of cast) {
           push(character.avatarAssetId, storyboardText.avatar(character.name))
           push(
-            defaultLooks.get(character.id)?.assets.find((asset) => asset.role === 'reference')?.assetId,
+            character.look?.assets.find((asset) => asset.role === 'reference')?.assetId,
             storyboardText.styling(character.name),
           )
         }
-        const job = await imageService.createJob(ctx.dramaId, {
+        const job = apiValue(await api.createImageJob({
           prompt: input.prompt,
           ...(contentLanguage ? { contentLanguage } : {}),
           targetAssetType: 'storyboard_shot',
@@ -393,7 +348,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
               : {}),
           },
           size: { width: input.width ?? 1920, height: input.height ?? 1080 },
-        })
+        }), locale)
         return {
           jobId: job.id,
           status: job.status,
@@ -406,10 +361,10 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
     list_video_providers: tool({
       description: desc('list_video_providers', locale),
       inputSchema: z.object({}),
-      execute: async () => ({
-        providers: [...ctx.videoGen.providers.values()].map((p) => ({ id: p.id, capabilities: p.capabilities })),
-        defaultProvider: ctx.videoGen.defaultProvider ?? null,
-      }),
+      execute: async () => {
+        const { providers, defaultProvider } = apiValue(await api.listVideoProviders(), locale)
+        return { providers: providers.map(({ id, capabilities }) => ({ id, capabilities })), defaultProvider }
+      },
     }),
 
     create_video_job: tool({
@@ -442,7 +397,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
           throw new Error('referenceAssetIds supports at most 2 entries (first/last frame)')
         }
         const keyframes = input.keyframeAssetIds ?? []
-        const job = await videoService.createJob(ctx.dramaId, {
+        const job = apiValue(await api.createVideoJob({
           prompt: input.prompt,
           ...(contentLanguage ? { contentLanguage } : {}),
           ...(input.provider ? { provider: input.provider } : {}),
@@ -461,7 +416,7 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
           ...(input.subjectIds ? { subjectIds: input.subjectIds } : {}),
           ...(input.voiceIds ? { voiceIds: input.voiceIds } : {}),
           ...(input.durationSeconds !== undefined ? { durationSec: input.durationSeconds } : {}),
-        })
+        }), locale)
         return { jobId: job.id, status: job.status, assetIds: job.assetIds }
       },
     }),
@@ -470,10 +425,10 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
       description: desc('get_job_status', locale),
       inputSchema: z.object({ kind: z.enum(['image', 'video']), jobId: z.string() }),
       execute: async ({ kind, jobId }) => {
-        const job = kind === 'image'
-          ? await imageService.getJob(ctx.dramaId, jobId)
-          : await videoService.getJob(ctx.dramaId, jobId)
-        if (!job) return { found: false }
+        if (jobId === '') return { found: false }
+        const result = kind === 'image' ? await api.getImageJob(jobId) : await api.getVideoJob(jobId)
+        if (!result.ok && result.status === 404 && result.code === 'JOB_NOT_FOUND') return { found: false }
+        const job = apiValue(result, locale)
         return { found: true, status: job.status, assetIds: job.assetIds, error: job.error }
       },
     }),

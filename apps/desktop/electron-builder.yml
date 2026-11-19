@@ -43,7 +43,7 @@ extraResources:
     to: web
   - from: ../server/drizzle
     to: server-resources/drizzle
-  - from: ../server/agent-skills
+  - from: ../../packages/agent-runtime/agent-skills
     to: server-resources/agent-skills
 
 # 原生模块由 scripts/ensure-electron-native.mjs 按 Electron ABI 自管,不走 electron-rebuild。

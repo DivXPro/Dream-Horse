@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyReply } from 'fastify'
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { and, asc, eq, max } from 'drizzle-orm'
 import { randomUUID } from 'node:crypto'
 import type { DramaMedium } from '@dreamloom/script-core'
@@ -8,7 +8,7 @@ import {
   filmBlueprints,
   seriesEpisodeOutlines,
 } from '../db/schema.js'
-import { LOCAL_USER_ID } from '../identity.js'
+import { requireTenant } from '../tenancy.js'
 
 type EpisodeOutlineDto = {
   episodeId: string
@@ -57,16 +57,16 @@ function wrongMedium(reply: FastifyReply, expected: DramaMedium) {
 
 async function dramaIdFor(
   app: FastifyInstance,
-  request: { params: unknown },
+  request: FastifyRequest,
   reply: FastifyReply,
   medium: DramaMedium,
 ): Promise<string | null> {
-  const { dramaId } = request.params as { dramaId: string }
+  const { dramaId } = requireTenant(request)
   const row = (
     await app.db
       .select({ medium: dramas.medium })
       .from(dramas)
-      .where(and(eq(dramas.id, dramaId), eq(dramas.userId, LOCAL_USER_ID)))
+      .where(eq(dramas.id, dramaId))
       .limit(1)
   )[0]
   if (!row) {

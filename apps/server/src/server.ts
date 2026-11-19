@@ -5,7 +5,6 @@ import { fileURLToPath } from 'node:url'
 import { closeDb, createDb } from './db/index.js'
 import type { Db } from './db/index.js'
 import { ensureLocalUser } from './identity.js'
-import { registerTenancyHook } from './tenancy.js'
 import { dramaRoutes } from './routes/drama.js'
 import { outlineRoutes } from './routes/outline.js'
 import { stageRoutes } from './routes/stage.js'
@@ -19,11 +18,11 @@ import { agentRoutes } from './routes/agent.js'
 import { agentAttachmentRoutes } from './routes/agentAttachments.js'
 import { scriptRewriteRoutes } from './routes/scriptRewrite.js'
 import { AgentAttachmentService } from './agent/attachments/service.js'
-import { DEFAULT_AGENT_ATTACHMENT_LIMITS } from './agent/attachments/config.js'
+import { DEFAULT_AGENT_ATTACHMENT_LIMITS } from '@dreamloom/agent-runtime/agent/attachments/config'
 import type { AgentAttachmentLimits } from './agent/attachments/types.js'
-import { OcrManager } from './agent/attachments/ocr/manager.js'
-import { ocrConfigFromEnv } from './agent/attachments/ocr/config.js'
-import type { OcrConfig } from './agent/attachments/ocr/types.js'
+import { OcrManager } from '@dreamloom/agent-runtime/agent/attachments/ocr/manager'
+import { ocrConfigFromEnv } from '@dreamloom/agent-runtime/agent/attachments/ocr/config'
+import type { OcrConfig } from '@dreamloom/agent-runtime/agent/attachments/ocr/types'
 import { eventRoutes } from './routes/events.js'
 import { historyRoutes } from './routes/history.js'
 import { settingsRoutes } from './routes/settings.js'
@@ -38,10 +37,19 @@ import { ProviderSettingsService } from './settings/service.js'
 import { recoverStageCloneGroups } from './stage/publishing.js'
 import type { ImageGenEnvConfig } from './imagegen/index.js'
 import type { VideoGenEnvConfig } from './videogen/index.js'
-import type { AgentLlmEnvConfig } from './agent/llm/index.js'
+import type { AgentLlmEnvConfig } from '@dreamloom/agent-runtime'
 import { dirname, join } from 'node:path'
 import { createHash, timingSafeEqual } from 'node:crypto'
-import { defaultAgentSkillsDir } from './agent/skills.js'
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { defaultAgentSkillsDir } from '@dreamloom/agent-runtime/agent/skills'
+import type { Principal, PrincipalProvider } from './identity.js'
+import { registerTenancyHook } from './tenancy.js'
+import { createAgentDelegationVerifier } from '@dreamloom/agent-runtime/delegation'
+import { createRemoteAgent } from './agent/remote.js'
+import type { RemoteAgentOptions } from './agent/remote.js'
+import { McpCredentialStore } from './agent/mcp-credentials.js'
+import { normalizeMcpOAuthOrigin } from './agent/mcp-oauth.js'
+import { registerMcpOAuthRoutes } from './routes/mcp-oauth.js'
 
 export type BuildServerOptions = {
   dbPath: string
@@ -96,6 +104,10 @@ export type BuildServerOptions = {
    * 未设置时不注册任何守卫——既有 dev/测试行为不变。
    */
   localApiToken?: string
+  /** 身份解析入口；缺省为无登录的本地单用户。SaaS 替换此适配器。 */
+  principalProvider?: PrincipalProvider
+  remoteAgent?: RemoteAgentOptions
+  mcpOAuthOrigin?: string
 }
 
 declare module 'fastify' {
@@ -152,13 +164,20 @@ function registerLocalApiGuard(app: FastifyInstance, localApiToken: string): voi
 }
 
 export async function buildServer(opts: BuildServerOptions): Promise<FastifyInstance> {
+  if (opts.localApiToken && opts.remoteAgent) throw new Error('The desktop local API guard requires embedded Agent mode')
+  const oauthOrigin = opts.remoteAgent && opts.principalProvider && opts.mcpOAuthOrigin
+    ? normalizeMcpOAuthOrigin(opts.mcpOAuthOrigin) : undefined
+  const remoteAgent = opts.remoteAgent ? createRemoteAgent(opts.remoteAgent) : undefined
+  const verifyAgent = opts.remoteAgent ? createAgentDelegationVerifier(opts.remoteAgent.privateKey) : undefined
   const migrationsFolder =
     opts.migrationsFolder ?? fileURLToPath(new URL('../drizzle', import.meta.url))
   const db = createDb(opts.dbPath, migrationsFolder)
+  const mcpCredentials = opts.remoteAgent && opts.principalProvider
+    ? new McpCredentialStore(db, opts.remoteAgent.privateKey)
+    : undefined
   // 单机形态的隐式身份:所有剧目归属列落固定本地用户。
   await ensureLocalUser(db)
-  // bodyLimit 10 MiB: the agent chat client re-sends the full transcript on
-  // every turn, so long sessions easily exceed Fastify's 1 MiB default (413).
+  // Keep the 10 MiB limit for large pasted messages and legacy transcript imports.
   const app = Fastify({ logger: false, bodyLimit: 10 * 1024 * 1024 })
   await app.register(multipart, {
     limits: { fileSize: opts.maxUploadBytes ?? DEFAULT_MAX_UPLOAD_BYTES },
@@ -199,6 +218,7 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   providerSettings.applyTo(app)
   app.decorate('providerSettings', providerSettings)
   app.decorate('agentSkillsDir', opts.agentSkillsDir ?? defaultAgentSkillsDir())
+  app.decorate('principalDelegation', new AsyncLocalStorage<Principal>())
   if (opts.localApiToken) registerLocalApiGuard(app, opts.localApiToken)
   // 宿主关闭(含 Electron main 退出)时同步释放 better-sqlite3 连接。
   app.addHook('onClose', async () => closeDb(db))
@@ -206,7 +226,13 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   app.get('/api/app-info', async () => ({ version: app.appVersion, runtime: app.appRuntime }))
   // 剧目注册校验 + 身份挂载(对所有 /api/dramas/:dramaId 路由,
   // 含 AgentApi 的 inject 调用);须在业务路由注册之前挂上。
-  registerTenancyHook(app, db)
+  registerTenancyHook(app, db, opts.principalProvider, verifyAgent, mcpCredentials, oauthOrigin)
+  if (oauthOrigin && opts.principalProvider && opts.remoteAgent && mcpCredentials) {
+    const { principalProvider, remoteAgent: { privateKey } } = opts
+    await app.register(async (instance) => {
+      registerMcpOAuthRoutes(instance, oauthOrigin, principalProvider, mcpCredentials, privateKey)
+    })
+  }
   await app.register(dramaRoutes)
   await app.register(outlineRoutes)
   await app.register(stageRoutes)
@@ -219,7 +245,10 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
   await app.register(videoGenRoutes)
   await app.register(videoGenResourceRoutes)
   await app.register(agentAttachmentRoutes)
-  await app.register(agentRoutes)
+  await app.register((instance, _options, done) => {
+    agentRoutes(instance, opts.remoteAgent?.mcpOnly ? undefined : remoteAgent, remoteAgent, mcpCredentials)
+    done()
+  })
   await app.register(scriptRewriteRoutes)
   await app.register(settingsRoutes)
   await app.register(accountRoutes)

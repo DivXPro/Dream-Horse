@@ -2,12 +2,14 @@ import { mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { FastifyInstance } from 'fastify'
 import { buildServer } from './server.js'
+import type { PrincipalProvider } from './identity.js'
 import { createObjectStorageFromEnv } from './storage/index.js'
 import { createImageGenProvidersFromEnv } from './imagegen/index.js'
 import { createVideoGenProvidersFromEnv } from './videogen/index.js'
-import { createAgentLlmProvidersFromEnv } from './agent/llm/index.js'
-import { agentAttachmentLimitsFromEnv } from './agent/attachments/config.js'
-import { ocrConfigFromEnv } from './agent/attachments/ocr/config.js'
+import { createAgentLlmProvidersFromEnv } from '@dreamloom/agent-runtime'
+import { agentAttachmentLimitsFromEnv } from '@dreamloom/agent-runtime/agent/attachments/config'
+import type { RemoteAgentOptions } from './agent/remote.js'
+import { ocrConfigFromEnv } from '@dreamloom/agent-runtime/agent/attachments/ocr/config'
 import { ImageGenService } from './imagegen/service.js'
 import { VideoGenService } from './videogen/service.js'
 import { VideoGenResourceService } from './videogen/resources.js'
@@ -26,6 +28,9 @@ export type CreateServerRuntimeOptions = {
   migrationsFolder?: string
   agentSkillsDir?: URL
   localApiToken?: string
+  /** 由宿主注入的可信身份解析器；缺省为本地固定用户。 */
+  principalProvider?: PrincipalProvider
+  remoteAgent?: RemoteAgentOptions
   /**
    * 后台任务推进:定时驱动 advanceRunningJobs,兜住「无人读取的任务」。
    * 默认启用;测试或显式不需要后台推进时传 false。
@@ -50,6 +55,7 @@ export async function createServerRuntime(
   opts: CreateServerRuntimeOptions,
 ): Promise<ServerRuntime> {
   const env = opts.env ?? process.env
+  const mcpOAuthOrigin = env['MCP_OAUTH_ORIGIN']?.trim()
   const dataDir = resolve(opts.dataDir)
   mkdirSync(dataDir, { recursive: true })
 
@@ -75,6 +81,9 @@ export async function createServerRuntime(
       ...(opts.migrationsFolder ? { migrationsFolder: opts.migrationsFolder } : {}),
       ...(opts.agentSkillsDir ? { agentSkillsDir: opts.agentSkillsDir } : {}),
       ...(opts.localApiToken ? { localApiToken: opts.localApiToken } : {}),
+      ...(opts.principalProvider ? { principalProvider: opts.principalProvider } : {}),
+      ...(opts.remoteAgent ? { remoteAgent: opts.remoteAgent } : {}),
+      ...(mcpOAuthOrigin ? { mcpOAuthOrigin } : {}),
     })
   } catch (err) {
     // 装配失败:尽力释放已建资源(如 buildServer 中途抛错时其 onClose

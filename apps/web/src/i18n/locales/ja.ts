@@ -185,7 +185,8 @@ export const ja: typeof zhCN = {
       attachmentFallback: '添付ファイル',
       loadSession: '会話を読み込み中…',
       newConversation: '新しい会話',
-      saveFailed: '会話を保存できませんでした。次回の正常な書き込みで上書きされます',
+      saveFailed: '今回のやり取りを保存できませんでした。もう一度お試しください。',
+      scriptSyncFailed: '脚本を同期できませんでした。もう一度お試しください。',
       attachmentDeleteFailed: '添付ファイルを削除できませんでした。再試行してください',
       placeholder: 'Dream Loom と物語を整理する…',
       pickAttachment: '添付ファイルを選択',
@@ -392,13 +393,6 @@ export const ja: typeof zhCN = {
       uploading: 'アップロード中',
       retry: '{{name}}を再試行',
       remove: '{{name}}を削除',
-    },
-    toolError: {
-      unknownMention: 'カット説明の @{{names}} がキャラクター辞書にありません。先に append_blocks / create_character_cue か upsert_character でキャラクターを作成してから書いてください（先に作成、あとで使用）',
-      /** 渲染侧连接多名 {{names}} 名单用(i18next 数组插值只给默认逗号)。 */
-      nameJoiner: '、@',
-      rollBudgetExceeded: 'create_production_shots failed: カットの合計尺 {{totalSec}}s がフィルムの上限 {{budgetSec}}s を超えています',
-      shotNotFound: '{{tool}} failed: shot not found（先に get_shots_by_scene で shotId を確認してください）',
     },
     resources: {
       storyboardLabel: '絵コンテ {{order}}',

@@ -7,13 +7,13 @@ import { simulateReadableStream } from 'ai'
 import { MockLanguageModelV3 } from 'ai/test'
 import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
-import type { AgentLlmProvider } from '../src/agent/llm/index.js'
-import { AGENT_LOCALES } from '../src/i18n/locale.js'
+import type { AgentLlmProvider } from '@dreamloom/agent-runtime'
+import { AGENT_LOCALES } from '@dreamloom/agent-runtime/i18n/locale'
 import {
   REWRITE_ACTIONS,
   actionInstruction,
   buildRewriteSystemPrompt,
-} from '../src/agent/prompts/rewrite.js'
+} from '@dreamloom/agent-runtime/agent/prompts/rewrite'
 import { registerTestDramas } from './fixtures/register-dramas.js'
 
 const WS = 'dreamloom'

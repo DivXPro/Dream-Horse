@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
-import { runOcrChain } from '../src/agent/attachments/ocr/chain.js'
-import type { OcrEngine, OcrPage } from '../src/agent/attachments/ocr/types.js'
+import { runOcrChain } from '@dreamloom/agent-runtime/agent/attachments/ocr/chain'
+import type { OcrEngine, OcrPage } from '@dreamloom/agent-runtime/agent/attachments/ocr/types'
 
 const pages: OcrPage[] = [
   { pageNumber: 1, png: Buffer.from('a') },

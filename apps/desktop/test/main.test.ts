@@ -38,6 +38,7 @@ const mocks = vi.hoisted(() => {
     resolveDesktopPaths: vi.fn(() => ({
       userDataDir: '/mock/user-data',
       resourcesDir: '/mock/resources',
+      agentSkillsDir: '/mock/agent-skills',
       webDistDir: '/mock/web-dist',
     })),
     startAutoUpdates: vi.fn(),
@@ -85,6 +86,7 @@ describe('bootstrap single-instance semantics', () => {
     // 关于页/更新版本来自 Electron 的 app.getVersion(),随包内 package.json。
     expect(mocks.startDesktopRuntime).toHaveBeenCalledWith(
       expect.objectContaining({
+        agentSkillsDir: '/mock/agent-skills',
         env: { APP_VERSION: '0.0.0', APP_RUNTIME: 'desktop' },
       }),
     )

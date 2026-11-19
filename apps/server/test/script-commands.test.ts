@@ -1,24 +1,24 @@
 import { describe, expect, test } from 'vitest'
 import { CHARACTER_COLOR_PRESETS, createId, createMemoryEntityStore, createDramaSession, seedFeatureFilm, seedFeatureFilmEntities } from '@dreamloom/script-core'
-import type { ProductionRoll, ProductionShot } from '@dreamloom/script-core'
-import type { AppRuntime } from '../runtime.js'
-import { getI18n, initI18n } from '../i18n/index.js'
-import { errorText, UiError } from '../i18n/ui-error.js'
-import { CLIENT_TOOL_NAMES, dispatchClientToolCall } from './client-tools.js'
-import { HistoryRecorder } from './history/recorder.js'
-import type { HistoryBatchPayload } from './history/api.js'
+import type { DramaSession, EntityStore, ProductionRoll, ProductionShot } from '@dreamloom/script-core'
+import { executeScriptCommand, ScriptCommandError } from '@dreamloom/agent-runtime/agent/script-commands'
+import type { ScriptToolName } from '@dreamloom/agent-runtime/agent/tools/script'
+import type { AgentLocale } from '@dreamloom/agent-runtime/i18n/locale'
 
-function makeRuntime(withEntities = false): AppRuntime {
+type CommandFixture = { session: DramaSession; entityStore: EntityStore }
+
+async function dispatchClientToolCall(runtime: CommandFixture, name: ScriptToolName, input: unknown, locale: AgentLocale = 'zh-CN') {
+  return executeScriptCommand({ session: runtime.session, dictionary: runtime.entityStore, locale }, name, input)
+}
+
+function makeRuntime(withEntities = false): CommandFixture {
   return {
-    dramaId: 'dreamloom',
     session: createDramaSession({ ...seedFeatureFilm(), dramaId: 'dreamloom' }),
     entityStore: createMemoryEntityStore(withEntities ? seedFeatureFilmEntities() : undefined),
-    assetStore: undefined as never,
-    persistence: undefined as never,
   }
 }
 
-function addProductionRoll(runtime: AppRuntime): ProductionRoll {
+function addProductionRoll(runtime: CommandFixture): ProductionRoll {
   const roll: ProductionRoll = {
     id: createId('proll') as ProductionRoll['id'],
     episodeId: 'episode_001' as ProductionRoll['episodeId'],
@@ -30,7 +30,7 @@ function addProductionRoll(runtime: AppRuntime): ProductionRoll {
   return roll
 }
 
-describe('client script tools', () => {
+describe('server script commands', () => {
   test('read_script projects episodes with scenes and blocks', async () => {
     const runtime = makeRuntime()
     const out = (await dispatchClientToolCall(runtime, 'read_script', {})) as {
@@ -132,7 +132,7 @@ describe('client script tools', () => {
 
     await expect(
       dispatchClientToolCall(runtime, 'update_storyboard_shot', { shotId: 'shot_nope', framing: '近景' }),
-    ).rejects.toThrow(UiError)
+    ).rejects.toThrow(ScriptCommandError)
   })
 
   test('update_storyboard_shot 返回被编辑的 shotId 供资源标签引用', async () => {
@@ -169,7 +169,7 @@ describe('client script tools', () => {
 
     await expect(
       dispatchClientToolCall(runtime, 'delete_storyboard_shot', { shotId: 'shot_nope' }),
-    ).rejects.toThrow(UiError)
+    ).rejects.toThrow(ScriptCommandError)
   })
 
   test('分镜描述里的 @真名 转成角色 mention,未知名字报错(先建后用)', async () => {
@@ -192,9 +192,10 @@ describe('client script tools', () => {
       dispatchClientToolCall(runtime, 'create_storyboard_shots', {
         episodeId,
         sceneId,
-        shots: [{ description: '@无名氏 推门而入' }],
+        shots: [{ description: '仓库空镜' }, { description: '@无名氏 推门而入' }],
       }),
-    ).rejects.toMatchObject({ i18nKey: 'agent.toolError.unknownMention', params: { names: ['无名氏'] } })
+    ).rejects.toThrow('@无名氏 不在角色字典中')
+    expect(runtime.session.getShotsByScene(sceneId as never).map(({ id }) => id)).toEqual(created.shotIds)
   })
 
   test('update_storyboard_shot 传 description 时重解析 mentions', async () => {
@@ -275,10 +276,6 @@ describe('client script tools', () => {
       color: 'teal',
     })) as { characterId: string }
     expect(runtime.entityStore.getCharacters().find((c) => c.id === explicit.characterId)?.color).toBe('teal')
-  })
-
-  test('unknown tool rejects with a clear error', async () => {
-    await expect(dispatchClientToolCall(makeRuntime(), 'nope_tool', {})).rejects.toThrow(/unknown client tool/)
   })
 
   test('append_blocks writes content blocks and links cue characters', async () => {
@@ -419,7 +416,7 @@ describe('client script tools', () => {
         rollId: roll.id,
         shots: [{ description: '@无名氏 推门而入', durationMs: 1000 }],
       }),
-    ).rejects.toMatchObject({ i18nKey: 'agent.toolError.unknownMention', params: { names: ['无名氏'] } })
+    ).rejects.toThrow('@无名氏 不在角色字典中')
     expect(runtime.session.getProductionShotsByRoll(roll.id)).toEqual([])
   })
 
@@ -443,7 +440,7 @@ describe('client script tools', () => {
         rollId: roll.id,
         shots: [{ description: '超出预算的两秒分镜', durationMs: 2000 }],
       }),
-    ).rejects.toMatchObject({ i18nKey: 'agent.toolError.rollBudgetExceeded', params: { totalSec: 6, budgetSec: 5 } })
+    ).rejects.toThrow('分镜总时长 6s 超过胶片预算 5s')
     expect(runtime.session.getProductionShotsByRoll(roll.id)).toHaveLength(1)
   })
 
@@ -455,11 +452,11 @@ describe('client script tools', () => {
         rollId: roll.id,
         shots: [{ description: '十六秒分镜', durationMs: 16000 }],
       }),
-    ).rejects.toMatchObject({ i18nKey: 'agent.toolError.rollBudgetExceeded', params: { totalSec: 16, budgetSec: 15 } })
+    ).rejects.toThrow('分镜总时长 16s 超过胶片预算 15s')
     expect(runtime.session.getProductionShotsByRoll(roll.id)).toEqual([])
   })
 
-  test('用户可见错误抛 UiError(key+params),不内嵌任何语言文案', async () => {
+  test('formats errors using the request locale', async () => {
     const runtime = makeRuntime(true)
     const read = (await dispatchClientToolCall(runtime, 'read_script', {})) as {
       episodes: { episodeId: string; scenes: { sceneId: string }[] }[]
@@ -472,151 +469,22 @@ describe('client script tools', () => {
         episodeId,
         sceneId,
         shots: [{ description: '@Nobody enters' }],
-      }),
-    ).rejects.toMatchObject({ i18nKey: 'agent.toolError.unknownMention', params: { names: ['Nobody'] } })
+      }, 'en'),
+    ).rejects.toThrow('Shot description mentions @Nobody, which is not in the character dictionary')
     await expect(
       dispatchClientToolCall(runtime, 'update_storyboard_shot', { shotId: 'shot_nope', framing: 'close-up' }),
-    ).rejects.toMatchObject({ i18nKey: 'agent.toolError.shotNotFound', params: { tool: 'update_storyboard_shot' } })
+    ).rejects.toThrow('先用 get_shots_by_scene 确认 shotId')
     await expect(
-      dispatchClientToolCall(runtime, 'delete_storyboard_shot', { shotId: 'shot_nope' }),
-    ).rejects.toMatchObject({ i18nKey: 'agent.toolError.shotNotFound', params: { tool: 'delete_storyboard_shot' } })
+      dispatchClientToolCall(runtime, 'delete_storyboard_shot', { shotId: 'shot_nope' }, 'en'),
+    ).rejects.toThrow('use get_shots_by_scene to confirm shotId')
   })
 
-  test('errorText 按当前 UI 语言解析转录文案(zh 逐字/en 惯用)', async () => {
-    localStorage.clear()
-    localStorage.setItem('dreamloom-language', 'zh-CN')
-    await initI18n()
+  test.each([['zh-CN', '@甲、@乙'], ['en', '@甲, @乙']] as const)('joins unknown mention names for %s', async (locale, names) => {
     const runtime = makeRuntime(true)
-    const read = (await dispatchClientToolCall(runtime, 'read_script', {})) as {
-      episodes: { episodeId: string; scenes: { sceneId: string }[] }[]
-    }
-    const { episodeId } = read.episodes[0]!
-    const { sceneId } = read.episodes[0]!.scenes[0]!
-
-    const unknownMention = await dispatchClientToolCall(runtime, 'create_storyboard_shots', {
-      episodeId,
-      sceneId,
-      shots: [{ description: '@Nobody 推门而入' }],
-    }).catch((err: unknown) => err)
-    const shotNotFound = await dispatchClientToolCall(runtime, 'update_storyboard_shot', { shotId: 'shot_nope' }).catch(
-      (err: unknown) => err,
-    )
-    const roll = addProductionRoll(runtime)
-    const budgetExceeded = await dispatchClientToolCall(runtime, 'create_production_shots', {
-      rollId: roll.id,
-      shots: [{ description: 'sixteen-second shot', durationMs: 16000 }],
-    }).catch((err: unknown) => err)
-
-    const t = getI18n().t
-    expect(errorText(unknownMention, t)).toBe(
-      '分镜描述里 @Nobody 不在角色字典中——先用 append_blocks / create_character_cue 或 upsert_character 建好角色再写(先建后用)',
-    )
-    expect(errorText(shotNotFound, t)).toBe(
-      'update_storyboard_shot failed: shot not found(先用 get_shots_by_scene 确认 shotId)',
-    )
-    expect(errorText(budgetExceeded, t)).toBe(
-      'create_production_shots failed: 分镜总时长 16s 超过胶片预算 15s',
-    )
-
-    await getI18n().changeLanguage('en')
-    expect(errorText(unknownMention, getI18n().t)).toBe(
-      'Shot description mentions @Nobody, which is not in the character dictionary — create the character first with append_blocks / create_character_cue or upsert_character (create before use)',
-    )
-    expect(errorText(shotNotFound, getI18n().t)).toBe(
-      'update_storyboard_shot failed: shot not found (use get_shots_by_scene to confirm shotId)',
-    )
-    expect(errorText(budgetExceeded, getI18n().t)).toBe(
-      'create_production_shots failed: total shot duration 16s exceeds roll budget 15s',
-    )
-  })
-
-  test('write tools tag the produced batch as an agent turn', async () => {
-    const runtime = makeRuntime()
-    const posted: HistoryBatchPayload[] = []
-    const recorder = new HistoryRecorder({
-      session: runtime.session,
-      post: async (batches) => {
-        posted.push(...batches)
-      },
-      now: () => 5000,
-    })
-    const stop = recorder.start()
-    try {
-      await dispatchClientToolCall(
-        { ...runtime, history: recorder },
-        'update_block',
-        { blockId: 'block_002', text: '代理改写' },
-        { agentMessageId: 'msg_1', instruction: '把这句话改短' },
-      )
-    } finally {
-      stop()
-    }
-
-    // 一批写完即发:来源是 agent 回合,并带上消息 id / 指令 / 工具名。
-    expect(posted).toHaveLength(1)
-    expect(posted[0]).toMatchObject({
-      source: 'agent',
-      agentMessageId: 'msg_1',
-      instruction: '把这句话改短',
-      toolName: 'update_block',
-    })
-    expect(posted[0]!.events.map((event) => event.blockId)).toEqual(['block_002'])
-  })
-
-  test('a throwing tool still closes its turn, so later manual writes stay manual', async () => {
-    const runtime = makeRuntime()
-    const posted: HistoryBatchPayload[] = []
-    const recorder = new HistoryRecorder({
-      session: runtime.session,
-      post: async (batches) => {
-        posted.push(...batches)
-      },
-      now: () => 5000,
-    })
-    const stop = recorder.start()
-    try {
-      // 场景标题不是普通正文块:工具报错且没有任何写入。
-      await expect(
-        dispatchClientToolCall(
-          { ...runtime, history: recorder },
-          'update_block',
-          { blockId: 'block_001', text: '改写标题' },
-          { agentMessageId: 'msg_2' },
-        ),
-      ).rejects.toThrow(/update_block failed/)
-      // 回合已在 finally 里关闭:无 turn 的写入标 manual。
-      await dispatchClientToolCall({ ...runtime, history: recorder }, 'update_block', {
-        blockId: 'block_002',
-        text: '手动改写',
-      })
-      await recorder.flush()
-    } finally {
-      stop()
-    }
-
-    expect(posted.map((batch) => batch.source)).toEqual(['manual'])
-    expect(posted[0]!.agentMessageId).toBeNull()
-  })
-
-  test('CLIENT_TOOL_NAMES covers exactly the fifteen client script tools', () => {
-    expect([...CLIENT_TOOL_NAMES].sort()).toEqual(
-      [
-        'append_blocks',
-        'create_character_cue',
-        'create_scene',
-        'create_production_shots',
-        'create_storyboard_shots',
-        'delete_block',
-        'delete_storyboard_shot',
-        'delete_storyboard_shots',
-        'get_shots_by_scene',
-        'move_block',
-        'read_script',
-        'set_scene_omitted',
-        'update_block',
-        'update_block_range',
-        'update_storyboard_shot',
-      ].sort(),
-    )
+    await expect(dispatchClientToolCall(runtime, 'create_storyboard_shots', {
+      episodeId: 'episode_001',
+      sceneId: 'scene_001',
+      shots: [{ description: '@甲 和 @乙 出场' }],
+    }, locale)).rejects.toThrow(names)
   })
 })

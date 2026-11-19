@@ -7,9 +7,9 @@ import { MockLanguageModelV3 } from 'ai/test'
 import type { FastifyInstance } from 'fastify'
 import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
-import { buildAgentTools } from '../src/agent/tools/registry.js'
-import { TOOL_METADATA } from '../src/agent/tools/metadata.js'
-import type { AgentLlmProvider } from '../src/agent/llm/index.js'
+import { buildAgentTools } from '@dreamloom/agent-runtime/agent/tools/registry'
+import { TOOL_METADATA } from '@dreamloom/agent-runtime/agent/tools/metadata'
+import type { AgentLlmProvider } from '@dreamloom/agent-runtime'
 import { unusedAgentApi } from './fixtures/unused-agent-api.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
 
@@ -19,15 +19,11 @@ const WS = 'dreamloom'
 
 function buildTools() {
   return buildAgentTools({
-    dramaId: WS,
-    db: undefined as never,
-    storage: undefined as never,
-    imageGen: { providers: new Map() },
-    videoGen: { providers: new Map() },
     agentApi: unusedAgentApi,
+    listAssets: async () => [],
+    executeScript: async () => undefined,
     locale: 'zh-CN',
-    // 工具构造不会触碰附件服务；提供空桩只为让附件工具进入装配集合。
-    attachmentContext: { service: {} as never, scope: {} as never, ocr: {} as never },
+    attachmentContext: { sessionId: 'metadata-test', ocr: {} as never },
   })
 }
 

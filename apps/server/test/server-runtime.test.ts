@@ -6,6 +6,7 @@ import { ImageGenService } from '../src/imagegen/service.js'
 import { VideoGenService } from '../src/videogen/service.js'
 import { createServerRuntime, listenOptionsFromEnv } from '../src/runtime.js'
 import type { ServerRuntime } from '../src/runtime.js'
+import { dramaMembers } from '../src/db/schema.js'
 
 // createServerRuntime:把目录/Storage/Provider/buildServer 的装配从 CLI
 // 入口抽成可复用运行时(桌面宿主内嵌同一入口),并可选挂后台任务推进。
@@ -41,6 +42,22 @@ describe('createServerRuntime:数据目录与存储', () => {
     expect(rt.app.agentLlm.providers.size).toBe(0)
     const res = await rt.app.inject({ method: 'GET', url: '/api/health' })
     expect(res.statusCode).toBe(200)
+  })
+
+  test('principalProvider 经运行时装配入口透传', async () => {
+    tmp = mkdtempSync(join(tmpdir(), 'dreamloom-runtime-'))
+    const rt = await runtime({
+      dataDir: join(tmp, 'data'),
+      env: {},
+      principalProvider: {
+        resolve: async () => ({ userId: 'runtime-user', actorType: 'user', scopes: ['drama:read', 'drama:write'] }),
+      },
+    })
+    const created = await rt.app.inject({ method: 'POST', url: '/api/dramas', payload: { name: '运行时身份' } })
+    expect(created.statusCode).toBe(201)
+    expect(await rt.app.db.select().from(dramaMembers)).toEqual([
+      expect.objectContaining({ dramaId: created.json().id, userId: 'runtime-user', role: 'owner' }),
+    ])
   })
 })
 

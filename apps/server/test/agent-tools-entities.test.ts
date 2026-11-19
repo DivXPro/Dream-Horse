@@ -7,14 +7,11 @@ import { CHARACTER_COLOR_PRESETS } from '@dreamloom/script-core'
 import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { storeAsset } from '../src/storage/assets.js'
-import { buildAgentTools } from '../src/agent/tools/registry.js'
-import type { AgentToolContext } from '../src/agent/tools/registry.js'
+import { buildAgentTools } from '@dreamloom/agent-runtime/agent/tools/registry'
+import type { AgentToolContext } from '@dreamloom/agent-runtime/agent/tools/registry'
 import { createInjectAgentApi } from '../src/agent/tools/api.js'
-import { unusedDb } from './fixtures/unused-db.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
 
-// 集成测试:工具经真实 buildServer + inject AgentApi 落库;ctx.db 置为
-// 访问即抛错的守卫,从测试侧坐实「工具不直写库」。
 const WS = 'dreamloom'
 let app: FastifyInstance
 let ctx: AgentToolContext
@@ -36,12 +33,8 @@ beforeAll(async () => {
   })
   await registerTestDramas(app, [WS])
   ctx = {
-    dramaId: WS,
-    db: unusedDb,
-    storage: app.storage,
-    imageGen: { providers: new Map() },
-    videoGen: { providers: new Map() },
     agentApi: createInjectAgentApi(app, WS),
+    listAssets: async () => [],
     locale: 'zh-CN',
   }
 })

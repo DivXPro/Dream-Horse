@@ -1,7 +1,6 @@
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { randomUUID } from 'node:crypto'
 import { and, asc, desc, eq, gt, max, notExists, sql } from 'drizzle-orm'
-import { LOCAL_USER_ID } from '../identity.js'
 import {
   agentAttachments,
   agentSessions,
@@ -31,10 +30,12 @@ import {
   videoProviderResources,
   dramaSnapshot,
   dramaUpdates,
+  dramaMembers,
   dramas,
   worldbuildingSettings,
 } from '../db/schema.js'
-import { registerDrama, requireTenant } from '../tenancy.js'
+import { registerDrama, requirePrincipal, requireTenant } from '../tenancy.js'
+import { serialByKey } from '@dreamloom/agent-runtime/serial-by-key'
 
 function escapeLikePattern(value: string): string {
   return value.replace(/[\\%_]/g, (ch) => `\\${ch}`)
@@ -90,9 +91,11 @@ function parseUpdatesBody(body: unknown): { bytes: string; createdAt: number }[]
 
 export function dramaRoutes(app: FastifyInstance) {
   const db = app.db
+  const appendInOrder = serialByKey()
 
   // GET /api/dramas: list the current user's drama catalog.
-  app.get('/api/dramas', async () => {
+  app.get('/api/dramas', async (request) => {
+    const principal = requirePrincipal(request)
     const rows = await db
       .select({
         id: dramas.id,
@@ -101,13 +104,14 @@ export function dramaRoutes(app: FastifyInstance) {
         createdAt: dramas.createdAt,
       })
       .from(dramas)
-      .where(eq(dramas.userId, LOCAL_USER_ID))
+      .innerJoin(dramaMembers, eq(dramas.id, dramaMembers.dramaId))
+      .where(eq(dramaMembers.userId, principal.userId))
       .orderBy(desc(dramas.createdAt))
     return { dramas: rows }
   })
 
   app.get('/api/dramas/:dramaId', async (request, reply) => {
-    const { dramaId } = request.params as { dramaId: string }
+    const { dramaId } = requireTenant(request)
     const row = (
       await db
         .select({
@@ -117,7 +121,7 @@ export function dramaRoutes(app: FastifyInstance) {
           createdAt: dramas.createdAt,
         })
         .from(dramas)
-        .where(and(eq(dramas.id, dramaId), eq(dramas.userId, LOCAL_USER_ID)))
+        .where(eq(dramas.id, dramaId))
         .limit(1)
     )[0]
     if (!row) return notFound(reply, 'drama not found')
@@ -140,12 +144,12 @@ export function dramaRoutes(app: FastifyInstance) {
       return badRequest(reply, 'medium must be film or series')
     }
     const drama = { id: randomUUID(), name: name.trim(), medium, createdAt: Date.now() }
-    await registerDrama(db, drama.id, drama.name, LOCAL_USER_ID, medium)
+    await registerDrama(db, drama.id, drama.name, requirePrincipal(request).userId, medium)
     return reply.code(201).send(drama)
   })
 
   app.patch('/api/dramas/:dramaId', async (request, reply) => {
-    const { dramaId } = request.params as { dramaId: string }
+    const { dramaId } = requireTenant(request)
     const body = request.body
     if (typeof body !== 'object' || body === null || !('name' in body)) {
       return badRequest(reply, 'name is required')
@@ -157,7 +161,7 @@ export function dramaRoutes(app: FastifyInstance) {
     const rows = await db
       .update(dramas)
       .set({ name: name.trim() })
-      .where(and(eq(dramas.id, dramaId), eq(dramas.userId, LOCAL_USER_ID)))
+      .where(eq(dramas.id, dramaId))
       .returning({
         id: dramas.id,
         name: dramas.name,
@@ -174,13 +178,12 @@ export function dramaRoutes(app: FastifyInstance) {
   // cleaned best-effort after the rows are gone (a leftover blob is unreachable
   // because every read keys off a row).
   app.delete('/api/dramas/:dramaId', async (request, reply) => {
-    const tenant = requireTenant(request)
-    const { dramaId } = request.params as { dramaId: string }
-    const owned = await db
+    const { dramaId } = requireTenant(request)
+    const existing = await db
       .select({ id: dramas.id })
       .from(dramas)
-      .where(and(eq(dramas.id, dramaId), eq(dramas.userId, tenant.userId)))
-    if (owned.length === 0) return notFound(reply, 'drama not found')
+      .where(eq(dramas.id, dramaId))
+    if (existing.length === 0) return notFound(reply, 'drama not found')
 
     // Collect object keys before their rows are deleted/cascaded.
     const [assetRows, attachmentRows] = await Promise.all([
@@ -239,9 +242,8 @@ export function dramaRoutes(app: FastifyInstance) {
     await db.delete(dramaUpdates).where(eq(dramaUpdates.dramaId, dramaId))
     await db.delete(dramaSnapshot).where(eq(dramaSnapshot.dramaId, dramaId))
     await db.delete(localPreferences).where(eq(localPreferences.dramaId, dramaId))
-    await db
-      .delete(dramas)
-      .where(and(eq(dramas.id, dramaId), eq(dramas.userId, tenant.userId)))
+    await db.delete(dramas).where(eq(dramas.id, dramaId))
+    await db.delete(dramaMembers).where(eq(dramaMembers.dramaId, dramaId))
 
     for (const key of [
       ...attachmentRows.map((row) => row.storageKey),
@@ -290,6 +292,16 @@ export function dramaRoutes(app: FastifyInstance) {
     const { dramaId } = request.params as { dramaId: string }
     const body = request.body
     if (!isSnapshotDto(body)) return badRequest(reply, 'invalid snapshot body')
+    if (request.headers['if-none-match'] === '*') {
+      const [created] = await db.insert(dramaSnapshot).values({
+        dramaId,
+        snapshotBytes: body.snapshotBytes,
+        frontier: body.frontier,
+        version: body.version,
+        createdAt: body.createdAt,
+      }).onConflictDoNothing({ target: dramaSnapshot.dramaId }).returning({ dramaId: dramaSnapshot.dramaId })
+      return reply.code(created ? 204 : 412).send()
+    }
     await db
       .insert(dramaSnapshot)
       .values({
@@ -337,30 +349,26 @@ export function dramaRoutes(app: FastifyInstance) {
 
   // POST /api/dramas/:dramaId/updates
   app.post('/api/dramas/:dramaId/updates', async (request, reply) => {
-    const { dramaId } = request.params as { dramaId: string }
+    const { dramaId, userId } = requireTenant(request)
     const updates = parseUpdatesBody(request.body)
     if (!updates) return badRequest(reply, 'invalid updates body')
-    // 顺序写(无显式事务):drizzle 事务回调在 better-sqlite3 下必须同步、
-    // Postgres 下必须异步,无可移植形态,故摊平。多行插入是单条 SQL,批内原子;
-    // 崩溃窗口=整批未写(安全),并发同 max 竞态在单机单推送端下不存在,
-    // SaaS 落地时在 Postgres 适配层包回异步事务。
-    const row = (
-      await db
+    if (updates.length === 0) return { sequences: [] }
+    return appendInOrder(dramaId, async () => {
+      const [row] = await db
         .select({ maxSequence: max(dramaUpdates.sequence) })
         .from(dramaUpdates)
         .where(eq(dramaUpdates.dramaId, dramaId))
-    )[0]
-    const base = (row?.maxSequence ?? 0) + 1
-    await db.insert(dramaUpdates).values(
-      updates.map((u, i) => ({
+      const base = (row?.maxSequence ?? 0) + 1
+      const rows = updates.map(({ bytes, createdAt }, index) => ({
         dramaId,
-        sequence: base + i,
-        bytes: u.bytes,
-        createdAt: u.createdAt,
-      })),
-    )
-    const sequences = updates.map((_, i) => base + i)
-    return { sequences }
+        sequence: base + index,
+        bytes,
+        createdAt,
+      }))
+      await db.insert(dramaUpdates).values(rows)
+      app.events.publish({ type: 'entities.changed', dramaId, kinds: ['script'], sourceUserId: userId })
+      return { sequences: rows.map(({ sequence }) => sequence) }
+    })
   })
 
   // GET /api/dramas/:dramaId/updates/meta

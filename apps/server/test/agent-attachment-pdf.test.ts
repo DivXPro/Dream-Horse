@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from 'vitest'
-import { resolvePdfjsRoot } from '../src/agent/attachments/pdf.js'
+import { resolvePdfjsRoot } from '@dreamloom/agent-runtime/agent/attachments/pdf'
 
 test('resolves the pdfjs root via import.meta.url under ESM', () => {
   const root = resolvePdfjsRoot()

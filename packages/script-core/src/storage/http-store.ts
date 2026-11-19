@@ -57,7 +57,7 @@ export function createHttpDramaStore(
   baseUrl: string,
   dramaId: string,
   fetchFn: typeof fetch = fetch,
-): DramaStore {
+): DramaStore & { initializeSnapshot(row: SnapshotRow): Promise<void> } {
   const root = baseUrl.replace(/\/+$/, '')
 
   const remoteId = (id: string): string => (id === dramaId ? id : `${dramaId}~${id}`)
@@ -68,14 +68,15 @@ export function createHttpDramaStore(
     method: string,
     url: string,
     body?: unknown,
+    precondition?: { 'if-none-match': '*' },
   ): Promise<{ status: number; json: unknown }> {
     const init: RequestInit = { method }
     if (body !== undefined) {
-      init.headers = { 'content-type': 'application/json' }
+      init.headers = { 'content-type': 'application/json', ...precondition }
       init.body = JSON.stringify(body)
     }
     const response = await fetchFn(url, init)
-    if (response.status === 204) return { status: response.status, json: undefined }
+    if (response.status === 204 || response.status === 412) return { status: response.status, json: undefined }
     return { status: response.status, json: await response.json() }
   }
 
@@ -94,6 +95,16 @@ export function createHttpDramaStore(
 
   const suggestionKey = (blockId: string): string => `${SUGGESTION_KEY_PREFIX}${blockId}`
 
+  function snapshotDto(row: SnapshotRow): SnapshotDto {
+    return {
+      dramaId: row.dramaId,
+      snapshotBytes: bytesToBase64(row.snapshotBytes),
+      frontier: row.frontier,
+      version: bytesToBase64(row.version),
+      createdAt: row.createdAt,
+    }
+  }
+
   return {
     // There is no per-database handle over HTTP; the base URL identifies the
     // remote store.
@@ -104,14 +115,15 @@ export function createHttpDramaStore(
     async deleteDatabase(): Promise<void> {},
 
     async writeSnapshot(row: SnapshotRow): Promise<void> {
-      const dto: SnapshotDto = {
-        dramaId: row.dramaId,
-        snapshotBytes: bytesToBase64(row.snapshotBytes),
-        frontier: row.frontier,
-        version: bytesToBase64(row.version),
-        createdAt: row.createdAt,
+      await requestOk('PUT', dramaUrl(row.dramaId, '/snapshot'), snapshotDto(row))
+    },
+
+    async initializeSnapshot(row: SnapshotRow): Promise<void> {
+      const url = dramaUrl(row.dramaId, '/snapshot')
+      const { status } = await request('PUT', url, snapshotDto(row), { 'if-none-match': '*' })
+      if (status !== 204 && status !== 412) {
+        throw new Error(`HttpDramaStore: PUT snapshot failed with status ${status}`)
       }
-      await requestOk('PUT', dramaUrl(row.dramaId, '/snapshot'), dto)
     },
 
     async readSnapshot(id: string): Promise<SnapshotRow | undefined> {
@@ -142,8 +154,8 @@ export function createHttpDramaStore(
       })
     },
 
-    async readUpdates(id: string): Promise<UpdateRow[]> {
-      const json = await requestOk('GET', dramaUrl(id, '/updates?since=0'))
+    async readUpdates(id: string, since = 0): Promise<UpdateRow[]> {
+      const json = await requestOk('GET', dramaUrl(id, `/updates?since=${since}`))
       const { updates } = json as { updates: UpdateDto[] }
       return updates.map((dto) => ({
         dramaId: id,

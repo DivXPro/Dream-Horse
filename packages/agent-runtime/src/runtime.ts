@@ -1,0 +1,199 @@
+import { createId } from '@dreamloom/script-core'
+import type { DramaContentLanguage } from '@dreamloom/script-core'
+import { convertToModelMessages, safeValidateUIMessages, stepCountIs, streamText, toUIMessageStream } from 'ai'
+import type { UIMessage, UIMessageChunk } from 'ai'
+import { resolveAgentAttachmentMessages } from './agent/attachments/message-conversion.js'
+import type { OcrManager } from './agent/attachments/ocr/manager.js'
+import { AgentAttachmentError } from './agent/attachments/types.js'
+import type { AgentAttachmentLimits, AttachmentScope } from './agent/attachments/types.js'
+import type { AgentLlmEnvConfig } from './agent/llm/types.js'
+import { buildAgentSystemPrompt, buildContentLanguageDirective, contextSectionHeader } from './agent/prompt.js'
+import { injectAgentReferences } from './agent/references.js'
+import { ScriptCommandError } from './agent/script-commands.js'
+import { createScriptRunner } from './agent/script-runner.js'
+import type { AgentApi } from './agent/tools/api.js'
+import { buildAgentTools } from './agent/tools/registry.js'
+import type { AssetCatalog } from './agent/tools/registry.js'
+import type { AgentLocale } from './i18n/locale.js'
+import { serialByKey } from './serial-by-key.js'
+
+export type AgentSessionScope = AttachmentScope
+
+export interface AgentTranscriptStore {
+  getMessages(dramaId: string, userId: string, sessionId: string): Promise<UIMessage[] | null>
+  putMessages(dramaId: string, userId: string, sessionId: string, messages: UIMessage[]): Promise<boolean>
+}
+
+export type AgentRuntimeOptions = {
+  providers: () => AgentLlmEnvConfig
+  skillsDir?: URL
+  attachmentLimits?: Pick<AgentAttachmentLimits, 'maxPerMessage' | 'textInlineMaxBytes'>
+  ocr?: OcrManager
+}
+
+export type AgentExecutionContext = {
+  scope: AgentSessionScope
+  agentApi: AgentApi
+  listAssets: AssetCatalog
+  locale: AgentLocale
+  contentLanguage?: DramaContentLanguage
+  onHistoryError?: (error: unknown) => void
+}
+
+export type AgentChatInput = AgentExecutionContext & {
+  sessions: AgentTranscriptStore
+  message: unknown
+  regenerate?: boolean
+  context?: string
+  signal?: AbortSignal
+}
+
+export class AgentRequestError extends Error {
+  constructor(readonly statusCode: number, readonly code: string, message: string) {
+    super(message)
+    this.name = 'AgentRequestError'
+  }
+}
+
+const invalidMessage = (message: string) => new AgentRequestError(400, 'INVALID_BODY', message)
+
+/** The host resolves and authorizes the scope before invoking the runtime. */
+export function createAgentRuntime(options: AgentRuntimeOptions) {
+  const { providers, skillsDir, ocr } = options
+  const bindScriptTools = createScriptRunner()
+  const writeSession = serialByKey()
+  const scopeKey = ({ dramaId, userId, sessionId }: AgentSessionScope) => JSON.stringify([dramaId, userId, sessionId])
+
+  function createTools(input: AgentExecutionContext, agentMessageId: string, instruction?: string) {
+    const { scope, agentApi, listAssets, locale, contentLanguage } = input
+    return buildAgentTools({
+      agentApi,
+      listAssets,
+      locale,
+      ...(contentLanguage ? { contentLanguage } : {}),
+      ...(skillsDir ? { agentSkillsDir: skillsDir } : {}),
+      ...(ocr ? { attachmentContext: { sessionId: scope.sessionId, ocr } } : {}),
+      executeScript: bindScriptTools({
+        dramaId: scope.dramaId,
+        agentApi,
+        locale,
+        agentMessageId,
+        ...(instruction ? { instruction } : {}),
+        onHistoryError: input.onHistoryError ?? ((error) => console.error('[agent] script history commit failed:', error)),
+      }),
+    })
+  }
+
+  function withSessionWrite<Result>(scope: AgentSessionScope, write: () => Promise<Result>) {
+    return writeSession(scopeKey(scope), write)
+  }
+
+  async function runChat(input: AgentChatInput, consume: (stream: ReadableStream<UIMessageChunk>) => Promise<void>): Promise<void> {
+    const { scope, sessions, agentApi, locale, context, contentLanguage } = input
+    const { dramaId, userId, sessionId } = scope
+    await writeSession(scopeKey(scope), async () => {
+      if (input.signal?.aborted) return
+      const transcript = await sessions.getMessages(dramaId, userId, sessionId)
+      if (transcript === null) throw new AgentRequestError(404, 'SESSION_NOT_FOUND', 'agent session not found')
+
+      const { defaultProvider, providers: registry } = providers()
+      const provider = defaultProvider ? registry.get(defaultProvider) : undefined
+      if (!provider) {
+        throw new AgentRequestError(400, 'PROVIDER_NOT_CONFIGURED', 'no agent LLM provider is configured (set DEEPSEEK_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY or KIMI_API_KEY)')
+      }
+      const validation = await safeValidateUIMessages({ messages: [input.message] })
+      const userMessage = validation.success ? validation.data[0] : undefined
+      if (!userMessage?.id || userMessage.role !== 'user') throw invalidMessage('a valid user message is required')
+      const branch = transcript.findIndex(({ id }) => id === userMessage.id)
+      if (branch >= 0 && (
+        transcript[branch]?.role !== 'user' ||
+        (!input.regenerate && transcript.slice(branch + 1).some(({ role }) => role === 'user'))
+      )) {
+        throw invalidMessage('message does not start a valid conversation branch')
+      }
+      const turn = [...(branch < 0 ? transcript : transcript.slice(0, branch)), userMessage]
+      let messages
+      try {
+        const resolved = await resolveAgentAttachmentMessages(injectAgentReferences(turn), {
+          agentApi,
+          scope,
+          limits: options.attachmentLimits ?? { maxPerMessage: 4, textInlineMaxBytes: 32 * 1024 },
+          nativeFileMediaTypes: provider.capabilities.nativeFileMediaTypes ?? [],
+        })
+        messages = await convertToModelMessages(resolved)
+      } catch (error) {
+        if (error instanceof AgentAttachmentError) {
+          throw new AgentRequestError(error.statusCode, error.code, error.message)
+        }
+        throw invalidMessage(error instanceof Error ? error.message : 'invalid messages')
+      }
+      if (input.signal?.aborted) return
+
+      const agentMessageId = createId('message')
+      const instruction = userMessage.parts.flatMap((part) => part.type === 'text' ? [part.text] : []).join('\n').trim()
+      const tools = createTools(input, agentMessageId, instruction)
+      const controller = new AbortController()
+      const signal = input.signal ? AbortSignal.any([input.signal, controller.signal]) : controller.signal
+      const result = streamText({
+        model: provider.model(),
+        ...(provider.providerOptions ? { providerOptions: provider.providerOptions } : {}),
+        system: [
+          buildAgentSystemPrompt(skillsDir, locale),
+          ...(context ? [`## ${contextSectionHeader(locale)}\n\n${context}`] : []),
+          ...(contentLanguage ? [buildContentLanguageDirective(locale, contentLanguage)] : []),
+        ].join('\n\n'),
+        messages,
+        tools,
+        stopWhen: stepCountIs(10),
+        abortSignal: signal,
+        maxRetries: 2,
+        streamRetries: 2,
+        onError: (event) => console.error('[agent] chat stream error:', event.error),
+      })
+      let commit: Promise<void> | undefined
+      let committed = false
+      let saveFailed = false
+      let interrupted = false
+      let finish: Extract<UIMessageChunk, { type: 'finish' }> | undefined
+      const stream = toUIMessageStream({
+        stream: result.stream,
+        tools,
+        originalMessages: turn,
+        generateMessageId: () => agentMessageId,
+        onError: (error) => error instanceof ScriptCommandError ? error.message : 'An error occurred.',
+        onEnd: ({ messages, outcome, finishReason, isAborted }) => {
+          if (signal.aborted || isAborted || outcome.status !== 'completed' || finishReason === 'error') return
+          commit = sessions.putMessages(dramaId, userId, sessionId, messages).then((saved) => {
+            if (!saved) throw new Error('Agent transcript is no longer available at the loaded version')
+            committed = true
+          }).catch((error: unknown) => {
+            saveFailed = true
+            console.error('[agent] transcript commit failed:', sessionId, error instanceof Error ? error.cause ?? error : error)
+          })
+          return commit
+        },
+      }).pipeThrough(new TransformStream<UIMessageChunk, UIMessageChunk>({
+        transform(chunk, output) {
+          if (chunk.type === 'finish') finish = chunk
+          else {
+            if (chunk.type === 'error' || chunk.type === 'abort') interrupted = true
+            output.enqueue(chunk)
+          }
+        },
+        flush(output) {
+          if (committed && finish) output.enqueue(finish)
+          else if (saveFailed) output.enqueue({ type: 'error', errorText: 'AGENT_TRANSCRIPT_SAVE_FAILED' })
+          else if (!interrupted && !signal.aborted) output.enqueue({ type: 'error', errorText: 'An error occurred.' })
+        },
+      }))
+      try {
+        await consume(stream)
+      } finally {
+        controller.abort()
+        await commit
+      }
+    })
+  }
+
+  return { runChat, withSessionWrite, createTools }
+}

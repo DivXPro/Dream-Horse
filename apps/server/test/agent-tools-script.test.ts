@@ -4,12 +4,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { simulateReadableStream } from 'ai'
 import { MockLanguageModelV3 } from 'ai/test'
+import { attachPersistence, createDramaSession, createEpisode, createHttpDramaStore, restoreDrama, snapshotRowFromSession } from '@dreamloom/script-core'
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll } from 'vitest'
 import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
-import { buildAgentTools } from '../src/agent/tools/registry.js'
-import type { AgentLlmProvider } from '../src/agent/llm/index.js'
+import { createScriptRunner } from '@dreamloom/agent-runtime/agent/script-runner'
+import { createInjectAgentApi } from '../src/agent/tools/api.js'
+import { buildAgentTools } from '@dreamloom/agent-runtime/agent/tools/registry'
+import type { AgentLlmProvider } from '@dreamloom/agent-runtime'
 import { unusedAgentApi } from './fixtures/unused-agent-api.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
 
@@ -19,32 +22,28 @@ type V3StreamPart = Awaited<ReturnType<MockLanguageModelV3['doStream']>>['stream
 
 const WS = 'dreamloom'
 
-describe('script tool declarations', () => {
-  test('client script tools are declared without execute (client-executed)', () => {
+const executeScript = async () => undefined
+
+describe('script tools', () => {
+  test('all script tools declare a server executor', () => {
     const tools = buildAgentTools({
-      dramaId: WS,
-      db: undefined as never,
-      storage: undefined as never,
-      imageGen: { providers: new Map() },
-      videoGen: { providers: new Map() },
       agentApi: unusedAgentApi,
+      listAssets: async () => [],
       locale: 'zh-CN',
+      executeScript,
     })
     for (const name of ['read_script', 'create_scene', 'append_blocks', 'update_block', 'update_block_range', 'delete_block', 'create_character_cue', 'set_scene_omitted', 'move_block', 'get_shots_by_scene', 'create_storyboard_shots', 'create_production_shots', 'update_storyboard_shot', 'delete_storyboard_shot', 'delete_storyboard_shots']) {
       expect(tools[name], name).toBeDefined()
-      expect(tools[name]?.execute, `${name} must be client-executed`).toBeUndefined()
+      expect(tools[name]?.execute, name).toBeTypeOf('function')
     }
   })
 
   test('storyboard writing tools require plot-driven cast and background people', () => {
     const tools = buildAgentTools({
-      dramaId: WS,
-      db: undefined as never,
-      storage: undefined as never,
-      imageGen: { providers: new Map() },
-      videoGen: { providers: new Map() },
       agentApi: unusedAgentApi,
+      listAssets: async () => [],
       locale: 'zh-CN',
+      executeScript,
     })
     for (const name of ['create_storyboard_shots', 'create_production_shots', 'update_storyboard_shot']) {
       expect(tools[name]?.description, name).toContain('主要角色')
@@ -55,12 +54,11 @@ describe('script tool declarations', () => {
   })
 })
 
-describe('chat tool orchestration', () => {
+describe('server script tools in chat', () => {
   let app: FastifyInstance
   let tmp: string
+  let episodeId: string
 
-  // First LLM call → tool-call list_characters; second call (with the tool
-  // result in the prompt) → plain text. Verifies the server-side tool loop.
   function orchestratingProvider(): AgentLlmProvider {
     return {
       id: 'mock',
@@ -68,7 +66,7 @@ describe('chat tool orchestration', () => {
       model: () =>
         new MockLanguageModelV3({
           doStream: async (options) => {
-            const sawToolResult = options.prompt.some((m) => m.role === 'tool')
+            const toolResults = options.prompt.filter((message) => message.role === 'tool').length
             const finish = (unified: 'stop' | 'tool-calls') =>
               ({
                 type: 'finish',
@@ -78,14 +76,21 @@ describe('chat tool orchestration', () => {
                   outputTokens: { total: 3, text: undefined, reasoning: undefined },
                 },
               }) as const
-            const chunks: V3StreamPart[] = sawToolResult
+            const chunks: V3StreamPart[] = toolResults >= 2
               ? [
                   { type: 'text-start', id: 't1' },
                   { type: 'text-delta', id: 't1', delta: '查询完成' },
                   { type: 'text-end', id: 't1' },
                   finish('stop'),
                 ]
-              : [{ type: 'tool-call', toolCallId: 'tc1', toolName: 'list_characters', input: '{}' }, finish('tool-calls')]
+              : [
+                  toolResults === 0
+                    ? { type: 'tool-call', toolCallId: 'tc1', toolName: 'create_scene', input: JSON.stringify({
+                        episodeId, intExt: 'INT', timeOfDay: '夜', set: '新仓库',
+                      }) }
+                    : { type: 'tool-call', toolCallId: 'tc2', toolName: 'read_script', input: '{}' },
+                  finish('tool-calls'),
+                ]
             return { stream: simulateReadableStream({ chunks }) }
           },
         }),
@@ -106,16 +111,89 @@ describe('chat tool orchestration', () => {
     rmSync(tmp, { recursive: true, force: true })
   })
 
-  test('server tool executes inside the loop and final text streams', async () => {
+  function scriptStore(dramaId: string) {
+    return createHttpDramaStore('/api', dramaId, async (url, init) => {
+      const response = await app.inject({
+        url: String(url), method: init?.method as 'GET' | 'POST' | 'PUT',
+        ...(typeof init?.body === 'string' ? { payload: JSON.parse(init.body) } : {}),
+      })
+      return new Response(response.statusCode === 204 ? null : response.body, { status: response.statusCode })
+    })
+  }
+
+  test('chat writes a scene, reads it back in the same turn and persists it via doc sync', async () => {
+    const store = scriptStore(WS)
+    const draft = createDramaSession({ dramaId: WS, episodes: {} })
+    episodeId = createEpisode(draft, { title: '第一集' })
+    const persistence = attachPersistence(draft, store)
+    await persistence.flush()
+    persistence.dispose()
+    const browser = await restoreDrama(store, WS)
     const created = await app.inject({ method: 'POST', url: `/api/dramas/${WS}/agent/sessions`, payload: {} })
     const { session } = created.json()
     const res = await app.inject({
       method: 'POST',
       url: `/api/dramas/${WS}/agent/chat`,
-      payload: { sessionId: session.id, messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: '有哪些角色?' }] }] },
+      payload: { sessionId: session.id, messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: '创建仓库场景' }] }] },
     })
     expect(res.statusCode).toBe(200)
-    expect(res.body).toContain('list_characters')
+    expect(res.body).toContain('read_script')
+    expect(res.body).toContain('新仓库')
     expect(res.body).toContain('查询完成')
+    const updates = await store.readUpdates(WS)
+    browser.importBatch(updates.map(({ bytes }) => bytes))
+    expect(browser.getEpisodeBlocks(episodeId as never).filter((block) => block.type === 'sceneHeading')).toHaveLength(2)
+    expect((await app.inject({ url: `/api/dramas/${WS}/sets` })).json().sets).toEqual([
+      expect.objectContaining({ name: '新仓库' }),
+    ])
+    const history = (await app.inject({ url: `/api/dramas/${WS}/history/batches?episodeId=${episodeId}` })).json().batches
+    const assistantId = /"type":"start","messageId":"([^"]+)"/.exec(res.body)?.[1]
+    expect(assistantId).toBeTruthy()
+    expect(history).toEqual([expect.objectContaining({ agentMessageId: assistantId, source: 'agent', toolName: 'create_scene' })])
+    const saved = await app.inject({ url: `/api/dramas/${WS}/agent/sessions/${session.id}/messages` })
+    expect(saved.json().messages.at(-1)).toMatchObject({
+      id: assistantId,
+      parts: expect.arrayContaining([
+        expect.objectContaining({ type: 'tool-create_scene', state: 'output-available' }),
+        expect.objectContaining({ type: 'tool-read_script', state: 'output-available' }),
+      ]),
+    })
+  })
+
+  test('an Agent command persists the recovery operations its update depends on', async () => {
+    const dramaId = 'legacy-script'
+    await registerTestDramas(app, [dramaId])
+    const store = scriptStore(dramaId)
+    const draft = createDramaSession({ dramaId, episodes: {} })
+    const episode = createEpisode(draft, { title: 'Legacy script' })
+    const source = createDramaSession(draft.exportSnapshot())
+    const snapshot = snapshotRowFromSession(source)
+    await store.writeSnapshot(snapshot)
+    const heading = source.getEpisodeBlocks(episode).find((block) => block.type === 'sceneHeading')!
+    const { doc } = source.getEditorBinding(episode)
+    const script = doc.getMap(`script:${episode}`)
+    const children = script.get('children') as ReturnType<typeof doc.getList>
+    const node = children.get(0) as ReturnType<typeof doc.getMap>
+    const attributes = node.get('attributes') as ReturnType<typeof doc.getMap>
+    attributes.delete('blockId')
+    await store.appendUpdates(dramaId, [
+      { dramaId, sequence: 0, bytes: source.exportUpdateFrom(snapshot.version), createdAt: Date.now() },
+    ])
+    const browser = await restoreDrama(store, dramaId)
+    const recoveredBlockId = browser.getEpisodeBlocks(episode)[0]!.blockId
+
+    const execute = createScriptRunner()({
+      dramaId,
+      agentApi: createInjectAgentApi(app, dramaId),
+      locale: 'en',
+      agentMessageId: 'repair-test',
+      onHistoryError: (error) => { throw error },
+    })
+    await execute('set_scene_omitted', { sceneId: heading.sceneId, omitted: true })
+
+    const restored = await restoreDrama(store, dramaId)
+    expect(restored.getScene(heading.sceneId)?.omitted).toBe(true)
+    expect(restored.getEpisodeBlocks(episode)[0]?.blockId).toBe(recoveredBlockId)
+    expect(restored.restoreWarnings).toEqual([])
   })
 })

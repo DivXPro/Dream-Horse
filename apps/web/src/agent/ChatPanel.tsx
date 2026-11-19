@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { ClipboardEvent, DragEvent } from 'react'
 import { useChat } from '@ai-sdk/react'
-import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from 'ai'
+import { DefaultChatTransport } from 'ai'
 import type { UIMessage } from 'ai'
 import { ArrowUp, Plus, Square } from '@phosphor-icons/react'
 import { toast } from 'sonner'
@@ -11,14 +11,13 @@ import { parseDramaResourceRefPart, resourceRefFromProductionNode } from '@dream
 import type { DramaResourceTarget, EpisodeId } from '@dreamloom/script-core'
 import { useHashRoute } from '../router.js'
 import { useAppRuntime } from '../runtime.js'
-import { generateAgentSessionTitle, getAgentMessages, putAgentMessages } from './api.js'
+import { generateAgentSessionTitle, getAgentMessages } from './api.js'
 import type { AgentClientConfig, AgentSessionDto } from './api.js'
 import { deleteAgentAttachment, listAgentAttachments, uploadAgentAttachment } from './attachment-api.js'
 import type { AgentAttachmentDto, DraftAttachment } from './attachment-api.js'
 import { AttachmentChips } from './AttachmentChips.js'
 import { ChangeCard } from './activity/ChangeCard.js'
 import { ChangeCardGroup } from './activity/ChangeCardGroup.js'
-import { CLIENT_TOOL_NAMES, dispatchClientToolCall, toolErrorText } from './client-tools.js'
 import {
   requestDiff,
   requestHideDiff,
@@ -32,7 +31,6 @@ import type { AgentPromptRequest } from './prompt-request.js'
 import { SelectionCard } from './SelectionCard.js'
 import { clearSelectionContext, useSelectionContext } from './selection-context.js'
 import { requestSelectionRange } from '../views/selection-request.js'
-import { agentTurnContext } from './turn-context.js'
 import { pastedTextData, shouldConvertPastedText } from './pasted-text.js'
 import { withToolResourceRefParts } from './resource-ref.js'
 
@@ -52,8 +50,7 @@ function noopSubscribe(): () => void {
 }
 
 /**
- * The live chat surface: useChat against the agent SSE endpoint, client-side
- * script tools via onToolCall, overwrite write-back on every finished turn.
+ * The live chat surface and saved session history.
  */
 export function ChatPanel({
   agent,
@@ -68,7 +65,7 @@ export function ChatPanel({
   agent: AgentClientConfig
   sessionId: string | null
   ensureSession: () => Promise<{ id: string }>
-  /** Activate a session materialized by ensureSession (switches the panel key in PiChat). */
+  /** Activate a session materialized by ensureSession. */
   activateSession: (sessionId: string) => void
   /** 用户当前操作状态(背景提示),随每次请求提交给服务端拼入 system prompt。 */
   contextText?: string
@@ -170,7 +167,7 @@ function ChatSurface({
   /** A freshly materialized session gets a one-shot AI title after its first turn. */
   autoTitle: boolean
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   // 编辑器里选中的剧本片段:由 ScriptView 发布,在发出去之前挂在输入框内。
   const selectionContext = useSelectionContext()
   // 「显示变更」跳转到变更所属剧集:聊天面板悬浮在所有视图之上,当前路由
@@ -191,27 +188,23 @@ function ChatSurface({
   })
   const [knownAttachments, setKnownAttachments] = useState<AgentAttachmentDto[]>(initialAttachments)
   const fileInputRef = useRef<HTMLInputElement>(null)
-  // Tool calls we dispatched locally during this chat's lifetime. ai v7's
-  // onToolCall fires for server-executed tools too, so membership in this set
-  // (not the tool part's state alone) is what marks a tool call as ours.
-  const dispatchedClientToolCallIds = useRef<Set<string>>(new Set())
-  // One-shot per fresh chat: only summarize after the assistant actually said
-  // something, so a first step that ends in a client tool call does not produce
-  // a title from the bare user prompt.
   const needsAiTitle = useRef(autoTitle)
-  // onToolCall 只拿到 toolCall,却要把调用标回本轮消息;useChat 的 messages
-  // 是渲染快照,而 onToolCall 在同一 stream step 内就触发,所以由每次渲染
-  // 把这个快照存进 ref(与 useChat 内部 latestRef 的写法一致)。
-  const messagesRef = useRef<UIMessage[]>(initialMessages)
+  const [sessionChangeBatches, setSessionChangeBatches] = useState(initialChangeBatches)
+  const [scriptRevision, setScriptRevision] = useState(0)
   const chat = useChat({
     messages: initialMessages,
     transport: new DefaultChatTransport({
       api: `${agent.baseUrl}/dramas/${encodeURIComponent(agent.dramaId)}/agent/chat`,
       fetch: agent.fetchFn as typeof globalThis.fetch,
+      headers: { 'accept-language': i18n.resolvedLanguage ?? i18n.language },
       // ai v7: the return type is `{ body, headers?, credentials?, api? }` and
       // this repo enables exactOptionalPropertyTypes, so spreading the input
       // `...rest` (headers: HeadersInit | undefined) fails tsc — body alone suffices.
-      prepareSendMessagesRequest: async ({ body, messages }) => {
+      prepareSendMessagesRequest: async ({ body, messages, trigger }) => {
+        await runtime.persistence?.flush()
+        if (runtime.persistence?.getStatus().state === 'error') {
+          throw new Error(t('agent.chat.scriptSyncFailed'))
+        }
         // 剧本语言是剧目的创作语言基准:每次发送都从当前 CRDT 现算,
         // 不缓存,避免剧本改语言后还沿用旧值。
         const contentLanguage = runtime.session?.getContentLanguage?.()
@@ -219,7 +212,8 @@ function ChatSurface({
           body: {
             ...body,
             sessionId: await getSessionId(),
-            messages,
+            messages: messages.slice(-1),
+            trigger,
             // 用户当前操作状态(编辑哪个剧目/场景/视图),服务端拼入 system prompt。
             ...(contextText ? { context: contextText } : {}),
             ...(contentLanguage ? { contentLanguage } : {}),
@@ -227,93 +221,39 @@ function ChatSurface({
         }
       },
     }),
-    onToolCall: async ({ toolCall }) => {
-      // ai v7 invokes onToolCall for server-executed tools as well (there is
-      // no dynamic-only filter): only client script tools may be dispatched
-      // here — anything else is left alone so its part stays untouched.
-      if (toolCall.dynamic || !CLIENT_TOOL_NAMES.has(toolCall.toolName)) return
-      dispatchedClientToolCallIds.current.add(toolCall.toolCallId)
-      try {
-        const output = await dispatchClientToolCall(
-          runtime,
-          toolCall.toolName,
-          toolCall.input,
-          agentTurnContext(messagesRef.current),
-        )
-        chat.addToolOutput({ tool: toolCall.toolName, toolCallId: toolCall.toolCallId, output })
-      } catch (err) {
-        // UiError 经 toolErrorText 解析为当前 UI 语言的转录文案(数组 param
-        // 按 locale 连接符显式 join);内部工具错误(英文 code)原样透传。
-        chat.addToolOutput({
-          tool: toolCall.toolName,
-          toolCallId: toolCall.toolCallId,
-          state: 'output-error',
-          errorText: toolErrorText(err, t),
-        })
-      }
+    onError: (error) => {
+      if (error.message === 'AGENT_TRANSCRIPT_SAVE_FAILED') toast.error(t('agent.chat.saveFailed'))
     },
-    onFinish: async ({ messages }) => {
-      const sid = await getSessionId().catch(() => null)
-      const assistantHasText = messages.some(
-        (message) =>
-          message.role === 'assistant' &&
-          message.parts.some((part) => part.type === 'text' && part.text.trim()),
-      )
-      // spec §7: 回写失败要可见——静默丢失会让用户以为已保存,下次成功回写覆盖。
-      if (sid) {
-        const saved = await putAgentMessages(
-          agent,
-          sid,
-          messages.map((message) => withToolResourceRefParts(message, runtime, t)),
-        ).then(
-          () => true,
-          () => {
-            toast.error(t('agent.chat.saveFailed'))
-            return false
-          },
-        )
-        // 首回合物化的会话在保存成功后才激活:激活会切换 PiChat 的面板 key
-        // 触发 remount,保存失败时 remount 会丢掉尚未落库的消息。
-        if (saved) {
-          activateSession(sid)
-          if (needsAiTitle.current && assistantHasText) {
-            needsAiTitle.current = false
-            // Title generation is best-effort: the fallback written by PUT
-            // (first user text) stays when the model call fails.
-            void generateAgentSessionTitle(agent, sid)
-              .then(({ session }) => onSessionUpdated?.(session))
-              .catch(() => {})
-          }
+    onFinish: async ({ message, finishReason, isAbort, isError }) => {
+      if (runtime.syncScript) {
+        try {
+          await runtime.syncScript()
+          setScriptRevision((revision) => revision + 1)
+        } catch {
+          toast.error(t('agent.chat.scriptSyncFailed'))
         }
       }
-    },
-    // ai v7 (unlike the v5-era brief) does NOT auto-resubmit after
-    // addToolOutput: without this, the model never sees client-tool outputs
-    // and the turn ends at the tool call. The SDK helper limits resubmission
-    // to a latest step that still ends in tool calls, so completed client
-    // tools from earlier steps cannot trigger duplicate requests after text.
-    // The ID set excludes server-executed tools handled by streamText.
-    sendAutomaticallyWhen: ({ messages }) => {
-      if (!lastAssistantMessageIsCompleteWithToolCalls({ messages })) return false
-      const last = messages[messages.length - 1]
-      if (!last || last.role !== 'assistant') return false
-      return last.parts.some(
-        (p) =>
-          p.type.startsWith('tool-') &&
-          'state' in p &&
-          (p.state === 'output-available' || p.state === 'output-error') &&
-          dispatchedClientToolCallIds.current.has(p.toolCallId),
-      )
+      if (isAbort || isError || !finishReason) return
+      const sid = await getSessionId().catch(() => null)
+      if (!sid) return
+      activateSession(sid)
+      void listSessionHistoryBatches(agent, agent.dramaId, sid).then(setSessionChangeBatches, () => {})
+      const assistantHasText = message.parts.some((part) => part.type === 'text' && part.text.trim())
+      if (needsAiTitle.current && assistantHasText) {
+        needsAiTitle.current = false
+        void generateAgentSessionTitle(agent, sid)
+          .then(({ session }) => onSessionUpdated?.(session))
+          .catch(() => {})
+      }
     },
   })
 
   const busy = chat.status === 'submitted' || chat.status === 'streaming'
-  messagesRef.current = chat.messages
-  // 展示与回写都经过同一个纯适配器:成功工具调用后派生结果 ref(幂等),
+  // 成功工具调用后派生结果 ref(幂等),
   // 不在渲染期 setMessages、也不会随每个 delta 递归追加。
   const displayedMessages = useMemo(
-    () => chat.messages.map((message) => withToolResourceRefParts(message, runtime, t)),
-    [chat.messages, runtime, t],
+    () => chat.messages.map((message) => withToolResourceRefParts(message, runtime, t, scriptRevision)),
+    [chat.messages, runtime, t, scriptRevision],
   )
 
   // ---- 剧本变更卡 ----
@@ -337,8 +277,8 @@ function ChatSurface({
   // assistant message id / revertOf 链过滤,否则切换 Chat 会话后会把另一会话
   // 的变更也算进“最新一条”的回退判断。
   const batches = useMemo(() => {
-    const byId = new Map(initialChangeBatches.map((batch) => [batch.id, batch]))
-    const initialIds = new Set(initialChangeBatches.map((batch) => batch.id))
+    const byId = new Map(sessionChangeBatches.map((batch) => [batch.id, batch]))
+    const initialIds = new Set(sessionChangeBatches.map((batch) => batch.id))
     let added = true
     while (added) {
       added = false
@@ -360,7 +300,7 @@ function ChatSurface({
       }
     }
     return [...byId.values()]
-  }, [initialChangeBatches, messageIds, recentBatches])
+  }, [sessionChangeBatches, messageIds, recentBatches])
   const changeBatches = useMemo(
     () =>
       batches
@@ -811,7 +751,7 @@ function ChatSurface({
   }, [input, drafts, busy, deletingKeys, selectionContext, chat])
 
   // ChatGPT 式再编辑重发:截断该消息之后的全部分支,替换文本后重跑;
-  // onFinish 的回写会把新分支落库(旧分支自然被覆盖)。非文本 parts(file 等)
+  // 服务端在本轮完成后保存新分支。非文本 parts(file 等)
   // 原样保留,仅附件消息编辑后仍是仅附件。
   const editMessage = useCallback(
     (messageId: string, text: string) => {

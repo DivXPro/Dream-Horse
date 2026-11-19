@@ -1,10 +1,9 @@
 import { describe, expect, test, vi } from 'vitest'
 import type { TFunction } from 'i18next'
 import type { UIMessage } from 'ai'
-import { createId } from '@dreamloom/script-core'
-import type { ProductionRoll } from '@dreamloom/script-core'
+import { createId, createScene } from '@dreamloom/script-core'
+import type { ProductionRoll, ShotId } from '@dreamloom/script-core'
 import { createTestRuntime } from '../../test/helpers.js'
-import { dispatchClientToolCall } from './client-tools.js'
 import { resourceRefPartsForTool, withToolResourceRefParts } from './resource-ref.js'
 import type { ToolPart } from './tool-presentation.js'
 
@@ -129,19 +128,18 @@ describe('resourceRefPartsForTool', () => {
   test('create_scene produces one scene tag from episode input and sceneId output', async () => {
     const runtime = createTestRuntime()
     const episodeId = runtime.session.getEpisodeIds()[0]!
-    const created = (await dispatchClientToolCall(runtime, 'create_scene', {
+    const created = createScene(runtime.session, {
       episodeId,
-      intExt: 'INT',
-      timeOfDay: '夜',
-      set: '仓库',
-    })) as { sceneId: string }
-    const scene = runtime.session.getSceneProjection(runtime.entityStore, created.sceneId)!
+      heading: { intExt: 'INT', timeOfDay: '夜', set: '仓库' },
+    }, runtime.entityStore)
+    if (!created.ok) throw new Error(created.code)
+    const scene = runtime.session.getSceneProjection(runtime.entityStore, created.value)!
     const part: ToolPart = {
       type: 'tool-create_scene',
       toolCallId: 'call-3',
       state: 'output-available',
       input: { episodeId, intExt: 'INT', timeOfDay: '夜', set: '仓库' },
-      output: { sceneId: created.sceneId },
+      output: { sceneId: created.value },
     }
 
     const parts = resourceRefPartsForTool(part, runtime, t)
@@ -153,9 +151,9 @@ describe('resourceRefPartsForTool', () => {
         groupId: 'tool-result:call-3',
         ref: {
           kind: 'scene',
-          id: created.sceneId,
+          id: created.value,
           episodeId,
-          sceneId: created.sceneId,
+          sceneId: created.value,
           snapshot: { label: `${scene.order + 1}. ${scene.headingText}` },
         },
       },
@@ -277,12 +275,15 @@ describe('resourceRefPartsForTool', () => {
   test('update_storyboard_shot produces one shot tag', async () => {
     const runtime = createTestRuntime()
     const { episodeId, scene } = firstScene(runtime)
-    const created = (await dispatchClientToolCall(runtime, 'create_storyboard_shots', {
+    const shotId = 'shot_ref' as ShotId
+    runtime.session.upsertShot({
+      id: shotId,
       episodeId,
       sceneId: scene.sceneId,
-      shots: [{ description: '码头全景' }],
-    })) as { shotIds: string[] }
-    const shotId = created.shotIds[0]!
+      description: '码头全景',
+      order: 0,
+      createdAt: 1,
+    })
     const part: ToolPart = {
       type: 'tool-update_storyboard_shot',
       toolCallId: 'call-8',

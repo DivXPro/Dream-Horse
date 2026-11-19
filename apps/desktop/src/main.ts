@@ -29,11 +29,8 @@ async function resolveRuntime(): Promise<DesktopRuntime> {
     // dev shell:页面由 vite dev server 提供,令牌由 server 侧 proxy 处理。
     return { origin: devUrl, token: '', close: async () => {} }
   }
-  const paths = resolveDesktopPaths(app)
   return startDesktopRuntime({
-    userDataDir: paths.userDataDir,
-    resourcesDir: paths.resourcesDir,
-    webDistDir: paths.webDistDir,
+    ...resolveDesktopPaths(app),
     // 关于页与 /api/app-info 读这里:打包版即 CI 从 tag 写入的版本。
     env: { APP_VERSION: app.getVersion(), APP_RUNTIME: 'desktop' },
   })
