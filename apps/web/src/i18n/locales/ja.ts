@@ -743,6 +743,7 @@ export const ja: typeof zhCN = {
       heading: '公式テンプレート',
       subtitle: '基本設定のセットから始められます。適用後も自由に編集できます。',
       apply: '{{name}}テンプレートを適用',
+      applyShort: '適用',
       shortDrama: {
         name: 'ショートドラマ',
         description: 'ハイコンセプト、中心の対立、強い関係の秩序に焦点を当てます',

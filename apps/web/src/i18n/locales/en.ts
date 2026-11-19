@@ -753,6 +753,7 @@ export const en: typeof zhCN = {
       heading: 'Official templates',
       subtitle: 'Start from a base set of settings; you can freely edit after applying.',
       apply: 'Apply {{name}} template',
+      applyShort: 'Apply',
       shortDrama: {
         name: 'Short drama',
         description: 'Focus on the high concept, core conflict, and strong relational order',

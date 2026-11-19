@@ -740,6 +740,7 @@ export const zhCN = {
       heading: '官方模板',
       subtitle: '从一组基础设定开始，应用后仍可自由编辑。',
       apply: '应用{{name}}模板',
+      applyShort: '应用',
       shortDrama: {
         name: '短剧',
         description: '聚焦高概念、核心冲突和强关系秩序',

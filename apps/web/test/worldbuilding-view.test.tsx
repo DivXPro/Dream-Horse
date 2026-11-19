@@ -40,8 +40,10 @@ test('official templates have decorative artwork and a grid with room for more t
     expect(image).toHaveAttribute('aria-hidden', 'true')
     expect(image.style.backgroundImage).toContain(`/worldbuilding/${id}.webp`)
     expect(image).toHaveClass('bg-cover')
-    expect(image).toHaveClass('[mask-image:linear-gradient(to_right,transparent_0%,black_38%)]')
-    expect(card).toHaveClass('bg-white')
+    expect(image).toHaveClass('[mask-image:linear-gradient(to_right,transparent_0%,black_32%)]')
+    expect(image).toHaveClass('dark:opacity-70')
+    expect(card).toHaveClass('bg-card')
+    expect(within(card).getByRole('button')).toHaveTextContent('应用')
   }
 })
 

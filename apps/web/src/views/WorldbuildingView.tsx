@@ -86,12 +86,12 @@ export function WorldbuildingView() {
               <Card
                 key={template.id}
                 data-testid={`worldbuilding-template-${template.id}`}
-                className="relative isolate min-h-48 flex-row gap-0 overflow-hidden bg-white py-0 has-data-[slot=card-footer]:pb-0"
+                className="relative isolate min-h-48 flex-row gap-0 overflow-hidden bg-card py-0 has-data-[slot=card-footer]:pb-0"
               >
                 <div
                   data-testid="worldbuilding-template-artwork"
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-y-0 right-0 w-[60%] bg-cover bg-right bg-no-repeat [mask-image:linear-gradient(to_right,transparent_0%,black_38%)]"
+                  className="pointer-events-none absolute inset-y-0 right-0 w-[46%] bg-cover bg-right bg-no-repeat [mask-image:linear-gradient(to_right,transparent_0%,black_32%)] dark:opacity-70"
                   style={{ backgroundImage: `url(${template.imageSrc})` }}
                 />
                 <div className="relative z-10 flex w-[58%] min-w-0 flex-col">
@@ -100,8 +100,13 @@ export function WorldbuildingView() {
                     <CardDescription>{t(template.descriptionKey)}</CardDescription>
                   </CardHeader>
                   <CardFooter className="mt-auto p-5 pt-4">
-                    <Button variant="outline" size="sm" onClick={() => applyTemplate(template)}>
-                      {t('worldbuilding.templates.apply', { name: t(template.nameKey) })}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      aria-label={t('worldbuilding.templates.apply', { name: t(template.nameKey) })}
+                      onClick={() => applyTemplate(template)}
+                    >
+                      {t('worldbuilding.templates.applyShort')}
                     </Button>
                   </CardFooter>
                 </div>
