@@ -50,7 +50,8 @@ export function ScriptInfoPanel(props: ScriptInfoPanelProps) {
       <section>
         <h2 className="mb-2 text-sm font-medium">{t('script.infoPanel.view')}</h2>
         <SegmentedTabs
-          className='w-full'
+          className="w-full"
+          listClassName="w-full"
           triggerClassName="font-normal"
           options={[
             { key: 'normal', label: t('script.infoPanel.normal'), icon: FileText },
@@ -65,6 +66,7 @@ export function ScriptInfoPanel(props: ScriptInfoPanelProps) {
         <h2 className="mb-2 text-sm font-medium">{t('script.infoPanel.format')}</h2>
         <SegmentedTabs
           className="w-full"
+          listClassName="w-full"
           triggerClassName="font-normal"
           options={[
             { key: 'hollywood', label: t('script.infoPanel.hollywood'), icon: TextAlignCenter },
