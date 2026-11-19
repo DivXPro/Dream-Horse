@@ -154,6 +154,17 @@ test('剧目选择区与下方右侧面板共享 256px 分隔线', async () => {
   expect(selectorPanel?.nextElementSibling).toBe(screen.getByRole('navigation', { name: '剧目模块导航' }))
 })
 
+test('创作起点隐藏顶部模块导航', async () => {
+  location.hash = '#/dramas/dreamloom/start'
+  const runtime = createTestRuntime()
+  render(<AppRuntimeContext.Provider value={runtime}><AppShell /></AppRuntimeContext.Provider>)
+
+  await screen.findByTestId('writing-start-view')
+  expect(screen.queryByRole('navigation', { name: '剧目模块导航' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '返回所有剧目' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '暗河' })).toBeInTheDocument()
+})
+
 test('剧本右侧栏从顶部 Panel 下方展开', async () => {
   location.hash = '#/dramas/dreamloom/episodes/episode_001'
   const runtime = createTestRuntime()

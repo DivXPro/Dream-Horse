@@ -300,38 +300,39 @@ export function AppShell({ onSelectDrama }: { onSelectDrama?: (dramaId: string) 
                   </DropdownMenuContent>
                 </DropdownMenu>
               </div>
-              <nav
-                aria-label={t('shell.nav.modules')}
-                className="flex h-full min-w-0 flex-1 items-center gap-1 overflow-x-auto px-3 sm:px-5"
-              >
-                {moduleItems.map((item) => {
-                  const active =
-                    item.route.name === 'script'
-                      ? route.name === 'script' ||
-                        route.name === 'storyboard' ||
-                        route.name === 'start' ||
-                        route.name === 'outline' ||
-                        route.name === 'blueprint'
-                      : route.name === item.route.name
-                  const Icon = item.icon
-                  return (
-                    <button
-                      key={item.route.name}
-                      type="button"
-                      aria-current={active ? 'page' : undefined}
-                      onClick={() => navigate(item.route as AppRoute)}
-                      className={cn(
-                        'relative flex h-full shrink-0 items-center gap-1.5 px-3 text-xs text-muted-foreground after:absolute after:right-3 after:bottom-0 after:left-3 after:h-0.5 after:rounded-full after:bg-transparent hover:text-foreground',
-                        active && 'font-medium text-foreground after:bg-foreground',
-                      )}
-                    >
-                      <Icon className="size-6" weight={active ? 'fill' : 'light'} />
-                      {item.label}
-                      {item.count !== undefined && <span className="text-xs text-muted-foreground">{item.count}</span>}
-                    </button>
-                  )
-                })}
-              </nav>
+              {route.name !== 'start' && (
+                <nav
+                  aria-label={t('shell.nav.modules')}
+                  className="flex h-full min-w-0 flex-1 items-center gap-1 overflow-x-auto px-3 sm:px-5"
+                >
+                  {moduleItems.map((item) => {
+                    const active =
+                      item.route.name === 'script'
+                        ? route.name === 'script' ||
+                          route.name === 'storyboard' ||
+                          route.name === 'outline' ||
+                          route.name === 'blueprint'
+                        : route.name === item.route.name
+                    const Icon = item.icon
+                    return (
+                      <button
+                        key={item.route.name}
+                        type="button"
+                        aria-current={active ? 'page' : undefined}
+                        onClick={() => navigate(item.route as AppRoute)}
+                        className={cn(
+                          'relative flex h-full shrink-0 items-center gap-1.5 px-3 text-xs text-muted-foreground after:absolute after:right-3 after:bottom-0 after:left-3 after:h-0.5 after:rounded-full after:bg-transparent hover:text-foreground',
+                          active && 'font-medium text-foreground after:bg-foreground',
+                        )}
+                      >
+                        <Icon className="size-6" weight={active ? 'fill' : 'light'} />
+                        {item.label}
+                        {item.count !== undefined && <span className="text-xs text-muted-foreground">{item.count}</span>}
+                      </button>
+                    )
+                  })}
+                </nav>
+              )}
             </header>
             <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
               <main className="min-h-0 min-w-0 flex-1 overflow-hidden">

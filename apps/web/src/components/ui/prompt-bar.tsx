@@ -56,20 +56,7 @@ export function PromptBar({
       className="flex w-full flex-col gap-2 rounded-xl border border-border bg-card/60 p-3 shadow-[0_1px_2px_rgba(0,0,0,0.03),0_8px_28px_-20px_rgba(0,0,0,0.18)] transition-colors focus-within:border-ring/60"
     >
       {attachments}
-      <div className="flex items-start gap-2">
-        <svg
-          viewBox="0 0 20 20"
-          className="mt-1.5 size-4 shrink-0 text-muted-foreground/60"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.6"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M10 3.2 11.4 7l3.8 1.4-3.8 1.4L10 13.6 8.6 9.8 4.8 8.4 8.6 7z" />
-          <path d="M15.6 13.4l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6z" />
-        </svg>
+      <div className="flex items-start">
         <textarea
           ref={inputRef}
           data-testid={inputTestId}

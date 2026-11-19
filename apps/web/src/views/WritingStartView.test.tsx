@@ -87,6 +87,7 @@ test('欢迎页采用 Beautiful UI Prompt Bar 展示壳，移除重复说明与�
   renderStart('series')
 
   const input = screen.getByRole('textbox', { name: '向 Agent 描述你的创作想法' })
+  expect(input.parentElement?.children).toHaveLength(1)
   expect(input.tagName).toBe('TEXTAREA')
   expect(input).toHaveAttribute('rows', '3')
   expect(input).toHaveAttribute('autocomplete', 'off')
