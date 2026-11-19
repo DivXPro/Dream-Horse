@@ -541,7 +541,8 @@ export function EntityCard({
           after 在外下角画向下弯的肘形弧接续。
           弧线下方/底边线以下必须是卡身色,否则按钮的 bg-muted/40 会从透明
           伪元素透出(中间角)或显式铺满(after)形成漏色;故按钮叠一层径向渐变
-          把角盒内弧线外侧补成 var(--card),after 底色也用 card。 */}
+          把角盒内弧线外侧补成 var(--card),after 底色也用 card。
+          外下角的灰色底块垫在 after 白色内弧之下,避免圆角外侧透出卡身白色。 */}
       {hasLook && (
         <div role="tablist" aria-label={t('entity.cardGrid.cardTabs', { name: item.name })} className="nodrag flex">
           {(
@@ -558,7 +559,7 @@ export function EntityCard({
               data-card-tab={value}
               onClick={() => setTab(value)}
               className={cn(
-                'flex flex-1 items-center justify-center gap-1.5 py-2 text-xs font-medium transition-colors',
+                'group/tab flex flex-1 items-center justify-center gap-1.5 py-2 text-xs font-medium transition-colors',
                 tab === value
                   ? 'bg-card text-foreground'
                   : cn(
@@ -579,6 +580,15 @@ export function EntityCard({
                     ),
               )}
             >
+              {tab !== value && (
+                <span
+                  aria-hidden
+                  className={cn(
+                    'pointer-events-none absolute top-full -mt-px h-3 w-3 bg-muted/40 transition-colors group-hover/tab:bg-muted/70',
+                    value === 'main' ? 'left-0' : 'right-0',
+                  )}
+                />
+              )}
               {label}
             </button>
           ))}
