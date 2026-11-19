@@ -1,6 +1,7 @@
-import { ArrowLeft, BookOpenText, Images, DotsThree as MoreHorizontal, Pencil, Plus, Sparkle as Sparkles, Trash as Trash2 } from '@phosphor-icons/react'
+import { ArrowLeft, Images, DotsThree as MoreHorizontal, Pencil, Plus, Sparkle as Sparkles, Trash as Trash2 } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { MediumIcon } from '@/components/MediumIcon'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import {
@@ -146,27 +147,33 @@ export function PortalView({
                   <article key={drama.id} role="listitem" className="relative aspect-[3/4] overflow-hidden rounded-l-sm rounded-r-lg border bg-gradient-to-br from-card to-muted shadow-md transition-transform hover:-translate-y-0.5 hover:shadow-lg">
                     <button type="button" aria-label={t('media.portal.openAria', { name: drama.name })} onClick={() => onOpenDrama(drama.id)} className="flex h-full w-full flex-col p-5 text-left">
                       <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1.5 bg-primary/25" />
-                      <BookOpenText aria-hidden="true" className="size-6 text-muted-foreground" />
-                      <span className="mt-auto pt-8 line-clamp-3 text-lg font-semibold tracking-wide">{drama.name}</span>
-                      <span className="mt-2 w-fit rounded-full border bg-background/70 px-2 py-0.5 text-[10px] text-muted-foreground">
-                        {(drama.medium ?? 'series') === 'film' ? t('shell.dramas.film') : t('shell.dramas.series')}
+                      <span className="flex items-center gap-2 text-muted-foreground">
+                        <MediumIcon
+                          medium={drama.medium ?? 'series'}
+                          className="size-5 shrink-0"
+                        />
+                        <span className="text-xs font-medium">
+                          {(drama.medium ?? 'series') === 'film' ? t('shell.dramas.film') : t('shell.dramas.series')}
+                        </span>
                       </span>
-                      <span className="text-xs text-muted-foreground">{t('media.portal.createdAt', { date: formatCreatedAt(drama.createdAt, i18n.language) })}</span>
+                      <span className="mt-auto pt-8 line-clamp-3 text-lg font-semibold tracking-wide">{drama.name}</span>
+                      <span className="mt-2 text-xs text-muted-foreground">{t('media.portal.createdAt', { date: formatCreatedAt(drama.createdAt, i18n.language) })}</span>
                     </button>
                     <div className="absolute top-2 right-2">
                       <DropdownMenu>
                         <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={t('media.portal.actionsAria', { name: drama.name })}><MoreHorizontal /></Button>} />
-                        <DropdownMenuContent align="end">
+                        <DropdownMenuContent align="end" className="w-auto min-w-36 whitespace-nowrap">
                           <DropdownMenuItem onClick={() => setRenameTarget(drama)}>
                             <Pencil />
                             {t('media.portal.rename')}
                           </DropdownMenuItem>
                           <DropdownMenuItem
                             data-testid="script-delete-item"
+                            className="focus:bg-destructive/10! focus:text-destructive! focus:**:text-destructive! data-highlighted:bg-destructive/10! data-highlighted:text-destructive! data-highlighted:**:text-destructive!"
                             onClick={() => openDelete(drama)}
                           >
                             <Trash2 />
-                            {t('media.portal.deleteEntry')}
+                            {t('common.delete')}
                           </DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>

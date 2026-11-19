@@ -3,12 +3,13 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { expect, test, vi } from 'vitest'
 import { PortalView } from './PortalView.js'
 import { deleteDrama, renameDrama } from '../dramas/api.js'
+import type { DramaSummary } from '../dramas/api.js'
 
 vi.mock('../dramas/api.js', () => ({
   deleteDrama: vi.fn(),
   renameDrama: vi.fn(),
 }))
-const dramas = [{ id: 'w1', name: '暗河', createdAt: 1 }]
+const dramas: DramaSummary[] = [{ id: 'w1', name: '暗河', createdAt: 1 }]
 
 function renderPortal(
   onDramaRenamed = vi.fn(),
@@ -47,6 +48,15 @@ test('shows the create card when there are no scripts', () => {
   expect(screen.getByRole('button', { name: '新建剧目' })).toBeInTheDocument()
 })
 
+test('labels each card with its medium at the top', () => {
+  renderPortal(vi.fn(), [
+    { id: 's1', name: '长夜', medium: 'series', createdAt: 1 },
+    { id: 'f1', name: '雾中列车', medium: 'film', createdAt: 2 },
+  ])
+  expect(screen.getByText('剧集')).toBeInTheDocument()
+  expect(screen.getByText('电影')).toBeInTheDocument()
+})
+
 test('renders a book-card grid and opens a script only from the card body', async () => {
   const { onOpenDrama } = renderPortal()
   const grid = screen.getByRole('list', { name: '剧目卡片列表' })
@@ -74,7 +84,7 @@ test('deletes a script only after typing its exact name', async () => {
   vi.mocked(deleteDrama).mockResolvedValue(undefined)
   const { onDramaDeleted } = renderPortal()
   fireEvent.click(screen.getByRole('button', { name: '剧目 暗河 操作' }))
-  fireEvent.click(await screen.findByRole('menuitem', { name: '删除剧目' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '删除' }))
 
   const dialog = await screen.findByTestId('script-delete-dialog')
   // 标题只显示功能文字；对象名称不进入确认弹窗可见文案。

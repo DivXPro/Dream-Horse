@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { FilmSlate, TelevisionSimple } from '@phosphor-icons/react'
 import type { DramaMedium } from '@dreamloom/script-core'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
+import { MediumIcon } from '@/components/MediumIcon'
 import { createDrama } from '../dramas/api.js'
 import type { DramaSummary } from '../dramas/api.js'
 import { useTranslation } from '@/i18n/index.js'
@@ -79,10 +79,9 @@ export function CreateDramaDialog({ open, onOpenChange, onCreated }: CreateDrama
             <legend className="text-sm font-medium">{t('dialogs.createDrama.mediumLabel')}</legend>
             <div className="grid grid-cols-2 gap-2">
               {([
-                { value: 'series', label: t('dialogs.createDrama.mediumSeries'), icon: TelevisionSimple },
-                { value: 'film', label: t('dialogs.createDrama.mediumFilm'), icon: FilmSlate },
+                { value: 'series', label: t('dialogs.createDrama.mediumSeries') },
+                { value: 'film', label: t('dialogs.createDrama.mediumFilm') },
               ] as const).map((option) => {
-                const Icon = option.icon
                 const selected = medium === option.value
                 return (
                   <button
@@ -97,7 +96,11 @@ export function CreateDramaDialog({ open, onOpenChange, onCreated }: CreateDrama
                         : 'border-border bg-background text-muted-foreground hover:text-foreground',
                     )}
                   >
-                    <Icon className="size-5 shrink-0" weight={selected ? 'fill' : 'light'} />
+                    <MediumIcon
+                      medium={option.value}
+                      className="size-5 shrink-0"
+                      weight={selected ? 'fill' : 'light'}
+                    />
                     {option.label}
                   </button>
                 )
