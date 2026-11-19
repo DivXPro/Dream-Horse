@@ -21,10 +21,15 @@ describe('set migration', () => {
     const journal = JSON.parse(readFileSync(journalPath, 'utf8')) as {
       entries: { tag: string }[]
     }
-    journal.entries = journal.entries.filter((entry) => !entry.tag.startsWith('0039_'))
+    const pendingTags = journal.entries
+      .map((entry) => entry.tag)
+      .filter((tag) => tag >= '0039_')
+    journal.entries = journal.entries.filter((entry) => !pendingTags.includes(entry.tag))
     writeFileSync(journalPath, JSON.stringify(journal, null, 2))
-    rmSync(join(legacyFolder, '0039_romantic_nico_minoru.sql'))
-    rmSync(join(legacyFolder, 'meta', '0039_snapshot.json'))
+    for (const tag of pendingTags) {
+      rmSync(join(legacyFolder, `${tag}.sql`))
+      rmSync(join(legacyFolder, 'meta', `${tag.slice(0, 4)}_snapshot.json`), { force: true })
+    }
 
     const dbPath = join(tmp, 'app.db')
     const oldDb = createDb(dbPath, legacyFolder)

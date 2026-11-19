@@ -50,6 +50,7 @@ export const TOOL_METADATA = {
   get_shots_by_scene: { impact: 'read', resource: 'storyboard-shot' },
   list_session_attachments: { impact: 'read', resource: 'attachment' },
   read_attachment: { impact: 'read', resource: 'attachment' },
+  read_image_attachment: { impact: 'read', resource: 'attachment' },
   load_agent_skill: { impact: 'read', resource: 'skill' },
 
   // ── writes: always an independent change card ───────────────────────────

@@ -405,7 +405,7 @@ describe('image-gen routes', () => {
       expect(job.request.prompt).toBe('整卷分镜定稿')
       expect(job.request.composedPrompt).toBe(seenPrompt)
       expect(seenPrompt).toContain('美术风格:黑色电影')
-      expect(seenPrompt).toContain('场景:旧货码头')
+      expect(seenPrompt).toContain('布景:旧货码头')
       expect(seenPrompt).toContain('角色:林萧、周正')
       expect(seenPrompt).toContain('镜头 1:海浪拍打码头')
       expect(seenPrompt).toContain('镜头 2:灯塔亮起')

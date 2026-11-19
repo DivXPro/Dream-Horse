@@ -211,13 +211,13 @@ test('道具导航展示实时数量并打开道具库', async () => {
   expect(screen.getByTestId('props-view')).toBeInTheDocument()
 })
 
-test('deletes a script from the catalog after typing its name', async () => {
+test('deletes a drama from the catalog after typing its name', async () => {
   vi.mocked(deleteDrama).mockResolvedValue(undefined)
   const runtime = createTestRuntime()
   render(<AppRuntimeContext.Provider value={runtime}><AppShell /></AppRuntimeContext.Provider>)
 
   fireEvent.click(await screen.findByRole('button', { name: '剧目 暗河 操作' }))
-  fireEvent.click(await screen.findByRole('menuitem', { name: '删除剧目' }))
+  fireEvent.click(await screen.findByTestId('script-delete-item'))
   fireEvent.change(screen.getByTestId('script-delete-input'), { target: { value: '暗河' } })
   fireEvent.click(screen.getByTestId('script-delete-confirm'))
 
