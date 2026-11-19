@@ -164,6 +164,20 @@ export const en: typeof zhCN = {
   },
   agent: {
     openChat: 'Dream Loom',
+    profile: {
+      title: 'Personalize Agent',
+      description: 'Choose a built-in avatar and name your creative partner.',
+      customize: 'Personalize Agent',
+      nameLabel: 'Agent name',
+      namePlaceholder: 'Enter a name',
+      previous: 'Previous avatar',
+      next: 'Next avatar',
+      selectAvatar: 'Select avatar {{number}}',
+      reset: 'Reset',
+      done: 'Done',
+      saving: 'Saving…',
+      saveFailed: 'Failed to save Agent personalization. Please retry.',
+    },
     chat: {
       greeting: "I'm Dream Loom, your creative partner. We can flesh out stories together, refine characters, revise scenes and dialogue, and design storyboards and shots.",
       connectionError: 'Connection interrupted, please retry.',

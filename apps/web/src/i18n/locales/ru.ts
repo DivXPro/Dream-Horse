@@ -165,6 +165,20 @@ export const ru: typeof zhCN = {
   },
   agent: {
     openChat: 'Dream Loom',
+    profile: {
+      title: 'Настройка Agent',
+      description: 'Выберите встроенный аватар и дайте имя творческому помощнику.',
+      customize: 'Настроить Agent',
+      nameLabel: 'Имя Agent',
+      namePlaceholder: 'Введите имя',
+      previous: 'Предыдущий аватар',
+      next: 'Следующий аватар',
+      selectAvatar: 'Выбрать аватар {{number}}',
+      reset: 'Сбросить',
+      done: 'Готово',
+      saving: 'Сохранение…',
+      saveFailed: 'Не удалось сохранить настройки Agent. Повторите попытку.',
+    },
     chat: {
       greeting: 'Я Dream Loom — ваш творческий партнёр. Вместе разберём сюжет, доработаем персонажей, поправим сцены и диалоги, придумаем раскадровку и кадры.',
       connectionError: 'Соединение прервано. Повторите попытку.',

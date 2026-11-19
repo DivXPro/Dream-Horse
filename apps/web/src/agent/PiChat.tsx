@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ClockCounterClockwise as History, ChatCircleDots as MessageSquarePlus, Sparkle as Sparkles, X } from '@phosphor-icons/react'
+import { ClockCounterClockwise as History, ChatCircleDots as MessageSquarePlus, X } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
 import { Button } from '../components/ui/button.js'
-import { HoverBorderGradient } from '../components/ui/hover-border-gradient.js'
 import { IconSwap } from '../components/ui/icon-swap.js'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js'
 import { useTranslation } from '@/i18n/index.js'
@@ -17,6 +16,10 @@ import { SessionHistoryList } from './SessionHistoryList.js'
 import { ChatPanel } from './ChatPanel.js'
 import { AGENT_PROMPT_EVENT } from './prompt-request.js'
 import type { AgentPromptRequest } from './prompt-request.js'
+import { AgentAvatar } from './AgentAvatar.js'
+import { AgentProfileDialog } from './AgentProfileDialog.js'
+import { DEFAULT_AGENT_PROFILE, getAgentProfile, saveAgentProfile } from './profile.js'
+import type { AgentProfile } from './profile.js'
 
 /**
  * The global Dream Loom（织梦机） chat: a floating bubble (bottom-right) that expands into a
@@ -29,6 +32,8 @@ export function PiChat() {
   const [historyOpen, setHistoryOpen] = useState(false)
   const [configured, setConfigured] = useState<boolean | null>(null)
   const [pendingPrompt, setPendingPrompt] = useState<AgentPromptRequest | null>(null)
+  const [profile, setProfile] = useState<AgentProfile>(DEFAULT_AGENT_PROFILE)
+  const [profileOpen, setProfileOpen] = useState(false)
   const agent = runtime.agent
   // useTranslation 让 language 变化时组件重渲染,上下文文案随之切到当前 UI 语言
   // (服务端 prompt 已按请求 locale 本地化,上下文必须同语言)。
@@ -37,6 +42,12 @@ export function PiChat() {
   // 的中英双份指南)。ja/ru 走英文上下文:persona 会要求用日/俄文交流,而
   // 模型可读的状态描述保持英文即可。
   const language: AppLanguage = i18n.language === 'zh-CN' ? 'zh-CN' : 'en'
+  useEffect(() => {
+    if (!agent) return
+    let cancelled = false
+    void getAgentProfile(agent).then((saved) => { if (!cancelled) setProfile(saved) })
+    return () => { cancelled = true }
+  }, [agent])
   // 用户当前操作状态(编辑哪个剧目/场景、哪个视图),随每次 chat 请求作为
   // 背景提示提交,让 agent 无需反问「哪一集」。
   const contextText = useMemo(() => buildAgentContext(runtime, route, language), [runtime, route, language])
@@ -113,10 +124,16 @@ export function PiChat() {
         <div className="fixed bottom-4 right-4 z-50 h-[60vh] w-[400px] max-w-[calc(100vw-2rem)]">
         <div
           data-testid="pi-panel"
-          className="relative z-10 flex h-full w-full flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-xl"
+          className="relative z-10 flex h-full w-full flex-col overflow-hidden rounded-[22px] border border-border bg-card text-card-foreground shadow-xl"
         >
-          <header className="flex items-center gap-2 border-b border-border px-3 py-2">
-            {/* 历史列表开关:时钟回溯 ↔ 关闭 图标随 historyOpen 切换。 */}
+          <header data-testid="pi-chat-header" className="flex items-center gap-1 px-2 py-1">
+            <Tooltip delay={400}>
+              <TooltipTrigger render={<Button variant="ghost" size="icon" className="size-9 shrink-0 rounded-lg p-0.5" aria-label={t('agent.profile.customize')} onClick={() => setProfileOpen(true)} />}>
+                <AgentAvatar profile={profile} testId="agent-header-avatar" />
+              </TooltipTrigger>
+              <TooltipContent>{t('agent.profile.customize')}</TooltipContent>
+            </Tooltip>
+            <p data-testid="pi-chat-title" className="min-w-0 flex-1 truncate text-sm font-medium text-foreground" title={headerTitle}>{headerTitle}</p>
             <Tooltip delay={400}>
               <TooltipTrigger
                 render={
@@ -134,13 +151,6 @@ export function PiChat() {
               </TooltipTrigger>
               <TooltipContent>{t('agent.history.toggle')}</TooltipContent>
             </Tooltip>
-            <p
-              data-testid="pi-chat-title"
-              className="min-w-0 flex-1 truncate text-sm font-medium text-foreground"
-              title={headerTitle}
-            >
-              {headerTitle}
-            </p>
             <div className="flex shrink-0 items-center gap-1">
               <Tooltip delay={400}>
                 <TooltipTrigger
@@ -217,17 +227,22 @@ export function PiChat() {
         </div>
         </div>
       )}
+      <AgentProfileDialog open={profileOpen} profile={profile} onOpenChange={setProfileOpen} onSave={async (next) => {
+        if (!agent) return
+        const previous = profile
+        setProfile(next)
+        try { await saveAgentProfile(agent, next) } catch (error) { setProfile(previous); throw error }
+      }} />
       {/* 面板展开时收起浮动入口,避免两个 Dream Loom（织梦机） 入口同屏。 */}
       {!open && (
-        <HoverBorderGradient
+        <button
           type="button"
           aria-label={t('agent.openChat')}
           onClick={() => setOpen(true)}
-          containerClassName="fixed bottom-4 right-4 z-50 size-12 border-transparent bg-primary/20 shadow-lg"
-          className="size-full bg-primary text-primary-foreground shadow-lg transition-transform hover:scale-105"
+          className="fixed bottom-4 right-4 z-50 size-16 appearance-none border-0 bg-transparent p-0 transition-transform hover:scale-105"
         >
-          <Sparkles className="size-5" />
-        </HoverBorderGradient>
+          <AgentAvatar profile={profile} testId="agent-chat-avatar" />
+        </button>
       )}
     </>
   )

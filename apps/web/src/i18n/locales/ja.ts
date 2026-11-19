@@ -165,6 +165,20 @@ export const ja: typeof zhCN = {
   },
   agent: {
     openChat: 'Dream Loom',
+    profile: {
+      title: 'Agent をカスタマイズ',
+      description: '内蔵アバターを選び、創作パートナーに名前を付けます。',
+      customize: 'Agent をカスタマイズ',
+      nameLabel: 'Agent の名前',
+      namePlaceholder: '名前を入力',
+      previous: '前のアバター',
+      next: '次のアバター',
+      selectAvatar: 'アバター {{number}} を選択',
+      reset: 'リセット',
+      done: '完了',
+      saving: '保存中…',
+      saveFailed: 'Agent のカスタマイズを保存できませんでした。もう一度お試しください。',
+    },
     chat: {
       greeting: 'Dream Loom です。創作パートナーとして、物語の整理、キャラクターの造形、シーンや台詞の修正、絵コンテやカット設計まで一緒に進められます。',
       connectionError: '接続が切れました。再試行してください。',

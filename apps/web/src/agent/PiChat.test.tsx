@@ -106,6 +106,52 @@ function sessionFetch(
 }
 
 describe('PiChat', () => {
+  test('头像位于标题前、历史入口位于标题右侧，个性化保存到服务端并同步入口', async () => {
+    let profile: unknown = { name: '小织', avatarId: 'agent-13' }
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/agent/providers')) return jsonResponse({ providers: [{ id: 'mock', capabilities: { models: ['m'], toolCalling: true } }], defaultProvider: 'mock' })
+      if (url.endsWith('/agent/sessions')) return jsonResponse({ sessions: [] })
+      if (url.includes('/preferences/') && init?.method === 'PUT') { profile = JSON.parse(String(init.body)).value; return new Response(null, { status: 204 }) }
+      if (url.includes('/preferences/')) return jsonResponse({ value: profile })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+    render(<AppRuntimeContext.Provider value={makeRuntime(fetchFn)}><PiChat /></AppRuntimeContext.Provider>)
+    await waitFor(() => expect(screen.getByTestId('agent-chat-avatar')).toHaveAttribute('data-avatar-id', 'agent-13'))
+    fireEvent.click(screen.getByRole('button', { name: /Dream Loom（织梦机）/ }))
+    await screen.findByRole('button', { name: '个性化 Agent' })
+    const header = screen.getByTestId('pi-chat-header')
+    expect(header.children[0]).toHaveAttribute('aria-label', '个性化 Agent')
+    expect(header.children[2]).toHaveAttribute('aria-label', '会话历史')
+    fireEvent.click(screen.getByRole('button', { name: '个性化 Agent' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Agent 名称' }), { target: { value: '故事伙伴' } })
+    fireEvent.click(screen.getByRole('button', { name: '选择头像 5' }))
+    fireEvent.click(screen.getByRole('button', { name: '完成' }))
+    await waitFor(() => expect(screen.getByTestId('agent-header-avatar')).toHaveAttribute('data-avatar-id', 'agent-05'))
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }))
+    expect(screen.getByTestId('agent-chat-avatar')).toHaveAttribute('data-avatar-id', 'agent-05')
+    expect(profile).toEqual({ name: '故事伙伴', avatarId: 'agent-05' })
+  })
+
+  test('个性化保存失败时恢复之前的头像', async () => {
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/agent/providers')) return jsonResponse({ providers: [{ id: 'mock', capabilities: { models: ['m'], toolCalling: true } }], defaultProvider: 'mock' })
+      if (url.endsWith('/agent/sessions')) return jsonResponse({ sessions: [] })
+      if (url.includes('/preferences/') && init?.method === 'PUT') return new Response(null, { status: 500 })
+      if (url.includes('/preferences/')) return jsonResponse({ value: { name: '小织', avatarId: 'agent-13' } })
+      return jsonResponse({}, 404)
+    }) as unknown as typeof fetch
+    render(<AppRuntimeContext.Provider value={makeRuntime(fetchFn)}><PiChat /></AppRuntimeContext.Provider>)
+    await waitFor(() => expect(screen.getByTestId('agent-chat-avatar')).toHaveAttribute('data-avatar-id', 'agent-13'))
+    fireEvent.click(screen.getByRole('button', { name: /Dream Loom（织梦机）/ }))
+    fireEvent.click(await screen.findByRole('button', { name: '个性化 Agent' }))
+    fireEvent.click(screen.getByRole('button', { name: '选择头像 5' }))
+    fireEvent.click(screen.getByRole('button', { name: '完成' }))
+    await waitFor(() => expect(screen.getByTestId('agent-header-avatar')).toHaveAttribute('data-avatar-id', 'agent-13'))
+    expect(screen.getByRole('dialog')).toBeDefined()
+  })
+
   test('bubble opens the panel and hides while it is open', async () => {
     const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)

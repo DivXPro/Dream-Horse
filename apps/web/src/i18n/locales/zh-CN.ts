@@ -158,6 +158,20 @@ export const zhCN = {
   },
   agent: {
     openChat: 'Dream Loom（织梦机）',
+    profile: {
+      title: '个性化 Agent',
+      description: '选择内置头像并为你的创作搭档命名。',
+      customize: '个性化 Agent',
+      nameLabel: 'Agent 名称',
+      namePlaceholder: '输入名称',
+      previous: '上一个头像',
+      next: '下一个头像',
+      selectAvatar: '选择头像 {{number}}',
+      reset: '重置',
+      done: '完成',
+      saving: '保存中…',
+      saveFailed: 'Agent 个性化保存失败，请重试',
+    },
     chat: {
       greeting: '我是 Dream Loom（织梦机）,你的创作搭档。可以一起梳理故事、打磨角色、修改场景和对白,也能设计分镜和镜头。',
       connectionError: '连接中断,请重试。',
