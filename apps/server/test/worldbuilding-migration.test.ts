@@ -1,13 +1,14 @@
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import Database from 'better-sqlite3'
 import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { closeDb, createDb } from '../src/db/index.js'
 import { worldbuildingSettings } from '../src/db/schema.js'
 
-const migrationsFolder = new URL('../drizzle', import.meta.url).pathname
+const migrationsFolder = fileURLToPath(new URL('../drizzle', import.meta.url))
 
 let tmp: string
 beforeEach(() => { tmp = mkdtempSync(join(tmpdir(), 'dreamloom-worldbuilding-migration-')) })

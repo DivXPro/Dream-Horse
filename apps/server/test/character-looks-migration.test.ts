@@ -8,11 +8,12 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { closeDb, createDb } from '../src/db/index.js'
 import { characterLookAssets, characterLooks } from '../src/db/schema.js'
 
-const migrationsFolder = new URL('../drizzle', import.meta.url).pathname
+const migrationsFolder = fileURLToPath(new URL('../drizzle', import.meta.url))
 
 type Journal = {
   entries: { tag: string; [key: string]: unknown }[]

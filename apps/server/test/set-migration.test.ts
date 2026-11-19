@@ -1,13 +1,14 @@
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import Database from 'better-sqlite3'
 import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { closeDb, createDb } from '../src/db/index.js'
 import { setRelations, sets } from '../src/db/schema.js'
 
-const migrationsFolder = new URL('../drizzle', import.meta.url).pathname
+const migrationsFolder = fileURLToPath(new URL('../drizzle', import.meta.url))
 
 describe('set migration', () => {
   let tmp: string
